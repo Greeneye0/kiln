@@ -479,8 +479,8 @@ public sealed unsafe class GameInputTests : IDisposable
             Offset(&r, &r.Flags), Offset(&r, &r.Samples), Offset(&r, &r.FirstStep), Offset(&r, &r.LastStep),
             Offset(&r, &r.FirstSequence), Offset(&r, &r.LastSequence)));
         // KILN_GAME_STEP_*, KILN_GAME_RESULT_*, KILN_GAME_PLAY_MAX_*, KILN_GAME_INPUT_WHILE_UNFOCUSED, KILN_GAME_ACTION_SPECIAL
-        Assert.Equal((1u, 2u, 3u, 4u, 1u, 2u), (GameInputNative.StepPress, GameInputNative.StepHold, GameInputNative.StepRelease,
-            GameInputNative.StepSelect, GameInputNative.StepStick, GameInputNative.StepRelative));
+        Assert.Equal((1u, 2u, 3u, 4u, 5u, 1u, 2u), (GameInputNative.StepPress, GameInputNative.StepHold, GameInputNative.StepRelease,
+            GameInputNative.StepSelect, GameInputNative.StepSelectAmmo, GameInputNative.StepStick, GameInputNative.StepRelative));
         Assert.Equal((1u, 2u, 3u, 1u), (GameInputNative.ResultQueued, GameInputNative.ResultAccepted, GameInputNative.ResultRefused,
             GameInputNative.ResultUnchecked));
         Assert.Equal((16, 36000u), (GameInputNative.MaxSteps, GameInputNative.MaxSamples));
@@ -500,10 +500,11 @@ public sealed unsafe class GameInputTests : IDisposable
         var player = typeof(GameInputPlayer);
         Assert.True(player.IsSealed && typeof(IDisposable).IsAssignableFrom(player));
         Assert.Empty(player.GetConstructors());
-        Assert.Equal(new[] { "Dispose", "Hold", "Hold", "Options", "Press", "Press", "Release", "SelectSlot", "StepSlot" },
+        Assert.Equal(new[] { "Dispose", "Hold", "Hold", "Options", "Press", "Press", "Release", "SelectAmmo", "SelectSlot",
+            "StepAmmo", "StepSlot" },
             player.GetMembers(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.DeclaredOnly)
                 .Where(m => m is not System.Reflection.MethodInfo { IsSpecialName: true }).Select(m => m.Name).Order());
-        Assert.All(player.GetMethods().Where(m => m.Name is "Press" or "Hold" or "Release" or "SelectSlot" or "StepSlot"),
+        Assert.All(player.GetMethods().Where(m => m.Name is "Press" or "Hold" or "Release" or "SelectSlot" or "StepSlot" or "SelectAmmo" or "StepAmmo"),
             m => Assert.Equal(typeof(Task<GameInputResult>), m.ReturnType));
         var result = typeof(GameInputResult);
         Assert.True(result.IsSealed && typeof(IKilnResult).IsAssignableFrom(result));
@@ -557,6 +558,8 @@ public sealed unsafe class GameInputTests : IDisposable
         _ = player.Release(GameAction.Special);
         _ = player.SelectSlot(4);
         _ = player.StepSlot(-1);
+        _ = player.SelectAmmo(0);
+        _ = player.StepAmmo(-2);
         var steps = FakeGameInputTable.Steps.Select(x => x.Step).ToArray();
         Assert.All(steps, x => Assert.Equal(32u, x.Size));
         Assert.Equal((1u, 0u, 3u, 0u), (steps[0].Kind, steps[0].Action, steps[0].Samples, steps[0].Flags));
@@ -566,8 +569,10 @@ public sealed unsafe class GameInputTests : IDisposable
         Assert.Equal((3u, 8u, 0u), (steps[4].Kind, steps[4].Action, steps[4].Flags));
         Assert.Equal((4u, 0u, 0u, 4), (steps[5].Kind, steps[5].Action, steps[5].Flags, steps[5].Slot));
         Assert.Equal((4u, 2u, -1), (steps[6].Kind, steps[6].Flags, steps[6].Slot));
+        Assert.Equal((5u, 0u, 0u, 0), (steps[7].Kind, steps[7].Action, steps[7].Flags, steps[7].Slot));
+        Assert.Equal((5u, 2u, -2), (steps[8].Kind, steps[8].Flags, steps[8].Slot));
         Assert.All(FakeGameInputTable.Steps, x => Assert.Equal(FakeGameInputTable.HandleOf(0), x.Play));
-        Assert.Equal(7, FakeGameInputTable.Steps.Select(x => x.User).Distinct().Count());  // each step its own answer
+        Assert.Equal(9, FakeGameInputTable.Steps.Select(x => x.User).Distinct().Count());  // each step its own answer
         // the arguments Kiln.Client checks before native does
         Assert.Throws<ArgumentOutOfRangeException>(() => { _ = player.Press((GameAction)9); });
         Assert.Throws<ArgumentOutOfRangeException>(() => { _ = player.Press(GameAction.Jump, 0); });
@@ -579,7 +584,11 @@ public sealed unsafe class GameInputTests : IDisposable
         Assert.Throws<ArgumentOutOfRangeException>(() => { _ = player.SelectSlot(-1); });
         Assert.Throws<ArgumentOutOfRangeException>(() => { _ = player.StepSlot(0); });
         Assert.Throws<ArgumentOutOfRangeException>(() => { _ = player.StepSlot(128); });
-        Assert.Equal(7, FakeGameInputTable.Steps.Count);
+        Assert.Throws<ArgumentOutOfRangeException>(() => { _ = player.SelectAmmo(128); });
+        Assert.Throws<ArgumentOutOfRangeException>(() => { _ = player.SelectAmmo(-1); });
+        Assert.Throws<ArgumentOutOfRangeException>(() => { _ = player.StepAmmo(0); });
+        Assert.Throws<ArgumentOutOfRangeException>(() => { _ = player.StepAmmo(-129); });
+        Assert.Equal(9, FakeGameInputTable.Steps.Count);
     }
 
     [Fact]

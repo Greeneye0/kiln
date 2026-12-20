@@ -19,7 +19,8 @@
       "3": { "wrap": "method", "before": ["IDisposable? _bow;"] },
       "4": { "wrap": "method", "stubs": ["ItemId? myWand"] },
       "5": { "wrap": "file" },
-      "6": { "wrap": "members" }
+      "6": { "wrap": "members" },
+      "7": { "wrap": "members" }
     } },
     "docs/kiln/services/client-game-input.md": { "cover": "all", "fences": {
       "1": { "wrap": "method", "stubs": ["bool holdToRepeat"] },

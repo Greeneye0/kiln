@@ -4,7 +4,8 @@
 // 0.2.0-dev.31.30 (mod API 0.2.28). The public surface is the one settled for the Combat And Attack Tweaks author (the
 // preview SDK 0.2.0-dev.31.30-preview.1): GameAction, GameInputHandler, GameInputSample and GameInput, member for member.
 // Since 0.2.0-dev.33.18 (v3, kiln#351): GameInputOptions (subscriptions and plays that also run unfocused), GameInputPlayer
-// (presses, holds, releases, a direction and the action bar's slot from a mod's own code) and GameInputResult.
+// (presses, holds, releases, a direction and the action bar's slot from a mod's own code) and GameInputResult. Since
+// 0.2.0-dev.33.22 (kiln#359): GameInputPlayer.SelectAmmo and StepAmmo (the staff's spell, the bow's arrow).
 using System.Collections.Concurrent;
 using System.Numerics;
 using System.Runtime.CompilerServices;
@@ -107,7 +108,7 @@ public enum GameInputRefusal
     Skipped = 2,
     /// <summary>The game did not get what the step asked for: the record changed under it before the game's input message
     /// sent it, or another <see cref="GameInputPlayer"/> kept the action down at that sample (two players of one action are
-    /// two keys bound to it: down wins over the other's release) or selected another slot at it.</summary>
+    /// two keys bound to it: down wins over the other's release) or selected another slot (or spell) at it.</summary>
     Changed = 3,
     /// <summary>No local player in a live client world, or it changed (a respawn as a new entity).</summary>
     NoPlayer = 4,
@@ -116,7 +117,8 @@ public enum GameInputRefusal
     /// <summary>The player was disposed (or finalized: dropped without disposing it), or its mod unloaded, first.</summary>
     Ended = 6,
     /// <summary>Not on this game build: the action's names (<see cref="GameAction.Special"/>), the movement stick (row
-    /// <c>client.game_input_stick</c>) or the action bar's selection input (row <c>client.actionbar_hold</c>).</summary>
+    /// <c>client.game_input_stick</c>), the action bar's selection input (row <c>client.actionbar_hold</c>) or the input of
+    /// <see cref="GameInputPlayer.SelectAmmo"/>.</summary>
     Unsupported = 7,
     /// <summary>A hold keeps it from the game: Kiln.ToolInput (another mod's tool mode) releases that action or holds the
     /// action bar now.</summary>
@@ -1000,6 +1002,50 @@ public sealed unsafe class GameInputPlayer : IDisposable
         });
     }
 
+    /// <summary>Chooses the spell of the staff in hand, as the game's own selection keys and its spell wheel do while
+    /// aiming: <paramref name="index"/> is its place in the list the game shows (0: the first). With a bow in hand it is the
+    /// arrow, with a fishing rod the bait, with a building item the material. Since Kiln 0.2.0-dev.33.22 (mod API
+    /// 0.2.70).</summary>
+    /// <remarks>Kiln writes the game's own selection input for one sample
+    /// (<c>keen::ecs::ClientPlayerInput.clientOnlyPlayerInput.inventoryStockSelection</c>, an absolute place), and the game
+    /// sends the item it finds there. The list is the game's: what the player carries for the item in hand, in the order the
+    /// player sorts it by, so a spell's place can change. The answer says the game got the input, not that the choice
+    /// changed: the game ignores a place past the list's end, or an item in hand that has no such list. A build without the
+    /// input answers <see cref="GameInputRefusal.Unsupported"/>.</remarks>
+    /// <param name="index">The place in the list: 0 to 127.</param>
+    /// <returns>The step's answer.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="index"/> is outside 0..127.</exception>
+    /// <exception cref="ObjectDisposedException">The player is disposed.</exception>
+    /// <exception cref="InvalidOperationException">16 unfinished steps already.</exception>
+    public Task<GameInputResult> SelectAmmo(int index)
+    {
+        if (index is < 0 or > 127) throw new ArgumentOutOfRangeException(nameof(index), index, "an index is 0..127");
+        return Queue(new GameInputNative.Step { Size = (uint)sizeof(GameInputNative.Step), Kind = GameInputNative.StepSelectAmmo, Slot = index });
+    }
+
+    /// <summary>Moves the choice of <see cref="SelectAmmo"/> by <paramref name="step"/> (+1 the next spell, arrow, bait or
+    /// material, -1 the previous), as the game's next and previous keys do. Since Kiln 0.2.0-dev.33.22 (mod API
+    /// 0.2.70).</summary>
+    /// <remarks>The game's own relative selection input for one sample; the game wraps it in the list. It takes one for a
+    /// spell or an arrow only while the weapon is raised: hold <see cref="GameAction.SecondaryAttack"/> first
+    /// (<see cref="SelectAmmo"/> needs no aim). Otherwise as <see cref="SelectAmmo"/>.</remarks>
+    /// <param name="step">The step: -128 to 127, not 0.</param>
+    /// <returns>The step's answer.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="step"/> is 0 or outside -128..127.</exception>
+    /// <exception cref="ObjectDisposedException">The player is disposed.</exception>
+    /// <exception cref="InvalidOperationException">16 unfinished steps already.</exception>
+    public Task<GameInputResult> StepAmmo(int step)
+    {
+        if (step is 0 or < -128 or > 127) throw new ArgumentOutOfRangeException(nameof(step), step, "a step is -128..127, not 0");
+        return Queue(new GameInputNative.Step
+        {
+            Size = (uint)sizeof(GameInputNative.Step),
+            Kind = GameInputNative.StepSelectAmmo,
+            Flags = GameInputNative.StepRelative,
+            Slot = step,
+        });
+    }
+
     /// <summary>Ends the player: every action it holds goes up at once, and its unfinished steps answer
     /// <see cref="GameInputRefusal.Ended"/>. Also when the mod unloads, and when the garbage collector finalizes a player
     /// the mod dropped without disposing it. Any thread; a second call does nothing.</summary>
@@ -1162,8 +1208,8 @@ internal static unsafe class GameInputNative
     public const uint MinRepeatMs = 50;
     public const int MaxSubscriptions = 64;
     public const int ActionCount = 9;
-    public const uint StepPress = 1, StepHold = 2, StepRelease = 3, StepSelect = 4;  // KILN_GAME_STEP_*
-    public const uint StepStick = 1, StepRelative = 2;                               // KILN_GAME_STEP_STICK, _RELATIVE
+    public const uint StepPress = 1, StepHold = 2, StepRelease = 3, StepSelect = 4, StepSelectAmmo = 5;  // KILN_GAME_STEP_*
+    public const uint StepStick = 1, StepRelative = 2;  // KILN_GAME_STEP_STICK, _RELATIVE
     public const uint ResultQueued = 1, ResultAccepted = 2, ResultRefused = 3;       // KILN_GAME_RESULT_*
     public const uint ResultUnchecked = 1;                                           // KILN_GAME_RESULT_UNCHECKED
     public const int MaxSteps = 16;                                                  // KILN_GAME_PLAY_MAX_STEPS

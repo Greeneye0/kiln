@@ -2,9 +2,10 @@
 // kiln.client.game_input: the local player's game actions at the game's own input writer (abi/services/
 // kiln_client_game_input.h, docs/kiln/services/client.md "Game input"). This part has no game in it: the action bits,
 // the decode and the write, the gates' rule, the held item's kind and the bow's draw, the sample store, the subscriber
-// and repeat lists and their dispatch, v3's plays (their steps, the game mapper's hold, tap and release bits, the stick
-// and the action bar's selection, the results), the stale press guard, and the lazy installer's state. The hooks and the
-// service table are client_game_input_service.cpp's; host tests: native/core/tests/client_game_input_test.cpp.
+// and repeat lists and their dispatch, v3's plays (their steps, the game mapper's hold, tap and release bits, the stick,
+// the action bar's and the ammunition's selection, the results), the stale press guard, and the lazy installer's state.
+// The hooks and the service table are client_game_input_service.cpp's; host tests:
+// native/core/tests/client_game_input_test.cpp.
 //
 // The game side (docs/re/game-input.md, client 26430625): the local input writer 0x3af340 fills the local player's
 // keen::ecs::ClientPlayerInput once per client world step on the main thread; kiln.client's observation (client_input.h,
@@ -59,6 +60,9 @@ struct Bits {
     // InputMode's KeyboardMouse
     uint32_t input_mode = 0, toggles = 0;
     uint8_t keyboard_mouse = kNoBit;
+    // since 0.2.0-dev.33.22, optional, for KILN_GAME_STEP_SELECT_AMMO: ClientPlayerInput's
+    // clientOnlyPlayerInput.inventoryStockSelection (keen::ecs::SelectionInput, 2 bytes) as an offset (0: not on this build)
+    uint32_t ammo = 0;
 };
 
 // The game's input mapper times (docs/re/game-input.md "Holds, taps and releases"; client 27410447 0xeb3510, the same
@@ -93,6 +97,7 @@ struct Layout {
     // follows the player's toggle setting)
     uint32_t input_mode, toggles;
     uint8_t keyboard_mouse;
+    uint32_t ammo;  // KILN_GAME_STEP_SELECT_AMMO's field (Bits::ammo); 0 = not on this build (only that step is refused)
 };
 // SECONDARY_ATTACK is the game's aim, and which input aims depends on the sample (docs/re/game-input.md "Aiming"). With
 // keyboard and mouse and a bow, a staff or a wand in hand the game aims that item by Block, the right mouse button's bit:

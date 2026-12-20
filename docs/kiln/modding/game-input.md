@@ -140,10 +140,21 @@ public async Task CastOnce(GameInputPlayer player, TimeSpan charge)
 }
 ```
 
+Choose the staff's spell first with `SelectAmmo` (since 0.2.0-dev.33.22, mod API 0.2.70): its place in the list the game
+shows, 0 for the first, as the number keys do while aiming. With a bow in hand it is the arrow, with a fishing rod the bait.
+
+```csharp
+public async Task<bool> ThirdSpell(GameInputPlayer player) => (await player.SelectAmmo(2)).Ok;
+public async Task<bool> NextSpell(GameInputPlayer player) => (await player.StepAmmo(1)).Ok;  // while aiming only
+```
+
+The list is the player's own, in the order they sort it by, so the same place can be another spell for someone else. `Ok`
+says the game got the input; it ignores a place past the list's end.
+
 ### Good to know about plays
 
 - **Results.** `result.Ok`, or `result.Refusal` and `result.Reason`: a closed gate (a menu, Kiln's UI), `NoPlayer` (no
-  world yet), `Unsupported` (this game build lacks it: the special's names, the stick or the hotbar's input), `Blocked`
+  world yet), `Unsupported` (this game build lacks it: the special's names, the stick, the hotbar's or the spell's input), `Blocked`
   (another mod's tool mode keeps that input), `Down` (a second hold of the same action: release it first), and more
   ([the list](../services/client-game-input.md#plays-since-020-dev3318)).
 - **Nothing gets stuck.** Opening a menu, leaving the world, disposing the player or unloading your mod lets go of

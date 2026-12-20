@@ -562,12 +562,42 @@
           "layouts": [
             "keen::ecs::ClientPlayerInput@size"
           ]
+        },
+        {
+          "what": "ClientPlayerInput.toggleConfig: the aim inputs (RangedCombatArm, Block) are taken out of it while Kiln presses one and for the 8 samples after, so a release ends the aim",
+          "via": [
+            "client/InputObserved"
+          ],
+          "at": "native/core/src/services/client_game_input.cpp:1006",
+          "enums": [
+            "keen::InputMode.KeyboardMouse"
+          ],
+          "layouts": [
+            "keen::ecs::ClientPlayerInput.toggleConfig",
+            "keen::ecs::ClientPlayerInput.inputMode",
+            "keen::ecs::ClientPlayerInput@size"
+          ]
+        },
+        {
+          "what": "ClientPlayerInput.clientOnlyPlayerInput.inventoryStockSelection: a play's SELECT_AMMO step, for one sample",
+          "via": [
+            "client/InputObserved"
+          ],
+          "at": "native/core/src/services/client_game_input.cpp:1180",
+          "layouts": [
+            "keen::ecs::ClientPlayerInput.clientOnlyPlayerInput",
+            "keen::ecs::ClientOnlyPlayerInput.inventoryStockSelection",
+            "keen::ecs::ClientPlayerInput@size"
+          ]
         }
       ],
       "api": [
         "Kiln.GameInput",
         "Kiln.GameInputPlayer",
-        "GameInputOptions.WhileUnfocused"
+        "GameInputOptions.WhileUnfocused",
+        "kiln.client.game_input play_step KILN_GAME_STEP_SELECT_AMMO",
+        "GameInputPlayer.SelectAmmo",
+        "GameInputPlayer.StepAmmo"
       ],
       "evidence": [
         "native/core/src/services/caps.cpp:574-598",

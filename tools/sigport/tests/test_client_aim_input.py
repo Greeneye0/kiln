@@ -1,12 +1,17 @@
 # SPDX-License-Identifier: MIT
-"""Read-only exact-build checks for kiln.client.game_input's aim (SECONDARY_ATTACK, since 0.2.0-dev.33.22, kiln#359;
-docs/re/game-input.md "Aiming"); these tests never execute a game binary.
+"""Read-only exact-build checks for kiln.client.game_input's aim (SECONDARY_ATTACK) and the ammunition's selection
+(KILN_GAME_STEP_SELECT_AMMO, GameInputPlayer.SelectAmmo), both since 0.2.0-dev.33.22, kiln#359; docs/re/game-input.md "Aiming"
+and "The ammunition's selection"; these tests never execute a game binary.
 
 With keyboard and mouse the game aims the bow, staff or wand in hand by PlayerInputType Block, the right mouse button's
 default, and only there (the weapon step tests the input's mode before it asks that candidate); RangedCombatArm is asked in
 both modes. Kiln presses the one the game would take, and while it does takes the input out of the record's toggleConfig,
 because the game's toggle rule ends a toggled input at its next press only. Kiln reads the fields by name from the build's
 reflection; these tests check that the game reads them where the reflection says.
+
+The ammunition's selection (a staff's spell): after the input message the client's input action writer reads
+clientOnlyPlayerInput.inventoryStockSelection; an absolute place needs a known stock type and a place inside the list, a
+relative step also that the program client_cycle_inventory_stock lets it cycle.
 
     KILN_AIM_INPUT_CLIENT_EXES=<27054636 copy>:...:<27410447 copy> \\
         python3 -I tools/sigport/tests/test_client_aim_input.py
@@ -51,6 +56,15 @@ TOGGLE = bytes.fromhex("80790300741e807902007525803900740e807901007508807904000f
 # the aim camera's decision, whole: (keyboard and mouse in cl is 0, ranged in dl, RangedCombatArm in r8b, Block in r9b)
 CAMERA = bytes.fromhex("84d274114584c0750984c975084584c97403b001c332c0c3")
 
+# the input action writer: cmp byte [r14 + isAbsolute], 0; movzx r13d, <stock type>; je relative; cmp r13b, 7; jae out;
+# mov rdi, [r12]; mov rbp, [rsp + x]; movzx ebx, byte [r14 + selection]; cmp rbx, [rdi + rbp + <list's count>]; jae out
+SELECTION = re.compile(rb"\x41\x80\xbe(....)\x00\x44\x0f\xb6\xac\x24....\x74(.)\x41\x80\xfd(.)\x0f\x83(....)"
+                       rb"\x49\x8b\x3c\x24\x48\x8b\x6c\x24.\x41\x0f\xb6\x9e(....)\x48\x3b\x9c\x2f....\x0f\x83(....)", re.S)
+# its relative case: mov rax, [cycle state]; cmp byte [rax + 1], 0 (canCycle); je out; cmp byte [rax + 2], 0
+# (isCyclingDisabled); jne out; cmp r13b, 7; jae out; ...; movzx r8d, byte [r14 + selection]
+RELATIVE = re.compile(rb"\x48\x8b\x44\x24.\x80\x78(.)\x00\x74.\x80\x78(.)\x00\x75.\x41\x80\xfd(.)\x73."
+                      rb"\x49\x8b\x14\x24\x48\x8b\x4c\x24.\x45\x0f\xb6\x86(....)", re.S)
+
 
 def u32(b):
     return struct.unpack("<I", b)[0]
@@ -69,6 +83,11 @@ def value(types, enum, name):
     return next(v["value"] for v in types[enum]["values"] if v["name"] == name)
 
 
+def ammo_offset(t):
+    return field(t, RECORD, "clientOnlyPlayerInput")["offset"] + \
+        field(t, "keen::ecs::ClientOnlyPlayerInput", "inventoryStockSelection")["offset"]
+
+
 class AimDefinitions(unittest.TestCase):
     """What needs no exe: the reflection of every build and the names the core asks it for."""
 
@@ -81,6 +100,19 @@ class AimDefinitions(unittest.TestCase):
             self.assertEqual((0, 1), (value(t, "keen::InputMode", "KeyboardMouse"), value(t, "keen::InputMode", "Gamepad")), build)
             pit = "keen::ecs::PlayerInputType"
             self.assertEqual((30, 51), (value(t, pit, "Block"), value(t, pit, "RangedCombatArm")), build)
+
+    def test_the_builds_reflect_the_ammunitions_selection(self):
+        for build, sha in BUILDS.items():
+            t = reflection(sha)
+            self.assertEqual(0x5AE, ammo_offset(t), build)
+            self.assertEqual({"isAbsolute": 0, "selection": 1},
+                             {f["name"]: f["offset"] for f in t["keen::ecs::SelectionInput"]["fields"]}, build)
+            self.assertEqual({"canCycle": 1, "isCyclingDisabled": 2},
+                             {f["name"]: f["offset"] for f in t["keen::ecs::ClientCycleInventoryStock"]["fields"]
+                              if f["name"] in ("canCycle", "isCyclingDisabled")}, build)
+        src = CORE.read_text()
+        for name in ('"clientOnlyPlayerInput"', '"keen::ecs::ClientOnlyPlayerInput"', '"inventoryStockSelection"'):
+            self.assertIn(name, src)
 
     def test_the_core_reads_them_by_name(self):
         src = CORE.read_text()
@@ -137,6 +169,19 @@ class AimCode(unittest.TestCase):
         for build, (img, _t) in sorted(self.images.items()):
             self.assertEqual(1, img.count(TOGGLE), build)
             self.assertEqual(1, img.count(CAMERA), build)
+
+    def test_the_ammunitions_selection_is_read_where_it_is_reflected(self):
+        for build, (img, t) in sorted(self.images.items()):
+            at = ammo_offset(t)
+            m = self.once(SELECTION, img, build)
+            self.assertEqual((at, at + 1), (u32(m.group(1)), u32(m.group(5))), build)
+            self.assertEqual(7, m.group(3)[0], build)  # keen::ecs's stock types
+            # both refusals of an absolute place leave by the same way, and no test of canCycle is between them
+            self.assertEqual(m.start(4) + 4 + u32(m.group(4)), m.start(6) + 4 + u32(m.group(6)), build)
+            relative = RELATIVE.match(img, m.start(2) + 1 + m.group(2)[0])  # je's target
+            self.assertIsNotNone(relative, build)
+            self.assertEqual((1, 2, 7, at + 1), (relative.group(1)[0], relative.group(2)[0], relative.group(3)[0],
+                                                 u32(relative.group(4))), build)
 
 
 if __name__ == "__main__":

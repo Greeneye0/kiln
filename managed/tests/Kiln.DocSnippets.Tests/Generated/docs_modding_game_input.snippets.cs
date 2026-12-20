@@ -147,3 +147,14 @@ public async Task CastOnce(GameInputPlayer player, TimeSpan charge)
 #line default
     }
 }
+
+namespace DocSnippets.docs_modding_game_input_7
+{
+    public sealed partial class Snippet : Mod
+    {
+#line 147 "docs/kiln/modding/game-input.md"
+public async Task<bool> ThirdSpell(GameInputPlayer player) => (await player.SelectAmmo(2)).Ok;
+public async Task<bool> NextSpell(GameInputPlayer player) => (await player.StepAmmo(1)).Ok;  // while aiming only
+#line default
+    }
+}

@@ -1,1 +1,3 @@
 #nullable enable
+Kiln.GameInputPlayer.SelectAmmo(int index) -> System.Threading.Tasks.Task<Kiln.GameInputResult!>!
+Kiln.GameInputPlayer.StepAmmo(int step) -> System.Threading.Tasks.Task<Kiln.GameInputResult!>!

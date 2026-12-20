@@ -108,6 +108,13 @@
  *  - SELECT: the action bar's selection input for one sample, as the game's own fill writes it: step->slot an absolute
  *    slot (0 = the bar's first, keen::ecs::SelectionInput isAbsolute), or with KILN_GAME_STEP_RELATIVE a step (+1 the
  *    next slot, -1 the previous, as a mouse wheel notch). The game clamps or wraps it inside the bar's page.
+ *  - SELECT_AMMO (since 0.2.0-dev.33.22; an older Kiln answers INVALID_ARGUMENT): the ammunition's selection input for one
+ *    sample, as the game's own fill writes it (docs/re/game-input.md "The ammunition's selection"): the spell of a staff in
+ *    hand, the arrow of a bow, the bait of a fishing rod, the material of a building item. step->slot is the entry's place
+ *    in the list the game shows for that item (0 = the first; keen::ecs::SelectionInput isAbsolute), or with
+ *    KILN_GAME_STEP_RELATIVE a step (+1 the next, -1 the previous), which the game wraps. The game ignores a place past the
+ *    list's end, and a relative step of a spell or an arrow while the weapon is not raised; ACCEPTED says the input was
+ *    sent, not that the choice changed.
  * Down and up are what the game's own input mapper gives a real key (docs/re/game-input.md "Holds, taps and releases"):
  * while down, the action's down bits, and its Hold bits once it has been down longer than the game's hold time (0.25 s
  * for PRIMARY_ATTACK's MainhandAction_Hold, 0.6 s for INTERACT's and SPECIAL's); at the up sample, its Release bits
@@ -122,12 +129,12 @@
  * At each sample Kiln writes what the subscribers and repeats asked, then the plays (each over the families of the
  * actions it is playing), then the holds' releases (a hold wins: a play's step of an action a hold releases is refused
  * BLOCKED). Two plays of one action at one sample are two keys bound to it: down while either keeps it down (each adds
- * its own hold bits); the other's up sample then writes nothing and its step is refused CHANGED, as is a SELECT whose
- * selection a later play's SELECT replaced. The stale press guard covers plays too: when the game skips its writer for
- * a step, Kiln's down bits, stick and selection are taken back out of that message, and the play's steps that were down
- * end REFUSED SKIPPED. Nothing a play does stays behind: a closed gate, the end of the client session, a new local
- * player, unsubscribe and a revoked owner end every step (a down action goes up at once: Kiln stops writing it). A play
- * counts toward the 64 subscriptions and keeps up to KILN_GAME_PLAY_MAX_STEPS unfinished steps.
+ * its own hold bits); the other's up sample then writes nothing and its step is refused CHANGED, as is a SELECT (or
+ * SELECT_AMMO) whose selection a later play's replaced. The stale press guard covers plays too: when the game skips its
+ * writer for a step, Kiln's down bits, stick and selection are taken back out of that message, and the play's steps
+ * that were down end REFUSED SKIPPED. Nothing a play does stays behind: a closed gate, the end of the client session, a
+ * new local player, unsubscribe and a revoked owner end every step (a down action goes up at once: Kiln stops writing
+ * it). A play counts toward the 64 subscriptions and keeps up to KILN_GAME_PLAY_MAX_STEPS unfinished steps.
  * The result (KilnGameInputResult): ACCEPTED when the step's last sample was written and the game's input message for
  * that sample copied it unchanged (KILN_GAME_RESULT_UNCHECKED: that message was not seen, the next sample came first);
  * else REFUSED and why (KILN_GAME_REFUSED_*), with the gate of the sample that decided it.
@@ -200,12 +207,13 @@ enum {
     KILN_GAME_STEP_HOLD = 2,    /* down until a RELEASE of this play */
     KILN_GAME_STEP_RELEASE = 3, /* up: ends this play's HOLD of the action */
     KILN_GAME_STEP_SELECT = 4,  /* the action bar's selection input for one sample (slot) */
+    KILN_GAME_STEP_SELECT_AMMO = 5, /* since 0.2.0-dev.33.22: the ammunition's (spell, arrow, bait) for one sample (slot) */
 };
 
 /* KilnGameInputStep.flags (v3) */
 enum {
     KILN_GAME_STEP_STICK = 1u,    /* PRESS, HOLD: the movement stick (stick_x, stick_y) while the action is down */
-    KILN_GAME_STEP_RELATIVE = 2u, /* SELECT: slot is a step (+ next, - previous), not an absolute slot */
+    KILN_GAME_STEP_RELATIVE = 2u, /* SELECT, SELECT_AMMO: slot is a step (+ next, - previous), not an absolute slot */
 };
 
 /* KilnGameInputResult.status (v3) */
@@ -228,7 +236,8 @@ enum {
     KILN_GAME_REFUSED_WORLD_ENDED = 5, /* the client session ended */
     KILN_GAME_REFUSED_ENDED = 6,       /* the play ended (unsubscribe) first */
     KILN_GAME_REFUSED_UNSUPPORTED = 7, /* not on this game build: the action's names, the stick (row
-                                        * client.game_input_stick) or the action bar (row client.actionbar_hold) */
+                                        * client.game_input_stick), the action bar (row client.actionbar_hold) or the
+                                        * ammunition's selection (not in the build's reflection) */
     KILN_GAME_REFUSED_BLOCKED = 8,     /* a hold (KilnGameInputHold, Kiln.ToolInput) releases that action or holds the action bar */
     KILN_GAME_REFUSED_DOWN = 9,        /* PRESS or HOLD of an action this play holds down: RELEASE it first */
     KILN_GAME_REFUSED_NOT_DOWN = 10,   /* RELEASE of an action this play does not hold down */
@@ -282,10 +291,10 @@ typedef struct KilnGameInputHold {
 typedef struct KilnGameInputStep {
     uint32_t size;    /* sizeof(KilnGameInputStep) */
     uint32_t kind;    /* KILN_GAME_STEP_* */
-    uint32_t action;  /* KILN_GAME_ACTION_* (PRESS, HOLD, RELEASE; 0 for SELECT) */
+    uint32_t action;  /* KILN_GAME_ACTION_* (PRESS, HOLD, RELEASE; 0 for SELECT and SELECT_AMMO) */
     uint32_t samples; /* PRESS: samples the action stays down (0 = 1, at most KILN_GAME_PLAY_MAX_SAMPLES); else 0 */
     uint32_t flags;   /* KILN_GAME_STEP_* flags */
-    int32_t slot;     /* SELECT: the slot (0..127), or with RELATIVE the step (-128..127, not 0); else 0 */
+    int32_t slot;     /* SELECT, SELECT_AMMO: the slot (0..127), or with RELATIVE the step (-128..127, not 0); else 0 */
     float stick_x;    /* STICK: the movement stick, -1 (left) .. 1 (right); else 0 */
     float stick_y;    /* STICK: -1 (back) .. 1 (forward); else 0 */
 } KilnGameInputStep;  /* 32 bytes */

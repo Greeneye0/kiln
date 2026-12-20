@@ -91,6 +91,8 @@ std::atomic<uint32_t> g_gate{KILN_GAME_INPUT_GATE_UNKNOWN};
 
 // ---- plays (v3): kiln_client_game_input.h "Plays" ----
 constexpr uint32_t kSelectChannel = KILN_GAME_ACTION_COUNT;  // the action bar's selection: a channel of its own
+constexpr uint32_t kAmmoChannel = kSelectChannel + 1;         // the ammunition's selection: another
+enum class Selects : uint8_t { None, ActionBar, Ammo };       // which selection input a step writes
 struct PlayStep {
     KilnGameInputStep step{};
     void* user = nullptr;
@@ -170,9 +172,11 @@ struct Guard {
     bool stick = false, select = false, plays_down = false;
     float stick_game[2] = {}, stick_kiln[2] = {};
     uint16_t selection = 0;
+    bool ammo = false;  // the ammunition's selection Kiln wrote, as the action bar's
+    uint16_t ammo_selection = 0;
     // plays_down too: a play's action held down where the game's own sample already had its bits is still a sample the
     // play wrote, and a skipped writer step still ends it SKIPPED
-    bool any() const { return synthetic || stick || select || plays_down; }
+    bool any() const { return synthetic || stick || select || ammo || plays_down; }
 };
 Guard g_guard;
 uint32_t g_prev_session = 0;
@@ -402,7 +406,7 @@ struct Pending {
     void* user = nullptr;
     KilnGameInputResult r{};
     uint64_t mask = 0, expect = 0;  // the action's digitalInput bits, and what the step asked for in them
-    bool select = false;            // SELECT: the selection as Kiln wrote it
+    Selects select = Selects::None;  // SELECT, SELECT_AMMO: the selection as Kiln wrote it
     uint16_t selection = 0;
 };
 constexpr uint32_t kMaxPending = 64;
@@ -438,9 +442,15 @@ void remove_step(Play& p, uint32_t i) {
     p.steps[--p.count] = PlayStep{};
 }
 
+Selects selects(uint32_t kind) {
+    return kind == KILN_GAME_STEP_SELECT        ? Selects::ActionBar
+           : kind == KILN_GAME_STEP_SELECT_AMMO ? Selects::Ammo
+                                                : Selects::None;
+}
+
 // A step that kept its action down lets it go: Kiln stops writing it (the game's own sample stands).
 void let_go(Play& p, const PlayStep& st) {
-    if (st.step.kind == KILN_GAME_STEP_SELECT || st.step.action >= KILN_GAME_ACTION_COUNT) return;
+    if (selects(st.step.kind) != Selects::None || st.step.action >= KILN_GAME_ACTION_COUNT) return;
     Channel& c = p.chans[st.step.action];
     if (c.down && c.holder == st.id) {
         const bool written = c.written;
@@ -461,8 +471,8 @@ void refuse_locked(Slot& slot, uint32_t i, uint32_t reason, uint32_t gate_now, u
 // Its last sample is written: pending until the input message of that sample (or the next sample) decides it. `mask` the
 // action's bits and `want` what this step asked for in them (or the selection it asked for): the sample's own word may
 // hold another play's (observe refuses it CHANGED at once then), the message's another change.
-void accept_locked(Slot& slot, uint32_t i, uint32_t gate_now, uint64_t seq, uint64_t mask, uint64_t want, bool select,
-                   uint16_t selection) {
+void accept_locked(Slot& slot, uint32_t i, uint32_t gate_now, uint64_t seq, uint64_t mask, uint64_t want,
+                   Selects select, uint16_t selection) {
     Play& p = slot.play;
     const PlayStep st = p.steps[i];
     remove_step(p, i);
@@ -538,12 +548,15 @@ struct Frame {
     bool bar_held = false;  // a hold holds the action bar
     bool bar_ok = false;    // SELECT's field is here (Layout.actionbar)
     bool stick_ok = false;  // STICK's field is here (Layout.stick)
+    bool ammo_ok = false;   // SELECT_AMMO's field is here (Layout.ammo)
     // what the plays write
     uint64_t clear = 0, set = 0;
     bool stick = false;
     float stick_xy[2] = {};
     bool select = false;
     uint16_t selection = 0;
+    bool ammo = false;
+    uint16_t ammo_selection = 0;
     uint64_t kept = 0;   // the bits the plays' down actions ask for (an up sample of another action leaves them set)
     bool down = false;   // a play keeps an action down at this sample
     uint32_t downs = 0;  // ... and which (down wins: another play's up sample of one of them writes nothing)
@@ -603,7 +616,7 @@ uint32_t index_of(const Play& p, uint32_t id) {
     return UINT32_MAX;
 }
 
-// One play at an open sample: the first unfinished step of each action (and of the action bar) moves on, in the order
+// One play at an open sample: the first unfinished step of each action (and of each selection) moves on, in the order
 // they were queued; then the actions its HOLDs keep down. Refusals are delivered at once; accepted steps go pending.
 void run_play_locked(Slot& slot, Frame& f) {
     Play& p = slot.play;
@@ -611,7 +624,7 @@ void run_play_locked(Slot& slot, Frame& f) {
     const uint32_t gate_now = s.gate;
     const uint64_t seq = s.sequence;
     const uint32_t newest = p.next_id;  // steps queued during this sample wait for the next one
-    bool busy[KILN_GAME_ACTION_COUNT + 1] = {};
+    bool busy[kAmmoChannel + 1] = {};
     for (Channel& c : p.chans) c.written = false;
     for (uint32_t i = 0; i < p.count && !slot.dead;) {
         PlayStep& st = p.steps[i];
@@ -620,25 +633,28 @@ void run_play_locked(Slot& slot, Frame& f) {
             ++i;
             continue;
         }
-        const uint32_t ch = kind == KILN_GAME_STEP_SELECT ? kSelectChannel : st.step.action;
+        const Selects which = selects(kind);
+        const uint32_t ch = which == Selects::ActionBar ? kSelectChannel : which == Selects::Ammo ? kAmmoChannel : st.step.action;
         if (busy[ch]) {
             ++i;
             continue;
         }
-        if (kind == KILN_GAME_STEP_SELECT) {
-            if (!f.bar_ok) {
+        if (which != Selects::None) {
+            const bool bar = which == Selects::ActionBar;
+            if (bar ? !f.bar_ok : !f.ammo_ok) {
                 refuse_locked(slot, i, KILN_GAME_REFUSED_UNSUPPORTED, gate_now, seq);
                 continue;
             }
-            if (f.bar_held) {
+            if (bar && f.bar_held) {
                 refuse_locked(slot, i, KILN_GAME_REFUSED_BLOCKED, gate_now, seq);
                 continue;
             }
-            f.select = true;
-            f.selection = selection_of(st.step);
+            const uint16_t selection = selection_of(st.step);
+            (bar ? f.select : f.ammo) = true;
+            (bar ? f.selection : f.ammo_selection) = selection;
             mark(st, s);
             busy[ch] = true;
-            accept_locked(slot, i, gate_now, seq, 0, 0, true, f.selection);
+            accept_locked(slot, i, gate_now, seq, 0, 0, which, selection);
             continue;
         }
         const uint32_t a = st.step.action;
@@ -668,10 +684,10 @@ void run_play_locked(Slot& slot, Frame& f) {
             c.written = true;
             if (const uint32_t j = index_of(p, holder); j != UINT32_MAX) {  // the HOLD it ends: queued before it
                 mark(p.steps[j], s);
-                accept_locked(slot, j, gate_now, seq, f.l->family[a], up, false, 0);
+                accept_locked(slot, j, gate_now, seq, f.l->family[a], up, Selects::None, 0);
                 if (j < i) --i;
             }
-            accept_locked(slot, i, gate_now, seq, f.l->family[a], up, false, 0);
+            accept_locked(slot, i, gate_now, seq, f.l->family[a], up, Selects::None, 0);
             continue;
         }
         // PRESS or HOLD
@@ -704,7 +720,7 @@ void run_play_locked(Slot& slot, Frame& f) {
         mark(st, s);
         c = Channel{};
         c.written = true;
-        accept_locked(slot, i, gate_now, seq, f.l->family[a], up, false, 0);
+        accept_locked(slot, i, gate_now, seq, f.l->family[a], up, Selects::None, 0);
     }
     // the actions the play's HOLDs keep down
     for (uint32_t a = 0; a < KILN_GAME_ACTION_COUNT && !slot.dead; ++a) {
@@ -771,6 +787,7 @@ bool make_layout(const Bits& b, Layout* out) {
     l.input_mode = b.keyboard_mouse == kNoBit ? 0 : b.input_mode;
     l.toggles = b.toggles;
     l.keyboard_mouse = b.keyboard_mouse;
+    l.ammo = b.ammo;
     *out = l;
     return true;
 }
@@ -820,6 +837,14 @@ bool resolve_bits(const KilnTypesApi* types, Bits* out, std::string* missing) {
     };
     b.input_mode = offset("inputMode", 1);
     b.toggles = offset("toggleConfig", 8);
+    {  // SELECT_AMMO's field, inside the record's client-only part
+        uint64_t part = 0, at = 0;
+        uint32_t part_size = 0, size = 0;
+        if (game_enum::field(types, "keen::ecs::ClientPlayerInput", "clientOnlyPlayerInput", &part, &part_size) &&
+            game_enum::field(types, "keen::ecs::ClientOnlyPlayerInput", "inventoryStockSelection", &at, &size) && size == 2 &&
+            at + size <= part_size && part + part_size <= record)
+            b.ammo = static_cast<uint32_t>(part + at);
+    }
     const int64_t keyboard = game_enum::value(types, "keen::InputMode", "KeyboardMouse");
     if (keyboard >= 0 && keyboard < kNoBit) b.keyboard_mouse = static_cast<uint8_t>(keyboard);
     bool all = true;
@@ -1096,6 +1121,7 @@ void observe(const Observation& o, const Game& g) {
     f.bar_held = (holds & KILN_GAME_HOLD_ACTIONBAR) != 0;
     f.bar_ok = l.actionbar != 0;
     f.stick_ok = l.stick != 0;
+    f.ammo_ok = l.ammo != 0;
     const uint32_t pending_from = g_pending_n;
     for (uint32_t i = 0; i < n; ++i) {
         Slot& sl = g_slots[i];
@@ -1115,7 +1141,9 @@ void observe(const Observation& o, const Game& g) {
         for (uint32_t i = pending_from; i < made; ++i) {
             Pending e = g_pending[i];
             g_pending[i] = Pending{};
-            if (e.select ? f.selection == e.selection : (written & e.mask) == e.expect) {
+            if (e.select == Selects::ActionBar ? f.selection == e.selection
+                : e.select == Selects::Ammo    ? f.ammo_selection == e.selection
+                                               : (written & e.mask) == e.expect) {
                 g_pending[kept++] = e;
                 continue;
             }
@@ -1148,6 +1176,14 @@ void observe(const Observation& o, const Game& g) {
             guard.selection = f.selection;
         }
     }
+    if (f.ammo) {
+        if (!g.write(o.record + l.ammo, &f.ammo_selection, sizeof f.ammo_selection)) {
+            fault = true;
+        } else {
+            guard.ammo = true;
+            guard.ammo_selection = f.ammo_selection;
+        }
+    }
     if (written != digital) {
         if (!g.write(o.record + l.digital, &written, sizeof written)) {
             fault = true;
@@ -1160,7 +1196,7 @@ void observe(const Observation& o, const Game& g) {
     for (uint32_t a = 0; a < KILN_GAME_ACTION_COUNT; ++a)
         if (s.press & (1u << a)) asked |= l.down[a];
     settle_aim(base, o.record, asked & written, written, g);
-    if (f.clear || f.stick || f.select) g_plays.fetch_add(1, std::memory_order_relaxed);
+    if (f.clear || f.stick || f.select || f.ammo) g_plays.fetch_add(1, std::memory_order_relaxed);
     if (fault) {
         g_faults.fetch_add(1, std::memory_order_relaxed);
         // this sample's accepted steps were not written as said, and its down actions not at all
@@ -1200,13 +1236,17 @@ void check_pending(uintptr_t record, KilnEntity entity, uint32_t step, uint32_t 
     const bool word_ok = g.read(&word, record + g_layout.digital, sizeof word);
     uint16_t selection = 0;
     const bool selection_ok = g_layout.actionbar && g.read(&selection, record + g_layout.actionbar, sizeof selection);
+    uint16_t ammo = 0;
+    const bool ammo_ok = g_layout.ammo && g.read(&ammo, record + g_layout.ammo, sizeof ammo);
     if (!word_ok) g_faults.fetch_add(1, std::memory_order_relaxed);
     const uint32_t total = g_pending_n;
     for (uint32_t i = 0; i < total; ++i) {
         Pending e = g_pending[i];
         g_pending[i] = Pending{};
-        const bool read = e.select ? selection_ok : word_ok;
-        const bool same_word = e.select ? selection == e.selection : (word & e.mask) == e.expect;
+        const bool read = e.select == Selects::ActionBar ? selection_ok : e.select == Selects::Ammo ? ammo_ok : word_ok;
+        const bool same_word = e.select == Selects::ActionBar ? selection == e.selection
+                               : e.select == Selects::Ammo    ? ammo == e.selection
+                                                              : (word & e.mask) == e.expect;
         if (!read || !same_word) {
             e.r.status = KILN_GAME_RESULT_REFUSED;
             e.r.reason = read ? KILN_GAME_REFUSED_CHANGED : KILN_GAME_REFUSED_FAULT;
@@ -1247,13 +1287,15 @@ void message(uintptr_t record, KilnEntity entity, uint32_t step, uint32_t live_s
             !g.write(record + g_layout.stick, k.stick_game, sizeof k.stick_game))
             g_faults.fetch_add(1, std::memory_order_relaxed);
     }
-    if (k.select && g_layout.actionbar) {  // the game's own "no selection", when the record still holds Kiln's
+    // the game's own "no selection", when the record still holds Kiln's
+    auto unselect = [&](uint32_t at, uint16_t wrote) {
         uint16_t now = 0;
         const uint16_t none = 0;
-        if (g.read(&now, record + g_layout.actionbar, sizeof now) && now == k.selection &&
-            !g.write(record + g_layout.actionbar, &none, sizeof none))
+        if (g.read(&now, record + at, sizeof now) && now == wrote && !g.write(record + at, &none, sizeof none))
             g_faults.fetch_add(1, std::memory_order_relaxed);
-    }
+    };
+    if (k.select && g_layout.actionbar) unselect(g_layout.actionbar, k.selection);
+    if (k.ammo && g_layout.ammo) unselect(g_layout.ammo, k.ammo_selection);
 }
 
 void session_ended(uint32_t session) {
@@ -1366,6 +1408,7 @@ bool step_valid(const KilnGameInputStep& st) {
             if (st.kind == KILN_GAME_STEP_PRESS) return st.samples <= KILN_GAME_PLAY_MAX_SAMPLES;
             return !st.samples && (st.kind == KILN_GAME_STEP_HOLD || !stick);
         case KILN_GAME_STEP_SELECT:
+        case KILN_GAME_STEP_SELECT_AMMO:
             if (st.action || st.samples || stick) return false;
             return (st.flags & KILN_GAME_STEP_RELATIVE) ? st.slot >= -128 && st.slot <= 127 && st.slot != 0
                                                         : st.slot >= 0 && st.slot <= 127;
@@ -1414,7 +1457,10 @@ KilnResult play_step(const Env& env, KilnHandle handle, const KilnGameInputStep*
     r.gate = gate();
     // refused at once: not on this build, or no player to play for (done is not called for these)
     uint32_t reason = KILN_GAME_REFUSED_NONE;
-    if (st.kind == KILN_GAME_STEP_SELECT ? !actionbar_usable(nullptr) : !g_layout.down[st.action])
+    const Selects which = selects(st.kind);
+    if (which == Selects::ActionBar ? !actionbar_usable(nullptr)
+        : which == Selects::Ammo    ? !g_layout.ammo
+                                    : !g_layout.down[st.action])
         reason = KILN_GAME_REFUSED_UNSUPPORTED;
     else if ((st.flags & KILN_GAME_STEP_STICK) && !stick_usable(nullptr))
         reason = KILN_GAME_REFUSED_UNSUPPORTED;

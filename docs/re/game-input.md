@@ -168,6 +168,32 @@ The same on all six:
   (docs/re/input-ownership.md): a notch a `KeyInput` listener keeps never cycles the hotbar. The hold covers the slot keys,
   a pad, and a mixed raw record kiln.ui could not edit.
 
+## The ammunition's selection (since 0.2.0-dev.33.22)
+How the game chooses the spell of a staff (its spell wheel and number keys), for a play's `KILN_GAME_STEP_SELECT_AMMO`
+(`GameInputPlayer.SelectAmmo`, `StepAmmo`). RVAs are client 27410447's; static only. Checked on 27054636, 27063612,
+27093864, 27234833 and 27410447 by `tools/sigport/tests/test_client_aim_input.py`.
+
+- **One input for all ammunition.** The game calls it the inventory stock: `ClientPlayerInput.clientOnlyPlayerInput`
+  `.inventoryStockSelection` (`keen::ecs::SelectionInput`, 0x5ae on those five builds: `isAbsolute`, then the signed
+  `selection` at 0x5af) **[refl]**. Its stock types are Arrow 0, Spell 1, TerrainMaterial 2, two blueprint materials 3 and 4,
+  OvergrowthMaterial 5 and FishingBait 6.
+- **What it applies to.** The program `client_cycle_inventory_stock` (`0x2b7370`) sets the type from the item in hand (a staff
+  is Spell, a bow Arrow, a fishing rod FishingBait, building items their materials) and whether it may cycle: for Arrow and
+  Spell only while `NetworkRangedWeapon.currentState` is not `Holster`. **[dis]**
+- **The sample.** The client-only fill (`0x249570`) zeroes the field; only while it may cycle does it add
+  `AmmunitionSelectPrevious` / `AmmunitionSelectNext` as a relative step and `AmmunitionSelect0`..`7` as an absolute place.
+  So the player's number keys choose a spell only while aiming. All before kiln.client's observation point. **[dis]**
+- **The update.** The input action writer (`0x3b4200`) reads the field after the input message, at `0x3b45cf..0x3b46a6`:
+  - an absolute place needs only a known type and a place inside the list, not that it may cycle;
+  - a relative step also needs that it may cycle, and wraps in the list (`0x411760`).
+
+  It takes the entry's item and `0x411590` writes it: `data.inventoryStockCycleAction` {version, `selectedItemId`} for Arrow,
+  Spell and FishingBait, `buildingStockCycleAction` for the materials, and the client's own prediction. **[dis]**
+- **So** the server gets an item id, not the place. The place is the entry's in the list as the game shows it, in the order
+  the player sorts it by; it is not a fixed number of a spell. A place written at the observation point is what a number
+  key gives while aiming.
+- **Not traced:** the server program that applies `inventoryStockCycleAction`, and what it refuses.
+
 ## Holds, taps and releases: the engine's input mapper (since 0.2.0-dev.33.18)
 What a real key gives the digital word over time, for kiln.client.game_input's plays (`KILN_GAME_STEP_PRESS`, `_HOLD`,
 `_RELEASE`; `GameInputPlayer`). Client 27410447, static only.
@@ -226,7 +252,7 @@ For a play's direction (`KILN_GAME_STEP_STICK`; `GameInputPlayer.Press(action, d
 For `SecondaryAttack` (kiln#359). RVAs are client 27410447's. The weapon step, both candidates, the camera's decision, the
 toggle and fire rules, the state machine and the message's packer are the same, instruction for instruction, on 27054636,
 27063612, 27093864 and 27234833; the preset, the toggle fill and the turn at `0x480080` were compared only at their start.
-The fields have the same offsets on all five. Static only.
+The fields have the same offsets on all five (`tools/sigport/tests/test_client_aim_input.py`). Static only.
 
 - **What the right mouse button writes.** The default keyboard and mouse preset (`0xeb5f20`) binds it to `Block` (30) and
   `CancelAction` (13). `RangedCombatArm` (51 there) is Q, and a controller's trigger. So a real right click never sets the
@@ -300,4 +326,6 @@ frame pacing there; a background frame cap would mean fewer samples), and nothin
   game steps in the background).
 - The aim (since 0.2.0-dev.33.22), static only: that `Block` written by Kiln aims a staff, a bow and a wand with the
   crosshair and the camera as the right mouse button does, and that a cast follows a held `PrimaryAttack`.
+- The ammunition's selection (since 0.2.0-dev.33.22), static only: that a place Kiln writes changes the spell shown and the
+  one the server casts, and that an absolute place works with the staff lowered, as the update's code says.
 - Nothing here ran in a game.
