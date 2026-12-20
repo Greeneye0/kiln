@@ -234,7 +234,8 @@ struct Book {
     std::vector<Early> early;
     std::set<uint32_t> others;    // nodes: bought ones no list changed, at the last read (all gone: the character was reset)
     uint64_t place = 0;           // nodes: the character's session at the last read (a respec answered after it left finds it)
-    uint64_t moved = 0;           // node changes the game made for lists: what it refused before may go now
+    uint64_t moved = 0;           // node changes the game made, for lists or not: what it refused before may go now
+    uint64_t shape = 0;           // nodes: the levels at the last read (a hash), to see the character's own changes move them
     bool look = false;            // read the nodes again: something changed them
     bool blind = false;           // knowledge: the game's own grants were not told while a list held some (Backend::knowledge_tell)
 };
@@ -492,6 +493,11 @@ bool look(Book& b, KilnEntity e, View* v) {
     if (!S->be.nodes || S->be.nodes(S->be.user, e, &list) != KILN_OK) return false;
     b.look = false, b.place = place_of(e);
     for (const auto& n : list) v->nodes[n.id] = n;
+    // the player bought or reset nodes, or a mod's own call changed them: a put-back the game refused (a node whose parent was
+    // gone) may go now, as after a list's change
+    uint64_t shape = 14695981039346656037ull;
+    for (const auto& [id, n] : v->nodes) shape = (shape ^ (uint64_t{id} << 32 | n.level)) * 1099511628211ull;
+    if (shape != b.shape) b.shape = shape, ++b.moved;
     // Every bought node that no list changed is gone: the character was reset (the game's or a mod's), and a node a list had
     // changed before is nobody's any more. A list that took every node leaves no such trace: its own are held here
     bool had = false, has = false;

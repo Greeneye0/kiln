@@ -378,6 +378,27 @@ void test_taken_from_its_chain() {
     }
 }
 
+// A node the game would not put back (the one it hangs on was gone) goes back when the player buys that one again: the player's
+// own change moves the nodes as a list's does (random seeds 11044 and 12422 of review 2)
+void test_bought_again_under_it() {
+    Lists f;
+    f.game.parent = {{12, 11}, {13, 12}};
+    f.game.players[1].nodes = {11, 12, 13};
+    const KilnOwner b = f.mod("b"), c = f.mod("c");
+    f.take(c, "nodes", 13);
+    f.tick();
+    f.take(b, "nodes", 12);
+    f.tick();
+    f.remove(c);
+    f.ticks(4);
+    check(f.json_of(ref("nodes")) == "[11]" && has(f.row("c", "nodes"), "not linked"),
+          "c removed while b holds 12 taken: 13 cannot come back yet, and c's row says why: " + f.json_of(ref("nodes")) + ", " + f.row("c", "nodes"));
+    f.game.players[1].nodes.insert(12);  // the player buys 12 again in the menu
+    gp::nodes_changed(1);
+    f.ticks(4);
+    check(f.json_of(ref("nodes")) == "[11,12,13]", "the player buys 12 again: the 13 c took goes back now: " + f.json_of(ref("nodes")));
+}
+
 // The Gate's row says what became of a removed mod's list: pending until the game did it, why when it did not
 void test_row() {
     Lists f;
@@ -983,6 +1004,7 @@ int main(int argc, char** argv) {
     test_chains();
     test_said_while_on_its_way();
     test_taken_from_its_chain();
+    test_bought_again_under_it();
     test_row();
     test_unseen_grants();
     test_every_ticket();
