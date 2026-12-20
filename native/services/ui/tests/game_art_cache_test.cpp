@@ -145,7 +145,11 @@ KilnAssetsApi g_assets{};
 KilnApi g_kapi{};
 std::atomic<size_t> g_field_calls{0}, g_tex_calls{0};
 std::atomic<bool> g_list_missing{false}, g_bundle_late{false}, g_bad_mip{false}, g_bad_read{false};
+std::atomic<bool> g_bundle_oom{false};
+std::atomic<size_t> g_lists{0};
 KilnResult KILN_CALL list_bundle(uint32_t type, KilnAssetKey* out, size_t cap, size_t* n) {
+    ++g_lists;
+    if (g_bundle_oom.exchange(false)) throw std::bad_alloc();
     if (g_list_missing.exchange(false)) return KILN_ERR_UNAVAILABLE;
     return a_list(type, out, cap, n);
 }
@@ -339,6 +343,46 @@ void temporary_bundle_failure() {
     check(settle("kiln.a").state == KILN_UI_ART_READY, "a temporary failure of the bundle's second read recovers");
 }
 
+// A slow startup can outlast all four quick probes. The field is still unknown, not a permanent miss.
+void delayed_bundle() {
+    for (int attempt = 0; attempt < 4; ++attempt) {
+        const bool oom = attempt == 3;
+        g_bundle_oom = oom;
+        g_list_missing = !oom && attempt % 2 == 0;
+        g_bundle_late = !oom && attempt % 2 == 1;
+        const std::string previous = status().note;  // different fault each time
+        ask("kiln.a");
+        check(wait_for([&] { return status().note != previous; }), "startup probe finished");
+        if (!oom) g_clock += 5000;
+    }
+    check(ask("kiln.a").state == KILN_UI_ART_FAILED, "a startup timeout does not mark a valid field missing");
+    size_t probes = 4;
+    for (const uint64_t delay : {10000, 20000, 40000, 80000, 160000, 300000}) {
+        g_clock += delay - 1;
+        check(ask("kiln.fresh").state == KILN_UI_ART_FAILED && g_lists == probes, "all paths wait for the shared deadline");
+        g_list_missing = true;
+        ++g_clock;
+        ask("kiln.fresh");
+        ++probes;
+        if (!wait_for([&] { return g_lists == probes && status().data_state == 3; })) {
+            check(false, "temporary bundle failures continue to retry with bounded backoff");
+            return;
+        }
+    }
+    g_clock += 300000;
+    ask("kiln.fresh");
+    check(wait_for([] { return status().data_state == 2; }), "a later demand can recover the bundle after four failures");
+    check(settle("kiln.a").image && settle("kiln.fresh").image, "both earlier and later paths recover");
+    check(g_lists == probes + 1 && !status().note[0], "recovery uses one shared probe and clears the note");
+}
+
+void malformed_bundle() {
+    G().bundle.pop_back();  // shorter than the reflected object
+    check(settle("kiln.a").state == KILN_UI_ART_MISSING && status().data_state == 3, "truncated configuration is final");
+    g_clock += kLater;
+    check(ask("kiln.fresh").state == KILN_UI_ART_MISSING && g_lists == 1, "no retry of malformed data");
+}
+
 // A new missing field behind the current requests is a barrier on the reader's FIFO queue.
 void drain() {
     static int n = 0;
@@ -408,6 +452,79 @@ void pending_churn() {
         fake::live.rbegin()->second.state = kui::img::kReady;
     }
     check(ask("kiln.a").image || ask("kiln.fresh").image, "one of the competing widgets can claim a drawable picture");
+}
+
+// Other owners can fill the overlay before game art reaches its own share. A preload must not
+// reserve the last usable slot forever. Race its first claim against the worker's release.
+void shared_pressure() {
+    const auto held = settle("kiln.fresh");
+    ask("kiln.a");
+    ask("kiln.alias");
+    drain();
+    g_clock += 5000;  // the preload has been idle for a full retry interval
+    KilnHandle unused;
+    {
+        std::lock_guard lk(fake::mu);
+        unused = fake::live.rbegin()->first;
+        fake::budget = 2;
+        fake::defer_destroy = true;
+    }
+    fake::pause_state = true;
+    KilnUiArt late{};
+    late.size = sizeof late;
+    std::thread reader([&] { kui::art_lookup("kiln.alias", 10, &late); });
+    check(wait_for([] { return fake::reading_state.load(); }), "paused a claim on the preload");
+    check(settle("kiln.after_share").state == KILN_UI_ART_FAILED, "a full overlay delays admission");
+    drain();
+    fake::pause_state = false;
+    fake::pause_state.notify_all();
+    reader.join();
+    check(fake::was_freed(unused) && !late.image, "shared pressure reclaims an unclaimed preload before a late claim");
+    check(!ask("kiln.a").image && !ask("kiln.alias").image, "both displaced aliases back off");
+    const auto calls = g_tex_calls.load();
+    g_clock += 4999;
+    ask("kiln.after_share");
+    drain();
+    check(g_tex_calls == calls, "no new decode while the overlay is full");
+    {
+        std::lock_guard lk(fake::mu);
+        check(fake::dying == 1 && fake::live.size() == 1, "one deferred release, no budget overshoot");
+        fake::dying = 0;
+    }
+    ++g_clock;
+    ask("kiln.after_share");
+    drain();
+    const auto replacement = ask("kiln.after_share");
+    check(replacement.image && replacement.image != unused, "the new picture fits once the renderer drains the release");
+    check(held.image && ask("kiln.fresh").image == held.image && !fake::was_freed(held.image), "the published picture stayed live");
+}
+
+// Two requests arrive between frames, and a freed image still counts until the next frame.
+// Releasing the new upload immediately would put both paths back on the same retry schedule forever.
+void last_slot(bool at_share) {
+    const size_t capacity = at_share ? kShare : 1;
+    for (size_t i = 0; i + 1 < capacity; ++i)
+        check(settle("share." + std::to_string(i)).image != 0, "retained the other slots");
+    {
+        std::lock_guard lk(fake::mu);
+        fake::budget = capacity;
+        fake::defer_destroy = true;
+        fake::upload_state = kui::img::kWaiting;
+    }
+    for (int attempt = 0; attempt < 3; ++attempt) {
+        ask("kiln.a");
+        ask("kiln.fresh");
+        drain();
+        {
+            std::lock_guard lk(fake::mu);
+            fake::dying = 0;
+            for (auto& [h, img] : fake::live) img.state = kui::img::kReady;
+        }
+        g_clock += 16;
+        if (ask("kiln.a").image || ask("kiln.fresh").image) return;
+        g_clock += 5000 << attempt;
+    }
+    check(false, "one widget can draw when the shared overlay has a single slot left");
 }
 
 void upload_race_and_backoff() {
@@ -657,6 +774,7 @@ void the_share() {
             break;
         }
     check(fake::live_count() == kShare, "the share is full");
+    g_clock += 5000;  // make the unclaimed upload eligible for replacement
     float b[4];
     check(kui::art_border(unhanded, b) && b[0] == 0.125f, "the pending picture had a border");
     check(settle("kiln.invalid").state == KILN_UI_ART_FAILED, "unsupported art at capacity fails");
@@ -791,6 +909,10 @@ int main(int argc, char** argv) {
         std::printf("game_art_cache_test: %s\n", argv[1]);
         if (mode == "cancel" || mode == "retire") cancellation(mode == "retire");
         else if (mode == "bundle") temporary_bundle_failure();
+        else if (mode == "delayed") delayed_bundle();
+        else if (mode == "truncated") malformed_bundle();
+        else if (mode == "pressure") shared_pressure();
+        else if (mode == "last" || mode == "both") last_slot(mode == "both");
         else if (mode == "publish") retirement_during_lookup();
         else if (mode == "churn") pending_churn();
         else if (mode == "oom") logging_oom();
