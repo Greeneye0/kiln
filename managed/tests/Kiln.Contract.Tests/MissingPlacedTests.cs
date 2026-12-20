@@ -253,8 +253,16 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
 
     private static string[] Missing(JsonObject copy) => [.. copy["missing"]!.AsArray().Select(n => (string)n!)];
 
-    private string[] Lines(string level) =>
-        [.. Backend.Lines.Where(l => l.StartsWith(level, StringComparison.Ordinal) && l.Contains("missing gamedata: ", StringComparison.Ordinal))];
+    private string[] Lines(string level)
+    {
+        lock (Backend.Lines)  // written under this lock, from pool threads too: read under it
+            return [.. Backend.Lines.Where(l => l.StartsWith(level, StringComparison.Ordinal) && l.Contains("missing gamedata: ", StringComparison.Ordinal))];
+    }
+
+    private string[] AllLines()
+    {
+        lock (Backend.Lines) return [.. Backend.Lines];
+    }
 
     /// <summary>A world that a mod's chest was placed in, saved once with it.</summary>
     private static void WorldWithTheChest(Guid world, uint revision = 4)
@@ -857,7 +865,7 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
         if (hosted) StartClient();
         if (hosted) Host(WorldA, 5);
         else StartServer(WorldA, 5);
-        var line = Assert.Single(Backend.Lines, l => l.Contains("missing content: 1 item(s)", StringComparison.Ordinal));
+        var line = Assert.Single(AllLines(), l => l.Contains("missing content: 1 item(s)", StringComparison.Ordinal));
         Assert.Contains(hosted ? "chests may be gone from it" : "stacks of them in bags and chests stay", line, StringComparison.Ordinal);
         Assert.DoesNotContain("are gone", line, StringComparison.Ordinal);  // read from the game's code, not seen in a hosted game
         Assert.Equal(places, line.Contains("What was placed in the world from Big Chest has no stand-in and does not stay", StringComparison.Ordinal));
@@ -999,7 +1007,7 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
         NoCopy();
         Assert.Contains(Lines("Info"), l => l.Contains("saved without this Kiln", StringComparison.Ordinal) &&
                                             l.Contains("makes no copy", StringComparison.Ordinal));
-        Assert.DoesNotContain(Backend.Lines, l => l.Contains("NOT copied", StringComparison.Ordinal));  // said only of a copy that failed, as an error
+        Assert.DoesNotContain(AllLines(), l => l.Contains("NOT copied", StringComparison.Ordinal));  // said only of a copy that failed, as an error
     }
 
     [Fact]
@@ -1078,7 +1086,7 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
     {
         var q = (JsonObject)JsonNode.Parse(request.ToString())!;
         _disk?.Wait(TimeSpan.FromSeconds(30));
-        Copies.Add(q);
+        lock (Copies) Copies.Add(q);  // a pool thread
         return _copyRc != ContentNative.Ok ? _copyRc : Text(_answer, buf, cap, len);
     }
 
