@@ -29,8 +29,8 @@ public enum GameAction
     /// there (<see cref="GameInputSample.IsHeld"/> also reads the game's other aim key, <c>RangedCombatArm</c>, and
     /// <see cref="Block"/> reads as held too while <c>Block</c> is down). With a controller, or with anything else in hand, it
     /// is <c>RangedCombatArm</c>. While Kiln presses it, and as it lets go, the input is as held even when the player set it
-    /// to toggle, so a release always ends the aim. Before Kiln 0.2.0-dev.33.22 it was <c>RangedCombatArm</c>
-    /// everywhere.</remarks>
+    /// to toggle (a press of <see cref="Block"/> too), so a release always ends the aim. Before Kiln 0.2.0-dev.33.22 it was
+    /// <c>RangedCombatArm</c> everywhere, which with a wand in hand draws the ranged slot's bow or staff.</remarks>
     SecondaryAttack,
     /// <summary>Block (the game's <c>Block</c>).</summary>
     Block,
@@ -156,7 +156,9 @@ public unsafe ref struct GameInputSample
     /// its fishing rods, instruments and camera in that slot too, so they read Tool as well); a BuildTool item that digs
     /// (the game's HasPIDE and IsTerraformer flags: pickaxes) is Tool too, since Kiln 0.2.0-dev.31.34; a RangeWeapon is Bow
     /// when the game's ranged weapon state holds it as a bow (or, before the game has it there, when its name says Bow).
-    /// The Construction Hammer, blueprints, water containers, staffs, wands, spells and everything else are null.</remarks>
+    /// The Construction Hammer, blueprints, water containers, staffs, wands, spells and everything else are null. On a
+    /// server this game joined, the catalog is empty and it was always null before Kiln 0.2.0-dev.33.22; since then the
+    /// game's own item registry answers there.</remarks>
     public ActionKind? HeldKind =>
         _sample != null && _sample->HeldKind is >= (int)ActionKind.Melee and <= (int)ActionKind.Tool ? (ActionKind)_sample->HeldKind : null;
 
@@ -1119,6 +1121,8 @@ public sealed unsafe class GameInputPlayer : IDisposable
         {
             GameInputNative.Ok => Task.FromResult(new GameInputResult(now)),
             GameInputNative.NotFound => Task.FromResult(GameInputResult.Ending),  // ended: disposed, or the mod unloads
+            // its arguments were checked before it was queued: a kiln-core older than the step does not know its kind
+            GameInputNative.InvalidArgument when step.Kind == GameInputNative.StepSelectAmmo => Task.FromResult(GameInputResult.Unknown),
             GameInputNative.BufferTooSmall => throw new InvalidOperationException(
                 $"GameInputPlayer: {GameInputNative.MaxSteps} unfinished steps already"),
             GameInputNative.Unavailable => throw new InvalidOperationException(
@@ -1133,6 +1137,7 @@ public sealed unsafe class GameInputPlayer : IDisposable
 public sealed record GameInputResult : IKilnResult
 {
     internal static readonly GameInputResult Ending = new(GameInputRefusal.Ended, GameInputGate.Open);
+    internal static readonly GameInputResult Unknown = new(GameInputRefusal.Unsupported, GameInputGate.Open);
 
     internal GameInputResult(in GameInputNative.Result r)
     {
@@ -1199,7 +1204,7 @@ public sealed record GameInputResult : IKilnResult
 internal static unsafe class GameInputNative
 {
     public const string Service = "kiln.client.game_input";
-    public const int Ok = 0, Unavailable = 3, BufferTooSmall = 5, Revoked = 6, NotFound = 2;
+    public const int Ok = 0, InvalidArgument = 1, Unavailable = 3, BufferTooSmall = 5, Revoked = 6, NotFound = 2;
     public const uint ReasonNone = 0, ReasonNoSample = 1, ReasonStale = 2;
     public const uint FlagBowDrawn = 1;
     public const uint HoldActionbar = 1;  // KILN_GAME_HOLD_ACTIONBAR

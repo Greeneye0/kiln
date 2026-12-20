@@ -627,6 +627,10 @@ public sealed unsafe class GameInputTests : IDisposable
         Assert.Contains("16 unfinished steps", Assert.Throws<InvalidOperationException>(() => { _ = player.Press(GameAction.Jump); }).Message);
         FakeGameInputTable.StepRc = 2;  // NOT_FOUND: the play ended (the owner revoked)
         Assert.Equal(GameInputRefusal.Ended, Done(player.Press(GameAction.Jump)).Refusal);
+        FakeGameInputTable.StepRc = 1;  // INVALID_ARGUMENT: a kiln-core older than the step does not know its kind
+        Assert.Equal(GameInputRefusal.Unsupported, player.SelectAmmo(1).Result.Refusal);
+        Assert.Equal(GameInputRefusal.Unsupported, player.StepAmmo(1).Result.Refusal);
+        Assert.Throws<InvalidOperationException>(() => { _ = player.SelectSlot(1); });
         FakeGameInputTable.StepRc = 3;  // UNAVAILABLE
         Assert.Throws<InvalidOperationException>(() => { _ = player.Press(GameAction.Jump); });
         FakeGameInputTable.StepRc = 0;

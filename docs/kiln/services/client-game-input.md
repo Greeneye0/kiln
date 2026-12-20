@@ -60,7 +60,7 @@ var autoRelease = GameInput.OnSample((ref GameInputSample s) =>
 | `GameInput.OnSample(handler)` | calls `handler(ref sample)` at each sample while the gates are open, on the game's main thread, until the returned handle is disposed or the mod unloads; five throws in a row remove it |
 | `GameInput.Repeat(action, interval, whileHeld = null)` | presses `action` for one sample, releases it until `interval` (at least 50 ms) after that press, presses again, while `whileHeld` is true (default: the action itself is held) and the gates are open; ends when disposed, when the world ends (it belongs to the world of its first sample) or when the mod unloads |
 | `GameInputSample.Player` | the local player |
-| `GameInputSample.HeldKind` | `ActionKind?` of the held item: Melee, Bow, Tool (axes and pickaxes; also the fishing rods, instruments and camera, which share the axes' equipment slot), or null (`ActionKind` is in Kiln.Api: no Kiln.Combat reference needed) |
+| `GameInputSample.HeldKind` | `ActionKind?` of the held item: Melee, Bow, Tool (axes and pickaxes; also the fishing rods, instruments and camera, which share the axes' equipment slot), or null (`ActionKind` is in Kiln.Api: no Kiln.Combat reference needed). On a server you joined it was always null (and `BowFullyDrawn` false) before 0.2.0-dev.33.22 |
 | `GameInputSample.HeldItem` | `ItemId?` of the held item at this sample, of any kind (not only what `HeldKind` names); null when nothing is held. `Items.Get(id)` gives its name. Since 0.2.0-dev.32.17 |
 | `GameInputSample.BowFullyDrawn` | a bow draw has reached its effective charge duration (`ActionSpeed` included) |
 | `GameInputSample.IsHeld(action)` | the action as the game sampled it, before any handler |
@@ -96,14 +96,21 @@ clear the family.
 **The aim (since 0.2.0-dev.33.22, kiln#359).** The game has two aim inputs, and the right mouse button is not
 `RangedCombatArm`: with keyboard and mouse it writes `Block`, and the game aims the bow, staff or wand in hand by that bit
 ([the game side](../../re/game-input.md#aiming-since-020-dev3322)). Kiln decides at each sample which one `SecondaryAttack`
-is, so a hold goes on when the item in hand or the device changes. What follows:
+is, so a hold goes on when the item in hand or the device changes. A melee weapon, a shield, a tool or an empty hand never
+gets `Block` from it. This is read from the game's code and not yet seen in a running game; for a staff or a bow that code
+takes `RangedCombatArm` too, so why it did not aim the staff in kiln#359 is not known. What follows:
 
-- `IsHeld(SecondaryAttack)` is now true while the player aims with the right mouse button; `IsHeld(Block)` is too, as
-  before (it is the same input). `Release(SecondaryAttack)` and `ToolInput`'s `HoldActions` keep both aim inputs from the
-  game while such an item is in hand, and leave `Block` alone with any other.
-- The player can set the aim to toggle. While Kiln presses `SecondaryAttack` or `Block`, and for the 8 samples after, that
-  input is as held instead, so letting go always ends the aim. The player's own setting is back after that, and a button
-  the player holds down themselves meanwhile stays theirs until it goes up.
+- `IsHeld(SecondaryAttack)` is now true while the player aims with the right mouse button (and a `Repeat` of it runs);
+  `IsHeld(Block)` is too, as before (it is the same input). `Release(SecondaryAttack)` and `ToolInput`'s `HoldActions` keep
+  both aim inputs from the game while such an item is in hand, and leave `Block` alone with any other.
+- With a wand in hand it aims the wand. `RangedCombatArm` draws the bow or staff of the ranged slot there, as it still does
+  with a melee weapon or a tool in hand.
+- The player can set the aim to toggle, and block. While Kiln presses `SecondaryAttack` or `Block`, and for the 8 samples
+  after, that input is as held instead, so letting go always ends it, also when the player had toggled it on before. The
+  player's own setting is back after that, and a button the player holds down themselves meanwhile stays theirs until it
+  goes up.
+- `Block` and this aim are one input: while a `GameInputPlayer` holds one of them, letting go of the other changes nothing
+  and answers `Changed`.
 - A staff casts only when `PrimaryAttack` is still down at the end of its charge. Hold the aim, then hold `PrimaryAttack`
   for the staff's charge time; a press of a few samples ends before it and casts nothing.
 
@@ -297,8 +304,8 @@ repeat starts again in a new world instead of ending (Kiln.Client ends its own).
 
 Since 0.2.0-dev.33.18 (v3, a 72-byte table: check `header.size >= 72` before these): `subscribe2(owner, flags, fn, user,
 out)` (`KILN_GAME_INPUT_WHILE_UNFOCUSED` or 0), `play(owner, flags, done, out)` and `play_step(play, step, user, out_now)`
-with a `KilnGameInputStep` {size, kind (`KILN_GAME_STEP_PRESS`, `_HOLD`, `_RELEASE`, `_SELECT`; since 0.2.0-dev.33.22 `_SELECT_AMMO`, 5, which an older Kiln answers
-`INVALID_ARGUMENT`), action, samples, flags
+with a `KilnGameInputStep` {size, kind (`KILN_GAME_STEP_PRESS`, `_HOLD`, `_RELEASE`, `_SELECT`; since 0.2.0-dev.33.22
+`_SELECT_AMMO`, 5, which an older Kiln answers `INVALID_ARGUMENT`), action, samples, flags
 (`KILN_GAME_STEP_STICK`, `KILN_GAME_STEP_RELATIVE`), slot, stick_x, stick_y}. `out_now->status` is `KILN_GAME_RESULT_QUEUED`
 (then `done(result, user)` comes once: on the game's main thread, except an `ENDED` from `unsubscribe(play)`, which comes
 on the thread that calls it) or `KILN_GAME_RESULT_REFUSED` at once (`NO_PLAYER`,
