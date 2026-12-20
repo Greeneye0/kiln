@@ -100,6 +100,7 @@ KilnSound g_music_slot = 0, g_vo_current = 0;
 uint64_t g_played = 0, g_failed = 0;
 int g_logged_plays = 0, g_logged_ends = 0, g_logged_fails = 0;
 bool g_world_ended = false;
+uint32_t g_voice_session = 0;
 uint64_t g_last_cleanup = 0;
 
 // cached from the main thread
@@ -448,8 +449,6 @@ void drain(bool client_tick, uintptr_t world) {
             if (e.state == KILN_SOUND_PENDING && now - e.queued_ms > kPendingTimeoutMs &&
                 now - g_vo_seen_ms.load() > 2000) {
                 finish(e, KILN_SOUND_FAILED, KILN_AUDIO_END_TIMEOUT);
-            } else if (g_world_ended) {
-                finish(e, KILN_SOUND_STOPPED, KILN_AUDIO_END_WORLD_ENDED);
             }
             continue;
         }
@@ -478,12 +477,25 @@ void KILN_CALL on_client_pre(const KilnTickInfo*, void*) {
 void KILN_CALL on_ui_frame(uint64_t, void*) { drain(false, 0); }
 
 void KILN_CALL on_world(const KilnWorldEvent* ev, void*) {
-    if (!ev || ev->event != KILN_WORLD_STOPPING || ev->kind != KILN_WORLD_CLIENT) return;
+    if (!ev || ev->kind != KILN_WORLD_CLIENT) return;
     std::lock_guard lk(g_mu);
-    g_world_ended = true;  // the next drain stops world sounds; voice-over lines end with the manager
+    if (ev->event == KILN_WORLD_STARTED) {
+        const auto previous = g_voice_session;
+        g_voice_session = ev->session;
+        if (!previous || previous == ev->session) return;
+        // begin_world can observe a replacement without seeing the destroy.
+    } else if (ev->event == KILN_WORLD_STOPPING) {
+        g_voice_session = 0;
+        g_world_ended = true;  // the next drain stops world sounds
+    } else return;
+    // The manager may update before that drain, or a fresh line may be
+    // queued first. End only the old manager's lines while holding its lock.
+    g_vo_queue.clear();
+    for (auto& [id, e] : g_entries)
+        if (e.kind != KILN_AUDIO_KIND_SOUND) finish(e, KILN_SOUND_STOPPED, KILN_AUDIO_END_WORLD_ENDED);
     g_local_pos_ok = false;
     vibration_listener(false, {});
-    KA_I("audio: client world stopping: Kiln's world sounds and voice-over lines end at the next frame");
+    KA_I("audio: client world ended: Kiln's voice-over lines ended with it");
 }
 
 // ---- voice-over (inside the manager's update, main thread) ----

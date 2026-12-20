@@ -275,6 +275,40 @@ int main() {
         if (e.owner == kGone && !final_state(e.state)) ++live_of_gone;
     check(live_of_gone == 0, "no live handle is left of the unloading mod");
 
+    // A new client world can start without a destroy event for the old one
+    // (tick.cpp begin_world). Neither entry path may play into the next world.
+    KilnWorldEvent world{sizeof(KilnWorldEvent), KILN_WORLD_STARTED, KILN_WORLD_CLIENT, 1, 0x1000};
+    on_world(&world, nullptr);
+    const auto voice = std::string(R"({"line":")") + kLine + "\"}";
+    for (const bool stop : {true, false}) {
+        g_recs.clear();
+        const auto direct = t_voiceover_play(kMod, line, 77, nullptr);
+        const auto lore = t_narrate(kMod, line, 0, 0);
+        const auto request = act(kOther, gs::kLocalAudioActVoiceover, voice);
+        const auto narration = act(kOther, gs::kLocalAudioActNarrate, voice);
+        check(direct && lore && request.outcome == KILN_GATE_APPLIED && narration.outcome == KILN_GATE_APPLIED &&
+                  g_recs.size() == 4, "four direct and Gate calls admitted before the world change");
+        if (stop) {
+            world.event = KILN_WORLD_STOPPING;
+            on_world(&world, nullptr);
+        }
+        world.event = KILN_WORLD_STARTED;
+        ++world.session;
+        world.world += 0x1000;
+        on_world(&world, nullptr);
+        // The manager can update before another UI drain. A fresh request
+        // must survive the drain even when STOPPING and STARTED were adjacent.
+        const auto fresh = act(kOther, gs::kLocalAudioActVoiceover, voice);
+        t_vo_requests.clear();
+        on_vo_update_pre(0x5000);
+        on_ui_frame(0, nullptr);
+        for (KilnSound id : {direct, lore, KilnSound(request.after.i), KilnSound(narration.after.i)})
+            check(entry(id) && entry(id)->reason == KILN_AUDIO_END_WORLD_ENDED && !entry(id)->pushed,
+                  "the previous world's line ended before the manager update");
+        check(t_vo_requests.size() == 1 && g_vo_current == fresh.after.i && g_recs.size() == 5,
+              "only the fresh request reached the manager and no extra action was recorded");
+    }
+
     std::printf("audio gate_line_test: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }
