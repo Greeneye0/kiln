@@ -4,6 +4,9 @@
 //    RarityRollRuntime resolves the rules with the registry's values (Effective) before it sets them in kiln.items.
 //  - kiln:lootTables: every loot table block (<mod>:<block>), its rolls, pick and stacks' counts, chances and weights editable;
 //    a roll of the table uses the registry's values (LootPlan.Roll asks Override).
+//  - kiln:toolFamilies: every building tool family kiln.tools accepted (ToolFamilyRuntime.Publish), kiln:tool_<tool item id>:
+//    its tool and pool items' 32-bit ids, how many materials its pool holds and what its two actions do. Read-only: Kiln
+//    gives the entries and takes nothing back (a family is its mod's definition).
 // The blocks are the registries' base (the binder's entries, kiln.registry.declared): a block defined, reloaded or removed gives
 // the entries again; the registry composes every mod's edits on top and Kiln takes the result back. Without kiln.content's
 // declared registries (an older one, the test kit) every block acts as it is.
@@ -143,12 +146,7 @@ internal static class LootTableRegistry
         lock (Gate) return Overrides.TryGetValue(plan, out var o) ? o : plan;
     }
 
-    internal static string ItemId(string gameName)
-    {
-        var dot = gameName.IndexOf('.');
-        var lower = gameName.ToLowerInvariant();
-        return dot > 0 ? $"{lower[..dot]}:{lower[(dot + 1)..]}" : "game:" + lower;
-    }
+    internal static string ItemId(string gameName) => ItemRegistryNames.RefOf(gameName);  // as kiln:itemCosts names its items
 
     private static void Give()
     {
@@ -226,5 +224,64 @@ internal static class LootTableRegistry
     internal static void ResetForTests()
     {
         lock (Gate) { Tables.Clear(); Overrides.Clear(); _given = ""; _watch?.Dispose(); _watch = null; }
+    }
+}
+
+internal static class ToolFamilyRegistry
+{
+    internal const string Name = "kiln:toolFamilies";
+    private static readonly object Gate = new();
+    private static readonly object Giving = new();
+    private static readonly Dictionary<string, (string Mod, ToolFamilyDefinition Family)> Families = new(StringComparer.Ordinal);
+    private static string _given = "{}";
+
+    /// <summary>A family's entry: its tool item's 32-bit id (kiln.tools names the tool by its identity's hash) in 8 hex digits.</summary>
+    internal static string IdOf(ToolFamilyDefinition family) => $"kiln:tool_{BlockIds.Fnv(family.Identity):x8}";
+
+    /// <summary>kiln.tools took a mod's family (ToolFamilyRuntime.Publish): its entry, replacing one of the same tool.</summary>
+    internal static void Accepted(string mod, ToolFamilyDefinition family)
+    {
+        lock (Gate) Families[IdOf(family)] = (mod, family);
+        Give();
+    }
+
+    /// <summary>A mod's blocks are reset (reload, unload): its families leave the registry.</summary>
+    internal static void Forget(string mod)
+    {
+        lock (Gate)
+            foreach (var k in Families.Where(f => f.Value.Mod == mod).Select(f => f.Key).ToList()) Families.Remove(k);
+        Give();
+    }
+
+    private static string ActionName(ToolFamilyAction a) => a.Action?.Mode switch { TerrainToolMode.Add => "add", TerrainToolMode.Remove => "remove", _ => "none" };
+
+    // one giving at a time, of the families as they are then: the last one given is the families' latest state
+    private static void Give()
+    {
+        lock (Giving)
+        {
+            var entries = new JsonObject();
+            lock (Gate)
+                foreach (var (id, (_, f)) in Families.OrderBy(f => f.Key, StringComparer.Ordinal))
+                    entries[id] = new JsonObject
+                    {
+                        ["tool"] = (long)BlockIds.Fnv(f.Identity), ["pool"] = (long)f.Pool, ["materials"] = f.Materials.Length,
+                        ["primary"] = ActionName(f.Primary), ["secondary"] = ActionName(f.Secondary),
+                    };
+            var text = entries.ToJsonString();
+            if (text == _given) return;
+            if (KilnDeclared.Provide(Name, entries) is { } why)
+            {
+                // not taken (no declared registries here: an older kiln.content, a test kit): given again at the next change
+                if (!why.Contains("not here", StringComparison.Ordinal)) BlocksBridge.Log(LogLevel.Warn, $"blocks: {Name} did not take the tool families: {why}");
+                return;
+            }
+            _given = text;
+        }
+    }
+
+    internal static void ResetForTests()
+    {
+        lock (Giving) lock (Gate) { Families.Clear(); _given = "{}"; }
     }
 }

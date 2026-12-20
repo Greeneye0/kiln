@@ -4,6 +4,7 @@
 // ordinary report (report.cpp) once its spec and entries are in the stage's schema and base, a second mod's data pack editing
 // it (Conflicts shows both), entries another mod adds, the binder back-end (a binder's entries as the base, before and after
 // the stage), live changes, owner removal, and Kiln's own kiln: schemas.
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <fstream>
@@ -1049,6 +1050,90 @@ static void library_inputs() {
               !use->current(first.revision), "replacement cannot inherit a receipt or revive a retained reader");
 }
 
+// kiln:itemCosts, kiln:toolFamilies and kiln:clearance (v1-declared): the entries Kiln.Pets (PetDeclared) and Kiln.Blocks
+// (ToolFamilyRegistry) give, in the shapes they give them, are the real schemas' entries; only Kiln gives them (not even a mod
+// for its own pets), a pack's or a live change's edit of one is refused, no entry is added, and a new set replaces the last.
+static void kiln_fed_registries(const char* dir) {
+    if (!dir) return;
+    Host h;
+    for (const char* n : {"itemCosts", "toolFamilies", "clearance"}) {
+        std::ifstream f(std::string(dir) + "/" + n + ".json");
+        std::stringstream ss;
+        ss << f.rdbuf();
+        std::vector<std::string> errs;
+        CHECK(!ss.str().empty() && h.declare_text(ss.str(), "kiln", std::string("kiln:schema/registry/kiln/") + n + ".json", 0, true, builtin(), &errs), n);
+        for (const std::string& e : errs) std::printf("  %s: %s\n", n, e.c_str());
+    }
+    std::string why;
+    const json costs = json::parse(R"({"mod-a:wolf.revive": {"item": "game:material_t1_wood_logs", "count": 3},
+        "mod-a:hound.revive": {"item": "mod-a:twig", "count": 999}})");
+    CHECK(!h.provide("kiln:itemCosts", "mod-a", false, costs, &why) && why.find("only its declaring code") != std::string::npos,
+          "a mod cannot give Kiln's item costs, not even its own pets'");
+    CHECK(h.provide("kiln:itemCosts", "kiln", true, costs, &why), ("Kiln.Pets' revive costs: " + why).c_str());
+    const json families = json::parse(R"({"kiln:tool_ffffffff": {"tool": 4294967295, "pool": 2147483648, "materials": 64, "primary": "add", "secondary": "remove"},
+        "kiln:tool_0000002a": {"tool": 42, "pool": 0, "materials": 0, "primary": "remove", "secondary": "remove"}})");
+    CHECK(h.provide("kiln:toolFamilies", "kiln", true, families, &why), ("Kiln.Blocks' tool families: " + why).c_str());
+    const json clearance = json::parse(R"({
+        "game:enemy_wildbeast_wolf": {"scale": 1, "build": 1287369, "horizontalSpace": 1, "verticalSpace": 2, "byBody": false, "source": "kiln"},
+        "game:enemy_scavenger_hound.s150": {"scale": 1.5, "build": 1287369, "horizontalSpace": 2, "verticalSpace": 3, "byBody": false, "source": "server"},
+        "kiln:body_0123456789abcdef": {"scale": 1, "build": 1287369, "horizontalSpace": 0.5, "verticalSpace": 2, "byBody": true, "source": "mod"}})");
+    CHECK(h.provide("kiln:clearance", "kiln", true, clearance, &why), ("Kiln.Pets' clearance profiles: " + why).c_str());
+    // what the binders leave out because the host refuses it, and a whole set with it
+    CHECK(!h.provide("kiln:itemCosts", "kiln", true, json::parse(R"({"mod-a:wolf~1.revive": {"item": "game:x", "count": 1}})"), &why),
+          "a definition id with '~' is no declared entry id: PetDeclared leaves that entry out");
+    CHECK(!h.provide("kiln:clearance", "kiln", true, json::parse(R"({"game:x": {"source": "file"}})"), &why), "only the schema's three sources");
+
+    Schema schema = builtin();
+    h.merge_into(&schema);
+    BaseModel base;
+    h.base_into(&base);
+    CHECK(base.registries["kiln:itemCosts"].size() == 2 && base.registries["kiln:toolFamilies"].size() == 2 && base.registries["kiln:clearance"].size() == 3,
+          "the binders' entries are the stage's base");
+    // a pack cannot make a revive free or a tool's pool another item, nor add a cost of its own
+    std::vector<Refusal> refused;
+    std::string err;
+    Batch alter, add;
+    CHECK(parse_batch(std::string(R"({"ir": 1, "mod": "cheap-pets", "stage": "alter", "source": "content/costs.json", "edits": [
+        {"registry": "kiln:itemCosts", "select": {"id": "mod-a:wolf.revive"}, "field": "count", "op": 1},
+        {"registry": "kiln:toolFamilies", "select": {"id": "*"}, "field": "pool", "op": 7},
+        {"registry": "kiln:clearance", "select": {"id": "*"}, "field": "horizontalSpace", "op": {"mul": 0.5}}]})"), schema, &alter, &refused, &err),
+          ("the pack's batch reads: " + err).c_str());
+    CHECK(refused.size() == 3 && std::all_of(refused.begin(), refused.end(), [](const Refusal& r) { return r.reason.find("read-only") != std::string::npos; }),
+          "each edit of a read-only field is refused");
+    refused.clear();
+    parse_batch(std::string(R"({"ir": 1, "mod": "cheap-pets", "stage": "add", "source": "content/costs.json", "edits": [
+        {"registry": "kiln:itemCosts", "entry": "add", "id": "cheap-pets:free.revive"}]})"), schema, &add, &refused, &err);
+    CHECK(refused.size() == 1 && refused[0].reason.find("entries are not added") != std::string::npos, "no entry is added");
+    ModInput m;
+    m.id = "cheap-pets";
+    m.batches = {alter, add};
+    int pushes = 0;
+    h.subscribe(0, "kiln:itemCosts", [&](const std::string&, const std::string&, uint64_t) { ++pushes; });
+    h.take(compose(schema, base, {}, {m}), {m});
+    std::string out;
+    CHECK(h.read(2, "kiln:itemCosts", "mod-a:wolf.revive", "count", &out) == KILN_OK && out == "3", ("the definition's count: " + out).c_str());
+    CHECK(h.read(2, "kiln:itemCosts", "mod-a:hound.revive", "item", &out) == KILN_OK && out.find("mod-a:twig") != std::string::npos, ("a mod's item: " + out).c_str());
+    CHECK(h.read(2, "kiln:toolFamilies", "kiln:tool_ffffffff", "tool", &out) == KILN_OK && out == "4294967295", ("all 32 bits of the tool's id: " + out).c_str());
+    CHECK(h.read(2, "kiln:toolFamilies", "kiln:tool_ffffffff", "pool", &out) == KILN_OK && out == "2147483648", ("and of the pool's: " + out).c_str());
+    CHECK(h.read(2, "kiln:clearance", "game:enemy_scavenger_hound.s150", "horizontalSpace", &out) == KILN_OK && out == "2.0", ("the measured space: " + out).c_str());
+    CHECK(h.read(2, "kiln:itemCosts", "cheap-pets:free.revive", "count", &out) != KILN_OK, "the pack's entry is not there");
+    CHECK(pushes == 1, "the registry's readers are told at the stage's end");
+    // a live change in a mod's name is refused too
+    uint64_t handle = 0;
+    std::string report;
+    h.change(5, "cheap-pets", R"({"ir": 1, "mod": "cheap-pets", "stage": "alter", "edits": [
+        {"registry": "kiln:itemCosts", "select": {"id": "mod-a:wolf.revive"}, "field": "count", "op": 1}]})", &handle, &report);
+    const json rep = json::parse(report, nullptr, false);
+    CHECK(!handle && rep.is_object() && rep.value("accepted", -1) == 0 && report.find("read-only") != std::string::npos, ("a live change: " + report).c_str());
+    // a new set (a mod unloaded, a definition changed) replaces the last: its rows go, its readers are told
+    CHECK(h.provide("kiln:itemCosts", "kiln", true, json::parse(R"({"mod-a:wolf.revive": {"item": "game:material_t1_wood_logs", "count": 5}})"), &why), why.c_str());
+    CHECK(h.read(2, "kiln:itemCosts", "mod-a:wolf.revive", "count", &out) == KILN_OK && out == "5", ("the changed definition: " + out).c_str());
+    CHECK(h.read(2, "kiln:itemCosts", "mod-a:hound.revive", "count", &out) != KILN_OK, "the gone definition's row is gone");
+    CHECK(pushes == 2, "and its readers are told");
+    CHECK(h.provide("kiln:itemCosts", "kiln", true, json::object(), &why) && h.read(2, "kiln:itemCosts", "mod-a:wolf.revive", "count", &out) != KILN_OK && pushes == 3,
+          "no definitions: no rows");
+}
+
 int main(int argc, char** argv) {
     library_inputs();
     loader();
@@ -1068,6 +1153,7 @@ int main(int argc, char** argv) {
     review_live_bounds();  // R6
     review_live_generation();  // R7
     review_overlay_after_recompose();  // R8
+    kiln_fed_registries(argc > 1 ? argv[1] : nullptr);
     review_deep_nesting();  // R1 (last)
     std::printf("registry-declared-test: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;

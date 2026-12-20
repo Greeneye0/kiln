@@ -519,6 +519,12 @@ walk); it was measured on another game build (a game update needs a new calibrat
 measured; the body cannot be read here; Kiln does not know this game build; the build is still being identified (the
 first moment after start).
 
+**Read by mods:** the declared registry `kiln:clearance` holds, where a server world runs, the profile each registered
+definition's pets walk with now (the same choice; a forced test or lab profile is no calibration and is not in it), by the
+creature's id and scale or by a body's hash, with its game build, scale, both spaces and source (`server`, `mod`, `kiln`), never
+a file's path. `kiln:itemCosts` holds each definition's revive cost (`<mod>:<pet>.revive`). Both are read-only snapshots that
+Kiln.Pets gives at its tick after a definition changes and every 10 s ([declared registries](../modding/registries/declared.md)).
+
 ## The native safety module (kiln.pets v1)
 
 Native, in the pinned broker DLL, POD records, no managed code on a worker:

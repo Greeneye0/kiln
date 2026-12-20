@@ -70,6 +70,7 @@ internal static partial class PetsRuntime
             PendingEvents.Enqueue(new PetDefinitionChangedEvent(before, d));
             Volatile.Write(ref _pendingCount, PendingEvents.Count);
         }
+        PetDeclared.Changed();  // kiln:itemCosts and kiln:clearance at the next pets tick
         if (note is not null) Log(LogLevel.Info, $"Kiln.Pets: pet {d.Id}: {note}");
         PetClearance.WatchFiles(d.Id);  // its clearance files read on the pool now, not at its first walk on the tick
         // the defining mod unloads: its pets' bodies are retired (records and wishes kept; the definition goes dormant)
@@ -95,7 +96,9 @@ internal static partial class PetsRuntime
             foreach (var id in ids) Defs.Remove(id);
             Volatile.Write(ref _defCount, Defs.Count);
         }
-        if (ids.Count > 0) Roster?.Unload(ids);
+        if (ids.Count == 0) return;
+        PetDeclared.Changed();  // their entries leave kiln:itemCosts and kiln:clearance at the next pets tick
+        Roster?.Unload(ids);
     }
 
     /// <summary>The loaded mod that defined <paramref name="id"/>, or null (none is loaded, or no mod defined it). Kiln.Pets
@@ -147,6 +150,7 @@ internal static partial class PetsRuntime
             Volatile.Write(ref _pendingCount, 0);
         }
         InUse = _ => false;
+        PetDeclared.ResetForTests();
     }
 
     /// <summary>Events waiting for the tick (definitions may change off the tick thread, as a game client's OnLoad).</summary>
@@ -176,6 +180,7 @@ internal static partial class PetsRuntime
     internal static void Tick(in TickInfo tick)
     {
         GamePetWorld.Advance(in tick);
+        PetDeclared.Step();  // Kiln's kiln:itemCosts and kiln:clearance entries, when due
         if (Volatile.Read(ref _pendingCount) > 0) DrainEvents();
         if (Roster is null && Lifecycle.IsServerRunning && !_testOwned)
         {

@@ -58,6 +58,17 @@ internal static class ItemRegistryNames
         return Item(id);
     }
 
+    /// <summary>How Kiln's own declared registries name an item (kiln:lootTables' and kiln:itemCosts' <c>item</c>), from its game
+    /// name: a mod's item <c>&lt;mod&gt;.&lt;name&gt;</c> is <c>&lt;mod&gt;:&lt;name&gt;</c>, a game item <c>game:&lt;name&gt;</c>, lower case; an
+    /// item without a name (<paramref name="item"/> its id) is <c>game:item_&lt;id&gt;</c>.</summary>
+    internal static string RefOf(string gameName, uint item = 0)
+    {
+        if (gameName.Length == 0 && item != 0) return $"game:item_{item:x8}";
+        var dot = gameName.IndexOf('.');
+        var lower = gameName.ToLowerInvariant();
+        return dot > 0 ? $"{lower[..dot]}:{lower[(dot + 1)..]}" : "game:" + lower;
+    }
+
     /// <summary>The item id of a Kiln id of the items registry: the world's item list first (the registry's own rule), then
     /// the catalog Kiln ships (a game client without a world's list); null when neither has it.</summary>
     internal static uint? IdOf(string id)

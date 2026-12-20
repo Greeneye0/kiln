@@ -125,10 +125,12 @@ internal static class ToolFamilyRuntime
         else result=ToolsNative.Define(mod.Owner,definition,out handle);
         if(result!=0) {problem(DescribeFailure(name,block,result,TestCapability));return;}
         if(!Handles.TryGetValue(mod.Id,out var held))Handles[mod.Id]=held=[];held.Add((mod.Owner,handle));
+        ToolFamilyRegistry.Accepted(mod.Id,definition);  // kiln:toolFamilies: the family kiln.tools took
         if(DescribePresentationIssue(name,TestCapability) is {} presentation)problem(presentation);
     }
     internal static void Forget(string mod)
     {
+        ToolFamilyRegistry.Forget(mod);
         if(!Handles.Remove(mod,out var handles))return;
         foreach(var (owner,handle) in handles) {
             if(TestRemove is {} remove)remove(owner,handle);

@@ -116,6 +116,21 @@ internal static class PetClearance
                 why = null;
                 return forced;
             }
+        return Accepted(def, scale, out why)?.Profile;
+    }
+
+    /// <summary>The calibrated profile <see cref="For"/> accepts for a definition's pets (its source, game build and kind), or
+    /// null with why not. A <see cref="SetForTests"/> profile (a test's, the calibration lab's sweep) is no calibration and never
+    /// answers here. Tick thread (the body check reads the game data).</summary>
+    internal static PetClearanceEntry? Accepted(PetDefinition def, out string? why) => Accepted(def, Math.Round(def.Level.Scale, 3), out why);
+
+    /// <summary>kiln:clearance's name of a profile's source: <c>server</c>, <c>mod</c> or <c>kiln</c>; null for any other label
+    /// (a test's file).</summary>
+    internal static string? SourceKind(PetClearanceEntry e) =>
+        e.Source == ServerSource ? "server" : e.Source.StartsWith("mod ", StringComparison.Ordinal) ? "mod" : e.Source == ShippedSource ? "kiln" : null;
+
+    private static PetClearanceEntry? Accepted(PetDefinition def, double scale, out string? why)
+    {
         var where = $"{def.Creature} at scale {scale.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)}";
         var candidates = Candidates(def, scale);
         if (candidates.Count == 0)
@@ -156,7 +171,7 @@ internal static class PetClearance
             if (hit is null) continue;
             Overrode(def, where, hit, mine.Where(Fits));
             why = null;
-            return hit.Profile;
+            return hit;
         }
         var own = mine.FirstOrDefault(c => !c.ByBody);
         why = own is not null
@@ -168,6 +183,7 @@ internal static class PetClearance
     }
 
     private const string ServerSource = "the server's kiln/data/kiln.pets";
+    private const string ShippedSource = "Kiln's shipped profiles";
     private static readonly HashSet<string> Noted = new(StringComparer.Ordinal);
 
     // the server operator's profile answered where the defining mod's own would have (its creature's or body's, whichever of
@@ -256,7 +272,7 @@ internal static class PetClearance
         if (_shipped is not null) return _shipped;
         var text = ShippedJson();
         if (text is null) return _shipped = [];
-        _shipped = Parse(text, "Kiln's shipped profiles", out var problems).ToList();
+        _shipped = Parse(text, ShippedSource, out var problems).ToList();
         Warn(ShippedResource, problems);
         return _shipped;
     }
