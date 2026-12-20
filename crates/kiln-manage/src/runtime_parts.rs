@@ -162,26 +162,14 @@ pub fn needed<'a>(mods: &[&KilnManifest], absent: &'a [PartMod]) -> Vec<&'a Part
     out
 }
 
-/// Kiln.Admin's kiln.mod.json in this source tree: tools/package/stage.sh builds mods/Kiln.Admin and stages that file
-/// unchanged into the `admin` part's `kiln/mods/kiln-admin`.
-const ADMIN_MANIFEST: &str = include_str!("../../../mods/Kiln.Admin/kiln.mod.json");
-
-/// A Kiln mod of this Kiln's own runtime parts, with its part's component as tools/package/stage.sh declares it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct OwnPart {
-    pub part: PartMod,
-    pub component: crate::bundle::RuntimeComponent,
-}
-
-/// The Kiln mods this Kiln's runtime parts install, for a check with no game and no bundle at hand (the pack check): the
-/// `admin` part's Kiln.Admin, installed on a server by default and offered on a game client, where Play adds it when a
-/// switched-on mod needs it ([`needed`]). The other parts install plugins and tools, no Kiln mod. Empty if Kiln.Admin's
-/// manifest cannot be read (a test guards it).
-pub fn this_kiln() -> Vec<OwnPart> {
-    let Ok(manifest) = crate::manifest::parse_kiln(ADMIN_MANIFEST) else { return Vec::new() };
-    let component = crate::bundle::RuntimeComponent { sides: vec![RunSide::Server], default: true, optional_sides: vec![RunSide::Client],
-        requires: vec!["core".into()], description: None };
-    vec![OwnPart { part: PartMod { part: "admin".into(), folder: "kiln/mods/kiln-admin".into(), manifest }, component }]
+/// The pack check has no installed game or runtime zip. Read the same manifest and component
+/// that tools/package/stage.sh puts in this build's bundle. Only admin installs a default Kiln mod.
+#[cfg(feature = "zip")]
+pub(crate) fn bundled_admin() -> Result<(PartMod, crate::bundle::RuntimeComponent)> {
+    let manifest = crate::manifest::parse_kiln(include_str!("../../../mods/Kiln.Admin/kiln.mod.json"))?;
+    let component = serde_json::from_str(include_str!("../../../tools/package/admin.json"))?;
+    let part = PartMod { part: "admin".into(), folder: format!("kiln/mods/{}", manifest.id), manifest };
+    Ok((part, component))
 }
 
 /// The parts of `needed`, each once, sorted.
@@ -228,30 +216,18 @@ pub fn refuse_foreign_folders(game: &Path, bundle: &Path, manifest: &RuntimeMani
     Ok(())
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "zip"))]
 mod tests {
     use super::*;
 
-    /// [`this_kiln`] says what tools/package/stage.sh makes: Kiln.Admin's manifest staged at kiln/mods/kiln-admin by the
-    /// `admin` part, a default on a server and optional on a game client, and no other part staging a Kiln mod (the
-    /// samples' hello is the non-default `samples` part's). A change there has to change [`this_kiln`] too.
     #[test]
-    fn this_kilns_parts_are_what_the_stage_makes() {
-        let stage = include_str!("../../../tools/package/stage.sh");
-        let parts = this_kiln();
-        assert_eq!(parts.len(), 1, "{parts:?}");
-        let p = &parts[0];
-        assert_eq!((p.part.part.as_str(), p.part.folder.as_str()), ("admin", "kiln/mods/kiln-admin"));
-        assert_eq!(p.part.manifest.id, "kiln-admin");
-        assert_eq!(p.part.manifest.side, crate::manifest::Side::Server);
-        assert_eq!(stage.matches("stage_mod \"").count(), 1, "another part stages a Kiln mod");
-        assert!(stage.contains(r#"stage_mod "$out/mods/kiln-admin" admin kiln-admin"#));
-        let line = stage.lines().map(str::trim).find(|l| l.starts_with(r#""admin": {"#)).expect("the stage declares the admin part");
-        let sides = |v: &[RunSide]| v.iter().map(|s| serde_json::to_string(s).unwrap()).collect::<Vec<_>>().join(", ");
-        assert!(line.contains(&format!(r#""sides": [{}]"#, sides(&p.component.sides))), "{line}");
-        assert!(line.contains(&format!(r#""optionalSides": [{}]"#, sides(&p.component.optional_sides))), "{line}");
-        assert!(line.contains(r#""default": True"#) && p.component.default, "{line}");
-        assert!(line.contains(r#""requires": ["core"]"#) && p.component.requires == ["core"], "{line}");
-        assert!(p.component.is_default_for(RunSide::Server) && !p.component.is_default_for(RunSide::Client) && p.component.is_for(RunSide::Client));
+    fn bundled_admin_is_a_server_default_and_optional_for_hosts() {
+        let (admin, component) = bundled_admin().unwrap();
+        assert_eq!(admin.manifest.id, "kiln-admin");
+        assert_eq!(admin.manifest.side, crate::manifest::Side::Server);
+        assert_eq!(admin.folder, "kiln/mods/kiln-admin");
+        assert!(component.is_default_for(RunSide::Server));
+        assert!(!component.is_default_for(RunSide::Client));
+        assert!(component.is_for(RunSide::Client));
     }
 }

@@ -21,10 +21,10 @@ KILNCTL=<path to a built kilnctl>: also runs the real kilnctl bundle create on b
 same rule runs in Python either way). tools/check.sh sets it when it finds a built kilnctl; release.sh always does. KILN_STAGE_SH=<file>: gate another stage.sh (for example the one before
 d76a2aba, to see the gate fail). If a regmap line of stage.sh moves out of the cut blocks, the gate fails and says so.
 """
+import ast
 import json
 import os
 from pathlib import Path
-import re
 import subprocess
 import tempfile
 import unittest
@@ -62,7 +62,11 @@ def cut(text):
 def known_components(stage_sh):
     """The component names stage.sh's kiln-runtime.json writer knows (its `known` table)."""
     _, runtime, _ = cut(Path(stage_sh).read_text(encoding="utf-8"))
-    return re.findall(r'^\s*"([a-z][a-z0-9-]*)": \{"sides"', runtime, re.M)
+    writer = runtime.split("<<'PY'\n", 1)[1].rsplit("\nPY", 1)[0]
+    for stmt in ast.parse(writer).body:
+        if isinstance(stmt, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "known" for t in stmt.targets):
+            return [ast.literal_eval(key) for key in stmt.value.keys]
+    raise AssertionError("stage.sh's runtime writer has no known components table")
 
 
 def run_stage(stage_sh, stage, scratch, extra=(), pre=()):
@@ -315,6 +319,24 @@ class EveryComponent(unittest.TestCase):
     def test_the_cut_knows_the_components(self):
         for c in ("admin", "emf", "samples", "eml", "shroudforge", "enshwick", "greeneye", "sfi"):
             self.assertIn(c, self.extra, f"stage.sh's kiln-runtime.json writer no longer knows {c}: update this gate")
+
+    def test_admin_matches_the_pack_checker(self):
+        """Stage the manifest from a minimal build and compare both inputs the checker embeds."""
+        component = json.loads((REPO / "tools/package/admin.json").read_text(encoding="utf-8"))
+        self.assertEqual(self.manifest["components"]["admin"], component)
+        source = (REPO / "mods/Kiln.Admin/kiln.mod.json").read_bytes()
+        mod_id = json.loads(source)["id"]
+        script = STAGE_SH.read_text(encoding="utf-8")
+        block = script[script.index(SIGDB_END):script.index("# samples\n")]
+        with tempfile.TemporaryDirectory(prefix="kiln-stage-admin-") as t:
+            out, stage = Path(t) / "out", Path(t) / "stage"
+            built = out / "mods" / mod_id
+            built.mkdir(parents=True)
+            (built / "kiln.mod.json").write_bytes(source)
+            subprocess.run(["bash", "-euc", "out=$1 stage=$2\n" + block, "admin-cut", out, stage], check=True)
+            target = stage / "admin/kiln/mods" / mod_id / "kiln.mod.json"
+            self.assertEqual(list(stage.rglob("kiln.mod.json")), [target])
+            self.assertEqual(target.read_bytes(), source)
 
     def test_every_component_is_declared_and_well_formed(self):
         self.assertEqual(sorted(self.manifest["components"]), sorted(self.known))

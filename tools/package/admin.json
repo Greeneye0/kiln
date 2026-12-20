@@ -1,0 +1,7 @@
+{
+  "sides": ["server"],
+  "optionalSides": ["client"],
+  "default": true,
+  "requires": ["core"],
+  "description": "Kiln.Admin: the file bridge and KAP/1 admin transport"
+}
