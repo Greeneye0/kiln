@@ -227,8 +227,12 @@ internal static unsafe class RoutineTravelDriver
         Known.Clear();
         _scanned = false;
         Read.Clear();
-        var flags = Flags();
         var book = Book();
+        // A station can register while the book is unavailable, or restore while travel is off.
+        // Recover unfinished effects before new work can claim the worker, spot or stock.
+        if (book != null && ReferenceEquals(book, _restored) && book.Jobs.Count > Live.Count && Stations.Count > 0)
+            ReplayPending(book);
+        var flags = Flags();
         var plans = Plans(Testing || ReferenceEquals(book, _restored) ? book : null);
         var clock = flags != 0 ? Clock() : null;
         double passed = 0;
@@ -525,7 +529,11 @@ internal static unsafe class RoutineTravelDriver
         {
             if (w.Job is not { Effect: null } j || !w.Station.Mod.Alive || !Workers.TryGetValue(w.NpcId, out var current) || current != w) continue;
             // Another worker's callback can re-anchor the clock. Never count minutes without current work evidence.
-            if (Clock()?.Counter != _clock?.Counter) break;
+            if (Clock()?.Counter != _clock?.Counter)
+            {
+                _clock = null;  // the next readable sample is a new baseline, even with the old counter
+                break;
+            }
             if (TaskOf(w.NpcId) is not { State: RoutineTaskState.Working } now || now.Invocation != j.Invocation) continue;
             j.Worked += passed;
             if (j.Worked < j.Minutes) continue;
@@ -612,7 +620,13 @@ internal static unsafe class RoutineTravelDriver
         var seen = new HashSet<Guid>();
         book.Jobs.RemoveAll(j => j == null || j.Id == Guid.Empty || j.NpcId == 0 || j.Spot < 0 ||
             string.IsNullOrEmpty(j.Mod) || string.IsNullOrEmpty(j.Station) || !OwnerLoaded(j.Mod) || !seen.Add(j.Id));
-        foreach (var (mod, name) in book.Jobs.Select(j => (j.Mod, j.Station)).Distinct().ToList()) Replay(book, mod, name);
+        ReplayPending(book);
+    }
+
+    private static void ReplayPending(RoutineBook book)
+    {
+        foreach (var (mod, name) in book.Jobs.Where(j => !Live.Contains(j.Id)).Select(j => (j.Mod, j.Station)).Distinct().ToList())
+            Replay(book, mod, name);
     }
 
     private static void Replay(RoutineBook book, string mod, string name)

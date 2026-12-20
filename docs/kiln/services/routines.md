@@ -157,7 +157,9 @@ between those two owners of the point starts a fresh invocation even at identica
 | `LeftPlace` | a job worker is no longer at his station (suspended) |
 | `JobFailed` | the job was settled `Failed` |
 
-A walk turns to a moved place at the next step; a villager who had arrived, or works, walks to it again. While a
+Each step commits queued orders first. Kiln refreshes followed targets and station reservations before
+judging arrival against that step's point. A walk turns to a moved place. A villager who had arrived or
+was working walks to it again. While a
 `goTo` or `job` window is current and its place lies farther from his home than the game's leash (max(targetRadius,
 bedRadius) + 1 m) reaches with the window's radius, Kiln widens the leash on his private `ActiveNpcState` copy (the
 layer `Follow` and `HoldAt` use, under an owner of its own) and narrows it after the window; where that copy is refused,
@@ -180,7 +182,9 @@ cycles under one invocation until the job is settled. A station (`RoutineStation
   invocation if it still exists. Exceptions and cancellation give `Failed`.
 - **Recovery.** Before calling `Work`, Kiln records the job id, worker, station and spot in the world’s routine book.
   A save containing unfinished work allows another call with that id, `Replay = true` and invocation zero when
-  the owning mod defines the station again. The spot index must still exist. A replay has no active walk to settle.
+  the owning mod defines the station again. If the book or travel service was unavailable, Kiln retries
+  recovery before seating new workers when both return. The spot index must still exist. A replay has no
+  active walk to settle.
   The mod controls pace, costs, output and compensation.
 - **Exactly-once effects.** Use a durable idempotency key. For the same cost and restored save generation,
   `ItemCosts.Take(selection, count, job.Id)` reuses the receipt. Handle `RequestConflict`, `WorldEnded` and

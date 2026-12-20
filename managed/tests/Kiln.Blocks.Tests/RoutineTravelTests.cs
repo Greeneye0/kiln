@@ -475,6 +475,76 @@ public sealed class RoutineTravelTests : IDisposable
     }
 
     [Fact]
+    public void Clock_loss_between_workers_cannot_credit_the_unobserved_interval()
+    {
+        Assign(Mills(), 1, 2);
+        RoutineTravelDriver.Define(_mod, "mill", new RoutineStation
+        {
+            Spots = [SpotA, SpotB],
+            Work = _ =>
+            {
+                RoutineTravelDriver.Clock = () => null;
+                return System.Threading.Tasks.Task.FromResult(RoutineJobOutcome.Done);
+            },
+        });
+        Step();
+        foreach (var npc in new uint[] { 1, 2 })
+        {
+            _tasks[npc] = (npc, RoutineTaskState.Working);
+            RoutineTravelDriver.Observe(Task(npc, npc, Mill, RoutineTaskState.Started, RoutineTaskState.Working));
+        }
+        Step(30);
+        Assert.Single(_settles);
+        RoutineTravelDriver.Clock = () => (_minute, _counter);
+        Step(120);
+        Assert.Single(_settles);
+        Step(30);
+        Assert.Equal(2, _settles.Count);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Replay_recovers_before_seating_when_a_service_returns(bool missingBook)
+    {
+        Assign(Mills(), 1, 2);
+        var id = Guid.NewGuid();
+        _book.Jobs.Add(new SavedJob { Id = id, Mod = Mod, Station = "mill", NpcId = 2 });
+        if (missingBook)
+        {
+            RoutineTravelDriver.Restored(_book);
+            RoutineTravelDriver.Book = () => null;
+        }
+        var pending = new TaskCompletionSource<RoutineJobOutcome>();
+        var calls = new List<RoutineJob>();
+        RoutineTravelDriver.Define(_mod, "mill", new RoutineStation
+        {
+            Spots = [SpotA],
+            Work = j => { calls.Add(j); return pending.Task; },
+        });
+        if (!missingBook)
+        {
+            RoutineTravelDriver.Flags = () => 0;
+            RoutineTravelDriver.Restored(_book);
+        }
+        Assert.Empty(calls);
+        RoutineTravelDriver.Book = () => _book;
+        RoutineTravelDriver.Flags = () => RoutineNative.TravelJob;
+        Step();
+        Step();
+        var replay = Assert.Single(calls);
+        Assert.True(replay.Replay);
+        Assert.Equal(id, replay.Id);
+        Assert.DoesNotContain(_places, p => p.At != null);
+        pending.SetResult(RoutineJobOutcome.Done);
+        Step();
+        Step();
+        Assert.Single(calls);
+        Assert.Empty(_book.Jobs);
+        Assert.Contains(_places, p => p.At == SpotA && p.Npc == 1);
+    }
+
+    [Fact]
     public void A_missing_clock_releases_the_seat_and_invalidates_even_an_identical_shadowed_point()
     {
         Assign(Mills(), 1);
