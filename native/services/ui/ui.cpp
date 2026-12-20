@@ -1077,6 +1077,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     // (chat_input_probe.cpp); the rich chat lines' crash guard knows the game did not end in their drawing (chat_rich.cpp)
     if (info->size >= offsetof(KilnPluginInfo, on_unload) + sizeof(info->on_unload))
         info->on_unload = [](void*) {
+            art_exit();
             preview_unload();
             game_unload();
             input_cursor_release();

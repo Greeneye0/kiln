@@ -212,6 +212,27 @@ void no_descriptor_set() {
     check(w.refill(art, 2, 2, 2) == Refill::ok, "refilled with the same pixels");
     w.frames(2);
     check(w.reg.state(art, w.now).state == img::kReady && w.drawn(art), "and drawn under the same handle");
+
+    // A paused renderer can miss the entire backoff. A failed texture, unlike an idle
+    // drawable one, cannot be rescued by canceling retirement before the next frame.
+    w.b.no_set = true;
+    const KilnHandle paused = w.load(kOwner, 2, 2, 3, true);
+    w.frames(2);
+    check(w.reg.park_failed(paused), "failed before frames paused");
+    w.b.no_set = false;
+    w.now += 6000;
+    check(w.refill(paused, 2, 2, 3) == Refill::ok, "refill accepted before retirement starts");
+    w.frames(5);
+    check(w.drawn(paused), "a refill before the next frame replaces a failed texture");
+
+    // Nobody polls this upload after the device is recreated. The failed texture
+    // must not keep the last usable slot while every other image stays in use.
+    w.b.no_set = true;
+    w.b.lose_device();
+    w.frames(2);
+    w.b.no_set = false;
+    w.frames(40, {}, kIdleMs);
+    check(w.reg.park_idle(kOwner, w.now) != 0, "an unobserved failed upload is reclaimable at pressure");
 }
 
 void parking_rules() {

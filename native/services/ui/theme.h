@@ -51,6 +51,7 @@ KilnUiScale scale_now(float overlay_w, float overlay_h, float text_scale);  // a
 KilnResult art_lookup(const char* path, size_t len, KilnUiArt* out);
 bool sound_guid(uint32_t sound, uint8_t guid[16]);  // false: not (yet) known; the first ask starts the read
 void art_preload();
+void art_exit();  // orderly service exit only, never the render thread
 bool art_border(KilnHandle image, float border[4]);  // the configuration's border of an art image (false: not art, or none)
 void art_status(KilnUiThemeStatus* out);
 

@@ -191,8 +191,21 @@ void residency_and_reload() {
     const auto pd = pixels(8, 8, 4);
     const KilnHandle d = kui::image_load_rgba(kui::g_owner, pd.data(), 8, 8);
     for (int i = 0; i < 2; ++i) draw_frame({a, b, d});
+    ImTextureRef retired;
+    frame([&] { expect(kui::image_texture(d, &retired) && retired._TexData, "d has a texture before device loss"); });
     kui::image_free(d);
     lose_device();
+    // d lost its descriptor before the registry saw its free. This is also the state of a
+    // deferred WantCreate upload. Inspect after ImGui's NewFrame, before the fake backend
+    // accepts an upload unconditionally (the Vulkan backend needs real pixels).
+    frame([] {
+        for (const ImTextureData* t : GImGui->UserTextures)
+            expect(t->Status != ImTextureStatus_WantCreate || t->Pixels, "never recreate a retired texture without pixels");
+    });
+    frame([&] {
+        expect(!GImGui->UserTextures.contains(retired._TexData), "the destroyed texture is released");
+        expect(!ImGui::GetPlatformIO().Textures.contains(retired._TexData), "shutdown cannot visit a released texture before EndFrame");
+    });
     for (int i = 0; i < 6; ++i) draw_frame({a, b});
     expect(kui::image_state(a) == kui::img::kReady && texture_of(a, &got) && got == pa, "after a lost device a draws its own");
     expect(kui::image_state(b) == kui::img::kReady && texture_of(b, &got) && got == pb, "and b its own");

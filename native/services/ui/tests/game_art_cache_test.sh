@@ -35,8 +35,9 @@ echo "game_art_cache_test: built ($name, ${san[*]}, ${GAME_ART_SRC:-game_art.cpp
 export TSAN_OPTIONS="halt_on_error=1 ${TSAN_OPTIONS:-}"
 rc=0
 "$out/$name" || rc=1
-for mode in bundle delayed truncated pressure last both cancel retire publish churn oom; do
+for mode in bundle delayed truncated keys pressure last both cancel retire exit publish churn oom; do
     "$out/$name" "$mode" || rc=1
 done
 "$out/${name}_registry" residency || rc=1
+"$out/${name}_registry" resident-pressure || rc=1
 exit "$rc"

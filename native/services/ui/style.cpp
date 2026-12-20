@@ -1628,6 +1628,8 @@ KilnHandle image_load_rgba_reloadable(KilnOwner owner, const uint8_t* rgba, uint
     return wake ? load_rgba(owner, rgba, w, h, wake) : 0;
 }
 
+bool image_room() { return images().room(); }
+bool image_has_idle(KilnOwner owner) { return images().has_idle(owner, now_ms()); }
 KilnHandle image_park_idle(KilnOwner owner) { return images().park_idle(owner, now_ms()); }
 
 bool image_park_failed(KilnHandle image) { return images().park_failed(image); }

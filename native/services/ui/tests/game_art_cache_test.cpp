@@ -196,6 +196,11 @@ void image_free(KilnHandle h) {
 KilnHandle image_load_rgba_reloadable(KilnOwner owner, const uint8_t* rgba, uint32_t w, uint32_t h, imgreg::Wake) {
     return image_load_rgba(owner, rgba, w, h);
 }
+bool image_room() {
+    std::lock_guard lk(fake::mu);
+    return fake::live.size() + fake::dying < fake::budget;
+}
+bool image_has_idle(KilnOwner) { return false; }
 KilnHandle image_park_idle(KilnOwner) { return 0; }
 bool image_park_failed(KilnHandle) { return false; }
 imgreg::Refill image_refill_rgba(KilnHandle, const uint8_t*, uint32_t, uint32_t) { return imgreg::Refill::unknown; }
@@ -233,6 +238,8 @@ void image_free(KilnHandle h) {
     ++real::frees;
     real::reg().free(h);
 }
+bool image_room() { return real::reg().room(); }
+bool image_has_idle(KilnOwner owner) { return real::reg().has_idle(owner, now_ms()); }
 KilnHandle image_park_idle(KilnOwner owner) { return real::reg().park_idle(owner, now_ms()); }
 bool image_park_failed(KilnHandle h) { return real::reg().park_failed(h); }
 imgreg::Refill image_refill_rgba(KilnHandle h, const uint8_t* rgba, uint32_t w, uint32_t hh) {
@@ -266,11 +273,19 @@ KilnApi g_kapi{};
 std::atomic<size_t> g_field_calls{0}, g_tex_calls{0};
 std::atomic<bool> g_list_missing{false}, g_bundle_late{false}, g_bad_mip{false}, g_bad_read{false};
 std::atomic<bool> g_bundle_oom{false};
+std::atomic<bool> g_more_keys{false}, g_changed_pixels{false};
+std::atomic<bool> g_pause_read{false}, g_reading{false};
 std::atomic<size_t> g_lists{0};
 KilnResult KILN_CALL list_bundle(uint32_t type, KilnAssetKey* out, size_t cap, size_t* n) {
     ++g_lists;
     if (g_bundle_oom.exchange(false)) throw std::bad_alloc();
     if (g_list_missing.exchange(false)) return KILN_ERR_UNAVAILABLE;
+    if (g_more_keys) {
+        *n = 5;
+        if (cap < *n) return KILN_ERR_BUFFER_TOO_SMALL;
+        for (size_t i = 0; i < *n; ++i) out[i].type = type;
+        return KILN_OK;
+    }
     return a_list(type, out, cap, n);
 }
 KilnResult KILN_CALL read_bundle(const KilnAssetKey* key, void* data, size_t cap, size_t* len) {
@@ -283,6 +298,10 @@ KilnResult KILN_CALL count_field(const KilnType* t, uint32_t i, KilnTypeField* o
 }
 KilnResult KILN_CALL count_tex(const KilnAssetKey* k, uint32_t min_side, uint8_t* rgba, size_t cap, uint32_t* w, uint32_t* h) {
     ++g_tex_calls;
+    if (rgba && g_pause_read) {
+        g_reading = true;
+        g_pause_read.wait(true);
+    }
     if (g_bad_mip) {
         *w = *h = min_side ? 4097 : 4096;
         return rgba ? KILN_ERR_INVALID_ARGUMENT : KILN_ERR_BUFFER_TOO_SMALL;
@@ -291,7 +310,9 @@ KilnResult KILN_CALL count_tex(const KilnAssetKey* k, uint32_t min_side, uint8_t
         *w = *h = 0;
         return KILN_OK;
     }
-    return a_tex(k, min_side, rgba, cap, w, h);
+    const auto result = a_tex(k, min_side, rgba, cap, w, h);
+    if (result == KILN_OK && rgba && cap && g_changed_pixels) rgba[0] ^= 0xff;
+    return result;
 }
 const void* KILN_CALL k_service(KilnStr name, uint32_t) {
     const std::string_view n(name.ptr, name.len);
@@ -501,6 +522,15 @@ void malformed_bundle() {
     check(settle("kiln.a").state == KILN_UI_ART_MISSING && status().data_state == 3, "truncated configuration is final");
     g_clock += kLater;
     check(ask("kiln.fresh").state == KILN_UI_ART_MISSING && g_lists == 1, "no retry of malformed data");
+}
+
+void extra_bundle_keys() {
+    g_more_keys = true;
+    ask("kiln.a");
+    wait_for([] { return status().data_state == 2 || status().note[0]; });
+    check(status().data_state == 2,
+          "more than four configuration keys do not leave the same undersized probe retrying forever");
+    if (status().data_state == 2) check(settle("kiln.a").image != 0, "the game's first bundle still supplies its picture");
 }
 
 // A new missing field behind the current requests is a barrier on the reader's FIFO queue.
@@ -720,12 +750,14 @@ void malformed() {
     check(g_tex_calls == after, "malformed dimensions stay failed");
 }
 
-void cancellation(bool retire_owner) {
+void cancellation(std::string_view mode) {
     fake::pause_load = true;
     ask("kiln.a");
     check(wait_for([] { return fake::loading.load(); }), "an image is being registered");
     ask("kiln.fresh");
-    if (retire_owner) {
+    if (mode == "exit") {
+        kui::art_exit();  // no more frames or owner callbacks, registration still in flight
+    } else if (mode == "retire") {
         auto& gone = kui::gone_owners();
         std::lock_guard lk(gone.mu);
         gone.owners.insert(kui::g_owner);
@@ -734,6 +766,7 @@ void cancellation(bool retire_owner) {
     }
     fake::pause_load = false;
     fake::pause_load.notify_all();
+    if (mode == "exit") kui::art_exit();
     check(wait_for([] { return fake::load_count() && !fake::live_count(); }), "cancelled registration released");
     check(fake::load_count() == 1 && !status().art_ready, "no queued picture loaded or published after cancellation");
 }
@@ -985,6 +1018,67 @@ bool drawable(KilnHandle h) {
 }
 bool parked(KilnHandle h) { return kui::image_peek(h).residency == kui::imgreg::Residency::parked; }
 
+// Hold every overlay slot but two with records owned outside game art. Switching the
+// second visible picture must still work in both directions, on lookup and draw alone.
+void resident_pressure() {
+    for (size_t i = 2; i < kui::img::kMaxImages; ++i)
+        check(real::reg().add_record(11, real::next++, 16, 16, kui::imgreg::Kind::texture) != 0, "reserve another owner's image");
+    const auto keep = settle("kiln.fresh").image;
+    const auto old = settle("kiln.a").image;
+    check(keep && old && !real::reg().room(), "two pictures fill the overlay");
+    real::draw_every_frame({keep});
+    let_idle();
+    auto next = settle("kiln.other_border");
+    drain();
+    real::wait_frames(8);
+    if (!next.image) {
+        g_clock += 5000;
+        ask("kiln.other_border");
+        drain();
+        real::wait_frames(8);
+        next = ask("kiln.other_border");
+    }
+    check(next.image && next.image != old && parked(old), "an idle published picture makes room below the art share");
+    if (!next.image) return;
+    for (size_t i = 0; i <= kPaths; ++i) ask("gone." + std::to_string(i));
+    drain();
+    let_idle();
+    real::draw_every_frame({keep, old});
+    real::wait_frames(10);
+    drain();
+    real::wait_frames(8);
+    g_clock += 5000;
+    check(wait_for([&] { return drawable(old); }), "a draw-only wake can reclaim an idle slot below the share");
+    check(parked(next.image) && drawable(keep) && settle("kiln.alias").image == old && settle("kiln.a").image == old,
+          "unchanged active image, alias and forgotten nine-slice path");
+    float border[4]{};
+    check(kui::art_border(old, border) && border[0] == 0.25f && kui::art_border(next.image, border) && border[0] == 0.125f,
+          "the two nine-slice borders survive parking");
+    check(kui::image_stats().slots == kui::img::kMaxImages && real::frees == 0, "all other slots kept");
+
+    // Stop in an asset read. Neither a queued path nor the returning reload may
+    // displace a published picture once the UI service is exiting.
+    real::draw_every_frame({keep});
+    let_idle();
+    const auto at_exit = kui::image_stats();
+    g_pause_read = true;
+    real::draw_every_frame({keep, next.image});
+    check(wait_for([] { return g_reading.load(); }), "draw-only reload started");
+    ask("kiln.wait");
+    kui::art_exit();
+    g_pause_read = false;
+    g_pause_read.notify_all();
+    kui::art_exit();
+    g_clock += kLater;
+    real::wait_frames(8);
+    const auto after_exit = kui::image_stats();
+    check(after_exit.parks == at_exit.parks && after_exit.refills == at_exit.refills && parked(next.image),
+          "a late completion after exit does not evict or refill any picture");
+    KilnUiArt late{};
+    late.size = sizeof late;
+    check(kui::art_lookup("kiln.a", 6, &late) == KILN_ERR_UNAVAILABLE && !late.image, "shutdown rejects further lookups");
+}
+
 void residency() {
     std::vector<KilnHandle> hs(kMany);
     for (size_t i = 0; i < kMany; ++i) {
@@ -1002,6 +1096,27 @@ void residency() {
     check(parked(hs[0]) && drawable(hs[kMany - 1]) && real::frees == 0, "parked, never freed; the newest resident");
     const KilnUiThemeStatus st = status();
     check(st.art_ready == kShare && st.art_missing == 0, "the status counts the drawable pictures only");
+
+    let_idle();
+    const auto before_bad = kui::image_stats();
+    check(settle("kiln.invalid").state == KILN_UI_ART_FAILED, "a malformed replacement fails");
+    check(kui::image_stats().parks == before_bad.parks, "a malformed replacement cannot evict an idle picture");
+
+    // Overrides can be removed. While the source differs, never substitute its new
+    // pixels or evict a good picture. When the original returns, the same handle works.
+    g_changed_pixels = true;
+    ask(many(5));
+    drain();
+    drain();
+    check(parked(hs[5]) && kui::image_stats().parks == before_bad.parks, "a changed digest never displaces another picture");
+    check(ask(many(5)).state == KILN_UI_ART_FAILED, "a refused reload reports failure");
+    g_changed_pixels = false;
+    g_clock += 5000;
+    ask(many(5));
+    drain();
+    drain();
+    real::wait_frames(8);
+    check(drawable(hs[5]) && ask(many(5)).image == hs[5], "the original pixels can return after an override was removed");
 
     // asked again: LOADING, then READY under its first handle, decoded once
     let_idle();
@@ -1058,12 +1173,13 @@ void residency() {
     // a reload whose upload gets no descriptor set: given back, reloaded later under the same handle
     const KilnHandle lost = hs[4];
     check(parked(lost), "many.4 is parked");
+    let_idle();
+    const auto prior_refills = kui::image_stats().refills;
     real::backend.no_set = true;
     real::draw_every_frame({lost});
-    let_idle();
-    check(wait_for([&] { return kui::image_peek(lost).state == kui::img::kFailed || parked(lost); }), "its upload failed");
+    check(wait_for([&] { return kui::image_stats().refills > prior_refills && parked(lost); }),
+          "the reload really tried to upload, got no descriptor and gave its texture back");
     real::backend.no_set = false;
-    check(wait_for([&] { return parked(lost); }), "and it gave its texture back");
     g_clock += 6000;  // past its reload's wait
     check(wait_for([&] { return drawable(lost); }), "then reloads under its handle");
     real::draw_every_frame({});
@@ -1141,10 +1257,11 @@ int main(int argc, char** argv) {
     if (argc == 2) {
         const std::string_view mode = argv[1];
         std::printf("game_art_cache_test: %s\n", argv[1]);
-        if (mode == "cancel" || mode == "retire") cancellation(mode == "retire");
+        if (mode == "cancel" || mode == "retire" || mode == "exit") cancellation(mode);
         else if (mode == "bundle") temporary_bundle_failure();
         else if (mode == "delayed") delayed_bundle();
         else if (mode == "truncated") malformed_bundle();
+        else if (mode == "keys") extra_bundle_keys();
         else if (mode == "pressure") shared_pressure();
         else if (mode == "last" || mode == "both") last_slot(mode == "both");
         else if (mode == "publish") retirement_during_lookup();
@@ -1152,6 +1269,7 @@ int main(int argc, char** argv) {
         else if (mode == "oom") logging_oom();
 #ifdef KILN_ART_REAL_REGISTRY
         else if (mode == "residency") residency();
+        else if (mode == "resident-pressure") resident_pressure();
 #endif
         else check(false, "unknown test mode");
     } else {

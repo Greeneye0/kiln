@@ -11,7 +11,10 @@
 #pragma once
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
+
+#define XXH_INLINE_ALL
+#include "../../third_party/xxhash/xxhash.h"
+#undef XXH_INLINE_ALL
 
 #include "kiln_api.h"
 #include "image_budget.h"
@@ -49,6 +52,7 @@ struct Peek {
     Residency residency = Residency::unknown;
     int32_t state = img::kUnknown;  // the published state (image_budget.h)
     bool reloadable = false;
+    uint64_t digest = 0;           // validate a reload before displacing another picture
 };
 
 // Counts and bytes (image_stats): records kept for the session versus what holds GPU or CPU memory now.
@@ -65,22 +69,8 @@ struct Stats {
     uint64_t parks = 0, refills = 0, wakes = 0, uploads = 0;  // since start
 };
 
-// A digest of pixels: a refill must give the same one (64-bit, not a security measure: the owner is kiln.ui itself).
-inline uint64_t digest(const uint8_t* p, size_t n) {
-    uint64_t h = 0x9E3779B97F4A7C15ull ^ (n * 0xFF51AFD7ED558CCDull);
-    size_t i = 0;
-    for (; i + 8 <= n; i += 8) {
-        uint64_t v;
-        std::memcpy(&v, p + i, 8);
-        h ^= v * 0xC2B2AE3D27D4EB4Full;
-        h = (h << 31) | (h >> 33);
-        h *= 0x9E3779B97F4A7C15ull;
-    }
-    for (; i < n; ++i) h = (h ^ p[i]) * 0x100000001B3ull;
-    h ^= h >> 33;
-    h *= 0xFF51AFD7ED558CCDull;
-    return h ^ (h >> 33);
-}
+// Session-local pixel identity, as for the item storage witness. No digest is saved or supplied by a caller.
+inline uint64_t digest(const uint8_t* p, size_t n) { return XXH3_64bits(p, n); }
 
 }  // namespace kui::imgreg
 
@@ -89,8 +79,11 @@ namespace kui {
 // image_load_rgba for an image its owner can refill: wake is told when it is drawn or asked about while parked (or after
 // its upload got no descriptor set). 0: refused (as image_load_rgba).
 KilnHandle image_load_rgba_reloadable(KilnOwner owner, const uint8_t* rgba, uint32_t w, uint32_t h, imgreg::Wake wake);
-// Parks the reloadable image of `owner` drawn or asked about longest ago, if it was not for kIdleMs and kIdleFrames and is
-// drawable now: its handle (0: none idle). Its texture goes at the next frame (a freed image's way); it draws nothing
+// Non-mutating worker probes. Recheck actual eligibility at admission / retirement.
+bool image_room();
+bool image_has_idle(KilnOwner owner);
+// Parks an idle reloadable image of `owner` (unused for kIdleMs and kIdleFrames, failed first then least recently used).
+// Returns its handle (0: none idle). Its texture goes at the next frame (a freed image's way); it draws nothing
 // until refilled.
 KilnHandle image_park_idle(KilnOwner owner);
 // A reloadable image whose upload got no descriptor set (state failed) gives its texture back and is parked, so its owner

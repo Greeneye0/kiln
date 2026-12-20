@@ -192,6 +192,7 @@ public:
         p.residency = i->res;
         p.state = shown_locked(i);
         p.reloadable = i->wake != nullptr;
+        p.digest = i->digest;
         return p;
     }
 
@@ -212,16 +213,16 @@ public:
         return true;
     }
 
-    // The least recently used idle reloadable image of `owner` that is drawable now: parked (0: none). Its texture is
+    bool has_idle(KilnOwner owner, uint64_t now) const noexcept {
+        std::lock_guard lk(mu_);
+        return idle_locked(owner, now) != nullptr;
+    }
+
+    // An idle reloadable image of `owner` (failed first, then oldest use): parked (0: none). Its texture is
     // retired at the next frame_begin; from now on it draws nothing until refilled.
     KilnHandle park_idle(KilnOwner owner, uint64_t now) noexcept {
         std::lock_guard lk(mu_);
-        Image* best = nullptr;
-        for (Image* i = tx_.head; i; i = i->tx_next) {
-            if (i->owner != owner || !i->wake || !drawable_locked(i)) continue;
-            if (now < i->used_ms + kIdleMs || frame_ < i->used_frame + kIdleFrames) continue;
-            if (!best || i->used_ms < best->used_ms || (i->used_ms == best->used_ms && i->handle < best->handle)) best = i;
-        }
+        Image* best = idle_locked(owner, now);
         if (!best) return 0;
         start_parking_locked(best);
         return best->handle;
@@ -232,7 +233,6 @@ public:
         std::lock_guard lk(mu_);
         Image* i = find_locked(h);
         if (!i || !i->wake || i->res != Residency::resident || !i->failed || !i->tex || i->tex_dying) return false;
-        i->failed = false;
         start_parking_locked(i);
         return true;
     }
@@ -248,19 +248,22 @@ public:
             case Residency::resident:
                 return Refill::ok;  // already (a race between two wakes): nothing to do
             case Residency::parking:
-                if (i->retire) {  // its texture was not touched yet: it stays, nothing to upload
+                if (i->retire && !i->failed) {  // an idle texture still has its descriptor: keep it
                     i->retire = false;
                     i->res = Residency::resident;
                     i->shown = img::kWaiting;  // republished at the next frame_begin
                     break;
                 }
-                // its old texture is still being destroyed: the new one is created once it went (it keeps its slot)
+                // A failed upload needs a new texture even before retirement begins.
+                // Keep the old slot until destruction, then upload the new pixels.
+                i->failed = false;
                 i->rgba = std::move(rgba);
                 i->res = Residency::resident;
                 push_up(i);
                 break;
             case Residency::parked:
                 if (!room_locked()) return Refill::room;
+                i->failed = false;
                 i->rgba = std::move(rgba);
                 i->res = Residency::resident;
                 --parked_;
@@ -412,6 +415,19 @@ private:
     bool room_locked() const noexcept { return slots_locked() < budget_; }
     bool drawable_locked(const Image* i) const noexcept {
         return i->res == Residency::resident && i->tex && !i->tex_dying && i->shown == img::kReady;
+    }
+    Image* idle_locked(KilnOwner owner, uint64_t now) const noexcept {
+        Image* best = nullptr;
+        for (Image* i = tx_.head; i; i = i->tx_next) {
+            if (i->owner != owner || !i->wake || i->res != Residency::resident || i->tex_dying) continue;
+            if (now < i->used_ms + kIdleMs || frame_ < i->used_frame + kIdleFrames) continue;
+            // A recreated device may have failed a previously published upload
+            // nobody asks about again. It must not strand a slot indefinitely.
+            if (i->failed) return i;
+            if (!drawable_locked(i)) continue;
+            if (!best || i->used_ms < best->used_ms || (i->used_ms == best->used_ms && i->handle < best->handle)) best = i;
+        }
+        return best;
     }
     int32_t shown_locked(const Image* i) const noexcept { return i->res == Residency::resident ? i->shown : img::kWaiting; }
     // A draw or a question: the image is in use now. A reloadable one that cannot draw for it (parked, or failed) tells

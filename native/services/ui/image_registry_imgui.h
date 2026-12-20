@@ -31,16 +31,21 @@ struct ImGuiTextures {
             default: return TexState::pending;
         }
     }
-    // The backend destroys a WantDestroy texture once no frame in flight can use it (UnusedFrames) and marks it Destroyed;
-    // its pixels go now, else ImGui would create it again from them. One never uploaded is Destroyed at the next NewFrame.
+    // ImTextureDataUpdateNewFrame treats an unplanned Destroyed as device loss and asks
+    // for another upload, even with no pixels. Mark this retirement as intentional,
+    // including a deferred upload or a device reset that already cleared the descriptor.
     void retire(Tex* t) const {
         if (t->Status == ImTextureStatus_WantDestroy || t->Status == ImTextureStatus_Destroyed) return;
+        t->WantDestroyNextFrame = true;
         t->DestroyPixels();
         t->SetStatus(ImTextureStatus_WantDestroy);
     }
     // Destroyed: out of ImGui's list before the next NewFrame (which would ask for a Destroyed user texture again).
     void release(Tex* t) const {
         ImGui::UnregisterUserTexture(t);
+        // Unregister only updates UserTextures. A backend shutdown before the
+        // next EndFrame would still visit the previous frame's combined list.
+        ImGui::GetPlatformIO().Textures.find_erase(t);
         IM_DELETE(t);
     }
 };
