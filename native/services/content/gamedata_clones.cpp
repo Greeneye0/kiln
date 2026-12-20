@@ -646,6 +646,17 @@ KilnResult put_new(const KilnAssetsApi* A, const KilnAssetKey* key, const std::v
     return A->resource_put(g_owner, key, bytes.data(), bytes.size(), KILN_ASSET_PUT_NEW);
 }
 
+// Puts a clone's resource; *data is what the game gets for it. That is another mod's override when one waited for this key, and only
+// a block of our own ends in kCloneRoom.
+bool put_clone(const KilnAssetsApi* A, const KilnAssetKey* key, const std::vector<uint8_t>& bytes, uintptr_t* data) {
+    const void* p = nullptr;
+    size_t n = 0;
+    if (put_new(A, key, bytes) != KILN_OK || A->resource_data(key, &p, &n) != KILN_OK || !p) return false;
+    *data = reinterpret_cast<uintptr_t>(p);
+    if (n == bytes.size() && std::memcmp(p, bytes.data(), n) == 0) near_alloc_add(*data + n - kCloneRoom, kCloneRoom);
+    return true;
+}
+
 bool assets_ok(const KilnAssetsApi* A) {
     return A && A->header.size >= offsetof(KilnAssetsApi, resource_data) + sizeof(void*) && A->resource_data;
 }
@@ -770,14 +781,13 @@ void register_sequence(Def& d, uintptr_t world) {
             }
             store_originals(src, static_cast<size_t>(size), bytes.data());  // what rules changed on the base is not the clone's (see apply_fields)
             if (const TField* rf = st->field("resourceId")) std::memcpy(bytes.data() + rf->offset, d.guid, 16);
-            if (put_new(A, &key, bytes) != KILN_OK ||
-                A->resource_data(&key, &p, &n) != KILN_OK || !p) {
+            if (!put_clone(A, &key, bytes, &d.data)) {
                 d.state = "error", d.problem = "kiln.assets refused the new resource";
                 return;
             }
-            near_alloc_add(reinterpret_cast<uintptr_t>(p) + n - kCloneRoom, kCloneRoom);
+        } else {
+            d.data = reinterpret_cast<uintptr_t>(p);
         }
-        d.data = reinterpret_cast<uintptr_t>(p);
     }
     if (!ensure_seq(d, world)) return;
     const TField* subs = st->field("subSequences");
@@ -1485,13 +1495,10 @@ void register_template(Def& d, uintptr_t world) {
                 d.state = copy_wait ? "waiting" : "error", d.problem = err;
                 return;
             }
-            if (put_new(A, &key, bytes) != KILN_OK ||
-                A->resource_data(&key, &p, &n) != KILN_OK || !p) {
+            if (!put_clone(A, &key, bytes, &d.data)) {
                 d.state = "error", d.problem = "kiln.assets refused the new resource";
                 return;
             }
-            near_alloc_add(reinterpret_cast<uintptr_t>(p) + n - kCloneRoom, kCloneRoom);
-            d.data = reinterpret_cast<uintptr_t>(p);
         }
     }
     if (!ensure_info(d, world, base->name)) return;
@@ -1945,13 +1952,10 @@ void register_perk(Def& d, uintptr_t world) {
         } else if (A->resource_data(&key, &p, &n) == KILN_OK && p) {
             d.data = reinterpret_cast<uintptr_t>(p);  // an earlier world of this process
         } else {
-            if (put_new(A, &key, bytes) != KILN_OK ||
-                A->resource_data(&key, &p, &n) != KILN_OK || !p) {
+            if (!put_clone(A, &key, bytes, &d.data)) {
                 d.state = "error", d.problem = "kiln.assets refused the new resource";
                 return;
             }
-            near_alloc_add(reinterpret_cast<uintptr_t>(p) + n - kCloneRoom, kCloneRoom);
-            d.data = reinterpret_cast<uintptr_t>(p);
         }
         d.rebuild = false;
     }

@@ -670,7 +670,6 @@ void carry_sync_all_locked() {
     }
 }
 
-// Everything again: a new base from every bound item, an empty delta.
 // An override of a resource another owner made (the game lacks the key) is served in its place, under its handle, for as long as
 // that one is served. Runs after every other item is in, so it does not matter which of the two was put first; among such
 // overrides the store's order stands, as for a game resource.
@@ -691,6 +690,7 @@ void replace_made_locked(ResSnap* s, ResItem& it) {
         t_put_notes.push_back({it.owner, it.key, it.ctx.mod, it.flags, it.maker, std::move(maker_mod)});
 }
 
+// Everything again: a new base from every bound item, an empty delta.
 void rebuild_resources_locked() {
     auto* b = new ResSnap();
     if (const ResView* cur = g_res.load(std::memory_order_acquire)) {  // keys once new stay so

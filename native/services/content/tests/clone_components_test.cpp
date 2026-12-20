@@ -72,6 +72,8 @@ struct AssetKeyCmp {
 };
 std::map<std::pair<std::array<uint8_t, 16>, uint32_t>, std::vector<uint8_t>, AssetKeyCmp> game_res;
 std::map<std::pair<std::array<uint8_t, 16>, uint32_t>, std::unique_ptr<std::vector<uint8_t>>, AssetKeyCmp> served_res;
+// Another mod's overrides: kiln.assets serves one in place of the resource made for its key, once that one is there.
+std::map<std::pair<std::array<uint8_t, 16>, uint32_t>, std::vector<uint8_t>, AssetKeyCmp> override_res;
 
 // Simple in-memory store that writes effective bytes to live memory and preserves originals.
 std::map<uintptr_t, kc::Slot> slots;
@@ -104,8 +106,10 @@ KilnResult KILN_CALL assets_data(const KilnAssetKey* key, const void** data, siz
     std::memcpy(g.data(), key->guid, 16);
     auto it = served_res.find({g, key->type});
     if (it == served_res.end()) return KILN_ERR_NOT_FOUND;
-    if (data) *data = it->second->data();
-    if (size) *size = it->second->size();
+    const auto over = override_res.find({g, key->type});
+    std::vector<uint8_t>& bytes = over == override_res.end() ? *it->second : over->second;
+    if (data) *data = bytes.data();
+    if (size) *size = bytes.size();
     return KILN_OK;
 }
 
@@ -1686,6 +1690,24 @@ void test_span_arena_runtime_clone_refusal() {
     check(fake::tstorage.count == reg_before + 1, "RegisterTemplateInfo runs once headroom is restored");
 }
 
+// A mod's override of a clone's resource, put before the clone is made: the clone is what that mod serves, and its block, which has
+// no spare room of Kiln's at its end, is not handed out as free memory.
+void test_clone_with_an_override_waiting() {
+    std::printf("-- test_clone_with_an_override_waiting\n");
+    const char* guid = "60000000-0000-4000-8000-000000000009";
+    std::array<uint8_t, 16> g{};
+    kc::guid_parse(guid, g.data());
+    auto& over = fake::override_res[{g, fake::t_template.hash}] = fake::make_template("By_Another_Mod", {{&fake::t_current_transform, {}, nullptr}});
+    const std::vector<uint8_t> before = over;
+    check(over.size() < kCloneRoom, "setup: the override is smaller than a clone's spare room");
+    fake::last_near_room_addr = 0, fake::last_near_room_size = 0;
+    KilnResult rc = KILN_OK;
+    const auto r = define_tmpl({{"guid", guid}, {"name", "Clone_Overridden"}, {"base", "Base_Bare"}}, &rc);
+    const GEntry* e = greg(KILN_GD_TEMPLATES).lookup("Clone_Overridden");
+    check(rc == KILN_OK && r.value("ok", false) && e && e->addr == reinterpret_cast<uintptr_t>(over.data()), "the clone is the other mod's override: " + r.dump());
+    check(!fake::last_near_room_addr && !fake::last_near_room_size && over == before, "and nothing of that override's block is free room");
+}
+
 }  // namespace
 
 int main() {
@@ -1696,6 +1718,7 @@ int main() {
     test_forward_template_refs();
     test_blocks_owner_base_resolution_and_remove_components();
     test_span_arena_runtime_clone_refusal();
+    test_clone_with_an_override_waiting();
     std::printf("clone-components-test: %d checks passed, %d failed\n", checks - failed, failed);
     return failed ? 1 : 0;
 }
