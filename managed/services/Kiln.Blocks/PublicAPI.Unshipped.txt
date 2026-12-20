@@ -1,1 +1,11 @@
 #nullable enable
+Kiln.AbilityBlock.Texts.get -> System.Collections.Generic.IReadOnlyDictionary<string!, Kiln.ItemTexts!>?
+Kiln.AbilityBlock.Texts.init -> void
+Kiln.EternalSpell.Texts.get -> System.Collections.Generic.IReadOnlyDictionary<string!, Kiln.ItemTexts!>?
+Kiln.EternalSpell.Texts.init -> void
+Kiln.PerkBlock.Texts.get -> System.Collections.Generic.IReadOnlyDictionary<string!, Kiln.ItemTexts!>?
+Kiln.PerkBlock.Texts.init -> void
+Kiln.SpellBlock.Texts.get -> System.Collections.Generic.IReadOnlyDictionary<string!, Kiln.ItemTexts!>?
+Kiln.SpellBlock.Texts.init -> void
+Kiln.StatusBlock.Texts.get -> System.Collections.Generic.IReadOnlyDictionary<string!, Kiln.ItemTexts!>?
+Kiln.StatusBlock.Texts.init -> void

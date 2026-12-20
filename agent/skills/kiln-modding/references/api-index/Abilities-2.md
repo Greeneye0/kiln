@@ -1,5 +1,13 @@
 # Abilities (Kiln.Abilities): part 2 of 3
 
+## GemCost `0.2.5` — An amount of one item: what a forge action costs, or what Recycle gives.
+- `GemCost()`
+- `GemCost(ItemId Item, int Count)`
+- `Count { get; init; } -> int` — How many; 0 is nothing.
+- `static Free { get; } -> GemCost` — Nothing.
+- `IsFree { get; } -> bool` — True when this is nothing.
+- `Item { get; init; } -> ItemId` — The item.
+
 ## GemCraftAction `0.2.5` — A Shroud Forge's gem actions (the game's `WeaponGemActionType`).
 enum: Socket, Unsocket, Upgrade, Recycle
 

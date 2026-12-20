@@ -1467,6 +1467,26 @@ fn block_shapes_and_relational_bounds_match_compiler_contract() {
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
+/// Texts per language (0.2.0-dev.33.23): a language's description needs the block's English one (KL109, as Kiln.Blocks' BlockTexts.Check),
+/// on an inline status as on a section's; a status with its English description, and a name alone in a language, pass.
+#[test]
+fn texts_description_needs_the_english_one_inline_too() {
+    let dir = tmp("texts-english");
+    let path = dir.join("blocks/texts.json");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let status = |description: Option<&str>, texts: Value| {
+        let mut s = serde_json::json!({"name": "Chilled", "seconds": 2, "texts": texts});
+        if let Some(d) = description { s["description"] = d.into(); }
+        serde_json::json!({"format": 1, "effects": {"chill": {"applies": {"status": s}}}})
+    };
+    let lint = |doc: Value| refuses(&lint::lint_text(&path, &doc.to_string(), &opts()), &[]);
+    let errors = lint(status(None, serde_json::json!({"fr": {"name": "Glacé", "description": "Gelé."}, "de": {"name": "Gekühlt"}})));
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert!(errors[0].starts_with("KL109 texts.fr.description: give a status a description too"), "{errors:?}");
+    assert!(lint(status(Some("Frozen."), serde_json::json!({"fr": {"description": "Gelé."}}))).is_empty());
+    assert!(lint(status(None, serde_json::json!({"fr": {"name": "Glacé", "description": "  "}}))).is_empty());   // a blank text is none
+}
+
 /// Template clones accept copyComponents (donor by name, GUID, 0x id, or item:<name>) and growArrays (integer 1..64 or
 /// {"count": 1..64, "type": "<TypeName>"}) with no unknown-key warnings, and refuse malformed shapes; AJV agrees.
 #[test]

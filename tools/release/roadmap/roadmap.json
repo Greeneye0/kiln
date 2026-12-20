@@ -8276,6 +8276,13 @@
           "text": "Bugs players report are fixed and shipped as soon as each fix is reviewed.",
           "area": "core",
           "kind": "fix"
+        },
+        {
+          "title": "Mod spells, buffs, perks and abilities in your language",
+          "text": "Mods can give their spells, eternal spells, buffs, perks and abilities a name and description in other languages, as they already could for items. Your game shows them in its language, and in English where a mod has none. A server mod can also answer each player in chat in the language of their game.",
+          "area": "api",
+          "kind": "new",
+          "gamePending": true
         }
       ]
     }

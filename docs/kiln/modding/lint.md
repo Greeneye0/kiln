@@ -10,6 +10,7 @@ Field-by-field reference of each format, generated from the schemas: [schemas/](
 
 Content-block numeric bounds match the runtime compiler (including exclusive zero bounds). Lint also reports `KL109` for numeric relationships a standard JSON Schema cannot express:
 attack `minRange < range` and `hitAt < length`, capsule `height >= 2 * radius`, AI roaming/fleeing `min <= max`, move `hitAt < length`, and loot maximum counts below their minimums.
+Since 0.2.0-dev.33.23 it also reports a description in a language (`texts`) on a spell, its eternal, a status, a perk or an ability that has no English `description` ([blocks.md](blocks.md#texts-in-other-languages)).
 These checks apply to inline blocks and standalone parts, including a loose `blocks/*.json` file. A cooked clip's actual duration, registered code callbacks and game-resource availability still need runtime validation.
 A few values these refuse loaded in 0.2.0-dev.30.6 without harm: the runtime still loads such a block with one warning, while lint keeps them as errors so
 they get fixed ([blocks.md](blocks.md#values-that-loaded-in-020-dev306)).

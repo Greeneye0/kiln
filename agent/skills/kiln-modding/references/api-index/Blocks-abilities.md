@@ -14,6 +14,7 @@
 - `PlayersOnly { get; init; } -> bool` — Keys and commands work for players only.
 - `Range { get; init; } -> double` — Metres, for `AbilityBlock.Aim`.
 - `SpecialCost { get; init; } -> int` — Special-ability charge, the bar that fills in combat.
+- `Texts { get; init; } -> IReadOnlyDictionary<string, ItemTexts>?` `upcoming` — Texts per language: `["fr"] = new ItemTexts { Name = "Boule de feu", Description = "..." }`, `["de"] = ...`.
 - `Was { get; init; } -> string?` — The name this block had before a rename.
 
 ## AbilityRef — An ability: what `Blocks.Define` returned, its name in this mod, or `"other-mod:name"`.
@@ -84,6 +85,7 @@ enum: Enemy, Ally, AllyOrSelf, Self, Any
 - `OnHit { get; init; } -> HitsRef?` — What every hit they land does to what was hit: the game's hits and, since 0.2.0-dev.32.37, every hit of a Kiln...
 - `OnHitTaken { get; init; } -> HitsRef?` — What every hit they take does to whoever dealt it.
 - `OnKill { get; init; } -> HitsRef?` — What a hit that kills does to what it killed (the same hits as `PerkBlock.OnHit`).
+- `Texts { get; init; } -> IReadOnlyDictionary<string, ItemTexts>?` `upcoming` — Texts per language, shown in its tooltip in each player's game language...
 - `Tweak { get; init; } -> FieldValues` — Game fields this block does not cover, set on the perk it makes.
 - `Value { get; init; } -> string?` — The number the tooltip shows in front of the name: `"5%"`, `"12"`, `"2.5"`, `"8s"`.
 - `Was { get; init; } -> string?` — The name this block had before a rename.

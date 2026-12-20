@@ -125,7 +125,7 @@ damage event's actual amount, matched to the spell's item, then heals the caster
 ## Statuses
 A buff or debuff in the game's buff bar. `Seconds`, `Kind`, `Look` (its icon and body effect: `StatusLook.Frost`, the frost slow's snail; `Poison`; `Fire`, the game's Burning with flames on the chest; without one a debuff has a timer's icon and a buff a blessing's, and neither a body effect), `Refreshes`, the three triggers above, `TickEvery`, `Screen` (a [screen effect](screen-effects.md) on its player while it lasts), and:
 
-`Description` is yours or absent: a status never shows the text of the game status its look comes from.
+`Description` is yours or absent: a status never shows the text of the game status its look comes from. Other languages: `Texts` ([Texts in other languages](#texts-in-other-languages)).
 
 **Applied again while it runs** (lab, server 27235125, 0.2.0-dev.32.37). With `Refreshes` (the default) the status goes on:
 its timer starts over (30 s status, 24 s left, applied again: 30 s left), and **`OnApply` does not run again**, nor
@@ -270,7 +270,7 @@ A stun can say who shrugs it off and how it wears off with use (since 0.2.0-dev.
 ```
 
 ## Spells
-`Cast` (`ManaCost`, `StaminaCost`, `Charges`, `Animation`, `ReleaseAt`), `Delivery`, `OnCast`, `Level`, `MaxCharges`, `Recipe`, `Description` (yours or none: never the text of the game spell it starts from). A cast takes its costs and `Charges` from the stack: 1 by default, 0 for a spell that is never used up. The tooltip's rows follow from the spell: mana, stamina, charge time, the first status's time, the first area's radius.
+`Cast` (`ManaCost`, `StaminaCost`, `Charges`, `Animation`, `ReleaseAt`), `Delivery`, `OnCast`, `Level`, `MaxCharges`, `Recipe`, `Description` (yours or none: never the text of the game spell it starts from), `Texts` (other languages: [Texts in other languages](#texts-in-other-languages)). A cast takes its costs and `Charges` from the stack: 1 by default, 0 for a spell that is never used up. The tooltip's rows follow from the spell: mana, stamina, charge time, the first status's time, the first area's radius.
 
 A spell's own programs can't `Leech` (they read no hit: [KL341](lint.md#kl341-leech-place)): give the caster a perk with the leech, which runs on every hit of the spell ([Spell hits and triggers](#spell-hits-and-triggers)), or leech from code with the C# recipe under [Effects](#effects) (**Leech from code**: `EntityDamagedEvent`, `Abilities.CauseOf`, `Combat.Heal`).
 
@@ -564,7 +564,7 @@ The ability above as data:
 } } }
 ```
 
-`Aim` is `Forward` or `NearestEnemy` (none in `Range`: no cast). `SpecialCost` costs the special-ability bar. Without `Cast.Animation` nothing plays and the delivery leaves at once, or after `ReleaseAt`; with one, the caster plays it and its event sends the delivery. `Item` makes an item that casts it when used: `Cast.Charges` is how many a cast takes, 0 keeps it, and a refused cast gives back what it took. A `Key` needs `clients: mod`; a chat command works on any client.
+`Aim` is `Forward` or `NearestEnemy` (none in `Range`: no cast). `SpecialCost` costs the special-ability bar. Without `Cast.Animation` nothing plays and the delivery leaves at once, or after `ReleaseAt`; with one, the caster plays it and its event sends the delivery. `Item` makes an item that casts it when used: `Cast.Charges` is how many a cast takes, 0 keeps it, and a refused cast gives back what it took. A `Key` needs `clients: mod`; a chat command works on any client. `Texts` gives its name and description in other languages ([Texts in other languages](#texts-in-other-languages)).
 
 ## Perks
 An enhancement in an item's `Perks`. The game's rule applies: it runs while the item is worn or in hand, once a player has unlocked that enhancement at an upgrade. A weapon's `OnHit` is the same with no unlock.
@@ -572,7 +572,7 @@ An enhancement in an item's `Perks`. The game's rule applies: it runs while the 
 var edge = Blocks.Define("frost-edge-perk", new PerkBlock { Name = "Frost Edge", Value = "5%", OnHit = [new EffectBlock { Chance = 0.05, Applies = chilled }] });
 Blocks.Define("glacier", new WeaponBlock { Name = "Glacier", Class = WeaponClass.Sword, Perks = [edge] });
 ```
-`Modifies`, `OnHit`, `OnKill`, `OnHitTaken`, `Description` (yours, what several `Modifies` entries say, or none: never the text of the game perk it starts from). `Value` is the number in front of its name in the tooltip (`"5%"`, `"12"`, `"2.5"`, `"8s"`); left out, there is none. Since 0.2.0-dev.32.37 Kiln no longer takes it from one `Modifies` entry or one on-hit `Chance` (a mod attribute used as a code, 8, showed as "+800%"): say it, and `kiln lint` warns ([KL342](lint.md#kl342-perk-value)) about a perk with a stat or a chance and no `Value`. `Icon` takes a game perk's icon, or a PNG in the mod's folder by the status icon's route.
+`Modifies`, `OnHit`, `OnKill`, `OnHitTaken`, `Description` (yours, what several `Modifies` entries say, or none: never the text of the game perk it starts from), `Texts` (other languages: [Texts in other languages](#texts-in-other-languages)). `Value` is the number in front of its name in the tooltip (`"5%"`, `"12"`, `"2.5"`, `"8s"`); left out, there is none. Since 0.2.0-dev.32.37 Kiln no longer takes it from one `Modifies` entry or one on-hit `Chance` (a mod attribute used as a code, 8, showed as "+800%"): say it, and `kiln lint` warns ([KL342](lint.md#kl342-perk-value)) about a perk with a stat or a chance and no `Value`. `Icon` takes a game perk's icon, or a PNG in the mod's folder by the status icon's route.
 
 ## Talents
 A `TalentBlock` is a node: in a tree of its own, or in the game's tree with `Game`. `Cost` per level, `MaxLevel`, `Requires`, `Modifies` (per level), `OnHit`, `OnKill`, `OnHitTaken`, `Keeps` a status, `OnStart`, and `Unlocks` an ability only those with it can cast.
@@ -591,6 +591,45 @@ Blocks.Define("ember-ward", new TalentBlock { Name = "Ember Ward", MaxLevel = 3,
 A tree goes on Kiln's own screen ([skills.md](../services/skills.md), part B): `Points`, `Menu`, `Key`, `Respec`; nodes without `Column` and `Row` are laid out from what leads where. A node's tooltip is its name, level and cost, and its `Description`, or what its `Modifies` say. The node names are what saves keep. A talent with `Game` is a node of the game's own tree (part A): its screen draws it and its skill points pay for it. Past the game's room it is a shadow node. A dedicated server reads its tree before mods load, so a node defined in code or a data file is in from the next start (Kiln.Sdk's bake cannot help here: a talent block needs the game to load, [baked.md](baked.md); `GameTree.Define` nodes are baked). Both need `clients: mod`. Names in `Requires`, `Unlocks` and `Keeps` are block references, so code and JSON can
 share them. Keep the tree, node and ability names stable: saves use them. `Skills.Unlock`, `Lock` and `Respec`
 exercise the server rules; a client still has to confirm the screen, key binding and learned talent presentation.
+
+## Texts in other languages
+Since 0.2.0-dev.33.23 (mod API 0.2.71). Spells and their `eternal`, statuses, perks and abilities take the `texts` map an
+[item](item-blocks.md) and a talent take: a name and a description per language, shown in each player's game language.
+`name` and `description` of the block are the English texts, and what a language shows when it has none of its own.
+```jsonc
+"frostbite": {
+  "name": "Frostbite", "description": "Frozen to the bone.", "seconds": 4,
+  "texts": {
+    "fr": { "name": "Engelure", "description": "Gelé jusqu'aux os." },
+    "de": { "name": "Frostbiss" }            // German shows the English description
+  }
+}
+```
+```csharp
+Blocks.Define("frostbite", new StatusBlock
+{
+    Name = "Frostbite", Description = "Frozen to the bone.", Seconds = 4,
+    Texts = new Dictionary<string, ItemTexts> { ["fr"] = new() { Name = "Engelure", Description = "Gelé jusqu'aux os." }, ["de"] = new() { Name = "Frostbiss" } },
+});
+```
+
+| Where | What a language changes |
+|---|---|
+| Spell (`SpellBlock.Texts`) | The spell item's name and tooltip text; `Items.DisplayNameIn(item, language)` and `Items.DescriptionIn(item, language)` read them. |
+| Eternal (`EternalSpell.Texts`) | The twin's. With no `description` of its own the twin shows the spell's, per language; its name is "Eternal " and the spell's name in English, so give `eternal.texts.<language>.name` for each language. |
+| Status (`StatusBlock.Texts`) | Its name and text in the buff bar. Read its name back in a language with its registry entry: `Content.Buffs.Get(handle.Guid)?.DisplayNameIn(language)` (`GameDataEntry.DisplayNameIn`; `DisplayName` in the game's language). `BuffId.DisplayName` and `EntityBuff.DisplayName` name the game's buffs only ([display-names.md](display-names.md)). |
+| Perk (`PerkBlock.Texts`) | Its line in the item's tooltip. Its name in a language: `Content.Perks.Get(handle.Guid)?.DisplayNameIn(language)`. |
+| Ability (`AbilityBlock.Texts`, `AbilityDefinition.Texts`) | Its name on the Keys page, in its cooldown line and in a refused cast's message; the server's reply to `/cast` and to its command in the caster's language ([`Players.LanguageOf`](../services/players.md#a-players-game-language)). `AbilityDefinition.NameIn(language)` and `DescriptionIn(language)` read them from code. |
+
+A language is chosen as for an item: the game's key (`"fr-fr"`, `"pt-br"`), then its primary language (`"fr"`, `"pt"`), then
+`"en"`, then `"*"`, then the block's English text. Keys are the game's (`"fr"`, `"de"`, `"pt-BR"`, `"zh-CN"`; `_` and `-`
+alike, any case) or `"*"`, 2 to 12 letters, digits, `-` or `_`. Only `name` and `description`; a blank one is none.
+
+Refused at load, with the error in the mod's report, and by `kiln lint`: a key that is no language, another field (`caption`,
+`lore`...), and a description in a language when the block has no English `description` (no English text to fall back on:
+the languages without one would show the text of the game status, perk or spell it starts from; lint
+[KL109](lint.md#kl109-schema-rule)). A perk whose `modifies` write its description has one; an eternal without a
+`description` of its own has the spell's. Older Kiln refuses `texts` on these blocks as an unknown field.
 
 ## What players do
 Any of the game's player states and actions ([player-states.md](player-states.md)) can drive effects:

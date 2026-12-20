@@ -719,6 +719,7 @@
         "tweak": { "$ref": "#/$defs/tweak" },
         "name": { "type": "string", "minLength": 1 },
         "description": { "type": "string" },
+        "texts": { "$ref": "#/$defs/texts", "propertyNames": { "$ref": "#/$defs/languageKey" }, "description": "Its name and description per language (fr, de, pt-BR, ...), shown in the buff bar in each player's game language; a language without a text shows name and description (English). A description in a language needs description too. Since 0.2.0-dev.33.23." },
         "seconds": { "type": "number", "description": "How long it lasts unless whoever applies it says otherwise. Not needed with while.", "minimum": 0 },
         "while": { "$ref": "#/$defs/state", "description": "A player has it for as long as they are in this state." },
         "kind": { "enum": ["debuff", "buff"] },
@@ -855,6 +856,12 @@
       "description": "One of the game's player states or actions, by Kiln's name or the game's own (Gliding, HangGliding, ActionPrimary, Sitting, ...): docs/kiln/modding/player-states.md. A trigger also takes eating and eaten."
     },
     "states": { "type": "array", "items": { "$ref": "#/$defs/state" }, "minItems": 1 },
+    "languageKey": {
+      "type": "string",
+      "pattern": "^(\\*|[A-Za-z0-9][A-Za-z0-9_-]{1,11})$",
+      "x-kiln-message": "a language key: \"fr\", \"de\", \"pt-BR\" (2 to 12 letters, digits, '-' or '_'), or \"*\" for every language",
+      "description": "A language a text is for: the game's language keys (fr, de, pt-BR, zh-CN, ...), their primary language (pt for pt-BR), or * for every language."
+    },
     "texts": {
       "type": "object",
       "description": "Texts per language (en, de, pt-BR, ...).",
@@ -869,6 +876,7 @@
         "tweak": { "$ref": "#/$defs/tweak" },
         "name": { "type": "string", "minLength": 1 },
         "description": { "type": "string" },
+        "texts": { "$ref": "#/$defs/texts", "propertyNames": { "$ref": "#/$defs/languageKey" }, "description": "Its name and description per language (fr, de, pt-BR, ...), shown in its tooltip in each player's game language; a language without a text shows name and description (English). A description in a language needs description (or the stats it changes) too. Since 0.2.0-dev.33.23." },
         "value": {
           "type": "string",
           "pattern": "^\\s*-?[0-9]+(\\.[0-9]+)?\\s*(%|s)?\\s*$",
@@ -891,6 +899,7 @@
       "properties": {
         "name": { "type": "string", "minLength": 1 },
         "description": { "type": "string" },
+        "texts": { "$ref": "#/$defs/texts", "propertyNames": { "$ref": "#/$defs/languageKey" }, "description": "Its name and description per language (fr, de, pt-BR, ...): the Keys page, its cooldown and a refused cast in each player's game language, the server's replies to a cast in the caster's; a language without a text shows name and description (English). A description in a language needs description too. Since 0.2.0-dev.33.23." },
         "key": { "type": "string", "minLength": 1, "description": "The default key (\"G\", \"Shift+F\"). Binding it needs the mod on the player's game: \"clients\": \"mod\"." },
         "command": { "type": "string", "minLength": 1, "description": "A chat command that casts it, without the prefix." },
         "item": { "$ref": "#/$defs/item", "description": "An item that casts it when used. cast.charges is how many a cast takes of it." },
@@ -1061,6 +1070,7 @@
         "tweak": { "$ref": "#/$defs/tweak" },
         "name": { "type": "string", "minLength": 1 },
         "description": { "type": "string" },
+        "texts": { "$ref": "#/$defs/texts", "propertyNames": { "$ref": "#/$defs/languageKey" }, "description": "Its name and description per language (fr, de, pt-BR, ...), shown on its item in each player's game language; a language without a text shows name and description (English). A description in a language needs description too. Since 0.2.0-dev.33.23." },
         "cast": { "$ref": "#/$defs/cast" },
         "delivery": { "anyOf": [{ "$ref": "#/$defs/delivery" }, { "type": "object", "required": ["type"], "properties": { "type": { "const": "game" } }, "additionalProperties": false, "description": "The game's own delivery: the projectile, beam or meteor of the game spell this one is like, with its own hit (its damage kinds from damage)." }] },
         "onCast": { "$ref": "#/$defs/effects", "description": "On the caster, the moment it leaves the staff." },
@@ -1083,6 +1093,7 @@
       "properties": {
         "name": { "type": "string", "minLength": 1, "description": "Default: Eternal and the spell's name." },
         "description": { "type": "string" },
+        "texts": { "$ref": "#/$defs/texts", "propertyNames": { "$ref": "#/$defs/languageKey" }, "description": "Its name and description per language (fr, de, pt-BR, ...), shown in each player's game language. A language without its own name shows name (English); with no description of its own, a language without its own description shows the spell's in that language. Since 0.2.0-dev.33.23." },
         "like": { "type": "string", "minLength": 1, "description": "The game's eternal spell it starts from (an Ammo_..._Eternal item). Required when the spell keeps its game spell's cast or delivery. Default: Ammo_T7_Spell_Fire_Ball_lvl45_Eternal." },
         "level": { "type": "integer", "minimum": 1, "maximum": 55, "description": "Its one level. Default: the spell's." },
         "rarity": { "$ref": "#/$defs/rarity", "description": "Default legendary, as the game's eternals; a lower one leaves rarity upgrades for players to make." },

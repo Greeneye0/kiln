@@ -133,6 +133,28 @@ public sealed class DisplayNameTests : IDisposable
     }
 
     [Fact]
+    public async Task A_gamedata_entry_is_named_in_a_language_a_mods_status_or_perk_by_its_texts()
+    {
+        // GameDataEntry.DisplayNameIn (0.2.0-dev.33.23): what a server mod names a player's status in, with Players.LanguageOf
+        GameDataCloneNames.Override = (id, lang) => id is 0xd1 or 0xd2 ? lang switch { "fr-fr" => "Engelure", "de-de" => "Frostbiss", _ => "Frostbite" } : null;
+        var status = Data(GameDataSection.Buffs, 0xd1, "mymod_Frostbite", clone: true);
+        var perk = Data(GameDataSection.Perks, 0xd2, "mymod_Frostbite_Perk", clone: true);
+        Assert.Equal("Engelure", status.DisplayNameIn("fr-FR"));        // on a dedicated server (no game texts) as well
+        Assert.Equal("Frostbiss", status.DisplayNameIn("de_DE"));
+        Assert.Equal("Frostbite", status.DisplayNameIn("ja-jp"));
+        Assert.Equal("Frostbite", status.DisplayNameIn(null));           // the game's language: as DisplayName
+        Assert.Equal(status.DisplayName, status.DisplayNameIn(""));
+        Assert.Equal("Engelure", perk.DisplayNameIn("fr-fr"));
+        Assert.Equal(DisplayNameSource.Mod, status.DisplayNameSource);
+
+        // a game buff: the game's text of that language
+        GameNameTags.Buffs.UseForTests(new() { [0xb1] = 20 });
+        await Client(new() { [20] = "Kälte" });
+        Assert.Equal("Kälte", Data(GameDataSection.Buffs, 0xb1, "buff_000000b1").DisplayNameIn("de-de"));
+        Assert.Equal("Frostbiss", status.DisplayNameIn(null));           // the client's game shows German
+    }
+
+    [Fact]
     public void A_clone_definition_names_itself_in_a_language()
     {
         const string json = """{"displayName":"Frostbite","texts":{"de":{"name":"Frostbiss"},"fr-fr":{"name":"Engelure"},"*":{"name":"Frost"}}}""";
