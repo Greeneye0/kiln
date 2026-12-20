@@ -811,6 +811,29 @@ void real_route(bool permanent) {
     CHECK(primary.get(off) == 0.4f);  // same host world, another client session
     frame(); retire(preview); update(primary);
     CHECK(primary.get(off) == 0.8f);
+    // Switching the primary renderer invalidates its old sample even before the new object's first update.
+    auto* other = preview.p();
+    std::memcpy(renderer.data() + 0x164a0, &other, sizeof other);
+    call(2);
+    CHECK(route.sample("cloud.density", 14, 0, &value) == Sample::Waiting);
+    // The next stale frame may restore, but cannot carry old overrides past a client change on the same host.
+    frame();
+    CHECK(route.sample("cloud.density", 14, 0, &value) == Sample::Waiting);
+    route.publish({}, 0, &refused);
+    route.publish(fields, 14, &refused);
+    update(primary);
+    CHECK(primary.get(off) == 0.4f);
+    CHECK(route.sample("cloud.density", 14, 0, &value) == Sample::Waiting);
+    // The first frame can start after both publications and itself go stale before the update.
+    frame(); update(primary);
+    CHECK(primary.get(off) == 0.8f);
+    route.publish({}, 0, &refused);
+    route.publish(fields, 14, &refused);
+    frame();
+    route.publish({{"height.density", &height}}, 14, &refused);
+    update(primary);
+    CHECK(primary.get(off) == 0.4f);
+    CHECK(route.sample("height.density", 14, 0, &value) == Sample::Waiting);
 }
 
 int main(int argc, char** argv) {

@@ -169,6 +169,14 @@ json report_json(const Schema& schema, const Result& r, const ReportMeta& meta, 
         write_value(row, "result", fo.result, "resultEntriesLeftOut", caps.list_entries);
         if (!fo.formula_inputs.empty()) row["formulaInputs"] = fo.formula_inputs;
         row["winner"] = fo.winner.empty() ? json(nullptr) : json(fo.winner);
+        if (ref.registry == "fog") {
+            const auto sample = r.fog_samples.find(ref.field);
+            if (sample != r.fog_samples.end()) {
+                const auto& [value, winner] = sample->second;
+                row["result"] = value ? json(*value) : json(nullptr);
+                row["winner"] = value && !winner.empty() ? json(winner) : json(nullptr);
+            }
+        }
         fields.push_back(std::move(row));
     }
     doc["fields"] = std::move(fields);

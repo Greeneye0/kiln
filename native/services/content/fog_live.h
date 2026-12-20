@@ -29,8 +29,6 @@ struct FogLiveHooks {
     // After the write: the composition handed to the renderer for `world` (0: no world, so everything Kiln owns goes back).
     // Returns the newest snapshot's number (0: none published); an unchanged composition publishes nothing new.
     uint64_t (*publish)(const FogFields& fields, uint64_t world, std::map<std::string, std::string>* refused);
-    // The newest published snapshot's number, and the newest one the renderer has read (an update of the fog ran with it).
-    void (*progress)(uint64_t* published, uint64_t* read);
     // Gate receipts require a newer update of this field in this world, including for an unchanged snapshot.
     uint64_t (*updates)() = nullptr;
     enum class Sample { Waiting, Applied, Failed };
@@ -39,6 +37,7 @@ struct FogLiveHooks {
 
 // Set by fog_live.cpp in the content service; null elsewhere.
 extern const FogLiveHooks* g_fog_live;
+bool fog_height_readable(const std::string& field);  // live and resolved views share the same qualification
 
 // The client world has its own lifetime even while a hosted server drives the registry.
 inline bool fog_client_subscribed = false;  // set during content service initialization

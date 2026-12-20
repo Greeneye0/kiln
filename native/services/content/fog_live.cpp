@@ -46,6 +46,7 @@ fr::Renderer g_renderer(&g_channel);
 uint32_t g_object_offset = 0, g_handle_offset = 0;
 std::atomic<bool> g_fog_ready{false};
 std::atomic<uintptr_t> g_expected{0};
+std::atomic<uint64_t> g_selected_after{0};
 // The frame's two direct calls are synchronous on one thread. A skipped call
 // must not leave that thread eligible for another thread's frame at the same address.
 std::atomic<uint64_t> g_frame_id{0};
@@ -63,7 +64,8 @@ void KILN_CALL on_fog_frame(KilnRegisters* r, void*) {
     // The regular frame's direct call, with its primary renderer in rcx. No writes via this pointer.
     const uint64_t seq = g_channel.seq();
     g_frame = {r->rcx ? pointer_at(r->rcx + g_object_offset) : 0, ++g_frame_id, seq};
-    g_expected.store(g_frame.object);
+    if (g_expected.exchange(g_frame.object) != g_frame.object)
+        g_selected_after.store(g_renderer.board().updates());  // reselecting the old object also needs a new sample
 }
 
 void KILN_CALL on_fog_retire(KilnRegisters* r, void*) {
@@ -294,16 +296,12 @@ uint64_t t_publish(const FogFields& fields, uint64_t world, std::map<std::string
     return seq;
 }
 
-void t_progress(uint64_t* published, uint64_t* read) {
-    if (published) *published = g_channel.seq();
-    if (read) *read = g_renderer.board().read().seq;
-}
-
-uint64_t t_updates() { return g_renderer.board().read().updates; }
+uint64_t t_updates() { return g_renderer.board().updates(); }
 FogLiveHooks::Sample t_sample(const std::string& field, uint64_t world, uint64_t after, float* value) {
     using Sample = FogLiveHooks::Sample;
     const auto a = g_renderer.board().read();
-    if (!world || a.world != world || a.seq != g_channel.seq() || a.updates <= after || !g_renderer.tracking(a))
+    if (!world || a.world != world || a.seq != g_channel.seq() || a.updates <= after || !g_renderer.tracking(a) ||
+        a.object != g_expected.load() || a.updates <= g_selected_after.load())
         return Sample::Waiting;
     const int f = fr::field_index(field);
     if (f < 0) return Sample::Failed;
@@ -313,7 +311,7 @@ FogLiveHooks::Sample t_sample(const std::string& field, uint64_t world, uint64_t
     return Sample::Applied;
 }
 
-const FogLiveHooks kHooks = {&t_refusal, &t_check, &t_publish, &t_progress, &t_updates, &t_sample};
+const FogLiveHooks kHooks = {&t_refusal, &t_check, &t_publish, &t_updates, &t_sample};
 [[maybe_unused]] const bool g_installed = (g_fog_live = &kHooks, true);
 
 }  // namespace

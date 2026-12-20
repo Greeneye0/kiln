@@ -23,6 +23,7 @@
 #include "../content.h"
 #include "../refs.h"
 #include "../registry/formulas.h"
+#include "../registry/report.h"
 #include "../registry/schema_ir.h"
 #include "../registry_live.h"
 #include "../store.cpp"
@@ -163,6 +164,8 @@ size_t live_rows(const registry::FieldOutcome& fo) {
 std::map<std::string, std::string> g_off;           // field -> why the route cannot carry it (parse side)
 std::map<std::string, std::string> g_check_refuse;  // field -> why the snapshot cannot carry its composition (binding)
 std::vector<Published> g_pub;
+uint64_t g_updates = 0, g_published_at = 0;
+bool g_foreign = false;
 const registry::map::RegMap* g_seen_rm = nullptr;
 std::string f_refusal(const std::string& field, const registry::map::RegMap* rm) {
     g_seen_rm = rm;
@@ -178,14 +181,15 @@ uint64_t f_publish(const FogFields& fields, uint64_t world, std::map<std::string
     p.world = world;
     for (const auto& [name, fo] : fields) p.fields[name] = {fo->result.as_double(), live_rows(*fo)};
     g_pub.push_back(std::move(p));
+    g_published_at = g_updates;
     return g_pub.size();
 }
-void f_progress(uint64_t* published, uint64_t* read) { *published = g_pub.size(), *read = 0; }
-uint64_t g_updates = 0;
 std::map<uint64_t, KilnGateResult> g_results;
-const FogLiveHooks kFake = {&f_refusal, &f_check, &f_publish, &f_progress, [] { return g_updates; },
+const FogLiveHooks kFake = {&f_refusal, &f_check, &f_publish, [] { return g_updates; },
     [](const std::string& field, uint64_t world, uint64_t after, float* value) {
-        if (after >= g_updates || g_pub.back().world != world) return FogLiveHooks::Sample::Waiting;
+        if (after >= g_updates || g_published_at >= g_updates || g_pub.empty() || g_pub.back().world != world)
+            return FogLiveHooks::Sample::Waiting;
+        if (g_foreign || !g_pub.back().fields.contains(field)) return FogLiveHooks::Sample::Failed;
         *value = static_cast<float>(g_pub.back().fields.at(field).first);
         return FogLiveHooks::Sample::Applied;
     }};
@@ -349,6 +353,7 @@ void world_load() {
         std::vector<registry::Refusal> refused;
         registry::refuse_unmapped_edits(*g_regmap, registry_schema(), &boot.batches[0], &refused);
         const bool height = std::string(f).starts_with("height.");
+        check(fog_height_readable(f) == height, std::string("only the live height pair needs the resolved view exception ") + f);
         check(refused.size() == size_t(height) && boot.batches[0].edits.size() == size_t(!height), std::string("boot ") + f);
     }
     auto r = change({{"height.density", R"({"mul":3})"}, {"trees.density", "0.4"}}, nullptr, nullptr, KILN_REGISTRY_LIVE_WORLD_LOAD);
@@ -357,10 +362,12 @@ void world_load() {
     check(registry_live_read("fog", "game:fog", "height.density", &v) == KILN_OK && std::stod(v) == 1.5, "live height composition readable");
     check(registry_live_read("fog", "game:fog", "height.density", &v, "change") == KILN_OK && std::stod(v) == 0.5, "reauthor excludes own height");
     g_off["height.density"] = "unqualified";
+    check(!fog_height_readable("height.density"), "unqualified height has no resolved view exception");
     check(registry_live_read("fog", "game:fog", "height.density", &v) == KILN_ERR_UNAVAILABLE, "no height proof, no live read");
     g_off.clear();
     const auto digest = g_regmap->common_digest;
     g_regmap->common_digest = "changed";
+    check(!fog_height_readable("height.density"), "changed digest blocks the resolved view exception");
     const auto read = registry_live_read("fog", "game:fog", "height.density", &v);
     auto invalid = change({{"height.extinction", "0.1"}});
     g_regmap->common_digest = digest;
@@ -368,10 +375,90 @@ void world_load() {
           "renderer proof never bypasses a changed regmap");
     const auto exe = g_regmap->build.exe_sha256;
     g_regmap->build.exe_sha256 = "another build";
+    check(!fog_height_readable("height.density"), "another executable blocks the resolved view exception");
     const auto wrong = registry_live_read("fog", "game:fog", "height.density", &v);
     invalid = change({{"height.extinction", "0.1"}});
     g_regmap->build.exe_sha256 = exe;
     check(wrong == KILN_ERR_UNAVAILABLE && invalid.outcome == RegistryLiveOutcome::Refused, "height proof needs the same client record");
+}
+
+void selector_order() {
+    g_fog_live = &kFake, g_off.clear(), g_check_refuse.clear();
+    start();
+    uint64_t h = 0;
+    RegistryLiveReply r;
+    auto batch = registry::json::parse(ir({{"height.density", "2"}, {"weather.rain", "3"}, {"height.extinction", "4"}}));
+    batch["edits"][0]["n"] = 17;
+    batch["edits"][1]["select"] = {{"id", "game:fog"}, {"where", {{"height.density", 2}}}};
+    batch["edits"][2]["select"] = {{"id", "game:fog"}, {"where", {{"weather.rain", 3}}}};
+    check(registry_live_begin(77, "change", KILN_REGISTRY_LIVE_MANUAL, &h) == KILN_OK &&
+          registry_live_submit(77, h, batch.dump(), &r, nullptr) == KILN_OK && r.accepted == 3 &&
+          registry_live_commit(77, h, &r) == KILN_OK && r.outcome == RegistryLiveOutcome::PendingResource, "mixed selectors admitted");
+    check(is(last("weather.rain"), 3, 1) && is(last("height.extinction"), 4, 1),
+          "a selector sees earlier edits in submission order across the two fog groups");
+}
+
+void client_draft() {
+    g_fog_live = &kFake, g_off.clear(), g_check_refuse.clear();
+    start();
+    uint64_t h = 0;
+    RegistryLiveReply r;
+    check(registry_live_begin(77, "change", KILN_REGISTRY_LIVE_MANUAL, &h) == KILN_OK, "host draft");
+    fog_client_event(KILN_WORLD_STOPPING, 1);
+    fog_client_event(KILN_WORLD_STARTED, 2);
+    auto rc = registry_live_submit(77, h, ir({{"weather.rain", "3"}}), &r, nullptr);
+    if (rc == KILN_OK) rc = registry_live_commit(77, h, &r);
+    check((rc != KILN_OK || r.outcome == RegistryLiveOutcome::Refused || r.outcome == RegistryLiveOutcome::WorldRequired) &&
+          !last("weather.rain").second, "a draft opened under the old client cannot start editing its replacement");
+}
+
+void render_report() {
+    g_fog_live = &kFake, g_off.clear(), g_check_refuse.clear();
+    start({gamestart("packmod", "trees.density", 0.75)});
+    auto row = [](const std::string& field) {
+        const auto doc = registry::report_json(registry_schema(), registry_live_result().value(), {});
+        for (const auto& f : doc.at("fields")) if (f.at("field") == field) return f;
+        throw std::runtime_error("missing " + field);
+    };
+    check(change({{"weather.rain", "0.5"}}).outcome == RegistryLiveOutcome::PendingResource, "pending report");
+    registry_live_publish();
+    auto f = row("weather.rain");
+    check(f["result"].is_null() && f["winner"].is_null() && f["writers"].back()["value"] == 0.5 &&
+          row("trees.density")["result"] == 0.75, "pending render has no applied result or winner, startup still does");
+    ++g_updates;
+    registry_live_publish();
+    check(row("weather.rain")["result"] == 0.5 && row("weather.rain")["winner"] == "change", "confirmed render reported");
+    g_foreign = true;
+    ++g_updates;
+    registry_live_publish();
+    g_foreign = false;
+    f = row("weather.rain");
+    check(f["result"].is_null() && f["winner"].is_null(), "lost ownership invalidates the report");
+    std::string v;
+    check(registry_live_read("fog", "game:fog", "weather.rain", &v) == KILN_OK && std::stod(v) == 0.5,
+          "the authored composition stays available after a skipped write");
+
+    // Production posts sliced reports. Changes emit one event, later acknowledgments refresh only the report.
+    std::function<void()> work;
+    unsigned changes = 0, refreshes = 0;
+    g.in->post_live_report = [&](auto job) { work = std::move(job); };
+    g.in->changed = [&](registry::Result, bool application) { if (application) ++changes; };
+    g.in->report = [&](registry::Result, bool application) { if (!application) ++refreshes; };
+    auto pump = [&] {
+        registry_live_publish();
+        check(bool(work), "posted a sliced report");
+        std::thread(std::move(work)).join();
+    };
+    check(change({{"weather.rain", "0.25"}}).outcome == RegistryLiveOutcome::PendingResource, "second render pending");
+    pump();
+    check(row("weather.rain")["result"].is_null(), "sliced report also waits for the correct publication");
+    ++g_updates;
+    pump();
+    check(row("weather.rain")["result"] == 0.25 && changes == 1 && refreshes == 1, "confirmation is just a refresh");
+    ++g_updates;
+    registry_live_publish();
+    check(!work, "no report per frame");
+    g.in->post_live_report = {}, g.in->changed = {}, g.in->report = {};
 }
 
 void before_world() {
@@ -655,7 +742,8 @@ int main() {
     int failed = 0;
     const std::pair<const char*, void (*)()> groups[] = {{"without_route", &without_route}, {"carried", &carried}, {"route_off", &route_off},
                                                          {"refused_at_binding", &refused_at_binding}, {"mixed_owners", &mixed_owners},
-                                                         {"world_load", &world_load}, {"before_world", &before_world}, {"prepared", &prepared}, {"gate_pending", &gate_pending},
+                                                         {"world_load", &world_load}, {"selector_order", &selector_order}, {"client_draft", &client_draft},
+                                                         {"render_report", &render_report}, {"before_world", &before_world}, {"prepared", &prepared}, {"gate_pending", &gate_pending},
                                                          {"gate_mixed_owners", &gate_mixed_owners}, {"world_end", &world_end}};
     for (const auto& [name, fn] : groups) {
         try {

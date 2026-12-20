@@ -183,6 +183,8 @@ struct ChainRow {
     Value after;  // the field's value after this row
     uint64_t reward_order = 0;  // one startup reward edit, shared by all its targets; 0 for other/older writers
 };
+inline bool is_live_row(const ChainRow& r) { return r.source.starts_with("live:"); }
+inline bool is_live_registry_row(const ChainRow& r) { return r.kind == WriterKind::Registry && is_live_row(r); }
 
 struct FieldOutcome {
     Value base;
@@ -291,6 +293,9 @@ struct Result {
     // (taking its values off a running world would lower what saves hold without the stack guard), and why; registry.json "replay"
     // adds it to the package's row.
     std::map<std::string, std::string> stand_ins_partial;
+    // Live reports only. Resolved views still use the resource composition in fields, including for relative height ops.
+    struct FogSample { std::optional<float> value; std::string winner; };
+    std::map<std::string, FogSample> fog_samples;
 };
 
 Result compose(const Schema& schema, const BaseModel& base, const std::vector<OldWrite>& old, const std::vector<ModInput>& mods);

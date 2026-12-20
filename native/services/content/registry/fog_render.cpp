@@ -181,6 +181,7 @@ uint64_t Channel::publish(std::shared_ptr<Snapshot> s) {
     // A retained mutable alias must never change a snapshot a reader may have entered.
     if (s.use_count() != 1) s = std::make_shared<Snapshot>(*s);
     s->seq = n;
+    s->disarmed = !s->world ? n : keep_.empty() ? 0 : keep_.back()->disarmed;
     std::shared_ptr<const Snapshot> c = std::move(s);
     keep_.push_back(c);
     cur_.store(c.get(), std::memory_order_seq_cst);
@@ -280,9 +281,13 @@ void Renderer::update(uint8_t* fog, const Layout& l, uint64_t lifetime, uint64_t
     // A frame already in flight when another snapshot was published can restore
     // on disarm, but must never apply a new client's values, even on the same host.
     if (s && s->world && frame_seq != UINT64_MAX && frame_seq != s->seq) {
-        channel_->leave();
-        busy_.clear(std::memory_order_release);
-        return;
+        if (last_seq_ && last_seq_ < s->disarmed) {
+            s = nullptr;  // restore only our own bytes, without acknowledging the replacement client's snapshot
+        } else {
+            channel_->leave();
+            busy_.clear(std::memory_order_release);
+            return;
+        }
     }
     ++updates_;
     if (fog != object_.load() || lifetime != lifetime_) {
@@ -375,6 +380,7 @@ void Renderer::update(uint8_t* fog, const Layout& l, uint64_t lifetime, uint64_t
         a.game[f] = as_float(fresh);
         a.value[f] = as_float(load(p));
     }
+    last_seq_ = a.seq;
     board_.write(a);
     channel_->leave();
     busy_.clear(std::memory_order_release);
@@ -489,15 +495,13 @@ Layout derive(const Constants& c, bool live, bool height, const Places& res, std
 }
 
 // ---- what the registry composes, as a snapshot ----
-bool live_row(const ChainRow& r) { return r.kind == WriterKind::Registry && r.source.rfind("live:", 0) == 0; }
-
 Plan plan(const std::map<std::string, const FieldOutcome*>& fields, const Layout& l) {
     Plan p;
     for (const auto& [name, fo] : fields) {
         const int fi = field_index(name);
         if (fi < 0 || !fo) continue;
         const size_t f = static_cast<size_t>(fi);
-        if (std::none_of(fo->chain.begin(), fo->chain.end(), [](const ChainRow& r) { return live_row(r); })) continue;  // the boot back-end's
+        if (std::none_of(fo->chain.begin(), fo->chain.end(), is_live_registry_row)) continue;  // the boot back-end's
         if (!available(l, f)) {
             p.refused[f] = "this game build's layout does not prove the field's place";
             continue;
@@ -518,7 +522,7 @@ Plan plan(const std::map<std::string, const FieldOutcome*>& fields, const Layout
         bool other = false;
         for (const ChainRow& r : fo->chain) {
             if (r.kind != WriterKind::Registry) continue;
-            if (!live_row(r)) other = true;
+            if (!is_live_registry_row(r)) other = true;
             else bands[r.generation ? 1 : 0].push_back(r);
         }
         if (other) {

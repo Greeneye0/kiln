@@ -92,6 +92,7 @@ bool evaluate(const Step* begin, const Step* end, float base, float* out);
 struct Snapshot {
     uint64_t seq = 0;    // the publication's number (Channel::publish sets it; 1, 2, ...)
     uint64_t world = 0;  // the live world it is for (0: no world: Kiln owns nothing, everything owned goes back)
+    uint64_t disarmed = 0;  // last world-0 publication, even if a new client published before the next update
     struct Slot {
         bool owned = false;
         uint32_t begin = 0, end = 0;  // its steps in `steps`
@@ -154,6 +155,7 @@ class AckBoard {
 public:
     void write(const Ack& a);
     Ack read() const;  // a consistent copy
+    uint64_t updates() const { return updates_.load(); }  // a watermark only, including an update in flight
 private:
     std::atomic<uint64_t> version_{0};
     std::atomic<uint64_t> seq_{0}, world_{0}, updates_{0}, object_{0};
@@ -182,7 +184,7 @@ private:
     std::atomic<uint8_t*> object_{nullptr};
     std::atomic<uint64_t> object_since_{0};  // invalidate the old ack even during reset at a reused address
     // render-side state, touched only inside update
-    uint64_t lifetime_ = 0, updates_ = 0;
+    uint64_t lifetime_ = 0, updates_ = 0, last_seq_ = 0;
     uint32_t generation_ = 0;
     bool refreshed_ = false;
     uint32_t baseline_[kResourceFields] = {};
@@ -222,7 +224,5 @@ struct Plan {
 };
 // fields: game:fog's outcomes by field name (registry::Result::fields of registry "fog"); l: this build's layout
 Plan plan(const std::map<std::string, const FieldOutcome*>& fields, const Layout& l);
-// Whether `rows` holds a row of a live point (its source starts "live:"), and one of that change (prefix "live:<handle>:")
-bool live_row(const ChainRow& r);
 
 }  // namespace kc::registry::fog

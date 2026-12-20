@@ -376,8 +376,13 @@ void fog_writes() {
     const std::vector<uint8_t> base = kc::rbtest::fog_bytes();
     const char* type = "keen::VolumetricFog3Resource";
     for (const auto& [field, at, value] : std::vector<std::tuple<std::string, size_t, float>>{
-             {"deadly.density", 0x58, 0.8f}, {"decorative.extinction", 0x30, 0.25f}, {"trees.density", 0x78, 0.2f}, {"weather.blizzard", 0x88, 0.01f},
-             {"barrier.deadly", 0xf8, 0.9f}}) {
+             {"decorative.extinction", 0x30, 0.25f}, {"decorative.density", 0x38, 0.6f},
+             {"dangerous.extinction", 0x40, 0.7f}, {"dangerous.density", 0x48, 0.2f},
+             {"deadly.extinction", 0x50, 0.25f}, {"deadly.density", 0x58, 0.8f},
+             {"cloud.extinction", 0x60, 0.25f}, {"cloud.density", 0x68, 0.6f},
+             {"trees.extinction", 0x70, 0.02f}, {"trees.density", 0x78, 0.2f},
+             {"weather.rain", 0x80, 0.01f}, {"weather.snow", 0x84, 0.01f}, {"weather.blizzard", 0x88, 0.01f},
+             {"barrier.dangerous", 0xe0, 0.7f}, {"barrier.deadly", 0xf8, 0.9f}}) {
         stage::BootResource rb;
         rb.type = type, rb.side = "client";
         rb.fields.push_back({FieldRef{"fog", "game:fog", field}, &reg, &reg.rows.at(field), rs.fields.at(field), {set_row(Value::number(value))}});
