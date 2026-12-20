@@ -7528,6 +7528,7 @@
       "gameSize": "標準の大きさ",
       "height": "身長",
       "width": "幅",
+      "widthSaved": "幅（保存のみ）",
       "widthFollows": "身長に合わせる",
       "play": "声を再生",
       "presetHint": "プリセットはすべてのパーツを変えます。",

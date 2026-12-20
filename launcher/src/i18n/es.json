@@ -7705,6 +7705,7 @@
       "gameSize": "Tamaño normal",
       "height": "Altura",
       "width": "Ancho",
+      "widthSaved": "Anchura (solo se guarda)",
       "widthFollows": "Sigue la altura",
       "play": "Reproducir voz",
       "presetHint": "Un preajuste cambia todas las partes.",

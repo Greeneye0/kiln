@@ -7706,6 +7706,7 @@
       "gameSize": "Taille normale",
       "height": "Hauteur",
       "width": "Largeur",
+      "widthSaved": "Largeur (enregistrée uniquement)",
       "widthFollows": "Suit la hauteur",
       "play": "Écouter la voix",
       "presetHint": "Un préréglage change toutes les parties.",

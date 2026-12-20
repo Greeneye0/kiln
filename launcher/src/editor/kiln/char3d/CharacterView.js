@@ -597,7 +597,7 @@ function makeView({ host, canvas, gpu, renderer, scene3, stage: stage0, ctx, opt
     const h = Number(shape?.height) > 0 ? Number(shape.height) : 1, w = Number(shape?.width) > 0 ? Number(shape.width) : h;
     if (sameJson(s.shape, { height: h, width: w })) return;
     s.shape = { height: h, width: w };
-    body.scale.set(w, h, w);
+    body.scale.setScalar(h);  // The game draws the whole model at Height. Width stays in the saved shape.
     retarget(false);
   }
 

@@ -9060,6 +9060,7 @@
       "gameSize": "Taglia normale",
       "height": "Altezza",
       "width": "Larghezza",
+      "widthSaved": "Larghezza (solo salvata)",
       "widthFollows": "Segue l'altezza",
       "play": "Ascolta la voce",
       "presetHint": "Una preimpostazione cambia tutte le parti.",
