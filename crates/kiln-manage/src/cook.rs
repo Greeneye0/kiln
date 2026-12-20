@@ -633,11 +633,15 @@ fn cook_folder_held(tools: &CookTools, dir: &Path, opts: &CookOptions, on_line: 
         if !changed.is_empty() {
             told.push(format!("kiln: changed while this cook ran, and left as it is now: {}", changed.join(", ")));
         }
-        match back {
-            Ok(()) => on_line(false, &format!("kiln: {} keeps the files of its last cook", dir.display())),
-            Err(e) => told.push(format!("kiln: the files of {} from before this cook could not be put back ({}): they stay in {}, and \
-                become its assets/cooked again at its next cook if that folder is missing then", dir.display(), e.message,
-                k.prev.as_deref().unwrap_or(dir).display())),
+        // the set-aside holds the cooked files only while they could not be put back: when something else failed (one of
+        // the mod's own files, a receipt), the error says what, and where a kept copy is
+        let left = k.prev.as_deref().filter(|p| std::fs::symlink_metadata(p.join("cooked")).is_ok());
+        match (back, left) {
+            (Ok(()), _) => on_line(false, &format!("kiln: {} keeps the files of its last cook", dir.display())),
+            (Err(e), Some(left)) => told.push(format!("kiln: the files of {} from before this cook could not be put back ({}): they stay in \
+                {}, and become its assets/cooked again at its next cook if that folder is missing then", dir.display(), e.message,
+                left.display())),
+            (Err(e), None) => told.push(format!("kiln: not everything this cook changed in {} could be put back: {}", dir.display(), e.message)),
         }
         for line in told {
             on_line(false, &line);
@@ -2099,7 +2103,10 @@ mod tests {
         assert!(!report.ok);
         assert_eq!(std::fs::read(folder.join(&long)).unwrap(), b"cooked");
         assert!(said.iter().any(|l| l.contains(&long) && l.contains("changed while this cook ran")), "{said:?}");
-        let copy = report.text.lines().find_map(|l| l.split_once("what the cook replaced there is in ")).map(|(_, l)| Path::new(l.split_once(')').unwrap().0)).expect("where it is");
+        // the cooked files went back: no line sends the author to a set-aside folder that is gone
+        assert!(left_over(&folder).is_empty() && check_receipts(&game, &folder) == (1, true), "{said:?}");
+        assert!(!report.text.contains("they stay in"), "{}", report.text);
+        let copy = report.text.lines().find_map(|l| l.split_once("what the cook replaced there is in ")).map(|(_, l)| Path::new(l)).expect("where it is");
         assert_eq!(std::fs::read(copy).unwrap(), b"old");
         std::fs::remove_file(copy).unwrap();
     }
