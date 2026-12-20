@@ -3164,6 +3164,33 @@ void test_travel_first_step_and_interrupted_work() {
     CHECK_STR(d.since(), "Working>Suspended:Interrupted");
 }
 
+void test_travel_resume_command() {
+    // The owner resumes after an ordinary manual command. There was no Follow that could have
+    // sent a stale GoTo. A fresh GoTo accepted on the very step of Resume still has priority.
+    for (bool followed : {false, true}) {
+        Traveller t(go_to("market"));
+        if (followed) {
+            CHECK_EQ(t.s.book.hold(2, 7, KILN_ROUTINES_HOLD_GET_UP | KILN_ROUTINES_HOLD_NO_ROAM), KILN_OK);
+            t.s.tick();
+            CHECK_EQ(t.s.book.release(2, 7), KILN_OK);
+        } else {
+            t.v.command_state = native::Roam;
+            t.s.pre();
+            t.s.world.run(t.v, [](Villager& x) { entry_commands(x.ctx); });
+            t.s.post();
+        }
+        CHECK(has(t.s.inspect(7), "\"assignment\":\"ManualSuspended\""));
+        uint64_t ticket = 0;
+        CHECK_EQ(t.s.book.resume(1, 7, &done, nullptr, &ticket), KILN_OK);
+        t.s.pre();
+        t.v.command_state = native::Roam;
+        t.s.world.run(t.v, [](Villager& x) { entry_commands(x.ctx); });
+        t.s.post();
+        CHECK(has(t.s.inspect(7), followed ? "\"assignment\":\"Assigned\"" : "\"assignment\":\"ManualSuspended\""));
+        CHECK_EQ(t.s.world.engine.stats.dropped_intents.load(), followed ? 1u : 0u);
+    }
+}
+
 // The host refreshes entity places during its Pre, after the routine queue commits, before the worker runs.
 void test_travel_managed_pre() {
     for (bool vanished : {false, true}) {
@@ -3403,6 +3430,7 @@ void test_state() {
     test_travel_teleports_unloads_and_moving_places();
     test_server_surface();
     test_travel_first_step_and_interrupted_work();
+    test_travel_resume_command();
     test_travel_managed_pre();
     test_travel_freshness_and_release();
     test_jobs_settle_once();

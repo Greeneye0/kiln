@@ -158,6 +158,7 @@ private:
         bool suspended = false;
         bool present = false;
         bool resumed = false;  // the owner's Resume was made at this Pre (cleared once this step's list is out)
+        bool was_held = false;  // manual steering could still have an order in flight from the previous step
         std::string suspend_reason;
         std::unique_ptr<Runtime> runtime = std::make_unique<Runtime>();
         // since 1.0: where Pre last saw him while a travel task ran (a teleport's length)

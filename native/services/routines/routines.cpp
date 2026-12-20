@@ -675,12 +675,17 @@ void deliver() {
 // Keep the original queue cutoff. A place from the preceding step cannot prove arrival.
 KilnHandle g_late_pre = 0;
 bool g_pending_publish = false;
+uint32_t KILN_CALL travel_flags();
 
 void KILN_CALL publish_step(const KilnTickInfo* tick, void*) {
     if (!g_pending_publish) return;
     g_pending_publish = false;
     if (!g_off.empty()) return;
-    g_book.publish(tick->step, g_travel_off.empty() ? &g_locate : nullptr);
+    // A host callback can spawn another actor with the same roster id or lose the ray.
+    // Neither the early roster nor the previous step's place can certify this arrival.
+    const bool travel = g_book.travelling() && travel_flags();
+    if (travel) scan(tick->step);
+    g_book.publish(tick->step, travel ? &g_locate : nullptr);
     if (!g_off.empty()) g_engine.clear();  // the layout failed while this step's list was made
 }
 

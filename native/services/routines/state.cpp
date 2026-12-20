@@ -690,15 +690,20 @@ bool Book::commit(const Resolver& where, const Resolver* saved, const Locator* l
         a.present = dynamic != 0;
         if (auto h = holds_.find(npc); h != holds_.end() && !(h->second.flags & KILN_ROUTINES_HOLD_PASSIVE)) {
             suspend_for_hold(npc, a);
+            a.was_held = true;
             a.resumed = false;
             continue;
         }
         slot_of[npc] = binds.size();
         binds.push_back(Bind{npc, dynamic, a.plan, !a.suspended, a.runtime.get(), a.resumed});
         if (!a.suspended && std::any_of(a.plan->windows.begin(), a.plan->windows.end(), [](const Window& w) { return travels(w.task); })) {
+            // A fresh GoTo on the Resume step wins too. Only a released hold could have
+            // left automatic steering in flight. Keep the old cutoff for non-travel plans.
+            binds.back().resumed = a.resumed && a.was_held;
             travel_slots_.push_back(binds.size() - 1);
             if (hold_flags_taken() & KILN_ROUTINES_HOLD_KEEP_HOME) keeps(binds.back(), a.runtime.get(), false);
         }
+        a.was_held = false;
         a.resumed = false;
     }
     for (auto& [npc, h] : holds_) {
