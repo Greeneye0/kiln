@@ -131,45 +131,73 @@ internal static class CarriedCodec
 
     private static string Hex(ulong v) => v.ToString("x16", CultureInfo.InvariantCulture);
 
-    private static JsonObject Body(CarriedSnapshot s)
+    // The canonical body, in the order and forms of the JsonObject tree this codec wrote before (0.2.0-dev.33.19 to
+    // af6189c386), without building that tree. Each value is still parsed with the default options (depth 64) and
+    // written from its parsed element, so its text becomes canonical as before. A disposed JsonDocument returns its
+    // buffers to the pool, where JsonNode.Parse kept a new copy of every value until the snapshot was written.
+    private static void WriteBody(Utf8JsonWriter writer, CarriedSnapshot s)
     {
-        var entries = new JsonArray();
-        foreach (var e in s.Entries)
-            entries.Add(new JsonObject
-            {
-                ["place"] = PlaceName(e.Place),
-                ["index"] = e.Index,
-                ["item"] = e.Item,
-                ["record"] = Hex(e.Record),
-                ["mod"] = e.Mod,
-                ["key"] = e.Key,
-                ["value"] = JsonNode.Parse(e.Json),
-            });
-        return new JsonObject
+        var parsed = 0;
+        var parsing = false;
+        try
         {
-            ["schema"] = CarriedSnapshot.Schema,
-            ["character"] = s.Character.ToString("D"),
-            ["world"] = s.World,
-            ["generation"] = s.Generation,
-            ["revision"] = s.Revision,
-            ["ancestry"] = new JsonArray(s.Ancestry.Select(a => (JsonNode?)a).ToArray()),
-            ["witness"] = Hex(s.Witness),
-            ["entries"] = entries,
-        };
+            writer.WriteStartObject();
+            writer.WriteNumber("schema", CarriedSnapshot.Schema);
+            writer.WriteString("character", s.Character.ToString("D"));
+            // The tree dereferenced each top-level value, so a null world failed rather than writing null.
+            writer.WriteString("world", s.World ?? throw new NullReferenceException());
+            writer.WriteNumber("generation", s.Generation);
+            writer.WriteNumber("revision", s.Revision);
+            writer.WriteStartArray("ancestry");
+            foreach (var a in s.Ancestry) writer.WriteStringValue(a);
+            writer.WriteEndArray();
+            writer.WriteString("witness", Hex(s.Witness));
+            writer.WriteStartArray("entries");
+            foreach (var e in s.Entries)
+            {
+                parsing = true;
+                using var value = JsonDocument.Parse(e.Json);
+                parsing = false;
+                parsed++;
+                writer.WriteStartObject();
+                writer.WriteString("place", PlaceName(e.Place));
+                writer.WriteNumber("index", e.Index);
+                writer.WriteNumber("item", e.Item);
+                writer.WriteString("record", Hex(e.Record));
+                writer.WriteString("mod", e.Mod);
+                writer.WriteString("key", e.Key);
+                writer.WritePropertyName("value");
+                value.RootElement.WriteTo(writer);
+                writer.WriteEndObject();
+            }
+            writer.WriteEndArray();
+        }
+        catch when (!parsing)
+        {
+            // The tree parsed every value before writing anything. A later value that does not parse
+            // still reports its own error ahead of a world, name or value that cannot be written.
+            for (var i = parsed; i < s.Entries.Count; i++) JsonDocument.Parse(s.Entries[i].Json).Dispose();
+            throw;
+        }
+    }
+
+    // Room for the whole canonical form, so the buffer is not regrown and copied while it fills. Canonical values are
+    // ASCII (the writer escapes every other character), so their length is their size. Names may need escapes of six
+    // bytes per character. A value in another form can only make the buffer grow, as it always did.
+    private static int Room(CarriedSnapshot s)
+    {
+        long room = 512 + 6L * (s.World?.Length ?? 0) + 67L * s.Ancestry.Count;
+        foreach (var e in s.Entries) room += 128 + 6L * ((e.Mod?.Length ?? 0) + (e.Key?.Length ?? 0)) + (e.Json?.Length ?? 0);
+        return (int)Math.Min(room, Array.MaxLength);
     }
 
     // Hash the canonical body including its closing brace, then append the id in the same writer.
     // Keep these immutable bytes through staging, publication and retries. Encoding again reparses every value.
     internal static (string Id, byte[] Wire) Freeze(CarriedSnapshot s)
     {
-        var buffer = new ArrayBufferWriter<byte>();
+        var buffer = new ArrayBufferWriter<byte>(Room(s));
         using var writer = new Utf8JsonWriter(buffer);
-        writer.WriteStartObject();
-        foreach (var (key, value) in Body(s))
-        {
-            writer.WritePropertyName(key);
-            value!.WriteTo(writer);
-        }
+        WriteBody(writer, s);
         writer.Flush();
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         hash.AppendData(buffer.WrittenSpan);
@@ -232,20 +260,40 @@ internal static class CarriedCodec
     /// as it is by the caller, never rewritten.</summary>
     public static CarriedSnapshot? Decode(ReadOnlySpan<byte> bytes, Guid character, out string why, out bool unknown)
     {
+        if (bytes.Length <= MaxBytes) return Decode(bytes.ToArray(), character, out why, out unknown);
+        unknown = false;
+        return Fail($"{bytes.Length} bytes, over {MaxBytes}", out why);
+    }
+
+    /// <inheritdoc cref="Decode(ReadOnlySpan{byte}, Guid, out string, out bool)"/>
+    public static CarriedSnapshot? Decode(byte[] bytes, Guid character, out string why, out bool unknown)
+    {
         unknown = false;
         why = "";
+        bytes ??= [];  // a null array reached the span overload as an empty input
         if (bytes.Length > MaxBytes) return Fail($"{bytes.Length} bytes, over {MaxBytes}", out why);
-        JsonNode? root;
+        // The same parser and limits as JsonNode.Parse, over the caller's array instead of a copy of it.
+        // The nodes read through the document, so every read below stays inside its lifetime.
+        JsonDocument document;
         try
         {
-            root = JsonNode.Parse(bytes, documentOptions: new JsonDocumentOptions { MaxDepth = MaxDepth });
+            document = JsonDocument.Parse(bytes.AsMemory(), new JsonDocumentOptions { MaxDepth = MaxDepth });
         }
         catch (JsonException e)
         {
             unknown = OtherSchema(bytes);
             return Fail(unknown ? "an unrecognized schema" : $"not JSON ({e.Message})", out why);
         }
-        if (root is not JsonObject o) return Fail("not a JSON object", out why);
+        using (document)
+            return document.RootElement.ValueKind == JsonValueKind.Object
+                ? Read(JsonObject.Create(document.RootElement)!, character, out why, out unknown)
+                : Fail("not a JSON object", out why);
+    }
+
+    private static CarriedSnapshot? Read(JsonObject o, Guid character, out string why, out bool unknown)
+    {
+        unknown = false;
+        why = "";
         try
         {
             if (o["schema"] is not JsonValue version || !version.TryGetValue<int>(out var schema))

@@ -4,7 +4,13 @@
 // snapshot) and the pairing of entries with kiln.items' carried pairs at a capture and a join (twins, moves, worn and
 // list places, ambiguous worn twins, refused maps). What this proves: the rules, on fixed inputs. Not proven here: that a
 // real game's captures and joins give these maps (native carried_map tests and the static RE test), or delivery (not built).
+// The canonical bytes, ids and errors are compared with the JsonObject tree the codec used to build, and the allocations of
+// a large snapshot are bounded. Not proven here: frame time in a live world.
+using System.Buffers;
+using System.Globalization;
+using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Xunit;
 
@@ -356,5 +362,182 @@ public sealed class CarriedItemsTests
         body.Remove("id");
         Assert.Equal(Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(body.ToJsonString()))), edge.Id);
         Assert.Equal(edge.Id, CarriedCodec.Decode(wire, Hero, out _, out _)!.Id);
+    }
+
+    // ---------------------------------------------------------------------- canonical bytes and allocations ----
+
+    private static CarriedSnapshot New(string world, ulong revision, IEnumerable<string> ancestry, IEnumerable<CarriedEntry> entries) =>
+        new(Hero, world, 3, revision, ancestry, W1, entries);
+
+    private static string Nested(int depth) => new string('[', depth) + new string(']', depth);
+
+    // The JsonObject tree that Freeze built through af6189c386, kept only as the reference for the canonical bytes, the id
+    // and the exceptions.
+    private static (string Id, byte[] Wire) FormerFreeze(string world, ulong revision, IEnumerable<string> ancestry, IEnumerable<CarriedEntry> entries)
+    {
+        var sorted = entries.ToList();
+        sorted.Sort(CarriedEntry.Compare);
+        var list = new JsonArray();
+        foreach (var e in sorted)
+            list.Add(new JsonObject
+            {
+                ["place"] = CarriedCodec.PlaceName(e.Place), ["index"] = e.Index, ["item"] = e.Item,
+                ["record"] = e.Record.ToString("x16", CultureInfo.InvariantCulture), ["mod"] = e.Mod, ["key"] = e.Key, ["value"] = JsonNode.Parse(e.Json),
+            });
+        var body = new JsonObject
+        {
+            ["schema"] = CarriedSnapshot.Schema, ["character"] = Hero.ToString("D"), ["world"] = world, ["generation"] = 3UL, ["revision"] = revision,
+            ["ancestry"] = new JsonArray(ancestry.Take(CarriedCodec.MaxAncestry).Select(a => (JsonNode?)a).ToArray()),
+            ["witness"] = W1.ToString("x16", CultureInfo.InvariantCulture), ["entries"] = list,
+        };
+        var buffer = new ArrayBufferWriter<byte>();
+        using var writer = new Utf8JsonWriter(buffer);
+        writer.WriteStartObject();
+        foreach (var (key, value) in body)
+        {
+            writer.WritePropertyName(key);
+            value!.WriteTo(writer);
+        }
+        writer.Flush();
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        hash.AppendData(buffer.WrittenSpan);
+        hash.AppendData("}"u8);
+        var id = Convert.ToHexStringLower(hash.GetHashAndReset());
+        writer.WriteString("id", id);
+        writer.WriteEndObject();
+        writer.Flush();
+        return (id, buffer.WrittenSpan.ToArray());
+    }
+
+    // Values in other forms than the canonical one: raw and escaped non-ASCII text in either case, surrogate pairs,
+    // characters the default encoder escapes, short escapes, number spellings, literals, whitespace, a repeated key,
+    // escaped names, the deepest value a separate parse reads, and a long Unicode string.
+    private static readonly string[] Forms =
+    [
+        """{"Count":2}""",
+        "\"é ü ß 中文\"",
+        """ "\u00e9\u00E9" """,
+        "\"\U0001F600 \ud83d\ude00\"",
+        """ "\ud83d\ude00" """,
+        """ "<script>&'+`\"\\\/" """,
+        """ "\u0001\n\t\b\f\r\u007f\u2028\u2029" """,
+        "[1,-0,1.0,1e5,1E+05,-1.5e-3,123456789012345678901234567890,0.1]",
+        "true", "false", "[]", "{}",
+        """ { "a" : [ 1 , 2 ] , "b" : { } } """,
+        """{"a":1,"a":2}""",
+        """{"é<":1,"\u0041":2}""",
+        Nested(64),
+        "\"" + new string('é', 10000) + "\"",
+    ];
+
+    [Fact]
+    public void CarriedAllocationsCanonicalBytesMatchTheFormerTree()
+    {
+        var entries = Forms.Select((v, i) => E(CarriedPlace.Main, (uint)i, v, key: $"k{i:D2}")).ToList();
+        foreach (var e in entries.Append(E(CarriedPlace.Worn, 0, "null", key: "nothing")))
+        {
+            var (id, bytes) = FormerFreeze("world-a", 1, [], [e]);
+            var one = New("world-a", 1, [], [e]);
+            Assert.Equal(id, one.Id);
+            Assert.Equal(bytes, one.Wire);
+        }
+        var names = E(CarriedPlace.Extra, 2, "{}", mod: "mod-é<&>", key: "kéy <+> \"q\" \\ \U0001F600");
+        string[] ancestry = [new string('a', 64), new string('b', 64)];
+        const string world = "wörld <&> \U0001F600";
+        var former = FormerFreeze(world, 2, ancestry, [.. entries, names]);
+        var all = New(world, 2, ancestry, [.. entries, names]);
+        Assert.Equal(former.Id, all.Id);
+        Assert.Equal(former.Wire, all.Wire);
+        Assert.True(all.Wire.All(b => b < 0x80));  // the canonical form is ASCII: its length is its size
+
+        // A world reads its own bytes back unchanged. A value in another form reads as its canonical text.
+        var own = New("world-a", 1, [], entries);
+        var read = CarriedCodec.Decode(own.Wire, Hero, out var why, out _);
+        Assert.True(read is not null, why);
+        Assert.Equal(entries.Select(e => JsonNode.Parse(e.Json)!.ToJsonString()), read.Entries.Select(e => e.Json));
+        Assert.Equal(own.Wire, read.Wire);
+        // Another writer's whitespace and raw UTF-8 for the same snapshot read as the same canonical bytes and id.
+        var indented = JsonNode.Parse(own.Wire, documentOptions: new JsonDocumentOptions { MaxDepth = CarriedCodec.MaxDepth })!
+            .ToJsonString(new JsonSerializerOptions { WriteIndented = true, MaxDepth = CarriedCodec.MaxDepth });
+        var raw = Encoding.UTF8.GetString(own.Wire).Replace("\\u00E9", "é");
+        Assert.NotEqual(Encoding.UTF8.GetString(own.Wire), raw);
+        foreach (var form in new[] { indented, raw })
+            Assert.Equal(own.Wire, CarriedCodec.Decode(Encoding.UTF8.GetBytes(form), Hero, out _, out _)?.Wire);
+    }
+
+    [Fact]
+    public void CarriedAllocationsKeepTheFormerErrorsAndTheirOrder()
+    {
+        static void Same(string world, params CarriedEntry[] entries)
+        {
+            var expected = Record.Exception(() => FormerFreeze(world, 1, [], entries));
+            var actual = Record.Exception(() => New(world, 1, [], entries));
+            Assert.NotNull(expected);
+            Assert.Equal(expected.GetType(), actual?.GetType());
+            Assert.Equal(expected.Message, actual!.Message);
+        }
+        var deep = E(CarriedPlace.Main, 1, Nested(65));
+        var lone = E(CarriedPlace.Main, 1, """ "\ud800" """);  // parses, cannot be written
+        var badKey = E(CarriedPlace.Main, 2, "{}", key: "k\ud800");  // written as the tree wrote it, not refused
+        var unreadable = E(CarriedPlace.Main, 3, "{");
+        Same("world-a", deep);
+        Same("world-a", lone);
+        var (formerId, formerWire) = FormerFreeze("world-a", 1, [], [badKey]);
+        var written = New("world-a", 1, [], [badKey]);
+        Assert.Equal(formerId, written.Id);
+        Assert.Equal(formerWire, written.Wire);
+        Same("world-a", unreadable);
+        Same("world-a", E(CarriedPlace.Main, 1, null!));
+        // the tree parsed every value before writing: a later unreadable value is reported first
+        Same("world-a", lone, unreadable);
+        Same("world-a", badKey, unreadable);
+        Same("world-a", lone, badKey);
+        Same(null!, E(CarriedPlace.Main, 1, "{}"));
+        Same(null!, unreadable);
+
+        // A value deeper than 64 levels fails as its own parse did, until the envelope's limit refuses the whole input.
+        var wire = Encoding.UTF8.GetString(New("world-a", 1, [], [E(CarriedPlace.Main, 1, """{"Count":1}""")]).Wire);
+        foreach (var depth in new[] { 64, 65, 69, 70 })
+        {
+            var got = CarriedCodec.Decode(Encoding.UTF8.GetBytes(wire.Replace("""{"Count":1}""", Nested(depth))), Hero, out var why, out var unknown);
+            Assert.Null(got);
+            Assert.False(unknown);
+            if (depth == 64) Assert.Contains("damaged", why);  // read, but not the snapshot its id names
+            else if (depth < 70) Assert.Equal(Record.Exception(() => JsonNode.Parse(Nested(depth)))!.Message, why);
+            else Assert.StartsWith("not JSON", why);
+        }
+        // an array and a span of the same input read alike, a null array as an empty input
+        Assert.Null(CarriedCodec.Decode((byte[])null!, Hero, out var none, out var noneUnknown));
+        Assert.Null(CarriedCodec.Decode(ReadOnlySpan<byte>.Empty, Hero, out var empty, out var emptyUnknown));
+        Assert.StartsWith("not JSON", none);
+        Assert.Equal((empty, emptyUnknown), (none, noneUnknown));
+        // the store's budget is the canonical size: raw UTF-8 under it can still be over once escaped
+        var big = wire.Replace("""{"Count":1}""", "\"" + new string('é', 11000) + "\"");
+        Assert.True(Encoding.UTF8.GetByteCount(big) < InstanceStore.MaxValueBytes);
+        Assert.Null(CarriedCodec.Decode(Encoding.UTF8.GetBytes(big), Hero, out var over, out _));
+        Assert.Contains($"over {InstanceStore.MaxValueBytes} bytes", over);
+    }
+
+    [Fact]
+    public void CarriedAllocationsLargeSnapshotsAreNotCopiedAgainAndAgain()
+    {
+        foreach (var value in new[] { "{\"Count\":12,\"Tag\":\"" + new string('x', 63 * 1024) + "\"}", "\"" + new string('é', 10000) + "\"" })
+        {
+            var bytes = New("world-a", 1, [], Enumerable.Range(0, 64).Select(i => E(CarriedPlace.Main, 1, value, key: $"entry-{i:D3}"))).Wire;
+            for (var warm = 0; warm < 2; warm++) Assert.NotNull(CarriedCodec.Decode(bytes, Hero, out _, out _));  // fills the pools
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            var read = CarriedCodec.Decode(bytes, Hero, out var why, out _);
+            var decoding = GC.GetAllocatedBytesForCurrentThread() - before;
+            Assert.True(read is not null, why);
+            before = GC.GetAllocatedBytesForCurrentThread();
+            var again = New("world-a", 1, [], read.Entries);
+            var freezing = GC.GetAllocatedBytesForCurrentThread() - before;
+            Assert.Equal(bytes, again.Wire);
+            TestContext.Current.TestOutputHelper?.WriteLine($"carried codec: {bytes.Length} B snapshot, decode {decoding} B, freeze {freezing} B allocated");
+            // The values as UTF-16 (2x), the canonical bytes and the room they are written in (1x each). The former tree
+            // also copied the input and every value and regrew its buffer: 7x and more for a decode, 4x for a freeze.
+            Assert.InRange(decoding, bytes.Length, 6L * bytes.Length);
+            Assert.InRange(freezing, bytes.Length, 3L * bytes.Length);
+        }
     }
 }
