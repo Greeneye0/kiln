@@ -6,8 +6,9 @@ kiln.world admits the bot through the player source there (its in-game player re
 The rider boards a stock Sit seat and gets off voluntarily: getting off needs no ground check, so it must be allowed at
 the first ask even on the lab's stone spawn floor, and it may board again at once. An admin's `rides end` then throws it
 off into Kiln's bounded recovery: set down at the best nearby spot, or released where it is when there is none (the
-stone floor has no voxel ground). Each exit must leave it standing with its health unchanged, the seat closed and
-riding still open (a forced exit holds nobody), so it boards a third time and gets off."""
+stone floor has no voxel ground). Each exit must leave it standing with no health lost to a fall, the seat closed and
+riding still open (a forced exit holds nobody), so it boards a third time and gets off. The sabertooth fixture's AI is
+back the moment a ride ends and it may bite: its hits are counted apart (fall protection never blocks a bite)."""
 import argparse
 import os
 import time
@@ -62,7 +63,23 @@ def trace(bot, seconds):
     return rows
 
 
-def forced(lab, bot, session, before, what, after_exit=None):
+def hits_mark(lab, bot):
+    """The step from which health_kept counts the bot's hits."""
+    return lab.call("bot_hits", id=bot.id)["step"]
+
+
+def health_kept(lab, bot, mark, start_hp, now, mount, what):
+    """No fall took health and no one but the mount bit; whatever else is gone went to the mount's own hits."""
+    hits = [h for h in lab.call("bot_hits", id=bot.id)["hits"] if h["step"] >= mark]
+    report(f"{what} health", hp=[start_hp, now["hp"]], mount=mount, hits=hits)
+    falls = [h for h in hits if h["kind"] == "fall" and h["after"] < h["before"]]
+    others = [h for h in hits if h["kind"] == "hit" and h["attacker"] != mount]
+    assert not falls and not others, ("health lost to a fall or to something other than the mount", hits)
+    bitten = sum(h["before"] - h["after"] for h in hits if h["kind"] == "hit")
+    assert now["hp"] >= start_hp - bitten, ("health lost with no hit to show for it", start_hp, now, hits)
+
+
+def forced(lab, bot, session, before, what, mount, mark, after_exit=None):
     report(f"{what} before the forced end", motion=bot.motion())
     command = bot.command(f"rides end {session}")
     report(f"{what} forced end", result=command)
@@ -77,7 +94,7 @@ def forced(lab, bot, session, before, what, after_exit=None):
     report(f"{what} forced exit trace", rows=trace(bot, 9))
     after = standing(bot)
     report(f"{what} forced exit recovered", attempt=row, motion=after)
-    assert after["hp"] == before["hp"], (before, after)
+    health_kept(lab, bot, mark, before["hp"], after, mount, f"{what} forced exit")
 
 
 # Kiln's bounded recovery: a 5 s deadline plus up to 1 s to settle. Released where it is, the rider keeps fall
@@ -159,6 +176,7 @@ def main():
 
             # 1. Board, then get off voluntarily, right here on the stone spawn floor.
             boards += 1
+            mark, mount = hits_mark(lab, rider), fixture["target"].entity
             ride = board(lab, rider, fixture["target"], boards)
             ended, tries = dismount(lab, rider, ride["id"])
             report("voluntary end", result=ended, asks=len(tries))
@@ -166,7 +184,8 @@ def main():
             _, row = closed(lab, rider, ride["id"], "voluntary")
             after = standing(rider)
             report("voluntary exit", attempt=row, motion=after)
-            assert row["reason"] == "Voluntary" and after["hp"] == before["hp"], (row, before, after)
+            assert row["reason"] == "Voluntary", row
+            health_kept(lab, rider, mark, before["hp"], after, mount, "voluntary exit")
             again = seat(lab, rider)
             report("after the voluntary exit", playerCarry=again.get("playerCarry"),
                    available=again.get("playerCarryAvailable"))
@@ -177,8 +196,9 @@ def main():
             if args.wander:
                 time.sleep(args.wander)
             boards += 1
+            start, mark, mount = rider.motion(), hits_mark(lab, rider), fixture["target"].entity
             ride = board(lab, rider, fixture["target"], boards)
-            forced(lab, rider, ride["id"], before, "second ride",
+            forced(lab, rider, ride["id"], start, "second ride", mount, mark,
                    after_exit=remove_fixture if args.clear_after_forced else None)
             time.sleep(RECOVERY_SECONDS)
             final = seat(lab, rider)
@@ -191,14 +211,16 @@ def main():
                 place_fixture()
                 boards = 0  # the seat's attempts are per body: a new mount starts its own list
             boards += 1
+            start, mark, mount = rider.motion(), hits_mark(lab, rider), fixture["target"].entity
             ride = board(lab, rider, fixture["target"], boards)
             ended, tries = dismount(lab, rider, ride["id"])
             report("third ride voluntary end", result=ended, asks=len(tries))
             assert len(tries) == 1, tries
             _, row = closed(lab, rider, ride["id"], "voluntary")
+            report("third ride exit trace", rows=trace(rider, 6))
             last_motion = standing(rider)
             report("third ride exit", attempt=row, motion=last_motion)
-            assert last_motion["hp"] == before["hp"], (before, last_motion)
+            health_kept(lab, rider, mark, start["hp"], last_motion, mount, "third ride exit")
         finally:
             try:
                 remove_fixture()
