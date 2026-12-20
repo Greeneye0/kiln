@@ -232,6 +232,13 @@ ManifestFields mod_manifest(const std::string& text, const std::string& where) {
     return read_manifest_text(doc.is_object() ? doc.dump() : text, where);
 }
 
+// assets.json as kiln.assets parses it (assets.cpp load_manifest): comments anywhere, a UTF-8 BOM, no trailing commas. The
+// portable reader takes whole-line comments only, and a file it cannot read would hide its one-sided and conflicting clips.
+std::string assets_manifest(std::string text) {
+    const auto doc = ojson::parse(text, nullptr, false, true);
+    return doc.is_discarded() ? std::move(text) : doc.dump();
+}
+
 // ---- the game's image and type layouts ---------------------------------------------------------------------------------
 
 bool live_readable(uint64_t va, uint64_t n) {
@@ -689,6 +696,7 @@ void merge_locked() {
         m.assets_dir = to_utf8(to_path(dir) / L"assets");
         m.has_json = read_file(to_path(m.assets_dir) / L"assets.json", &m.assets_json);
         if (!m.has_json || !boot_includes(kiln::boot::mod_id_of(to_path(dir)))) continue;
+        m.assets_json = assets_manifest(std::move(m.assets_json));
         fm.push_back(std::move(m));
     }
     ClipFactsProvider::Game game;

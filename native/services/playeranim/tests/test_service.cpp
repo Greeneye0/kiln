@@ -1504,6 +1504,27 @@ bool boot_state_graph_tests(const std::string& cases, const std::string& types_j
     player_start(with_manifest);
     say(lookup("b", "listed").status == KILN_PA_REFUSED && player_put == from_file,
         "graph fixture: the manifest's clip facts must agree with the served header");
+    // kiln.assets reads assets.json with comments anywhere and a UTF-8 BOM. A comment must not hide the entries from these
+    // checks: a one-sided clip would then be live on the side that serves it only, and the two graphs would differ.
+    const auto entry = ojson{{"kind", "resource"}, {"guid", missing_clip.text()}, {"type", kJointAnim}, {"file", "clip.bin"}};
+    auto one_side = entry;
+    one_side["side"] = "client";
+    for (const auto& [open, close] : {std::pair{"{\"entries\":[", "]}"}, {"{/* clip */\"entries\":[", "]}"}, {"{\"entries\":[ // local\n", "]}"},
+                                      {"\xEF\xBB\xBF{\"entries\":[", "]}"}}) {
+        write_clip(changed);
+        std::ofstream(assets_dir + "assets.json") << open << entry.dump() << close;
+        player_start(with_manifest);
+        say(lookup("b", "listed").status == KILN_PA_REFUSED && player_put == from_file,
+            "graph fixture: a comment or BOM in assets.json does not hide conflicting clip facts");
+        write_clip(clip_bin);
+        std::ofstream(assets_dir + "assets.json") << open << one_side.dump() << close;
+        player_start(with_manifest);
+        say(lookup("b", "listed").status == KILN_PA_REFUSED && player_put == from_file,
+            "graph fixture: a comment or BOM in assets.json does not hide a one-sided clip");
+        std::ofstream(assets_dir + "assets.json") << open << entry.dump() << close;
+        player_start(with_manifest);
+        say(lookup("b", "listed").status == KILN_PA_LIVE, "graph fixture: a served clip stays usable beside a comment or BOM");
+    }
     for (const auto* companion : {kRootMotion, kSequences}) {
         std::ofstream(assets_dir + "assets.json") << ojson{{"entries", {{{"kind", "resource"}, {"guid", missing_clip.text()},
                                                                          {"type", companion}, {"file", "extra.bin"}}}}};
