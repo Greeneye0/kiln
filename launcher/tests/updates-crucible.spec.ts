@@ -3,8 +3,9 @@
 // the pack "Ember run" by Emberfox: its notice opens a dialog with the pack, the creator and the credit; Install is the
 // one action, and the profile changes only on "Use <version>". (0.2.0-dev.32.37) No second yes only for a pack the
 // player installed whose copy names the same authors; otherwise the dialog says why it asks again: other authors,
-// nobody named, or a pack found by the public search (whatever names it copies).
-import { expect, test, type Page } from "@playwright/test";
+// nobody named, or a pack found by the public search (whatever names it copies). (0.2.0-dev.33.22) The dialog outlives
+// the notice that opened it; its "Use <version>" acts on the mods list as it is then, or is not there.
+import { expect, test, type Locator, type Page } from "@playwright/test";
 
 async function desktop(page: Page) {
   await page.goto("/#/");
@@ -63,5 +64,59 @@ for (const { name, offer, ask } of cases) {
     await dialog.getByRole("button", { name: "Use 0.4.0" }).click();
     await expect(dialog).toBeHidden();
     await expect(row(page, "Big Stacks")).toContainText("0.4.0");
+    // the notice that opened it is gone: the focus goes to its mod, not to the page
+    await expect(row(page, "Big Stacks").locator("button.k-mod-name")).toBeFocused();
   });
 }
+
+/** Big Stacks' offer found, its notice pressed (`where`: the one in the details panel, opened first), and 0.4.0 installed; the notice is gone when this returns. */
+async function installed(page: Page, where?: Locator) {
+  await desktop(page);
+  await expect(row(page, "New Items")).toContainText("Update 1.1.0", { timeout: 10_000 });
+  await mock(page, "crucible", "big-stacks", { version: "0.4.0", pack: { installed: true } });
+  await page.getByRole("button", { name: /^(Check for updates|Checking…)$/ }).click();
+  await expect(row(page, "Big Stacks").getByRole("button", { name: /Update 0\.4\.0 for Big Stacks/ })).toBeVisible();
+  if (where) await row(page, "Big Stacks").locator("button.k-mod-name").click();
+  const badge = (where ?? row(page, "Big Stacks")).getByRole("button", { name: /Update 0\.4\.0 for Big Stacks/ });
+  await badge.click();
+  const dialog = page.getByRole("dialog", { name: "Update Big Stacks from a Crucible pack" });
+  await dialog.getByRole("button", { name: "Install 0.4.0" }).click();
+  await expect(dialog).toContainText("Big Stacks 0.4.0 is in your Library");
+  await expect(badge).toHaveCount(0);
+  return dialog;
+}
+const versionIn = (page: Page, profile: string) => page.evaluate(async (id) =>
+  (await (await import("/src/api/commands.ts")).profileGet(id)).mods.kiln.find((m) => m.id === "big-stacks")?.version ?? null, profile);
+
+test("another profile loaded while the dialog is open: no Use, and neither profile is changed", async ({ page }) => {
+  const dialog = await installed(page);
+  const use = dialog.getByRole("button", { name: "Use 0.4.0" });
+  await expect(use).toBeVisible();
+  // loaded from outside the window (an AI assistant, kiln on the command line)
+  await page.evaluate(async () => { await (await import("/src/api/commands.ts")).profileActivate("vanilla-plus", "client-steam"); });
+  await expect(use).toHaveCount(0);
+  await expect(dialog).toContainText("Switch to it from the mod's menu: Use 0.4.0.");
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await expect(dialog).toBeHidden();
+  expect([await versionIn(page, "ember-run"), await versionIn(page, "vanilla-plus")]).toEqual(["0.3.1", null]);
+});
+
+test("the notice in the details panel offers Use too, and the focus stays in the panel", async ({ page }) => {
+  const panel = page.getByTestId("mod-details");
+  const dialog = await installed(page, panel);
+  await dialog.getByRole("button", { name: "Use 0.4.0" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(panel).toContainText("0.4.0");
+  await expect(panel.locator(":focus")).toHaveCount(1);
+  expect(await versionIn(page, "ember-run")).toBe("0.4.0");
+});
+
+test("a page change closes the dialog, and it stays closed on the way back", async ({ page }) => {
+  const dialog = await installed(page);
+  await page.evaluate(() => { location.hash = "#/settings"; });
+  await expect(dialog).toBeHidden();
+  await page.evaluate(() => { location.hash = "#/"; });
+  await expect(row(page, "Big Stacks")).toBeVisible();
+  await expect(dialog).toBeHidden();
+  expect(await versionIn(page, "ember-run")).toBe("0.3.1");
+});
