@@ -65,9 +65,11 @@ internal interface IVillagerCombatGame
     string? Moves(VillagerFightStyle style, out Guid arsenal);
     /// <summary>His level, health and damage factors and his style's arsenal (layers of Kiln's owner on his enemy brain).</summary>
     void Values(EntityId villager, int level, double healthFactor, double damageFactor, VillagerFightStyle style, Guid arsenal);
-    /// <summary>His brain's class and distance band, and his style's reach variant for an attack band (VillagerRangedGame.cs);
-    /// null: his brain's own. After <see cref="Values"/>.</summary>
+    /// <summary>His brain's class and distance band (VillagerRangedGame.cs); null: his brain's own. After <see cref="Values"/>.</summary>
     void Range(EntityId villager, VillagerFightStyle style, Guid arsenal, VillagerFightRange? range) { }
+    /// <summary>The arsenal of his order: his style's <paramref name="arsenal"/>, or its reach variant for an attack band, with his
+    /// NPC block's own attacks and rules on it when it has some (VillagerArsenals). After <see cref="Range"/>.</summary>
+    void Arsenal(EntityId villager, VillagerFightStyle style, Guid arsenal, VillagerFightRange? range) { }
     /// <summary>The Combat feature of his enemy brain (off in his body's template).</summary>
     void Combat(EntityId villager, bool on);
     void Escort(EntityId villager, EntityId player, double distance, double catchUp);
@@ -299,6 +301,7 @@ internal sealed class VillagerFights
             f.Options = options;
             _game.Values(v.Entity, LevelFor(f), options.HealthFactor, options.DamageFactor, options.Style, arsenal);
             _game.Range(v.Entity, options.Style, arsenal, options.Range);  // ask S: ranged and caster bands (VillagerRangedGame.cs)
+            _game.Arsenal(v.Entity, options.Style, arsenal, options.Range);  // his reach variant, and his own additions (VillagerArsenals)
             if (order is VillagerFightOrder.Watch && f.Mode != VillagerCombatMode.Fighting) Civilian(f);
             else if (!Engage(f, out var why))
                 return fresh ? Undo(f, why) : Dropped(f, from, why, StoodUpRecovery(f, from));
@@ -892,6 +895,24 @@ internal sealed class VillagerFights
     {
         Sync();
         return _all.TryGetValue(e, out var f) ? GameVillagerCombat.Holds(f.Order, f.Options, f.Mode == VillagerCombatMode.Fighting) : null;
+    }
+
+    /// <summary>His order's arsenal set again (VillagerArsenals bound or unbound his own attacks and rules): false without a fight
+    /// order, or when his style's moves cannot play now (his next order says why). A refusal is logged; his order stands.</summary>
+    internal bool Rearm(EntityId e)
+    {
+        Sync();
+        if (!_all.TryGetValue(e, out var f) || _game.Moves(f.Options.Style, out var arsenal) is not null) return false;
+        try
+        {
+            _game.Arsenal(e, f.Options.Style, arsenal, f.Options.Range);
+            return true;
+        }
+        catch (Exception ex) when (Refusal(ex))
+        {
+            _game.Warn($"villager {e}: his order's arsenal could not be set again ({ex.Message})");
+            return false;
+        }
     }
 
     /// <summary>Since 0.2.0-dev.33.3 (Villager.WalkTo): his order, mode and target now; null without a fight order.</summary>

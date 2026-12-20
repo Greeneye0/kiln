@@ -168,7 +168,11 @@ internal sealed partial class GameVillagerCombat
         c.Ai.Set(VillagerRanged.VariationPath, range.Variation);
         c.Ai.Set(VillagerRanged.EngagedPath, range.Engaged);
         c.Ai.Set(VillagerRanged.EngagedVariationPath, range.EngagedVariation);
-        var reach = VillagerRanged.Arsenal(style, arsenal, range);
-        if (reach != arsenal) c.Arsenal = reach;  // Values set his style's own; the reach variant replaces it
     }
+
+    // His order's arsenal under villager combat's owner: Values set his style's; the reach variant for a band replaces it, and his NPC
+    // block's own attacks and rules go on whichever it is (VillagerArsenals). Set every time (VillagerFights.Rearm: he may have had his
+    // own before).
+    public void Arsenal(EntityId v, VillagerFightStyle style, Guid arsenal, VillagerFightRange? range) =>
+        Ref(v).Arsenal = VillagerArsenals.For(v, VillagerRanged.Arsenal(style, arsenal, range));
 }

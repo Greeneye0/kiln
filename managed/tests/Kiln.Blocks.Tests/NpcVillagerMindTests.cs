@@ -292,26 +292,37 @@ public sealed class NpcVillagerMindTests : IDisposable
         NpcRuntime.Named(NpcRuntime.Brains, "villager-mind-guard", () => new StillBrain());
         AttackBlock jab = new() { Name = "jab", Sequence = Jab };
         Assert.Equal("behaviour.template", Refused(Tobin(behaviour: Behaviours.VukahMelee)).Field);
-        Assert.Equal("behaviour.rules", Refused(Tobin(behaviour: new BehaviourBlock
+        // his own rules take what his graph and his order can honor: no running away, no switch of a motion he lacks, Combat is his order's
+        Assert.Equal("behaviour.rules[0].do[1]", Refused(Tobin(behaviour: new BehaviourBlock
         {
-            BrainName = "villager-mind-guard",
-            Rules = [new RuleBlock { When = [Is.InCombat], Do = [Act.SetPhase("angry")] }],
+            Rules = [new RuleBlock { When = [Is.InCombat], Do = [Act.Immune(), Act.Flee()] }],
         })).Field);
-        Assert.Equal("behaviour.phases", Refused(Tobin(behaviour: new BehaviourBlock { BrainName = "villager-mind-guard", Phases = ["angry"] })).Field);
+        Assert.Equal("behaviour.rules[0].do[0]", Refused(Tobin(behaviour: new BehaviourBlock
+        {
+            Rules = [new RuleBlock { When = [Is.InCombat], Do = [Act.EnableFeature(EnemyFeatures.UseTaunt)] }],
+        })).Field);
+        Assert.Equal("behaviour.rules[0].do[0]", Refused(Tobin(behaviour: new BehaviourBlock
+        {
+            Rules = [new RuleBlock { When = [Is.InCombat], Do = [Act.DisableFeature(EnemyFeatures.Combat)] }],
+        })).Field);
+        // a phase a rule names must be the behaviour's, as on a creature
+        Assert.Equal("behaviour.rules[0].do[0]", Refused(BlockJson.Parse<NpcBlock>("""
+            {"name":"Tobin","body":"fisher","combat":{},
+             "behaviour":{"phases":["angry"],"rules":[{"when":[{"inCombat":true}],"do":[{"setPhase":"calm"}]}]}}
+            """)).Field);
+        // his attacks share one arsenal with his fight style's moves
+        Assert.Equal("behaviour.attacks", Refused(Tobin(behaviour: new BehaviourBlock
+        {
+            Attacks = Enumerable.Range(0, 29).Select(i => (PartRef<AttackBlock>)(jab with { Name = $"jab{i}" })).ToArray(),
+        })).Field);
         // an attack of its own is a generated sequence of a creature's skeleton: a villager plays game sequences
         Assert.Equal("behaviour.attacks[0].sequence", Refused(Tobin(behaviour: new BehaviourBlock
         {
             PickAttackName = "villager-mind-jab",
             Attacks = [new AttackBlock { Name = "jab", Plays = "Attack", OnHit = [new EffectBlock { Heal = 1 }] }],
         })).Field);
-        // attacks nothing chooses: his brain's own attacks are his fight style's
-        Assert.Equal("behaviour.attacks", Refused(Tobin(behaviour: new BehaviourBlock { Attacks = [jab] })).Field);
         // a picker with nothing to pick
         Assert.Equal("behaviour.pickAttack", Refused(Tobin(behaviour: new BehaviourBlock { PickAttackName = "villager-mind-jab" })).Field);
-        Assert.Equal("behaviour.attacks[0].style", Refused(Tobin(behaviour: new BehaviourBlock
-        {
-            PickAttackName = "villager-mind-jab", Attacks = [jab with { Style = [AttackStyle.Retaliate] }],
-        })).Field);
         Assert.Equal("behaviour.perception", Refused(Tobin(behaviour: new BehaviourBlock
         {
             PickAttackName = "villager-mind-jab", Attacks = [jab], Perception = new NpcPerceptionPolicy { Occlusion = NpcOcclusionMode.Voxels },
@@ -322,6 +333,40 @@ public sealed class NpcVillagerMindTests : IDisposable
         {
             PickAttackName = "villager-mind-jab", Attacks = [jab with { Name = "two words" }],
         })).Field);
+    }
+
+    [Fact]
+    public void His_own_attacks_rules_and_phases_go_on_his_orders_arsenal()
+    {
+        var data = Lower(BlockJson.Parse<NpcBlock>($$$"""
+            {"name":"Tobin","body":"fisher","combat":{},
+             "behaviour":{"phases":["angry"],
+               "attacks":[{"name":"jab","sequence":"{{{Jab}}}","range":3,"cooldown":4},{"name":"slash","sequence":"{{{Slash}}}","range":2}],
+               "rules":[{"name":"rage","when":[{"inCombat":true}],"do":[{"setPhase":"angry"},{"attack":"slash"}]}]}}
+            """));
+        var mind = Mind(data);
+        Assert.True((bool)mind["ownArsenal"]!);
+        Assert.Equal(["angry"], mind["phases"]!.AsArray().Select(x => (string)x!));
+        var rule = Assert.Single(mind["rules"]!.AsArray())!;
+        Assert.Equal("rage", (string?)rule["name"]);
+        Assert.Equal(2, rule["do"]!.AsArray().Count);
+        // the C# form lowers the same; attacks nothing picks are his brain's to choose, in any style, beside his style's moves
+        var m = ((NpcHandle)Compiler.Lower(Mod(), "tobin", Tobin(behaviour: new BehaviourBlock
+        {
+            Attacks = [new AttackBlock { Name = "jab", Sequence = Jab, Range = 3, Cooldown = 4, Style = [AttackStyle.Retaliate] }],
+        })).Handle).Mind!;
+        var own = m.Own!;
+        Assert.Equal(m.Info.Owner, own.Owner);
+        Assert.Equal("tobin", own.Key);
+        var a = Assert.Single(own.Attacks);
+        Assert.Equal((RuleIds.Derive("village", "attack", "jab"), (Guid?)Jab, 3.0), (a.Id!.Value, a.Sequence, a.MaxRange!.Value));
+        Assert.Equal(["Retaliate"], a.Style!);
+        Assert.Equal(2, a.Selection!.Count);   // within its range, after its cooldown (the game's CooldownConstrain)
+        Assert.Empty(own.Rules);
+        // nothing of his own: no arsenal of his own
+        Assert.Null(((NpcHandle)Compiler.Lower(Mod(), "tobin", Tobin(AIs.Companion)).Handle).Mind!.Own);
+        // the npc file the boot build reads is the same
+        Assert.Equal(Lower(Tobin()).Json["npc"]!.ToJsonString(), data.Json["npc"]!.ToJsonString());
     }
 
     [Fact]
@@ -846,6 +891,56 @@ public sealed class VillagerMindRuntimeTests : IDisposable
     }
 
     [Fact]
+    public void His_own_attacks_go_on_once_his_values_are_on_and_come_off_before_they_go()
+    {
+        BehaviourBlock moves = new() { Attacks = [new AttackBlock { Name = "jab", Sequence = Jab }] };
+        var m = Here(Mind("tobin", AIs.Companion with { Sight = 25 }, moves), Him);
+        Steps(1);
+        var apply = _game.Calls.FindIndex(c => c.StartsWith("apply 40", StringComparison.Ordinal));
+        Assert.True(apply >= 0);
+        Assert.Equal(apply + 1, _game.Calls.IndexOf("own+ 40"));
+        Assert.True(_game.OwnCurrent!());
+        // bound once: a fight order of his (now or later) gives him his own on its arsenal
+        Fight(Him, VillagerCombatMode.Fighting);
+        Steps(12);
+        Assert.Single(_game.Calls, "own+ 40");
+        // defined again: the old additions come off his order's arsenal before his values go, the new ones go on after the new values
+        var again = Mind("tobin", AIs.Companion with { Sight = 30 }, moves);
+        VillagerMinds.Register(again.Mod, again.Key, again);
+        _game.Calls.Clear();
+        Steps(1);
+        var (off, clear, on) = (_game.Calls.IndexOf("own- 40"), _game.Calls.IndexOf("clear 40"), _game.Calls.IndexOf("own+ 40"));
+        Assert.True(off >= 0 && off < clear && clear < on, string.Join(" | ", _game.Calls));
+        // a body that took his id in between: nothing of his order to set again on it, and nothing cleared
+        var bound = _game.OwnCurrent!;
+        _game.Life++;
+        Assert.False(bound());
+        _game.Calls.Clear();
+        Steps(1);
+        Assert.Equal("own- 40 gone", _game.Calls[0]);
+        Assert.DoesNotContain("clear 40", _game.Calls);
+        // the hosted world stopped: let go without setting anything
+        Steps(6);
+        _game.Calls.Clear();
+        _game.ServerNow = false;
+        _game.WorldGone = true;
+        Steps(1);
+        Assert.Equal(["own- 40 gone"], _game.Calls);
+        _ = m;
+    }
+
+    [Fact]
+    public void Without_attacks_or_rules_of_his_own_his_order_keeps_its_arsenal()
+    {
+        Here(Mind("tobin", AIs.Companion with { Sight = 25 }, new BehaviourBlock { Brain = () => new Idle() }), Him);
+        Fight(Him, VillagerCombatMode.Fighting);
+        Steps(12);
+        VillagerMinds.Register("village", "tobin", null);
+        Steps(1);
+        Assert.DoesNotContain(_game.Calls, c => c.StartsWith("own", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void A_brain_waits_for_the_worker_and_loses_authority_on_reissue_even_before_the_mind_ticks()
     {
         var order = new VillagerFightOrder.Hold(default);
@@ -973,7 +1068,7 @@ public sealed class VillagerMindRuntimeTests : IDisposable
             Assert.NotNull(NpcRuntime.Lookup(NpcRuntime.Targets, target));
             _game.Calls.Clear();
             Steps();
-            Assert.Equal(["clear 40"], _game.Calls);
+            Assert.Equal(["own- 40", "clear 40"], _game.Calls);   // his own attacks off his order's arsenal first
             Assert.Equal(1, VillagerMinds.Count);
             next.Retire();
             Assert.Null(NpcRuntime.Lookup(NpcRuntime.Targets, target));
@@ -1097,6 +1192,18 @@ public sealed class VillagerMindRuntimeTests : IDisposable
             return true;
         }
         public void Untrack(VillagerMind m, EntityId e, bool sameWorld) { }
+        public Func<bool>? OwnCurrent;
+        public void AddOwn(VillagerMind m, EntityId e, Func<bool> current)
+        {
+            Assert.NotNull(m.Own);
+            OwnCurrent = current;
+            Calls.Add($"own+ {e.Value}");
+        }
+        public void DropOwn(VillagerMind m, EntityId e, bool sameWorld)
+        {
+            Assert.NotNull(m.Own);
+            Calls.Add($"own- {e.Value}" + (sameWorld ? "" : " gone"));
+        }
         public T As<T>(ModContext? owner, Func<T> code) => new GameVillagerMinds().As(owner, code);
         public double? Distance(EntityId a, EntityId b) => Dist;
         public double Roll() => RollValue;

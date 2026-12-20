@@ -429,7 +429,8 @@ The server applies these settings once it finds the live villager and its combat
 | `ai.Faction`, `ai.PickTarget` | Apply while the fighter is ready. An explicit Attack order keeps its own target. On other orders, returning no target releases the picker's preference. The game can still remember threats. |
 | `ai.Relations`, `ai.SenseFilter` | Set the villager's relations and filter individual candidates through [npcai](npc-ai.md). Each NPC has its own owner for these settings. A custom brain uses its own perception for `NpcControl.Seen`. |
 | `behaviour.Brain` | Runs when the worker has yielded and the movement lease is active. An active walk, follow or position hold takes precedence. A refused lease leaves control with the game. Without control, movement, attacks and poses through `NpcControl` stop and its `Creature` accessor throws. The brain's layers end with its control. |
-| `behaviour.PickAttack`, `behaviour.Attacks` | The game's brain asks for a move through [Choosing each attack](../services/villager-combat.md#choosing-each-attack). The picker is asked as the mod that supplied it, so when that mod also gave the order it chooses first. It answers only under the fight order the mind has taken up: an ask from before a new or reissued order, or before the mind's next look at it, leaves the choice to the game. The picker can name a game `Sequence` with `Range`, `MinRange`, `Cooldown` and `Chance`. A missing target, unknown distance, failed check or null answer leaves the choice open. `Cooldown` counts from the last of his picked attacks that actually started (a refused cost or guard starts none); the game's own moves in between are not counted. A custom brain can call `NpcControl.Attack` directly, which bypasses the picker and these checks. |
+| `behaviour.Attacks`, `behaviour.Rules`, `behaviour.Phases` | Go on the arsenal his fight order gives him. The server writes an arsenal of his own that starts from his fight style's moves (or their reach variant for a range band) and adds his attacks and rules after them: one per base arsenal, written the first time an order of his needs it. Shared styles and other villagers are unchanged. The game's selection picks his attacks as it picks his style's moves: within `Range` and `MinRange`, after `Cooldown` since his last attack, by `Chance` and `Style`. His rules run only while the enemy brain runs, that is while he fights. `setPhase` and phase conditions use the behaviour's phases. Effects and casts run as on a creature. If the game's arsenal writer refuses his additions, the server warns once and he fights with his style's moves alone; the order stands. A new definition or a new body sets his order's arsenal again before the old one goes. |
+| `behaviour.PickAttack` | The game's brain asks for a move through [Choosing each attack](../services/villager-combat.md#choosing-each-attack). The picker is asked as the mod that supplied it, so when that mod also gave the order it chooses first. It answers only under the fight order the mind has taken up: an ask from before a new or reissued order, or before the mind's next look at it, leaves the choice to the game. The picker can name one of the behaviour's attacks; Kiln checks its `Range`, `MinRange`, `Cooldown` and `Chance`, not its `Style` (the game's selection's). A missing target, unknown distance, failed check or null answer leaves the choice open. For the picker, `Cooldown` counts from the last of his picked attacks that actually started (a refused cost or guard starts none); the game's own moves in between are not counted. A custom brain can call `NpcControl.Attack` directly, which bypasses the picker and these checks. |
 
 `behaviour.pickEvery` takes precedence over `ai.pickEvery` for both pickers. The default is 0.25 seconds.
 The attack picker can reuse an answer during that interval for the same order and target. A changed order,
@@ -440,18 +441,21 @@ The compiler reports unsupported settings at their fields.
 
 - `ai.template` must match the brain selected by `combat.brain` at startup. Changing the combat body needs a restart.
 - Combat orders control when the villager fights. The adapter rejects `ai.fights = false` and changes to the Combat switch.
-- `ai.callsForHelp = true` and enabling call for help, taunt, block, spawn show, idle turn or sleep need motions
-  outside the supported player graph. Enabling the enemy brain's Interact alongside villager talk is unsupported.
+- `ai.callsForHelp = true` and enabling call for help, taunt, block, spawn show, idle turn or sleep (in `ai` or by a
+  rule's `enableFeature`) need motions outside the supported player graph. Enabling the enemy brain's Interact
+  alongside villager talk is unsupported. A rule cannot turn Combat on or off: his orders own it.
 - A combat body has no chase leash. The heavy preset carries a legacy 40 m value. Kiln warns and leaves the
   body's arrival radius alone. Other `ai.leash` settings are rejected. To set the distance where the walk home
   ends, use `tune` with `homeZoneSetup.radius`.
-- The fight style supplies the arsenal. The adapter rejects `ai.flee.below`, `behaviour.rules`, `behaviour.phases`,
-  `behaviour.template`, an attack without `sequence`, and attack styles other than `Normal`.
-- Attacks need a picker or custom brain. A picker needs attacks. Custom perception needs a custom brain.
+- Running away plays a flee motion his graph does not have: `ai.flee.below` and a rule that flees are rejected.
+- His arsenal starts from his fight style's moves. The adapter rejects `behaviour.template` and an attack without
+  `sequence` (a generated attack plays a creature's skeleton). The style's moves take up to 4 of an arsenal's
+  32 attacks, so a behaviour has at most 28.
+- A picker needs attacks. Custom perception needs a custom brain.
 
 Setting `helpRadius` alone changes the stored radius. The call still needs its motion.
-The flee cooldown only applies to the unsupported health trigger. A custom brain cannot use
-`NpcControl.Effect` here because the compiler builds its named effect programs from rules.
+The flee cooldown only applies to the unsupported health trigger. A custom brain's `NpcControl.Effect` runs the
+effects his behaviour's rules name: the compiler builds their programs from those rules.
 
 A new definition replaces the previous mind. Cleanup runs on the server tick. The next incarnation receives
 fresh settings. A missing combat body causes a warning and the mind waits. A brain that throws stops. A picker

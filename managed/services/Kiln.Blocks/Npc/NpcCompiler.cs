@@ -868,35 +868,10 @@ internal static partial class NpcCompiler
             var path = $"behaviour.attacks[{i}]";
             var sequence = a.Sequence ?? AttackSequence(ctx, low, mod, key, name, aname, a, path, anim, own, info);
             info.AttackSequences[aname] = sequence;
-            var selection = new List<RuleCondition> { Is.TargetBetween(a.MinRange ?? 0, a.Range) };
-            if (a.Cooldown is { } cd && cd > 0) selection.Add(Is.Game("CooldownConstrain", ("duration", cd)));
-            list.Add(new ArsenalAttack
-            {
-                Name = aname, Id = RuleIds.Derive(mod, "attack", aname), Sequence = sequence,
-                Style = (a.Style is { Count: > 0 } st ? st : [AttackStyle.Normal]).Select(x => x.ToString()).ToArray(),
-                Chance = a.Chance, MinRange = a.MinRange, MaxRange = a.Range, Selection = selection,
-            });
+            list.Add(ArsenalAttackOf(mod, aname, a, sequence));
         }
 
-        var outRules = new List<ArsenalRule>();
-        for (var i = 0; i < rules.Count; i++)
-        {
-            var r = ctx.Part(rules[i], $"behaviour.rules[{i}]");
-            var path = $"behaviour.rules[{i}]";
-            CheckRule(ctx, r, path, used: true);
-            var when = r.When.Select((x, k) => NpcRules.Condition(x, mod, ctx, $"{path}.when[{k}]")).ToList();
-            var actions = new List<RuleAction>();
-            for (var k = 0; k < r.Do.Count; k++)
-            {
-                var act = NpcRules.Action(r.Do[k], mod, ctx, $"{path}.do[{k}]");
-                if (NpcRuntime.EffectOf(act) is { } eff) act = EffectAction(ctx, low, mod, key, eff.Effect, eff.On, $"{path}.do[{k}].effect", info);
-                act = AiLowering.Lower(ctx, low, mod, key, name, act, $"{path}.do[{k}]", info) ?? act;   // npcai: casts
-                CheckNames(ctx, act.Json, $"{path}.do[{k}]", mod, phases, names);
-                actions.Add(act);
-            }
-            foreach (var (cond, k) in when.Select((x, k) => (x, k))) CheckNames(ctx, cond.Json, $"{path}.when[{k}]", mod, phases, null);
-            outRules.Add(new ArsenalRule { Name = r.Name ?? $"{name}.rule{i}", When = r.On, Every = r.Every, Cooldown = r.Cooldown, Chance = r.Chance, If = when, Do = actions });
-        }
+        var outRules = ArsenalRules(ctx, low, mod, key, name, rules, phases, names, info);
         outRules.AddRange(aiRules);   // npcai
 
         Func<NpcView, string?>? pick = null;
@@ -915,6 +890,49 @@ internal static partial class NpcCompiler
             From = bh.Template is { } t ? Arsenals.OfTemplate(t) : null,
             Attacks = list, Rules = outRules, PickAttack = pick, PickTarget = pickTarget, PickEvery = bh.PickEvery ?? ai.PickEvery ?? 0.25,
         };
+    }
+
+    /// <summary>An attack of the behaviour as its arsenal's: chosen by the game's selection within its range, after its cooldown since
+    /// the creature's last attack (the game's CooldownConstrain), by its chance and style.</summary>
+    private static ArsenalAttack ArsenalAttackOf(string mod, string aname, AttackBlock a, Guid sequence)
+    {
+        var selection = new List<RuleCondition> { Is.TargetBetween(a.MinRange ?? 0, a.Range) };
+        if (a.Cooldown is { } cd && cd > 0) selection.Add(Is.Game("CooldownConstrain", ("duration", cd)));
+        return new ArsenalAttack
+        {
+            Name = aname, Id = RuleIds.Derive(mod, "attack", aname), Sequence = sequence,
+            Style = (a.Style is { Count: > 0 } st ? st : [AttackStyle.Normal]).Select(x => x.ToString()).ToArray(),
+            Chance = a.Chance, MinRange = a.MinRange, MaxRange = a.Range, Selection = selection,
+        };
+    }
+
+    /// <summary>The behaviour's rules as its arsenal's: conditions and actions lowered, an effect made a program, a cast lowered, and a
+    /// phase or attack a rule names checked against the behaviour's. <paramref name="check"/> sees each lowered action (a villager's
+    /// refusals).</summary>
+    private static List<ArsenalRule> ArsenalRules(BlockContext ctx, Lowered low, string mod, string key, string name, IReadOnlyList<PartRef<RuleBlock>> rules,
+        HashSet<string>? phases, List<string> names, NpcCreature info, Action<RuleAction, string>? check = null)
+    {
+        var outRules = new List<ArsenalRule>();
+        for (var i = 0; i < rules.Count; i++)
+        {
+            var r = ctx.Part(rules[i], $"behaviour.rules[{i}]");
+            var path = $"behaviour.rules[{i}]";
+            CheckRule(ctx, r, path, used: true);
+            var when = r.When.Select((x, k) => NpcRules.Condition(x, mod, ctx, $"{path}.when[{k}]")).ToList();
+            var actions = new List<RuleAction>();
+            for (var k = 0; k < r.Do.Count; k++)
+            {
+                var act = NpcRules.Action(r.Do[k], mod, ctx, $"{path}.do[{k}]");
+                if (NpcRuntime.EffectOf(act) is { } eff) act = EffectAction(ctx, low, mod, key, eff.Effect, eff.On, $"{path}.do[{k}].effect", info);
+                act = AiLowering.Lower(ctx, low, mod, key, name, act, $"{path}.do[{k}]", info) ?? act;   // npcai: casts
+                CheckNames(ctx, act.Json, $"{path}.do[{k}]", mod, phases, names);
+                check?.Invoke(act, $"{path}.do[{k}]");
+                actions.Add(act);
+            }
+            foreach (var (cond, k) in when.Select((x, k) => (x, k))) CheckNames(ctx, cond.Json, $"{path}.when[{k}]", mod, phases, null);
+            outRules.Add(new ArsenalRule { Name = r.Name ?? $"{name}.rule{i}", When = r.On, Every = r.Every, Cooldown = r.Cooldown, Chance = r.Chance, If = when, Do = actions });
+        }
+        return outRules;
     }
 
     // What a rule's JSON shows in Lowered: names in place of process-local slots and ids.

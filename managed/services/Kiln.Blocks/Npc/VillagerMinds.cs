@@ -6,6 +6,10 @@
 //                            radius, aggro, health scale, range, arsenal) waits while his order holds it now (VillagerFights.OrderHolds: what
 //                            the order and its options wrote and have not dropped), since the last layer set is on top. Each goes on once:
 //                            a later order's layer goes on top of his, and its stand-down or calm drops only its own
+//   his order's arsenal      the behaviour's own attacks and rules (VillagerMind.Own) go on the arsenal any fight order of his sets (his
+//                            style's or its reach variant): an arsenal of his own, from it, under the NPC's owner (Kiln.Creatures'
+//                            VillagerArsenals), bound while his mind has him and the entity is still that body; letting go sets his
+//                            order's arsenal again first, then removes his own. Its rules run while his enemy brain does: while he fights
 //   while he fights          his faction (when the block has one), the target picker every PickEvery seconds, and a brain of the block that
 //                            drives him (NpcRuntime, under kiln.creature_control's lease) until he is no longer fighting (downed, stood down)
 //   each attack his brain starts   the attack picker, through VillagerAttackChoices: one chooser per mod whose picker code a mind runs
@@ -41,6 +45,8 @@ internal sealed class VillagerMind
     public Func<NpcView, string?>? PickAttack;
     public double PickEvery = 0.25;
     public IReadOnlyDictionary<string, VillagerMindAttack> Attacks = new Dictionary<string, VillagerMindAttack>();
+    /// <summary>His behaviour's own attacks and rules on his order's arsenal; null when it has none.</summary>
+    public VillagerAdditions? Own;
     /// <summary>The mod instance that defined it: when another is loaded (or none), the mind goes.</summary>
     public ModInfo? Instance;
 
@@ -91,6 +97,10 @@ internal interface IVillagerMindGame
     void ReleaseTarget(VillagerMind m, EntityId e);
     /// <summary>Everything the mind's owner holds on him.</summary>
     void Clear(VillagerMind m, EntityId e);
+    /// <summary>His own attacks and rules on his order's arsenal from now on, while <paramref name="current"/> holds (VillagerArsenals.Bind).</summary>
+    void AddOwn(VillagerMind m, EntityId e, Func<bool> current);
+    /// <summary>His order's arsenal without them (in the same world), then they go (VillagerArsenals.Unbind).</summary>
+    void DropOwn(VillagerMind m, EntityId e, bool sameWorld);
     void StartBrain(VillagerMind m, EntityId e, Func<bool> current, Func<bool> sameBody);
     void StopBrain(VillagerMind m, EntityId e);
     /// <summary>His npcai row and sense filter (AiRuntime), for this incarnation.</summary>
@@ -120,7 +130,7 @@ internal static class VillagerMinds
         public ulong Incarnation, PickedLife;
         public EntityId PickedTarget;
         public object? Generation, PickedFor, Obsolete;
-        public bool Applied, HeldOn, Tracked, Driven, Preferred;
+        public bool Applied, HeldOn, Tracked, Driven, Preferred, Owned;
         public long NextPick, PickedUntil, LastStart = long.MinValue;
         public string? Picked;
         public readonly HashSet<string> Warned = new(StringComparer.Ordinal);
@@ -277,6 +287,13 @@ internal static class VillagerMinds
             l.Applied = true;
         }
         if (!Current(l, v)) return;
+        if (m.Own != null && !l.Owned)
+        {
+            l.Owned = true;
+            var life = l.Incarnation;
+            Game.AddOwn(m, v, () => life == l.Incarnation && Current(l, v));
+            if (!Current(l, v)) return;
+        }
         var fight = Game.Fight(v);
         if (!l.HeldOn) Hold(l, v);
         if (l.Obsolete != null && ReferenceEquals(l.Obsolete, fight?.Generation)) return;
@@ -360,6 +377,7 @@ internal static class VillagerMinds
         l.Generation = null;
         if (l.Tracked) Game.Untrack(l.Mind, v, l.Session == Game.Session);
         if (l.Driven) Game.StopBrain(l.Mind, v);
+        if (l.Owned) Game.DropOwn(l.Mind, v, SameBody(l, v));  // his order's arsenal without them first, then they go
         if (SameBody(l, v) && (l.Applied || l.Tracked)) Game.Clear(l.Mind, v);
         Reset(l);
     }
@@ -376,7 +394,7 @@ internal static class VillagerMinds
         l.Villager = default;
         l.Generation = null;
         l.Incarnation = 0;
-        l.Applied = l.HeldOn = l.Driven = l.Preferred = l.Tracked = false;
+        l.Applied = l.HeldOn = l.Driven = l.Preferred = l.Tracked = l.Owned = false;
         l.HeldDone.Clear();
         l.LastStart = long.MinValue;  // a cooldown is his body's: a new body starts without one
         ResetPick(l);
@@ -390,6 +408,7 @@ internal static class VillagerMinds
             foreach (var l in Retired.Concat(Minds.Values))
             {
                 if (l.Tracked) Game.Untrack(l.Mind, l.Villager, false);
+                if (l.Owned) Game.DropOwn(l.Mind, l.Villager, false);
                 Reset(l);
             }
             Retired.Clear();
@@ -571,6 +590,8 @@ internal sealed class GameVillagerMinds : IVillagerMindGame
     public void PreferTarget(VillagerMind m, EntityId e, EntityId target, double seconds) => Of(m, e).PreferTarget(target, seconds);
     public void ReleaseTarget(VillagerMind m, EntityId e) => Of(m, e).ReleaseTarget();
     public void Clear(VillagerMind m, EntityId e) => Of(m, e).Reset();
+    public void AddOwn(VillagerMind m, EntityId e, Func<bool> current) => VillagerArsenals.Bind(e, m.Own!, current);
+    public void DropOwn(VillagerMind m, EntityId e, bool sameWorld) => VillagerArsenals.Unbind(e, m.Own!, sameWorld);
     public void StartBrain(VillagerMind m, EntityId e, Func<bool> current, Func<bool> sameBody) => NpcRuntime.Spawned(m.Info, e, current, sameBody);
     public void StopBrain(VillagerMind m, EntityId e) => NpcRuntime.Stop(m.Info, e);
 

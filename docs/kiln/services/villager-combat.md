@@ -15,7 +15,8 @@ and how Kiln keeps a fighting villager alive (he goes down at 1 health instead o
 | Worker skip | kiln.routines: a hold with `KILN_ROUTINES_HOLD_SKIP_WORKER` (`kiln_routines.h`), Kiln.Creatures' `VillagerHolds.ForFight` |
 | Enemy brain gate | kiln.creatures: `villager_brain`, `villager_brains_status` (`kiln_creatures.h`, "villager brains"; `native/services/creatures/brains.cpp`) |
 | Moves | `VillagerMoves` (Kiln.Creatures, internal; lane vc-anim): VillagerCombat's internal style hooks (StyleWhyNot, StyleArsenal) are its `WhyNot` and `Arsenal` ([villager-moves.md](villager-moves.md#the-internal-contract-for-villagercombat)) |
-| Tests | `managed/tests/Kiln.Blocks.Tests/VillagerFightTests.cs` (and `VillagerCombatStyleTests` there; since 0.2.0-dev.33.2 `ClearTarget` and `VillagerTargetChangedEvent` there, `managed/tests/Kiln.Contract.Tests/CreatureForgetTargetTests.cs` for `ForgetTarget` and `native/services/creatures/tests/prefer_test.cpp` for `target_forget`); `native/services/routines/tests/routines_test.cpp` (skip-worker holds); `native/services/creatures/tests/brains_test.cpp`; since 0.2.0-dev.32.3 the gate over kiln.world's real wraps on an `enemy01` fixture (`native/services/world/tests/wraps_test.cpp`, `brain_gate_on_enemy01`) and the row from the first tick (`managed/tests/Kiln.Contract.Tests/ServiceStartTests.cs`) |
+| His own arsenal | Since 1.0, `VillagerArsenals` (Kiln.Creatures, internal, `VillagerArsenals.cs`): an NPC block's own attacks and rules on his order's arsenal ([Styles](#styles)); the NPC side is Kiln.Blocks' `VillagerMinds` |
+| Tests | `managed/tests/Kiln.Blocks.Tests/VillagerFightTests.cs` (and `VillagerCombatStyleTests` there; since 0.2.0-dev.33.2 `ClearTarget` and `VillagerTargetChangedEvent` there, `managed/tests/Kiln.Contract.Tests/CreatureForgetTargetTests.cs` for `ForgetTarget` and `native/services/creatures/tests/prefer_test.cpp` for `target_forget`); `native/services/routines/tests/routines_test.cpp` (skip-worker holds); `native/services/creatures/tests/brains_test.cpp`; since 0.2.0-dev.32.3 the gate over kiln.world's real wraps on an `enemy01` fixture (`native/services/world/tests/wraps_test.cpp`, `brain_gate_on_enemy01`) and the row from the first tick (`managed/tests/Kiln.Contract.Tests/ServiceStartTests.cs`); since 1.0 a villager's own arsenal (`managed/tests/Kiln.Blocks.Tests/VillagerArsenalTests.cs`) |
 
 ## What a mod writes
 
@@ -129,6 +130,14 @@ not get the player's combat moves: `anim.villager_states`) is `NotCombatReady` w
 fighter keeps his fight). The villager graph holds every style whenever a body was made, so this build does not check a
 style against the `Styles` of the villager's own block.
 
+Since 1.0, a villager whose `NpcBlock` has `combat` and a `behaviour` with attacks or rules
+([npc-blocks.md](../modding/npc-blocks.md#ai-and-behaviour-for-a-villager)) gets an arsenal of his own on top of the style's
+(`VillagerArsenals`). His order's arsenal is then a Kiln arsenal that starts from the style's moves (or their reach variant)
+and adds his attacks and rules after them: one per base arsenal, written under his NPC's own owner the first time an order
+of his needs it. Every other villager with that style keeps the shared arsenal. If the writer refuses his additions, the
+server logs it once and he fights with the style's moves alone; the order stands. When his NPC's mind finds him or lets go
+of him, his order's arsenal is set again at once (`VillagerFights.Rearm`), and his own arsenal is removed only after that.
+
 `VillagerCombat` styles supply attack moves only and do not spawn a weapon mesh of their own. To draw a held weapon or
 shield in a fighting (or civilian) villager's hand, set a visual override via [`Kiln.Visuals`](visuals.md#villagers-and-npcs)
 with `VisualOverrideFlags.ApplyWhenEmpty` (for example
@@ -211,7 +220,7 @@ var choosing = VillagerAttacks.Choose(ask =>
 - **Where:** the server, or the host of a hosted world, on the tick thread between steps; never a joined client. Dispose
   the result to take the chooser off; it also goes when the mod unloads.
 - **Limit:** kiln.creatures' attack pick holds 32 arsenals across every mod; a villager arsenal it refuses keeps those
-  villagers on their own attacks (logged once).
+  villagers on their own attacks (logged once). A villager's own arsenal ([Styles](#styles)) takes one more while he fights.
 
 ### Health
 
@@ -478,4 +487,6 @@ game. Since 0.2.0-dev.33.2, not seen either: [Dropping a target](#dropping-a-tar
 binder is a host test over a fake binder (`native/services/creatures/tests/prefer_test.cpp`) and the wrapper's a managed test
 over a fake table; the forget itself is kiln.world's binder (its host tests, `native/services/world/tests/gate_ai_target_test.cpp`),
 which no lab has run for a villager's own threat memory yet. Whether a fleeing animal is picked again after the pair is set is
-the game's.
+the game's. Since 1.0, not seen either: a villager's own arsenal ([Styles](#styles)) built on a style arsenal or a reach
+variant in the game, the game's selection of his own attacks, and his rules and phases running on his enemy brain. These
+are host tests over the writer, the fight rules and the NPC compiler.

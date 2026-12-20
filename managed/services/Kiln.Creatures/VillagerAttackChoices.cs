@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Villager attack choices at run time (since 0.2.0-dev.33.3, ask S2; public side VillagerAttackChoice.cs). While a chooser is
-// registered, kiln.creatures' attack pick is on for the villager arsenals fighting villagers use now (their style's, or its
-// reach variant: only villagers use those) under the owner kiln:villager-attacks: the game's selection answers "none yet"
+// registered, kiln.creatures' attack pick is on for the villager arsenals fighting villagers use now (their style's, its
+// reach variant, or a villager's own on either: VillagerArsenals; only villagers use those) under the owner
+// kiln:villager-attacks: the game's selection answers "none yet"
 // and posts the villager once (rules.cpp on_select, W_PICK; RulePump.AddPick hands it here). The choosers answer; Kiln sets
 // the villager's attack override under that owner: all attacks for the brain's own (for NaturalMs), none while a chosen
 // sequence or ability runs (watched through kiln.abilities' sequence state, at most MaxHold) or for a Handled hold, none for
@@ -406,7 +407,7 @@ internal sealed unsafe class GameVillagerAttacks : IVillagerAttackGame
     }
 
     public bool IsVillagerArsenal(Guid arsenal) =>
-        VillagerMoves.Styles.Any(s => s.Arsenal == arsenal) || VillagerRanged.IsVariant(arsenal);
+        VillagerMoves.Styles.Any(s => s.Arsenal == arsenal) || VillagerRanged.IsVariant(arsenal) || VillagerArsenals.IsOwn(arsenal);
 
     public int Pick(Guid arsenal, bool on)
     {

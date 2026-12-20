@@ -77,7 +77,20 @@ public sealed class VillagerFightTests
         public void Values(EntityId v, int level, double health, double damage, VillagerFightStyle style, Guid arsenal) =>
             Calls.Add($"values level {level} health x{health} damage x{damage} {style}{(arsenal == ArsenalOf(style) ? "" : " arsenal " + arsenal)}");
         public readonly List<(EntityId V, VillagerFightStyle Style, Guid Arsenal, VillagerFightRange? Range)> Ranges = [];  // ask S
-        public void Range(EntityId v, VillagerFightStyle style, Guid arsenal, VillagerFightRange? range) => Ranges.Add((v, style, arsenal, range));
+        public void Range(EntityId v, VillagerFightStyle style, Guid arsenal, VillagerFightRange? range)
+        {
+            Ranges.Add((v, style, arsenal, range));
+            Sets.Add("range");
+        }
+        public readonly List<(EntityId V, VillagerFightStyle Style, Guid Arsenal, VillagerFightRange? Range)> Arsenals = [];  // VillagerArsenals
+        public readonly List<string> Sets = [];
+        public Exception? ArsenalRefuses;
+        public void Arsenal(EntityId v, VillagerFightStyle style, Guid arsenal, VillagerFightRange? range)
+        {
+            Arsenals.Add((v, style, arsenal, range));
+            Sets.Add("arsenal");
+            if (ArsenalRefuses != null) throw ArsenalRefuses;
+        }
         public void Combat(EntityId v, bool on)
         {
             Calls.Add(on ? "combat on" : "combat off");
@@ -1612,6 +1625,42 @@ public sealed class VillagerFightTests
         Assert.Empty(g.Calls);
         Assert.Empty(g.Ranges);
         Assert.Null(f.Get(Gunther));
+    }
+
+    // his order's arsenal (his style's, its reach variant, his NPC block's own on it: VillagerArsenals) goes to the game after his
+    // range, and again alone when his own attacks are bound or unbound (Rearm)
+    [Fact]
+    public void HisOrdersArsenalIsSetAfterHisRangeAndAgainWhenHisOwnAttacksComeOrGo()
+    {
+        var (g, f, mod) = Setup();
+        Assert.False(f.Rearm(Gunther));   // no fight order: nothing to set
+        Assert.Empty(g.Arsenals);
+        var archer = VillagerFightRange.Ranger(10, 2) with { AttackFrom = 6, AttackTo = 14 };
+        Assert.True(f.Fight(V(Gunther), new VillagerFightOrder.Escort(Player), new VillagerFightOptions { Range = archer }, mod).Ok);
+        Assert.Equal(["range", "arsenal"], g.Sets);
+        Assert.Equal((Gunther, VillagerFightStyle.SwordAndShield, Game.ArsenalOf(VillagerFightStyle.SwordAndShield), archer), g.Arsenals[^1]);
+        g.Sets.Clear();
+        g.Calls.Clear();
+        Assert.True(f.Rearm(Gunther));
+        Assert.Equal(["arsenal"], g.Sets);   // his values, range and order stand
+        Assert.Same(archer, g.Arsenals[^1].Range);
+        Assert.Equal(["moves SwordAndShield"], g.Calls);
+        // the writer refuses: said once per try, and his order stands
+        g.ArsenalRefuses = new ArgumentException("arsenal x: more than 32 attacks");
+        Assert.False(f.Rearm(Gunther));
+        Assert.Contains(g.Calls, c => c.StartsWith("warn villager", StringComparison.Ordinal) && c.Contains("more than 32 attacks", StringComparison.Ordinal));
+        Assert.Equal(VillagerCombatMode.Fighting, f.Get(Gunther)!.Mode);
+        // a refusal while the order is given refuses the order, as the reach variant's always did
+        var r = f.Fight(V(Hannah), new VillagerFightOrder.Escort(Player), new VillagerFightOptions(), mod);
+        Assert.False(r.Ok);
+        Assert.Contains("more than 32 attacks", r.Reason);
+        Assert.Null(f.Get(Hannah));
+        g.ArsenalRefuses = null;
+        // stood down: no order, nothing to set
+        Assert.True(f.Stand(Gunther, mod).Ok);
+        g.Sets.Clear();
+        Assert.False(f.Rearm(Gunther));
+        Assert.Empty(g.Sets);
     }
 }
 
