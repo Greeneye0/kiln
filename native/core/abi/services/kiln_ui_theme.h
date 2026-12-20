@@ -456,8 +456,9 @@ typedef struct KilnUiThemeApi {
     /* art: a KILN_UI_ART_* (set out->size first); art_path: any texture field of the game's UI configuration by its
      *   path ("menu.fancyBox.frameFull", "inputAssets.gamepadButtons.xbox.faceBottom"), a UiTexture or a
      *   UiNineSliceTexture; a path ending "#grey" is a desaturated copy (12 % saturation: the design's secondary stone).
-     *   The first ask starts the read (LOADING); later asks answer from the cache. Any thread. The pictures stay loaded for
-     *   the session: Kiln keeps at most 4096 paths and 384 pictures (past them a new one is MISSING / FAILED, logged once).
+     *   The first ask starts the read (LOADING). Any thread. Kiln remembers up to 4096 paths and looks up forgotten
+     *   paths again. READY images keep their handles for the session. Kiln holds up to 384 pictures. If all are in
+     *   use, a new picture is FAILED. Later asks retry temporary failures after a delay.
      *   NOT_FOUND: no such KILN_UI_ART_*. UNAVAILABLE: no drawing. */
     KilnResult(KILN_CALL* art)(uint32_t art, KilnUiArt* out);
     KilnResult(KILN_CALL* art_path)(KilnStr path, KilnUiArt* out);
