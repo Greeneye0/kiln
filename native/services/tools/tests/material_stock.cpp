@@ -22,12 +22,12 @@ struct Game final : Sources {
     std::map<uint32_t,Held> holds;std::set<uint32_t> held_unreadable;
     std::map<uint32_t,unsigned> inventory_reads,base_reads,storage_reads;
     bool players(std::vector<Player>& out) override {out=list;return list_ok;}
-    bool inventory(uint32_t entity,Counts& out) override {
+    bool inventory(uint32_t entity,Counts& out,std::vector<uint32_t>& pages) override {
         ++inventory_reads[entity];
         if(unreadable.contains(entity))return false;
         const auto i=inventories.find(entity);
         if(i==inventories.end())return false; // no InventorySetup: unknown, never empty
-        out=i->second;return true;
+        pages={entity};out=i->second;return true;
     }
     Base base_of(uint32_t player,uint32_t& index) override {
         ++base_reads[player];

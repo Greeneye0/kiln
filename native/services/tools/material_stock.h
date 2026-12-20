@@ -17,6 +17,8 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace kiln::tools::material {
@@ -59,7 +61,8 @@ public:
     virtual bool players(std::vector<Player>& out)=0;
     // Per-item counts of every slot of every inventory linked to the entity's initialized InventorySetup.
     // false: any part could not be read (no setup, not initialized, a fault, fewer slots than the setup links).
-    virtual bool inventory(uint32_t entity,Counts& out)=0;
+    // Return known page ids even if the counts are unusable. Distinct roots can share slots in a damaged tree.
+    virtual bool inventory(uint32_t entity,Counts& out,std::vector<uint32_t>& pages)=0;
     // The base the player stands in, by the game's own lookup. None: not in a base. Unknown: the position or lookup failed.
     virtual Base base_of(uint32_t player,uint32_t& index)=0;
     // The base's crafting-stock containers (the game's list A), complete, however long: the reader that copies it from
@@ -121,13 +124,14 @@ public:
         if(!session||!source.players(players)) {clear();return pass;}
         revoke_changed(players); // retire lost access before a potentially long base scan
         pass.players=true;
+        Coverage coverage;
         const auto none=std::make_shared<const Counts>();
         std::map<uint32_t,std::shared_ptr<const Counts>> bases; // nullptr: unknown this pass
         std::map<uint32_t,std::shared_ptr<Publication>> staged;
         for(const auto& player:players) {
             if(!player.entity||staged.contains(player.entity)){++pass.unknown;continue;}
             Counts bag;
-            if(!source.inventory(player.entity,bag)){++pass.unknown;continue;}
+            if(!coverage.read(source,player.entity,-1,bag)){++pass.unknown;continue;}
             std::shared_ptr<const Counts> chests=none;int32_t base=-1;
             if(player.access) {
                 uint32_t index=0;
@@ -135,7 +139,7 @@ public:
                 if(where==Base::Unknown){++pass.unknown;continue;}
                 if(where==Base::Found) {
                     auto cached=bases.find(index);
-                    if(cached==bases.end())cached=bases.emplace(index,read_base(source,index)).first;
+                    if(cached==bases.end())cached=bases.emplace(index,read_base(source,index,coverage)).first;
                     if(!cached->second){++pass.unknown;continue;}
                     chests=cached->second;base=int32_t(index);
                 }
@@ -148,6 +152,10 @@ public:
             value->backpack=std::make_shared<const Counts>(std::move(bag));value->chests=std::move(chests);
             staged.emplace(player.entity,std::move(value));
         }
+        // A later player may own a page seen in an earlier player's base. Check both ends before publishing either.
+        pass.unknown+=uint32_t(std::erase_if(staged,[&](const auto& entry) {
+            return coverage.bad_bags.contains(entry.first)||coverage.bad_bases.contains(entry.second->base);
+        }));
         std::map<uint32_t,std::shared_ptr<const Publication>> next;
         std::lock_guard lock(gate_);
         for(auto& [entity,value]:staged) {
@@ -200,7 +208,30 @@ private:
             });
         });
     }
-    static std::shared_ptr<const Counts> read_base(Sources& source,uint32_t index) {
+    // Local to one refresh. Items already expands Virtual links and deduplicates leaves within each root.
+    // Seeing a page again across roots makes both supplies ambiguous. Never split it or count it twice.
+    struct Coverage {
+        struct Origin {uint32_t entity;int32_t base;};
+        std::unordered_map<uint32_t,Origin> seen;
+        std::unordered_set<uint32_t> bad_bags;
+        std::unordered_set<int32_t> bad_bases;
+        std::vector<uint32_t> pages;
+        void reject(Origin origin) {
+            if(origin.base<0)bad_bags.insert(origin.entity);
+            else bad_bases.insert(origin.base);
+        }
+        bool read(Sources& source,uint32_t entity,int32_t base,Counts& out) {
+            pages.clear();
+            const bool complete=source.inventory(entity,out,pages);
+            const Origin here{entity,base};
+            for(auto page:pages) {
+                const auto [it,unique]=seen.emplace(page,here);
+                if(!unique){reject(it->second);reject(here);}
+            }
+            return complete;
+        }
+    };
+    static std::shared_ptr<const Counts> read_base(Sources& source,uint32_t index,Coverage& coverage) {
         std::vector<uint32_t> containers;
         if(!source.storage(index,containers))return nullptr;
         std::sort(containers.begin(),containers.end());
@@ -208,7 +239,7 @@ private:
         std::map<uint32_t,uint64_t> sums;
         for(const auto container:containers) {
             Counts one;
-            if(container<=kiln::entitystamp::kMaxPlayerId||!source.inventory(container,one))return nullptr;
+            if(container<=kiln::entitystamp::kMaxPlayerId||!coverage.read(source,container,int32_t(index),one))return nullptr;
             for(const auto& c:one)add_count(sums,c.item,c.count);
         }
         return std::make_shared<const Counts>(to_counts(sums));

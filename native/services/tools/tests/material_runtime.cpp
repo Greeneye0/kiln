@@ -19,6 +19,8 @@ std::vector<Row> players;
 KilnPlayersStatus players_status{};
 struct Inventory {std::vector<std::pair<uint32_t,uint32_t>> stacks;uint32_t links=1;bool initialized=true,fault=false,short_read=false;uint8_t flags{};};
 std::map<uint32_t,Inventory> inventories;
+std::map<uint32_t,uint32_t> alias;
+bool duplicate_slot=false;
 std::map<uint32_t,unsigned> item_reads;
 std::map<int,uint32_t> base_at_x; // the base the game's BaseAtPosition gives for a position's x
 KilnResult base_lookup=KILN_OK;
@@ -60,9 +62,13 @@ KilnResult KILN_CALL i_read(KilnEntity entity,KilnItemsInventory* info,KilnItems
     const auto size=info->size;*info={};info->size=size;info->entity=entity;info->initialized=i->second.initialized;
     info->setup_flags=i->second.flags;
     info->inventory_count=i->second.links;info->slot_total=8*i->second.links;
+    for(uint32_t k=0;k<(std::min)(info->inventory_count,uint32_t(KILN_ITEMS_MAX_INVENTORIES));++k)
+        info->inventories[k]=0x10000+entity*32+k;
+    if(alias.contains(entity))info->inventories[0]=0x10000+alias.at(entity)*32;
     const uint32_t n=(std::min)(capacity,info->slot_total-(i->second.short_read?1u:0u));
     for(uint32_t k=0;k<n;++k) {
-        slots[k]={};
+        slots[k]={};slots[k].slot=KILN_SLOT_ID(info->inventories[k/8],k%8);
+        if(duplicate_slot&&entity==1502&&k==1)slots[k].slot=slots[0].slot;
         if(k<i->second.stacks.size()){slots[k].item=i->second.stacks[k].first;slots[k].count=i->second.stacks[k].second;}
     }
     *written=n;return capacity<info->slot_total?KILN_ERR_BUFFER_TOO_SMALL:KILN_OK;
@@ -303,6 +309,25 @@ int main() {
     // Unknown is never zero: each failing reader leaves the affected players without a snapshot, the others stand.
     auto unavailable=[&](uint32_t actor){out=snapshot_buffer();return kiln_tools_material_snapshot(actor,family.tool,&out)==KILN_ERR_UNAVAILABLE&&cleared(out);};
     auto ok=[&](uint32_t actor){out=snapshot_buffer();return kiln_tools_material_snapshot(actor,family.tool,&out)==KILN_OK;};
+    // A player's page reached by another root, even a later bag: neither side has an authoritative split.
+    const auto plant=inventories[1503];
+    alias[1503]=2;inventories[1503].stacks=inventories[2].stacks;
+    pass_reads();CHECK(unavailable(1)&&unavailable(2)&&ok(3));
+    // Page identity alone decides. A changed stack between the two observations cannot hide the overlap.
+    inventories[1503]=plant;pass_reads();CHECK(unavailable(1)&&unavailable(2)&&ok(3));
+    inventories[2].initialized=false;pass_reads();CHECK(unavailable(1)&&unavailable(2)&&ok(3));
+    inventories[2].initialized=true;
+    alias.clear();inventories[1503].stacks=inventories[2].stacks;
+    pass_reads();CHECK(ok(1)&&row(out,dirt).magic_chests==24&&ok(2)&&row(out,dirt).magic_chests==0);
+    alias[1503]=1;inventories[1503].stacks={{dirt,10},{stone,1}};
+    pass_reads();CHECK(unavailable(1)&&ok(2)&&ok(3));
+    alias[1503]=1501;inventories[1503].stacks=inventories[1501].stacks;
+    pass_reads();CHECK(unavailable(1)&&ok(2)&&ok(3));
+    alias.clear();inventories[1503]=plant;
+    alias[2]=1;pass_reads();CHECK(unavailable(1)&&unavailable(2)&&ok(3));alias.clear();
+    duplicate_slot=true;pass_reads();CHECK(unavailable(1)&&ok(2));duplicate_slot=false;
+    list_a[2].push_back(1501);pass_reads();CHECK(ok(1)&&row(out,dirt).magic_chests==23&&ok(2));
+    list_a[2].pop_back();
     // Both logins may share the same stock. Each still needs its own player inventory and live permission.
     players[1].raw.info_admin=KILN_PLAYER_CAN_ACCESS_INVENTORIES;pass_reads();
     CHECK(ok(1)&&row(out,dirt).backpack==15&&row(out,dirt).magic_chests==23);

@@ -91,18 +91,23 @@ struct GameSources final : material::Sources {
         }
         return true;
     }
-    bool inventory(uint32_t entity,material::Counts& out) override {
+    bool inventory(uint32_t entity,material::Counts& out,std::vector<uint32_t>& pages) override {
         out.clear();
         KilnItemsInventory info{};info.size=sizeof info;uint32_t written=0;
         slots.resize(8*KILN_ITEMS_MAX_INVENTORIES);
         const auto capacity=uint32_t(slots.size());
-        if(items_api->read(entity,&info,slots.data(),capacity,&written)!=KILN_OK||!info.initialized||
-           info.entity!=entity||info.inventory_count>KILN_ITEMS_MAX_INVENTORIES||info.slot_total!=8*info.inventory_count||
-           written!=info.slot_total)return false;
+        if(items_api->read(entity,&info,slots.data(),capacity,&written)!=KILN_OK||
+           info.entity!=entity||info.inventory_count>KILN_ITEMS_MAX_INVENTORIES)return false;
+        // An uninitialized root still identifies its pages. They cannot supply another reader's stock.
+        pages.assign(info.inventories,info.inventories+info.inventory_count);
+        if(!info.initialized||info.slot_total!=8*info.inventory_count||written!=info.slot_total)return false;
         // InventorySetup.inventoryFlags (kiln_items.h): a player's or NPC's inventory is never shared base stock.
         if((info.setup_flags&3u)!=(entity<=kiln::entitystamp::kMaxPlayerId?1u:0u))return false;
         std::map<uint32_t,uint64_t> sums;
-        for(uint32_t i=0;i<written;++i)material::add_count(sums,slots[i].item,slots[i].count);
+        for(uint32_t i=0;i<written;++i) {
+            if(!pages[i/8]||slots[i].slot!=KILN_SLOT_ID(pages[i/8],i%8))return false;
+            material::add_count(sums,slots[i].item,slots[i].count);
+        }
         out=material::to_counts(sums);return true;
     }
     material::Base base_of(uint32_t player,uint32_t& index) override {
