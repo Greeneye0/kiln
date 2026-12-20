@@ -11,7 +11,8 @@
 namespace kroutines {
 
 namespace {
-const char* const kKinds[] = {"vanilla", "idle", "roam", "sleep", "sit", "inspect"};
+const char* const kKinds[] = {"vanilla", "idle", "roam", "sleep", "sit", "inspect", "goTo", "job"};
+constexpr size_t kKindCount = sizeof kKinds / sizeof kKinds[0];
 
 // ---- SHA-256 (FIPS 180-4) ----
 constexpr uint32_t kK[64] = {
@@ -118,19 +119,65 @@ bool is_local(std::string_view s) {
     return true;
 }
 
-// { "kind": "<name>" } and nothing else
-bool task(Reader& r, Kind& out, const std::string& what) {
+// A task object. { "kind": "<name>" } and nothing else, except (since 1.0) a goTo, which takes its anchor, radiusMm and
+// heightMm, and a job, which takes its station, radiusMm, heightMm and workMinutes: every one of them once, in any order.
+// The travel members go into `w` (a fallback has none: check() refuses a travelling fallback).
+bool task(Reader& r, Kind& out, const std::string& what, Window* w = nullptr) {
     if (!r.expect('{')) return false;
-    std::string name, value;
-    if (!r.str(name) || !r.expect(':')) return false;
-    if (name != "kind") return r.fail(what + ": \"" + name + "\" is not part of a task (it takes kind)");
-    if (!r.str(value)) return false;
-    r.ws();
-    if (r.p < r.end && *r.p == ',') return r.fail(what + ": a task takes kind and nothing else");
+    std::string name, value, place_name, place_value;
+    bool have_kind = false;
+    int64_t radius = -1, height = -1, work = -1;
+    unsigned seen = 0;
+    do {
+        if (!r.str(name) || !r.expect(':')) return false;
+        unsigned bit = 0;
+        if (name == "kind") {
+            bit = 1;
+            if (!r.str(value)) return false;
+            have_kind = true;
+        } else if (name == "anchor" || name == "station") {
+            bit = name == "anchor" ? 2 : 4;
+            if (!r.str(place_value)) return false;
+            place_name = name;
+        } else if (name == "radiusMm" || name == "heightMm" || name == "workMinutes") {
+            bit = name == "radiusMm" ? 8 : name == "heightMm" ? 16 : 32;
+            int64_t& v = name == "radiusMm" ? radius : name == "heightMm" ? height : work;
+            if (!r.integer(v, (what + "." + name).c_str())) return false;
+        } else if (have_kind && value != "goTo" && value != "job") {
+            return r.fail(what + ": a task takes kind and nothing else");
+        } else {
+            return r.fail(what + ": \"" + name + "\" is not part of a task (it takes kind)");
+        }
+        if (seen & bit) return r.fail(what + "." + name + " is there twice");
+        seen |= bit;
+    } while (r.lit(','));
     if (!r.expect('}')) return false;
-    for (size_t i = 0; i < 6; ++i)
-        if (value == kKinds[i]) return out = static_cast<Kind>(i), true;
-    return r.fail(what + ": \"" + value + "\" is not a task of this version");
+    if (!have_kind) return r.fail(what + ": a task needs its kind");
+    size_t k = 0;
+    while (k < kKindCount && value != kKinds[k]) ++k;
+    if (k == kKindCount) return r.fail(what + ": \"" + value + "\" is not a task of this version");
+    out = static_cast<Kind>(k);
+    if (!travels(out)) {
+        if (seen != 1) return r.fail(what + ": a task takes kind and nothing else");
+        return true;
+    }
+    const bool go = out == Kind::GoTo;
+    const unsigned wanted = 1 | 8 | 16 | (go ? 2u : 4u | 32u);
+    if (seen != wanted)
+        return r.fail(what + (go ? ": a goTo takes kind, anchor, radiusMm and heightMm, all of them"
+                                 : ": a job takes kind, station, radiusMm, heightMm and workMinutes, all of them"));
+    if (!is_local(place_value))
+        return r.fail(what + "." + place_name + " \"" + place_value + "\" is not a local name (letters, digits, '-', '_', '.')");
+    if (radius < 1 || radius > INT32_MAX) return r.fail(what + ".radiusMm is not 1 to 2147483647");
+    if (height < 1 || height > INT32_MAX) return r.fail(what + ".heightMm is not 1 to 2147483647");
+    if (!go && (work < 0 || work > INT32_MAX)) return r.fail(what + ".workMinutes is not 0 to 2147483647");
+    if (w) {
+        w->place = place_value;
+        w->radius_mm = static_cast<int32_t>(radius);
+        w->height_mm = static_cast<int32_t>(height);
+        w->work_minutes = go ? 0 : static_cast<int32_t>(work);
+    }
+    return true;
 }
 
 bool window(Reader& r, Window& w, size_t index) {
@@ -159,7 +206,7 @@ bool window(Reader& r, Window& w, size_t index) {
             if (!r.boolean(w.all_day, "allDay")) return false;
         } else if (name == "task") {
             bit = 16;
-            if (!task(r, w.task, at + ".task")) return false;
+            if (!task(r, w.task, at + ".task", &w)) return false;
         } else {
             return r.fail(at + ": \"" + name + "\" is not part of a window");
         }
@@ -192,7 +239,7 @@ bool check(uint32_t version, const std::vector<Window>& windows, Kind fallback, 
 }
 }  // namespace
 
-const char* kind_name(Kind k) { return static_cast<size_t>(k) < 6 ? kKinds[static_cast<size_t>(k)] : "none"; }
+const char* kind_name(Kind k) { return static_cast<size_t>(k) < kKindCount ? kKinds[static_cast<size_t>(k)] : "none"; }
 
 std::string sha256_hex(std::string_view bytes) {
     uint32_t h[8] = {0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19};
@@ -214,6 +261,25 @@ std::string sha256_hex(std::string_view bytes) {
     return out;
 }
 
+// A window's task in the canonical document: its properties in byte order (since 1.0 a goTo's and a job's travel members;
+// the other kinds are {"kind":"<name>"} as before, so the hashes of their plans did not change).
+static void canonical_task(std::string& s, const Window& w) {
+    switch (w.task) {
+        case Kind::GoTo:
+            s += "{\"anchor\":\"" + w.place + "\",\"heightMm\":" + std::to_string(w.height_mm) + ",\"kind\":\"goTo\",\"radiusMm\":" +
+                 std::to_string(w.radius_mm) + "}";
+            return;
+        case Kind::Job:
+            s += "{\"heightMm\":" + std::to_string(w.height_mm) + ",\"kind\":\"job\",\"radiusMm\":" + std::to_string(w.radius_mm) +
+                 ",\"station\":\"" + w.place + "\",\"workMinutes\":" + std::to_string(w.work_minutes) + "}";
+            return;
+        default:
+            s += "{\"kind\":\"";
+            s += kind_name(w.task);
+            s += "\"}";
+    }
+}
+
 std::string canonical(uint32_t version, const std::vector<Window>& windows, Kind fallback) {
     std::string s = "{\"fallback\":{\"kind\":\"";
     s += kind_name(fallback);
@@ -224,9 +290,9 @@ std::string canonical(uint32_t version, const std::vector<Window>& windows, Kind
         s += "{\"allDay\":";
         s += w.all_day ? "true" : "false";
         s += ",\"endMinute\":" + std::to_string(w.end) + ",\"priority\":" + std::to_string(w.priority) + ",\"startMinute\":" +
-             std::to_string(w.start) + ",\"task\":{\"kind\":\"";
-        s += kind_name(w.task);
-        s += "\"}}";
+             std::to_string(w.start) + ",\"task\":";
+        canonical_task(s, w);
+        s += '}';
     }
     s += "]}";
     return s;

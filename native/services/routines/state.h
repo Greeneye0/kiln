@@ -11,6 +11,7 @@
 #include <set>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <vector>
 
 #include "engine.h"
@@ -39,6 +40,21 @@ struct Completion {
 // Where a villager's DynamicActiveNpcState is in the server world now: its address, 0 when the villager is not there
 // (or more than one entity has that NpcId: then nobody can say which one the plan means).
 using Resolver = std::function<uintptr_t(uint32_t npc_id)>;
+
+// Since 1.0 (travel): where the server has a villager now, read on the tick thread between steps: his position (the
+// entity's own transform), his TeleportCount (-1: not readable) and his home (ActiveNpcStateSaved.spawnPosition). False:
+// not readable now (then nothing is judged).
+struct Fix {
+    float pos[3] = {};
+    int32_t teleports = -1;
+    bool has_home = false;
+    float home[3] = {};
+};
+using Locator = std::function<bool(uint32_t npc_id, Fix& out)>;
+
+// Since 1.0: a place is at the villager's feet when it is within `radius_mm` across and `height_mm` up or down (the
+// plan's window: the mod's own measure).
+bool at_place(const float pos[3], const float place[3], int32_t radius_mm, int32_t height_mm) noexcept;
 
 class Book {
 public:
@@ -77,10 +93,24 @@ public:
     bool tailing(uint32_t npc_id) const { return tails_.count(npc_id) != 0; }
     size_t tails() const { return tails_.size(); }
 
+    // ---- since 1.0: travel and jobs (kiln_routines.h, Travel). Tick thread; they take effect at the next Pre. ----
+    // A place the calling owner's mod names for the villager: set (a position), unset with why (place->why), or gone
+    // (place null). KILN_ERR_INVALID_ARGUMENT: owner, npc_id or name missing, an owner no mod is bound to (claim_mod or an
+    // assign first), a name that is not local, a position that is not finite or is (0, 0, 0), an unknown why.
+    KilnResult set_place(KilnOwner owner, uint32_t npc_id, std::string_view name, const KilnRoutinePlace* place, std::string* problem = nullptr);
+    // The result of the job the villager works now (`invocation` from its task events): why 0 done, else a
+    // KILN_ROUTINE_WHY_* of a failure. KILN_ERR_NOT_FOUND: that job is not at work now (it ended, or never was);
+    // KILN_ERR_INVALID_ARGUMENT: another owner's routine, or an unknown why.
+    KilnResult settle_job(KilnOwner owner, uint32_t npc_id, uint64_t invocation, uint32_t why);
+    size_t places() const { return places_.size(); }
+    // whether goTo and job tasks serve (travel_flags); off: a plan with one is KILN_ERR_UNAVAILABLE at assign and restore
+    void set_travel(bool on) { travel_ = on; }
+
     // ---- the step (tick thread) ----
     // Pre: revoked owners go, the queue commits in order, and the hooks get this step's list of villagers. `saved`
     // (since 0.2.0-dev.32.3): where a villager's ActiveNpcStateSaved is, for the binds that keep his home (none: no keeping).
-    void pre(uint64_t step, const Resolver& where, const Resolver* saved = nullptr);
+    // `locate` (since 1.0): where the server has a villager, for travel tasks' arrivals (none: nothing arrives).
+    void pre(uint64_t step, const Resolver& where, const Resolver* saved = nullptr, const Locator* locate = nullptr);
     // Post: what the workers reported becomes task events, and a manual command a worker saw suspends the routine.
     // Then take_completions() and take_events().
     void post();
@@ -120,6 +150,9 @@ private:
         bool resumed = false;  // the owner's Resume was made at this Pre (cleared once this step's list is out)
         std::string suspend_reason;
         std::unique_ptr<Runtime> runtime = std::make_unique<Runtime>();
+        // since 1.0: where Pre last saw him while a travel task ran (a teleport's length)
+        float seen[3] = {};
+        bool has_seen = false;
     };
 
     KilnResult enqueue(Op op, KilnOwner owner, uint32_t npc_id, std::shared_ptr<const Plan> plan, KilnRoutineDone done, void* user,
@@ -135,6 +168,27 @@ private:
     // a held villager's routine is suspended as by a manual command (at the Pre that first sees the hold)
     void suspend_for_hold(uint32_t npc_id, Assignment& a);
     void drop_tail(uint32_t npc_id);  // since 0.2.0-dev.32.3
+    // since 1.0: travel
+    struct PlaceEntry {
+        bool set = false;
+        float pos[3] = {};
+        uint32_t serial = 0;
+        Reason refusal = Reason::PlaceMissing;
+    };
+    using PlaceKey = std::tuple<std::string, uint32_t, std::string>;  // (mod, npc, name)
+    std::map<PlaceKey, PlaceEntry> places_;
+    uint32_t place_serial_ = 0;
+    struct Settle {
+        KilnOwner owner;
+        uint32_t npc_id;
+        uint64_t invocation;
+        uint32_t why;
+    };
+    std::vector<Settle> settles_;
+    bool travel_ = true;
+    void judge(uint32_t npc_id, Assignment& a, const Fix* fix);
+    std::vector<Place> places_for(uint32_t npc_id, const Assignment& a, const Fix* fix) const;
+    void drop_places(const std::string& mod);
 
     struct Hold {
         KilnOwner owner = 0;

@@ -123,8 +123,9 @@ public sealed class RoutineTests : IDisposable
         Assert.Contains("owner", Bad(GoldenWire.Replace("\"format\":1,", "\"format\":1,\"owner\":\"x\",")));
         Assert.Contains("twice", Bad(GoldenWire.Replace("\"format\":1,", "\"format\":1,\"format\":1,")));
         Assert.Contains("duration", Bad(GoldenWire.Replace("{\"kind\":\"inspect\"}", "{\"kind\":\"inspect\",\"duration\":5}")));
-        Assert.Contains("routines.anchors", Bad(GoldenWire.Replace("{\"kind\":\"inspect\"}", "{\"kind\":\"goTo\"}")));
-        Assert.Contains("routines.jobs", Bad(GoldenWire.Replace("{\"kind\":\"inspect\"}", "{\"kind\":\"job\"}")));
+        // since 1.0 a goTo or a job names its place and measure, all of them (RoutineTravelTests: the whole documents)
+        Assert.Contains("a goTo takes kind, anchor, radiusMm and heightMm", Bad(GoldenWire.Replace("{\"kind\":\"inspect\"}", "{\"kind\":\"goTo\"}")));
+        Assert.Contains("a job takes kind, station, radiusMm, heightMm and workMinutes", Bad(GoldenWire.Replace("{\"kind\":\"inspect\"}", "{\"kind\":\"job\"}")));
         Assert.Contains("priority", Bad(GoldenWire.Replace("\"priority\":0,", "")));
         Assert.Contains("whole number", Bad(GoldenWire.Replace("\"startMinute\":360", "\"startMinute\":360.5")));
         Assert.Contains("key", Bad(GoldenWire.Replace("routine-test:day", "day")));
@@ -137,13 +138,15 @@ public sealed class RoutineTests : IDisposable
     [InlineData("""{ "kind": "idle", "duration": 5 }""", "duration")]
     [InlineData("""{ "kind": "roam", "radius": 20 }""", "radius")]
     [InlineData("""{ "kind": "nap" }""", "is not a task")]
-    [InlineData("""{ "kind": "goTo" }""", "routines.anchors")]
-    [InlineData("""{ "kind": "job" }""", "routines.jobs")]
+    [InlineData("""{ "kind": "goTo" }""", "a goTo takes kind, anchor, radius and height")]
+    [InlineData("""{ "kind": "job" }""", "a job takes kind, station, radius, height (metres) and minutes")]
+    [InlineData("""{ "kind": "goTo", "anchor": "market", "radius": 3, "height": 1, "minutes": 5 }""", "a goTo takes kind, anchor, radius and height")]
+    [InlineData("""{ "kind": "idle", "anchor": "market" }""", "a task takes no \"anchor\"")]
     [InlineData("""{ "kind": "idle", "note": "x" }""", "not part of a task")]
     [InlineData("""{ }""", "needs a kind")]
     [InlineData("\"idle\"", "a task is an object")]
     [InlineData("""{ "kind": 3 }""", "kind is a name")]
-    public void A_task_in_a_data_file_takes_a_kind_and_nothing_else(string task, string says)
+    public void A_task_in_a_data_file_takes_a_kind_and_only_its_own_values(string task, string says)
     {
         var e = Assert.ThrowsAny<JsonException>(() => BlockJson.Parse<RoutineBlock>($$"""{ "windows": [ { "allDay": true, "task": {{task}} } ] }"""));
         Assert.Contains(says, e.Message);
@@ -529,10 +532,14 @@ public sealed class RoutineTests : IDisposable
     // ---- capability rows ------------------------------------------------------------------------------------------------------
 
     [Fact]
-    public void The_rows_of_later_versions_are_off_and_decisions_need_the_service_and_the_feature()
+    public void The_travel_rows_follow_the_service_and_decisions_need_the_service_and_the_feature()
     {
-        var later = BlockCapabilities.RoutineLaterRow("x");
-        Assert.Equal((CapabilityState.Unavailable, CapabilityReason.Policy), (later.State, later.Reason));
+        // since 1.0 routines.anchors and routines.jobs follow kiln.routines' travel_flags (no longer off by policy)
+        Assert.Equal((CapabilityState.Unavailable, CapabilityReason.ServiceMissing), (BlockCapabilities.TravelRow(false, false, false).State, BlockCapabilities.TravelRow(false, false, false).Reason));
+        Assert.Equal(CapabilityReason.ServiceOlder, BlockCapabilities.TravelRow(true, false, false).Reason);
+        Assert.Equal(CapabilityReason.SymbolMissing, BlockCapabilities.TravelRow(true, true, false).Reason);
+        Assert.Contains("kiln.log", BlockCapabilities.TravelRow(true, true, false).Text);
+        Assert.Equal((CapabilityState.Available, CapabilityReason.None, (string?)null), (BlockCapabilities.TravelRow(true, true, true).State, BlockCapabilities.TravelRow(true, true, true).Reason, BlockCapabilities.TravelRow(true, true, true).Text));
         Assert.True(BlockCapabilities.RoutinesOn(service: true, feature: true));
         Assert.False(BlockCapabilities.RoutinesOn(service: false, feature: true));
         Assert.False(BlockCapabilities.RoutinesOn(service: true, feature: false));

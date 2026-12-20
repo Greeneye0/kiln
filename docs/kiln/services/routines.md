@@ -14,7 +14,7 @@ question the game asks at a decision. A villager without a plan runs the game's 
 | Symbols | sigdb feature `routines.decisions`: the villager worker, its task chooser, the state setters, the sleep check, the command handler, the write marks and the context offsets, on the server and on the game client (the hosting client's own world) |
 | C table | `native/core/abi/services/kiln_routines.h` |
 | Native | `native/services/routines/` -> `kiln/services/kiln-routines.dll` |
-| Managed | `managed/services/Kiln.Blocks/Npc/Routine*.cs` (`Routines`, `RoutineBlock`, the events, the saved assignments) |
+| Managed | `managed/services/Kiln.Blocks/Npc/Routine*.cs` (`Routines`, `RoutineBlock`, the events, the saved assignments; since 1.0 `RoutineTravel.cs` and `RoutineTravelDriver.cs`: places, stations, jobs) |
 | Data | the `routines` section of `blocks/*.json` and an NPC block's `routine` ([schemas/kiln-blocks.md](../modding/schemas/kiln-blocks.md#routine)) |
 | Test kit | `KilnHarness.Routines` (`managed/Kiln.TestKit/Fakes/Routines/`) |
 | Lab test | `mods/tests/routines-test` (PASS/FAIL lines in kiln.log) |
@@ -27,16 +27,12 @@ question the game asks at a decision. A villager without a plan runs the game's 
 |---|---|---|
 | `kiln.routines` | the native table is there | `kiln-routines.dll` is not loaded |
 | `routines.decisions` | plans choose villagers' tasks: on a dedicated server, and in the world of a game that hosts | the game build's symbols did not resolve, a hook did not install, or `kiln.world` / its Pre and Post are missing (the managed row is lowered then) |
-| `routines.anchors` | "go to this place" tasks | always, in this version (policy) |
-| `routines.jobs` | production work at a station | always, in this version (policy) |
+| `routines.anchors` | since 1.0: `goTo` tasks (walk to a place and stay) | kiln.routines is missing or older than 1.0 (`ServiceOlder`), or its travel is off on this build: the `NpcCommon.currentTargetPosition` offset, `TeleportCount` or `ActiveNpcStateSaved` did not resolve in `kiln.types` (`SymbolMissing`; kiln.log: "travel (goTo and job tasks) is off: ...") |
+| `routines.jobs` | since 1.0: `job` tasks (work at a station) | as `routines.anchors` |
 
-Why those two are off (0.2.0-dev.31.33, asked again for Living Legends): an anchor needs an arrival the game confirms
-(its walk stops 2 to 3 m short, may end on another floor, and a place farther from home than the template's larger
-radius + 1 m is undone by the game's way home, which teleports the villager home; docs/re/creatures.md §18) and a lab
-or client check of the arrival with a player near; a job needs a whole job layer (station and inventory reservation,
-one input and output transaction, restart idempotency), costed at 5 to 8 days in the work package. For "go there and
-wait", use `Villager.HoldAt(spot, hold)` ([npcs.md](npcs.md#holding-a-villager-since-020-dev3133)): it is a manual
-command, so it suspends a routine on that villager until `Resume`.
+Before 1.0 both were off by policy. For "go there and wait" without a routine, `Villager.HoldAt(spot, hold)`
+([npcs.md](npcs.md#holding-a-villager-since-020-dev3133)) still works: it is a manual command, so it suspends a routine on
+that villager until `Resume`.
 
 `routines.decisions` is not held by the client gate: nothing ships switched off in 0.2.0-dev.31. Its real-game check is
 the guided check `16g-cc16g`, "Unconfirmed" until the owner has played it. A joined client never decides for villagers:
@@ -98,8 +94,11 @@ in range (about 150 m), and a routine changes nothing while it is paused. It pic
 
 What is wrong with a plan throws `BlockError` (an `ArgumentException`) at `Blocks.Define` or when its JSON file is
 read: more than 64 windows, a minute outside 0..1439, start = end without `AllDay`, `Version` 0, a `Was` that is not
-a local name, a fallback other than vanilla, idle or roam, and in JSON a `duration`, `radius` or a task kind of a
-later version (`goTo` and `job` name `routines.anchors` / `routines.jobs`).
+a local name, a fallback other than vanilla, idle or roam, and in JSON a `duration` or `radius` of an idle or roam.
+Since 1.0 a `goTo` takes `anchor`, `radius` and `height` (metres), a `job` takes `station`, `radius`, `height` and
+`minutes`, all of them, once: a place's name that is not a local name, a radius or height not above 0 or above
+2147483.647 m, or minutes under 0 are refused. On the wire they are whole millimetres (`radiusMm`, `heightMm`) and
+`workMinutes`, and they are part of the plan's hash: another radius is another plan.
 
 ## Sleep and staying awake
 
@@ -113,6 +112,74 @@ later version (`goTo` and `job` name `routines.anchors` / `routines.jobs`).
   that villager: it stays up until its next decision, at night too. Vanilla and Sleep tasks leave the game's check
   alone. The game's sleep check runs at most once per decision (a refused Sleep followed by a vanilla fallback does not
   ask twice).
+
+## Travel and jobs (since 1.0)
+
+A `goTo` window walks the villager to a **place** and keeps him there; a `job` window walks him to a **station's** place
+and keeps him at work. Both are the game's own walk: Kiln sends no command, so the routine is not suspended by its own
+walk, and a player's or a mod's GoTo, Reset, `HoldAt` or `Follow` still suspends it as before (manual control wins).
+
+| Call | Does |
+|---|---|
+| `Routines.SetPlace(Villager, name, WorldPosition)` | sets the calling mod's place `name` for that villager: its `goTo` windows that name it as their anchor, and its `job` windows that name it as their station when the mod defined no station of that name. The same point again changes nothing |
+| `Routines.SetPlace(Villager, name, EntityId)` | a place that follows an entity: moved when the target moved more than half the smallest radius of the windows naming it; `TargetGone` while the target is not in the world |
+| `Routines.ClearPlace(Villager, name)` | takes it away: a task that needs it is refused `PlaceMissing`, a walk to it or a stay at it ends |
+| `Routines.SettleJob(Villager, invocation, RoutineJobOutcome)` | ends the job task at work under that invocation (from its `Working` task event): `Done` completes it, `Failed`, `NoIngredients`, `NoOutputSpace` refuse it with that reason. One result per job; false when he is not at work under it |
+| `Routines.DefineStation(name, RoutineStation)` / `RemoveStation(name)` | the calling mod's station for its `job` windows: spots, the stock and room each job reserves, and the job's effect |
+
+**Arrival is the server's word.** At every step kiln.routines reads where the server has the villager
+(`kiln.spawn`'s entity position, the same read as `npc_of`) and whether he was teleported since the last look (the
+`TeleportCount` component). He has arrived when he is within `radius` across and `height` up or down of the place, by
+no teleport. Never by a timeout, never because the game's walk ended: the walk ends 2 to 3 m short of its point
+(docs/re/creatures.md §18), so a radius under 3 m can end in `ShortOfPlace`, and a point on the floor above is not an
+arrival (`OtherFloor`). Both measures are the mod's choice.
+
+| Task reason | Means |
+|---|---|
+| `PlaceMissing` | no place of that name is set for him (refused: the fallback runs once, then the window is tried again) |
+| `TargetGone`, `StationBusy`, `NoIngredients`, `NoOutputSpace` | the place says why it has no point now (as `PlaceMissing`) |
+| `ShortOfPlace`, `OtherFloor`, `Unreachable` | the walk ended away from the place: short of it, within the radius on another floor, or the game dropped the walk's point |
+| `Teleported` | a teleport moved him while he walked or stood (suspended; the window's task starts again at the next decision) |
+| `HomeReturn` | the game's way home took him back: a teleport that left him nearer his home than the jump was long (refused) |
+| `Unloaded` | he left the world (suspended) |
+| `LeftPlace` | a job worker is no longer at his station (suspended) |
+| `JobFailed` | the job was settled `Failed` |
+
+A walk turns to a moved place at the next step; a villager who had arrived, or works, walks to it again. While a
+`goTo` or `job` window is current and its place lies farther from his home than the game's leash (max(targetRadius,
+bedRadius) + 1 m) reaches with the window's radius, Kiln widens the leash on his private `ActiveNpcState` copy (the
+layer `Follow` and `HoldAt` use, under an owner of its own) and narrows it after the window; where that copy is refused,
+the game's way home ends the walk and the task says `HomeReturn`.
+
+**Jobs.** At a job's place kiln.routines has him `Working` (a task state since 1.0): he stands through the game's idle
+cycles under one invocation until the job is settled. A station (`RoutineStation`) settles its jobs itself:
+
+- **Spots.** While one of his `job` windows naming the station is current (or begins within the minute), and his routine
+  is not suspended by a manual command, he holds one free spot (the first; while all are held he waits `StationBusy`,
+  the first to wait the first served). The spot is his place of that name.
+- **Reservations.** Each job reserves the station's `Needs` (items in an inventory) and `Room` (empty slots) against
+  what the other jobs at work reserved, before he walks there (`NoIngredients`, `NoOutputSpace` while they are short).
+  A reservation holds nothing in the game: it keeps two jobs from counting the same items; a player can still take them.
+- **Work time and effect.** After the window's `minutes` of game time `Working` (counted from kiln.routines' task
+  events), and only while kiln.routines still has him `Working` under that invocation, Kiln calls `RoutineStation.Work`
+  once, then settles the job with its outcome (an exception: `Failed`). A job interrupted before (a command, a teleport,
+  leaving the spot, the window's end, the world stopping, a crash) has no effect; its reservation goes to his next job.
+- **Exactly once across a restart.** A job whose effect began and did not end is kept in the world's routine book
+  (Kiln.Blocks' `routines` world data, saved in the same generation as the inventories and ItemCosts' receipts). In a
+  later session `Work` is called again with the same `RoutineJob.Id` and `Replay` set once the station is defined. Make
+  the effect with that id: `ItemCosts.Take(selection, count, job.Id)` gives the same receipt and never takes twice.
+  An effect that cannot be asked twice checks `Replay`.
+- **No policy.** Pace, cost, yield and who works are the mod's: Kiln adds no payment, rate, cap or permission.
+
+Without a station of that name a `job` window uses the mod's own place (`SetPlace`) and the mod settles each job
+(`SettleJob`) when it likes.
+
+Why this lives in the routine engine and not in the existing walks: `Villager.GoTo`, `WalkTo` and `HoldAt` are manual
+commands (an `npc_go_to` with a kiln.routines hold): they suspend the villager's routine as a player's command does, and
+that suspension is saved, so a routine cannot use them as its own task. `NpcBrain.MoveTo` drives creatures whose game AI
+is off, and `Kiln.Build` jobs are terrain work. The routine's own walk reuses the game's GoTo path (Roam with the
+walker's target, `common_target` in sigdb), the teleport counter and home read the way `VillagerHolds` reads them,
+`GameVillagers`' leash layer, and for job effects the existing `ItemCosts`, `Items` and `Stations` calls.
 
 ## Calls
 
@@ -134,7 +201,8 @@ the start of the next step and the task completes on that step's Post. What the 
 `RoutineSnapshot`: `NpcId`, `Owner` (mod id), `Key` (`<mod>:<name>`, the name being `Was` when given),
 `PlanVersion`, `Revision`, `Assignment` (`RoutineAssignmentState`: `Assigned`, `ManualSuspended`, `PendingSpawn`,
 `VersionMismatch`, `Removed`), `WindowIndex` (-1: the fallback or no task), `Invocation` (the task's serial),
-`Task`, `TaskState` (`RoutineTaskState`: `None`, `Chosen`, `Started`, `Completed`, `Refused`, `Suspended`),
+`Task`, `TaskState` (`RoutineTaskState`: `None`, `Chosen`, `Started`, `Completed`, `Refused`, `Suspended`; since 1.0
+`Working`),
 `NativeState` (the game's `VillagerState`), `LastReason`.
 
 ## Rules
@@ -219,7 +287,7 @@ or at the start of the next step: a handler must not use the world (villagers, e
 Assignment reasons: `Assigned`, `Replaced`, `ManualSuspended`, `Resumed`, `Removed`, `OwnerUnloaded`, `WorldStopped`,
 and at a restart `Migrated`, `VersionNotBumped`, `Downgrade`, `OwnerMissing`, `DefinitionMissing`, `OtherWorld`. Task
 reasons: `NativeSleepNotCurrentlyAllowed`, `TaskFailed`, `NoTransition`, `SafetyInterrupt`, `Interrupted`,
-`ManualSuspended`, `Replaced`, `Removed`, `WorldStopped`.
+`ManualSuspended`, `Replaced`, `Removed`, `WorldStopped`, and since 1.0 the travel reasons above.
 
 ## Restart
 
@@ -262,8 +330,12 @@ kiln.log as `routines: counters (...)` lines, at a world's stop and about every 
 
 - No forced daytime sleep, no sleep or wake times of a plan's own.
 - No idle duration or roam radius: the villager's own.
-- No "go to a place" (`routines.anchors`) or production-job (`routines.jobs`) tasks. `Villager.GoTo` still works on its
-  own, and suspends a routine.
+- Travel arrives where the server has the villager; it does not plan a path. A place the game's walk cannot reach ends
+  in `ShortOfPlace`, `OtherFloor` or `Unreachable` and the window is tried again after the fallback, as the game would.
+- A station's reservations are Kiln's bookkeeping, not a lock in the game. A job's work time counts game minutes from
+  kiln.routines' task events; a time set backwards or forwards (the clock's re-anchor) is not counted.
+- Not modelled by the test kit's fake: travel (its table has no travel members, so a plan with `goTo` or `job` windows
+  throws `KilnUnavailableException` there).
 - No bed assignment: assign a bed with `Survivors.AssignBed` (package 18).
 - 64 windows per plan, 256 queued changes, 16 task events per villager and step.
 - Villagers decide only near a player (about 150 m); a routine changes nothing while the game pauses a villager.
@@ -284,6 +356,13 @@ events run offline: one owner per villager, changes queued and committed at the 
 
 Not modelled offline: the game's worker, chooser, walk, seat and bed; manual suspension by `Villager.GoTo` and the
 others; restoring assignments after a restart ([../modding/unit-tests.md](../modding/unit-tests.md)).
+
+**Travel tests.** Native: `native/services/routines/tests/routines_test.cpp` (the plan's travel members and hash, the
+engine's walk through the game's Roam, the interrupt pass, arrival only where the server has him, teleports, unloads,
+moving places, job settles once). Managed: `managed/tests/Kiln.Blocks.Tests/RoutineTravelTests.cs` (the same canonical
+text as native's, places that follow, stations with workers at once, reservations, the effect once across replays of
+the event, an interruption, a lost stop event and a restart, the leash). The arrival in a real world (a villager
+walking to a place, another floor, the game's way home) needs the lab scenario in the 1.0 report.
 
 **Lab test.** `mods/tests/routines-test` runs on a dedicated test server in two boots of one world: run 1 assigns,
 decides, keeps a villager awake at 23:30 without the game's check running, checks the sleep check runs once in a

@@ -36,7 +36,35 @@ internal static unsafe class RoutineNative
         public delegate* unmanaged[Cdecl]<ulong, uint, NativeStr, ulong, uint, NativeStr, delegate* unmanaged[Cdecl]<Result*, void*, void>, void*, ulong*, int> Restore;
         public delegate* unmanaged[Cdecl]<ulong, int> SetRevisionFloor;
         public delegate* unmanaged[Cdecl]<ulong, NativeStr, int> ClaimMod;
+        // the holds (Kiln.Creatures calls them through its own mirror)
+        public nint Hold, Release, HoldFlags;
+        // since 1.0: travel and jobs
+        public delegate* unmanaged[Cdecl]<ulong, uint, NativeStr, Place*, int> SetPlace;
+        public delegate* unmanaged[Cdecl]<ulong, uint, ulong, uint, int> SettleJob;
+        public delegate* unmanaged[Cdecl]<uint> TravelFlags;
     }
+
+    /// <summary>KilnRoutinePlace (since 1.0): a place for set_place.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Place
+    {
+        public uint Size, Why;
+        public float X, Y, Z;
+        public uint Reserved;
+    }
+
+    // KILN_ROUTINE_WHY_* (since 1.0)
+    public const uint WhyNone = 0, WhyPlaceMissing = 1, WhyTargetGone = 2, WhyStationBusy = 3, WhyNoIngredients = 4, WhyNoOutputSpace = 5,
+        WhyJobFailed = 6;
+    // KILN_ROUTINES_TRAVEL_* (since 1.0)
+    public const uint TravelGoTo = 1, TravelJob = 2;
+
+    /// <summary>The table has the travel members (since 1.0).</summary>
+    public static bool HasTravel(Table* t) =>
+        HasRestore(t) && t->Header.Size >= (uint)sizeof(Table) && t->SetPlace != null && t->SettleJob != null && t->TravelFlags != null;
+
+    /// <summary>What travel serves on this table now: KILN_ROUTINES_TRAVEL_* bits, 0 without the members.</summary>
+    public static uint Travel(Table* t) => HasTravel(t) ? t->TravelFlags() : 0;
 
     /// <summary>The table without the framework members (what the test kit's fake serves), for the lookup.</summary>
     [StructLayout(LayoutKind.Sequential)]
@@ -50,7 +78,11 @@ internal static unsafe class RoutineNative
     public static readonly uint V1Size = (uint)(sizeof(ServiceHeader) + 7 * sizeof(nint));
 
     /// <summary>The table has the framework members: restore, set_revision_floor and claim_mod.</summary>
-    public static bool HasRestore(Table* t) => t != null && t->Header.Size >= (uint)sizeof(Table) && t->Restore != null && t->SetRevisionFloor != null && t->ClaimMod != null;
+    public static bool HasRestore(Table* t) => t != null && t->Header.Size >= RestoreSize && t->Restore != null && t->SetRevisionFloor != null && t->ClaimMod != null;
+
+    /// <summary>The size of the table up to claim_mod (the framework members); a later table is larger (the holds, since
+    /// 1.0 travel).</summary>
+    public static readonly uint RestoreSize = (uint)(sizeof(ServiceHeader) + 10 * sizeof(nint));
 
     /// <summary>Names the owner a mod's calls come with (claim_mod); nothing when the table has no framework members.</summary>
     public static void Claim(Table* t, ulong owner, string mod)
@@ -94,7 +126,8 @@ internal static unsafe class RoutineNative
                 e.GetProperty("npcId").GetUInt32(), e.GetProperty("owner").GetString()!, e.GetProperty("key").GetString()!,
                 e.GetProperty("planVersion").GetUInt32(), e.GetProperty("revision").GetUInt64(),
                 Enum.Parse<RoutineAssignmentState>(e.GetProperty("assignment").GetString()!),
-                e.GetProperty("windowIndex").GetInt32(), e.GetProperty("invocation").GetUInt64(), Task(task),
+                e.GetProperty("windowIndex").GetInt32(), e.GetProperty("invocation").GetUInt64(),
+                Task(task, e.GetProperty("key").GetString()!, e.GetProperty("windowIndex").GetInt32()),
                 Enum.Parse<RoutineTaskState>(e.GetProperty("taskState").GetString()!),
                 (VillagerState)e.GetProperty("nativeState").GetByte(), last.ValueKind == JsonValueKind.Null ? null : last.GetString());
         }
@@ -104,10 +137,16 @@ internal static unsafe class RoutineNative
         }
     }
 
-    private static RoutineTask? Task(JsonElement e)
+    private static RoutineTask? Task(JsonElement e, string key, int window)
     {
         if (e.ValueKind == JsonValueKind.Null) return null;
-        return RoutineKinds.TryParse(e.GetString(), out var kind, out var problem) ? RoutineKinds.Task(kind) : throw new FormatException(problem);
+        if (!RoutineKinds.TryParse(e.GetString(), out var kind, out var problem)) throw new FormatException(problem);
+        if (!RoutineKinds.Travels(kind)) return RoutineKinds.Task(kind);
+        // since 1.0: the service names a travel task by its kind; its place and measure are its window's in the plan as
+        // defined in this process (null when that window is no longer this kind)
+        return RoutineRegistry.Find(key)?.Plan is { } plan && window >= 0 && window < plan.Windows.Length && plan.Windows[window].Task == kind
+            ? RoutineKinds.TaskOf(plan.Windows[window])
+            : null;
     }
 
     /// <summary>One event document of the service as the event Kiln posts for it.</summary>
@@ -127,7 +166,8 @@ internal static unsafe class RoutineNative
                         reason.GetString() ?? "", teardown);
                 case "task":
                     return new RoutineTaskChangedEvent(e.GetProperty("npcId").GetUInt32(), e.GetProperty("key").GetString()!, e.GetProperty("planVersion").GetUInt32(),
-                        e.GetProperty("revision").GetUInt64(), e.GetProperty("invocation").GetUInt64(), Task(e.GetProperty("task")),
+                        e.GetProperty("revision").GetUInt64(), e.GetProperty("invocation").GetUInt64(),
+                        Task(e.GetProperty("task"), e.GetProperty("key").GetString()!, e.GetProperty("windowIndex").GetInt32()),
                         Enum.Parse<RoutineTaskState>(e.GetProperty("from").GetString()!), Enum.Parse<RoutineTaskState>(e.GetProperty("to").GetString()!),
                         reason.ValueKind == JsonValueKind.Null ? null : reason.GetString(), teardown);
                 case var other:

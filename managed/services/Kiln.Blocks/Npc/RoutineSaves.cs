@@ -70,8 +70,13 @@ internal static unsafe class RoutineSaves
         Rebind.Clear();
         Restore(t, book, world);
         BindNpcBlocks(t, book);
+        RoutineTravelDriver.Restored(book);
         return null;
     }
+
+    /// <summary>The world's routine book now (the travel driver reads its assignments and keeps its jobs there); null
+    /// while the world's data is not there.</summary>
+    public static RoutineBook? CurrentBook() => Book(out var book, out _) ? book : null;
 
     /// <summary>The owner a mod's Routines calls come with, named to kiln.routines (claim_mod).</summary>
     public static void Claim(RoutineNative.Table* t, ulong owner, string mod) => RoutineNative.Claim(t, owner, mod);

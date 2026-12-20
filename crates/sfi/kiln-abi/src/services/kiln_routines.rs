@@ -16,13 +16,31 @@ pub const KILN_ROUTINES_MAX_PLAN_BYTES: u32 = 16384;
 pub const KILN_ROUTINES_MAX_QUEUED: u32 = 256;
 pub const KILN_ROUTINES_MAX_WINDOWS: u32 = 64;
 pub const KILN_ROUTINES_SERVICE: &[u8] = b"kiln.routines\0";
+pub const KILN_ROUTINES_TRAVEL_GOTO: u32 = 1;
+pub const KILN_ROUTINES_TRAVEL_JOB: u32 = 2;
 pub const KILN_ROUTINES_VERSION: u32 = 1;
 pub const KILN_ROUTINE_NOT_ASSIGNED: i32 = 4;
 pub const KILN_ROUTINE_OK: i32 = 0;
 pub const KILN_ROUTINE_OWNED_BY: i32 = 1;
 pub const KILN_ROUTINE_RESTORE_SUSPENDED: u32 = 1;
 pub const KILN_ROUTINE_REVOKED: i32 = 3;
+pub const KILN_ROUTINE_WHY_JOB_FAILED: i32 = 6;
+pub const KILN_ROUTINE_WHY_NONE: i32 = 0;
+pub const KILN_ROUTINE_WHY_NO_INGREDIENTS: i32 = 4;
+pub const KILN_ROUTINE_WHY_NO_OUTPUT_SPACE: i32 = 5;
+pub const KILN_ROUTINE_WHY_PLACE_MISSING: i32 = 1;
+pub const KILN_ROUTINE_WHY_STATION_BUSY: i32 = 3;
+pub const KILN_ROUTINE_WHY_TARGET_GONE: i32 = 2;
 pub const KILN_ROUTINE_WORLD_STOPPED: i32 = 2;
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnRoutinePlace {
+    pub size: u32,
+    pub why: u32,
+    pub position: [f32; 3],
+    pub reserved: u32,
+}
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -53,4 +71,7 @@ pub struct KilnRoutinesApi {
     pub hold: Option<unsafe extern "C" fn(KilnOwner, u32, u32) -> KilnResult>,
     pub release: Option<unsafe extern "C" fn(KilnOwner, u32) -> KilnResult>,
     pub hold_flags: Option<unsafe extern "C" fn() -> u32>,
+    pub set_place: Option<unsafe extern "C" fn(KilnOwner, u32, KilnStr, *const KilnRoutinePlace) -> KilnResult>,
+    pub settle_job: Option<unsafe extern "C" fn(KilnOwner, u32, u64, u32) -> KilnResult>,
+    pub travel_flags: Option<unsafe extern "C" fn() -> u32>,
 }

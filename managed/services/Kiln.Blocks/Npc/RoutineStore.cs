@@ -21,6 +21,17 @@ internal sealed class SavedRoutine
     [JsonInclude] public ulong Revision { get; set; }
 }
 
+/// <summary>A station's job whose effect began and has not ended (since 1.0): replayed with the same id in a later session.
+/// Kept for the effect only: a job at work before its effect is not saved (a restart ends it without one).</summary>
+internal sealed class SavedJob
+{
+    [JsonInclude] public Guid Id { get; set; }
+    [JsonInclude] public string Mod { get; set; } = "";
+    [JsonInclude] public string Station { get; set; } = "";
+    [JsonInclude] public uint NpcId { get; set; }
+    [JsonInclude] public int Spot { get; set; }
+}
+
 /// <summary>The routines of one world.</summary>
 internal sealed class RoutineBook
 {
@@ -36,6 +47,8 @@ internal sealed class RoutineBook
     /// <summary>Villagers whose owner removed their routine: an NPC block's routine is not given to them again at the next
     /// world start (the owner's removal sticks). A later assignment takes the villager off this list.</summary>
     [JsonInclude] public List<uint> RemovedByOwner { get; set; } = [];
+    /// <summary>Since 1.0: station jobs whose effect began and has not ended. Absent in older data: none.</summary>
+    [JsonInclude] public List<SavedJob> Jobs { get; set; } = [];
 
     public SavedRoutine? Find(uint npcId) => Assignments.FirstOrDefault(a => a.NpcId == npcId);
 

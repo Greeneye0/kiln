@@ -551,6 +551,61 @@ uintptr_t saved_of(uint32_t npc_id) {
 }
 const Resolver g_saved_of = &saved_of;
 
+// ------------------------------------------------------- since 1.0: travel, where the server has a villager ----
+
+// By name from the game's reflection at start: TeleportCount.counter (the engine's teleport program counts each teleport,
+// a byte that wraps) and ActiveNpcStateSaved.spawnPosition (his home). Without the counter travel is off: an arrival could
+// come from a teleport. Without the home a teleport is never called his way home.
+uint32_t h_teleports = 0, h_home = 0;
+uint64_t g_teleports_at = 0, g_home_at = 0;
+uint32_t g_teleports_size = 0, g_home_size = 0;  // the component's size in the game's reflection
+std::string g_travel_off = "kiln.routines has not started";
+std::atomic<bool> g_travel_ready{false};  // g_travel_off is empty, for travel_flags on any thread
+
+bool decide_travel(std::string* why) {
+    const auto* types = static_cast<const KilnTypesApi*>(g_api->service(ks(KILN_TYPES_SERVICE), KILN_TYPES_VERSION));
+    if (!types || !types->type_by_name || !types->type_info || !types->type_field) return *why = "kiln.types is not here", false;
+    uint32_t size = 0;
+    uint64_t offset = 0;
+    if (!type_field(types, "keen::ecs::TeleportCount", "counter", &size, &offset) || offset + sizeof(uint8_t) > size)
+        return *why = "keen::ecs::TeleportCount.counter is not in the game's reflection", false;
+    h_teleports = W->component_hash(ks("TeleportCount"));
+    if (!h_teleports) return *why = "kiln.world does not name TeleportCount", false;
+    g_teleports_at = offset;
+    g_teleports_size = size;
+    if (type_field(types, "keen::ecs::ActiveNpcStateSaved", "spawnPosition", &size, &offset) && offset + sizeof(float[3]) <= size) {
+        h_home = W->component_hash(ks("ActiveNpcStateSaved"));
+        g_home_at = offset;
+        g_home_size = size;
+    }
+    return true;
+}
+
+// The villager's position (his entity's transform, as kiln.spawn reads it), TeleportCount and home now. False: not
+// readable (then Pre judges nothing for him this step).
+bool locate(uint32_t npc_id, Fix& out) {
+    auto it = g_entity.find(npc_id);
+    if (it == g_entity.end() || it->second == kTwice || !h_teleports) return false;
+    KilnEntitySnapshot s{};
+    s.size = sizeof s;
+    if (!g_spawn || g_spawn->entity_info(it->second, &s) != KILN_OK) return false;
+    out.pos[0] = static_cast<float>(s.position.x);
+    out.pos[1] = static_cast<float>(s.position.y);
+    out.pos[2] = static_cast<float>(s.position.z);
+    uint32_t size = 0;
+    const auto* count = static_cast<const uint8_t*>(W->component(it->second, h_teleports, &size));
+    uint8_t counter = 0;
+    if (!count || size != g_teleports_size || !seh_read(count + g_teleports_at, &counter, sizeof counter)) return false;
+    out.teleports = counter;
+    out.has_home = false;
+    if (h_home) {
+        const auto* saved = static_cast<const uint8_t*>(W->component(it->second, h_home, &size));
+        out.has_home = saved && size == g_home_size && seh_read(saved + g_home_at, out.home, sizeof out.home);
+    }
+    return true;
+}
+const Locator g_locate = &locate;
+
 // ------------------------------------------------------------------------------------------------ the events ----
 
 struct Subscriber {
@@ -596,7 +651,7 @@ void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {
     // a second entity with the NpcId of an assigned villager shows only in a scan.
     if (!g_scanned || (g_missing && tick->step - g_scanned >= 25) || tick->step - g_scanned >= 250) scan(tick->step);
     g_missing = false;
-    g_book.pre(tick->step, &where, &g_saved_of);
+    g_book.pre(tick->step, &where, &g_saved_of, g_travel_off.empty() ? &g_locate : nullptr);
     if (!g_off.empty()) g_engine.clear();  // the layout failed while this step's list was made
 }
 
@@ -607,14 +662,16 @@ void log_counters(const char* when) {
     const Stats& s = g_engine.stats;
     RT_I("counters (%s): workers %llu, owned %llu, stale %llu, decisions %llu, paused %llu, resumed %llu, nested %llu, "
          "sleep checks %llu, kept awake %llu, repeated sleep checks %llu, marks %llu, commands %llu, manual %llu, dropped intents %llu, "
-         "held decisions %llu, held awake %llu, skipped workers %llu, got up %llu, roams stood %llu, homes kept %llu, home mismatches %llu",
+         "held decisions %llu, held awake %llu, skipped workers %llu, got up %llu, roams stood %llu, homes kept %llu, home mismatches %llu, "
+         "walks %llu, walks aimed again %llu, walks given up %llu",
          when, (unsigned long long)s.workers.load(), (unsigned long long)s.owned.load(), (unsigned long long)s.stale.load(),
          (unsigned long long)s.decisions.load(), (unsigned long long)s.paused.load(), (unsigned long long)s.resumes.load(),
          (unsigned long long)s.nested.load(), (unsigned long long)s.sleep_checks.load(), (unsigned long long)s.kept_awake.load(),
          (unsigned long long)s.sleep_repeats.load(), (unsigned long long)s.marks.load(), (unsigned long long)s.commands.load(),
          (unsigned long long)s.manual.load(), (unsigned long long)s.dropped_intents.load(), (unsigned long long)s.held_decisions.load(),
          (unsigned long long)s.held_awake.load(), (unsigned long long)s.skipped_workers.load(), (unsigned long long)s.got_up.load(),
-         (unsigned long long)s.roams_stood.load(), (unsigned long long)s.homes_kept.load(), (unsigned long long)s.home_mismatches.load());
+         (unsigned long long)s.roams_stood.load(), (unsigned long long)s.homes_kept.load(), (unsigned long long)s.home_mismatches.load(),
+         (unsigned long long)s.walks.load(), (unsigned long long)s.reaims.load(), (unsigned long long)s.walks_dropped.load());
 }
 void KILN_CALL on_post(const KilnTickInfo* tick, void*) {
     if (tick && g_counter_log.due(tick->step, g_engine.stats)) log_counters("running");
@@ -766,9 +823,31 @@ KilnResult KILN_CALL unsubscribe_events(KilnHandle handle) {
     return std::erase_if(g_subs, [&](const Subscriber& s) { return s.handle == handle; }) ? KILN_OK : KILN_ERR_NOT_FOUND;
 }
 
+// since 1.0: travel and jobs
+KilnResult travel_ready() {
+    if (!on_tick()) return KILN_ERR_WRONG_THREAD;
+    if (!g_off.empty() || !g_travel_off.empty() || !world_runs()) return KILN_ERR_UNAVAILABLE;
+    return KILN_OK;
+}
+
+KilnResult KILN_CALL set_place(KilnOwner owner, uint32_t npc_id, KilnStr name, const KilnRoutinePlace* place) {
+    if (KilnResult rc = travel_ready(); rc != KILN_OK) return rc;
+    if (!name.ptr) return KILN_ERR_INVALID_ARGUMENT;
+    return g_book.set_place(owner, npc_id, std::string_view(name.ptr, name.len), place);
+}
+
+KilnResult KILN_CALL settle_job(KilnOwner owner, uint32_t npc_id, uint64_t invocation, uint32_t why) {
+    if (KilnResult rc = travel_ready(); rc != KILN_OK) return rc;
+    return g_book.settle_job(owner, npc_id, invocation, why);
+}
+
+uint32_t KILN_CALL travel_flags() {
+    return g_serving.load() && g_travel_ready.load() ? (KILN_ROUTINES_TRAVEL_GOTO | KILN_ROUTINES_TRAVEL_JOB) : 0u;
+}
+
 const KilnRoutinesApi kTable = {{sizeof(KilnRoutinesApi), KILN_ROUTINES_VERSION}, &assign, &remove, &resume, &inspect, &revoke_owner,
                                 &subscribe_events, &unsubscribe_events, &restore, &set_revision_floor, &claim_mod, &hold, &release,
-                                &hold_flags};
+                                &hold_flags, &set_place, &settle_job, &travel_flags};
 
 // --------------------------------------------------------------------------------------------------- start ----
 
@@ -827,6 +906,14 @@ void KILN_CALL on_ready(void*) {
         g_book.set_hold_flags(kHoldFlags & ~kKeepHomeFlags);
         if (keep_reason) report_keep_home(keep_reason, g_keep_off);
         RT_I("keeping a held villager's home is off: %s", g_keep_off.c_str());
+    }
+    // since 1.0: travel, or only that off
+    if (decide_travel(&g_travel_off)) {
+        g_travel_off.clear();
+        g_travel_ready.store(true);
+    } else {
+        g_book.set_travel(false);
+        RT_I("travel (goTo and job tasks) is off: %s", g_travel_off.c_str());
     }
     g_engine.game = Game{&next_worker,       &next_decide,     &next_set_state,   &next_finish_state, &game_set_decision,
                          &game_set_state,    &game_finish_state, &game_sleep_check, &next_sleep_check,  &game_mark_written, &next_commands, &next_adopt};

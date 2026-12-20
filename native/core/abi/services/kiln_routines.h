@@ -122,6 +122,35 @@
  * and, at each update, against the record kiln.world names): without it hold_flags leaves them out and its row says why;
  * an update whose context record is not that one turns them off for the session (row reason "faulted").
  *
+ * Travel (since 1.0; capabilities routines.anchors and routines.jobs, travel_flags says which serve). A window's task may
+ * be {"kind":"goTo","anchor":"<local name>","radiusMm":N,"heightMm":N} or {"kind":"job","station":"<local name>",
+ * "radiusMm":N,"heightMm":N,"workMinutes":N} (every member once, any order; radiusMm and heightMm 1..2147483647,
+ * workMinutes 0..2147483647; never a fallback). In the canonical document such a task's members are in byte order too:
+ * {"anchor":…,"heightMm":…,"kind":"goTo","radiusMm":…} and {"heightMm":…,"kind":"job","radiusMm":…,"station":…,
+ * "workMinutes":…}; the other kinds' documents and hashes are unchanged. The place a name stands for is the owner's to
+ * set, per villager (set_place: a position, or none with why); Kiln.Blocks resolves its anchors and its stations'
+ * reserved slots into places. At a decision in such a window the villager walks to the place the way the game's GoTo
+ * command walks (no command: a Reset or GoTo he takes meanwhile is still a manual one and suspends the routine), or
+ * stands when Pre saw him there; a place that is not set refuses the task with its why ("PlaceMissing" when none was
+ * given) and the fallback runs once, as for any refused task. A Roam the game enters by itself during the walk (after a
+ * player's talk, after its way home) gets the place's point again; a place that moved is aimed at again; a point the
+ * game's walker gives up ends the walk where he stands. The arrival is judged at Pre from the server's own position of
+ * the villager, never from the walk: within radiusMm across and heightMm up or down of the place, with no teleport (his
+ * TeleportCount) since the last look. A goTo then completes ("Completed") and he stays: at the game's next decisions
+ * in that window he stands there again under that one invocation, and walks back (a new one) when he is no longer
+ * there. A job goes "Working" and stays so, through the game's idle cycles in the same window, until its owner settles
+ * it (settle_job: "Completed", or "Refused" with the why) or something ends it. A walk that ended elsewhere is "Refused"
+ * ("ShortOfPlace"; "OtherFloor" when he stands within radiusMm across but not heightMm up or down; "Unreachable" when
+ * the game's walker gave the point up). A teleport (the engine's, his TeleportCount) is never an arrival: one that left
+ * him nearer his home (ActiveNpcStateSaved.spawnPosition) than it moved him is the game's way home or its unstuck
+ * step's home or bed, "Refused" ("HomeReturn": the fallback once, the window again after; the way home comes again for
+ * a place beyond his leash unless the owner widens it); any other "Suspended" ("Teleported"). A villager that left the
+ * world is "Suspended" ("Unloaded"); a job worker no longer at his place "Suspended" ("LeftPlace"); a place withdrawn
+ * meanwhile "Suspended" with its why at his next update, which also ends a walk to it where he stands; the window's
+ * end, a command, a hold or water as for any task. Nothing is ever completed by a timeout or a teleport, and nothing
+ * teleports him. A travel task keeps him awake like any task of the plan but Sleep. Places go with their owner's
+ * revocation and with the world's stop.
+ *
  * Threads: assign, remove, resume, inspect, subscribe_events, unsubscribe_events, hold and release on the tick thread
  * (KILN_ERR_WRONG_THREAD otherwise); revoke_owner on any thread (it takes effect at the next Pre).
  * The table grows at its end only; check header.size before a member added later.
@@ -158,6 +187,29 @@ enum {
     KILN_ROUTINE_REVOKED = 3,       /* "Revoked" */
     KILN_ROUTINE_NOT_ASSIGNED = 4,  /* "NotAssigned": resume of a villager without a routine */
 };
+
+/* since 1.0: KilnRoutinePlace.why and settle_job's why: why there is no place now, or why a job failed */
+enum {
+    KILN_ROUTINE_WHY_NONE = 0,             /* a place: `position` is it; settle_job: the job is done */
+    KILN_ROUTINE_WHY_PLACE_MISSING = 1,    /* "PlaceMissing": nothing is set under that name for him */
+    KILN_ROUTINE_WHY_TARGET_GONE = 2,      /* "TargetGone": the place followed an entity that is not in the world */
+    KILN_ROUTINE_WHY_STATION_BUSY = 3,     /* "StationBusy": every slot of the station is reserved */
+    KILN_ROUTINE_WHY_NO_INGREDIENTS = 4,   /* "NoIngredients": the job's inputs are not there */
+    KILN_ROUTINE_WHY_NO_OUTPUT_SPACE = 5,  /* "NoOutputSpace": the job's output has no room */
+    KILN_ROUTINE_WHY_JOB_FAILED = 6,       /* "JobFailed": the job's result failed */
+};
+
+/* since 1.0: travel_flags */
+#define KILN_ROUTINES_TRAVEL_GOTO 1u /* goTo tasks serve (routines.anchors) */
+#define KILN_ROUTINES_TRAVEL_JOB 2u  /* job tasks serve (routines.jobs) */
+
+/* since 1.0: a place for set_place */
+typedef struct KilnRoutinePlace {
+    uint32_t size;        /* sizeof(KilnRoutinePlace) */
+    uint32_t why;         /* KILN_ROUTINE_WHY_NONE: `position` is the place; else there is none now, and why */
+    float position[3];    /* server world metres, where his feet are to stand; finite and not (0, 0, 0) (the game's "no point") */
+    uint32_t reserved;    /* 0 */
+} KilnRoutinePlace;
 
 /* restore's flags */
 #define KILN_ROUTINE_RESTORE_SUSPENDED 1u /* the saved assignment was suspended by a manual command */
@@ -239,6 +291,26 @@ typedef struct KilnRoutinesApi {
      * KILN_ROUTINES_HOLD_NO_ROAM, and with routines.keep_home KILN_ROUTINES_HOLD_KEEP_HOME and KILN_ROUTINES_HOLD_PASSIVE,
      * since 0.2.0-dev.32.3); 0 while routines.decisions is off. Any thread. */
     uint32_t(KILN_CALL* hold_flags)(void);
+
+    /* ---- since 1.0: travel and jobs (see Travel above). A reader checks header.size before these. ---- */
+
+    /* Sets the place `name` stands for, for the villager, in the owner's mod's plans: a position (place->why 0), none now
+     * with why (place->why a KILN_ROUTINE_WHY_*), or gone (place null: the task refuses with "PlaceMissing"). From the next
+     * Pre; a position that moved makes a walk under way aim again. KILN_ERR_INVALID_ARGUMENT: owner, npc_id or name
+     * missing, an owner no mod is bound to (claim_mod, or an assign, first), a name that is not local, a size too small,
+     * a position that is not finite or is (0, 0, 0), an unknown why; KILN_ERR_UNAVAILABLE: travel is off or no server
+     * world runs. Tick thread. */
+    KilnResult(KILN_CALL* set_place)(KilnOwner owner, uint32_t npc_id, KilnStr name, const KilnRoutinePlace* place);
+    /* Settles the job the villager works now (the invocation of its task events): why KILN_ROUTINE_WHY_NONE done (the
+     * task "Completed"), another why failed ("Refused" with it), at the next Pre. Once per invocation: a second settle
+     * of it, or a settle of a job that is not at work now (it ended, or never was), is KILN_ERR_NOT_FOUND; a job that
+     * ends before that Pre (a command, the window's end) keeps how it ended and the settle is dropped.
+     * KILN_ERR_INVALID_ARGUMENT: owner or npc_id 0, another owner's routine, an unknown why; KILN_ERR_UNAVAILABLE:
+     * travel is off or no server world runs. Tick thread. */
+    KilnResult(KILN_CALL* settle_job)(KilnOwner owner, uint32_t npc_id, uint64_t invocation, uint32_t why);
+    /* KILN_ROUTINES_TRAVEL_GOTO and KILN_ROUTINES_TRAVEL_JOB when they serve here (routines.decisions on, the walk's target
+     * and the villager's TeleportCount resolved); 0 otherwise. Any thread. */
+    uint32_t(KILN_CALL* travel_flags)(void);
 } KilnRoutinesApi;
 
 #if defined(__cplusplus) && (defined(_WIN64) || defined(__x86_64__) || defined(__aarch64__))
@@ -249,7 +321,9 @@ static_assert(offsetof(KilnRoutinesApi, restore) == sizeof(KilnServiceHeader) + 
 static_assert(offsetof(KilnRoutinesApi, claim_mod) == sizeof(KilnServiceHeader) + 9 * sizeof(void*), "kiln.routines framework members");
 static_assert(offsetof(KilnRoutinesApi, hold) == sizeof(KilnServiceHeader) + 10 * sizeof(void*), "kiln.routines holds (0.2.0-dev.31.33)");
 static_assert(offsetof(KilnRoutinesApi, hold_flags) == sizeof(KilnServiceHeader) + 12 * sizeof(void*), "kiln.routines (0.2.0-dev.31.33)");
-static_assert(sizeof(KilnRoutinesApi) == sizeof(KilnServiceHeader) + 13 * sizeof(void*), "kiln.routines");
+static_assert(offsetof(KilnRoutinesApi, set_place) == sizeof(KilnServiceHeader) + 13 * sizeof(void*), "kiln.routines travel (1.0)");
+static_assert(sizeof(KilnRoutinePlace) == 24, "KilnRoutinePlace");
+static_assert(sizeof(KilnRoutinesApi) == sizeof(KilnServiceHeader) + 16 * sizeof(void*), "kiln.routines");
 #endif
 
 #ifdef __cplusplus

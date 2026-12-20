@@ -1,0 +1,264 @@
+// SPDX-License-Identifier: MIT
+// Travel and jobs of villager routines (since 1.0; docs/kiln/services/routines.md "Travel and jobs"): the places goTo and job
+// windows name (kiln.routines' set_place), the job settle (settle_job), and the stations a mod defines for its job windows.
+// kiln.routines walks the villager the game's own way and judges the arrival itself from where the server has him; nothing
+// here completes a task. RoutineTravelDriver.cs keeps what these calls set up from step to step.
+using System.Text;
+
+namespace Kiln;
+
+public static unsafe partial class Routines
+{
+    private const string Anchors = BlockCapabilities.RoutineAnchors, Jobs = BlockCapabilities.RoutineJobs;
+
+    /// <summary>Sets the place <paramref name="name"/> of <paramref name="npc"/> for the calling mod's routine: its
+    /// <see cref="GoToTask"/> windows that name it as their anchor, and its <see cref="JobTask"/> windows that name it as
+    /// their station when the mod defined no station of that name (<see cref="DefineStation"/>). Since 1.0.</summary>
+    /// <remarks>A walk under way to the place turns to the new point at the next step; a villager who had arrived there, or
+    /// works there, walks to it again. Setting the same point again changes nothing. The place stays until
+    /// <see cref="ClearPlace"/>, until the mod unloads, or until the world stops.</remarks>
+    /// <param name="npc">The villager.</param>
+    /// <param name="name">The place's name, a local name (letters, digits, '-', '_', '.').</param>
+    /// <param name="at">The point. Finite, and not (0, 0, 0): the game reads that as no point.</param>
+    /// <exception cref="ArgumentException">Not a local name, or a point the game cannot walk to.</exception>
+    /// <exception cref="KilnUnavailableException"><c>routines.anchors</c> is off.</exception>
+    /// <exception cref="InvalidOperationException">Not on the tick thread, or not from mod code.</exception>
+    [TickThreadOnly, RequiresCapability(Anchors)]
+    public static void SetPlace(Villager npc, string name, WorldPosition at)
+    {
+        ArgumentNullException.ThrowIfNull(npc);
+        var mod = Travel("Routines.SetPlace", Anchors, RoutineNative.TravelGoTo);
+        CheckName(name);
+        if (!RoutineTravelDriver.Walkable(at))
+            throw new ArgumentException($"{at} is not a point a villager walks to: not finite, or (0, 0, 0), which the game reads as no point", nameof(at));
+        RoutineTravelDriver.Unfollow(mod.Info.Id, npc.NpcId, name);
+        CheckPlace(RoutineTravelDriver.Send(mod.Owner, npc.NpcId, name, at), "Routines.SetPlace");
+        RoutineTravelDriver.Placed(mod, npc, name, at);
+    }
+
+    /// <summary>Sets the place <paramref name="name"/> of <paramref name="npc"/> to follow an entity: a player, a creature,
+    /// another villager. Since 1.0.</summary>
+    /// <remarks>Kiln reads where <paramref name="target"/> is every step and moves the place when it has moved more than
+    /// half the smallest radius of the windows of the villager's plan that name the place (or before it is first used).
+    /// While the target is not in the world the place says <c>TargetGone</c>: a task that needs it is refused with that
+    /// reason, and a walk to it stops where it is; the place follows the target again when it is back.</remarks>
+    /// <param name="npc">The villager.</param>
+    /// <param name="name">The place's name, a local name.</param>
+    /// <param name="target">The entity the place follows.</param>
+    /// <exception cref="ArgumentException">Not a local name, or <paramref name="target"/> is none.</exception>
+    /// <exception cref="KilnUnavailableException"><c>routines.anchors</c> is off.</exception>
+    /// <exception cref="InvalidOperationException">Not on the tick thread, or not from mod code.</exception>
+    [TickThreadOnly, RequiresCapability(Anchors)]
+    public static void SetPlace(Villager npc, string name, EntityId target)
+    {
+        ArgumentNullException.ThrowIfNull(npc);
+        if (target.IsNone) throw new ArgumentException("a place follows an entity: target is none", nameof(target));
+        var mod = Travel("Routines.SetPlace", Anchors, RoutineNative.TravelGoTo);
+        CheckName(name);
+        RoutineTravelDriver.Follow(mod, npc, name, target);
+    }
+
+    /// <summary>Takes the place <paramref name="name"/> of <paramref name="npc"/> away: a task that names it is refused
+    /// <c>PlaceMissing</c> until it is set again, and a walk to it or a stay at it ends (<c>PlaceMissing</c>). Nothing
+    /// happens when it was not set. Since 1.0.</summary>
+    /// <exception cref="ArgumentException">Not a local name.</exception>
+    /// <exception cref="KilnUnavailableException"><c>routines.anchors</c> is off.</exception>
+    /// <exception cref="InvalidOperationException">Not on the tick thread, or not from mod code.</exception>
+    [TickThreadOnly, RequiresCapability(Anchors)]
+    public static void ClearPlace(Villager npc, string name)
+    {
+        ArgumentNullException.ThrowIfNull(npc);
+        var mod = Travel("Routines.ClearPlace", Anchors, RoutineNative.TravelGoTo);
+        CheckName(name);
+        RoutineTravelDriver.Unfollow(mod.Info.Id, npc.NpcId, name);
+        CheckPlace(RoutineTravelDriver.Send(mod.Owner, npc.NpcId, name, null), "Routines.ClearPlace");
+        RoutineTravelDriver.Placed(mod, npc, name, null);
+    }
+
+    /// <summary>Settles the job a villager of the calling mod's routine works at: the job task <paramref name="invocation"/>
+    /// (<see cref="RoutineTaskChangedEvent.Invocation"/> of its change to <see cref="RoutineTaskState.Working"/>) completes
+    /// (<see cref="RoutineJobOutcome.Done"/>) or is refused with the outcome's reason at the next step. Since 1.0.</summary>
+    /// <remarks>For job windows whose station the mod did not define (it set the place with <see cref="SetPlace(Villager, string, WorldPosition)"/>
+    /// and does the work itself). A job of a defined station settles itself after its work; settling it here first ends it
+    /// without its effect, and the station's reservations for it go to the villager's next job.</remarks>
+    /// <returns>True when it was taken; false when the villager is not at work under that invocation now (it was
+    /// interrupted, the window ended, or the job was settled already: one result per job), or its routine is not the
+    /// calling mod's.</returns>
+    /// <exception cref="KilnUnavailableException"><c>routines.jobs</c> is off.</exception>
+    /// <exception cref="InvalidOperationException">Not on the tick thread, or not from mod code.</exception>
+    [TickThreadOnly, RequiresCapability(Jobs)]
+    public static bool SettleJob(Villager npc, ulong invocation, RoutineJobOutcome outcome)
+    {
+        ArgumentNullException.ThrowIfNull(npc);
+        var mod = Travel("Routines.SettleJob", Jobs, RoutineNative.TravelJob);
+        return RoutineTravelDriver.SettleNative(mod.Owner, npc.NpcId, invocation, outcome) == RoutineNative.Ok;
+    }
+
+    /// <summary>Defines the calling mod's station <paramref name="name"/> for its routines' <see cref="JobTask"/> windows
+    /// that name it, or replaces it. Since 1.0.</summary>
+    /// <remarks>
+    /// <para>While such a window is a villager's (and his routine is not suspended by a manual command), Kiln gives him one of
+    /// the station's <see cref="RoutineStation.Spots"/> nobody else holds (the first free one; while all are held he waits
+    /// <c>StationBusy</c>, the first to wait the first served), and for each job reserves the station's
+    /// <see cref="RoutineStation.Needs"/> and <see cref="RoutineStation.Room"/> against what the other jobs reserved
+    /// (<c>NoIngredients</c>, <c>NoOutputSpace</c> while they are not there). Then the spot becomes his place of that name:
+    /// he walks there, and once kiln.routines has him there the job is <see cref="RoutineTaskState.Working"/>.</para>
+    /// <para>After the window's <see cref="JobTask.Minutes"/> of game time at work Kiln calls
+    /// <see cref="RoutineStation.Work"/> once for the job and settles it with its outcome. A job interrupted before that
+    /// (a manual command, a teleport, leaving the spot, the window's end, the world stopping, a crash) has no effect: its
+    /// reservations go to his next job. A reservation holds nothing in the game: it only keeps two jobs from counting the
+    /// same items or slots, and a player can still take them; the effect finds out (<see cref="RoutineJobOutcome.NoIngredients"/>).</para>
+    /// <para>The effect runs once per job. Saved worlds keep a job whose effect had begun and not ended: after a restart
+    /// (or when the mod defines the station again after a reload) Kiln calls <see cref="RoutineStation.Work"/> again with
+    /// the same <see cref="RoutineJob.Id"/> and <see cref="RoutineJob.Replay"/> set. Make the effect with that id
+    /// (<c>ItemCosts.Take(selection, count, job.Id)</c> gives the same receipt and never takes twice), or check
+    /// <see cref="RoutineJob.Replay"/> for an effect that cannot be asked twice.</para>
+    /// <para>The station's pace, cost and yield are the mod's: Kiln adds none.</para>
+    /// </remarks>
+    /// <exception cref="ArgumentException">Not a local name, no spot, a spot a villager cannot walk to, or a need or room of
+    /// no inventory or a count under 1.</exception>
+    /// <exception cref="KilnUnavailableException"><c>routines.jobs</c> is off.</exception>
+    /// <exception cref="InvalidOperationException">Not on the tick thread, or not from mod code.</exception>
+    [TickThreadOnly, RequiresCapability(Jobs)]
+    public static void DefineStation(string name, RoutineStation station)
+    {
+        ArgumentNullException.ThrowIfNull(station);
+        var mod = Travel("Routines.DefineStation", Jobs, RoutineNative.TravelJob);
+        CheckName(name);
+        if (station.Spots is not { Count: > 0 }) throw new ArgumentException("a station has a spot or more", nameof(station));
+        if (station.Spots.Any(s => !RoutineTravelDriver.Walkable(s)))
+            throw new ArgumentException("a spot is not a point a villager walks to: not finite, or (0, 0, 0)", nameof(station));
+        if (station.Needs.Any(n => n.Inventory.IsNone || n.Item.IsNone || n.Count < 1))
+            throw new ArgumentException("a need names an inventory, an item and a count of 1 or more", nameof(station));
+        if (station.Room.Any(r => r.Inventory.IsNone || r.Slots < 1))
+            throw new ArgumentException("a room names an inventory and 1 slot or more", nameof(station));
+        ArgumentNullException.ThrowIfNull(station.Work);
+        RoutineTravelDriver.Define(mod, name, station);
+    }
+
+    /// <summary>Takes the calling mod's station <paramref name="name"/> away: its villagers' jobs end without their effect
+    /// (a job whose effect has begun ends it), and its places are taken away. False when it had none of that name.
+    /// Since 1.0.</summary>
+    /// <exception cref="KilnUnavailableException"><c>routines.jobs</c> is off.</exception>
+    /// <exception cref="InvalidOperationException">Not on the tick thread, or not from mod code.</exception>
+    [TickThreadOnly, RequiresCapability(Jobs)]
+    public static bool RemoveStation(string name)
+    {
+        var mod = Travel("Routines.RemoveStation", Jobs, RoutineNative.TravelJob);
+        return RoutineTravelDriver.Undefine(mod.Info.Id, name ?? "");
+    }
+
+    // The calling mod, when travel serves `bit` at this moment (else the exception naming the capability); its owner is
+    // named to kiln.routines (claim_mod), so its places are its own.
+    private static ModContext Travel(string api, string capability, uint bit)
+    {
+        var t = RoutineNative.T;
+        if (t == null) throw ServiceCaps.Unavailable(capability, "kiln.routines is not loaded");
+        if ((RoutineNative.Travel(t) & bit) == 0)
+            throw ServiceCaps.Unavailable(capability, RoutineNative.HasTravel(t) ? "kiln.routines does not serve travel on this build (kiln.log says why)" : "this kiln.routines is older than 1.0");
+        Services.RequireTickThread(api);
+        var mod = Mod(api);
+        RoutineNative.Claim(t, mod.Owner, mod.Info.Id);
+        return mod;
+    }
+
+    // A plan with goTo or job windows, when travel does not serve them now: the exception that names the capability.
+    private static void RequireTravel(RoutineNative.Table* t, RoutinePlan plan)
+    {
+        uint needs = 0;
+        foreach (var w in plan.Windows)
+            needs |= w.Task switch { RoutineKind.GoTo => RoutineNative.TravelGoTo, RoutineKind.Job => RoutineNative.TravelJob, _ => 0u };
+        var missing = needs & ~RoutineNative.Travel(t);
+        if (missing == 0) return;
+        var capability = (missing & RoutineNative.TravelGoTo) != 0 ? Anchors : Jobs;
+        throw ServiceCaps.Unavailable(capability, RoutineNative.HasTravel(t)
+            ? $"the plan {plan.Key} has goTo or job windows, and kiln.routines does not serve them on this build (kiln.log says why)"
+            : $"the plan {plan.Key} has goTo or job windows, and this kiln.routines is older than 1.0");
+    }
+
+    private static void CheckName(string name)
+    {
+        if (name == null || !RoutineIdentity.IsLocal(name))
+            throw new ArgumentException($"\"{name}\" is not a local name (letters, digits, '-', '_', '.')", nameof(name));
+    }
+
+    private static void CheckPlace(int rc, string api)
+    {
+        if (rc == RoutineNative.InvalidArgument) throw new ArgumentException($"{api}: kiln.routines refused the place (kiln.log says why)");
+        Check(rc, api);
+    }
+
+    internal static byte[] Utf8(string s) => Encoding.UTF8.GetBytes(s);
+}
+
+/// <summary>A station of a mod's routines (<see cref="Routines.DefineStation"/>): where its workers stand, what each job
+/// reserves, and the one effect of a job. Since 1.0. Every value is the mod's choice: Kiln adds no cost, rate or cap.</summary>
+public sealed record RoutineStation
+{
+    /// <summary>Where workers stand, one worker per spot: as many workers work at once as there are spots.</summary>
+    public required IReadOnlyList<WorldPosition> Spots { get; init; }
+
+    /// <summary>What each job reserves in an inventory before he walks there: a job waits (<c>NoIngredients</c>) while an
+    /// inventory has fewer than the jobs at work reserved plus this one's. Empty: none.</summary>
+    public IReadOnlyList<RoutineStock> Needs { get; init; } = [];
+
+    /// <summary>The empty slots each job reserves in an inventory: a job waits (<c>NoOutputSpace</c>) while an inventory has
+    /// fewer than the jobs at work reserved plus this one's. Empty: none.</summary>
+    public IReadOnlyList<RoutineRoom> Room { get; init; } = [];
+
+    /// <summary>The job's effect, called once per job on the tick thread when its work time is over (and once more with
+    /// <see cref="RoutineJob.Replay"/> after a restart that came between its start and its end). Its outcome settles the job;
+    /// an exception settles it <see cref="RoutineJobOutcome.Failed"/>. Make the effect with existing calls: ItemCosts.Take
+    /// with <see cref="RoutineJob.Id"/> as its request id, Items.Give, Stations.Fill or Collect.</summary>
+    public required Func<RoutineJob, Task<RoutineJobOutcome>> Work { get; init; }
+
+    /// <summary>"Station of 2 spots". Never null or empty.</summary>
+    public string DisplayName => $"Station of {Spots?.Count ?? 0} spot{(Spots?.Count == 1 ? "" : "s")}";
+}
+
+/// <summary>Items a station's job reserves (<see cref="RoutineStation.Needs"/>). Since 1.0.</summary>
+/// <param name="Inventory">The inventory's owner: a chest, a station, a villager.</param>
+/// <param name="Item">The item.</param>
+/// <param name="Count">How many, 1 or more.</param>
+public readonly record struct RoutineStock(EntityId Inventory, ItemId Item, int Count)
+{
+    /// <summary>"3 of item 1234 in entity 42". Never null or empty.</summary>
+    public string DisplayName => $"{Count} of item {Item.Value} in entity {Inventory.Value}";
+}
+
+/// <summary>Empty slots a station's job reserves (<see cref="RoutineStation.Room"/>). Since 1.0.</summary>
+/// <param name="Inventory">The inventory's owner.</param>
+/// <param name="Slots">How many empty slots, 1 or more.</param>
+/// <param name="Category">Which of its inventories (the generic one by default).</param>
+public readonly record struct RoutineRoom(EntityId Inventory, int Slots, InventoryCategory Category = InventoryCategory.Generic)
+{
+    /// <summary>"2 empty slots in entity 42". Never null or empty.</summary>
+    public string DisplayName => $"{Slots} empty slot{(Slots == 1 ? "" : "s")} in entity {Inventory.Value}";
+}
+
+/// <summary>One job of a station, as its <see cref="RoutineStation.Work"/> gets it. Since 1.0.</summary>
+/// <param name="Id">The job's id: the same for its replay after a restart. Use it as the request id of the effect.</param>
+/// <param name="NpcId">The villager.</param>
+/// <param name="Station">The station's name.</param>
+/// <param name="Spot">The index of the spot he worked at.</param>
+/// <param name="Invocation">The job task's invocation; 0 on a replay (that task was the earlier session's).</param>
+/// <param name="Replay">The effect began before a restart (or the station's mod's reload) and did not end: it may
+/// already be in the world.</param>
+public sealed record RoutineJob(Guid Id, uint NpcId, string Station, int Spot, ulong Invocation, bool Replay)
+{
+    /// <summary>"Job at mill". Never null or empty.</summary>
+    public string DisplayName => $"Job at {(string.IsNullOrEmpty(Station) ? "a station" : Station)}";
+}
+
+/// <summary>How a job ends (<see cref="RoutineStation.Work"/>, <see cref="Routines.SettleJob"/>). Since 1.0.</summary>
+public enum RoutineJobOutcome
+{
+    /// <summary>Done: the job task completes.</summary>
+    Done,
+    /// <summary>Failed: the task is refused <c>JobFailed</c>.</summary>
+    Failed,
+    /// <summary>The ingredients were not there: refused <c>NoIngredients</c>.</summary>
+    NoIngredients,
+    /// <summary>The output had no room: refused <c>NoOutputSpace</c>.</summary>
+    NoOutputSpace,
+}

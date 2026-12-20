@@ -10,7 +10,9 @@
 #include <algorithm>
 #include <atomic>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
+#include <limits>
 #include <map>
 #include <string>
 #include <thread>
@@ -42,6 +44,15 @@ int g_fail = 0, g_pass = 0;
                         static_cast<long long>(b));                                                         \
         }                                                                                                   \
     } while (0)
+#define CHECK_STR(a, b)                                                                                               \
+    do {                                                                                                              \
+        const std::string got_ = (a), want_ = (b);                                                                    \
+        if (got_ == want_) ++g_pass;                                                                                  \
+        else {                                                                                                        \
+            ++g_fail;                                                                                                 \
+            std::printf("FAIL %s:%d: %s == \"%s\" (got \"%s\")\n", __FILE__, __LINE__, #a, want_.c_str(), got_.c_str()); \
+        }                                                                                                             \
+    } while (0)
 
 const char kGoldenHash[] = "02dcb72ca219f3a72202cede3638112dda4aa5a71948b89543c43f667c4d3ebb";
 const char kGoldenWire[] =
@@ -57,6 +68,17 @@ std::string replaced(std::string s, const std::string& what, const std::string& 
     return s.replace(at, what.size(), with);
 }
 
+// A window's task as the wire writes it (since 1.0: a travel task with its members, in another order than the canonical).
+std::string task_json(const Window& w) {
+    if (w.task == Kind::GoTo)
+        return "{\"kind\":\"goTo\",\"radiusMm\":" + std::to_string(w.radius_mm) + ",\"heightMm\":" + std::to_string(w.height_mm) +
+               ",\"anchor\":\"" + w.place + "\"}";
+    if (w.task == Kind::Job)
+        return "{\"station\":\"" + w.place + "\",\"kind\":\"job\",\"radiusMm\":" + std::to_string(w.radius_mm) + ",\"heightMm\":" +
+               std::to_string(w.height_mm) + ",\"workMinutes\":" + std::to_string(w.work_minutes) + "}";
+    return "{\"kind\":\"" + std::string(kind_name(w.task)) + "\"}";
+}
+
 // A wire document for a plan the test writes itself.
 std::string wire(const std::string& key, Kind fallback, std::vector<Window> windows = {}, uint32_t version = 1) {
     std::string s = "{\"format\":1,\"key\":\"" + key + "\",\"planVersion\":" + std::to_string(version) + ",\"contentHash\":\"" +
@@ -65,12 +87,28 @@ std::string wire(const std::string& key, Kind fallback, std::vector<Window> wind
         const Window& w = windows[i];
         if (i) s += ',';
         s += "{\"startMinute\":" + std::to_string(w.start) + ",\"endMinute\":" + std::to_string(w.end) + ",\"allDay\":" +
-             (w.all_day ? "true" : "false") + ",\"priority\":" + std::to_string(w.priority) + ",\"task\":{\"kind\":\"" + kind_name(w.task) + "\"}}";
+             (w.all_day ? "true" : "false") + ",\"priority\":" + std::to_string(w.priority) + ",\"task\":" + task_json(w) + "}";
     }
     return s + "],\"fallback\":{\"kind\":\"" + kind_name(fallback) + "\"}}";
 }
 
 Window all_day(Kind k) { return Window{0, 0, true, 0, k}; }
+// since 1.0: a goTo or job window (all day unless a start and end are given)
+Window go_to(const char* anchor, int32_t radius_mm = 3000, int32_t height_mm = 1500, int32_t start = 0, int32_t end = 0) {
+    Window w{start, end, start == end, 0, Kind::GoTo};
+    w.place = anchor;
+    w.radius_mm = radius_mm;
+    w.height_mm = height_mm;
+    return w;
+}
+Window job_at(const char* station, int32_t minutes = 30, int32_t radius_mm = 2000, int32_t height_mm = 1000, int32_t start = 0, int32_t end = 0) {
+    Window w{start, end, start == end, 0, Kind::Job};
+    w.place = station;
+    w.radius_mm = radius_mm;
+    w.height_mm = height_mm;
+    w.work_minutes = minutes;
+    return w;
+}
 
 std::shared_ptr<const Plan> plan_of(const std::string& text) {
     auto p = std::make_shared<Plan>();
@@ -142,8 +180,9 @@ void test_plan_refusals() {
     refused(replaced(g, "\"format\":1,", ""), "all needed");
     refused(replaced(g, "{\"kind\":\"inspect\"}", "{\"kind\":\"inspect\",\"duration\":5}"), "nothing else");
     refused(replaced(g, "{\"kind\":\"inspect\"}", "{\"duration\":5}"), "not part of a task");
-    refused(replaced(g, "{\"kind\":\"inspect\"}", "{\"kind\":\"goTo\"}"), "not a task of this version");
-    refused(replaced(g, "{\"kind\":\"inspect\"}", "{\"kind\":\"job\"}"), "not a task of this version");
+    refused(replaced(g, "{\"kind\":\"inspect\"}", "{\"kind\":\"goTo\"}"), "a goTo takes kind, anchor, radiusMm and heightMm");
+    refused(replaced(g, "{\"kind\":\"inspect\"}", "{\"kind\":\"job\"}"), "a job takes kind, station, radiusMm, heightMm and workMinutes");
+    refused(replaced(g, "{\"kind\":\"inspect\"}", "{\"kind\":\"patrol\"}"), "not a task of this version");
     refused(replaced(g, "\"priority\":0,", ""), "all needed");
     refused(replaced(g, "\"priority\":0,", "\"priority\":0,\"priority\":0,"), "twice");
     refused(replaced(g, "\"priority\":0,", "\"priority\":0,\"radius\":3,"), "not part of a window");
@@ -182,6 +221,61 @@ void test_plan_refusals() {
     CHECK(parse_plan(wire("m:p", Kind::Idle, many), p, problem));
     CHECK_EQ(p.windows.size(), 64u);
     CHECK(parse_plan(wire("m:p", Kind::Roam, {Window{1439, 0, false, INT32_MIN, Kind::Idle}}, UINT32_MAX), p, problem));
+}
+
+// Since 1.0 (routines.anchors, routines.jobs): a goTo window names a place by its local name, with the arrival's
+// horizontal radius and height tolerance in whole millimetres; a job window names its station and its work minutes.
+const char kTravelCanonical[] =
+    R"({"fallback":{"kind":"idle"},"format":1,"planVersion":1,"windows":[{"allDay":false,"endMinute":720,"priority":0,"startMinute":360,"task":{"anchor":"market","heightMm":1500,"kind":"goTo","radiusMm":3000}},{"allDay":false,"endMinute":1080,"priority":0,"startMinute":720,"task":{"heightMm":1000,"kind":"job","radiusMm":2000,"station":"mill","workMinutes":90}}]})";
+
+std::string travel_wire(const std::string& go_task, const std::string& job_task, const std::string& hash) {
+    return R"({"format":1,"key":"m:travel","planVersion":1,"contentHash":")" + hash +
+           R"(","windows":[{"startMinute":360,"endMinute":720,"allDay":false,"priority":0,"task":)" + go_task +
+           R"(},{"startMinute":720,"endMinute":1080,"allDay":false,"priority":0,"task":)" + job_task + R"(}],"fallback":{"kind":"idle"}})";
+}
+
+void test_plan_travel() {
+    const std::string hash = sha256_hex(kTravelCanonical);
+    const std::string go = R"({"kind":"goTo","anchor":"market","radiusMm":3000,"heightMm":1500})";
+    const std::string job = R"({"workMinutes":90,"station":"mill","kind":"job","heightMm":1000,"radiusMm":2000})";
+    Plan p;
+    std::string problem;
+    CHECK(parse_plan(travel_wire(go, job, hash), p, problem));
+    if (!problem.empty()) std::printf("  travel plan: %s\n", problem.c_str());
+    CHECK_EQ(p.windows.size(), 2u);
+    CHECK(p.windows[0].task == Kind::GoTo && p.windows[0].place == "market" && p.windows[0].radius_mm == 3000 && p.windows[0].height_mm == 1500);
+    CHECK(p.windows[1].task == Kind::Job && p.windows[1].place == "mill" && p.windows[1].radius_mm == 2000 && p.windows[1].height_mm == 1000 &&
+          p.windows[1].work_minutes == 90);
+    CHECK(canonical(p.version, p.windows, p.fallback) == kTravelCanonical);
+    CHECK(travels(Kind::GoTo) && travels(Kind::Job) && !travels(Kind::Roam) && !travels(Kind::Idle));
+    CHECK(std::string(kind_name(Kind::GoTo)) == "goTo" && std::string(kind_name(Kind::Job)) == "job");
+    // the older kinds' documents and hashes are unchanged (the golden plan above), and a travel window's members are its
+    // hash's: another radius is another plan
+    refused(travel_wire(replaced(go, "3000", "3001"), job, hash), "contentHash");
+    refused(travel_wire(replaced(go, "\"market\"", "\"square\""), job, hash), "contentHash");
+    refused(travel_wire(go, replaced(job, "90", "91"), hash), "contentHash");
+    // every member once, each of its own kind's, in range; a local name
+    refused(travel_wire(replaced(go, ",\"heightMm\":1500", ""), job, hash), "a goTo takes kind, anchor, radiusMm and heightMm");
+    refused(travel_wire(replaced(go, "\"anchor\"", "\"station\""), job, hash), "a goTo takes kind, anchor, radiusMm and heightMm");
+    refused(travel_wire(go, replaced(job, "\"workMinutes\":90,", ""), hash), "a job takes kind, station, radiusMm, heightMm and workMinutes");
+    refused(travel_wire(go, replaced(job, "\"station\"", "\"anchor\""), hash), "a job takes kind, station");
+    refused(travel_wire(replaced(go, "\"radiusMm\":3000", "\"radiusMm\":3000,\"radiusMm\":3000"), job, hash), "twice");
+    refused(travel_wire(replaced(go, "\"radiusMm\":3000", "\"radiusMm\":0"), job, hash), "radiusMm");
+    refused(travel_wire(replaced(go, "\"heightMm\":1500", "\"heightMm\":-5"), job, hash), "heightMm");
+    refused(travel_wire(replaced(go, "\"radiusMm\":3000", "\"radiusMm\":2147483648"), job, hash), "radiusMm");
+    refused(travel_wire(replaced(go, "\"radiusMm\":3000", "\"radiusMm\":3.5"), job, hash), "whole number");
+    refused(travel_wire(go, replaced(job, "\"workMinutes\":90", "\"workMinutes\":-1"), hash), "workMinutes");
+    refused(travel_wire(replaced(go, "\"market\"", "\"mar ket\""), job, hash), "local name");
+    refused(travel_wire(replaced(go, "\"market\"", "\"\""), job, hash), "local name");
+    refused(travel_wire(replaced(go, "\"market\"", "\"m:market\""), job, hash), "local name");
+    refused(travel_wire(replaced(go, "\"market\"", "3"), job, hash), "string");
+    refused(travel_wire(replaced(go, "\"kind\":\"goTo\",", "\"kind\":\"goTo\",\"speed\":2,"), job, hash), "not part of a task");
+    // never the fallback (a fallback has nowhere to go)
+    refused(R"({"format":1,"key":"m:p","planVersion":1,"contentHash":"00","windows":[],"fallback":{"kind":"goTo","anchor":"a","radiusMm":1,"heightMm":1}})",
+            "vanilla, idle or roam");
+    // round trip through the test's own writer (members in another order) and the extremes of the ranges
+    CHECK(parse_plan(wire("m:p", Kind::Idle, {go_to("a.b-c_d", 1, 2147483647), job_at("x", 0, 2147483647, 1), job_at("y", 2147483647)}), p, problem));
+    CHECK(p.windows[0].place == "a.b-c_d" && p.windows[1].work_minutes == 0 && p.windows[2].work_minutes == 2147483647);
 }
 
 void test_select() {
@@ -1758,6 +1852,204 @@ void test_counter_log() {
 
 void test_state();  // state_test part, below
 
+
+// ------------------------------------------------------------------------------------- since 1.0: travel ----
+
+// One place for the bind's travel window 0 (and any other window index given).
+void place(World& w, Villager& v, float x, float y, float z, uint32_t serial = 1, bool at = false, size_t windows = 1, int32_t index = 0) {
+    uint32_t npc;
+    std::memcpy(&npc, v.tmpl, 4);
+    for (Bind& b : w.binds)
+        if (b.npc_id == npc && !b.hold) {
+            b.places.resize(windows);
+            Place& p = b.places[static_cast<size_t>(index)];
+            p.set = true;
+            p.pos[0] = x, p.pos[1] = y, p.pos[2] = z;
+            p.serial = serial;
+            p.at = at;
+            p.refusal = Reason::PlaceMissing;
+        }
+}
+bool target_is(Villager& v, float x, float y, float z) {
+    float t[3];
+    std::memcpy(t, v.common_now() + 0x64, sizeof t);
+    return t[0] == x && t[1] == y && t[2] == z;
+}
+
+void test_travel_walks_the_games_way() {
+    // A goTo decision is the game's GoTo command without a command: the decision Roam, SetState(Roam), then the target
+    // through NpcCommon's write tracker (S 0x1f347a, 0x1f353c). Nothing teleports him; no event says he arrived.
+    World w;
+    Villager v(7);
+    v.trackers(true);
+    Runtime& rt = w.bind(v, wire("m:go", Kind::Idle, {go_to("market")}));
+    place(w, v, 120.5f, 30.0f, -40.25f);
+    w.pre();
+    t_marks.clear();
+    v.calls.clear();
+    w.update(v);
+    CHECK(v.calls == calls({{'D', native::WantsRoam}, {'S', native::Roam}}));
+    CHECK(marks_seen() == "c");
+    CHECK(target_is(v, 120.5f, 30.0f, -40.25f));
+    CHECK(rt.task == Kind::GoTo && rt.state == TaskState::Started && rt.walking && rt.aim_serial == 1u);
+    CHECK(events(rt) == (std::vector<Seen>{{TaskState::None, TaskState::Chosen, Reason::None, Kind::GoTo},
+                                           {TaskState::Chosen, TaskState::Started, Reason::None, Kind::GoTo}}));
+    CHECK_EQ(w.engine.stats.walks.load(), 1u);
+    // the interrupt pass: awake, the walk goes on
+    w.run(v, &interrupt_pass);
+    CHECK(t_answer == 0 && v.state() == native::Roam && target_is(v, 120.5f, 30.0f, -40.25f));
+    // a Roam the game enters by itself during the walk (a player's talk ended, its way home): Roam's enter picked a point
+    // around his home; the place's point goes back in, without a SetState of the service's
+    v.target(3, 0, 3);
+    v.calls.clear();
+    w.run(v, [](Villager& x) { g_engine->game.set_state(x.ctx, native::Roam); });
+    CHECK(target_is(v, 120.5f, 30.0f, -40.25f) && v.calls == calls({{'S', native::Roam}}));
+    CHECK_EQ(w.engine.stats.reaims.load(), 1u);
+    // the walker reached its point: noted, never an arrival by itself (Pre judges from the server's position)
+    w.run(v, [](Villager& x) { g_engine->game.finish_state(x.ctx, 0); });
+    CHECK(rt.walk == static_cast<uint8_t>(Walk::Arrived) && !rt.walking && rt.state == TaskState::Started && rt.n_events == 0);
+    // a failed walk is noted as such
+    rt.walking = true;
+    v.state() = native::Roam;
+    w.run(v, [](Villager& x) { g_engine->game.finish_state(x.ctx, 1); });
+    CHECK(rt.walk == static_cast<uint8_t>(Walk::Failed) && rt.state == TaskState::Started && rt.n_events == 0);
+    // a manual command during the walk suspends the routine, as for any task
+    World c;
+    Villager m(8);
+    Runtime& r = c.bind(m, wire("m:go", Kind::Idle, {go_to("market")}));
+    place(c, m, 50, 0, 50);
+    c.pre();
+    c.update(m);
+    events(r);
+    m.command_state = native::Roam;
+    c.run(m, [](Villager& x) { entry_commands(x.ctx); });
+    CHECK(r.manual);
+    CHECK(events(r) == (std::vector<Seen>{{TaskState::Started, TaskState::Suspended, Reason::ManualSuspended, Kind::GoTo}}));
+    // a command's Roam is the command's: the place is not written over it
+    m.target(9, 9, 9);
+    c.run(m, [](Villager& x) { entry_commands(x.ctx); });
+    CHECK(target_is(m, 9, 9, 9));
+}
+
+void test_travel_stands_when_there_and_refuses_without_a_place() {
+    World w;
+    Villager v(7);
+    Runtime& rt = w.bind(v, wire("m:go", Kind::Roam, {go_to("market")}));
+    place(w, v, 10, 0, 10, 1, true);  // Pre saw him there
+    w.pre();
+    v.calls.clear();
+    w.update(v);
+    CHECK(v.calls == calls({{'D', native::WantsIdle}, {'S', native::Idle}}));
+    CHECK(rt.state == TaskState::Started && !rt.walking && w.engine.stats.walks.load() == 0u);
+    // no place under that name for him: refused, the fallback once, the window again after
+    World x;
+    Villager y(8);
+    Runtime& r = x.bind(y, wire("m:go", Kind::Roam, {go_to("market")}));
+    x.pre();
+    x.update(y);
+    CHECK(events(r) == (std::vector<Seen>{{TaskState::None, TaskState::Chosen, Reason::None, Kind::GoTo},
+                                          {TaskState::Chosen, TaskState::Refused, Reason::PlaceMissing, Kind::GoTo}}));
+    CHECK(y.state() == native::DecideTask);
+    x.update(y);
+    CHECK(r.task == Kind::Roam && r.window == -1 && y.state() == native::Roam);
+    // a place set to none with a why: that why
+    World a;
+    Villager b(9);
+    Runtime& q = a.bind(b, wire("m:go", Kind::Idle, {go_to("market")}));
+    a.binds.back().places.resize(1);
+    a.binds.back().places[0].refusal = Reason::TargetGone;
+    a.pre();
+    a.update(b);
+    CHECK(events(q).back() == (Seen{TaskState::Chosen, TaskState::Refused, Reason::TargetGone, Kind::GoTo}));
+    // without the target's offset (an older layout) a walk is never made up: refused
+    World o;
+    o.engine.layout.common_target = 0;
+    Villager n(10);
+    Runtime& u = o.bind(n, wire("m:go", Kind::Idle, {go_to("market")}));
+    place(o, n, 1, 2, 3);
+    o.pre();
+    o.update(n);
+    CHECK(events(u).back() == (Seen{TaskState::Chosen, TaskState::Refused, Reason::Unreachable, Kind::GoTo}));
+}
+
+void test_travel_steers_at_the_interrupt_pass() {
+    // the walker gave the point up (it wrote (0, 0, 0) and keeps Roam): the walk ends where he stands, Pre judges it
+    World w;
+    Villager v(7);
+    v.trackers(true);
+    Runtime& rt = w.bind(v, wire("m:go", Kind::Idle, {go_to("market")}));
+    place(w, v, 100, 0, 100);
+    w.pre();
+    w.update(v);
+    events(rt);
+    v.target(0, 0, 0);
+    w.run(v, &interrupt_pass);
+    CHECK(v.state() == native::Idle && rt.walk == static_cast<uint8_t>(Walk::Dropped) && !rt.walking && rt.state == TaskState::Started);
+    CHECK_EQ(w.engine.stats.walks_dropped.load(), 1u);
+    // the place moved (a new serial at Pre): the walk aims again, from Idle or Roam
+    place(w, v, 140, 0, 90, 2);
+    w.pre();
+    v.calls.clear();
+    w.run(v, &interrupt_pass);
+    CHECK(v.state() == native::Roam && target_is(v, 140, 0, 90) && rt.aim_serial == 2u && rt.walking && rt.walk == 0);
+    CHECK(v.calls == calls({{'D', native::WantsRoam}, {'S', native::Roam}}));
+    CHECK_EQ(w.engine.stats.reaims.load(), 1u);
+    w.run(v, &interrupt_pass);  // the same place: nothing more
+    CHECK_EQ(w.engine.stats.reaims.load(), 1u);
+    // the place withdrawn with a why while he walks: suspended with it at his next update, standing where he is
+    w.binds.back().places[0].set = false;
+    w.binds.back().places[0].refusal = Reason::TargetGone;
+    w.pre();
+    w.run(v, &interrupt_pass);
+    CHECK(events(rt) == (std::vector<Seen>{{TaskState::Started, TaskState::Suspended, Reason::TargetGone, Kind::GoTo}}));
+    CHECK(v.state() == native::Idle && !rt.walking);
+    // a suspended task: steering stops
+    w.run(v, &interrupt_pass);
+    CHECK_EQ(rt.n_events, 0u);
+}
+
+void test_travel_work_and_arrival_go_on_through_idle_cycles() {
+    // A job Working (Pre saw him at the station) and a goTo that arrived: the game's Idle runs out and asks again; the
+    // same window, the place where he stands: he stands again under the same invocation, no event.
+    for (Kind kind : {Kind::Job, Kind::GoTo}) {
+        World w;
+        Villager v(7);
+        Runtime& rt = w.bind(v, wire("m:work", Kind::Idle, {kind == Kind::Job ? job_at("mill") : go_to("market")}));
+        place(w, v, 10, 0, 10, 1, true);
+        w.pre();
+        w.update(v);
+        const uint64_t invocation = rt.invocation;
+        events(rt);
+        rt.push(kind == Kind::Job ? TaskState::Working : TaskState::Completed, Reason::None);  // as Pre makes it
+        events(rt);
+        v.state() = native::DecideTask;
+        v.calls.clear();
+        w.update(v);
+        CHECK(rt.invocation == invocation && rt.n_events == 0 && v.state() == native::Idle);
+        CHECK(v.calls == calls({{'D', native::WantsIdle}, {'S', native::Idle}}));
+        // he is no longer there: a new invocation walks him back
+        place(w, v, 10, 0, 10, 1, false);
+        w.pre();
+        v.state() = native::DecideTask;
+        w.update(v);
+        CHECK(rt.invocation != invocation && v.state() == native::Roam && rt.walking);
+        if (kind == Kind::Job) CHECK(events(rt).front() == (Seen{TaskState::Working, TaskState::Suspended, Reason::Interrupted, Kind::Job}));
+    }
+    // a job at work keeps him awake, as any task of the plan but Sleep; a safety state suspends it
+    World w;
+    Villager v(7);
+    Runtime& rt = w.bind(v, wire("m:work", Kind::Idle, {job_at("mill")}));
+    place(w, v, 10, 0, 10, 1, true);
+    w.pre();
+    w.update(v);
+    rt.push(TaskState::Working, Reason::None);
+    events(rt);
+    w.run(v, &interrupt_pass);
+    CHECK(t_answer == 0 && rt.state == TaskState::Working);
+    w.run(v, [](Villager& x) { g_engine->game.set_state(x.ctx, native::AvoidWater); });
+    CHECK(events(rt) == (std::vector<Seen>{{TaskState::Working, TaskState::Suspended, Reason::Safety, Kind::Job}}));
+}
+
 int main(int argc, char** argv) {
     if (argc > 1 && !std::strcmp(argv[1], "threads")) {
         test_threads();
@@ -1768,6 +2060,7 @@ int main(int argc, char** argv) {
     test_sha256();
     test_plan_golden();
     test_plan_refusals();
+    test_plan_travel();
     test_select();
     test_unowned_passes_through();
     test_stale_and_foreign();
@@ -1806,6 +2099,10 @@ int main(int argc, char** argv) {
     test_keep_home_tail_lets_the_game_decide_and_ends_when_left_alone();
     test_passive_keep_home_hold_decides_nothing();
     test_keep_home_threads();
+    test_travel_walks_the_games_way();
+    test_travel_stands_when_there_and_refuses_without_a_place();
+    test_travel_steers_at_the_interrupt_pass();
+    test_travel_work_and_arrival_go_on_through_idle_cycles();
     test_counter_log();
     test_threads();
     test_state();
@@ -1825,6 +2122,8 @@ struct Service {
     Book book{world.engine};
     std::map<uint32_t, uintptr_t> where;
     std::map<uint32_t, uintptr_t> saved;  // since 0.2.0-dev.32.3: each villager's ActiveNpcStateSaved
+    std::map<uint32_t, Fix> fixes;        // since 1.0: where the server has each villager (none: not readable)
+    bool locating = true;                 // false: no locator (travel judged by nothing)
     uint64_t step = 0;
     std::vector<Completion> completions;
     std::vector<std::string> events;
@@ -1846,13 +2145,19 @@ struct Service {
             auto it = saved.find(npc);
             return it == saved.end() ? uintptr_t{0} : it->second;
         };
+        const Locator locate = [this](uint32_t npc, Fix& out) {
+            auto it = fixes.find(npc);
+            if (it == fixes.end()) return false;
+            out = it->second;
+            return true;
+        };
         book.pre(
             ++step,
             [this](uint32_t npc) {
                 auto it = where.find(npc);
                 return it == where.end() ? uintptr_t{0} : it->second;
             },
-            &at_saved);
+            &at_saved, locating ? &locate : nullptr);
     }
     void post() {
         book.post();
@@ -2507,6 +2812,322 @@ void test_keep_home_flags_in_the_book() {
     CHECK_EQ(off.book.hold(1, 7, KILN_ROUTINES_HOLD_GET_UP), KILN_OK);
 }
 
+
+// ----------------------------------------------------------------------------- since 1.0: travel in the book ----
+
+KilnRoutinePlace place_at(float x, float y, float z, uint32_t why = KILN_ROUTINE_WHY_NONE) {
+    KilnRoutinePlace p{};
+    p.size = sizeof p;
+    p.why = why;
+    p.position[0] = x, p.position[1] = y, p.position[2] = z;
+    return p;
+}
+Fix fix_at(float x, float y, float z, int32_t teleports = 5) {
+    Fix f;
+    f.pos[0] = x, f.pos[1] = y, f.pos[2] = z;
+    f.teleports = teleports;
+    f.has_home = true;
+    f.home[0] = 0, f.home[1] = 20, f.home[2] = 0;
+    return f;
+}
+uint64_t invocation_in(const std::string& e) {
+    const size_t at = e.find("\"invocation\":");
+    return at == std::string::npos ? 0 : std::strtoull(e.c_str() + at + 13, nullptr, 10);
+}
+// the task events since `from`, each as "<from>><to>:<reason>"
+std::string task_events(const Service& s, size_t from) {
+    std::string out;
+    for (size_t i = from; i < s.events.size(); ++i) {
+        const std::string& e = s.events[i];
+        if (!has(e, "\"type\":\"task\"")) continue;
+        auto field = [&](const char* name) {
+            const size_t at = e.find(std::string("\"") + name + "\":");
+            if (at == std::string::npos) return std::string("?");
+            size_t b = at + std::strlen(name) + 3;
+            if (e[b] == '"') return e.substr(b + 1, e.find('"', b + 1) - b - 1);
+            return e.substr(b, e.find_first_of(",}", b) - b);
+        };
+        if (!out.empty()) out += ' ';
+        out += field("from") + ">" + field("to") + ":" + field("reason");
+    }
+    return out;
+}
+// one walking villager of a Service with a travel plan of mod "m", owner 1: assigned, his place set, his first walk made
+struct Traveller {
+    Service s;
+    Villager v{7};
+    size_t mark = 0;
+    explicit Traveller(const Window& w, Kind fallback = Kind::Idle) {
+        s.assign(1, 7, wire("m:trip", fallback, {w}));
+        const KilnRoutinePlace p = place_at(100, 20, 100);
+        CHECK_EQ(s.book.set_place(1, 7, w.place, &p), KILN_OK);
+        v.trackers(true);
+        s.where[7] = v.dynamic();
+        s.fixes[7] = fix_at(0, 20, 0);
+        s.pre();
+        s.world.update(v);
+        s.post();
+        CHECK(v.state() == native::Roam && target_is(v, 100, 20, 100));
+        mark = s.events.size();
+    }
+    std::string since() {
+        std::string e = task_events(s, mark);
+        mark = s.events.size();
+        return e;
+    }
+    // the game's walk ends in this step (0 reached its point, 1 failed, 2 the walker gave the point up); Pre judges at
+    // the next step
+    void walk_ends(uint8_t condition = 0) {
+        s.pre();
+        if (condition == 2) {
+            v.target(0, 0, 0);
+            s.world.run(v, &interrupt_pass);
+        } else {
+            v.state() = native::Roam;
+            s.world.run(v, condition == 0 ? +[](Villager& x) { g_engine->game.finish_state(x.ctx, 0); }
+                                          : +[](Villager& x) { g_engine->game.finish_state(x.ctx, 1); });
+            v.state() = native::Idle;  // Roam finishes to Idle in the game (the stub's table goes through FinishTask)
+        }
+        s.post();
+        s.tick();
+    }
+};
+
+void test_travel_places_in_the_book() {
+    Service s;
+    const KilnRoutinePlace p = place_at(100, 20, 100);
+    std::string problem;
+    // a place is a mod's: the owner must be bound to one (claim_mod, or an assign) first
+    CHECK_EQ(s.book.set_place(1, 7, "market", &p, &problem), KILN_ERR_INVALID_ARGUMENT);
+    CHECK(has(problem, "no mod is bound"));
+    s.assign(1, 7, wire("m:trip", Kind::Idle, {go_to("market")}));
+    CHECK_EQ(s.book.set_place(1, 7, "market", &p), KILN_OK);
+    CHECK_EQ(s.book.places(), 1u);
+    CHECK_EQ(s.book.set_place(0, 7, "market", &p), KILN_ERR_INVALID_ARGUMENT);
+    CHECK_EQ(s.book.set_place(1, 0, "market", &p), KILN_ERR_INVALID_ARGUMENT);
+    CHECK_EQ(s.book.set_place(1, 7, "", &p), KILN_ERR_INVALID_ARGUMENT);
+    CHECK_EQ(s.book.set_place(1, 7, "m:market", &p), KILN_ERR_INVALID_ARGUMENT);
+    for (int bad = 0; bad < 6; ++bad) {
+        KilnRoutinePlace q = p;
+        if (bad == 0) q.position[1] = std::numeric_limits<float>::quiet_NaN();
+        if (bad == 1) q.position[2] = std::numeric_limits<float>::infinity();
+        if (bad == 2) q.position[0] = q.position[1] = q.position[2] = 0;  // the game's "no point"
+        if (bad == 3) q.size = 8;
+        if (bad == 4) q.why = 99;
+        if (bad == 5) q.why = KILN_ROUTINE_WHY_JOB_FAILED;  // a job's result, not a place's
+        CHECK_EQ(s.book.set_place(1, 7, "market", &q), KILN_ERR_INVALID_ARGUMENT);
+    }
+    // a place with none now (why), and gone (null)
+    const KilnRoutinePlace none = place_at(0, 0, 0, KILN_ROUTINE_WHY_TARGET_GONE);
+    CHECK_EQ(s.book.set_place(1, 7, "market", &none), KILN_OK);
+    CHECK_EQ(s.book.set_place(1, 7, "market", nullptr), KILN_OK);
+    CHECK_EQ(s.book.places(), 0u);
+    CHECK_EQ(s.book.set_place(1, 7, "market", nullptr), KILN_OK);  // gone already: no error
+    // places go with their owner's revocation (at the next Pre) and with the world's stop
+    CHECK_EQ(s.book.set_place(1, 7, "market", &p), KILN_OK);
+    CHECK_EQ(s.book.set_place(1, 8, "home", &p), KILN_OK);
+    s.book.revoke_owner(1);
+    s.tick();
+    CHECK_EQ(s.book.places(), 0u);
+    Service t;
+    t.assign(1, 7, wire("m:trip", Kind::Idle, {go_to("market")}));
+    CHECK_EQ(t.book.set_place(1, 7, "market", &p), KILN_OK);
+    t.book.stop();
+    CHECK_EQ(t.book.places(), 0u);
+    // travel off on this build: a plan with a travel window is unavailable, not wrong; other plans as before
+    Service u;
+    u.book.set_travel(false);
+    u.assign(1, 7, wire("m:trip", Kind::Idle, {go_to("market")}), KILN_ERR_UNAVAILABLE, "do not serve");
+    u.assign(1, 8, wire("m:day", Kind::Idle, {all_day(Kind::Roam)}));
+}
+
+void test_travel_arrives_only_where_the_server_has_him() {
+    // On his way: nothing. 2.9 m across and 1.4 m up of the place: there, at Pre (never at the walk's end, never by time)
+    Traveller t(go_to("market", 3000, 1500));
+    t.s.fixes[7] = fix_at(60, 20, 60);
+    t.s.tick();
+    t.s.tick();
+    CHECK(t.since().empty());
+    t.s.fixes[7] = fix_at(102.9f, 21.4f, 100);
+    t.s.tick();
+    CHECK_STR(t.since(), "Started>Completed:null");
+    CHECK(has(t.s.inspect(7), "\"assignment\":\"Assigned\""));
+    // he stays: the next decision in the window stands him there under the same invocation
+    t.s.pre();
+    t.v.state() = native::DecideTask;
+    t.s.world.update(t.v);
+    t.s.post();
+    CHECK(t.since().empty() && t.v.state() == native::Idle);
+
+    // within the radius across but a floor above: the walk ended there, refused OtherFloor, the fallback once
+    Traveller f(go_to("market", 3000, 1500));
+    f.s.fixes[7] = fix_at(101, 23.0f, 100);
+    f.walk_ends(0);
+    CHECK_STR(f.since(), "Started>Refused:OtherFloor");
+    f.s.pre();
+    f.v.state() = native::DecideTask;
+    f.s.world.update(f.v);
+    f.s.post();
+    CHECK(f.v.state() == native::Idle && has(f.s.events.back(), "\"task\":\"idle\""));
+    // the walk ended short of the place: ShortOfPlace; a point the walker gave up: Unreachable
+    Traveller g(go_to("market"));
+    g.s.fixes[7] = fix_at(96, 20, 100);
+    g.walk_ends(1);
+    CHECK_STR(g.since(), "Started>Refused:ShortOfPlace");
+    Traveller h(go_to("market"));
+    h.s.fixes[7] = fix_at(40, 20, 40);
+    h.walk_ends(2);
+    CHECK_STR(h.since(), "Started>Refused:Unreachable");
+    CHECK(h.v.state() == native::Idle);
+    // without a locator (the build cannot read him) nothing is judged, also after the walk ended
+    Traveller n(go_to("market"));
+    n.s.locating = false;
+    n.s.fixes[7] = fix_at(100, 20, 100);
+    n.walk_ends(0);
+    n.s.tick();
+    CHECK(n.since().empty());
+}
+
+void test_travel_teleports_unloads_and_moving_places() {
+    // a teleport is never an arrival, also onto the place: Teleported (Suspended), the next decision walks again
+    Traveller t(go_to("market"));
+    t.s.fixes[7] = fix_at(60, 20, 60, 5);
+    t.s.tick();
+    t.s.fixes[7] = fix_at(100, 20, 100, 6);
+    t.s.tick();
+    CHECK_STR(t.since(), "Started>Suspended:Teleported");
+    t.s.pre();
+    t.v.state() = native::DecideTask;
+    t.s.world.update(t.v);
+    t.s.post();
+    CHECK_STR(t.since(), "None>Chosen:null Chosen>Started:null");  // there at that decision: he stands
+    t.s.tick();
+    CHECK_STR(t.since(), "Started>Completed:null");  // and arrives at the next look, by no teleport
+    // the counter wraps (a byte): a change is a change
+    Traveller w(go_to("market"));
+    w.s.fixes[7] = fix_at(60, 20, 60, 255);
+    w.s.tick();
+    w.s.fixes[7] = fix_at(60.2f, 20, 60, 0);
+    w.s.tick();
+    CHECK_STR(w.since(), "Started>Suspended:Teleported");
+    // the game's way home: a teleport that left him nearer his home than it moved him. Refused HomeReturn, the fallback once
+    Traveller h(go_to("market"));
+    h.s.fixes[7] = fix_at(60, 20, 60, 5);
+    h.s.tick();
+    h.s.fixes[7] = fix_at(0.5f, 20.2f, -0.5f, 6);
+    h.s.tick();
+    CHECK_STR(h.since(), "Started>Refused:HomeReturn");
+    h.s.pre();
+    h.v.state() = native::DecideTask;
+    h.s.world.update(h.v);
+    h.s.post();
+    CHECK(has(h.s.events.back(), "\"task\":\"idle\""));
+    // the unstuck step's "where he stands": a small jump far from home is Teleported
+    Traveller u(go_to("market"));
+    u.s.fixes[7] = fix_at(60, 20, 60, 5);
+    u.s.tick();
+    u.s.fixes[7] = fix_at(60.5f, 20, 60, 6);
+    u.s.tick();
+    CHECK_STR(u.since(), "Started>Suspended:Teleported");
+    // he left the world while walking: Unloaded
+    Traveller l(go_to("market"));
+    l.s.where.erase(7);
+    l.s.tick();
+    CHECK_STR(l.since(), "Started>Suspended:Unloaded");
+    // the place moves while he walks: the walk aims again at his next update; a walk that ended before Pre saw the move
+    // is not refused (it walked to the old point), it aims again
+    Traveller m(go_to("market"));
+    const KilnRoutinePlace moved = place_at(130, 20, 90);
+    CHECK_EQ(m.s.book.set_place(1, 7, "market", &moved), KILN_OK);
+    m.s.fixes[7] = fix_at(100, 20, 100);  // at the old point, which is no longer the place
+    m.walk_ends(0);
+    CHECK(m.since().empty());
+    m.s.pre();
+    m.s.world.run(m.v, &interrupt_pass);
+    m.s.post();
+    CHECK(target_is(m.v, 130, 20, 90) && m.v.state() == native::Roam);
+    // the same position again: no new serial, the walk keeps its aim
+    const uint64_t reaims = m.s.world.engine.stats.reaims.load();
+    CHECK_EQ(m.s.book.set_place(1, 7, "market", &moved), KILN_OK);
+    m.s.pre();
+    m.s.world.run(m.v, &interrupt_pass);
+    m.s.post();
+    CHECK_EQ(m.s.world.engine.stats.reaims.load(), reaims);
+    // withdrawn while walking: Suspended with the why at his next update, where he stands
+    const KilnRoutinePlace gone = place_at(0, 0, 0, KILN_ROUTINE_WHY_TARGET_GONE);
+    CHECK_EQ(m.s.book.set_place(1, 7, "market", &gone), KILN_OK);
+    m.s.pre();
+    m.s.world.run(m.v, &interrupt_pass);
+    m.s.post();
+    CHECK_STR(m.since(), "Started>Suspended:TargetGone");
+    CHECK(m.v.state() == native::Idle);
+}
+
+void test_jobs_settle_once() {
+    Traveller t(job_at("mill", 30, 2000, 1000));
+    t.s.fixes[7] = fix_at(101, 20.5f, 100);
+    t.s.tick();
+    const std::string working = t.since();
+    CHECK_STR(working, "Started>Working:null");
+    const uint64_t job = invocation_in(t.s.events.back());
+    CHECK(job != 0);
+    // through the game's idle cycles: the same job
+    t.s.pre();
+    t.v.state() = native::DecideTask;
+    t.s.world.update(t.v);
+    t.s.post();
+    CHECK(t.since().empty());
+    // only its owner, only that invocation, only a known why, once
+    CHECK_EQ(t.s.book.settle_job(1, 7, job + 1, 0), KILN_ERR_NOT_FOUND);
+    CHECK_EQ(t.s.book.settle_job(2, 7, job, 0), KILN_ERR_INVALID_ARGUMENT);
+    CHECK_EQ(t.s.book.settle_job(1, 8, job, 0), KILN_ERR_NOT_FOUND);
+    CHECK_EQ(t.s.book.settle_job(1, 7, job, 99), KILN_ERR_INVALID_ARGUMENT);
+    CHECK_EQ(t.s.book.settle_job(1, 7, job, 0), KILN_OK);
+    CHECK_EQ(t.s.book.settle_job(1, 7, job, 0), KILN_ERR_NOT_FOUND);
+    CHECK_EQ(t.s.book.settle_job(1, 7, job, KILN_ROUTINE_WHY_JOB_FAILED), KILN_ERR_NOT_FOUND);
+    t.s.tick();
+    CHECK_STR(t.since(), "Working>Completed:null");
+    CHECK_EQ(t.s.book.settle_job(1, 7, job, 0), KILN_ERR_NOT_FOUND);  // done: never again
+    t.s.tick();
+    CHECK(t.since().empty());
+    // the next decision in the window starts the next job (a new invocation) where he stands
+    t.s.pre();
+    t.v.state() = native::DecideTask;
+    t.s.world.update(t.v);
+    t.s.post();
+    t.s.tick();
+    CHECK_STR(t.since(), "None>Chosen:null Chosen>Started:null Started>Working:null");
+    const uint64_t next = invocation_in(t.s.events.back());
+    CHECK(next > job);
+    // a failure with its why
+    CHECK_EQ(t.s.book.settle_job(1, 7, next, KILN_ROUTINE_WHY_NO_INGREDIENTS), KILN_OK);
+    t.s.tick();
+    CHECK_STR(t.since(), "Working>Refused:NoIngredients");
+
+    // moved off his place while at work: LeftPlace; a settle of that job is then NOT_FOUND
+    Traveller l(job_at("mill"));
+    l.s.fixes[7] = fix_at(100, 20, 100);
+    l.s.tick();
+    const uint64_t j = invocation_in(l.s.events.back());
+    l.since();
+    l.s.fixes[7] = fix_at(110, 20, 100);
+    l.s.tick();
+    CHECK_STR(l.since(), "Working>Suspended:LeftPlace");
+    CHECK_EQ(l.s.book.settle_job(1, 7, j, 0), KILN_ERR_NOT_FOUND);
+    // a settle made, then a command ends the job before Pre: the job keeps how it ended, the settle is dropped
+    Traveller c(job_at("mill"));
+    c.s.fixes[7] = fix_at(100, 20, 100);
+    c.s.tick();
+    const uint64_t k = invocation_in(c.s.events.back());
+    c.since();
+    CHECK_EQ(c.s.book.settle_job(1, 7, k, 0), KILN_OK);
+    c.v.command_state = native::Roam;
+    c.s.world.run(c.v, [](Villager& x) { entry_commands(x.ctx); });
+    c.s.tick();
+    CHECK_STR(c.since(), "Working>Suspended:ManualSuspended");
+    CHECK(has(c.s.inspect(7), "\"assignment\":\"ManualSuspended\""));
+}
+
 void test_state() {
     test_keep_home_holds_in_the_book();
     test_keep_home_flags_in_the_book();
@@ -2529,4 +3150,8 @@ void test_state() {
     test_claims();
     test_no_call_after_a_revoke();
     test_resume_starts_afresh();
+    test_travel_places_in_the_book();
+    test_travel_arrives_only_where_the_server_has_him();
+    test_travel_teleports_unloads_and_moving_places();
+    test_jobs_settle_once();
 }

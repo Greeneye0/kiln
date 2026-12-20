@@ -1,4 +1,129 @@
 #nullable enable
+Kiln.GoToTask
+Kiln.GoToTask.Anchor.get -> string!
+Kiln.GoToTask.Anchor.init -> void
+Kiln.GoToTask.Deconstruct(out string! Anchor, out double Radius, out double Height) -> void
+Kiln.GoToTask.DisplayName.get -> string!
+Kiln.GoToTask.Equals(Kiln.GoToTask? other) -> bool
+Kiln.GoToTask.GoToTask(string! Anchor, double Radius, double Height) -> void
+Kiln.GoToTask.Height.get -> double
+Kiln.GoToTask.Height.init -> void
+Kiln.GoToTask.Radius.get -> double
+Kiln.GoToTask.Radius.init -> void
+Kiln.JobTask
+Kiln.JobTask.Deconstruct(out string! Station, out double Radius, out double Height, out int Minutes) -> void
+Kiln.JobTask.DisplayName.get -> string!
+Kiln.JobTask.Equals(Kiln.JobTask? other) -> bool
+Kiln.JobTask.Height.get -> double
+Kiln.JobTask.Height.init -> void
+Kiln.JobTask.JobTask(string! Station, double Radius, double Height, int Minutes) -> void
+Kiln.JobTask.Minutes.get -> int
+Kiln.JobTask.Minutes.init -> void
+Kiln.JobTask.Radius.get -> double
+Kiln.JobTask.Radius.init -> void
+Kiln.JobTask.Station.get -> string!
+Kiln.JobTask.Station.init -> void
 Kiln.MaterialBlock.ShaderConstants.get -> System.Collections.Generic.IReadOnlyList<float>?
 Kiln.MaterialBlock.ShaderConstants.init -> void
 Kiln.MaterialKind.Transparent = 7 -> Kiln.MaterialKind
+Kiln.RoutineJob
+Kiln.RoutineJob.<Clone>$() -> Kiln.RoutineJob!
+Kiln.RoutineJob.Deconstruct(out System.Guid Id, out uint NpcId, out string! Station, out int Spot, out ulong Invocation, out bool Replay) -> void
+Kiln.RoutineJob.DisplayName.get -> string!
+Kiln.RoutineJob.Equals(Kiln.RoutineJob? other) -> bool
+Kiln.RoutineJob.Id.get -> System.Guid
+Kiln.RoutineJob.Id.init -> void
+Kiln.RoutineJob.Invocation.get -> ulong
+Kiln.RoutineJob.Invocation.init -> void
+Kiln.RoutineJob.NpcId.get -> uint
+Kiln.RoutineJob.NpcId.init -> void
+Kiln.RoutineJobOutcome
+Kiln.RoutineJobOutcome.Done = 0 -> Kiln.RoutineJobOutcome
+Kiln.RoutineJobOutcome.Failed = 1 -> Kiln.RoutineJobOutcome
+Kiln.RoutineJobOutcome.NoIngredients = 2 -> Kiln.RoutineJobOutcome
+Kiln.RoutineJobOutcome.NoOutputSpace = 3 -> Kiln.RoutineJobOutcome
+Kiln.RoutineJob.Replay.get -> bool
+Kiln.RoutineJob.Replay.init -> void
+Kiln.RoutineJob.RoutineJob(System.Guid Id, uint NpcId, string! Station, int Spot, ulong Invocation, bool Replay) -> void
+Kiln.RoutineJob.Spot.get -> int
+Kiln.RoutineJob.Spot.init -> void
+Kiln.RoutineJob.Station.get -> string!
+Kiln.RoutineJob.Station.init -> void
+Kiln.RoutineRoom
+Kiln.RoutineRoom.Category.get -> Kiln.InventoryCategory
+Kiln.RoutineRoom.Category.init -> void
+Kiln.RoutineRoom.Deconstruct(out Kiln.EntityId Inventory, out int Slots, out Kiln.InventoryCategory Category) -> void
+Kiln.RoutineRoom.DisplayName.get -> string!
+Kiln.RoutineRoom.Equals(Kiln.RoutineRoom other) -> bool
+Kiln.RoutineRoom.Inventory.get -> Kiln.EntityId
+Kiln.RoutineRoom.Inventory.init -> void
+Kiln.RoutineRoom.RoutineRoom(Kiln.EntityId Inventory, int Slots, Kiln.InventoryCategory Category = Kiln.InventoryCategory.Generic) -> void
+Kiln.RoutineRoom.RoutineRoom() -> void
+Kiln.RoutineRoom.Slots.get -> int
+Kiln.RoutineRoom.Slots.init -> void
+Kiln.RoutineStation
+Kiln.RoutineStation.<Clone>$() -> Kiln.RoutineStation!
+Kiln.RoutineStation.DisplayName.get -> string!
+Kiln.RoutineStation.Equals(Kiln.RoutineStation? other) -> bool
+Kiln.RoutineStation.Needs.get -> System.Collections.Generic.IReadOnlyList<Kiln.RoutineStock>!
+Kiln.RoutineStation.Needs.init -> void
+Kiln.RoutineStation.Room.get -> System.Collections.Generic.IReadOnlyList<Kiln.RoutineRoom>!
+Kiln.RoutineStation.Room.init -> void
+Kiln.RoutineStation.RoutineStation() -> void
+Kiln.RoutineStation.Spots.get -> System.Collections.Generic.IReadOnlyList<Kiln.WorldPosition>!
+Kiln.RoutineStation.Spots.init -> void
+Kiln.RoutineStation.Work.get -> System.Func<Kiln.RoutineJob!, System.Threading.Tasks.Task<Kiln.RoutineJobOutcome>!>!
+Kiln.RoutineStation.Work.init -> void
+Kiln.RoutineStock
+Kiln.RoutineStock.Count.get -> int
+Kiln.RoutineStock.Count.init -> void
+Kiln.RoutineStock.Deconstruct(out Kiln.EntityId Inventory, out Kiln.ItemId Item, out int Count) -> void
+Kiln.RoutineStock.DisplayName.get -> string!
+Kiln.RoutineStock.Equals(Kiln.RoutineStock other) -> bool
+Kiln.RoutineStock.Inventory.get -> Kiln.EntityId
+Kiln.RoutineStock.Inventory.init -> void
+Kiln.RoutineStock.Item.get -> Kiln.ItemId
+Kiln.RoutineStock.Item.init -> void
+Kiln.RoutineStock.RoutineStock(Kiln.EntityId Inventory, Kiln.ItemId Item, int Count) -> void
+Kiln.RoutineStock.RoutineStock() -> void
+Kiln.RoutineTaskState.Working = 6 -> Kiln.RoutineTaskState
+override Kiln.GoToTask.<Clone>$() -> Kiln.GoToTask!
+override Kiln.GoToTask.Equals(object? obj) -> bool
+override Kiln.GoToTask.GetHashCode() -> int
+override Kiln.GoToTask.ToString() -> string!
+override Kiln.JobTask.<Clone>$() -> Kiln.JobTask!
+override Kiln.JobTask.Equals(object? obj) -> bool
+override Kiln.JobTask.GetHashCode() -> int
+override Kiln.JobTask.ToString() -> string!
+override Kiln.RoutineJob.Equals(object? obj) -> bool
+override Kiln.RoutineJob.GetHashCode() -> int
+override Kiln.RoutineJob.ToString() -> string!
+~override Kiln.RoutineRoom.Equals(object obj) -> bool
+override Kiln.RoutineRoom.GetHashCode() -> int
+~override Kiln.RoutineRoom.ToString() -> string
+override Kiln.RoutineStation.Equals(object? obj) -> bool
+override Kiln.RoutineStation.GetHashCode() -> int
+override Kiln.RoutineStation.ToString() -> string!
+~override Kiln.RoutineStock.Equals(object obj) -> bool
+override Kiln.RoutineStock.GetHashCode() -> int
+~override Kiln.RoutineStock.ToString() -> string
+override sealed Kiln.GoToTask.Equals(Kiln.RoutineTask? other) -> bool
+override sealed Kiln.JobTask.Equals(Kiln.RoutineTask? other) -> bool
+static Kiln.GoToTask.operator !=(Kiln.GoToTask? left, Kiln.GoToTask? right) -> bool
+static Kiln.GoToTask.operator ==(Kiln.GoToTask? left, Kiln.GoToTask? right) -> bool
+static Kiln.JobTask.operator !=(Kiln.JobTask? left, Kiln.JobTask? right) -> bool
+static Kiln.JobTask.operator ==(Kiln.JobTask? left, Kiln.JobTask? right) -> bool
+static Kiln.RoutineJob.operator !=(Kiln.RoutineJob? left, Kiln.RoutineJob? right) -> bool
+static Kiln.RoutineJob.operator ==(Kiln.RoutineJob? left, Kiln.RoutineJob? right) -> bool
+static Kiln.RoutineRoom.operator !=(Kiln.RoutineRoom left, Kiln.RoutineRoom right) -> bool
+static Kiln.RoutineRoom.operator ==(Kiln.RoutineRoom left, Kiln.RoutineRoom right) -> bool
+static Kiln.Routines.ClearPlace(Kiln.Villager! npc, string! name) -> void
+static Kiln.Routines.DefineStation(string! name, Kiln.RoutineStation! station) -> void
+static Kiln.Routines.RemoveStation(string! name) -> bool
+static Kiln.Routines.SetPlace(Kiln.Villager! npc, string! name, Kiln.EntityId target) -> void
+static Kiln.Routines.SetPlace(Kiln.Villager! npc, string! name, Kiln.WorldPosition at) -> void
+static Kiln.Routines.SettleJob(Kiln.Villager! npc, ulong invocation, Kiln.RoutineJobOutcome outcome) -> bool
+static Kiln.RoutineStation.operator !=(Kiln.RoutineStation? left, Kiln.RoutineStation? right) -> bool
+static Kiln.RoutineStation.operator ==(Kiln.RoutineStation? left, Kiln.RoutineStation? right) -> bool
+static Kiln.RoutineStock.operator !=(Kiln.RoutineStock left, Kiln.RoutineStock right) -> bool
+static Kiln.RoutineStock.operator ==(Kiln.RoutineStock left, Kiln.RoutineStock right) -> bool

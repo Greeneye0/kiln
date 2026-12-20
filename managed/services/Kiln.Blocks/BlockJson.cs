@@ -502,6 +502,7 @@ internal static class BlocksStartup
         PlayerTriggers.Subscribe();
         RoutineRuntime.Start(fromTick: true);
         RoutineSaves.Tick();
+        RoutineTravelDriver.Tick();
         FollowMods();
         CompileLoaded();
         NpcBodies.Kick();  // the boot build's body rows, and what changed since: NpcBodyBuildChangedEvent

@@ -10,14 +10,22 @@
 
 namespace kroutines {
 
-enum class Kind : uint8_t { Vanilla, Idle, Roam, Sleep, Sit, Inspect, None = 0xff };
+// GoTo and Job since 1.0 (routines.anchors, routines.jobs): tasks that walk to a place the plan names.
+enum class Kind : uint8_t { Vanilla, Idle, Roam, Sleep, Sit, Inspect, GoTo, Job, None = 0xff };
 const char* kind_name(Kind k);
+// A task that walks to a place: a goTo (its anchor) or a job (its station).
+constexpr bool travels(Kind k) noexcept { return k == Kind::GoTo || k == Kind::Job; }
 
 struct Window {
     int32_t start, end;
     bool all_day;
     int32_t priority;
     Kind task;
+    // Since 1.0, a goTo or a job only: the place's name (a goTo's anchor, a job's station; a local name), the arrival's
+    // horizontal radius and height tolerance in millimetres (1 or more), and a job's work in game minutes (0 or more).
+    std::string place{};
+    int32_t radius_mm = 0, height_mm = 0;
+    int32_t work_minutes = 0;
 };
 
 struct Plan {

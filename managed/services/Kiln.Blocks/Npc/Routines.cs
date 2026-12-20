@@ -24,7 +24,7 @@ namespace Kiln;
 /// decided from what is true at the call, not from a row read earlier.</para>
 /// </summary>
 [ServerOnly]
-public static unsafe class Routines
+public static unsafe partial class Routines
 {
     private const string Capability = BlockCapabilities.RoutineDecisions;
 
@@ -36,7 +36,8 @@ public static unsafe class Routines
     /// saved routines are not bound again yet: its data or a mod's data files are not there; try again at a later step).</returns>
     /// <exception cref="ArgumentException">A plan another mod defined, or one that is no longer defined (its mod was
     /// reloaded: define it again and use the new handle).</exception>
-    /// <exception cref="KilnUnavailableException"><c>routines.decisions</c> is off.</exception>
+    /// <exception cref="KilnUnavailableException"><c>routines.decisions</c> is off; or (since 1.0) the plan has
+    /// <see cref="GoToTask"/> or <see cref="JobTask"/> windows and <c>routines.anchors</c> or <c>routines.jobs</c> is off.</exception>
     /// <exception cref="InvalidOperationException">Not on the tick thread, or not from mod code.</exception>
     [TickThreadOnly, RequiresCapability(Capability)]
     public static Task<RoutineResult> Assign(Villager npc, BlockHandle<RoutineBlock> plan)
@@ -49,6 +50,7 @@ public static unsafe class Routines
             throw new ArgumentException($"the routine {plan} is a plan of mod {plan.Mod}: a mod assigns the plans it defined itself", nameof(plan));
         var def = RoutineRegistry.Find(plan)
                   ?? throw new ArgumentException($"the routine {plan} is not defined now (was its mod reloaded? Define it again and use the new handle)", nameof(plan));
+        RequireTravel(t, def.Plan);
         if (Gate(t, mod, npc.NpcId) is { } wait) return wait;
         var wire = Encoding.UTF8.GetBytes(def.Plan.Wire);
         fixed (byte* p = wire)
@@ -108,17 +110,29 @@ public static unsafe class Routines
     public static RoutineSnapshot? Inspect(Villager npc)
     {
         ArgumentNullException.ThrowIfNull(npc);
-        var t = Table("Routines.Inspect");
+        return Inspect(Table("Routines.Inspect"), npc.NpcId);
+    }
+
+    /// <summary>The routine on a villager by its NpcId, for Kiln's own use (the travel driver); null when it has none or
+    /// kiln.routines is not here.</summary>
+    internal static RoutineSnapshot? InspectId(uint npcId)
+    {
+        var t = RoutineNative.T;
+        return t == null ? null : Inspect(t, npcId);
+    }
+
+    private static RoutineSnapshot? Inspect(RoutineNative.Table* t, uint npcId)
+    {
         var buffer = stackalloc byte[1024];
         nuint length = 0;
-        var rc = t->Inspect(npc.NpcId, buffer, 1024, &length);
+        var rc = t->Inspect(npcId, buffer, 1024, &length);
         if (rc == RoutineNative.NotFound) return null;
         if (rc == RoutineNative.BufferTooSmall)
         {
             var big = new byte[(int)length];
             fixed (byte* p = big)
             {
-                rc = t->Inspect(npc.NpcId, p, length, &length);
+                rc = t->Inspect(npcId, p, length, &length);
                 if (rc == RoutineNative.NotFound) return null;
                 Check(rc, "Routines.Inspect");
                 return Read(new ReadOnlySpan<byte>(p, (int)length));
@@ -262,6 +276,7 @@ public static unsafe class Routines
         RoutineNative.Forget();
         RoutineRuntime.Forget();
         RoutineSaves.Forget();
+        RoutineTravelDriver.Forget();
     }
 }
 
@@ -335,6 +350,7 @@ internal static unsafe class RoutineRuntime
             // on Post, on the tick thread; a world that stops off the tick thread: at the start of the next step
             var e = RoutineNative.Event(json.ToString());
             if (e is RoutineAssignmentChangedEvent a) RoutineSaves.Observe(a);
+            else if (e is RoutineTaskChangedEvent task && Backend.Current.IsTickThread) RoutineTravelDriver.Observe(task);  // a teardown off it: the driver sees the session end
             if (Backend.Current.IsTickThread) Events.Post(e);
             else Events.Enqueue(e);
         }

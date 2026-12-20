@@ -20,7 +20,8 @@
 
 namespace kroutines {
 
-enum class TaskState : uint8_t { None, Chosen, Started, Completed, Refused, Suspended };
+// Working since 1.0: a job at its station, from its arrival to its result (Kiln.Blocks settles it).
+enum class TaskState : uint8_t { None, Chosen, Started, Completed, Refused, Suspended, Working };
 enum class Reason : uint8_t {
     None,
     SleepNotAllowed,  // NativeSleepNotCurrentlyAllowed
@@ -32,6 +33,20 @@ enum class Reason : uint8_t {
     ManualSuspended,
     Removed,
     WorldStopped,
+    // since 1.0: travel (goTo, job). Why a place-task did not start, did not arrive, or stopped.
+    PlaceMissing,   // no place of that name is set for the villager (the task's anchor or station)
+    TargetGone,     // the place followed an entity that is not in the world
+    StationBusy,    // a job's station had no free slot (Kiln.Blocks' reservation)
+    NoIngredients,  // a job's inputs are not there to reserve, or were gone at the result
+    NoOutputSpace,  // a job's output has no room
+    ShortOfPlace,   // the game's walk ended away from the place (outside its radius)
+    OtherFloor,     // the walk ended within the radius but above or below the place (beyond its height): another floor
+    Unreachable,    // the game's walker gave the point up (no path there)
+    Teleported,     // the game moved him by a teleport during the task (its unstuck step, a mod, a player)
+    HomeReturn,     // that teleport put him at his home (the game's way home past his leash, or its unstuck step)
+    Unloaded,       // he left the world (streamed out, despawned) while the task ran
+    LeftPlace,      // a job's worker was moved off the station before its work was done
+    JobFailed,      // a job's result failed (the mod's handler said so, or threw)
 };
 const char* task_state_name(TaskState s);
 const char* reason_text(Reason r);
@@ -43,6 +58,18 @@ enum : uint8_t { Start = 1, FindBed = 2, Idle = 3, DecideTask = 4, FindTarget = 
 enum : uint8_t { WantsRoam = 1, WantsSit = 2, WantsInteract = 3, WantsSleep = 5, WantsIdle = 7 };
 enum : uint8_t { PhaseEnter = 0, PhaseUpdate = 1, PhaseExit = 2, PhasePause = 3, PhaseResume = 4 };
 }  // namespace native
+
+// Since 1.0: the game's walk under a travel task, as the hooks saw it end (Runtime::walk).
+enum class Walk : uint8_t { None, Arrived, Failed, Dropped };
+
+// Since 1.0: where a travel window sends the villager this step, as Pre resolved its place for him.
+struct Place {
+    bool set = false;                       // false: no place now, `refusal` says why
+    float pos[3] = {};                      // where his feet are to stand (server world)
+    uint32_t serial = 0;                    // changes when the place moves: a walk aimed at another serial aims again
+    Reason refusal = Reason::PlaceMissing;  // when not set
+    bool at = false;                        // Pre saw him stand there (within the window's radius and height), no teleport since
+};
 
 struct TaskEvent {
     uint64_t invocation;
@@ -73,6 +100,17 @@ struct Runtime {
     // since 0.2.0-dev.32.3: a keep-home tail saw an update with a player near in which the game left his home alone (he
     // is out of the base, or within 150 m of home): Post ends the tail
     bool tail_done = false;
+
+    // Since 1.0, a travel task (goTo, job). Written by the worker job: the point its walk aims at and the serial of the
+    // place it was aimed by (a place that moves has a new serial: the walk aims again), whether that walk is the villager's
+    // Roam now, and how the game's walk ended (Pre judges the arrival from the server's own position, never from this).
+    float aim[3] = {};
+    uint32_t aim_serial = 0;
+    bool walking = false;
+    uint8_t walk = 0;  // Walk
+    // Written by the tick thread (Pre): the villager's TeleportCount at the last look while a travel task ran (-1: none
+    // yet); a change is a teleport, which no arrival may come from.
+    int32_t teleports = -1;
 
     // this step's task changes, in order. When more than kEvents happen in one step the last slot is overwritten, so
     // the newest change is always there; `dropped` counts what was lost in between.
@@ -114,6 +152,11 @@ struct Bind {
     bool tail = false;
     uintptr_t saved = 0;
     Runtime* keep = nullptr;
+    // Since 1.0: the place of each travel window of the plan, by window index (empty: the plan has none)
+    std::vector<Place> places{};
+    const Place* place(int32_t window) const noexcept {
+        return window >= 0 && static_cast<size_t>(window) < places.size() ? &places[static_cast<size_t>(window)] : nullptr;
+    }
 };
 
 // The plan of every hold: all day the game's own Idle (stand where it is), the fallback Idle. Made once; the hooks
@@ -174,6 +217,8 @@ struct Stats {
     // since 0.2.0-dev.32.3: homes put back after the game's base adoption moved them; updates whose context record was
     // not the ActiveNpcStateSaved Pre saw (nothing written)
     std::atomic<uint64_t> homes_kept{0}, home_mismatches{0};
+    // since 1.0: walks a travel task started or aimed again, and walks whose point the walker gave up
+    std::atomic<uint64_t> walks{0}, reaims{0}, walks_dropped{0};
 };
 
 // The hooks' counters line in kiln.log while the world runs (routines.cpp, Post; tick thread): due at most every
@@ -236,6 +281,7 @@ public:
         const Bind* slot = nullptr;
         void* ctx = nullptr;
         bool choosing = false;
+        bool command = false;  // since 1.0: inside the game's ProcessCommands
     };
     struct FinishFrame {
         const Bind* slot = nullptr;
@@ -267,6 +313,13 @@ private:
     };
     void choose(void* ctx, uint8_t phase, const Bind& slot);
     void enter(void* ctx, uint8_t phase, const Bind& slot, int32_t window, Kind kind);
+    // since 1.0: what the game's GoTo command does, without a command (so it is no manual one): SetDecision(WantsRoam),
+    // SetState(Roam), then the point into NpcCommon.currentTargetPosition through its write tracker. False: no target
+    // offset on this build (travel is off).
+    bool walk(void* ctx, const float pos[3]);
+    bool walk_target(void* ctx, const float pos[3]);
+    void stand(void* ctx);
+    void steer(void* ctx, const Bind& slot);
     uint8_t state_of(void* ctx) const noexcept;
     bool target_dropped(void* ctx) const noexcept;
     void snapshot_home(void* ctx, const Bind& slot);

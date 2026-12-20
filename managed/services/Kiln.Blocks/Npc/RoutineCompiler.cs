@@ -148,7 +148,7 @@ internal static class RoutineCompiler
         {
             var w = block.Windows[i] ?? throw new BlockError(label, At($"windows[{i}]"), "null");
             if (w.Task is null) throw new BlockError(label, At($"windows[{i}].task"), "a window needs a task");
-            windows.Add(new PlanWindow(w.StartMinute, w.EndMinute, w.AllDay, w.Priority, RoutineKinds.Of(w.Task)));
+            windows.Add(RoutineKinds.Window(w.StartMinute, w.EndMinute, w.AllDay, w.Priority, w.Task));
         }
         if (block.Windows.Count > RoutinePlan.MaxWindows)
             throw new BlockError(label, At("windows"), $"{block.Windows.Count} windows: a plan takes at most {RoutinePlan.MaxWindows}");

@@ -152,7 +152,8 @@ public sealed class PlayerAnimLookupTests : IDisposable
             BlockCapabilities.Rearm();
             BlockCapabilities.Ensure();
             BlockCapabilities.Ensure();
-            // the item blocks' rows, and the two names villager routines reserve (routines.decisions is the core's row: only lowered)
+            // the item blocks' rows, and villager routines' travel rows (since 1.0 from kiln.routines' travel_flags; routines.decisions
+            // is the core's row: only lowered)
             Assert.Equal(["blocks.animated_held", "blocks.move_followups", "blocks.weapon_moves", "routines.anchors", "routines.jobs"], got.Order());
         }
         finally
