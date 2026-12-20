@@ -16,6 +16,26 @@ def validator(kind):
 
 
 class SchemaTests(unittest.TestCase):
+    def test_companion_premade(self):
+        v = validator('ai')
+        self.assertTrue(v.is_valid({'like': 'companion', 'sight': 25}))
+        self.assertFalse(v.is_valid({'like': 'nobody'}))
+
+    def test_villager_combat_mind(self):
+        v = validator('npc')
+        civilian = {'name': 'Tobin', 'body': 'fisher'}
+        fighter = dict(civilian, combat={})
+        self.assertTrue(v.is_valid(civilian))
+        self.assertTrue(v.is_valid(fighter))
+        for field, part in [('ai', {'like': 'companion', 'aggro': 12}), ('ai', 'other:guard'),
+                            ('behaviour', {'brain': 'guard'}), ('behaviour', 'other:moves')]:
+            with self.subTest(field=field, part=part):
+                self.assertTrue(v.is_valid({**fighter, field: part}))
+                self.assertFalse(v.is_valid({**civilian, field: part}))
+        self.assertTrue(v.is_valid(dict(fighter, ai='guard', behaviour='moves')))
+        for invalid in [{'ai': {'sight': -1}}, {'behaviour': {'brain': 5}}, {'behaviour': ''}, {'ai': None}]:
+            self.assertFalse(v.is_valid({**fighter, **invalid}), invalid)
+
     def test_actions(self):
         v = validator('action')
         for valid in [ {'flee': True}, {'on': 'self', 'apply': 'chilled'}, {'summon': 'imp'},

@@ -2002,7 +2002,7 @@
       "additionalProperties": false,
       "description": "How it notices and chases: a game creature's tuning to start from, and what to change.",
       "properties": {
-        "like": { "type": "string", "enum": ["vukah", "scavenger", "heavy", "still"] },
+        "like": { "type": "string", "enum": ["vukah", "scavenger", "heavy", "still", "companion"] },
         "template": { "type": "string" },
         "sight": { "type": "number", "description": "Metres.", "minimum": 0, "maximum": 1000 },
         "sightAngle": { "type": "number", "description": "Half its view, degrees.", "minimum": 0, "maximum": 180 },
@@ -2309,6 +2309,7 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["name", "body"],
+      "dependentRequired": { "ai": ["combat"], "behaviour": ["combat"] },
       "allOf": [{"if": {"anyOf": [{"required": ["animation"]}, {"required": ["motions"]}]}, "then": {"properties": {"body": {"not": {"type": "string", "enum": ["fisher", "villager", "vukah", "scavenger"]}}}}}],
       "description": "A friendly NPC on a game NPC's body: talk, wares, a place in the roster.",
       "properties": {
@@ -2326,8 +2327,8 @@
             "styles": { "$ref": "#/$defs/villagerCombat/properties/styles" }
           }
         },
-        "ai": { "oneOf": [ { "$ref": "#/$defs/ref" }, { "$ref": "#/$defs/ai" } ], "not": {} },
-        "behaviour": { "oneOf": [ { "$ref": "#/$defs/ref" }, { "$ref": "#/$defs/behaviour" } ], "not": {} },
+        "ai": { "oneOf": [ { "$ref": "#/$defs/ref" }, { "$ref": "#/$defs/ai" } ], "description": "Tunes the villager's combat brain. A fight order takes precedence over settings it controls. Faction and target selection apply only during combat." },
+        "behaviour": { "oneOf": [ { "$ref": "#/$defs/ref" }, { "$ref": "#/$defs/behaviour" } ], "description": "Controls the villager during a fight through a brain or an attack picker using game sequences. The compiler rejects rules, phases, templates and attacks without a sequence." },
         "talk": { "type": "string", "description": "A dialogue block or quests/*.json dialogue of this mod. Another mod's dialogue is not supported by the startup build." },
         "names": { "type": "object", "additionalProperties": { "type": "string" } },
         "routine": { "oneOf": [ { "$ref": "#/$defs/ref" }, { "$ref": "#/$defs/routine" } ], "description": "Its day plan: a routines block of this mod by name, or a plan written here (it becomes the block <this block's name>.routine). Only the server follows it." },
