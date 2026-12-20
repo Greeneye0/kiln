@@ -1766,7 +1766,7 @@
           "size": 96
         }
       },
-      "sha256": "f1a1b95eea463f4af7217ed80a546fcd186b4bbbcda1e09111343ffac1b7cf31"
+      "sha256": "f24c3f69738dff7208694e4a3ac18d45807421adf5d4f963f8c915e32f961267"
     },
     "native/core/abi/services/kiln_capacity.h": {
       "function_macros": [],
@@ -5101,7 +5101,7 @@
           "size": 40
         }
       },
-      "sha256": "42602160f7b2a43e2e70c85c673d1cacd619547dbf95787d83367038afad3187"
+      "sha256": "b4d4f3ff896af9244da05aee978e2b22048a5eeefe0c6ed3eaf8ed3ef4d3d376"
     },
     "native/core/abi/services/kiln_gate_functions.h": {
       "function_macros": [],
@@ -16759,7 +16759,7 @@
     "src/services/kiln_body_physics.rs": "0db3c4b230d1cd75026036dd2a51c9c3d0d20ca135ac85344a28b455783863a9",
     "src/services/kiln_boot.rs": "0b39658851db27fcdc6b7b5345ebd269fedaed2e7f837df0dd00be2e17ef501d",
     "src/services/kiln_build.rs": "f1dd43d0d4f943d3dcf77a4338dde88a39facc06f8f992487cefa3d03f4ecc83",
-    "src/services/kiln_camera.rs": "ae8af992fc075f61140c42b7864c0391b93a31ea214fe47ac9c8200cd157c0f7",
+    "src/services/kiln_camera.rs": "3be3dd141c0dd694381522af4fa29b8b7c92b12782f200132f139afe646fe834",
     "src/services/kiln_capacity.rs": "1fce521cbd490bd4f58c65e527a9c668067d9f909420b7f3d8713b3216af92f5",
     "src/services/kiln_caps.rs": "d5e14ce35b9c5f41a77678c11587a1f18688acb11081eb4acac06e5823ec065a",
     "src/services/kiln_character_editor.rs": "ffb9eaa7888393d1b7c673a3fd6672be24f461efc9abda483a835df16af117cf",
