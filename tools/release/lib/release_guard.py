@@ -323,34 +323,45 @@ def release_checksum(package, version, sha):
         root = folder.parent
     elif folder.match("sdk/feed/flatcontainer/*/*"):
         root = folder.parents[4]  # <root>/sdk/feed/flatcontainer/<id>/<version>
-    elif folder.suffix == ".github" or ((folder / "latest.json").is_file() and (folder / CHECKSUMS).is_file()):
-        root = folder  # GitHub assets have flat names and their own SHA256SUMS
     else:
-        return None, f"{package} is outside a release folder: no {CHECKSUMS} to check it with", None
+        root = folder  # GitHub assets have flat names and their own SHA256SUMS
     sums = root / CHECKSUMS
     manifest = "latest.json" if root == folder else "updates/github/latest.json"
     if root.name.startswith(f"kiln-{version}-beta."):
         raise Refused([f"{root} is a beta folder, not the release of {version}"])
     if not sums.exists() and not sums.is_symlink():
-        if (root.name in (f"kiln-{version}", f"kiln-{version}.github") or (root / "README.txt").is_file()
+        if (root != folder or root.suffix == ".github") and (
+                root.name in (f"kiln-{version}", f"kiln-{version}.github") or (root / "README.txt").is_file()
                 or (root / manifest).is_file()):
             raise Refused([f"release folder is missing {sums}"])
-        return None, f"no {sums} to check it with", None
-    digest = listed_hash(sums, package.relative_to(root).as_posix())
+        # A flat download might itself be in a directory called sdk.
+        if root == folder or not (folder / CHECKSUMS).is_file():
+            return None, f"no {sums} to check it with", None
+        root, sums, manifest = folder, folder / CHECKSUMS, "latest.json"
+    # A user can download just the package and SHA256SUMS. In a general downloads
+    # folder only a row for this package establishes that the checksums apply.
+    partial = root == folder and folder.suffix != ".github" and not (folder / manifest).is_file()
+    digest = listed_hash(sums, package.relative_to(root).as_posix(), optional=partial)
+    if digest is None:
+        return None, f"{sums} does not list {package.name}", None
     return digest, str(sums), check_release_identity(root, version, sha, manifest=manifest)
 
 
-def listed_hash(sums, want, *, without_sdk=False):
+def listed_hash(sums, want, *, without_sdk=False, optional=False):
     hashes = []
     for line in sums.read_text(encoding="utf-8").splitlines():
         match = re.fullmatch(r"([0-9a-fA-F]{64}) [ *](.+)", line)
         if not match:
+            if optional and not line.endswith(want):
+                continue
             raise Refused([f"{sums} contains a malformed checksum"])
         name = match.group(2).removeprefix("./")
         if without_sdk and (name.startswith("sdk/") or name.lower().endswith(".nupkg")):
             raise Refused([f"{sums} lists SDK files for a launcher-only release"])
         if name == want:
             hashes.append(match.group(1).lower())
+    if optional and not hashes:
+        return None
     if len(hashes) != 1:
         raise Refused([f"{sums} must list {want} exactly once"])
     return hashes[0]

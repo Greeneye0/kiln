@@ -462,6 +462,28 @@ class SdkBaseline(Base):
         latest.write_text(json.dumps({"version": self.VERSION + "+beta.2"}))
         self.refused(asset, "latest.json")
 
+    def test_downloaded_github_package_keeps_its_checksum_without_the_updater_manifest(self):
+        # Individual GitHub downloads keep the flat names, but have no .github staging directory.
+        folder = self.tmp / "downloads"
+        pkg = write_nupkg(folder / f"Kiln.Api.{self.VERSION}.nupkg", self.entries())
+        sums = folder / "SHA256SUMS"
+        sums.write_text(f"{rg.sha256_file(pkg)}  {pkg.name}\n")
+        with self.subTest(original=True):
+            self.assertTrue(self.check(pkg)[1])
+        sdk = folder / "local" / "sdk"
+        sdk.mkdir(parents=True)
+        shutil.copyfile(sums, sdk / sums.name)
+        shutil.copyfile(pkg, sdk / pkg.name)
+        self.assertTrue(self.check(sdk / pkg.name)[1])
+        write_nupkg(pkg, {**self.entries(), "kiln/lib/Kiln.Alpha.dll": dll(self.VERSION + "+rebuild")})
+        with self.subTest(replaced=True):
+            self.refused(pkg, "SHA256SUMS lists")
+        sums.write_text(sums.read_text() * 2)
+        self.refused(pkg, "exactly once")
+        # A checksum file for an unrelated download says nothing about this standalone package.
+        sums.write_text(f"{'0' * 64}  unrelated.zip\n")
+        self.assertFalse(self.check(pkg)[1])
+
     def test_a_bare_package_and_an_unzipped_one_pass(self):
         bare = write_nupkg(self.tmp / "baseline" / f"Kiln.Api.{self.VERSION}.nupkg", self.entries())
         copy, verified, notes = self.check(bare)
@@ -709,6 +731,13 @@ class SdkBaseline(Base):
         self.refused(pkg, "Kiln.Build")
         record("runtime, sdk, samples")
         self.check(pkg)
+        # A selective download can retain the checksummed README and SDK without latest.json.
+        flat = self.tmp / "downloads"
+        flat.mkdir()
+        shutil.copyfile(pkg, flat / pkg.name)
+        shutil.copyfile(readme, flat / readme.name)
+        (flat / "SHA256SUMS").write_text((root / "SHA256SUMS").read_text().replace("  sdk/", "  "))
+        self.assertTrue(self.check(flat / pkg.name)[1])
         self.sha = self.r.commit({"managed/Kiln.Api/Extra.cs": "// changed input"})
         record("runtime, sdk, samples")
         self.refused(pkg, "Kiln.Build")

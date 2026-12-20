@@ -600,7 +600,10 @@ sources that passed preflight.
    the original `README.txt` naming the reused `sdk` stage and commit. In a release folder,
    `SHA256SUMS` must list the package exactly once and match the copied bytes. This also covers the
    `sdk/feed/flatcontainer/` copy, the flat assets staged by `github-draft.sh` with their own checksums,
-   and both sides of a package symlink. When present, `README.txt` must match its checksum and identify
+   and both sides of a package symlink. If you download individual GitHub assets, keep `SHA256SUMS`
+   beside the package with its original filename. Preflight checks the matching entry even without
+   `latest.json`. Keep `README.txt` as well for a reused SDK built on another branch.
+   When present, `README.txt` must match its checksum and identify
    the release and commit. The GitHub manifest (`updates/github/latest.json` or the staged `latest.json`)
    must name the same release when present. A beta can carry the same
    NuGet version as the final build. The guard rejects beta folders and test builds identified by those files.
