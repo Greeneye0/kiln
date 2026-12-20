@@ -87,9 +87,10 @@ struct Answer {
 using Order = std::list<const std::string*>;
 
 struct Entry {
-    Kind kind = kArt;
     Answer a;
-    uint64_t again_at = 0;  // a temporary FAILED: asked at or after this, it is read again (0: none)
+    uint64_t again_at = 0;    // a temporary FAILED: asked at or after this, it is read again (0: none)
+    KilnHandle retiring = 0;  // idle picture already displaced for this request, still charged until destruction
+    Kind kind = kArt;
     uint8_t fails = 0;      // temporary failures in a row (the wait doubles)
     bool queued = false;    // in g_queue (being read: never forgotten), else settled in g_lru
     Order::iterator at;     // its place there
@@ -137,14 +138,15 @@ struct Picture {
     TextureKey key;
     uint32_t w = 0, h = 0;
     uint32_t level = 0;              // the min_side it was decoded at: a reload decodes the same pixels
-    bool given = false;              // an answer handed its handle out as READY: kept for the session
     uint64_t claim_until = 0;        // give the first upload a chance before displacing it
     std::optional<uint64_t> failed_at;  // upload failed, waiting for worker cleanup
     size_t slot = kMaxImages;        // index in the resident share, or outside it when parked
     bool parked() const { return slot == kMaxImages; }
+    bool given = false;              // an answer handed its handle out as READY: kept for the session
     bool want = false;               // drawn or asked about while parked: in g_reload
     uint8_t reload_fails = 0;        // reloads that failed in a row (the wait doubles)
     uint64_t reload_again_at = 0;    // no reload before this
+    KilnHandle retiring = 0;         // as for a new path: do not displace a second picture while waiting
 };
 std::map<TextureKey, KilnHandle> g_by_texture;             // texture key -> image (under g_mu)
 std::unordered_map<KilnHandle, Picture> g_pictures;        // image -> picture (under g_mu)
@@ -233,6 +235,7 @@ bool bundle_delayed_locked() { return g_data == 0 && g_tries >= kQuickTries; }
 
 // A temporary FAILED answer (keeps what the field told: its border and texture)
 void fail_for_now(Entry& en, uint64_t now) {
+    en.retiring = 0;
     en.a.state = KILN_UI_ART_FAILED;
     en.a.image = 0;
     en.a.w = en.a.h = 0;
@@ -295,23 +298,32 @@ KilnHandle oldest_unused_locked() {
 }
 
 // The share is full and no unclaimed picture can go: kiln.ui parks the picture of ours drawn or asked about longest
-// ago, if it was idle long enough (image_registry.h). Worker only, outside g_mu. False: every resident picture is in use.
-bool park_one() {
+// ago, if it was idle long enough (image_registry.h). Worker only, outside g_mu. Zero: every resident picture is in use.
+KilnHandle park_one() {
     const KilnHandle parked = image_park_idle(g_owner);
-    if (!parked) return false;
+    if (!parked) return 0;
     std::lock_guard lk(g_mu);
     const auto it = g_pictures.find(parked);
-    if (it == g_pictures.end() || it->second.parked()) return false;
+    if (it == g_pictures.end() || it->second.parked()) return 0;
     leave_slot_locked(it->second);
     it->second.reload_fails = 0;
-    return true;
+    return parked;
+}
+
+// A parked image gives up its art share immediately, but its descriptor can still
+// be in flight. Wait on demand, without retaining decoded pixels or taking another
+// victim. Any free slot will do, and a cancelled retirement is no longer a wait.
+bool waiting_for_slot(KilnHandle retiring) {
+    return retiring && !image_room() && image_peek(retiring).residency == imgreg::Residency::parking;
 }
 
 // Worker only. Check both the art share and the shared overlay. A refill during
 // retirement already owns a slot. Probe before decoding to avoid work under sustained
 // overcommit. Only after validation may we actually displace an image. Recheck then
 // because a previously idle picture may have been drawn or claimed during the read.
-bool picture_room(bool commit, bool owns_slot = false) {
+// A null output means probe only. Otherwise return the displaced picture if its
+// slot is still occupied, so consecutive displacements don't back off as errors.
+bool picture_room(KilnHandle* retiring, bool owns_slot = false) {
     const bool overlay_full = !owns_slot && !image_room();
     KilnHandle drop = 0;
     {
@@ -320,10 +332,18 @@ bool picture_room(bool commit, bool owns_slot = false) {
         if (g_resident < kMaxImages && !overlay_full) return true;
         if (g_failed_uploads) return false;
         drop = oldest_unused_locked();
-        if (commit && drop) drop_picture_locked(drop);
+        if (retiring && drop) drop_picture_locked(drop);
     }
-    if (!commit) return drop || image_has_idle(g_owner);
-    return drop ? release_image(drop) : park_one();
+    if (!retiring) return drop || image_has_idle(g_owner);
+    // Unclaimed preloads can be freed outright. If the descriptor still
+    // counts, let this path retry after its usual claim interval. Do not
+    // turn an expected release into a load failure for the whole overlay.
+    if (drop) return release_image(drop) && (owns_slot || image_room());
+    const KilnHandle parked = park_one();
+    if (!parked) return false;
+    if (owns_slot || image_room()) return true;
+    *retiring = parked;
+    return false;
 }
 
 // Already loaded by an alias. Share the registration, including while the upload is pending.
@@ -469,6 +489,7 @@ bool field(const std::string& path, size_t bytes, void* out) {
 struct Resolved {
     Answer a;
     bool again = false;
+    KilnHandle retiring = 0;
 };
 
 // Whether a texture_rgba failure may pass (asked again later): NOT_FOUND also answers before the game has opened its
@@ -513,7 +534,7 @@ Resolved resolve(const std::string& asked, Kind kind) {
         if (existing == Reuse::loaded) return r;
         if (existing == Reuse::retiring) return for_now();
     }
-    if (!picture_room(false)) {
+    if (!picture_room(nullptr)) {
         std::lock_guard lk(g_mu);
         if (!g_images_full_said) {
             g_images_full_said = true;
@@ -565,7 +586,7 @@ Resolved resolve(const std::string& asked, Kind kind) {
     }
     if (!drawing()) return for_now();
     art::apply_variant(variant, rgba.data(), static_cast<size_t>(w) * h);
-    if (!picture_room(true)) return for_now();
+    if (!picture_room(&r.retiring)) return for_now();
     if (!drawing()) return for_now();
     const KilnHandle image = image_load_rgba_reloadable(g_owner, rgba.data(), w, h, &art_wake);
     if (!image) {  // A retiring texture still counts until the renderer releases it. Never take a second victim.
@@ -611,6 +632,7 @@ Resolved resolve(const std::string& asked, Kind kind) {
 
 // A parked picture's reload failed for now: tried again when it is next wanted after a wait that doubles. Under g_mu.
 void reload_later_locked(Picture& p, uint64_t now) {
+    p.retiring = 0;
     p.want = false;
     p.reload_fails = static_cast<uint8_t>(std::min<uint32_t>(p.reload_fails + 1u, 255u));
     p.reload_again_at = now + again_wait(p.reload_fails);
@@ -621,6 +643,7 @@ void reload_later_locked(Picture& p, uint64_t now) {
 // handle can never show another picture.
 void reload_body(KilnHandle image) {
     TextureKey key{};
+    KilnHandle retiring = 0;
     uint32_t level = 0, pw = 0, ph = 0;
     {
         std::lock_guard lk(g_mu);
@@ -628,6 +651,7 @@ void reload_body(KilnHandle image) {
         if (it == g_pictures.end() || !it->second.want) return;
         if (!active_locked()) return;  // stopped: its want was cleared
         key = it->second.key;
+        retiring = it->second.retiring;
         level = it->second.level;
         pw = it->second.w, ph = it->second.h;
     }
@@ -649,6 +673,7 @@ void reload_body(KilnHandle image) {
     }
     {
         if (!drawing()) return settle([](Picture& p) { p.want = false; });
+        if (waiting_for_slot(retiring)) return settle([](Picture& p) { p.want = false; });
         const auto* a = assets();
         bool again = false;
         {
@@ -658,7 +683,7 @@ void reload_body(KilnHandle image) {
         if (again || !a || a->header.size < offsetof(KilnAssetsApi, texture_rgba) + sizeof(void*) || !a->texture_rgba)
             return settle([](Picture& p) { reload_later_locked(p, now_ms()); });
         const bool owns_slot = peek.residency == imgreg::Residency::parking;
-        if (!picture_room(false, owns_slot)) {
+        if (!picture_room(nullptr, owns_slot)) {
             std::lock_guard lk(g_mu);
             if (!g_reload_full_said) {
                 g_reload_full_said = true;
@@ -689,7 +714,12 @@ void reload_body(KilnHandle image) {
         // A resource override can change the pixels without changing the GUID or dimensions.
         // Validate before taking a victim. The registry checks again at admission.
         const bool same = imgreg::digest(rgba.data(), rgba.size()) == peek.digest;
-        if (same && !picture_room(true, owns_slot)) return settle([](Picture& p) { reload_later_locked(p, now_ms()); });
+        retiring = 0;
+        if (same && !picture_room(&retiring, owns_slot)) return settle([retiring](Picture& p) {
+            p.retiring = retiring;
+            if (retiring) p.want = false;  // the registry already spaces wakes by kWakeGapMs
+            else reload_later_locked(p, now_ms());
+        });
         if (!drawing()) return settle([](Picture& p) { p.want = false; });
         const imgreg::Refill done = same ? image_refill_rgba(image, rgba.data(), w, h) : imgreg::Refill::mismatch;
         std::lock_guard lk(g_mu);
@@ -699,6 +729,7 @@ void reload_body(KilnHandle image) {
         switch (done) {
             case imgreg::Refill::ok:
                 if (p.parked()) take_slot_locked(image, p);
+                p.retiring = 0;
                 p.reload_again_at = 0;
                 p.want = false;
                 break;
@@ -784,6 +815,7 @@ void work_loop() {
     for (;;) {
         const std::string* front = nullptr;
         Kind kind = kArt;
+        Resolved r;
         {
             std::unique_lock lk(g_mu);
             if (now_ms() < g_retry_at) {  // delayed bundle read or image release: a later ask restarts
@@ -826,7 +858,12 @@ void work_loop() {
             }
             g_reload_turn = !g_reload.empty();
             front = g_queue.front();  // queued nodes are stable even during a rehash; only this worker removes them
-            kind = g_entries.find(*front)->second.kind;
+            const Entry& en = g_entries.find(*front)->second;
+            kind = en.kind;
+            if (en.retiring) {
+                r.a = en.a;
+                r.retiring = en.retiring;
+            }
         }
         const std::string& path = *front;
         if (g_bundle.empty()) {
@@ -862,13 +899,16 @@ void work_loop() {
             }
         }
         if (!drawing()) continue;
-        Resolved r = resolve(path, kind);
+        if (!waiting_for_slot(r.retiring)) r = resolve(path, kind);
         std::lock_guard lk(g_mu);
         if (!active_locked()) continue;
         Entry& en = g_entries.find(path)->second;  // queued: never forgotten while it waited
         const uint64_t now = now_ms();
         en.a = r.a;
-        if (r.again) {
+        en.retiring = r.retiring;
+        if (r.retiring) {
+            en.again_at = now + imgreg::kWakeGapMs;
+        } else if (r.again) {
             fail_for_now(en, now);
         } else {
             // A registered image can still fail to upload. Retain its streak until it becomes drawable
@@ -910,8 +950,10 @@ Entry* ask_locked(std::string_view key, Kind kind) {
         // A different alias may have succeeded during this path's retry delay. Use that image now
         // without queuing a read or bypassing the backoff on the actual work.
         if (found->again_at && kind == kArt && !art::empty_guid(found->a.guid) &&
-            reuse_locked(found->a, key_of(found->a, art::variant_of(key, nullptr))) == Reuse::loaded)
+            reuse_locked(found->a, key_of(found->a, art::variant_of(key, nullptr))) == Reuse::loaded) {
+            found->retiring = 0;
             found->again_at = 0;
+        }
         if (found->again_at && g_data != 3 && now_ms() >= found->again_at) {
             found->again_at = 0;  // read again; it answers FAILED until the worker has
             g_queue.splice(g_queue.end(), g_lru, found->at);

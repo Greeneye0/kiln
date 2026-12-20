@@ -40,4 +40,5 @@ for mode in bundle delayed truncated keys pressure last both cancel retire exit 
 done
 "$out/${name}_registry" residency || rc=1
 "$out/${name}_registry" resident-pressure || rc=1
+"$out/${name}_registry" turnover || rc=1
 exit "$rc"

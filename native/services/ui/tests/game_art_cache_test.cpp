@@ -1051,6 +1051,68 @@ bool drawable(KilnHandle h) {
 }
 bool parked(KilnHandle h) { return kui::image_peek(h).residency == kui::imgreg::Residency::parked; }
 
+// Use the full shared overlay. Replace unclaimed preloads, switch a page
+// and switch back by drawing saved copies alone. Drive the renderer here
+// so the worker always finishes before the next backend pass.
+void turnover() {
+    constexpr size_t batch = kui::img::kUploadsPerFrame;
+    auto& reg = real::reg();
+    real::backend.render = std::this_thread::get_id();
+    kui::img::FrameProgress progress{};
+    auto frames = [&](size_t n) {
+        while (n--) {
+            ++progress.serial;
+            reg.frame_begin(nullptr, progress);
+            real::backend.render_frame();
+        }
+    };
+    for (size_t i = 0; i < kShare; ++i) ask(many(i));
+    drain();
+    frames(kShare / batch + 2);
+    std::vector<KilnHandle> active;
+    for (size_t i = batch; i < kShare; ++i) active.push_back(ask(many(i)).image);
+    for (size_t i = kShare; i < kui::img::kMaxImages; ++i)
+        check(reg.add_record(11, real::next++, 16, 16, kui::imgreg::Kind::texture) != 0, "fill remaining overlay slots");
+
+    std::array<KilnHandle, batch> saved{}, page{};
+    for (const size_t base : {kShare, kShare + batch, size_t{0}}) {
+        const bool preload = base == kShare;
+        progress.completed = progress.serial - 1;  // hold the previous page's last draw
+        g_clock += 5000;  // unclaimed uploads can give up their slots
+        frames(kui::imgreg::kIdleFrames);
+        const auto start = g_clock.load();
+        size_t ready = 0, reads = 0;
+        do {
+            for (const auto h : active) check(reg.draw(h, g_clock).tex, "active picture stayed drawable");
+            ready = 0;
+            for (size_t i = 0; i < batch; ++i) {
+                page[i] = base ? ask(many(base + i)).image : saved[i];
+                auto d = reg.draw(page[i], g_clock);
+                if (d.wake) d.wake(page[i]);
+                if (d.tex) ++ready;
+            }
+            if (ready == batch) break;
+            // At most one path between consecutive reloads. Drain both queues.
+            for (size_t i = 0; i < batch; ++i) ask("barrier." + std::to_string(g_clock + i));
+            drain();
+            if (g_clock == start) reads = g_tex_calls;
+            if (!preload && g_clock - start < 1000) {
+                check(!reg.room() && g_tex_calls == reads, "no early release or repeated decode during the held draw");
+            } else progress.completed = progress.serial;
+            frames(5);
+            g_clock += kui::imgreg::kWakeGapMs;
+        } while (g_clock - start < 60000);
+        std::printf("  turnover: %zu/%zu %s after %llu ms, %zu slots free\n", ready, batch,
+                    preload ? "replacing preloads" : base ? "new pictures" : "held pictures",
+                    static_cast<unsigned long long>(g_clock - start), kui::img::kMaxImages - reg.stats().slots);
+        check(ready == batch, "ordinary retirement cannot leave pictures blank for a minute");
+        check(reg.stats().slots == kui::img::kMaxImages && real::frees == batch, "only unclaimed preloads freed");
+        if (ready != batch) return;
+        if (preload) saved = page;
+        else for (const auto h : saved) check(base ? parked(h) : drawable(h), "original handles park and return");
+    }
+}
+
 // Hold every overlay slot but two with records owned outside game art. Switching the
 // second visible picture must still work in both directions, on lookup and draw alone.
 void resident_pressure() {
@@ -1268,7 +1330,7 @@ int main(int argc, char** argv) {
     for (size_t i = 0; i < kMany; ++i) add_art(many(i), static_cast<uint32_t>(1000 + i));
     add_art("many.alias1", 1001);
     add_art("over.0", 3000);
-    std::thread(&real::render_loop).detach();
+    if (argc != 2 || std::string_view(argv[1]) != "turnover") std::thread(&real::render_loop).detach();
 #endif
     for (const char* s : kui::art::kSoundPaths) add_sound(s);
     end_config();
@@ -1304,6 +1366,7 @@ int main(int argc, char** argv) {
 #ifdef KILN_ART_REAL_REGISTRY
         else if (mode == "residency") residency();
         else if (mode == "resident-pressure") resident_pressure();
+        else if (mode == "turnover") turnover();
 #endif
         else check(false, "unknown test mode");
     } else {
