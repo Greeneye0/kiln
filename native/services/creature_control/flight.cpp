@@ -596,7 +596,7 @@ void flight_pre(uint64_t next_epoch, uint32_t broker_id, const KilnTickInfo* tic
     if (!kiln::gate::functions::world::currentEntityId::is_resolved() ||
         !ActiveTap::is_resolved() || !NeutralTap::is_resolved()) store_disabled(0);
     const bool faulted = stores_faulted.load(std::memory_order_acquire);
-    const bool lab = flight_runtime_allowed();
+    const bool lab = flight_runtime_allowed();  // the ledger is ready (or, in a flight lab, its kiln.labbot session is)
     const bool ray = capability_available("queries.voxel_ray");
     if (faulted || !lab || !ray) {
         {
@@ -609,7 +609,8 @@ void flight_pre(uint64_t next_epoch, uint32_t broker_id, const KilnTickInfo* tic
         now_ns = sim_ns;
         server_storage.store(0, std::memory_order_release);
         if (faulted) status(KILN_CAP_REASON_FAULTED, "flight lost an entity or velocity binding");
-        else if (!lab) status(KILN_CAP_REASON_POLICY, "EntityLifetimeUnverified: flight lab switch requires an active kiln.labbot session");
+        else if (!lab) status(KILN_CAP_REASON_POLICY, "EntityLifetimeUnverified: flight needs kiln.world's entity lifetime ledger to be ready "
+                                                      "(a flight lab also needs an active kiln.labbot session)");
         else status(KILN_CAP_REASON_SERVICE_MISSING, "flight lost the terrain voxel column query");
         return;
     }

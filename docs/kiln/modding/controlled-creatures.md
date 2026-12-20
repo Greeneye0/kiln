@@ -4,7 +4,7 @@ Use the creature-control lease for movement and an attachment handle for a relat
 
 ## Check the running server
 
-Check `world.entity_incarnation` and the capability for the operation in the current world. Kiln tracks when a body appears and retires so that an old command cannot reach a new body with the same numeric ID. Capture a fresh key after a respawn or world change. `OwnedEntityRecords.Restore` also requires a qualified transient spawn. Keep the saved record on `OwnedTransientSpawnUnavailable` (including hosted build 27234833) or `OwnedLifetimeUnverified`. [Attachments](../services/attachments.md) · [Creature control](../services/creature-control.md) · [Owned body restoration](../services/character-data.md#restoring-the-body)
+Check `world.entity_incarnation` and the capability for the operation in the current world. Kiln tracks when a body appears and retires so that an old command cannot reach a new body with the same numeric ID. Capture a fresh key after a respawn or world change. `OwnedEntityRecords.Restore` also requires a qualified transient spawn. Keep the saved record on `OwnedTransientSpawnUnavailable` (a build with no transient-spawn evidence; dedicated servers and, since 0.2.0-dev.33.20, hosted and local worlds have it) or `OwnedLifetimeUnverified`. [Attachments](../services/attachments.md) · [Creature control](../services/creature-control.md) · [Owned body restoration](../services/character-data.md#restoring-the-body)
 
 Player carry has a separate safety check. It stays off by default while rider recovery is being qualified. A server can support driving a creature and attaching a prop while refusing to board a player. Handle that refusal before starting the rider's pose or camera. The examples below report measurements from earlier disposable servers.
 
@@ -29,7 +29,7 @@ if (CreatureControl.Inspect(lease) is { CanDrive: true } authority)
 
 ## Fly an authored creature
 
-**Build availability.** Scripted flight requires a marked flight lab, even without a rider. No current build can verify that all collider shapes have registered ([why](../../re/collider-registration.md)). So `creature_control.flight.landing` is unavailable on hosted build 27234833 and dedicated builds 27054986 and 27235125, and Paperwing refuses the command before spawning. The same requirement applies to [flying seats](../services/ride-seats.md). Check [controlled landing](../services/creature-control.md#controlled-landing) before choosing a flight route.
+**Build availability.** Scripted flight without a rider is on since 0.2.0-dev.33.20 wherever the entity lifetime ledger covers the server world (from 0.2.0-dev.33 to 33.19 it needed a marked flight lab). No current build can verify that all collider shapes have registered ([why](../../re/collider-registration.md)). So `creature_control.flight.landing` is unavailable on hosted build 27234833 and dedicated builds 27054986 and 27235125, and Paperwing refuses the command before spawning. The same requirement applies to [flying seats](../services/ride-seats.md). Check [controlled landing](../services/creature-control.md#controlled-landing) before choosing a flight route.
 
 [Paperwing](../../../mods/samples/Paperwing/PaperwingMod.cs) uses a six-joint rig made by [a Python script](../../../mods/samples/Paperwing/make-paperwing.py). Its [block definition](../../../mods/samples/Paperwing/blocks/paperwing.json) connects five animation roles to the native flying controller. The wings have independent joints, and the takeoff clip supplies root motion.
 

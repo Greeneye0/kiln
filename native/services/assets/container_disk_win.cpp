@@ -150,8 +150,9 @@ void disk_report_decision(const IoRingDecision& d, const IoRingSetting& setting,
             return;
         default:
             report(KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_POLICY,
-                   std::string("kiln.json \"assets\": {\"ioRing\": \"") + ioring_mode_name(setting.mode) +
-                       "\"}: the disk container is used with \"disk\" (not the default until the ring's reads are observed on Windows 11)");
+                   std::string("kiln.json \"assets\": {\"ioRing\": \"") + ioring_mode_name(setting.mode) + "\"}: " +
+                       (kIoRingDiskByDefault ? "the disk container is used with \"auto\" (the default) and \"disk\""
+                                             : "the disk container is used with \"disk\" (not the default)"));
             return;
     }
 }

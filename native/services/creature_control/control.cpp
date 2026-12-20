@@ -52,8 +52,10 @@ constexpr char kRow[] = "creature_control";
 // the broker binds, checks at every Pre and right before every write and op (Broker::set_lifetime).
 const KilnWorldLifetimeInternalApi* g_lifetime = nullptr;  // set at on_ready while the ledger covers the world
 std::string g_lifetime_why = "kiln.world's entity lifetime ledger was not asked";
-// Flight's lifetime hold lifts behind the same ledger once flight's own fixtures pass under it (not yet).
-constexpr bool kFlightUnderLedger = false;
+// Flight's lifetime hold: true runs scripted flight wherever the same ledger covers the server world (and only while it is
+// ready, flight_runtime_allowed); false keeps flight to a marked lab. true since 0.2.0-dev.33.20 (owner, 2026-12-19: game
+// tested by the community; held in every build from 0.2.0-dev.33 to 33.19). Ridden flight keeps its own lab switch.
+constexpr bool kFlightUnderLedger = true;
 constexpr char kFlightLedgerHold[] =
     "EntityLifetimeUnverified: flight has not been requalified under kiln.world's entity lifetime ledger";
 
@@ -502,9 +504,9 @@ void KILN_CALL on_ready(void*) {
     };
     const bool flight_allowed = kFlightUnderLedger || flight_lab_present();
     if (!g_lifetime || !flight_allowed) {
-        // Flight rests on the same body identity, but its fixtures have not run under the lifetime ledger (dev.33 M2
-        // qualifies ground drive, not flight): it stays held in production, and opens only on a disposable lab server
-        // with its lab-only marker and kiln.labbot loaded (and kiln.labbot status.available checked on every Pre).
+        // Flight rests on the same body identity: it needs the lifetime ledger (as ground drive does). While
+        // kFlightUnderLedger is false it is held in production and opens only on a disposable lab server with its
+        // lab-only marker and kiln.labbot loaded (and kiln.labbot status.available checked on every Pre).
         const std::string hold = g_lifetime ? std::string(kFlightLedgerHold) : "EntityLifetimeUnverified: " + g_lifetime_why;
         flight_all_off(KILN_CAP_REASON_POLICY, hold);
     } else if (!g_caps || !g_caps->find || !g_caps->report) {
@@ -631,7 +633,11 @@ void flight_report(uint32_t reason, const std::string& why) {
 }
 
 bool world_stopping(uint64_t epoch) { return epoch == g_stopped.load(std::memory_order_acquire); }
-bool flight_runtime_allowed() { return kFlightUnderLedger || g_flight_lab_active.load(std::memory_order_acquire); }
+// Production flight (kFlightUnderLedger) runs only while the ledger is ready, checked every Pre as ground drive does; the
+// lab path checks the same in refresh_lab_gates.
+bool flight_runtime_allowed() {
+    return (kFlightUnderLedger && ground_lifetime_ready()) || g_flight_lab_active.load(std::memory_order_acquire);
+}
 bool ridden_flight_allowed() { return g_ridden_flight_lab_active.load(std::memory_order_acquire); }
 
 uint64_t server_epoch() { return current_epoch(); }

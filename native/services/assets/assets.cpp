@@ -1475,8 +1475,8 @@ void ioring_decide_now() {
                  d.needers.empty() ? "" : names.c_str());
             break;
         case IoRingWhy::DiskFailed:
-            LOGW(KA_IORING_DECISION "\"ioRing\": \"disk\" (%s): Kiln's content file could not be used (%s), so this start decides as "
-                 "\"auto\": %s", src, disk_why.c_str(),
+            LOGW(KA_IORING_DECISION "\"ioRing\": \"%s\" (%s): Kiln's content file could not be used (%s), so this start decides "
+                 "without it: %s", ioring_mode_name(setting.mode), src, disk_why.c_str(),
                  d.hide ? "the game's async IO is kept off the Windows 11 I/O ring and reads Kiln's container through the queue "
                           "Kiln serves" : "nothing for Kiln to serve, the game keeps its own file loading");
             break;

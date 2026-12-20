@@ -3,16 +3,18 @@
 Two Windows client features from 0.2.0-dev.33.3 that add no new I/O call for mods:
 
 - **`assets.disk_container`**: kiln.assets can serve mod blobs from a real file the game's Windows 11 I/O ring reads
-  itself, so the game keeps its native I/O ring while mods add content. Opt-in for now.
+  itself, so the game keeps its native I/O ring while mods add content. Opt-in from 0.2.0-dev.33.3, on by default
+  (`"auto"`) since 0.2.0-dev.33.20.
 - **`ui.pad_rumble.usb`** and **`ui.pad_touch`**: a DualSense or DualSense Edge plugged in by USB (which the game reads
   through DirectInput) rumbles with `PadRumble`, and its touchpad reaches client mods through `PadInput.Touchpad` and
   `PadInput.OnTouchpad`.
 
 Mod-facing guide with examples: [../modding/windows-content-and-controller.md](../modding/windows-content-and-controller.md).
 
-> **Not observed in a real game yet.** Both are covered by host tests (fake files and fake HID reports), C# tests and a
-> read-only study of game client 27234833's code. A real Windows 11 client has not shown the ring reading the file, and a
-> real controller has not shown the report bytes. What each still needs is under "Evidence" below.
+> **Tests and game evidence.** Both are covered by host tests (fake files and fake HID reports), C# tests and a
+> read-only study of game client 27234833's code. The disk container was game tested by players on Windows 11 before the
+> owner made it the default in 0.2.0-dev.33.20 (2026-12-19). A real controller has not shown the DualSense report bytes yet.
+> What the static evidence covers is under "Evidence" below.
 
 | Layer | Where |
 |---|---|
@@ -41,16 +43,17 @@ A hosted world is a game client: it gets the disk container like any other clien
 
 | Value | The game's I/O ring | Mod blobs |
 |---|---|---|
-| `"auto"` (default) | kept unless Kiln serves files this start | from memory (the ring is hidden while Kiln serves files) |
+| `"auto"` (default) | kept | from Kiln's file, which the ring reads, since 0.2.0-dev.33.20 (before: from memory, the ring hidden while Kiln serves files) |
 | `"disk"` (since 0.2.0-dev.33.3) | kept | from Kiln's file, which the ring reads |
 | `"off"`, `"0"`, `"false"` | always hidden (Kiln before 0.2.0-dev.32.37) | from memory |
 | `"on"`, `"1"`, `"true"` | never hidden | files Kiln serves for mods may not load |
 
-The default stays `"auto"`. `"disk"` becomes the default only after a real Windows 11 client shows the ring reading the
-file with and without mod content (`kIoRingDiskByDefault` in `ioring_gate.h`). Existing settings keep their meaning:
-nothing is migrated or rewritten. A player who set `"off"` can try `"disk"`, which keeps the game's own ring. Neither
-setting is a fix for blocks or terrain that draw with wrong, stretched or repeated textures: a report kept the ring and
-still drew them wrong, and their cause is open.
+Since 0.2.0-dev.33.20 `"auto"`, the default, uses the disk container wherever `"disk"` would (`kIoRingDiskByDefault` in
+`ioring_gate.h`; owner, 2026-12-19). Where the file cannot be admitted, `"auto"` and `"disk"` both decide without it: the
+ring is hidden while Kiln serves files, and kiln.log's "I/O ring decision" line says why the file was not used. Existing
+settings keep their meaning: nothing is migrated or rewritten. `"off"` is the way back to Kiln's container in memory (the
+game's own ring always hidden). Neither setting is a fix for blocks or terrain that draw with wrong, stretched or
+repeated textures: a report kept the ring and still drew them wrong, and their cause is open.
 
 ### Publication, refusal and ownership
 
@@ -87,8 +90,8 @@ Read statically in client 27234833:
   expected to work without a generation switch. Reading newly appended ranges still needs a real-client check.
 - The ring then sets bypass I/O (`0xf64df8`) and creates the ring (`0xf64f5c`).
 
-**Still to be seen on a real Windows 11 client:** the ring submitting reads of the file, and streamed textures that are
-correct with and without served blobs. Proton cannot show this.
+**Game tested on Windows 11:** players ran the disk container on real Windows 11 clients before 0.2.0-dev.33.20 made it
+the default. Proton cannot show the ring: there Kiln keeps serving its container from memory.
 
 ## The wired DualSense (`ui.pad_rumble.usb`, `ui.pad_touch`)
 

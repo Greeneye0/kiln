@@ -510,9 +510,12 @@ and other `*IoRing*` names from the game. The game then uses its `ReadFile` and 
   odd file reads as nothing: every mod is new and the start serves files as before. The file is replaced whole (a
   temporary file of the process's own, then a move); two game processes on one folder: the last one's state wins.
   Deleting it is safe.
-- **`auto`** hides the ring when anyone serves, a loaded remembered mod did, or a mod is new or updated; otherwise the
-  game keeps its ring and Kiln's container stays out of the queue (`async IO queue: N game container(s), Kiln's left
-  out`). Where the game has a ring, `off` always hides it and `on` keeps it (a warning names the mods with files). In kiln.json use `"assets": {"ioRing": ...}`.
+- **`auto`** (since 0.2.0-dev.33.20) first uses the [disk container](windows-content-and-controller.md#the-disk-container-assetsdisk_container)
+  on a Windows 11 client: the game keeps its ring and reads Kiln's container from a real file. Where that file cannot be
+  admitted (the `I/O ring decision` line says why), and before 0.2.0-dev.33.20, `auto` hides the ring when anyone serves,
+  a loaded remembered mod did, or a mod is new or updated; otherwise the game keeps its ring and Kiln's container stays
+  out of the queue (`async IO queue: N game container(s), Kiln's left out`). Where the game has a ring, `off` always hides it (Kiln's container from memory, the way back from the disk container)
+  and `on` keeps it (a warning names the mods with files). In kiln.json use `"assets": {"ioRing": ...}`.
   `KILN_IORING` wins ([client.md](../client.md#kilnjson-per-side)).
 - **Late files.** A registration after the game kept its ring (a mod that registers files only some starts, or under
   `"on"`) returns `KILN_OK` as before (no managed exception), is remembered, and logs one WARN per mod

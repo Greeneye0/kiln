@@ -141,7 +141,7 @@
         "native/services/assets/hooks.cpp:472-556"
       ],
       "confidence": "checked",
-      "note": "opt-in (\"ioRing\": \"disk\"); \"auto\" keeps the protective I/O ring gate until the ring's reads of the file are observed on Windows 11 (kIoRingDiskByDefault). Disk admission requires one queue and one matching reader on its creation thread. Withdrawal is final for this process. Client 27234833's ring open (0xf64d5b) is CreateFileW(GENERIC_READ, FILE_SHARE_READ, OPEN_EXISTING, NO_BUFFERING|OVERLAPPED) and GetFileSizeEx only as a check, so the file may grow after the open; read statically, not yet observed in a real client. A server, Windows 10, Wine and --disable-ioring keep the container Kiln serves from memory."
+      "note": "the default since 0.2.0-dev.33.20 (\"ioRing\": \"auto\" or \"disk\"; kIoRingDiskByDefault; owner, 2026-12-19: game tested by players on Windows 11); \"off\" keeps the protective I/O ring gate with the container Kiln serves from memory. Disk admission requires one queue and one matching reader on its creation thread. Withdrawal is final for this process. Client 27234833's ring open (0xf64d5b) is CreateFileW(GENERIC_READ, FILE_SHARE_READ, OPEN_EXISTING, NO_BUFFERING|OVERLAPPED) and GetFileSizeEx only as a check, so the file may grow after the open; read statically. A server, Windows 10, Wine and --disable-ioring keep the container Kiln serves from memory."
     },
     "assets.loaded": {
       "kind": "service-row",
