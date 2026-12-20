@@ -1332,7 +1332,8 @@ void limits() {
     w.net.settle(200);
     CHECK_EQ(p.received().size(), size_t{512});
     // release_owner: one CLEARED for its scope, its records leave every receiver
-    w.srv.server->release_owner(6);
+    CHECK_EQ(w.srv.server->release_owner(6, false), KILN_OK);
+    CHECK(!w.srv.store.publisher(6, nullptr, nullptr));
     w.net.step();
     CHECK_EQ(w.srv.count(0, KILN_MARKER_CLEARED), size_t{1});
     CHECK(!w.srv.changes[0].empty() && w.srv.changes[0].back().cause == KILN_MARKER_OWNER_RETIRED && w.srv.changes[0].back().affected == 128);

@@ -68,6 +68,7 @@ struct Fake {
     std::map<std::string, uint32_t> first;
     std::map<KilnOwner, std::string> mods;  // owner_info: the bound mod id ("" none)
     KilnOwner revoked = 0;
+    void (*on_thread_check)() = nullptr;
     uint32_t generation = 3;
     uint64_t joined = 27;
 } F;
@@ -163,7 +164,10 @@ KilnResult KILN_CALL k_register(KilnOwner, KilnStr name, const void* table) {
     return KILN_OK;
 }
 uint32_t KILN_CALL k_side() { return KILN_SIDE_CLIENT; }
-bool KILN_CALL k_on_world_thread(uint32_t) { return true; }
+bool KILN_CALL k_on_world_thread(uint32_t) {
+    if (F.on_thread_check) F.on_thread_check();
+    return true;
+}
 KilnResult KILN_CALL k_world_tick(KilnOwner, uint32_t kind, int32_t phase, KilnTickFn fn, void*, KilnHandle* out) {
     if (phase != KILN_TICK_PRE) (kind == KILN_WORLD_CLIENT ? F.client_post : F.server_post) = fn;
     if (out) *out = 1;
@@ -569,6 +573,88 @@ void send_action() {
     kmk_test::end("gate.playerMarkers_send");
 }
 
+void ordinary_release_and_rebind() {
+    kmk_test::begin();
+    constexpr KilnOwner owner = 37;
+    F.mods[owner] = "old";
+    const std::string mark = R"({"key":"target","position":[1,2,3],"text":"Target","surfaces":2})";
+    const auto accepted = sent_to(100);
+    CHECK_EQ(send(owner, 100, mark).outcome, KILN_GATE_APPLIED);
+    settle();
+    // Use the actual release table entry at the server thread check. The request
+    // already has an owner and binding, but hasn't taken the server lock yet.
+    auto rebind = [] {
+        F.on_thread_check = nullptr;
+        CHECK_EQ(F.markers->release_owner(owner), KILN_OK);
+        CHECK(!g_store.publisher(owner, nullptr, nullptr));
+        CHECK_EQ(F.markers->bind_owner(owner, KilnStr{"new", 3}), KILN_OK);
+    };
+    F.on_thread_check = rebind;
+    g_recs.clear();
+    auto g = send(owner, 100, mark);
+    CHECK(!F.on_thread_check && g.outcome == KILN_GATE_REFUSED && has(g.reason, "publisher"));
+    CHECK(g_recs.size() == 1 && g_recs[0].owner == owner && g_recs[0].ticket == g_ticket &&
+          g_recs[0].receipt == R"({"committed":false,"affected":0,"queued":0,"refused":0,"delivery":"notReady"})");
+    // Rebinding even the same namespace creates a different publisher.
+    auto spec = base_spec("legacy", "Legacy");
+    KilnMarkerResult r{};
+    r.size = sizeof r;
+    F.on_thread_check = rebind;
+    CHECK_EQ(F.markers->send(owner, 100, &spec, &r), KILN_OK);
+    CHECK(!F.on_thread_check && !r.committed && !r.queued && r.status == KILN_MARKER_NOT_READY);
+    CHECK(g_recs.size() == 2 && g_recs[1].outcome == KILN_GATE_REFUSED && (g_recs[1].flags & KILN_GATE_ACTION_NOTED));
+    CHECK_EQ(sent_to(100), accepted + 1);
+
+    // Local Set has its own validation before taking the store lock. Release
+    // and rebind from the fixture's icon check during that interval.
+    auto catalog = std::make_shared<kmk::Catalog>();
+    kmk::IconRow icon;
+    icon.id = 42;
+    icon.key = kmk::canonical_key(icon.id);
+    icon.surfaces = KILN_MARKER_MAP;
+    catalog->rows.push_back(icon);
+    CHECK(g_catalog.publish(catalog, true, ""));
+    g_switches.map = true;
+    g_store.set_icon_check([](uint32_t id, void*) {
+        CHECK_EQ(F.markers->release_owner(owner), KILN_OK);
+        CHECK_EQ(F.markers->bind_owner(owner, KilnStr{"fresh", 5}), KILN_OK);
+        return kmk::CatalogHolder::check(id, &g_catalog);
+    }, nullptr);
+    const std::string local = R"({"key":"local","position":[1,2,3],"text":"Local","surfaces":1,"icon":"type:0000002a"})";
+    g = set(owner, local);
+    g_store.set_icon_check(&kmk::CatalogHolder::check, &g_catalog);
+    CHECK(g.outcome == KILN_GATE_REFUSED && has(g.reason, "publisher") && g_recs.size() == 3 && g_recs.back().receipt.empty());
+    auto rows = [] {
+        settle();
+        std::vector<kmk::ClientRow> all;
+        g_store.snapshot_client(&all);
+        unsigned found = 0;
+        for (const auto& x : all) {
+            CHECK(x.ns != "old" && x.ns != "new");
+            if (x.ns == "fresh") {
+                if (x.source == KILN_MARKER_LOCAL && x.key == "local") found |= 1;
+                else if (x.source == KILN_MARKER_RECEIVED && x.key == "target") found |= 2;
+                else if (x.source == KILN_MARKER_RECEIVED && x.key == "legacy") found |= 4;
+                else CHECK(false);
+            }
+        }
+        return found;
+    };
+    CHECK_EQ(rows(), 0u);
+    CHECK_EQ(set(owner, local).outcome, KILN_GATE_APPLIED);
+    CHECK_EQ(send(owner, 100, mark).outcome, KILN_GATE_APPLIED);
+    CHECK_EQ(F.markers->send(owner, 100, &spec, &r), KILN_OK);
+    CHECK(r.committed && r.queued == 1 && r.status == KILN_MARKER_ACCEPTED);
+    CHECK_EQ(rows(), 7u);
+    CHECK_EQ(sent_to(100), accepted + 3);
+    CHECK_EQ(F.markers->release_owner(owner), KILN_OK);
+    CHECK_EQ(rows(), 0u);
+    g_retiring(owner, nullptr);
+    CHECK_EQ(F.markers->bind_owner(owner, KilnStr{"fresh", 5}), KILN_ERR_REVOKED);
+    g_switches.map = false;
+    kmk_test::end("gate.ordinary_release_and_rebind");
+}
+
 void send_during_retirement() {
     kmk_test::begin();
     constexpr KilnOwner owner = 36;
@@ -585,11 +671,10 @@ void send_during_retirement() {
     CHECK(received());
     const auto accepted = sent_to(100);
 
-    // Pause owner_retiring after it cleared the server layers. An in-flight call
-    // can still see the binding, but must not recreate a layer during this gap.
+    // Pause owner_retiring after closing admission but before taking the
+    // server lock. The binding and layers still exist until that cleanup.
     kiln::retire::mark(owner);
     g_subs.close_owner(owner);
-    kmk::link_release_owner(owner);
     CHECK(g_store.publisher(owner, nullptr, nullptr));
     g_recs.clear();
     auto g = send(owner, 100, R"({"key":"late","position":[1,2,3],"text":"Late","surfaces":2})");
@@ -601,7 +686,8 @@ void send_during_retirement() {
     CHECK_EQ(F.markers->send(owner, 100, &s, &r), KILN_ERR_REVOKED);
     CHECK(!r.committed && !r.queued && g_recs.size() == 2 && g_recs[1].owner == owner &&
           g_recs[1].outcome == KILN_GATE_REFUSED && (g_recs[1].flags & KILN_GATE_ACTION_NOTED));
-    g_store.retire(owner);
+    kmk::link_release_owner(owner, true);
+    CHECK(!g_store.publisher(owner, nullptr, nullptr));
     kmk::anchors_release_owner(owner);
     CHECK(!received());
     CHECK_EQ(sent_to(100), accepted);
@@ -689,6 +775,7 @@ int main() {
     set_action();
     send_action();
     send_during_retirement();
+    ordinary_release_and_rebind();
     recipient_identity();
     return kmk_test::finish("gate_test");
 }

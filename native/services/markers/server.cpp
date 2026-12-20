@@ -338,11 +338,14 @@ uint32_t Server::sent_count(KilnEntity recipient) {
     return l ? l->sent_count : 0;
 }
 
-KilnResult Server::send(KilnOwner owner, KilnEntity recipient, const KilnMarkerSpec* spec, KilnMarkerResult* r) {
+KilnResult Server::send(KilnOwner owner, KilnEntity recipient, const KilnMarkerSpec* spec, KilnMarkerResult* r, uint64_t publisher_generation) {
     if (!result_ok(r)) return KILN_ERR_INVALID_ARGUMENT;
     reset(r);
     if (!spec || spec->size < offsetof(KilnMarkerSpec, text_style)) return bad_arg(r, "spec.size is smaller than KilnMarkerSpec v1");
     if (!available_.load()) return off(r, "markers.send");
+    // A Gate call already has its binding. Capture a direct call's before
+    // checking the thread, resolving a lease or looking up an icon.
+    if (!publisher_generation) store_.publisher(owner, nullptr, &publisher_generation);
     if (env_.on_server_thread && !env_.on_server_thread()) {
         std::snprintf(r->reason, sizeof r->reason, "send runs on the server's tick thread");
         return KILN_ERR_WRONG_THREAD;
@@ -381,19 +384,20 @@ KilnResult Server::send(KilnOwner owner, KilnEntity recipient, const KilnMarkerS
                 return bad_arg(r, "icon_type 0x%08x is listed without the MAP surface (fast-travel types are refused on the map)", rec.icon);
         }
     }
-    std::string ns;
-    uint64_t generation = 0;
-    if (!store_.publisher(owner, &ns, &generation)) return bad_arg(r, "owner %llu is not bound (bind_owner)", static_cast<unsigned long long>(owner));
+    if (!publisher_generation) return bad_arg(r, "owner %llu is not bound (bind_owner)", static_cast<unsigned long long>(owner));
     const Spec1 s = spec_of(rec, serial);
     const std::string k(key);
 
     std::lock_guard g(mu_);
-    // owner_retiring marks the owner before release_owner takes this lock.
-    // The store binding can still exist after the server layers have gone.
+    // Revocation closes admission even while the observer waits for this lock.
     if (kiln::retire::gone(owner)) {
         std::snprintf(r->reason, sizeof r->reason, "the marker publisher is unloading");
         return KILN_ERR_REVOKED;
     }
+    std::string ns;
+    uint64_t generation = 0;
+    if (!store_.publisher(owner, &ns, &generation) || generation != publisher_generation)
+        return refuse(r, KILN_MARKER_NOT_READY, "NotReady: the marker publisher was released during send");
     if (!live_) return refuse(r, KILN_MARKER_NOT_READY, "NotReady: there is no server world");
     Link* to = nullptr;
     if (recipient) {
@@ -849,8 +853,15 @@ KilnResult Server::clear_sent(KilnOwner owner, KilnEntity recipient, KilnMarkerR
     return KILN_OK;
 }
 
-void Server::release_owner(KilnOwner owner) {
+KilnResult Server::release_owner(KilnOwner owner, bool retiring) {
     std::lock_guard g(mu_);
+    // Queue the clear notes while the publisher is bound. Keep the send lock
+    // through unbinding so a late commit cannot recreate an orphan layer.
+    release_layers(owner);
+    return retiring ? store_.retire(owner) : store_.release(owner);
+}
+
+void Server::release_layers(KilnOwner owner) {
     auto pit = pubs_.find(owner);
     if (pit == pubs_.end()) return;
     Pub& p = pit->second;

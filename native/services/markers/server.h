@@ -71,12 +71,12 @@ public:
     void world_started();
     void world_stopping();
 
-    KilnResult send(KilnOwner owner, KilnEntity recipient, const KilnMarkerSpec* spec, KilnMarkerResult* r);
+    KilnResult send(KilnOwner owner, KilnEntity recipient, const KilnMarkerSpec* spec, KilnMarkerResult* r, uint64_t publisher_generation = 0);
     uint32_t sent_count(KilnEntity recipient);
     KilnResult unsend(KilnOwner owner, KilnEntity recipient, KilnStr key, KilnMarkerResult* r);
     KilnResult clear_sent(KilnOwner owner, KilnEntity recipient, KilnMarkerResult* r);
     KilnResult suppress_sent(KilnOwner owner, KilnEntity recipient, KilnStr key, KilnMarkerResult* r);
-    void release_owner(KilnOwner owner);
+    KilnResult release_owner(KilnOwner owner, bool retiring);
 
     // Role
     KilnResult peer_up(const KilnMarkerPeer& peer) override;
@@ -186,6 +186,7 @@ private:
     enum class Class { None, Ready, NoKiln, NotReady, Full };
 
     // under mu_
+    void release_layers(KilnOwner owner);
     Link* find(uint32_t peer, uint64_t generation);
     Link* find_peer(uint32_t peer);
     Link* find_identity(uint64_t identity);

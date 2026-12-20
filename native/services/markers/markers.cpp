@@ -285,8 +285,7 @@ KilnResult KILN_CALL t_bind_owner(KilnOwner owner, KilnStr ns) { return g_store.
 KilnResult KILN_CALL t_release_owner(KilnOwner owner) {
     if (!owner) return KILN_ERR_INVALID_ARGUMENT;
     g_subs.remove_owner(owner);  // its callbacks first: what follows is for the others
-    kmk::link_release_owner(owner);
-    const KilnResult rc = g_store.release(owner);
+    const KilnResult rc = kmk::link_release_owner(owner, false);
     kmk::anchors_release_owner(owner);  // after the store dropped the records' references
     return rc;
 }
@@ -299,8 +298,7 @@ KilnResult KILN_CALL t_release_owner(KilnOwner owner) {
 void KILN_CALL owner_retiring(KilnOwner owner, void*) {
     kiln::retire::mark(owner);
     g_subs.close_owner(owner);  // its callbacks first: what follows is for the others
-    kmk::link_release_owner(owner);
-    g_store.retire(owner);
+    kmk::link_release_owner(owner, true);
     kmk::anchors_release_owner(owner);  // after the store dropped the records' references
 }
 KilnResult KILN_CALL t_catalog_count(uint32_t* count, uint64_t* generation) {
@@ -478,8 +476,8 @@ std::string refusal_of(KilnResult rc, const KilnMarkerResult& r, const char* cap
         default: return "gate:refused: " + text_of(r, rc);
     }
 }
-bool bind_caller(KilnOwner owner, std::string* why) {
-    if (g_store.publisher(owner, nullptr, nullptr)) return true;
+bool bind_caller(KilnOwner owner, uint64_t* generation, std::string* why) {
+    if (g_store.publisher(owner, nullptr, generation)) return true;
     KilnGateOwnerInfo info{};
     info.size = sizeof info;
     const KilnResult got = g_gate && g_gate->owner_info ? g_gate->owner_info(owner, &info) : KILN_ERR_UNAVAILABLE;
@@ -487,7 +485,7 @@ bool bind_caller(KilnOwner owner, std::string* why) {
     const std::string mod(info.mod, strnlen(info.mod, sizeof info.mod));
     if (got != KILN_OK || mod.empty())
         return *why = "gate:refused: kiln.markers names a caller's markers by its mod id, and the caller is no mod's owner", false;
-    switch (g_store.bind(owner, KilnStr{mod.data(), mod.size()})) {
+    switch (g_store.bind(owner, KilnStr{mod.data(), mod.size()}, generation)) {
         case KILN_OK: return true;
         case KILN_ERR_REVOKED:
             return *why = "gate:revoked: kiln.markers no longer takes markers from '" + mod + "' (its owner was revoked: the mod is unloading)", false;
@@ -524,21 +522,25 @@ const char* delivery_of(uint32_t status) {
 void gate_set(void*, kiln::gate::actions::Call& c) {
     kmk::gate::SpecRequest q;
     std::string why;
-    if (!kmk::gate::spec_from_args("set", c.args, &q, &why) || !bind_caller(c.w.owner, &why) || !resolve_icon(&q, &why)) return c.refuse(why);
+    uint64_t generation = 0;
+    if (!kmk::gate::spec_from_args("set", c.args, &q, &why) || !bind_caller(c.w.owner, &generation, &why) || !resolve_icon(&q, &why))
+        return c.refuse(why);
     KilnMarkerResult r{};
     r.size = sizeof r;
-    const KilnResult rc = g_store.set_local(c.w.owner, q.base(), &r);
+    const KilnResult rc = g_store.set_local(c.w.owner, q.base(), &r, generation);
     if (rc != KILN_OK || r.status != KILN_MARKER_ACCEPTED) return c.refuse(refusal_of(rc, r, "markers.local"));
     c.applied(cg::receipt("affected", static_cast<int64_t>(r.affected)));
 }
 void gate_send(void*, kiln::gate::actions::Call& c) {
     kmk::gate::SpecRequest q;
     std::string why;
-    if (!kmk::gate::spec_from_args("send", c.args, &q, &why) || !bind_caller(c.w.owner, &why) || !resolve_icon(&q, &why)) return c.refuse(why);
+    uint64_t generation = 0;
+    if (!kmk::gate::spec_from_args("send", c.args, &q, &why) || !bind_caller(c.w.owner, &generation, &why) || !resolve_icon(&q, &why))
+        return c.refuse(why);
     const auto to = static_cast<KilnEntity>(c.key.a);
     KilnMarkerResult r{};
     r.size = sizeof r;
-    const KilnResult rc = kmk::link_send(c.w.owner, to, q.base(), &r);
+    const KilnResult rc = kmk::link_send(c.w.owner, to, q.base(), &r, generation);
     if (rc != KILN_OK) return c.refuse(refusal_of(rc, r, "markers.send"));
     // applied as Markers.Send's Ok and the old call's record: the link took it for the recipient. The server may have
     // stored it without delivering it (Server::finish): that refusal says so, and its receipt keeps committed.

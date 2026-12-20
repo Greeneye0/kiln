@@ -177,9 +177,9 @@ void link_client_post() {
     g_receiver->post();
 }
 
-KilnResult link_send(KilnOwner owner, KilnEntity recipient, const KilnMarkerSpec* spec, KilnMarkerResult* r) {
+KilnResult link_send(KilnOwner owner, KilnEntity recipient, const KilnMarkerSpec* spec, KilnMarkerResult* r, uint64_t publisher_generation) {
     ensure();
-    return g_server->send(owner, recipient, spec, r);
+    return g_server->send(owner, recipient, spec, r, publisher_generation);
 }
 uint32_t link_sent_count(KilnEntity recipient) {
     ensure();
@@ -205,9 +205,9 @@ bool link_player_delete(const std::string& ns, uint64_t remote_generation, const
     ensure();
     return g_receiver->player_delete(ns, remote_generation, key, wire_id, player);
 }
-void link_release_owner(KilnOwner owner) {
+KilnResult link_release_owner(KilnOwner owner, bool retiring) {
     ensure();
-    g_server->release_owner(owner);
+    return g_server->release_owner(owner, retiring);
 }
 
 const KilnMarkersBridgeApi kBridgeTable = {{sizeof(KilnMarkersBridgeApi), KILN_MARKERS_BRIDGE_VERSION},

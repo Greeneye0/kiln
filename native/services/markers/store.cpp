@@ -128,12 +128,16 @@ Store::Binding* Store::bound(KilnOwner owner) {
     return it == bindings_.end() ? nullptr : &it->second;
 }
 
-KilnResult Store::bind(KilnOwner owner, KilnStr ns) {
+KilnResult Store::bind(KilnOwner owner, KilnStr ns, uint64_t* generation) {
     if (!owner || !valid_identifier(ns.ptr, ns.len)) return KILN_ERR_INVALID_ARGUMENT;
     const std::string_view name(ns.ptr, ns.len);
     std::lock_guard g(mu_);
     if (retired_.count(owner)) return KILN_ERR_REVOKED;  // bugs-1206: under the lock retire takes
-    if (Binding* b = bound(owner)) return ledger_[b->ledger].ns == name ? KILN_OK : KILN_ERR_INVALID_ARGUMENT;
+    if (Binding* b = bound(owner)) {
+        if (ledger_[b->ledger].ns != name) return KILN_ERR_INVALID_ARGUMENT;
+        if (generation) *generation = b->generation;
+        return KILN_OK;
+    }
     uint32_t index = 0;
     for (; index < ledger_.size(); ++index)
         if (ledger_[index].ns == name) break;
@@ -149,6 +153,7 @@ KilnResult Store::bind(KilnOwner owner, KilnStr ns) {
     b.ledger = index;
     b.generation = ++next_generation_;
     by_generation_[b.generation] = owner;
+    if (generation) *generation = b.generation;
     return KILN_OK;
 }
 
@@ -230,11 +235,13 @@ std::vector<Note> Store::take(uint32_t role) {
 
 // ---- the local store ----------------------------------------------------------------------------------------------------
 
-KilnResult Store::set_local(KilnOwner owner, const KilnMarkerSpec* spec, KilnMarkerResult* r) {
+KilnResult Store::set_local(KilnOwner owner, const KilnMarkerSpec* spec, KilnMarkerResult* r, uint64_t publisher_generation) {
     if (!result_ok(r)) return KILN_ERR_INVALID_ARGUMENT;
     reset(r);
     if (!spec || spec->size < offsetof(KilnMarkerSpec, text_style)) return bad(r, "spec.size is smaller than KilnMarkerSpec v1");
     if (!sw_.local.load()) return off(r, "markers.local");
+    // Gate supplies the generation it bound. A direct call starts here.
+    if (!publisher_generation) publisher(owner, nullptr, &publisher_generation);
     Record rec;
     std::string_view key;
     if (const char* why = validate(*spec, &rec, &key)) return bad(r, "%s", why);
@@ -256,7 +263,9 @@ KilnResult Store::set_local(KilnOwner owner, const KilnMarkerSpec* spec, KilnMar
 
     std::lock_guard g(mu_);
     Binding* b = bound(owner);
-    if (!b) return bad(r, "owner %llu is not bound (bind_owner)", static_cast<unsigned long long>(owner));
+    if (!publisher_generation) return bad(r, "owner %llu is not bound (bind_owner)", static_cast<unsigned long long>(owner));
+    if (!b || b->generation != publisher_generation)
+        return refuse(r, KILN_MARKER_NOT_READY, "NotReady: the marker publisher was released during set");
     if (!epochs_[KILN_WORLD_CLIENT].load()) return refuse(r, KILN_MARKER_NOT_READY, "NotReady: there is no client world");
     // The follow lease, resolved to its incarnation with one reference taken (anchors, under their own leaf lock): the
     // record keeps it on commit, every other way out gives it back. Two leases of one incarnation are the same value.
