@@ -8266,6 +8266,12 @@
       "patch": true,
       "features": [
         {
+          "title": "Chests placed from a mod are no longer lost without a warning",
+          "text": "If a world starts once without a mod, the chests placed from that mod are deleted at the next save. Kiln will copy the world before that save and tell you plainly what is missing.",
+          "area": "core",
+          "kind": "fix"
+        },
+        {
           "title": "Fixes from players' reports",
           "text": "Bugs players report are fixed and shipped as soon as each fix is reviewed.",
           "area": "core",
