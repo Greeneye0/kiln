@@ -30,6 +30,8 @@ int main() {
     std::map<uint32_t, std::array<uint8_t, kInventorySize>> pages;
     uint32_t shortened = 0;
     gf_test_shim::reset();
+    uint32_t missing = 99;
+    CHECK(t_read(1, nullptr, nullptr, 0, &missing) == KILN_ERR_UNAVAILABLE && missing == 0);
     auto component = kiln::gate::functions::world::getComponent::set_fake(
         [&](void* out, void*, uint32_t hash, uint32_t e) -> void* {
             auto& ps = *static_cast<PtrSize*>(out);
@@ -50,13 +52,15 @@ int main() {
     uint32_t n = 99;
     const auto read = [&] { n = 99; return t_read(1, &info, slots, std::size(slots), &n); };
     CHECK(read() == KILN_ERR_NOT_FOUND && n == 0);
+    uint64_t marks[24]{1};
+    CHECK(t_read_marked(1, &info, slots, marks, 1, &n) == KILN_ERR_NOT_FOUND && !n && !marks[0]);
     link(1, 0, 100); pages[100] = {};
     CHECK(read() == KILN_OK && n == 8 && info.used_slots == 0);
     link(1, 1, 2, 5);
     CHECK(read() == KILN_ERR_UNAVAILABLE && n == 0);
     link(2, 0, 101);
     CHECK(read() == KILN_ERR_UNAVAILABLE && n == 0);
-    uint64_t marks[16]{1};
+    marks[0] = 1;
     CHECK(t_read_marked(1, &info, slots, marks, 16, &n) == KILN_ERR_UNAVAILABLE && n == 0 && !marks[0]);
     CHECK(read_all(1).empty());
     // Internal best-effort callers still get the readable prefix and an empty placeholder.
@@ -69,7 +73,30 @@ int main() {
     CHECK(t_read_marked(1, &info, slots, marks, 8, &n) == KILN_ERR_BUFFER_TOO_SMALL &&
           n == 8 && info.slot_total == 16 && marks[7] == 7);
     CHECK(read_all(1).size() == 16);
-    for (auto e : {1u, 2u, 101u}) {
+    // Two real pages with the same item, both under link 1. The repeated Virtual link is not another copy.
+    link(2, 1, 102);
+    CHECK(t_read(1, &info, nullptr, 0, &n) == KILN_ERR_UNAVAILABLE && n == 0);
+    CHECK(t_read_marked(1, &info, slots, marks, 8, &n) == KILN_ERR_UNAVAILABLE && n == 0 && !marks[7]);
+    pages[102][0] = 17; pages[102][4] = 5;
+    CHECK(t_read(1, &info, nullptr, 0, &n) == KILN_ERR_BUFFER_TOO_SMALL && n == 0 && info.slot_total == 24);
+    CHECK(t_read_marked(1, &info, slots, marks, 17, &n) == KILN_ERR_BUFFER_TOO_SMALL && n == 17 &&
+          info.slot_total == 24 && info.used_slots == 2 && marks[16] == 7 && slots[16].count == 5);
+    CHECK(t_read_marked(1, &info, slots, marks, 24, &n) == KILN_OK && n == 24 && marks[23] == 7 &&
+          slots[8].link == 1 && slots[16].link == 1 && slots[8].slot != slots[16].slot &&
+          slots[8].item == slots[16].item && slots[8].count + slots[16].count == 8);
+    CHECK(read_all(1).size() == 24);
+    setups[2][kSetupFlags] = 1;
+    CHECK(read() == KILN_ERR_UNAVAILABLE && n == 0);
+    setups[2][kSetupFlags] = 0;
+    StorageGuards guards{};
+    guards.contains = [](uint32_t e) { return e == 102; };
+    guards.root = [](uint32_t e) -> uint32_t { return e == 102 ? 1202 : 0; };
+    storage_guards.store(&guards);
+    CHECK(t_read_marked(1, &info, slots, marks, 8, &n) == KILN_ERR_UNAVAILABLE && !n && !marks[7]);
+    link(1202, 0, 102);
+    CHECK(t_read(1202, &info, slots, 8, &n) == KILN_OK && n == 8 && slots[0].count == 5);
+    storage_guards.store(nullptr);
+    for (auto e : {1u, 2u, 101u, 102u}) {
         shortened = e;
         CHECK(read() == KILN_ERR_UNAVAILABLE && n == 0);
     }

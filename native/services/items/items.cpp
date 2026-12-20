@@ -1787,6 +1787,11 @@ KilnResult KILN_CALL t_read(KilnEntity entity, KilnItemsInventory* info, KilnIte
     }
     if (ro.incomplete) return KILN_ERR_UNAVAILABLE; // no partial result or move marks, even with a small buffer
     if (!ro.found) return KILN_ERR_NOT_FOUND;
+    // Private pages belong only to their storage holder, even when reached through a Virtual link.
+    for (uint32_t i = 0; i < ro.info.inventory_count; ++i) {
+        const auto page = ro.info.inventories[i];
+        if (storage_contains(page) && storage_root(page) != entity) return KILN_ERR_UNAVAILABLE;
+    }
     if (info) *info = ro.info;
     if (out_count) *out_count = ro.written;
     return ro.written < ro.info.slot_total ? KILN_ERR_BUFFER_TOO_SMALL : KILN_OK;

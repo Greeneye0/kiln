@@ -238,6 +238,31 @@ int main() {
     answer.error = 0x1f;
     CHECK(t_base_at_position(&point, &result) == KILN_ERR_NOT_FOUND);
     CHECK(base_index_at(records, point) == -1);
+    put(records, G.bases_count, uint32_t{0});
+    CHECK(t_base_at_position(&point, &result) == KILN_ERR_NOT_FOUND);
+    fault_read = records + G.bases_count;
+    CHECK(t_base_at_position(&point, &result) == KILN_ERR_UNAVAILABLE);
+    fault_read = nullptr;
+    put(records, G.bases_count, uint32_t{1});
+    uint32_t total = 99;
+    KilnEntity stock[] = {1201, 1202}, first{};
+    CHECK(t_base_storage(0, nullptr, 0, &total) == KILN_OK && total == 0);
+    put(records, G.stock_items_count, uint64_t{2});
+    CHECK(t_base_storage(0, &first, 1, &total) == KILN_ERR_UNAVAILABLE && total == 0);
+    put(records, G.stock_items, reinterpret_cast<uintptr_t>(stock));
+    CHECK(t_base_storage(0, &first, 1, &total) == KILN_ERR_BUFFER_TOO_SMALL && total == 2 && first == stock[0]);
+    // Player storage holders use ordinary inventory flags. A private entry outside the requested prefix still
+    // invalidates the stock list. The water list is independent.
+    StorageGuards guards{};
+    guards.contains = [](uint32_t id) { return id == 1202; };
+    storage_guards.store(&guards);
+    first = 0;
+    CHECK(t_base_storage(0, &first, 1, &total) == KILN_ERR_UNAVAILABLE && total == 0 && first == 0);
+    CHECK(t_base_storage(0, nullptr, 0, &total) == KILN_ERR_UNAVAILABLE && total == 0);
+    put(records, G.stock_water, reinterpret_cast<uintptr_t>(stock));
+    put(records, G.stock_water_count, uint64_t{1});
+    CHECK(t_base_water(0, &first, 1, &total) == KILN_OK && total == 1 && first == stock[0]);
+    storage_guards.store(nullptr);
     fixture::bases = nullptr;
     std::printf("station layout runtime: %d checks, %d failed\n", checks, failed);
     return failed ? 1 : 0;

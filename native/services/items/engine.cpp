@@ -112,7 +112,9 @@ void walk(const uint8_t* setup, SetupOf get, const void* ctx, Tree* t, int depth
         const int link = outer_link >= 0 ? outer_link : k;
         if (cat == 5) {  // Virtual: another InventorySetup
             const auto* inner = depth < 3 ? get(ctx, id) : nullptr;
-            if (incomplete && (!inner || !inner[E.setup_initialized])) *incomplete = true;
+            // A player root reached through a Virtual link is another inventory owner, not a page.
+            if (incomplete && (!inner || !inner[E.setup_initialized] ||
+                               (id <= kMaxPlayer && (inner[kSetupFlags] & 1u)))) *incomplete = true;
             if (inner) walk(inner, get, ctx, t, depth + 1, link, incomplete);
             continue;
         }

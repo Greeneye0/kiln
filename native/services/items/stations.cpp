@@ -4361,6 +4361,9 @@ KilnResult base_list_out(uint32_t index, bool water, KilnEntity* out, uint32_t c
     if (index >= rb.count) return KILN_ERR_NOT_FOUND;
     std::vector<KilnEntity> v;
     if (!base_list(rb, index, water, &v)) return KILN_ERR_INTERNAL;
+    // Private player storage has ordinary inventory flags. Even a count-only or short read must reject
+    // a stale stock list containing a holder or page, just as the linked crafting sources reject it.
+    if (!water && std::any_of(v.begin(), v.end(), storage_contains)) return KILN_ERR_UNAVAILABLE;
     return list_out(v, out, capacity, out_count);
 }
 KilnResult KILN_CALL t_base_storage(uint32_t i, KilnEntity* out, uint32_t cap, uint32_t* n) { return base_list_out(i, false, out, cap, n); }

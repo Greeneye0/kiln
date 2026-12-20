@@ -58,7 +58,7 @@ KilnResult KILN_CALL i_read(KilnEntity entity,KilnItemsInventory* info,KilnItems
     if(i==inventories.end())return KILN_ERR_NOT_FOUND;
     if(i->second.fault)return KILN_ERR_INTERNAL;
     const auto size=info->size;*info={};info->size=size;info->entity=entity;info->initialized=i->second.initialized;
-    info->setup_flags=entity<=kiln::entitystamp::kMaxPlayerId?1:i->second.flags;
+    info->setup_flags=i->second.flags;
     info->inventory_count=i->second.links;info->slot_total=8*i->second.links;
     const uint32_t n=(std::min)(capacity,info->slot_total-(i->second.short_read?1u:0u));
     for(uint32_t k=0;k<n;++k) {
@@ -249,6 +249,7 @@ int main() {
     inventories[1]={{{dirt,10},{stone,1}},2};
     inventories[1].stacks.resize(9);inventories[1].stacks[8]={dirt,5}; // first slot of the linked page
     inventories[2]={{{dirt,3}},2};inventories[3]={{},2};
+    for(auto entity:{1u,2u,3u})inventories[entity].flags=1;
     inventories[1501]={{{dirt,20}},4};inventories[1502]={{{stone,7},{dirt,1}},4};inventories[1503]={{{dirt,2}},1};
     inventories[ordinary_chest]={{{dirt,999},{stone,999}},4};
     const auto family=definition();
@@ -302,6 +303,14 @@ int main() {
     // Unknown is never zero: each failing reader leaves the affected players without a snapshot, the others stand.
     auto unavailable=[&](uint32_t actor){out=snapshot_buffer();return kiln_tools_material_snapshot(actor,family.tool,&out)==KILN_ERR_UNAVAILABLE&&cleared(out);};
     auto ok=[&](uint32_t actor){out=snapshot_buffer();return kiln_tools_material_snapshot(actor,family.tool,&out)==KILN_OK;};
+    // Both logins may share the same stock. Each still needs its own player inventory and live permission.
+    players[1].raw.info_admin=KILN_PLAYER_CAN_ACCESS_INVENTORIES;pass_reads();
+    CHECK(ok(1)&&row(out,dirt).backpack==15&&row(out,dirt).magic_chests==23);
+    CHECK(ok(2)&&row(out,dirt).backpack==3&&row(out,dirt).magic_chests==23);
+    inventories[2].flags=0;pass_reads();CHECK(unavailable(2)&&ok(1)); // generic storage in a player's place
+    inventories[2].flags=1;pass_reads();CHECK(ok(2)&&row(out,dirt).magic_chests==23);
+    players[1].raw.info_admin=0;step();CHECK(unavailable(2)&&ok(1));
+    pass_reads();CHECK(ok(2)&&row(out,dirt).backpack==3&&row(out,dirt).magic_chests==0);
     // The row says how many the last refresh left unpublished, and is reported again only when that number changes.
     inventories[1502].fault=true;pass_reads();CHECK(unavailable(1)&&ok(2)&&ok(3));
     CHECK(material_runtime::unknown_players.load()==1&&material_row().text.find("last refresh: 1")!=std::string::npos);
