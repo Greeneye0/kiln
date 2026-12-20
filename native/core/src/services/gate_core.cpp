@@ -685,7 +685,7 @@ struct Gate::Impl {
         uint32_t field = 0;
         uint32_t flags = 0;
         uint32_t cadence = 0;
-        uint32_t txn_epoch = 0;  // the session a transaction member was staged in, or the epoch when an action started admission
+        uint32_t txn_epoch = 0;  // staging epoch of a transaction member, or admission epoch of a queued write or hold
         KilnOwner owner = 0;
         uint64_t ticket = 0;
         uint64_t seq = 0;
@@ -893,8 +893,8 @@ struct Gate::Impl {
         std::vector<std::string> unmatched;
         std::atomic<uint64_t> step{0}, turn_no{0};  // written by the turn, read anywhere
         uint64_t session = 0;
-        uint32_t txn_epoch = 0;  // changed with tmx and xmu held, read under either
-        bool txn_stopped = false;  // same locking as txn_epoch
+        uint32_t txn_epoch = 0;  // changed under tmx, xmu and qmu, read under any one
+        bool txn_stopped = false;  // changed with tmx and xmu held, read under either
         uint64_t turn_wall = 0;  // the clock at the turn's start (journal wall times)
         std::atomic<uint64_t> frame_reads{0}, frame_over{0};  // the world thread's lease counters (status reads them)
         std::atomic<uint64_t> serial{0};
@@ -974,8 +974,8 @@ struct Gate::Impl {
     std::mutex rmu;
     std::unordered_map<uint64_t, Slot> results;
     std::deque<std::pair<uint64_t, uint64_t>> result_order;  // (ticket, created), in creation order: pruning is FIFO
-    // Snapshot aborted members under rmu so delivery survives pruning and callers consuming their cached results.
-    std::deque<Slot> txn_drop_notices[KILN_WORLD_KINDS];
+    // Snapshot drops before the turn under rmu so delivery survives pruning and callers consuming their cached results.
+    std::deque<Slot> drop_notices[KILN_WORLD_KINDS];
     std::atomic<uint64_t> next_ticket{1};
     std::atomic<uint64_t> next_handle{1};
 
@@ -1002,7 +1002,7 @@ struct Gate::Impl {
     };
     std::mutex xmu;
     std::unordered_map<uint64_t, Txn> txns;
-    std::atomic<uint32_t> txn_epoch{0};  // advances under xmu, sampled before resolving a member's target
+    std::atomic<uint32_t> txn_epoch{0};  // sampled before resolving a submission's target
 
     // ---- subscriptions ----
     struct Sub {
@@ -1037,6 +1037,7 @@ struct Gate::Impl {
     // ---- multiplayer ----
     RequestSink request_sink = nullptr;
     void* request_user = nullptr;
+    uint32_t request_epoch = 0;  // last change of request channel, under nmu
     std::mutex nmu;
 
     // ======================================================================================================== kinds ==
@@ -1308,23 +1309,31 @@ struct Gate::Impl {
             W.finished.erase(W.finished.begin(), W.finished.begin() + static_cast<std::ptrdiff_t>(W.finished.size() - cfg.per_world_queue));
     }
 
-    void drop_transaction_writes(const Txn& txn, std::string_view reason) {
-        std::lock_guard l(rmu);
-        for (const Entry& e : txn.writes) {
-            auto it = results.find(e.ticket);
-            if (it == results.end()) continue;
-            Slot& slot = it->second;
-            slot.r.outcome = KILN_GATE_DROPPED;
-            set_reason(slot.r.reason, reason);
-            auto& notices = txn_drop_notices[slot.world];
-            notices.push_back(slot);
-            if (notices.size() > cfg.per_world_queue && !env.has_world(env.user, slot.world)) notices.pop_front();
-        }
+    void drop_locked(uint64_t ticket, std::string_view reason) {
+        auto it = results.find(ticket);
+        if (it == results.end()) return;
+        Slot& slot = it->second;
+        slot.r.outcome = KILN_GATE_DROPPED;
+        set_reason(slot.r.reason, reason);
+        auto& notices = drop_notices[slot.world];
+        notices.push_back(slot);
+        if (notices.size() > cfg.per_world_queue && !env.has_world(env.user, slot.world)) notices.pop_front();
     }
 
-    // Both the world turn lock and the transaction lock are held across the session boundary.
-    void end_transaction_session(World& W) {
+    void drop_transaction_writes(const Txn& txn, std::string_view reason) {
+        std::lock_guard l(rmu);
+        for (const Entry& e : txn.writes) drop_locked(e.ticket, reason);
+    }
+
+    // tmx and xmu held. Serialize the boundary with push, including submissions still resolving
+    // their targets when the old queue was drained. Never take a turn lock on a producer.
+    void advance_epoch(World& W) {
+        std::lock_guard qlock(W.qmu);
         W.txn_epoch = txn_epoch.fetch_add(1, std::memory_order_relaxed) + 1;
+    }
+
+    void end_transaction_session(World& W) {
+        advance_epoch(W);
         const uint32_t world = 1u << W.kind;
         for (auto it = txns.begin(); it != txns.end();) {
             if (it->second.staged_worlds & world) {
@@ -1733,7 +1742,15 @@ struct Gate::Impl {
         const uint64_t created = txn_ticket ? env.now_us(env.user) : 0;
         std::unique_lock results_lock(rmu, std::defer_lock);
         if (txn_ticket) results_lock.lock();  // create a parent ticket only after admission, with qmu still a leaf
-        std::lock_guard qlock(W.qmu);
+        std::unique_lock qlock(W.qmu);
+        // A transaction already holds xmu. Restores and legacy notes have their own lifetimes.
+        if (bounded && !txn_ticket && e.txn_epoch < W.txn_epoch) {
+            qlock.unlock();
+            if (e.op == Op::Hold) forget_handle(e.handle);
+            std::lock_guard l(rmu);
+            drop_locked(e.ticket, "gate:stale_key: the world stopped");
+            return KILN_OK;
+        }
         if (bounded) {
             if (slots > cfg.per_world_queue || W.queued.load(std::memory_order_relaxed) > cfg.per_world_queue - slots ||
                 slots > cfg.per_owner_turn)
@@ -1760,20 +1777,26 @@ struct Gate::Impl {
         return KILN_OK;
     }
 
-    KilnResult write(KilnOwner owner, const KilnGateWrite* w, uint64_t* ticket, bool as_request, std::string_view src_override) {
+    enum class Route { Write, Request, Accepted };
+    KilnResult write(KilnOwner owner, const KilnGateWrite* w, uint64_t* ticket, Route route, std::string_view src_override) {
         if (!w || w->size < sizeof(KilnGateWrite) || !ticket || !readable(w->ref) || !readable(w->json) ||
             !readable(w->source))
             return KILN_ERR_INVALID_ARGUMENT;
         if (w->kind < KILN_GATE_ONCE || w->kind > KILN_GATE_RAW_PATCH || w->op > KILN_GATE_OP_MUL ||
             w->removal > KILN_GATE_REMOVAL_KEEP || w->json.len > cfg.max_json)
             return KILN_ERR_INVALID_ARGUMENT;
-        const uint32_t submission_epoch = (w->txn || w->kind == KILN_GATE_ACTION) ? txn_epoch.load(std::memory_order_relaxed) : 0;
+        const uint32_t submission_epoch = txn_epoch.load(std::memory_order_relaxed);
         if (const KilnResult rc = owner_ok(owner)) return rc;
         *ticket = 0;
         uint32_t field = 0;
         KilnGateKey key{};
         std::string why;
         const bool found = target(w->field, w->ref, &w->key, &field, &key, &why);
+        if (!found && route == Route::Request) {
+            *ticket = new_ticket(owner, 0, KILN_WORLD_CLIENT, KILN_GATE_RESULT_REQUEST);
+            refuse_now(KILN_WORLD_CLIENT, *ticket, owner, why, 0);
+            return KILN_OK;
+        }
         if (!found && (w->kind == KILN_GATE_RAW_WRITE || w->kind == KILN_GATE_RAW_PATCH) && w->field == 0) {
             // a bare "addr:..."/"sym:..." ref for raw writes
             std::string_view r = sv(w->ref);
@@ -1820,8 +1843,8 @@ struct Gate::Impl {
                 txn.refusal = why;
                 txn.refusal_world = request_ok ? static_cast<uint32_t>(KILN_WORLD_CLIENT) : wk;
             }
-        } else if (!why.empty() && request_ok && !as_request) {
-            return send_request(owner, *w, field, key, ticket);
+        } else if (!why.empty() && request_ok && route != Route::Accepted) {
+            return send_request(owner, *w, field, key, ticket, submission_epoch);
         } else if (why.empty() && w->kind == KILN_GATE_ACTION) {
             // tick clears the world pointer after the last STOPPING subscriber.
             // Later subscribers can still see it after we drained this world.
@@ -1976,17 +1999,31 @@ struct Gate::Impl {
     }
 
     KilnResult send_request(KilnOwner owner, const KilnGateWrite& w, uint32_t field, const KilnGateKey& key,
-                            uint64_t* ticket) {
-        RequestSink fn;
-        void* user;
-        {
-            std::lock_guard l(nmu);
-            fn = request_sink, user = request_user;
-        }
+                            uint64_t* ticket, uint32_t submission_epoch) {
         const uint32_t wk = KILN_WORLD_CLIENT;
-        const uint64_t t = new_ticket(owner, field, wk, KILN_GATE_RESULT_REQUEST);
+        const uint64_t t = new_ticket(owner, field, wk, KILN_GATE_RESULT_REQUEST, &key);
         *ticket = t;
         const std::string ref = ref_text(field, key);
+        RequestSink fn;
+        void* user;
+        bool stale, stopped;
+        {
+            std::scoped_lock l(xmu, nmu);
+            stale = submission_epoch < worlds[wk].txn_epoch || submission_epoch < worlds[KILN_WORLD_SERVER].txn_epoch ||
+                    submission_epoch < request_epoch;
+            stopped = worlds[wk].txn_stopped;
+            fn = request_sink, user = request_user;
+        }
+        // The network owns the request after handoff. Do not call its sink under a Gate lock.
+        if (stale || is_revoked(owner)) {
+            std::lock_guard l(rmu);
+            drop_locked(t, stale ? "gate:stale_key: the world or request channel changed" : "gate:revoked: its owner was revoked");
+            return KILN_OK;
+        }
+        if (stopped && w.kind == KILN_GATE_ACTION) {
+            refuse_now(wk, t, owner, "gate:no_world: the action's world has stopped", 0, ref);
+            return KILN_OK;
+        }
         if (!fn) {
             refuse_now(wk, t, owner, "gate:server_owned: the server owns this value and no request channel runs", 0, ref);
             return KILN_OK;
@@ -2004,6 +2041,7 @@ struct Gate::Impl {
         if (h->kind < KILN_GATE_PIN || h->kind > KILN_GATE_RANGE || h->removal > KILN_GATE_REMOVAL_KEEP ||
             h->cadence > KILN_GATE_CADENCE_INLINE)
             return KILN_ERR_INVALID_ARGUMENT;
+        const uint32_t submission_epoch = txn_epoch.load(std::memory_order_relaxed);
         if (const KilnResult rc = owner_ok(owner)) return rc;
         *out = 0;
         if (ticket) *ticket = 0;
@@ -2097,6 +2135,7 @@ struct Gate::Impl {
         }
         Entry e;
         e.op = Op::Hold;
+        e.txn_epoch = submission_epoch;
         e.kind = h->kind;
         e.field = field;
         e.key = key;
@@ -2295,7 +2334,7 @@ struct Gate::Impl {
         std::vector<Slot> dropped;
         {
             std::lock_guard l(rmu);
-            auto& pending = txn_drop_notices[W.kind];
+            auto& pending = drop_notices[W.kind];
             dropped.assign(std::make_move_iterator(pending.begin()), std::make_move_iterator(pending.end()));
             pending.clear();
         }
@@ -3922,12 +3961,6 @@ struct Gate::Impl {
 
     // ---- actions, layers, raw ----
     void process_action(World& W, Entry& e) {
-        // The old queue may already have been drained between resolving
-        // the target on another thread and pushing this action.
-        if (e.txn_epoch < W.txn_epoch) {
-            finish(W.kind, e.ticket, KILN_GATE_DROPPED, nullptr, nullptr, "gate:stale_key: the world stopped");
-            return;
-        }
         const Bind b = bind_of(e.field);
         const std::string ref = b.ok ? b.reg() + "[" + key_text_bind(b, e.key) + "]." + b.nm() : "?";
         const OwnerSnap& o = tsnap(W, e.owner);
@@ -5068,7 +5101,7 @@ KilnResult Gate::read_json(KilnOwner owner, KilnStr ref, char* buf, size_t cap, 
     return copy_out(vtext(v), buf, cap, out_len);
 }
 
-KilnResult Gate::write(KilnOwner owner, const KilnGateWrite* w, uint64_t* ticket) { return impl_->write(owner, w, ticket, false, {}); }
+KilnResult Gate::write(KilnOwner owner, const KilnGateWrite* w, uint64_t* ticket) { return impl_->write(owner, w, ticket, Impl::Route::Write, {}); }
 KilnResult Gate::hold(KilnOwner owner, const KilnGateHold* h, KilnHandle* out, uint64_t* ticket) { return impl_->hold(owner, h, out, ticket); }
 KilnResult Gate::release(KilnOwner owner, KilnHandle h, uint32_t removal) { return impl_->release(owner, h, removal); }
 KilnResult Gate::set_removal(KilnOwner owner, uint32_t field, const KilnGateKey* key, uint32_t removal) {
@@ -5842,26 +5875,8 @@ KilnResult Gate::unsubscribe(KilnHandle h) {
 }
 
 KilnResult Gate::request(KilnOwner owner, const KilnGateWrite* w, uint64_t* ticket) {
-    if (!w || w->size < sizeof(KilnGateWrite) || !ticket || !readable(w->ref)) return KILN_ERR_INVALID_ARGUMENT;
-    if (const KilnResult rc = impl_->owner_ok(owner)) return rc;
-    uint32_t field = 0;
-    KilnGateKey key{};
-    std::string why;
-    if (!impl_->target(w->field, w->ref, &w->key, &field, &key, &why)) {
-        *ticket = impl_->new_ticket(owner, 0, KILN_WORLD_CLIENT, KILN_GATE_RESULT_REQUEST);
-        impl_->refuse_now(KILN_WORLD_CLIENT, *ticket, owner, why, 0);
-        return KILN_OK;
-    }
-    // where this process owns the field (a server, a hosting client), a request is a plain write
-    Impl::Entry probe;
-    probe.op = Impl::Op::Write, probe.kind = w->kind, probe.wop = w->op, probe.field = field, probe.key = key, probe.value = w->value;
-    probe.json.assign(sv(w->json));
-    std::string reason;
-    bool req = false;
-    uint32_t space = 0;
-    impl_->precheck(probe, &reason, &req, &space);
-    if (req) return impl_->send_request(owner, *w, field, key, ticket);
-    return impl_->write(owner, w, ticket, true, {});
+    // Resolve once, inside the same admission window as write(), including on a hosting client.
+    return impl_->write(owner, w, ticket, Impl::Route::Request, {});
 }
 
 KilnResult Gate::declare_generation(KilnOwner owner, uint32_t generation) {
@@ -6240,6 +6255,8 @@ void Gate::world_started(uint32_t world_kind, uint64_t session) {
     W.ending.store(false);
     {
         std::lock_guard xl(impl_->xmu);
+        // A submission begun during STOPPING may still be resolving its key at STARTED.
+        if (W.txn_stopped) impl_->advance_epoch(W);
         W.txn_stopped = false;
     }
     W.session = session;
@@ -6556,6 +6573,8 @@ void Gate::report_unmatched(std::string_view registry, std::string_view key, std
 }
 void Gate::set_request_sink(RequestSink fn, void* user) {
     std::lock_guard l(impl_->nmu);
+    if (impl_->request_sink != fn || impl_->request_user != user)
+        impl_->request_epoch = impl_->txn_epoch.fetch_add(1, std::memory_order_relaxed) + 1;
     impl_->request_sink = fn;
     impl_->request_user = user;
 }
@@ -6579,7 +6598,7 @@ void Gate::complete_request(uint64_t ticket, const KilnGateResult& r) {
 }
 KilnResult Gate::apply_request(KilnOwner accepting, const KilnGateWrite& w, std::string_view source, uint64_t* ticket) {
     if (!ticket) return KILN_ERR_INVALID_ARGUMENT;
-    return impl_->write(accepting, &w, ticket, true, source.empty() ? std::string_view("client request") : source);
+    return impl_->write(accepting, &w, ticket, Impl::Route::Accepted, source.empty() ? std::string_view("client request") : source);
 }
 void Gate::for_each_hold(uint32_t world_kind, const std::function<void(const HoldView&)>& fn) {
     if (world_kind >= KILN_WORLD_KINDS) return;
