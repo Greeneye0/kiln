@@ -175,6 +175,9 @@ public sealed class LookOverlapModelTests : IDisposable
         // The game's half of the last decision, while an undo of it may still be under way.
         private CharacterLook? _left;
         private int _arrived;
+        // Kiln reads bytes: a first step that leaves the setup equal to the whole draft is the whole update (seed 3121361,
+        // the seven later fields already had the draft's values). The game may still send those fields later.
+        private bool _whole;
 
         private int _raised, _changed;
         private (CharacterLook Look, CharacterColorRef? Skin, bool Cancel)? _handler;
@@ -389,7 +392,7 @@ public sealed class LookOverlapModelTests : IDisposable
 
         private void Visit()
         {
-            (_submitted, _accepted, _waiting, _delivers, _decision, _arrived, _handler) = (null, null, null, null, null, 0, null);
+            (_submitted, _accepted, _waiting, _delivers, _decision, _arrived, _handler, _whole) = (null, null, null, null, null, 0, null, false);
             var t = _t;
             Check();
             // The editor opens on what the game has. Leave no refused pick there: its undo is long over by then.
@@ -506,6 +509,7 @@ public sealed class LookOverlapModelTests : IDisposable
             if (timing > 0)
             {
                 _host.Setup = Component(timing == 2 ? submitted : FirstStep(submitted));
+                _whole = _host.Look.Equals(submitted);
                 if (_r.Next(2) == 0)
                 {
                     AppearanceRuntime.Pump(1);
@@ -575,7 +579,7 @@ public sealed class LookOverlapModelTests : IDisposable
         private void Arrive()
         {
             if (_delivers is not null)
-                _valid.UnionWith(_arrived == 2 ? _delivers.Values : _arrived == 1 ? First.Select(f => _delivers[f]) : []);
+                _valid.UnionWith(_arrived == 2 || _whole ? _delivers.Values : _arrived == 1 ? First.Select(f => _delivers[f]) : []);
         }
 
         private void Deliver(bool all)
@@ -585,6 +589,7 @@ public sealed class LookOverlapModelTests : IDisposable
             var (raised, basis, count) = (_raised, Newest, _host.Writes.Count);
             _host.Setup = Component(arrives);
             _arrived = all ? 2 : Math.Max(_arrived, 1);
+            if (changes && arrives.Equals(_submitted)) _whole = true;
             _log.Append($"; game {(all ? "all" : "first")}");
             AppearanceRuntime.Pump(1);
             Assert.Equal(raised, _raised);
