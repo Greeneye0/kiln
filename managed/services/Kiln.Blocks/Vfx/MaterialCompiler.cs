@@ -16,13 +16,16 @@ internal static partial class Compiler
 
     internal static JsonObject MaterialDefinition(MaterialBlock m) => (JsonObject)JsonSerializer.SerializeToNode(m, VfxWrite)!;
 
+    internal static Guid MaterialId(string mod, string name, MaterialBlock m) =>
+        m.Replaces != null ? Guid.Parse(m.Replaces) : BlockIds.Derive(mod, "material", m.Was ?? name);
+
     private static BlockHandle DefineMaterial(BlockContext ctx, Lowered low, string name, MaterialBlock m)
     {
         ctx.Need(ClientsLevel.Mod, null, "a new material has to be on every player's game: the server does not send assets");
         CheckMaterial(ctx, m);
         var mod = ctx.Mod.Id;
         // A replacement is served under this mod's lifetime by kiln.vfx: the mod's owner (passed with the definition) unloading takes it off.
-        var guid = m.Replaces != null ? Guid.Parse(m.Replaces) : BlockIds.Derive(mod, "material", m.Was ?? name);
+        var guid = MaterialId(mod, name, m);
         // cook_mods admits only one block per material id. A second name could pair the wrong mesh
         // with the served resource, or select another surface's hook. Reloading the same name is fine.
         foreach (var other in ctx.Mod.Handles.Values.OfType<MaterialBlockHandle>())

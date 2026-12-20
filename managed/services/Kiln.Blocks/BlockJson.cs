@@ -231,19 +231,26 @@ internal static class BlockJson
         // Boot reads one JSON object per file (last value of a repeated key), then takes
         // the first valid definition across files. A particle can precede even the first
         // rejected definition. Select its pending material without registering anything.
-        foreach (var group in entries.Where(e => e.Section == "materials").GroupBy(e => e.Name))
+        var materials = entries.Where(e => e.Section == "materials").ToArray();
+        var conflicts = materials.GroupBy(e => e.Name).Where(g => g.Count() > 1 && g.Any(e => e.IsSurface)).Select(g => g.Key).ToHashSet();
+        if (conflicts.Count == 0) return;
+        foreach (var name in conflicts) mod.Pending.TryRemove(name, out _);
+        var last = new Dictionary<(string File, string Name), DataEntry>();
+        foreach (var entry in materials) last[(entry.File, entry.Name)] = entry;
+        // Keep file order across names too. Another name may already own a candidate's "was" id.
+        var claimed = new HashSet<Guid>();
+        var chosen = new HashSet<string>();
+        foreach (var entry in materials)
         {
-            if (group.Count() < 2 || !group.Any(e => e.IsSurface)) continue;
-            DataEntry? selected = null;
-            foreach (var file in group.GroupBy(e => e.File))
+            entry.KeepFirstMaterial = conflicts.Contains(entry.Name);
+            if (last[(entry.File, entry.Name)] != entry)
             {
-                foreach (var shadowed in file.SkipLast(1)) shadowed.ShadowedMaterial = true;
-                var entry = file.Last();
-                entry.KeepFirstMaterial = true;
-                if (selected == null && entry.CanSelectMaterial(unsupportedFormat.Contains(entry.File))) selected = entry;
+                entry.ShadowedMaterial = entry.KeepFirstMaterial;
+                continue;
             }
-            if (selected != null) mod.Pending[group.Key] = selected.Compile;
-            else mod.Pending.TryRemove(group.Key, out _);
+            if (chosen.Contains(entry.Name) || !entry.CanSelectMaterial(unsupportedFormat.Contains(entry.File), claimed)) continue;
+            chosen.Add(entry.Name);
+            if (entry.KeepFirstMaterial) mod.Pending[entry.Name] = entry.Compile;
         }
     }
 
@@ -404,16 +411,17 @@ internal static class BlockJson
         internal Func<ModBlocks, string, JsonElement, BlockHandle> Make = make;
         private BlockHandle? _done;
 
-        internal bool CanSelectMaterial(bool unsupportedFormat)
+        internal bool CanSelectMaterial(bool unsupportedFormat, HashSet<Guid> claimed)
         {
             // Keep the ordinary data pass responsible for reporting errors. Preserve
             // boot's JSON distinctions that the C# record and converters would lose.
             bool Reject(string problem)
             {
-                Make = (_, _, _) => throw new JsonException(problem);
+                if (KeepFirstMaterial) Make = (_, _, _) => throw new JsonException(problem);
                 return false;
             }
             if (unsupportedFormat) return Reject("this Kiln reads format 1");
+            if (!Compiler.ValidName(Name)) return false;
             try
             {
                 var block = Value.Deserialize<MaterialBlock>(Options) ?? throw new JsonException("null");
@@ -432,7 +440,7 @@ internal static class BlockJson
                 if (block.ShaderConstants != null && Value.GetProperty("shaderConstants").EnumerateArray().Any(x => Math.Abs(x.GetDouble()) > 1e30))
                     return Reject("shaderConstants: expected numbers within -1e30..1e30");
                 Compiler.CheckMaterial(new BlockContext(mod, $"material {Name}"), block);
-                return true;
+                return claimed.Add(Compiler.MaterialId(mod.Id, Name, block)) || Reject("another material already uses this id");
             }
             catch (Exception e) when (e is not OutOfMemoryException)
             {

@@ -182,7 +182,7 @@ def _material_candidate(b):
 
 def read_blocks(mod_dir, gltf_blocks=None):
     """Every material block of a mod: {name: (block, file)}. The first parsed definition wins at boot."""
-    candidates = {}
+    definitions, blocks, duplicates, grids = [], {}, set(), set()
     gltf_blocks = gltf_blocks or {}
     for f in block_files(mod_dir, gltf_blocks):
         materials = gltf_blocks.get(f)
@@ -195,18 +195,31 @@ def read_blocks(mod_dir, gltf_blocks=None):
             materials = doc.get("materials") or {}
             version = doc.get("format", 1)
         for name, block in materials.items():
-            candidates.setdefault(name, []).append((block, f, version))
-    blocks = {}
-    for name, choices in candidates.items():
-        block, file, _ = choices[0]
-        if len(choices) > 1 and any(isinstance(b, dict) and b.get("kind") == "transparent" for b, _, _ in choices):
-            for b, f, version in choices:
-                if type(version) is int and version == 1 and _material_candidate(b):
-                    block, file = b, f
-                    break
-            else:
-                continue
-        blocks[name] = (block, file)
+            if name in blocks:
+                duplicates.add(name)
+            if isinstance(block, dict) and block.get("kind") == "transparent":
+                grids.add(name)
+            definitions.append((name, block, f, version))
+            blocks.setdefault(name, (block, f))
+
+    # A previous name can have claimed an id via "was". Replay admission in
+    # document order, only changing the result for contested surface names.
+    conflicts = grids & duplicates
+    if not conflicts:
+        return blocks
+    for name in conflicts:
+        del blocks[name]
+    claimed, chosen = set(), set()
+    for name, block, f, version in definitions:
+        if name in chosen or type(version) is not int or version != 1 or not re.fullmatch(r"[a-zA-Z0-9_.-]+", name) or not _material_candidate(block):
+            continue
+        identity = ("game", block["replaces"].lower()) if "replaces" in block else ("mod", block.get("was", name))
+        if identity in claimed:
+            continue
+        claimed.add(identity)
+        chosen.add(name)
+        if name in conflicts:
+            blocks[name] = (block, f)
     return blocks
 
 

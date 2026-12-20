@@ -682,9 +682,10 @@ class AgainstTheBuilder(Base):
             (dict(grid, kind="Transparent"), grid, 1), (dict(metal, normal={"map": "a.png", "strength": 18}), grid, 1),
             (dict(metal, typo=True), grid, 1), (dict(metal, tint="blue"), grid, 1),
             (dict(metal, was=""), grid, 1), (dict(metal, uvScale=[1, 1000001]), grid, 1),
+            (dict(metal, was="grip"), grid, 1),
         ]):
             with self.subTest(first=first, version=version):
-                p = self.mod(f"rejected{i}", [step], block_text=json.dumps({"format": version, "materials": {"veil": first, "grip": {}}}))
+                p = self.mod(f"rejected{i}", [step], block_text=json.dumps({"format": version, "materials": {"grip": {}, "veil": first}}))
                 root = p.parent.parent
                 (root / "blocks/z.json").write_text(json.dumps({"materials": {"veil": second}}))
                 report = self.cook(root, expected=1)

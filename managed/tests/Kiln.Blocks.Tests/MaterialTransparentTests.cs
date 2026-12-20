@@ -121,6 +121,25 @@ public sealed class MaterialTransparentTests
     }
 
     [Fact]
+    public void A_rejected_alias_cannot_hide_the_later_grid_from_an_early_particle()
+    {
+        using var dir = new TemporaryBlocks();
+        dir.Write("0.json", """{"vfx":{"mist":{"particles":[{"burst":1,"material":"veil"}]}}}""");
+        dir.Write("a.json", """{"materials":{"steel":{"kind":"metal"},"veil":{"was":"steel"}}}""");
+        dir.Write("z.json", """{"materials":{"veil":{"kind":"transparent","shader":"veil.spv"}}}""");
+        var mod = new ModBlocks("glassworks", 1);
+        BlockJson.Read(mod, dir.Root);
+        Assert.True(BlockJson.IsTransparentMaterial(mod, "veil"));
+        Assert.Empty(mod.Handles);
+        BlockJson.LoadMod(mod, dir.Root);
+        Assert.Equal(2, mod.Errors.Count);
+        Assert.DoesNotContain("mist", mod.Handles.Keys);
+        Assert.Equal(MaterialKind.Metal, Assert.IsType<MaterialBlockHandle>(mod.Handles["steel"]).Block.Kind);
+        Assert.Equal(MaterialKind.Transparent, Assert.IsType<MaterialBlockHandle>(mod.Handles["veil"]).Block.Kind);
+        Assert.NotEqual(mod.Handles["steel"].Guid, mod.Handles["veil"].Guid);
+    }
+
+    [Fact]
     public void Ordinary_material_redefinition_keeps_the_existing_pending_and_data_order()
     {
         using var dir = new TemporaryBlocks();
