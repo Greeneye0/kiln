@@ -714,7 +714,7 @@ public sealed record NpcBlock : INpcBlock
     /// <summary>The authored graph states for this roster body's sit, sleep, dialogue and navigation motions. Required with <see cref="BodyBlock.Model"/>.</summary>
     public PartRef<NpcMotionsBlock>? Motions { get; init; }
     /// <summary>Tunes the enemy brain his <see cref="Combat"/> body gives him, as <see cref="AIBlock"/> tunes a creature's: its values and
-    /// feature switches apply when the server finds his combat body. Fields shared with orders wait until he has no order.
+    /// feature switches apply when the server finds his combat body. A field a fight order also writes waits while his order holds it.
     /// His faction and <see cref="AIBlock.PickTarget"/> apply while he fights. An explicit Attack order owns the target.
     /// Needs <see cref="Combat"/>. His villager worker handles talk, work, sleep and routine. The template is his brain's
     /// (<see cref="NpcCombat.Brain"/>) and fields that need a state his graph does not have are refused by field. Only the server runs it.

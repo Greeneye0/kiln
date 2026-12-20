@@ -19,6 +19,32 @@ internal sealed unsafe partial class GameVillagerCombat : IVillagerCombatGame
     private const string GuardTarget = "guardSetup.targetDistance", GuardStart = "guardSetup.startDistance",
         HomeRadius = "homeZoneSetup.radius", Aggro = "combatCommitmentSetup.gain.inRange.range",
         HealthScale = "EnemyScaling.enemyLevelScaling.healthScaleFactor";
+    // CreatureRef.Arsenal's field (Values: his style's arsenal; Range: its reach variant)
+    private const string ArsenalPath = "EnemyArsenalReference.arsenal";
+
+    /// <summary>The fields of his enemy brain this owner holds for <paramref name="order"/> with <paramref name="options"/>:
+    /// what <see cref="Values"/> and <see cref="Range"/> wrote (kept until Stand) and, while he fights
+    /// (<paramref name="fighting"/>), what <see cref="Escort"/> or <see cref="Post"/> wrote (<see cref="StopOrders"/> drops
+    /// those when he calms down or goes down). Bare paths of Enemy01BehaviorState, or a component's qualified one.</summary>
+    internal static IReadOnlyList<string> Holds(VillagerFightOrder order, VillagerFightOptions options, bool fighting)
+    {
+        var held = new List<string> { ArsenalPath };
+        if (options.HealthFactor != 1) held.Add(HealthScale);
+        if (options.Range != null) held.AddRange(VillagerRanged.Paths);
+        if (!fighting) return held;
+        switch (order)
+        {
+            case VillagerFightOrder.Escort:
+                held.Add(GuardTarget);
+                held.Add(GuardStart);
+                break;
+            case VillagerFightOrder.Hold or VillagerFightOrder.Watch:
+                held.Add(HomeRadius);
+                held.Add(Aggro);
+                break;
+        }
+        return held;
+    }
 
     // enemy01's ReturnHome (server 41bef0566 0x13b912 / client 598f0973 0x37e2e2) copies his template's homeZoneSetup.radius
     // into DynamicPathWalker.maxArriveTargetDistance every update: the walk home ends that far from the end of its path. Its
@@ -145,7 +171,7 @@ internal sealed unsafe partial class GameVillagerCombat : IVillagerCombatGame
     public void Values(EntityId v, int level, double healthFactor, double damageFactor, VillagerFightStyle style, Guid arsenal)
     {
         var c = Ref(v);
-        c.Arsenal = arsenal;  // his style's moves (VillagerMoves): never his body's own arsenal
+        c.Arsenal = arsenal;  // his style's moves (VillagerMoves): never his body's own arsenal (ArsenalPath)
         c.DamageFactor = (float)damageFactor;
         c.Ai.Reset(HealthScale);  // his body's own factor, then this fight's
         if (healthFactor != 1)

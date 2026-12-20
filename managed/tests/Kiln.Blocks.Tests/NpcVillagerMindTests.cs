@@ -394,30 +394,66 @@ public sealed class VillagerMindRuntimeTests : IDisposable
         for (var i = 0; i < n; i++) VillagerMinds.OnTick(_step++);
     }
 
+    // An ask as VillagerAttackChoices makes it: under his fight order's generation now (the fake's snapshot object)
+    private VillagerAttackAsk Ask(EntityId e) => new(_game.Fights[e]) { Generation = _game.Fights[e] };
+
+    // The chooser's answer; a sequence it names starts (or not), as VillagerAttackChoices reports it
+    private VillagerAttackChoice? Pick(EntityId e, bool starts = true) => Pick(Ask(e), starts);
+
+    private VillagerAttackChoice? Pick(VillagerAttackAsk ask, bool starts = true)
+    {
+        var c = _game.Chooser!(ask);
+        if (c != null) _game.Result!(new VillagerAttackResult(ask.Fight.Villager.Entity, ask.Generation, c, starts));
+        return c;
+    }
+
     private ulong _step = 24;
 
     [Fact]
-    public void His_values_go_on_at_once_and_those_an_order_writes_wait_while_he_has_one()
+    public void His_values_go_on_at_once_and_those_his_order_holds_now_wait_until_it_drops_them()
     {
         var m = Here(Mind("tobin", AIs.Companion with
         {
             Sight = 25, Aggro = 6, Tune = new Dictionary<string, string> { ["Enemy01BehaviorState.guardSetup.targetDistance"] = "3" },
         }), Him);
-        // a mod ordered him before his mind found him (a watch kept from world data): his sight goes on now, under the order's own
-        Fight(Him, VillagerCombatMode.Civilian, new VillagerFightOrder.Watch(new WorldPosition(0, 0, 0)));
+        // a mod ordered him before his mind found him, and he fights a Hold: its post's aggro is the order's now; the guard
+        // distance is an escort's, which this order never wrote, so his goes on at once with the rest
+        Fight(Him, VillagerCombatMode.Fighting, new VillagerFightOrder.Hold(new WorldPosition(0, 0, 0)));
         Steps(30);
-        Assert.Equal(new[] { "track 40", $"apply 40 combatCommitmentSetup.view.range=25 +Run -{m.Disable}" }, _game.Calls);
-        // the order's fields (its aggro and guard distance) wait for its end, then his show
-        _game.Fights.Remove(Him);
+        Assert.Equal(new[]
+        {
+            "track 40", $"apply 40 combatCommitmentSetup.view.range=25 +Run -{m.Disable}", "apply 40 Enemy01BehaviorState.guardSetup.targetDistance=3",
+        }, _game.Calls);
+        // a quiet Watch (a civilian whose post parts went with the calm) no longer holds the aggro: his goes on then, not at the order's end
         _game.Calls.Clear();
-        Steps(6);
-        Assert.Equal(new[] { "apply 40 Enemy01BehaviorState.guardSetup.targetDistance=3,combatCommitmentSetup.gain.inRange.range=6" }, _game.Calls);
-        // once each: a later order's layers go on top of his, and its stand-down drops only its own
         Fight(Him, VillagerCombatMode.Civilian, new VillagerFightOrder.Watch(new WorldPosition(0, 0, 0)));
+        Steps(6);
+        Assert.Equal(new[] { "apply 40 combatCommitmentSetup.gain.inRange.range=6" }, _game.Calls);
+        // once each: a later order's layers go on top of his, and its stand-down drops only its own
+        Fight(Him, VillagerCombatMode.Fighting, new VillagerFightOrder.Hold(new WorldPosition(0, 0, 0)));
         Steps(30);
         _game.Fights.Remove(Him);
         Steps(60);
         Assert.Single(_game.Calls, c => c.StartsWith("apply", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void An_order_holds_what_its_options_wrote_and_while_he_fights_its_own_parts()
+    {
+        const string arsenal = "EnemyArsenalReference.arsenal", health = "EnemyScaling.enemyLevelScaling.healthScaleFactor";
+        var hold = new VillagerFightOrder.Hold(default);
+        var plain = new VillagerFightOptions();
+        Assert.Equal([arsenal], GameVillagerCombat.Holds(hold, plain, fighting: false));
+        Assert.Equal([arsenal, "homeZoneSetup.radius", "combatCommitmentSetup.gain.inRange.range"], GameVillagerCombat.Holds(hold, plain, fighting: true));
+        Assert.Equal([arsenal, "guardSetup.targetDistance", "guardSetup.startDistance"],
+            GameVillagerCombat.Holds(new VillagerFightOrder.Escort(new EntityId(5)), plain, fighting: true));
+        Assert.Equal([arsenal], GameVillagerCombat.Holds(new VillagerFightOrder.Attack(Foe), plain, fighting: true));
+        var tuned = new VillagerFightOptions { HealthFactor = 2, Range = VillagerFightRange.Ranger() };
+        Assert.Equal([arsenal, health, .. VillagerRanged.Paths], GameVillagerCombat.Holds(hold, tuned, fighting: false));
+        // each is one of the fields a mind waits for
+        foreach (var path in GameVillagerCombat.Holds(new VillagerFightOrder.Escort(new EntityId(5)), tuned, true)
+                     .Concat(GameVillagerCombat.Holds(hold, tuned, true)))
+            Assert.True(VillagerMind.IsOrderPath(path), path);
     }
 
     [Fact]
@@ -576,40 +612,51 @@ public sealed class VillagerMindRuntimeTests : IDisposable
         Assert.NotNull(_game.Chooser);
         Steps(6);
         Fight(Him, VillagerCombatMode.Fighting, target: Foe);
-        var ask = new VillagerAttackAsk(_game.Fights[Him]);
         _game.Dist = 2;
-        Assert.Equal(Jab, _game.Chooser!(ask)!.SequenceId);
+        Assert.Null(Pick(Him));                                // his mind has not taken this fight up yet: his brain's own
+        Assert.Equal(0, calls);
+        Steps();
+        Assert.Equal(Jab, Pick(Him)!.SequenceId);
         Assert.Equal(1, calls);
         next = "kick";
         _game.NowMs += 400;
-        Assert.Equal(Jab, _game.Chooser!(ask)!.SequenceId);   // PickEvery 1 s: the same answer
+        Assert.Equal(Jab, Pick(Him)!.SequenceId);             // PickEvery 1 s: the same answer; this jab started
         Assert.Equal(1, calls);
         _game.NowMs += 700;
-        Assert.Null(_game.Chooser!(ask));                      // kick's cooldown: 0.7 s since his last attack
+        Assert.Null(Pick(Him));                                // kick's cooldown: 0.7 s since his last attack started
         _game.NowMs += 4000;
         _game.RollValue = 0.6;
-        Assert.Null(_game.Chooser!(ask));                      // its chance
+        Assert.Null(Pick(Him));                                // its chance
         _game.NowMs += 5000;
         _game.RollValue = 0.2;
-        Assert.Equal(Kick, _game.Chooser!(ask)!.SequenceId);
+        Assert.Equal(Kick, Pick(Him, starts: false)!.SequenceId);  // chosen, and it did not start (its cost refused)
+        _game.NowMs += 100;
+        Assert.Equal(Kick, Pick(Him)!.SequenceId);            // no attack started, so no cooldown: chosen again, and this one starts
+        _game.NowMs += 100;
+        Assert.Null(Pick(Him));                                // now its cooldown runs
         _game.Dist = 2.5;                                      // beyond kick's 2 m
         _game.NowMs += 5000;
-        Assert.Null(_game.Chooser!(ask));
+        Assert.Null(Pick(Him));
         next = "jab";
         _game.Dist = 0.5;                                      // inside jab's 1 m
         _game.NowMs += 5000;
-        Assert.Null(_game.Chooser!(ask));
+        Assert.Null(Pick(Him));
         next = "nothing";
         _game.NowMs += 5000;
-        Assert.Null(_game.Chooser!(ask));
+        Assert.Null(Pick(Him));
         Assert.Single(_game.Logs, l => l.Contains("\"nothing\"", StringComparison.Ordinal));
         next = null;
         _game.NowMs += 5000;
-        Assert.Null(_game.Chooser!(ask));
+        Assert.Null(Pick(Him));
+        // an ask Kiln did not make (no order generation): never answered
+        next = "jab";
+        _game.Dist = 2;
+        _game.NowMs += 5000;
+        Assert.Null(_game.Chooser!(new VillagerAttackAsk(_game.Fights[Him])));
         // another fighting villager: his brain's own
         Fight(Other, VillagerCombatMode.Fighting, target: Foe);
-        Assert.Null(_game.Chooser!(new VillagerAttackAsk(_game.Fights[Other])));
-        // the last mind with a picker goes: so does Kiln's chooser
+        Assert.Null(Pick(Other));
+        // the last mind with a picker goes: so does its chooser
         VillagerMinds.Register(m.Mod, m.Key, null);
         Assert.Null(_game.Chooser);
     }
@@ -692,7 +739,7 @@ public sealed class VillagerMindRuntimeTests : IDisposable
         Steps();
         _game.ServerNow = action != "client";
         _game.Dist = action == "range" ? null : 1;
-        Assert.Null(_game.Chooser!(new VillagerAttackAsk(_game.Fights[Him])));
+        Assert.Null(_game.Chooser!(Ask(Him)));
         if (action == "client") Assert.Equal(0, calls);
     }
 
@@ -709,10 +756,52 @@ public sealed class VillagerMindRuntimeTests : IDisposable
         Fight(Him, VillagerCombatMode.Fighting, order, Foe);
         Steps();
         _game.Dist = 1;
-        Assert.NotNull(_game.Chooser!(new VillagerAttackAsk(_game.Fights[Him])));
-        Fight(Him, VillagerCombatMode.Fighting, order, Foe);
-        Assert.Null(_game.Chooser!(new VillagerAttackAsk(_game.Fights[Him])));
+        var first = Ask(Him);
+        Assert.NotNull(Pick(first));
+        Fight(Him, VillagerCombatMode.Fighting, order, Foe);   // the same order object, sent again
+        Assert.Null(Pick(first));                              // an ask made under the last one
+        Assert.Null(Pick(Him));                                // his mind has not taken the new one up yet
+        Assert.Equal(1, calls);
+        Steps();
+        Assert.Null(Pick(Him));                                // asked again under the new one: no cached answer
         Assert.Equal(2, calls);
+    }
+
+    [Fact]
+    public void Each_picker_mod_has_its_own_chooser_registered_as_that_mod()
+    {
+        var library = HostAccess.CreateContext(new ModInfo("library-picks", "library-picks", "1", "."), 2101, ".");
+        var outer = ModContext.CurrentMod;
+        try
+        {
+            ModContext.CurrentMod = library;
+            NpcRuntime.Named(NpcRuntime.AttackPicks, "village-own-chooser", _ => "jab");
+            ModContext.CurrentMod = outer;
+            Here(Mind("tobin", behaviour: new BehaviourBlock
+            {
+                PickAttackName = "village-own-chooser", Attacks = [new AttackBlock { Name = "jab", Sequence = Jab }],
+            }), Him);
+            Here(Mind("fred", behaviour: new BehaviourBlock
+            {
+                PickAttack = _ => "jab", Attacks = [new AttackBlock { Name = "jab", Sequence = Jab }],
+            }), Again);
+            Assert.Equal(2, _game.Choosers.Count);
+            var (mod, byLibrary, _) = Assert.Single(_game.Choosers, c => c.Mod != null);
+            Assert.Same(library, mod);
+            Fight(Him, VillagerCombatMode.Fighting, target: Foe);
+            Fight(Again, VillagerCombatMode.Fighting, target: Foe);
+            Steps();
+            _game.Dist = 1;
+            Assert.NotNull(byLibrary(Ask(Him)));
+            Assert.Null(byLibrary(Ask(Again)));               // another mod's picker: its own chooser answers for him
+            library.Retire();
+            Assert.Single(_game.Choosers);
+        }
+        finally
+        {
+            ModContext.CurrentMod = outer;
+            library.Retire();
+        }
     }
 
     [Fact]
@@ -806,7 +895,7 @@ public sealed class VillagerMindRuntimeTests : IDisposable
         Fight(Him, VillagerCombatMode.Fighting, order, Foe);
         _game.Dist = 1;
         Steps();
-        var old = new VillagerAttackAsk(_game.Fights[Him]);
+        var old = Ask(Him);
         Assert.NotNull(_game.Chooser!(old));
         _game.Calls.Clear();
         _game.Life++;
@@ -817,7 +906,7 @@ public sealed class VillagerMindRuntimeTests : IDisposable
         Fight(Him, VillagerCombatMode.Fighting, order, Foe);
         Steps(6);
         Assert.Contains("brain+ 40", _game.Calls);
-        Assert.NotNull(_game.Chooser!(new VillagerAttackAsk(_game.Fights[Him])));
+        Assert.NotNull(_game.Chooser!(Ask(Him)));
     }
 
     [Fact]
@@ -868,7 +957,8 @@ public sealed class VillagerMindRuntimeTests : IDisposable
             Fight(Him, VillagerCombatMode.Fighting, target: Foe);
             Steps();
             _game.Dist = 1;
-            Assert.Equal(Jab, _game.Chooser!(new VillagerAttackAsk(_game.Fights[Him]))!.SequenceId);
+            Assert.Same(library, _game.Choosers.Single().Mod);   // the picker's mod, which VillagerAttackChoices orders and admits
+            Assert.Equal(Jab, _game.Chooser!(Ask(Him))!.SequenceId);
             Assert.Same(library, ranTarget);
             Assert.Same(library, ranAttack);
             Assert.Same(outer, ModContext.CurrentMod);
@@ -967,7 +1057,10 @@ public sealed class VillagerMindRuntimeTests : IDisposable
         public readonly List<string> Calls = [], Logs = [];
         public double RollValue;
         public double? Dist;
-        public VillagerAttackChooser? Chooser;
+        public readonly List<(ModContext? Mod, VillagerAttackChooser Fn, Action<VillagerAttackResult> Result)> Choosers = [];
+        public VillagerAttackChooser? Chooser => Choosers.Count == 0 ? null : Choosers[^1].Fn;
+        public Action<VillagerAttackResult>? Result => Choosers.Count == 0 ? null : Choosers[^1].Result;
+        public Func<EntityId, IReadOnlyList<string>?>? Holds;
 
         public bool Alive(VillagerMind m) => !Dead.Contains(m.Mod);
         public EntityId Find(Guid clone) => Villagers.TryGetValue(clone, out var e) ? e : default;
@@ -1008,10 +1101,14 @@ public sealed class VillagerMindRuntimeTests : IDisposable
         public double? Distance(EntityId a, EntityId b) => Dist;
         public double Roll() => RollValue;
 
-        public IDisposable Choose(VillagerAttackChooser chooser)
+        public IReadOnlyList<string>? OrderHolds(EntityId e) => Holds != null ? Holds(e) : Fights.GetValueOrDefault(e) is { } f
+            ? GameVillagerCombat.Holds(f.Order!, new VillagerFightOptions(), f.Mode == VillagerCombatMode.Fighting) : null;
+
+        public IDisposable Choose(ModContext? mod, VillagerAttackChooser chooser, Action<VillagerAttackResult> result)
         {
-            Chooser = chooser;
-            return new Off(() => Chooser = null);
+            var reg = (mod, chooser, result);
+            Choosers.Add(reg);
+            return new Off(() => Choosers.Remove(reg));
         }
 
         public void Log(LogLevel level, string text) => Logs.Add(text);

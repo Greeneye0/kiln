@@ -100,6 +100,10 @@ public sealed record VillagerAttackAsk(VillagerCombatSnapshot Fight)
 {
     /// <summary>The villager's name players see; never null or empty.</summary>
     public string DisplayName => VillagerAttackChoices.NameOf(Fight.Villager.Entity);
+
+    /// <summary>The fight order this ask was made under (VillagerFights' OrderGeneration: every Fight or Order makes a new
+    /// one, even with the same order object); null for an ask Kiln did not make.</summary>
+    internal object? Generation { get; init; }
 }
 
 /// <summary>Decides what a fighting villager does for this attack. Server (the host of a hosted world), tick thread,
@@ -118,6 +122,11 @@ public delegate VillagerAttackChoice? VillagerAttackChooser(VillagerAttackAsk as
 /// <para>Order: the choosers of the mod that gave the villager his order first, then every other in the order they were
 /// added; the first answer other than <see cref="VillagerAttackChoice.Default"/> wins and later ones are not asked. A
 /// chooser that throws counts as Default (logged once). No chooser, or every one Default: the brain's own attack.</para>
+/// <para>An ask belongs to the order the villager had when it was made. A chooser, or a <c>SequenceCostEvent</c> or
+/// <c>AbilityCastEvent</c> handler of the choice, that changes his order (<see cref="VillagerCombat.Fight"/> or
+/// <see cref="VillagerCombat.Order"/>, even with the same order, or <see cref="VillagerCombat.Stand"/>) ends that ask: the
+/// later choosers are not asked, a choice that did not start is dropped, and his brain's next attack asks again under the
+/// order he has then. A sequence or ability that did start runs on, held as usual.</para>
 /// <para>Server side: it runs where the villager's brain runs, the dedicated server or the host of a hosted world, never on a
 /// joined client. Kiln asks only while a chooser is registered, and only for villagers fighting with a style Kiln gave him;
 /// with none registered his fight is as before. The first attacks of a new fight can be the brain's own (Kiln looks at

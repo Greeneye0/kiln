@@ -202,6 +202,10 @@ var choosing = VillagerAttacks.Choose(ask =>
   not here) skips that attack: nothing half-started, the brain asks again half a second later.
 - **Order:** the choosers of the mod that gave him his order first, then every other in the order they were added; the
   first answer other than `Default` wins and the rest are not asked. A chooser that throws counts as `Default` (logged once).
+- **One order per ask:** an ask belongs to the order he had when it was made. A chooser, or a `SequenceCostEvent` or
+  `AbilityCastEvent` handler of its choice, that changes his order (`Fight` or `Order`, even with the same order object,
+  or `Stand`) ends that ask: the rest are not asked, a choice that did not start is dropped with no wait, and his brain's
+  next attack asks again under the order he has then. A sequence or ability that did start runs on, held as usual.
 - **Cost:** one call per attack; nothing at all while no chooser is registered. Kiln looks at which arsenals fighting
   villagers use twice a second, so the first attack of a new fight can be the brain's own.
 - **Where:** the server, or the host of a hosted world, on the tick thread between steps; never a joined client. Dispose

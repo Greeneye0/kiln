@@ -885,6 +885,15 @@ internal sealed class VillagerFights
             VillagerCombatChange.Gone, f.Mod?.Info));
     }
 
+    /// <summary>The fields of his enemy brain his fight order holds now under villager combat's owner
+    /// (<see cref="GameVillagerCombat.Holds"/>); null without a fight order. A layer of another owner set on one of them now
+    /// would sit on top of the order's (the last set is on top); on any other it stays under a later order's.</summary>
+    internal IReadOnlyList<string>? OrderHolds(EntityId e)
+    {
+        Sync();
+        return _all.TryGetValue(e, out var f) ? GameVillagerCombat.Holds(f.Order, f.Options, f.Mode == VillagerCombatMode.Fighting) : null;
+    }
+
     /// <summary>Since 0.2.0-dev.33.3 (Villager.WalkTo): his order, mode and target now; null without a fight order.</summary>
     internal VillagerWalks.Fight? WalkView(EntityId e)
     {

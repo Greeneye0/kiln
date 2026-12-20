@@ -8,6 +8,11 @@
 // SkipMs after a choice that could not start. Dropping the override when the hold ends re-arms the pick: the brain's next
 // attack asks again. The native pick table holds 32 arsenals across every mod; one it refuses leaves those villagers on the
 // brain's own attacks (logged once). Server side only: the pick, the overrides and the brain run on the server world.
+// Each ask belongs to his fight order's generation (VillagerFights' OrderGeneration, new on every Fight or Order, even with
+// the same order object): Kiln reads it before the first chooser and again after each chooser and after a play or cast (their
+// SequenceCostEvent and AbilityCastEvent handlers are mod code). A changed one ends the ask with no answer of its own: Kiln
+// drops its override, which re-arms the pick, so the brain's next attack asks again under the order he has then. A sequence
+// or ability that did start is held as any other. Kiln's own choosers (VillagerMinds) hear whether their choice started.
 using System.Diagnostics;
 
 namespace Kiln;
@@ -26,7 +31,13 @@ internal interface IVillagerAttackGame
     bool PlaySequence(EntityId villager, Guid sequence);
     string? CastAbility(EntityId villager, string id);
     (uint Sequence, long TriggerTime)? Running(EntityId villager);
+    /// <summary>His fight order's generation while he fights (VillagerFights' OrderGeneration); null otherwise.</summary>
+    object? Generation(EntityId villager);
 }
+
+/// <summary>What became of a choice of a Kiln chooser (<see cref="VillagerAttackChoices.Add"/>'s <c>result</c>): the villager,
+/// the order generation it was asked under, the choice, and whether the sequence or ability started.</summary>
+internal readonly record struct VillagerAttackResult(EntityId Villager, object? Generation, VillagerAttackChoice Choice, bool Started);
 
 internal static class VillagerAttackChoices
 {
@@ -44,6 +55,7 @@ internal static class VillagerAttackChoices
     {
         public required VillagerAttackChooser Fn;
         public ModContext? Mod;
+        public Action<VillagerAttackResult>? Result;  // Kiln's own choosers: whether their Sequence or Ability started
         public bool Warned;
         public volatile bool Gone;  // disposed, or its mod unloaded: its Handled holds end (any thread sets it)
         public void Dispose() => Remove(this);
@@ -71,9 +83,9 @@ internal static class VillagerAttackChoices
     /// <summary>A villager waits for the end of a hold: the rule pump runs every step.</summary>
     internal static bool Busy => Holds.Count > 0;
 
-    internal static Reg Add(VillagerAttackChooser chooser, ModContext? mod)
+    internal static Reg Add(VillagerAttackChooser chooser, ModContext? mod, Action<VillagerAttackResult>? result = null)
     {
-        var r = new Reg { Fn = chooser, Mod = mod };
+        var r = new Reg { Fn = chooser, Mod = mod, Result = result };
         lock (Gate)
         {
             _regs = [.. _regs, r];
@@ -119,6 +131,7 @@ internal static class VillagerAttackChoices
     {
         if (!Enabled.Contains(arsenal)) return false;
         var e = new EntityId(entity);
+        if (!Asking.Add(entity)) return true;  // asked again from inside his own ask (a chooser's call): the outer ask answers
         try
         {
             Ask(e);
@@ -135,30 +148,49 @@ internal static class VillagerAttackChoices
             Game.Allow(e, true);
             Hold(e, Game.NowMs, NaturalMs, false, null);
         }
+        finally { Asking.Remove(entity); }
         return true;
     }
 
     private static bool _askWarned;
+    private static readonly HashSet<uint> Asking = [];
 
     private static void Ask(EntityId e)
     {
         var regs = Volatile.Read(ref _regs);
         var fight = regs.Length == 0 ? null : Game.Fight(e);
+        var generation = fight is { Mode: VillagerCombatMode.Fighting } ? Game.Generation(e) : null;
         var choice = VillagerAttackChoice.Default;
         Reg? by = null;
-        if (fight is { Mode: VillagerCombatMode.Fighting })
+        if (fight != null && generation != null)
         {
-            var ask = new VillagerAttackAsk(fight);
+            var ask = new VillagerAttackAsk(fight) { Generation = generation };
             foreach (var r in Ordered(regs, fight.Owner))
             {
                 var c = Run(r, ask);
+                if (!Same(e, generation))
+                {
+                    AskAgain(e);  // the chooser changed his order: none of this ask's answers is his now
+                    return;
+                }
                 if (c.Kind == VillagerAttackChoiceKind.Default) continue;
                 choice = c;
                 by = r;
                 break;
             }
         }
-        Start(e, choice, by);
+        Start(e, choice, by, generation);
+    }
+
+    // His order is still the one the ask was made under
+    private static bool Same(EntityId e, object generation) => ReferenceEquals(Game.Generation(e), generation);
+
+    // No answer under a stale order: Kiln's override goes, which re-arms the pick (rules.cpp: clearing resets pick_asked), so
+    // the brain's next attack asks again under the order he has now (a civilian's brain is off and asks nothing)
+    private static void AskAgain(EntityId e)
+    {
+        Holds.Remove(e.Value);
+        Game.Clear(e);
     }
 
     private static VillagerAttackChoice Run(Reg r, VillagerAttackAsk ask)
@@ -179,7 +211,7 @@ internal static class VillagerAttackChoices
         finally { outer.Restore(); }
     }
 
-    private static void Start(EntityId e, VillagerAttackChoice c, Reg? by)
+    private static void Start(EntityId e, VillagerAttackChoice c, Reg? by, object? generation)
     {
         var now = Game.NowMs;
         switch (c.Kind)
@@ -208,9 +240,28 @@ internal static class VillagerAttackChoices
             if (by != null) Warn(by, $"Kiln.Creatures: {c.DisplayName} chosen for villager {e} could not start, the attack is skipped: {x.Message}");
         }
         finally { outer.Restore(); }
+        if (!started && generation != null && !Same(e, generation))
+        {
+            // a cost or cast handler changed his order and nothing started: ask again under the new one
+            AskAgain(e);
+            Report(by, new VillagerAttackResult(e, generation, c, false));
+            return;
+        }
         Game.Allow(e, false);
         if (started) Hold(e, now, MaxHoldMs, true, before);
         else Hold(e, now, SkipMs, false, null);
+        Report(by, new VillagerAttackResult(e, generation, c, started));
+    }
+
+    // Kiln's own choosers hear what became of their choice (last: Kiln's state for him is settled by then)
+    private static void Report(Reg? by, VillagerAttackResult result)
+    {
+        if (by?.Result is not { } heard) return;
+        try { heard(result); }
+        catch (Exception x)
+        {
+            Warn(by, $"Kiln.Creatures: a villager attack chooser's result handler threw: {x.Message}");
+        }
     }
 
     private static void Hold(EntityId e, long now, long ms, bool watch, (uint, long)? before, Reg? by = null) =>
@@ -323,6 +374,7 @@ internal static class VillagerAttackChoices
             Watched.Clear();
         }
         Holds.Clear();
+        Asking.Clear();
         Enabled.Clear();
         Refused.Clear();
         _nextSync = 0;
@@ -387,4 +439,7 @@ internal sealed unsafe class GameVillagerAttacks : IVillagerAttackGame
         AttackChoicePlays.Ability is { } cast ? cast(villager, id) : "Kiln.Abilities is not here";
 
     public (uint Sequence, long TriggerTime)? Running(EntityId villager) => AttackChoicePlays.Running?.Invoke(villager);
+
+    public object? Generation(EntityId villager) =>
+        VillagerCombat.Fights.WalkView(villager) is { Mode: VillagerCombatMode.Fighting } f ? f.Generation : null;
 }

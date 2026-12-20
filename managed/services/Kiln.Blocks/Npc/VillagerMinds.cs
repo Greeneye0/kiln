@@ -2,12 +2,15 @@
 // A villager's fighting mind at run time (NpcBlock.AI and NpcBlock.Behaviour, lowered in NpcCompiler.Villager.cs). The server world's tick
 // thread only (a dedicated server's, or the world a client hosts). For each NPC block with one, the villager of its clone template:
 //   at once                  his mind's AI values and feature switches go on once per villager, as layers of the NPC's own owner
-//                            ("blocks:<mod>:npc:<key>"). The values of the fields a fight order also writes (VillagerMind.OrderPaths: guard
-//                            distances, post radius, aggro, health scale, range, arsenal) wait while he has an order, so the order's sit on top (the later
-//                            layer is) while it lasts; its stand-down drops only its own, and his show again
+//                            ("blocks:<mod>:npc:<key>"). A field a fight order also writes (VillagerMind.OrderPaths: guard distances, post
+//                            radius, aggro, health scale, range, arsenal) waits while his order holds it now (VillagerFights.OrderHolds: what
+//                            the order and its options wrote and have not dropped), since the last layer set is on top. Each goes on once:
+//                            a later order's layer goes on top of his, and its stand-down or calm drops only its own
 //   while he fights          his faction (when the block has one), the target picker every PickEvery seconds, and a brain of the block that
 //                            drives him (NpcRuntime, under kiln.creature_control's lease) until he is no longer fighting (downed, stood down)
-//   each attack his brain starts   the attack picker, through VillagerAttackChoices (one chooser of Kiln's while any mind has a picker)
+//   each attack his brain starts   the attack picker, through VillagerAttackChoices: one chooser per mod whose picker code a mind runs
+//                            (registered as that mod, so the ordering mod's own come first), answering only under the fight order the
+//                            mind has bound (its generation); an attack's cooldown counts from the last chosen attack that started
 // The mod unloads or reloads, the NPC is defined again without one, or he is gone: his layers go, the brain stops, the chooser goes with the
 // last picker. His villager worker, routine, talk, vendor, roster, place and save are never touched here.
 using System.Diagnostics;
@@ -49,13 +52,15 @@ internal sealed class VillagerMind
         "EnemyScaling.enemyLevelScaling.healthScaleFactor", "EnemyArsenalReference.arsenal", .. VillagerRanged.Paths,
     ];
 
-    internal static bool IsOrderPath(string path) =>
-        OrderPaths.Contains(path.StartsWith("Enemy01BehaviorState.", StringComparison.OrdinalIgnoreCase)
-            ? path["Enemy01BehaviorState.".Length..] : path, StringComparer.OrdinalIgnoreCase);
+    internal static bool IsOrderPath(string path) => OrderPaths.Contains(Bare(path), StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>A path of Enemy01BehaviorState without that component's name (how villager combat names its fields).</summary>
+    internal static string Bare(string path) =>
+        path.StartsWith("Enemy01BehaviorState.", StringComparison.OrdinalIgnoreCase) ? path["Enemy01BehaviorState.".Length..] : path;
 
     /// <summary>His values that go on at once.</summary>
     internal IReadOnlyDictionary<string, string> Free => Values.Where(x => !IsOrderPath(x.Key)).ToDictionary(x => x.Key, x => x.Value, StringComparer.Ordinal);
-    /// <summary>His values for the fields a fight order writes: on while he has no order.</summary>
+    /// <summary>His values for the fields a fight order writes: each on once his order does not hold it.</summary>
     internal IReadOnlyDictionary<string, string> Held => Values.Where(x => IsOrderPath(x.Key)).ToDictionary(x => x.Key, x => x.Value, StringComparer.Ordinal);
 }
 
@@ -77,6 +82,8 @@ internal interface IVillagerMindGame
     bool HasBody(EntityId e);
     /// <summary>His fight order now; null when no mod ordered him.</summary>
     VillagerWalks.Fight? Fight(EntityId e);
+    /// <summary>The fields his fight order holds now (VillagerFights.OrderHolds); null when no mod ordered him.</summary>
+    IReadOnlyList<string>? OrderHolds(EntityId e);
     /// <summary>These values on his enemy brain, and with <paramref name="features"/> his mind's feature switches.</summary>
     void Apply(VillagerMind m, EntityId e, IReadOnlyDictionary<string, string> values, bool features);
     void SetFaction(VillagerMind m, EntityId e, Faction? faction);
@@ -93,7 +100,8 @@ internal interface IVillagerMindGame
     T As<T>(ModContext? owner, Func<T> code);
     double? Distance(EntityId a, EntityId b);
     double Roll();
-    IDisposable Choose(VillagerAttackChooser chooser);
+    /// <summary>Adds a chooser as <paramref name="mod"/> (null: Kiln), told whether each of its choices started.</summary>
+    IDisposable Choose(ModContext? mod, VillagerAttackChooser chooser, Action<VillagerAttackResult> result);
     void Log(LogLevel level, string text);
 }
 
@@ -113,16 +121,20 @@ internal static class VillagerMinds
         public EntityId PickedTarget;
         public object? Generation, PickedFor, Obsolete;
         public bool Applied, HeldOn, Tracked, Driven, Preferred;
-        public long NextPick, PickedUntil, LastAsk = long.MinValue;
+        public long NextPick, PickedUntil, LastStart = long.MinValue;
         public string? Picked;
         public readonly HashSet<string> Warned = new(StringComparer.Ordinal);
+        public readonly HashSet<string> HeldDone = new(StringComparer.Ordinal);  // his order-path values that went on
     }
 
     private static readonly object Gate = new();
     private static readonly Dictionary<(string Mod, string Key), Live> Minds = new();
     private static readonly List<Live> Retired = [];
     private static readonly HashSet<ModContext> Watched = [];
-    private static IDisposable? _tick, _chooser;
+    private static IDisposable? _tick;
+    // the attack choosers: one per mod whose picker code a mind runs (KilnKey: a picker of no mod's)
+    private static readonly Dictionary<object, IDisposable> Choosers = [];
+    private static readonly object KilnKey = new();
 
     /// <summary>How many minds are registered now (tests).</summary>
     internal static int Count
@@ -266,12 +278,7 @@ internal static class VillagerMinds
         }
         if (!Current(l, v)) return;
         var fight = Game.Fight(v);
-        if (!l.HeldOn && fight == null)
-        {
-            var held = m.Held;
-            if (held.Count > 0) Game.Apply(m, v, held, features: false);
-            l.HeldOn = true;
-        }
+        if (!l.HeldOn) Hold(l, v);
         if (l.Obsolete != null && ReferenceEquals(l.Obsolete, fight?.Generation)) return;
         l.Obsolete = null;
         var generation = fight is { Mode: VillagerCombatMode.Fighting, Ready: true } f ? f.Generation : null;
@@ -313,6 +320,24 @@ internal static class VillagerMinds
         }
     }
 
+    // His values for fields a fight order writes: each goes on once his order does not hold it now (a later set is on top, so
+    // one set while the order holds it would hide the order's). Once on, the order's later layer sits on top of it and its
+    // reset shows it again.
+    private static void Hold(Live l, EntityId v)
+    {
+        var m = l.Mind;
+        var holds = Game.OrderHolds(v);
+        var now = m.Held.Where(x => !l.HeldDone.Contains(x.Key) &&
+            (holds == null || !holds.Contains(VillagerMind.Bare(x.Key), StringComparer.OrdinalIgnoreCase)))
+            .ToDictionary(x => x.Key, x => x.Value, StringComparer.Ordinal);
+        if (now.Count > 0)
+        {
+            Game.Apply(m, v, now, features: false);
+            l.HeldDone.UnionWith(now.Keys);
+        }
+        l.HeldOn = l.HeldDone.Count == m.Held.Count;
+    }
+
     private static void EndFight(Live l, EntityId v)
     {
         var m = l.Mind;
@@ -344,7 +369,6 @@ internal static class VillagerMinds
         l.PickedFor = null;
         l.Picked = null;
         l.PickedUntil = 0;
-        l.LastAsk = long.MinValue;
     }
 
     private static void Reset(Live l)
@@ -353,6 +377,8 @@ internal static class VillagerMinds
         l.Generation = null;
         l.Incarnation = 0;
         l.Applied = l.HeldOn = l.Driven = l.Preferred = l.Tracked = false;
+        l.HeldDone.Clear();
+        l.LastStart = long.MinValue;  // a cooldown is his body's: a new body starts without one
         ResetPick(l);
     }
 
@@ -396,28 +422,49 @@ internal static class VillagerMinds
 
     // ---- the attack picker ----
 
+    private static object KeyOf(VillagerMind m) => (object?)m.AttackContext ?? KilnKey;
+
+    // One chooser per mod whose picker a mind runs, registered as that mod: VillagerAttackChoices asks the ordering mod's own
+    // choosers first, admits only a live mod and names it in its log lines.
     private static void Chooser()
     {
-        IDisposable? drop = null;
+        var drop = new List<IDisposable>();
         lock (Gate)
         {
-            var want = Minds.Values.Any(l => l.Mind.PickAttack != null);
-            if (want && _chooser == null) _chooser = Game.Choose(Choose);
-            else if (!want && _chooser != null) (drop, _chooser) = (_chooser, null);
+            var want = Minds.Values.Where(l => l.Mind.PickAttack != null).Select(l => KeyOf(l.Mind)).ToHashSet();
+            foreach (var k in Choosers.Keys.Where(k => !want.Contains(k)).ToList())
+            {
+                drop.Add(Choosers[k]);
+                Choosers.Remove(k);
+            }
+            foreach (var k in want.Where(k => !Choosers.ContainsKey(k)).ToList())
+                Choosers[k] = Game.Choose(k as ModContext, ask => Choose(ask, k), Started);
         }
-        drop?.Dispose();
+        foreach (var d in drop) d.Dispose();
     }
 
-    /// <summary>Kiln's chooser: for a villager whose mind has an attack picker, the attack it names (a game sequence) when it may be chosen
-    /// now (its range to his target, the cooldown since his last attack, its chance); null (his brain's own) for everyone else and otherwise.</summary>
-    internal static VillagerAttackChoice? Choose(VillagerAttackAsk ask)
+    /// <summary>A chooser's choice started (or not): a started one is his last attack, which the cooldowns count from.</summary>
+    internal static void Started(VillagerAttackResult r)
     {
-        if (!Game.ServerNow || ask.Fight is not { Mode: VillagerCombatMode.Fighting } snapshot || snapshot.Target.IsNone) return null;
+        if (!r.Started) return;
+        Live? l;
+        lock (Gate) l = Minds.Values.FirstOrDefault(x => x.Villager == r.Villager && x.Mind.PickAttack != null);
+        if (l != null && SameBody(l, r.Villager)) l.LastStart = Game.NowMs;
+    }
+
+    /// <summary>Kiln's chooser for the minds whose picker is <paramref name="key"/>'s (null: any): for a villager whose mind has an attack
+    /// picker, the attack it names (a game sequence) when it may be chosen now (its range to his target, the cooldown since his last chosen
+    /// attack started, its chance), asked under the fight order the mind has bound; null (his brain's own) for everyone else and otherwise.</summary>
+    internal static VillagerAttackChoice? Choose(VillagerAttackAsk ask, object? key = null)
+    {
+        if (!Game.ServerNow || ask.Fight is not { Mode: VillagerCombatMode.Fighting } snapshot || snapshot.Target.IsNone ||
+            ask.Generation is not { } asked) return null;
         var e = snapshot.Villager.Entity;
         Live? l;
-        lock (Gate) l = Minds.Values.FirstOrDefault(x => x.Villager == e && x.Mind.PickAttack != null);
+        lock (Gate) l = Minds.Values.FirstOrDefault(x => x.Villager == e && x.Mind.PickAttack != null && (key == null || KeyOf(x.Mind) == key));
         if (l == null || !Current(l, e) ||
             Game.Fight(e) is not { Mode: VillagerCombatMode.Fighting, Ready: true, Generation: { } generation } fight ||
+            !ReferenceEquals(asked, generation) || !ReferenceEquals(l.Generation, generation) ||
             ReferenceEquals(l.Obsolete, generation) || !ReferenceEquals(snapshot.Order, fight.Order) || !ReferenceEquals(snapshot.Owner, fight.Owner?.Info) ||
             snapshot.Target != fight.Target) return null;
         var targetLife = Game.Incarnation(snapshot.Target);
@@ -439,15 +486,13 @@ internal static class VillagerMinds
             l.PickedLife = targetLife;
             l.PickedUntil = now + (long)(m.PickEvery * 1000);
         }
-        var last = l.LastAsk;
-        l.LastAsk = now;
         if (l.Picked is not { } name) return null;
         if (!m.Attacks.TryGetValue(name, out var a))
         {
             Warn(l, "unknown:" + name, LogLevel.Warn, $"blocks: {m.Mod}: npc {m.Name}: pickAttack named \"{name}\", which is not one of its attacks ({string.Join(", ", m.Attacks.Keys)}): his brain attacks as its own");
             return null;
         }
-        if (a.Cooldown is { } cd && last != long.MinValue && now - last < cd * 1000) return null;
+        if (a.Cooldown is { } cd && l.LastStart != long.MinValue && now - l.LastStart < cd * 1000) return null;
         if (Game.Distance(e, snapshot.Target) is not { } d || !double.IsFinite(d) || d > a.Range || d < (a.MinRange ?? 0)) return null;
         if (a.Chance is { } chance && Game.Roll() >= chance) return null;
         return VillagerAttackChoice.Sequence(a.Sequence);
@@ -456,15 +501,18 @@ internal static class VillagerMinds
     /// <summary>Tests: no minds, no chooser, no tick.</summary>
     internal static void ResetForTests()
     {
-        IDisposable? chooser, tick;
+        List<IDisposable> choosers;
+        IDisposable? tick;
         lock (Gate)
         {
             Minds.Clear();
             Retired.Clear();
             Watched.Clear();
-            (chooser, _chooser, tick, _tick) = (_chooser, null, _tick, null);
+            choosers = [.. Choosers.Values];
+            Choosers.Clear();
+            (tick, _tick) = (_tick, null);
         }
-        chooser?.Dispose();
+        foreach (var c in choosers) c.Dispose();
         tick?.Dispose();
     }
 }
@@ -545,6 +593,9 @@ internal sealed class GameVillagerMinds : IVillagerMindGame
         World.TryGetPosition(a, out var pa) && World.TryGetPosition(b, out var pb) ? pa.DistanceTo(pb) : null;
 
     public double Roll() => Random.Shared.NextDouble();
-    public IDisposable Choose(VillagerAttackChooser chooser) => VillagerAttackChoices.Add(chooser, null);
+    public IReadOnlyList<string>? OrderHolds(EntityId e) => VillagerCombat.Fights.OrderHolds(e);
+
+    public IDisposable Choose(ModContext? mod, VillagerAttackChooser chooser, Action<VillagerAttackResult> result) =>
+        VillagerAttackChoices.Add(chooser, mod, result);
     public void Log(LogLevel level, string text) => BlocksBridge.Log(level, text);
 }
