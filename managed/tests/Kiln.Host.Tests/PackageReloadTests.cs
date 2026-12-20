@@ -8,13 +8,14 @@ namespace Kiln.Host.Tests;
 
 public sealed class PackageReloadTests : ModsFixture
 {
-    private string Pack(string version = "1.0.0", string name = "hello.kiln")
+    private string Pack(string version = "1.0.0", string name = "hello.kiln", string? feature = null)
     {
         var folder = Install("Hello", "_staging");
         var manifest = Path.Combine(folder, Manifest.FileName);
         var json = JsonNode.Parse(File.ReadAllText(manifest))!;
         json["version"] = version;
         json["side"] = "both";
+        if (feature is not null) json["features"] = new JsonArray(feature);
         File.WriteAllText(manifest, json.ToJsonString());
         var path = Path.Combine(ModsDir, name);
         var staged = Path.Combine(Root, "next.kiln");
@@ -197,6 +198,30 @@ public sealed class PackageReloadTests : ModsFixture
         Assert.Contains("zip", error);
         Assert.Same(first, mods.Find("hello"));
         Assert.True(host.Has("zip"), host.Dump());
+    }
+
+    // The manifest reads and the entry assembly is there, so the snapshot is accepted: the resolver refuses the version.
+    [Fact]
+    public void An_update_this_game_build_cannot_load_leaves_the_running_instance_and_says_why_once()
+    {
+        while (PackageFileNotices.Pending.TryDequeue(out _)) { }
+        Pack();
+        using var mods = NewManager(new FakeHost(), new ModManagerOptions { Side = ManifestSide.Client, HasFeature = name => name != "no.such.feature" });
+        mods.LoadAll();
+        var first = mods.Find("hello");
+        Pack("1.1.0", feature: "no.such.feature");
+        Assert.False(mods.Reload("hello", out var error));
+        Assert.Equal("mod hello 1.1.0 not loaded: needs feature no.such.feature, unavailable on this game build. The running version stays loaded", error);
+        Assert.Same(first, mods.Find("hello"));
+        Assert.Equal(error, Kiln.Mods.Get("hello")!.Error);
+        Assert.True(PackageFileNotices.Pending.TryDequeue(out var notice));
+        Assert.Equal(error, notice);
+        Assert.False(mods.Reload("hello", out _));
+        Assert.Empty(PackageFileNotices.Pending);
+        // a version that loads clears the notice
+        Pack("1.2.0");
+        Assert.True(mods.Reload("hello", out error), error);
+        Assert.Null(Kiln.Mods.Get("hello")!.Error);
     }
 
     [Fact]

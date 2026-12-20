@@ -1412,7 +1412,8 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
     }
 
     /// <summary>Reloads <paramref name="id"/> from disk with its dependents: they unload first (reverse order), then
-    /// everything resolves and loads again. Mods that failed for want of it are retried.</summary>
+    /// everything resolves and loads again. Mods that failed for want of it are retried. A new version that can never load in this
+    /// process is refused before the unload.</summary>
     public ModOperationResult ReloadCore(string id)
     {
         var record = RecordById(id);
@@ -1474,6 +1475,15 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
                 _host.Log(LogLevel.Warn, $"reload {id}: {message}");
                 return new ModOperationResult(false, message, [id]);
             }
+            // nor one that needs a feature, an API or a Kiln this process does not have (a library replacement has resolved its
+            // whole set above)
+            if (replacement is null && NewLoadRefusal(directories, [id, .. cascade], packageSnapshots) is { } refused)
+            {
+                // a package's refusal also shows on its record and, on a client, as a toast
+                if (packageSnapshots.ContainsKey(directories[0])) ReportPackageFailure(directories[0], refused);
+                else _host.Log(LogLevel.Warn, refused);
+                return new ModOperationResult(false, refused, [id]);
+            }
             // Materialize only after admission. Repeated refused updates must not pin rejected archives.
             foreach (var c in packageSnapshots.Values)
             {
@@ -1525,7 +1535,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
 
     /// <summary>A reload's refusal before anything unloads: the new <c>kiln.mod.json</c> in one of <paramref name="directories"/>
     /// (the mod's and its dependents' folders) changes a property held until restart (<see cref="ProcessRefusal"/>).
-    /// Null: the reload goes ahead (a manifest that does not read is the load's to report).</summary>
+    /// Null: the reload goes ahead (a manifest that does not read is <see cref="NewLoadRefusal"/>'s to report).</summary>
     private string? NewProcessRefusal(IEnumerable<string> directories, IReadOnlyDictionary<string, ModCandidate>? snapshots = null)
     {
         foreach (var dir in directories)
@@ -1581,7 +1591,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
     /// <summary>A reload's refusal before anything unloads: the new <c>kiln.mod.json</c> in one of <paramref name="directories"/>
     /// (the mod's and its dependents' folders) has boot content this process's boot phase did not commit, which LoadCore's
     /// BootLoadRefusal refuses after the unload (RestartRequiredBoot). A committed boot mod's new version is checked as its
-    /// load checks it. Null: the reload goes ahead (a manifest that does not read is the load's to report).</summary>
+    /// load checks it. Null: the reload goes ahead (a manifest that does not read is <see cref="NewLoadRefusal"/>'s to report).</summary>
     private string? NewBootRefusal(IEnumerable<string> directories, IReadOnlyDictionary<string, ModCandidate>? snapshots = null)
     {
         foreach (var dir in directories)
@@ -1596,6 +1606,48 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
                    "the boot phase at start; restart the game (or the server) to load it. The running version stays loaded";
         }
         return null;
+    }
+
+    /// <summary>A reload's refusal before anything unloads: the new version in one of <paramref name="directories"/> (the mod's and
+    /// its dependents' folders) cannot load in this process whatever else is installed, by the resolver's own checks. Before, the
+    /// resolver said so after the unload, and the mod stayed unloaded. What the unload or another mod can still change is left to the
+    /// load: the dependencies on mods, and a row that one of the <paramref name="leaving"/> mods itself holds off. Null: the reload
+    /// goes ahead.</summary>
+    private string? NewLoadRefusal(IEnumerable<string> directories, IReadOnlyCollection<string> leaving,
+        IReadOnlyDictionary<string, ModCandidate>? snapshots = null)
+    {
+        var env = EnvironmentFor(Hosting);
+        var start = env;  // what the next start would see
+        if (env.Capability is { } rows)
+        {
+            static Capability On(string name) => new(name, CapabilityState.Available, CapabilityReason.None, "", "");
+            // Its report goes with the mod, and the row then shows the next worst one. A session row stays refused either way:
+            // the flag holds until the process ends.
+            Capability Left(string name)
+            {
+                var row = rows(name);
+                return row is { State: CapabilityState.Unavailable, SessionDependent: false, Source: { } source } &&
+                    source.StartsWith("mod:", StringComparison.Ordinal) && leaving.Contains(source[4..]) ? On(name) : row;
+            }
+            // The core keeps a game build's own rows static, but for the three whose hook the first listener installs (caps.cpp
+            // c_report: events.death, events.pickup, events.build.pieces). The next start checks the manifests before any listener,
+            // so it clears those. It does not help with a row only a service reports (items.moves).
+            Capability AtStart(string name) => Left(name) is var row && (row.SessionDependent || row.State == CapabilityState.Pending) &&
+                env.HasFeature(name) ? On(name) : row;
+            env = env with { Capability = Left };
+            start = env with { Capability = AtStart };
+        }
+        foreach (var dir in directories)
+        {
+            var c = snapshots?.GetValueOrDefault(dir) ?? ReadCandidate(dir);
+            if (Refusal(c, env) is not { } reason) continue;
+            return $"mod {c} not loaded: {reason.TrimEnd('.')}" +
+                   (Refusal(c, start) is null ? ". A restart of the game (or the server) clears this" : "") + ". The running version stays loaded";
+        }
+        return null;
+
+        static string? Refusal(ModCandidate c, ResolveEnvironment env) =>
+            Resolver.OwnRefusal(c, env) ?? (c.Manifest is { } m ? Resolver.KilnRefusal(m, env) : null);
     }
 
     /// <summary>Whether <paramref name="id"/> names a native mod (kiln_native.h): its drop-in folder <c>kiln/native/&lt;id&gt;</c>, or

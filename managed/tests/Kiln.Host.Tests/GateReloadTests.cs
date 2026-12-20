@@ -202,6 +202,14 @@ public sealed unsafe class GateReloadTests : ModsFixture
             using var mods = NewManager(host);
             mods.LoadAll();
             Assert.False(mods.Reload("no-such-mod", out _));
+            // a new version this process can never load is refused before the old owners' reload begins
+            var manifest = Path.Combine(ModsDir, "hello", Manifest.FileName);
+            var json = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(manifest))!.AsObject();
+            json["features"] = new System.Text.Json.Nodes.JsonArray("no.such.feature");
+            File.WriteAllText(manifest, json.ToJsonString());
+            Assert.False(mods.Reload("hello", out var refused));
+            Assert.Contains("needs feature no.such.feature, unavailable on this game build", refused);
+            Assert.Empty(host.Revoked);
             Assert.True(mods.Unload("hello", out _));
             lock (Calls) Assert.Empty(Calls);
         }

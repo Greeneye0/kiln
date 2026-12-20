@@ -600,6 +600,10 @@ if (!Capabilities.Is("items.fuel")) { Log.Warn(Capabilities.Why("items.fuel")); 
 
 The refusal is in `kiln/state/mods.json`, `Mods.All` and kiln.log. Works on a test server (dev.26); not run in a client.
 
+A `reload` checks the new version's `features` before it unloads the running one (since Kiln 1.0). When the new version is
+refused, the running version stays loaded. The reason is in the reply and in kiln.log, and `Mods.All` keeps the running
+version. [What a reload covers](../architecture.md#what-reload-id-covers) lists the other checks.
+
 ## Community library contracts
 
 Community libraries are enabled by default from API `0.2.64`. The operator can [turn them off](community-libraries.md#enable-a-library)
