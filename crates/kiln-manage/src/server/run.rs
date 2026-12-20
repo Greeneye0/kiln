@@ -1398,8 +1398,8 @@ mod unix_runner {
         if let Some(mut e) = crate::install::half_refusal(&inst.dir) {
             e.message = format!("Kiln is only partly installed in {}: an install stopped before it finished and could not put every \
                 file back, or the program installing it was closed meanwhile. Install Kiln there again (kilnctl deploy {} --bundle \
-                <kiln-runtime zip>, or Repair in the Kiln Launcher; the Docker image does it at its next start), then start \
-                again. Nothing was started.", inst.dir.display(), inst.name);
+                <kiln-runtime zip>, or Repair in the Kiln Launcher; an up-to-date Docker image does it at its next start), then \
+                start again. Nothing was started.", inst.dir.display(), inst.name);
             return Err(e);
         }
         // user group rights an older Kiln wrote under keys the game does not read: moved before the game reads the file
