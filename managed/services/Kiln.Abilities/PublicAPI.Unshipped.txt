@@ -1,2 +1,3 @@
 #nullable enable
 Kiln.DamageCall.Canceled.get -> bool
+static Kiln.Gems.ClientDamageAttributionEnabled.get -> bool
