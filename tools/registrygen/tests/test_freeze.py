@@ -9,12 +9,16 @@ needs nothing but Python 3.10+ (git only for the git-ref case, skipped when git 
     python3 -I tools/registrygen/tests/test_freeze.py        (exit 0 = every test passed)
 """
 import copy
+import contextlib
+import io
 import json
+import os
 import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -217,6 +221,26 @@ class LegacyFormat(Base):
 # ---------------------------------------------------------------- the opt-in upgrade
 
 class Upgrade(Base):
+    def test_shared_timing_missing_from_a_legacy_lock_is_recovered(self):
+        s = copy.deepcopy(MINI)
+        s["fields"]["parts"]["joinedClient"] = "worldLoad"
+        t = self.tree(schema=s)
+        lock = rg.update_lock(t.root)
+        for p in ("parts.a", "parts.b"):
+            lock["registries"]["things"]["fields"][p].pop("joinedClient")
+        t.put_lock(lock)
+        self.assertEqual(t.errs(), [])
+        base = rg._freeze().baseline_from_dir(t.root)
+        rg.update_lock(t.root, fmt=2)
+        newer = stable(s)
+        newer["fields"]["parts"]["joinedClient"] = "restart"
+        t.write(newer)
+        self.assertTrue(any("joinedClient" in e for e in rg._freeze().baseline_errors(t.model(), t.lock(), base)))
+        self.assertRefused(t, "joinedClient")
+        t.write(stable(s))
+        self.assertAccepted(t)
+        self.assertEqual(t.lock()["registries"]["things"]["fields"]["parts.a"]["joinedClient"], "worldLoad")
+
     def history_tree(self):
         """things went 0.1.0 -> 0.2.0 (breaking, color retired, with its migration), like difficultyUi's real step."""
         t = self.tree(instance=CREATURE, declared=DECLARED)
@@ -262,7 +286,7 @@ class Upgrade(Base):
         c = things["contract"]
         self.assertEqual((c["kind"], c["typeName"], c["raw"], c["entry"]["add"], c["entry"]["remove"]),
                          ("definitions", "Thing", "allowed", True, "hidden"))
-        self.assertEqual(c["ids"], {"game": MINI["ids"]["game"], "mod": MINI["ids"]["mod"]})
+        self.assertEqual(c["ids"], {k: MINI["ids"][k] for k in ("game", "mod", "rule")})
         self.assertEqual(c["editsPerCall"], rg.DEFAULT_EDITS_PER_CALL)
         self.assertEqual(things["fields"]["tags"]["registry"], "things")  # a ref's target is part of the contract
         cs = lock["registries"]["creatureState"]
@@ -344,6 +368,48 @@ class Upgrade(Base):
 # ---------------------------------------------------------------- the freeze step and the stable rules
 
 class FreezeStep(Base):
+    def test_map_keys_and_field_units(self):
+        s = copy.deepcopy(MINI)
+        s["fields"]["size"]["unit"] = "m"
+        s["fields"]["color"]["nullValue"] = "red"
+        s["fields"]["parts"]["formula"] = "part.score"
+        s["fields"]["configs"] = {"type": "map", "keys": "configId", "tier": "raw", "ops": "number",
+                                   "applies": "now", "modAttributeKeys": True}
+        t = self.frozen(schema=s)
+        for field, key in (("configs", "modAttributeKeys"), ("size", "unit"), ("color", "nullValue"), ("parts", "formula")):
+            with self.subTest(key=key):
+                newer = stable(s, "1.0.1")
+                newer["fields"][field].pop(key)
+                t.write(newer)
+                self.assertRefused(t, key)
+        wider = stable(s, "1.0.1")
+        wider["fields"]["configs"]["addsKeys"] = True
+        t.write(wider)
+        self.assertAccepted(t)
+
+    def test_timing_added_to_an_unknown_field_is_recorded(self):
+        t = self.frozen()
+        s = stable(MINI)
+        s["fields"]["size"]["joinedClient"] = "worldLoad"
+        t.write(s)
+        self.assertRefused(t, "version bump")
+        t.write(bump(s, "1.0.1"))
+        self.assertAccepted(t)
+        self.assertEqual(t.lock()["registries"]["things"]["fields"]["size"]["joinedClient"], "worldLoad")
+
+    def test_function_parameter_and_tap_contracts(self):
+        fz = rg._freeze()
+        spec = {"params": [{"name": "x", "type": "opaquePtr", "reg": "rcx", "size": 8}],
+                "taps": [{"name": "after", "symbol": "demo/After", "mutatesMemory": True}]}
+        def contract(s):
+            return fz.field_contract(rg.Row("demo", "f", "function", "now", "none", True, s))
+        for part, key, value in (("params", "size", 4), ("params", "mutable", False),
+                                 ("taps", "symbol", "demo/Other"), ("taps", "mutatesMemory", False)):
+            with self.subTest(key=key):
+                changed = copy.deepcopy(spec)
+                changed[part][0][key] = value
+                self.assertTrue(fz.field_change(contract(spec), contract(changed))[1])
+
     def upgraded(self, **kw):
         t = self.tree(**kw)
         rg.update_lock(t.root)
@@ -456,6 +522,8 @@ class FreezeStep(Base):
             "property renamed": lambda s: s["fields"]["size"].__setitem__("csName", "Bigness2"),
             "ref retargeted": lambda s: s["fields"]["tags"]["of"].__setitem__("registry", "templates"),
             "game id form": lambda s: s["ids"].__setitem__("game", "game:<other>"),
+            "id rule": lambda s: s["ids"].__setitem__("rule", "Upper-case names."),
+            "alias since": lambda s: s["aliases"]["hue"].__setitem__("since", "0.0.1"),
             "side narrowed": lambda s: s.__setitem__("side", "server"),
         }
         for name, change in cases.items():
@@ -586,6 +654,25 @@ class FreezeStep(Base):
 # ---------------------------------------------------------------- Kiln's own declared registries
 
 class Declared(Base):
+    def test_declaration_names_and_implicit_entry_add(self):
+        s = copy.deepcopy(DECLARED)
+        s.pop("entry")  # declared.cpp defaults add to true
+        s["entries"] = {"kiln:one": {}, "kiln:two": {}}
+        s["fields"]["parts"]["typeName"] = "DemoPart"
+        t = self.frozen(declared=s)
+        for key, change in (("entry.add", lambda x: x.update(entry={"add": False})),
+                            ("kiln:one", lambda x: x["entries"].pop("kiln:one")),
+                            ("DemoPart", lambda x: x["fields"]["parts"].update(typeName="OtherPart"))):
+            with self.subTest(key=key):
+                t.declare(bump(stable(s), "1.0.1", change))
+                self.assertRefused(t, key)
+
+    def test_declared_operations_must_be_loadable(self):
+        for bad in ({"raw": "allowed"}, {"entry": {"remove": "disabled"}}, {"backend": "other"},
+                    {"editsPerCall": 1}):
+            with self.subTest(bad=bad):
+                self.assertTrue(self.tree(declared={**DECLARED, **bad}).model().errors)
+
     def test_they_are_validated(self):
         def bad(change, needle):
             d = copy.deepcopy(DECLARED)
@@ -676,6 +763,20 @@ class Migrations(Base):
 # ---------------------------------------------------------------- hand-edited locks
 
 class Integrity(Base):
+    def test_a_pending_retirement_cannot_skip_its_breaking_step(self):
+        t = self.tree(declared=DECLARED)
+        rg.update_lock(t.root)
+        rg.update_lock(t.root, fmt=2)
+        rg.retire(t.root, "things.size", "0.2.0")
+        rg.retire(t.root, "kiln:demo.speed", "0.2.0")
+        t.write(bump(MINI, "0.1.0", lambda x: x["fields"].pop("size")))
+        t.declare(bump(DECLARED, "0.1.0", lambda x: x["fields"].pop("speed")))
+        for name in ("things.size", "kiln:demo.speed"):
+            self.assertTrue(any(name in e and "0.2.0" in e for e in t.refusals()), t.refusals())
+        t.write(bump(stable(MINI), "1.0.0", lambda x: x["fields"].pop("size")))
+        t.declare(bump(stable(DECLARED), "1.0.0", lambda x: x["fields"].pop("speed")))
+        self.assertRefused(t, "0.2.0")
+
     def edited(self, edit):
         t = self.frozen()
         lock = t.lock()
@@ -685,6 +786,9 @@ class Integrity(Base):
 
     def test_hand_edits_are_refused(self):
         cases = {
+            "field id exceeds its 16 bits": lambda k: k["registries"]["things"]["fields"]["color"].update(id=65537),
+            "registry id exceeds its 16 bits": lambda k: k["registries"]["things"].update(id=65537),
+            "launcher kind disagrees": lambda k: k["registries"]["things"].update(kind="instance"),
             "duplicate field id": lambda k: k["registries"]["things"]["fields"]["color"].__setitem__("id", 1),
             "history not ending at the version": lambda k: k["registries"]["things"]["history"].pop(),
             "history out of order": lambda k: k["registries"]["things"]["history"].reverse(),
@@ -705,6 +809,87 @@ class Integrity(Base):
 # ---------------------------------------------------------------- the published baseline
 
 class Baseline(Base):
+    def test_rewritten_lock_cannot_backdate_a_freeze(self):
+        t, base = self.published()
+        rg.update_lock(t.root, fmt=2)
+        t.write(stable(MINI))
+        t.declare(stable(DECLARED))
+        lock = rg.update_lock(t.root)
+        lock["registries"]["things"]["frozen"] = "0.1.0"
+        lock["declared"]["kiln:demo"].update(frozen="1.0.0", since="1.0.0", history=[{"version": "1.0.0"}])
+        t.put_lock(lock)
+        errors = self.compare(t, base)
+        for name in ("things", "kiln:demo"):
+            self.assertTrue(any(name in e and "freeze" in e for e in errors), errors)
+
+    def test_a_rewritten_lock_cannot_drop_a_published_action_or_alias(self):
+        s = copy.deepcopy(MINI)
+        s["aliases"] = {"bits": {"of": "parts", "doc": "Alias", "since": "0.1.0"}}
+        t = self.frozen(schema=s, instance=CREATURE)
+        base = t.snapshot()
+        self.addCleanup(shutil.rmtree, base, True)
+        lock = t.lock()
+        t.write(stable(MINI))
+        t.write(bump(stable(CREATURE), "1.0.0", lambda x: x["actions"].pop("heal")), "creatureState")
+        lock["registries"]["creatureState"]["actions"].pop("heal")
+        lock["registries"]["things"]["contract"].update(aliases={})
+        lock["registries"]["things"]["contract"].pop("aliasSince")
+        t.put_lock(lock)
+        self.assertEqual(t.errs(), [])
+        errors = self.compare(t, base)
+        for needle in ("action heal gone", "alias bits gone"):
+            self.assertTrue(any(needle in e for e in errors), errors)
+
+    def test_no_whole_registry_retirement_even_in_the_first_freeze(self):
+        t, base = self.published()
+        lock = rg.update_lock(t.root, fmt=2)
+        gone = lock["registries"].pop("creatureState")
+        lock["retiredRegistries"]["creatureState"] = {"id": gone["id"]}
+        t.put_lock(lock)
+        (t.root / rg.SCHEMA_DIR / "creatureState.json").unlink()
+        self.assertTrue(any("creatureState" in e for e in self.compare(t, base)))
+
+    def test_a_published_migration_cannot_be_redirected(self):
+        t, _ = self.published()
+        t.write(bump(MINI, "0.2.0"))
+        migration(t, "0.1.0", "0.2.0", ids={"game:a": "game:b"})
+        rg.update_lock(t.root)
+        base = t.snapshot()
+        self.addCleanup(shutil.rmtree, base, True)
+        migration(t, "0.1.0", "0.2.0", ids={"game:a": "game:c"})
+        self.assertEqual(t.errs(), [])
+        self.assertTrue(any("migration" in e for e in self.compare(t, base)))
+
+    def test_an_incomplete_baseline_is_no_baseline(self):
+        t, base = self.published()
+        fz = rg._freeze()
+        (base / rg.SCHEMA_DIR / "creatureState.json").unlink()
+        with self.assertRaises(rg.LockError):
+            fz.baseline_from_dir(base)
+        with self.assertRaises(rg.LockError):
+            fz.baseline_from_files("empty", {rg.LOCK: "{}"})
+        rg.update_lock(t.root, fmt=2)
+        (t.root / fz.DECLARED_DIR / "demo.json").unlink()
+        with self.assertRaises(rg.LockError):
+            fz.baseline_from_dir(t.root)
+
+    def test_rewritten_stable_history_and_unversioned_addition(self):
+        t = self.frozen(declared=DECLARED)
+        base = t.snapshot()
+        self.addCleanup(shutil.rmtree, base, True)
+        lock = t.lock()
+        lock["registries"]["things"]["frozen"] = "0.1.0"
+        lock["declared"]["kiln:demo"]["frozen"] = "0.1.0"
+        newer = stable(MINI)
+        newer["fields"]["weight"] = copy.deepcopy(MINI["fields"]["size"])
+        t.write(newer)
+        lock["registries"]["things"]["fields"]["weight"] = dict(
+            lock["registries"]["things"]["fields"]["size"], id=99, since="1.0.0")
+        t.put_lock(lock)
+        errors = self.compare(t, base)
+        for needle in ("things: frozen", "kiln:demo: frozen", "version bump"):
+            self.assertTrue(any(needle in e for e in errors), errors)
+
     def published(self, **kw):
         t = self.tree(instance=CREATURE, declared=DECLARED, **kw)
         rg.update_lock(t.root)
@@ -840,6 +1025,78 @@ class Baseline(Base):
         self.assertEqual(rg.main(["--root", str(t.root)]), 0)       # the tree agrees with itself
         self.assertEqual(rg.main(["--root", str(t.root), "--check", "--baseline", "v0.0.1"]), 1)
         self.assertEqual(rg.main(["--root", str(t.root), "--check", "--baseline", "no-such-ref"]), 1)
+
+
+class ReleaseBaseline(Base):
+    def prepare(self, t):
+        (t.root / rg.SCHEMA_DIR / "things.guide.md").write_text(
+            "\n\n".join(f"## {h}\n\nText." for h in rg.GUIDE_SECTIONS) + "\n")
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(rg.main(["--root", str(t.root)]), 0)
+
+    def check(self, t, *args, env=None, expected=1):
+        out = io.StringIO()
+        with patch.dict(os.environ, env or {}), contextlib.redirect_stderr(out), contextlib.redirect_stdout(out):
+            for key in ("KILN_REGISTRY_BASELINE", "KILN_REGISTRY_BASELINE_DIR"):
+                if key not in (env or {}):
+                    os.environ.pop(key, None)
+            rc = rg.main(["--root", str(t.root), "--check", *args])
+        self.assertEqual(rc, expected, out.getvalue())
+        return out.getvalue()
+
+    def test_offline_check_requires_a_real_baseline(self):
+        t = self.frozen(declared=DECLARED)
+        self.prepare(t)
+        base = t.snapshot()
+        self.addCleanup(shutil.rmtree, base, True)
+        for env in ({}, {"KILN_REGISTRY_BASELINE": ""}, {"KILN_REGISTRY_BASELINE": "missing-ref"}):
+            with self.subTest(env=env):
+                self.assertIn("baseline", self.check(t, env=env))
+        self.assertIn("baseline", self.check(t, "--baseline-dir", str(t.root)))
+        self.assertIn("baseline", self.check(t, "--baseline", ""))
+        self.assertIn("held to", self.check(t, "--baseline-dir", str(base), expected=0))
+        self.assertIn("held to", self.check(t, env={"KILN_REGISTRY_BASELINE_DIR": str(base)}, expected=0))
+        lock = t.lock()
+        lock["registries"]["things"]["fields"]["size"]["id"] = 42
+        t.put_lock(lock)
+        self.prepare(t)
+        self.assertIn("field id", self.check(t, "--baseline-dir", str(base)))
+        self.assertIn("baseline", self.check(t, env={"KILN_REGISTRY_BASELINE": ""}))
+
+    def test_api_1x_cannot_revert_to_an_offline_legacy_lock(self):
+        t = self.tree()
+        rg.update_lock(t.root)
+        self.prepare(t)
+        self.check(t, env={"KILN_REGISTRY_BASELINE": ""}, expected=0)
+        mods = t.root / "managed/Kiln.Api/Mods.cs"
+        mods.parent.mkdir(parents=True, exist_ok=True)
+        mods.write_text('public const string ApiVersion = "1.0.0";\n')
+        self.assertIn("format 2", self.check(t, env={"KILN_REGISTRY_BASELINE": ""}))
+
+    @unittest.skipUnless(shutil.which("git"), "git is not installed")
+    def test_tagged_candidate_and_beta_are_not_predecessors(self):
+        t = self.frozen()
+        self.prepare(t)
+        def git(*args):
+            subprocess.run(["git", "-C", str(t.root), "-c", "user.name=t", "-c", "user.email=t@example.invalid",
+                            *args], check=True, capture_output=True)
+        git("init", "-q")
+        git("add", "--", "schema")
+        git("commit", "-qm", "published", "--only", "--", "schema")
+        git("tag", "v1.0.0")
+        lock = t.lock()
+        lock["registries"]["things"]["fields"]["size"]["id"] = 42
+        t.put_lock(lock)
+        self.prepare(t)
+        # An uncommitted change on a published tag has a real previous tree at HEAD.
+        self.assertIn("field id", self.check(t, "--release-baseline"))
+        git("commit", "-qm", "beta", "--only", "--", rg.LOCK)
+        git("tag", "v1.0.1-beta.1")
+        git("commit", "--allow-empty", "-qm", "candidate")
+        git("tag", "v1.0.1")
+        self.assertIn("v1.0.0", self.check(t))
+        self.assertIn("baseline", self.check(t, "--baseline", "HEAD"))
+        self.assertIn("baseline", self.check(t, env={"KILN_REGISTRY_BASELINE": "v1.0.1-beta.1"}))
 
 
 if __name__ == "__main__":

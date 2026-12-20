@@ -4,7 +4,8 @@
 
     registrygen.py [--root <repo>]               write every output (refused while a check below fails)
     registrygen.py [--root <repo>] --check       exit 1 when a schema is invalid, a name is not in ids.lock.json, or an
-                                                 output differs from what the schemas give
+                                                 output differs from what the schemas give. Format 2 and 1.x require a
+                                                 previous release baseline (auto-detected from tags, or supplied below)
     registrygen.py [--root <repo>] lock          add every new registry and field to schema/registry/ids.lock.json
                                                  (each gets the next id, never one used before; nothing is removed). The
                                                  lock keeps its format: format 1 stays format 1, byte for byte
@@ -1336,7 +1337,9 @@ def transition(model, lock):
     fz = _freeze()
     v2 = fmt == 2
     if v2:
-        refuse += fz.integrity_errors(lock)
+        refuse += fz.integrity_errors(lock, model)
+        if refuse:
+            return refuse, pending  # contract comparison needs valid schema and history shapes
     regs = lock.get("registries", {})
     for name in sorted(lock.get("retiredRegistries", {})):
         if name in model.registries:
@@ -1401,7 +1404,7 @@ def transition(model, lock):
                         refuse.append(f"{r.qualified}: stableId {r.spec['stableId']} does not match locked id "
                                       f"{expected_sid} (0x{expected_sid:08x})")
                 if v2:
-                    add, brk = fz.field_change(old, fz.field_contract(r, reg.instance))
+                    add, brk = fz.field_change(old, fz.field_contract(r, reg))
                 else:
                     add, brk = contract_change(old, contract(r))
                 if brk and (stable or freeze):
@@ -1492,6 +1495,8 @@ def update_lock(root, fmt=None):
             lr["kind"] = "assets"  # the Gate's asset registry (kiln.assets' binder; no regmap rows, not the stage's)
         elif reg.function:
             lr["kind"] = "function"  # the Gate's function registry (kiln.gate.functions; no regmap rows)
+        elif v2:
+            lr.pop("kind", None)
         fields, retired = lr.setdefault("fields", {}), lr.setdefault("retired", {})
         history = lr.setdefault("history", [{"version": lr.get("version", reg.version)}])
         used = [f["id"] for f in fields.values()] + [f["id"] for f in retired.values()]
@@ -1507,8 +1512,8 @@ def update_lock(root, fmt=None):
                     raise LockError(f"{r.qualified}: stableId {r.spec['stableId']} does not match locked id "
                                     f"{expected_sid} (0x{expected_sid:08x})")
             entry = {"id": fields[r.path]["id"], "since": fields[r.path]["since"]}
-            current = _freeze().field_contract(r, reg.instance) if v2 else contract(r)
-            if r.kind != "function" and previous is not None and "joinedClient" not in previous and "side" not in previous:
+            current = _freeze().field_contract(r, reg) if v2 else contract(r)
+            if not v2 and r.kind != "function" and previous is not None and "joinedClient" not in previous and "side" not in previous:
                 if not contract_change(previous, current)[1]:
                     current.pop("joinedClient", None)
             entry.update(current)
@@ -1522,6 +1527,9 @@ def update_lock(root, fmt=None):
             lr["version"] = reg.version
     if v2:
         _freeze().record(m, lock)
+        errors = _freeze().integrity_errors(lock)
+        if errors:
+            raise LockError("ids.lock.json is not changed:\n  " + "\n  ".join(errors))
     write_lock(root, lock)
     return read_lock(root)
 
@@ -5809,13 +5817,16 @@ def main(argv=None):
     base_arg = ap.add_mutually_exclusive_group()
     base_arg.add_argument("--baseline", metavar="REF", help="also hold the tree to this git ref's lock and schemas (a release tag)")
     base_arg.add_argument("--baseline-dir", metavar="ROOT", help="the same, from a release's tree on disk")
+    base_arg.add_argument("--release-baseline", action="store_true",
+                          help="check the previous release tag or KILN_REGISTRY_BASELINE[_DIR] even on legacy 0.x")
     ap.add_argument("cmd", nargs="*")
     a = ap.parse_args(argv)
     root = Path(a.root)
     if a.format is not None and a.cmd[:1] != ["lock"]:
         print("usage: registrygen.py lock --format 2 (--format goes with lock only)", file=sys.stderr)
         return 2
-    if (a.baseline or a.baseline_dir) and a.cmd:
+    explicit = a.baseline is not None or a.baseline_dir is not None
+    if (explicit or a.release_baseline) and a.cmd:
         print("usage: registrygen.py [--check] --baseline <git ref> | --baseline-dir <root> (not with a command)", file=sys.stderr)
         return 2
     try:
@@ -5844,14 +5855,14 @@ def main(argv=None):
     lock = read_lock(root)
     errs = lock_errors(model, lock) + missing_guides(model)
     base = None
-    if a.baseline or a.baseline_dir:  # fail closed: a baseline that cannot be read is an error, never a skip
+    if a.check or explicit or a.release_baseline:
         fz = _freeze()
         try:
-            base = fz.baseline_from_git(root, a.baseline) if a.baseline else fz.baseline_from_dir(a.baseline_dir)
-        except LockError as e:
+            base = fz.checked_baseline(model, lock, a.baseline, a.baseline_dir, ci=a.release_baseline)
+            if base is not None and not errs:
+                errs += [f"baseline {base.label}: {e}" for e in fz.baseline_errors(model, lock, base)]
+        except (LockError, OSError, UnicodeError) as e:
             errs.append(str(e))
-        else:
-            errs += [f"baseline {base.label}: {e}" for e in fz.baseline_errors(model, lock, base)]
     if errs:
         for e in errs:
             print(f"registrygen: {e}", file=sys.stderr)
@@ -5865,7 +5876,8 @@ def main(argv=None):
             print(f"registrygen: {len(model.registries)} registries, "
                   f"{sum(len(r.rows) for r in model.registries.values())} fields, "
                   f"{len(model.declared)} declared, ids.lock.json format {lock.get('format', 1)}, outputs current" +
-                  (f", held to {base.label}" if base is not None else ""))
+                  (f", held to {base.label}" if base is not None else
+                   ", no release baseline (legacy 0.x)" if a.release_baseline else ""))
         return 1 if bad else 0
     write_outputs(root, outputs)
     print(f"registrygen: wrote {len(outputs)} files" + (f" (held to {base.label})" if base is not None else ""))

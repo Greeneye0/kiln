@@ -19,8 +19,8 @@
 #           (the registry views' alias table) is well formed and pins no registry's name; tools/typegen/equip_bonus.py --check:
 #           EquipBonus.g.cs, gear_rows.g.h and the blocks schema's equipBonus enum are what tools/typegen/equip-bonus.json makes.
 #           The registry freeze (tools/registrygen/freeze.py): registrygen.py --check also checks Kiln's declared registries
-#           (schema/registry/kiln) and holds the tree to the last release, --baseline $KILN_REGISTRY_BASELINE (default: the
-#           newest v<digit>* tag reachable from HEAD; set it empty to skip, and the result line says when no tag was found),
+#           (schema/registry/kiln) and holds the tree to the previous non-beta release tag, KILN_REGISTRY_BASELINE or an
+#           offline export in KILN_REGISTRY_BASELINE_DIR. Only legacy format 1 on 0.x may skip a missing baseline,
 #           so a rewritten ids.lock.json cannot drop an id, a history step or a stable contract; and
 #           tools/registrygen/tests/test_freeze.py's rule tests on fixtures (about a second; python3 and git only)
 #   pytests the Python rule tests of tools/replinspect (python3 -m unittest)
@@ -184,19 +184,14 @@ fi
 
 # registry
 t=$SECONDS
-registry_base=${KILN_REGISTRY_BASELINE-$(git -C "$repo" describe --tags --abbrev=0 --match 'v[0-9]*' HEAD 2>/dev/null)}
-registry_base_args=() registry_base_note="no release baseline (no v* tag reachable from HEAD, or KILN_REGISTRY_BASELINE empty)"
-if [ -n "$registry_base" ]; then
-  registry_base_args=(--baseline "$registry_base") registry_base_note=""
-fi
 # the freeze's rule tests log apart: their own registrygen lines must not become the result line's summary
 rm -f "$work/registry-freeze.log"
-if python3 -I "$repo/tools/registrygen/registrygen.py" --check ${registry_base_args[@]+"${registry_base_args[@]}"} >"$work/registry.log" 2>&1 &&
+if python3 -I "$repo/tools/registrygen/registrygen.py" --check --release-baseline >"$work/registry.log" 2>&1 &&
    python3 -I "$repo/tools/registrygen/tests/test_freeze.py" >"$work/registry-freeze.log" 2>&1 &&
    python3 -I "$repo/tools/registrygen/regmap_check.py" >>"$work/registry.log" 2>&1 &&
    python3 -I "$repo/tools/registrygen/views_check.py" --root "$repo" >>"$work/registry.log" 2>&1 &&
    python3 -I "$repo/tools/typegen/equip_bonus.py" --check >>"$work/registry.log" 2>&1; then
-  result registry OK $((SECONDS - t)) "$(grep '^registrygen: ' "$work/registry.log" | tail -1 | sed 's/^registrygen: //')${registry_base_note:+, $registry_base_note}; the freeze rules, regmap routing, record digests, the view alias table and the gear bonus table's outputs checked"
+  result registry OK $((SECONDS - t)) "$(grep '^registrygen: ' "$work/registry.log" | tail -1 | sed 's/^registrygen: //'); the freeze rules, regmap routing, record digests, the view alias table and the gear bonus table's outputs checked"
 else
   result registry FAILED $((SECONDS - t)) "the registry schemas, the freeze rules or the files made from them:"
   head -40 "$work/registry.log"
