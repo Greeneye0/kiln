@@ -50,6 +50,7 @@
 #include <string_view>
 #include <vector>
 
+#include "client_queue.h"
 #include "client_watch.h"
 #include "create_guard.h"
 #include "game.h"
@@ -291,11 +292,9 @@ bool g_client_heard = false;              // a frame came from the server on thi
 knet::CreateGuard g_guard;                // the creates of this connection Kiln or the game dropped, the templates this game lacks
 uintptr_t g_create_resume = 0;            // the create path's failure branch
 bool g_guid_in_xmm6 = false;              // client 26430625's reader: the create's GUID is in xmm6 at the call (no net/create.guid)
-std::vector<Frame> g_client_inbox;
-size_t g_client_inbox_bytes = 0;
+knet::ClientQueue g_client_queue(kInboxFrames, kInboxBytes);  // the server connection's UP, frames and DOWN, not delivered yet
 std::deque<std::vector<uint8_t>> g_client_outbox;
 size_t g_client_outbox_bytes = 0;
-std::vector<uint32_t> g_client_events;    // pending UP/DOWN for the server peer
 knet::ClientWatch g_client_watch;          // the game's receive step and the client world's Pres: when the server counts as gone
 
 struct Counters {
@@ -1290,24 +1289,19 @@ void sink_client_impl(const uint8_t* data, uint64_t size) {
     }
     std::lock_guard<std::mutex> lk(g_mu);
     g_client_heard = true;
-    if (g_client_inbox.size() >= kInboxFrames || g_client_inbox_bytes + size > kInboxBytes) {
+    if (!g_client_queue.push(data, static_cast<size_t>(size))) {
         C.dropped.fetch_add(1);
         g_server_peer.dropped++;
-        return;
     }
-    g_client_inbox.push_back(Frame{KILN_NET_PEER_SERVER, std::vector<uint8_t>(data, data + size)});
-    g_client_inbox_bytes += static_cast<size_t>(size);
 }
 
 void client_set_up(bool up, uintptr_t conn) {
     std::lock_guard<std::mutex> lk(g_mu);
     if (up && g_client_up && conn == g_client_conn) return;
     if (g_client_up && (!up || conn != g_client_conn)) {
-        g_client_events.push_back(KILN_NET_PEER_DOWN);
+        g_client_queue.closed();  // after the frames that still wait: they are this connection's
         g_client_outbox.clear();
         g_client_outbox_bytes = 0;
-        g_client_inbox.clear();
-        g_client_inbox_bytes = 0;
         g_client_up = false;
         logf(KILN_LOG_INFO, "net: connection to the server closed");
     }
@@ -1323,25 +1317,35 @@ void client_set_up(bool up, uintptr_t conn) {
         g_knocked_ready = false;
         g_client_heard = false;
         g_guard.reset();
-        g_client_events.push_back(KILN_NET_PEER_UP);
+        g_client_queue.opened();
         logf(KILN_LOG_INFO, "net: connected to a server (channel socket %p)", reinterpret_cast<void*>(conn));
     }
 }
 
 void client_deliver() {
     if (g_client_faulted.load()) return;
-    std::vector<Frame> frames;
-    std::vector<Event> events;
+    std::vector<knet::ClientTurn> turns;
     {
         std::lock_guard<std::mutex> lk(g_mu);
-        frames.swap(g_client_inbox);
-        g_client_inbox_bytes = 0;
-        for (uint32_t e : g_client_events) events.push_back({KILN_NET_PEER_SERVER, e});
-        g_client_events.clear();
+        turns = g_client_queue.take();
     }
-    // A DOWN followed by an UP (reconnect) must not deliver the old connection's frames after the UP: frames were
-    // cleared on DOWN, so whatever is here belongs to the current connection.
-    deliver(events, frames, true);
+    if (turns.empty()) turns.emplace_back();  // a subscriber that came late still gets the UP
+    // A DOWN followed by an UP (reconnect) must not deliver the old connection's frames after the UP: each connection's
+    // part on its own, in the order they came (client_queue.h).
+    for (auto& t : turns) {
+        std::vector<Event> up, down;
+        if (t.up) up.push_back({KILN_NET_PEER_SERVER, KILN_NET_PEER_UP});
+        if (t.down) down.push_back({KILN_NET_PEER_SERVER, KILN_NET_PEER_DOWN});
+        std::vector<Frame> frames, none;
+        for (auto& f : t.frames) frames.push_back(Frame{KILN_NET_PEER_SERVER, std::move(f)});
+        try {
+            deliver(up, frames, true);
+        } catch (...) {  // a native subscriber's fault: the others still hear that the connection ended
+            if (t.down) deliver(down, none, true);
+            throw;
+        }
+        if (t.down) deliver(down, none, true);
+    }
 }
 
 void client_flush(uintptr_t session, uintptr_t socket) {
@@ -1615,9 +1619,16 @@ void KILN_CALL on_world_event(const KilnWorldEvent* ev, void*) {
     }
     if (ev && ev->event == KILN_WORLD_STARTED && ev->kind == KILN_WORLD_SERVER) g_out.server_world_started();
     if (ev && ev->event == KILN_WORLD_STOPPING && ev->kind == KILN_WORLD_CLIENT) {
+        // The world is whole until every subscriber of this event ran, so a handler may still look at it. What came in this
+        // last step is delivered here, then the connection's end: no Pre of this world follows.
         g_client_watch.world_stopped();
         client_set_up(false, 0);
-        client_deliver();
+        try {
+            client_deliver();
+        } catch (...) {
+            if (!g_client_faulted.exchange(true))
+                logf(KILN_LOG_ERROR, "net: exception as the client world stops; Kiln client networking disabled until restart");
+        }
     }
 }
 
