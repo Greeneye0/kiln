@@ -473,8 +473,9 @@ public sealed class LookOverlapModelTests : IDisposable
             if ((Bytes() with { Preset = opened.Preset }).Equals(opened))
                 Copy("proportions", l => l with { NewProportions = !l.NewProportions });
             var (submitted, draft, picked) = (Bytes(), Draft(), Tiles());
-            // A preset, parts and a copied tile are decided once, whenever the game's half arrives.
-            var once = t.IsMod(draft.Preset) || draft.Parts.Count > 0 || picked.Any(Kept);
+            // Every staged draft (a mod's preset, parts, colour or style, or a copied tile) is decided once, whenever the
+            // game's half arrives. With nothing staged the game's half is the player's own pick.
+            var once = draft.Parts.Count > 0 || All.Any(Kept);
             if (!once) while (_host.Pending.Count > 0) LandOne();
             Check();
             var (old, game) = (Of(), Setup());
@@ -500,7 +501,7 @@ public sealed class LookOverlapModelTests : IDisposable
 
             var timing = _host.Pending.Count > 0 ? 0 : _r.Next(3);
             var outcome = once ? (Outcome)_r.Next(5) : Outcome.Ok;
-            _log.Append($"; finish ({(once ? "once" : "parts")}, game {timing}, {outcome})");
+            _log.Append($"; finish ({(once ? "once" : "pick")}, game {timing}, {outcome})");
             var raised = _raised;
             if (timing > 0)
             {
@@ -511,11 +512,6 @@ public sealed class LookOverlapModelTests : IDisposable
                     if (once) Assert.Equal(old, Of());
                 }
             }
-            // Decided in two steps, the second one takes a base that the first one repaired for a pick.
-            if (!once && All.Any(Kept))
-                foreach (var f in All)
-                    if (_layer.ContainsKey(f) && !Kept(f) && Equals(Get(submitted, f), Get(game, f)) && !Equals(Get(submitted, f), Get(_host.Look, f)))
-                        want = With(f == Field.Preset ? want.WithoutParts() : want, f, Get(submitted, f));
             CharacterColorRef? skin = once && _r.Next(4) == 0 ? t._skins[1] : null;
             var cancel = once && _r.Next(8) == 0;
             if (once) _handler = (want, skin, cancel);
@@ -532,8 +528,7 @@ public sealed class LookOverlapModelTests : IDisposable
             {
                 if (timing < 2)
                 {
-                    // The game's half is a pick of its own here, unless it brings a preset Kiln waits for. It wins where
-                    // Kiln's write repaired a base in between.
+                    // The game's half is a pick of its own here. It wins where Kiln's write repaired a base in between.
                     foreach (var f in All)
                         if ((timing > 0 || submitted.Preset == game.Preset) && !t.IsMod(Get(submitted, f)) && !Equals(Get(submitted, f), Get(_host.Look, f)))
                             want = With(f == Field.Preset ? want.WithoutParts() : want, f, Get(submitted, f));

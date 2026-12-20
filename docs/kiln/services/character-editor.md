@@ -140,9 +140,11 @@ if (CharacterEditor.Available && CharacterEditor.CurrentLook is { } cur)
     A hairstyle or beard tile the player picks requires its unlock in every draft, also when the mod copies
     it from `CurrentLook`. If the unlock refuses it, the character keeps the style it had and the rest of the
     draft still applies. A mod grants a style by setting it in its draft (`look with { Hair = style }`).
-    A handler decides a staged preset, part or copied tile once, even if the game sends the preset before the
+    A handler decides every staged draft once, as one `Barber` change when the editor finishes: a preset,
+    parts, a mod's colour or style, or a copied tile, even if the game sends the preset before the
     styles and colours. Until the editor finishes, `Appearance.Of` keeps the previous look for a matching
-    update and `Appearance.GameLook` exposes the game component.
+    update and `Appearance.GameLook` exposes the game component. With nothing staged, the game's own
+    update is the player's pick, as without `SetDraft`.
     If the carried layer is unreadable, the draft waits for the next successful read for that player.
     A newer applied choice takes its place. If the game applies a preset after the host decides the draft,
     matching changes keep the approved parts, even after a failed write, or restore the prior look on

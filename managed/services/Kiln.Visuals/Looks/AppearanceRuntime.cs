@@ -63,9 +63,9 @@ internal sealed class LookOverlayValue
 
     internal bool HasPresetOrParts => Preset != 0 || Parts is { Count: > 0 };
 
-    // A hosted draft Kiln decides as a whole: the game's half can show only the base
-    // of a preset or of a tile the player picked, and must not count as another pick.
-    internal bool OneDecision => HasPresetOrParts || BarberHair && Hair != 0 || BarberBeard && Beard != 0;
+    // Kiln decides every staged hosted draft as a whole. The game's half shows only the
+    // bases of the mod's content (a preset, a colour, a style) and is not another pick.
+    internal bool OneDecision => !IsEmpty;
 
     internal bool IsEmpty => Extra is not { Count: > 0 } && Body is null && !HasPresetOrParts && Voice == 0 && Hair == 0 &&
                              Beard == 0 && HairColor == 0 && BeardColor == 0 && Skin == 0 && EyeBrows == 0 && Eyes == 0 &&

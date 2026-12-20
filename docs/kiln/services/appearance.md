@@ -102,7 +102,7 @@ void OnLook(CharacterLookChangingEvent e)
 | `Source` | When | Cancel |
 |---|---|---|
 | `Join` | Kiln first reads a player's look in the world (`Old` is null); again when the player's carried layer arrives after the look (`Old` is the look before it) | first read: the character keeps the look it came with (an edit is dropped; `CharacterLookChangedEvent` is still raised, with that look). Late layer: the character keeps the layer it had |
-| `Barber` | the game's bytes changed and Kiln didn't change them: the barber, or anything outside Kiln | the old bytes go back; the player's game may show the barber's pick for a moment |
+| `Barber` | the game's bytes changed and Kiln didn't change them: the barber, or anything outside Kiln. A hosted barber draft staged with `CharacterEditor.SetDraft` is one change, raised when the editor finishes ([character-editor.md](character-editor.md)) | the old bytes go back; the player's game may show the barber's pick for a moment |
 | `Mod` | `Appearance.Set`, `Barber.Wear` | `Set` returns false |
 | `Creator` | reserved: not raised yet (the creator runs on a client with no world) | |
 

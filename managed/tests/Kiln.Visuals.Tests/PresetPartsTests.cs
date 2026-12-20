@@ -2358,6 +2358,49 @@ public sealed class PresetPartsTests : IDisposable
         finally { CharacterEditorRuntime.ResetForTests(); }
     }
 
+    // Every staged hosted draft is one decision, also one with only a mod colour or a style the mod gives. Until FINISHED
+    // the game's half is not a pick of its own and Appearance.Of keeps the old look. A handler sees the whole draft once.
+    [Theory]
+    [InlineData(false, "while closing")]
+    [InlineData(false, "with the finish")]
+    [InlineData(false, "later, our write failed")]
+    [InlineData(true, "while closing")]
+    [InlineData(true, "with the finish")]
+    [InlineData(true, "later, our write failed")]
+    public void A_draft_of_only_a_mod_colour_or_a_given_style_is_decided_once(bool style, string game)
+    {
+        ModLooksTests.RegisterRaces();
+        var original = Game(1).Look;
+        Spawn(original);
+        var editor = OpenHostedBarber(original);
+        try
+        {
+            // The game's Apply needs a changed field other than the preset.
+            var expected = (style ? original with { Hair = new(ModLooksTests.Braid) } : original with { Skin = new(ModLooksTests.Ember) })
+                with { NewProportions = !original.NewProportions };
+            CharacterEditor.SetDraft(expected);
+            void Arrives() => _host.Setups[P.Value] = (byte[])editor.DraftSetup.Clone();
+            if (game == "while closing")
+            {
+                Arrives();
+                AppearanceRuntime.Pump(1);
+                Assert.Equal(original, Appearance.Of(P));
+                Assert.DoesNotContain(_changing, e => e.Source == LookChangeSource.Barber);
+            }
+            editor.EnqueueClosed(CharacterEditorNative.ModeBarber, true, Guid.Empty, "");
+            if (game == "with the finish") Arrives();
+            _host.FailSubmittedWrite = game.StartsWith("later");
+            AppearanceRuntime.Pump(1);
+            _host.FailSubmittedWrite = false;
+            if (game.StartsWith("later")) { Arrives(); AppearanceRuntime.Pump(1); }
+            AppearanceRuntime.Pump(1);
+            Assert.Equal(expected, Appearance.Of(P));
+            Assert.Equal(expected, Assert.Single(_changing, e => e.Source == LookChangeSource.Barber).Look);
+            Vanilla(_host.GameLook(P.Value));
+        }
+        finally { CharacterEditorRuntime.ResetForTests(); }
+    }
+
     // After the decision a mod puts on its style. The style's base lands with that write or with a later one. Then the mod
     // picks a game hairstyle whose write fails, so the style is gone and the landed base shows (model seed 1124427). The
     // late game update doesn't bring back the draft's hairstyle: newer writes replaced it, whichever one carried the base.
@@ -2679,8 +2722,8 @@ public sealed class PresetPartsTests : IDisposable
             if (game == "while closing") { Arrives(); AppearanceRuntime.Pump(1); }
             editor.EnqueueClosed(CharacterEditorNative.ModeBarber, true, Guid.Empty, "");
             if (game == "with the finish") Arrives();
-            // Only a tile the player picked is decided with the game's half. Other drafts need their write, as before.
-            _host.FailSubmittedWrite = game == "later, our write failed" && way != "after a colour" && !grant;
+            // Every staged draft is decided with the game's half, so Kiln's own write may fail.
+            _host.FailSubmittedWrite = game == "later, our write failed";
             AppearanceRuntime.Pump(1);
             _host.FailSubmittedWrite = false;
             if (game.StartsWith("later")) { Arrives(); AppearanceRuntime.Pump(1); }
