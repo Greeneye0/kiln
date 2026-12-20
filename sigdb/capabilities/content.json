@@ -3030,7 +3030,7 @@
             "keen::VolumetricFog3Material.densityScale",
             "keen::VolumetricFog3BarrierMaterial.extinction"
           ],
-          "at": "native/services/content/registry/fog_render.cpp:321-351"
+          "at": "native/services/content/registry/fog_render.cpp:314-345"
         }
       ],
       "api": [
@@ -3039,11 +3039,11 @@
       "evidence": [
         "sigdb/symbols/client.d/fog-live.json:176-242",
         "native/services/content/content.cpp:1726",
-        "native/services/content/registry_live.cpp:8435-8460",
+        "native/services/content/registry_live.cpp:8452-8477",
         "native/services/content/fog_live.cpp:141-195",
         "native/services/content/fog_live.cpp:198-231",
-        "native/services/content/registry/fog_render.cpp:410-495",
-        "native/services/content/registry_live.cpp:6645-6656",
+        "native/services/content/registry/fog_render.cpp:406-491",
+        "native/services/content/registry_live.cpp:6659-6670",
         "native/services/content/tests/fog_live_sigdb_test.py:231-302"
       ],
       "confidence": "checked",
@@ -3108,7 +3108,7 @@
             "keen::VolumetricFog3Material.extinction",
             "keen::VolumetricFog3Material.densityScale"
           ],
-          "at": "native/services/content/registry/fog_render.cpp:354-382"
+          "at": "native/services/content/registry/fog_render.cpp:348-376"
         }
       ],
       "api": [
@@ -3117,11 +3117,11 @@
       "evidence": [
         "sigdb/symbols/client.d/fog-live.json:243-285",
         "native/services/content/content.cpp:1726",
-        "native/services/content/registry_live.cpp:8435-8460",
+        "native/services/content/registry_live.cpp:8452-8477",
         "native/services/content/fog_live.cpp:141-195",
         "native/services/content/fog_live.cpp:198-231",
-        "native/services/content/registry/fog_render.cpp:410-495",
-        "native/services/content/registry_live.cpp:6657-6661",
+        "native/services/content/registry/fog_render.cpp:406-491",
+        "native/services/content/registry_live.cpp:6671-6675",
         "native/services/content/tests/fog_live_sigdb_test.py:231-302"
       ],
       "confidence": "checked",

@@ -278,17 +278,10 @@ void Renderer::update(uint8_t* fog, const Layout& l, uint64_t lifetime, uint64_t
     if (!fog) return;
     if (busy_.test_and_set(std::memory_order_acquire)) return;  // never two writers at once, never a wait
     const Snapshot* s = channel_->enter();
-    // A frame already in flight when another snapshot was published can restore
-    // on disarm, but must never apply a new client's values, even on the same host.
-    if (s && s->world && frame_seq != UINT64_MAX && frame_seq != s->seq) {
-        if (last_seq_ && last_seq_ < s->disarmed) {
-            s = nullptr;  // restore only our own bytes, without acknowledging the replacement client's snapshot
-        } else {
-            channel_->leave();
-            busy_.clear(std::memory_order_release);
-            return;
-        }
-    }
+    // An in-flight frame may release still-owned bytes, even on a same-client revert.
+    // Across a disarm release all of them. Never apply or acknowledge a newer snapshot.
+    const bool stale = s && s->world && frame_seq != UINT64_MAX && frame_seq != s->seq;
+    if (stale && last_seq_ < s->disarmed) s = nullptr;
     ++updates_;
     if (fog != object_.load() || lifetime != lifetime_) {
         reset(fog, l, lifetime);  // another object: nothing of the old one is ours to restore through this pointer
@@ -326,6 +319,7 @@ void Renderer::update(uint8_t* fog, const Layout& l, uint64_t lifetime, uint64_t
             written_[f] = false;
             st = State::Foreign;
         } else if (owned) {
+            if (stale) continue;
             float target = 0;
             const Step* steps = s->steps.data();
             if (!evaluate(steps + s->fields[f].begin, steps + s->fields[f].end, as_float(baseline_[f]), &target)) {
@@ -363,7 +357,7 @@ void Renderer::update(uint8_t* fog, const Layout& l, uint64_t lifetime, uint64_t
         State st = State::Idle;
         if (cur != fresh) {
             st = State::Stale;  // the game did not store its sample in this update: nothing to evaluate over
-        } else if (owned) {
+        } else if (owned && !stale) {
             float target = 0;
             const Step* steps = s->steps.data();
             if (evaluate(steps + s->fields[f].begin, steps + s->fields[f].end, as_float(fresh), &target)) {
@@ -380,8 +374,10 @@ void Renderer::update(uint8_t* fog, const Layout& l, uint64_t lifetime, uint64_t
         a.game[f] = as_float(fresh);
         a.value[f] = as_float(load(p));
     }
-    last_seq_ = a.seq;
-    board_.write(a);
+    if (!stale) {
+        last_seq_ = a.seq;
+        board_.write(a);
+    }
     channel_->leave();
     busy_.clear(std::memory_order_release);
 }

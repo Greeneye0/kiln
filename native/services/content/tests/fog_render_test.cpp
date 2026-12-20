@@ -246,6 +246,34 @@ void apply_restore_and_dirty_bits() {
     CHECK(r.board().read().state[DecorativeDensity] == State::Idle);
 }
 
+void reverted_during_frame() {
+    FakeFog g;
+    Channel ch;
+    Renderer r(&ch);
+    g.game_update(true);
+    const auto seq = ch.publish(snap(3, {{CloudDensity, {set_row(0.2)}}, {WeatherRain, {set_row(0.375)}},
+                                         {TreesExtinction, {set_row(0.2)}}}));
+    r.update(g.p(), g.l, 0, seq);
+    g.set_word(g.l.dirty, 0x80000000u);
+    g.put(offset_of(g.l, TreesExtinction), 0.7f);
+    const auto next = ch.publish(snap(3, {{WeatherRain, {set_row(0.125)}}, {HeightDensity, {set_row(0.33)}}}));
+    g.game_update(false);
+    r.update(g.p(), g.l, 0, seq);  // selected before the revert, still this client
+    CHECK(g.get(offset_of(g.l, CloudDensity)) == g.resource[CloudDensity]);
+    CHECK(g.word(g.l.dirty) == (0x80000000u | (1u << 3)));
+    CHECK(g.get(offset_of(g.l, TreesExtinction)) == 0.7f);
+    CHECK(g.get(offset_of(g.l, WeatherRain)) == 0.375f && g.get(g.l.height_density) == g.src_density);
+    CHECK(r.board().read().seq != next);
+    g.game_update(false);
+    r.update(g.p(), g.l, 0, next);
+    CHECK(g.get(offset_of(g.l, WeatherRain)) == 0.125f && g.get(g.l.height_density) == 0.33f);
+    const auto empty = ch.publish(snap(3, {}));
+    g.game_update(false);
+    r.update(g.p(), g.l, 0, next);
+    CHECK(g.get(offset_of(g.l, WeatherRain)) == g.resource[WeatherRain] && g.get(g.l.height_density) == g.src_density);
+    CHECK(r.board().read().seq != empty);
+}
+
 void foreign_values_are_kept() {
     FakeFog g;
     Channel ch;
@@ -572,12 +600,14 @@ void derive_from_captures() {
 // ---- plan: the composed result of game:fog as the snapshot ----
 ChainRow row_from(const char* source, ChainRow r, uint8_t generation = 0) {
     r.kind = WriterKind::Registry, r.source = source, r.generation = generation;
+    r.live = r.source.starts_with("live:");
     return r;
 }
 void plan_from_result() {
     const Layout l = client_layout();
     FieldOutcome boot_only, live_res, live_height, start_height, huge, old_only;
     boot_only.chain = {row_from("pack:a/fog.json", mul_row(2.0))};
+    boot_only.chain.front().source = "live:7:2:0:code";  // arbitrary GameStart metadata
     boot_only.result = Value::number(0.6);
     // a GameStart row and a later mod's live row: the snapshot carries the composed value, never the rows again
     live_res.chain = {row_from("pack:a/fog.json", mul_row(2.0)), row_from("live:7:2:0:code", mul_row(3.0))};
@@ -847,6 +877,7 @@ int main(int argc, char** argv) {
         plan_from_result();
         arithmetic_parity();
         apply_restore_and_dirty_bits();
+        reverted_during_frame();
         foreign_values_are_kept();
         resource_copied_again();
         height_takes_the_fresh_sample();

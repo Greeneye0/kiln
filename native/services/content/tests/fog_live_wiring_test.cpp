@@ -158,7 +158,7 @@ struct Published {
 };
 size_t live_rows(const registry::FieldOutcome& fo) {
     size_t n = 0;
-    for (const auto& r : fo.chain) n += r.kind == registry::WriterKind::Registry && r.source.rfind("live:", 0) == 0;
+    for (const auto& r : fo.chain) n += registry::is_live_registry_row(r);
     return n;
 }
 std::map<std::string, std::string> g_off;           // field -> why the route cannot carry it (parse side)
@@ -410,6 +410,82 @@ void client_draft() {
     if (rc == KILN_OK) rc = registry_live_commit(77, h, &r);
     check((rc != KILN_OK || r.outcome == RegistryLiveOutcome::Refused || r.outcome == RegistryLiveOutcome::WorldRequired) &&
           !last("weather.rain").second, "a draft opened under the old client cannot start editing its replacement");
+
+    start();
+    g.in->decoded.insert("items.maxStack");
+    auto mixed = registry::json::parse(ir({{"cloud.density", "0.75"}}));
+    mixed["edits"].push_back({{"registry", "items"}, {"select", "game:material_t1_wood_logs"}, {"field", "maxStack"}, {"op", 30}});
+    check(registry_live_begin(77, "change", KILN_REGISTRY_LIVE_MANUAL, &h) == KILN_OK &&
+          registry_live_submit(77, h, mixed.dump(), &r, nullptr) == KILN_OK && r.accepted == 2, "both manual edits admitted");
+    fog_client_event(KILN_WORLD_STARTED, 2);
+    check(!registry_live_status().drafts && registry_live_commit(77, h, &r) == KILN_ERR_NOT_FOUND,
+          "a manual draft cannot commit just the other edit after its fog client expires");
+}
+
+void startup_label() {
+    g_fog_live = &kFake, g_off.clear(), g_check_refuse.clear();
+    auto boot = gamestart("packmod", "cloud.density", 0.5);
+    boot.batches[0].source = "live:7:2:0:code";  // source is author-supplied metadata
+    start({boot});
+    auto boot_only = [] {
+        const auto result = registry_live_result().value();
+        const auto row = registry::report_json(registry_schema(), result, {}).at("fields").at(0);
+        return result.fog_samples.empty() && row.at("result") == 0.5 && row.at("winner") == "packmod";
+    };
+    check(boot_only(), "a GameStart source label cannot put a field on the render route");
+    uint64_t h = 0;
+    check(change({{"cloud.density", R"({"mul":1.5})"}}, &h).outcome == RegistryLiveOutcome::PendingResource &&
+          is(last("cloud.density"), 0.75, 1), "only the live multiplier is a render row");
+    RegistryLiveReply reply;
+    check(registry_live_revert(77, h, &reply) == KILN_OK && boot_only(), "a revert leaves the startup row alone");
+}
+
+void hosted_reauthor() {
+    g_fog_live = &kFake, g_off.clear(), g_check_refuse.clear();
+    for (bool stop : {true, false}) {
+        start();
+        const auto world = registry_live_status().world;
+        uint64_t h = 0;
+        auto r = change({{"height.extinction", "0.3"}}, &h, nullptr, KILN_REGISTRY_LIVE_WORLD_LOAD);
+        check(h && r.outcome == RegistryLiveOutcome::PendingResource, "retained WorldLoad change");
+        if (stop) fog_client_event(KILN_WORLD_STOPPING, 1);
+        fog_client_event(KILN_WORLD_STARTED, 2);
+        registry_live_publish();
+        check(registry_live_status().world == world && !registry_live_status().active && !last("height.extinction").second,
+              "client rows expire while the host's world stays up");
+        uint64_t ticket = 0;
+        uint32_t stale = 0;
+        const auto rc = registry_live_prepare({{77, "change", KILN_REGISTRY_LIVE_WORLD_LOAD, ir({{"height.extinction", "0.9"}})}},
+                                              {{77, h}}, registry_live_epoch(), &ticket, &stale);
+        check(rc == KILN_OK && ticket && !stale, "Reauthor can replace the managed host's retained handle, rc=" + std::to_string(rc));
+        std::vector<RegistryLiveReply> replies;
+        std::vector<uint64_t> handles;
+        check(registry_live_install_turn(ticket, 0, &replies, &handles, &stale) == KILN_OK && replies.size() == 2 &&
+              replies[0].outcome == RegistryLiveOutcome::PendingResource && replies[1].outcome == RegistryLiveOutcome::Reverted &&
+              is(last("height.extinction"), 0.9, 1) && registry_live_status().active == 1, "only the new WorldLoad edit lands");
+        fog_client_event(KILN_WORLD_STOPPING, 2);
+        if (stop) registry_live_world_stop();
+        else registry_live_world_begin(KILN_WORLD_SERVER);
+        RegistryLiveReply reply;
+        check(registry_live_revert(77, handles.at(0), &reply) == KILN_ERR_NOT_FOUND && !registry_live_status().active,
+              "end of host world drops retained handles");
+    }
+}
+
+void retired_on_restart() {
+    g_fog_live = &kFake, g_off.clear(), g_check_refuse.clear();
+    start();
+    check(change({{"weather.snow", "0.5"}}, nullptr, nullptr, KILN_REGISTRY_LIVE_MOD_LOAD).outcome ==
+          RegistryLiveOutcome::PendingResource, "process fog change");
+    fog_client_event(KILN_WORLD_STOPPING, 1);
+    registry_live_owner_gone(77);
+    fog_client_event(KILN_WORLD_STARTED, 2);
+    g_pub.clear();
+    registry_live_publish();
+    check(!g_pub.empty() && !registry_live_status().active, "the replacement registry tick ran owner cleanup");
+    for (const auto& p : g_pub)
+        check(!p.fields.contains("weather.snow") || !p.fields.at("weather.snow").second,
+              "the first refresh cannot publish a retired process owner's rows");
 }
 
 void render_report() {
@@ -743,7 +819,9 @@ int main() {
     const std::pair<const char*, void (*)()> groups[] = {{"without_route", &without_route}, {"carried", &carried}, {"route_off", &route_off},
                                                          {"refused_at_binding", &refused_at_binding}, {"mixed_owners", &mixed_owners},
                                                          {"world_load", &world_load}, {"selector_order", &selector_order}, {"client_draft", &client_draft},
-                                                         {"render_report", &render_report}, {"before_world", &before_world}, {"prepared", &prepared}, {"gate_pending", &gate_pending},
+                                                         {"startup_label", &startup_label}, {"hosted_reauthor", &hosted_reauthor},
+                                                         {"retired_on_restart", &retired_on_restart}, {"render_report", &render_report},
+                                                         {"before_world", &before_world}, {"prepared", &prepared}, {"gate_pending", &gate_pending},
                                                          {"gate_mixed_owners", &gate_mixed_owners}, {"world_end", &world_end}};
     for (const auto& [name, fn] : groups) {
         try {

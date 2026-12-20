@@ -502,6 +502,7 @@ struct Ctx {
     bool preserve_removals = false; // later field-only turns cannot invalidate established drop-group exclusions
     std::set<std::string> protected_items;
     uint8_t generation = 0;  // the pass's generation (ModInput::generation): every Registry row of the pass carries it
+    bool live = false;
     bool pending_reward_family = false;
     uint64_t reward_order = 0;
     std::set<EntryRef> game_text_refs{};  // 0.2.0-dev.33.3 F: entries a gameTexts edit reached (Result::game_texts)
@@ -919,6 +920,7 @@ bool apply_targets(Ctx& c, State& s, const Who& w, const Edit& e, const std::vec
         r.exclusive = e.exclusive;
         r.stand_in = e.stand_in;
         r.generation = c.generation;
+        r.live = c.live;
         if (is_reward(t.ref)) r.reward_order = reward_order;
         if (r.op.base_game) r.game_base = st.game;
         r.after = st.next;
@@ -1956,6 +1958,7 @@ static Result compose_impl(const Schema& schema, const BaseModel& base, const st
                            const Result* established = nullptr) {
     Result out = previous ? *previous : Result{};
     Ctx c{schema, out, base, {}, {}, {}, {}, {}};
+    c.live = previous != nullptr;
     const Result* protected_entries = previous ? previous : established;
     if (protected_entries) for (const auto& ref : protected_entries->removed)
         if (ref.registry == "items") c.protected_items.insert(ref.id);

@@ -6,15 +6,15 @@
 // live change (kiln.registry.live) of a fog field reaches the renderer's own copy of the values, where the game's fog
 // update has just refreshed it, once per update and on the thread that runs it.
 //
-//   tick side    the live back-end composes the fields' rows from its live points ("live:<handle>:" sources) in registry
-//                order, compiles them into number steps (compile) and publishes one immutable Snapshot (Channel::publish).
+//   tick side    the live back-end composes each live change in registry order, compiles the fields into number
+//                steps (compile) and publishes one immutable Snapshot (Channel::publish).
 //   render side  Renderer::update runs inside the game's fog update, after its last store of the height pair and before
 //                anything consumes the cache's dirty bits. It reads the newest snapshot without a lock, an allocation, a
 //                managed call or a log line, and writes only the fields the snapshot owns:
-//                - the 15 resource fields (five materials, three kinds of weather, two barriers) are evaluated over the
-//                  values the game itself copied from its resource (the baseline, taken again whenever the game copies
-//                  the resource again); a material it changes or restores gets its dirty bit ORed in, so the game rebuilds
-//                  that material's instances; no other bit is touched;
+//                - the 15 resource fields (five materials, three kinds of weather, two barriers) take their composed
+//                  values. The game copy supplies the baseline for ownership checks and restoration, refreshed on each
+//                  resource copy. A changed or restored material gets its dirty bit ORed in so the game rebuilds its
+//                  instances. Other bits are preserved.
 //                - the two height fields are evaluated over the game's fresh pair every update (the game stores it from
 //                  its blended source just before), never over Kiln's own last output, so nothing compounds. Restoring
 //                  them is to stop writing: the game's next store puts its own value back;
@@ -210,7 +210,7 @@ struct Places {
 Layout derive(const Constants& c, bool live, bool height, const Places& res, std::string* why_live, std::string* why_height);
 
 // ---- what the registry composes for game:fog, as the render side's snapshot ----
-// A field is owned while a live point's row ("live:" source: a WorldLoad entry point or a live change) is in its chain:
+// A field is owned while its chain contains a row appended by a live point (WorldLoad or a live change).
 //  - a resource field takes the field's composed value (every registry row in registry order over the value below the
 //    registry, GameStart rows included): the boot back-end already wrote the GameStart rows into the resource the renderer
 //    copies, so evaluating them again over that copy would apply them twice;

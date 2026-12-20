@@ -261,7 +261,7 @@ struct LiveState {
         // dev.32 (Registry.Reauthor's one turn, registry_live_replace): a retained change the turn takes out, set aside while
         // the turn's candidates compose and write; erased when the turn holds, back in its place when it rolls back.
         bool aside = false;
-        bool fog_expired = false;  // a draft can outlive its client on a host
+        bool fog_expired = false;  // a draft or retained WorldLoad handle can outlive its client on a host
     };
     std::map<uint64_t, Change> changes;
     std::set<KilnOwner> dead;
@@ -5308,10 +5308,10 @@ void fog_gate_pump();
 void fog_gate_reset();
 bool fog_gate_layer(uint64_t handle);
 bool g_fog_refresh = false;
-void fog_expire_world() {
+void fog_expire_world(bool host_continues) {
     if (!g.in || !g.world || !g_fog_live) return;
-    // A hosted server can outlive its client. Expire just this client's rows,
-    // including mixed changes, without disturbing process or server edits.
+    // Expire a submitted manual draft as a whole. For committed mixed changes,
+    // only this client's rows go away. The server and process edits remain.
     bool changed = false;
     for (auto it = g.changes.begin(); it != g.changes.end();) {
         auto& change = it->second;
@@ -5323,8 +5323,18 @@ void fog_expire_world() {
             any |= !batch.edits.empty();
         }
         changed |= removed;
-        if (removed && !any) it = g.changes.erase(it);
-        else ++it;
+        if (removed && (!any || (!change.order && !per_entry(change)))) {
+            // RegistryDispatch still holds this WorldLoad handle for Reauthor until the host world changes.
+            // Keep only an inactive replacement target, with the same ownership, order and world checks.
+            if (!host_continues || !change.order || change.point != KILN_REGISTRY_LIVE_WORLD_LOAD) {
+                it = g.changes.erase(it);
+                continue;
+            }
+            change.batches.clear(), change.bytes = 0, change.refused.clear();
+            change.world_rows.clear(), change.world_except.clear();
+            change.fog_expired = change.inactive = true, change.inactive_world = g.world;
+        }
+        ++it;
     }
     if (changed) {
         compose_changes();
@@ -5354,7 +5364,9 @@ void fog_written() {
 bool fog_pending(const std::string& prefix) {
     if (!g_fog_live || !g.in) return false;
     for (const auto& [ref, fo] : g.in->result.fields)
-        if (ref.registry == "fog" && std::any_of(fo.chain.begin(), fo.chain.end(), [&](const ChainRow& r) { return r.source.rfind(prefix, 0) == 0; }))
+        if (ref.registry == "fog" && std::any_of(fo.chain.begin(), fo.chain.end(), [&](const ChainRow& r) {
+                return registry::is_live_registry_row(r) && r.source.starts_with(prefix);
+            }))
             return true;
     return false;
 }
@@ -6297,6 +6309,8 @@ void registry_live_publish() {
             }
             else compose_changes();
         }
+        // A new client must not see even one snapshot of a process owner retired before this tick.
+        if (g_fog_refresh && g.applied) fog_written();
         if (g.world && g.applied && g.in && (!g.in->prepare || g.in->partial_base) && g.in->adopt && g.in->front_end_gen) {
             const uint64_t fg = g.in->front_end_gen();
             if (fg != g.front_end_gen) {
@@ -7834,7 +7848,11 @@ void registry_live_world_begin(uint32_t kind) {
     std::unique_lock lock(store_mutex());
     if (g.world) {
         fog_disarm();
-        if (g_fog_session) fog_expire_world();
+        if (g_fog_session) fog_expire_world(false);
+        std::erase_if(g.changes, [](const auto& row) {
+            const auto& c = row.second;
+            return c.order && c.fog_expired && c.batches.empty();
+        });
     }
     g.world = ++g_next_world; g.world_kind = kind; ++g.epoch, ++g.bind_epoch;
     g.report_trigger_logged.clear();
@@ -8386,7 +8404,6 @@ void fog_gate_pump() {
     if (store_locked_here()) return;
     std::lock_guard lock(store_mutex());
     if (!g.in || !g.world || !g_fog_session || !on_live_thread()) return;
-    if (g_fog_refresh && g.applied) fog_written();
     if (!g_fog_complete) return;
     while (!g_fog_edits.empty()) {
         auto e = std::move(g_fog_edits.front());
@@ -8451,7 +8468,7 @@ void fog_client_event(uint32_t event, uint32_t session) {
         if (event == KILN_WORLD_STARTED && session == g_fog_session) return;
         if (g_fog_session) {
             fog_disarm();
-            fog_expire_world();
+            fog_expire_world(g.world_kind == KILN_WORLD_SERVER);
         }
         g_fog_session = event == KILN_WORLD_STARTED ? session : 0;
         g_fog_refresh = g_fog_session && g.world;
