@@ -164,6 +164,27 @@ public sealed class LibraryVersionOneTests
     }
 
     [Fact]
+    public void TheGeneralRuleCarriesTheLibraryFloorsToAStable1xRuntime()
+    {
+        // The resolver asks ApiRequirement before the binding. A library manifest must get the same
+        // bare-floor carry as any 0.x mod, or no 0.2.63/0.2.64 library could load on 1.x at all.
+        var lastZero = SemVersion.Parse("0.2.69");
+        foreach (var json in new[] { Local("market"), Local("shop"), Fixture("game-functions/orchard"), Fixture("game-functions/harvester") })
+        {
+            var manifest = Manifest.Parse(json);
+            Assert.NotNull(manifest.Libraries);
+            Assert.True(ApiRequirement.Admits(manifest, SemVersion.Parse("1.0.0"), lastZero));
+            Assert.True(ApiRequirement.Admits(manifest, SemVersion.Parse("1.4.2"), lastZero));
+            Assert.False(ApiRequirement.Admits(manifest, SemVersion.Parse("1.0.0-rc.1"), lastZero));
+            Assert.False(ApiRequirement.Admits(manifest, SemVersion.Parse("2.0.0"), lastZero));
+            Assert.False(ApiRequirement.Admits(manifest, SemVersion.Parse("1.0.0"), null));
+        }
+        // The exact fixture pin is not a bare floor and never reaches 1.x.
+        Assert.False(ApiRequirement.Admits(Manifest.Parse(Fixture("market")), SemVersion.Parse("1.0.0"), lastZero));
+        Assert.Null(LibraryTarget.Refusal(Manifest.Parse(Local("market")), SemVersion.Parse("1.0.0"), Installed("1.0.0")));
+    }
+
+    [Fact]
     public void TheResolverNeverRefusesA0xLibraryOn1xForItsBinding()
     {
         // The library rule admits the 0.2.63 and 0.2.64 floors on a qualified 1.x target. Whether a bare
