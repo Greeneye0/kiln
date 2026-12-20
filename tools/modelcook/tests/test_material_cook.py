@@ -833,8 +833,20 @@ class AgainstTheBuilder(Base):
                     self.run_recipe(p)
                     self.assertEqual({m["material"] for m in self.model_of(p, "s")["materials"]}, {block_guid("steel")})
                 else:
-                    with self.assertRaisesRegex(recipe.RecipeError, "m.json: the byte 0xfc is not UTF-8"):
+                    with self.assertRaisesRegex(steps.StepError, "m.json: the byte 0xfc is not UTF-8"):
                         recipe.run(p, self.kfc, TYPES)
+
+    def test_a_file_boot_passes_over_stops_only_the_names_it_alone_has(self):
+        # The game's start passes over such a file alone: the mod's other files are served, so their materials cook.
+        for i, text in enumerate((b'{"items": {"bell": {"name": "Gl\xf6ckchen"}}}', b'{"items": {"bell": {"weight": 1e999}}}', b'{"materials": {"brass": {"comment": "f\xfcr"}}}',
+                                  b'{"materials": {"steel": {"kind": "cloth", "comment": "f\xfcr"}}}', b'{"materials": {"steel": {"replaces": "%s", "comment": "f\xfcr"}}}' % GAME_MATERIAL.encode())):
+            with self.subTest(text=text):
+                p = self.mod(f"beside-{i}", [dict(ByName.STEP, material="steel")], {"steel": {"kind": "cutout"}})
+                (p.parent.parent / "blocks/a.json").write_bytes(text)
+                built, = self.cook(p.parent.parent, expected=1)["materials"]
+                self.run_recipe(p)
+                self.assertEqual({(m["material"], *sorted(m["materialFlags"])) for m in self.model_of(p, "s")["materials"]},
+                                 {(built["guid"], *sorted(FLAGS[b] for b in range(8) if built["renderFlags"] >> b & 1))})
 
     def test_a_dropped_definition_of_another_name_does_not_refuse_the_served_grid(self):
         p = self.mod("served", [dict(ByName.STEP, material="veil")], {"steel": {"roughness": 2}, "veil": dict(Transparent.VEIL, was="steel")})

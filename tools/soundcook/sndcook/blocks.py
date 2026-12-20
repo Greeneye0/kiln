@@ -115,13 +115,14 @@ def write(mod_dir, check=False, mod=None):
     mod_dir = Path(mod_dir)
     blocks = read_blocks(mod_dir)
     path = mod_dir / "assets" / "cook.json"
-    if path.exists():
+    on_disk = CP.fs_path(path)  # the path CP.write takes: a recipe it can replace must not look missing here
+    if on_disk.exists():
         try:
-            raw = path.read_bytes()
+            raw = on_disk.read_bytes()
             try:
                 doc = json.loads(raw.decode("utf-8"))
             except UnicodeDecodeError:
-                doc = json.loads(path.read_text())  # saved in this PC's own code page: the recipe's readers take it so
+                doc = json.loads(on_disk.read_text())  # saved in this PC's own code page: the recipe's readers take it so
         except (OSError, ValueError) as e:
             raise BlocksError(f"{path}: {e}") from e
     elif not blocks:
@@ -168,7 +169,7 @@ def write(mod_dir, check=False, mod=None):
         out["blockSounds"] = names
     else:
         out.pop("blockSounds", None)
-    changed = json.dumps(out, sort_keys=True) != json.dumps(doc, sort_keys=True) or not path.exists()
+    changed = json.dumps(out, sort_keys=True) != json.dumps(doc, sort_keys=True) or not on_disk.exists()
     if changed and not check:
         # through a temporary file renamed over it (cookpaths.write): a cook stopped halfway, or a launcher that died, never
         # leaves the author's recipe cut; the bytes are the ones a text write made (the platform's line ends)
@@ -179,4 +180,6 @@ def write(mod_dir, check=False, mod=None):
             CP.write(path, (json.dumps(out, indent=2) + "\n").replace("\n", os.linesep).encode())
         except CP.Refused as e:
             raise BlocksError(str(e)) from e
+        except OSError as e:  # read-only, or open in another program: the recipe is as it was
+            raise BlocksError(f"{path}: {e}") from e
     return changed, path, out, list(blocks)

@@ -57,11 +57,12 @@ def loads(text, finite=False):
     page) reads as U+FFFD, as in Kiln.Blocks. `finite` refuses such a byte outside a comment, and NaN, Infinity and 1e999, as the game's start does: for a cook
     that must skip the files it skips. Another gets such a number, and can name the field it stands in."""
     if isinstance(text, bytes):
-        text = text.decode("utf-8-sig", "surrogateescape")
-    text = _plain(text)
-    if finite and (bad := _NOT_UTF8.search(text)):
-        raise ValueError(f"the byte 0x{ord(bad[0]) - 0xdc00:02x} is not UTF-8 (line {text.count(chr(10), 0, bad.start()) + 1}): save the file as UTF-8")
-    return json.loads(_NOT_UTF8.sub("\ufffd", text), **({"parse_constant": _refuse, "parse_float": _float, "parse_int": _int} if finite else {}))
+        if finite:
+            kept = _plain(text.decode("utf-8-sig", "surrogateescape"))
+            if bad := _NOT_UTF8.search(kept):
+                raise ValueError(f"the byte 0x{ord(bad[0]) - 0xdc00:02x} is not UTF-8 (line {kept.count(chr(10), 0, bad.start()) + 1}): save the file as UTF-8")
+        text = text.decode("utf-8-sig", "replace")  # one U+FFFD for a sequence cut short, as .NET has it: names must stay the same ones
+    return json.loads(_plain(text), **({"parse_constant": _refuse, "parse_float": _float, "parse_int": _int} if finite else {}))
 
 
 def read(path, finite=False):

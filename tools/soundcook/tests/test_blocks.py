@@ -103,6 +103,26 @@ class Blocks(unittest.TestCase):
                 SB.write(d)
                 self.assertEqual(json.loads((d / "assets/cook.json").read_bytes())["steps"][0], own, page)
 
+    def test_a_recipe_behind_a_long_path_is_not_taken_for_a_missing_one(self):
+        """From 260 characters on Windows only finds a file by its extended path, which is how the cook writes it."""
+        own = {"op": "sound", "name": "own", "src": "../audio/a.wav"}
+        with tempfile.TemporaryDirectory() as t:
+            d = mod(t, {"hum": {"clips": ["audio/a.wav"]}}, {"format": 1, "tool": "soundcook", "steps": [own]})
+            recipe, extended = d / "assets/cook.json", d / "assets/extended.json"
+            recipe.rename(extended)
+            with mock.patch.object(SB.CP, "fs_path", lambda p: extended if Path(p) == recipe else Path(p)):
+                SB.write(d)
+            self.assertIn(own, json.loads(extended.read_bytes())["steps"])
+
+    def test_a_recipe_that_cannot_be_written_stays_and_is_named(self):
+        """Windows does not replace a read-only file, or one another program holds open."""
+        with tempfile.TemporaryDirectory() as t:
+            d = mod(t, {"hum": {"clips": ["audio/a.wav"]}}, {"format": 1, "tool": "soundcook", "steps": []})
+            before = (d / "assets/cook.json").read_bytes()
+            with mock.patch.object(SB.CP.os, "replace", side_effect=PermissionError(13, "Access is denied")), self.assertRaisesRegex(SB.BlocksError, "cook.json: .*Access is denied"):
+                SB.write(d)
+            self.assertEqual(((d / "assets/cook.json").read_bytes(), [f.name for f in (d / "assets").iterdir()]), (before, ["cook.json"]))
+
     def test_the_namespace_follows_a_manifest_with_a_byte_order_mark(self):
         with tempfile.TemporaryDirectory() as t:
             d = mod(t, {"hum": {"clips": ["audio/a.wav"]}})

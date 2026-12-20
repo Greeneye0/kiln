@@ -47,6 +47,9 @@ class ModJson(unittest.TestCase):
             self.assertEqual(J.read(f), {"name": "Gl\ufffdckchen"})
             with self.assertRaisesRegex(ValueError, r"0xf6 is not UTF-8 \(line 2\)"):
                 J.read(f, finite=True)
+            # .NET has one U+FFFD for a sequence that was cut off, not one for each of its bytes: two names must not differ between the readers
+            f.write_bytes(b'{"\xe5\xb8": "\xf0\x9f\x94 \xed\xa0\x80 \xc3"}')
+            self.assertEqual(J.read(f), {"\ufffd": "\ufffd \ufffd\ufffd\ufffd \ufffd"})
 
     def test_the_files_of_a_folder(self):
         with tempfile.TemporaryDirectory() as t:

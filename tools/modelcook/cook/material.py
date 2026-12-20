@@ -159,20 +159,28 @@ def _material_candidate(b):
 
 
 def read_blocks(mod_dir, gltf_blocks=None, *, resolve_replacement=None):
-    """Every material block of a mod: {name: (block, file)}. The first parsed definition wins at boot."""
-    definitions, blocks, repeated, grid_ids = [], {}, set(), set()
+    """Every material block of a mod: {name: (block, file)}. The first parsed definition wins at boot. A name only a file has that boot passes over
+    whole is {name: (why, file)}: `entry` refuses it."""
+    definitions, blocks, repeated, grid_ids, passed_over = [], {}, set(), set(), {}
     gltf_blocks = gltf_blocks or {}
     for f in block_files(mod_dir, gltf_blocks):
         materials = gltf_blocks.get(f)
         version = 1
         if materials is None:
+            why = None
             try:
-                doc = J.read(f, finite=True)
+                try:
+                    doc = J.read(f, finite=True)
+                except ValueError as e:  # a byte that is not UTF-8, or 1e999: Kiln.Blocks reads the file, so its other blocks work
+                    doc, why = J.read(f), e
             except ValueError as e:
                 raise MaterialError(f"{f}: {e}") from e
             materials = doc.get("materials") or {} if isinstance(doc, dict) else None
             if not isinstance(materials, dict):
                 raise MaterialError(f"{f}: expected an object whose \"materials\" are blocks by name")
+            if why:
+                passed_over.update({name: (why, f) for name in materials if name not in passed_over})
+                continue
             version = doc.get("format", 1)
         for name, block in materials.items():
             old = block.get("was") if isinstance(block, dict) else None
@@ -223,7 +231,7 @@ def read_blocks(mod_dir, gltf_blocks=None, *, resolve_replacement=None):
     for name, (block, f) in first.items():
         if name not in contested and not (isinstance(block, dict) and block.get("kind") == "transparent"):
             blocks.setdefault(name, (block, f))
-    return blocks
+    return {**passed_over, **blocks}
 
 
 def entry(name, blocks, mod):
@@ -231,6 +239,8 @@ def entry(name, blocks, mod):
     if name not in blocks:
         return None
     block = blocks[name][0]
+    if isinstance(block, ValueError):
+        raise MaterialError(f"material {name!r} in {blocks[name][1]}: {block}")
     if not isinstance(block, dict):
         raise MaterialError(f"material {name!r} in {blocks[name][1]}: expected an object, got {block!r}")
     replaces = block.get("replaces")
