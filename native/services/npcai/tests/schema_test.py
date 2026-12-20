@@ -36,6 +36,23 @@ class SchemaTests(unittest.TestCase):
         for invalid in [{'ai': {'sight': -1}}, {'behaviour': {'brain': 5}}, {'behaviour': ''}, {'ai': None}]:
             self.assertFalse(v.is_valid({**fighter, **invalid}), invalid)
 
+    def test_villager_in_a_block_file(self):
+        schema = Draft202012Validator(DOC)
+        npc = {'name': 'Tobin', 'body': 'fisher', 'was': 'tobin', 'talk': 'greet',
+               'combat': {'brain': 'companion', 'styles': ['swordAndShield']},
+               'ai': 'guard', 'behaviour': 'library:moves'}
+        pack = {'format': 1, 'ais': {'guard': {'like': 'companion', 'sight': 25}},
+                'npcs': {'renamed': npc, 'neighbor': {'name': 'Eli', 'body': 'villager'}}}
+        schema.validate(pack)
+        for bad in [None, False, {'brain': 'unknown'}, {'styles': []}, {'ai': 'guard'}]:
+            with self.subTest(combat=bad):
+                npc['combat'] = bad
+                self.assertFalse(schema.is_valid(pack))
+        del npc['combat']
+        self.assertFalse(schema.is_valid(pack))
+        del npc['ai'], npc['behaviour']
+        schema.validate(pack)
+
     def test_actions(self):
         v = validator('action')
         for valid in [ {'flee': True}, {'on': 'self', 'apply': 'chilled'}, {'summon': 'imp'},

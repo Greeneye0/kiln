@@ -27,6 +27,10 @@ internal static partial class NpcCompiler
                 "give him one (combat), or leave them out. His day, his walks and his place are his routine's (routine); a friendly fighter of " +
                 "your own is a creature block with ai.faction = PlayerAlly");
         var mod = ctx.Mod.Id;
+        static ModContext? Context(string id) => ModContext.CurrentMod is { } current && current.Info.Id == id
+            ? current : Mods.Get(id)?.Info is { } info ? ModContext.FindLive(info) : null;
+        var live = Context(mod);
+        ModContext? targetContext = null, filterContext = null, attackContext = null, brainContext = null;
         // DefineNpc checked the brain is one of VillagerCombatBlock.Brains, each an AIs premade
         var brainAi = AIs.All.First(p => p.Key == combat.Brain.ToLowerInvariant());
 
@@ -38,7 +42,18 @@ internal static partial class NpcCompiler
         Func<NpcView, EntityId>? pickTarget = null;
         if (n.AI != null)
         {
-            ai = PartOf<AIBlock>(ctx, n.AI, null, name, "ai").Block;
+            var part = PartOf<AIBlock>(ctx, n.AI, null, name, "ai");
+            ai = part.Block;
+            var source = Context(part.Mod);
+            if (ai.PickTarget != null && ai.PickTargetName != null)
+                throw new BlockError(ctx.Block, "ai.pickTarget", "a target picker from code or by name, not both");
+            if (ai.SenseFilterName is { } filterName && ai.SenseFilter == null)
+            {
+                var filter = AiRuntime.FindFilter(part.Mod, filterName, out filterContext)
+                    ?? throw new BlockError(ctx.Block, "ai.senseFilter", $"no sense filter {filterName} registered for {part.Mod}");
+                ai = ai with { SenseFilterName = null, SenseFilter = filter };
+            }
+            if (ai.SenseFilter is { } filterFn) filterContext ??= ModContext.OwnerOf(filterFn) ?? source;
             CheckAi(ctx, ai, "ai");
             if (ai.Template is { } t && !string.Equals(t, brainAi.Template, StringComparison.OrdinalIgnoreCase))
                 throw new BlockError(ctx.Block, "ai.template",
@@ -59,20 +74,22 @@ internal static partial class NpcCompiler
                 throw new BlockError(ctx.Block, "ai.flee.below",
                     "running away below a share of health is a rule of an arsenal of his own; a villager fights with his fight style's arsenal, which takes no " +
                     "block's rules in this version. flee.min, flee.max and flee.seconds tune the game's own flee and are taken");
-            // Leash lowers to homeZoneSetup.radius. In a villager body its one reader is ReturnHome, which copies it into the path walker's
-            // arrival distance (GameVillagerCombat.cs, villager-combat.md "Leash holds no one"): the game's chase leash is
-            // EnemySettings.maxTargetDistanceToHomeZone, which villager bodies do not have. His brain's own (heavy: 40) is already in his
-            // body (villagercombat.hpp), so only that value says nothing false.
-            if (ai.Leash is { } leash && leash != brainAi.Leash)
-                throw new BlockError(ctx.Block, "ai.leash",
-                    "a villager body has no chase leash (the game's is EnemySettings.maxTargetDistanceToHomeZone, which villager bodies do not have): " +
-                    "homeZoneSetup.radius, where a leash goes, only sets how far from home his walk home ends; tune[\"homeZoneSetup.radius\"] " +
-                    "sets that by name" +
-                    (brainAi.Leash is { } own ? $"; his brain's own leash ({own}) is the one value taken" : ""));
+            // AIs.Heavy supplies 40 as a preset. The boot body already has that arrival radius.
+            // Writing it here would claim a chase limit and could override an actual return-home setting.
+            if (ai.Leash is { } leash)
+            {
+                const string problem = "a villager has no EnemySettings chase leash. homeZoneSetup.radius sets only where his walk home ends";
+                if (ai.Key != AIs.Heavy.Key || leash != brainAi.Leash)
+                    throw new BlockError(ctx.Block, "ai.leash", problem);
+                low.AfterCommit(() => BlocksBridge.Log(LogLevel.Warn,
+                    $"blocks: {mod}: npc {name}: ai.leash: {problem}. The heavy preset's {leash} m is already the body's arrival radius"));
+            }
             if (ai.Moves == false) off |= EnemyFeatures.Move | EnemyFeatures.Roaming | EnemyFeatures.Patrol | EnemyFeatures.Run;
             on &= ~off;
-            foreach (var (k, v) in AiValues(ai)) values[k] = v;
-            pickTarget = ai.PickTarget ?? (ai.PickTargetName is { } tn ? NpcRuntime.Lookup(NpcRuntime.Targets, tn) : null);
+            foreach (var (k, v) in AiValues(ai with { Leash = null })) values[k] = v;
+            pickTarget = NpcRuntime.Callback(NpcRuntime.Targets, ai.PickTarget, ai.PickTargetName, source, out targetContext);
+            if (pickTarget == null && ai.PickTargetName != null)
+                throw new BlockError(ctx.Block, "ai.pickTarget", "the target picker was unloaded");
         }
 
         // ---- the behaviour: a brain of Kiln's while he fights, and the attacks a picker or that brain names ----
@@ -82,7 +99,19 @@ internal static partial class NpcCompiler
         var attacks = new SortedDictionary<string, VillagerMindAttack>(StringComparer.Ordinal);
         if (n.Behaviour != null)
         {
-            bh = PartOf<BehaviourBlock>(ctx, n.Behaviour, null, name, "behaviour").Block;
+            var part = PartOf<BehaviourBlock>(ctx, n.Behaviour, null, name, "behaviour");
+            bh = part.Block;
+            var source = Context(part.Mod);
+            // An unqualified attack inside a library's behaviour is local to the library. CheckBehaviour
+            // and the sequence map must resolve exactly the same part, even on a name collision.
+            if (part.Mod != mod && bh.Attacks is { Count: > 0 } nested)
+                bh = bh with
+                {
+                    Attacks = nested.Select(a => a?.Name is { } n && !n.Contains(':') && !IsPremade<AttackBlock>(n)
+                        ? (PartRef<AttackBlock>)$"{part.Mod}:{n}" : a!).ToArray(),
+                };
+            if (bh.PickAttack != null && bh.PickAttackName != null)
+                throw new BlockError(ctx.Block, "behaviour.pickAttack", "an attack picker from code or by name, not both");
             CheckBehaviour(ctx, bh, "behaviour", used: true);
             if (bh.Template != null)
                 throw new BlockError(ctx.Block, "behaviour.template",
@@ -93,8 +122,12 @@ internal static partial class NpcCompiler
                     "A brain (brain) or an attack picker (pickAttack) decides for him in code");
             if (bh.Phases is { Count: > 0 })
                 throw new BlockError(ctx.Block, "behaviour.phases", "phases are what rules name, and a villager's behaviour takes no rules in this version");
-            brain = bh.Brain ?? (bh.BrainName is { } bn ? NpcRuntime.Lookup(NpcRuntime.Brains, bn) : null);
-            pickAttack = bh.PickAttack ?? (bh.PickAttackName is { } an ? NpcRuntime.Lookup(NpcRuntime.AttackPicks, an) : null);
+            brain = NpcRuntime.Callback(NpcRuntime.Brains, bh.Brain, bh.BrainName, source, out brainContext);
+            pickAttack = NpcRuntime.Callback(NpcRuntime.AttackPicks, bh.PickAttack, bh.PickAttackName, source, out attackContext);
+            if (brain == null && bh.BrainName != null)
+                throw new BlockError(ctx.Block, "behaviour.brain", "the brain was unloaded");
+            if (pickAttack == null && bh.PickAttackName != null)
+                throw new BlockError(ctx.Block, "behaviour.pickAttack", "the attack picker was unloaded");
             var list = bh.Attacks ?? [];
             for (var i = 0; i < list.Count; i++)
             {
@@ -120,21 +153,14 @@ internal static partial class NpcCompiler
         }
         var pickEvery = bh?.PickEvery ?? ai?.PickEvery ?? 0.25;
 
-        // His brain and his npcai row run as the mod that defined him, under an owner of this NPC's own, so that dropping his mind never
-        // drops what the mod's code set on him itself (Creatures.Of(villager) is that mod's owner).
-        var live = ModContext.CurrentMod is { } current && current.Info.Id == mod ? current : Mods.Get(mod)?.Info is { } modInfo ? ModContext.FindLive(modInfo) : null;
+        // The NPC owns its layers. Code runs under its own load, even in a referenced part.
         var info = new NpcCreature
         {
             Mod = mod, Name = name, Variant = $"{mod}:{name}", Template = cloneName, Owner = Creatures.OwnerKey.Named($"blocks:{mod}:npc:{key}"),
             // no TemplateGuid: NpcRuntime's poll never takes him; VillagerMinds starts his brain while he fights, and stops it after
-            Brain = brain, Sight = ai?.Sight ?? 30, Faction = ai?.Faction, Perception = bh?.Perception ?? new NpcPerceptionPolicy(), Context = live,
+            Brain = brain, Sight = ai?.Sight ?? 30, Faction = ai?.Faction, Perception = bh?.Perception ?? new NpcPerceptionPolicy(), Context = brainContext,
         };
         foreach (var (attack, a) in attacks) info.AttackSequences[attack] = a.Sequence;
-        var aiInfo = new NpcCreature
-        {
-            Mod = mod, Name = name, Variant = info.Variant, Template = cloneName, Owner = OwnerFor(ctx), Sight = info.Sight, Faction = info.Faction, Context = live,
-        };
-
         low.Json["villagerMind"] = new JsonObject
         {
             ["brainOf"] = brainAi.Key,
@@ -146,8 +172,10 @@ internal static partial class NpcCompiler
         };
         return new VillagerMind
         {
-            Mod = mod, Name = name, Key = key, Clone = cloneGuid, Info = info, AiInfo = aiInfo, Ai = ai, Values = values, Enable = on, Disable = off, Faction = ai?.Faction,
+            Mod = mod, Name = name, Key = key, Clone = cloneGuid, Info = info, Ai = ai, Values = values, Enable = on, Disable = off, Faction = ai?.Faction,
             PickTarget = pickTarget, PickAttack = pickAttack, PickEvery = pickEvery, Attacks = attacks,
+            Definition = live, TargetContext = targetContext, AttackContext = attackContext, FilterContext = filterContext,
+            Owners = new[] { live, brainContext, targetContext, attackContext, filterContext }.OfType<ModContext>().Distinct().ToArray(),
             Instance = live?.Info ?? Mods.Get(mod)?.Info,
         };
     }

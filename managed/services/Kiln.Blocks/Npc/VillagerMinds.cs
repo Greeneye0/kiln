@@ -3,7 +3,7 @@
 // thread only (a dedicated server's, or the world a client hosts). For each NPC block with one, the villager of its clone template:
 //   at once                  his mind's AI values and feature switches go on once per villager, as layers of the NPC's own owner
 //                            ("blocks:<mod>:npc:<key>"). The values of the fields a fight order also writes (VillagerMind.OrderPaths: guard
-//                            distances, post radius, aggro, health scale) wait while he has an order, so the order's sit on top (the later
+//                            distances, post radius, aggro, health scale, range, arsenal) wait while he has an order, so the order's sit on top (the later
 //                            layer is) while it lasts; its stand-down drops only its own, and his show again
 //   while he fights          his faction (when the block has one), the target picker every PickEvery seconds, and a brain of the block that
 //                            drives him (NpcRuntime, under kiln.creature_control's lease) until he is no longer fighting (downed, stood down)
@@ -27,9 +27,8 @@ internal sealed class VillagerMind
     public required Guid Clone;
     /// <summary>What his brain and his layers run with (the NPC's own owner, context, sight, faction, perception, attack sequences).</summary>
     public required NpcCreature Info;
-    /// <summary>The same for his npcai row and sense filter (AiRuntime), under the mod's owner as a creature block's are, so a sense filter
-    /// from code runs as the mod.</summary>
-    public required NpcCreature AiInfo;
+    public ModContext? Definition, TargetContext, AttackContext, FilterContext;
+    public required ModContext[] Owners;
     public AIBlock? Ai;
     /// <summary>His enemy brain's values by path (<c>Enemy01BehaviorState</c> unless a path names another component).</summary>
     public required IReadOnlyDictionary<string, string> Values;
@@ -47,11 +46,12 @@ internal sealed class VillagerMind
     internal static readonly string[] OrderPaths =
     [
         "guardSetup.targetDistance", "guardSetup.startDistance", "homeZoneSetup.radius", "combatCommitmentSetup.gain.inRange.range",
-        "EnemyScaling.enemyLevelScaling.healthScaleFactor",
+        "EnemyScaling.enemyLevelScaling.healthScaleFactor", "EnemyArsenalReference.arsenal", .. VillagerRanged.Paths,
     ];
 
     internal static bool IsOrderPath(string path) =>
-        Array.IndexOf(OrderPaths, path.StartsWith("Enemy01BehaviorState.", StringComparison.Ordinal) ? path["Enemy01BehaviorState.".Length..] : path) >= 0;
+        OrderPaths.Contains(path.StartsWith("Enemy01BehaviorState.", StringComparison.OrdinalIgnoreCase)
+            ? path["Enemy01BehaviorState.".Length..] : path, StringComparer.OrdinalIgnoreCase);
 
     /// <summary>His values that go on at once.</summary>
     internal IReadOnlyDictionary<string, string> Free => Values.Where(x => !IsOrderPath(x.Key)).ToDictionary(x => x.Key, x => x.Value, StringComparer.Ordinal);
@@ -67,6 +67,8 @@ internal interface IVillagerMindGame
     /// <summary>A game client with no hosted world: whatever the minds held went with the world.</summary>
     bool WorldGone { get; }
     long NowMs { get; }
+    long Session { get; }
+    ulong Incarnation(EntityId e);
     bool Alive(VillagerMind m);
     /// <summary>The villager of a clone template now; None when the world has none.</summary>
     EntityId Find(Guid clone);
@@ -74,7 +76,7 @@ internal interface IVillagerMindGame
     /// <summary>His combat body is in this start (villagers.combat.body): his enemy brain is there to tune.</summary>
     bool HasBody(EntityId e);
     /// <summary>His fight order now; null when no mod ordered him.</summary>
-    VillagerCombatSnapshot? Fight(EntityId e);
+    VillagerWalks.Fight? Fight(EntityId e);
     /// <summary>These values on his enemy brain, and with <paramref name="features"/> his mind's feature switches.</summary>
     void Apply(VillagerMind m, EntityId e, IReadOnlyDictionary<string, string> values, bool features);
     void SetFaction(VillagerMind m, EntityId e, Faction? faction);
@@ -82,12 +84,13 @@ internal interface IVillagerMindGame
     void ReleaseTarget(VillagerMind m, EntityId e);
     /// <summary>Everything the mind's owner holds on him.</summary>
     void Clear(VillagerMind m, EntityId e);
-    void StartBrain(VillagerMind m, EntityId e);
+    void StartBrain(VillagerMind m, EntityId e, Func<bool> current, Func<bool> sameBody);
     void StopBrain(VillagerMind m, EntityId e);
     /// <summary>His npcai row and sense filter (AiRuntime), for this incarnation.</summary>
-    void Track(VillagerMind m, EntityId e);
+    bool Track(VillagerMind m, EntityId e, Func<bool> current);
+    void Untrack(VillagerMind m, EntityId e, bool sameWorld);
     /// <summary>Runs the mod's code (a picker) as the mod that defined the mind.</summary>
-    T As<T>(VillagerMind m, Func<T> code);
+    T As<T>(ModContext? owner, Func<T> code);
     double? Distance(EntityId a, EntityId b);
     double Roll();
     IDisposable Choose(VillagerAttackChooser chooser);
@@ -105,7 +108,11 @@ internal static class VillagerMinds
     {
         public required VillagerMind Mind;
         public EntityId Villager;
-        public bool Applied, HeldOn, Fighting, Driven;
+        public long Session;
+        public ulong Incarnation, PickedLife;
+        public EntityId PickedTarget;
+        public object? Generation, PickedFor, Obsolete;
+        public bool Applied, HeldOn, Tracked, Driven, Preferred;
         public long NextPick, PickedUntil, LastAsk = long.MinValue;
         public string? Picked;
         public readonly HashSet<string> Warned = new(StringComparer.Ordinal);
@@ -127,22 +134,23 @@ internal static class VillagerMinds
     /// world is touched on the next server tick.</summary>
     internal static void Register(string mod, string key, VillagerMind? mind)
     {
-        Live? old;
         lock (Gate)
         {
-            if (Minds.Remove((mod, key), out old)) Retired.Add(old);
+            if (mind != null)
+            {
+                foreach (var owner in mind.Owners)
+                {
+                    if (!owner.Alive || owner.Unloading) return;
+                    if (Watched.Add(owner)) owner.Retiring += () => Retire(owner);
+                    if (!owner.Alive) { Watched.Remove(owner); return; }
+                }
+            }
+            if (Minds.Remove((mod, key), out var old)) Retired.Add(old);
             if (mind != null) Minds[(mod, key)] = new Live { Mind = mind };
+            else if (old == null) return;
+            _tick ??= BlocksBridge.AddTick("kiln villager minds", OnTick);
         }
-        if (old == null && mind == null) return;
-        // npcai: his relations and sense filter (none: an earlier definition's go from its registry)
-        if (mind?.Ai is { } ai) AiRuntime.Attach(mind.AiInfo, ai);
-        else if (old?.Mind.Ai != null) AiRuntime.Attach(old.Mind.AiInfo, new AIBlock());
-        if (mind?.Info.Context is { } context)
-            lock (Gate)
-                if (Watched.Add(context))
-                    context.Retiring += () => Retire(context);
         Chooser();
-        lock (Gate) _tick ??= BlocksBridge.AddTick("kiln villager minds", OnTick);
     }
 
     /// <summary>A mod instance unloads: its minds go at the next server tick.</summary>
@@ -151,7 +159,7 @@ internal static class VillagerMinds
         lock (Gate)
         {
             Watched.Remove(context);
-            foreach (var k in Minds.Where(x => ReferenceEquals(x.Value.Mind.Info.Context, context)).Select(x => x.Key).ToList())
+            foreach (var k in Minds.Where(x => x.Value.Mind.Owners.Contains(context)).Select(x => x.Key).ToList())
             {
                 Retired.Add(Minds[k]);
                 Minds.Remove(k);
@@ -188,118 +196,183 @@ internal static class VillagerMinds
         foreach (var l in minds) Guard(l, "run", () => Step(l, step, now));
     }
 
+    private static bool Registered(Live l)
+    {
+        lock (Gate) return Minds.TryGetValue((l.Mind.Mod, l.Mind.Key), out var current) && ReferenceEquals(l, current);
+    }
+
+    private static bool SameBody(Live l, EntityId e) =>
+        Game.ServerNow && l.Session == Game.Session && l.Villager == e && !e.IsNone && Game.Exists(e) &&
+        l.Incarnation != 0 && Game.Incarnation(e) == l.Incarnation;
+
+    private static bool Current(Live l, EntityId e) =>
+        Registered(l) && Game.Alive(l.Mind) && SameBody(l, e) && Game.HasBody(e);
+
+    // WalkView supplies the actual order generation, even for a Fight reusing the very same order object.
+    // Mode alone also includes the interval where the worker is still waking up.
+    private static bool Fighting(Live l, EntityId e, object generation) =>
+        Current(l, e) && Game.Fight(e) is { Mode: VillagerCombatMode.Fighting, Ready: true } f &&
+        ReferenceEquals(f.Generation, generation);
+
     private static void Step(Live l, ulong step, long now)
     {
         var m = l.Mind;
+        if (!Registered(l) || !Game.Alive(m)) return;
+        if (!l.Villager.IsNone && !SameBody(l, l.Villager))
+        {
+            // Combat can still hold the old order for this entity id until its next pump.
+            l.Obsolete = l.Generation ?? l.PickedFor ?? l.Obsolete;
+            Undo(l);
+        }
         if (l.Villager.IsNone || step % FindEvery == 0)
         {
             var e = Game.Find(m.Clone);
             if (e != l.Villager)
             {
-                // a new incarnation (summoned, loaded, respawned): the old one's state goes with it
                 if (!l.Villager.IsNone) Undo(l);
-                l.Villager = e;
-                if (!e.IsNone)
+                if (e.IsNone || !Registered(l) || !Game.Alive(m)) return;
+                var incarnation = Game.Incarnation(e);
+                if (incarnation == 0)
                 {
-                    Game.Track(m, e);
-                    if (!Game.HasBody(e)) Warn(l, "body", LogLevel.Warn, $"blocks: {m.Mod}: npc {m.Name}: {e} has no combat body in this start (villagers.combat.body): his ai and behaviour wait for one");
+                    Warn(l, "identity", LogLevel.Warn, $"blocks: {m.Mod}: npc {m.Name}: cannot identify the live villager {e}, waiting for its incarnation");
+                    return;
                 }
+                l.Session = Game.Session;
+                l.Incarnation = incarnation;
+                l.Villager = e;
             }
         }
-        if (l.Villager.IsNone) return;
         var v = l.Villager;
-        if (!Game.Exists(v))
+        if (v.IsNone || step % FightEvery != 0 && l.Generation == null && l.Applied) return;
+        if (!Game.HasBody(v))
         {
-            Reset(l);
+            if (l.Applied || l.Tracked) Undo(l);
+            Warn(l, "body", LogLevel.Warn, $"blocks: {m.Mod}: npc {m.Name}: {v} has no combat body in this start (villagers.combat.body): his ai and behaviour wait for one");
             return;
         }
-        if (step % FightEvery != 0 && !l.Fighting && l.Applied) return;
-        if (!Game.HasBody(v)) return;
-        var fight = Game.Fight(v);
-        // his values go on at once; those of the fields an order writes wait while he has one, so its stay on top (a later layer is)
+        if (!l.Tracked)
+        {
+            var life = l.Incarnation;
+            l.Tracked = Game.Track(m, v, () => l.Incarnation == life && Current(l, v));
+            if (!l.Tracked)
+                Warn(l, "npcai", LogLevel.Warn, $"blocks: {m.Mod}: npc {m.Name}: waiting for npcai to track {v} for relations and sense filtering");
+            if (!Current(l, v)) return;
+        }
         if (!l.Applied)
         {
             var free = m.Free;
             if (free.Count > 0 || m.Enable != EnemyFeatures.None || m.Disable != EnemyFeatures.None) Game.Apply(m, v, free, features: true);
             l.Applied = true;
         }
+        if (!Current(l, v)) return;
+        var fight = Game.Fight(v);
         if (!l.HeldOn && fight == null)
         {
             var held = m.Held;
             if (held.Count > 0) Game.Apply(m, v, held, features: false);
             l.HeldOn = true;
         }
-        var fighting = fight?.Mode == VillagerCombatMode.Fighting;
-        if (fighting && !l.Fighting)
+        if (l.Obsolete != null && ReferenceEquals(l.Obsolete, fight?.Generation)) return;
+        l.Obsolete = null;
+        var generation = fight is { Mode: VillagerCombatMode.Fighting, Ready: true } f ? f.Generation : null;
+        if (l.Generation != null && !ReferenceEquals(l.Generation, generation))
         {
-            l.Fighting = true;
+            EndFight(l, v);
+            if (generation == null || !Fighting(l, v, generation)) return;
+        }
+        if (generation == null) return;
+        if (l.Generation == null)
+        {
+            l.Generation = generation;
             l.NextPick = now;
-            if (m.Faction is { } f) Game.SetFaction(m, v, f);
+            if (m.Faction is { } faction) Game.SetFaction(m, v, faction);
+            if (!Fighting(l, v, generation)) return;
             if (m.Info.Brain != null)
             {
-                Game.StartBrain(m, v);
                 l.Driven = true;
+                var life = l.Incarnation;
+                Game.StartBrain(m, v, () => ReferenceEquals(l.Generation, generation) && Fighting(l, v, generation),
+                    () => life == l.Incarnation && SameBody(l, v));
+                if (!Fighting(l, v, generation)) return;
             }
         }
-        else if (!fighting && l.Fighting) EndFight(l, v);
-        if (l.Fighting && m.PickTarget is { } pick && now >= l.NextPick)
+        // Attack owns the native preference slot. A second PreferTarget would evict it, even with another owner.
+        if (fight?.Order is VillagerFightOrder.Attack || m.PickTarget is not { } pick || now < l.NextPick) return;
+        l.NextPick = now + (long)(m.PickEvery * 1000);
+        var target = Picked(l, "pickTarget", m.TargetContext, () => pick(new NpcView(v)));
+        if (!Fighting(l, v, generation)) return;
+        if (!target.IsNone && Game.Exists(target))
         {
-            l.NextPick = now + (long)(m.PickEvery * 1000);
-            var target = Picked(l, "pickTarget", () => pick(new NpcView(v)));
-            if (!target.IsNone) Game.PreferTarget(m, v, target, m.PickEvery * 3);
+            Game.PreferTarget(m, v, target, m.PickEvery * 3);
+            l.Preferred = true;
+        }
+        else if (l.Preferred)
+        {
+            Game.ReleaseTarget(m, v);
+            l.Preferred = false;
         }
     }
 
     private static void EndFight(Live l, EntityId v)
     {
         var m = l.Mind;
-        l.Fighting = false;
-        l.Picked = null;
-        l.PickedUntil = 0;
+        l.Generation = null;
+        ResetPick(l);
         if (l.Driven)
         {
             l.Driven = false;
             Game.StopBrain(m, v);
         }
-        if (m.Faction != null) Game.SetFaction(m, v, null);
-        if (m.PickTarget != null) Game.ReleaseTarget(m, v);
+        if (m.Faction != null && SameBody(l, v)) Game.SetFaction(m, v, null);
+        if (l.Preferred && SameBody(l, v)) Game.ReleaseTarget(m, v);
+        l.Preferred = false;
     }
 
-    /// <summary>The mind lets go of its villager: its brain, its layers, its target.</summary>
     private static void Undo(Live l)
     {
         var v = l.Villager;
-        if (!v.IsNone && Game.Exists(v))
-        {
-            if (l.Driven) Game.StopBrain(l.Mind, v);
-            Game.Clear(l.Mind, v);
-        }
-        else if (!v.IsNone && l.Driven) Game.StopBrain(l.Mind, v);   // gone: NpcRuntime lets go of a body that is gone by itself; this only says so
+        if (v.IsNone) return;
+        l.Generation = null;
+        if (l.Tracked) Game.Untrack(l.Mind, v, l.Session == Game.Session);
+        if (l.Driven) Game.StopBrain(l.Mind, v);
+        if (SameBody(l, v) && (l.Applied || l.Tracked)) Game.Clear(l.Mind, v);
         Reset(l);
     }
 
-    private static void Reset(Live l)
+    private static void ResetPick(Live l)
     {
-        l.Villager = default;
-        l.Applied = l.HeldOn = l.Fighting = l.Driven = false;
+        l.PickedFor = null;
         l.Picked = null;
         l.PickedUntil = 0;
         l.LastAsk = long.MinValue;
     }
 
-    /// <summary>A game client's hosted world stopped: what the minds held went with it, so nothing is touched.</summary>
+    private static void Reset(Live l)
+    {
+        l.Villager = default;
+        l.Generation = null;
+        l.Incarnation = 0;
+        l.Applied = l.HeldOn = l.Driven = l.Preferred = l.Tracked = false;
+        ResetPick(l);
+    }
+
+    /// <summary>The hosted world stopped. Drop managed references without calling the old world.</summary>
     private static void Forget()
     {
         lock (Gate)
         {
+            foreach (var l in Retired.Concat(Minds.Values))
+            {
+                if (l.Tracked) Game.Untrack(l.Mind, l.Villager, false);
+                Reset(l);
+            }
             Retired.Clear();
-            foreach (var l in Minds.Values) Reset(l);
         }
     }
 
-    private static T Picked<T>(Live l, string what, Func<T> code)
+    private static T Picked<T>(Live l, string what, ModContext? owner, Func<T> code)
     {
-        try { return Game.As(l.Mind, code); }
+        try { return Game.As(owner, code); }
         catch (Exception x)
         {
             Warn(l, what, LogLevel.Error, $"blocks: {l.Mind.Mod}: npc {l.Mind.Name}: its {what} threw, and the game chooses for it: {x.Message}");
@@ -325,11 +398,10 @@ internal static class VillagerMinds
 
     private static void Chooser()
     {
-        bool want;
-        lock (Gate) want = Minds.Values.Any(l => l.Mind.PickAttack != null);
         IDisposable? drop = null;
         lock (Gate)
         {
+            var want = Minds.Values.Any(l => l.Mind.PickAttack != null);
             if (want && _chooser == null) _chooser = Game.Choose(Choose);
             else if (!want && _chooser != null) (drop, _chooser) = (_chooser, null);
         }
@@ -340,19 +412,35 @@ internal static class VillagerMinds
     /// now (its range to his target, the cooldown since his last attack, its chance); null (his brain's own) for everyone else and otherwise.</summary>
     internal static VillagerAttackChoice? Choose(VillagerAttackAsk ask)
     {
-        var e = ask.Fight.Villager.Entity;
+        if (!Game.ServerNow || ask.Fight is not { Mode: VillagerCombatMode.Fighting } snapshot || snapshot.Target.IsNone) return null;
+        var e = snapshot.Villager.Entity;
         Live? l;
         lock (Gate) l = Minds.Values.FirstOrDefault(x => x.Villager == e && x.Mind.PickAttack != null);
-        if (l == null) return null;
+        if (l == null || !Current(l, e) ||
+            Game.Fight(e) is not { Mode: VillagerCombatMode.Fighting, Ready: true, Generation: { } generation } fight ||
+            ReferenceEquals(l.Obsolete, generation) || !ReferenceEquals(snapshot.Order, fight.Order) || !ReferenceEquals(snapshot.Owner, fight.Owner?.Info) ||
+            snapshot.Target != fight.Target) return null;
+        var targetLife = Game.Incarnation(snapshot.Target);
+        if (targetLife == 0) return null;
         var m = l.Mind;
         var now = Game.NowMs;
-        var last = l.LastAsk;
-        l.LastAsk = now;
-        if (now >= l.PickedUntil)
+        if (!ReferenceEquals(l.PickedFor, generation))
         {
-            l.Picked = Picked(l, "pickAttack", () => m.PickAttack!(new NpcView(e)));
+            ResetPick(l);
+            l.PickedFor = generation;
+        }
+        if (now >= l.PickedUntil || l.PickedTarget != snapshot.Target || l.PickedLife != targetLife)
+        {
+            var picked = Picked(l, "pickAttack", m.AttackContext, () => m.PickAttack!(new NpcView(e)));
+            if (!Fighting(l, e, generation) || Game.Fight(e)?.Target != snapshot.Target ||
+                Game.Incarnation(snapshot.Target) != targetLife) return null;
+            l.Picked = picked;
+            l.PickedTarget = snapshot.Target;
+            l.PickedLife = targetLife;
             l.PickedUntil = now + (long)(m.PickEvery * 1000);
         }
+        var last = l.LastAsk;
+        l.LastAsk = now;
         if (l.Picked is not { } name) return null;
         if (!m.Attacks.TryGetValue(name, out var a))
         {
@@ -360,7 +448,7 @@ internal static class VillagerMinds
             return null;
         }
         if (a.Cooldown is { } cd && last != long.MinValue && now - last < cd * 1000) return null;
-        if (!ask.Fight.Target.IsNone && Game.Distance(e, ask.Fight.Target) is { } d && (d > a.Range || d < (a.MinRange ?? 0))) return null;
+        if (Game.Distance(e, snapshot.Target) is not { } d || !double.IsFinite(d) || d > a.Range || d < (a.MinRange ?? 0)) return null;
         if (a.Chance is { } chance && Game.Roll() >= chance) return null;
         return VillagerAttackChoice.Sequence(a.Sequence);
     }
@@ -386,17 +474,28 @@ internal sealed class GameVillagerMinds : IVillagerMindGame
 {
     private static readonly Stopwatch Clock = Stopwatch.StartNew();
 
-    public bool ServerNow => NpcServerSide.Now;
+    public bool ServerNow => NpcServerSide.Now && Backend.Current.OnServerWorldThread && Lifecycle.IsServerRunning;
+    public long Session => Lifecycle.ServerSession;
+    public ulong Incarnation(EntityId e) => Capabilities.Is("world.entity_incarnation")
+        ? Villagers.Walks.IncarnationOf(e) : AiNative.Lifetime(e);
     public bool WorldGone => NpcServerSide.IsClient() && !NpcServerSide.ServerRunning();
     public long NowMs => Clock.ElapsedMilliseconds;
 
     public bool Alive(VillagerMind m) =>
-        m.Info.Context is { } c ? c.Alive : Mods.IsLoaded(m.Mod) && (m.Instance == null || ReferenceEquals(Mods.Get(m.Mod)?.Info, m.Instance));
+        m.Owners.All(c => c.Alive && !c.Unloading) &&
+        (m.Definition != null || Mods.IsLoaded(m.Mod) && (m.Instance == null || ReferenceEquals(Mods.Get(m.Mod)?.Info, m.Instance)));
 
     public EntityId Find(Guid clone) => Villagers.Find(clone)?.Entity ?? default;
     public bool Exists(EntityId e) => World.Exists(e);
     public bool HasBody(EntityId e) => Villagers.Of(e) is { } v && VillagerCombat.Fights.CanFight(v);
-    public VillagerCombatSnapshot? Fight(EntityId e) => VillagerCombat.Fights.Get(e);
+    public VillagerWalks.Fight? Fight(EntityId e)
+    {
+        var view = VillagerCombat.Fights.WalkView(e);
+        if (view is not { Ready: true } f) return view;
+        return f with { Ready = f.Owner is not ({ Alive: false } or { Unloading: true }) &&
+            Villagers.Holds.SkipsWorker(e) && !Villagers.Walks.IsWalking(e) &&
+            Villagers.Holds.GenerationOf(e) == null && Villagers.Follows.GenerationOf(e) == null };
+    }
 
     private static CreatureRef Of(VillagerMind m, EntityId e) => Creatures.Of(e).As(m.Info.Owner);
 
@@ -424,23 +523,20 @@ internal sealed class GameVillagerMinds : IVillagerMindGame
     public void PreferTarget(VillagerMind m, EntityId e, EntityId target, double seconds) => Of(m, e).PreferTarget(target, seconds);
     public void ReleaseTarget(VillagerMind m, EntityId e) => Of(m, e).ReleaseTarget();
     public void Clear(VillagerMind m, EntityId e) => Of(m, e).Reset();
-    public void StartBrain(VillagerMind m, EntityId e) => NpcRuntime.Spawned(m.Info, e);
+    public void StartBrain(VillagerMind m, EntityId e, Func<bool> current, Func<bool> sameBody) => NpcRuntime.Spawned(m.Info, e, current, sameBody);
+    public void StopBrain(VillagerMind m, EntityId e) => NpcRuntime.Stop(m.Info, e);
 
-    public void StopBrain(VillagerMind m, EntityId e)
+    public bool Track(VillagerMind m, EntityId e, Func<bool> current) =>
+        m.Ai == null || AiRuntime.TrackVillager(m.Info, m.Ai, m.FilterContext, e, current);
+
+    public void Untrack(VillagerMind m, EntityId e, bool sameWorld) => AiRuntime.DetachVillager(m.Info, e, sameWorld);
+
+    public T As<T>(ModContext? owner, Func<T> code)
     {
-        NpcRuntime.Stop(e);
-        // a brain without a movement lease switched the game's AI off under his owner (NpcRuntime.Spawned): it comes back on with the fight's end
-        if (World.Exists(e)) Of(m, e).AiEnabled = true;
-    }
-
-    public void Track(VillagerMind m, EntityId e) => AiRuntime.Spawned(m.AiInfo, e);
-
-    public T As<T>(VillagerMind m, Func<T> code)
-    {
-        using var admission = ModAttribution.Admit(m.Info.Context);
+        using var admission = ModAttribution.Admit(owner);
         if (admission.Refused) return default!;
         var previous = ModAttribution.Capture();
-        previous.SwitchTo(m.Info.Context);
+        previous.SwitchTo(owner);
         try { return code(); }
         finally { previous.Restore(); }
     }

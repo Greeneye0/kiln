@@ -13,6 +13,9 @@ internal sealed class AiCreature
     public double Every = 0.5;
     public double Range = 30;
     public ModContext? Context;
+    // Villager clones have a live order-independent binding, separate from the creature variant poll.
+    public Func<bool>? VillagerCurrent;
+    public string RowOwner => VillagerCurrent == null ? Info.Mod : Info.Owner.Name;
 }
 
 internal static class AiRuntime
@@ -37,7 +40,7 @@ internal static class AiRuntime
     /// <summary>Counters for tests and <c>/npcai</c>: filter calls, pairs set neutral, rows written, summons made, casts run.</summary>
     internal static long FilterCalls, FilterRefused, RowsWritten, SummonsMade, CastsRun;
 
-    private sealed class Tracked
+    internal sealed class Tracked
     {
         public required AiCreature Creature;
         public required EntityId Entity;
@@ -45,6 +48,16 @@ internal static class AiRuntime
         public ulong Lifetime;
         public bool FilterFailed, LookPending;
         public readonly HashSet<uint> Refused = new();
+
+        internal void Schedule(ModContext context, Action look)
+        {
+            LookPending = true;
+            context.Scheduler.Post(() =>
+            {
+                LookPending = false;
+                if (context.Alive && !context.Unloading && Current(this)) look();
+            });
+        }
     }
 
     // ---- registration ----
@@ -54,23 +67,57 @@ internal static class AiRuntime
     {
         Watch(info.Mod, info.Owner.Mod?.Info);
         var filter = ai.SenseFilter ?? (ai.SenseFilterName is { } n ? FindFilter(info.Mod, n) : null);
+        var context = ai.SenseFilterName is { } fn ? FilterContext(info.Mod, fn) ?? info.Owner.Mod : info.Owner.Mod;
+        var creature = Prepare(info, ai, filter, context);
+        lock (Gate)
+        {
+            if (creature == null)
+            {
+                ByVariant.Remove(info.Variant);
+                return;
+            }
+            ByVariant[info.Variant] = creature;
+        }
+        if (filter != null) ObserveUnload(info.Mod, filter);
+        EnsureTick();
+    }
+
+    private static AiCreature? Prepare(NpcCreature info, AIBlock ai, Func<NpcView, EntityId, bool>? filter, ModContext? context)
+    {
         byte[]? row = null;
         if (ai.Relations is { Count: > 0 } rel)
         {
             row = new byte[256];
             foreach (var (f, r) in rel) row[(byte)f] = (byte)r;
         }
+        return row == null && filter == null ? null : new AiCreature
+        {
+            Info = info, Row = row, Filter = filter, Context = context, Every = ai.SenseEvery ?? 0.5,
+            Range = Math.Max(ai.Sight ?? info.Sight, 8) * 1.25,
+        };
+    }
+
+    // VillagerMinds owns the definition and teardown. Never publish it under a creature variant name or
+    // release a whole mod's faction settings when one NPC is redefined.
+    internal static bool TrackVillager(NpcCreature info, AIBlock ai, ModContext? context, EntityId e, Func<bool> current)
+    {
+        var c = Prepare(info, ai, ai.SenseFilter, context);
+        if (c == null) return true;
+        c.VillagerCurrent = current;
+        EnsureTick();
+        return current() && Track(c, e);
+    }
+
+    internal static void DetachVillager(NpcCreature info, EntityId e, bool sameWorld)
+    {
         lock (Gate)
         {
-            if (row == null && filter == null)
-            {
-                ByVariant.Remove(info.Variant);
-                return;
-            }
-            ByVariant[info.Variant] = new AiCreature { Info = info, Row = row, Filter = filter, Context = ai.SenseFilterName is { } fn ? FilterContext(info.Mod, fn) ?? info.Owner.Mod : info.Owner.Mod, Every = ai.SenseEvery ?? 0.5, Range = Math.Max(ai.Sight ?? info.Sight, 8) * 1.25 };
+            if (!Live.TryGetValue(e.Value, out var tr) || tr.Creature.VillagerCurrent == null ||
+                !ReferenceEquals(tr.Creature.Info, info)) return;
+            if (sameWorld) Forget(tr);
+            else Live.Remove(e.Value);
+            AiNative.Forget(tr.Creature.RowOwner);
         }
-        if (filter != null) ObserveUnload(info.Mod, filter);
-        EnsureTick();
     }
 
     /// <summary>A creature of a block appeared (spawned by the block's handle).</summary>
@@ -103,7 +150,7 @@ internal static class AiRuntime
     {
         // Reset clears native relations, but registered filters still need unload cleanup.
         lock (Gate)
-            foreach (var tr in Live.Values.Where(x => x.Creature.Info.Mod == mod)) tr.Refused.Clear();
+            foreach (var tr in Live.Values.Where(x => x.Creature.RowOwner == mod)) tr.Refused.Clear();
     }
 
     private static void EnsureTick()
@@ -111,15 +158,15 @@ internal static class AiRuntime
         lock (Gate) _tick ??= BlocksBridge.AddTick("kiln creature ai", OnTick);
     }
 
-    private static unsafe void Track(AiCreature c, EntityId e)
+    private static unsafe bool Track(AiCreature c, EntityId e)
     {
         var lifetime = AiNative.Lifetime(e);
-        if (lifetime == 0) return;
+        if (lifetime == 0) return false;
         lock (Gate)
         {
             if (Live.TryGetValue(e.Value, out var old))
             {
-                if (old.Lifetime == lifetime && ReferenceEquals(old.Creature, c)) return;
+                if (old.Lifetime == lifetime && ReferenceEquals(old.Creature, c)) return true;
                 Forget(old);
             }
         }
@@ -128,12 +175,13 @@ internal static class AiRuntime
         {
             fixed (byte* p = c.Row)
             {
-                var rc = t->EntityRow(AiNative.Owner(c.Info.Mod), e.Value, p);
+                var rc = t->EntityRow(AiNative.Owner(c.RowOwner), e.Value, p);
                 if (rc == AiNative.Ok) Interlocked.Increment(ref RowsWritten);
                 else BlocksBridge.Log(LogLevel.Warn, $"blocks: creature {c.Info.Name}: its relations could not be set for {e}: {AiNative.Describe(rc)}");
             }
         }
         lock (Gate) Live[e.Value] = new Tracked { Creature = c, Entity = e, Lifetime = lifetime };
+        return true;
     }
 
     // ---- the tick ----
@@ -150,6 +198,7 @@ internal static class AiRuntime
         lock (Gate) live = Live.Values.ToList();
         foreach (var tr in live)
         {
+            if (tr.Creature.VillagerCurrent?.Invoke() == false) continue; // VillagerMinds detaches it on the server tick
             if (!World.Exists(tr.Entity) || Dead(tr.Entity) || tr.Lifetime != AiNative.Lifetime(tr.Entity))
             {
                 Forget(tr);
@@ -160,15 +209,7 @@ internal static class AiRuntime
                 tr.NextLook = _now + (long)(tr.Creature.Every * 1000);
                 // Scheduler establishes the owning mod's context as well as the tick thread. Unload drops queued work.
                 if (tr.Creature.Context is { } context)
-                {
-                    tr.LookPending = true;
-                    context.Scheduler.Post(() =>
-                    {
-                        tr.LookPending = false;
-                        if (NpcServerSide.Now && World.Exists(tr.Entity) && tr.Lifetime == AiNative.Lifetime(tr.Entity) &&
-                            Live.TryGetValue(tr.Entity.Value, out var current) && ReferenceEquals(current, tr)) Look(tr, filter);
-                    });
-                }
+                    tr.Schedule(context, () => { if (World.Exists(tr.Entity)) Look(tr, filter); });
             }
         }
         ExpireSummons();
@@ -176,12 +217,22 @@ internal static class AiRuntime
 
     private static bool Dead(EntityId e) => Creatures.Of(e).Inspect() is { HealthMax: > 0, Health: <= 0 };
 
+    private static bool Current(Tracked tr)
+    {
+        if (!NpcServerSide.Now || tr.Creature.VillagerCurrent?.Invoke() == false || tr.Lifetime != AiNative.Lifetime(tr.Entity)) return false;
+        lock (Gate) return Live.TryGetValue(tr.Entity.Value, out var current) && ReferenceEquals(current, tr);
+    }
+
     private static unsafe void Forget(Tracked tr)
     {
-        lock (Gate) Live.Remove(tr.Entity.Value);
+        lock (Gate)
+        {
+            if (!Live.TryGetValue(tr.Entity.Value, out var current) || !ReferenceEquals(current, tr)) return;
+            Live.Remove(tr.Entity.Value);
+        }
         var t = AiNative.T;
         if (t == null) return;
-        var o = AiNative.Owner(tr.Creature.Info.Mod);
+        var o = AiNative.Owner(tr.Creature.RowOwner);
         t->EntityRow(o, tr.Entity.Value, null);
         t->PairClear(o, tr.Entity.Value);
     }
@@ -228,6 +279,16 @@ internal static class AiRuntime
         lock (Gate) return Filters.GetValueOrDefault(FilterKey(mod, name));
     }
 
+    internal static Func<NpcView, EntityId, bool>? FindFilter(string mod, string name, out ModContext? owner)
+    {
+        lock (Gate)
+        {
+            var key = FilterKey(mod, name);
+            owner = FilterContexts.GetValueOrDefault(key);
+            return Filters.GetValueOrDefault(key);
+        }
+    }
+
     private static ModContext? FilterContext(string mod, string name)
     {
         lock (Gate) return FilterContexts.GetValueOrDefault(FilterKey(mod, name));
@@ -255,7 +316,7 @@ internal static class AiRuntime
             Watched.Remove(mod);
             Instances.Remove(mod);
             foreach (var v in ByVariant.Where(x => x.Value.Info.Mod == mod).Select(x => x.Key).ToList()) ByVariant.Remove(v);
-            foreach (var k in Live.Where(x => x.Value.Creature.Info.Mod == mod).Select(x => x.Key).ToList()) Live.Remove(k);
+            foreach (var k in Live.Where(x => x.Value.Creature.VillagerCurrent == null && x.Value.Creature.Info.Mod == mod).Select(x => x.Key).ToList()) Live.Remove(k);
             foreach (var name in FilterMods.Where(x => x.Value == mod).Select(x => x.Key).ToList())
             {
                 Filters.Remove(name);
@@ -274,24 +335,28 @@ internal static class AiRuntime
         if (!NpcServerSide.Now) return;
         var t = AiNative.T;
         if (t == null || !World.TryGetPosition(tr.Entity, out var at)) return;
-        var owner = AiNative.Owner(tr.Creature.Info.Mod);
+        var owner = AiNative.Owner(tr.Creature.RowOwner);
         var view = new NpcView(tr.Entity);
         var seen = new HashSet<uint>();
         var hold = (float)Math.Max(tr.Creature.Every * 4, 2);
         void Ask(EntityId other)
         {
             if (tr.FilterFailed || seen.Count >= 256 || other == tr.Entity || !seen.Add(other.Value)) return;
+            if (tr.Creature.VillagerCurrent != null && !Current(tr)) return;
             bool ok;
             Interlocked.Increment(ref FilterCalls);
             try { ok = filter(view, other); }
             catch (Exception x)
             {
                 BlocksBridge.Log(LogLevel.Error, $"blocks: creature {tr.Creature.Info.Name}: its sense filter threw, and is off for {tr.Entity}: {x.Message}");
+                if (tr.Creature.VillagerCurrent != null && !Current(tr)) return;
                 tr.FilterFailed = true;
                 tr.Refused.Clear();
                 t->PairClear(owner, tr.Entity.Value);
                 return;
             }
+            // The callback may retire its mod, redefine the NPC or replace the body.
+            if (tr.Creature.VillagerCurrent != null && !Current(tr)) return;
             if (!ok)
             {
                 Interlocked.Increment(ref FilterRefused);

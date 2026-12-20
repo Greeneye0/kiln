@@ -45,6 +45,11 @@ public sealed class NpcControl
     public NpcPerceptionStats PerceptionStats => Perception.Stats;
 
     internal NpcCreature Block { get; }
+    internal Func<bool>? VillagerCurrent { get; init; }
+    internal Func<bool>? VillagerBody { get; init; }
+    internal bool Started;
+    private Creatures.OwnerKey _brainOwner;
+    internal bool CanAct => VillagerCurrent == null || NpcRuntime.Drives(this) && VillagerCurrent();
     internal readonly List<EntityId> SeenList = [];
     internal long NextLook;
 
@@ -74,7 +79,7 @@ public sealed class NpcControl
     /// <summary>Walks (or runs) toward a place: the body turns and moves as its walk or run state plays. Each step's input lasts that step: call it every tick.</summary>
     public void MoveTo(WorldPosition to, bool run = false)
     {
-        if (!World.TryGetPosition(Entity, out var at)) return;
+        if (!CanAct || !World.TryGetPosition(Entity, out var at)) return;
         var d = new Vector3((float)(to.X - at.X), 0, (float)(to.Z - at.Z));
         if (d.LengthSquared() < 0.01f)
         {
@@ -86,12 +91,12 @@ public sealed class NpcControl
     }
 
     /// <summary>Stands still.</summary>
-    public void Stop() => NpcInput.Write(Entity, Vector3.Zero, null, NpcInput.Zero);
+    public void Stop() { if (CanAct) NpcInput.Write(Entity, Vector3.Zero, null, NpcInput.Zero); }
 
     /// <summary>Turns toward a place where it stands.</summary>
     public void Face(WorldPosition to)
     {
-        if (!World.TryGetPosition(Entity, out var at)) return;
+        if (!CanAct || !World.TryGetPosition(Entity, out var at)) return;
         var d = new Vector3((float)(to.X - at.X), 0, (float)(to.Z - at.Z));
         if (d.LengthSquared() > 0.0001f) NpcInput.Write(Entity, Vector3.Zero, Vector3.Normalize(d), NpcInput.Zero);
     }
@@ -99,20 +104,38 @@ public sealed class NpcControl
     /// <summary>Starts one of its attacks by name: its sequence plays, and its hit lands where it lands. False: no such attack, or another is playing.</summary>
     public bool Attack(string name)
     {
-        if (!Block.AttackSequences.TryGetValue(name, out var seq)) return false;
+        if (!CanAct || !Block.AttackSequences.TryGetValue(name, out var seq)) return false;
         if (Abilities.SequenceOf(Entity) is { Sequence: not 0 }) return false;
         return Abilities.PlaySequence(Entity, seq, abortCurrent: false);
     }
 
     /// <summary>Holds a state of its animation while no sequence plays (the state input when nothing else sets one): <see cref="AnimState.Idle"/> to let go.</summary>
-    public void Pose(AnimState state) => NpcInput.Pose(Entity, state.Hash(Block.Mod));
+    public void Pose(AnimState state) { if (CanAct) NpcInput.Pose(Entity, state.Hash(Block.Mod)); }
 
     /// <summary>Runs an effect block on what it is after (or on <paramref name="on"/>), with this creature as the one who did it. The effect must be one
     /// the creature's rules or this mod's blocks name, so that its program exists: <see cref="Blocks.Find"/>.</summary>
-    public void Effect(string effect, EntityId? on = null) => NpcRuntime.RunEffect(Block, effect, Entity, on ?? Target);
+    public void Effect(string effect, EntityId? on = null)
+    {
+        if (CanAct) NpcRuntime.RunEffect(Block, effect, Entity, on ?? Target);
+    }
 
     /// <summary>The creature's own changes, as a mod's layers: level, faction, AI values, overrides.</summary>
-    public CreatureRef Creature => Creatures.Of(Entity).As(Block.Owner);
+    public CreatureRef Creature
+    {
+        get
+        {
+            if (VillagerCurrent == null) return Creatures.Of(Entity).As(Block.Owner);
+            if (!CanAct) throw new InvalidOperationException("The brain no longer drives this villager");
+            // A brain's writes end with the lease. Keep the NPC's own AI values under their original owner.
+            if (_brainOwner.IsNone) _brainOwner = Creatures.OwnerKey.Named($"brain:{Block.Owner.Name}");
+            return Creatures.Of(Entity).As(_brainOwner);
+        }
+    }
+
+    internal void DropBrainLayers()
+    {
+        if (!_brainOwner.IsNone && VillagerBody?.Invoke() == true) Creatures.Of(Entity).As(_brainOwner).Reset();
+    }
 
     /// <summary>The pet this creature is, when its body is a pet's of a definition with <see cref="PetMovementMode.Brain"/>
     /// (Kiln.Pets): its owner, its order (Follow, Stay, Attack), the target of an attack and its state; null when it is no
@@ -484,11 +507,52 @@ internal static class NpcRuntime
         get { lock (Gate) return (_brainTicks, Driven.Count); }
     }
 
+    // Data definitions may compile with no mod on the stack. Keep the registration's exact owner
+    // beside its callback, including registrations made from shared libraries.
+    private static readonly Dictionary<(object Table, string Name), ModContext> NamedOwners = [];
     internal static void Named<T>(Dictionary<string, T> table, string name, T value)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ArgumentNullException.ThrowIfNull(value);
-        lock (Gate) table[name] = value;
+        lock (Gate)
+        {
+            var key = (table, name);
+            if (ModContext.CurrentMod is { } owner)
+            {
+                if (owner.Unloading || !owner.Alive) return;
+                void Remove()
+                {
+                    lock (Gate)
+                        if (NamedOwners.GetValueOrDefault(key) == owner)
+                        {
+                            NamedOwners.Remove(key);
+                            table.Remove(name);
+                        }
+                }
+                if (NamedOwners.GetValueOrDefault(key) != owner) owner.Retiring += Remove;
+                if (!owner.Alive) return;
+                NamedOwners[key] = owner;
+            }
+            else NamedOwners.Remove(key);
+            table[name] = value;
+        }
+    }
+
+    internal static T? Callback<T>(Dictionary<string, T> table, T? direct, string? name, ModContext? source, out ModContext? owner)
+        where T : Delegate
+    {
+        lock (Gate)
+        {
+            if (direct != null)
+            {
+                owner = ModContext.OwnerOf(direct) ?? source;
+                return direct;
+            }
+            owner = null;
+            if (name == null || !table.TryGetValue(name, out var callback)) return null;
+            owner = NamedOwners.GetValueOrDefault((table, name)) ?? ModContext.OwnerOf(callback) ?? source;
+            return callback;
+        }
     }
 
     internal static T? Lookup<T>(Dictionary<string, T> table, string name) where T : class
@@ -558,7 +622,7 @@ internal static class NpcRuntime
     }
 
     /// <summary>A creature of a block appeared (spawned by the block, or found by the poll).</summary>
-    internal static void Spawned(NpcCreature c, EntityId e)
+    internal static void Spawned(NpcCreature c, EntityId e, Func<bool>? villagerCurrent = null, Func<bool>? villagerBody = null)
     {
         if (c.Brain == null) return;
         // a pet's body is Kiln.Pets': its brain runs only as a brain pet's (PetBrainHost.Start, under the pet's lease), never
@@ -576,7 +640,10 @@ internal static class NpcRuntime
             BlocksBridge.Log(LogLevel.Error, $"blocks: creature {c.Name}: its brain could not be made: {x.Message}");
             return;
         }
-        var ctl = new NpcControl(e, c);
+        if (villagerCurrent != null && !villagerCurrent()) return; // the factory can change the order
+        lock (Gate)
+            if (Driven.ContainsKey(e.Value)) return; // the factory may have installed another controller
+        var ctl = new NpcControl(e, c) { VillagerCurrent = villagerCurrent, VillagerBody = villagerBody };
         // The body's movement belongs to kiln.creature_control: a base lease (PetFollow) under Kiln.Blocks' own owner, for the mod
         // that defined the creature. The broker holds the game's AI off (perception included: the target pass checks the same
         // switch) and removes the SteeringAgent that overwrote every input write, so MoveTo walks; it gives both back when the
@@ -592,7 +659,15 @@ internal static class NpcRuntime
             CreatureControl.LeaseEnded += ended =>
             {
                 var id = ended.Body.Entity.Value;
-                if (ended.State != ControlLeaseState.Failed || !NpcInput.Leases.TryGetValue(id, out var mine) || mine != ended.Lease) return;
+                if (!NpcInput.Leases.TryGetValue(id, out var mine) || mine != ended.Lease) return;
+                (NpcControl Control, NpcBrain Brain) driver;
+                lock (Gate) Driven.TryGetValue(id, out driver);
+                if (driver.Control?.VillagerCurrent != null)
+                {
+                    Release(driver.Control, driver.Brain);
+                    return; // a villager never falls through to unleased input
+                }
+                if (ended.State != ControlLeaseState.Failed) return;
                 NpcInput.Leases.TryRemove(id, out _);
                 if (ended.Result is ControlResultCode.BodyGone or ControlResultCode.WorldEnded or ControlResultCode.Retired
                     or ControlResultCode.ExpiredHandle or ControlResultCode.OwnerUnloaded)
@@ -631,6 +706,11 @@ internal static class NpcRuntime
             catch (Exception x) when (x is ArgumentException or KilnUnavailableException or InvalidOperationException) { why = x.Message; }
         }
         else why = Capabilities.Is("creature_control") ? "kiln.creature_control is not loaded" : Capabilities.Why("creature_control");
+        if (villagerCurrent != null && !NpcInput.Leases.ContainsKey(e.Value))
+        {
+            BlocksBridge.Log(LogLevel.Warn, $"blocks: npc {c.Name}: movement lease refused for {e} ({why}), keeping the game in control");
+            return;
+        }
         if (why != null)
             try
             {
@@ -646,6 +726,7 @@ internal static class NpcRuntime
             }
         lock (Gate) Driven[e.Value] = (ctl, brain);
         EnsureTick();
+        if (villagerCurrent != null) return; // wait for the lease to become active before calling Start
         var previous = ModAttribution.Capture();
         previous.SwitchTo(c.Context);
         try { brain.Start(ctl); }
@@ -677,6 +758,7 @@ internal static class NpcRuntime
         var now = Clock.ElapsedMilliseconds;
         foreach (var (ctl, brain) in list)
         {
+            if (ctl.VillagerCurrent != null && !ctl.CanAct) continue;
             if (!World.Exists(ctl.Entity))
             {
                 Release(ctl, brain);
@@ -689,11 +771,18 @@ internal static class NpcRuntime
             previous.SwitchTo(ctl.Block.Context);
             try
             {
+                if (ctl.VillagerCurrent != null && !ctl.Started)
+                {
+                    ctl.Started = true;
+                    brain.Start(ctl);
+                    if (!ctl.CanAct) continue;
+                }
                 if (now >= ctl.NextLook)
                 {
                     ctl.NextLook = now + 250;
                     Look(ctl);
                 }
+                if (ctl.VillagerCurrent != null && !ctl.CanAct) continue;
                 ctl.Time += 1.0 / 24.0;
                 brain.Tick(ctl);
                 lock (Gate) _brainTicks++;
@@ -715,6 +804,12 @@ internal static class NpcRuntime
         {
             n = Driven.Count;
             if (n == 0) return;
+            foreach (var (ctl, _) in Driven.Values)
+                if (ctl.VillagerCurrent != null)
+                {
+                    NpcInput.Leased.TryRemove(ctl.Entity.Value, out _);
+                    NpcInput.Leases.TryRemove(ctl.Entity.Value, out _);
+                }
             Driven.Clear();
         }
         BlocksBridge.Log(LogLevel.Info, $"blocks: the server world stopped: {n} creature brain(s) let go");
@@ -722,31 +817,53 @@ internal static class NpcRuntime
 
     private static void Release(NpcControl ctl, NpcBrain brain)
     {
-        lock (Gate) Driven.Remove(ctl.Entity.Value);
+        lock (Gate)
+        {
+            if (!Driven.TryGetValue(ctl.Entity.Value, out var current) || !ReferenceEquals(current.Control, ctl)) return;
+            Driven.Remove(ctl.Entity.Value);
+        }
         // the body's lease ends: the broker restores its SteeringAgent and the game's AI (a body that is gone: its lease failed already).
         // A brain pet's lease is the pet's (Kiln.Pets ends it), never released here
         NpcInput.Leased.TryRemove(ctl.Entity.Value, out _);
         if (!ctl.AsPet && NpcInput.Leases.TryGetValue(ctl.Entity.Value, out var lease)) CreatureControl.ReleaseNow(lease);
         var previous = ModAttribution.Capture();
         previous.SwitchTo(ctl.Block.Context);
-        try { brain.Stop(ctl); } catch (Exception) { }
+        try
+        {
+            if (ctl.VillagerCurrent == null) brain.Stop(ctl);
+            else if (ctl.Started && ctl.VillagerBody?.Invoke() == true)
+            {
+                ctl.DropBrainLayers();
+                using var admission = ModAttribution.Admit(ctl.Block.Context);
+                if (!admission.Refused && ctl.Block.Context is not ({ Alive: false } or { Unloading: true })) brain.Stop(ctl);
+            }
+        }
+        catch (Exception) { }
         finally
         {
             // Stop runs after revocation too: retain the gate until it returns so a Stop/Pose cannot write through
             // the legacy unleased path while a rider or the broker is restoring this body.
-            NpcInput.Leases.TryRemove(ctl.Entity.Value, out _);
+            lock (Gate)
+                if (!Driven.ContainsKey(ctl.Entity.Value)) NpcInput.Leases.TryRemove(ctl.Entity.Value, out _);
             previous.Restore();
         }
+    }
+
+    internal static bool Drives(NpcControl ctl)
+    {
+        lock (Gate)
+            if (!Driven.TryGetValue(ctl.Entity.Value, out var current) || !ReferenceEquals(current.Control, ctl)) return false;
+        return NpcInput.Leases.TryGetValue(ctl.Entity.Value, out var lease) && CreatureControl.CanDriveNow(lease);
     }
 
     /// <summary>Stops the brain that drives <paramref name="e"/>, if one does: its lease ends (the broker gives the body back its
     /// SteeringAgent and the game's AI) and its <see cref="NpcBrain.Stop"/> runs. A villager's fighting mind (VillagerMinds) drives him only
     /// while he fights. False: no brain drove it.</summary>
-    internal static bool Stop(EntityId e)
+    internal static bool Stop(NpcCreature owner, EntityId e)
     {
         (NpcControl Control, NpcBrain Brain) d;
         lock (Gate)
-            if (!Driven.TryGetValue(e.Value, out d))
+            if (!Driven.TryGetValue(e.Value, out d) || !ReferenceEquals(d.Control.Block, owner))
                 return false;
         Release(d.Control, d.Brain);
         return true;

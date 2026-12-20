@@ -4,6 +4,7 @@
 // another mod's parts are the same mind, and that an NPC without them lowers byte for byte as before. Compiled as a game client does
 // (off the tick thread), with no game.
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Text.Json.Nodes;
 using Xunit;
 
@@ -139,6 +140,54 @@ public sealed class NpcVillagerMindTests : IDisposable
     }
 
     [Fact]
+    public void Nested_attack_and_filter_names_belong_to_the_referenced_part()
+    {
+        var lib = ModFor($"villager-mind-lib-{Guid.NewGuid():N}");
+        var caller = Mod();
+        var library = HostAccess.CreateContext(new ModInfo(lib.Id, "motions", "1", "."), 2098, ".");
+        var outer = ModContext.CurrentMod;
+        try
+        {
+            ModContext.CurrentMod = library;
+            AiRuntime.RegisterFilter("see", (_, _) => true);
+            NpcRuntime.Named(NpcRuntime.AttackPicks, "villager-library-pick", _ => "strike");
+            lib.Handles["look"] = Compiler.Lower(lib, "look", new AIBlock { SenseFilterName = "see" }).Handle;
+            lib.Handles["hit"] = Compiler.Lower(lib, "hit", new AttackBlock { Name = "strike", Sequence = Slash }).Handle;
+            lib.Handles["moves"] = Compiler.Lower(lib, "moves", new BehaviourBlock
+            {
+                Attacks = ["hit"], PickAttackName = "villager-library-pick",
+            }).Handle;
+            ModContext.CurrentMod = outer;
+            caller.Handles["hit"] = Compiler.Lower(caller, "hit", new AttackBlock { Name = "strike", Sequence = Jab }).Handle;
+            var block = Tobin($"{lib.Id}:look", $"{lib.Id}:moves");
+            var lowered = (NpcHandle)Compiler.Lower(caller, "tobin", block).Handle;
+            Assert.Same(library, lowered.Mind!.FilterContext);
+            Assert.Same(library, lowered.Mind.AttackContext);
+            Assert.Equal(Slash, lowered.Mind.Attacks["strike"].Sequence);
+            Assert.True(lib.Handles.TryRemove("hit", out _));
+            Assert.Equal("behaviour.attacks[0]", Refused(block, caller).Field);
+        }
+        finally
+        {
+            ModContext.CurrentMod = outer;
+            library.Retire();
+            AiRuntime.Retire(lib.Id);
+            lib.Reset();
+        }
+    }
+
+    [Fact]
+    public void Renaming_preserves_the_clone_and_owner_across_code_and_data()
+    {
+        var named = (NpcHandle)Compiler.Lower(Mod(), "tobin", Tobin(new AIBlock { Sight = 10 })).Handle;
+        var changed = BlockJson.Parse<NpcBlock>("""{"name":"Renamed","body":"fisher","was":"tobin","combat":{},"ai":{"sight":18}}""");
+        var renamed = (NpcHandle)Compiler.Lower(Mod(), "new-name", changed).Handle;
+        Assert.Equal(named.Mind!.Clone, renamed.Mind!.Clone);
+        Assert.Equal(named.Mind.Key, renamed.Mind.Key);
+        Assert.Equal(named.Mind.Info.Owner, renamed.Mind.Info.Owner);
+    }
+
+    [Fact]
     public void Each_brain_premade_takes_the_ai_of_its_own_template()
     {
         Lower(Tobin(AIs.Vukah, combat: new NpcCombat { Brain = "vukah" }));
@@ -149,17 +198,18 @@ public sealed class NpcVillagerMindTests : IDisposable
     }
 
     [Fact]
-    public void A_leash_holds_no_villager_so_only_his_brains_own_is_taken()
+    public void The_heavy_preset_keeps_the_boot_radius_without_promising_a_chase_leash()
     {
-        // the heavy brain's 40 m is in his body already (villagercombat.hpp): the premade says nothing false
+        // The heavy body's arrival radius comes from villagercombat.hpp.
         var heavy = new NpcCombat { Brain = "heavy" };
-        Assert.Equal("40", (string?)Mind(Lower(Tobin(AIs.Heavy with { Sight = 20 }, combat: heavy)))["values"]!["homeZoneSetup.radius"]);
+        Assert.Null(Mind(Lower(Tobin(AIs.Heavy with { Sight = 20 }, combat: heavy)))["values"]!["homeZoneSetup.radius"]);
+        Assert.Equal("ai.leash", Refused(Tobin(new AIBlock { Leash = 40 }, combat: heavy)).Field);
         Lower(BlockJson.Parse<NpcBlock>("""{"name":"Tobin","body":"fisher","combat":{"brain":"heavy"},"ai":{"like":"heavy","sight":20}}"""));
-        // any other only moves where his walk home ends: refused, with where that is set by name
+        // The user can still set the arrival radius explicitly with Tune.
         var e = Refused(Tobin(AIs.Heavy with { Leash = 12 }, combat: heavy));
         Assert.Equal("ai.leash", e.Field);
         Assert.Contains("homeZoneSetup.radius", e.Problem, StringComparison.Ordinal);
-        Assert.Contains("(40)", e.Problem, StringComparison.Ordinal);
+        Assert.Contains("chase leash", e.Problem, StringComparison.Ordinal);
         Assert.Equal("ai.leash", Refused(BlockJson.Parse<NpcBlock>("""{"name":"Tobin","body":"fisher","combat":{},"ai":{"leash":12}}""")).Field);
         // tune names the field itself, and is taken
         var tuned = Mind(Lower(Tobin(new AIBlock { Tune = new Dictionary<string, string> { ["homeZoneSetup.radius"] = "3" } })));
@@ -337,7 +387,7 @@ public sealed class VillagerMindRuntimeTests : IDisposable
     }
 
     private void Fight(EntityId e, VillagerCombatMode mode, VillagerFightOrder? order = null, EntityId target = default) =>
-        _game.Fights[e] = new VillagerCombatSnapshot(new Villager(e, 1), mode, order ?? new VillagerFightOrder.Attack(Foe), target, 10, 10, 1, VillagerFightStyle.SwordAndShield, null);
+        _game.Fights[e] = new VillagerCombatSnapshot(new Villager(e, 1), mode, order ?? new VillagerFightOrder.Hold(default), target, 10, 10, 1, VillagerFightStyle.SwordAndShield, null);
 
     private void Steps(int n = 1)
     {
@@ -378,7 +428,8 @@ public sealed class VillagerMindRuntimeTests : IDisposable
             .Where(f => f.IsLiteral && f.FieldType == typeof(string) && f.Name is "GuardTarget" or "GuardStart" or "HomeRadius" or "Aggro" or "HealthScale")
             .Select(f => (string)f.GetRawConstantValue()!).Order(StringComparer.Ordinal).ToArray();
         Assert.Equal(5, written.Length);
-        Assert.Equal(written, VillagerMind.OrderPaths.Order(StringComparer.Ordinal).ToArray());
+        Assert.Equal(written.Concat(VillagerRanged.Paths).Append("EnemyArsenalReference.arsenal").Order(StringComparer.Ordinal),
+            VillagerMind.OrderPaths.Order(StringComparer.Ordinal));
         Assert.True(VillagerMind.IsOrderPath("Enemy01BehaviorState.homeZoneSetup.radius"));
         Assert.False(VillagerMind.IsOrderPath("combatCommitmentSetup.view.range"));
     }
@@ -579,9 +630,328 @@ public sealed class VillagerMindRuntimeTests : IDisposable
         Assert.Single(_game.Logs, l => l.Contains("boom", StringComparison.Ordinal));
     }
 
+    [Theory]
+    [InlineData("stand")]
+    [InlineData("reissue")]
+    [InlineData("replace")]
+    [InlineData("unload")]
+    [InlineData("despawn")]
+    [InlineData("session")]
+    public void Stale_target_answers_never_reach_the_villager(string action)
+    {
+        var order = new VillagerFightOrder.Hold(default);
+        Here(Mind("tobin", new AIBlock { PickTarget = _ =>
+        {
+            switch (action)
+            {
+                case "stand": _game.Fights.Remove(Him); break;
+                case "reissue": Fight(Him, VillagerCombatMode.Fighting, order); break;
+                case "replace": VillagerMinds.Register("village", "tobin", null); break;
+                case "unload": _game.Dead.Add("village"); break;
+                case "despawn": _game.Gone.Add(Him); break;
+                case "session": _game.Session++; break;
+            }
+            return Foe;
+        } }), Him);
+        Fight(Him, VillagerCombatMode.Fighting, order);
+        Steps();
+        Assert.DoesNotContain(_game.Calls, c => c.StartsWith("target", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("stand")]
+    [InlineData("reissue")]
+    [InlineData("replace")]
+    [InlineData("unload")]
+    [InlineData("target")]
+    [InlineData("client")]
+    [InlineData("range")]
+    [InlineData("lost")]
+    public void Stale_or_unverified_attack_answers_fall_back(string action)
+    {
+        var order = new VillagerFightOrder.Hold(default);
+        var calls = 0;
+        Here(Mind("tobin", behaviour: new BehaviourBlock
+        {
+            Attacks = [new AttackBlock { Name = "jab", Sequence = Jab }],
+            PickAttack = _ =>
+            {
+                calls++;
+                switch (action)
+                {
+                    case "stand": _game.Fights.Remove(Him); break;
+                    case "reissue": Fight(Him, VillagerCombatMode.Fighting, order, Foe); break;
+                    case "replace": VillagerMinds.Register("village", "tobin", null); break;
+                    case "unload": _game.Dead.Add("village"); break;
+                    case "target": _game.Fights[Him] = _game.Fights[Him] with { Target = Other }; break;
+                }
+                return "jab";
+            },
+        }), Him);
+        Fight(Him, VillagerCombatMode.Fighting, order, action == "lost" ? default : Foe);
+        Steps();
+        _game.ServerNow = action != "client";
+        _game.Dist = action == "range" ? null : 1;
+        Assert.Null(_game.Chooser!(new VillagerAttackAsk(_game.Fights[Him])));
+        if (action == "client") Assert.Equal(0, calls);
+    }
+
+    [Fact]
+    public void A_new_order_does_not_reuse_the_last_picker_answer()
+    {
+        var calls = 0;
+        Here(Mind("tobin", behaviour: new BehaviourBlock
+        {
+            Attacks = [new AttackBlock { Name = "jab", Sequence = Jab }],
+            PickAttack = _ => ++calls == 1 ? "jab" : null,
+        }), Him);
+        var order = new VillagerFightOrder.Hold(default);
+        Fight(Him, VillagerCombatMode.Fighting, order, Foe);
+        Steps();
+        _game.Dist = 1;
+        Assert.NotNull(_game.Chooser!(new VillagerAttackAsk(_game.Fights[Him])));
+        Fight(Him, VillagerCombatMode.Fighting, order, Foe);
+        Assert.Null(_game.Chooser!(new VillagerAttackAsk(_game.Fights[Him])));
+        Assert.Equal(2, calls);
+    }
+
+    [Fact]
+    public void Attack_orders_keep_their_held_target_and_a_default_answer_drops_the_minds_preference()
+    {
+        var next = Other;
+        Here(Mind("tobin", new AIBlock { PickTarget = _ => next }), Him);
+        Fight(Him, VillagerCombatMode.Fighting, new VillagerFightOrder.Attack(Foe));
+        Steps();
+        Assert.DoesNotContain(_game.Calls, c => c.StartsWith("target", StringComparison.Ordinal));
+        Fight(Him, VillagerCombatMode.Fighting, new VillagerFightOrder.Hold(default));
+        _game.NowMs += 500;
+        Steps();
+        Assert.Contains("target 40 90 0.75", _game.Calls);
+        next = default;
+        _game.Calls.Clear();
+        _game.NowMs += 500;
+        Steps();
+        Assert.Contains("release 40", _game.Calls);
+    }
+
+    [Fact]
+    public void A_missing_body_never_receives_a_filter_or_row()
+    {
+        var m = Mind("tobin", new AIBlock { Relations = new Dictionary<Faction, Relation> { [Faction.Wildlife] = Relation.Neutral } });
+        _game.Villagers[m.Clone] = Him;
+        VillagerMinds.Register(m.Mod, m.Key, m);
+        Steps();
+        Assert.Empty(_game.Calls);
+        _game.Bodies.Add(Him);
+        Steps();
+        Assert.Contains("track 40", _game.Calls);
+    }
+
+    [Fact]
+    public void All_ranged_order_paths_and_the_style_arsenal_have_order_precedence()
+    {
+        foreach (var path in VillagerRanged.Paths)
+            Assert.True(VillagerMind.IsOrderPath("Enemy01BehaviorState." + path), path);
+        Assert.True(VillagerMind.IsOrderPath("EnemyArsenalReference.arsenal"));
+        Assert.True(VillagerMind.IsOrderPath("enemy01behaviorstate.homeZoneSetup.radius"));
+    }
+
+    [Fact]
+    public void A_brain_waits_for_the_worker_and_loses_authority_on_reissue_even_before_the_mind_ticks()
+    {
+        var order = new VillagerFightOrder.Hold(default);
+        Here(Mind("tobin", new AIBlock { PickTarget = _ => Foe }, new BehaviourBlock { Brain = () => new Idle() }), Him);
+        Fight(Him, VillagerCombatMode.Fighting, order);
+        _game.Ready = false;
+        Steps(6);
+        Assert.Equal(["track 40"], _game.Calls);
+        _game.Ready = true;
+        _game.Starting = () => Fight(Him, VillagerCombatMode.Fighting, order);
+        Steps();
+        Assert.False(_game.BrainCurrent!());
+        Assert.DoesNotContain(_game.Calls, c => c.StartsWith("target", StringComparison.Ordinal));
+        _game.Starting = null;
+        _game.Stopping = () => _game.Fights.Remove(Him);
+        Steps();
+        Assert.Equal(["track 40", "brain+ 40", "brain- 40"], _game.Calls);
+    }
+
+    [Fact]
+    public void An_entity_id_reused_between_ticks_does_not_receive_cleanup_for_the_old_body()
+    {
+        Here(Mind("tobin", new AIBlock { Sight = 14 }, new BehaviourBlock { Brain = () => new Idle() }), Him);
+        Fight(Him, VillagerCombatMode.Fighting);
+        Steps();
+        var previous = _game.BrainCurrent!;
+        Assert.True(previous());
+        _game.Life++;
+        Assert.False(previous());
+        _game.Fights.Remove(Him);
+        _game.Calls.Clear();
+        Steps();
+        Assert.DoesNotContain("clear 40", _game.Calls);
+        Assert.Contains("track 40", _game.Calls);
+        Assert.Contains(_game.Calls, c => c.StartsWith("apply 40", StringComparison.Ordinal));
+        Assert.False(previous());
+    }
+
+    [Fact]
+    public void A_recycled_body_cannot_inherit_the_old_order_between_combat_pumps()
+    {
+        var order = new VillagerFightOrder.Hold(default);
+        Here(Mind("tobin", new AIBlock { PickTarget = _ => Foe }, new BehaviourBlock
+        {
+            Brain = () => new Idle(), PickAttack = _ => "jab", Attacks = [new AttackBlock { Name = "jab", Sequence = Jab }],
+        }), Him);
+        Fight(Him, VillagerCombatMode.Fighting, order, Foe);
+        _game.Dist = 1;
+        Steps();
+        var old = new VillagerAttackAsk(_game.Fights[Him]);
+        Assert.NotNull(_game.Chooser!(old));
+        _game.Calls.Clear();
+        _game.Life++;
+        Steps(6);
+        Assert.Null(_game.Chooser!(old));
+        Assert.DoesNotContain("brain+ 40", _game.Calls);
+        Assert.DoesNotContain(_game.Calls, c => c.StartsWith("target", StringComparison.Ordinal));
+        Fight(Him, VillagerCombatMode.Fighting, order, Foe);
+        Steps(6);
+        Assert.Contains("brain+ 40", _game.Calls);
+        Assert.NotNull(_game.Chooser!(new VillagerAttackAsk(_game.Fights[Him])));
+    }
+
+    [Fact]
+    public void A_chooser_redefining_a_neighbor_invalidates_the_remaining_tick_snapshot()
+    {
+        var neighbor = Mind("fred", new AIBlock { PickTarget = _ => Other });
+        Here(Mind("tobin", new AIBlock { PickTarget = _ =>
+        {
+            VillagerMinds.Register(neighbor.Mod, neighbor.Key, null);
+            return default;
+        } }), Him);
+        Here(neighbor, Again);
+        Fight(Him, VillagerCombatMode.Fighting);
+        Fight(Again, VillagerCombatMode.Fighting);
+        Steps();
+        Assert.DoesNotContain("track 41", _game.Calls);
+        Assert.Equal(1, VillagerMinds.Count);
+    }
+
+    [Fact]
+    public void Named_code_runs_as_its_registration_and_old_retirement_cannot_remove_the_new_load()
+    {
+        var owner = HostAccess.CreateContext(new ModInfo("village", "village", "1", "."), 2001, ".");
+        var library = HostAccess.CreateContext(new ModInfo("library", "library", "1", "."), 2002, ".");
+        var next = HostAccess.CreateContext(new ModInfo("library", "library", "2", "."), 2003, ".");
+        var outer = ModContext.CurrentMod;
+        const string target = "village-cross-mod-target";
+        const string attack = "village-cross-mod-attack";
+        const string brain = "village-cross-mod-brain";
+        ModContext? ranTarget = null, ranAttack = null;
+        try
+        {
+            ModContext.CurrentMod = library;
+            NpcRuntime.Named(NpcRuntime.Targets, target, _ => { ranTarget = ModContext.CurrentMod; return Foe; });
+            NpcRuntime.Named(NpcRuntime.AttackPicks, attack, _ => { ranAttack = ModContext.CurrentMod; return "jab"; });
+            NpcRuntime.Named(NpcRuntime.Brains, brain, () => new Idle());
+            ModContext.CurrentMod = owner;
+            var mind = Here(Mind("tobin", new AIBlock { PickTargetName = target }, new BehaviourBlock
+            {
+                PickAttackName = attack, Attacks = [new AttackBlock { Sequence = Jab, Name = "jab" }],
+            }), Him);
+            var withBrain = Mind("brain", behaviour: new BehaviourBlock { BrainName = brain });
+            Assert.Same(library, withBrain.Info.Context);
+            Assert.Same(owner, mind.Definition);
+            Assert.True(new GameVillagerMinds().Alive(mind)); // no published Mods entry during OnLoad
+            Here(Mind("neighbor", new AIBlock { Sight = 5 }), Again);
+            ModContext.CurrentMod = outer;
+            Fight(Him, VillagerCombatMode.Fighting, target: Foe);
+            Steps();
+            _game.Dist = 1;
+            Assert.Equal(Jab, _game.Chooser!(new VillagerAttackAsk(_game.Fights[Him]))!.SequenceId);
+            Assert.Same(library, ranTarget);
+            Assert.Same(library, ranAttack);
+            Assert.Same(outer, ModContext.CurrentMod);
+            ModContext.CurrentMod = next;
+            NpcRuntime.Named(NpcRuntime.Targets, target, _ => Other);
+            ModContext.CurrentMod = outer;
+            library.Retire();
+            Assert.False(new GameVillagerMinds().Alive(mind));
+            Assert.Null(_game.Chooser);
+            Assert.Null(NpcRuntime.Lookup(NpcRuntime.AttackPicks, attack));
+            Assert.Null(NpcRuntime.Lookup(NpcRuntime.Brains, brain));
+            Assert.NotNull(NpcRuntime.Lookup(NpcRuntime.Targets, target));
+            _game.Calls.Clear();
+            Steps();
+            Assert.Equal(["clear 40"], _game.Calls);
+            Assert.Equal(1, VillagerMinds.Count);
+            next.Retire();
+            Assert.Null(NpcRuntime.Lookup(NpcRuntime.Targets, target));
+            owner.Retire();
+            Steps();
+            Assert.Contains("clear 41", _game.Calls);
+        }
+        finally
+        {
+            ModContext.CurrentMod = outer;
+            library.Retire();
+            next.Retire();
+            owner.Retire();
+        }
+    }
+
+    [Fact]
+    public void A_redefinition_on_another_thread_supersedes_the_callback_in_progress()
+    {
+        var next = Mind("tobin", new AIBlock { Sight = 18 });
+        Here(Mind("tobin", new AIBlock { PickTarget = _ =>
+        {
+            var thread = new Thread(() => VillagerMinds.Register(next.Mod, next.Key, next));
+            thread.Start();
+            thread.Join();
+            return Other;
+        } }), Him);
+        Fight(Him, VillagerCombatMode.Fighting);
+        Steps(2);
+        Assert.DoesNotContain(_game.Calls, c => c.StartsWith("target", StringComparison.Ordinal));
+        Assert.Contains("clear 40", _game.Calls);
+        Assert.Contains(_game.Calls, c => c.Contains("view.range=18", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void Controller_teardown_checks_the_exact_definition_body_and_admitted_start(bool sameBody, bool started)
+    {
+        var driven = (Dictionary<uint, (NpcControl Control, NpcBrain Brain)>)typeof(NpcRuntime)
+            .GetField("Driven", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
+        var original = Mind("tobin", behaviour: new BehaviourBlock { Brain = () => new Idle() }).Info;
+        var replacement = Mind("tobin", behaviour: new BehaviourBlock { Brain = () => new Idle() }).Info;
+        var brain = new Idle();
+        var ctl = new NpcControl(Him, replacement)
+        {
+            VillagerCurrent = () => true, VillagerBody = () => sameBody, Started = started,
+        };
+        driven.Add(Him.Value, (ctl, brain));
+        try
+        {
+            Assert.False(ctl.CanAct); // no matching broker lease
+            Assert.Throws<InvalidOperationException>(() => ctl.Creature);
+            Assert.False(NpcRuntime.Stop(original, Him));
+            Assert.Same(ctl, driven[Him.Value].Control);
+            Assert.True(NpcRuntime.Stop(replacement, Him));
+            Assert.False(NpcRuntime.Stop(replacement, Him));
+            Assert.Equal(sameBody && started ? 1 : 0, brain.Stops);
+        }
+        finally { driven.Remove(Him.Value); }
+    }
+
     private sealed class Idle : NpcBrain
     {
+        public int Stops;
         public override void Tick(NpcControl npc) { }
+        public override void Stop(NpcControl npc) => Stops++;
     }
 
     private sealed class FakeGame : IVillagerMindGame
@@ -589,6 +959,7 @@ public sealed class VillagerMindRuntimeTests : IDisposable
         public bool ServerNow { get; set; } = true;
         public bool WorldGone { get; set; }
         public long NowMs { get; set; } = 1000;
+        public long Session { get; set; } = 1;
         public readonly HashSet<string> Dead = [];
         public readonly Dictionary<Guid, EntityId> Villagers = [];
         public readonly HashSet<EntityId> Bodies = [], Gone = [];
@@ -602,7 +973,11 @@ public sealed class VillagerMindRuntimeTests : IDisposable
         public EntityId Find(Guid clone) => Villagers.TryGetValue(clone, out var e) ? e : default;
         public bool Exists(EntityId e) => !Gone.Contains(e);
         public bool HasBody(EntityId e) => Bodies.Contains(e);
-        public VillagerCombatSnapshot? Fight(EntityId e) => Fights.GetValueOrDefault(e);
+        public ulong Life = 1;
+        public bool Ready = true;
+        public ulong Incarnation(EntityId e) => Exists(e) ? Life : 0;
+        public VillagerWalks.Fight? Fight(EntityId e) => Fights.GetValueOrDefault(e) is { } f
+            ? new VillagerWalks.Fight(f.Mode, f.Order!, f.Target, f, null, Ready) : null;
         public void Apply(VillagerMind m, EntityId e, IReadOnlyDictionary<string, string> values, bool features) =>
             Calls.Add($"apply {e.Value} {string.Join(",", values.Select(x => $"{x.Key}={x.Value}"))}" + (features ? $" +{m.Enable} -{m.Disable}" : ""));
         public void SetFaction(VillagerMind m, EntityId e, Faction? faction) => Calls.Add($"faction {e.Value} {faction?.ToString() ?? "-"}");
@@ -610,10 +985,26 @@ public sealed class VillagerMindRuntimeTests : IDisposable
             Calls.Add($"target {e.Value} {target.Value} {seconds.ToString(System.Globalization.CultureInfo.InvariantCulture)}");
         public void ReleaseTarget(VillagerMind m, EntityId e) => Calls.Add($"release {e.Value}");
         public void Clear(VillagerMind m, EntityId e) => Calls.Add($"clear {e.Value}");
-        public void StartBrain(VillagerMind m, EntityId e) => Calls.Add($"brain+ {e.Value}");
-        public void StopBrain(VillagerMind m, EntityId e) => Calls.Add($"brain- {e.Value}");
-        public void Track(VillagerMind m, EntityId e) => Calls.Add($"track {e.Value}");
-        public T As<T>(VillagerMind m, Func<T> code) => code();
+        public Action? Starting, Stopping;
+        public Func<bool>? BrainCurrent;
+        public void StartBrain(VillagerMind m, EntityId e, Func<bool> current, Func<bool> sameBody)
+        {
+            BrainCurrent = current;
+            Calls.Add($"brain+ {e.Value}");
+            Starting?.Invoke();
+        }
+        public void StopBrain(VillagerMind m, EntityId e)
+        {
+            Calls.Add($"brain- {e.Value}");
+            Stopping?.Invoke();
+        }
+        public bool Track(VillagerMind m, EntityId e, Func<bool> current)
+        {
+            Calls.Add($"track {e.Value}");
+            return true;
+        }
+        public void Untrack(VillagerMind m, EntityId e, bool sameWorld) { }
+        public T As<T>(ModContext? owner, Func<T> code) => new GameVillagerMinds().As(owner, code);
         public double? Distance(EntityId a, EntityId b) => Dist;
         public double Roll() => RollValue;
 
@@ -629,5 +1020,130 @@ public sealed class VillagerMindRuntimeTests : IDisposable
         {
             public void Dispose() => off();
         }
+    }
+}
+
+/// <summary>Fake only the npcai table. Use the real tracking dictionary and scheduler for retirement and delivery.</summary>
+public sealed unsafe class VillagerMindTrackingTests : IDisposable
+{
+    private const BindingFlags Fields = BindingFlags.Static | BindingFlags.NonPublic;
+    private static readonly FieldInfo Table = typeof(AiNative).GetField("_t", Fields)!;
+    private static readonly FieldInfo Looked = typeof(AiNative).GetField("_looked", Fields)!;
+    private static readonly Dictionary<uint, AiRuntime.Tracked> Live =
+        (Dictionary<uint, AiRuntime.Tracked>)typeof(AiRuntime).GetField("Live", Fields)!.GetValue(null)!;
+    private readonly object? _table = Table.GetValue(null), _looked = Looked.GetValue(null);
+    private readonly NpcFixtureScope _npc = new();
+    private readonly ModContext _context = HostAccess.CreateContext(new ModInfo("mind-table", "table", "1", "."), 2009, ".");
+    private readonly AiNative.Table* _fake;
+    private readonly long _rows = AiRuntime.RowsWritten;
+    private static readonly List<string> Writes = [];
+    private static ulong _life;
+    private static readonly EntityId One = new(99211), Two = new(99212);
+
+    [UnmanagedCallersOnly]
+    private static uint Owner(AiNative.Str name) =>
+        Marshal.PtrToStringUTF8((nint)name.Ptr, (int)name.Len) == "mod:blocks:mind-table:npc:one" ? 51u : 52u;
+
+    [UnmanagedCallersOnly]
+    private static int Row(uint owner, uint e, byte* row)
+    {
+        Writes.Add($"{owner}/{e}/{(row == null ? "off" : "on")}");
+        return 0;
+    }
+
+    [UnmanagedCallersOnly]
+    private static int Clear(uint owner, uint e)
+    {
+        Writes.Add($"{owner}/{e}/clear");
+        return 0;
+    }
+
+    [UnmanagedCallersOnly]
+    private static ulong Lifetime(uint e) => _life;
+
+    public VillagerMindTrackingTests()
+    {
+        Writes.Clear();
+        _life = 1;
+        NpcServerSide.OnTickThread = () => true;
+        NpcServerSide.IsClient = () => false;
+        _fake = (AiNative.Table*)NativeMemory.AllocZeroed((nuint)sizeof(AiNative.Table));
+        _fake->HeaderSize = (uint)sizeof(AiNative.Table);
+        _fake->HeaderVersion = AiNative.Version;
+        _fake->OwnerOpen = &Owner;
+        _fake->EntityRow = &Row;
+        _fake->PairClear = &Clear;
+        _fake->EntityLifetime = &Lifetime;
+        Table.SetValue(null, Pointer.Box(_fake, typeof(AiNative.Table*)));
+        Looked.SetValue(null, true);
+    }
+
+    public void Dispose()
+    {
+        _context.Retire();
+        Live.Remove(One.Value);
+        Live.Remove(Two.Value);
+        AiNative.Forget("blocks:mind-table:npc:one");
+        AiNative.Forget("blocks:mind-table:npc:two");
+        AiRuntime.RowsWritten = _rows;
+        Table.SetValue(null, _table);
+        Looked.SetValue(null, _looked);
+        NativeMemory.Free(_fake);
+        _npc.Dispose();
+    }
+
+    private NpcCreature Track(string name, EntityId entity, Func<bool> active)
+    {
+        var info = new NpcCreature
+        {
+            Mod = "mind-table", Name = name, Variant = $"mind-table:{name}", Template = "clone",
+            Owner = Creatures.OwnerKey.Named($"blocks:mind-table:npc:{name}"),
+        };
+        var ai = new AIBlock { Relations = new Dictionary<Faction, Relation> { [Faction.Wildlife] = Relation.Neutral } };
+        Assert.True(AiRuntime.TrackVillager(info, ai, _context, entity, active));
+        return info;
+    }
+
+    [Fact]
+    public void Replacing_the_same_variant_drops_only_its_old_row_and_queued_look()
+    {
+        var calls = new List<string>();
+        var old = Track("one", One, () => true);
+        var neighbor = Track("two", Two, () => true);
+        Live[One.Value].Schedule(_context, () => calls.Add("old"));
+        Live[Two.Value].Schedule(_context, () => calls.Add("neighbor"));
+        var replacement = Track("one", One, () => true);
+        AiRuntime.DetachVillager(old, One, true);
+        Assert.Same(replacement, Live[One.Value].Creature.Info);
+        Live[One.Value].Schedule(_context, () => calls.Add("new"));
+        while (_context.Pending.TryDequeue(out var run)) run();
+        Assert.Equal(["neighbor", "new"], calls);
+        Assert.Equal(["51/99211/on", "52/99212/on", "51/99211/off", "51/99211/clear", "51/99211/on"], Writes);
+        AiRuntime.DetachVillager(replacement, One, true);
+        Assert.False(Live.ContainsKey(One.Value));
+        Assert.Same(neighbor, Live[Two.Value].Creature.Info);
+        Writes.Clear();
+        AiRuntime.DetachVillager(neighbor, Two, false);
+        Assert.Empty(Writes);
+    }
+
+    [Theory]
+    [InlineData("redefined")]
+    [InlineData("despawned")]
+    [InlineData("retired")]
+    public void Queued_work_rechecks_definition_lifetime_and_context(string change)
+    {
+        var active = true;
+        var old = Track("one", One, () => active);
+        var calls = 0;
+        Live[One.Value].Schedule(_context, () => calls++);
+        var queued = _context.Pending.Dequeue();
+        if (change == "redefined") active = false;
+        if (change == "despawned") _life++;
+        if (change == "retired") _context.Retire();
+        queued();
+        Assert.Equal(0, calls);
+        AiRuntime.DetachVillager(old, One, true);
+        Assert.Equal(["51/99211/on", "51/99211/off", "51/99211/clear"], Writes);
     }
 }
