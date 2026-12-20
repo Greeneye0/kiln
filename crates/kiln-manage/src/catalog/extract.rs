@@ -539,35 +539,29 @@ const STATE_INPUT: u64 = 0x5D2B_FB0A;
 
 /// The states of one decoded graph: one per state id, sorted by name, then id.
 ///
-/// A state's id is the value an `IdParameterEqualsConstant` on the state input compares, in a transition into it: a
-/// machine's global transitions, or a `StateMachineTransition` node. One id can enter several state nodes: the same
-/// machine repeated for another context (land and water), a state and the outer state that holds its machine, or local
-/// transitions that lead from different states to different ones (`Close` and `Close_Mirrored`). The entry is then the
-/// state node that comes first in the graph's `nodeDefinitions` (the lowest index). The game writes a node's inputs
-/// before the node, so a state inside a nested machine comes before the outer state that holds the machine, and the
-/// entry is the inner one, which has the clip. The choice depends only on the data, never on the order a hash table
-/// iterates in (until 0.2.0-dev.33.20 it did, so repeated builds over the same game picked different nodes).
+/// Global and local transitions can send the same state input to different nodes. Keep the target that appears
+/// first in `nodeDefinitions`, regardless of transition order or numeric node id. The game writes pose inputs before
+/// their users, so a nested state precedes the outer state that contains its machine. Either can lead to another machine.
 pub(super) fn graph_states(v: &Value, state_guid: &HashMap<u32, String>) -> (Vec<Value>, usize) {
     let defs = v["nodeDefinitions"].as_array().map(Vec::as_slice).unwrap_or_default();
-    // node id -> (index in nodeDefinitions, node); a repeated id keeps its last node, as before
-    let nodes: HashMap<u64, (usize, &Value)> = defs.iter().enumerate().filter_map(|(i, n)| Some((scalar(&n["value"]["id"])?, (i, &n["value"])))).collect();
-    let node = |id: &Value| scalar(id).and_then(|i| nodes.get(&i)).copied();
-    // state id -> (index, node) of the state it enters: the lowest index when several
-    let mut entered: BTreeMap<u32, (usize, &Value)> = BTreeMap::new();
+    // References use node ids. As before, the last definition of a duplicate node id is the one in use.
+    let nodes: HashMap<u64, usize> = defs.iter().enumerate().filter_map(|(i, n)| Some((scalar(&n["value"]["id"])?, i))).collect();
+    let index = |id: &Value| scalar(id).and_then(|id| nodes.get(&id).copied());
+    let node = |i: usize| &defs[i]["value"];
+    let mut entered: BTreeMap<u32, usize> = BTreeMap::new();
     let mut add = |to: &Value, cond: &Value| {
-        let (Some(to), Some((_, c))) = (node(to), node(cond)) else { return };
+        let (Some(to), Some(c)) = (index(to), index(cond).map(node)) else { return };
         if c["type"].as_str() != Some("IdParameterEqualsConstant") || scalar(&c["parameterHash"]) != Some(STATE_INPUT) {
             return;
         }
-        let Some(id) = scalar(&c["value"]).map(|x| x as u32) else { return };
-        let have = entered.entry(id).or_insert(to);
-        if to.0 < have.0 {
-            *have = to;
+        if let Some(id) = scalar(&c["value"]) {
+            let first = entered.entry(id as u32).or_insert(to);
+            *first = (*first).min(to);
         }
     };
-    // in nodeDefinitions order; the nodes the map holds (a node without an id, or the earlier of a repeated id, has none)
-    for (i, n) in defs.iter().enumerate().map(|(i, n)| (i, &n["value"])) {
-        if scalar(&n["id"]).and_then(|id| nodes.get(&id)).map(|x| x.0) != Some(i) {
+    for (i, def) in defs.iter().enumerate() {
+        let n = &def["value"];
+        if index(&n["id"]) != Some(i) {
             continue;
         }
         match n["type"].as_str() {
@@ -582,13 +576,14 @@ pub(super) fn graph_states(v: &Value, state_guid: &HashMap<u32, String>) -> (Vec
         }
     }
     let mut states: Vec<Value> = Vec::with_capacity(entered.len());
-    for (id, (_, to)) in entered {
+    for (id, i) in entered {
+        let to = node(i);
         let mut st = json!({ "name": to["debugName"], "id": format!("0x{id:08x}") });
         if let Some(gu) = state_guid.get(&id) {
             st["guid"] = json!(gu);
         }
-        let source = node(&to["poseResult"]).and_then(|(_, p)| node(&p["input"]));
-        if let Some((_, src)) = source {
+        let source = index(&to["poseResult"]).and_then(|p| index(&node(p)["input"]));
+        if let Some(src) = source.map(node) {
             match src["type"].as_str() {
                 Some("SampleAnimationClip") => {
                     st["clip"] = src["animation"].clone();
@@ -884,7 +879,7 @@ fn vfx_parameter_types() -> HashMap<u32, String> {
 }
 
 /// Parameter names are stored only as hashes. Recovered by hashing what the player's own game has: the exe's strings and the names of particle state members.
-/// Two names with one hash: a state member's name first, in text order, then the exe's first.
+/// For a shared hash, prefer the alphabetically first state member name. Otherwise use the first match in the exe.
 fn vfx_parameter_names(s: &Src, wanted: &HashSet<u32>, state_names: &BTreeSet<String>) -> HashMap<u32, String> {
     let mut out = HashMap::new();
     for n in state_names {
@@ -1460,21 +1455,18 @@ struct ConfigSeen {
     cpp: Option<Option<&'static str>>,
 }
 
-/// A program variable's `type` is FNV-1a of the type's impact name: `keen::float32` is `float32`,
-/// `keen::ds::impact::PushBackForce` is `impact.PushBackForce`. A `keen::` name wins over a `keen::ds::` one; two names
-/// of one prefix with one hash: the first in text order.
+/// A program variable's `type` is FNV-1a of its Impact name. Try names relative to `keen::` first (e.g. `float32`),
+/// then relative to `keen::ds::` (e.g. `impact.PushBackForce`). Within a prefix the first name in text order wins.
 fn impact_types(t: &TypeDb) -> HashMap<u32, &TypeRec> {
     let mut recs: Vec<&TypeRec> = t.by_name.values().collect();
     recs.sort_by(|a, b| a.name.cmp(&b.name));
     let mut m = HashMap::new();
-    for prefix in ["keen::ds::", "keen::"] {
-        let mut pass: HashMap<u32, &TypeRec> = HashMap::new();
-        for rec in &recs {
+    for prefix in ["keen::", "keen::ds::"] {
+        for &rec in &recs {
             if let Some(rest) = rec.name.strip_prefix(prefix) {
-                pass.entry(fnv1a32(rest.replace("::", ".").as_bytes())).or_insert(*rec);
+                m.entry(fnv1a32(rest.replace("::", ".").as_bytes())).or_insert(rec);
             }
         }
-        m.extend(pass);
     }
     m
 }

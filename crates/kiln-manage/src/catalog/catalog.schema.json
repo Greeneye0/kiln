@@ -358,7 +358,7 @@
               },
               "states": {
                 "type": "array",
-                "description": "One per id. name = the state's debug name; id = the value of the graph's state input that enters it; guid when a sequence names it; clip, seconds, loop for a plain clip; blend = the float input of a blend space. When an id enters several state nodes (a machine repeated for land and water, a nested machine and the state that holds it, local transitions from different states), the state is the node first in the graph's nodeDefinitions.",
+                "description": "One entry per state input id, sorted by name then id. When several nodes match an id, the first matching target in nodeDefinitions supplies the debug name and pose. A plain clip has clip, seconds and loop. A 1D blend space has its float input in blend. A sequence that names the state supplies guid.",
                 "items": {
                   "type": "object",
                   "required": [

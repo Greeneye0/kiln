@@ -16,7 +16,7 @@
 
 use super::kfc::{fnv1a32, u16_at, u32_at, u64_at};
 use crate::{Error, ErrorCode, Result};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 
 // The kinds (low byte of +0x4C), as tools/kfc/kfc/refl.py numbers them.
@@ -172,9 +172,8 @@ impl TypeDb {
     }
 
     pub fn from_pe(pe: &PeFile) -> Result<TypeDb> {
-        // scan .data/.rdata for records whose +0x50 hash matches the name they point at; by address, so that the
-        // records are read in image order below
-        let mut recs: std::collections::BTreeMap<u64, String> = std::collections::BTreeMap::new();
+        // Read matching records in image address order, even when .data and .rdata appear in the opposite order.
+        let mut recs = BTreeMap::new();
         for (name, va, vsz, roff, rsz) in &pe.sections {
             if name != ".data" && name != ".rdata" {
                 continue;

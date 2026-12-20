@@ -46,7 +46,9 @@ pub const FORMAT: u32 = 1;
 pub const KIND: &str = "kiln.catalog";
 /// What gets extracted and how. Bump it when a section or field rule changes, so existing catalogs read as outdated
 /// and `build_default` remakes them.
-pub const RECIPE: u32 = 6; // 2: graphs. 3: template fields, configs, field kinds. 4: vfx. 5: materials. 6: world things
+/// 2: graphs. 3: template fields, configs, field kinds. 4: vfx. 5: materials. 6: world things.
+/// 7: first graph state in `nodeDefinitions`, stable VFX names and type lookups.
+pub const RECIPE: u32 = 7;
 /// The sides, in lookup order for `side: None`.
 pub const SIDES: [&str; 2] = ["client", "server"];
 /// Every section name the format defines (all optional in a file).
@@ -631,10 +633,14 @@ fn read_kfc_version(path: &Path) -> Result<String> {
 /// Per side: the catalog in `dir` (client.json, server.json) and, when `game_dir` is given, whether it is current for
 /// that game (only the side of that game is compared; the other side's `current` is None).
 pub fn status(dir: &Path, game_dir: Option<&Path>) -> Result<Vec<CatalogStatus>> {
-    let game_side = game_dir.and_then(side_of);
-    let game_version = game_dir.and_then(kfc_version);
+    status_for_games(dir, game_dir.as_slice())
+}
+
+/// Like [`status`], comparing each catalog with the first game of its side and reading each catalog only once.
+pub fn status_for_games(dir: &Path, games: &[&Path]) -> Result<Vec<CatalogStatus>> {
     let mut out = Vec::new();
     for side in SIDES {
+        let game_version = games.iter().copied().find(|g| side_of(g) == Some(side)).and_then(kfc_version);
         let path = file_for(dir, side);
         let exists = path.is_file();
         let mut st = CatalogStatus {
@@ -643,22 +649,17 @@ pub fn status(dir: &Path, game_dir: Option<&Path>) -> Result<Vec<CatalogStatus>>
             exists,
             current: None,
             game: None,
-            game_build: None,
+            game_build: game_version.as_deref().map(|v| v.split('|').next().unwrap_or("").to_string()),
             generated: None,
             counts: BTreeMap::new(),
             error: None,
         };
-        if game_side == Some(side) {
-            st.game_build = game_version.as_deref().map(|v| v.split('|').next().unwrap_or("").to_string());
-        }
         if exists {
             match Catalog::load(&path) {
                 Ok(c) => {
                     st.counts = if c.counts.is_empty() { c.counts() } else { c.counts.clone() };
                     st.generated = c.generated.clone();
-                    if game_side == Some(side)
-                        && let Some(v) = &game_version
-                    {
+                    if let Some(v) = &game_version {
                         st.current = Some(c.game.kfc_version.as_deref() == Some(v.as_str()) && c.recipe == Some(RECIPE));
                     }
                     st.game = Some(c.game);
