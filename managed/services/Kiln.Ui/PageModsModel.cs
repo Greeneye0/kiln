@@ -963,6 +963,9 @@ internal sealed partial class ModAboutCache
             Task? t;
             lock (_gate) t = _worker;
             if (t is null) return;
+            // Not t.Wait() alone: a worker not started yet, queued from this (pool) thread, would run inline here and
+            // read manifests on the caller's (render) thread. Block on its handle first; the Wait then only observes it.
+            ((IAsyncResult)t).AsyncWaitHandle.WaitOne();
             t.Wait();
         }
     }
