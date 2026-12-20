@@ -3,7 +3,6 @@ using System.Diagnostics;
 using System.IO.Compression;
 using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
-using System.Runtime.CompilerServices;
 using System.Security;
 using System.Security.Cryptography;
 using System.Text.Json;
@@ -28,9 +27,6 @@ public sealed class LibraryGameFunctionTests : IDisposable
 
     private readonly string _dir = Directory.CreateTempSubdirectory("kiln-gamefn-sdk-").FullName;
     public void Dispose() => Directory.Delete(_dir, true);
-
-    private static string RepoRoot([CallerFilePath] string self = "") =>
-        Path.GetFullPath(Path.Combine(Path.GetDirectoryName(self)!, "../../.."));
 
     private static string OrchardProviderJson(
         string apiVersion = "0.2.64",
@@ -444,45 +440,41 @@ public sealed class LibraryGameFunctionTests : IDisposable
         // 5. Real .kiln archives checked through real Kiln.LibraryCheck companion!
         var orchardKiln = PackKiln(Path.Combine(provDir, "stage"), Path.Combine(_dir, "orchard-1.0.0.kiln"));
         var pickerKiln = PackKiln(Path.Combine(consDir, "stage"), Path.Combine(_dir, "picker-1.0.0.kiln"));
-        var checkerExe = FindLibraryCheckDll();
-        if (checkerExe is not null)
+        var identity = RunChecker("--identity", null);
+        Assert.Equal(0, identity.Code);
+        var idJson = JsonNode.Parse(identity.Output)!;
+        Assert.Equal(Kiln.Mods.RuntimeApiVersion, idJson["api"]!.GetValue<string>());
+        Assert.Equal("csharp/1/1/0.2.63", idJson["bindingPin"]!.GetValue<string>());
+
+        var req = JsonSerializer.Serialize(new
         {
-            var identity = RunChecker(checkerExe, "--identity", null);
-            Assert.Equal(0, identity.Code);
-            var idJson = JsonNode.Parse(identity.Output)!;
-            Assert.Equal("0.2.64", idJson["api"]!.GetValue<string>());
-            Assert.Equal("csharp/1/1/0.2.63", idJson["bindingPin"]!.GetValue<string>());
-
-            var req = JsonSerializer.Serialize(new
+            format = 1,
+            mode = "server",
+            order = new[] { "orchard", "picker" },
+            files = new[]
             {
-                format = 1,
-                mode = "server",
-                order = new[] { "orchard", "picker" },
-                files = new[]
-                {
-                    new { id = "orchard", version = "1.0.0", path = orchardKiln, archiveSha256 = Sha256File(orchardKiln) },
-                    new { id = "picker", version = "1.0.0", path = pickerKiln, archiveSha256 = Sha256File(pickerKiln) },
-                },
-            });
-            var ok = RunChecker(checkerExe, null, req);
-            Assert.True(ok.Code == 0, ok.Output);
-            Assert.True(JsonNode.Parse(ok.Output)!["accepted"]!.GetValue<bool>());
+                new { id = "orchard", version = "1.0.0", path = orchardKiln, archiveSha256 = Sha256File(orchardKiln) },
+                new { id = "picker", version = "1.0.0", path = pickerKiln, archiveSha256 = Sha256File(pickerKiln) },
+            },
+        });
+        var ok = RunChecker(null, req);
+        Assert.True(ok.Code == 0, ok.Output);
+        Assert.True(JsonNode.Parse(ok.Output)!["accepted"]!.GetValue<bool>());
 
-            // Negative check: wrong order or missing provider rejected by Kiln.LibraryCheck.
-            var badReq = JsonSerializer.Serialize(new
+        // Negative check: wrong order or missing provider rejected by Kiln.LibraryCheck.
+        var badReq = JsonSerializer.Serialize(new
+        {
+            format = 1,
+            mode = "server",
+            order = new[] { "picker" },
+            files = new[]
             {
-                format = 1,
-                mode = "server",
-                order = new[] { "picker" },
-                files = new[]
-                {
-                    new { id = "picker", version = "1.0.0", path = pickerKiln, archiveSha256 = Sha256File(pickerKiln) },
-                },
-            });
-            var rejected = RunChecker(checkerExe, null, badReq);
-            Assert.NotEqual(0, rejected.Code);
-            Assert.False(JsonNode.Parse(rejected.Output)!["accepted"]!.GetValue<bool>());
-        }
+                new { id = "picker", version = "1.0.0", path = pickerKiln, archiveSha256 = Sha256File(pickerKiln) },
+            },
+        });
+        var rejected = RunChecker(null, badReq);
+        Assert.NotEqual(0, rejected.Code);
+        Assert.False(JsonNode.Parse(rejected.Output)!["accepted"]!.GetValue<bool>());
     }
 
     [Fact]
@@ -632,23 +624,19 @@ public sealed class LibraryGameFunctionTests : IDisposable
             Assert.Null(zip.GetEntry("Kiln.Hooks.dll"));
         }
 
-        var checkerExe = FindLibraryCheckDll();
-        if (checkerExe is not null)
+        var req = JsonSerializer.Serialize(new
         {
-            var req = JsonSerializer.Serialize(new
+            format = 1,
+            mode = "server",
+            order = new[] { "orchard" },
+            files = new[]
             {
-                format = 1,
-                mode = "server",
-                order = new[] { "orchard" },
-                files = new[]
-                {
-                    new { id = "orchard", version = "1.0.0", path = kilnPath, archiveSha256 = Sha256File(kilnPath) },
-                },
-            });
-            var ok = RunChecker(checkerExe, null, req);
-            Assert.True(ok.Code == 0, ok.Output);
-            Assert.True(JsonNode.Parse(ok.Output)!["accepted"]!.GetValue<bool>());
-        }
+                new { id = "orchard", version = "1.0.0", path = kilnPath, archiveSha256 = Sha256File(kilnPath) },
+            },
+        });
+        var ok = RunChecker(null, req);
+        Assert.True(ok.Code == 0, ok.Output);
+        Assert.True(JsonNode.Parse(ok.Output)!["accepted"]!.GetValue<bool>());
 
         // 2. Consumer referencing Kiln.Hooks MUST FAIL KilnManifest (KILN042)!
         var consDir = Path.Combine(_dir, "hooks-cons");
@@ -737,22 +725,10 @@ public sealed class LibraryGameFunctionTests : IDisposable
     private static string Sha256File(string path) =>
         Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(path)));
 
-    private static string? FindLibraryCheckDll()
+    private static (int Code, string Output) RunChecker(string? arg, string? stdin)
     {
-        var repo = RepoRoot();
-        foreach (var candidate in new[]
-        {
-            Path.Combine(repo, ".out", "managed", "bin", "Kiln.LibraryCheck", "debug", "Kiln.LibraryCheck.dll"),
-            Path.Combine(repo, ".out", "managed", "bin", "Kiln.LibraryCheck", "release", "Kiln.LibraryCheck.dll"),
-            Path.Combine(repo, "managed", "Kiln.LibraryCheck", "bin", "Debug", "net10.0", "Kiln.LibraryCheck.dll"),
-            Path.Combine(repo, "managed", "Kiln.LibraryCheck", "bin", "Release", "net10.0", "Kiln.LibraryCheck.dll"),
-        })
-            if (File.Exists(candidate)) return candidate;
-        return null;
-    }
-
-    private static (int Code, string Output) RunChecker(string dllPath, string? arg, string? stdin)
-    {
+        var dllPath = Assert.Single(File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, "library-check.txt")));
+        Assert.True(File.Exists(dllPath), dllPath);
         var psi = new ProcessStartInfo("dotnet", arg is null ? $"\"{dllPath}\"" : $"\"{dllPath}\" {arg}")
         {
             RedirectStandardInput = true,

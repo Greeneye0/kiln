@@ -26,6 +26,9 @@
     <ProjectReference Include="../../Kiln.Sdk/bake/Kiln.Sdk.Bake.csproj" />
     <!-- Kiln.Sdk.Tasks: BakedOutputs (the clean-up by marker); the stub projects run its KilnBakeClean task -->
     <ProjectReference Include="../../Kiln.Sdk/Kiln.Sdk.csproj" />
+    <!-- Run the checker from this build, even in a clean checkout or with multiple configurations. -->
+    <KilnLibraryCheck Include="../../Kiln.LibraryCheck/Kiln.LibraryCheck.csproj" />
+    <ProjectReference Include="@(KilnLibraryCheck)" ReferenceOutputAssembly="false" />
     <!-- built with the bake step, never referenced: bake-test.txt names its output folder -->
     <KilnBakeMod Include="../../../mods/tests/bake-test/BakeTest.csproj" />
     <ProjectReference Include="@(KilnBakeMod)" ReferenceOutputAssembly="false" />
@@ -53,5 +56,9 @@
       <Output TaskParameter="TargetOutputs" ItemName="_KilnBakeFixturesTarget" />
     </MSBuild>
     <WriteLinesToFile File="$(OutDir)bake-fixtures.txt" Lines="@(_KilnBakeFixturesTarget->'%(FullPath)')" Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <MSBuild Projects="@(KilnLibraryCheck)" Targets="GetTargetPath" Properties="Configuration=$(Configuration)">
+      <Output TaskParameter="TargetOutputs" ItemName="_KilnLibraryCheckTarget" />
+    </MSBuild>
+    <WriteLinesToFile File="$(OutDir)library-check.txt" Lines="@(_KilnLibraryCheckTarget->'%(FullPath)')" Overwrite="true" WriteOnlyWhenDifferent="true" />
   </Target>
 </Project>

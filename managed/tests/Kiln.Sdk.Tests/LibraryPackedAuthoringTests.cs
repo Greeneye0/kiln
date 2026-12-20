@@ -107,7 +107,9 @@ public sealed class LibraryPackedAuthoringTests : IDisposable
         var versionProps = XDocument.Load(Path.Combine(repo, "managed", "Kiln.Sdk", "Sdk", "Kiln.Version.props"));
         var sdkVersion = versionProps.Descendants("KilnSdkVersion").Single().Value;
         var modApiVersion = versionProps.Descendants("KilnModApiVersion").Single().Value;
-        Assert.Equal(Kiln.Mods.ApiVersion, modApiVersion);
+        // The SDK writes major.minor for a zero patch (apigate.py props_form).
+        var api = Version.Parse(Kiln.Mods.RuntimeApiVersion);
+        Assert.Equal(api.ToString(api.Build == 0 ? 2 : 3), modApiVersion);
 
         var template = JsonNode.Parse(File.ReadAllText(Path.Combine(root, ".template.config", "template.json")))!;
         Assert.Equal("kiln-library", template["shortName"]!.GetValue<string>());
