@@ -67,8 +67,10 @@ Measured (kiln.log, tick-stats.jsonl, probe mod):
   unverified build): the game has no template for a block, prop or item a Kiln mod added, drops them as the world loads
   and saves about 30 s later. The launcher says so where you pick such a start and backs up the saves and Kiln's world
   records (`kiln/data/worlds`, `worldtables/worlds`, `kiln.build/regions`, `kiln.terrain`, `characters`) before every
-  one (0.2.0-dev.32.8, `kiln_manage::launch::without_mods`); a Steam Play start makes no backup, except the first start
-  of a game version Kiln has not verified, which Kiln backs up itself ([below](#a-new-game-version-backs-up-your-saves-first-020-dev3214)).
+  one (0.2.0-dev.32.8, `kiln_manage::launch::without_mods`). With Steam's Play button Kiln makes the copy itself: at the
+  first start of a game version it has not verified ([below](#a-new-game-version-backs-up-your-saves-first-020-dev3214)),
+  and since 0.2.0-dev.33.23 whenever a world is about to lose something from a mod
+  ([below](#a-world-that-misses-a-mod-is-copied-first-020-dev3323)).
   Getting a world back: [launcher/custom-game-folders.md](launcher/custom-game-folders.md#getting-a-worlds-kiln-content-back).
 
 ## A new game version backs up your saves first (0.2.0-dev.32.14)
@@ -105,10 +107,43 @@ wrong (a field that moved in the update), so this copy is from before the first 
   nothing either (the launcher holds `kiln/backups/new-build/.lock`; under Proton the game's Wine lock and the launcher's
   Linux lock do not see each other): the next start backs up. The launcher refuses a restore while the game runs, so
   never during that copy.
-- Not covered: a start where Kiln cannot read the game exe at all (Kiln stays idle and copies nothing), and later starts
-  of the same build (the launcher's own backups cover those: before every start without mods or with a changed mod set).
-  A start Steam did not make (the launcher's direct start of a folder no Steam library knows) names no Steam app, so its
+- Later starts of the same build make no such copy. The launcher backs up before every start without mods or with a changed
+  mod set, and Kiln copies a world that is about to lose something from a mod
+  ([below](#a-world-that-misses-a-mod-is-copied-first-020-dev3323)).
+- A start Steam did not make (the launcher's direct start of a folder no Steam library knows) names no Steam app, so its
   copy has no Steam account folder, only the local folders and Kiln's records, and it still counts as the build's one copy.
+
+## A world that misses a mod is copied first (0.2.0-dev.33.23)
+
+A chest, station or decoration from a mod stays in your world only while the game knows it. When the mod is missing for one
+start (removed, switched off, failed to load, or one of its blocks was refused), the game leaves those things out as it
+loads the world, with everything inside them, and its next save makes that final. So Kiln copies the world first, whoever
+started the game: the Kiln Launcher, Steam's Play button, or a server's own start.
+
+- **With Kiln running:** every save of a world records which placeable things of mods the game had. When the world is loaded
+  again and one of them is missing, Kiln copies that world and its own records of it, before the first save. The same
+  happens when an item of a mod may be gone from the chests of a world you host.
+- **With Kiln idle** (you answered No on a game version Kiln doesn't know, the policy `verified-only`, "play once without
+  mods", .NET switched off, or Kiln failed to start): Kiln copies every world whose last save has something from a mod in
+  it, plus your characters, before the game can open one.
+- **Where:** `kiln/backups/new-build/<UTC time>-missing-mods/` or `<UTC time>-no-mods/` in the game folder, beside the copies
+  above. The launcher's **Saves**, **Backups** list shows them and restores them. A `-missing-mods` copy holds one world, so a
+  restore leaves your other worlds and your characters as they are.
+- **The first start after an update to 0.2.0-dev.33.23:** older versions of Kiln didn't record placed things. So Kiln copies each
+  world that was last saved with one of them once, even if nothing is missing.
+- **How often:** once for each state of the world. Starting again without the mod makes no second copy while the world file is
+  still the same, and once the world was saved without the mod there is nothing left to copy.
+- **How many:** the newest 10 for each world. These copies and the new-version copies above don't push each other out, and
+  your own backups are never touched. `kiln.json` `"new_build_backup"` `"enabled"` and `"max_mib"` count here too, and 2 GiB
+  have to stay free on the disk.
+- **To get the things back:** install the mod again, close the game, restore the copy, then start with the mod. Start without
+  it again and the world loses them again.
+- **kiln.log** names the missing things and the folder of the copy. When no copy could be made, it says so and why, as an
+  error. A copy that the game's save overtook, or that a full disk cut short, is deleted and reported like that too: the
+  list has whole copies only. An idle start's result is also in `kiln/state/boot.json` `withoutModsBackup`.
+- **No copy is made by Kiln** when Kiln itself does not run: a vanilla start (the launcher backs up before one it makes), Kiln
+  removed, or its `dinput8.dll` or `kiln/kiln-core.dll` gone. An idle start doesn't copy a world that was last saved without
+  Kiln either: what mods had added is gone from it already.
 
 ## Profiles, chain loading, native mods
 On a client, the Kiln Launcher activates a **profile** by writing `<client>/kiln/profile.json`: the managed, native,
@@ -156,8 +191,9 @@ whose Continue the player already pressed does not ask again (`kiln/unverified-s
 command-line nonce, that start only). A leftover file cannot approve a later Steam Play start. The dedicated server always warns and continues under `ask`. Set `any` to skip the client prompt or `verified-only` to start
 unverified builds with Kiln idle. The question's second paragraph (0.2.0-dev.32.8, `native/core/src/unverified_prompt.h`)
 says what No does: "Starting without mods: blocks and items that mods added to a modded world are deleted when the game
-saves. Only a start from Kiln's launcher backs up your saves first." (Since 0.2.0-dev.32.14 the first start of a build
-backs up before the question, and the question names that backup instead: [above](#a-new-game-version-backs-up-your-saves-first-020-dev3214).) `verified-only` on an unverified build is such a
+saves.", and where the copy is: the one just made before the question at the first start of a build
+([above](#a-new-game-version-backs-up-your-saves-first-020-dev3214)), else "Kiln copies such a world first, if the disk has
+room, to kiln\backups\new-build in the game folder." (since 0.2.0-dev.33.23). `verified-only` on an unverified build is such a
 start every time, and so is a dedicated server's idle under it: the world's Kiln content goes at its next save (since
 0.2.0-dev.32.9 the server's start backs the world up first, [dedicated-servers.md](dedicated-servers.md#a-start-without-kilns-mods-backs-up-the-world-first-020-dev329)). A top-level `"policy": "verified-only"` now also means `ask` (kept for old
 files). Put the opt-out in the `client` or `server` section as above. The launcher saves the
@@ -167,7 +203,8 @@ setting to the selected game's side. Verification and record holds still come fr
 are held until their game test (the core's list holds only `kiln-sfi.sf18`, a release-policy veto that `preview` does not lift): `true` for all of them, or a list of capability names. In a side section it
 replaces the top-level value.
 `"new_build_backup"` (0.2.0-dev.32.14): `{"enabled": true, "max_mib": 4096, "keep": 3}`, the save backup at a new game
-version's first start ([above](#a-new-game-version-backs-up-your-saves-first-020-dev3214)); a side section replaces it key by
+version's first start ([above](#a-new-game-version-backs-up-your-saves-first-020-dev3214)) and, for `enabled` and `max_mib`,
+the copy of a world that misses a mod ([above](#a-world-that-misses-a-mod-is-copied-first-020-dev3323)); a side section replaces it key by
 key, a wrong type or a value out of its bound gives the default and one kiln.log warning.
 `"mapLayersTrace"`: `true` makes kiln.map write, per map screen and rate-limited, what each stage of its map-layer draw pass saw
 (`kiln.map trace` lines in kiln.log); the environment variable `KILN_MAP_LAYERS_TRACE=1` does the same; off by default, a side

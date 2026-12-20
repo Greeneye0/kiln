@@ -1,15 +1,20 @@
 // SPDX-License-Identifier: MIT
-// kiln.save_backup: the save backup at the first start of a game build Kiln has no verified record of (save_backup.h).
+// kiln.save_backup: the save backup at the first start of a game build Kiln has no verified record of, and (since
+// 0.2.0-dev.33.23) before a world is loaded without the mod content it was saved with (save_backup.h).
 // gate: exempt process plumbing (copies save files on disk before any hook; reads no game memory)
 #include "save_backup.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <cstring>
 #include <exception>
 #include <fstream>
+#include <map>
+#include <set>
 #include <string_view>
 #include <system_error>
+#include <thread>
 #include <tuple>
 #include <utility>
 
@@ -212,6 +217,73 @@ bool list_files(const Env& env, std::vector<File>* files, uint64_t* bytes, std::
     return true;
 }
 
+// A save file opened for reading only, and never in the game's way: while it is open the game may still write, replace or
+// delete it (the copy of a loaded world runs beside the game; the C++ runtime's own open would refuse a replace).
+class Source {
+public:
+    explicit Source(const fs::path& p) {
+#ifdef _WIN32
+        h_ = CreateFileW(p.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
+                         FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
+#else
+        in_.open(p, std::ios::binary);
+#endif
+    }
+    ~Source() {
+#ifdef _WIN32
+        if (h_ != INVALID_HANDLE_VALUE) CloseHandle(h_);
+#endif
+    }
+    Source(const Source&) = delete;
+    Source& operator=(const Source&) = delete;
+#ifdef _WIN32
+    bool open() const { return h_ != INVALID_HANDLE_VALUE; }
+#else
+    bool open() const { return in_.is_open(); }
+#endif
+    // Up to `n` bytes (0 at the end). False: a read error.
+    bool read(char* to, size_t n, size_t* got) {
+        *got = 0;
+#ifdef _WIN32
+        DWORD k = 0;
+        if (!ReadFile(h_, to, static_cast<DWORD>(n), &k, nullptr)) return false;
+        *got = k;
+        return true;
+#else
+        in_.read(to, static_cast<std::streamsize>(n));
+        *got = static_cast<size_t>(in_.gcount());
+        return !in_.bad();
+#endif
+    }
+
+private:
+#ifdef _WIN32
+    HANDLE h_ = INVALID_HANDLE_VALUE;
+#else
+    std::ifstream in_;
+#endif
+};
+
+// Why `p` could not be written: the disk is full, or it refused.
+std::string unwritable(const fs::path& p) {
+    const uint64_t free = free_bytes(p.parent_path());
+    return native8(p) + " cannot be written (" +
+           (free != UINT64_MAX && free < (uint64_t{16} << 20) ? "the disk is full, " + size_text(free) + " free" : std::string("the disk refused it")) + ")";
+}
+
+std::string source_sha256(const fs::path& src) {
+    Source in(src);
+    if (!in.open()) return {};
+    boot_gd::Sha256 h;
+    std::string block(1u << 20, '\0');
+    size_t got = 0;
+    do {
+        if (!in.read(block.data(), block.size(), &got)) return {};
+        h.update(block.data(), got);
+    } while (got != 0);
+    return boot_gd::hex_of(h.final());
+}
+
 // Copies `src` to `dst` (a new file), hashing what it reads; then reads the copy back. The source is opened for reading
 // only. False with `why`: it could not be read or written, its size is not the one listed (it changed meanwhile), or the
 // copy on the disk is not what was read.
@@ -220,24 +292,22 @@ bool copy_one(const fs::path& src, const fs::path& dst, uint64_t listed, std::st
     std::error_code ec;
     fs::create_directories(dst.parent_path(), ec);
     if (ec) return *why = native8(dst.parent_path()) + " cannot be created (" + ec.message() + ")", false;
-    std::ifstream in(src, std::ios::binary);
-    if (!in) return *why = native8(src) + " cannot be opened for reading", false;
+    Source in(src);
+    if (!in.open()) return *why = native8(src) + " cannot be opened for reading", false;
     std::ofstream out(dst, std::ios::binary | std::ios::trunc);
-    if (!out) return *why = native8(dst) + " cannot be written", false;
+    if (!out) return *why = unwritable(dst), false;
     boot_gd::Sha256 h;
     std::string block(1u << 20, '\0');
     uint64_t n = 0;
-    while (in) {
-        in.read(block.data(), static_cast<std::streamsize>(block.size()));
-        const auto got = in.gcount();
-        if (got <= 0) continue;
-        h.update(block.data(), static_cast<size_t>(got));
-        if (!out.write(block.data(), got)) return *why = native8(dst) + " cannot be written (the disk is full?)", false;
-        n += static_cast<uint64_t>(got);
-    }
-    if (in.bad()) return *why = native8(src) + " could not be read to its end", false;
+    size_t got = 0;
+    do {
+        if (!in.read(block.data(), block.size(), &got)) return *why = native8(src) + " could not be read to its end", false;
+        h.update(block.data(), got);
+        if (!out.write(block.data(), static_cast<std::streamsize>(got))) return *why = unwritable(dst), false;
+        n += got;
+    } while (got != 0);
     out.close();
-    if (!out) return *why = native8(dst) + " cannot be written (the disk is full?)", false;
+    if (!out) return *why = unwritable(dst), false;
     if (n != listed) return *why = native8(src) + " changed while it was copied", false;
     *sha256 = boot_gd::hex_of(h.final());
     if (boot_gd::file_sha256(dst) != *sha256) return *why = native8(dst) + " differs from " + native8(src) + " after the copy", false;
@@ -251,8 +321,9 @@ bool write_text(const fs::path& file, const std::string& text, std::string* why)
     {
         std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
         if (!out || !(out << text) || (out.close(), !out)) {
+            *why = unwritable(file);
             fs::remove(tmp, ec);
-            return *why = native8(file) + " cannot be written", false;
+            return false;
         }
     }
     fs::rename(tmp, file, ec);
@@ -291,39 +362,79 @@ void remove_partials(const Env& env) {
     }
 }
 
-// Keeps the newest `keep` automatic backups of the folder (kiln-manage saves.rs prune_in: every reason but manual, the
-// one just made always kept). Only a real folder whose backup.json is kiln-manage's format is ever removed; a manual
-// backup, the markers and anything else stay. Returns what could not be removed (empty: all well).
-std::string prune(const Env& env, const std::string& made) {
-    struct B {
-        std::string created, id;
-        fs::path dir;
-    };
-    std::vector<B> autos;
+// A backup of the folder: a real folder with kiln-manage's backup.json of format 1 under the backup's own id.
+struct Listed {
+    std::string created, id;
+    fs::path dir;
+    json manifest;
+};
+
+// The folder's backups, newest first. A manual one, the markers, a partial copy and anything else are not listed.
+std::vector<Listed> listed_backups(const fs::path& root) {
+    std::vector<Listed> out;
     std::error_code ec;
-    for (fs::directory_iterator it(env.root, ec), end; !ec && it != end; it.increment(ec)) {
+    for (fs::directory_iterator it(root, ec), end; !ec && it != end; it.increment(ec)) {
         const fs::path d = it->path();
         const std::string name = u8(d.filename().u8string());
         if (name.empty() || name[0] == '.' || name == kBuilds || !real_dir(d) || !real_file(d / "backup.json")) continue;
         std::ifstream in(d / "backup.json", std::ios::binary);
-        const json m = json::parse(in, nullptr, false);
-        if (!m.is_object() || m.value("format", 0) != kFormat || !m.contains("id") || !m["id"].is_string() || m["id"] != name ||
-            !m.contains("reason") || !m["reason"].is_string() || m["reason"] == "manual" || !m.contains("created") || !m["created"].is_string())
+        json m = json::parse(in, nullptr, false);
+        if (!m.is_object() || !m.contains("format") || m["format"] != kFormat || !m.contains("id") || !m["id"].is_string() ||
+            m["id"] != name || !m.contains("reason") || !m["reason"].is_string() || m["reason"] == "manual" || !m.contains("created") ||
+            !m["created"].is_string())
             continue;
-        autos.push_back({m["created"].get<std::string>(), name, d});
+        std::string created = m["created"].get<std::string>();
+        out.push_back({std::move(created), name, d, std::move(m)});
     }
-    std::sort(autos.begin(), autos.end(), [](const B& a, const B& b) { return std::tie(a.created, a.id) > std::tie(b.created, b.id); });
-    size_t kept = std::count_if(autos.begin(), autos.end(), [&](const B& b) { return b.id == made; });
+    std::sort(out.begin(), out.end(), [](const Listed& a, const Listed& b) { return std::tie(a.created, a.id) > std::tie(b.created, b.id); });
+    return out;
+}
+
+// Made by run_idle or run_world: the copy before a world was loaded without the mod content it was saved with.
+bool missing_content_kind(const json& manifest) { return manifest.contains("missingContent") && manifest["missingContent"].is_object(); }
+
+void remove_backup(const Listed& b, std::string* failed) {
+    std::error_code ec;
+    fs::remove_all(b.dir, ec);
+    if (ec) *failed += (failed->empty() ? "" : ", ") + native8(b.dir) + " (" + ec.message() + ")";
+}
+
+// Keeps the newest `keep` new-version backups of the folder (kiln-manage saves.rs prune_in: every reason but manual, the
+// one just made always kept). Only a real folder whose backup.json is kiln-manage's format is ever removed; a manual
+// backup, a copy made before mod content went missing (prune_missing has its own count: it may be the only one from before
+// the loss), the markers and anything else stay. Returns what could not be removed (empty: all well).
+std::string prune(const Env& env, const std::string& made) {
+    const std::vector<Listed> all = listed_backups(env.root);
+    size_t kept = std::count_if(all.begin(), all.end(), [&](const Listed& b) { return b.id == made; });
     std::string failed;
-    for (const B& b : autos) {
-        if (b.id == made) continue;
+    for (const Listed& b : all) {
+        if (b.id == made || missing_content_kind(b.manifest)) continue;
         if (kept < env.options.keep) {
             ++kept;
             continue;
         }
-        std::error_code e2;
-        fs::remove_all(b.dir, e2);
-        if (e2) failed += (failed.empty() ? "" : ", ") + native8(b.dir) + " (" + e2.message() + ")";
+        remove_backup(b, &failed);
+    }
+    return failed;
+}
+
+// Keeps the newest kKeepPerWorld copies of each world made before mod content went missing: a copy goes only when every
+// world in it has that many newer ones. Every other backup stays.
+std::string prune_missing(const Env& env, const std::string& made) {
+    std::map<std::string, size_t> newer;
+    std::string failed;
+    for (const Listed& b : listed_backups(env.root)) {
+        if (!missing_content_kind(b.manifest)) continue;
+        const json& mc = b.manifest["missingContent"];
+        std::set<std::string> worlds;
+        if (mc.contains("worlds") && mc["worlds"].is_array())
+            for (const json& w : mc["worlds"])
+                if (w.is_object() && w.contains("world") && w["world"].is_string()) worlds.insert(w["world"].get<std::string>());
+        const bool spare = b.id != made && !worlds.empty() &&
+                           std::all_of(worlds.begin(), worlds.end(), [&](const std::string& w) { return newer[w] >= kKeepPerWorld; });
+        if (spare) remove_backup(b, &failed);
+        else
+            for (const std::string& w : worlds) ++newer[w];
     }
     return failed;
 }
@@ -339,6 +450,46 @@ std::vector<Folder> kiln_world_folders(const fs::path& game) {
 
 void say(const Env& env, Level l, const std::string& line) {
     if (env.log) env.log(l, "save backup: " + line);
+}
+
+// Copies `files` into a new backup <root>/<stamp>-<tail> in kiln-manage's format, all or nothing: into a partial folder
+// first, renamed once every file is copied and read back, `check` (when given the entries) agrees and backup.json is written. `extra`
+// joins the manifest (over its own keys). Under the folder's lock. False with `why`: nothing is left of it.
+bool write_backup(const Env& env, const std::vector<File>& files, uint64_t bytes, const std::string& tail, const json& extra,
+                  const std::function<bool(const json& entries, const fs::path& partial, std::string* why)>& check, std::string* id, std::string* why) {
+    std::error_code ec;
+    remove_partials(env);
+    const std::time_t t = now();
+    *id = stamp(t) + "-" + tail;
+    for (int n = 2; fs::exists(fs::symlink_status(env.root / *id, ec)); ++n) *id = stamp(t) + "-" + tail + "-" + std::to_string(n);
+    const fs::path partial = env.root / ("." + *id + ".partial");
+    fs::remove_all(partial, ec);
+    const auto fail = [&](const std::string& reason) {
+        std::error_code e2;
+        fs::remove_all(partial, e2);
+        *why = reason;
+        return false;
+    };
+    json entries = json::array();
+    for (const File& f : files) {
+        std::string sha;
+        try {
+            if (!copy_one(f.src, partial / p8(f.label) / p8(f.rel), f.size, &sha, why)) return fail(*why);
+        } catch (const std::exception& e) {
+            return fail(native8(f.src) + ": " + e.what());
+        }
+        entries.push_back({{"dir", f.label}, {"rel", f.rel}, {"source", native8(f.src)}, {"size", f.size}, {"sha256", sha}});
+    }
+    if (check && !check(entries, partial, why)) return fail(*why);
+    json manifest{{"format", kFormat},      {"gameId", env.side},         {"id", *id},           {"created", rfc3339(t)},
+                  {"reason", "launch"},     {"profileId", nullptr},       {"fingerprint", nullptr}, {"note", nullptr},
+                  {"files", files.size()},  {"bytes", bytes},             {"entries", std::move(entries)}};
+    manifest.update(extra);
+    if (!write_text(partial / "backup.json", manifest.dump(2) + "\n", why)) return fail(*why);
+    const fs::path folder = env.root / *id;
+    fs::rename(partial, folder, ec);
+    if (ec) return fail(native8(folder) + " cannot be written (" + ec.message() + ")");
+    return true;
 }
 
 Result run_inner(const Env& env) {
@@ -428,37 +579,14 @@ Result run_inner(const Env& env) {
         say(env, Level::Error, first + ": not backed up, " + r.why + "; the next start tries again");
         return r;
     }
-    remove_partials(env);
-    const std::time_t t = now();
-    std::string id = stamp(t) + "-" + build;
-    for (int n = 2; fs::exists(fs::symlink_status(env.root / id, ec)); ++n) id = stamp(t) + "-" + build + "-" + std::to_string(n);
-    const fs::path partial = env.root / ("." + id + ".partial");
-    fs::remove_all(partial, ec);
-    json entries = json::array();
-    const auto fail = [&](const std::string& reason) {
-        std::error_code e2;
-        fs::remove_all(partial, e2);
+    std::string id;
+    if (!write_backup(env, files, bytes, build, json::object({{"newBuild", env.exe_sha256}}), {}, &id, &why)) {
         r.outcome = Outcome::Failed;
-        r.why = reason;
-        say(env, Level::Error, first + ": not backed up, " + reason + "; nothing in your save folders was changed; the next start tries again");
+        r.why = why;
+        say(env, Level::Error, first + ": not backed up, " + why + "; nothing in your save folders was changed; the next start tries again");
         return r;
-    };
-    for (const File& f : files) {
-        std::string sha;
-        try {
-            if (!copy_one(f.src, partial / p8(f.label) / p8(f.rel), f.size, &sha, &why)) return fail(why);
-        } catch (const std::exception& e) {
-            return fail(native8(f.src) + ": " + e.what());
-        }
-        entries.push_back({{"dir", f.label}, {"rel", f.rel}, {"source", native8(f.src)}, {"size", f.size}, {"sha256", sha}});
     }
-    const json manifest{{"format", kFormat},      {"gameId", env.side},         {"id", id},           {"created", rfc3339(t)},
-                        {"reason", "launch"},     {"profileId", nullptr},       {"fingerprint", nullptr}, {"note", nullptr},
-                        {"files", files.size()},  {"bytes", bytes},             {"newBuild", env.exe_sha256}, {"entries", entries}};
-    if (!write_text(partial / "backup.json", manifest.dump(2) + "\n", &why)) return fail(why);
     r.folder = env.root / id;
-    fs::rename(partial, r.folder, ec);
-    if (ec) return fail(native8(r.folder) + " cannot be written (" + ec.message() + ")");
     r.outcome = Outcome::Made;
     if (!write_marker(env, r.outcome, id, r.files, r.bytes, &why))
         say(env, Level::Warn, why + " (the backup is made; the next start of this build backs up again)");
@@ -467,6 +595,382 @@ Result run_inner(const Env& env) {
                               " before any hook; the launcher's Backups list has it (\"before a new game version\")");
     const std::string left = prune(env, id);
     if (!left.empty()) say(env, Level::Warn, "older backups past the newest " + std::to_string(env.options.keep) + " could not be deleted: " + left);
+    return r;
+}
+
+// ---- before a world is loaded without the mod content it was saved with ----
+
+// `s` as a GUID's 32 lower-case hex digits ("0a1b2c3d-...", with or without dashes, up to the first '.'); empty: none.
+std::string guid_key(std::string_view s) {
+    std::string out;
+    for (const char c : s.substr(0, s.find('.'))) {
+        if (c == '-') continue;
+        const char l = c >= 'A' && c <= 'F' ? static_cast<char>(c - 'A' + 'a') : c;
+        if (!((l >= '0' && l <= '9') || (l >= 'a' && l <= 'f'))) return {};
+        out += l;
+    }
+    return out.size() == 32 ? out : std::string();
+}
+
+std::string first_segment(const std::string& rel) { return rel.substr(0, rel.find('/')); }
+std::string last_segment(const std::string& rel) { return rel.substr(rel.rfind('/') + 1); }
+
+// The game's own name for a world file ("world0.ksd"); its rolling copies are "world0.ksd.backup-<n>".
+bool world_name(const std::string& name) { return name.rfind("world", 0) == 0 && ends_with(name, ".ksd"); }
+
+// What Kiln's record of a save says about things from mods in it. Not known counts as Yes: Unlisted (a Kiln before
+// 0.2.0-dev.33.23 made the save, which did not note placed things) and Unreadable.
+enum class Recorded { No, Yes, Unlisted, Unreadable };
+
+// A world whose file is in the saves, and what Kiln recorded when it was last saved.
+struct World {
+    File file;
+    WorldHeader header;
+    Recorded recorded = Recorded::Yes;
+};
+
+bool parse_file(const fs::path& p, json* out) {
+    std::ifstream in(p, std::ios::binary);
+    if (!in) return false;
+    *out = json::parse(in, nullptr, false);
+    return out->is_object();
+}
+
+// Whether Kiln's record of exactly this save (Kiln.Saves' manifest of the header's revision and time, or the pending one of
+// that revision) names things from mods: Kiln.Content's items (MissingContent.cs, "missing-content") or game data clones
+// and placed templates (GameData.cs, "missing-gamedata"; PlacedAt says that they were noted). No manifest of it: the game saved the world without Kiln since,
+// so what it did not know is gone already and a copy now would only push out the one from before.
+Recorded recorded_mod_content(const fs::path& worlds, const WorldHeader& h) {
+    char name[40];
+    json manifest;
+    const fs::path manifests = worlds / p8(h.world) / "manifests";
+    bool there = false, read = false;
+    for (const int kind : {0, 1, 2}) {
+        if (kind == 0) std::snprintf(name, sizeof name, "%010u-%u.json", h.revision, h.unix_s);
+        else if (kind == 1) std::snprintf(name, sizeof name, "%010u.pending.json", h.revision);
+        else std::snprintf(name, sizeof name, "%010u-0.json", h.revision);
+        if (!real_file(manifests / name)) continue;
+        there = true;
+        if ((read = parse_file(manifests / name, &manifest))) break;
+    }
+    if (!there) return Recorded::No;
+    if (!read || !manifest.contains("bundles") || !manifest["bundles"].is_object()) return Recorded::Unreadable;
+    struct Where {
+        const char *scope, *key;
+        std::vector<const char*> lists;
+    };
+    const Where where[] = {{"world/kiln.content", "missing-content", {"Items"}}, {"world/kiln.gamedata", "missing-gamedata", {"Clones", "Placed"}}};
+    bool listed = false;
+    for (const Where& w : where) {
+        const json& bundles = manifest["bundles"];
+        if (!bundles.contains(w.scope)) continue;
+        const json& b = bundles[w.scope];
+        if (!b.is_object() || !b.contains("sha256") || !b["sha256"].is_string()) return Recorded::Unreadable;
+        const std::string sha = b["sha256"].get<std::string>();
+        json blob;
+        if (!boot_gd::lower_hex(sha, 64) || !parse_file(worlds / p8(h.world) / "blobs" / sha.substr(0, 2) / (sha + ".json"), &blob) ||
+            !blob.contains("keys") || !blob["keys"].is_object())
+            return Recorded::Unreadable;
+        if (!blob["keys"].contains(w.key)) continue;
+        const json& record = blob["keys"][w.key];
+        if (!record.is_object()) return Recorded::Unreadable;
+        for (const char* list : w.lists)
+            if (record.contains(list) && record[list].is_object() && !record[list].empty()) return Recorded::Yes;
+        listed = listed || (record.contains("PlacedAt") && record["PlacedAt"].is_number_unsigned() && record["PlacedAt"] != 0u);
+    }
+    return listed ? Recorded::No : Recorded::Unlisted;
+}
+
+const Folder* folder_of(const Env& env, std::string_view label) {
+    for (const Folder& f : env.folders)
+        if (f.label == label) return &f;
+    return nullptr;
+}
+
+// The worlds among `files` whose last save Kiln made with mod content in it, or may have.
+std::vector<World> modded_worlds(const Env& env, const std::vector<File>& files) {
+    std::vector<World> out;
+    const Folder* records = folder_of(env, "kiln-worlds");
+    if (!records) return out;
+    for (const File& f : files) {
+        // any world file, whatever the game calls it; not the game's own rolling copies of one, nor another backup of Kiln's
+        // (a server whose save folder is its game folder)
+        if (f.label.rfind("kiln-", 0) == 0 || f.rel.rfind("kiln/", 0) == 0 || last_segment(f.rel).find(".backup-") != std::string::npos) continue;
+        World w{f, {}};
+        if (!read_world_header(f.src, &w.header)) continue;
+        w.recorded = recorded_mod_content(records->path, w.header);
+        if (w.recorded != Recorded::No) out.push_back(std::move(w));
+    }
+    return out;
+}
+
+// The folder's newest backup that has `f` as it is now (same place, same bytes); empty: none.
+fs::path copied_before(const std::vector<Listed>& backups, const File& f) {
+    std::string sha;
+    for (const Listed& b : backups) {
+        if (!b.manifest.contains("entries") || !b.manifest["entries"].is_array()) continue;
+        for (const json& e : b.manifest["entries"]) {
+            if (!e.is_object() || !e.contains("dir") || e["dir"] != f.label || !e.contains("rel") || e["rel"] != f.rel || !e.contains("size") ||
+                e["size"] != f.size || !e.contains("sha256") || !e["sha256"].is_string())
+                continue;
+            if (sha.empty()) sha = source_sha256(f.src);
+            std::error_code ec;
+            if (!sha.empty() && e["sha256"] == sha && fs::file_size(b.dir / p8(f.label) / p8(f.rel), ec) == f.size && !ec) return b.dir;
+        }
+    }
+    return {};
+}
+
+json world_entry(const World& w) {
+    return {{"world", w.header.world}, {"revision", w.header.revision}, {"worldUnix", w.header.unix_s}, {"dir", w.file.label}, {"rel", w.file.rel}};
+}
+
+// The rules both copies share with run_inner: the size cap and the room left on the disk. True: go on.
+bool fits(const Env& env, uint64_t bytes, Result* r) {
+    if (bytes > env.options.max_bytes) {
+        r->outcome = Outcome::TooBig;
+        r->why = size_text(bytes) + ", more than kiln.json new_build_backup.max_mib (" + std::to_string(env.options.max_bytes >> 20) + " MiB)";
+        return false;
+    }
+    const uint64_t free = free_bytes(env.root);
+    if (free != UINT64_MAX && free < bytes + kFreeHeadroom) {
+        r->outcome = Outcome::NoRoom;
+        r->why = size_text(free) + " free on the disk of " + native8(env.root) + "; the copy needs " + size_text(bytes) +
+                 " and leaves 2 GiB free for the game's own saves";
+        return false;
+    }
+    return true;
+}
+
+Result refused(Outcome o, const std::string& why) {
+    Result r;
+    r.outcome = o;
+    r.why = why;
+    return r;
+}
+
+Result run_idle_inner(const Env& env, const std::string& without_mods, const std::string& why_idle) {
+    const std::string start = "this start runs without mods (" + why_idle + ")";
+    if (!env.options.enabled) {
+        say(env, Level::Info, start + ": worlds with things from mods are not copied first, kiln.json new_build_backup.enabled is false");
+        return refused(Outcome::Off, {});
+    }
+    const auto failed = [&](const std::string& why) {
+        say(env, Level::Error, start + ", and the worlds with things from mods in them are NOT copied: " + why +
+                                   ". Loading one can remove those things for good; copy your saves yourself first");
+        return refused(Outcome::Failed, why);
+    };
+    std::vector<File> all;
+    uint64_t ignored = 0;
+    std::string why;
+    if (!list_files(env, &all, &ignored, &why)) return failed(why);
+    if (modded_worlds(env, all).empty()) {
+        say(env, Level::Info, start + "; no world was last saved with things from mods in it, so nothing is copied first");
+        return refused(Outcome::Nothing, {});
+    }
+    std::error_code ec;
+    fs::create_directories(env.root, ec);
+    if (ec) return failed(native8(env.root) + " cannot be created (" + ec.message() + ")");
+    const FolderLock lock(env.root / ".lock");
+    if (lock.state() == FolderLock::State::Busy)
+        return failed("the launcher is restoring a backup of these saves (it holds " + native8(env.root / ".lock") + ")");
+    // again, under the lock: a restore may have ended just now
+    all.clear();
+    if (!list_files(env, &all, &ignored, &why)) return failed(why);
+    const std::vector<World> worlds = modded_worlds(env, all);
+    if (worlds.empty()) return refused(Outcome::Nothing, {});
+
+    Result r;
+    std::string names;
+    std::set<std::string> ids;
+    json recorded = json::array();
+    bool sure = true;
+    for (const World& w : worlds) {
+        names += (names.empty() ? "" : ", ") + w.file.rel +
+                 (w.recorded == Recorded::Unreadable ? " (Kiln's record of it cannot be read)"
+                  : w.recorded == Recorded::Unlisted ? " (saved by an older Kiln that did not note them)"
+                                                     : "");
+        sure = sure && w.recorded == Recorded::Yes;
+        ids.insert(guid_key(w.header.world));
+        recorded.push_back(world_entry(w));
+    }
+    const std::string what = std::to_string(worlds.size()) + (worlds.size() == 1 ? " world was" : " worlds were") +
+                             (sure ? " last saved with things from mods in it (" : " last saved with things from mods in it, or may have been (") + names + ")";
+    const std::vector<Listed> backups = listed_backups(env.root);
+    bool covered = true;
+    for (const World& w : worlds) {
+        const fs::path dir = copied_before(backups, w.file);
+        covered = covered && !dir.empty();
+        if (r.folder.empty()) r.folder = dir;
+    }
+    if (covered) {
+        r.outcome = Outcome::Done;
+        say(env, Level::Info, start + "; " + what + ", already copied as now in " + native8(r.folder));
+        return r;
+    }
+    r.folder.clear();
+    // the worlds at risk with Kiln's records of them, and beside them what is no world (the characters, whose bags lose
+    // mods' items the same way). A server's save folder can be its whole game folder: only the worlds of it.
+    std::vector<File> files;
+    uint64_t bytes = 0;
+    for (File& f : all) {
+        bool take = false;
+        if (f.label == "kiln-characters") take = true;
+        else if (f.label.rfind("kiln-", 0) == 0) {
+            const std::string id = guid_key(first_segment(f.rel));
+            take = id.empty() || ids.count(id) != 0;
+        } else {
+            const std::string name = last_segment(f.rel);
+            take = std::any_of(worlds.begin(), worlds.end(), [&](const World& w) { return w.file.label == f.label && w.file.rel == f.rel; }) ||
+                   (f.label != "savegame" && !world_name(name) && name.find(".ksd.backup-") == std::string::npos);
+        }
+        if (!take) continue;
+        bytes += f.size;
+        files.push_back(std::move(f));
+    }
+    r.files = files.size();
+    r.bytes = bytes;
+    if (!fits(env, bytes, &r)) {
+        say(env, Level::Warn, start + "; " + what + ", and they are NOT copied: " + r.why +
+                                  ". Loading one can remove those things for good; copy your saves yourself first");
+        return r;
+    }
+    const json extra{{"withoutMods", without_mods},
+                     {"note", std::string("Made before a start without mods. Things from mods ") + (sure ? "were in: " : "were, or may have been, in: ") + names},
+                     {"missingContent", {{"worlds", recorded}}}};
+    std::string id;
+    if (!write_backup(env, files, bytes, "no-mods", extra, {}, &id, &why)) return failed(why);
+    r.folder = env.root / id;
+    r.outcome = Outcome::Made;
+    say(env, Level::Warn, start + "; " + what + ". Loading one now removes them from it, so your saves were copied first: " +
+                              std::to_string(r.files) + " files (" + size_text(bytes) + ") in " + native8(r.folder) +
+                              "; the launcher's Backups list has them");
+    const std::string left = prune_missing(env, id);
+    if (!left.empty()) say(env, Level::Warn, "older copies of these worlds could not be deleted: " + left);
+    return r;
+}
+
+// Where `file` lies in the save folders: its label and the path in it. A folder is found by its identity, not its
+// spelling (Proton names one folder through C: and through Z:).
+bool place_of(const Env& env, const fs::path& file, std::string* label, std::string* rel) {
+    std::string below = u8(file.filename().u8string());
+    fs::path dir = file.parent_path();
+    for (int up = 0; up < 8 && !dir.empty(); ++up) {
+        for (const Folder& f : env.folders)
+            if (f.label.rfind("kiln-", 0) != 0 && (up == 0 || f.recursive) && followed_dir(f.path) && same_place(dir, f.path)) {
+                *label = f.label;
+                *rel = below;
+                return true;
+            }
+        if (dir.parent_path() == dir) break;
+        below = u8(dir.filename().u8string()) + "/" + below;
+        dir = dir.parent_path();
+    }
+    return false;
+}
+
+Result run_world_inner(const Env& env, const WorldCopy& w) {
+    const std::string name = native8(w.file.filename());
+    const auto fail = [&](const std::string& why) {
+        say(env, Level::Error, name + " is NOT copied: " + why);
+        return refused(Outcome::Failed, why);
+    };
+    if (!env.options.enabled) {
+        say(env, Level::Info, name + " is not copied, kiln.json new_build_backup.enabled is false");
+        return refused(Outcome::Off, {});
+    }
+    World at;
+    if (!place_of(env, w.file, &at.file.label, &at.file.rel)) return fail(native8(w.file) + " is in none of the game's save folders Kiln knows");
+    if (!rel_ok(at.file.rel)) return fail(native8(w.file) + ": a file name the launcher's restore refuses");
+    at.file.src = w.file;
+    std::string key = guid_key(w.world);
+    uint32_t revision = w.revision;
+    if (key.empty()) {
+        // Kiln could not tell which world the game loaded, only its file: the file says it, and Kiln's record of that save
+        // whether it holds things from mods. Nothing recorded: there is nothing the copy would keep.
+        if (!w.world.empty()) return fail("\"" + w.world + "\" is no world's id");
+        WorldHeader h;
+        if (!read_world_header(w.file, &h)) return fail(native8(w.file) + " is no world file that can be read");
+        const Folder* kept = folder_of(env, "kiln-worlds");
+        if (!kept || recorded_mod_content(kept->path, h) == Recorded::No) {
+            say(env, Level::Info, name + " is not copied: Kiln has no record of things from mods in its save (revision " + std::to_string(h.revision) + ")");
+            return refused(Outcome::Nothing, {});
+        }
+        key = guid_key(h.world);
+        revision = h.revision;
+    }
+    // the bytes the game loaded, not a later save of it
+    const auto same_save = [&](const fs::path& file, std::string* why) {
+        WorldHeader h;
+        if (!read_world_header(file, &h)) return *why = native8(file) + " is no world file that can be read", false;
+        if (guid_key(h.world) != key || h.revision != revision || (w.unix_s != 0 && h.unix_s != w.unix_s))
+            return *why = native8(file) + " is not the save the game loaded any more (revision " + std::to_string(h.revision) + ", loaded " +
+                          std::to_string(revision) + ")",
+                   false;
+        at.header = h;
+        return true;
+    };
+    std::string why;
+    if (!same_save(w.file, &why)) return fail(why);
+    std::error_code ec;
+    at.file.size = fs::file_size(w.file, ec);
+    if (ec) return fail(native8(w.file) + " cannot be read (" + ec.message() + ")");
+    fs::create_directories(env.root, ec);
+    if (ec) return fail(native8(env.root) + " cannot be created (" + ec.message() + ")");
+    const FolderLock lock(env.root / ".lock");
+    if (lock.state() == FolderLock::State::Busy)
+        return fail("the launcher is restoring a backup of these saves (it holds " + native8(env.root / ".lock") + ")");
+    Result r;
+    if (const fs::path before = copied_before(listed_backups(env.root), at.file); !before.empty()) {
+        r.outcome = Outcome::Done;
+        r.folder = before;
+        say(env, Level::Info, name + " is already copied as the game loaded it in " + native8(before));
+        return r;
+    }
+    const json extra{{"note", w.note.empty() ? json(nullptr) : json(w.note)},
+                     {"missingContent", {{"worlds", json::array({world_entry(at)})}, {"missing", w.missing}}}};
+    Env records = env;  // Kiln's records of this world only (the characters are not the world's)
+    std::erase_if(records.folders, [](const Folder& f) { return f.label.rfind("kiln-", 0) != 0 || f.label == "kiln-characters"; });
+    std::string id;
+    // Kiln's own records may be written while this runs (a service that saves its table at the world's load): then once more
+    for (int attempt = 1;; ++attempt) {
+        std::vector<File> listed, files{at.file};
+        uint64_t ignored = 0, bytes = at.file.size;
+        bool ok = list_files(records, &listed, &ignored, &why);
+        if (ok) {
+            for (File& f : listed)
+                if (guid_key(first_segment(f.rel)) == key) {
+                    bytes += f.size;
+                    files.push_back(std::move(f));
+                }
+            r.files = files.size();
+            r.bytes = bytes;
+            if (!fits(env, bytes, &r)) {
+                say(env, Level::Warn, name + " is NOT copied: " + r.why);
+                return r;
+            }
+            ok = write_backup(env, files, bytes, "missing-mods", extra,
+                              // The game writes a world in place: it empties the file, then writes it from the start (docs/re/saves.md).
+                              // A copy its save overtook could hold some of both, so the copy has to be the save that was loaded, and
+                              // the file has to read the same a second time, whoever writes it and however (Steam has its own way).
+                              [&](const json& entries, const fs::path& partial, std::string* reason) {
+                                  if (!same_save(partial / p8(at.file.label) / p8(at.file.rel), reason)) return false;
+                                  if (entries[0]["sha256"] != source_sha256(w.file)) return *reason = native8(w.file) + " changed while it was copied", false;
+                                  return true;
+                              },
+                              &id, &why);
+        }
+        if (ok) break;
+        std::string ended;
+        if (attempt == 3 || !same_save(w.file, &ended)) return fail(why);
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    }
+    r.folder = env.root / id;
+    r.outcome = Outcome::Made;
+    say(env, Level::Info, name + " (revision " + std::to_string(revision) + ") and Kiln's records of it are copied: " + std::to_string(r.files) +
+                              " files (" + size_text(r.bytes) + ") in " + native8(r.folder));
+    const std::string left = prune_missing(env, id);
+    if (!left.empty()) say(env, Level::Warn, "older copies of this world could not be deleted: " + left);
     return r;
 }
 
@@ -511,21 +1015,46 @@ std::string rfc3339(std::time_t t) {
     return b;
 }
 
-Result run(const Env& env) {
+// A copy never ends the start or the load that asked for it: an exception is its failure only.
+template <class Copy>
+static Result guarded(const Env& env, const char* next, Copy&& copy) {
+    Result r;
+    r.outcome = Outcome::Failed;
     try {
-        return run_inner(env);
+        return copy();
     } catch (const std::exception& e) {
-        Result r;
-        r.outcome = Outcome::Failed;
         r.why = e.what();
-        say(env, Level::Error, std::string("not made: ") + e.what() + "; the next start tries again");
-        return r;
+        say(env, Level::Error, std::string("not made: ") + e.what() + next);
     } catch (...) {
-        Result r;
-        r.outcome = Outcome::Failed;
         r.why = "an unexpected error";
-        return r;
     }
+    return r;
+}
+
+Result run(const Env& env) {
+    return guarded(env, "; the next start tries again", [&] { return run_inner(env); });
+}
+Result run_idle(const Env& env, const std::string& without_mods, const std::string& why) {
+    return guarded(env, "", [&] { return run_idle_inner(env, without_mods, why); });
+}
+Result run_world(const Env& env, const WorldCopy& w) {
+    return guarded(env, "", [&] { return run_world_inner(env, w); });
+}
+
+bool read_world_header(const std::filesystem::path& file, WorldHeader* out) {
+    unsigned char h[36];
+    Source in(file);
+    size_t got = 0;
+    if (!in.open() || !in.read(reinterpret_cast<char*>(h), sizeof h, &got) || got != sizeof h || std::memcmp(h, "SV2C", 4) != 0) return false;
+    const unsigned char* g = h + 12;  // the GUID in Windows byte order (docs/re/saves.md)
+    char text[40];
+    std::snprintf(text, sizeof text, "%02x%02x%02x%02x-%02x%02x-%02x%02x-%02x%02x-%02x%02x%02x%02x%02x%02x", g[3], g[2], g[1], g[0], g[5], g[4],
+                  g[7], g[6], g[8], g[9], g[10], g[11], g[12], g[13], g[14], g[15]);
+    const auto u32 = [&](size_t at) { return uint32_t{h[at]} | uint32_t{h[at + 1]} << 8 | uint32_t{h[at + 2]} << 16 | uint32_t{h[at + 3]} << 24; };
+    out->world = text;
+    out->revision = u32(28);
+    out->unix_s = u32(32);
+    return true;
 }
 
 std::vector<Folder> server_folders(const std::filesystem::path& game) {

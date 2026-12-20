@@ -13,6 +13,9 @@
 // build asks for it, once, whatever the answer and on either side, after the build check and the launcher's answer and
 // before the question (which names the backup it made), the proxy chain, the freeze, native mods, early hooks and early
 // plugins; a verified build's start never does.
+// (0.2.0-dev.33.23) The copy before a start without Kiln's mods (save_backup.h run_idle): asked for when the game image
+// cannot be parsed and after a boot that threw, once; boot.cpp's unwatched (cut out as it is) says yes for every start on
+// which the managed side cannot compare a loaded world with its record, and no for one on which it can.
 // The proxy chain: boot.cpp's start_proxy_chain and kiln_boot_with_chain (cut out as they are) ask the proxy for the
 // player's chained DLLs once per start; a boot that throws before that point still loads them after the error (as the
 // proxy did before the core decided them), and never a second time when boot() had already asked.
@@ -27,7 +30,9 @@
 
 #include "boot_with_chain.h"
 #include "launch.h"
+#include "services/kiln_content.h"
 #include "services/kiln_profile.h"
+#include "services/kiln_saves.h"
 
 namespace {
 int checks = 0, failures = 0;
@@ -97,8 +102,31 @@ struct BootFacts {
     std::string boot_id, boot_started;  // boot.json "bootId", "bootStarted" (0.2.0-dev.32.17)
     bool image_ok = false, verified = false, hooks = false, unverified_allowed = false;
     std::string safe_idle;
+    bool clr_started = false;
+    std::string clr_error;
     std::vector<std::string> errors;
 };
+void without_mods_backup(uint32_t, const char* without_mods, const std::string& why, BootFacts* f) {
+    calls.push_back("modded worlds copied: " + std::string(without_mods) + ", " + why + (f ? "" : ", after a failure"));
+}
+void without_mods_backup_after_failure() { without_mods_backup(KILN_SIDE_CLIENT, "safe-idle", "failed", nullptr); }
+bool g_tick = true, g_content = true, g_saves = true;
+uint32_t g_saves_features = KILN_SAVES_CAN_LOAD;
+namespace tick { bool installed() { return g_tick; } }
+KilnResult KILN_CALL saves_status(KilnSavesStatus* st) { st->features = g_saves_features; return KILN_OK; }
+const void* KILN_CALL any_service(KilnStr name, uint32_t) {
+    static KilnSavesApi saves{};
+    saves.status = &saves_status;
+    static int content = 0;
+    const std::string_view n(name.ptr, name.len);
+    if (n == KILN_SAVES_SERVICE) return g_saves ? &saves : nullptr;
+    return n == KILN_CONTENT_SERVICE && g_content ? &content : nullptr;
+}
+const KilnApi* api() {
+    static KilnApi a{};
+    a.service = &any_service;
+    return &a;
+}
 struct Image {
     uint32_t side = KILN_SIDE_CLIENT;
     std::string sha256 = std::string(64, 'e');
@@ -113,9 +141,12 @@ struct Config {
     BuildPolicy policy = BuildPolicy::Ask;
     NativePolicy native_policy = NativePolicy::Always;
     std::vector<std::string> preview;
+    bool clr = true;
 };
+bool g_clr = true;
 const Config& config() {
     static Config c;
+    c.clr = g_clr;
     c.policy = g_policy_any ? BuildPolicy::Any : g_ask ? BuildPolicy::Ask : BuildPolicy::VerifiedOnly;
     c.native_policy = g_native_never ? NativePolicy::Never : NativePolicy::Always;
     return c;
@@ -290,6 +321,7 @@ void freeze_at_boot(uint32_t, bool verified, const std::string& safe_idle) {
 namespace {
 #include "launch_boot_chain.inc"
 #include "launch_boot_order.inc"
+#include "launch_boot_unwatched.inc"
 }  // namespace
 }  // namespace kiln
 
@@ -347,6 +379,8 @@ void run_case(const char* name, bool image_ok, bool verified, bool policy_any, b
               std::string(name) + ": unreadable images retain the chain fallback");
         check(g_safe_idle_seen == "the game image cannot be parsed", std::string(name) + ": with the safe-idle reason");
         check(!g_verified_seen, std::string(name) + ": the build was never asked");
+        check(count("modded worlds copied: safe-idle, the game image cannot be parsed") == 1,
+              std::string(name) + ": the worlds with mod content are copied first: " + seen);
         return;
     }
     const bool prompts = !verified && ask && !server && !no_mods && !launcher;
@@ -418,6 +452,9 @@ void run_failure(const char* stage, bool before, bool other = false, bool declin
     check(at("throw at " + std::string(stage)) < calls.size(), name + ": the stub threw: " + seen);
     check(count("chain allowed") + count("chain skipped") == 1, name + ": the chain is asked for exactly once: " + seen);
     check(at("progress failed") < calls.size(), name + ": progress.json says failed: " + seen);
+    check(count("modded worlds copied: safe-idle, failed, after a failure") == 1 &&
+              at("boot failed") < at("modded worlds copied: safe-idle, failed, after a failure"),
+          name + ": the worlds with mod content are copied after the error, before the game runs: " + seen);
     if (declined || opted_out) {
         check(count("chain skipped") == 1 && count("chain allowed") == 0, name + ": the declined start loads no chain: " + seen);
     } else if (before) {
@@ -431,9 +468,37 @@ void run_failure(const char* stage, bool before, bool other = false, bool declin
     calls.clear();
     check(kiln_boot_with_chain(&info, record_chain) == KILN_OK && calls.empty(), name + ": a second boot call does nothing");
 }
+// boot.cpp's unwatched, as it is, at the end of a boot: `left_out` is what did not come up.
+std::string unwatched(const char* left_out, bool no_mods = false, bool verified = true, bool allowed = false) {
+    const std::string_view out(left_out);
+    kiln::BootFacts f;
+    f.verified = verified, f.unverified_allowed = allowed;
+    f.hooks = out != "hooks";
+    if (!f.hooks) f.safe_idle = "idle";
+    f.clr_started = out != "net" && out != "clr";
+    if (out == "net") f.clr_error = "the .NET host did not start";
+    kiln::g_clr = out != "clr", kiln::g_tick = out != "tick", kiln::g_content = out != "content", kiln::g_saves = out != "saves";
+    kiln::g_saves_features = out == "load" ? static_cast<uint32_t>(KILN_SAVES_CAN_WRITE) : static_cast<uint32_t>(KILN_SAVES_CAN_LOAD);
+    kiln::g_boot_info.play_once = no_mods ? KILN_PLAY_ONCE_NO_MODS : KILN_PLAY_ONCE_NONE;
+    const char* without = nullptr;
+    const std::string why = kiln::unwatched(f, &without);
+    kiln::g_clr = kiln::g_tick = kiln::g_content = kiln::g_saves = true;
+    kiln::g_saves_features = KILN_SAVES_CAN_LOAD;
+    return why.empty() ? "watched" : std::string(without) + ": " + why;
+}
 }  // namespace
 
 int main() {
+    check(unwatched("") == "watched", "everything runs: Kiln.Content watches over the worlds, no copy of them at the start");
+    check(unwatched("", true) == "watched", "a no-mods start on a verified build: Kiln.Content runs, and finds what is missing");
+    check(unwatched("hooks", false, false) == "unverified: idle", "idle on a build Kiln does not know");
+    check(unwatched("hooks", true, false) == "no-mods: idle", "idle because the player asked for no mods");
+    check(unwatched("hooks", false, true) == "safe-idle: idle", "idle on a verified build (no symbol definitions)");
+    check(unwatched("hooks", false, false, true) == "safe-idle: idle", "idle although the player said Continue");
+    check(unwatched("clr") == "no-mods: kiln.json \"clr\" turns .NET off", ".NET turned off");
+    check(unwatched("net") == "safe-idle: the .NET host did not start", ".NET did not start");
+    for (const char* part : {"tick", "content", "saves", "load"})
+        check(unwatched(part).rfind("safe-idle: ", 0) == 0, std::string("without ") + part + " Kiln.Content cannot watch: " + unwatched(part));
     const std::wstring flag = L"--kiln-unverified-start=";
     const std::wstring nonce(32, L'a');
     command_args = {L"C:\\Games With Spaces\\enshrouded.exe", flag + nonce};

@@ -31,8 +31,13 @@ int main() {
     check(has(text, "\n\nStarting without mods: blocks and items that mods added to a modded world are deleted when the game "
                     "saves."),
           "the loss sentence follows the question as its own paragraph");
-    // no backup can be made before the game's own question: only a launcher start makes one
-    check(has(text, "Only a start from Kiln's launcher backs up your saves first."), "where a backup comes from");
+    // (0.2.0-dev.33.23) a No makes Kiln copy the worlds with mod content in them before the game reads one; with Kiln's
+    // copies off (kiln.json new_build_backup.enabled false) only a launcher start backs the saves up
+    check(has(text, "saves. Kiln copies such a world first, if the disk has room, to kiln\\backups\\new-build in the game folder."),
+          "where a copy comes from");
+    check(!has(text, "Only a start from Kiln's launcher"), "not the sentence from before the core made that copy");
+    const std::string off = kiln::unverified_prompt_text(sha, {}, false);
+    check(has(off, "Only a start from Kiln's launcher backs up your saves first.") && !has(off, "Kiln copies"), "copies off: no promise of one");
     check(text.find('\r') == std::string::npos, "MessageBoxW breaks lines at \\n");
     // (0.2.0-dev.32.14) the first start of the build: the core's backup was made just before the question, and the text
     // names it instead (save_backup.h); the question and the loss sentence stay as they are
@@ -41,7 +46,7 @@ int main() {
     check(has(made, "deleted when the game saves. Kiln backed up your saves before this question, in the game folder: "
                     "kiln\\backups\\new-build\\20261204T120000Z-0123456789ab."),
           "with a backup: where it is, after the loss sentence");
-    check(!has(made, "Only a start from Kiln's launcher"), "with a backup: not the sentence for a start without one");
+    check(!has(made, "Only a start from Kiln's launcher") && !has(made, "Kiln copies"), "with a backup: not the sentence for a start without one");
     // Enter gives Yes: the question opens with Yes focused (owner 2026-12-01, 0.2.0-dev.32.9)
     check(kiln::kUnverifiedPromptDefaultYes, "Yes is the default answer");
     // a short or empty hash never throws

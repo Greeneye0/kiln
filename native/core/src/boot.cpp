@@ -16,6 +16,7 @@
 #include <set>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include "api.h"
 #include <bcrypt.h>
@@ -49,6 +50,8 @@
 #include "unverified_prompt.h"
 #include "services/game_functions_host.h"
 #include "services/hooks_internal.h"
+#include "services/kiln_content.h"
+#include "services/kiln_saves.h"
 #include "services/service.h"
 
 // The build stamp ("+20261106.8d20598", or "+nogit.<nonce>") native/cmake/kiln_build_stamp.sh writes; empty in a
@@ -224,7 +227,7 @@ void start_proxy_chain_after_failure() noexcept {
 // the focus, so Enter continues with mods (kUnverifiedPromptDefaultYes, owner 2026-12-01).
 // `backup`: the folder (under the game folder) of the save backup made just before the question, or empty (save_backup.h).
 bool ask_unverified_build(const std::string& sha256, const std::string& backup) {
-    const auto text = to_wide(unverified_prompt_text(sha256, backup));
+    const auto text = to_wide(unverified_prompt_text(sha256, backup, config().new_build_backup.enabled));
     const UINT default_button = kUnverifiedPromptDefaultYes ? MB_DEFBUTTON1 : MB_DEFBUTTON2;
     return MessageBoxW(nullptr, text.c_str(), L"Kiln",
                        MB_YESNO | MB_ICONWARNING | default_button | MB_SETFOREGROUND | MB_TOPMOST) == IDYES;
@@ -254,6 +257,7 @@ struct BootFacts {
     std::string clr_error;
     std::vector<std::string> errors;
     nlohmann::json new_build_backup;  // boot.json "newBuildBackup": null on a verified build
+    nlohmann::json without_mods_backup;  // boot.json "withoutModsBackup": null on a start Kiln's mods run in
 };
 
 // The exe's entry point and the proxy's gate on it. The gate is a 14-byte jump (FF 25 00000000, target inside the
@@ -443,6 +447,7 @@ void write_boot_json(const BootFacts& f) {
         {"clr", {{"started", f.clr_started}, {"error", f.clr_tried && !f.clr_started ? json(f.clr_error) : json(nullptr)}}},
         {"errors", f.errors},
         {"newBuildBackup", f.new_build_backup},
+        {"withoutModsBackup", f.without_mods_backup},
     };
     if (!f.boot_id.empty()) doc["bootId"] = f.boot_id;
     // other loaders Kiln waited for before it hooked (foreign_scan.h)
@@ -792,13 +797,8 @@ std::filesystem::path saved_games() {
     return dir;
 }
 
-// The first start of a game build with no verified record, on any side and from any start (launcher, Steam's Play
-// button, a server's own start), whatever the answer to the unverified-build question: the save folders this game uses
-// and Kiln's world records are copied before Kiln's proxy chain, any native mod or any hook (save_backup::run). Once
-// per exe; its outcome is boot.json "newBuildBackup"; a failure is one of boot.json's errors (the start goes on: Kiln
-// staying idle would load a modded world without its mods, which is no safer). Returns the folder of the backup this start
-// made, under the game folder (kiln\backups\new-build\<id>), for the unverified-build question; else empty.
-std::string new_build_backup(uint32_t side, BootFacts& f) try {
+// What every copy of the saves needs to know of this game: where its saves are, where the copies go, the player's limits.
+save_backup::Env save_backup_env(uint32_t side) {
     save_backup::Env env;
     env.root = paths().kiln / L"backups" / L"new-build";
     env.side = side_name(side);
@@ -815,13 +815,28 @@ std::string new_build_backup(uint32_t side, BootFacts& f) try {
         log::writef(l == save_backup::Level::Error ? KILN_LOG_ERROR : l == save_backup::Level::Warn ? KILN_LOG_WARN : KILN_LOG_INFO, "kiln", "%s",
                     line.c_str());
     };
+    return env;
+}
+nlohmann::json save_backup_facts(const save_backup::Result& r) {
+    return {{"outcome", save_backup::outcome_name(r.outcome)},
+            {"folder", r.folder.empty() ? nlohmann::json(nullptr) : nlohmann::json(u8(r.folder))},
+            {"files", r.files},
+            {"bytes", r.bytes},
+            {"reason", r.why.empty() ? nlohmann::json(nullptr) : nlohmann::json(r.why)}};
+}
+
+// The first start of a game build with no verified record, on any side and from any start (launcher, Steam's Play
+// button, a server's own start), whatever the answer to the unverified-build question: the save folders this game uses
+// and Kiln's world records are copied before Kiln's proxy chain, any native mod or any hook (save_backup::run). Once
+// per exe; its outcome is boot.json "newBuildBackup"; a failure is one of boot.json's errors (the start goes on: Kiln
+// staying idle would load a modded world without its mods, which is no safer). Returns the folder of the backup this start
+// made, under the game folder (kiln\backups\new-build\<id>), for the unverified-build question; else empty.
+std::string new_build_backup(uint32_t side, BootFacts& f) try {
+    const save_backup::Env env = save_backup_env(side);
+    const NewBuildBackupConfig& c = config().new_build_backup;
     if (c.enabled) progress_state::step("native-early", "Backing up your saves before a new game version's first start");
     const save_backup::Result r = save_backup::run(env);
-    f.new_build_backup = {{"outcome", save_backup::outcome_name(r.outcome)},
-                          {"folder", r.folder.empty() ? nlohmann::json(nullptr) : nlohmann::json(u8(r.folder))},
-                          {"files", r.files},
-                          {"bytes", r.bytes},
-                          {"reason", r.why.empty() ? nlohmann::json(nullptr) : nlohmann::json(r.why)}};
+    f.new_build_backup = save_backup_facts(r);
     if (r.outcome == save_backup::Outcome::Failed)
         f.errors.push_back("the save backup before this game version's first start failed (" + r.why + "); the next start tries again");
     return r.outcome == save_backup::Outcome::Made ? "kiln\\backups\\new-build\\" + u8(r.folder.filename()) : std::string();
@@ -833,6 +848,81 @@ std::string new_build_backup(uint32_t side, BootFacts& f) try {
     } catch (...) {
     }
     return {};
+}
+
+// ---- the save backup before a start without Kiln's mods (save_backup.h run_idle, since 0.2.0-dev.33.23) ----
+// Once per process: the worlds whose last save Kiln made with mod content in it are copied before the game can read one.
+// Who started the game does not matter; the launcher's own copy before its starts without mods is another set.
+// `f` null: the boot failed, boot.json is not written any more. Nothing escapes.
+bool g_without_mods_asked = false;
+void without_mods_backup(uint32_t side, const char* without_mods, const std::string& why, BootFacts* f) noexcept {
+    if (std::exchange(g_without_mods_asked, true)) return;
+    try {
+        const save_backup::Result r = save_backup::run_idle(save_backup_env(side), without_mods, why);
+        if (!f) return;
+        f->without_mods_backup = save_backup_facts(r);
+        if (r.outcome == save_backup::Outcome::Failed || r.outcome == save_backup::Outcome::TooBig || r.outcome == save_backup::Outcome::NoRoom)
+            f->errors.push_back("this start runs without mods, and worlds with things from mods in them could not be copied first (" + r.why +
+                                "): copy your saves yourself before you load one");
+    } catch (...) {
+        try {
+            KLOG_E("save backup: not made before this start without mods, an unexpected error; copy your saves yourself before you load a world");
+        } catch (...) {
+        }
+    }
+}
+
+// Why Kiln's managed side cannot watch over the worlds of this start, in words for kiln.log, and kiln-manage's WithoutMods
+// value of it; an empty text: it can (Kiln.Content compares each loaded world with its record and asks for its copy,
+// copy_world below). Asked once the services and .NET are up, before the game runs.
+std::string unwatched(const BootFacts& f, const char** without_mods) {
+    *without_mods = "safe-idle";
+    if (!f.hooks) {
+        if (g_boot_info.play_once == KILN_PLAY_ONCE_NO_MODS) *without_mods = "no-mods";
+        else if (!f.verified && !f.unverified_allowed) *without_mods = "unverified";
+        return f.safe_idle.empty() ? "Kiln is idle" : f.safe_idle;
+    }
+    if (!config().clr) return *without_mods = "no-mods", "kiln.json \"clr\" turns .NET off";
+    if (!f.clr_started) return f.clr_error.empty() ? "the .NET host did not start" : f.clr_error;
+    if (!tick::installed()) return "Kiln's step hook does not work on this game version";
+    const auto service = [](const char* name) { return api()->service(KilnStr{name, std::strlen(name)}, 1); };
+    if (!service(KILN_CONTENT_SERVICE)) return "kiln.content does not run";
+    const auto* saves = static_cast<const KilnSavesApi*>(service(KILN_SAVES_SERVICE));
+    KilnSavesStatus st{};
+    st.size = sizeof st;
+    if (!saves || !saves->status || saves->status(&st) != KILN_OK) return "kiln.saves does not run";
+    if (!(st.features & KILN_SAVES_CAN_LOAD)) return "Kiln cannot see a world load on this game version";
+    return {};
+}
+
+// kiln.internal.boot copy_world (boot_internal.h): Kiln.Content's request, on a thread of its own.
+KilnResult KILN_CALL internal_copy_world(KilnStr request, char* out, size_t cap, size_t* len) {
+    using nlohmann::json;
+    try {
+        const json q = json::parse(sv(request), nullptr, false);
+        if (!q.is_object() || !q.contains("world") || !q["world"].is_string() || !q.contains("file") || !q["file"].is_string() ||
+            !q.contains("revision") || !q["revision"].is_number_unsigned())
+            return KILN_ERR_INVALID_ARGUMENT;
+        save_backup::WorldCopy w;
+        w.world = q["world"].get<std::string>();
+        w.revision = q["revision"].get<uint32_t>();
+        if (q.contains("worldUnix") && q["worldUnix"].is_number_unsigned()) w.unix_s = q["worldUnix"].get<uint32_t>();
+        w.file = std::filesystem::path(to_wide(q["file"].get<std::string>()));
+        if (q.contains("note") && q["note"].is_string()) w.note = q["note"].get<std::string>();
+        if (q.contains("missing") && q["missing"].is_array())
+            for (const json& m : q["missing"])
+                if (m.is_string()) w.missing.push_back(m.get<std::string>());
+        const double began = now_ms();
+        json answer = save_backup_facts(save_backup::run_world(save_backup_env(image().side), w));
+        answer["ms"] = now_ms() - began;
+        const std::string text = answer.dump(-1, ' ', false, json::error_handler_t::replace);
+        if (len) *len = text.size();
+        if (!out || cap <= text.size()) return KILN_ERR_BUFFER_TOO_SMALL;
+        std::memcpy(out, text.c_str(), text.size() + 1);
+        return KILN_OK;
+    } catch (...) {
+        return KILN_ERR_INTERNAL;
+    }
 }
 
 // The running exe's build record holds (config.h build_holds) into the gate, as rows held like the list's: `features`
@@ -928,6 +1018,7 @@ void boot() {
         start_proxy_chain(true);  // preserve the proxy fallback when Kiln cannot read the image
         launch::freeze_at_boot(std::string_view(side_by_name()) == "server" ? KILN_SIDE_SERVER : KILN_SIDE_CLIENT, false, f.safe_idle);
         native_mods::run_late();
+        without_mods_backup(std::string_view(side_by_name()) == "server" ? KILN_SIDE_SERVER : KILN_SIDE_CLIENT, "safe-idle", f.safe_idle, &f);
         check_entry_patch(f);
         write_boot_json(f);
         caps::core_rows(false, false, f.safe_idle);
@@ -1106,6 +1197,10 @@ void boot() {
     // a published generation keeps the entry point held and ends the process (KILN_BOOT_EXIT_CODE): no save loads
     // without its mods' content. The commit sits before chain.ini [late] DLLs and before the game's entry point.
     if (!boot_svc::after_clr(f.clr_started, &hold_boot, &f)) return;  // the exit adapter returned (host tests only)
+    {
+        const char* without_mods = nullptr;
+        if (const std::string why = unwatched(f, &without_mods); !why.empty()) without_mods_backup(side, without_mods, why, &f);
+    }
     debug_descriptor::start(f.clr_started);  // kiln.json "developer_debugging": the descriptor and the control pipe
     if (allow_mods) native_mods::run_late();  // [late] chain DLLs follow Kiln hooks
     check_entry_patch(f);
@@ -1149,11 +1244,16 @@ KilnStr KILN_CALL internal_boot_id() {
 const KilnBootInternalApi g_boot_internal_api = {
     {sizeof(KilnBootInternalApi), KILN_BOOT_INTERNAL_VERSION},
     &internal_boot_id,
+    &internal_copy_world,
 };
 
 }  // namespace
 
 const KilnBootInternalApi* boot_internal_table() { return &g_boot_internal_api; }
+// A boot that threw: the game goes on without Kiln's mods (kiln_boot_with_chain, after the error is reported).
+void without_mods_backup_after_failure() {
+    without_mods_backup(std::string_view(side_by_name()) == "server" ? KILN_SIDE_SERVER : KILN_SIDE_CLIENT, "safe-idle", "Kiln's start failed", nullptr);
+}
 const KilnBootInfo& boot_info() { return g_boot_info; }
 
 }  // namespace kiln
@@ -1186,7 +1286,9 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_boot_with_chain(const KilnBootI
         } catch (...) {
         }
     }
-    // outside the handlers (the throw's frames are gone): the player's chained DLLs, unless boot() already asked
+    // outside the handlers (the throw's frames are gone): the copy before a start without mods, then the player's chained
+    // DLLs, unless boot() already asked
+    kiln::without_mods_backup_after_failure();
     kiln::start_proxy_chain_after_failure();
     return KILN_ERR_INTERNAL;
 }

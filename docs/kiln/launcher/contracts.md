@@ -48,6 +48,7 @@ Machine-readable copies:
 | `profiles/<pid>/pack/instance.json` (+ `base/`, `undo/`) | launcher (Crucible pack install/update) | launcher | `kiln-pack-instance.schema.json`, `examples/kiln-pack-instance.json` |
 | `<game>/kiln/state/boot.json` | kiln-core | launcher | `state-boot.schema.json`, `examples/state-boot.json` |
 | `<game>/kiln/backups/new-build/<stamp>-<sha12>/` (+ `backup.json`), `builds/<exe sha256>.json` | kiln-core (0.2.0-dev.32.14, `native/core/src/save_backup.h`): at the first start of a game build with no verified record, before any hook, client and server, any start; the newest 3 kept (kiln.json `new_build_backup`) | launcher (Saves Backups, a server's Backups page), restore | the save backup format below (`backup.json` format 1, reason `launch`, `newBuild` = the exe's SHA-256, `gameId` `client` or `server`); `schema/fixtures/save-backup/` |
+| `<game>/kiln/backups/new-build/<stamp>-no-mods/`, `<stamp>-missing-mods/` (+ `backup.json`) | kiln-core (0.2.0-dev.33.23): worlds saved with things from mods, before a start without Kiln's mods (`-no-mods`, with the characters) or, for Kiln.Content, before the first save of a world that misses some of them (`-missing-mods`, one world); the newest 10 per world kept | as above | as above, without `newBuild`; `withoutMods` (`-no-mods`) or a `note` that names what is missing (`-missing-mods`), and `missingContent`: `worlds` [`world`, `revision`, `worldUnix`, `dir`, `rel`] and for `-missing-mods` `missing` (["mod:name", ...]) |
 | `<game>/kiln/state/progress.json` | kiln-core (dev.27; services, plugins and Kiln.Host report through kiln.progress v2) | launcher, server operators | `state-progress.schema.json`, `examples/state-progress.json`; section "Start progress" below |
 | `<game>/kiln/state/mods.json` | Kiln.Host | launcher | `state-mods.schema.json`, `examples/state-mods.json` |
 | `<game>/kiln/state/roster-refused.json` (`.last.json` after the next start) | kiln.knowledge (0.2.0-dev.29), when the mods' NPC roster stops the start | launcher, server operators | `state-roster-refused.schema.json`, `examples/state-roster-refused.json`; section 5.9 |
@@ -1367,7 +1368,8 @@ cooks nothing); `vanilla` and `no-mods`, nothing. Neither step refuses the start
    the core's backups in the game folder (`<game>/kiln/backups/new-build/`, made at the first start of a build with no
    verified record, from Steam's Play button too): `SaveBackup.newBuild` is that exe's SHA-256, any `gameId` there counts
    as this game's, a restore's pre-restore backup goes to the launcher's own set, and the launcher never prunes that
-   folder (the core keeps its newest 3); Delete removes one.
+   folder (the core keeps its newest 3); Delete removes one. (0.2.0-dev.33.23) The same folder has the core's copies of
+   worlds that miss something from a mod (`missingContent` in their `backup.json`, no `newBuild`).
 4. Through Steam (the default for Steam's own copy): open `steam://rungameid/1203620` (xdg-open / ShellExecute). Never
    write Steam's config. Directly (dev.29.17; the default for a folder no Steam library knows, `GameInstall.source`
    `manual` and `library` null, else the player's `start` in the install record): the launcher starts the folder's

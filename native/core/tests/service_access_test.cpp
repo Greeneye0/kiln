@@ -124,7 +124,7 @@ const void* table() { return nullptr; }
 int published = 0;
 void service_published(KilnOwner, std::string_view, uint32_t) { ++published; }
 }  // namespace caps
-const KilnBootInternalApi boot_internal_own{{sizeof(KilnBootInternalApi), KILN_BOOT_INTERNAL_VERSION}, nullptr};
+const KilnBootInternalApi boot_internal_own{{sizeof(KilnBootInternalApi), KILN_BOOT_INTERNAL_VERSION}, nullptr, nullptr};
 const KilnBootInternalApi* boot_internal_table() { return &boot_internal_own; }
 namespace boot_svc {
 const AuthorApi author_own{{sizeof(AuthorApi), author_version}, nullptr};

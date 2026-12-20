@@ -2501,6 +2501,72 @@ mod tests {
         std::fs::remove_dir_all(root).unwrap();
     }
 
+    /// (0.2.0-dev.33.23) The core's copies of worlds that were about to lose things from mods (native/core/src/save_backup.h
+    /// run_idle, run_world): no new game version, so no `newBuild`; a start without mods carries its `withoutMods`, a world
+    /// loaded without some of its mods the note with their names. Both are listed, kept by the launcher's pruning, and their
+    /// restore writes that world and Kiln's records of it only: another world and the characters stay as they are.
+    #[test]
+    fn the_cores_copies_for_missing_mod_content_restore_their_world_only() {
+        let root = std::env::temp_dir().join(format!("kiln-missing-content-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let dirs = DataDirs::at(root.join("data"));
+        let install = GameInstall {
+            id: "client-a".into(), kind: GameKind::Client, path: root.join("game"), exe: "enshrouded.exe".into(),
+            app_id: crate::CLIENT_APP_ID, library: None, platform: crate::game::Platform::Proton, prefix: None,
+            build_id: None, exe_sha256: None, steam_flavor: None, path_mode: crate::game::PathMode::Copy, source: "manual".into(),
+        };
+        let world = "5f0c9e2a-0000-4000-8000-00000000000a";
+        let set = new_build_dir(&install.path);
+        let put = |id: &str, files: &[(&str, String, &[u8])], extra: serde_json::Value| {
+            let mut entries = Vec::new();
+            for (dir, rel, bytes) in files {
+                let to = set.join(id).join(dir).join(rel);
+                std::fs::create_dir_all(to.parent().unwrap()).unwrap();
+                std::fs::write(&to, bytes).unwrap();
+                entries.push(serde_json::json!({"dir": dir, "rel": rel, "source": "C:\\x", "size": bytes.len(), "sha256": hash::sha256_hex(bytes)}));
+            }
+            let mut m = serde_json::json!({"format": 1, "gameId": "client", "id": id, "created": "2026-12-20T12:00:00Z", "reason": "launch",
+                "profileId": null, "fingerprint": null, "note": null, "files": entries.len(), "bytes": 1, "entries": entries});
+            m.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            std::fs::write(set.join(id).join(BACKUP_JSON), m.to_string()).unwrap();
+        };
+        let (one, all) = ("20261220T120000Z-missing-mods", "20261219T120000Z-no-mods");
+        let about = serde_json::json!({"worlds": [{"world": world, "revision": 7, "worldUnix": 2000, "dir": "steam-12345", "rel": "world1.ksd"}],
+            "missing": ["chestmod:big_chest"]});
+        put(one, &[("steam-12345", "world1.ksd".into(), b"with the chest"), ("kiln-worlds", format!("{world}/manifests/7.json"), b"gen 7")],
+            serde_json::json!({"note": "Made before this world was saved without: chestmod:big_chest", "missingContent": about}));
+        put(all, &[("steam-12345", "world1.ksd".into(), b"older"), ("steam-12345", "character0.ksd".into(), b"hero")],
+            serde_json::json!({"withoutMods": "safe-idle", "missingContent": about}));
+        let remote = root.join("steam/userdata/12345/1203620/remote");
+        let records = install.path.join("kiln/data/worlds");
+        std::fs::create_dir_all(&remote).unwrap();
+        std::fs::create_dir_all(records.join("another/manifests")).unwrap();
+        for (name, bytes) in [("world0.ksd", "another world"), ("world1.ksd", "saved without the chest"), ("character0.ksd", "hero, played on")] {
+            std::fs::write(remote.join(name), bytes).unwrap();
+        }
+        std::fs::write(records.join("another/manifests/3.json"), b"gen 3").unwrap();
+        let saves = vec![SaveDir { label: "steam-12345".into(), path: remote.clone(), steam_id: Some("12345".into()), recursive: false }];
+
+        let listed = backups(&dirs, &install).unwrap();
+        assert_eq!(listed.iter().map(|b| b.id.as_str()).collect::<Vec<_>>(), [one, all]);
+        assert!(listed.iter().all(|b| b.reason == BackupReason::Launch && b.new_build.is_none()));
+        assert_eq!((listed[0].without_mods, listed[1].without_mods), (None, Some(WithoutMods::SafeIdle)));
+        assert!(listed[0].note.as_deref().unwrap().contains("chestmod:big_chest"));
+        for _ in 0..KEEP + 2 {
+            backup_before_start(&dirs, &install, &saves, Some("kms1-x"), None).unwrap();
+        }
+        assert!([one, all].iter().all(|id| set.join(id).is_dir()), "the launcher never prunes the core's copies");
+
+        restore_to(&dirs, &install, &saves, one).unwrap();
+        let read = |p: PathBuf| String::from_utf8(std::fs::read(p).unwrap()).unwrap();
+        assert_eq!(read(remote.join("world1.ksd")), "with the chest");
+        assert_eq!(read(records.join(world).join("manifests/7.json")), "gen 7");
+        assert_eq!(read(remote.join("world0.ksd")), "another world");
+        assert_eq!(read(remote.join("character0.ksd")), "hero, played on");
+        assert_eq!(read(records.join("another/manifests/3.json")), "gen 3");
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
     #[test]
     fn backup_manifest_paths_are_portable_and_relative() {
         for bad in ["", "/absolute", "../outside", "x/../outside", "x//y", "./x", r"x\..\outside", r"C:\outside", "x:stream", "x/alias.", "x/alias "] {

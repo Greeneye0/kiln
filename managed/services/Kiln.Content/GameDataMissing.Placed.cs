@@ -1,0 +1,429 @@
+// SPDX-License-Identifier: MIT
+// What a world was last saved with and this start does not have: placed things (chests, stations, decor, villagers) whose
+// template a mod defined. The game knows a placed thing only by its template's GUID; loading a world, it leaves out every
+// entity whose template it has not got, with what is in it, and its next save makes that final. So:
+//  - every save records which templates of mods were in the game (GameDataMissing.Record.Placed);
+//  - once the game has loaded a world, the record of that save is compared with the templates that are in the game now.
+//    Whichever way one went missing (the mod is gone, failed, or was updated; one block was refused; the game did not take
+//    a definition), it is missing when the game has no template under that GUID;
+//  - a world that a Kiln before 0.2.0-dev.33.23 saved last has no such record: the items that place things name some, and
+//    whether or not one is missing, the world is copied once;
+//  - if one is missing, the world file as the game loaded it and Kiln's records of it are copied before the first save
+//    (native/core/src/save_backup.h run_world, through kiln.internal.boot): off the tick thread, and the first save's
+//    event waits for it, at most SaveWaitLimit.
+// A start whose managed side cannot do this (Kiln idle, no .NET, no load event) gets its copy from the core before the
+// game runs (save_backup.h run_idle). Docs: docs/kiln/services/gamedata.md "Missing content".
+using System.Runtime.InteropServices;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+namespace Kiln;
+
+internal static unsafe partial class GameDataMissing
+{
+    /// <summary>A template of a mod that was in the game when the world was saved.</summary>
+    public sealed class SeenPlaced
+    {
+        public string Name { get; set; } = "";
+        public string Base { get; set; } = "";
+        public string? Mod { get; set; }
+        public string? DisplayName { get; set; }
+        /// <summary>The game's family of the template ("Container"), "" when the build does not name it.</summary>
+        public string Family { get; set; } = "";
+        public DateTime FirstSeen { get; set; }
+        public DateTime LastSeen { get; set; }
+    }
+
+    /// <summary>The first save waits this long for the copy of the world it is about to replace. The copy starts when the
+    /// world is loaded, so the wait is only for a save that comes at once, or a disk that does not answer.</summary>
+    internal static TimeSpan SaveWaitLimit = TimeSpan.FromSeconds(10);
+
+    // The world the game loaded, and what came of the comparison with its last save.
+    private sealed class LoadedWorld(string? id, uint revision, string? file)
+    {
+        public string? Id = id;
+        public readonly uint Revision = revision;
+        public readonly string? File = file;
+        public bool Checked;
+        public List<string> Missing = [];
+        /// <summary>Copied only because nothing was noted at its last save, not because something is missing.</summary>
+        public bool Unlisted;
+        public Task<CopyAnswer>? Copy;
+        public bool Told;
+    }
+
+    internal sealed record CopyAnswer(string Outcome, string? Folder, string? Reason, double Ms)
+    {
+        /// <summary>The world as it was loaded is in a backup (made now, or by an earlier start).</summary>
+        public bool Kept => Outcome is "made" or "done";
+    }
+
+    private static LoadedWorld? _loadedWorld;
+    private static Task<CopyAnswer>? _lastCopy;       // copies run one after another (one lock for the folder)
+    private static EventSubscription? _onLoaded, _onSaving;
+    private static Record? _updated;                  // the record Update last brought up to date
+    private static readonly HashSet<string> _live = new(StringComparer.OrdinalIgnoreCase);  // its templates that are in the game
+    private static bool _unsure;                      // a template's family was not known yet: looked at again
+    private static int _unsureTries;
+    private static int _unidentified;
+    private static bool _unidentifiedAsked;
+    private static (string File, Task<CopyAnswer> Copy)? _blind;  // the copy of a world Kiln could not tell, until its end is told
+
+    private static void ResetPlacedForTests()
+    {
+        _onLoaded?.Dispose();
+        _onSaving?.Dispose();
+        _onLoaded = _onSaving = null;
+        _loadedWorld = null;
+        _lastCopy = null;
+        _updated = null;
+        _live.Clear();
+        _unsure = false;
+        _unsureTries = _unidentified = 0;
+        _unidentifiedAsked = false;
+        _blind = null;
+        SaveWaitLimit = TimeSpan.FromSeconds(10);
+    }
+
+    /// <summary>The copy asked for the world that is loaded, for tests.</summary>
+    internal static Task<CopyAnswer>? CopyOfLoadedWorld => _loadedWorld?.Copy ?? _blind?.Copy;
+
+    // Kiln's own subscriptions (no mod current), before every mod's handlers: a mod that defines something as late as its
+    // own WorldLoadedEvent handler does not make it look as if the game had had it for the load.
+    private static void Watch()
+    {
+        if (_onSaving is not null || !Saves.Available) return;
+        var prev = ModAttribution.Capture();
+        prev.SwitchTo(null);
+        try
+        {
+            _onLoaded ??= Events.OnBeforeMods<WorldLoadedEvent>(OnWorldLoaded);
+            _onSaving ??= Events.OnBeforeMods<WorldSavingEvent>(OnWorldSaving);
+        }
+        finally
+        {
+            prev.Restore();
+        }
+    }
+
+    private static void OnWorldLoaded(WorldLoadedEvent e)
+    {
+        try
+        {
+            _unidentified = _unsureTries = 0;
+            _unidentifiedAsked = false;
+            _loadedWorld = new LoadedWorld(e.WorldId, e.Revision, e.WorldFile) { Checked = e.NewWorld };
+            if (e.NewWorld || !HasServerWorld) return;
+            MissingContent.WorldLoaded();  // a hosted world's item stand-ins are placed now: which came too late is part of the answer
+            CheckLoaded(force: false);
+        }
+        catch (Exception ex)
+        {
+            Log(LogLevel.Error, $"comparing the loaded world with its last save failed: {ex}");
+        }
+    }
+
+    private static void OnWorldSaving(WorldSavingEvent e)
+    {
+        try
+        {
+            if (!HasServerWorld) return;
+            if (_loadedWorld is null || (_loadedWorld.Id is { } have && e.WorldId is { } now && !Same(have, now)))
+                // no load was reported for this world (it is first known by its save): the file still is the save before this one
+                _loadedWorld = new LoadedWorld(e.WorldId, e.Revision - 1, e.WorldFile) { Checked = e.Revision <= 1 };
+            _loadedWorld.Id ??= e.WorldId;
+            CheckLoaded(force: true);
+            WaitForCopy();
+            RecordSaved(e.Revision);
+        }
+        catch (Exception ex)
+        {
+            Log(LogLevel.Error, $"before the save of revision {e.Revision}: {ex}");
+        }
+    }
+
+    private static void PlacedTick(ulong step)
+    {
+        if (step % 25 == 5) Watch();
+        if (_loadedWorld is { } w)
+        {
+            if (!w.Checked && step % 25 == 5 && HasServerWorld) CheckLoaded(force: false);
+            if (w is { Told: false, Copy.IsCompleted: true }) Tell(w);
+        }
+        if (_blind is { Copy.IsCompleted: true } blind)
+        {
+            _blind = null;
+            TellBlind(blind.File, blind.Copy.Result);
+        }
+        if (step % 25 == 5) WatchUnidentified();
+    }
+
+    // A hosted world Kiln could not tell apart (two accounts own the slot): its record stays closed until a save names it, and
+    // that save may be the one that loses things. Its file may be known all the same: then the core reads from it which save it
+    // is, and copies it only if Kiln's record of that save holds things from mods.
+    private static void WatchUnidentified()
+    {
+        if (!Kiln.Client.IsHosting || Saves.WorldDataReady || Saves.Status is not { State: "running" or "saving" })
+        {
+            _unidentified = 0;
+            _unidentifiedAsked = false;
+            return;
+        }
+        if (_unidentifiedAsked || ++_unidentified < 3) return;
+        _unidentifiedAsked = true;
+        if (Saves.WorldFile is not { } file)
+        {
+            Log(LogLevel.Warn, "Kiln cannot tell which world the game loaded, nor its file: whether everything mods placed in it is still " +
+                               "there is not known, and the world is NOT copied before its first save");
+            return;
+        }
+        Log(LogLevel.Warn, $"Kiln cannot tell which world the game loaded, only its file ({file}): it is copied before its first save if it " +
+                           "was last saved with things from mods");
+        _blind = (file, StartCopy(new JsonObject { ["world"] = "", ["revision"] = 0, ["file"] = file, ["note"] = "Made because Kiln could not tell which world was loaded" }));
+    }
+
+    private static void TellBlind(string file, CopyAnswer a)
+    {
+        if (a.Kept) Log(LogLevel.Warn, $"{file} as it was loaded is copied in {a.Folder} ({a.Ms:F0} ms)");
+        else if (a.Outcome == "nothing") Log(LogLevel.Info, $"{file} was last saved with nothing from mods: no copy is needed");
+        else Log(LogLevel.Error, $"{file} is NOT copied ({WhyNot(a)})");
+    }
+
+    private static string WhyNot(CopyAnswer a) => a.Outcome == "off" ? "kiln.json new_build_backup.enabled is false" : a.Reason ?? a.Outcome;
+
+    private static bool Same(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+
+    // A template of a mod that is in the game (an orphaned one, whose mod was unloaded in this run, stays in it until the end).
+    private static bool InGame(GameDataDefinition d) =>
+        d.Section == GameDataSection.Templates && d.State is "registered" or "orphaned" && !d.IsPlaceholder;
+
+    private static bool IsPlaceable(GameDataDefinition d) => InGame(d) && d.Owner is not ("server sync" or "sync");
+
+    private static TemplateInfo? TemplateOf(Guid id)
+    {
+        try { return Spawn.Template(id); }
+        catch (Exception e) when (e is NotSupportedException or InvalidOperationException) { return null; }  // kiln.spawn is off here
+    }
+
+    // Whether the game may have entities of the template in a save: not those it never saves (DoNotSave: projectiles, effects),
+    // those it removes by itself (LifeTime), nor those of no family. Null: not known (yet).
+    private static bool? IsSaved(TemplateInfo? t)
+    {
+        if (t is null) return null;
+        if (t.NeverSaved == true || t.Expires || t.Family == "None") return false;
+        return t.NeverSaved == false && t.Family.Length > 0 ? true : null;
+    }
+
+    // Update's part for templates: adds and refreshes what is in the game; only a save takes entries away (RecordSaved).
+    private static int UpdatePlaced(Record rec, GameDataDefinition d, DateTime now)
+    {
+        var key = d.Guid.ToString("D");
+        var info = TemplateOf(d.Guid);
+        var saved = IsSaved(info);
+        if (saved == false)
+        {
+            rec.Placed.Remove(key);
+            return 0;
+        }
+        if (saved is null) _unsure = true;  // recorded all the same: a copy too many is better than one too few
+        _live.Add(key);
+        var added = 0;
+        if (!rec.Placed.TryGetValue(key, out var s))
+        {
+            rec.Placed[key] = s = new SeenPlaced { FirstSeen = now };
+            added = 1;
+        }
+        s.Name = d.Name;
+        s.Base = d.Base;
+        s.Mod = d.Mod;
+        s.DisplayName = DisplayOf(d.DefinitionJson);
+        s.Family = info?.Family ?? "";
+        s.LastSeen = now;
+        return added;
+    }
+
+    // The save about to be made holds no placed thing of a template the game has not got: the record says the same from here on.
+    private static void RecordSaved(uint revision)
+    {
+        if (!Ensure() || !Saves.WorldDataReady) return;
+        var rec = AsKiln(() => WorldData.Get<Record>(Key));
+        if (!ReferenceEquals(rec, _updated))
+        {
+            if (Content.TryGameDataDefinitions(out var defs)) Update(rec, defs);
+            else if (Content.GD != null) return;  // not known what the game has: the record stays as it is
+            else _live.Clear();                   // no game data service in this run: no mod's template is in the game
+        }
+        foreach (var key in rec.Placed.Keys.Where(k => !_live.Contains(k)).ToList()) rec.Placed.Remove(key);
+        rec.PlacedAt = revision;
+    }
+
+    private static void CheckLoaded(bool force)
+    {
+        if (_loadedWorld is not { Checked: false } w) return;
+        if (!Ensure()) return;
+        if (!Saves.WorldDataReady)
+        {
+            if (!force) return;  // its record is read again and again; at the first save at the latest the core looks itself
+            w.Checked = true;
+            StartCopy(w, ["(Kiln's record of this world cannot be read)"], []);
+            return;
+        }
+        if (!Content.TryGameDataDefinitions(out var defs) && Content.GD != null && !force) return;
+        w.Checked = true;
+        var rec = AsKiln(() => WorldData.Get<Record>(Key));
+        var here = new HashSet<Guid>(defs.Where(InGame).Select(d => d.Guid));
+        bool Gone(Guid g) => !here.Contains(g) && TemplateOf(g) is not { LoadedByGame: true };
+        var placed = new SortedSet<string>(StringComparer.Ordinal);
+        foreach (var (key, seen) in rec.Placed)
+            if (Guid.TryParse(key, out var g) && Gone(g)) placed.Add(Label(seen.Mod, seen.Name));
+        var items = new SortedSet<string>(StringComparer.Ordinal);
+        foreach (var item in MissingContent.AtLastSave)
+        {
+            // a world last saved by a Kiln before 0.2.0-dev.33.23 has no templates in its record: the items that place them name them
+            if (rec.PlacedAt == 0 && PlacedEntity(item.Definition) is { } g && !rec.Placed.ContainsKey(g.ToString("D")) && Gone(g))
+                placed.Add(Label(item.Mod, item.Name));
+            if (item.Lost) items.Add(Label(item.Mod, item.Name));
+        }
+        if (placed.Count == 0 && items.Count == 0)
+        {
+            if (rec.PlacedAt != 0 || WorldData.Loaded == DataMatch.None) return;  // noted and all there, or never saved with Kiln
+            w.Unlisted = true;
+        }
+        StartCopy(w, placed, items);
+    }
+
+    private static string Label(string? mod, string name) => $"{mod ?? "?"}:{name}";
+
+    /// <summary>The template an item places (its equipment.placedEntity), from its recorded definition; null: none of its
+    /// own, or one it throws or shoots (those are gone before any save).</summary>
+    internal static Guid? PlacedEntity(string definition)
+    {
+        if (!definition.Contains("placedEntity", StringComparison.Ordinal)) return null;
+        try
+        {
+            if (JsonNode.Parse(definition) is not JsonObject o) return null;
+            if (o["fields"] is JsonObject fields && fields.Any(f => f.Key.StartsWith("equipment.placedEntityLocalSpawnVelocity", StringComparison.Ordinal)))
+                return null;
+            return (o["refs"] as JsonObject)?["equipment.placedEntity"] is JsonValue v && v.TryGetValue<string>(out var text) &&
+                   Guid.TryParse(text, out var g) && g != Guid.Empty ? g : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    private static string Names(IReadOnlyCollection<string> names, int most = 12) =>
+        string.Join(", ", names.Take(most)) + (names.Count > most ? $" and {names.Count - most} more" : "");
+
+    private static void StartCopy(LoadedWorld w, IReadOnlyCollection<string> placed, IReadOnlyCollection<string> items)
+    {
+        w.Missing = [.. placed, .. items.Where(i => !placed.Contains(i))];
+        var what = new List<string>(2);
+        if (placed.Count > 0) what.Add($"{placed.Count} kind(s) of placed things ({Names(placed)})");
+        if (items.Count > 0) what.Add($"{items.Count} item(s) that may lie in its chests ({Names(items)})");
+        if (w.Unlisted)
+            Log(LogLevel.Info, $"world {w.Id} was last saved by a Kiln before 0.2.0-dev.33.23, which did not note what mods placed in it: whether " +
+                               "all of it is still there is not known, so the world is copied once, before its first save");
+        else
+            Log(LogLevel.Warn, $"world {w.Id} was last saved with {string.Join(" and ", what)} that this start does not have. The game left them out " +
+                               "when it loaded the world, with what was in them, and its next save makes that final. The world as it was loaded is copied first");
+        if (w.File is not { } file)
+        {
+            w.Copy = Task.FromResult(new CopyAnswer("failed", null, "Kiln does not know which file the world was loaded from", 0));
+            return;
+        }
+        w.Copy = StartCopy(new JsonObject
+        {
+            ["world"] = w.Id ?? "",
+            ["revision"] = w.Revision,
+            ["file"] = file,
+            ["note"] = w.Unlisted ? "Made once, before the first save by a Kiln that notes what mods placed in a world"
+                                  : $"Made before this world was saved without: {Names(w.Missing)}",
+            ["missing"] = new JsonArray([.. w.Missing.Select(m => (JsonNode)m)]),
+        });
+    }
+
+    private static Task<CopyAnswer> StartCopy(JsonObject request)
+    {
+        var table = Backend.Current.Service(CopyTable.Service, CopyTable.Version);
+        var text = request.ToJsonString();
+        var before = _lastCopy;
+        return _lastCopy = Task.Run(() =>
+        {
+            before?.Wait();  // never faults (Copy catches)
+            return Copy(table, text);
+        });
+    }
+
+    // At most SaveWaitLimit, and only in the first save after a load that missed something. Past it the save goes on, and the
+    // game writes over the file in place while the copy may still read it: the copy reads the file a second time at its end
+    // (save_backup.cpp run_world), so one that was overtaken is thrown away and said to have failed.
+    private static void WaitForCopy()
+    {
+        if (_loadedWorld is not { Told: false, Copy: { } copy } w) return;
+        var began = System.Diagnostics.Stopwatch.GetTimestamp();
+        if (!copy.IsCompleted && !copy.Wait(SaveWaitLimit))
+        {
+            Log(LogLevel.Error, $"the copy of world {w.Id} is not finished after {SaveWaitLimit.TotalSeconds:F0} s; the game saves now");
+            return;
+        }
+        var ms = System.Diagnostics.Stopwatch.GetElapsedTime(began).TotalMilliseconds;
+        if (ms > 5) Log(LogLevel.Info, $"the first save waited {ms:F0} ms for the copy of the world");
+        Tell(w);
+    }
+
+    private static void Tell(LoadedWorld w)
+    {
+        w.Told = true;
+        var a = w.Copy!.Result;
+        if (w.Unlisted)
+            Log(a.Kept ? LogLevel.Info : LogLevel.Warn, a.Kept
+                ? $"world {w.Id} as it was loaded (revision {w.Revision}) is copied in {a.Folder} ({a.Ms:F0} ms)"
+                : $"world {w.Id} is NOT copied ({WhyNot(a)})");
+        else if (a.Kept)
+            Log(LogLevel.Warn, $"world {w.Id} as it was loaded (revision {w.Revision}) is copied in {a.Folder} ({a.Ms:F0} ms): with the mods back, " +
+                               "restore that copy to have the things back");
+        else
+            Log(LogLevel.Error, $"world {w.Id} is NOT copied ({WhyNot(a)}): what is missing from it is lost with its next save, unless " +
+                                "you have a backup of your own");
+    }
+
+    /// <summary>kiln.internal.boot (native/core/src/boot_internal.h) up to copy_world.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct CopyTable
+    {
+        public const string Service = "kiln.internal.boot";
+        public const uint Version = 1;
+        public uint Size, V;
+        public nint BootId;
+        public delegate* unmanaged[Cdecl]<NativeStr, byte*, nuint, nuint*, int> CopyWorld;
+    }
+
+    // A pool thread: reads and writes files until the copy is complete.
+    private static CopyAnswer Copy(nint table, string request)
+    {
+        var t = (CopyTable*)table;
+        if (t == null || t->Size < (uint)sizeof(CopyTable) || t->CopyWorld == null)
+            return new CopyAnswer("failed", null, "this Kiln core cannot copy a world (kiln-core.dll is older than kiln/host)", 0);
+        const int cap = 1 << 16;
+        var buf = (byte*)NativeMemory.Alloc(cap);
+        try
+        {
+            using var q = new ContentNative.Utf8(request);
+            nuint len = 0;
+            var rc = t->CopyWorld(q.Str, buf, cap, &len);
+            if (rc != ContentNative.Ok) return new CopyAnswer("failed", null, $"the core refused the copy ({ContentNative.Message(rc)})", 0);
+            var o = JsonNode.Parse(System.Text.Encoding.UTF8.GetString(buf, (int)len)) as JsonObject;
+            return new CopyAnswer((string?)o?["outcome"] ?? "failed", (string?)o?["folder"], (string?)o?["reason"], (double?)o?["ms"] ?? 0);
+        }
+        catch (Exception e)
+        {
+            return new CopyAnswer("failed", null, e.Message, 0);
+        }
+        finally
+        {
+            NativeMemory.Free(buf);
+        }
+    }
+}

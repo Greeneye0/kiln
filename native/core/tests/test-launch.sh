@@ -9,7 +9,8 @@
 #                           the build decision precedes the proxy chain and the freeze follows compat rules. Native mods and early plugins
 #                           see kiln.launch frozen, with boot's own build_verified answer (0 for backend none). With
 #                           boot.cpp's start_proxy_chain and kiln_boot_with_chain as they are: the chain is asked for
-#                           once per start, and a boot that throws before it still loads it after the error, never twice
+#                           once per start, and a boot that throws before it still loads it after the error, never twice.
+#                           With boot.cpp's unwatched as it is: which starts get the copy of the modded worlds first
 #   load_one                api.cpp's plugin loader (Windows code): the designation is asked for plugins only, for
 #                           kiln/plugins/kiln-sfi.dll, with the build-stamp test, before the plugin's kiln_plugin_main
 #   launch_boot             launch_boot.cpp (Windows code): the sf18 veto is the release policy's alone
@@ -44,6 +45,14 @@ end = boot.index('    progress_state::step("signatures");', start)
 start = boot.index('std::string launcher_start_nonce() {')
 end = boot.index('bool ask_unverified_build(', start)
 (pathlib.Path(sys.argv[2]) / 'launch_boot_chain.inc').write_text(boot[start:end])
+# (0.2.0-dev.33.23) whether Kiln's managed side can watch over this start's worlds, and boot()'s use of the answer
+start = boot.index('std::string unwatched(const BootFacts& f, const char** without_mods) {')
+end = boot.index('\n}\n', start) + 3
+(pathlib.Path(sys.argv[2]) / 'launch_boot_unwatched.inc').write_text(boot[start:end])
+body = boot[boot.index('void boot() {'):boot.index('KilnStr KILN_CALL internal_boot_id()')]
+asked = body.index('if (const std::string why = unwatched(f, &without_mods); !why.empty()) without_mods_backup(side, without_mods, why, &f);')
+assert body.index('boot_svc::after_clr(') < asked < body.index('write_boot_json(f);', asked) < body.index('KLOG_I("boot complete; handing control to the game");'), \
+    'boot() must ask for the copy before a start without mods after .NET is up, before boot.json is written and the game runs'
 start = boot.index('extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_boot_with_chain(')
 end = boot.index('\n}\n', start) + 3
 (pathlib.Path(sys.argv[2]) / 'launch_boot_entry.inc').write_text(boot[start:end])

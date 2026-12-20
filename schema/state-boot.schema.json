@@ -406,6 +406,56 @@
         }
       }
     },
+    "withoutModsBackup": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "(0.2.0-dev.33.23) The copy before a start that runs without Kiln's mods, or on which Kiln cannot watch over the worlds it loads (native/core/src/save_backup.h run_idle): the worlds whose last save Kiln made with mod content in it, in <game>/kiln/backups/new-build. Null on a start Kiln's mods run in; older cores do not write it.",
+      "required": [
+        "outcome",
+        "folder",
+        "files",
+        "bytes",
+        "reason"
+      ],
+      "properties": {
+        "outcome": {
+          "enum": [
+            "off",
+            "done",
+            "nothing",
+            "made",
+            "too-big",
+            "no-room",
+            "failed"
+          ],
+          "description": "made: copied this start; done: every such world is already in a backup of that folder as it is now (folder: the newest one); nothing: no world was last saved with mod content in it; too-big, no-room, failed: not copied (reason), tried again next start; off: kiln.json new_build_backup.enabled is false."
+        },
+        "folder": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The backup's folder (made, done), else null."
+        },
+        "files": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "bytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "reason": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Why it was not made (too-big, no-room, failed), in words; else null."
+        }
+      }
+    },
     "boot": {
       "type": "object",
       "description": "Mod.OnBoot's generation (kiln.boot, since 0.2.0-dev.28; docs/kiln/services/boot.md): whether this process took the deferred route, each boot mod's state and every issue.",
