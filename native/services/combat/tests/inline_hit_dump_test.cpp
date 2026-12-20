@@ -5,7 +5,7 @@
 // off on every build from 0.2.0-dev.32.23 to 33.19 because resolve() read the record's own fields only, and most of them
 // are its bases' (HitEvent, BaseHitEvent): this test fails on that code. Then one fact changes at a time, as a game update
 // could change it, and each change must refuse with its reason: an entity id that grows to 8 bytes, a base the reflection
-// no longer names, a record that grows, a capture that moves.
+// no longer names, a record that grows, a capture that moves, a shadowed field or an unsafe field range.
 //   inline-hit-dump-test <repo root> <dump.json>...
 #include "../inline_hit_layout.h"
 
@@ -79,7 +79,8 @@ bool load(const std::string &path, Json *out) {
     return !out->is_discarded();
 }
 int64_t constant(const Json &build, const char *name) {
-    const auto &c = build.value("constants", Json::object());
+    if (!build.contains("constants")) return -1;
+    const auto &c = build.at("constants");
     if (!c.contains(name) || !c.at(name).is_string()) return -1;
     return static_cast<int64_t>(std::stoll(c.at(name).get<std::string>(), nullptr, 0));
 }
@@ -108,8 +109,11 @@ int main(int argc, char **argv) {
     const KilnTypesApi api = recorded();
     for (int a = 2; a < argc; ++a) {
         Json dump, build;
-        check(load(argv[a], &dump), std::string("read ") + argv[a]);
-        if (dump.is_discarded() || dump.value("schema", 0) != 2) {
+        if (!load(argv[a], &dump) || !dump.is_object()) {
+            check(false, std::string("read ") + argv[a]);
+            continue;
+        }
+        if (dump.value("schema", 0) != 2) {
             std::printf("skip %s (not a typedump schema-2 dump)\n", argv[a]);
             continue;
         }
@@ -117,16 +121,21 @@ int main(int argc, char **argv) {
         for (const auto &row : dump.at("types")) types[row.at("qualifiedName").get<std::string>()] = KilnType{row};
         const std::string side = dump.at("side"), sha = dump.at("exe_sha256");
         const std::string tag = side + " " + sha.substr(0, 8);
+        check(std::string_view(argv[a]).ends_with("/" + side + "/" + sha + ".json"), tag + ": matching dump identity");
         if (!lookup("keen::ecs::HitCandidate")) {
             check(false, tag + ": no keen::ecs::HitCandidate in a full dump");
             continue;
         }
-        check(load(repo + "/sigdb/builds/" + side + "/" + sha + ".json", &build), tag + ": its sigdb build record");
+        if (!load(repo + "/sigdb/builds/" + side + "/" + sha + ".json", &build) || !build.is_object()) {
+            check(false, tag + ": missing or invalid sigdb build record");
+            continue;
+        }
+        check(build.value("sha256", "") == sha && build.value("side", "") == side, tag + ": matching build identity");
         const std::string label = tag + " (" + std::to_string(build.value("steam_build", 0)) + ")";
         ++builds;
         want.erase(sha);
-        const int64_t size = constant(build, "combat/hit.size");
-        Captures c;
+        kc::HitOffsets c;
+        c.size = constant(build, "combat/hit.size");
         c.root_source = constant(build, "combat/hit.root_source"), c.source = constant(build, "combat/hit.source");
         c.root_target = constant(build, "combat/hit.root_target"), c.target = constant(build, "combat/hit.target");
         c.health_change = constant(build, "combat/hit.health_change"), c.flags = constant(build, "combat/hit.flags");
@@ -138,9 +147,10 @@ int main(int argc, char **argv) {
         check(!kiln::game_enum::field(&api, "keen::ecs::HitCandidate", "rootSourceId", &own, &own_width),
               label + ": rootSourceId is not one of HitCandidate's own fields (it is BaseHitEvent's)");
 
-        auto l = resolve(&api, static_cast<uint32_t>(size));
-        check(size == 0x150 && l.ok, label + ": the reflected layout resolves (" + l.why + ")");
-        check(agrees(l, c) && l.ok, label + ": it agrees with the hook's captures (" + l.why + ")");
+        auto l = resolve(&api, static_cast<uint32_t>(c.size));
+        check(c.size == 0x150 && l.ok, label + ": the reflected layout resolves (" + l.why + ")");
+        const bool matched = agrees(l, c);
+        check(matched && l.ok, label + ": it agrees with the hook's captures (" + l.why + ")");
         // the reflected offsets of every field facts() reads and changed() writes, as EMF's layout has them
         const std::pair<Field, uint64_t> expect[] = {
             {Attacker, 0x90}, {Part, 0x94},    {Flags, 0x98},    {Target, 0xA0},     {Source, 0xA4},  {WeaponEntity, 0xAC},
@@ -155,14 +165,14 @@ int main(int argc, char **argv) {
         Json saved = types.at("keen::ecs::EntityId").row;
         types.at("keen::ecs::EntityId").row["size"] = 8;  // a game that widens its entity ids
         auto wide = resolve(&api, 0x150);
-        check(!wide.ok && wide.why == "keen::ecs::HitCandidate.rootSourceId is 8 bytes on this build; Kiln reads 4",
+        check(!wide.ok && wide.why == "keen::ecs::HitCandidate.rootSourceId is 8 bytes on this build, but Kiln reads 4",
               label + ": 8-byte entity ids refuse (" + wide.why + ")");
         types.at("keen::ecs::EntityId").row = saved;
 
         saved = types.at("keen::ecs::HitEvent").row;
         types.at("keen::ecs::HitEvent").row.erase("inner");  // the reflection no longer names BaseHitEvent as its base
         auto lost = resolve(&api, 0x150);
-        check(!lost.ok && lost.why.find("HitCandidate.rootSourceId is not in this build's reflection") != std::string::npos,
+        check(!lost.ok && lost.why == "keen::ecs::HitCandidate.rootSourceId is missing from the record and its base classes",
               label + ": a missing base refuses (" + lost.why + ")");
         types.at("keen::ecs::HitEvent").row = saved;
 
@@ -171,10 +181,47 @@ int main(int argc, char **argv) {
         check(!resolve(&api, 0x150).ok, label + ": a record of another size refuses");
         types.at("keen::ecs::HitCandidate").row = saved;
 
+        // None of these mutations changes any of the eight code captures. The first matching name is unsafe:
+        // changed() could write stamina into the derived record's padding or into a different live field.
+        auto &candidate = types.at("keen::ecs::HitCandidate").row;
+        auto &event = types.at("keen::ecs::HitEvent").row;
+        const Json shadow = {{"name", "staminaChange"}, {"offset", 0x104}, {"type", "keen::sint32"}};
+        candidate["fields"].push_back(shadow);
+        auto ambiguous = resolve(&api, 0x150);
+        check(!ambiguous.ok && ambiguous.why.find("staminaChange") != std::string::npos,
+              label + ": a derived field shadowing HitEvent.staminaChange refuses");
+        candidate = saved;
+
+        const Json event_saved = event;
+        event["fields"].push_back(shadow);
+        event["fields"].back()["offset"] = 0xf4;  // padding inside HitEvent
+        auto duplicate = resolve(&api, 0x150);
+        check(!duplicate.ok && duplicate.why.find("staminaChange") != std::string::npos,
+              label + ": two fields of one class with the same name refuse");
+        event = event_saved;
+        for (const int at : {0xf6, 0xc8, 0xbe}) {  // crosses HitEvent's end, aliases aggro, straddles healthChange
+            for (auto &f : event["fields"])
+                if (f.at("name") == "staminaChange") f["offset"] = at;
+            auto bad = resolve(&api, 0x150);
+            check(!bad.ok && bad.why.find("staminaChange") != std::string::npos,
+                  label + ": unsafe HitEvent.staminaChange at " + hex(at) + " refuses");
+            event = event_saved;
+        }
+        event["inner"] = "keen::ecs::HitCandidate";
+        check(!resolve(&api, 0x150).ok, label + ": a cycle refuses");
+        event = event_saved;
+        auto &base = types.at("keen::ecs::BaseHitEvent").row;
+        const auto base_parent = base.at("inner");
+        base["inner"] = "keen::ecs::HitEvent";  // all requested names were found before the cycle
+        check(!resolve(&api, 0x150).ok, label + ": a cycle after the last match refuses");
+        base["inner"] = base_parent;
+
         auto moved = resolve(&api, 0x150);
-        Captures shifted = c;
+        check(moved.ok, label + ": the original record was restored before checking the capture");
+        auto shifted = c;
         shifted.health_change += 4;  // the game's code reads the amount elsewhere than the reflection says
-        check(!agrees(moved, shifted) && !moved.ok &&
+        const bool accepted = agrees(moved, shifted);
+        check(!accepted && !moved.ok &&
                   moved.why == "reflected hit fields disagree with the qualified hook captures (HitCandidate.healthChange "
                                "+0xbc, captured +0xc0)",
               label + ": a capture that moved refuses (" + moved.why + ")");

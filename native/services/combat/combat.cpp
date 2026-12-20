@@ -3789,19 +3789,19 @@ void inline_caps() {
 
 void KILN_CALL on_ready(void*) {
     if (!gf::bound()) gf::bind_from(g_api);
-    g_inline_layout=kc::inlinehit::resolve(kiln::game_enum::types(g_api),static_cast<uint32_t>(H.size));
-    // The eight fields the qualified hooks read themselves (sigdb combat/hit.*, captured from the game's code) must be
-    // where the build's reflection puts them, base classes included (most of HitCandidate's fields are HitEvent's and
-    // BaseHitEvent's). inline_hit_layout.h agrees(); tests/inline_hit_dump_test.cpp runs resolve() and agrees() over
-    // every committed type dump (sigdb/types) with that build's captures (sigdb/builds), and refuses a changed width.
-    if(g_inline_layout.ok) {
-        kc::inlinehit::Captures c;
-        c.root_source=H.root_source,c.source=H.source,c.root_target=H.root_target,c.target=H.target;
-        c.health_change=H.health_change,c.flags=H.flags,c.impact=H.impact,c.kind=H.kind;kc::inlinehit::agrees(g_inline_layout,c);
+    // The hook captures and the reflected fields (including the fields declared on base classes) must agree
+    // before subscribers can change a hit. The dump test checks the same pair of calls on each recorded build.
+    g_inline_layout = kc::inlinehit::resolve(kiln::game_enum::types(g_api), static_cast<uint32_t>(H.size));
+    if (g_inline_layout.ok && g_hits_ok)
+        kc::inlinehit::agrees(g_inline_layout, H);
+    const bool has_component = gf::world::getComponent::is_resolved();
+    const bool has_template = gf::world::getTemplateComponent::is_resolved();
+    if (g_inline_layout.ok) {
+        if (!g_hits_ok) g_inline_layout.why = "qualified hit hooks are unavailable";
+        else if (!has_component) g_inline_layout.why = "GetComponent is unavailable";
+        else if (!has_template) g_inline_layout.why = "GetTemplateComponent is unavailable";
     }
-    const bool has_template=gf::world::getTemplateComponent::is_resolved();
-    if(!has_template && g_inline_layout.ok)g_inline_layout.why="GetTemplateComponent is unavailable";
-    g_inline_on=g_hits_ok && gf::world::getComponent::is_resolved() && has_template && g_inline_layout.ok;
+    g_inline_on = g_hits_ok && has_component && has_template && g_inline_layout.ok;
     inline_caps();
     const auto*env_types=kiln::game_enum::types(g_api);uint32_t fog_width=0;
     g_env_fog_size=kiln::game_enum::type_size(env_types,"keen::ecs::EnvironmentSensor");

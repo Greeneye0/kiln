@@ -83,8 +83,8 @@ void KILN_CALL throws(const KilnInlineHit *, KilnInlineHitChange *c, void *) {
 }
 void KILN_CALL plus_one(const KilnInlineHit *, KilnInlineHitChange *c, void *) { ++c->amount; }
 void KILN_CALL count_hit(const KilnInlineHit *, KilnInlineHitChange *, void *user) { ++*static_cast<int *>(user); }
-// The record as the game's reflection lists it on every build Kiln has a dump of: HitCandidate's own fields are two, the
-// rest are its bases' (HitEvent, then BaseHitEvent; sigdb/types). Offsets are the test's own (field i at i * 16 + shift).
+// Of the 18 fields used by the hook, HitCandidate declares two on every build with a full dump. The
+// rest belong to HitEvent and BaseHitEvent. The fixture uses synthetic offsets (i * 16 + shift).
 const char *owner_of(const std::string &name) {
     for (const char *n : {"rootSourceId", "targetId", "flags", "programId", "position"})
         if (name == n)
@@ -167,7 +167,7 @@ int main() {
             fill_catalog(catalog, 0, name, wide);
             const auto w = resolve(&types, 336);
             check(!w.ok && w.why == std::string("keen::ecs::HitCandidate.") + name + " is " + std::to_string(wide) +
-                                        " bytes on this build; Kiln reads " + std::to_string(width_of(name)),
+                                        " bytes on this build, but Kiln reads " + std::to_string(width_of(name)),
                   "a reflected field of another width refuses, naming it");
         }
         fill_catalog(catalog, 0, "weaponPideId", 0, 334);
@@ -177,12 +177,22 @@ int main() {
         fill_catalog(catalog);
         catalog.bases.erase("keen::ecs::HitEvent");
         check(!resolve(&types, 336).ok &&
-                  resolve(&types, 336).why == "keen::ecs::HitCandidate.rootSourceId is not in this build's reflection "
-                                              "(the struct's own fields or its bases')",
+                  resolve(&types, 336).why == "keen::ecs::HitCandidate.rootSourceId is missing from the record and its base classes",
               "a base the reflection does not name refuses");
         fill_catalog(catalog);
+        catalog.add_struct("keen::ecs::ItemState", 32, {});
+        catalog.add_struct("keen::ecs::Component", 12, {{"itemId", 8}}, {4});
+        catalog.derive("keen::ecs::ItemState", "keen::ecs::Component");
+        check(!resolve(&types, 336).ok, "only the hit record may use inherited fields");
+        catalog.bases.erase("keen::ecs::ItemState");
+        fill_catalog(catalog);
+        catalog.add_enum("keen::ecs::HitEventFlags", {{"WasBlocked", 1}, {"WasParried", 1}});
+        check(!resolve(&types, 336).ok, "two names for the same hit flag refuse");
+        catalog.add_enum("keen::ecs::HitEventFlags", {{"WasBlocked", 0}});
+        check(!resolve(&types, 336).ok, "a missing hit flag refuses");
+        fill_catalog(catalog);
         auto good = resolve(&types, 336);
-        Captures c;
+        HitOffsets c;
         c.root_source = good.at[Attacker], c.source = good.at[Source], c.root_target = good.at[Target];
         c.target = good.at[Part], c.health_change = good.at[Amount], c.flags = good.at[Flags], c.impact = good.at[Impact];
         c.kind = good.at[Kind];
