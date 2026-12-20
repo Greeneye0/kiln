@@ -40,6 +40,7 @@ import {
 } from "../../shell/mods";
 import { SideChips, SIDE_WORD } from "../../components/SideChips";
 import { notifyAdd } from "../../shell/notices";
+import { useListProfile } from "../../shell/CrucibleUpdate";
 import { availableUpdate, checkNow, noticeable, statusOf, UpdateBadge, UpdateSourceModal, useModUpdates } from "../../shell/modUpdates";
 import {
   effectiveRemoveRows, expandPairedRemovals, hasPairedRemoval, isUnusedVersionRemoval, leftBehindSettings,
@@ -439,6 +440,11 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
   // (a start's bar) gets it back; another profile loaded meanwhile (or one made again under the same id) has none ----
   const owner = ownerOf(pid, mods.profile);
   const { sel, note: selNote } = useOwnedSelection(game.id, owner);
+  // "Use <version>" in the dialog of an update from a Crucible pack (shell/CrucibleUpdate.tsx), in this list's profile
+  useListProfile(loaded ? `${game.id}\n${owner}` : null, (ref) => {
+    const r = rowsByKey.get(`${ref.kind}/${ref.id}`);
+    if (r) mods.setVersion(r, ref.version, ref.hash);
+  });
   const order = shown.map((r) => r.key);
   const orderKey = order.join("\n");
   const read = !mods.loading && visibleRows.length > 0; // not read yet (or between two reads): nothing is let go
@@ -782,7 +788,6 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
     return {
       updateStatus: statusOf(updates.data, comp.kind, comp.id),
       folders: offerOf(comp),
-      onUseUpdate: loaded ? (ref) => mods.setVersion(comp, ref.version, ref.hash) : undefined,
       // (kiln#317) a companion found in the game folder is read-only: no switch for it
       toggle: loaded && !comp.found ? { label: toggleLabel, onClick: () => mods.toggleCompanion(r, comp, toggleTarget) } : undefined,
       configs: withConfig.has(comp.id) ? { onClick: () => setConfigs(comp.id) } : undefined,
@@ -1085,10 +1090,8 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
                   {r.companionOptedOut ? t("companions.pairedBadgeOff") : t("companions.pairedBadge")}
                 </button>
               )}
-              {!newLook && r.lib && <UpdateBadge status={rowUpdate} installed={r.entry?.version}
-                onUse={loaded ? (ref) => mods.setVersion(r, ref.version, ref.hash) : undefined} />}
-              {comp && compUpdateNoticeable && <UpdateBadge status={compUpdate} installed={comp.entry?.version}
-                onUse={loaded ? (ref) => mods.setVersion(comp, ref.version, ref.hash) : undefined} />}
+              {!newLook && r.lib && <UpdateBadge status={rowUpdate} installed={r.entry?.version} canUse />}
+              {comp && compUpdateNoticeable && <UpdateBadge status={compUpdate} installed={comp.entry?.version} canUse />}
               {!newLook && r.found && <span className="k-mod-where">{t("mods.order.gameFolder")}</span>}
               {(r.duplicates || comp?.duplicates) && (
                 <button type="button" className="k-mod-companion-pill tone-warn" onClick={() => openDetails(r.key)}>
@@ -1150,8 +1153,7 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
             {detailMod ? (
               <span className="k-d6-upd-arrow" title={t("mods.list.updates")}><ArrowUp size={15} aria-hidden /></span>
             ) : (
-              <UpdateBadge status={rowUpdate} installed={r.entry?.version}
-                onUse={loaded ? (ref) => mods.setVersion(r, ref.version, ref.hash) : undefined} />
+              <UpdateBadge status={rowUpdate} installed={r.entry?.version} canUse />
             )}
           </span>
         )}
@@ -1390,7 +1392,6 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
               inspector={newLook ? {
                 settings: quickSettings(detailMod),
                 menu: () => menu(detailMod, true),
-                onUse: loaded ? (ref) => mods.setVersion(detailMod, ref.version, ref.hash) : undefined,
               } : undefined}
               companion={detailCompanion(detailMod)}
               folders={offerOf(detailMod)}

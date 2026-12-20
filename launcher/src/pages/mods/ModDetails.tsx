@@ -26,7 +26,6 @@ export interface ModDetailsActions {
 export interface ModDetailsCompanion {
   updateStatus?: ModUpdateStatus;
   folders?: FolderOffer;
-  onUseUpdate?: (ref: { version: string; hash: string }) => void;
   toggle?: { label: string; disabled?: boolean; onClick: () => void };
   configs?: { onClick: () => void };
   updates?: { onClick: () => void };
@@ -49,7 +48,6 @@ export interface ModDetailsProps {
   inspector?: {
     settings: { label: string; run: () => void } | null;
     menu: () => MenuItem[];
-    onUse?: (ref: api.LibraryRef) => void;
   };
   companion?: ModDetailsCompanion;
   /** Where the mod's folders are (pages/mods/openFolder.ts): Open folder, Open library copy, Open game folder. */
@@ -212,7 +210,7 @@ export function ModDetails({
               </span>
             )}
             {info.found && <Badge tone="idle">{t("mods.order.gameFolder")}</Badge>}
-            {(!newLook || !offered) && <UpdateBadge status={updateStatus} installed={row.entry?.version} />}
+            {(!newLook || !offered) && <UpdateBadge status={updateStatus} installed={row.entry?.version} canUse />}
           </div>
         </div>
       </div>
@@ -220,7 +218,7 @@ export function ModDetails({
       {newLook && offered && (
         <div className="k-d6-upd-strip">
           <span>{updateStatus.candidateVersion ? t("newLook.updateAvailable", { version: updateStatus.candidateVersion }) : t("mods.list.updates")}</span>
-          <UpdateBadge status={updateStatus} installed={row.entry?.version} onUse={inspector?.onUse} />
+          <UpdateBadge status={updateStatus} installed={row.entry?.version} canUse />
         </div>
       )}
 
@@ -327,7 +325,7 @@ export function ModDetails({
             )}
             <span className="k-mono k-mod-detail-ver" data-testid="mod-details-companion-id">{pairedInfo.id}</span>
             {pairedInfo.version && <span className="k-mono k-mod-detail-ver" data-testid="mod-details-companion-version">{pairedInfo.version}</span>}
-            <UpdateBadge status={companion?.updateStatus} installed={paired.entry?.version} onUse={companion?.onUseUpdate} />
+            <UpdateBadge status={companion?.updateStatus} installed={paired.entry?.version} canUse />
           </div>
           {pairedInfo.description && <p className="k-mod-detail-desc">{pairedInfo.description}</p>}
           {companion && (
