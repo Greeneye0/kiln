@@ -100,7 +100,10 @@ KilnSound g_music_slot = 0, g_vo_current = 0;
 uint64_t g_played = 0, g_failed = 0;
 int g_logged_plays = 0, g_logged_ends = 0, g_logged_fails = 0;
 bool g_world_ended = false;
-uint32_t g_voice_session = 0;
+// Keep the initial queue before the first manager. Once a client world
+// stops, no line may queue for a future manager until its STARTED.
+constexpr uint64_t kBeforeFirstWorld = uint64_t{1} << 32;
+std::atomic<uint64_t> g_voice_session{kBeforeFirstWorld};
 uint64_t g_last_cleanup = 0;
 
 // cached from the main thread
@@ -480,9 +483,8 @@ void KILN_CALL on_world(const KilnWorldEvent* ev, void*) {
     if (!ev || ev->kind != KILN_WORLD_CLIENT) return;
     std::lock_guard lk(g_mu);
     if (ev->event == KILN_WORLD_STARTED) {
-        const auto previous = g_voice_session;
-        g_voice_session = ev->session;
-        if (!previous || previous == ev->session) return;
+        const auto previous = g_voice_session.exchange(ev->session);
+        if (!previous || previous == kBeforeFirstWorld || previous == ev->session) return;
         // begin_world can observe a replacement without seeing the destroy.
     } else if (ev->event == KILN_WORLD_STOPPING) {
         g_voice_session = 0;
@@ -765,15 +767,18 @@ KilnResult KILN_CALL api_status(KilnAudioStatus* out) {
     return KILN_OK;
 }
 
-KilnSound add_entry(Entry&& e) {
+KilnSound add_entry(Entry&& e, uint64_t voice_session = 0) {
     std::lock_guard lk(g_mu);
+    // The any-thread table can be waiting for this lock across a stop
+    // or replacement. Never move a line (including its speaker) across it.
+    const bool voice = e.kind != KILN_AUDIO_KIND_SOUND;
+    if (voice && (!voice_session || voice_session != g_voice_session.load())) return 0;
     if (g_live >= kMaxLive) return 0;
     if (kiln::retire::gone(e.owner)) return 0;  // bugs-1206: checked under the lock owner_retiring's stop takes
     e.id = g_next++;
     if (g_next == 0) g_next = 1;
     e.queued_ms = now_ms();
     const KilnSound id = e.id;
-    const bool voice = e.kind != KILN_AUDIO_KIND_SOUND;
     g_entries[id] = std::move(e);
     ++g_live;
     if (voice) g_vo_queue.push_back(id);
@@ -899,6 +904,7 @@ uint32_t KILN_CALL api_stop_owner(KilnOwner owner, int64_t fade_ns) {
 }
 
 KilnSound KILN_CALL api_voiceover_play(KilnOwner owner, const uint8_t vo[16], KilnEntity speaker, const KilnVec3* pos) {
+    const auto session = g_voice_session.load();
     if (!H.voiceover || !vo || zero16(vo)) return 0;
     Entry e;
     e.owner = owner;
@@ -910,7 +916,7 @@ KilnSound KILN_CALL api_voiceover_play(KilnOwner owner, const uint8_t vo[16], Ki
         e.position = *pos;
         e.req_flags = KILN_AUDIO_AT;
     }
-    return add_entry(std::move(e));
+    return add_entry(std::move(e), session);
 }
 
 KilnResult KILN_CALL api_voiceover_stop(int64_t fade_ns) {
@@ -935,6 +941,7 @@ KilnResult KILN_CALL api_voiceover_stop(int64_t fade_ns) {
 }
 
 KilnSound KILN_CALL api_narrate(KilnOwner owner, const uint8_t vo[16], uint32_t name_loca, uint32_t desc_loca) {
+    const auto session = g_voice_session.load();
     if (!H.narration || !vo || zero16(vo)) return 0;
     Entry e;
     e.owner = owner;
@@ -943,7 +950,7 @@ KilnSound KILN_CALL api_narrate(KilnOwner owner, const uint8_t vo[16], uint32_t 
     e.scene = KILN_AUDIO_SCENE_LORE;
     e.name_loca = name_loca;
     e.desc_loca = desc_loca;
-    return add_entry(std::move(e));
+    return add_entry(std::move(e), session);
 }
 
 const char* state_text(uint32_t s) {
@@ -1092,6 +1099,7 @@ void gate_stop(void*, kiln::gate::actions::Call& c) {
 void refuse_line(kiln::gate::actions::Call& c, bool feature, const char* feature_name) {
     if (!feature) return c.refuse(std::string("gate:unavailable: ") + feature_name + " is off on this build (kiln/state caps)");
     if (kiln::retire::gone(c.w.owner)) return c.refuse("gate:revoked: the calling mod is unloading (kiln.audio takes no line from it)");
+    if (!g_voice_session.load()) return c.refuse("gate:no_world: the client world has stopped");
     c.refuse("gate:refused: kiln.audio took no line (4096 sounds and lines live)");
 }
 void gate_voiceover(void*, kiln::gate::actions::Call& c) {

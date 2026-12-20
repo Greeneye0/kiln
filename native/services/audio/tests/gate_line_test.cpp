@@ -299,6 +299,12 @@ int main() {
         // The manager can update before another UI drain. A fresh request
         // must survive the drain even when STOPPING and STARTED were adjacent.
         const auto fresh = act(kOther, gs::kLocalAudioActVoiceover, voice);
+        Entry racing;
+        racing.owner = kMod;
+        racing.kind = KILN_AUDIO_KIND_VOICEOVER;
+        check(!add_entry(std::move(racing), world.session - 1), "a writer resuming at insertion with the old session is refused");
+        on_vo_update_post(0x4000);
+        check(api_state(fresh.after.i) == KILN_SOUND_PENDING, "an old manager's late Post cannot complete a fresh queued line");
         t_vo_requests.clear();
         on_vo_update_pre(0x5000);
         on_ui_frame(0, nullptr);
@@ -308,6 +314,30 @@ int main() {
         check(t_vo_requests.size() == 1 && g_vo_current == fresh.after.i && g_recs.size() == 5,
               "only the fresh request reached the manager and no extra action was recorded");
     }
+
+    // The direct table is callable on any thread, including from a later
+    // stop subscriber. A frame drain does not start another client world.
+    world.event = KILN_WORLD_STOPPING;
+    on_world(&world, nullptr);
+    on_ui_frame(0, nullptr);
+    g_recs.clear();
+    const auto late = t_voiceover_play(kMod, line, 77, nullptr);
+    const auto late_lore = t_narrate(kOther, line, 0, 0);
+    check(!late && !late_lore && g_vo_queue.empty(), "a late call cannot queue for the next voice manager");
+    check(g_recs.size() == 2 && g_recs[0].outcome == KILN_GATE_REFUSED && g_recs[1].outcome == KILN_GATE_REFUSED,
+          "one refusal per late table call");
+    const auto stopped = act(kOther, gs::kLocalAudioActNarrate, voice);
+    check(stopped.outcome == KILN_GATE_REFUSED && has(stopped.reason, "gate:no_world") && g_recs.size() == 3,
+          "service reports a stopped client, not a capacity refusal");
+    world.event = KILN_WORLD_STARTED;
+    ++world.session;
+    on_world(&world, nullptr);
+    t_vo_requests.clear();
+    on_vo_update_pre(0x6000);
+    check(t_vo_requests.empty(), "no stale speaker reaches the new manager");
+    const auto fresh = t_voiceover_play(kMod, line, 78, nullptr);
+    on_vo_update_pre(0x6000);
+    check(fresh && g_vo_current == fresh && t_vo_requests.size() == 1, "a new direct line reaches the fresh manager once");
 
     std::printf("audio gate_line_test: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
