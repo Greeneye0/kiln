@@ -47,8 +47,11 @@ the commit. Tests: `python3 -I tools/release/test_roadmap.py`.
   Key order as in the file: `version`, `date` or `status`, `title`, `summary`, `patch`, `note`, `features`.
 - **A feature**: `title`, `text`, `area`, and only when not the default: `kind` (`"improved"` or `"fix"`; `"new"` is the
   default and left out), `"gamePending": true` (built and checked, not yet seen in a real game), `held` (`"all"`:
-  switched off until that game test, `"hosted"`: only on dedicated servers until then; needs `gamePending`),
-  `"groundwork": true` (ships, nothing promised with it yet).
+  switched off for now, `"hosted"`: only on dedicated servers for now), `"groundwork": true` (ships, nothing promised
+  with it yet). An upcoming feature that switches held features on lists them in `switchesOn`
+  (`[{"version": "0.2.0-dev.33", "title": "Riding framework"}, ...]`, each a released feature with `held`): `ship`
+  removes their `held` and drops `switchesOn` from the shipped feature, so the page stops calling them switched off
+  in the same commit that releases it.
 - **Areas**: `launcher` (installing, profiles, mod lists, updates, reports), `api` (the C# modding API and the SDK),
   `content` (items, data packs, world, creatures, quests, models, sound, UI), `servers` (dedicated servers, multiplayer,
   admin tools), `compat` (other loaders' mods with Kiln: EMF, ShroudForge, EML, ...), `tools` (the kiln command,
@@ -58,8 +61,7 @@ the commit. Tests: `python3 -I tools/release/test_roadmap.py`.
 - **milestones**: `title`, `after` (a version on the roadmap, or `null`), `text`, and optional `items`: what has to
   happen before the milestone, in the shape of `later` items (`title`, `text`, `area`, optional `note`: "Planned", "In
   progress", "Not decided yet", ...); leave `items` out when there are none. "Kiln 1.0" lists what must be done before
-  the C# API is frozen as 1.0.0: API that is switched off or still experimental, features waiting for their game test,
-  and product work planned for 1.0. Anything that only adds and can come after the freeze goes in `later`.
+  the C# API is frozen as 1.0.0: API that is switched off or still experimental, and product work planned for 1.0. Anything that only adds and can come after the freeze goes in `later`.
   Key order: `title`, `after`, `text`, `items`. `ship` never touches milestones.
 
 `roadmap.py check` validates all of it (what the site's `src/lib/kilnRoadmap.ts` rejects, plus one `next`, first, and
@@ -74,7 +76,7 @@ The page is for players and mod authors, so is every word here:
   or not at all."), not code names, branches, inbox numbers or internal plans. Credit outside contributors by name and
   pull request, as the release notes do.
 - Never claim in public text that something "doesn't work" or is broken. Say what it does now, what it waits for
-  ("not yet seen in a real game", `gamePending`), or that it is switched off until then (`held`).
+  ("not yet seen in a real game", `gamePending`), or that it is switched off for now (`held`).
 - Future items name no dates and nothing that is not public. An upcoming release with no date says so in its `note`.
 - One item per thing a player would notice. A release's items should cover the bullets of its release notes
   (`check` warns about bullets it can't find in the entry; housekeeping lines such as "The mod API is ..." or

@@ -69,7 +69,8 @@ KINDS = ("new", "improved", "fix")
 HELDS = ("all", "hosted")
 RELEASED_KEYS = ("version", "date", "title", "summary", "patch", "note", "features")
 UPCOMING_KEYS = ("version", "status", "title", "summary", "patch", "note", "features")
-FEATURE_KEYS = ("title", "text", "area", "kind", "gamePending", "held", "groundwork")
+FEATURE_KEYS = ("title", "text", "area", "kind", "gamePending", "held", "groundwork", "switchesOn")
+SWITCH_KEYS = ("version", "title")  # an item of an upcoming feature's "switchesOn": a released feature that is held
 PLANNED_KEYS = ("title", "text", "area", "note")  # a "later" item, and an item of a milestone
 MILESTONE_KEYS = ("title", "after", "text", "items")
 VERSION = re.compile(r"^(\d+)\.(\d+)\.(\d+)(?:-dev\.(\d+)(?:\.(\d+))?)?$")
@@ -151,11 +152,8 @@ def validate(data):
         for flag in ("gamePending", "groundwork"):
             if flag in f and not isinstance(f[flag], bool):
                 errors.append(f"{where}: {flag} is true or false")
-        if "held" in f:
-            if f["held"] not in HELDS:
-                errors.append(f'{where}: held "{f["held"]}" (all or hosted)')
-            if f.get("gamePending") is not True:
-                errors.append(f"{where}: held needs gamePending")
+        if "held" in f and f["held"] not in HELDS:
+            errors.append(f'{where}: held "{f["held"]}" (all or hosted)')
 
     def release(r, where, keys):
         if not isinstance(r, dict):
@@ -217,6 +215,30 @@ def validate(data):
         if v in seen:
             errors.append(f"{v} is listed twice")
         seen.add(v)
+    # "switchesOn": an upcoming feature that switches on released features which are held; ship drops their "held".
+    held = {(r.get("version"), f.get("title")) for r in released if isinstance(r, dict)
+            for f in (r.get("features") if isinstance(r.get("features"), list) else [])
+            if isinstance(f, dict) and "held" in f}
+    for where, entries in (("released", released), ("upcoming", upcoming)):
+        for r in entries:
+            if not isinstance(r, dict) or not isinstance(r.get("features"), list):
+                continue
+            for n, f in enumerate(r["features"]):
+                if not isinstance(f, dict) or "switchesOn" not in f:
+                    continue
+                at = f"{r.get('version')} feature {n + 1}"
+                items = f["switchesOn"]
+                if where == "released":
+                    errors.append(f'{at}: "switchesOn" is only on an upcoming feature (ship drops it)')
+                elif not isinstance(items, list) or not items:
+                    errors.append(f'{at}: "switchesOn" is a list of at least one {{"version", "title"}} of a held feature')
+                else:
+                    for item in items:
+                        if not isinstance(item, dict) or sorted(item) != sorted(SWITCH_KEYS):
+                            errors.append(f'{at}: a "switchesOn" item is {{"version", "title"}}, not {item!r}')
+                        elif (item["version"], item["title"]) not in held:
+                            errors.append(f'{at}: "switchesOn" names "{item["title"]}" of {item["version"]}, '
+                                          f"which is not a released feature with held")
     try:
         order = [parse_version(r["version"]) for r in upcoming]
         if order != sorted(order):
@@ -371,7 +393,14 @@ def ship(data, version, day):
     shipped = {"version": version, "date": day, "title": entry["title"], "summary": entry["summary"]}
     if entry.get("patch"):
         shipped["patch"] = True
-    shipped["features"] = entry["features"]  # an upcoming note is about its state, so it ends with the release
+    # The held features this release switches on stop being held; "switchesOn" itself ends with the release.
+    on = {(s["version"], s["title"]) for f in entry["features"] for s in f.get("switchesOn", [])}
+    for r in data["released"]:
+        for f in r["features"]:
+            if (r["version"], f["title"]) in on:
+                f.pop("held", None)
+    # an upcoming note is about its state, so it ends with the release
+    shipped["features"] = [{k: v for k, v in f.items() if k != "switchesOn"} for f in entry["features"]]
     data["released"].insert(0, shipped)
     if data["upcoming"]:
         data["upcoming"][0]["status"] = "next"
