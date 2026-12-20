@@ -10,25 +10,30 @@ the enabled implementation; no personal API key flow is supported. See [catalog.
 
 ## Build & features (since 0.2.0-dev.32.15)
 
-Play shows a compact **Build & features** panel when Kiln is installed. It says **Verified**, **Unverified**,
-**Verified with holds**, or **Build status unknown**. Expand the off-feature count to see readable feature names,
-their exact capability IDs, and Kiln's own reason for each. The list scrolls independently; it does not replace the
-mod list. Waiting-for-session capabilities have a separate count, not an off verdict.
+With Kiln installed, Classic shows the **Build & features** panel on Play. Hearth Dusk opens it from the status
+row when there is a warning, a pending feature, a feature missing from this version or a live boot awaiting a
+matching report. It says **Verified**, **Unverified**, **Verified with holds**, or **Build status unknown**.
+Expand the off-feature count to see readable feature names, exact capability IDs and Kiln's own reason for each.
+The list scrolls independently of the mod list. Capabilities waiting for a session have a separate count.
 
-The current executable's record check decides verification, never a previous boot after a game update. The runtime
-snapshot comes from `kiln/state/boot.json` and `capabilities.json`, through `launch_state`. It is used only for the
-current process and paired by PID, side, executable SHA, core version and run: since 0.2.0-dev.32.17 by the boot id
-both files carry (`bootId`), with an older Kiln by write time. A modern report with `bootStarted` but no valid id
-stays unknown; matching seconds alone cannot prove its run. Missing, unreadable, mismatched
-or future-format files show **Feature status is not available**, not zero off: during a current Kiln run it adds that
-Kiln has not reported this run's features; otherwise it says to start with Kiln. A stopped game keeps its current-build
-verification label but has no live feature count. The launcher only reads these files; it does not enable features,
-change build policy, or certify a build.
+The current executable's record check decides verification after a game update. For the same executable, a negative
+check or an explicitly unverified boot keeps **Unverified**. The runtime snapshot comes from `kiln/state/boot.json`
+and `capabilities.json` through `launch_state`. Both must give the same PID, side, executable SHA, boolean
+`exe.verified` and core version. Since 0.2.0-dev.32.17 they pair by boot id (`bootId`). Older reports pair by
+write time. A modern report with `bootStarted` but no valid id stays unknown even if the seconds match.
+For missing, unreadable, mismatched or future-format files, the panel shows **Feature status is not available**.
+During a current Kiln run it adds that Kiln has not reported this run's features. Otherwise it says to start with
+Kiln. A stopped game keeps its current-build verification label but has no live feature count. The launcher only
+reads these files and leaves feature settings and build policy unchanged.
 
 “Verified with holds” means a verified executable with unavailable runtime capabilities relevant to this side. This
 includes configuration and unavailable session requirements, not just patch compatibility. Since 0.2.0-dev.32.17,
 `wrong-side` rows appear in a collapsed **Server features (normal on a game client)** group and do not count as off;
 missing client UI services and actual symbol gaps on a client still do. Pending session rows remain a separate count.
+Since Kiln 1.0, **Not in this version** lists features this release lacks on this side. Only an `unavailable`
+row with reason `reserved` belongs there. It leaves the off count and verification label unchanged. In Hearth Dusk,
+open **Build & features** and expand the group even when the count reads **0 features off**. A live boot without
+a matching report shows **Not reported yet**. A row claiming `available` with any reason except `none` counts as off.
 Feature names are readable versions of the core's
 stable IDs (the file has no display-name field); IDs and runtime reason text are not translated. All launcher labels
 are translated into the launcher's eleven built-in languages. Dedicated servers use the same panel on their

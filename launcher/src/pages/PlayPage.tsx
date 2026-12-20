@@ -368,7 +368,7 @@ function PlayFor({ game, ctl, onAdded }: { game: GameInstall; ctl: PlayControl; 
       : loadProfile.isPending ? t("contextMenu.busy") : null;
     const buildView = rt?.installed ? partialMode(fresh ? boot : null, fresh ? state.data?.capabilities : null, s?.build) : null;
     const showBuildFeatures = !!buildView && (buildView.state !== "verified" || !!buildView.safeIdle ||
-      (buildView.off?.length ?? 0) > 0 || buildView.pending > 0 || buildView.notInVersion.length > 0);
+      (buildView.off === null ? buildView.live : buildView.off.length > 0) || buildView.pending > 0 || buildView.notInVersion.length > 0);
 
     return (
       <>

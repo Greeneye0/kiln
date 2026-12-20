@@ -63,7 +63,7 @@ function BuildFeaturesRow({ view, label }: { view: PartialMode; label: string })
   const btn = useRef<HTMLButtonElement>(null);
   const popId = useId();
   const count = view.off?.length ?? null;
-  const tone = view.safeIdle ? "err" : view.state === "verified" && !count ? "ok" : "warn";
+  const tone = view.safeIdle ? "err" : view.state === "verified" && count === 0 ? "ok" : "warn";
   const value = count ? t("buildFeatures.off", { count })
     : view.off === null ? t("buildFeatures.notReported")
     : view.side !== "server" && view.pending > 0 ? t("buildFeatures.pending", { count: view.pending })

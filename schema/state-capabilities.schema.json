@@ -31,8 +31,17 @@
       "items": {
         "type": "object",
         "required": ["name", "state", "reason", "reasonText", "source"],
-        "if": { "properties": { "reason": { "const": "reserved" } } },
-        "then": { "properties": { "state": { "const": "unavailable" } } },
+        "allOf": [
+          {
+            "if": { "properties": { "reason": { "const": "reserved" } } },
+            "then": { "properties": { "state": { "const": "unavailable" } } }
+          },
+          {
+            "if": { "properties": { "state": { "const": "available" } } },
+            "then": { "properties": { "reason": { "const": "none" } } },
+            "else": { "properties": { "reason": { "not": { "const": "none" } } } }
+          }
+        ],
         "properties": {
           "name": {
             "type": "string",

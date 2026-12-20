@@ -283,6 +283,20 @@ test("Hearth Dusk keeps the version group reachable with no holds or pending fea
   await expect(button).toHaveAttribute("aria-expanded", "false");
 });
 
+test("Hearth Dusk reports an unknown count when the live boot has no matching report", async ({ page }) => {
+  const panel = await open(page, "client", { ...reserved, capabilities: { ...reserved.capabilities,
+    exe: { ...reserved.capabilities.exe, verified: false } } }, "new");
+  const button = panel.getByRole("button");
+  await expect(button).toContainText("Not reported yet");
+  await button.focus();
+  await page.keyboard.press("Enter");
+  await expect(panel).toContainText("Kiln has not reported this run’s features.");
+  await expect(panel).not.toContainText("0 features off");
+  await expect(panel.locator("summary")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(button).toBeFocused();
+});
+
 test.describe("Windows panel goldens (new baselines only)", () => {
   test.skip(process.platform !== "win32", "captured by the Windows runner");
   test("server grouped, collapsed and expanded", async ({ page }) => {

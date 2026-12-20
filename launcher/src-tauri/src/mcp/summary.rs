@@ -17,7 +17,7 @@ pub enum Rows {
     /// None: the counts only (the default).
     None,
     All,
-    /// Every row not available (pending, missing, failed, other side, an unknown state).
+    /// Every row except available with reason none, including reserved and contradictory rows.
     NotOk,
     Missing,
     Failed,
@@ -88,7 +88,7 @@ enum Class {
 fn class(row: &Value) -> Class {
     let reason = row["reason"].as_str().unwrap_or("");
     match row["state"].as_str().unwrap_or("") {
-        "available" if reason != "reserved" => Class::Ok,
+        "available" if reason == "none" => Class::Ok,
         "pending" => Class::Pending,
         "unavailable" if reason == "faulted" => Class::Failed,
         "unavailable" if reason == "wrong-side" => Class::OtherSide,
@@ -265,6 +265,27 @@ mod tests {
             "build": {"sha256": "a".repeat(64), "short": "aaaaaaaaaaaa", "known": true, "from": "game", "policy": "verified"},
             "endpoint": null,
         })
+    }
+
+    #[test]
+    fn contradictory_success_stays_in_not_ok_and_out_of_the_task_success_count() {
+        let mut st = status();
+        st["capabilities"]["capabilities"] = json!([
+            {"name":"a", "state":"available", "reason":"none"},
+            {"name":"b", "state":"available", "reason":"policy"},
+            {"name":"c", "state":"available", "reason":"faulted"},
+            {"name":"d", "state":"available", "reason":"service-missing"},
+            {"name":"e", "state":"available", "reason":"other-14"},
+            {"name":"f", "state":"unavailable", "reason":"reserved"}
+        ]);
+        let task = server(&st, None);
+        let report = with_capabilities(st, Rows::NotOk);
+        let counts = &report["capabilities"]["counts"];
+        assert_eq!(*counts, task["capabilities"]["counts"]);
+        assert_eq!(counts["ok"], 1);
+        assert_eq!(counts["other"], 4);
+        assert_eq!(counts["notInVersion"], 1);
+        assert_eq!(report["capabilities"]["rows"].as_array().unwrap().len(), 5);
     }
 
     #[test]

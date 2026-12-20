@@ -169,7 +169,7 @@ test("format-1 service-missing dependency text uses the exact ServiceCaps gramma
 
 test("pending and available rows never enter the other-side bucket", () => {
   const rows = ["available", "pending"].map((state) => ({ name: `test.${state}`, state, reason: "wrong-side", reasonText: "", source: "host" }));
-  expect(serverView(rows)).toMatchObject({ state: "verified", off: [], pending: 1, otherSide: [] });
+  expect(serverView(rows)).toMatchObject({ state: "holds", off: [rows[0]], pending: 1, otherSide: [] });
 });
 
 test("server run selection rejects cached boots during a restart, including a reused Wine PID", () => {
@@ -391,7 +391,7 @@ test("stale, cross-run, other-build and bad reports list nothing as not in this 
     .toMatchObject({ state: "verified", off: null, notInVersion: [] });
 });
 
-test("format 1 allows future reasons, and reserved requires unavailable", () => {
+test("format 1 requires none exactly for success and allows reserved only with unavailable", () => {
   const ajv = new Ajv2020({ strict: false });
   addFormats(ajv);
   ajv.addSchema(common);
@@ -402,6 +402,26 @@ test("format 1 allows future reasons, and reserved requires unavailable", () => 
     expect(validate({ ...reservedCaps, capabilities: [{ ...row, state }] })).toBe(false);
   for (const reason of ["other-13", "other-14", "future"])
     expect(validate({ ...reservedCaps, capabilities: [{ ...row, reason }] })).toBe(true);
+  for (const reason of ["faulted", "policy", "service-missing", "other-14"])
+    expect(validate({ ...reservedCaps, capabilities: [{ ...row, state: "available", reason }] })).toBe(false);
+  for (const state of ["pending", "unavailable"])
+    expect(validate({ ...reservedCaps, capabilities: [{ ...row, state, reason: "none" }] })).toBe(false);
+});
+
+test("claims of availability with a failure or unknown reason stay visible alongside reserved rows", () => {
+  const bad = ["policy", "faulted", "service-missing", "service-older", "conflict", "symbol-missing", "other-14", ""]
+    .map((reason, i) => ({ name: `test.bad${i}`, state: "available", reason, reasonText: "check this row", source: "core" }));
+  const v = partialMode(reservedBoot, { ...reservedCaps, capabilities: [...reservedCaps.capabilities, ...bad] });
+  expect(v).toMatchObject({ state: "holds", off: bad, pending: 1, otherSide: [] });
+  expect(v.notInVersion).toHaveLength(2);
+});
+
+test("a blank capability message cannot hide the boot's safe idle reason", () => {
+  const boot = { ...reservedBoot, hooks: false, safeIdle: "No verified definitions" };
+  for (const safeIdle of ["", "  ", null]) {
+    const v = partialMode(boot, { ...reservedCaps, hooks: false, safeIdle });
+    expect(renderToStaticMarkup(<BuildFeatures view={v} />)).toContain("Hooks are off: No verified definitions");
+  }
 });
 
 test("only an exact unavailable + reserved row is set apart; future reasons and unknown values stay off", () => {

@@ -14,15 +14,16 @@ run's report, and an expanded list scrolls with the page, so the numbers and the
 0.2.0-dev.32.15 and 32.16, a server with the web panel mod (Kilnwarden) gained another copy of the panel each time the overview
 updated, each older copy frozen at its old counts: the panel and **Open web panel** had the same React key. Since
 0.2.0-dev.32.17 the panel has no key and the page shows one. Real gaps come first, then the separate waiting-for-session
-count. Wrong-side rows and known missing client-only services sit under a collapsed **Client features (normal on a
-dedicated server)** group. They do not count as off or turn **Verified** into **Verified with holds**. Missing server
-services, unknown reasons and real symbol gaps still count as off, even when their names start with `ui.`. This is
-read-only information, not a switch or permission to run an unverified build.
+count. Since Kiln 1.0 a collapsed **Not in this version** group follows for `unavailable` rows with reason
+`reserved`. They stay out of the off count. **Client features (normal on a dedicated server)** groups wrong-side
+rows and, in legacy reports, known missing client-only services. Both groups leave **Verified** unchanged.
+Missing server services, unknown reasons and real symbol gaps still count as off, even when their names start
+with `ui.`. On a verified build these gaps give **Verified with holds**. The panel leaves build policy unchanged.
 
 For local servers, `server_status.build` checks the executable now against the installed build records, even when
 stopped. `server_status.capabilities` reads `kiln/state/capabilities.json` only when `boot.json` belongs to the running
-server and the two reports agree on process, executable, side, core version and run (since 0.2.0-dev.32.17 the boot id
-both files carry; with an older Kiln, the write time). A missing file or a stale
+server and both reports give the same process, executable, side, core version and boolean `exe.verified`.
+The run must match by boot id since 0.2.0-dev.32.17 or by write time with older Kiln. A missing file or a stale
 report means an unknown count, never zero off. After an update an old boot cannot certify the new executable. A local
 start/restart also discards the cached previous run: until a new boot and its paired snapshot arrive, the panel says
 Kiln has not reported this run's features. Windows checks the server PID; Linux does not compare a Linux PID with a

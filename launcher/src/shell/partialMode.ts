@@ -94,13 +94,13 @@ export function partialMode(boot: BootJson | null | undefined, caps: Capabilitie
   const otherSide = caps.capabilities.filter((r) => expectedOnOtherSide(r, caps));
   const notInVersion = caps.capabilities.filter(notInThisVersion);
   const off = caps.capabilities.filter((r) => {
-    // A contradictory available + reserved row cannot certify success.
-    if (r.state === "available") return r.reason === "reserved";
+    // kiln.caps has always required NONE for success. Keep contradictory reasons visible.
+    if (r.state === "available") return r.reason !== "none";
     return r.state !== "pending" && !expectedOnOtherSide(r, caps) && !notInThisVersion(r);
   });
   return { state: state === "verified" && off.length ? "holds" : state,
     off, otherSide, notInVersion, side: caps.side, pending: caps.capabilities.filter((r) => r.state === "pending").length,
-    safeIdle: caps.safeIdle ?? boot.safeIdle ?? null, live: true };
+    safeIdle: caps.safeIdle?.trim() ? caps.safeIdle : boot.safeIdle ?? null, live: true };
 }
 
 /** One selection for both starting and steady Overview. The backend rejects stale disk files using the
