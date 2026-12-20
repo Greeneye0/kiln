@@ -207,6 +207,9 @@ internal static class CarriedCodec
     // iteratively and cannot descend more levels than the already bounded input has bytes.
     private static bool OtherSchema(ReadOnlySpan<byte> bytes)
     {
+        // Some file writers prepend a UTF-8 BOM. Recognize their version for preservation
+        // only. The normal decoder still requires a snapshot without a preamble.
+        if (bytes.StartsWith(Encoding.UTF8.Preamble)) bytes = bytes[Encoding.UTF8.Preamble.Length..];
         var reader = new Utf8JsonReader(bytes, new JsonReaderOptions { MaxDepth = bytes.Length });
         try
         {

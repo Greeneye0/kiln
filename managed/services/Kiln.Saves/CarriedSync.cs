@@ -173,7 +173,7 @@ internal static class CarriedSync
         public readonly bool Local = p.Local;
         public readonly Guid Token = Guid.NewGuid();
         public readonly int Epoch = SavesRuntime.Store.Session;
-        public readonly ulong Stamp = VisitStamp(p.Entity, p.Key);
+        public readonly ulong Stamp = VisitStamp(p.Entity, p.Key), PlayerSequence = Players.LastSequence;
         public readonly ulong Started = step;
         public ICarriedLink? Link = p.Link;
         public bool Connected => Local || Link is { Ready: true, Speaks: true };
@@ -233,6 +233,7 @@ internal static class CarriedSync
                     .Register<CarriedUpdate>(MsgUpdate, static (m, w) => m.Encode(w), static (ref NetReader r) => CarriedUpdate.Decode(ref r), OnUpdate, NetDirection.ToClient)
                     .Register<CarriedAck>(MsgAck, static (m, w) => m.Encode(w), static (ref NetReader r) => CarriedAck.Decode(ref r), OnAck, NetDirection.ToServer);
             ServiceTick.Add("carried items", Tick);
+            Events.On<PlayerLeftEvent>(OnPlayerLeft, EventPriority.Monitor);
         }
         catch (Exception e) when (e is InvalidOperationException or ArgumentException or NotSupportedException)
         {
@@ -312,6 +313,8 @@ internal static class CarriedSync
                 Close(v);
                 Visits.Remove(p.Entity.Value);
             }
+            // CharacterSync's last scan can still list a player whose departure we already saw.
+            else if (Leaving.Any(l => l.Entity == p.Entity && l.Key == p.Key) && VisitStamp(p.Entity, p.Key) == 0) continue;
             Leaving.RemoveAll(l => l.Key == p.Key || l.Entity == p.Entity);
             Begin(Visits[p.Entity.Value] = new Visit(p, _steps));
         }
@@ -709,6 +712,18 @@ internal static class CarriedSync
 
     }
 
+    // The leave save can run before the next presence scan. The live PlayerRef has already lost
+    // its stamp, but kiln.players sends the last in-game snapshot with the departure.
+    private static void OnPlayerLeft(PlayerLeftEvent e)
+    {
+        var p = e.Player;
+        if (!p.InGame || VisitOf(p.Entity) is not { Decided: true } v || v.Epoch != SavesRuntime.Store.Session ||
+            e.Sequence <= v.PlayerSequence || PlayerIdentity.StampOf(p) != v.Stamp ||
+            (p.AccountId != 0 && p.AccountId != v.Key.Account)) return;
+        Visits.Remove(v.Entity.Value);
+        Close(v);
+    }
+
     /// <summary>The character left: a decided visit stays for its leave save (staged, and sent when it takes updates).</summary>
     private static void Close(Visit v)
     {
@@ -725,12 +740,30 @@ internal static class CarriedSync
         Leaving.Add(v);
     }
 
+    // A character may already have returned between scans, even after a confirmed departure.
+    // At hosted shutdown the original player can still be listed while the last save drains.
+    private static bool CanFinishSave(Visit v)
+    {
+        if (!v.Closed) return Current(v);
+        if (v.Epoch != SavesRuntime.Store.Session || SavesRuntime.Store.Instances.World is not { } world) return false;
+        try
+        {
+            foreach (var (entity, key, stamp) in world.PlayersInGame())
+            {
+                if (entity != v.Entity && key != v.Key) continue;
+                if (entity != v.Entity || key != v.Key || stamp != v.Stamp) return false;
+            }
+            return true;
+        }
+        catch (KilnUnavailableException) { return false; }
+    }
+
     /// <summary>A snapshot of <paramref name="character"/> is on disk with its world file (CarriedStore.Published): it goes
     /// only to the visit that made it, including its leave save.</summary>
     private static void Published(CharacterKey character, Guid visit, CarriedSnapshot snapshot)
     {
         foreach (var v in Visits.Values.Concat(Leaving))
-            if (v.Token == visit && v.Key == character && v.Decided && v.Participates && (v.Closed || Current(v))) Deliver(v, snapshot);
+            if (v.Token == visit && v.Key == character && v.Decided && v.Participates && CanFinishSave(v)) Deliver(v, snapshot);
     }
 
     private static void Deliver(Visit v, CarriedSnapshot snapshot)
@@ -786,7 +819,7 @@ internal static class CarriedSync
     private static void Retry(Visit v)
     {
         if (v.Sending is not { } s || v.AckedId == s.Id || v.Local) return;
-        if (_steps < v.NextTry) return;
+        if (_steps < v.NextTry || (v.Closed && !CanFinishSave(v))) return;
         if (v.Tries >= MaxTries)
         {
             if (v.Tries == MaxTries)
@@ -905,7 +938,7 @@ internal static class CarriedSync
         foreach (var v in Visits.Values.Concat(Leaving))
             if (v.Key == character && v.Decided && v.Epoch == SavesRuntime.Store.Session &&
                 SavesRuntime.Store.Carried.HasRoomForCharacter(character, v.MaxCharacters) &&
-                (v.Closed || Current(v)) && (map is null || (map.Player == v.Entity.Value && map.JoinId == v.Join?.JoinId)))
+                CanFinishSave(v) && (map is null || (map.Player == v.Entity.Value && map.JoinId == v.Join?.JoinId)))
                 return v;
         return null;
     }

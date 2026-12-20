@@ -19,9 +19,11 @@ internal sealed partial class InstanceStore
         var live = _live.GetValueOrDefault(entity) ?? _pending.LastOrDefault(p => p.Item.Ref.Entity.Id.Value == entity)?.Item;
         if (live is null) return list;
         var item = map.Pairs.First(p => p.Entity == entity).Item;
+        // StageSnapshot refreshes only items with persistent slots. A Session slot can outlive
+        // the last carried value on this item, including when that removal needs to travel.
         if (live.Ref.Item.Value != item || live.Fields.Item.Value != item || !live.Ref.Entity.HasSerial ||
             live.Holder.Character != visit.Key || live.Place.Holder != visit.Entity || live.Holder.Visit != visit.Stamp ||
-            live.Place.FlatSlot >= PlayerStorageStore.BandBase || (!live.Fresh && !visit.Closed))
+            live.Place.FlatSlot >= PlayerStorageStore.BandBase || (!live.Fresh && !visit.Closed && live.Values.HasPersistent))
             throw new InvalidDataException($"item {entity} no longer matches this character's captured inventory");
         foreach (var (mod, keys) in live.Values.ByMod)
             foreach (var (key, slot) in keys)

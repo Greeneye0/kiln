@@ -3015,4 +3015,145 @@ public sealed class CarriedDeliveryTests : IDisposable
         Enter(_h.Root, "world-a", 2);
         Assert.Equal(future, Assert.Single(RecordHere().Parked).Opaque);
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CarriedRoundSixSessionOnlyItemsAllowUpdatesAndExplicitRemovals(bool remove)
+    {
+        var (a, first) = FirstVisit();
+        var sword = _h.World.At(a, 3);
+        var temporary = _h.Declare<Kills>("temporary", new InstanceKeyOptions { Persist = Persist.Session });
+        var sessionItem = remove ? sword : _h.World.At(a, 5);
+        _h.Get(sessionItem, temporary).Count = 123;
+        if (remove) Assert.True(TestMods.As(_h.Mod, () => sword.Remove(_travels)));
+        else SetTravels(sword, 42);
+
+        Save(a, 2);
+        Assert.Null(RecordHere().Degraded);
+        var next = Copy()!;
+        Assert.Equal(first.Revision + 1, next.Revision);
+        Assert.Equal(first.Id, next.Ancestry[0]);
+        Assert.Equal(123, _h.Get(sessionItem, temporary).Count);
+        if (remove) Assert.Empty(next.Entries);
+        else Assert.Equal("travels", Assert.Single(next.Entries).Key);
+
+        var b = Join(Enter(_rootB, "world-b", null));
+        Step((b, new TestLink(b)));
+        Assert.Equal(CarriedVerdict.Accept, CarriedSync.VisitOf(b)!.Verdict);
+        Assert.Equal(remove ? -1 : 42, Travels(_h.World.At(b, 3)));
+        Assert.Equal(-1, Travels(_h.World.At(b, 5)));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CarriedRoundSixFutureFileWithUtf8PreambleIsPreserved(bool backup)
+    {
+        var (player, first) = FirstVisit();
+        var path = CarriedCompanion.PathOf(Hero.Id);
+        var future = backup ? path + ".prev" : path;
+        File.WriteAllText(future, """{"schema":2,"next":true}""", Encoding.UTF8);
+        var original = File.ReadAllBytes(future);
+        Assert.True(original.AsSpan().StartsWith(Encoding.UTF8.Preamble));
+        var next = new CarriedSnapshot(Hero.Id, "world-a", 2, 2, [first.Id], first.Witness, []);
+        var visit = CarriedSync.VisitOf(player)!.Token;
+        Assert.True(CarriedSync.ClientUpdate(new(Hero.Id, visit, next.Id, next.Wire, false)));
+        Written();
+        Assert.Equal(original, File.ReadAllBytes(future));
+        Assert.Empty(CarriedSync.ClientAcks());
+        if (backup) Assert.Equal(first.Wire, File.ReadAllBytes(path));
+        else Assert.Equal(CarriedCompanion.State.Unknown, CarriedCompanion.Load(Hero.Id).State);
+    }
+
+    [Theory]
+    [InlineData("before capture")]
+    [InlineData("before publication")]
+    [InlineData("old presence")]
+    [InlineData("wrong stamp")]
+    [InlineData("wrong account")]
+    [InlineData("old sequence")]
+    [InlineData("slot reused")]
+    [InlineData("rejoined before commit")]
+    public void CarriedRoundSixLeaveBetweenScans(string when)
+    {
+        var w = _h.World;
+        w.CharacterFiles[Hero] = [(3, Rec.Of(Rec.Sword))];
+        var last = new Player { State = PlayerState.InGame, AccountId = Hero.Account, Handle = 64, JoinedStep = 31 };
+        var a = Join(w, entity =>
+        {
+            last = last with { Entity = entity };
+            var holder = w.Holders[entity.Value];
+            holder.Identity = holder.Identity with { Visit = ((PlayerRef)last).Entity.Serial };
+            return PairsOf(w, entity);
+        });
+        var link = new TestLink(a);
+        Step((a, link));
+        SetTravels(w.At(a, 3), 7);
+        Save(a, 1);
+        var first = Copy()!;
+        SetTravels(w.At(a, 3), 42);
+
+        void Leave()
+        {
+            // PlayerLeft carries the last in-game snapshot. A holder read now gives an offline PlayerRef.
+            w.BeginLeave(a);
+            var holder = w.Holders[a.Value];
+            holder.Identity = holder.Identity with { Visit = 0 };
+            if (when == "wrong stamp") last = last with { JoinedStep = 30 };
+            if (when == "wrong account") last = last with { AccountId = Hero.Account + 1 };
+            if (when == "slot reused")
+            {
+                w.Crash(a);
+                w.Join(Hero, "Hero", reuseId: a);
+            }
+            var left = new PlayerEvent(when == "old sequence" ? 0ul : 2ul, false, 56, last);
+            Events.Post((PlayerLeftEvent)Activator.CreateInstance(typeof(PlayerLeftEvent), Hidden, null, [left], null)!);
+            if (when == "old presence") Step((a, link)); // CharacterSync has not polled the roster again yet
+            if (when == "rejoined before commit")
+            {
+                Step();
+                w.Crash(a);
+                w.Join(Hero, "Hero", reuseId: a);
+            }
+        }
+
+        var staged = when is "before publication" or "slot reused" or "rejoined before commit";
+        if (!staged) Leave();
+        Save(a, 2, beforeCommit: staged ? Leave : null);
+        if (when is "wrong stamp" or "wrong account" or "old sequence" or "slot reused" or "rejoined before commit")
+        {
+            Assert.Single(link.Of<CarriedUpdate>());
+            Assert.Equal(first.Id, Copy()!.Id);
+            return;
+        }
+        Assert.True(link.Of<CarriedUpdate>().Last().Final);
+        Assert.Contains("t42", Assert.Single(Copy()!.Entries).Json);
+        Assert.Equal(2, link.Acks);
+    }
+
+    [Fact]
+    public void CarriedRoundSixHostedRejoinBeforeTheNextScanCannotPublishTheOldSave()
+    {
+        var w = _h.World;
+        w.CharacterFiles[Hero] = [(3, Rec.Of(Rec.Sword))];
+        var a = Join(w);
+        Step((a, null));
+        Written();
+        Step((a, null));
+        SetTravels(w.At(a, 3), 7);
+        Save(a, 1);
+        Written();
+        var first = Copy()!;
+        SetTravels(w.At(a, 3), 42);
+        Save(a, 2, beforeCommit: () =>
+        {
+            w.BeginLeave(a);
+            Step();
+            w.Crash(a);
+            w.Join(Hero, "Hero", reuseId: a);
+        });
+        Written();
+        Assert.Equal(first.Id, Copy()!.Id);
+    }
 }
