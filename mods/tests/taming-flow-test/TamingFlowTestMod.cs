@@ -37,7 +37,9 @@
 //                            D m in front at the dog's own height, without a ground query or sensor watch
 //   tf tplbait ID [D] [FoodBait_T2_Cat]  the grounded template comparison or the wrong favourite
 //   tf proof                 JSON evidence for the running world, last spawn notification, dog and bait identities
-// The pickup scenario uses labbot's regular accept command against the current offer.
+//   tf loot ID               the second half of a player's pickup of a bait, after labbot's accept of its current offer: the
+//                            loot request the player's pickup sequence sends, without the game's bypass. proof's receipts
+//                            are this bait's from then on
 // Kiln.Taming's native events are logged as "taming-flow: EVENT ..." (with who the game's own state says made the step).
 using System.Buffers.Binary;
 using Kiln;
@@ -193,6 +195,7 @@ public sealed class TamingFlowTestMod : Mod
             "oldbait" => OldBait(Dog(Id(a)), a.Length > 2 ? D(a, 2) : 2.5),
             "tplbait" => TemplateBait(Dog(Id(a)), a.Length > 2 ? D(a, 2) : 2.5, a.Length > 3 ? a[3] : null),
             "proof" => ProofLines(Proof()),
+            "loot" => Loot(bot, Id(a)),
             _ => throw new CommandException($"unknown op {a[0]}"),
         };
         Log.Info($"taming-flow: {line} -> {reply}");
@@ -475,6 +478,20 @@ public sealed class TamingFlowTestMod : Mod
             return $"accept injected (offer {offer:x8})";
         }
         catch (Exception x) { return $"accept not injected: {x.Message}"; }
+    }
+
+    // An accepted interaction moves nothing by itself: loot_pickup_item acts only on a LootInteractionEvent. For a client the
+    // player's pickup sequence sends it, with the accepted offer (docs/re/taming.md 11). The game compares guest and offer with
+    // its own last accept unless the request bypasses that, so this one gets nothing the accept did not win.
+    private string Loot(EntityId bot, EntityId bait)
+    {
+        if (Reflected.Component(bait, "InteractionOfferRuntime") is not { } offer) return "loot refused: no offer on it";
+        var guest = offer.Get<uint>("lastAcceptData.guestId.id");
+        var id = offer.Get<uint>("lastAcceptData.offerId");
+        if (guest != bot.Value) return $"loot refused: the last guest the game accepted there is {guest}, not {bot.Value}";
+        if (_placement != bait) (_placement, _receipts, _received) = (bait, 0, null);
+        Gameplay.Inject.Loot(bot, bait, id, lootAll: true, bypassInteraction: false);
+        return $"loot sent offer {id}";
     }
 
     // a made-up player (a Steam id nobody in game has): Kiln must refuse the step and play nothing
