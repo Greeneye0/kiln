@@ -315,7 +315,8 @@ function PlayFor({ game, ctl, onAdded }: { game: GameInstall; ctl: PlayControl; 
   const doctorFindings = useDoctorAttention(newLook ? game.id : null);
   const buildView = rt?.installed ? {
     ...partialMode(fresh ? boot : null, fresh ? run.data?.capabilities : null, install.data?.build),
-    readError: run.error ?? install.error,
+    readError: run.error && install.error && run.error !== install.error
+      ? `${run.error} · ${install.error}` : run.error ?? install.error,
   } : null;
 
   if (newLook) {

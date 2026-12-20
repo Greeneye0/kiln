@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { QueryClient } from "@tanstack/react-query";
 import Ajv2020 from "ajv/dist/2020";
 import addFormats from "ajv-formats";
 import common from "../../schema/common.schema.json";
@@ -14,7 +15,8 @@ import reserved from "./fixtures/partial-mode/reserved.json";
 import * as partialModes from "../src/shell/partialMode";
 import { featureDisplayName, partialMode } from "../src/shell/partialMode";
 import { BuildFeatures } from "../src/components/BuildFeatures";
-import type { BootJson, CapabilitiesJson } from "../src/api/commands";
+import type { BootJson, CapabilitiesJson, ServerStatus } from "../src/api/commands";
+import { acceptStatus } from "../src/api/hooks";
 import { flatten, placeholders } from "../src/i18n/format";
 import en from "../src/i18n/en.json";
 import { readdirSync, readFileSync } from "node:fs";
@@ -111,6 +113,27 @@ test("all 11 languages have the status labels and matching placeholders", () => 
 const serverBoot = dedicated.boot as BootJson;
 const serverCaps = dedicated.capabilities as CapabilitiesJson;
 const serverView = (rows: CapabilitiesJson["capabilities"]) => partialMode(serverBoot, { ...serverCaps, capabilities: rows });
+
+test("a complete status event clears a final error and wins over a late poll", async () => {
+  const qc = new QueryClient();
+  const queryKey = ["server_status", "lab"] as const;
+  const live: ServerStatus = { id: "lab", state: "running", pid: serverBoot.pid, uptimeS: 1, players: 0,
+    kiln: serverBoot.kiln, boot: serverBoot, capabilities: serverCaps, endpoint: null };
+  const stopped = { ...live, state: "stopped" as const, pid: null, boot: null, capabilities: null };
+  qc.setQueryData(queryKey, stopped);
+  await expect(qc.fetchQuery({ queryKey, retry: false, queryFn: async () => { throw new Error("offline"); } })).rejects.toThrow("offline");
+  acceptStatus(qc, queryKey, live);
+  expect(qc.getQueryState(queryKey)).toMatchObject({ data: live, error: null, fetchFailureReason: null, fetchFailureCount: 0 });
+
+  let finish!: (value: ServerStatus) => void;
+  const old = new Promise<ServerStatus>((resolve) => { finish = resolve; });
+  const poll = qc.fetchQuery({ queryKey, queryFn: () => old });
+  acceptStatus(qc, queryKey, stopped);
+  finish(live);
+  await poll;
+  expect(qc.getQueryData(queryKey)).toEqual(stopped);
+  qc.clear();
+});
 
 test("a dedicated server leads with real gaps, not client-only rows", () => {
   const v = partialMode(serverBoot, serverCaps);

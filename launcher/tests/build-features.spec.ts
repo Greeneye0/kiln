@@ -399,6 +399,87 @@ test("a failed boot refresh retires the previous safe idle warning until a curre
   await expect(panel).not.toContainText("Cannot read this boot");
 });
 
+test("a pushed server status replaces a failed poll and its old build pack", async ({ page }) => {
+  const panel = await open(page, "server", reservedOnly);
+  await expect(panel).toContainText("0 features off");
+  const pack = page.getByTestId("build-pack-used");
+  await page.evaluate(async () => {
+    const mock = (window as unknown as { __kilnMock: {
+      planCommand: (cmd: string, plan: unknown) => void;
+      emit: (name: string, event: unknown) => void;
+    } }).__kilnMock;
+    const api = await import("/src/api/commands.ts");
+    const status = await api.serverStatus("lab");
+    mock.planCommand("server_status", { error: { code: "io", message: "Cannot refresh this server" } });
+    mock.planCommand("server_status", { gate: "old-poll", result: status });
+    mock.emit("kiln://server", { serverId: "lab", status: { ...status,
+      pack: { used: "old-pack", created: "2026-11-01T00:00:00Z", verified: true, removed: [] } } });
+  });
+  await expect(pack).toBeVisible();
+  await expect(panel).toContainText("Cannot refresh this server");
+  await expect(pack).toHaveCount(0);
+  // The status event carries a complete new result even while the old poll is retrying.
+  await setFixture(page, holds);
+  await expect(panel).toContainText("1 feature off");
+  await expect(panel).not.toContainText("Cannot refresh this server");
+  await expect(panel).not.toContainText("Not in this version");
+});
+
+test("a first server status read that fails says why, and a pushed status replaces it", async ({ page }) => {
+  await page.goto("/#/");
+  await page.locator(".k-splash").waitFor({ state: "detached" });
+  await page.waitForFunction(() => !!(window as unknown as { __kilnMock?: unknown }).__kilnMock);
+  await page.evaluate(() => {
+    const mock = (window as unknown as { __kilnMock: { planCommand: (cmd: string, plan: unknown) => void } }).__kilnMock;
+    mock.planCommand("server_status", { error: { code: "io", message: "Cannot read the local server" } });
+    // the page reads this server first; the switcher's other servers take some of the waiting answers
+    for (let i = 0; i < 8; i++) mock.planCommand("server_status", { gate: "first-status" });
+    location.hash = "#/servers/lab/overview";
+  });
+  const panel = page.getByRole("region", { name: "Build & features", exact: true });
+  await expect(panel).toContainText("Cannot read the local server");
+  await expect(panel).toContainText("Build status unknown");
+  await expect(panel).not.toContainText("features off");
+  await expect(panel.locator("summary")).toHaveCount(0);
+  await setFixture(page, reservedOnly);
+  await expect(panel).toContainText("0 features off");
+  await expect(panel).toContainText("Not in this version");
+  await expect(panel).not.toContainText("Cannot read the local server");
+});
+
+test("Play shows both read failures and accepts a new executable check during retries", async ({ page }) => {
+  const panel = await open(page, "client", reservedOnly, "new");
+  await expect(panel).toContainText("0 features off");
+  await page.evaluate(() => {
+    const mock = (window as unknown as { __kilnMock: {
+      planCommand: (cmd: string, plan: unknown) => void;
+      emit: (name: string, event: unknown) => void;
+    } }).__kilnMock;
+    for (const [cmd, message] of [["launch_state", "Cannot read this boot"], ["game_status", "Cannot check this install"]]) {
+      mock.planCommand(cmd, { error: { code: "io", message } });
+      mock.planCommand(cmd, { gate: cmd });
+    }
+    mock.emit("kiln://game", { gameId: "client-steam", kind: "boot" });
+  });
+  await panel.getByRole("button").click();
+  await expect(panel).toContainText("Build status unknown");
+  await expect(panel).toContainText("Cannot read this boot");
+  await expect(panel).toContainText("Cannot check this install");
+  await expect(panel.locator("summary")).toHaveCount(0);
+  await page.evaluate((fixture) => {
+    const mock = (window as unknown as { __kilnMock: {
+      setBuildFeatures: (f: unknown) => void;
+      openGate: (name: string) => void;
+    } }).__kilnMock;
+    mock.setBuildFeatures(fixture);
+    mock.openGate("launch_state");
+  }, unverified);
+  await expect(panel).toContainText("1 feature off");
+  await expect(panel).toContainText("Unverified");
+  await expect(panel).not.toContainText("Cannot");
+  await expect(page.getByTestId("unknown-build")).toBeVisible();
+});
+
 test.describe("Windows panel goldens (new baselines only)", () => {
   test.skip(process.platform !== "win32", "captured by the Windows runner");
   test("server grouped, collapsed and expanded", async ({ page }) => {

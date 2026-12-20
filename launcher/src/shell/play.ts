@@ -16,7 +16,7 @@ function clearStop(id: string) {
 }
 import * as api from "../api/commands";
 import type { GameInstall, LaunchMode, StartTimeline } from "../api/commands";
-import { invalidateGame, qk, useActiveProfile, useGame, useGameSel, useGameStatus, useLaunchState, useProfiles, useRuntimeChanges, useStartTimeline } from "../api/hooks";
+import { acceptStatus, invalidateGame, qk, useActiveProfile, useGame, useGameSel, useGameStatus, useLaunchState, useProfiles, useRuntimeChanges, useStartTimeline } from "../api/hooks";
 import { runTask, toast } from "../ui";
 import { bootSnapshotBeforeOnce, cookBeforePlay, cookingNotice } from "./cook";
 import { notifyLibraryChanged } from "./libraryChanged";
@@ -345,12 +345,12 @@ export function usePlayControlSource(activeOwner = true): PlayControl {
     const fresh = await api.gameStatus(gameId).catch(() => null);
     if (fresh?.running) {
       if (noteGameRunning(gameId, true, { flush: true, ifEpoch: epoch })) {
-        qc.setQueryData(qk.gameStatus(gameId), fresh);
+        acceptStatus(qc, qk.gameStatus(gameId), fresh);
       }
       return;
     }
     if (!forgetLaunch(gameId, { ifEpoch: epoch })) return;
-    if (fresh) qc.setQueryData(qk.gameStatus(gameId), fresh);
+    if (fresh) acceptStatus(qc, qk.gameStatus(gameId), fresh);
     qc.setQueryData(["launch_progress", gameId], null);
     // the backend forgets the start too (its Steam step, its timings): no later launch_progress brings the wait back
     await api.launchEnd(gameId).catch(() => {});

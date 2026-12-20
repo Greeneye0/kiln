@@ -44,7 +44,8 @@ export default function ServerOverviewPage() {
   // frozen at its old counts (the owner's two blocks, 0.2.0-dev.32.15, a server with Kilnwarden).
   const local = s && s.runner !== "remote" && s.kind !== "remote" && s.runner !== "rented" && s.runner !== "control";
   const report = featureRead(st);
-  const panel = local && status && hasKiln(s, status)
+  // A first read that fails has no status yet: the page's head only says "Reading", so the panel says why.
+  const panel = local && (status || report.error != null) && hasKiln(s, status)
     ? <BuildFeatures view={report.data
       ? serverPartialMode(report.data, { startedAfter, onWindows: WIN, awaitingRun: !!startFlow })
       : { ...partialMode(null, null), readError: report.error }} /> : null;
@@ -176,7 +177,7 @@ function Steady({ id, panel }: { id: string; panel: ReactNode }) {
       )}
       {panel}
       {/* (0.2.0-dev.32.15) a build pack stands in for Kiln's data of this server's game build, or Kiln withdrew one */}
-      {!noKiln && <BuildPackNote pack={status?.pack} />}
+      {!noKiln && <BuildPackNote pack={featureRead(st).data?.pack} />}
       {/* the only keyed child here: a second sibling keyed by the id keeps stale copies of it in the page */}
       {webPanel && <OpenWebPanel key={id} id={id} />}
       <dl className="k-sstats">
