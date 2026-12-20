@@ -5,8 +5,22 @@ using Xunit;
 
 namespace Kiln.CreaturesTests;
 
-public sealed class VillagerBrainHoldTests
+public sealed class VillagerBrainHoldTests : IDisposable
 {
+    // StartBrain is the tick thread's. The backend an earlier test left (KilnHarness's has a thread of its own) must not decide that.
+    private sealed class OnTheTickThread : IKilnBackend
+    {
+        public string Version => "test";
+        public bool IsTickThread => true;
+        public bool HasFeature(string name) => false;
+        public void Log(ulong owner, LogLevel level, string text) { }
+        public nint Service(string name, uint minVersion) => 0;
+    }
+
+    private readonly IKilnBackend _was = Backend.Current;
+    public VillagerBrainHoldTests() => Backend.Current = new OnTheTickThread();
+    public void Dispose() => Backend.Current = _was;
+
     private const uint All = VillagerHolds.SkipWorker | VillagerHolds.GetUp | VillagerHolds.NoRoam | VillagerHolds.KeepHome |
                              VillagerHolds.Passive | VillagerHolds.RestWorker;
     private const uint Rest = VillagerHolds.RestWorker | VillagerHolds.GetUp | VillagerHolds.NoRoam | VillagerHolds.KeepHome;
