@@ -12,9 +12,12 @@
 //    64 subscriptions cannot refuse it). A revoked owner's plays end without a done (the service's rule): owner_gone answers
 //    their open requests gate:revoked first.
 // Threads: requests come at the client's Gate turn and dones at the input writer's samples, both on the game's main thread;
-// owner_gone may come from another. The binder's mutex is never held across a call of the service or of the Gate, so a done
-// that comes while its request's handler still runs (another thread, or the service calling back inside play_step) is kept
-// and the handler answers it itself. Lock order: the service's list (a done) -> the binder's mutex -> released -> the Gate.
+// owner_gone may come from another. An ended play's dones come on the thread that ended it: this binder alone, which gives no
+// play's handle away (the service checks no owner). The binder's mutex is never held across a call of the service or of the
+// Gate, so a done that comes while its request's handler still runs (another thread, or the service calling back inside
+// play_step) is kept and the handler answers it itself. Lock order: the Gate's turn (a request) -> the service's list -> the
+// binder's mutex -> released. A done answers the Gate under the list, so that answer must not wait for the turn: an action's
+// takes the Gate's results lock alone (Gate::complete).
 // Limits: a step still unfinished after the Gate's result keep time (10 minutes: a long hold) reads UNCERTAIN; the hold
 // itself stays down until its release, which still finds it and ends it.
 #pragma once

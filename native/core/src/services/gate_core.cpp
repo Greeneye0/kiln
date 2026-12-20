@@ -6261,7 +6261,14 @@ KilnResult Gate::Impl::complete(uint64_t ticket, const KilnGateResult* r, std::u
             member.reason[sizeof member.reason - 1] = 0;
         };
         settle(s);
+        // An action changes no cell and no removal row, so its answer takes no turn lock: a binder may answer under a lock
+        // its handler takes inside the turn (kiln.client.game_input's list, on any thread), and neither waits for the other
+        const bool action = it->second.decision != nullptr;
         it->second.decide(true);
+        if (action) {
+            snapshot_notice_locked(it->second);
+            return KILN_OK;
+        }
         auto followers = std::move(it->second.followers);
         notices.reserve(1 + followers.size());
         notices.push_back(it->second);

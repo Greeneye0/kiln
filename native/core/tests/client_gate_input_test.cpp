@@ -15,6 +15,7 @@
 // Run by test-client-gate-input.sh (ASan/UBSan).
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cstdio>
 #include <cstring>
 #include <memory>
@@ -229,9 +230,12 @@ uint64_t sample_digital() {  // the word the game's message sent at one sample
 }
 
 int g_plays_made = 0, g_steps = 0, g_unsubscribes = 0;
+KilnHandle g_last_play = 0;
 KilnResult s_play(KilnOwner o, uint32_t f, KilnGameInputDoneFn d, KilnHandle* out) {
     ++g_plays_made;
-    return gi::play(env(), o, f, d, out);
+    const KilnResult rc = gi::play(env(), o, f, d, out);
+    g_last_play = *out;
+    return rc;
 }
 KilnResult s_step(KilnHandle p, const KilnGameInputStep* st, void* u, KilnGameInputResult* out) {
     ++g_steps;
@@ -560,6 +564,33 @@ void retire_during_dispatch(bool before) {
           "retire: completion at dispatch reaches both the ticket and the action record (" + text(r) + ")");
 }
 
+// unsubscribe is any thread's, and it ends a play's unfinished steps on that thread, under the service's list. The Gate's
+// turn holds its world's lock while its handlers ask the service for plays and steps, so an answer from there must not wait
+// for that turn: each would wait for the other, and the game would stand still.
+void ended_by_another_thread_in_a_turn() {
+    Fixture f;
+    const uint64_t h = f.c.ask(f.c.mod, R"({"step":"hold","action":"block"})");
+    static KilnHandle play;
+    static std::atomic<bool> ended;
+    static bool in_turn;
+    static std::thread thread;
+    play = g_last_play, ended = false, in_turn = false;
+    on_pending_record = [] {
+        thread = std::thread([] { gi::unsubscribe(play); ended = true; });
+        for (int i = 0; i < 1000 && !ended; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        in_turn = ended;
+    };
+    const uint64_t t = f.c.ask(f.c.other, R"({"step":"press","action":"jump"})");
+    on_pending_record = nullptr;
+    thread.join();
+    check(in_turn, "another thread ends a play during the Gate's turn: it does not wait for the turn");
+    f.settle();
+    const KilnGateResult r = f.c.result(h);
+    check(r.outcome == KILN_GATE_REFUSED && has(r.reason, "its play ended first") && f.c.result(t).outcome == KILN_GATE_APPLIED &&
+              has(f.c.records(), R"("who":"keys","calls":1,"noted":0,"refused":1,"pending":0)") && !f.plays->open(),
+          "another thread ends a play: its step is answered, the turn's own request goes on (" + text(r) + ")");
+}
+
 // ---- the client session ended ----
 void session_ended() {
     Fixture f;
@@ -753,6 +784,7 @@ int main() {
     retire_during_admission();
     retire_during_dispatch(true);
     retire_during_dispatch(false);
+    ended_by_another_thread_in_a_turn();
     session_ended();
     active_hold_after_history_wrap();
     early_answer(false);
