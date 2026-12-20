@@ -10,7 +10,9 @@
 // rdx its {x, y}) fired inside a UI frame publishes {x, y, the node's laid-out width and height} with flag TOOLTIP (not
 // PANEL); its first frame (no size yet), an unreadable node or a not finite position publish the flag without a
 // rectangle (marks as before, no UNKNOWN); a fire outside a UI frame is not counted; the feature off, ui.popups off or a
-// refused tap leave it out while the panels keep working; the tap is installed checked.
+// refused tap leave it out while the panels keep working; the tap is installed checked. Capability ui.item_viewer_popup
+// says what is true (kiln.caps, a fake registry here): faulted when the feature resolved but the tooltip is not read
+// (its tap not resolved, refused at start, switched off after a fault), taken back by a later start that reads it.
 #define KILN_UI_POPUPS_TESTS 1
 #include <cmath>
 #include <cstdarg>
@@ -26,6 +28,7 @@
 #include "../popups.cpp"
 #include "gf_lookup_count.h"
 #include "services/game_functions_core.h"
+#include "services/kiln_caps.h"
 
 namespace kui {
 const KilnApi* g_api = nullptr;
@@ -90,6 +93,36 @@ struct Viewer {
 };
 static int g_tap_installs = 0, g_tap_unchecked = 0;
 static bool g_fail_taps = false;
+static bool g_fault_taps = false;  // the tap's callback "faults": kiln.gate.functions switches the subscription off
+
+// ---- the fake kiln.caps: kiln.ui's own report per row (one per owner and name, a later one replaces it) ----
+struct CapReport {
+    uint32_t state = 0, reason = 0;
+    std::string text;
+};
+static std::map<std::string, CapReport> g_caps;
+static KilnResult KILN_CALL caps_report(KilnOwner, KilnStr name, uint32_t state, uint32_t reason, KilnStr text) {
+    if ((state == KILN_CAP_AVAILABLE) != (reason == KILN_CAP_REASON_NONE)) return KILN_ERR_INVALID_ARGUMENT;
+    g_caps[std::string(name.ptr, name.len)] = CapReport{state, reason, std::string(text.ptr, text.len)};
+    return KILN_OK;
+}
+static KilnCapsApi make_caps() {
+    KilnCapsApi t{};
+    t.header.size = sizeof t;
+    t.header.version = KILN_CAPS_VERSION;
+    t.report = &caps_report;
+    return t;
+}
+static const KilnCapsApi g_caps_table = make_caps();
+static bool viewer_faulted() {
+    auto it = g_caps.find("ui.item_viewer_popup");
+    return it != g_caps.end() && it->second.state == KILN_CAP_UNAVAILABLE && it->second.reason == KILN_CAP_REASON_FAULTED &&
+           !it->second.text.empty();
+}
+static bool viewer_not_faulted() {  // no report of kiln.ui's, or one that took its fault back: the core's sigdb row stands
+    auto it = g_caps.find("ui.item_viewer_popup");
+    return it == g_caps.end() || (it->second.state == KILN_CAP_AVAILABLE && it->second.reason == KILN_CAP_REASON_NONE);
+}
 
 // ---- the fake KilnApi + GameFunctionsCore ----
 static std::set<std::string> g_features;
@@ -118,6 +151,7 @@ static const void* KILN_CALL api_service(KilnStr name, uint32_t) {
         kiln_test::note_gf_lookup();
         if (g_gf_core) return g_gf_core->table();
     }
+    if (str(name) == KILN_CAPS_SERVICE) return &g_caps_table;
     return nullptr;
 }
 static void rebuild_gf() {
@@ -148,6 +182,11 @@ static void rebuild_gf() {
     env.guarded_invoke_sub = [](void*, KilnGameFuncFn fn, KilnGameFuncCall* call, void* user,
                                 volatile const bool*) -> bool {
         fn(call, user);
+        return true;
+    };
+    env.guarded_invoke_tap = [](void*, KilnGameTapFn fn, KilnRegisters* regs, uintptr_t caller, void* user) -> bool {
+        if (g_fault_taps) return false;  // as the guard reports a structured exception in the callback
+        fn(regs, caller, user);
         return true;
     };
     env.install_tap_hook = [](void*, uint32_t, uint32_t, uintptr_t, bool checked, KilnMidFn, void*,
@@ -201,6 +240,8 @@ static bool fresh(bool fail_hooks = false, bool fail_taps = false) {
     kui::popups_reset_for_tests();
     g_fail_hooks = fail_hooks;
     g_fail_taps = fail_taps;
+    g_fault_taps = false;
+    g_caps.clear();  // a new process: kiln.caps has no report of kiln.ui's yet
     rebuild_gf();
     std::memset(g_panels, 0, sizeof g_panels);
     std::memset(g_system, 0, sizeof g_system);
@@ -308,6 +349,7 @@ int main() {
     sigdb_26430625();
     CHECK(fresh());
     CHECK(g_tap_installs == 1 && g_tap_unchecked == 0);  // the place tap, installed checked
+    CHECK(viewer_not_faulted());  // read: the core's row (the sigdb feature) stands
     // a chest open, the cursor on a greatsword: the tooltip right of its slot at (1210, 300), 420 x 610 UI units
     set_viewer_size(420, 610);
     ui_frame({}, {{g_viewer_node, 1210, 300}});
@@ -348,17 +390,32 @@ int main() {
     place_viewer({g_viewer_node, 1210, 300});
     kui::popups_after_frame(sys10(), ++g_frame);
     CHECK(state().flags == 0 && state().count == 0);
+    // the tap switched off after a fault (kiln.gate.functions' on_disabled): the tooltip is not read from then on, the
+    // panels still are, and the row says faulted (marks are drawn over the tooltip again)
+    sigdb_26430625();
+    CHECK(fresh());
+    set_rect(g_panels[0], 900, 400, 330, 180);
+    set_viewer_size(420, 610);
+    g_fault_taps = true;
+    ui_frame({}, {{g_viewer_node, 1210, 300}});
+    CHECK(state().flags == 0 && state().count == 0);
+    CHECK(viewer_faulted());
+    g_fault_taps = false;
+    ui_frame({&g_panels[0]}, {{g_viewer_node, 1210, 300}});
+    CHECK(state().flags == KILN_UI_POPUP_PANEL && state().count == 1);
+    CHECK(viewer_faulted());
     // feature ui.item_viewer_popup off (a build where the tooltip's code does not match): the panels still work, the
     // tooltip is not read (marks as before), its tap not installed
     sigdb_26430625();
     g_features.erase("ui.item_viewer_popup");
     CHECK(fresh());
     CHECK(g_tap_installs == 0);
+    CHECK(viewer_not_faulted());  // the core's row says off and why; kiln.ui adds nothing
     set_rect(g_panels[0], 900, 400, 330, 180);
     set_viewer_size(420, 610);
     ui_frame({&g_panels[0]}, {{g_viewer_node, 1210, 300}});
     CHECK(state().flags == KILN_UI_POPUP_PANEL && state().count == 1);
-    // the tap's symbol missing: the same
+    // the tap's symbol missing: the same, but the feature resolved, so the row says faulted
     sigdb_26430625();
     g_symbols.erase("ui/ItemViewerPlace");
     CHECK(fresh());
@@ -366,18 +423,27 @@ int main() {
     set_viewer_size(420, 610);
     ui_frame({}, {{g_viewer_node, 1210, 300}});
     CHECK(state().available == 1 && state().flags == 0);
-    // the tap refused: the same, the panels still read
+    CHECK(viewer_faulted());
+    // the tap refused: the same, the panels still read; the row says faulted
     sigdb_26430625();
     CHECK(fresh(/*fail_hooks=*/false, /*fail_taps=*/true));
+    CHECK(viewer_faulted());
     set_rect(g_panels[0], 900, 400, 330, 180);
     set_viewer_size(420, 610);
     ui_frame({&g_panels[0]}, {{g_viewer_node, 1210, 300}});
     CHECK(state().flags == KILN_UI_POPUP_PANEL && state().count == 1);
+    // a later start in the same process whose tap goes in takes the fault back and reads the tooltip
+    g_fail_taps = false;
+    CHECK(kui::popups_install());
+    CHECK(g_tap_installs == 1 && viewer_not_faulted());
+    ui_frame({&g_panels[0]}, {{g_viewer_node, 1210, 300}});
+    CHECK(state().flags == (KILN_UI_POPUP_PANEL | KILN_UI_POPUP_TOOLTIP) && state().count == 2);
     // ui.popups off: the tooltip is not read either (it rides on the popups' frame and node layout)
     sigdb_26430625();
     g_features.erase("ui.popups");
     CHECK(!fresh());
     CHECK(g_tap_installs == 0);
+    CHECK(viewer_not_faulted());  // the core's row says off (it requires ui.popups); Kiln.Ui lowers it with ui.popups
     ui_frame({}, {{g_viewer_node, 1210, 300}});
     CHECK(state(&rc).available == 0 && rc == KILN_ERR_UNAVAILABLE && state().flags == 0);
     sigdb_26430625();
