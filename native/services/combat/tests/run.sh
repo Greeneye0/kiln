@@ -68,6 +68,8 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined \
     sed -n '/^struct AttrPair {/,/^ShroudEnv g_shroud_env/p' "$here/../combat.cpp"
     sed -n '/^const AttrPair\* attr_pair_of(/,/^\/\/ ====\+ max health/{ /^\/\/ ====\+ max health/!p; }' "$here/../combat.cpp"
     sed -n '/^KilnResult attr_by(/,/^KilnResult t_attribute_add_by(/p' "$here/../combat.cpp"
+    # combat_side()'s attribute read, the one creatureState.attributes.* reads through
+    sed -n '/^    s\.attr_get = \[\]/,/^    };/{ s/^    s\.attr_get =/const auto combat_side_attr_get =/; p; }' "$here/../combat.cpp"
 } > "$out/shroud_under_test.h"
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -D__fastcall= \
     -I"$here/../../../core/abi" -I"$out" "$here/shroud_test.cpp" -o "$out/shroud-test"

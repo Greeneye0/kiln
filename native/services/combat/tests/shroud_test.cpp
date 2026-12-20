@@ -171,6 +171,12 @@ int main() {
     KilnAttributeIds ids{};
     ids.size = sizeof ids;
     assert(t_attribute_ids(KILN_ATTR_SHROUD_TIME, &ids) == KILN_ERR_UNAVAILABLE);
+    // what creatureState[...].attributes.shroudTime reads through: the current seconds, or the same refusal as the pair's
+    auto gate_read = [&](KilnResult want, int32_t seconds = -1) {
+        int32_t got = -1;
+        assert(combat_side_attr_get(e, KILN_ATTR_SHROUD_TIME, &got) == want && got == seconds);
+    };
+    gate_read(KILN_ERR_UNAVAILABLE);  // the pair is not qualified on this build
     g_attr_pairs.push_back(ap);
     assert(t_attribute_ids(KILN_ATTR_SHROUD_TIME, &ids) == KILN_OK && ids.current_id == 101 &&
            ids.max_id == 102 && ids.min_id == 103 && ids.game_clamp);
@@ -189,6 +195,7 @@ int main() {
     auto refuse = [&](KilnResult reason = KILN_ERR_UNAVAILABLE) {
         const auto before = timer.slots[0];
         assert(t_attribute_add_by(77, e, 101, 10, &v) == reason);
+        gate_read(reason);
         assert(!writes && !notices && timer.slots[0] == before);
     };
     on_thread = false; refuse(KILN_ERR_WRONG_THREAD); on_thread = true;
@@ -217,6 +224,8 @@ int main() {
         assert(t_attribute_add_by(77, e, 101, delta, &v) == KILN_OK);
         assert(v.current == expected && v.value == expected && v.max == cap && v.min == 0 && v.is_current && v.has_max);
         assert(timer.slots[0] == expected && writes == count + (expected != before) && notices == writes);
+        gate_read(KILN_OK, expected);
+        assert(notices == writes);  // a read adds nothing and journals nothing
     };
     grant(45, 300, 55);
     phase = KILN_WINDOW_POST;

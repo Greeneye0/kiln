@@ -705,6 +705,60 @@ void test_relations_and_read_only() {
     check(res(*f.g, t2).outcome == KILN_GATE_REFUSED && has(res(*f.g, t2).reason, "gate:read_only"), "dead is read only");
 }
 
+// attributes.shroudTime only reads: live on the world's thread, elsewhere the value the Gate published last. Its state blocks no
+// read; it names the refusal of a write or a hold, which are refused gate:read_only once a proof maps the field.
+void test_shroud_time_only_reads() {
+    Fixture f;
+    const KilnOwner m = f.mod("m");
+    const uint32_t field = f.field("attributes.shroudTime");
+    int32_t& seconds = f.game.ents[7].attr[kc::shroud::kind];
+    seconds = 55;
+    auto read = [&](KilnGateKey k, KilnContentValue* v) { return f.g->read(m, field, &k, v); };
+    auto off_thread = [&](KilnContentValue* v) {  // by e:7, the key combat's own changes are recorded under
+        KilnResult rc = KILN_OK;
+        std::thread([&] { rc = read(Fixture::key(7, 0), v); }).join();
+        return rc;
+    };
+    auto refused = [&](const std::string& reason, const char* state) {
+        const KilnGateResult w = res(*f.g, f.put(m, "attributes.shroudTime", 7, vi(10)));
+        check(w.outcome == KILN_GATE_REFUSED && has(w.reason, reason), std::string(state) + ", a write: " + w.reason);
+        KilnGateHold h = hd(field, Fixture::key(7), KILN_GATE_PIN, vi(10));
+        KilnHandle out = 99;
+        uint64_t t = 0;
+        const KilnResult rc = f.g->hold(m, &h, &out, &t);
+        const KilnGateResult r = res(*f.g, t);
+        check(rc == KILN_ERR_UNAVAILABLE && !out && r.outcome == KILN_GATE_REFUSED && has(r.reason, reason),
+              std::string(state) + ", a hold: " + r.reason);
+    };
+
+    KilnGateField fd{};
+    fd.size = sizeof fd;
+    KilnGateKey k{};
+    check(f.g->resolve(ks("creatureState[e:7].attributes.shroudTime"), &fd, &k) == KILN_OK && fd.id == field &&
+              fd.mapping == KILN_REGISTRY_UNPROVEN && (fd.flags & KILN_GATE_F_READ_ONLY) && !fd.holds && has(fd.reason, "gate:unproven"),
+          "shroudTime resolves: unproven, read only, no holds");
+    KilnContentValue v{};
+    check(read(Fixture::key(7), &v) == KILN_OK && v.type == KILN_CV_INT && v.i == 55, "unproven, it reads: 55 whole seconds");
+    seconds = 54;
+    check(read(Fixture::key(7), &v) == KILN_OK && v.i == 54, "... live on the world's thread: 54");
+    check(read(Fixture::key(8), &v) == KILN_ERR_NOT_FOUND && read(Fixture::key(7, 33), &v) == KILN_ERR_NOT_FOUND,
+          "not found: an entity without the timer, a key of an earlier entity");
+    refused("gate:unproven", "unproven");
+    f.turn();
+    check(seconds == 54 && off_thread(&v) == KILN_ERR_WRONG_THREAD, "nothing changed or published: another thread's read is refused");
+
+    f.j.shroud_change(m, 7, 45, 54, "Attributes.Add");
+    f.turn();
+    seconds = 53;
+    check(read(Fixture::key(7, 0), &v) == KILN_OK && v.i == 53, "after a recorded change the world's thread still reads live: 53");
+    check(off_thread(&v) == KILN_OK && v.i == 54, "... and another thread the value published at the turn: 54");
+
+    check(f.g->set_mapping(field, KILN_REGISTRY_MAPPED, ks("")) == KILN_OK, "a proof maps the field");
+    refused("gate:read_only", "mapped");
+    f.g->world_stopping(KILN_WORLD_SERVER);
+    check(seconds == 53 && off_thread(&v) == KILN_ERR_WRONG_THREAD, "a stopped world's published value is gone");
+}
+
 void test_clamps_and_refusals() {
     Fixture f;
     const KilnOwner m = f.mod("m");
@@ -903,6 +957,7 @@ int main() {
     test_invulnerable_inline();
     test_creatures_layer();
     test_relations_and_read_only();
+    test_shroud_time_only_reads();
     test_clamps_and_refusals();
     test_old_api_notes();
     test_actions();
