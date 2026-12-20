@@ -9,6 +9,8 @@
 #include <future>
 #include <map>
 #include <set>
+#include <string>
+#include <string_view>
 #include <thread>
 #include <vector>
 
@@ -41,6 +43,7 @@ static Facts facts_of(uint32_t kind, uint32_t item, uint32_t material, double x,
 // One player's loop head, scripted.
 struct Ports {
     bool on = true, server = true, hold_ok = true, life = true;
+    bool busy_interest = false, busy_table = false;  // the bounded interest / table lock is busy (LockUnavailable)
     uint32_t interest = 2;  // 0 none, 1 list, 2 all
     std::set<uint32_t> ids;
     uint32_t e = 7;
@@ -61,12 +64,17 @@ struct Ports {
     bool is_place(uintptr_t ev) { return ++place_calls, ev >= A && ev <= D; }
     Facts facts() { return ++facts_calls, f; }
     bool same_life(const KilnEventEntityKey& k) const {
+        if (busy_table) throw LockUnavailable{};
         auto it = rows.find(k.entity);
         return life && it != rows.end() && it->second.key.life_serial == k.life_serial;
     }
-    bool interested(uint32_t x) const { return interest == 2 || (interest == 1 && ids.count(x)); }
+    bool interested(uint32_t x) const {
+        if (busy_interest) throw LockUnavailable{};
+        return interest == 2 || (interest == 1 && ids.count(x));
+    }
     bool holding() const { return hold_ok; }
     bool row(uint32_t x, uint64_t, Row* out) const {
+        if (busy_table) throw LockUnavailable{};
         auto it = rows.find(x);
         if (it == rows.end()) return false;
         *out = it->second;
@@ -597,6 +605,203 @@ static void test_busy_locks() {
     CHECK(b2.counters().filed == 0);
 }
 
+// Facts the binding could not read (the transform call refused): never held, never handed back against.
+static void test_unread_facts() {
+    Broker b;
+    build::Holds h;
+    Ports p;
+    b.attach(9);
+    b.set_finisher(KILN_DECISION_BUILD_PIECE, finish_with, &p);
+    p.rows[7] = row_of(7, 3);
+    p.f.known = false;
+    CHECK(step_to(p, b, h, 10, {OTHER, A}) == 0 && (p.seen() == std::vector<uintptr_t>{OTHER, A}) && b.counters().filed == 0 &&
+          h.size() == 0 && h.stats.unread.load() == 1);
+    // held while they could be read, released, then unreadable at the loop's next visit: dropped, not handed back blind
+    p.f = facts_of(build::kEditBlock, 501, 77, 10.5, 20.25, -3.0);
+    CHECK(step_to(p, b, h, 11, {B}) == 1 && p.count == 0);
+    auto r = drain_requests(b, 11);
+    CHECK(r.size() == 1 && answer(b, r[0], true, 12) == KILN_DECISION_ALLOWED);
+    p.f.known = false;
+    CHECK(step_to(p, b, h, 12, {}) == 0 && p.count == 0 && h.size() == 0 && h.stats.changed.load() == 1 && h.stats.handed.load() == 0);
+    // a pending attempt ahead and this window's facts unreadable: the new one runs now (it cannot be compared later)
+    p.f = facts_of(build::kEditBlock, 501, 77, 10.5, 20.25, -3.0);
+    CHECK(step_to(p, b, h, 13, {C}) == 1);
+    p.f.known = false;
+    CHECK(step_to(p, b, h, 14, {D}) == 0 && p.seen() == std::vector<uintptr_t>{D} && h.size() == 1 && h.stats.unread.load() == 2);
+}
+
+// A busy interest or table lock after the visit took attempts out for the hand-back: nothing is lost.
+static void test_busy_ports_mid_visit() {
+    Broker b;
+    build::Holds h;
+    Ports p;
+    b.attach(9);
+    b.set_finisher(KILN_DECISION_BUILD_PIECE, finish_with, &p);
+    p.rows[7] = row_of(7, 3);
+    CHECK(step_to(p, b, h, 10, {A}) == 1);
+    auto ra = drain_requests(b, 10);
+    CHECK(ra.size() == 1 && answer(b, ra[0], true, 11) == KILN_DECISION_ALLOWED);
+    // A goes back; B arrives while the interest lock is busy: B runs now (fail open), after A
+    b.window_begin(p.ep, 11);
+    World w{&p, {}};
+    h.housekeeping(p.ep, 11, b, w);
+    p.busy_interest = true;
+    p.window_is({B});
+    const uint64_t bypasses = h.stats.lock_bypasses.load();
+    CHECK(h.visit(p, b, build::kEditBlock) == 0 && (p.seen() == std::vector<uintptr_t>{A, B}) && h.size() == 0 &&
+          h.stats.handed.load() == 1 && h.stats.lock_bypasses.load() == bypasses + 1 && b.counters().filed == 1);
+    p.busy_interest = false;
+    // C held and allowed; the table is busy when the hand-back checks the life: C waits, D (this window) runs now
+    CHECK(step_to(p, b, h, 12, {C}) == 1);
+    auto rc = drain_requests(b, 12);
+    CHECK(rc.size() == 1 && answer(b, rc[0], true, 13) == KILN_DECISION_ALLOWED);
+    b.window_begin(p.ep, 13);
+    h.housekeeping(p.ep, 13, b, w);
+    p.busy_table = true;
+    p.window_is({OTHER});
+    CHECK(h.visit(p, b, build::kEditBlock) == 0 && p.seen() == std::vector<uintptr_t>{OTHER} && h.size() == 1 && h.stats.handed.load() == 1);
+    // D behind the waiting C, the table still busy: queued behind it (no request), never ahead of it
+    p.window_is({D});
+    CHECK(h.visit(p, b, build::kEditBlock) == 1 && p.count == 0 && h.size() == 2 && b.counters().filed == 2);
+    p.busy_table = false;
+    p.window_is({});
+    CHECK(h.visit(p, b, build::kEditBlock) == 0 && (p.seen() == std::vector<uintptr_t>{C, D}) && h.size() == 0 && h.stats.handed.load() == 3);
+}
+
+// A fake kiln.types with the structs layout_of checks, as the reflection of every supported build has them (sigdb/types:
+// ServerCursor.currentBuildingItemInstance at 40, ItemInstanceInfo.itemId at 8, a u32 ItemId; ItemInfo.itemId at 0).
+namespace fake_types {
+struct Field { const char* name; const char* type; uint64_t offset; };
+struct Type { const char* qname; uint8_t kind; uint32_t size; std::vector<Field> fields; };
+inline std::vector<Type> g_types = {
+    {"keen::ecs::ServerCursor", KILN_TYPE_STRUCT, 176, {{"currentBuildingItemInstance", "keen::ItemInstanceInfo", 40}}},
+    {"keen::ItemInstanceInfo", KILN_TYPE_STRUCT, 20, {{"slotId", "keen::uint64", 0}, {"itemId", "keen::ItemId", 8}}},
+    {"keen::ItemId", KILN_TYPE_U32, 4, {}},
+    {"keen::uint64", KILN_TYPE_U64, 8, {}},
+    {"keen::ItemInfo", KILN_TYPE_STRUCT, 2088, {{"itemId", "keen::ItemId", 0}}},
+};
+inline const KilnType* find(std::string_view q) {
+    for (const Type& t : g_types)
+        if (q == t.qname) return reinterpret_cast<const KilnType*>(&t);
+    return nullptr;
+}
+inline const KilnType* KILN_CALL by_name(KilnStr n) { return find(std::string_view(n.ptr, n.len)); }
+inline KilnResult KILN_CALL info(const KilnType* ty, KilnTypeInfo* out) {
+    const auto* t = reinterpret_cast<const Type*>(ty);
+    out->kind = t->kind;
+    out->type_size = t->size;
+    out->field_count = static_cast<uint32_t>(t->fields.size());
+    out->qualified_name = KilnStr{t->qname, std::strlen(t->qname)};
+    out->inner = nullptr;
+    return KILN_OK;
+}
+inline KilnResult KILN_CALL field(const KilnType* ty, uint32_t i, KilnTypeField* out) {
+    const auto* t = reinterpret_cast<const Type*>(ty);
+    if (i >= t->fields.size()) return KILN_ERR_NOT_FOUND;
+    out->name = KilnStr{t->fields[i].name, std::strlen(t->fields[i].name)};
+    out->type = find(t->fields[i].type);
+    out->offset = t->fields[i].offset;
+    return out->type ? KILN_OK : KILN_ERR_NOT_FOUND;
+}
+inline const KilnTypesApi* types() {
+    static KilnTypesApi api = [] {
+        KilnTypesApi a{};
+        a.header.size = sizeof a;
+        a.header.version = KILN_TYPES_VERSION;
+        a.type_by_name = &by_name;
+        a.type_info = &info;
+        a.type_field = &field;
+        return a;
+    }();
+    return &api;
+}
+}  // namespace fake_types
+
+// The captures every supported build resolves (tools/sigport/tests/test_decisions_build.py VALUES), d8s as raw bytes.
+static build::Captures captures_of_supported_builds() {
+    build::Captures c;
+    c.block_data = 0x3b0, c.block_count = 0x3b8, c.block_capacity = 0x3c0, c.block_event = 0xde627227;
+    c.prop_data = 0x400, c.prop_count = 0x408, c.prop_capacity = 0x410, c.prop_event = 0x92273809, c.prop_place_mode = 1;
+    c.block_cursor = c.prop_cursor = 0xc8, c.block_actor = c.prop_actor = 0x98, c.block_input = c.prop_input = 0xa8;
+    c.cursor_item = 0x30, c.mode_field = 4, c.mode_at = 0x64;
+    return c;
+}
+
+static void test_layout() {
+    build::Layout L;
+    std::string why;
+    CHECK(build::layout_of(fake_types::types(), captures_of_supported_builds(), &L, &why) && why.empty());
+    CHECK(L.block.data == 0x3b0 && L.block.count == 0x3b8 && L.block.capacity == 0x3c0 && L.block.event == 0xde627227u);
+    CHECK(L.prop.data == 0x400 && L.prop.count == 0x408 && L.prop.capacity == 0x410 && L.prop.event == 0x92273809u);
+    CHECK(L.block.cursor == -0x38 && L.block.actor == -0x68 && L.block.input == -0x58 && L.prop.cursor == -0x38);
+    CHECK(L.block.place_mode == 0 && L.prop.place_mode == 1 && L.cursor_item == 0x30 && L.mode_field == 4 && L.mode_at == 0x64);
+    CHECK(L.material_item == 0);
+    CHECK(&L.of(build::kEditProp) == &L.prop && &L.of(build::kEditBlock) == &L.block);
+    struct Bad {
+        const char* what;
+        void (*change)(build::Captures&);
+        const char* says;
+    };
+    const Bad bad[] = {
+        {"a constant missing", [](build::Captures& c) { c.prop_event = -1; }, "did not resolve"},
+        {"count apart from data", [](build::Captures& c) { c.block_count = 0x3c8; }, "locals"},
+        {"capacity apart from count", [](build::Captures& c) { c.prop_capacity = 0x418; }, "locals"},
+        {"a slot above the frame base", [](build::Captures& c) { c.block_cursor = 0x38; }, "locals"},
+        {"an unaligned slot", [](build::Captures& c) { c.prop_input = 0xac; }, "locals"},
+        {"no event type", [](build::Captures& c) { c.block_event = 0; }, "locals"},
+        {"place mode 0", [](build::Captures& c) { c.prop_place_mode = 0; }, "place mode"},
+        {"a byte out of range", [](build::Captures& c) { c.mode_at = 0x164; }, "out of range"},
+        {"mode field unaligned", [](build::Captures& c) { c.mode_field = 6; }, "mode"},
+        {"mode at 0", [](build::Captures& c) { c.mode_at = 0; }, "mode"},
+        {"cursor item elsewhere", [](build::Captures& c) { c.cursor_item = 0x2c; }, "reflection"},
+    };
+    for (const Bad& x : bad) {
+        build::Captures c = captures_of_supported_builds();
+        x.change(c);
+        build::Layout out;
+        why.clear();
+        const bool ok = !build::layout_of(fake_types::types(), c, &out, &why) && why.find(x.says) != std::string::npos;
+        if (!ok) std::printf("  (layout: %s: %s)\n", x.what, why.c_str());
+        CHECK(ok);
+    }
+    why.clear();
+    CHECK(!build::layout_of(nullptr, captures_of_supported_builds(), &L, &why) && why.find("kiln.types") != std::string::npos);
+    // a build whose ItemInstanceInfo moved its item id: refused
+    fake_types::g_types[1].fields[1].offset = 12;
+    why.clear();
+    CHECK(!build::layout_of(fake_types::types(), captures_of_supported_builds(), &L, &why) && why.find("reflection") != std::string::npos);
+    fake_types::g_types[1].fields[1].offset = 8;
+    // a build without ItemInfo.itemId: the block material could not be read, refused
+    fake_types::g_types[4].fields[0].name = "id";
+    why.clear();
+    CHECK(!build::layout_of(fake_types::types(), captures_of_supported_builds(), &L, &why) && why.find("ItemInfo") != std::string::npos);
+    fake_types::g_types[4].fields[0].name = "itemId";
+}
+
+// The loop's own attempt test on event bytes: type, the relative mode offset at +4, the mode byte at rel + 0x64.
+static void test_is_attempt() {
+    build::Layout L;
+    std::string why;
+    CHECK(build::layout_of(fake_types::types(), captures_of_supported_builds(), &L, &why));
+    auto event = [](uint32_t type, int32_t rel, uint8_t mode) {
+        std::vector<uint8_t> e(0x200, 0xee);
+        std::memcpy(e.data() + 0x40, &type, 4);
+        std::memcpy(e.data() + 0x44, &rel, 4);
+        if (rel) e[static_cast<size_t>(0x40 + rel + 0x64)] = mode;
+        return e;
+    };
+    auto test = [&](uint32_t program, const std::vector<uint8_t>& e) { return build::is_attempt(L, program, e.data() + 0x40); };
+    CHECK(test(build::kEditBlock, event(0xde627227, 0x10, 0)));
+    CHECK(!test(build::kEditBlock, event(0xde627227, 0x10, 1)));   // the build-finish refusal's mode
+    CHECK(!test(build::kEditBlock, event(0x92273809, 0x10, 0)));   // a prop event in the block loop
+    CHECK(!test(build::kEditBlock, event(0xde627227, 0, 0)));      // no mode offset
+    CHECK(test(build::kEditBlock, event(0xde627227, -0x20, 0)));   // a negative offset is the loop's too
+    CHECK(test(build::kEditProp, event(0x92273809, 0x10, 1)));
+    for (uint8_t m : {0, 2, 3, 4, 5}) CHECK(!test(build::kEditProp, event(0x92273809, 0x10, m)));
+    CHECK(!test(build::kEditProp, event(0xde627227, 0x10, 1)));
+    CHECK(!build::is_attempt(L, build::kEditBlock, nullptr));
+}
+
 int main() {
     test_fast_exits();
     test_hold_before_the_program();
@@ -610,6 +815,10 @@ int main() {
     test_fail_open();
     test_array_room_and_expiry();
     test_busy_locks();
+    test_unread_facts();
+    test_busy_ports_mid_visit();
+    test_layout();
+    test_is_attempt();
     std::printf("build_test: %d PASS, %d FAIL\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }

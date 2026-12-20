@@ -131,6 +131,32 @@ KilnResult reevaluate(uint32_t drop, uint32_t receiver, uint32_t* reset);
 
 }  // namespace kiln::decisions::pickup_producer
 
+// The build-piece producer (build_piece.cpp).
+namespace kiln::decisions::build_producer {
+
+// The service is on (on_ready): resolves what the taps need (nothing installed). arm(): puts both in now (a mod listens
+// for a player's piece placement); false: it cannot (events.build.pieces is lowered with the reason when the install
+// itself failed). Any thread.
+void ready();
+bool arm();
+bool pending();
+bool installed();
+bool usable();     // ready or armed
+bool busy();       // an attempt is held or waits to be handed back
+bool try_clear();  // the shutdown: forgets every held attempt unless a fault left the lock held (false then)
+void clear();      // a rollback (reset_watch.h): forgets every held attempt (nothing of them ran)
+// The words and reason for events.build.pieces when the producer cannot hold (empty / KILN_CAP_REASON_NONE when it can).
+std::string why_not();
+uint32_t why_not_reason();
+// window_begin, before the metadata is rebuilt: the live players while anyone listens or an attempt is held.
+void discover(std::vector<uint32_t>& wanted);
+// window_begin, after the broker's deadlines: releases attempts nobody listens for, ends those of a player gone, drops
+// released ones the loop did not take back.
+void window_begin(uint64_t epoch, uint64_t step);
+void world_stopped();
+
+}  // namespace kiln::decisions::build_producer
+
 // kiln.component_changes (component_changes.cpp, since 0.2.0-dev.29): the second table of kiln-decisions.dll.
 namespace kiln::decisions::component_changes {
 // kiln_plugin_main: registers the table (KILN_OK, or what register_service said).

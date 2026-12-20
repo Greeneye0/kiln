@@ -27,10 +27,10 @@ namespace kiln::decisions {
 // Where finish() lowers a row (the service: kiln.caps; a test: a list).
 using RowSink = void (*)(const char* row, uint32_t reason, const char* why, void* user);
 
-// The rows a shutdown lowers: both producers, the equipment verdict (it needs the broker), the guard seam and the
+// The rows a shutdown lowers: the hooked producers, the equipment verdict (it needs the broker), the guard seam and the
 // service itself.
-inline constexpr const char* kShutdownRows[] = {"events.death", "events.pickup", "events.equip", "decisions.native_guards",
-                                                KILN_DECISIONS_SERVICE};
+inline constexpr const char* kShutdownRows[] = {"events.death", "events.pickup", "events.build.pieces", "events.equip",
+                                                "decisions.native_guards", KILN_DECISIONS_SERVICE};
 
 class Shutdown {
 public:

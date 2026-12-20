@@ -33,6 +33,20 @@ void window_begin(uint64_t, uint64_t) {}
 void window_end(uint64_t, uint64_t) {}
 void world_stopped() {}
 }  // namespace kiln::decisions::pickup_producer
+namespace kiln::decisions::build_producer {
+bool arm() { return false; }
+bool busy() { return false; }
+void clear() {}
+void discover(std::vector<uint32_t>&) {}
+bool pending() { return false; }
+void ready() {}
+bool try_clear() { return true; }
+bool usable() { return false; }
+std::string why_not() { return "host test"; }
+uint32_t why_not_reason() { return 0; }
+void window_begin(uint64_t, uint64_t) {}
+void world_stopped() {}
+}  // namespace kiln::decisions::build_producer
 namespace kiln::decisions::component_changes {
 KilnResult register_table(const KilnApi*, KilnOwner) { return KILN_OK; }
 void ready(bool) {}

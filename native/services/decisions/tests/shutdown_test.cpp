@@ -143,7 +143,7 @@ static void test_window_fault_with_open_requests() {
     auto out = outcomes(b, 20);
     CHECK(out.size() == 3);
     for (auto& [id, o] : out) CHECK(o.status == KILN_DECISION_CAPABILITY_RELEASED && std::strstr(o.reason, "shut down") != nullptr);
-    CHECK(rows.lowered.size() == 5);
+    CHECK(rows.lowered.size() == std::size(kShutdownRows) && rows.lowered.count("events.build.pieces"));
     for (const char* row : kShutdownRows)
         CHECK(rows.lowered.count(row) && rows.lowered[row].first == KILN_CAP_REASON_FAULTED &&
               rows.lowered[row].second.find("faulted") != std::string::npos);
@@ -192,7 +192,7 @@ static void test_lock_left_held() {
     faulted.join();
     CHECK(!f.released && !life.broker_ok() && f.cleared);
     CHECK(holds.visit(dp, b) == death::Visit::Pass);  // no lock taken: the hook passes first
-    CHECK(rows.lowered.size() == 5);
+    CHECK(rows.lowered.size() == std::size(kShutdownRows) && rows.lowered.count("events.build.pieces"));
 }
 #endif
 

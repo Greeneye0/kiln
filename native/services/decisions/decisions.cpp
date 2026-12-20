@@ -91,7 +91,10 @@ void lower_row(const char* row, uint32_t reason, const char* why, void*);
 void finish_shutdown(uint64_t step) {
     if (!g_shutdown.pending()) return;
     struct Holds {
-        bool try_clear() { return death_producer::try_clear(); }
+        bool try_clear() {
+            const bool deaths = death_producer::try_clear(), pieces = build_producer::try_clear();
+            return deaths && pieces;
+        }
     };
     struct Exposures {
         bool try_clear() { return pickup_producer::try_clear(); }
@@ -103,8 +106,8 @@ void finish_shutdown(uint64_t step) {
     g_hook_kinds.store(0);
     if (f.released) g_broker->drain_sinks();
     logf(KILN_LOG_ERROR,
-         "decisions: shut down for this process: %s. Deaths and walk-over pickups pass to the game from now on; %s; events.death, "
-         "events.pickup, events.equip, decisions.native_guards and kiln.decisions are off",
+         "decisions: shut down for this process: %s. Deaths, walk-over pickups and piece placements pass to the game from now on; %s; "
+         "events.death, events.pickup, events.build.pieces, events.equip, decisions.native_guards and kiln.decisions are off",
          g_shutdown.why(),
          f.released ? "every open decision ended CapabilityReleased" : "the native broker was abandoned (a lock was left held); managed dispatches recover locally, native sinks are not told");
 }
@@ -198,6 +201,7 @@ KilnResult KILN_CALL d_detach(KilnOwner dispatcher) {
 bool arm_kind(uint32_t kind) {
     if (kind == KILN_DECISION_DEATH) return death_producer::arm();
     if (kind == KILN_DECISION_WALKOVER) return pickup_producer::arm();
+    if (kind == KILN_DECISION_BUILD_PIECE) return build_producer::arm();
     return true;
 }
 
@@ -365,12 +369,15 @@ void reset_if_rolled_back(uint64_t step) {
     }
     if (!g_counter.observe(state.world_epoch, next)) return;
     struct Holds {
-        void clear() { death_producer::clear(); }
+        void clear() {
+            death_producer::clear();
+            build_producer::clear();
+        }
     };
     struct Exposures {
         void clear() { pickup_producer::clear(); }
     };
-    const bool had = death_producer::busy() || pickup_producer::busy();
+    const bool had = death_producer::busy() || pickup_producer::busy() || build_producer::busy();
     const uint32_t open = invalidate_after_reset(*g_broker, g_metadata, Holds{}, Exposures{}, step);
     g_broker->drain_sinks();
     if (open || had)
@@ -399,6 +406,7 @@ void KILN_CALL d_window_begin(uint64_t epoch, uint64_t step) {
     }
     death_producer::discover(wanted);
     pickup_producer::discover(wanted);
+    build_producer::discover(wanted);
     uint32_t misses = 0;
     const bool ok = g_metadata.rebuild(epoch, step, wanted, &misses);
     for (uint32_t i = 0; i < misses; ++i) g_broker->count_metadata_miss();
@@ -412,6 +420,7 @@ void KILN_CALL d_window_begin(uint64_t epoch, uint64_t step) {
     g_broker->window_begin(epoch, step);
     death_producer::window_begin(epoch, step);
     pickup_producer::window_begin(epoch, step);
+    build_producer::window_begin(epoch, step);
     g_broker->drain_sinks();
 }
 
@@ -486,6 +495,11 @@ KilnResult KILN_CALL d_prepare_kind(uint32_t kind, char* reason, uint32_t reason
         say(pickup_producer::why_not());
         return KILN_ERR_UNAVAILABLE;
     }
+    if (kind == KILN_DECISION_BUILD_PIECE) {
+        if (build_producer::arm()) return KILN_OK;
+        say(build_producer::why_not());
+        return KILN_ERR_UNAVAILABLE;
+    }
     say("this build has no producer of that kind");
     return KILN_ERR_UNAVAILABLE;
 }
@@ -496,7 +510,7 @@ uint32_t KILN_CALL d_window_wanted() {
     if (g_shutdown.pending()) return 1;  // a hook faulted: the next window carries the shutdown out
     if (!holding()) return 0;
     if (g_interest_kinds.load(std::memory_order_relaxed) != 0) return 1;  // a listener: metadata, deadlines, samples
-    if (death_producer::busy() || pickup_producer::busy()) return 1;      // a hold or an exposure to follow; a guard
+    if (death_producer::busy() || pickup_producer::busy() || build_producer::busy()) return 1;  // a hold or an exposure to follow; a guard
     return g_broker->active_count() != 0 ? 1u : 0u;                       // an open request's deadline
 }
 
@@ -565,6 +579,7 @@ void KILN_CALL on_world(const KilnWorldEvent* e, void*) {
     g_metadata.clear();
     death_producer::world_stopped();
     pickup_producer::world_stopped();
+    build_producer::world_stopped();
     const Counters c = g_broker->counters();
     logf(KILN_LOG_INFO, "decisions: world stopped (filed %llu, dropped %llu, timeouts %llu, outcome gap %llu, metadata misses %llu)",
          static_cast<unsigned long long>(c.filed), static_cast<unsigned long long>(c.queue_dropped),
@@ -586,6 +601,7 @@ void KILN_CALL prepare_pre(const KilnTickInfo*, void*) {
     if (!holding()) return;
     if (death_producer::pending()) death_producer::arm();
     if (pickup_producer::pending()) pickup_producer::arm();
+    if (build_producer::pending()) build_producer::arm();
 }
 
 void KILN_CALL on_ready(void*) {
@@ -622,6 +638,7 @@ void KILN_CALL on_ready(void*) {
     // guard). A producer that cannot hold here lowers its row with the reason (a row the gate holds says so itself).
     death_producer::ready();
     pickup_producer::ready();
+    build_producer::ready();
     if (g_caps) {
         if (death_producer::usable()) {
             g_caps->report(g_owner, ks("decisions.native_guards"), KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE,
@@ -636,12 +653,13 @@ void KILN_CALL on_ready(void*) {
             const std::string why = pickup_producer::why_not();
             g_caps->report(g_owner, ks("events.pickup"), KILN_CAP_UNAVAILABLE, pickup_producer::why_not_reason(), ks(why.c_str()));
         }
-        // The rows of chapter 07 that this build does not have (0.2.0-dev.29), so none of them reads on: player build
-        // pieces wait for their replay gate (07 S0/S9, after 06a's program wraps), managed terraforming is out of V1
-        // (owner decision 10), and an every-store feed is not promised at all. events.component_net is the component
-        // watches' (component_changes.cpp reports it).
-        g_caps->report(g_owner, ks("events.build.pieces"), KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SERVICE_MISSING,
-                       ks("player build pieces are not cancelable in this build (their replay gate has not passed)"));
+        if (!build_producer::usable() && build_producer::why_not_reason() != KILN_CAP_REASON_POLICY) {
+            const std::string why = build_producer::why_not();
+            g_caps->report(g_owner, ks("events.build.pieces"), KILN_CAP_UNAVAILABLE, build_producer::why_not_reason(), ks(why.c_str()));
+        }
+        // The rows of chapter 07 that this build does not have (0.2.0-dev.29), so none of them reads on: managed
+        // terraforming is out of V1 (owner decision 10), and an every-store feed is not promised at all.
+        // events.component_net is the component watches' (component_changes.cpp reports it).
         g_caps->report(g_owner, ks("events.build.terraform"), KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_RESERVED,
                        ks("not in this version: managed terraform cancel is not built (Gameplay.Protect's native policy still applies)"));
         g_caps->report(g_owner, ks("events.component_writes.exact"), KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_RESERVED,
