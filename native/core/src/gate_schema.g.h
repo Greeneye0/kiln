@@ -261,7 +261,7 @@ inline constexpr KilnGateActionDesc kCreatureStateActions[] = {
 };
 inline constexpr uint32_t kCreatureStateActionCount = sizeof(kCreatureStateActions) / sizeof(kCreatureStateActions[0]);
 
-// petState 0.1.0: key pet, side server
+// petState 0.2.0: key pet, side server
 inline constexpr const char kPetStateRegistry[] = "petState";
 inline constexpr uint32_t kPetStateKey = KILN_GATE_KEY_PET;
 inline constexpr uint32_t kPetStateSide = KILN_SIDE_SERVER;
@@ -295,58 +295,58 @@ inline constexpr KilnGateFieldDesc kPetStateFields[] = {
      1.0, 0.0, {"", 0}},
     {{"summon", 6}, KILN_REGISTRY_TYPE_INT, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,
      KILN_GATE_F_ACTION, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_UNPROVEN, 0u,
-     1.0, 0.0, {"a Gate call of it has no lab yet: Kiln.Pets performs it, the Gate counts it", 75}},
+     1.0, 0.0, {"a Gate request of it has no lab yet: Kiln.Pets runs it and answers (offline tests only)", 87}},
     {{"dismiss", 7}, KILN_REGISTRY_TYPE_INT, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,
      KILN_GATE_F_ACTION, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_UNPROVEN, 0u,
-     1.0, 0.0, {"a Gate call of it has no lab yet: Kiln.Pets performs it, the Gate counts it", 75}},
+     1.0, 0.0, {"a Gate request of it has no lab yet: Kiln.Pets runs it and answers (offline tests only)", 87}},
     {{"command", 7}, KILN_REGISTRY_TYPE_INT, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,
      KILN_GATE_F_ACTION, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_UNPROVEN, 0u,
-     1.0, 0.0, {"a Gate call of it has no lab yet: Kiln.Pets performs it, the Gate counts it", 75}},
+     1.0, 0.0, {"a Gate request of it has no lab yet: Kiln.Pets runs it and answers (offline tests only)", 87}},
     {{"revive", 6}, KILN_REGISTRY_TYPE_INT, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,
      KILN_GATE_F_ACTION, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_UNPROVEN, 0u,
-     1.0, 0.0, {"a Gate call of it has no lab yet: Kiln.Pets performs it, the Gate counts it", 75}},
+     1.0, 0.0, {"a Gate request of it has no lab yet: Kiln.Pets runs it and answers (offline tests only)", 87}},
     {{"release", 7}, KILN_REGISTRY_TYPE_INT, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,
      KILN_GATE_F_ACTION, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_UNPROVEN, 0u,
-     1.0, 0.0, {"a Gate call of it has no lab yet: Kiln.Pets performs it, the Gate counts it", 75}},
+     1.0, 0.0, {"a Gate request of it has no lab yet: Kiln.Pets runs it and answers (offline tests only)", 87}},
 };
 inline constexpr uint32_t kPetStateFieldCount = sizeof(kPetStateFields) / sizeof(kPetStateFields[0]);
 // petState's actions (kiln::gate::actions::Table; field kPetStateField<Name>, table index kPetStateAct<Name>)
 inline constexpr uint32_t kPetStateFieldSummon = 9;
 inline constexpr uint32_t kPetStateActSummon = 0;
 inline constexpr KilnGateActionArg kPetStateSummonArgs[] = {
-    {{"request", 7}, KILN_GATE_ARG_JSON, 0u, 1.0, 0.0, {nullptr, 0}, {"The request as Kiln.Pets took it.", 33}},
+    {{"request", 7}, KILN_GATE_ARG_JSON, 0u, 1.0, 0.0, {nullptr, 0}, {"The request, optional: {\"requestId\": \"<guid>\" (asked again within 10 minutes it is the same request: its first answer), \"expectedStateRevision\": <n> (0: any), \"pet\": \"<guid>\" (the pet outright; it must fold to the key; needed for a pet already released)}. Any other member is refused (gate:range).", 297}},
 };
 inline constexpr uint32_t kPetStateFieldDismiss = 10;
 inline constexpr uint32_t kPetStateActDismiss = 1;
 inline constexpr KilnGateActionArg kPetStateDismissArgs[] = {
-    {{"request", 7}, KILN_GATE_ARG_JSON, 0u, 1.0, 0.0, {nullptr, 0}, {"The request as Kiln.Pets took it.", 33}},
+    {{"request", 7}, KILN_GATE_ARG_JSON, 0u, 1.0, 0.0, {nullptr, 0}, {"The request, optional: {\"requestId\": \"<guid>\" (asked again within 10 minutes it is the same request: its first answer), \"expectedStateRevision\": <n> (0: any), \"pet\": \"<guid>\" (the pet outright; it must fold to the key; needed for a pet already released)}. Any other member is refused (gate:range).", 297}},
 };
 inline constexpr uint32_t kPetStateFieldCommand = 11;
 inline constexpr uint32_t kPetStateActCommand = 2;
 inline constexpr KilnGateActionArg kPetStateCommandArgs[] = {
-    {{"request", 7}, KILN_GATE_ARG_JSON, 0u, 1.0, 0.0, {nullptr, 0}, {"The request as Kiln.Pets took it.", 33}},
+    {{"request", 7}, KILN_GATE_ARG_JSON, 0u, 1.0, 0.0, {nullptr, 0}, {"The request: {\"order\": \"follow\" | \"stay\" | \"attack\" (needed), \"target\": \"e:<id>\" or \"e:<id>.<serial>\" (needed by an attack, refused otherwise), \"requestId\": \"<guid>\" (asked again within 10 minutes it is the same request: its first answer), \"expectedStateRevision\": <n> (0: any), \"pet\": \"<guid>\" (the pet outright; it must fold to the key)}. Any other member is refused (gate:range).", 382}},
 };
 inline constexpr uint32_t kPetStateFieldRevive = 12;
 inline constexpr uint32_t kPetStateActRevive = 3;
 inline constexpr KilnGateActionArg kPetStateReviveArgs[] = {
-    {{"request", 7}, KILN_GATE_ARG_JSON, 0u, 1.0, 0.0, {nullptr, 0}, {"The request as Kiln.Pets took it.", 33}},
+    {{"request", 7}, KILN_GATE_ARG_JSON, 0u, 1.0, 0.0, {nullptr, 0}, {"The request, optional: {\"requestId\": \"<guid>\" (asked again within 10 minutes it is the same request: its first answer), \"expectedStateRevision\": <n> (0: any), \"pet\": \"<guid>\" (the pet outright; it must fold to the key; needed for a pet already released)}. Any other member is refused (gate:range).", 297}},
 };
 inline constexpr uint32_t kPetStateFieldRelease = 13;
 inline constexpr uint32_t kPetStateActRelease = 4;
 inline constexpr KilnGateActionArg kPetStateReleaseArgs[] = {
-    {{"request", 7}, KILN_GATE_ARG_JSON, 0u, 1.0, 0.0, {nullptr, 0}, {"The request as Kiln.Pets took it.", 33}},
+    {{"request", 7}, KILN_GATE_ARG_JSON, 0u, 1.0, 0.0, {nullptr, 0}, {"The request, optional: {\"requestId\": \"<guid>\" (asked again within 10 minutes it is the same request: its first answer), \"expectedStateRevision\": <n> (0: any), \"pet\": \"<guid>\" (the pet outright; it must fold to the key; needed for a pet already released)}. Any other member is refused (gate:range).", 297}},
 };
 inline constexpr KilnGateActionDesc kPetStateActions[] = {
-    {sizeof(KilnGateActionDesc), 9, {"summon", 6}, {"Brings it out next to its owner (Pets.Summon). Kiln.Pets performs it as before; the Gate counts each request per mod.", 117}, {nullptr, 0}, kPetStateSummonArgs, 1u,
-     0u},
-    {sizeof(KilnGateActionDesc), 10, {"dismiss", 7}, {"Sends it away (Pets.Dismiss). Kiln.Pets performs it as before; the Gate counts each request per mod.", 100}, {nullptr, 0}, kPetStateDismissArgs, 1u,
-     0u},
-    {sizeof(KilnGateActionDesc), 11, {"command", 7}, {"Gives it an order (Pets.Command): follow, stay or attack a target. Kiln.Pets performs it as before; the Gate counts each request per mod.", 137}, {nullptr, 0}, kPetStateCommandArgs, 1u,
-     0u},
-    {sizeof(KilnGateActionDesc), 12, {"revive", 6}, {"Revives a downed pet (Pets.Revive). Kiln.Pets performs it as before; the Gate counts each request per mod.", 106}, {nullptr, 0}, kPetStateReviveArgs, 1u,
-     0u},
-    {sizeof(KilnGateActionDesc), 13, {"release", 7}, {"Releases it for good (Pets.Release). Kiln.Pets performs it as before; the Gate counts each request per mod.", 107}, {nullptr, 0}, kPetStateReleaseArgs, 1u,
-     0u},
+    {sizeof(KilnGateActionDesc), 9, {"summon", 6}, {"Brings it out next to its owner (Pets.Summon). A Gate request is checked at the turn, then pending until Kiln.Pets runs it at its tick as the owner's own request and answers once: applied, refused with the Pets reason, or dropped when the world ended. A direct call is counted per mod, as before.", 296}, {"{\"requestId\":\"string\",\"pet\":\"string\",\"result\":\"string\",\"stateRevision\":\"int\",\"life\":\"string\",\"presence\":\"string\",\"summoned\":\"bool\",\"order\":\"string\",\"repeat\":\"bool\"}", 164}, kPetStateSummonArgs, 1u,
+     KILN_GATE_ACTION_F_PENDING | KILN_GATE_ACTION_F_RECEIPT},
+    {sizeof(KilnGateActionDesc), 10, {"dismiss", 7}, {"Sends it away (Pets.Dismiss). A Gate request is pending until Kiln.Pets runs it as the owner's own request and answers once. A direct call is counted per mod, as before.", 169}, {"{\"requestId\":\"string\",\"pet\":\"string\",\"result\":\"string\",\"stateRevision\":\"int\",\"life\":\"string\",\"presence\":\"string\",\"summoned\":\"bool\",\"order\":\"string\",\"repeat\":\"bool\"}", 164}, kPetStateDismissArgs, 1u,
+     KILN_GATE_ACTION_F_PENDING | KILN_GATE_ACTION_F_RECEIPT},
+    {sizeof(KilnGateActionDesc), 11, {"command", 7}, {"Gives it an order (Pets.Command): follow, stay or attack a target. A Gate request is pending until Kiln.Pets runs it as the owner's own request and answers once. A direct call is counted per mod, as before.", 206}, {"{\"requestId\":\"string\",\"pet\":\"string\",\"result\":\"string\",\"stateRevision\":\"int\",\"life\":\"string\",\"presence\":\"string\",\"summoned\":\"bool\",\"order\":\"string\",\"repeat\":\"bool\"}", 164}, kPetStateCommandArgs, 1u,
+     KILN_GATE_ACTION_F_PENDING | KILN_GATE_ACTION_F_RECEIPT},
+    {sizeof(KilnGateActionDesc), 12, {"revive", 6}, {"Revives a downed pet (Pets.Revive; its cost is paid from the owner's first slot that holds the whole of it). A Gate request is pending until the channel ends, then answered once. The receipt's costs are [{\"item\", \"requested\", \"taken\", \"state\"}], state \"committed\" (also on a refusal after the debit) or \"uncertain\" (not known whether it was taken). A direct call is counted per mod, as before.", 393}, {"{\"requestId\":\"string\",\"pet\":\"string\",\"result\":\"string\",\"stateRevision\":\"int\",\"life\":\"string\",\"presence\":\"string\",\"summoned\":\"bool\",\"order\":\"string\",\"repeat\":\"bool\",\"costs\":\"list\"}", 179}, kPetStateReviveArgs, 1u,
+     KILN_GATE_ACTION_F_PENDING | KILN_GATE_ACTION_F_RECEIPT},
+    {sizeof(KilnGateActionDesc), 13, {"release", 7}, {"Releases it for good (Pets.Release). A Gate request is pending until Kiln.Pets runs it as the owner's own request and answers once. A direct call is counted per mod, as before.", 176}, {"{\"requestId\":\"string\",\"pet\":\"string\",\"result\":\"string\",\"stateRevision\":\"int\",\"life\":\"string\",\"presence\":\"string\",\"summoned\":\"bool\",\"order\":\"string\",\"repeat\":\"bool\"}", 164}, kPetStateReleaseArgs, 1u,
+     KILN_GATE_ACTION_F_PENDING | KILN_GATE_ACTION_F_RECEIPT},
 };
 inline constexpr uint32_t kPetStateActionCount = sizeof(kPetStateActions) / sizeof(kPetStateActions[0]);
 

@@ -3,7 +3,7 @@
   "registrySchema": 1,
   "registry": "petState",
   "typeName": "PetState",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "stability": "experimental",
   "experimentalId": "KILNX032",
   "doc": "One pet's live state (Kiln.Pets' roster record) and one tame attempt's (Kiln.Taming), on the server: what Kiln.Pets and Kiln.Taming publish, read through the Gate, and the held taming refunds, saved with the world. Kiln.Pets' and Kiln.Taming's own APIs keep their signatures; their requests are counted per mod.",
@@ -119,64 +119,125 @@
   },
   "actions": {
     "summon": {
-      "doc": "Brings it out next to its owner (Pets.Summon). Kiln.Pets performs it as before; the Gate counts each request per mod.",
+      "doc": "Brings it out next to its owner (Pets.Summon). A Gate request is checked at the turn, then pending until Kiln.Pets runs it at its tick as the owner's own request and answers once: applied, refused with the Pets reason, or dropped when the world ended. A direct call is counted per mod, as before.",
       "arguments": {
         "request": {
           "type": "json",
           "required": false,
-          "doc": "The request as Kiln.Pets took it."
+          "doc": "The request, optional: {\"requestId\": \"<guid>\" (asked again within 10 minutes it is the same request: its first answer), \"expectedStateRevision\": <n> (0: any), \"pet\": \"<guid>\" (the pet outright; it must fold to the key; needed for a pet already released)}. Any other member is refused (gate:range)."
         }
       },
+      "receipt": {
+        "requestId": "string",
+        "pet": "string",
+        "result": "string",
+        "stateRevision": "int",
+        "life": "string",
+        "presence": "string",
+        "summoned": "bool",
+        "order": "string",
+        "repeat": "bool"
+      },
+      "pending": true,
       "state": "unproven",
-      "reason": "a Gate call of it has no lab yet: Kiln.Pets performs it, the Gate counts it"
+      "reason": "a Gate request of it has no lab yet: Kiln.Pets runs it and answers (offline tests only)"
     },
     "dismiss": {
-      "doc": "Sends it away (Pets.Dismiss). Kiln.Pets performs it as before; the Gate counts each request per mod.",
+      "doc": "Sends it away (Pets.Dismiss). A Gate request is pending until Kiln.Pets runs it as the owner's own request and answers once. A direct call is counted per mod, as before.",
       "arguments": {
         "request": {
           "type": "json",
           "required": false,
-          "doc": "The request as Kiln.Pets took it."
+          "doc": "The request, optional: {\"requestId\": \"<guid>\" (asked again within 10 minutes it is the same request: its first answer), \"expectedStateRevision\": <n> (0: any), \"pet\": \"<guid>\" (the pet outright; it must fold to the key; needed for a pet already released)}. Any other member is refused (gate:range)."
         }
       },
+      "receipt": {
+        "requestId": "string",
+        "pet": "string",
+        "result": "string",
+        "stateRevision": "int",
+        "life": "string",
+        "presence": "string",
+        "summoned": "bool",
+        "order": "string",
+        "repeat": "bool"
+      },
+      "pending": true,
       "state": "unproven",
-      "reason": "a Gate call of it has no lab yet: Kiln.Pets performs it, the Gate counts it"
+      "reason": "a Gate request of it has no lab yet: Kiln.Pets runs it and answers (offline tests only)"
     },
     "command": {
-      "doc": "Gives it an order (Pets.Command): follow, stay or attack a target. Kiln.Pets performs it as before; the Gate counts each request per mod.",
+      "doc": "Gives it an order (Pets.Command): follow, stay or attack a target. A Gate request is pending until Kiln.Pets runs it as the owner's own request and answers once. A direct call is counted per mod, as before.",
       "arguments": {
         "request": {
           "type": "json",
           "required": false,
-          "doc": "The request as Kiln.Pets took it."
+          "doc": "The request: {\"order\": \"follow\" | \"stay\" | \"attack\" (needed), \"target\": \"e:<id>\" or \"e:<id>.<serial>\" (needed by an attack, refused otherwise), \"requestId\": \"<guid>\" (asked again within 10 minutes it is the same request: its first answer), \"expectedStateRevision\": <n> (0: any), \"pet\": \"<guid>\" (the pet outright; it must fold to the key)}. Any other member is refused (gate:range)."
         }
       },
+      "receipt": {
+        "requestId": "string",
+        "pet": "string",
+        "result": "string",
+        "stateRevision": "int",
+        "life": "string",
+        "presence": "string",
+        "summoned": "bool",
+        "order": "string",
+        "repeat": "bool"
+      },
+      "pending": true,
       "state": "unproven",
-      "reason": "a Gate call of it has no lab yet: Kiln.Pets performs it, the Gate counts it"
+      "reason": "a Gate request of it has no lab yet: Kiln.Pets runs it and answers (offline tests only)"
     },
     "revive": {
-      "doc": "Revives a downed pet (Pets.Revive). Kiln.Pets performs it as before; the Gate counts each request per mod.",
+      "doc": "Revives a downed pet (Pets.Revive; its cost is paid from the owner's first slot that holds the whole of it). A Gate request is pending until the channel ends, then answered once. The receipt's costs are [{\"item\", \"requested\", \"taken\", \"state\"}], state \"committed\" (also on a refusal after the debit) or \"uncertain\" (not known whether it was taken). A direct call is counted per mod, as before.",
       "arguments": {
         "request": {
           "type": "json",
           "required": false,
-          "doc": "The request as Kiln.Pets took it."
+          "doc": "The request, optional: {\"requestId\": \"<guid>\" (asked again within 10 minutes it is the same request: its first answer), \"expectedStateRevision\": <n> (0: any), \"pet\": \"<guid>\" (the pet outright; it must fold to the key; needed for a pet already released)}. Any other member is refused (gate:range)."
         }
       },
+      "receipt": {
+        "requestId": "string",
+        "pet": "string",
+        "result": "string",
+        "stateRevision": "int",
+        "life": "string",
+        "presence": "string",
+        "summoned": "bool",
+        "order": "string",
+        "repeat": "bool",
+        "costs": "list"
+      },
+      "pending": true,
       "state": "unproven",
-      "reason": "a Gate call of it has no lab yet: Kiln.Pets performs it, the Gate counts it"
+      "reason": "a Gate request of it has no lab yet: Kiln.Pets runs it and answers (offline tests only)"
     },
     "release": {
-      "doc": "Releases it for good (Pets.Release). Kiln.Pets performs it as before; the Gate counts each request per mod.",
+      "doc": "Releases it for good (Pets.Release). A Gate request is pending until Kiln.Pets runs it as the owner's own request and answers once. A direct call is counted per mod, as before.",
       "arguments": {
         "request": {
           "type": "json",
           "required": false,
-          "doc": "The request as Kiln.Pets took it."
+          "doc": "The request, optional: {\"requestId\": \"<guid>\" (asked again within 10 minutes it is the same request: its first answer), \"expectedStateRevision\": <n> (0: any), \"pet\": \"<guid>\" (the pet outright; it must fold to the key; needed for a pet already released)}. Any other member is refused (gate:range)."
         }
       },
+      "receipt": {
+        "requestId": "string",
+        "pet": "string",
+        "result": "string",
+        "stateRevision": "int",
+        "life": "string",
+        "presence": "string",
+        "summoned": "bool",
+        "order": "string",
+        "repeat": "bool"
+      },
+      "pending": true,
       "state": "unproven",
-      "reason": "a Gate call of it has no lab yet: Kiln.Pets performs it, the Gate counts it"
+      "reason": "a Gate request of it has no lab yet: Kiln.Pets runs it and answers (offline tests only)"
     }
   }
 }

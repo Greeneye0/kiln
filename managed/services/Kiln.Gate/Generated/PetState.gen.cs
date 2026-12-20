@@ -31,35 +31,35 @@ public static class PetState
         /// <summary>The refunds Kiln.Taming holds for owners who were away when an attempt ended (TamingDefinition.HoldRefunds), one list per taming mod under a key of its own (petState[pet:&lt;the mod's hold record&gt;], written under that mod's owner): Kiln.Taming's own value, saved with the world in the Gate's gate/ bundle and handed back to it at the next load, so a held refund survives a server restart. Each element is one paid receipt; it also carries Kiln.Taming's record of the hold (owner, definition, time left), which only Kiln.Taming reads. List ops: {"set": [...]} replaces the list, {"clear": true} empties it. (read and written as JSON)</summary>
         public static readonly global::Kiln.GateField<string> HeldRefunds = new("petState", "taming.heldRefunds");
     }
-    /// <summary>Brings it out next to its owner (Pets.Summon). Kiln.Pets performs it as before; the Gate counts each request per mod.</summary>
+    /// <summary>Brings it out next to its owner (Pets.Summon). A Gate request is checked at the turn, then pending until Kiln.Pets runs it at its tick as the owner's own request and answers once: applied, refused with the Pets reason, or dropped when the world ended. A direct call is counted per mod, as before. The game finishes it in a later step (its result is pending first).</summary>
     public static global::Kiln.GateAction Summon(global::Kiln.GateKey key, string? request = null)
     {
         var a = new global::Kiln.GateArgs();
         if (request != null) a.SetJson("request", request);
         return global::Kiln.GateActions.Of(Name, key, "summon", a);
     }
-    /// <summary>Sends it away (Pets.Dismiss). Kiln.Pets performs it as before; the Gate counts each request per mod.</summary>
+    /// <summary>Sends it away (Pets.Dismiss). A Gate request is pending until Kiln.Pets runs it as the owner's own request and answers once. A direct call is counted per mod, as before. The game finishes it in a later step (its result is pending first).</summary>
     public static global::Kiln.GateAction Dismiss(global::Kiln.GateKey key, string? request = null)
     {
         var a = new global::Kiln.GateArgs();
         if (request != null) a.SetJson("request", request);
         return global::Kiln.GateActions.Of(Name, key, "dismiss", a);
     }
-    /// <summary>Gives it an order (Pets.Command): follow, stay or attack a target. Kiln.Pets performs it as before; the Gate counts each request per mod.</summary>
+    /// <summary>Gives it an order (Pets.Command): follow, stay or attack a target. A Gate request is pending until Kiln.Pets runs it as the owner's own request and answers once. A direct call is counted per mod, as before. The game finishes it in a later step (its result is pending first).</summary>
     public static global::Kiln.GateAction Command(global::Kiln.GateKey key, string? request = null)
     {
         var a = new global::Kiln.GateArgs();
         if (request != null) a.SetJson("request", request);
         return global::Kiln.GateActions.Of(Name, key, "command", a);
     }
-    /// <summary>Revives a downed pet (Pets.Revive). Kiln.Pets performs it as before; the Gate counts each request per mod.</summary>
+    /// <summary>Revives a downed pet (Pets.Revive; its cost is paid from the owner's first slot that holds the whole of it). A Gate request is pending until the channel ends, then answered once. The receipt's costs are [{"item", "requested", "taken", "state"}], state "committed" (also on a refusal after the debit) or "uncertain" (not known whether it was taken). A direct call is counted per mod, as before. The game finishes it in a later step (its result is pending first).</summary>
     public static global::Kiln.GateAction Revive(global::Kiln.GateKey key, string? request = null)
     {
         var a = new global::Kiln.GateArgs();
         if (request != null) a.SetJson("request", request);
         return global::Kiln.GateActions.Of(Name, key, "revive", a);
     }
-    /// <summary>Releases it for good (Pets.Release). Kiln.Pets performs it as before; the Gate counts each request per mod.</summary>
+    /// <summary>Releases it for good (Pets.Release). A Gate request is pending until Kiln.Pets runs it as the owner's own request and answers once. A direct call is counted per mod, as before. The game finishes it in a later step (its result is pending first).</summary>
     public static global::Kiln.GateAction Release(global::Kiln.GateKey key, string? request = null)
     {
         var a = new global::Kiln.GateArgs();

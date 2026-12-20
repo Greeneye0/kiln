@@ -5629,11 +5629,15 @@
     },
     "petState": {
       "id": 25,
-      "version": "0.1.0",
+      "version": "0.2.0",
       "since": "0.1.0",
       "history": [
         {
           "version": "0.1.0"
+        },
+        {
+          "version": "0.2.0",
+          "breaking": true
         }
       ],
       "fields": {
