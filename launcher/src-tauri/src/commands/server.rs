@@ -208,7 +208,7 @@ pub fn server_deploy_to(sink: &Sink, server_id: String, version: Option<String>,
             return Err(Error::new(ErrorCode::Conflict, "Stop the server before installing Kiln."));
         }
         let (bundle, p) = (&chosen.bundle, &mut chosen.rest(p));
-        let opts = kiln_manage::install::InstallOptions { installer: Some(format!("kiln-launcher {}", env!("CARGO_PKG_VERSION"))), ..Default::default() };
+        let opts = chosen.options(kiln_manage::install::InstallOptions { installer: Some(format!("kiln-launcher {}", env!("CARGO_PKG_VERSION"))), ..Default::default() });
         let (receipt, report) = kiln_manage::install::install_report(&d, &game, &bundle.file, &opts, p)?;
         // (0.2.0-dev.32.17) as runtime_install: "done" only when the folder says so afterwards (its receipt and every
         // file of it); a player's server said "done" over a folder that then started without Kiln (lane win-deploy)

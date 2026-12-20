@@ -1207,6 +1207,45 @@ fn failed_undo_keeps_originals_in_recovery_staging_on_later_attempts() {
     assert_eq!(std::fs::read(recovery.join("previous/dinput8.dll")).unwrap(), original);
 }
 
+/// A cancel that cannot put everything back is not "canceled, the game is as it was": the launcher starts the game after
+/// that one, and never after this one.
+#[test]
+fn a_cancel_whose_undo_fails_is_a_half_installed_kiln_and_not_a_cancel() {
+    use kiln_manage::task::Progress;
+    struct Cancel { game: PathBuf, block: bool, now: bool }
+    impl Progress for Cancel {
+        fn report(&mut self, _: Option<f32>, message: &str) {
+            if message == "installed kiln/kiln-core.dll" {
+                self.now = true;
+                if self.block {
+                    // what an antivirus that holds the new file does on Windows: it cannot be taken away
+                    std::fs::remove_file(self.game.join("kiln/kiln-core.dll")).unwrap();
+                    std::fs::create_dir_all(self.game.join("kiln/kiln-core.dll/held")).unwrap();
+                }
+            }
+        }
+        fn canceled(&self) -> bool {
+            self.now
+        }
+    }
+    let t = tmp("cancel-undo");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let b = bundle::create(&stage(&t.0, "a", false), &t.0.join("out"), &opts(1_793_793_600, "aaaaaaa")).unwrap();
+    let half = |e: &kiln_manage::Error| e.detail.as_ref().is_some_and(|d| d["halfInstalled"] == true);
+    for block in [false, true] {
+        let g = t.0.join(format!("game-{block}"));
+        put(&g, "enshrouded.exe", b"MZ");
+        let e = install::install(&dirs, &client(&g), &b, &InstallOptions::default(), &mut Cancel { game: g.clone(), block, now: false }).unwrap_err();
+        if block {
+            assert_eq!((e.code, half(&e)), (ErrorCode::Io, true), "{e}");
+            assert!(e.message.contains("rollback incomplete"), "{e}");
+        } else {
+            assert_eq!((e.code, half(&e)), (ErrorCode::Canceled, false), "{e}");
+            assert!(!g.join("kiln/kiln-core.dll").exists());
+        }
+    }
+}
+
 #[test]
 fn receipt_paths_cannot_escape_the_game_folder() {
     let t = tmp("receipt-path");

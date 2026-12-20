@@ -644,6 +644,14 @@ mod imp {
         move |e| Error::new(ErrorCode::Parse, format!("{}: {e}", zip.display()))
     }
 
+    /// [`zip_err`] while a zip is written: the system's error keeps its kind.
+    fn unwritten(zip: &Path) -> impl Fn(zip::result::ZipError) -> Error + '_ {
+        move |e| match e {
+            zip::result::ZipError::Io(e) => crate::util::io_at(zip, "writing")(e),
+            e => zip_err(zip)(e),
+        }
+    }
+
     /// A bundle zip as a [`Source`]: its own modes are never read.
     pub struct ZipSource {
         a: zip::ZipArchive<std::fs::File>,
@@ -701,6 +709,9 @@ mod imp {
     /// The one writer of bundle zips: deflate at level 6, every entry's time the commit's, the modes of a Unix zip. The
     /// same entries in the same order give the same bytes, so a bundle made again from its files is the published one
     /// (`crate::runtime_pack`).
+    ///
+    /// A disk that is full or cannot be written is an I/O error here at every step, never "this is no zip": its caller
+    /// decides by that whether another download would help.
     pub struct ZipOut {
         w: zip::ZipWriter<std::io::BufWriter<std::fs::File>>,
         opts: zip::write::SimpleFileOptions,
@@ -724,14 +735,14 @@ mod imp {
         pub fn add(&mut self, name: &str, data: &[u8], executable: bool) -> Result<()> {
             let o = if data.len() as u64 >= 0xFFFF_0000 { self.opts.large_file(true) } else { self.opts };
             let o = if executable { o.unix_permissions(0o755) } else { o };
-            self.w.start_file(name, o).map_err(zip_err(&self.path))?;
+            self.w.start_file(name, o).map_err(unwritten(&self.path))?;
             self.w.write_all(data).map_err(crate::util::io_at(&self.path, "writing"))
         }
 
         /// The end of the zip, flushed to the disk.
         pub fn finish(self) -> Result<()> {
             let at = |e| crate::util::io_at(&self.path, "writing")(e);
-            let mut inner = self.w.finish().map_err(zip_err(&self.path))?;
+            let mut inner = self.w.finish().map_err(unwritten(&self.path))?;
             inner.flush().map_err(at)?;
             inner.into_inner().map_err(|e| at(e.into_error()))?.sync_all().map_err(at)
         }
@@ -894,6 +905,26 @@ pub fn verify(bundle: &Path, progress: &mut dyn Progress) -> Result<RuntimeManif
     verify_source(&mut *open_source(bundle)?, progress)
 }
 
+/// [`verify`] for an install of a runtime its caller checked just before (`checked`: the manifest it found; `None`: the
+/// caller checked nothing). The file is read again by its path, and everything after this goes by the manifest returned
+/// here, so a file put in the checked one's place meanwhile must not become the runtime that is installed.
+pub fn verify_checked(bundle: &Path, checked: Option<&RuntimeManifest>, progress: &mut dyn Progress) -> Result<RuntimeManifest> {
+    let Some(checked) = checked else { return verify(bundle, progress) };
+    let changed = |why: String| Error::new(ErrorCode::HashMismatch, format!(
+        "The file with Kiln {} changed on this PC while it was being installed. Nothing was installed. Try again.", checked.kiln))
+        .with_detail(serde_json::json!({ "system": why, SAID: { "why": "changed", "kiln": checked.kiln } }));
+    match verify(bundle, progress) {
+        Ok(m) if m == *checked => Ok(m),
+        Ok(m) => Err(changed(format!("{} now holds another runtime ({})", bundle.display(), m.version))),
+        Err(e) if matches!(e.code, ErrorCode::HashMismatch | ErrorCode::Parse | ErrorCode::Schema | ErrorCode::NotFound) => Err(changed(e.message)),
+        Err(e) => Err(e),
+    }
+}
+
+/// `detail.runtimeFile` of an error about the runtime's file: `why` is which one, and the rest the names and numbers in
+/// it. The launcher says it in the player's language by that (launcher/src/ui/format.ts has the list).
+pub const SAID: &str = "runtimeFile";
+
 /// Unpacks `files` (entries of the bundle's manifest) below `dest`, checking each one's size and sha256 while it is
 /// written (zip-slip guarded), from the zip or the unpacked folder. The installer stages with it.
 pub fn extract(bundle: &Path, files: &[RuntimeFile], dest: &Path, progress: &mut dyn Progress) -> Result<()> {
@@ -1048,12 +1079,14 @@ pub fn import_shipped(dirs: &crate::paths::DataDirs, zip: &Path) -> Result<Optio
     import(dirs, zip).map(Some)
 }
 
-/// The bundle of `version` in a [`list`]: the file with its name ([`file_name`]), which is the one an import and a
-/// download write and check, before any other zip there that says it is that version.
+/// The bundle of `version` in a [`list`]: the file with its name ([`file_name`], in capitals or not: Windows has one file
+/// for both), which is the one an import and a download write and check, before any other zip there that says it is that
+/// version.
 pub fn named<'a>(list: &'a [RuntimeBundle], version: &str) -> Option<&'a RuntimeBundle> {
     let name = file_name(version);
     let same = || list.iter().filter(|b| b.version == version);
-    same().find(|b| b.file.file_name().is_some_and(|n| n == name.as_str())).or_else(|| same().next())
+    let called = |b: &&RuntimeBundle, f: fn(&str, &str) -> bool| b.file.file_name().and_then(|n| n.to_str()).is_some_and(|n| f(n, &name));
+    same().find(|b| called(b, |a, b| a == b)).or_else(|| same().find(|b| called(b, str::eq_ignore_ascii_case))).or_else(|| same().next())
 }
 
 /// The bundle of `version` in `<data>/runtime/` ([`named`]).

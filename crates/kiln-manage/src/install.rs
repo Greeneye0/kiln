@@ -157,6 +157,10 @@ pub struct InstallOptions {
     /// The receipt's `installer` (default `kiln-manage <VERSION>`); the launcher passes `kiln-launcher <version>`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub installer: Option<String>,
+    /// The manifest of the runtime the caller checked just before (the launcher's paired one): an install of a file that
+    /// holds another one by now changes nothing ([`crate::bundle::verify_checked`]). Never part of a request.
+    #[serde(skip)]
+    pub checked: Option<Box<crate::bundle::RuntimeManifest>>,
 }
 
 /// What an install did besides writing its receipt (not part of the receipt file).
@@ -1081,9 +1085,29 @@ fn undo(steps: Vec<Step>) -> Result<()> {
 fn rollback_error(steps: Vec<Step>, original: Error, staging: &Path) -> Error {
     match undo(steps) {
         Ok(()) => original,
-        // the first failure's detail stays (a file Windows refused: crate::blocked)
-        Err(e) => Error { message: format!("{}; {}. Recovery files remain in {} and kiln/backups", original.message, e.message, staging.display()), ..original },
+        Err(e) => half_installed(Error {
+            // a cancel leaves the game as it was, and this one did not: it is a failure the player has to see
+            code: if original.code == ErrorCode::Canceled { e.code } else { original.code },
+            message: format!("{}; {}. Recovery files remain in {} and kiln/backups", original.message, e.message, staging.display()),
+            // the first failure's detail stays (a file Windows refused: crate::blocked)
+            detail: original.detail,
+        }),
     }
+}
+
+/// `e` with `detail.halfInstalled`: the game folder holds neither the Kiln it had nor the new one whole. A start with
+/// Kiln must not go on after it; Runtime's Repair (the install again) puts it right.
+pub fn half_installed(mut e: Error) -> Error {
+    match &mut e.detail {
+        Some(serde_json::Value::Object(o)) => { o.insert("halfInstalled".into(), true.into()); }
+        Some(_) => {}
+        None => e.detail = Some(serde_json::json!({ "halfInstalled": true })),
+    }
+    e
+}
+
+fn is_half_installed(e: &Error) -> bool {
+    e.detail.as_ref().is_some_and(|d| d["halfInstalled"] == true)
 }
 
 fn copy_into_backup(game_dir: &Path, backup_rel: &str, rel: &str, mirror: Option<&Path>) -> Result<String> {
@@ -1477,7 +1501,7 @@ fn install_report_adding(dirs: &DataDirs, install: &GameInstall, bundle: &Path, 
     let _lock = InstallLock::take(game_dir)?;
     let _start = if existing_client { crate::state::lock_game(game_dir, std::time::Duration::ZERO, &|| false)? } else { None };
     progress.report(Some(0.0), "verifying the bundle");
-    let manifest = crate::bundle::verify(bundle, progress)?;
+    let manifest = crate::bundle::verify_checked(bundle, options.checked.as_deref(), progress)?;
     // the zip's sha256 for the receipt; none for an unpacked bundle folder (bundle::zip_sha256)
     let bundle_sha = crate::bundle::zip_sha256(bundle)?;
     let old = read_receipt(game_dir)?;
@@ -1552,8 +1576,11 @@ fn install_report_adding(dirs: &DataDirs, install: &GameInstall, bundle: &Path, 
 fn started_meanwhile(install: &GameInstall, e: Error) -> Error {
     let Some(b) = crate::blocked::of(&e) else { return e };
     match crate::proc::find_game(install) {
-        Ok(Some(p)) => Error::new(ErrorCode::GameRunning, format!("{} started during the install and may hold {}; quit it and install again ({})", install.exe, b.path, e.message))
-            .with_detail(serde_json::json!({ "pid": p.pid })),
+        Ok(Some(p)) => {
+            let running = Error::new(ErrorCode::GameRunning, format!("{} started during the install and may hold {}; quit it and install again ({})", install.exe, b.path, e.message))
+                .with_detail(serde_json::json!({ "pid": p.pid }));
+            if is_half_installed(&e) { half_installed(running) } else { running }
+        }
         _ => e,
     }
 }
@@ -1628,10 +1655,10 @@ fn install_greeneye_staged(dirs: &DataDirs, install: &GameInstall, bundle: &Path
             };
             let src = new_dir.join(&f.path);
             if let Err(e) = std::fs::rename(&src, &target) {
-                if let Some(p) = &previous {
-                    let _ = std::fs::rename(p, &target);
-                }
-                return Err(crate::blocked::io_at(&target, "installing", &f.path)(e));
+                let e = crate::blocked::io_at(&target, "installing", &f.path)(e);
+                // the old file goes back with the rest, and the undo says so when it cannot
+                steps.extend(previous.map(|to| Step::Moved { from: target, to }));
+                return Err(e);
             }
             steps.push(Step::Placed { target, previous });
             progress.report(Some(0.8), &format!("installed {}", f.path));
@@ -2135,10 +2162,10 @@ fn install_staged(dirs: &DataDirs, install: &GameInstall, bundle: &Path, bundle_
             };
             let src = new_dir.join(&f.path);
             if let Err(e) = std::fs::rename(&src, &target) {
-                if let Some(p) = &previous {
-                    let _ = std::fs::rename(p, &target);
-                }
-                return Err(crate::blocked::io_at(&target, "installing", &f.path)(e));
+                let e = crate::blocked::io_at(&target, "installing", &f.path)(e);
+                // the old file goes back with the rest, and the undo says so when it cannot
+                steps.extend(previous.map(|to| Step::Moved { from: target, to }));
+                return Err(e);
             }
             steps.push(Step::Placed { target, previous });
             progress.report(Some(0.5 + 0.4 * (i + 1) as f32 / total as f32), &format!("installed {}", f.path));

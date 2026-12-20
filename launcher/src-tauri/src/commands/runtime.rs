@@ -180,8 +180,13 @@ pub(crate) fn add_resumed(v: &mut serde_json::Value, (resumed, activation, note)
 }
 
 /// An install only counts when the game folder says so afterwards: the receipt names the bundle's version and parts,
-/// and every file it lists has its bytes. Anything else fails the task with what is wrong.
+/// and every file it lists has its bytes. Anything else fails the task with what is wrong, as a half-installed Kiln
+/// (kiln_manage::install::half_installed).
 pub(crate) fn check_applied(g: &GameInstall, version: &str, receipt: &InstallReceipt, p: &mut dyn Progress) -> Result<(), Error> {
+    applied(g, version, receipt, p).map_err(install::half_installed)
+}
+
+fn applied(g: &GameInstall, version: &str, receipt: &InstallReceipt, p: &mut dyn Progress) -> Result<(), Error> {
     p.report(Some(0.95), "checking the game folder");
     let on_disk = install::read_receipt(&g.path)?
         .ok_or_else(|| Error::new(ErrorCode::Internal, format!("the install ended, but {} has no kiln/.install.json", g.path.display())))?;
@@ -273,7 +278,7 @@ pub async fn runtime_install(app: AppHandle, game_id: String, version: String, o
         let d = dirs()?;
         let b = ready_for(&d, &g, &version, p)?;
         let p = &mut b.rest(p);
-        let mut options = options;
+        let mut options = b.options(options);
         options.installer = options.installer.or_else(|| installer(&version));
         let r = install::install_report(&d, &g, &b.bundle.file, &options, p);
         after_change(&a, &game_id);
@@ -324,7 +329,7 @@ pub async fn runtime_rollback(app: AppHandle, game_id: String, version: String) 
         let p = &mut b.rest(p);
         // the player's parts carry over by install::resolve_components (an older bundle without some of them leaves
         // them out instead of failing; their opt-outs stay recorded)
-        let options = InstallOptions { installer: installer(&version), ..Default::default() };
+        let options = b.options(InstallOptions { installer: installer(&version), ..Default::default() });
         let r = install::install_report(&d, &g, &b.bundle.file, &options, p);
         after_change(&a, &game_id);
         let (r, report) = r?;
@@ -449,7 +454,7 @@ mod tests {
         let chosen = |fetched| {
             let bundle = RuntimeBundle { version: "0.2.0-dev+x".into(), kiln: "0.2.0-dev".into(), file: "x.zip".into(), sha256: String::new(),
                 created: None, sides: vec![], components: vec![], parts: vec![] };
-            crate::pair::Chosen::new(bundle, fetched)
+            crate::pair::Chosen::new(bundle, None, fetched)
         };
         let p = &mut kiln_manage::task::NoProgress;
         // the game is closed the whole time

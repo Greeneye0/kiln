@@ -189,7 +189,8 @@ fn install_round_trip(t: &Path, zip: &Path) -> R {
     fs::write(game_dir.join(&f.path), b"not what the bundle brought").map_err(e)?;
     let wrong = check(&r.runtime.version);
     fs::write(game_dir.join(&f.path), &original).map_err(e)?;
-    ensure(wrong.as_ref().is_err_and(|x| x.code == kiln_manage::ErrorCode::HashMismatch && x.message.contains("1 file")),
+    ensure(wrong.as_ref().is_err_and(|x| x.code == kiln_manage::ErrorCode::HashMismatch && x.message.contains("1 file")
+        && x.detail.as_ref().is_some_and(|d| d["halfInstalled"] == true)),
         format!("check_applied with {} changed: {wrong:?}", f.path))?;
     // a part the side cannot take is refused from the manifest alone (the launcher asks before the bundle's verify)
     let m = bundle::read(zip).map_err(e)?;

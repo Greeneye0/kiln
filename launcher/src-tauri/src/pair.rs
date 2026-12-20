@@ -11,6 +11,7 @@
 //! use the runtime they ship (commands/runtime.rs `import_shipped`) and the zips the player adds.
 
 use kiln_manage::bundle::{self, RuntimeBundle, RuntimeManifest};
+use kiln_manage::install::InstallOptions;
 use kiln_manage::manifest::RunSide;
 use kiln_manage::paths::DataDirs;
 use kiln_manage::task::{Progress, Share};
@@ -19,6 +20,8 @@ use kiln_manage::Error;
 /// The runtime an install goes on with. While it is held, cleaning up leaves its version alone.
 pub struct Chosen {
     pub bundle: RuntimeBundle,
+    /// What the check found in the paired runtime's file. `None`: a bundle the player has, not checked here.
+    pub checked: Option<RuntimeManifest>,
     /// It was downloaded just now, so the game may have been started meanwhile.
     pub fetched: bool,
 }
@@ -30,9 +33,14 @@ static CHOSEN: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new())
 const DOWNLOAD_SHARE: f32 = 0.8;
 
 impl Chosen {
-    pub(crate) fn new(bundle: RuntimeBundle, fetched: bool) -> Chosen {
+    pub(crate) fn new(bundle: RuntimeBundle, checked: Option<RuntimeManifest>, fetched: bool) -> Chosen {
         CHOSEN.lock().unwrap_or_else(|e| e.into_inner()).push(bundle.version.clone());
-        Chosen { bundle, fetched }
+        Chosen { bundle, checked, fetched }
+    }
+
+    /// `options` for its install, which reads the file again: only what was checked goes into the game.
+    pub fn options(&self, options: InstallOptions) -> InstallOptions {
+        InstallOptions { checked: self.checked.clone().map(Box::new), ..options }
     }
 
     /// The progress of what comes after it: the whole, or what the download left.
@@ -86,7 +94,7 @@ mod carried {
     }
 
     pub fn ready(d: &DataDirs, version: &str, _p: &mut dyn Progress) -> Result<Chosen, Error> {
-        Ok(Chosen::new(bundle::find(d, version)?, false))
+        Ok(Chosen::new(bundle::find(d, version)?, None, false))
     }
 
     pub fn import(d: &DataDirs, zip: &std::path::Path) -> Result<RuntimeBundle, Error> {
@@ -102,11 +110,11 @@ mod pinned {
     use crate::commands::app::launcher_log;
     use kiln_manage::install;
     use kiln_manage::net::{Client, Transport, UreqTransport};
-    use kiln_manage::runtime_fetch::{self, PairState, PairStatus, Source};
+    use kiln_manage::runtime_fetch::{self, Cancelable, PairState, PairStatus, Source};
     use kiln_manage::runtime_pack::RuntimePin;
     use serde::Serialize;
     use std::path::{Path, PathBuf};
-    use std::sync::LazyLock;
+    use std::sync::{Arc, LazyLock};
 
     /// The task stage of a download: the window offers its Cancel (ui/TaskProgress.tsx, the Deck's Kiln screen).
     const STAGE: &str = "runtime_download";
@@ -153,16 +161,13 @@ mod pinned {
         }
     }
 
-    /// `<data>/runtime/`'s bundles with the paired runtime among them, newest first. A file that has the paired
-    /// runtime's name but is not it does not stand for it.
+    /// `<data>/runtime/`'s bundles with the paired runtime among them, newest first. It is listed once, as the pin
+    /// describes it: a file that only says it is that version does not stand for it, there or not.
     pub(super) fn listed_with(d: &DataDirs, pin: &RuntimePin) -> Result<Vec<Listed>, Error> {
-        let mut out: Vec<Listed> = bundle::list(d)?.into_iter().map(|bundle| Listed { bundle, pending: None }).collect();
+        let mut out: Vec<Listed> = bundle::list(d)?.into_iter().filter(|b| b.version != pin.version).map(|bundle| Listed { bundle, pending: None }).collect();
         let status = runtime_fetch::status(d, pin);
-        if status.state != PairState::Ready {
-            out.retain(|l| l.bundle.version != pin.version);
-            out.push(Listed { bundle: pin.bundle(&runtime_fetch::place(d, pin)), pending: Some(status) });
-            out.sort_by(|a, b| bundle::compare(&b.bundle, &a.bundle));
-        }
+        out.push(Listed { bundle: pin.bundle(&runtime_fetch::place(d, pin)), pending: (status.state != PairState::Ready).then_some(status) });
+        out.sort_by(|a, b| bundle::compare(&b.bundle, &a.bundle));
         Ok(out)
     }
 
@@ -182,14 +187,14 @@ mod pinned {
     /// it is not there (or not it). Any other version is the bundle the player has.
     pub fn ready(d: &DataDirs, version: &str, p: &mut dyn Progress) -> Result<Chosen, Error> {
         match pin() {
-            Some(pin) if pin.version == version => ready_with(d, pin, &UreqTransport::new(), p),
+            Some(pin) if pin.version == version => ready_with(d, pin, &Cancelable::new(Arc::new(UreqTransport::new())), p),
             _ => carried::ready(d, version, p),
         }
     }
 
     pub(super) fn ready_with(d: &DataDirs, pin: &RuntimePin, net: &dyn Transport, p: &mut dyn Progress) -> Result<Chosen, Error> {
-        if runtime_fetch::ready(d, pin).is_ok() {
-            return Ok(Chosen::new(bundle::find(d, &pin.version)?, false));
+        if let Ok((bundle, manifest)) = runtime_fetch::ready(d, pin) {
+            return Ok(Chosen::new(bundle, Some(manifest), false));
         }
         p.stage(STAGE);
         let client = Client::new(runtime_fetch::policy(), net, &runtime_fetch::user_agent());
@@ -199,12 +204,16 @@ mod pinned {
             launcher_log("runtime", &format!("Kiln {} downloaded ({:?}, {} bytes) and checked", pin.version, got.source, got.fetched));
             clean(d, pin, &server_folders(d));
         }
-        Ok(Chosen::new(got.bundle, true))
+        Ok(Chosen::new(got.bundle, Some(got.manifest), true))
     }
 
     /// Earlier downloads of Kiln's own that no game, no server and no running install uses (runtime_fetch::clean).
     /// Fails soft: what stays goes after the next download.
     pub(super) fn clean(d: &DataDirs, pin: &RuntimePin, servers: &[PathBuf]) {
+        if let Some(p) = runtime_fetch::unread_server(d) {
+            launcher_log("runtime", &format!("{} cannot be read, so which Kiln that server has is not known: no earlier Kiln download is removed", p.display()));
+            return;
+        }
         let Some(mut keep) = runtime_fetch::in_use(d, servers) else {
             launcher_log("runtime", "a game's or server's Kiln cannot be read now: no earlier Kiln download is removed");
             return;
@@ -434,6 +443,13 @@ mod tests {
         std::fs::write(runtime_fetch::place(&d, &pin), fixture(&pin.zip.name)).unwrap();
         assert_eq!(versions(&listed_with(&d, &pin).unwrap()), want(false));
         assert_eq!(serde_json::to_value(&listed_with(&d, &pin).unwrap()[1]).unwrap(), v[0], "the bundle is listed the same before and after");
+        let found = bundle::list(&d).unwrap().into_iter().find(|b| b.version == pin.version).unwrap();
+        assert_eq!(listed_with(&d, &pin).unwrap()[1].bundle, found, "and as the folder says it");
+        // a copy of it the player put there under another name is the same row, not a second one
+        let copy = d.runtime().join(&pin.zip.name);
+        std::fs::write(&copy, fixture(&pin.zip.name)).unwrap();
+        assert_eq!(versions(&listed_with(&d, &pin).unwrap()), want(false));
+        std::fs::remove_file(copy).unwrap();
         let twin = t.0.join("out").join(older.file.file_name().unwrap());
         std::fs::copy(&twin, runtime_fetch::place(&d, &pin)).unwrap();
         assert_eq!(listed_with(&d, &pin).unwrap().iter().filter(|l| l.bundle.version == pin.version).map(|l| l.pending.as_ref().map(|s| s.state)).collect::<Vec<_>>(),
@@ -461,10 +477,12 @@ mod tests {
         b.rest(&mut p).report(Some(0.5), "installing");
         assert!(p.1.last().unwrap().is_some_and(|f| (f - 0.9).abs() < 0.001), "the install is the rest of the bar");
         assert_eq!(std::fs::read(&b.bundle.file).unwrap(), fixture(&pin.zip.name));
+        // its install reads the file again: it goes by what was checked
+        assert_eq!(b.options(InstallOptions::default()).checked.as_deref(), Some(&bundle::read(&b.bundle.file).unwrap()));
         drop(b);
         let asked = net.asked();
         let b = ready_with(&d, &pin, &net, &mut p).unwrap();
-        assert!(!b.fetched);
+        assert!(!b.fetched && b.options(InstallOptions::default()).checked.is_some());
         assert_eq!(net.asked(), asked, "it is there");
         // changed in place, its size and time as they were: the install does not take it
         let file = b.bundle.file.clone();
@@ -524,10 +542,20 @@ mod tests {
             v["files"].as_array_mut().unwrap().push(serde_json::json!({ "version": b.version, "sha256": b.sha256, "size": m.len(), "fetched": "2026-12-01T00:00:00Z", "modified": modified }));
         }
         std::fs::write(&ledger, v.to_string()).unwrap();
-        let using = Chosen::new(olds[0].clone(), false);
+        let using = Chosen::new(olds[0].clone(), None, false);
         // a server that cannot be read: nothing is removed
         clean(&d, &pin, &[t.0.join("unplugged")]);
         assert!(olds.iter().all(|b| b.file.is_file()));
+        // a server whose record is damaged, or a newer launcher's, is in no list of servers: it may have any of them
+        let record = d.root.join("servers/my-server.json");
+        std::fs::create_dir_all(record.parent().unwrap()).unwrap();
+        for text in ["{", r#"{ "id": "my-server", "name": "My server", "runner": { "new": true } }"#] {
+            std::fs::write(&record, text).unwrap();
+            assert!(kiln_manage::data_folder::known_servers(&d).iter().all(|s| s.id != "my-server"));
+            clean(&d, &pin, &[]);
+            assert!(olds.iter().all(|b| b.file.is_file()), "{text}");
+        }
+        std::fs::remove_file(&record).unwrap();
         clean(&d, &pin, &[]);
         assert_eq!(olds.iter().map(|b| b.file.is_file()).collect::<Vec<_>>(), [true, false, true], "the paired and the newest before it, and the one in use");
         drop(using);

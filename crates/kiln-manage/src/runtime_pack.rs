@@ -291,8 +291,8 @@ fn wrong(pack: &Path, why: impl std::fmt::Display) -> Error {
 /// Writes the bundle's zip to `out` from its pack. `pack` must have been checked against the pin's size and SHA-256
 /// already. Every file is checked against the pinned manifest before it is written, and the zip against the pin at the
 /// end; on any error `out` is removed. `HashMismatch`: the pack, or what this machine made of it, is not the pinned
-/// runtime.
-pub fn rebuild_zip(pack: &Path, pin: &RuntimePin, out: &Path, progress: &mut dyn Progress) -> Result<()> {
+/// runtime. Returns the manifest of what it wrote ([`check_zip`]).
+pub fn rebuild_zip(pack: &Path, pin: &RuntimePin, out: &Path, progress: &mut dyn Progress) -> Result<bundle::RuntimeManifest> {
     let r = rebuild(pack, pin, out, progress);
     if r.is_err() {
         let _ = std::fs::remove_file(out);
@@ -300,7 +300,7 @@ pub fn rebuild_zip(pack: &Path, pin: &RuntimePin, out: &Path, progress: &mut dyn
     r
 }
 
-fn rebuild(pack: &Path, pin: &RuntimePin, out: &Path, progress: &mut dyn Progress) -> Result<()> {
+fn rebuild(pack: &Path, pin: &RuntimePin, out: &Path, progress: &mut dyn Progress) -> Result<bundle::RuntimeManifest> {
     pin.check()?;
     let tar_size = pin.pack.tar_size.unwrap_or_default();
     let unreadable = |e: std::io::Error| wrong(pack, e);
@@ -381,8 +381,9 @@ fn rebuild(pack: &Path, pin: &RuntimePin, out: &Path, progress: &mut dyn Progres
 }
 
 /// Whether `zip` is exactly the pinned bundle: its size and SHA-256, every byte read now, and the manifest inside it. The
-/// one answer to "may this be used as the paired runtime"; a bundle's name or version alone never is.
-pub fn check_zip(zip: &Path, pin: &RuntimePin) -> Result<()> {
+/// one answer to "may this be used as the paired runtime"; a bundle's name or version alone never is. Returns that
+/// manifest: an install goes by it ([`bundle::verify_checked`]), not by whatever is at the path a moment later.
+pub fn check_zip(zip: &Path, pin: &RuntimePin) -> Result<bundle::RuntimeManifest> {
     let no = |what: &str| Error::new(ErrorCode::HashMismatch, format!("{} is not Kiln {}: {what}.", zip.display(), pin.version));
     let meta = std::fs::symlink_metadata(zip).map_err(crate::util::io_at(zip, "reading"))?;
     if !meta.is_file() {
@@ -392,8 +393,12 @@ pub fn check_zip(zip: &Path, pin: &RuntimePin) -> Result<()> {
         return Err(no("its size or SHA-256 differs"));
     }
     let text = bundle::manifest_bytes(zip)?;
-    if text.len() as u64 != pin.manifest.size || crate::hash::sha256_hex(&text) != pin.manifest.sha256 || bundle::parse_manifest(&text)?.version != pin.version {
+    if text.len() as u64 != pin.manifest.size || crate::hash::sha256_hex(&text) != pin.manifest.sha256 {
         return Err(no("the manifest inside it differs"));
     }
-    Ok(())
+    let m = bundle::parse_manifest(&text)?;
+    if m.version != pin.version {
+        return Err(no("the manifest inside it differs"));
+    }
+    Ok(m)
 }

@@ -310,6 +310,11 @@ impl Lab {
     }
 }
 
+/// Which failure it is, for the launcher to say in the player's language (launcher/src/ui/format.ts).
+fn why(e: &kiln_manage::Error) -> String {
+    e.detail.as_ref().and_then(|d| d[bundle::SAID]["why"].as_str()).unwrap_or("nothing").to_string()
+}
+
 fn name_of(pin: &RuntimePin) -> String {
     bundle::file_name(&pin.version)
 }
@@ -499,7 +504,9 @@ fn a_first_download_makes_the_published_zip_and_is_ready() {
     assert!(lab.placed(&f.pin) == f.zip);
     assert_eq!(got.bundle, f.pin.bundle(&rf::place(&lab.dirs, &f.pin)), "the pin described it before it was there");
     assert_eq!(lab.files(), ["fetched.json".to_string(), name_of(&f.pin)], "nothing unfinished stays");
-    assert_eq!(rf::ready(&lab.dirs, &f.pin).unwrap(), rf::place(&lab.dirs, &f.pin));
+    let (there, manifest) = rf::ready(&lab.dirs, &f.pin).unwrap();
+    assert_eq!((there, &manifest), (got.bundle, &got.manifest));
+    assert_eq!(manifest, bundle::read(&rf::place(&lab.dirs, &f.pin)).unwrap());
     let s = rf::status(&lab.dirs, &f.pin);
     assert_eq!((s.state, s.downloaded, s.arrived), (PairState::Ready, true, 0));
     // one request, with the tool's name and nothing about the player
@@ -537,7 +544,7 @@ fn a_download_cut_off_everywhere_keeps_its_part_and_the_next_start_goes_on() {
     let before = std::fs::read(&old.file).unwrap();
     lab.net.on(&f.pin.pack.urls[0], &[Answer::Cut(f.pack.clone(), 10_000)]).on_github(&f.pin.pack.urls[1], &[Answer::Cut(f.pack.clone(), 5_000)]);
     let e = lab.get(&f.pin).unwrap_err();
-    assert_eq!(e.code, ErrorCode::Network);
+    assert_eq!((e.code, why(&e)), (ErrorCode::Network, "stopped".to_string()));
     assert!(e.message.starts_with("The download of Kiln 0.2.0-dev.99.1 stopped: ") && e.message.ends_with("What arrived is kept: Try again goes on from there."), "{}", e.message);
     let s = rf::status(&lab.dirs, &f.pin);
     assert_eq!((s.state, s.arrived), (PairState::Missing, 15_000));
@@ -556,7 +563,7 @@ fn a_download_cut_off_everywhere_keeps_its_part_and_the_next_start_goes_on() {
 fn offline_says_so_and_changes_nothing() {
     let (lab, f) = (Lab::new("offline"), fixture());
     let e = lab.get(&f.pin).unwrap_err();
-    assert_eq!(e.code, ErrorCode::Network);
+    assert_eq!((e.code, why(&e)), (ErrorCode::Network, "offline".to_string()));
     assert!(e.message.contains("Try again when this computer is online."), "{}", e.message);
     // what blocks only Kiln (an antivirus that reads https, a firewall) looks the same from here: the way without it
     assert!(e.message.ends_with("If an antivirus or a firewall blocks it, the Runtime page has the file to get by hand."), "{}", e.message);
@@ -754,7 +761,7 @@ fn a_zip_by_hand_with_the_paired_version_must_be_the_paired_runtime() {
     let same_name = release_at(&lab.tmp.0.join("other"), KILN, KILN, "abc1234", EPOCH, 77);
     assert_eq!(same_name.pin.version, f.pin.version);
     let e = give(&same_name.zip).unwrap_err();
-    assert_eq!(e.code, ErrorCode::HashMismatch);
+    assert_eq!((e.code, why(&e)), (ErrorCode::HashMismatch, "wrongFile".to_string()));
     assert!(e.message.contains(&f.pin.zip.urls[0]), "{}", e.message);
     assert!(lab.files().is_empty(), "{:?}", lab.files());
     // the right one, and a runtime of another version
@@ -804,7 +811,7 @@ fn a_disk_without_room_is_refused_before_anything_is_fetched() {
     let (lab, f) = (Lab::new("room"), fixture());
     lab.net.on(&f.pin.pack.urls[0], &[Answer::Serve(f.pack.clone())]);
     let e = fetch::with_free_space_for_tests(Some(1 << 20), || lab.get(&f.pin)).unwrap_err();
-    assert_eq!(e.code, ErrorCode::Refused);
+    assert_eq!((e.code, why(&e)), (ErrorCode::Refused, "full".to_string()));
     assert!(e.message.starts_with("The disk with Kiln's data folder has 1.0 MB free.") || e.message.contains("free. Downloading Kiln"), "{}", e.message);
     assert!(lab.net.seen().is_empty());
     fetch::with_free_space_for_tests(None, || lab.get(&f.pin)).unwrap();
@@ -819,7 +826,8 @@ fn a_link_in_the_way_is_refused_and_never_followed() {
     std::fs::create_dir_all(lab.dirs.runtime()).unwrap();
     std::os::unix::fs::symlink(&elsewhere, lab.dirs.runtime().join(".download")).unwrap();
     lab.net.on(&f.pin.pack.urls[0], &[Answer::Serve(f.pack.clone())]);
-    assert_eq!(lab.get(&f.pin).unwrap_err().code, ErrorCode::Refused);
+    let e = lab.get(&f.pin).unwrap_err();
+    assert_eq!((e.code, why(&e)), (ErrorCode::Refused, "inTheWay".to_string()));
     assert_eq!(std::fs::read_dir(&elsewhere).unwrap().count(), 0);
     assert!(lab.net.seen().is_empty());
 }
@@ -898,6 +906,71 @@ fn cancel_while_the_connection_hangs_is_a_cancel_and_asks_no_other_address() {
     assert_eq!(lab.net.seen().len(), 1);
 }
 
+/// A connection that comes up (or not) and then gives nothing, as after a sleep or behind a firewall that drops
+/// packets. It is given up long after any test would end.
+struct Silent {
+    first: Vec<u8>,
+    /// The request's thread ended.
+    over: Arc<AtomicBool>,
+}
+
+impl Transport for Silent {
+    fn exchange(&self, _: WireRequest) -> kiln_manage::Result<Response> {
+        panic!("a runtime download streams")
+    }
+
+    fn download(&self, req: WireRequest, sink: &mut dyn Write) -> kiln_manage::Result<Response> {
+        for c in self.first.chunks(1000) {
+            sink.write_all(c)?;
+        }
+        std::thread::sleep(std::time::Duration::from_secs(5));
+        self.over.store(true, Ordering::SeqCst);
+        Err(net::network_error(&req.url))
+    }
+}
+
+#[test]
+fn cancel_ends_a_download_at_once_also_while_the_connection_gives_nothing() {
+    /// The player presses Cancel half a second after the download began.
+    struct Soon(std::time::Instant, Vec<String>);
+    impl Progress for Soon {
+        fn report(&mut self, _: Option<f32>, message: &str) {
+            self.1.push(message.into());
+        }
+        fn canceled(&self) -> bool {
+            self.0.elapsed() > std::time::Duration::from_millis(500)
+        }
+    }
+    let f = fixture();
+    for arrives in [0, 10_000] {
+        let (lab, over) = (Lab::new("silent"), Arc::new(AtomicBool::new(false)));
+        let net = rf::Cancelable::new(Arc::new(Silent { first: f.pack[..arrives].to_vec(), over: over.clone() }));
+        let (client, mut p) = (Client::new(rf::policy(), &net, &rf::user_agent()), Soon(std::time::Instant::now(), Vec::new()));
+        let e = rf::fetch(&lab.dirs, &f.pin, &client, &mut p).unwrap_err();
+        assert_eq!(e.code, ErrorCode::Canceled, "{}", e.message);
+        assert!(p.0.elapsed() < std::time::Duration::from_secs(3) && !over.load(Ordering::SeqCst), "it waited for the connection: {:?}", p.0.elapsed());
+        assert!(p.1.iter().any(|m| m.starts_with("Downloading Kiln ")), "the wait is shown, so its Cancel is: {:?}", p.1);
+        // what arrived is there for the next try, also while that connection is still open
+        assert_eq!(rf::status(&lab.dirs, &f.pin).arrived, arrives as u64);
+        lab.net.on(&f.pin.pack.urls[0], &[Answer::Serve(f.pack.clone())]);
+        lab.get(&f.pin).unwrap();
+        assert_eq!(lab.net.seen()[0].range().map(str::to_string), (arrives > 0).then(|| format!("bytes={arrives}-")));
+        assert!(lab.placed(&f.pin) == f.zip);
+    }
+}
+
+#[test]
+fn a_download_through_a_thread_of_its_own_is_the_same_download() {
+    let (lab, f) = (Lab::new("thread"), fixture());
+    let net = Arc::new(Net::default());
+    net.on(&f.pin.pack.urls[0], &[Answer::Cut(f.pack.clone(), 30_000)]).on_github(&f.pin.pack.urls[1], &[Answer::Serve(f.pack.clone())]);
+    let through = rf::Cancelable::new(net.clone());
+    let got = rf::fetch(&lab.dirs, &f.pin, &Client::new(rf::policy(), &through, &rf::user_agent()), &mut NoProgress).unwrap();
+    assert_eq!((got.source, got.fetched), (Source::Pack, f.pack.len() as u64));
+    assert!(lab.placed(&f.pin) == f.zip);
+    assert_eq!(net.seen().last().unwrap().range(), Some("bytes=30000-"));
+}
+
 /// A hotel's or a company's network that answers every address with a page of its own.
 #[test]
 fn a_page_instead_of_the_file_installs_nothing_and_says_what_to_do() {
@@ -914,7 +987,7 @@ fn a_page_instead_of_the_file_installs_nothing_and_says_what_to_do() {
             lab.net.on(url, &[Answer::IgnoreRange(page.clone())]);
         }
         let e = lab.get(&f.pin).unwrap_err();
-        assert_eq!(e.code, ErrorCode::Network);
+        assert_eq!((e.code, why(&e)), (ErrorCode::Network, "unavailable".to_string()));
         assert!(e.message.contains("Nothing was installed.") && e.message.contains(&f.pin.zip.name) && e.message.contains("Runtime page"), "{}", e.message);
         assert_eq!(bundle::list(&lab.dirs).unwrap(), [old]);
         // signed in: the same press works
@@ -930,6 +1003,7 @@ fn a_file_an_antivirus_takes_away_is_said_in_plain_words_and_the_next_try_works(
     let part = work_of(&lab, &f.pin).join(format!("{}.part", f.pin.pack.name));
     lab.net.on(&f.pin.pack.urls[0], &[Answer::Then(f.pack.clone(), |p| std::fs::remove_file(p).unwrap(), part), Answer::Serve(f.pack.clone())]);
     let e = lab.get(&f.pin).unwrap_err();
+    assert_eq!(why(&e), "gone");
     assert!(e.message.contains("antivirus") && e.message.contains("Nothing was installed.") && e.message.contains("try again"), "{}", e.message);
     assert!(bundle::list(&lab.dirs).unwrap().is_empty());
     lab.get(&f.pin).unwrap();
@@ -947,6 +1021,7 @@ fn a_disk_that_cannot_be_written_names_the_folder_and_what_to_check() {
         let way = lab.dirs.runtime().join(".download").join(way);
         std::fs::create_dir_all(way.join("in the way")).unwrap();
         let e = lab.get(&f.pin).unwrap_err();
+        assert_eq!(why(&e), "unwritable", "{what}");
         assert!(e.message.starts_with("Kiln could not write its download into ") && e.message.contains(".download"), "{what}: {}", e.message);
         assert!(e.message.contains("Nothing was installed.") && e.message.contains("try again"), "{what}: {}", e.message);
         assert!(bundle::list(&lab.dirs).unwrap().is_empty(), "{what}");
@@ -1021,6 +1096,78 @@ fn the_checked_file_is_the_one_that_is_used() {
         assert_eq!((got.source, got.bundle.file, got.bundle.sha256), (source, place.clone(), f.pin.zip.sha256.clone()));
     }
     assert_eq!(bundle::find(&lab.dirs, &f.pin.version).unwrap().file, place, "what an install looks up by the version");
+    // Windows has one file for both spellings, so a folder can list the checked file in other letters
+    let mut listed = [other.pin.bundle(Path::new("kiln-runtime (1).zip")), f.pin.bundle(Path::new(&name_of(&f.pin).to_ascii_uppercase()))];
+    for _ in 0..2 {
+        assert_eq!(bundle::named(&listed, &f.pin.version).unwrap().sha256, f.pin.zip.sha256);
+        listed.reverse();
+    }
+}
+
+/// The check and the install each open the file by its path: what is there in between can be another one.
+#[test]
+fn a_file_changed_between_the_check_and_the_install_is_not_installed() {
+    let (lab, f) = (Lab::new("swap"), fixture());
+    lab.net.on(&f.pin.pack.urls[0], &[Answer::Serve(f.pack.clone())]);
+    let game = lab.tmp.0.join("game");
+    std::fs::create_dir_all(&game).unwrap();
+    std::fs::write(game.join("enshrouded.exe"), b"MZ").unwrap();
+    let g = kiln_manage::game::GameInstall {
+        id: "g".into(), kind: kiln_manage::game::GameKind::Client, path: game.clone(), exe: "enshrouded.exe".into(), app_id: kiln_manage::CLIENT_APP_ID,
+        library: None, platform: kiln_manage::game::Platform::Proton, prefix: None, build_id: None, exe_sha256: None, steam_flavor: None,
+        path_mode: kiln_manage::game::PathMode::Copy, source: "manual".into(),
+    };
+    let put_in = |checked: &bundle::RuntimeManifest, file: &Path| {
+        let options = kiln_manage::install::InstallOptions { checked: Some(Box::new(checked.clone())), ..Default::default() };
+        kiln_manage::install::install(&lab.dirs, &g, file, &options, &mut NoProgress)
+    };
+    let place = rf::place(&lab.dirs, &f.pin);
+    // a whole runtime that says it is the same version; a file that is none; none at all
+    let twin = release(KILN, KILN, "abc1234", 77);
+    assert_eq!(twin.pin.version, f.pin.version);
+    for (what, now) in [("another build", Some(twin.zip.clone())), ("no runtime", Some(b"not a zip".to_vec())), ("gone", None)] {
+        let got = lab.get(&f.pin).unwrap();
+        match now {
+            Some(bytes) => std::fs::write(&place, bytes).unwrap(),
+            None => std::fs::remove_file(&place).unwrap(),
+        }
+        let e = put_in(&got.manifest, &got.bundle.file).expect_err(what);
+        assert_eq!((e.code, why(&e)), (ErrorCode::HashMismatch, "changed".to_string()), "{what}: {}", e.message);
+        assert!(e.message.contains("Nothing was installed. Try again."), "{what}: {}", e.message);
+        assert!(!game.join("dinput8.dll").exists() && !game.join("kiln/.install.json").exists(), "{what}");
+    }
+    // and the next press downloads it again and installs it
+    let got = lab.get(&f.pin).unwrap();
+    assert_eq!(put_in(&got.manifest, &got.bundle.file).unwrap().runtime.sha256.as_deref(), Some(f.pin.zip.sha256.as_str()));
+}
+
+/// A full disk while the zip is made is the disk, not a pack this machine cannot use: the pack stays and the larger zip
+/// is not fetched to the same disk.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_disk_that_fills_up_while_the_zip_is_made_is_said_as_the_disk() {
+    let (t, f) = (tmp("full"), fixture());
+    let pack = t.0.join("pack");
+    std::fs::write(&pack, &f.pack).unwrap();
+    let out = t.0.join("out.zip");
+    std::os::unix::fs::symlink("/dev/full", &out).unwrap();
+    let e = rp::rebuild_zip(&pack, &f.pin, &out, &mut NoProgress).unwrap_err();
+    assert_eq!(e.code, ErrorCode::Io, "{}", e.message);
+    assert!(std::fs::symlink_metadata(&out).is_err() && Path::new("/dev/full").exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_link_where_the_zip_is_made_is_not_written_through() {
+    let (lab, f) = (Lab::new("made-link"), fixture());
+    let (work, mine) = (work_of(&lab, &f.pin), lab.tmp.0.join("mine.txt"));
+    std::fs::create_dir_all(&work).unwrap();
+    std::fs::write(&mine, b"mine").unwrap();
+    std::os::unix::fs::symlink(&mine, work.join(format!("{}.made", f.pin.zip.name))).unwrap();
+    lab.net.on(&f.pin.pack.urls[0], &[Answer::Serve(f.pack.clone())]);
+    lab.get(&f.pin).unwrap();
+    assert!(lab.placed(&f.pin) == f.zip);
+    assert_eq!(std::fs::read(&mine).unwrap(), b"mine");
 }
 
 #[test]
