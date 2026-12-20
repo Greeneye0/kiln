@@ -462,6 +462,7 @@ struct Done {
     KilnKnowledgeResult res{};
     KilnOwner owner = 0;     // the request's (Req::owner)
     uint32_t value = 0;      // the request's value
+    uint64_t session = 0;    // the request's (Req::session)
     KilnKnowledgeDoneFn cb = nullptr;
     void* user = nullptr;
 };
@@ -708,6 +709,7 @@ void run_catch_ups(uintptr_t reg, void* sink, uint32_t game_ops, uint32_t reques
             g_book.left(target, step);
             continue;
         }
+        if (!c->session) c->session = session_of(target);  // started before kiln.players had the player in game
         if (c->session && session_of(target) != c->session) {  // another character has the entity: nothing of this one to raise
             share::say(c->st, "player %u left", target);
             share::finish(*c, KILN_KNOW_CATCHUP_PLAYER_LEFT, step);
@@ -1257,7 +1259,7 @@ void on_apply_queue_after(gf::quests::knowledgeApplyQueue::AfterEvent& ev) {
         for (const Req& q : todo) {
             Done d;
             d.cb = q.r.callback;
-            d.owner = q.owner, d.value = q.r.value;
+            d.owner = q.owner, d.value = q.r.value, d.session = q.session;
             d.user = q.r.user;
             apply_request(reinterpret_cast<uintptr_t>(ev.registry), ev.sink, q, d);
             done.push_back(d);
@@ -1615,7 +1617,7 @@ void KILN_CALL prog_each(KilnProgramCtx*, uint64_t* iter, KilnEntity, void*) {
         std::memcpy(op + 12, &ctx, 4);
         Done d;
         d.cb = q.r.callback;
-        d.owner = q.owner, d.value = q.r.value;
+        d.owner = q.owner, d.value = q.r.value, d.session = q.session;
         d.user = q.r.user;
         d.res.size = sizeof d.res;
         d.res.op = q.r.op;
@@ -1627,7 +1629,6 @@ void KILN_CALL prog_each(KilnProgramCtx*, uint64_t* iter, KilnEntity, void*) {
             d.res.status = KILN_ERR_UNAVAILABLE;
             res_reason(d.res, "player %u left before the change", q.r.target);
         } else if (g_push(queue, op)) {
-
             d.res.status = KILN_OK;
             res_reason(d.res, "queued through KnowledgeTriggerQueue (fallback): before/after not measured");
         } else {
@@ -1761,7 +1762,7 @@ void world_reset() {
         d.res.status = KILN_ERR_UNAVAILABLE;
         res_reason(d.res, "the world stopped before the change was applied");
         d.cb = q.r.callback;
-        d.owner = q.owner, d.value = q.r.value;
+        d.owner = q.owner, d.value = q.r.value, d.session = q.session;
         d.user = q.r.user;
         g_done.push_back(d);
     }
@@ -1985,10 +1986,12 @@ void deliver_done() {
         }
     }
     // the Gate's playerState (kiln-players.dll) is told a mod's grant or revoke for a player: an action, noted under the
-    // mod (counted per action and mod in Conflicts, never reverted: the old call keeps its behaviour; lane G8)
+    // mod (counted per action and mod in Conflicts, never reverted: the old call keeps its behaviour; lane G8). Not once
+    // the character has left: the next one on the entity asked for nothing
     if (const auto* pg = players_gate())
         for (const Done& d : done)
-            if (d.owner && d.res.target && (d.res.op == KILN_KNOW_OP_GRANT || d.res.op == KILN_KNOW_OP_REVOKE))
+            if (d.owner && d.res.target && (d.res.op == KILN_KNOW_OP_GRANT || d.res.op == KILN_KNOW_OP_REVOKE) &&
+                (!d.session || session_of(d.res.target) == d.session))
                 pg->knowledge_done(d.owner, d.res.target, d.res.id, d.value, d.res.op == KILN_KNOW_OP_REVOKE ? 1u : 0u,
                                    d.res.status == KILN_OK ? 1u : 0u, KilnStr{d.res.reason, std::strlen(d.res.reason)});
     for (const Done& d : done)
@@ -2106,7 +2109,7 @@ void KILN_CALL on_post(const KilnTickInfo* tick, void*) {
                 res_reason(d.res, "not applied within %llu steps (the game's knowledge update did not run)",
                            static_cast<unsigned long long>(wait));
                 d.cb = it->r.callback;
-                d.owner = it->owner, d.value = it->r.value;
+                d.owner = it->owner, d.value = it->r.value, d.session = it->session;
                 d.user = it->r.user;
                 g_done.push_back(d);
                 it = g_pending.erase(it);

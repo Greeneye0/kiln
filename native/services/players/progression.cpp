@@ -761,6 +761,7 @@ struct SlotSeen {
 };
 std::array<SlotSeen, 65> g_seen{};  // by entity (1..64), tick thread
 std::array<KilnProgression, 65> g_snap{};  // by entity, g_mu
+std::array<uint64_t, 65> g_snap_session{};  // whose values those are (session_of), g_mu
 
 void push_event(uint32_t kind, KilnEntity e, uint32_t a, uint32_t b, uint64_t request) {
     std::lock_guard lock(g_mu);
@@ -794,7 +795,7 @@ void observe(const KilnProgression& p, uint64_t request) {
         s.skills = true;
     }
     std::lock_guard lock(g_mu);
-    g_snap[p.entity] = p;
+    g_snap[p.entity] = p, g_snap_session[p.entity] = s.session;
 }
 
 // ------------------------------------------------------------------------------------------------ the program ---
@@ -1644,8 +1645,9 @@ KilnResult KILN_CALL t_get(KilnEntity e, KilnProgression* out) {
     if (!playing(e)) return KILN_ERR_NOT_FOUND;
     if (!on_tick()) {
         if (e > 64) return KILN_ERR_NOT_FOUND;
+        const uint64_t session = session_of(e);
         std::lock_guard lock(g_mu);
-        if (g_snap[e].size == 0) return KILN_ERR_NOT_FOUND;
+        if (g_snap[e].size == 0 || g_snap_session[e] != session) return KILN_ERR_NOT_FOUND;  // the last character's
         *out = g_snap[e];
         out->flags |= KILN_PROG_SNAPSHOT;
         return KILN_OK;

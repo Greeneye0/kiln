@@ -1065,6 +1065,27 @@ void level_events_compare_one_character_with_itself() {
     CHECK(g_seq == before + 2);
     requests_done();
 }
+// Off the tick thread the values are the last sample's: never the last character's for the next one on the entity
+void a_snapshot_is_its_characters() {
+    requests_fixture();
+    pre(1);
+    KilnProgression p{}, out{};
+    p.size = sizeof p, p.entity = 1, p.flags = KILN_PROG_HAS_LEVEL, p.level = 5;
+    observe(p, 0);
+    const auto off_thread = [&] {
+        api.on_tick_thread = +[] { return false; };
+        const KilnResult rc = t_get(1, &out);
+        api.on_tick_thread = +[] { return true; };
+        return rc;
+    };
+    CHECK(off_thread() == KILN_OK && out.level == 5 && (out.flags & KILN_PROG_SNAPSHOT));
+    character(0x80, 2);
+    CHECK(off_thread() == KILN_ERR_NOT_FOUND);
+    p.level = 30;
+    observe(p, 0);
+    CHECK(off_thread() == KILN_OK && out.level == 30);
+    requests_done();
+}
 }  // namespace
 // A2 C1: the level and skill paths are gated by players' own features, as on the base (players.progression with
 // players/AttrRecompute, players.skills with players/SkillUiRebuild and SkillTreeConnected). Another service's
@@ -1127,6 +1148,7 @@ int runtime_tests() {
     the_values_after_a_change_are_its_characters();
     the_world_closing_keeps_what_the_game_did();
     level_events_compare_one_character_with_itself();
+    a_snapshot_is_its_characters();
     g_knowledge_hook.reset();
     std::printf("progression_refresh_runtime_test: %d PASS, %d FAIL\n", pass, fail);
     return fail ? 1 : 0;
