@@ -258,7 +258,7 @@ def deploy_fixture(root):
     for name in ("kiln-labbot.dll", "kiln-labbot.pdb", "kiln-world.dll", "kiln-world.pdb"):
         files[out / "cmake/bin/services" / name] = b"MZ fixture"
     for mod, dll in (("labbot-test", "LabBotTest"), ("tools-test", "ToolsTest"), ("aitarget-lab", "AiTargetLab"), ("damage-lab", "DamageLab"), ("atkspeed-test", "AtkSpeedTest"),
-                     ("modattr-lab", "ModAttrLabTest"), ("pets-sample", "PetsSample")):
+                     ("modattr-lab", "ModAttrLabTest"), ("carried-lab-test", "CarriedLabTest"), ("pets-sample", "PetsSample")):
         files[out / "mods" / mod / "kiln.mod.json"] = json.dumps({"id": mod, "entryAssembly": dll + ".dll"}).encode()
         files[out / "mods" / mod / (dll + ".dll")] = b"MZ fixture"
     for path, data in files.items():
@@ -295,7 +295,7 @@ class WiringTests(unittest.TestCase):
             k = server / "kiln"
             return (sorted(p.name for p in (k / "services").iterdir()), sorted(p.name for p in (k / "mods").iterdir()))
 
-        lab = (["kiln-labbot.dll", "kiln-labbot.pdb", "kiln-world.dll", "kiln-world.pdb"], ["aitarget-lab", "atkspeed-test", "damage-lab", "labbot-test", "modattr-lab", "pets-sample", "tools-test"])
+        lab = (["kiln-labbot.dll", "kiln-labbot.pdb", "kiln-world.dll", "kiln-world.pdb"], ["aitarget-lab", "atkspeed-test", "carried-lab-test", "damage-lab", "labbot-test", "modattr-lab", "pets-sample", "tools-test"])
         real = (["kiln-world.dll", "kiln-world.pdb"], ["pets-sample"])
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
@@ -693,6 +693,16 @@ class LabOnlyReleaseScanTests(unittest.TestCase):
         self.assertEqual(self.scan({src: {"kiln/mods/tests/modattr-lab-test/ModAttrLabMod.cs": b"// source",
                                          "kiln/mods/tests/modattr-lab-test/kiln.mod.json": b"{}"}}), [])
         self.assertTrue(self.scan({src: {"kiln/mods/tests/modattr-lab-test/bin/ModAttrLabTest.dll": b"MZ fixture"}}))
+
+    def test_carried_lab_probe_is_refused_except_as_source(self):
+        problems = self.scan({"server/pack.zip": {"kiln/mods/carried-lab-test/kiln.mod.json": b"{}"},
+                              "sdk/probe.zip": {"nested.zip": {"CarriedLabTest.dll": b"MZ fixture"}},
+                              "CarriedLabTest.pdb": b"pdb"})
+        self.assertEqual(len(problems), 3, problems)
+        src = "source/kiln-0.2.0-dev.32-src.tar.gz"
+        self.assertEqual(self.scan({src: {"kiln/mods/tests/carried-lab-test/CarriedLabTestMod.cs": b"// source",
+                                         "kiln/mods/tests/carried-lab-test/kiln.mod.json": b"{}"}}), [])
+        self.assertTrue(self.scan({src: {"kiln/mods/tests/carried-lab-test/bin/CarriedLabTest.dll": b"MZ fixture"}}))
 
     def test_kiln_labbot_in_a_bundle_is_refused(self):
         problems = self.scan({"kiln-runtime-0.2.0.zip": {"core/kiln/services/kiln-labbot.dll": b"MZ fixture",

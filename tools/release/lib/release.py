@@ -353,6 +353,8 @@ BAD_NAMES = [
     (re.compile(r"(?i)(^|[/!])AtkSpeedTest\.(dll|pdb)$"), "the atkspeed-test mod's assembly (lab servers only)"),
     (re.compile(r"(?i)(^|[/!])modattr-lab(-test)?/"), "the modattr-lab mod (lab servers only)"),
     (re.compile(r"(?i)(^|[/!])ModAttrLabTest\.(dll|pdb)$"), "the modattr-lab mod's assembly (lab servers only)"),
+    (re.compile(r"(?i)(^|[/!])carried-lab-test/"), "the carried-lab-test mod (lab servers only)"),
+    (re.compile(r"(?i)(^|[/!])CarriedLabTest\.(dll|pdb)$"), "the carried-lab-test mod's assembly (lab servers only)"),
 ]
 # The release's corresponding source (source/kiln-<version>-src.tar.gz, git archive of the commit) holds lab-only mod
 # source folders like every other test mod: source nobody runs, so the folder rules do not apply inside it. Built
@@ -360,7 +362,8 @@ BAD_NAMES = [
 SOURCE_ARCHIVE = re.compile(r"^source/[^/!]+-src\.tar\.gz!")
 SOURCE_ALLOWED = {"the labbot-test mod (lab servers only)", "the tools-test mod (lab servers only)", "the aitarget-lab mod (lab servers only)",
                   "the damage-lab mod (lab servers only)",
-                  "the atkspeed-test mod (lab servers only)", "the modattr-lab mod (lab servers only)"}
+                  "the atkspeed-test mod (lab servers only)", "the modattr-lab mod (lab servers only)",
+                  "the carried-lab-test mod (lab servers only)"}
 # Test fixtures that carry a refused name on purpose, each allowed by its exact bytes only: repository path -> (size,
 # sha256). pr-q4's save-backup fixture (schema/fixtures/save-backup: the backup format the core's host test and
 # kiln-manage's restore test read) names a world file the way a backup holds one; its 6 bytes ("world0") are no save.
