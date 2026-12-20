@@ -185,6 +185,11 @@ public sealed class PermissionsTests : KilnTest
         Assert.DoesNotContain("vip", Permissions.GroupNames);
         Assert.Empty(Permissions.MappedGroups("Friend"));
         Assert.Empty(Permissions.MappedGroups("Nobody"));
+
+        // a null node is the caller's mistake, named as such (33.23 review: it was a NullReferenceException)
+        Assert.Throws<ArgumentNullException>(() => Permissions.PlayerNode(Gus, null!));
+        Assert.Throws<ArgumentNullException>(() => Permissions.GroupNode("vip", null!));
+        Assert.Throws<ArgumentException>(() => Permissions.GroupNode("vip", "not a node!"));
     }
 
     [Fact]

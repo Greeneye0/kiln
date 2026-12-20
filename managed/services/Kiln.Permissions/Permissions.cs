@@ -305,10 +305,13 @@ public static class Permissions
     /// <summary>The player's own rule for <paramref name="node"/>, as <see cref="SetPlayerNode"/> wrote it: true granted, false
     /// denied, null no rule. The same node or pattern finds it (any case, as <see cref="SetPlayerNode"/> takes it). Only the
     /// player's own rule: <see cref="Explain"/> gives the decision with their groups and the default level.</summary>
+    /// <exception cref="ArgumentNullException"><paramref name="node"/> is null.</exception>
     /// <exception cref="ArgumentException">The node is not a valid node or pattern (as <see cref="SetPlayerNode"/>).</exception>
     /// <remarks>Any thread; server side (permissions.json). Since 0.2.0-dev.33.23.</remarks>
+    [AnyThread]
     public static bool? PlayerNode(ulong steamId, string node)
     {
+        ArgumentNullException.ThrowIfNull(node);
         var pattern = Pattern(node);
         return PermissionStore.Model.Players.TryGetValue(steamId, out var p) ? RuleOf(p.Rules, pattern) : null;
     }
@@ -316,23 +319,29 @@ public static class Permissions
     /// <summary>The Kiln groups the player is in by <see cref="AddPlayerToGroup"/>, in order; empty for none. Not the groups
     /// the player gets from a user group, "default" or inheritance: <see cref="GroupsOf"/> lists those.</summary>
     /// <remarks>Any thread; server side (permissions.json). Since 0.2.0-dev.33.23.</remarks>
+    [AnyThread]
     public static IReadOnlyList<string> PlayerGroups(ulong steamId) =>
         PermissionStore.Model.Players.TryGetValue(steamId, out var p) ? p.Groups.ToArray() : [];
 
     /// <summary>The group's own rule for <paramref name="node"/>, as <see cref="SetGroupNode"/> wrote it: true granted, false
     /// denied, null no rule (or no such group). Group names and nodes match without regard to case.</summary>
+    /// <exception cref="ArgumentNullException"><paramref name="group"/> or <paramref name="node"/> is null.</exception>
     /// <exception cref="ArgumentException">The node is not a valid node or pattern (as <see cref="SetGroupNode"/>).</exception>
     /// <remarks>Any thread; server side (permissions.json). Since 0.2.0-dev.33.23.</remarks>
+    [AnyThread]
     public static bool? GroupNode(string group, string node)
     {
         ArgumentNullException.ThrowIfNull(group);
+        ArgumentNullException.ThrowIfNull(node);
         var pattern = Pattern(node);
         return PermissionStore.Model.Groups.TryGetValue(group, out var g) ? RuleOf(g.Rules, pattern) : null;
     }
 
     /// <summary>The Kiln group named <paramref name="group"/> (any case): its admin flag, inherited groups and own rules, as
     /// <see cref="SetGroup"/> and <see cref="SetGroupNode"/> wrote them; null when there is no such group.</summary>
+    /// <exception cref="ArgumentNullException"><paramref name="group"/> is null.</exception>
     /// <remarks>Any thread; server side (permissions.json). Since 0.2.0-dev.33.23.</remarks>
+    [AnyThread]
     public static PermissionGroupInfo? Group(string group)
     {
         ArgumentNullException.ThrowIfNull(group);
@@ -345,12 +354,15 @@ public static class Permissions
     /// <summary>The names of every Kiln group in permissions.json, in ordinal order ("admin" and "default" are there unless
     /// removed). <see cref="SetGroup"/> adds one; <see cref="RemoveGroup"/> takes it away.</summary>
     /// <remarks>Any thread; server side (permissions.json). Since 0.2.0-dev.33.23.</remarks>
+    [AnyThread]
     public static IReadOnlyList<string> GroupNames =>
         PermissionStore.Model.Groups.Values.Select(g => g.Name).OrderBy(n => n, StringComparer.Ordinal).ToArray();
 
     /// <summary>The Kiln groups a server user group (enshrouded_server.json name, any case) is mapped to, as
     /// <see cref="MapUserGroup"/> wrote them; empty when it has no mapping.</summary>
+    /// <exception cref="ArgumentNullException"><paramref name="userGroup"/> is null.</exception>
     /// <remarks>Any thread; server side (permissions.json). Since 0.2.0-dev.33.23.</remarks>
+    [AnyThread]
     public static IReadOnlyList<string> MappedGroups(string userGroup)
     {
         ArgumentNullException.ThrowIfNull(userGroup);
