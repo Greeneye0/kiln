@@ -314,7 +314,7 @@ impl PackIndex {
     pub fn layer_id(&self) -> String {
         format!("{LAYER_PREFIX}{}", self.id)
     }
-    fn find(&self, kind: ModKind, id: &str) -> Option<&PackMod> {
+    pub(super) fn find(&self, kind: ModKind, id: &str) -> Option<&PackMod> {
         self.mods.iter().find(|m| m.kind == kind && m.id == id)
     }
 }
@@ -630,6 +630,11 @@ pub fn server_skips(m: &PackMod) -> bool {
     m.env().server == Need::Unsupported
 }
 
+#[cfg(feature = "zip")]
+pub(super) fn missing_mod(id: &str) -> Error {
+    err(ErrorCode::Refused, format!("mod {id} has no files in the pack (a pack put together for game clients lacks the server's mods: use the whole .kilnpack)"))
+}
+
 /// [`read`] that lets the zip leave out the mods `absent_ok` names (listed in `ReadPack::absent`); every mod it does
 /// carry is checked as always.
 #[cfg(feature = "zip")]
@@ -779,7 +784,7 @@ fn read_inner(zip_file: &Path, sha256: Option<&str>, extract_to: Option<&Path>, 
                 absent.insert(m.id.clone());
                 continue;
             }
-            return Err(err(ErrorCode::Refused, format!("mod {} has no files in the pack (a pack put together for game clients lacks the server's mods: use the whole .kilnpack)", m.id)));
+            return Err(missing_mod(&m.id));
         }
         if let Some(entry) = cooked.get(&k) && rs.iter().any(|r| crate::hash::key_of(&r.path).as_deref() == Some(crate::hash::MOD_MANIFEST)) {
             return Err(err(ErrorCode::Refused, format!("the pack carries cooked files of {} ({entry}): they are made on each machine from its own game", m.id)));
@@ -3724,11 +3729,11 @@ pub fn install_server(dirs: &DataDirs, server: &crate::server::instance::ServerI
 /// layer into the Library; the pack, what was imported, the entries for the server and the ids a server does not take.
 fn server_part(dirs: &DataDirs, req: &ServerInstallRequest, progress: &mut dyn Progress) -> Result<(ReadPack, Vec<LibraryRef>, Vec<LibraryRef>, Vec<String>)> {
     let (zip_file, sha, _) = fetch(dirs, &req.source, req.allow_http, progress)?;
-    let choices = req.optional.clone();
-    let wanted = |m: &PackMod| placed_on_server(m, &choices);
+    let choices = &req.optional;
+    let wanted = |m: &PackMod| placed_on_server(m, choices);
     let (r, imported) = import_pack(dirs, &zip_file, sha.as_deref(), &wanted, progress)?;
-    let left_out: Vec<String> = r.index.mods.iter().filter(|m| m.env().server != Need::Unsupported && m.on(&choices) && !server_takes(m.kind)).map(|m| m.id.clone()).collect();
-    let refs: Vec<LibraryRef> = server_entries(&r.index, &choices).into_iter().map(|(e, _)| e).collect();
+    let left_out: Vec<String> = r.index.mods.iter().filter(|m| m.env().server != Need::Unsupported && m.on(choices) && !server_takes(m.kind)).map(|m| m.id.clone()).collect();
+    let refs: Vec<LibraryRef> = server_entries(&r.index, choices).map(|(e, _)| e).collect();
     Ok((r, imported, refs, left_out))
 }
 
@@ -3738,21 +3743,57 @@ fn server_takes(k: ModKind) -> bool {
     matches!(k, ModKind::Kiln | ModKind::Native) || (k.is_engine() && k != ModKind::Xhl && crate::engine_mods::server_root(k, Path::new("")).is_some())
 }
 
-/// (0.2.0-dev.33.21) A mod of the pack that [`server_part`] puts on a server: env.server not unsupported, switched on
-/// under `choices` (empty: each mod's default), a kind a server takes.
-pub(crate) fn placed_on_server(m: &PackMod, choices: &BTreeMap<String, bool>) -> bool {
+pub(super) fn placed_on_server(m: &PackMod, choices: &BTreeMap<String, bool>) -> bool {
     m.env().server != Need::Unsupported && m.on(choices) && server_takes(m.kind)
 }
 
-/// (0.2.0-dev.33.21) What [`server_part`] gives [`crate::server::manage::exact`] from the pack's index under `choices`,
-/// in its order: the [`placed_on_server`] mods, then the layer. Each comes with its folder in the pack. The pack check
-/// reads it with the default switches (modpack::check, code `server-install`).
-pub(crate) fn server_entries<'a>(ix: &'a PackIndex, choices: &BTreeMap<String, bool>) -> Vec<(LibraryRef, &'a str)> {
-    let mut out: Vec<(LibraryRef, &str)> = ix.mods.iter().filter(|m| placed_on_server(m, choices)).map(|m| (m.library_ref(), m.path.as_str())).collect();
-    if let Some(l) = &ix.layer {
-        out.push((LibraryRef { kind: ModKind::Kiln, id: l.id.clone(), version: l.version.clone(), hash: l.hash.clone() }, l.path.as_str()));
+/// The server imports the selected mods in index order, then the layer. Keep their paths for the pack check.
+fn server_entries<'a>(ix: &'a PackIndex, choices: &'a BTreeMap<String, bool>) -> impl Iterator<Item = (LibraryRef, &'a str)> {
+    let mods = ix.mods.iter().filter(move |m| placed_on_server(m, choices)).map(|m| (m.library_ref(), m.path.as_str()));
+    mods.chain(ix.layer.iter().map(|l| {
+        (LibraryRef { kind: ModKind::Kiln, id: l.id.clone(), version: l.version.clone(), hash: l.hash.clone() }, l.path.as_str())
+    }))
+}
+
+/// The reader already verified the hash. The Library must have the same kind, id and version too.
+/// After a package's wrapper passes its checks, the Library imports the file itself. Its inner tree
+/// doesn't have the folder import limits.
+#[cfg(feature = "zip")]
+pub(super) fn matches_import(entry: &LibraryRef, dir: &Path, package_ok: Option<bool>) -> bool {
+    if entry.version != entry.version.trim() { return false; }
+    match package_ok {
+        Some(false) => false,
+        Some(true) => crate::manifest::read_kiln(dir).is_ok_and(|k| k.id == entry.id && k.version == entry.version),
+        None => crate::library::detect(dir).is_ok_and(|d| d.kind == entry.kind.detect_kind()
+            && d.id.as_ref() == Some(&entry.id) && d.version.as_deref().map(str::trim) == Some(entry.version.as_str())),
     }
-    out
+}
+
+/// Check the default server selection against an empty configuration and Library. Engine imports can
+/// rename ids and change files, so use their importer in the check's temporary folder.
+#[cfg(feature = "zip")]
+pub(super) fn server_placement_ready(r: &ReadPack, root: &Path, scratch: &Path, packages: &BTreeMap<&str, bool>) -> bool {
+    let choices = BTreeMap::new();
+    let mut engines = Vec::new();
+    for (entry, path) in server_entries(&r.index, &choices) {
+        let dir = root.join(path);
+        if entry.kind.is_engine() {
+            engines.push((entry, dir));
+        } else if !matches_import(&entry, &dir, packages.get(path).copied()) {
+            return false;
+        }
+    }
+    if !engines.is_empty() {
+        let dirs = DataDirs::at(scratch.join("imports"));
+        let paths: Vec<_> = engines.iter().map(|(_, p)| p.clone()).collect();
+        let hints = entry_hints(r.index.mods.iter().filter(|m| placed_on_server(m, &choices)));
+        let imported = crate::library::with_import_hints(hints,
+            || crate::library::import_exact(&dirs, &paths, &mut crate::task::NoProgress));
+        if imported.is_err() || engines.iter().any(|(e, _)| crate::library::record(&dirs, e).is_err()) { return false; }
+    }
+    // install_server checks both before calling exact, even though plan_server omits them.
+    merged_overrides(&scratch.join("config"), r, &|s| s.for_server()).is_ok()
+        && r.index.server.as_ref().and_then(|s| s.settings.as_ref()).is_none_or(|s| crate::server::settings::apply_edit("{}", s).is_ok())
 }
 
 /// (0.2.0-dev.32.25) What [`install_server`] would change on the server (the preview): the mods that go on or are
@@ -3768,6 +3809,29 @@ pub fn plan_server(dirs: &DataDirs, server: &crate::server::instance::ServerInst
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn server_selection_keeps_index_order_then_the_layer_and_respects_switches() {
+        let mods: Vec<_> = ModKind::ALL.into_iter().map(|kind| {
+            let id = kind.as_str();
+            serde_json::json!({"id": id, "kind": kind, "path": mod_path(kind, id), "version": "1.0.0", "hash": "unused"})
+        }).collect();
+        let mut ix: PackIndex = serde_json::from_value(serde_json::json!({
+            "format": 2, "kind": "pack", "id": "demo", "version": "1.0.0", "name": "Demo", "mods": mods,
+            "layer": {"id": "pack.demo", "version": "1.0.0", "path": "layer", "hash": "unused"}
+        })).unwrap();
+        let ids = |ix: &PackIndex, choices: &BTreeMap<String, bool>| server_entries(ix, choices).map(|(e, _)| e.id).collect::<Vec<_>>();
+        let mut expected = vec!["kiln", "native", "eml", "shroudforge", "set", "greeneye", "flame", "shroudtopia",
+            "enshwick", "shroudlink", "ember", "pack.demo"];
+        assert_eq!(ids(&ix, &BTreeMap::new()), expected);
+        ix.mods[0].dep = Dep::Optional;
+        ix.mods[0].default = Some(false);
+        ix.mods[1].env = Some(Env { server: Need::Unsupported, ..Default::default() });
+        assert_eq!(ids(&ix, &BTreeMap::new()), expected[2..]);
+        expected.remove(1);
+        let choices = BTreeMap::from([("kiln".into(), true), ("native".into(), true), ("eml".into(), false)]);
+        assert_eq!(ids(&ix, &choices), expected);
+    }
 
     #[test]
     fn the_secret_scan_reads_keys_not_words_in_text() {

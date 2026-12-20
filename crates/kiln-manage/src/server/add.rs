@@ -487,16 +487,6 @@ pub(crate) fn turned_away(kind: ModKind, id: &str, side: Option<Side>) -> Option
     }
 }
 
-/// (0.2.0-dev.33.21) Whether [`plan_one`] refuses the entry as Kiln.Admin ([`super::manage::kiln_owned`]), so that
-/// [`super::manage::exact`] refuses the whole placement. The entry passes [`turned_away`], then its id, or the folder or
-/// package name it gets there (`<id>`, `<id>.kiln`), names Kiln.Admin ([`control::is_admin_mod`]). Between the two,
-/// nothing in the entry can stop a Kiln mod first: its folder is under kiln/mods, never the Enshwick loader's, and it is
-/// not another engine's mod. The pack check warns of it (modpack::check, code `server-install`).
-#[cfg_attr(not(feature = "zip"), allow(dead_code))]
-pub(crate) fn refused_as_kiln_admin(kind: ModKind, id: &str, side: Option<Side>) -> bool {
-    turned_away(kind, id, side).is_none() && control::is_admin_mod(kind, id, Path::new(id))
-}
-
 pub(super) fn plan_one(server: &Path, copies: &control::EngineCopies, r: &LibraryRef, rec: &library::ImportRecord, running: bool)
             -> Result<ServerAddItem> {
     let name = rec.name.clone().unwrap_or_else(|| r.id.clone());
@@ -712,4 +702,39 @@ pub fn checked_with(dirs: &DataDirs, server: &Path, refs: &[LibraryRef], running
             .with_detail(serde_json::json!({ "byHand": by_hand, "changesCharacters": characters })));
     }
     Ok(items)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn refusal_checks_kind_before_side_and_side_before_folder_name() {
+        let tmp = library::TempDir::new(&std::env::temp_dir(), "server-refusal").unwrap();
+        let plan = |kind: ModKind, side: Option<Side>| {
+            let entry = LibraryRef { kind, id: ".bad".into(), version: "1.0.0".into(), hash: "unused".into() };
+            let rec: library::ImportRecord = serde_json::from_value(serde_json::json!({
+                "format": 1, "kind": kind, "id": entry.id, "version": entry.version, "hash": entry.hash,
+                "imported": "", "size": 0, "side": side
+            })).unwrap();
+            let item = plan_one(tmp.path(), &control::EngineCopies::new(), &entry, &rec, false).unwrap();
+            assert_eq!(item.action, AddAction::Refused);
+            assert_eq!(item.to, None);
+            (item.client_only, item.reason.unwrap())
+        };
+        for (kind, client_only, message) in [
+            (ModKind::Dllmod, true, "A package for Enshrouded ModLoader, which runs in the game client only: a dedicated server does not load it."),
+            (ModKind::Plugin, false, "Kiln plugin DLLs are not placed on servers from here."),
+            (ModKind::Emf, false, "EMF mods are not placed on servers from here."),
+            (ModKind::Kiln, true, "Made for the game client only: a dedicated server does not run it."),
+            (ModKind::Native, true, "Made for the game client only (its native.json says side \"client\"; a DLL dropped without a native.json counts as one): a dedicated server does not run it."),
+        ] {
+            assert_eq!(plan(kind, Some(Side::Client)), (client_only, message.into()), "{kind:?}");
+        }
+        let xhl = control::root(tmp.path(), ModKind::Xhl).unwrap_err();
+        assert_eq!(plan(ModKind::Xhl, Some(Side::Client)), (false, xhl.message));
+        for kind in control::server_kinds() {
+            assert_eq!(plan(kind, None), (false, "Its id \".bad\" cannot be a folder name.".into()), "{kind:?}");
+        }
+    }
 }

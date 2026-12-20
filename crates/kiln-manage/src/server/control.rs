@@ -786,9 +786,7 @@ pub(super) fn refuse_admin_mod(kind: ModKind, id: &str, path: &Path, switching: 
     Ok(())
 }
 
-/// (0.2.0-dev.33.21) Whether a Kiln mod is Kiln.Admin by its id or by its folder or package file name (`kiln-admin`,
-/// `kiln-admin.kiln`, any case): what [`refuse_admin_mod`] refuses. The pack check asks it through
-/// [`super::add::refused_as_kiln_admin`].
+/// Match the admin id or folder name case-insensitively. A package can also have the suffix `.kiln`.
 pub(crate) fn is_admin_mod(kind: ModKind, id: &str, path: &Path) -> bool {
     let named = |n: &str| n.eq_ignore_ascii_case(super::manage::ADMIN_ID);
     let file = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
@@ -850,6 +848,20 @@ pub fn set_enabled(instance: &ServerInstance, folder: &str, enabled: bool) -> Re
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn admin_protection_matches_the_id_or_filename_only_for_kiln_mods() {
+        for (id, name) in [("KILN-ADMIN", "other"), ("other", "Kiln-Admin"), ("other", "Kiln-Admin.kiln")] {
+            let path = Path::new("kiln/mods").join(name);
+            for (switching, action) in [(true, "switched off"), (false, "removed")] {
+                let err = refuse_admin_mod(ModKind::Kiln, id, &path, switching).unwrap_err();
+                assert_eq!(err.code, ErrorCode::Refused);
+                assert!(err.message.starts_with(&format!("Kiln.Admin can't be {action}: it is part of Kiln.")));
+                refuse_admin_mod(ModKind::Native, id, &path, switching).unwrap();
+            }
+        }
+        refuse_admin_mod(ModKind::Kiln, "other", Path::new("kiln-admin.kiln.bak"), false).unwrap();
+    }
 
     #[test]
     fn enshwick_loader_is_protected_even_with_a_forged_source_marker_and_receipt() {

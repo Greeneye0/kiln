@@ -16,6 +16,7 @@
 use super::pack::{self, MAX_ENTRIES, MAX_EXPANDED, MAX_FILE, MAX_OVERRIDE, PackIndex, PackMod, ReadPack};
 use crate::lint::conflicts::{self, DataConflict};
 use crate::manifest::{ModKind, UpdatesSpec};
+use crate::server::manage::ADMIN_ID;
 use crate::{Error, ErrorCode, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -357,21 +358,10 @@ pub fn check(input: Input, opts: &CheckOptions) -> Result<CheckReport> {
         out.error("zip", format!("the pack claims {n} entries: at most {MAX_ENTRIES}"));
     }
     let unpacked = work.path().join("x");
-    let read: Option<ReadPack> = match &zip_path {
-        Some(z) if !out.findings.iter().any(|f| f.level == Level::Error) => match pack::read(z, None, Some(&unpacked)) {
-            Ok(r) => Some(r),
-            Err(e) => {
-                let detail = e.detail.as_ref().and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect::<Vec<_>>());
-                match detail {
-                    Some(d) if !d.is_empty() => d.into_iter().for_each(|m| out.error(code_of(&e), m)),
-                    _ => out.error(code_of(&e), e.message.clone()),
-                }
-                None
-            }
-        },
-        _ => None,
-    };
-    let index: Option<PackIndex> = read.as_ref().map(|r| r.index.clone()).or(stored_index).or_else(|| match input {
+    let server_read = zip_path.as_ref().filter(|_| !out.findings.iter().any(|f| f.level == Level::Error))
+        .and_then(|z| read_for_check(z, &unpacked, &mut out));
+    let read = server_read.as_ref().filter(|r| r.absent.is_empty());
+    let index = server_read.as_ref().map(|r| r.index.clone()).or(stored_index).or_else(|| match input {
         Input::Pack(p) => peek_index(p),
         Input::Stored { .. } => None,
     });
@@ -379,13 +369,13 @@ pub fn check(input: Input, opts: &CheckOptions) -> Result<CheckReport> {
         format: REPORT_FORMAT, kind: REPORT_KIND, tool: "kiln-manage", version: crate::VERSION, ok: false, complete: read.is_some(),
         pack: index.as_ref().map(|ix| PackInfo {
             id: ix.id.clone(), name: ix.name.clone(), version: ix.version.clone(),
-            sha256: matches!(input, Input::Pack(_)).then(|| read.as_ref().map(|r| r.sha256.clone())).flatten(),
-            size: matches!(input, Input::Pack(_)).then(|| read.as_ref().map(|r| r.size)).flatten(),
+            sha256: matches!(input, Input::Pack(_)).then(|| read.map(|r| r.sha256.clone())).flatten(),
+            size: matches!(input, Input::Pack(_)).then(|| read.map(|r| r.size)).flatten(),
         }),
         summary: Summary::default(), findings: Vec::new(), mods: Vec::new(), conflicts: Vec::new(), credits: Vec::new(), catalog: false,
     };
     if let Some(ix) = &index {
-        let root = read.as_ref().map(|_| unpacked.as_path());
+        let root = read.map(|_| unpacked.as_path());
         // blocklist: the archives, the overrides, every kdh1, the whole pack
         let mut blocked_ids = BTreeSet::new();
         let is_blocked = |s: &str| opts.blocked.contains(&s.trim().to_ascii_lowercase());
@@ -411,7 +401,7 @@ pub fn check(input: Input, opts: &CheckOptions) -> Result<CheckReport> {
                 out.add(Level::Error, "blocked", format!("override {} is a file Crucible blocked", o.path), None, Some(&o.path));
             }
         }
-        if let Some(r) = &read
+        if let Some(r) = read
             && matches!(input, Input::Pack(_))
             && is_blocked(&r.sha256)
         {
@@ -422,17 +412,30 @@ pub fn check(input: Input, opts: &CheckOptions) -> Result<CheckReport> {
         }
         // per mod (a packaged mod's package is unpacked in its place first: everything after sees what Kiln.Host loads)
         let mut nested = Nested::new(work.path().join("nested"), Limits::PACK);
+        let mut packages = BTreeMap::new();
+        let partial_with_admin = read.is_none() && server_read.is_some() && ix.find(ModKind::Kiln, ADMIN_ID)
+            .is_some_and(|m| pack::placed_on_server(m, &BTreeMap::new()));
         for m in &ix.mods {
             let dir = root.map(|r| r.join(&m.path));
-            let packaged = dir.as_deref().and_then(|d| unpack_packaged(m, d, &mut nested, &mut out));
+            let packaged = if let Some(d) = &dir {
+                unpack_packaged(m, d, &mut nested, &mut out)
+            } else if partial_with_admin && m.content_hash.is_some() && pack::placed_on_server(m, &BTreeMap::new()) {
+                // Only verify the wrapper for placement. An incomplete pack keeps its original findings.
+                unpack_packaged(m, &unpacked.join(&m.path), &mut nested, &mut Out { findings: Vec::new() })
+            } else {
+                None
+            };
+            if m.content_hash.is_some() {
+                packages.insert(m.path.as_str(), packaged.is_some());
+            }
             let mut mr = mod_report(m, dir.as_deref(), packaged.as_deref(), &mut nested, &mut out);
             mr.blocked = blocked_ids.contains(&m.id);
             report.mods.push(mr);
         }
-        if let (Some(r), Some(root)) = (&read, root) {
+        let admin = server_read.as_ref().and_then(|r| server_admin(r, &unpacked, work.path(), &packages));
+        if let (Some(r), Some(root)) = (read, root) {
             secrets(r, root, &mut out);
-            resolve(ix, root, opts, &mut out)?;
-            server_install(ix, root, &mut out);
+            resolve(ix, root, opts, &mut out, admin)?;
             let (conf, cat) = data_conflicts(ix, root, opts);
             for c in &conf {
                 out.add(Level::Warning, crate::lint::codes::DATA_CONFLICT, c.message(), Some(&c.later.mod_id), Some(&c.later.file));
@@ -440,6 +443,12 @@ pub fn check(input: Input, opts: &CheckOptions) -> Result<CheckReport> {
             report.conflicts = conf;
             report.catalog = cat;
             lint_layer(ix, root, opts, &mut out);
+        }
+        if admin == Some(ServerAdmin::Refused) {
+            // One dedicated slot after the ordinary findings. A full report must neither lose an
+            // existing finding (possibly an error) nor hide the placement warning.
+            out.findings.push(Finding { level: Level::Warning, code: "server-install".into(),
+                message: ADMIN_ON_SERVER.into(), mod_id: Some(ADMIN_ID.into()), file: None });
         }
         report.credits = identify(ix, &report.mods, opts);
     } else {
@@ -454,6 +463,31 @@ pub fn check(input: Input, opts: &CheckOptions) -> Result<CheckReport> {
     report.ok = report.summary.errors == 0;
     report.findings = out.findings;
     Ok(report)
+}
+
+/// Keep the first missing-file error of a whole-pack read. When the server accepts the omissions,
+/// the verified server part can still reach placement. No other check sees an incomplete pack.
+fn read_for_check(zip: &Path, root: &Path, out: &mut Out) -> Option<ReadPack> {
+    let first_missing = std::cell::OnceCell::new();
+    let result = pack::read_partial(zip, None, Some(root), &|m| {
+        first_missing.get_or_init(|| pack::missing_mod(&m.id));
+        !pack::placed_on_server(m, &BTreeMap::new())
+    });
+    if let Some(e) = first_missing.into_inner() {
+        out.error(code_of(&e), e.message);
+        return result.ok();
+    }
+    match result {
+        Ok(r) => Some(r),
+        Err(e) => {
+            let detail = e.detail.as_ref().and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect::<Vec<_>>());
+            match detail {
+                Some(d) if !d.is_empty() => d.into_iter().for_each(|m| out.error(code_of(&e), m)),
+                _ => out.error(code_of(&e), e.message),
+            }
+            None
+        }
+    }
 }
 
 /// The index of a .kilnpack without the other checks (for a report on a pack that fails them).
@@ -1050,7 +1084,7 @@ fn secrets(r: &ReadPack, root: &Path, out: &mut Out) {
 
 /// The Kiln mods (and the layer) through the resolver on each side they run on: dependencies, incompatible mods,
 /// load order cycles, inside the pack.
-fn resolve(ix: &PackIndex, root: &Path, opts: &CheckOptions, out: &mut Out) -> Result<()> {
+fn resolve(ix: &PackIndex, root: &Path, opts: &CheckOptions, out: &mut Out, server_admin: Option<ServerAdmin>) -> Result<()> {
     use crate::manifest::RunSide;
     use crate::resolver::{Candidate, Environment, ModState, resolve};
     use pack::Need;
@@ -1066,6 +1100,10 @@ fn resolve(ix: &PackIndex, root: &Path, opts: &CheckOptions, out: &mut Out) -> R
         for m in ix.mods.iter().filter(|m| m.kind == ModKind::Kiln && m.on(&BTreeMap::new())) {
             let need = if side == RunSide::Server { m.env().server } else { m.env().client };
             if need == Need::Unsupported {
+                continue;
+            }
+            // exact_plan leaves this copy out. Only the server sees the runtime copy in its place.
+            if side == RunSide::Server && m.id == ADMIN_ID && server_admin == Some(ServerAdmin::NotNeeded) {
                 continue;
             }
             let dir = root.join(&m.path);
@@ -1123,35 +1161,32 @@ fn resolve(ix: &PackIndex, root: &Path, opts: &CheckOptions, out: &mut Out) -> R
     Ok(())
 }
 
-/// The warning for a pack whose server part brings its own Kiln.Admin ([`server_install`]).
 const ADMIN_ON_SERVER: &str = "A local dedicated server won't install this pack while it includes kiln-admin. \
     Remove the bundled copy or exclude it from the server side. Kiln supplies its own.";
 
-/// (0.2.0-dev.33.21) A pack whose server part brings its own kiln-admin. A local dedicated server's install
-/// (`kilnctl pack server`, the launcher's server install: pack::install_server) refuses that copy as part of Kiln
-/// (server::manage::kiln_owned), and with it the whole placement (server::manage::exact). One warning per pack, never an
-/// error: the copy is still checked as a candidate ([`resolve`]), and game clients take it.
-///
-/// The install's own rules decide, in its order, and only that refusal counts:
-/// - pack::server_entries: server_part's selection under the default switches (the layer included);
-/// - server_part's Library import must take the folder as that entry. The Library names a Kiln mod by its manifest's id
-///   (library::detect), so a copy whose manifest is unreadable or names another id fails the install before its plan
-///   ("the library did not take ..."): not this refusal, no warning;
-/// - server::add::refused_as_kiln_admin: server::add::plan_one's order on the listed id and the manifest's side. A copy
-///   whose manifest says side "client" is left out as not needed, which refuses nothing: no warning.
-///
-/// A copy that is broken or mismatched in any other way (another Kiln API, another version) still goes this far and is
-/// warned of, beside its findings, which stay as they are.
-fn server_install(ix: &PackIndex, root: &Path, out: &mut Out) {
-    let admin = pack::server_entries(ix, &BTreeMap::new()).into_iter().find(|(e, path)| {
-        let dir = root.join(path);
-        let side = crate::manifest::read_kiln(&dir).ok().map(|k| k.side);
-        // both must hold (the import comes first in the install); the Library's detection only for Kiln.Admin's entry
-        crate::server::add::refused_as_kiln_admin(e.kind, &e.id, side)
-            && crate::library::detect(&dir).is_ok_and(|d| d.kind == crate::library::DetectKind::Kiln && d.id.as_deref() == Some(e.id.as_str()))
-    });
-    if let Some((e, _)) = admin {
-        out.add(Level::Warning, "server-install", ADMIN_ON_SERVER, Some(&e.id), None);
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ServerAdmin {
+    NotNeeded,
+    Refused,
+}
+
+/// Only a selected, importable kiln-admin can reach either branch of the server plan.
+/// An unreadable or mismatched copy keeps its own resolver findings.
+fn server_admin(r: &ReadPack, root: &Path, scratch: &Path, packages: &BTreeMap<&str, bool>) -> Option<ServerAdmin> {
+    use crate::server::add::{TurnedAway, turned_away};
+    let m = r.index.find(ModKind::Kiln, ADMIN_ID)?;
+    if !pack::placed_on_server(m, &BTreeMap::new()) {
+        return None;
+    }
+    let dir = root.join(&m.path);
+    let side = crate::manifest::read_kiln(&dir).ok()?.side;
+    match turned_away(m.kind, &m.id, Some(side)) {
+        // An unrelated mod or setting cannot change which copy supplies a server dependency.
+        Some(TurnedAway::ClientOnly) => pack::matches_import(&m.library_ref(), &dir, packages.get(m.path.as_str()).copied())
+            .then_some(ServerAdmin::NotNeeded),
+        None if crate::server::control::is_admin_mod(m.kind, &m.id, Path::new(&m.id))
+            && pack::server_placement_ready(r, root, scratch, packages) => Some(ServerAdmin::Refused),
+        _ => None,
     }
 }
 
