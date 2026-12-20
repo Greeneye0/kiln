@@ -12,8 +12,8 @@
 //  - Magic chests: only with the game's CanAccessInventories test (BasicPlayerInfos + 0x9D bit 0x02 and its entity id, read
 //    live through kiln.players raw_slot), the base the player stands in (kiln.players position, live on the tick thread,
 //    then kiln.stations base_at_position: the game's BaseAtPosition), its crafting-stock list A (kiln.stations
-//    base_storage) and a kiln.items read of each container. Ordinary chests, water sources, station outputs and mods'
-//    linked sources are not in list A and are never counted;
+//    base_storage) and a kiln.items read of each container. List A includes opted-in crafting stock. No separate
+//    water list, station outputs or mod-linked sources are added;
 //  - selection: the server's SlotSelection (GetComponent): the held item by the game's MainHand rule (held_state.h) and
 //    materialSelection.terrainMaterialItemId, which the server's player_material_selection program copies from the player.
 // Every read checks its whole answer; any failure leaves that player without a publication (KILN_ERR_UNAVAILABLE), never 0.
@@ -31,7 +31,9 @@
 namespace {
 namespace material_runtime {
 material::Producer producer;
-std::atomic<bool> started{};
+std::atomic<bool> started{},client_stopping{};
+enum class Readiness : uint8_t { NoWorld, Players, Items, Bases, Ready };
+std::atomic<Readiness> readiness{Readiness::NoWorld};
 const KilnPlayersApi* players_api{};
 const KilnItemsApi* items_api{};
 const KilnStationsApi* stations_api{};
@@ -68,33 +70,37 @@ bool feature_on(const char* name) {return api&&api->feature&&api->feature({name,
 // The game on the server world's tick thread (Pre): each answer whole, or false/Unknown.
 struct GameSources final : material::Sources {
     uintptr_t world;
-    std::vector<KilnItemsSlot> slots=std::vector<KilnItemsSlot>(8*KILN_ITEMS_MAX_INVENTORIES);
+    std::vector<KilnItemsSlot> slots;
     std::vector<KilnPlayer> list=std::vector<KilnPlayer>(KILN_PLAYERS_MAX_SLOTS);
     explicit GameSources(uintptr_t w):world(w) {}
     bool players(std::vector<material::Player>& out) override {
         out.clear();
-        KilnPlayersStatus status{};status.size=sizeof status;
-        if(players_api->status(&status)!=KILN_OK||status.source!=KILN_PLAYERS_SOURCE_RECORDS||!status.records||!status.admin)return false;
         uint32_t count=0;
         if(players_api->list(KILN_PLAYERS_LIST_IN_GAME,list.data(),uint32_t(list.size()),&count)!=KILN_OK||count>list.size())return false;
         for(uint32_t i=0;i<count;++i) {
             const auto& p=list[i];
-            if(p.state!=KILN_PLAYER_IN_GAME||!(p.flags&KILN_PLAYER_FROM_RECORDS)||!p.entity||!p.handle)continue;
+            auto& login=out.emplace_back(); // unconfirmed entries count as unpublished
+            if(p.state!=KILN_PLAYER_IN_GAME||!(p.flags&KILN_PLAYER_FROM_RECORDS)||!p.entity||!p.handle||
+               p.slot>=KILN_PLAYERS_MAX_SLOTS||p.entity!=p.slot+1)continue;
             KilnPlayerSlotRaw raw{};raw.size=sizeof raw;
             // The live record (this step): the same login in game, and the BasicPlayerInfos entry the game's permission
             // test reads names this player. A record that moved since the players service's scan waits for the next pass.
             if(players_api->raw_slot(p.slot,&raw)!=KILN_OK||raw.state!=3||raw.entity!=p.entity||raw.handle!=p.handle||
-               raw.account_id!=p.account_id||raw.info_entity!=p.entity)continue;
-            out.push_back({p.entity,p.slot,p.handle,p.account_id,(raw.info_admin&KILN_PLAYER_CAN_ACCESS_INVENTORIES)!=0});
+               raw.account_id!=p.account_id||raw.info_entity!=p.entity||raw.info_handle!=p.handle)continue;
+            login={p.entity,p.slot,p.handle,p.account_id,(raw.info_admin&KILN_PLAYER_CAN_ACCESS_INVENTORIES)!=0,p.joined_step};
         }
         return true;
     }
     bool inventory(uint32_t entity,material::Counts& out) override {
         out.clear();
         KilnItemsInventory info{};info.size=sizeof info;uint32_t written=0;
+        slots.resize(8*KILN_ITEMS_MAX_INVENTORIES);
         const auto capacity=uint32_t(slots.size());
         if(items_api->read(entity,&info,slots.data(),capacity,&written)!=KILN_OK||!info.initialized||
-           info.slot_total>capacity||written!=info.slot_total)return false;
+           info.entity!=entity||info.inventory_count>KILN_ITEMS_MAX_INVENTORIES||info.slot_total!=8*info.inventory_count||
+           written!=info.slot_total)return false;
+        // InventorySetup.inventoryFlags (kiln_items.h): a player's or NPC's inventory is never shared base stock.
+        if((info.setup_flags&3u)!=(entity<=kiln::entitystamp::kMaxPlayerId?1u:0u))return false;
         std::map<uint32_t,uint64_t> sums;
         for(uint32_t i=0;i<written;++i)material::add_count(sums,slots[i].item,slots[i].count);
         out=material::to_counts(sums);return true;
@@ -111,13 +117,14 @@ struct GameSources final : material::Sources {
     bool storage(uint32_t base,std::vector<uint32_t>& out) override {
         // kiln.stations copies list A only when its length is plausible (stations.cpp kImplausibleList) and answers
         // BUFFER_TOO_SMALL with the whole length: that length is the bound, read in full. A list that grew between the
-        // two calls (another BUFFER_TOO_SMALL) or an answer that does not fit is not this step's list: unknown.
+        // two calls (another BUFFER_TOO_SMALL) or shrank cannot be established as the same list.
         uint32_t count=0;
         try {
             out.assign(64,0);
             auto r=stations_api->base_storage(base,out.data(),uint32_t(out.size()),&count);
             if(r==KILN_ERR_BUFFER_TOO_SMALL&&count>out.size()) {
                 out.assign(count,0);r=stations_api->base_storage(base,out.data(),uint32_t(out.size()),&count);
+                if(count!=out.size())return false;
             }
             if(r!=KILN_OK||count>out.size())return false;
             out.resize(count);return true;
@@ -126,7 +133,6 @@ struct GameSources final : material::Sources {
     bool held(uint32_t player,material::Held& out) override {
         out={};
         HeldSelection selection{};
-        if(!gf_api||!copy_held_component(gf_api,child,world,player,0x34bc3e2fu,selection.data(),selection.size()))return false;
         struct Source final:HeldComponents {
             uintptr_t world;
             explicit Source(uintptr_t w):world(w) {}
@@ -134,44 +140,45 @@ struct GameSources final : material::Sources {
                 return gf_api&&copy_held_component(gf_api,child,world,entity,hash,bytes,size);
             }
         } source(world);
+        if(!read_held_item_checked(source,player,actionbar_offset,out.item,selection))return false;
         out.terrain=held_u32(selection.data(),terrain_offset);
-        return read_held_item_checked(source,player,actionbar_offset,out.item);
+        return true;
     }
 };
 // The server world's session number and step now; 0 without a server world (or, given `world`, another one).
 uint64_t server_session(uint64_t* step,uintptr_t world=0) {
     KilnSessionInfo s{};s.size=sizeof s;
-    if(!api||!api->session||api->session(&s)!=KILN_OK||!s.worlds[KILN_WORLD_SERVER]||(world&&s.worlds[KILN_WORLD_SERVER]!=world))return 0;
+    if(!api||!api->session||api->session(&s)!=KILN_OK||
+       (s.state!=KILN_SESSION_DEDICATED&&s.state!=KILN_SESSION_HOST)||!s.worlds[KILN_WORLD_SERVER]||(world&&s.worlds[KILN_WORLD_SERVER]!=world))return 0;
     if(step)*step=s.steps[KILN_WORLD_SERVER];
     return s.sessions[KILN_WORLD_SERVER];
 }
 
-bool players_ready() {
+Readiness readers(uintptr_t world) {
     KilnPlayersStatus ps{};ps.size=sizeof ps;
-    return players_api&&players_api->status(&ps)==KILN_OK&&ps.source==KILN_PLAYERS_SOURCE_RECORDS&&ps.records&&ps.admin&&ps.positions;
-}
-bool bases_ready() {
+    if(players_api->status(&ps)!=KILN_OK||ps.world!=world||ps.source!=KILN_PLAYERS_SOURCE_RECORDS||
+       !ps.records||!ps.admin||!ps.positions)return Readiness::Players;
+    KilnItemsStatus is{};is.size=sizeof is;
+    if(items_api->status(&is)!=KILN_OK||!is.read)return Readiness::Items;
     KilnStationsStatus ss{};ss.size=sizeof ss;
-    return stations_api&&stations_api->status(&ss)==KILN_OK&&ss.read;
+    if(stations_api->status(&ss)!=KILN_OK||!ss.read)return Readiness::Bases;
+    return Readiness::Ready;
 }
 void reset_cadence() {steps.store(0,std::memory_order_relaxed);families_known.store(false,std::memory_order_relaxed);}
 // presentation's report_caps runs at install and on hook events; this row also follows the session: report it again when
 // what it says changes (the server world, the readers' readiness, the count of reads left unpublished).
 void report_if_changed() {
-    KilnSessionInfo s{};s.size=sizeof s;
-    const bool world=api&&api->session&&api->session(&s)==KILN_OK&&s.worlds[KILN_WORLD_SERVER];
-    const uint64_t key=(started.load()?1u:0u)|(world?2u:0u)|(players_ready()?4u:0u)|(bases_ready()?8u:0u)|
-        (unknown_players.load(std::memory_order_relaxed)<<4);
+    const uint64_t key=uint64_t(readiness.load())|(unknown_players.load(std::memory_order_relaxed)<<4);
     if(reported.exchange(key)!=key)report_caps();
 }
 } // namespace material_runtime
 } // namespace
 
 // After the presentation adapter's install (its child owner and gate-functions table exist): the readers this needs.
-void kiln_tools_material_start() {
+void kiln_tools_material_start(bool lifecycle) {
     using namespace material_runtime;
     started.store(false,std::memory_order_release);producer.clear();reset_cadence();
-    reported.store(~uint64_t(0));
+    reported.store(~uint64_t(0));readiness.store(Readiness::NoWorld);unknown_players.store(0);client_stopping.store(false);
     const char* missing=nullptr;uint32_t reason=KILN_CAP_REASON_SERVICE_MISSING;
     // The family registry this observes is published only where the build record qualifies tools.presentation (an
     // unqualified client still installs the ammo half of this adapter, so this is checked here too).
@@ -185,14 +192,16 @@ void kiln_tools_material_start() {
     else if(!(KILN_TOOLS_MATERIAL_HAS(players_api,status)&&KILN_TOOLS_MATERIAL_HAS(players_api,list)&&KILN_TOOLS_MATERIAL_HAS(players_api,get)&&
          KILN_TOOLS_MATERIAL_HAS(players_api,position)&&KILN_TOOLS_MATERIAL_HAS(players_api,raw_slot)))
         missing="kiln.players (status, list, get, position, raw_slot) is not here";
-    else if(!(KILN_TOOLS_MATERIAL_HAS(items_api,read)))missing="kiln.items read is not here";
+    else if(!(KILN_TOOLS_MATERIAL_HAS(items_api,read)&&KILN_TOOLS_MATERIAL_HAS(items_api,status)))missing="kiln.items read or status is not here";
     else if(!(KILN_TOOLS_MATERIAL_HAS(stations_api,status)&&KILN_TOOLS_MATERIAL_HAS(stations_api,base_at_position)&&
               KILN_TOOLS_MATERIAL_HAS(stations_api,base_storage)))missing="kiln.stations (status, base_at_position, base_storage) is not here";
     else {
         reason=KILN_CAP_REASON_SYMBOL_MISSING;
         if(!feature_on("world.lifecycle"))missing="world.lifecycle is off: the tools service's server-world Pre does not run";
+        else if(!lifecycle){reason=KILN_CAP_REASON_FAULTED;missing="the server-world tick or world subscription failed";}
         else if(!feature_on("players.records")||!feature_on("players.admin"))
             missing="the game's player records or BasicPlayerInfos (players.records, players.admin) do not resolve on this build";
+        else if(!feature_on("items.read"))missing="the inventory reader (items.read) does not resolve on this build";
         else if(!feature_on("stations.read"))missing="the game's bases (stations.read) do not resolve on this build";
         else if(!gf_api||!kiln::gate::functions::world::getComponent::is_resolved(gf_api))missing="GetComponent is not resolved";
         else if(!held_actionbar_offset(api,sizeof(HeldSelection),actionbar_offset)||!terrain_selection_offset(api,sizeof(HeldSelection),terrain_offset))
@@ -208,6 +217,11 @@ void kiln_tools_material_stop() {
     started.store(false,std::memory_order_release);producer.clear();
     start_reason.store(KILN_CAP_REASON_SYMBOL_MISSING);start_why.store("per-player material observation has stopped");
 }
+// Client-only world changes have no server Pre to refresh the row. STOPPING is sent before the pointer is cleared.
+void kiln_tools_material_client(bool stopping) {
+    material_runtime::client_stopping.store(stopping);
+    report_caps();
+}
 // tools.cpp: the server world's Pre (world), and a server world event (0). Tick thread.
 void kiln_tools_material_world(uintptr_t world) {
     using namespace material_runtime;
@@ -216,7 +230,9 @@ void kiln_tools_material_world(uintptr_t world) {
         uint64_t step=0;const uint64_t session=world?server_session(&step,world):0;
         uint32_t count=0;uint64_t seen=0;
         if(session){std::lock_guard lock(gate);count=uint32_t(registrations.size());seen=next_handle;}
-        if(!session||!count) {
+        const auto ready=session?readers(world):Readiness::NoWorld;
+        readiness.store(ready);
+        if(ready!=Readiness::Ready||!count) {
             // No server world (or a world event): nothing is current. No family: nothing anyone can ask for.
             producer.clear();reset_cadence();unknown_players.store(0,std::memory_order_relaxed);
         } else {
@@ -224,31 +240,36 @@ void kiln_tools_material_world(uintptr_t world) {
                 seen!=families_seen.load(std::memory_order_relaxed);
             families_known.store(true,std::memory_order_relaxed);families_count.store(count,std::memory_order_relaxed);
             families_seen.store(seen,std::memory_order_relaxed);
+            GameSources source(world);
             if(changed||steps.fetch_add(1,std::memory_order_relaxed)+1>=material::refresh_every_steps) {
                 steps.store(0,std::memory_order_relaxed);
-                GameSources source(world);
                 const auto pass=producer.refresh(session,step,families_generation(seen,count),source,families);
                 passes.fetch_add(1,std::memory_order_relaxed);
                 unknown_players.store(pass.unknown,std::memory_order_relaxed);
+                if(!pass.players){readiness.store(Readiness::Players);reset_cadence();}
+            } else if(!producer.revalidate(source)) {
+                readiness.store(Readiness::Players);reset_cadence();
             }
         }
-    } catch(...) {producer.clear();reset_cadence();unknown_players.store(0,std::memory_order_relaxed);}
+    } catch(...) {producer.clear();reset_cadence();unknown_players.store(0);readiness.store(Readiness::NoWorld);}
     report_if_changed();
 }
 KilnResult kiln_tools_material_read(KilnEntity actor,uint32_t tool,KilnToolMaterialSnapshot* out) {
     using namespace material_runtime;
     if(!actor||!tool)return KILN_ERR_INVALID_ARGUMENT;
-    if(!started.load(std::memory_order_acquire))return KILN_ERR_UNAVAILABLE;
+    if(!started.load(std::memory_order_acquire)||readiness.load()!=Readiness::Ready)return KILN_ERR_UNAVAILABLE;
     try {
         material::Now now;
         now.session=server_session(&now.step);now.families=families_generation();
+        if(!now.session)return KILN_ERR_UNAVAILABLE;
         KilnPlayer p{};p.size=sizeof p;
         if(players_api->get(actor,&p)==KILN_OK&&p.state==KILN_PLAYER_IN_GAME&&(p.flags&KILN_PLAYER_FROM_RECORDS))
-            now.player=material::Player{p.entity,p.slot,p.handle,p.account_id,false};
+            now.player=material::Player{p.entity,p.slot,p.handle,p.account_id,false,p.joined_step};
         Snapshot value;
         auto result=producer.read(actor,tool,now,families,value);
         // A define or remove during the read: the rows may not be the family the publication was read against.
-        if(result==material::ReadResult::Ok&&families_generation()!=now.families)result=material::ReadResult::Unavailable;
+        if(result==material::ReadResult::Ok&&(!started.load()||readiness.load()!=Readiness::Ready||
+           families_generation()!=now.families||server_session(nullptr)!=now.session))result=material::ReadResult::Unavailable;
         switch(result) {
         case material::ReadResult::Ok: break;
         case material::ReadResult::Invalid: return KILN_ERR_INVALID_ARGUMENT;
@@ -279,7 +300,7 @@ void kiln_tools_material_report(const KilnCapsApi* caps,KilnOwner owner,bool onl
     uint32_t state=KILN_CAP_UNAVAILABLE,reason=KILN_CAP_REASON_NONE;std::string why;
     if(!online){reason=KILN_CAP_REASON_OFFLINE;why="no game in this process";}
     else if(!enabled){reason=KILN_CAP_REASON_POLICY;why="hooks are disabled by the build policy";}
-    else if(session_ok&&s.state==KILN_SESSION_REMOTE) {
+    else if(session_ok&&s.state==KILN_SESSION_REMOTE&&!client_stopping.load()) {
         // A joined client has no server world. A hosting client runs one and observes like a dedicated server: the player
         // records, BasicPlayerInfos and bases are shared server.d definitions its build records resolve too.
         reason=KILN_CAP_REASON_WRONG_SIDE;why="joined to another machine's world: its host or dedicated server observes each player's supplies";
@@ -289,12 +310,14 @@ void kiln_tools_material_report(const KilnCapsApi* caps,KilnOwner owner,bool onl
         reason=start_reason.load();if(reason==KILN_CAP_REASON_NONE)reason=KILN_CAP_REASON_SYMBOL_MISSING;
         const char* text=start_why.load();why=text?text:"";
     }
-    else if(!session_ok||!s.worlds[KILN_WORLD_SERVER]){state=KILN_CAP_PENDING;reason=KILN_CAP_REASON_SESSION;why="no server world yet";}
+    else if(!session_ok||!s.worlds[KILN_WORLD_SERVER]||(s.state!=KILN_SESSION_DEDICATED&&s.state!=KILN_SESSION_HOST)){state=KILN_CAP_PENDING;reason=KILN_CAP_REASON_SESSION;why="no server world yet";}
     else {
-        const bool players=players_ready(),bases=bases_ready();
-        if(!players||!bases) {
+        const auto ready=readiness.load();
+        if(ready!=Readiness::Ready) {
             state=KILN_CAP_PENDING;reason=KILN_CAP_REASON_SESSION;
-            why=!players?"waiting for the server world's player records, BasicPlayerInfos and positions":"waiting for the server world's bases";
+            why=ready==Readiness::Players?"waiting for the server world's player records, BasicPlayerInfos and positions":
+                ready==Readiness::Items?"waiting for the server world's inventory reader":
+                ready==Readiness::Bases?"waiting for the server world's bases":"waiting for the server world's Pre";
         } else {
             state=KILN_CAP_AVAILABLE;
             try {

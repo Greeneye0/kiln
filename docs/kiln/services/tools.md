@@ -85,42 +85,32 @@ stock entry, a different tool, a different player or a different session is not 
 A snapshot is **not authority** for payment or editing: a native invocation rechecks its current policy and game
 supplies. An unavailable producer returns `false`; Kiln does not invent counts or return another player's cached view.
 
-The two counts come from the sources the game pays a building stroke from ([tool payment](tool-payment.md)), each read
-in full and never added together:
+The producer reads both [payment sources](tool-payment.md) independently.
 
-- `Backpack`: every slot of every inventory linked to the player's entity, the inventories the game's item removal
-  takes from.
-- `MagicChests`: the storage containers of the base at the player's position (the game's base lookup and its base
-  storage list, read whole however long it is; the stations reader refuses an implausible length), only when the
-  player's entry in the game's player infos grants inventory access, the same test the game uses. Outside a base, or
-  without that access, this is a known 0. Ordinary chests, water storage, production station outputs and other links
-  are never counted.
+- `Backpack` includes every slot in every inventory linked to the player's entity, including virtual backpack links.
+- `MagicChests` includes each distinct container in the [base crafting-stock list](stations.md#bases) at the player's
+  position when the game grants inventory access. That list can include plants and ordinary chests opted in through
+  `storage.craftingStock`. The separate water list, production outputs and extra mod links add nothing. Outside every
+  base or without access, the count is a known zero.
 
-`SelectedItem` and `SelectedMaterial` follow the server's own slot selection for that player: the held item (a brush
-counts as its family's tool) and its terrain-material selection. They are set only when the selected item is a pool
-entry with stock in either source. A selection that could not be read is unknown, not "nothing selected".
+The server's slot selection identifies the held tool or family brush and the terrain item. `SelectedItem` and
+`SelectedMaterial` are set only for an in-stock entry in the held family's pool. If the selection cannot be read,
+the whole observation is unavailable.
 
-The producer runs wherever the server world runs: on a dedicated server, and on a client hosting the world (single
-player or co-op host), whose build resolves the same player records, access bytes and base reads. It needs the build to
-qualify `tools.presentation`, as tool families do. It refreshes every in-game player every 4 server steps, and at once
-when the set of tool families changes. A refresh replaces every player's observation; `Revision` changes when that
-player's counts, base, selection or login changed, and for every player when a family is defined or removed (a family's
-rows, cells and rates are part of a snapshot). `actor` is the player's server-world entity. `TrySnapshot` returns
-`false`, and nothing is kept for that player, when:
+On a qualified dedicated server or hosting client, the producer checks each login and its live inventory access at
+the start of every server step. Changed or unconfirmed records lose their previous observation. The producer reads
+inventory, base and selection every four steps and on the first step after a family change. A refresh replaces all
+observations. `Revision` changes with counts, base, access, selection, login or the set of families.
 
-- the actor or tool is 0, or the tool is not a defined family's tool (a brush item is not a tool);
-- a source could not be read completely: an unreadable or uninitialized inventory or container, a failed position or
-  base lookup, a base storage list that changed while it was copied, an unreadable selection, or a player record that
-  changed while it was read;
-- the observation belongs to another session or another family set (a family was defined or removed since; the next
-  server step reads again), is more than 8 server steps old, or the player left, relogged or changed account since it
-  was taken;
-- the process is a client joined to another machine's world (`WRONG_SIDE`): its host or dedicated server observes.
+Use the player's server-world entity for `actor` and the family root for `tool`. `TrySnapshot` returns `false` when
+either is zero, the tool is undefined or a brush, or the client joined another machine's world (`WRONG_SIDE`).
+It also refuses an incomplete read, including an unreadable inventory page, a failed base lookup, or a storage list
+whose length changed during the copy. The producer reads the complete list within the stations reader's existing
+bounds. A failed refresh leaves the affected player without an observation until a subsequent successful refresh.
 
-Age: the core stores each new server step before the tools service's Pre runs, and Pre runs on every step, so a reader
-sees an observation at most 4 steps old while the producer runs. The 8-step limit is one refresh late: an older
-observation means the producer stopped, and it is not served. The row's text ends with how many in-game players the last
-refresh left unpublished. Counts above 2^64-1 saturate.
+Readers on any thread see at most four steps of age during normal operation. They reject observations from a
+different session, family set or login, and any older than eight server steps if refreshes stop. The capability text
+reports how many players the last refresh left unpublished. Each count saturates at 2^64-1.
 
 ## Capability and qualification status
 
@@ -129,7 +119,7 @@ refresh left unpublished. Counts above 2^64-1 saturate.
 | `tools.actions` | The complete authoritative action pipeline is qualified. Its text (and that of `tools.actions.remove` / `tools.actions.add`) ends with how many tool programs this process bound, the last stroke's state and every stroke counter ("Reading the action trace"). | Missing required hook/context, offline or no session. |
 | `tools.material_lookup` | The installed invocation-scoped lookup refuses terrain cells outside an Add policy's material pool. | Missing lookup hook, offline or hooks disabled; supported on client and server. |
 | `tools.material_picker` | Terrain group2 is filtered only when the owned held-tool observation and the current call's resolved item agree; the game's aggregate supply counts are retained. | Missing selector/held-tool mapping; client-only presentation on a server. |
-| `tools.material_snapshot` | The per-player producer on the server world's tick (a dedicated server or a hosting client) reads backpack and magic-chest stock separately ("Material observations"). Its text ends with the in-game players the last refresh left unpublished. | Offline or hooks disabled; a joined client (`WRONG_SIDE`); the build is not qualified for the presentation hooks; a reader service, player record, player-infos, base-read or GetComponent mapping missing; pending until a server world with readable players and bases exists. |
+| `tools.material_snapshot` | The per-player producer on the server world's tick (a dedicated server or a hosting client) reads backpack and magic-chest stock separately ("Material observations"). Its text ends with the in-game players the last refresh left unpublished. | Offline or hooks disabled; a joined client (`WRONG_SIDE`); the build is not qualified for the presentation hooks; a reader service, player record, player-infos, base-read or GetComponent mapping missing; pending until the server world has readable players, inventories and bases. |
 | `tools.preview` | The explicit-item preview has an owned bounded row adapter. | Missing constructor mapping, wrong side or hooks disabled. |
 | `tools.brush_families` | A checked call-site adapter changes only the current tool frame's owned brush-query GUIDs and writes the held family's rows into that call's fresh output. Its text ends with the picker trace ("Reading the brush picker trace"). | Missing exact frame/query/held-tool context, checked-hook refusal or wrong side. |
 | `tools.identity` | The explicit-item root identity adapter is qualified. | Missing root helper, wrong side or hooks disabled. |

@@ -261,10 +261,10 @@ int main() {
     CHECK(capabilities["tools.identity"].state==KILN_CAP_UNAVAILABLE);
     fake.owner_create=&counted_parent;fake.build_info=&client_build;fake_hooks.subscribe_owner_retiring=&retire_refused;
     // no build record qualification: nothing is created or hooked
-    revoked_owner=0;retiring_attempts=0;parent_returns=0;kiln_tools_presentation_install(&fake,66);
+    revoked_owner=0;retiring_attempts=0;parent_returns=0;kiln_tools_presentation_install(&fake,66,true);
     CHECK(child==0&&parent_returns==0&&revoked_owner==0&&retiring_attempts==0);
     fake.feature=&record_feature;
-    revoked_owner=0;retiring_attempts=0;parent_returns=0;kiln_tools_presentation_install(&fake,66);
+    revoked_owner=0;retiring_attempts=0;parent_returns=0;kiln_tools_presentation_install(&fake,66,true);
     CHECK(child==0&&parent_returns==1&&revoked_owner==0&&retiring_attempts==0); // Never revoke the parent when child creation aliases it.
     fake.feature=nullptr;
     KilnToolPresentationStatus status{};status.size=sizeof status;

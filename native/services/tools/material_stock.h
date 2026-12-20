@@ -10,6 +10,7 @@
 // thread reads them. A read that fails or is partial publishes nothing for that player: an unknown count is never 0, and
 // the two supplies are counted apart, never split from an aggregate. Observation only: payment resolves again at use.
 #include "presentation.h"
+#include "../../core/src/entity_stamp.h"
 #include <algorithm>
 #include <cstdint>
 #include <map>
@@ -39,8 +40,11 @@ inline Counts to_counts(const std::map<uint32_t,uint64_t>& sums) {
 }
 
 // A player as the live record shows them on this step: the connection (handle, slot | generation << 6) and account
-// identify one login; `access` is the game's own CanAccessInventories test (BasicPlayerInfos + 0x9D bit 0x02).
-struct Player {uint32_t entity{},slot{},handle{};uint64_t account{};bool access{};};
+// plus the players service join step identify one login even on handle reuse; `access` is the game's own CanAccessInventories test (BasicPlayerInfos + 0x9D bit 0x02).
+struct Player {uint32_t entity{},slot{},handle{};uint64_t account{};bool access{};uint64_t joined_step{};};
+inline bool same_login(const Player& a,const Player& b) {
+    return a.entity==b.entity&&a.slot==b.slot&&a.handle==b.handle&&a.account==b.account&&a.joined_step==b.joined_step;
+}
 enum class Base : uint8_t {None,Found,Unknown};
 // The player's held item (the game's MainHand resolution) and the server's copy of their terrain-material choice
 // (SlotSelection.materialSelection.terrainMaterialItemId).
@@ -51,7 +55,7 @@ class Sources {
 public:
     virtual ~Sources()=default;
     // In-game players whose live record agrees with the players service. false: the player list itself is unreadable.
-    // A player whose own record could not be confirmed is left out (and so gets no publication).
+    // An unconfirmed record contributes an empty Player to the count of unpublished players.
     virtual bool players(std::vector<Player>& out)=0;
     // Per-item counts of every slot of every inventory linked to the entity's initialized InventorySetup.
     // false: any part could not be read (no setup, not initialized, a fault, fewer slots than the setup links).
@@ -72,14 +76,13 @@ struct Publication {
     uint64_t families{};    // the family set it was read against (Producer::refresh's generation)
     Player player;
     int32_t base{-1};       // the base whose stock was counted; -1: none (no right, or not standing in a base)
-    Held held;              // zero when unread
+    Held held;              // an unread selection has no publication
     uint32_t held_root{};   // the family root of held.item (a brush maps to its root), 0: none
     std::shared_ptr<const Counts> backpack,chests;
 };
 inline bool operator==(const Count& a,const Count& b) {return a.item==b.item&&a.count==b.count;}
 inline bool same_content(const Publication& a,const Publication& b) {
-    return a.session==b.session&&a.families==b.families&&a.player.entity==b.player.entity&&a.player.slot==b.player.slot&&
-        a.player.handle==b.player.handle&&a.player.account==b.player.account&&a.player.access==b.player.access&&
+    return a.session==b.session&&a.families==b.families&&same_login(a.player,b.player)&&a.player.access==b.player.access&&
         a.base==b.base&&a.held.item==b.held.item&&a.held.terrain==b.held.terrain&&a.held_root==b.held_root&&
         a.backpack&&b.backpack&&a.chests&&b.chests&&*a.backpack==*b.backpack&&*a.chests==*b.chests;
 }
@@ -101,6 +104,13 @@ class Producer {
     uint64_t revision_{}; // last revision handed out (under gate_)
 public:
     struct Pass {bool players{};uint32_t published{},unknown{};};
+    // On intervening Pre steps, revoke changed logins or access before the next inventory scan.
+    bool revalidate(Sources& source) {
+        std::vector<Player> players;
+        if(!source.players(players)){clear();return false;}
+        revoke_changed(players);
+        return true;
+    }
     // Tick thread. Reads every in-game player once and replaces all publications: a player who left, or whose supplies
     // could not be read in full this time, has none afterwards. Bases are read once per pass. `generation` names the
     // family set (any define or remove changes it): a publication serves only reads against that same set, and a new set
@@ -109,6 +119,7 @@ public:
         Pass pass;
         std::vector<Player> players;
         if(!session||!source.players(players)) {clear();return pass;}
+        revoke_changed(players); // retire lost access before a potentially long base scan
         pass.players=true;
         const auto none=std::make_shared<const Counts>();
         std::map<uint32_t,std::shared_ptr<const Counts>> bases; // nullptr: unknown this pass
@@ -164,8 +175,7 @@ public:
         if(!family)return ReadResult::NotFound;
         const auto value=find(actor);
         if(!value||!value->backpack||!value->chests||!now.session||value->session!=now.session||value->families!=now.families||now.step<value->step||
-           now.step-value->step>max_age_steps||!now.player||now.player->entity!=actor||now.player->handle!=value->player.handle||
-           now.player->account!=value->player.account)return ReadResult::Unavailable;
+           now.step-value->step>max_age_steps||!now.player||now.player->entity!=actor||!same_login(*now.player,value->player))return ReadResult::Unavailable;
         std::vector<Stock> stock;stock.reserve(family->materials.size());
         for(const auto& m:family->materials)stock.push_back({m.item,count_of(*value->backpack,m.item),count_of(*value->chests,m.item)});
         const Selection selection{value->session,actor,value->held_root,value->held.terrain};
@@ -181,6 +191,15 @@ public:
         return ReadResult::Ok;
     }
 private:
+    void revoke_changed(const std::vector<Player>& players) {
+        std::lock_guard lock(gate_);
+        std::erase_if(published_,[&](const auto& pair) {
+            const auto& old=pair.second->player;
+            return std::none_of(players.begin(),players.end(),[&](const Player& p) {
+                return same_login(old,p)&&old.access==p.access;
+            });
+        });
+    }
     static std::shared_ptr<const Counts> read_base(Sources& source,uint32_t index) {
         std::vector<uint32_t> containers;
         if(!source.storage(index,containers))return nullptr;
@@ -189,7 +208,7 @@ private:
         std::map<uint32_t,uint64_t> sums;
         for(const auto container:containers) {
             Counts one;
-            if(!container||!source.inventory(container,one))return nullptr;
+            if(container<=kiln::entitystamp::kMaxPlayerId||!source.inventory(container,one))return nullptr;
             for(const auto& c:one)add_count(sums,c.item,c.count);
         }
         return std::make_shared<const Counts>(to_counts(sums));

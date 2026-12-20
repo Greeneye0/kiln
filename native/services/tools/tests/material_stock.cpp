@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 // material_stock.h without a game: the producer's source separation, complete-read rule and the reader's checks.
 #include "../material_stock.h"
+#include <atomic>
+#include <thread>
 #include <cstdlib>
 #include <iostream>
 #include <map>
@@ -63,8 +65,8 @@ int main() {
     // Player a and b stand in base 4 (list A: two Magic chests), c in base 5 (one plant). An ordinary chest (77) is in no
     // list: the game never pays from it, so it is never read.
     game.base[1]=4;game.base[2]=4;game.base[3]=5;
-    game.storage_lists[4]={500,501,500};game.storage_lists[5]={600};
-    game.inventories[500]={{dirt,20},{stone,7}};game.inventories[501]={{dirt,10}};game.inventories[600]={{sand,1}};
+    game.storage_lists[4]={1500,1501,1500};game.storage_lists[5]={1600};
+    game.inventories[1500]={{dirt,20},{stone,7}};game.inventories[1501]={{dirt,10}};game.inventories[1600]={{sand,1}};
     game.inventories[77]={{dirt,999},{stone,999}};
     game.holds[1]={tool,stone};game.holds[2]={0x777,dirt};game.holds[3]={brush,sand};
     Producer producer;Snapshot out;
@@ -79,7 +81,7 @@ int main() {
     auto pass=producer.refresh(7,100,gen,game,families);
     CHECK(pass.players&&pass.published==3&&pass.unknown==0&&producer.size()==3);
     // Source separation, two players, one base: a counts both chests, b (no CanAccessInventories) counts none and the
-    // base is not even looked up for b. The duplicated list entry 500 counts once. The ordinary chest is never read.
+    // base is not even looked up for b. The duplicated list entry 1500 counts once. The ordinary chest is never read.
     CHECK(producer.read(1,tool,now_for(a),families,out)==ReadResult::Ok);
     CHECK(out.session==7&&out.revision!=0&&out.actor==1&&out.tool==tool&&out.count==3);
     CHECK(out.rows[0].item==dirt&&out.rows[1].item==stone&&out.rows[2].item==sand); // the family's pool order
@@ -93,7 +95,7 @@ int main() {
     CHECK(row(out,dirt).backpack==3&&row(out,dirt).magic_chests==0&&row(out,stone).magic_chests==0);
     CHECK(out.selected_item==0&&out.selected_material==0); // b holds a vanilla item: no family selection
     CHECK(!game.base_reads.contains(2)&&game.base_reads[1]==1&&game.base_reads[3]==1);
-    CHECK(game.storage_reads[4]==1&&game.inventory_reads[500]==1&&game.inventory_reads[501]==1&&!game.inventory_reads.contains(77));
+    CHECK(game.storage_reads[4]==1&&game.inventory_reads[1500]==1&&game.inventory_reads[1501]==1&&!game.inventory_reads.contains(77));
     CHECK(producer.read(3,tool,now_for(c),families,out)==ReadResult::Ok);
     CHECK(row(out,sand).backpack==0&&row(out,sand).magic_chests==1&&row(out,dirt).magic_chests==0);
     CHECK(out.selected_item==sand&&out.selected_material==10); // c holds a brush of the family: its root's selection
@@ -104,7 +106,7 @@ int main() {
     // Unchanged content keeps its revision; a change (an addition) takes a new one; a removal changes it again.
     producer.refresh(7,104,gen,game,families);
     CHECK(producer.read(1,tool,now_for(a,7,104),families,out)==ReadResult::Ok&&out.revision==revision_a);
-    game.inventories[501]={{dirt,10},{stone,1}};
+    game.inventories[1501]={{dirt,10},{stone,1}};
     producer.refresh(7,108,gen,game,families);
     CHECK(producer.read(1,tool,now_for(a,7,108),families,out)==ReadResult::Ok&&out.revision>revision_a&&row(out,stone).magic_chests==8);
     const auto revision_added=out.revision;
@@ -116,7 +118,7 @@ int main() {
     // Selection follows the held tool: another family's root, an empty stock and a non-pool item select nothing.
     game.holds[1]={other_tool,stone};producer.refresh(7,116,gen,game,families);
     CHECK(producer.read(1,tool,now_for(a,7,116),families,out)==ReadResult::Ok&&out.selected_item==0);
-    game.holds[1]={tool,dirt};game.inventories[1]={};game.inventories[500]={};game.inventories[501]={};
+    game.holds[1]={tool,dirt};game.inventories[1]={};game.inventories[1500]={};game.inventories[1501]={};
     producer.refresh(7,120,gen,game,families);
     CHECK(producer.read(1,tool,now_for(a,7,120),families,out)==ReadResult::Ok&&out.selected_item==0); // nothing to place
     CHECK(row(out,dirt).backpack==0&&row(out,dirt).magic_chests==0); // zero after a complete read
@@ -130,8 +132,8 @@ int main() {
     CHECK(producer.read(1,tool,now_for(a,7,132),families,out)==ReadResult::Ok&&out.selected_item==dirt);
 
     // Unknown is never zero: a chest that cannot be read takes every player of that base out, not just its count.
-    game.inventories[500]={{dirt,20}};game.inventories[501]={{dirt,10}};
-    game.unreadable.insert(501);pass=producer.refresh(7,136,gen,game,families);
+    game.inventories[1500]={{dirt,20}};game.inventories[1501]={{dirt,10}};
+    game.unreadable.insert(1501);pass=producer.refresh(7,136,gen,game,families);
     CHECK(pass.published==2&&pass.unknown==1); // a (base 4, access) unknown; b (no access) and c (base 5) stand
     CHECK(producer.read(1,tool,now_for(a,7,136),families,out)==ReadResult::Unavailable&&out.count==0);
     CHECK(producer.read(2,tool,now_for(b,7,136),families,out)==ReadResult::Ok);
@@ -157,7 +159,7 @@ int main() {
     CHECK(producer.read(1,tool,now_for(a,7,160),families,out)==ReadResult::Ok&&row(out,dirt).magic_chests==0&&row(out,dirt).backpack==1);
     game.base[1]=4;game.storage_lists[4]={};producer.refresh(7,164,gen,game,families);
     CHECK(producer.read(1,tool,now_for(a,7,164),families,out)==ReadResult::Ok&&row(out,dirt).magic_chests==0);
-    game.storage_lists[4]={500,501};
+    game.storage_lists[4]={1500,1501};
     // A chest becoming unavailable to the player: the right is gone (a new login) or the player walks out.
     game.list[0].access=false;producer.refresh(7,168,gen,game,families);
     CHECK(producer.read(1,tool,now_for(game.list[0],7,168),families,out)==ReadResult::Ok&&row(out,dirt).magic_chests==0);
@@ -167,6 +169,10 @@ int main() {
     // Stale player: another login on the same entity (handle or account), a player no longer in game, or one who left.
     Player relog=a;relog.handle=0x80;
     CHECK(producer.read(1,tool,now_for(relog,7,172),families,out)==ReadResult::Unavailable);
+    Player reused=a;reused.joined_step=172;
+    CHECK(producer.read(1,tool,now_for(reused,7,172),families,out)==ReadResult::Unavailable);
+    Player other_slot=a;other_slot.slot=3;
+    CHECK(producer.read(1,tool,now_for(other_slot,7,172),families,out)==ReadResult::Unavailable);
     Player other_account=a;other_account.account=999;
     CHECK(producer.read(1,tool,now_for(other_account,7,172),families,out)==ReadResult::Unavailable);
     Now gone{7,172,gen,std::nullopt};CHECK(producer.read(1,tool,gone,families,out)==ReadResult::Unavailable);
@@ -189,7 +195,7 @@ int main() {
     producer.refresh(7,192,gen,game,families);CHECK(producer.size()==3);
 
     // Overflow: sums saturate instead of wrapping, per source.
-    game.inventories[500]={{dirt,UINT64_MAX-5}};game.inventories[501]={{dirt,10}};
+    game.inventories[1500]={{dirt,UINT64_MAX-5}};game.inventories[1501]={{dirt,10}};
     game.inventories[1]={{dirt,UINT64_MAX}};producer.refresh(7,196,gen,game,families);
     CHECK(producer.read(1,tool,now_for(a,7,196),families,out)==ReadResult::Ok);
     CHECK(row(out,dirt).magic_chests==UINT64_MAX&&row(out,dirt).backpack==UINT64_MAX);
@@ -198,15 +204,15 @@ int main() {
 
     // A long list A is read whole: kiln.stations owns the plausibility bound, so 65,537 containers are counted, and one
     // unreadable container among them still leaves the player unknown.
-    game.inventories[500]={{dirt,20},{stone,7}};game.inventories[501]={{dirt,10}};game.inventories[1]={{dirt,10}};
-    std::vector<uint32_t> many{500,501};
+    game.inventories[1500]={{dirt,20},{stone,7}};game.inventories[1501]={{dirt,10}};game.inventories[1]={{dirt,10}};
+    std::vector<uint32_t> many{1500,1501};
     for(uint32_t i=0;i<65537;++i){many.push_back(100000+i);game.inventories[100000+i]={{sand,1}};}
     game.storage_lists[4]=many;producer.refresh(7,200,gen,game,families);
     CHECK(producer.read(1,tool,now_for(a,7,200),families,out)==ReadResult::Ok&&row(out,sand).magic_chests==65537);
     CHECK(row(out,dirt).magic_chests==30&&row(out,stone).magic_chests==7);
     game.unreadable.insert(165536);producer.refresh(7,204,gen,game,families);
     CHECK(producer.read(1,tool,now_for(a,7,204),families,out)==ReadResult::Unavailable);
-    game.unreadable.clear();game.storage_lists[4]={500,501};
+    game.unreadable.clear();game.storage_lists[4]={1500,1501};
 
     // The same items defined again with other cells and rates: a new family set. A publication read against the old set
     // is not served for it; the next refresh keeps the counts and takes a new revision, with the new cells and rates.
@@ -228,6 +234,28 @@ int main() {
     CHECK(families.remove(1,other_tool));++gen;
     CHECK(producer.read(1,other_tool,now_for(a,9,216),families,out)==ReadResult::NotFound&&out.count==0);
     producer.refresh(9,220,gen,game,families);CHECK(producer.read(1,tool,now_for(a,9,220),families,out)==ReadResult::Ok);
+    // Readers retain one immutable publication across replacements and clears. Each possible pair is distinct.
+    const auto retained=producer.find(1);
+    std::atomic<bool> reading{},done{},torn{};
+    std::thread reader([&]{
+        Snapshot sample;
+        do {
+            const auto result=producer.read(1,tool,now_for(a,9,220),families,sample);
+            if(result==ReadResult::Ok) {
+                const auto& r=row(sample,dirt);
+                if(!((r.backpack==10&&r.magic_chests==30)||(r.backpack==11&&r.magic_chests==31)))torn=true;
+            } else if(result!=ReadResult::Unavailable||sample.count)torn=true;
+            reading=true;
+        } while(!done.load());
+    });
+    while(!reading.load())std::this_thread::yield();
+    for(unsigned i=0;i<200;++i) {
+        if(i%5==0)producer.clear();
+        game.inventories[1]={{dirt,10+(i&1)}};game.inventories[1500]={{dirt,20+(i&1)}};
+        producer.refresh(9,220,gen,game,families);
+    }
+    done=true;reader.join();
+    CHECK(!torn&&count_of(*retained->backpack,dirt)==10&&count_of(*retained->chests,dirt)==30);
     // Unload: clear() leaves nothing to serve.
     producer.clear();CHECK(producer.size()==0&&producer.read(1,tool,now_for(a,9,220),families,out)==ReadResult::Unavailable);
     std::cout<<"material stock: "<<checks<<" checks passed\n";

@@ -5,8 +5,7 @@
 #include <cstddef>
 #include <cstring>
 namespace kiln::tools {
-// A reader copies complete component bytes into caller-owned storage. The production reader is used only
-// during the client world's Post, never from an arbitrary selector/renderer hook.
+// A reader copies complete component bytes into caller-owned storage. The client observes on Post and the server on Pre.
 struct HeldComponents {
     virtual ~HeldComponents()=default;
     virtual bool snapshot(uint32_t entity,uint32_t hash,void* out,size_t size)=0;
@@ -15,10 +14,10 @@ using HeldSelection=std::array<uint8_t,216>;
 inline uint32_t held_u32(const uint8_t* bytes,size_t at) {uint32_t value;std::memcpy(&value,bytes+at,4);return value;}
 // The game's MainHand item. true with `out` (0: nothing held: no action item, no actionbar choice, no inventory there or an
 // empty stack); false when a component could not be read or the selection changed while it was read.
-inline bool read_held_item_checked(HeldComponents& source,uint32_t actor,size_t actionbar_offset,uint32_t& out) {
+inline bool read_held_item_checked(HeldComponents& source,uint32_t actor,size_t actionbar_offset,uint32_t& out,HeldSelection& selection) {
     out=0;
     if(!actor)return false;
-    HeldSelection selection{},again{};
+    HeldSelection again{};
     if(actionbar_offset>=selection.size()||!source.snapshot(actor,0x34bc3e2fu,selection.data(),selection.size()))return false;
     const uint32_t action=held_u32(selection.data(),0xb0);
     if(action){out=action;return true;} // Native MainHand resolver: the action's cached item id wins, not merely slotId.
@@ -32,6 +31,6 @@ inline bool read_held_item_checked(HeldComponents& source,uint32_t actor,size_t 
 }
 // 0 for nothing held and for a read that failed alike (the client observer's selector admission needs no difference).
 inline uint32_t read_held_item(HeldComponents& source,uint32_t actor,size_t actionbar_offset) {
-    uint32_t item=0;return read_held_item_checked(source,actor,actionbar_offset,item)?item:0;
+    HeldSelection selection{};uint32_t item=0;return read_held_item_checked(source,actor,actionbar_offset,item,selection)?item:0;
 }
 } // namespace kiln::tools

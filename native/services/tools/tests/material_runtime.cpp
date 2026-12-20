@@ -17,20 +17,22 @@ constexpr uint32_t dirt=1257792166u,stone=1002,ordinary_chest=7001;
 struct Row {KilnPlayer p{};KilnPlayerSlotRaw raw{};KilnVec3 position{};bool position_ok=true;};
 std::vector<Row> players;
 KilnPlayersStatus players_status{};
-struct Inventory {std::vector<std::pair<uint32_t,uint32_t>> stacks;uint32_t links=1;bool initialized=true,fault=false,short_read=false;};
+struct Inventory {std::vector<std::pair<uint32_t,uint32_t>> stacks;uint32_t links=1;bool initialized=true,fault=false,short_read=false;uint8_t flags{};};
 std::map<uint32_t,Inventory> inventories;
 std::map<uint32_t,unsigned> item_reads;
 std::map<int,uint32_t> base_at_x; // the base the game's BaseAtPosition gives for a position's x
 KilnResult base_lookup=KILN_OK;
 std::map<uint32_t,std::vector<KilnEntity>> list_a;
+bool list_shrinks=false;
 bool list_grows=false; // the list gains a container on every call (it changed between the size answer and the copy)
 unsigned base_lookups;
-bool stations_read=true;
+bool stations_read=true,items_read=true,component_resolved=true;
+unsigned selection_copies=0;
 std::map<uint32_t,std::array<uint8_t,216>> selections;
 std::map<uint32_t,std::array<uint8_t,96>> stacks;
 KilnSessionInfo session{};
 uint32_t side=KILN_SIDE_SERVER;
-std::set<std::string> features={"world.lifecycle","players.records","players.admin","stations.read","qualified/tools.presentation"};
+std::set<std::string> features={"world.lifecycle","players.records","players.admin","items.read","stations.read","qualified/tools.presentation"};
 struct Capability {uint32_t state,reason;std::string text;};
 std::map<std::string,Capability> rows;
 unsigned material_reports;
@@ -56,6 +58,7 @@ KilnResult KILN_CALL i_read(KilnEntity entity,KilnItemsInventory* info,KilnItems
     if(i==inventories.end())return KILN_ERR_NOT_FOUND;
     if(i->second.fault)return KILN_ERR_INTERNAL;
     const auto size=info->size;*info={};info->size=size;info->entity=entity;info->initialized=i->second.initialized;
+    info->setup_flags=entity<=kiln::entitystamp::kMaxPlayerId?1:i->second.flags;
     info->inventory_count=i->second.links;info->slot_total=8*i->second.links;
     const uint32_t n=(std::min)(capacity,info->slot_total-(i->second.short_read?1u:0u));
     for(uint32_t k=0;k<n;++k) {
@@ -64,6 +67,7 @@ KilnResult KILN_CALL i_read(KilnEntity entity,KilnItemsInventory* info,KilnItems
     }
     *written=n;return capacity<info->slot_total?KILN_ERR_BUFFER_TOO_SMALL:KILN_OK;
 }
+KilnResult KILN_CALL i_status(KilnItemsStatus* out) {out->read=items_read;return KILN_OK;}
 KilnResult KILN_CALL s_status(KilnStationsStatus* out) {const auto size=out->size;*out={};out->size=size;out->read=stations_read;return KILN_OK;}
 KilnResult KILN_CALL s_base_at(const KilnVec3* p,KilnStationBase* out) {
     ++base_lookups;
@@ -73,6 +77,7 @@ KilnResult KILN_CALL s_base_at(const KilnVec3* p,KilnStationBase* out) {
 }
 KilnResult KILN_CALL s_storage(uint32_t index,KilnEntity* out,uint32_t capacity,uint32_t* count) {
     const auto i=list_a.find(index);if(i==list_a.end())return KILN_ERR_NOT_FOUND;
+    if(list_shrinks&&capacity>64)i->second.pop_back();
     if(list_grows)i->second.push_back(KilnEntity(900000+i->second.size()));
     *count=uint32_t(i->second.size());
     for(uint32_t k=0;k<capacity&&k<*count;++k)out[k]=i->second[k];
@@ -109,7 +114,7 @@ KilnTypesApi types_api=[] {KilnTypesApi t{};t.header={sizeof t,KILN_TYPES_VERSIO
 // GetComponent on the server world: SlotSelection (0x34bc3e2f) and Inventory stacks (0xb19528a9).
 KilnResult KILN_CALL gf_info(uint32_t id,KilnGameFuncInfo* out) {
     std::memset(out,0,sizeof *out);out->size=sizeof *out;out->stable_id=id;
-    if(id==gf::world::getComponent::kStableId){out->state=KILN_GF_STATE_RESOLVED;out->address=0x1000;}
+    if(component_resolved&&id==gf::world::getComponent::kStableId){out->state=KILN_GF_STATE_RESOLVED;out->address=0x1000;}
     else out->state=KILN_GF_STATE_UNRESOLVED;
     return KILN_OK;
 }
@@ -119,13 +124,14 @@ KilnResult KILN_CALL gf_call(KilnOwner owner,uint32_t id,KilnCallFrame* f) {
     const auto w=reinterpret_cast<uintptr_t>(gf::detail::read_arg<void*,1>(f));
     const auto hash=gf::detail::read_arg<uint32_t,2>(f);const auto entity=gf::detail::read_arg<uint32_t,3>(f);
     *slice={};
+    if(hash==0x34bc3e2fu&&entity==1)++selection_copies;
     if(w==world&&hash==0x34bc3e2fu&&selections.contains(entity))*slice={selections[entity].data(),216};
     if(w==world&&hash==0xb19528a9u&&stacks.contains(entity))*slice={stacks[entity].data(),96};
     gf::detail::write_ret<void*>(f,slice);return KILN_OK;
 }
 KilnPlayersApi players_api=[] {KilnPlayersApi t{};t.header={sizeof t,KILN_PLAYERS_VERSION};t.status=&p_status;t.list=&p_list;t.get=&p_get;
     t.position=&p_position;t.raw_slot=&p_raw;return t;}();
-KilnItemsApi items_api=[] {KilnItemsApi t{};t.header={sizeof t,KILN_ITEMS_VERSION};t.read=&i_read;return t;}();
+KilnItemsApi items_api=[] {KilnItemsApi t{};t.header={sizeof t,KILN_ITEMS_VERSION};t.read=&i_read;t.status=&i_status;return t;}();
 KilnStationsApi stations_api=[] {KilnStationsApi t{};t.header={sizeof t,KILN_STATIONS_VERSION};t.status=&s_status;
     t.base_at_position=&s_base_at;t.base_storage=&s_storage;return t;}();
 KilnGateFunctionsApi gf_table{};
@@ -158,7 +164,7 @@ void add_player(uint32_t entity,uint32_t handle,uint64_t account,bool access,dou
     r.p.flags=KILN_PLAYER_FROM_RECORDS|KILN_PLAYER_HAS_PERMISSIONS|KILN_PLAYER_HAS_POSITION;r.p.handle=handle;r.p.account_id=account;
     // The record's group bits say "may access" for both: the snapshot follows BasicPlayerInfos + 0x9D, as the game's test.
     r.p.permissions=KILN_PLAYER_CAN_ACCESS_INVENTORIES;
-    r.raw.state=3;r.raw.entity=entity;r.raw.handle=handle;r.raw.account_id=account;r.raw.info_entity=entity;
+    r.raw.state=3;r.raw.entity=entity;r.raw.handle=handle;r.raw.info_handle=handle;r.raw.account_id=account;r.raw.info_entity=entity;
     r.raw.info_admin=access?KILN_PLAYER_CAN_ACCESS_INVENTORIES:0;r.position={x,0,0};
     players.push_back(r);
 }
@@ -208,33 +214,42 @@ int main() {
     host.build_info=&build;host.session=&session_info;host.subscribe_tick=&tick;host.unsubscribe=&unsubscribe;
     api=&host;hooks=&hooks_table;gf_api=&gf_table;child=88;retiring=99;parent_owner=66;
     for(uint32_t i=0;i<KILN_TOOL_HOOK_COUNT;++i)kiln_tools_report_hook(i,1);
-    players_status={};players_status.size=sizeof players_status;players_status.source=KILN_PLAYERS_SOURCE_RECORDS;players_status.records=1;players_status.admin=1;players_status.positions=1;
+    players_status={};players_status.size=sizeof players_status;players_status.source=KILN_PLAYERS_SOURCE_RECORDS;players_status.records=1;players_status.admin=1;players_status.positions=1;players_status.world=world;
     session.size=sizeof session;session.side=KILN_SIDE_SERVER;session.state=KILN_SESSION_NONE;
 
     // Not started: the readers this needs, each named. A refused start never serves a count.
-    services_present=false;kiln_tools_material_start();report_caps();
+    services_present=false;kiln_tools_material_start(true);report_caps();
     CHECK(material_row().state==KILN_CAP_UNAVAILABLE&&material_row().reason==KILN_CAP_REASON_SERVICE_MISSING);
     CHECK(material_row().text.find("kiln.players")!=std::string::npos);
-    services_present=true;features.erase("stations.read");kiln_tools_material_start();report_caps();
+    services_present=true;features.erase("stations.read");kiln_tools_material_start(true);report_caps();
     CHECK(material_row().reason==KILN_CAP_REASON_SYMBOL_MISSING&&material_row().text.find("stations.read")!=std::string::npos);
-    features.insert("stations.read");terrain_field=13;kiln_tools_material_start();report_caps(); // outside the copied field
+    features.insert("stations.read");terrain_field=13;kiln_tools_material_start(true);report_caps(); // outside the copied field
     CHECK(material_row().reason==KILN_CAP_REASON_SYMBOL_MISSING&&material_row().text.find("terrainMaterialItemId")!=std::string::npos);
-    terrain_field=0;features.erase("qualified/tools.presentation");kiln_tools_material_start();report_caps();
+    terrain_field=0;features.erase("qualified/tools.presentation");kiln_tools_material_start(true);report_caps();
     CHECK(material_row().reason==KILN_CAP_REASON_POLICY&&material_row().text.find("not qualified for tools.presentation")!=std::string::npos);
     features.insert("qualified/tools.presentation");
-    side=KILN_SIDE_CLIENT;kiln_tools_material_start();report_caps(); // a client may host: it waits for a server world
+    kiln_tools_material_start(false);report_caps();
+    CHECK(material_row().reason==KILN_CAP_REASON_FAULTED);
+    component_resolved=false;kiln_tools_material_start(true);report_caps();
+    CHECK(material_row().reason==KILN_CAP_REASON_SYMBOL_MISSING&&material_row().text.find("GetComponent")!=std::string::npos);
+    component_resolved=true;features.erase("items.read");kiln_tools_material_start(true);report_caps();
+    CHECK(material_row().reason==KILN_CAP_REASON_SYMBOL_MISSING&&material_row().text.find("items.read")!=std::string::npos);
+    features.insert("items.read");
+    side=KILN_SIDE_CLIENT;kiln_tools_material_start(true);report_caps(); // a client may host: it waits for a server world
     CHECK(material_row().state==KILN_CAP_PENDING&&material_row().reason==KILN_CAP_REASON_SESSION);
     side=KILN_SIDE_SERVER;
-    kiln_tools_material_start();report_caps();
+    kiln_tools_material_start(true);report_caps();
     CHECK(material_row().state==KILN_CAP_PENDING&&material_row().reason==KILN_CAP_REASON_SESSION);
 
-    // The world: two players in base 2 (Magic chests 501, 502; plant 503), one outside. The ordinary chest is in no list.
+    // The world: two players in base 2 (Magic chests 1501, 1502; plant 1503), one outside. The ordinary chest is in no list.
     session.state=KILN_SESSION_DEDICATED;session.worlds[KILN_WORLD_SERVER]=world;session.sessions[KILN_WORLD_SERVER]=3;
     session.steps[KILN_WORLD_SERVER]=1000;
     add_player(1,0x40,111,true,10);add_player(2,0x41,222,false,10);add_player(3,0x42,333,true,90);
-    base_at_x[10]=2;list_a[2]={501,502,503};
-    inventories[1]={{{dirt,10},{stone,1},{dirt,5}},2};inventories[2]={{{dirt,3}},2};inventories[3]={{},2};
-    inventories[501]={{{dirt,20}},4};inventories[502]={{{stone,7},{dirt,1}},4};inventories[503]={{{dirt,2}},1};
+    base_at_x[10]=2;list_a[2]={1501,1502,1503};
+    inventories[1]={{{dirt,10},{stone,1}},2};
+    inventories[1].stacks.resize(9);inventories[1].stacks[8]={dirt,5}; // first slot of the linked page
+    inventories[2]={{{dirt,3}},2};inventories[3]={{},2};
+    inventories[1501]={{{dirt,20}},4};inventories[1502]={{{stone,7},{dirt,1}},4};inventories[1503]={{{dirt,2}},1};
     inventories[ordinary_chest]={{{dirt,999},{stone,999}},4};
     const auto family=definition();
     hold(1,family.tool,stone);hold(2,0xbe8b0750u,dirt);hold(3,family.brushes[0].item,dirt);
@@ -253,6 +268,7 @@ int main() {
     CHECK(out.rows[0].item==dirt&&out.rows[0].terrain_material==8&&out.rows[0].voxels_per_item==16&&out.rows[0].reserved==0);
     CHECK(row(out,dirt).backpack==15&&row(out,dirt).magic_chests==23);
     CHECK(row(out,stone).backpack==1&&row(out,stone).magic_chests==7);
+    CHECK(selection_copies==1); // held tool and terrain from one SlotSelection
     CHECK(out.selected_item==stone&&out.selected_material==9); // holds the root, stone chosen on the server
     CHECK(std::all_of(reinterpret_cast<const uint8_t*>(&out.rows[2]),reinterpret_cast<const uint8_t*>(&out.rows[64]),[](uint8_t b){return b==0;}));
     CHECK(!item_reads.contains(ordinary_chest)); // never a source
@@ -280,41 +296,50 @@ int main() {
     // A change: a stack added in a chest takes a new revision; unchanged content keeps it.
     out=snapshot_buffer();CHECK(kiln_tools_material_snapshot(1,family.tool,&out)==KILN_OK);const auto revision=out.revision;
     pass_reads();out=snapshot_buffer();CHECK(kiln_tools_material_snapshot(1,family.tool,&out)==KILN_OK&&out.revision==revision);
-    inventories[501].stacks.push_back({stone,5});pass_reads();
+    inventories[1501].stacks.push_back({stone,5});pass_reads();
     out=snapshot_buffer();CHECK(kiln_tools_material_snapshot(1,family.tool,&out)==KILN_OK&&out.revision>revision&&row(out,stone).magic_chests==12);
 
     // Unknown is never zero: each failing reader leaves the affected players without a snapshot, the others stand.
     auto unavailable=[&](uint32_t actor){out=snapshot_buffer();return kiln_tools_material_snapshot(actor,family.tool,&out)==KILN_ERR_UNAVAILABLE&&cleared(out);};
     auto ok=[&](uint32_t actor){out=snapshot_buffer();return kiln_tools_material_snapshot(actor,family.tool,&out)==KILN_OK;};
     // The row says how many the last refresh left unpublished, and is reported again only when that number changes.
-    inventories[502].fault=true;pass_reads();CHECK(unavailable(1)&&ok(2)&&ok(3));
+    inventories[1502].fault=true;pass_reads();CHECK(unavailable(1)&&ok(2)&&ok(3));
     CHECK(material_runtime::unknown_players.load()==1&&material_row().text.find("last refresh: 1")!=std::string::npos);
     const auto reports_failing=material_reports;pass_reads();pass_reads();CHECK(material_reports==reports_failing&&unavailable(1));
-    inventories[502].fault=false;pass_reads();
+    inventories[1502].fault=false;pass_reads();
     CHECK(ok(1)&&material_runtime::unknown_players.load()==0&&material_row().text.find("last refresh: 0")!=std::string::npos);
-    inventories[502].initialized=false;pass_reads();CHECK(unavailable(1));inventories[502].initialized=true;
-    inventories[502].short_read=true;pass_reads();CHECK(unavailable(1));inventories[502].short_read=false;
-    inventories[502].links=40;pass_reads();CHECK(unavailable(1)); // more slots than any player or chest links: refused
-    inventories[502].links=4;
-    list_a[2].push_back(504);pass_reads();CHECK(unavailable(1)&&ok(2)); // a listed container without an inventory setup
+    inventories[1502].initialized=false;pass_reads();CHECK(unavailable(1));inventories[1502].initialized=true;
+    inventories[1502].short_read=true;pass_reads();CHECK(unavailable(1));inventories[1502].short_read=false;
+    inventories[1502].links=40;pass_reads();CHECK(unavailable(1)); // more slots than any player or chest links: refused
+    inventories[1502].links=4;
+    list_a[2].push_back(1504);pass_reads();CHECK(unavailable(1)&&ok(2)); // a listed container without an inventory setup
     list_a[2].pop_back();
     base_lookup=KILN_ERR_INTERNAL;pass_reads();CHECK(unavailable(1)&&unavailable(3)&&ok(2));base_lookup=KILN_OK;
     players[0].position_ok=false;pass_reads();CHECK(unavailable(1)&&ok(3));players[0].position_ok=true;
     inventories[1].fault=true;pass_reads();CHECK(unavailable(1));inventories[1].fault=false;
+    // A corrupt stock list may not expose another player, even when that player's inventory reads successfully.
+    list_a[2].push_back(2);pass_reads();CHECK(unavailable(1)&&ok(2));list_a[2].pop_back();
+    inventories[1502].flags=1;pass_reads();CHECK(unavailable(1));
+    inventories[1502].flags=2;pass_reads();CHECK(unavailable(1));inventories[1502].flags=0;
     // More list-A containers than the first buffer: read in full after the size answer.
-    for(uint32_t c=0;c<70;++c){list_a[2].push_back(600+c);inventories[600+c]={{{dirt,1}},1};}
+    for(uint32_t c=0;c<70;++c){list_a[2].push_back(1600+c);inventories[1600+c]={{{dirt,1}},1};}
     pass_reads();CHECK(ok(1)&&row(out,dirt).magic_chests==93);
     list_a[2].resize(3);pass_reads();CHECK(ok(1)&&row(out,dirt).magic_chests==23);
 
     // The live record must agree: a moved BasicPlayerInfos entry or another login waits for a later pass.
     players[0].raw.info_entity=5;pass_reads();CHECK(unavailable(1)&&ok(2));players[0].raw.info_entity=1;
+    CHECK(material_runtime::unknown_players.load()==1&&material_row().text.find("last refresh: 1")!=std::string::npos);
+    players[0].raw.info_handle=0x80;pass_reads();CHECK(unavailable(1)&&ok(2));players[0].raw.info_handle=0x40;
     players[0].raw.handle=0x80;pass_reads();CHECK(unavailable(1));players[0].raw.handle=0x40;
     pass_reads();CHECK(ok(1));
     // A relog between passes (the players service already shows the new handle): the old publication is not served.
-    players[0].p.handle=players[0].raw.handle=0x80;CHECK(unavailable(1));
+    const auto previous_login=out.revision;
+    players[0].p.joined_step=session.steps[0];CHECK(unavailable(1)); // same slot, account and handle, different join
+    pass_reads();CHECK(ok(1)&&out.revision>previous_login);
+    players[0].p.handle=players[0].raw.handle=players[0].raw.info_handle=0x80;CHECK(unavailable(1));
     pass_reads();CHECK(ok(1));
     // Changed permission: the new login has no CanAccessInventories; the next pass counts no chest for it.
-    players[0].p.handle=players[0].raw.handle=0xC0;players[0].raw.info_admin=0;CHECK(unavailable(1));
+    players[0].p.handle=players[0].raw.handle=players[0].raw.info_handle=0xC0;players[0].raw.info_admin=0;CHECK(unavailable(1));
     pass_reads();CHECK(ok(1)&&row(out,dirt).magic_chests==0&&row(out,dirt).backpack==15);
     players[0].raw.info_admin=KILN_PLAYER_CAN_ACCESS_INVENTORIES;pass_reads();CHECK(ok(1)&&row(out,dirt).magic_chests==23);
     // A player who left: nothing is served for them.
@@ -331,12 +356,14 @@ int main() {
     hold_slot(1,3,0x7700,family.tool,0,stone);pass_reads();CHECK(ok(1)&&out.selected_item==0); // an empty stack: nothing held
     hold(1,family.tool,dirt);pass_reads();CHECK(ok(1)&&out.selected_item==dirt);
     // Access taken away on the same login (BasicPlayerInfos changes live): the next pass counts no chest; given back, it does.
-    players[0].raw.info_admin=0;pass_reads();CHECK(ok(1)&&row(out,dirt).magic_chests==0&&row(out,dirt).backpack==15);
+    players[0].raw.info_admin=0;step();CHECK(unavailable(1)&&ok(2)); // revoke before the next inventory pass
+    pass_reads();CHECK(ok(1)&&row(out,dirt).magic_chests==0&&row(out,dirt).backpack==15);
     players[0].raw.info_admin=KILN_PLAYER_CAN_ACCESS_INVENTORIES;pass_reads();CHECK(ok(1)&&row(out,dirt).magic_chests==23);
     // 65,537 containers in list A: kiln.stations' answer is the bound, so all are read after its size answer.
     for(uint32_t c=0;c<65537;++c){list_a[2].push_back(200000+c);inventories[200000+c]={{{dirt,1}},1};}
     pass_reads();CHECK(ok(1)&&row(out,dirt).magic_chests==23+65537&&row(out,stone).magic_chests==12); // 7 + the 5 added above
     // A list that grows between the size answer and the copy is not this step's list: unknown, never a shorter one.
+    list_shrinks=true;pass_reads();CHECK(unavailable(1)&&ok(2));list_shrinks=false;
     list_grows=true;pass_reads();CHECK(unavailable(1)&&ok(2));list_grows=false;
     list_a[2].resize(3);for(uint32_t c=0;c<65537;++c)inventories.erase(200000+c);
     pass_reads();CHECK(ok(1)&&row(out,dirt).magic_chests==23);
@@ -359,7 +386,7 @@ int main() {
     step();step();step();step();CHECK(ok(1));
     session.sessions[KILN_WORLD_SERVER]=4;CHECK(unavailable(1));step();step();step();step();CHECK(ok(1)&&out.session==4);
     // A world event (0) and a step without a server world clear everything; the row waits for the session again.
-    kiln_tools_material_world(0);CHECK(unavailable(1)&&unavailable(2));
+    kiln_tools_material_world(0);CHECK(unavailable(1)&&unavailable(2)&&material_row().state==KILN_CAP_PENDING);
     session.worlds[KILN_WORLD_SERVER]=0;step(0);
     CHECK(material_row().state==KILN_CAP_PENDING&&material_row().reason==KILN_CAP_REASON_SESSION);
     session.worlds[KILN_WORLD_SERVER]=world;step();CHECK(ok(1)); // first step back: read at once
@@ -367,14 +394,21 @@ int main() {
     // A different world than the session's reads nothing.
     step(world+1);CHECK(unavailable(1));step();CHECK(ok(1));
     // Readers not ready yet (positions): the row waits, it is not marked available.
-    players_status.positions=0;step();CHECK(material_row().state==KILN_CAP_PENDING);
+    players_status.world=world+1;step();CHECK(unavailable(1)&&material_row().state==KILN_CAP_PENDING);
+    players_status.world=world;step();CHECK(ok(1));
+    items_read=false;step();CHECK(unavailable(1)&&material_row().text.find("inventory reader")!=std::string::npos);
+    items_read=true;step();CHECK(ok(1));
+    stations_read=false;step();CHECK(unavailable(1)&&material_row().state==KILN_CAP_PENDING);
+    stations_read=true;step();CHECK(ok(1));
+    players_status.positions=0;step();CHECK(unavailable(1)&&material_row().state==KILN_CAP_PENDING);
     players_status.positions=1;step();CHECK(material_row().state==KILN_CAP_AVAILABLE);
     // A client hosting the world observes as a dedicated server does: the same server world, readers and counts.
-    side=KILN_SIDE_CLIENT;session.state=KILN_SESSION_HOST;kiln_tools_material_start();step();
+    side=KILN_SIDE_CLIENT;session.state=KILN_SESSION_HOST;kiln_tools_material_start(true);step();
     CHECK(material_row().state==KILN_CAP_AVAILABLE&&ok(1)&&row(out,dirt).backpack==15&&row(out,dirt).magic_chests==23);
     CHECK(ok(2)&&row(out,dirt).backpack==3&&row(out,dirt).magic_chests==0);
     // Joined client: no server world of its own, so the wrong side even with everything else in place.
-    session.state=KILN_SESSION_REMOTE;report_caps();CHECK(material_row().state==KILN_CAP_UNAVAILABLE&&material_row().reason==KILN_CAP_REASON_WRONG_SIDE);
+    session.state=KILN_SESSION_REMOTE;kiln_tools_material_client(false);CHECK(unavailable(1)&&material_row().state==KILN_CAP_UNAVAILABLE&&material_row().reason==KILN_CAP_REASON_WRONG_SIDE);
+    kiln_tools_material_client(true);CHECK(material_row().state==KILN_CAP_PENDING); // STOPPING still shows REMOTE
     side=KILN_SIDE_SERVER;session.state=KILN_SESSION_DEDICATED;report_caps();CHECK(material_row().state==KILN_CAP_AVAILABLE);
 
     // The same tool and items defined again with other cells and rates: until the next Pre there is no snapshot for it

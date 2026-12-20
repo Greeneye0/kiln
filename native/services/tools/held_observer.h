@@ -12,7 +12,7 @@
 #include <windows.h>
 #endif
 namespace kiln::tools {
-// Shipped GetComponent ABI via kiln.gate.functions (world.getComponent). Only invoked from the client Post callback.
+// Shipped GetComponent ABI via kiln.gate.functions (world.getComponent). Used by the client Post and server Pre readers.
 struct HeldSlice {const void* pointer;uint64_t size;};
 inline bool copy_held_component(const KilnGateFunctionsApi* gf_api,KilnOwner owner,uintptr_t world,uint32_t entity,uint32_t hash,void* out,size_t expected) {
     HeldSlice slice{};

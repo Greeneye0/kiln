@@ -27,12 +27,12 @@
 // Hook packages disable only their own links, after the service has closed admission and drained policy scopes.
 void kiln_tools_carve_uninstall();
 extern "C" void kiln_tools_payment_uninstall();
-
 #if __has_include("presentation_api.h")
 #include "presentation_api.h"
 #define KILN_TOOLS_PRESENTATION 1
 #else
 #define KILN_TOOLS_PRESENTATION 0
+static void kiln_tools_material_client(bool) {}
 static void kiln_tools_material_world(uintptr_t) {} // without presentation: no family, no material observation, no fallback
 static KilnResult KILN_CALL kiln_tools_define_family(KilnOwner,const KilnToolFamilyDef*,KilnHandle* out) {
     if(out)*out=0;return KILN_ERR_UNAVAILABLE;
@@ -220,7 +220,7 @@ bool ammo_trace_switch(const KilnApi* a) {
 bool install_presentation(const KilnApi* a,KilnOwner owner) {
 #if KILN_TOOLS_PRESENTATION
     kiln_tools_presentation_set_ammo_trace(ammo_trace_switch(a));
-    kiln_tools_presentation_install(a,owner);
+    kiln_tools_presentation_install(a,owner,lifecycle.load());
     return true; // individual authority/presentation hook bits, not this return value, govern each action
 #else
     (void)a;(void)owner;return false;
@@ -249,7 +249,7 @@ void KILN_CALL changed(const KilnWorldEvent* event,void*) {
     if(event && event->kind==KILN_WORLD_SERVER) {
         // STARTED is not a license to use the world before its first safe Pre. STOPPING invalidates admission now.
         world.store(0);kiln_tools_impact_world(0);kiln_tools_material_world(0);
-    }
+    } else if(event&&event->kind==KILN_WORLD_CLIENT)kiln_tools_material_client(event->event==KILN_WORLD_STOPPING);
     report_caps();
 }
 void KILN_CALL ready(void*) {

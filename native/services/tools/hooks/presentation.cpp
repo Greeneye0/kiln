@@ -621,7 +621,7 @@ KilnResult KILN_CALL kiln_tools_presentation_status(KilnToolPresentationStatus* 
         !pres_qualified?KILN_CAP_REASON_POLICY:any_conflict?KILN_CAP_REASON_CONFLICT:any_refused?KILN_CAP_REASON_FAULTED:KILN_CAP_REASON_SYMBOL_MISSING;
     return KILN_OK;
 }
-void kiln_tools_presentation_install(const KilnApi* value,KilnOwner parent) {
+void kiln_tools_presentation_install(const KilnApi* value,KilnOwner parent,bool lifecycle) {
     api=value;parent_owner=parent;struct Report {~Report(){report_caps();}} report;
     if(!api||child)return;
     clear_conflicts(); // this install's refusals only
@@ -696,7 +696,7 @@ void kiln_tools_presentation_install(const KilnApi* value,KilnOwner parent) {
     }
     if(ammo_client&&!client&&install_selector())ammo::start();
     if(!client) {kiln_tools_report_hook(KILN_TOOL_HOOK_SELECTOR_BUILDER,0);kiln_tools_report_hook(KILN_TOOL_HOOK_BRUSH_PICKER,0);}
-    kiln_tools_material_start(); // per-player material observations; the tools.material_snapshot row says whether they run
+    kiln_tools_material_start(lifecycle); // per-player material observations; the tools.material_snapshot row says whether they run
 }
 void kiln_tools_presentation_uninstall() {
     KilnOwner retiring_child=0;
