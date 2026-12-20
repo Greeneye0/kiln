@@ -172,13 +172,18 @@ internal static partial class NpcCompiler
         {
             var names = ownAttacks.Select(x => x.Name).ToList();
             var phases = bh?.Phases?.ToHashSet(StringComparer.Ordinal);
-            if ((bh?.Rules?.Count ?? 0) + fleeRules.Count > MaxArsenalRules)
-                throw new BlockError(ctx.Block, "ai.flee.below", $"his arsenal holds {MaxArsenalRules} rules (the game keeps that many per creature), the behaviour has {bh!.Rules!.Count}, and running away is one more");
-            ownRules = ArsenalRules(ctx, low, mod, key, name, bh?.Rules ?? [], phases, names, info, fleeRules, act =>
+            var after = AfterFlee(name);
+            ownRules = ArsenalRules(ctx, low, mod, key, name, bh?.Rules ?? [], phases, names, info, [.. fleeRules, after], act =>
             {
                 flees |= Flees(act);
                 shown |= TurnsOn(act);
             });
+            var below = fleeRules.Count > 0;
+            if (flees && !ownRules.Any(EndsFleeWait)) fleeRules.Add(after);
+            if (ownRules.Count + fleeRules.Count > MaxArsenalRules)
+                throw new BlockError(ctx.Block, below ? "ai.flee.below" : "behaviour.rules",
+                    $"his arsenal holds {MaxArsenalRules} rules (the game keeps that many per creature), the behaviour has {ownRules.Count}, and running away adds {fleeRules.Count}: " +
+                    (below ? "one that starts it and one that takes him back after it" : "one that takes him back after it"));
             ownRules.AddRange(fleeRules);
             own = new VillagerAdditions
             {
@@ -224,6 +229,19 @@ internal static partial class NpcCompiler
 
     // The game's per-creature tables (DynamicEnemy01BehaviorState.attackExecutionCount, nextBehaviorCheckTime) have 32 places each.
     private const int MaxArsenalAttacks = 32, MaxArsenalRules = 32;
+
+    // The game's flee ends in WaitAfterFlee, and there a creature cowers until something hits it: only IsFinished takes it on, and that state
+    // never raises it (docs/re/villager-combat.md 1.6). This is the game's own rule for the creatures it does not let cower (its birds).
+    private static ArsenalRule AfterFlee(string name) => new()
+    {
+        Name = $"{name}.afterFlee", When = RuleMode.OnEnterState, Every = 0,
+        If = [Is.InState(EnemyState.WaitAfterFlee)], Do = [Act.Game("TriggerStateConditionAction", ("condition", "IsFinished"))],
+    };
+
+    // A rule of the mod's own that ends that wait: the mod decides when.
+    private static bool EndsFleeWait(ArsenalRule r) =>
+        r.If.Any(c => Text(c.Json["type"]) == "StateConstrain" && c.Json["negated"]?.ToString() != "true" && c.Json["states"] is JsonArray states && states.Any(x => Text(x) == nameof(EnemyState.WaitAfterFlee))) &&
+        r.Do.Any(a => Text(a.Json["type"]) == "TriggerStateConditionAction" && Text(a.Json["condition"]) == "IsFinished");
 
     private static string? Text(JsonNode? n) => n is JsonValue v && v.TryGetValue<string>(out var t) ? t : null;
 

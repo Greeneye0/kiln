@@ -155,6 +155,20 @@ read with `tools/kfc`. A state's id is the FNV-1a of its GUID. The merge copies 
 
 - The Flee state (`0x138c15`) is the only reader of `fleeAnimation`. It reads it through the entity's template slot, so a
   per-entity value counts [static].
+- Flee ends by itself: at `maxFleeDuration`, 0.2 s after the last danger, or when the walk arrived, is stuck or stood still
+  for 1 s (`0x138a30`). IsFinished then leads to `WaitAfterFlee` (17), whose handler (`0x13ce14`) never raises IsFinished and
+  whose row of the transition table ignores TargetSelected. Only death, a hit, a stun, a fall, an attack that controls him or
+  an IsFinished from a rule ends it [static].
+- The game's own arsenals show both uses. Three of the four that raise WantsToFlee leave the creature cowering there. The
+  fourth (`553c27d7`, birds) has rule `8929a7c9` for it: OnEnterState, StateConstrain `WaitAfterFlee`, interval and cooldown
+  0, TriggerStateConditionAction IsFinished [data]. Kiln adds the same rule to a villager who can flee. IsFinished leads to
+  Idle, and the state change clears the target counter, so TargetSelected is raised again (`0x12ced0`) [static].
+- The states that play a sequence (Taunt `0x13631a`, CallForHelp `0x136347`, Block `0x13625b`, Turn `0x13da00`, the spawn show
+  `0x13c4e0`) wait while a sequence is playing on him, not for a state of his graph. One that never started, or whose length is
+  over, lets them go on. All of their sequences have a fixed length and do not loop. Interact (`0x13cfb0`) waits for the entity it
+  spawned [static].
+- Combat's feature bit is read only where a state change into Combat is looked up (`0x12e5ac`). Turning it off leaves him in the
+  fight he is in. Every state that leads to Combat has other ways out, so none of them holds him [static].
 - `DynamicEnemy01BehaviorState.enabledFeatures` is read first: with its bit there, a feature is on. Otherwise its bit in
   `disabledFeatures` turns it off, and without either the template decides (Combat: `0x12e5ac`, `0x12e5bd`, `0x12e5d2`). The
   arsenal's enable and disable actions move the bit between the two masks (`0x121e71`, `0x121259`) [static].

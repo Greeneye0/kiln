@@ -449,7 +449,8 @@ The compiler reports unsupported settings at their fields.
 - An arsenal starts from one other, and his starts from his fight style's moves, so `behaviour.template` is rejected.
   For one attack of a creature, give an attack that creature's `sequence`.
 - The game keeps 32 attacks and 32 rules for each creature. The style's moves take up to 4 of the attacks, so a behaviour
-  has at most 28. `ai.flee.below` is one of the 32 rules.
+  has at most 28. `ai.flee.below` is one of the 32 rules. So is the rule that takes him back after running away, whatever
+  made him run.
 - An attack Kiln makes (no `sequence`) plays a state of his graph. Give `plays` a game state's GUID, such as one of the
   player's melee states his styles bring. A state of your own animation is rejected: his graph does not have it.
 - A picker needs attacks. Custom perception needs a custom brain.
@@ -460,12 +461,21 @@ The compiler reports unsupported settings at their fields.
 | Setting | On a villager |
 | --- | --- |
 | Sleep, idle turn, block | His graph has these states. `Enable` and a rule's `enableFeature` take them. |
-| Running away: `ai.flee.below`, a rule's `flee` | His brain's own flee state is missing, so he uses his own walk, which becomes a run at speed. To choose another state, set `tune["fleeSetup.fleeAnimation"]`. |
+| Running away: `ai.flee.below`, a rule's `flee` | His brain's own flee state is missing, so he uses his own walk, which becomes a run at speed. To choose another state, set `tune["fleeSetup.fleeAnimation"]`. When he stops, the game's brain would wait in `WaitAfterFlee` until something hits him, so the server adds a rule (`<block id>.afterFlee`) that ends the wait: he fights on, or goes back to his post. To decide that yourself, write a rule with `WaitAfterFlee` in its `when` that raises the state condition `IsFinished` (`Act.Game("TriggerStateConditionAction", ("condition", "IsFinished"))`). The server then adds none. |
 | Taunt, call for help (`callsForHelp`), the companion brain's spawn show | Taken, but he shows no motion and kiln.log warns. To show one, set `tune` to a game sequence his graph can play: `tauntSetup.tauntSequence`, `callForHelpSequence` or `spawnSequence`. |
 | Interact | Taken. The place he interacts with names the motion. |
 
-A rule may turn Combat off and on again, for example to rest him in a phase. His order stands meanwhile, and the next order
-that makes him fight turns Combat on.
+A rule may turn Combat off and on again. The game asks for it only when he is about to go into a fight: turning it off does
+not end the fight he is in, it keeps him out of the next one. The rule that turns it on again cannot wait for `InCombat`, since
+he is not fighting then. His order stands meanwhile, and the next order that makes him fight turns Combat on.
+
+**Whom his attacks hit.** An attack Kiln makes (no `sequence`) hits only through its delivery, and a delivery reaches enemies
+unless it says `affects`. Who is an enemy comes from the factions of the two: a villager is on the players' side, so by default
+his attacks pass through players, other villagers and the players' allies. They do reach them with `affects` set to friends, or
+when `ai.faction` puts him on another side while he fights. `ai.relations`, `ai.senseFilter` and `Factions.RelatePair` decide
+whom he goes for, not whom a hit reaches: an animal he ignores is still hurt when it stands in the way, and a player he was made
+hostile to is not. The world's faction table (`Factions.Relate`) counts for both. An attack with a game `sequence` lands that
+sequence's own hits, and Kiln does not change whom they reach.
 
 A custom brain's `NpcControl.Effect` runs the effects his behaviour's rules name: the compiler builds their programs from
 those rules.

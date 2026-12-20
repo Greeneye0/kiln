@@ -350,7 +350,8 @@ public sealed class NpcVillagerMindTests : IDisposable
         var walk = AnimState.Walk.Guid("village").ToString();
         var below = Mind(Lower(Tobin(new AIBlock { Flee = new FleeBlock { Below = 0.3, Cooldown = 9 } })));
         Assert.Equal(walk, (string?)below["values"]![motion]);
-        var rule = Assert.Single(below["rules"]!.AsArray())!;
+        Assert.Equal(["tobin.flee", "tobin.afterFlee"], below["rules"]!.AsArray().Select(r => (string?)r!["name"]));
+        var rule = below["rules"]![0]!;
         Assert.Equal(("tobin.flee", 9d), ((string?)rule["name"], (double)rule["cooldown"]!));
         Assert.True((bool)below["ownArsenal"]!);
         var act = new BehaviourBlock { Rules = [new RuleBlock { When = [Is.InCombat], Do = [Act.Immune(), Act.Flee()] }] };
@@ -364,14 +365,45 @@ public sealed class NpcVillagerMindTests : IDisposable
         Assert.Null(Mind(Lower(Tobin(new AIBlock { Flee = new FleeBlock { Min = 4, Max = 9 } })))["values"]![motion]);
     }
 
+    // The game's flee ends in WaitAfterFlee, and only a hit or a raised IsFinished ends that (docs/re/villager-combat.md 1.6).
     [Fact]
-    public void His_flee_rule_shares_the_arsenals_32_rules()
+    public void After_running_away_he_stops_waiting_and_can_fight_again()
+    {
+        static List<JsonNode> Back(JsonNode mind) => mind["rules"]!.AsArray().Where(r => r!["do"]!.ToJsonString().Contains("IsFinished")).Select(r => r!).ToList();
+        var below = new AIBlock { Flee = new FleeBlock { Below = 0.3 } };
+        var act = new BehaviourBlock { Rules = [new RuleBlock { When = [Is.InCombat], Do = [Act.Flee()] }] };
+        foreach (var mind in new[] { Mind(Lower(Tobin(below))), Mind(Lower(Tobin(behaviour: act))), Mind(Lower(Tobin(below, act))) })
+        {
+            var back = Assert.Single(Back(mind));
+            Assert.Equal(("tobin.afterFlee", "OnEnterState", 0d, 0d), ((string?)back["name"], (string?)back["on"], (double)back["every"]!, (double)back["cooldown"]!));
+            Assert.Contains("WaitAfterFlee", Assert.Single(back["when"]!.AsArray())!.ToJsonString());
+        }
+        // a mod that ends the wait itself decides when; a rule that only does something then does not end it
+        RuleBlock Waits(RuleAction then) => new() { When = [Is.InState(EnemyState.WaitAfterFlee), Is.HealthBelow(0.9)], Do = [then] };
+        var own = Waits(Act.Game("TriggerStateConditionAction", ("condition", "IsFinished")));
+        Assert.Equal("tobin.rule0", (string?)Assert.Single(Back(Mind(Lower(Tobin(below, new BehaviourBlock { Rules = [own] })))))["name"]);
+        Assert.Equal("tobin.afterFlee", (string?)Assert.Single(Back(Mind(Lower(Tobin(below, new BehaviourBlock { Rules = [Waits(Act.Immune())] })))))["name"]);
+        var elsewhere = new RuleBlock
+        {
+            When = [Is.Game("StateConstrain", ("states", new[] { "WaitAfterFlee" }), ("negated", true))], Do = [Act.Game("TriggerStateConditionAction", ("condition", "IsFinished"))],
+        };
+        Assert.Equal(2, Back(Mind(Lower(Tobin(below, new BehaviourBlock { Rules = [elsewhere] })))).Count);
+        // nothing that flees: no rule
+        Assert.Empty(Back(Mind(Lower(Tobin(behaviour: new BehaviourBlock { Rules = [new RuleBlock { When = [Is.InCombat], Do = [Act.Immune()] }] })))));
+    }
+
+    [Fact]
+    public void His_flee_rules_share_the_arsenals_32_rules()
     {
         BehaviourBlock Rules(int n) => new() { Rules = Enumerable.Range(0, n).Select(_ => (PartRef<RuleBlock>)new RuleBlock { When = [Is.InCombat], Do = [Act.Immune()] }).ToArray() };
         var flee = new AIBlock { Flee = new FleeBlock { Below = 0.3 } };
         Assert.Equal(32, Mind(Lower(Tobin(behaviour: Rules(32))))["rules"]!.AsArray().Count);
-        Assert.Equal(32, Mind(Lower(Tobin(flee, Rules(31))))["rules"]!.AsArray().Count);
-        Assert.Equal("ai.flee.below", Refused(Tobin(flee, Rules(32))).Field);
+        Assert.Equal(32, Mind(Lower(Tobin(flee, Rules(30))))["rules"]!.AsArray().Count);
+        Assert.Equal("ai.flee.below", Refused(Tobin(flee, Rules(31))).Field);
+        // the way back is a rule too when only a rule of the mod's makes him run
+        BehaviourBlock Runs(int n) => new() { Rules = [.. Rules(n - 1).Rules!, new RuleBlock { When = [Is.InCombat], Do = [Act.Flee()] }] };
+        Assert.Equal(32, Mind(Lower(Tobin(behaviour: Runs(31))))["rules"]!.AsArray().Count);
+        Assert.Equal("behaviour.rules", Refused(Tobin(behaviour: Runs(32))).Field);
     }
 
     [Fact]
@@ -382,7 +414,8 @@ public sealed class NpcVillagerMindTests : IDisposable
             Rules =
             [
                 new RuleBlock { When = [Is.HealthBelow(0.5)], Do = [Act.DisableFeature(EnemyFeatures.Combat)] },
-                new RuleBlock { When = [Is.InCombat], Do = [Act.EnableFeature(EnemyFeatures.Combat)] },
+                // off keeps him out of the next fight, so he is not in one when it comes back on
+                new RuleBlock { When = [Is.InState(EnemyState.Idle)], Do = [Act.EnableFeature(EnemyFeatures.Combat)] },
             ],
         })));
         Assert.Equal(2, mind["rules"]!.AsArray().Count);
@@ -398,7 +431,7 @@ public sealed class NpcVillagerMindTests : IDisposable
         })));
         var names = mind["rules"]!.AsArray().Select(r => (string)r!["name"]!).ToList();
         Assert.Equal(names.Count, names.Distinct().Count());
-        Assert.Equal(["rage", "rage#2", "tobin.rule3", "tobin.rule3#2", "tobin.flee#2", "rage#3", "tobin.flee"], names);
+        Assert.Equal(["rage", "rage#2", "tobin.rule3", "tobin.rule3#2", "tobin.flee#2", "rage#3", "tobin.flee", "tobin.afterFlee"], names);
     }
 
     [Fact]
