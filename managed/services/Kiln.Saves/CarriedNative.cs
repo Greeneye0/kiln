@@ -19,7 +19,7 @@ internal static unsafe class CarriedNative
         if (row == null)
         {
             off = true;
-            why = Absent(table);
+            why = MissingRowReason(table);
             return null;
         }
         var map = new StorageNative.CarriedMap { Size = (uint)sizeof(StorageNative.CarriedMap) };
@@ -70,7 +70,8 @@ internal static unsafe class CarriedNative
 
     /// <summary>Why the table has no carried_map row (null: it has one).</summary>
     internal static string? Absent(StorageNative.Table* table) =>
-        table == null ? "kiln.items.storage is not served"
-        : StorageNative.CarriedMapRow(table) == null ? "this kiln-items.dll has no carried pairs (older than 1.0.0)"
-        : null;
+        StorageNative.CarriedMapRow(table) == null ? MissingRowReason(table) : null;
+
+    private static string MissingRowReason(StorageNative.Table* table) =>
+        table == null ? "kiln.items.storage is not served" : "this kiln-items.dll has no carried pairs (older than 1.0.0)";
 }
