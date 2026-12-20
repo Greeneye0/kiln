@@ -1734,6 +1734,91 @@ public sealed class PresetPartsTests : IDisposable
     }
 
     [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void A_game_preset_keeps_server_parts_when_a_separate_skin_write_fails(bool sameBase, bool submitted)
+    {
+        RegisterRaces();
+        var original = Game(0).Look;
+        Spawn(original);
+        Assert.True(Appearance.Set(P, original.WithPreset(new(Tiefling))));
+        var skin = CharacterCatalog.SkinColors.First(c => !c.IsMod && c.Id != original.Skin).Id;
+        var game = sameBase ? original with { Skin = skin } : Game(1).Look;
+        var accepted = (sameBase ? game with { Preset = new(Plain) } : game).WithPart(BodyPartSlot.Feet, new(ModFeet));
+        var edit = CharacterCatalog.SkinColors.First(c => !c.IsMod && c.Id != game.Skin).Id;
+        _handler = e => e.Look = accepted with { Skin = edit };
+        _host.Setups[P.Value] = Component(game);
+        _host.RejectWrites = !submitted;
+        _host.FailSubmittedWrite = submitted;
+        AppearanceRuntime.Pump(1);
+        _handler = null;
+        _host.RejectWrites = _host.FailSubmittedWrite = false;
+        Assert.Equal(game, Appearance.GameLook(P));
+        Assert.Equal(accepted, Appearance.Of(P));
+        SameParts(accepted.Parts, _host.Store[Key]);
+        Assert.Equal(sameBase ? Plain : 0u, _host.Store[Key].Preset);
+        AppearanceRuntime.Pump(2);
+        Assert.Equal(accepted, Appearance.Of(P));
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public void A_late_same_base_update_completes_the_barber_decision_once(bool cancel, bool submitted)
+    {
+        RegisterRaces();
+        var original = Game(0).Look;
+        Spawn(original);
+        var skin = CharacterCatalog.SkinColors.First(c => !c.IsMod && c.Id != original.Skin).Id;
+        var pick = original.WithPreset(new(Tiefling)).WithoutPart(BodyPartSlot.Head) with { Skin = skin };
+        var (game, draft) = AppearanceRuntime.Split(pick, original);
+        Assert.Equal(original.Preset, game.Preset);
+        if (cancel) _handler = e => e.Cancel();
+        _host.RejectWrites = !submitted;
+        _host.FailSubmittedWrite = submitted;
+        AppearanceRuntime.ApplyBarberDraft(P, draft, game);
+        _handler = null;
+        _host.RejectWrites = _host.FailSubmittedWrite = false;
+        AppearanceRuntime.Pump(1);
+        _host.Setups[P.Value] = Component(game);
+        Assert.Equal(cancel ? original : pick, Appearance.Of(P));
+        if (cancel) Assert.False(_host.Store.ContainsKey(Key));
+        else SameParts(pick.Parts, _host.Store[Key]);
+        Assert.Single(_changing, e => e.Source == LookChangeSource.Barber);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_hosted_pick_of_the_current_raw_base_supersedes_a_failed_undo(bool submitted)
+    {
+        RegisterRaces();
+        var original = Game(1).Look;
+        Spawn(original);
+        var pick = original.WithPreset(new(Tiefling)).WithoutPart(BodyPartSlot.Head);
+        var (game, draft) = AppearanceRuntime.Split(pick, original);
+        _host.Setups[P.Value] = Component(game);
+        _handler = e => e.Cancel();
+        _host.RejectWrites = !submitted;
+        _host.FailSubmittedWrite = submitted;
+        AppearanceRuntime.Pump(1);
+        Assert.Equal(original.Preset, Appearance.Of(P)!.Preset);
+        var skin = CharacterCatalog.SkinColors.First(c => !c.IsMod && c.Id != game.Skin).Id;
+        _handler = e => e.Look = e.Look with { Skin = skin };
+        AppearanceRuntime.ApplyBarberDraft(P, draft, game);
+        _handler = null;
+        _host.RejectWrites = _host.FailSubmittedWrite = false;
+        Assert.Equal(game, Appearance.GameLook(P));
+        Assert.Equal(pick, Appearance.Of(P));
+        _host.Setups[P.Value] = Component(game with { Skin = skin });
+        Assert.Equal(pick with { Skin = skin }, Appearance.Of(P));
+        SameParts(pick.Parts, _host.Store[Key]);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void A_late_game_update_keeps_an_approved_barber_presets_parts_after_a_failed_write(bool submitted)

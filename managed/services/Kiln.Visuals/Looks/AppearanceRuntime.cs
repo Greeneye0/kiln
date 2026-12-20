@@ -981,9 +981,11 @@ internal static class AppearanceRuntime
     {
         var bytes = ReadCurrent(entity, out var key, drafting: draft is not null, retry: retry);
         if (GameOf(bytes) is not { } game) return null;
+        var component = game;
         var overlay = OverlayOf(entity, key, ref game);
         Seen? held = null;
         var submitted = look;
+        var awaitingGame = false;
         CharacterLook? incoming = null;
         if (draft is not null)
         {
@@ -992,8 +994,11 @@ internal static class AppearanceRuntime
             lock (Gate) SeenPlayers.TryGetValue(entity.Value, out held);
             if (held is not null) held.LateDraft = null;
             look = BarberDraftLook(overlay, held?.Game ?? game, draft, held?.Accepted(look) ?? look);
-            // A failed handler edit must not drop the parts of a pick already in the component.
-            if (submitted == game && HasPresetOrParts(draft)) incoming = game;
+            // Compare the actual component before an old undo or a handler can change
+            // the effective base. A preset can share that base and still change a colour.
+            var parts = HasPresetOrParts(draft);
+            awaitingGame = parts ? submitted != component : submitted.Preset != game.Preset;
+            if (parts && !awaitingGame) incoming = draft.Preset != 0 ? component : game;
         }
         var before = held?.Game ?? game;
         var old = overlay?.Over(before) ?? before;
@@ -1007,7 +1012,7 @@ internal static class AppearanceRuntime
             if (replacedBase) incoming = null;
             // A finish may precede the game's own write. Only its exact vanilla
             // half can still belong to this decision, up to the next opening.
-            if (held is not null && submitted.Preset != game.Preset && (ev.Canceled || replacedBase))
+            if (held is not null && awaitingGame && (ev.Canceled || replacedBase))
                 held.LateDraft = new(opening, submitted);
             if (ev.Canceled)
             {
@@ -1026,7 +1031,7 @@ internal static class AppearanceRuntime
             look = ev.Look;
         }
         var saved = Write(entity, key, bytes!, game, look, out var effective, incoming);
-        if (held is not null && held.LateDraft is null && submitted.Preset != game.Preset)
+        if (held is not null && awaitingGame && held.LateDraft is null)
             held.LateDraft = new(opening, submitted, look, saved);
         if (!saved) return false;
         Changed(entity, source, old, effective);
@@ -1574,14 +1579,17 @@ internal static class AppearanceRuntime
                 // If the write fails the discarded id still isn't a mod grant.
                 if (ev.Look.Preset != wanted.Preset)
                 {
-                    var changedBase = raw.Preset != s.Game.Preset;
-                    incoming = changedBase && Split(ev.Look, s.Game).Game.Preset == raw.Preset ? wanted : null;
-                    if (changedBase && incoming is null)
+                    var replacement = Split(ev.Look, s.Game).Game.Preset;
+                    incoming = replacement == raw.Preset ? wanted with { Preset = replacement } : null;
+                    if (raw.Preset != s.Game.Preset && incoming is null)
                     {
                         s.RestorePreset(raw, s.Game.Preset);
                         splitOver = splitOver with { Preset = s.Game.Preset };
                     }
                 }
+                // The game preset already landed. Keep the handler's part edits
+                // even if the game cannot write another field of the same look.
+                else if (!needsSplit && (ev.Look.Parts.Count != 0 || wanted.Parts.Count != 0)) incoming = wanted;
                 wanted = ev.Look;
                 write = true;
             }
