@@ -718,10 +718,12 @@ world changed after the character's last snapshot) is kept here, and the player'
   Before a copy is taken, the values on the items it goes to are compared with the last snapshot once more. One that no
   snapshot of this world holds is never replaced, marked or not (a character that the account had no room for here has no
   record to mark). Nor is a value of the last snapshot that this world no longer has brought back: it was removed here.
-  A value that is still here elsewhere is not gone: on an item the player dropped since the join, on one destroyed just
-  before (it waits 50 steps in case the player was leaving), or in a record that waits for its item or was set aside. An item
-  with such a value destroyed earlier, after the join and before the decision, counts as gone: the copy is kept, as for
-  a dispute.
+  Only what a snapshot is made of counts as still here: one of the join's items, wherever it is now (the player can have
+  dropped it since the join, or it was destroyed just before and waits 50 steps in case the player was leaving), and a
+  record of the inventory that waits for its item or was set aside. The same item with the same value anywhere else, in
+  extra storage or picked up since the join, is another item and never hides a removal; the marks count the same records.
+  A join's item destroyed earlier, after the join and before the decision, counts as gone: the copy is kept, as for a
+  dispute.
 - **Claim.** A kept value goes only onto an item of the record's type in that character's inventory, under the rules
   of its visit: imports on, not a server-held character, a visit decided and not refused by the progress decision, the
   key still declared Carried by a loaded mod and allowed on that item, and `CarriedItemsImportingEvent` not

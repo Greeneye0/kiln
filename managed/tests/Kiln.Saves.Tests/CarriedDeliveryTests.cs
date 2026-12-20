@@ -3840,6 +3840,100 @@ public sealed class CarriedDeliveryTests : IDisposable
         Assert.True(v.Verdict == CarriedVerdict.Accept, $"{v.Verdict}: {v.Reason}");
     }
 
+    // ------------------------------------------------------------------------------------ look-alikes (review 11) ----
+
+    // The last check counts what is left of the last snapshot here: the join's own items, wherever they are now, and the
+    // records of the inventory. The same item with the same value anywhere else is a look-alike, not the value this world
+    // removed: it never hides the removal. Here it comes out of a chest after the join: into the inventory (slot 8), or into
+    // extra storage, which no snapshot holds.
+    [Theory]
+    [InlineData(8)]
+    [InlineData(PlayerStorageStore.BandBase)]
+    public void CarriedRoundElevenALookAlikeOutsideTheJoinDoesNotHideARemovedValue(int slot)
+    {
+        var (a, s1) = FirstVisit();
+        var w = _h.World;
+        TestMods.As(_h.Mod, () => w.At(a, 3).Remove(_travels));
+        w.Leave(a);
+        _h.Tick();
+        Step();
+        var back = Join(w);
+        Step((back, new TestLink(back) { HoldOffers = true }));
+        Save(back, 2);
+        Assert.Equal((s1.Id, null), (RecordHere().Last!.Id, RecordHere().ChangedHere));
+        uint b = 0;
+        var onB = Visit(_rootB, "world-b", null, CarriedVerdict.Accept);
+        SetTravels(_h.World.At(onB, 5), 3);
+        Save(onB, ++b);
+        var onA = Enter(_h.Root, "world-a", 2);
+        var lookAlike = onA.Give(onA.Chest(Guid.NewGuid(), default), 0, Rec.Of(Rec.Sword));
+        SetTravels(lookAlike, 7);
+        var home = Join(onA);
+        var link = new TestLink(home) { HoldOffers = true };
+        Step((home, link));
+        onA.Move(lookAlike, home, slot);
+        Assert.Equal((home, Hero), (Store.Instances.LiveOf(lookAlike)!.Place.Holder, Store.Instances.LiveOf(lookAlike)!.Holder.Character));
+        link.Deliver();
+        Step((home, link));
+        Assert.Contains("gone here", Expect(home, CarriedVerdict.Parked, false, -1).Reason);
+        Assert.Equal(7, KeptHere().Single(k => k.Reason.Contains("(main 3)")).Value!.Count);
+    }
+
+    // A look-alike that waits in a record of extra storage: the player had it there when they left again before their copy
+    // was decided. Extra storage is not the game's character file, which stays as the snapshot was made with.
+    private void ALookAlikeWaitsInExtraStorage()
+    {
+        var (a, s1) = FirstVisit();
+        var w = _h.World;
+        var file = w.CharacterFiles[Hero].ToList();
+        var lookAlike = w.Give(w.Chest(Guid.NewGuid(), default), 0, Rec.Of(Rec.Sword));
+        SetTravels(lookAlike, 7);
+        TestMods.As(_h.Mod, () => w.At(a, 3).Remove(_travels));
+        w.Leave(a);
+        _h.Tick();
+        Step();
+        var back = Join(w);
+        Step((back, new TestLink(back) { HoldOffers = true }));
+        w.Move(lookAlike, back, PlayerStorageStore.BandBase);
+        w.Leave(back);
+        w.CharacterFiles[Hero] = file;
+        _h.Tick();
+        Step();
+        SaveWithoutThePlayer(2);
+        Assert.Equal((s1.Id, null), (RecordHere().Last!.Id, RecordHere().ChangedHere));
+    }
+
+    private static void ALookAlikeWaitsHere() =>
+        Assert.Contains(Store.Instances.Holders.Single(h => h.Key.Kind == HolderKind.Player && h.Key.Character == Hero).Records,
+            r => r.Slot == PlayerStorageStore.BandBase && r.Values.ByMod.Count > 0);
+
+    // ...and does not hide the removal from the last check when the next copy comes from another world.
+    [Fact]
+    public void CarriedRoundElevenALookAlikeWaitingInExtraStorageDoesNotHideARemovedValue()
+    {
+        ALookAlikeWaitsInExtraStorage();
+        uint b = 0;
+        var onB = Visit(_rootB, "world-b", null, CarriedVerdict.Accept);
+        SetTravels(_h.World.At(onB, 5), 3);
+        Save(onB, ++b);
+        var home = Come(_h.Root, "world-a", 2);
+        ALookAlikeWaitsHere();
+        Assert.Contains("gone here", Expect(home, CarriedVerdict.Parked, false, -1).Reason);
+    }
+
+    // ...nor from the marks: the player comes back with the same copy, and the next save without a snapshot marks the removal.
+    [Fact]
+    public void CarriedRoundElevenTheMarksDoNotCountALookAlikeWaitingInExtraStorage()
+    {
+        ALookAlikeWaitsInExtraStorage();
+        var again = Join(_h.World);
+        Step((again, new TestLink(again)));
+        Assert.Equal(CarriedVerdict.Same, CarriedSync.VisitOf(again)!.Verdict);
+        ALookAlikeWaitsHere();
+        SaveWithoutCaptures("none", again, 3);
+        Assert.Contains("is gone here", RecordHere().ChangedHere);
+    }
+
     // Most hosted worlds end like this: quit from the pause menu, which stops an offline world's steps. The leave save and
     // the shutdown save run at one step, so no tick and no scan of the players comes between the leave save's capture and the
     // close. The host's copy must still be its leave save's.

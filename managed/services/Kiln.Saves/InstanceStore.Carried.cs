@@ -41,7 +41,7 @@ internal sealed partial class InstanceStore
 
     /// <summary>What <paramref name="visit"/>'s items carry now, as this staging froze it, that <paramref name="last"/> does not
     /// hold, or the other way round (null: the same values, wherever they lie in the inventory). A value whose record still
-    /// waits for its item, or was set aside, is still here: it was not removed. A kept offer's values are not this world's.</summary>
+    /// waits for its item, or was set aside, is still here: it was not removed (<see cref="TakeRecords"/>).</summary>
     internal string? CarriedSince(CarriedSync.Visit visit, CarriedSnapshot? last, Dictionary<InstanceSlot, string> frozen)
     {
         var owed = new Owed(last);
@@ -52,9 +52,7 @@ internal sealed partial class InstanceStore
                 if (!frozen.TryGetValue(slot, out var text) || !owed.Take(live.Fields.Item.Value, mod, key, text))
                     return $"{mod}:{key} on item {live.Fields.Item.Value} is not as that snapshot has it";
         }
-        foreach (var r in (EntryOfCharacter(visit.Key, create: false)?.Records ?? []).Where(r => !IsKeptOffer(r)))
-            foreach (var (mod, key, slot) in CarriedSlots(r.Values))
-                if ((frozen.GetValueOrDefault(slot) ?? slot.Json) is { } text) owed.Take(r.Fields.Item.Value, mod, key, text);
+        TakeRecords(owed, visit.Key, (_, _, _, slot) => frozen.GetValueOrDefault(slot) ?? slot.Json);
         return owed.Gone;
     }
 
@@ -62,38 +60,49 @@ internal sealed partial class InstanceStore
     /// not hold, or one of <paramref name="last"/> this world no longer has (null: neither). Taking a copy replaces the values
     /// of exactly these items, so this is the last check before that: it needs no mark of a save (no record was kept while the
     /// account had no room for the character, or the save that wrote a change ran while no visit of the character was
-    /// decided). A value of the last snapshot that is still here elsewhere, on an item the player dropped since the join, one
-    /// that waits after it was destroyed, or a record that waits for its item or was set aside, was not removed.</summary>
+    /// decided). A value of the last snapshot is still here when it is on one of the join's items, wherever that is now (the
+    /// player can have dropped it, or it waits after it was destroyed), or in a record of the inventory that waits for its
+    /// item or was set aside. Nothing else counts: a look-alike elsewhere (extra storage, an item picked up since the join)
+    /// is not the value this world removed.</summary>
     internal string? CarriedPast(CarriedMap join, CharacterKey character, CarriedSnapshot? last)
     {
         var owed = new Owed(last);
-        var joined = new HashSet<uint>();
-        var taken = new HashSet<uint>();
+        var elsewhere = new HashSet<uint>();
         foreach (var pair in join.Pairs)
         {
-            if (pair.Entity == 0 || pair.Ambiguous) continue;
-            joined.Add(pair.Entity);
-            if (_live.GetValueOrDefault(pair.Entity) is not { } live ||
-                live.Holder.Character != character || live.Place.FlatSlot >= PlayerStorageStore.BandBase) continue;
-            taken.Add(pair.Entity);
+            if (pair.Entity == 0) continue;
+            if (pair.Ambiguous || _live.GetValueOrDefault(pair.Entity) is not { } live ||
+                live.Holder.Character != character || live.Place.FlatSlot >= PlayerStorageStore.BandBase)
+            {
+                elsewhere.Add(pair.Entity);
+                continue;
+            }
             foreach (var (mod, key, slot) in CarriedSlots(live.Values))
                 if (Text(live, mod, key, slot) is not { } text || !owed.Take(live.Fields.Item.Value, mod, key, text))
                     return $"no snapshot of this world holds {mod}:{key} as it is on item {live.Fields.Item.Value} here";
         }
-        foreach (var (entity, live) in _live)
-            if (!taken.Contains(entity) && (live.Holder.Character == character || joined.Contains(entity)))
-                foreach (var (mod, key, slot) in CarriedSlots(live.Values))
-                    if (Text(live, mod, key, slot) is { } text) owed.Take(live.Fields.Item.Value, mod, key, text);
-        foreach (var p in _pending.Where(p => p.Character == character))
-            foreach (var (mod, key, slot) in CarriedSlots(p.Item.Values))
-                if (Text(p.Item, mod, key, slot) is { } text) owed.Take(p.Item.Fields.Item.Value, mod, key, text);
-        foreach (var r in (EntryOfCharacter(character, create: false)?.Records ?? []).Where(r => !IsKeptOffer(r)))
-            foreach (var (mod, key, slot) in CarriedSlots(r.Values))
-                if (slot.Json is { } text) owed.Take(r.Fields.Item.Value, mod, key, text);
+        foreach (var item in elsewhere.Select(e => _live.GetValueOrDefault(e)).Concat(_pending.Where(p => elsewhere.Contains(p.Item.Ref.Entity.Id.Value)).Select(p => p.Item)))
+            if (item is not null)
+                foreach (var (mod, key, slot) in CarriedSlots(item.Values))
+                    if (Text(item, mod, key, slot) is { } text) owed.Take(item.Fields.Item.Value, mod, key, text);
+        TakeRecords(owed, character, (r, mod, key, slot) => Serialize(slot, KeyOf(mod, key) is { } info ? _owner.JsonFor(info.Mod) : null, mod, key, r.Id));
         return owed.Gone;
 
         string? Text(LiveItem live, string mod, string key, InstanceSlot slot) =>
             Serialize(slot, KeyOf(mod, key) is { } info ? _owner.JsonFor(info.Mod) : null, mod, key, live.RecordId);
+    }
+
+    /// <summary>Takes from <paramref name="owed"/> the carried values of <paramref name="character"/>'s records here that hold
+    /// its inventory: those that wait for their item or were set aside. A kept offer's values are not this world's, and
+    /// linked storage is never in a snapshot (a record in a band, or last placed in one, is not the inventory's).</summary>
+    private void TakeRecords(Owed owed, CharacterKey character, Func<SavedRecord, string, string, InstanceSlot, string?> text)
+    {
+        foreach (var r in EntryOfCharacter(character, create: false)?.Records ?? [])
+        {
+            if (IsKeptOffer(r) || LoadOrder.IsStorageSlot(r.Slot) || r.LastSlot is { } placed && LoadOrder.IsStorageSlot(placed)) continue;
+            foreach (var (mod, key, slot) in CarriedSlots(r.Values))
+                if (text(r, mod, key, slot) is { } t) owed.Take(r.Fields.Item.Value, mod, key, t);
+        }
     }
 
     private static IEnumerable<(string Mod, string Key, InstanceSlot Slot)> CarriedSlots(InstanceValues values) =>
