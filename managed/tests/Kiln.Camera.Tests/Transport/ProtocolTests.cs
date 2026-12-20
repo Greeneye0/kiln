@@ -598,6 +598,56 @@ public sealed class ProtocolTests
         Assert.True(Last(rig).Ok);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void An_aim_candidate_awaiting_input_keeps_the_current_holder_across_a_heartbeat(bool delayed)
+    {
+        var rig = Bound();
+        rig.Submit(TransportOp.Apply, lease: 1000);
+        rig.Tick();
+        rig.Advance(950);
+        rig.Endpoint.Auto = false;
+        rig.Submit(TransportOp.Apply, lease: 2000, owner: 6,
+            request: Requests.Profile() with { InputPolicy = CameraWireAbi.AimToo, Priority = 100 });
+        rig.Pump();
+        rig.DropToClient = (id, _) => delayed && id == CameraMessage.Heartbeat;
+        rig.Advance(50);
+        Assert.Equal(1000ul, rig.Client.ActiveLease);
+        Assert.Empty(rig.Endpoint.Released);
+        rig.Client.Complete(rig.Endpoint.Started[^1].Serial,
+            new NativeOutcome(false, CameraReasons.ClientCapability, CameraWireAbi.CommitNone, CameraWireAbi.FlagMayHaveApplied, 0));
+        if (delayed) rig.Client.Receive(CameraMessage.Heartbeat, rig.SentToClient.Last(m => m.Id == CameraMessage.Heartbeat).Body);
+        rig.Tick();
+        Assert.False(Last(rig).Ok);
+        Assert.Equal(1000ul, rig.Client.ActiveLease);
+        Assert.Empty(rig.Endpoint.Released);
+        // A later explicit withdrawal still releases the holder.
+        rig.Client.Receive(CameraMessage.Heartbeat, CameraWire.Heartbeat(new HeartbeatMessage(rig.Client.Binding, 2, 3, 0, 0)));
+        Assert.Equal((1000ul, CameraEndReasons.AuthorityTimeout), Assert.Single(rig.Endpoint.Released));
+    }
+
+    [Fact]
+    public void Aim_ack_must_belong_to_the_requested_owner_and_name_a_client_frame()
+    {
+        var rig = Bound(r => r.Endpoint.Auto = false);
+        rig.Submit(TransportOp.Apply, lease: 1000, request: Requests.Profile() with { InputPolicy = CameraWireAbi.AimToo });
+        rig.Pump();
+        Assert.True(CameraWire.TryHeaderOnly(rig.SentToClient.Last(m => m.Id == CameraMessage.Apply).Body, CameraWireAbi.MaxBody, out var h));
+        var ack = new AckMessage(h, true, CameraReasons.None, CameraWireAbi.CommitClientFrame, 0, 9, 0, 100, "");
+        foreach (var invalid in new[] { ack with { Header = h with { OwnerToken = h.OwnerToken + 1 } },
+            ack with { Frame = 0 }, ack with { Scope = CameraWireAbi.CommitNone }, ack with { Scope = CameraWireAbi.CommitServerState },
+            ack with { Reason = CameraReasons.ClientCapability }, ack with { Flags = CameraWireAbi.FlagMayHaveApplied } })
+        {
+            rig.Server.Receive(CameraMessage.Ack, CameraWire.Ack(invalid));
+            rig.Server.Tick();
+            Assert.Empty(rig.Results);
+        }
+        rig.Server.Receive(CameraMessage.Ack, CameraWire.Ack(ack));
+        rig.Server.Tick();
+        Assert.Equal((true, CameraWireAbi.CommitClientFrame, 9ul), (Last(rig).Ok, Last(rig).Scope, Last(rig).Frame));
+    }
+
     [Fact]
     public void Old_peer_never_gets_an_unnegotiated_aim_apply_or_update()
     {

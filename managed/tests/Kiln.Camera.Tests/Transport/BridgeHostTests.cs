@@ -270,6 +270,78 @@ public sealed class BridgeHostTests
     }
 
     [Fact]
+    public void An_aim_update_waits_for_its_native_deadline_result_instead_of_abandoning_the_revision()
+    {
+        var p = NewPair();
+        p.Server.Submit(11, TransportOp.Apply, 7, 1, Guest, Lens(), _results.Add);
+        p.Pump();
+        Answer(p.Client, p.ClientLocal);
+        p.Pump(2);
+        p.Server.Submit(11, TransportOp.UpdateRestart, 7, 2, Guest,
+            Requests.Profile() with { InputPolicy = CameraWireAbi.AimToo }, _results.Add);
+        p.Pump();
+        _now += ClientBinding.FrameDeadlineMs;  // managed clock reached 1 s just before the native result
+        p.Pump(2);
+        Assert.Single(_results);
+        Answer(p.Client, p.ClientLocal, from: 1, frame: 75);
+        p.Pump(2);
+        Assert.Equal((true, 2ul, 75ul), (_results[1].Ok, _results[1].Revision, _results[1].Frame));
+        Assert.Equal(2ul, p.Client.ClientBinding!.ActiveRevision);
+    }
+
+    [Theory]
+    [InlineData(10u, 2u, 2u)]
+    [InlineData(Host, 3u, 2u)]
+    [InlineData(Host, 2u, 3u)]
+    public void Queued_aim_does_not_follow_a_replacement_host_player_or_world(uint player, uint client, uint server)
+    {
+        var net = new FakeNet { IsClient = true, IsHosting = true, LocalPlayer = Host, ServerWorld = 2, ClientWorld = 2 };
+        var local = new FakeLocal();
+        var host = NewHost(net, local);
+        host.ServerPump();
+        host.ClientPump();
+        var aim = Requests.Profile() with { InputPolicy = CameraWireAbi.AimToo };
+        host.Submit(11, TransportOp.Apply, 7, 1, Host, aim, _results.Add);
+        net.LocalPlayer = player;
+        net.ClientWorld = client;
+        net.ServerWorld = server;
+        host.ClientPump();  // the first step of the new client can run before the server sees the change
+        host.ServerPump();
+        Assert.Empty(local.Calls);
+        Assert.False(Assert.Single(_results).Ok);
+        Assert.Equal(0, host.RouteCount);
+        host.Submit(11, TransportOp.Apply, 8, 1, player, aim, _results.Add);
+        host.ClientPump();
+        Assert.Equal(aim, Assert.Single(local.Calls).Request);
+    }
+
+    [Fact]
+    public void A_new_binding_cannot_confirm_aim_from_the_previous_bindings_queued_frame()
+    {
+        var p = NewPair();
+        p.Server.Submit(11, TransportOp.Apply, 7, 1, Guest, Lens(), _results.Add);
+        p.Pump();
+        Answer(p.Client, p.ClientLocal, frame: 42);
+        // A replacement Welcome, then serial one again in that binding, before ClientPump drains the old done.
+        Assert.True(CameraWire.TryWelcome(p.ServerNet.Sent.Last(m => m.Id == CameraMessage.Welcome).Body, out var w));
+        var b = p.Client.ClientBinding!.Binding with { Token = w.Token + 1 };
+        p.Client.OnRaw(p.LinkKey, false, (ushort)CameraMessage.Welcome, CameraWire.Welcome(w with { Token = b.Token }));
+        var h = new WireHeader(b, 1, 8, 1, 1, 1);
+        var aim = Requests.Profile() with { InputPolicy = CameraWireAbi.AimToo };
+        p.Client.OnRaw(p.LinkKey, false, (ushort)CameraMessage.Apply, CameraWire.Mutation(CameraMessage.Apply, h, 0, aim, CameraWireAbi.MaxBody)!);
+        p.Client.ClientPump();
+        Assert.Contains(p.ClientLocal.Calls, c => c.Op == "end" && c.Lease == p.ClientLocal.Calls[0].Lease);
+        Assert.Equal(CameraWireAbi.AimToo, p.ClientLocal.Calls[^1].Request!.InputPolicy);
+        Assert.Equal(0ul, p.Client.ClientBinding.ActiveLease);
+        Assert.DoesNotContain(p.ClientNet.Sent, m => m.Id == CameraMessage.Ack);
+        Answer(p.Client, p.ClientLocal, frame: 43, from: p.ClientLocal.Calls.Count - 1);
+        p.Client.ClientPump();
+        Assert.Equal(8ul, p.Client.ClientBinding.ActiveLease);
+        Assert.True(CameraWire.TryAck(Assert.Single(p.ClientNet.Sent, m => m.Id == CameraMessage.Ack).Body, out var ack));
+        Assert.Equal((h, 43ul), (ack.Header, ack.Frame));
+    }
+
+    [Fact]
     public void The_hosts_own_player_goes_through_a_local_queue_with_no_packet()
     {
         var net = new FakeNet { IsClient = true, IsHosting = true, LocalPlayer = Host, ServerWorld = 2, ClientWorld = 2 };

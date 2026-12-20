@@ -330,13 +330,22 @@ internal sealed class ClientBinding
             new WireHeader(_binding, a.Owner, a.Lease, 0, _highestSerial, a.Revision), endReason, reason, frame)));
     }
 
+    // A heartbeat covers the server's candidate while its ACK is still in flight. It can arrive
+    // after we refused that candidate, so consult the same cached answer we send on a retry.
+    private bool CoversCandidate(HeartbeatMessage hb)
+    {
+        if (_pending is { Request.Kind: CameraMessage.Apply } p && hb.Lease == p.Request.Lease) return true;
+        return hb.Lease != 0 && _acks.TryGetValue(hb.HighestSerial, out var cached) &&
+            CameraWire.TryAck(cached.Ack, out var ack) && !ack.Ok && ack.Header.Lease == hb.Lease && ack.Header.Revision == hb.Revision;
+    }
+
     private void OnHeartbeat(HeartbeatMessage hb)
     {
         var now = _o.Clock();
         _lastAuthority = now;
         // the server's authority covers one lease (or none). Acted on only once the server has sent everything this client
         // holds (HighestSerial), so an answer still on its way never loses its lease.
-        if (_active is { } a && hb.HighestSerial >= a.EstablishedBySerial && hb.Lease != a.Lease)
+        if (_active is { } a && hb.HighestSerial >= a.EstablishedBySerial && hb.Lease != a.Lease && !CoversCandidate(hb))
         {
             _active = null;
             _o.Endpoint.Release(a.Lease, CameraEndReasons.AuthorityTimeout);
@@ -361,7 +370,11 @@ internal sealed class ClientBinding
         var now = _o.Clock();
         if (_state == ClientBindingState.Hello && now - _lastHello >= HelloRetryMs) SendHello(now);
         if (_state != ClientBindingState.Bound) return;
-        if (_pending is { } p && p.Request.Kind != CameraMessage.End && now - p.ReceivedAt >= FrameDeadlineMs)
+        // The native lease has its own one-second deadline. Cancel on an update would only mute
+        // its reply, leaving it free to start carrying aim after a refusal. Let native settle it.
+        // The server's ACK timeout and the client's authority timeout still end an unanswered lease.
+        if (_pending is { } p && p.Request.Kind != CameraMessage.End && now - p.ReceivedAt >= FrameDeadlineMs &&
+            !(p.Request.Kind == CameraMessage.Update && p.Request.Request is { InputPolicy: CameraWireAbi.AimToo }))
         {
             // no usable confirming frame within 1 s: refused NoCameraFrame; the attempt is stopped, and it may have drawn
             _o.Endpoint.Cancel(p.Request.Serial);

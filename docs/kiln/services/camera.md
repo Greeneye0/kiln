@@ -214,7 +214,8 @@ For a pose, an `Ok` apply or update with `CameraCommitScope.ClientFrame` require
 1. The client captures a valid frame matching the requested view. At client Pre the newest confirmed pose goes
    into kiln.client’s mailbox. Accepting it there leaves the request pending.
 2. At a later local input visit, kiln.rules checks the original camera. kiln.client runs the game, skill and
-   building consumers, then writes the pose for the selected player and session.
+   building consumers, then rechecks the selected player and session. The writer’s world must also match the
+   current client world before Kiln writes the pose.
 3. At the same step’s input message copy point, Kiln checks the record, player, session and exact pose bytes.
    The next client Pre can now confirm that revision and identify the frame it used. A foreign replacement,
    failed copy or missing confirmation cannot produce a successful apply. A frame may already have been visible
@@ -224,8 +225,9 @@ The writer normally runs before client Pre, so the input trails the displayed vi
 count. A busy mailbox skips a write. Focus loss alone does not tell you whether the game ran its writer. Some
 menus allow input visits, while blocked input can skip the writer and copy an old record. The existing message
 guard restores the original pose before a later step repeats that record, provided the bytes are still Kiln’s.
-Each pose expires after 250 ms or at the lease deadline, whichever comes first. Without a matching input the
-request can time out within the existing frame deadline. The next eligible frame can refresh an active lease.
+Each pose expires after 250 ms or at the lease deadline, whichever comes first. A pending pose also expires at
+the one-second confirmation deadline. Even a `Restart` update needs matching input before the current lease
+expires. Once the update commits, its own timeline applies. A new frame can refresh an active lease.
 
 End (after any blend), expiry, a switch to `VisualOnly`, a superseding lease, a lost capability or a fault
 withdraws the pose. A mount mod can call `End` on dismount. Owner retirement withdraws the local mailbox before
@@ -270,12 +272,13 @@ of the local player, and a path, profile or shake needed the player's copy no ol
 
 ### A camera far from the player
 
-Kiln moves the picture only, so a far camera shows the world as the game has it around the player's character:
+With `VisualOnly`, a far camera shows the world as the game has it around the player's character.
+`AimToo` also changes the input pose. Its effect on streaming has not been tested in a game.
 
 - **What the server sends.** The server streams to each player around their focus (`PlayerFocus`): the character's
-  position, or the game's own free camera or build-mode spark while one is used. Kiln never moves it, because the input
-  camera the client reports stays the character's. Things the server sends a client only near its player (creatures,
-  other players, dropped items, other entities) can be missing far from the character.
+  position, or the game's own free camera or build-mode spark while one is used. `VisualOnly` leaves the reported input
+  camera alone. Creatures, other players, dropped items and other entities can be missing far from the character
+  if the server only sends them to nearby players.
 - **What the client draws.** Culling and level of detail follow the drawn camera: things far from it are drawn coarser,
   and detail the game loads as the view moves can come in late. Kiln never changes the near and far planes, so nothing
   past the game's own far plane is drawn, and the Shroud's fog, sound and the HUD stay the player's.
@@ -305,9 +308,10 @@ still join; at most 16384 bytes a message) and turns the row on. Per player:
   the lease `PeerDisconnected`. Kiln.Network takes up to its handshake timeout (`HandshakeTimeoutSeconds`, 20 s by
   default) to call a client vanilla; until then a request for a vanilla player is refused `Negotiation`, after it
   `RequiresKilnClient`.
-- **The host's own player** (a client that hosts) goes through a local queue from the server world to the client world:
-  no packet, no handshake; the host's own `camera.local_*` rows decide. It also needs `camera.remote`: the bridge carries
-  this route too and binds only when kiln.net is there (chapter 03 §4.4's host row, a deviation the coordinator accepted).
+- **The host's own player** uses a local queue between the server and client worlds. This needs no packet or
+  handshake. Each request stays tied to that player and both world sessions. The host's own `camera.local_*` rows
+  decide. It also needs `camera.remote` because the bridge carries this route too and binds only when kiln.net is
+  there (chapter 03 §4.4's host row, a deviation the coordinator accepted).
 - **Refusals** (`Ok = false`, never a silent stock fallback): a vanilla client, or a Kiln without `kiln.camera`,
   `RequiresKilnClient`; a client without a part the request needs (its `camera.local_*` row is off there)
   `ClientCapability`; a client that does not finish the camera handshake within 2 s `Negotiation`; no such player

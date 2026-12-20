@@ -362,8 +362,11 @@ internal sealed class ServerBinding
     private void OnAck(AckMessage ack)
     {
         if (_pending is not { Bytes: not null } p || ack.Header.Serial != p.Serial || ack.Header.RequestId != p.RequestId ||
-            ack.Header.Lease != p.Lease || ack.Header.Revision != p.Revision)
+            ack.Header.Lease != p.Lease || ack.Header.Revision != p.Revision || ack.Header.OwnerToken != p.Owner)
             return;  // late, duplicate (a replayed ACK), or for something already given up
+        // A peer can report its own frame only. An AimToo success without one cannot confirm the request.
+        if (ack.Ok && p.Request is { InputPolicy: CameraWireAbi.AimToo } &&
+            (ack.Scope != CameraWireAbi.CommitClientFrame || ack.Frame == 0 || ack.Reason != CameraReasons.None || ack.Flags != 0)) return;
         _pending = null;
         var now = _o.Clock();
         // The client's numbers are not trusted: its times are clamped to the Duration it was sent (an ok Apply/Update), else
