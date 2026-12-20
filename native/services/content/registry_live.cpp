@@ -8301,6 +8301,8 @@ std::deque<FogGateEdit> g_fog_edits;
 std::map<FogKey, FogReceipt> g_fog_receipts;
 std::vector<std::pair<uint64_t, KilnGateResult>> g_fog_finished;
 std::atomic<bool> g_fog_delivery{false};
+// Set under store_mutex with a Gate write of fog, cleared once no edit, receipt or layer is left. A tick without one takes no lock for it.
+std::atomic<bool> g_fog_gate_work{false};
 decltype(KilnGateInternalApi::complete) g_fog_complete = nullptr;
 void fog_finish(uint64_t ticket, const KilnGateResult& result) {
     g_fog_finished.emplace_back(ticket, result);
@@ -8316,6 +8318,7 @@ void fog_gate_reset() {
     g_fog_edits.clear();
     g_fog_receipts.clear();
     g_fog_owners.clear();
+    g_fog_gate_work.store(false, std::memory_order_release);
 }
 
 uint32_t gate_type(const FieldSpec& f) {
@@ -8469,6 +8472,7 @@ KilnResult KILN_CALL gate_write(void* user, const KilnGateKey* key, const KilnGa
             return gate_refuse(out, "gate:no_key: fog needs game:fog in a client world"), KILN_OK;
         if (!g_fog_complete || !w->ticket || !g_fog_live || !g_fog_live->updates || !g_fog_live->sample)
             return gate_refuse(out, "gate:no_binder: cannot confirm a fog edit"), KILN_OK;
+        g_fog_gate_work.store(true, std::memory_order_release);
         if (!on_live_thread()) {
             g_fog_edits.push_back({w->owner, w->generation, w->ticket, mod, k->names[w->field], source, std::move(op)});
             out->outcome = KILN_GATE_PENDING;
@@ -8496,7 +8500,7 @@ bool fog_layer_current(const FogKey& key) {
     return false;
 }
 void fog_gate_pump() {
-    if (store_locked_here()) return;
+    if (!g_fog_gate_work.load(std::memory_order_acquire) || store_locked_here()) return;
     std::lock_guard lock(store_mutex());
     if (!g.in || !g.world || !g_fog_session || !on_live_thread()) return;
     if (!g_fog_complete) return;
@@ -8538,6 +8542,7 @@ void fog_gate_pump() {
         return true;
     });
     std::erase_if(g_fog_owners, [](const auto& row) { return !g.changes.contains(row.second.handle); });
+    if (g_fog_edits.empty() && g_fog_receipts.empty() && g_fog_owners.empty()) g_fog_gate_work.store(false, std::memory_order_release);
 }
 }  // namespace
 

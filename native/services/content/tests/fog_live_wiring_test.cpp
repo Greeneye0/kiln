@@ -851,6 +851,45 @@ void gate_pending() {
           "expired hosted edit is dropped and cannot cross worlds");
 }
 
+// A world nobody edits fog in pays nothing for it: its tick takes the store's lock once, as before live fog. A live change needs
+// no more. Only a Gate write of fog does, until its layer is gone.
+void idle_tick() {
+    g_fog_live = &kFake, g_off.clear(), g_check_refuse.clear();
+    start();
+    registry_live_publish();
+    auto locks = [] {
+        const uint64_t before = store_mutex().acquisitions();
+        registry_live_publish();
+        return store_mutex().acquisitions() - before;
+    };
+    check(locks() == 1, "an idle tick takes the store's lock once");
+    check(change({{"weather.rain", "0.3"}}).outcome == RegistryLiveOutcome::PendingResource, "a live change");
+    registry_live_publish();
+    check(locks() == 1, "a live change's ticks take it once too");
+    const KilnGateKindDesc* fog = nullptr;
+    for (auto* d : registry_live_gate_kinds(registry_schema()))
+        if (std::string(d->registry.ptr, d->registry.len) == "fog") fog = d;
+    KilnGateKey key{};
+    check(fog && fog->resolve_key(fog->user, {"game:fog", 8}, &key) == KILN_OK, "resolve Gate fog");
+    KilnGateBindWrite w{};
+    w.size = sizeof w, w.owner = 95, w.ticket = 95, w.bind = KILN_GATE_BIND_LAYER, w.op = KILN_GATE_OP_SET;
+    w.value.type = KILN_CV_FLOAT, w.value.f = 0.6;
+    for (w.field = 0; w.field < fog->field_count; ++w.field)
+        if (std::string(fog->fields[w.field].name.ptr, fog->fields[w.field].name.len) == "weather.snow") break;
+    KilnGateResult result{};
+    std::thread([&] { fog->write(fog->user, &key, &w, &result); }).join();  // a hosted client's write waits for this thread
+    check(result.outcome == KILN_GATE_PENDING && !last("weather.snow").second, "a Gate write from the client's thread waits");
+    registry_live_publish();
+    check(is(last("weather.snow"), 0.6, 1), "the next tick takes it up");
+    ++g_updates;
+    registry_live_publish();
+    fog_client_pre();
+    check(g_results.at(95).outcome == KILN_GATE_APPLIED, "and a later one confirms it");
+    registry_live_owner_gone(95);
+    registry_live_publish(), registry_live_publish();
+    check(!last("weather.snow").second && locks() == 1, "with its layer gone a tick takes the lock once again");
+}
+
 void gate_mixed_owners() {
     start();
     const KilnGateKindDesc* fog = nullptr;
@@ -1193,6 +1232,7 @@ int main() {
                                                          {"prepared_height_refusal", &prepared_height_refusal},
                                                          {"retired_on_restart", &retired_on_restart}, {"render_report", &render_report},
                                                          {"before_world", &before_world}, {"prepared", &prepared}, {"gate_pending", &gate_pending},
+                                                         {"idle_tick", &idle_tick},
                                                          {"gate_mixed_owners", &gate_mixed_owners}, {"generation_order", &generation_order},
                                                          {"world_end", &world_end}};
     for (const auto& [name, fn] : groups) {
