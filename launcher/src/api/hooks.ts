@@ -256,12 +256,16 @@ function invalidateBootFiles(qc: QueryClient, g: GameId, skipStatus: boolean) {
 
 /** Stores a complete status read that did not come from the query itself (a backend event, a direct call). It replaces
  *  an older poll still in flight, and clears that poll's failure: setQueryData alone keeps `failureReason`, so a page
- *  that asks whether the last read failed (shell/partialMode.ts featureRead) would go on showing the old error. */
+ *  that asks whether the last read failed (shell/partialMode.ts featureRead) would go on showing the old error.
+ *  Nothing says whether this status or the poll it replaces looked later (events are delivered after they are computed),
+ *  so a replaced poll is read again: a newer status, or a failure that is still there, shows after all. */
 export function acceptStatus(qc: QueryClient, queryKey: readonly ["game_status" | "server_status", string], status: api.GameStatus | api.ServerStatus) {
   const query = qc.getQueryCache().find({ queryKey });
-  if (query && query.state.fetchStatus !== "idle") void query.cancel({ revert: true });
+  const reading = !!query && query.state.fetchStatus !== "idle";
+  if (reading) void query.cancel({ revert: true });
   qc.setQueryData(queryKey, status);
   if (query?.state.fetchFailureCount) query.setState({ fetchFailureCount: 0, fetchFailureReason: null });
+  if (reading) void qc.invalidateQueries({ queryKey, exact: true });
 }
 
 /** Mount once (the shell): backend events refresh queries. */

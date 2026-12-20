@@ -6,7 +6,7 @@ import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router-dom";
 import type { EngineStatus, GameInstall, InstallReceipt, LibraryEntry, ModKind, Profile, ProfileMod, RuntimeBundle } from "../src/api/commands";
-import { qk } from "../src/api/hooks";
+import { acceptStatus, qk } from "../src/api/hooks";
 import { emptyMods } from "../src/api/kinds";
 import { EngineRow } from "../src/components/EngineStatus";
 import { buildRows, countLine, type ModInputs } from "../src/shell/mods";
@@ -256,6 +256,30 @@ test("one confirmed action per batch, cancel writes nothing and retry rechecks t
     read.mockRestore();
     install.mockRestore();
     change.mockRestore();
+    useToasts.setState({ items: [] });
+    qc.clear();
+  }
+});
+
+test("a game status that arrives during the offer's own read stays", async () => {
+  const qc = new QueryClient();
+  const key = qk.gameStatus(game.id);
+  let answer!: (s: GameStatus) => void;
+  const read = spyOn(api, "gameStatus").mockImplementation(() => new Promise((resolve) => { answer = resolve; }));
+  useToasts.setState({ items: [] });
+  try {
+    qc.setQueryData(key, status("off"));
+    const offer = offerGreeneye(qc, game, [{ kind: "greeneye", id: "radiance" }]);
+    acceptStatus(qc, key, status("off", true)); // the game started meanwhile
+    answer(status("off"));
+    await offer;
+    expect(qc.getQueryData<GameStatus>(key)?.running).toBe(true);
+    const next = offerGreeneye(qc, game, [{ kind: "greeneye", id: "radiance" }]);
+    answer(status("missing"));
+    await next;
+    expect(qc.getQueryData<GameStatus>(key)?.runtime.greeneye).toBe("missing");
+  } finally {
+    read.mockRestore();
     useToasts.setState({ items: [] });
     qc.clear();
   }

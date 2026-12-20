@@ -44,8 +44,9 @@ export default function ServerOverviewPage() {
   // frozen at its old counts (the owner's two blocks, 0.2.0-dev.32.15, a server with Kilnwarden).
   const local = s && s.runner !== "remote" && s.kind !== "remote" && s.runner !== "rented" && s.runner !== "control";
   const report = featureRead(st);
-  // A first read that fails has no status yet: the page's head only says "Reading", so the panel says why.
-  const panel = local && (status || report.error != null) && hasKiln(s, status)
+  // A first read that fails has no status yet: the page's head only says "Reading", so the panel says why. It stays while
+  // the next poll reads again (React Query drops the error then).
+  const panel = local && (status || report.error != null || st.errorUpdateCount > 0) && hasKiln(s, status)
     ? <BuildFeatures view={report.data
       ? serverPartialMode(report.data, { startedAfter, onWindows: WIN, awaitingRun: !!startFlow })
       : { ...partialMode(null, null), readError: report.error }} /> : null;

@@ -376,6 +376,27 @@ for (const wasVerified of [true, false]) {
   });
 }
 
+for (const where of ["Runtime", "Settings"] as const) {
+  test(`${where} drops the previous build check while the game's state cannot be read`, async ({ page }) => {
+    await open(page, "client", unverified);
+    await page.evaluate((hash) => { location.hash = hash; }, where === "Runtime" ? "#/runtime" : "#/settings/game");
+    const row = page.getByTestId("game-row-client-steam");
+    const verdict = where === "Runtime" ? page.locator(".k-chain").getByText("not verified yet") : row.getByTestId("unknown-build");
+    await expect(verdict).toBeVisible();
+    await page.evaluate(() => {
+      const mock = (window as unknown as { __kilnMock: { planCommand: (cmd: string, plan: unknown) => void; emit: (name: string, event: unknown) => void } }).__kilnMock;
+      mock.planCommand("game_status", { error: { code: "io", message: "Cannot check this install" } });
+      mock.planCommand("game_status", { gate: "state-readable" });
+      mock.emit("kiln://game", { gameId: "client-steam", kind: "stopped" }); // a change without a status: the launcher reads again
+    });
+    await expect(verdict).toHaveCount(0);
+    if (where === "Settings") await expect(row).toContainText("Cannot check this install");
+    await page.evaluate(() => (window as unknown as { __kilnMock: { openGate: (name: string) => void } }).__kilnMock.openGate("state-readable"));
+    await expect(verdict).toBeVisible();
+    await expect(row.getByText("Cannot check this install")).toHaveCount(0);
+  });
+}
+
 test("a failed boot refresh retires the previous safe idle warning until a current read succeeds", async ({ page }) => {
   const safeIdle = "Previous boot definitions missing";
   const panel = await open(page, "client", { boot: { ...holds.boot, safeIdle, hooks: false },
@@ -428,10 +449,12 @@ test("a pushed server status replaces a failed poll and its old build pack", asy
 test("Keep running replaces a failed poll, and the poll under way does not bring its notice back", async ({ page }) => {
   const panel = await open(page, "server", reservedOnly);
   await expect(panel).toContainText("0 features off");
-  await page.evaluate(async () => {
+  const polls = () => page.evaluate(() => (window as unknown as { __kilnMock: { calls: () => string[] } }).__kilnMock.calls().filter((c) => c === "server_status").length);
+  const before = await page.evaluate(async () => {
     const mock = (window as unknown as { __kilnMock: {
       planCommand: (cmd: string, plan: unknown) => void;
       emit: (name: string, event: unknown) => void;
+      calls: () => string[];
     } }).__kilnMock;
     const api = await import("/src/api/commands.ts");
     const status = await api.serverStatus("lab");
@@ -440,10 +463,13 @@ test("Keep running replaces a failed poll, and the poll under way does not bring
     mock.planCommand("server_status", { gate: "old-poll", result: still });
     mock.planCommand("server_keep_running", { result: status });
     mock.emit("kiln://server", { serverId: "lab", status: still });
+    return mock.calls().filter((c) => c === "server_status").length;
   });
   const keep = page.getByRole("button", { name: "Keep running", exact: true });
   await expect(keep).toBeVisible();
   await expect(panel).toContainText("Cannot refresh this server");
+  // Keep running reads again after its own answer, so the retry held at "old-poll" must be under way before the click
+  await expect.poll(polls).toBeGreaterThanOrEqual(before + 2);
   await keep.click();
   await expect(panel).toContainText("0 features off");
   await expect(panel).not.toContainText("Cannot refresh this server");
@@ -475,6 +501,29 @@ test("a first server status read that fails says why, and a pushed status replac
   await expect(panel).toContainText("0 features off");
   await expect(panel).toContainText("Not in this version");
   await expect(panel).not.toContainText("Cannot read the local server");
+});
+
+test("a server whose first reads keep failing keeps its panel while it is read again", async ({ page }) => {
+  await page.clock.install();
+  await page.goto("/#/");
+  await page.locator(".k-splash").waitFor({ state: "detached" });
+  await page.waitForFunction(() => !!(window as unknown as { __kilnMock?: unknown }).__kilnMock);
+  await page.evaluate(() => {
+    const mock = (window as unknown as { __kilnMock: { planCommand: (cmd: string, plan: unknown) => void } }).__kilnMock;
+    for (let i = 0; i < 80; i++) mock.planCommand("server_status", { delay: 200, error: { code: "io", message: "Cannot read the local server" } });
+    location.hash = "#/servers/lab/overview";
+  });
+  const panel = page.getByRole("region", { name: "Build & features", exact: true });
+  await expect(panel).toContainText("Cannot read the local server");
+  await page.evaluate(() => {
+    const w = window as unknown as { __panelGone: number };
+    w.__panelGone = 0;
+    new MutationObserver(() => { if (!document.querySelector('[aria-label="Build & features"]')) w.__panelGone++; }).observe(document.body, { childList: true, subtree: true });
+  });
+  await page.clock.runFor(16_000); // the last retry gives up after about 8 s, and the next poll begins 5 s later
+  expect(await page.evaluate(() => (window as unknown as { __panelGone: number }).__panelGone)).toBe(0);
+  await expect(panel).toContainText("Build status unknown");
+  await expect(panel).not.toContainText("features off");
 });
 
 test("Play shows both read failures and accepts a new executable check during retries", async ({ page }) => {

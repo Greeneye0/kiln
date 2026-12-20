@@ -91,8 +91,11 @@ export async function offerGreeneye(qc: QueryClient, game: api.GameInstall, item
   const names = greeneyeBatch(items);
   if (!names.length) return;
   try {
+    const key = qk.gameStatus(game.id);
+    const seen = qc.getQueryState(key)?.dataUpdateCount;
     const status = await api.gameStatus(game.id);
-    acceptStatus(qc, qk.gameStatus(game.id), status);
+    // a status that arrived during this read stays
+    if (qc.getQueryState(key)?.dataUpdateCount === seen) acceptStatus(qc, key, status);
     const offer = greeneyeOffer(status, names);
     if (!offer) return;
     const { issue, version, detail, action, canApply } = offer;

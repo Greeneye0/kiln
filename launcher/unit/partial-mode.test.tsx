@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { QueryClient } from "@tanstack/react-query";
+import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import Ajv2020 from "ajv/dist/2020";
 import addFormats from "ajv-formats";
 import common from "../../schema/common.schema.json";
@@ -132,6 +132,46 @@ test("a complete status event clears a final error and wins over a late poll", a
   finish(live);
   await poll;
   expect(qc.getQueryData(queryKey)).toEqual(stopped);
+  qc.clear();
+});
+
+test("a status that arrives during a read has that read done again, so neither a newer status nor a newer failure is lost", async () => {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const reads: { id: string; resolve: (value: ServerStatus) => void; reject: (error: unknown) => void }[] = [];
+  const key = (id: string) => ["server_status", id] as const;
+  const watch = (id: string) => new QueryObserver<ServerStatus>(qc, { queryKey: key(id),
+    queryFn: () => new Promise((resolve, reject) => { reads.push({ id, resolve, reject }); }) }).subscribe(() => {});
+  const settled = () => new Promise((done) => setTimeout(done, 5));
+  const status = (id: string, state: "running" | "stopped"): ServerStatus => ({ id, state, pid: state === "running" ? serverBoot.pid : null, uptimeS: null,
+    players: 0, kiln: serverBoot.kiln, boot: state === "running" ? serverBoot : null, capabilities: state === "running" ? serverCaps : null, endpoint: null });
+  const leave = [watch("lab"), watch("ember-isles")];
+  // an event computed before the read but delivered during it: the read's answer is the newer one
+  acceptStatus(qc, key("lab"), status("lab", "running"));
+  expect(qc.getQueryData(key("lab"))).toEqual(status("lab", "running"));
+  expect(reads.map((r) => r.id)).toEqual(["lab", "ember-isles", "lab"]);
+  reads[0].reject(new Error("the read this event replaced"));
+  reads[2].resolve(status("lab", "stopped"));
+  reads[1].resolve(status("ember-isles", "running")); // the other server's read was left alone
+  await settled();
+  expect(qc.getQueryState(key("lab"))).toMatchObject({ data: status("lab", "stopped"), error: null, fetchFailureReason: null });
+  expect(qc.getQueryData(key("ember-isles"))).toEqual(status("ember-isles", "running"));
+  // with no read under way the event is the last word: nothing is read again
+  acceptStatus(qc, key("lab"), status("lab", "running"));
+  expect(reads).toHaveLength(3);
+  // a failure that is still there after the event is shown again
+  void qc.refetchQueries({ queryKey: key("lab") });
+  acceptStatus(qc, key("lab"), status("lab", "running"));
+  expect(reads).toHaveLength(5);
+  reads[3].resolve(status("lab", "stopped"));
+  reads[4].reject(new Error("offline"));
+  await settled();
+  expect(partialModes.featureRead(qc.getQueryState(key("lab")) as never)).toEqual({ error: "offline" } as never);
+  // nobody looks any more: no read starts, and the next one to look reads first
+  void qc.refetchQueries({ queryKey: key("lab") });
+  leave.forEach((off) => off());
+  acceptStatus(qc, key("lab"), status("lab", "running"));
+  expect(reads).toHaveLength(6);
+  expect(qc.getQueryState(key("lab"))).toMatchObject({ data: status("lab", "running"), isInvalidated: true, fetchStatus: "idle" });
   qc.clear();
 });
 
