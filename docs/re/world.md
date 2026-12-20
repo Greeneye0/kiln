@@ -1187,16 +1187,22 @@ look at the water itself.
 **Waking a sleeping chunk, and the 100-chunk ceiling [read, client 27410447 and server 27410843; not seen in a lab].**
 Anything that needs a stored chunk to flow (a water source in it, a neighbour, a SceneChunk reset) adds it to a map of
 wake requests (world + 0x1118, count + 0x116c). The maintenance step (server `0x9144c0`, client `0x11ab510`) wakes at
-most 6 a step. A request whose wake fails goes into a second set (world + 0x12d0, count + 0x1308), which the step copies into a fixed 100-entry array to try again. With more than 100 in the set the array would have to
-grow, it was made without an allocator, so the copy is skipped (server `0x9145fd`-`0x914614`, client
-`0x11ab64d`-`0x11ab664`): none of them is tried again, the normal pass skips every chunk in that set, and no other code
-empties it before the world closes. Those chunks keep their water and stay still until the world is loaded again.
+most 6 a step. A request whose wake fails goes into a second set (world + 0x12d0, count + 0x1308), which the step
+copies into a fixed 100-entry array to try again. With more than 100 in the set the array would have to grow, it was
+made without an allocator, so the copy is skipped (server `0x9145fd`-`0x914614`, client `0x11ab64d`-`0x11ab664`): none
+of them is tried again, the normal pass skips every chunk in that set, and no other code empties it before the world
+closes. Those chunks keep their water and stay still until the world is loaded again.
 A wake fails while the chunk's SceneChunk is on the reload list (world + 0x1090), and a SceneChunk reset (client
 `0x118c660`) puts its scene on that list, keeps only the water inside base boxes, and asks for every kept chunk to wake.
 In one player's 33.17 log the scene they teleported out of was reset 30.0 minutes later 6 times out of 12 (the other six
 later or not at all; the log does not show whether they walked back in). The set is one for the whole world, so the case
-to test is more than about 100 kept water chunks (8 m squares) in all the scenes reset at about the same time. The trim does not help or cause
-it: it drops wake requests beyond its radius and never touches the second set.
+to test is more than about 100 kept water chunks (8 m squares) in all the scenes reset at about the same time.
+
+The trim can prevent this by accident. It runs right after the maintenance step, every step the meter is above 0.9
+(server `0x91678b`-`0x9167a9`, client `0x11ad7db`-`0x11ad7f9`), and in mode 2 it drops every wake request beyond its
+radius. The next step's retry then takes a chunk without a request out of the second set. So a far reset passes the
+ceiling only if the meter is at or under 0.9 in the steps after it: always so on a world below that, and always so where
+Kiln's growth answers the meter.
 
 **At 100% [lab] [read].** With the heap at its end, the game's own allocations that did not fit came back empty
 (6 of the game's calls, up to 213 KiB each, some while the meter still read under 0.9; the run's count of 8 hand-backs
