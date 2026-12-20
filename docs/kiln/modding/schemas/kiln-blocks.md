@@ -792,12 +792,16 @@ Damage per kind. On a spell the first one is its main hit: the tooltip's number,
 | Key | Type | Required | Notes |
 |---|---|---|---|
 | `blunt` | number |  | min 0 |
+| `boss` | [maxHealthPart](#maxhealthpart) |  | 0.2.0-dev.33.23+: share and/or cap for a boss (the game's Boss component on the creature); what it leaves out is elite's, then the ordinary one. |
 | `cut` | number |  | min 0 |
+| `elite` | [maxHealthPart](#maxhealthpart) |  | 0.2.0-dev.33.23+: share and/or cap for an elite creature (the game marks it in the creature's name, as statuses' stunImmune: elite); what it leaves out is the ordinary one. A boss without its own takes these too. |
 | `explosion` | integer |  | min 0 |
 | `fire` | number |  | min 0 |
 | `flat` | boolean |  | On a spell: exactly this number, with no share of the staff's power. |
 | `ice` | number |  | min 0 |
 | `lightning` | number |  | min 0 |
+| `maxHealthCap` | number |  | 0.2.0-dev.33.23+: the most the share part of one hit adds, all kinds together (before resistances). Default: no cap. min 0 |
+| `maxHealthShare` | [maxHealthShare](#maxhealthshare) |  | 0.2.0-dev.33.23+: also a share of the target's maximum health per kind (0.02 = 2%), read at every hit, so each tick of damage over time takes it from the current maximum. Added to this hit's own number of that kind: one typed hit through the target's resistances, the game's own damage number. Not on an item's damage. |
 | `metal` | integer |  | min 0 |
 | `pierce` | number |  | min 0 |
 | `poison` | number |  | min 0 |
@@ -1199,6 +1203,30 @@ Changes a game material in place: what it takes to dig it, its pictures, or both
 | `material` | string | yes | The game material: a GameMaterials name, Cell<id>, or the material's GUID. |
 | `strength` | [strengthRef](#strengthref) |  |  |
 | `surface` | [buildingSurfaceRef](#buildingsurfaceref) |  | New pictures: a layer written here replaces the game's, the rest stays. Asks nothing of other players. |
+
+## maxHealthPart
+
+The max-health share for elites or bosses.
+
+| Key | Type | Required | Notes |
+|---|---|---|---|
+| `maxHealthCap` | number |  | min 0 |
+| `maxHealthShare` | [maxHealthShare](#maxhealthshare) |  |  |
+
+## maxHealthShare
+
+A share of the target's maximum health per damage kind: 0.02 is 2%.
+
+| Key | Type | Required | Notes |
+|---|---|---|---|
+| `blunt` | number |  | min 0 |
+| `cut` | number |  | min 0 |
+| `fire` | number |  | min 0 |
+| `ice` | number |  | min 0 |
+| `lightning` | number |  | min 0 |
+| `pierce` | number |  | min 0 |
+| `poison` | number |  | min 0 |
+| `shroud` | number |  | min 0 |
 
 ## menu
 
