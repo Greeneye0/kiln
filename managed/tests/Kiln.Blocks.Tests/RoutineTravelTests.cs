@@ -452,6 +452,85 @@ public sealed class RoutineTravelTests : IDisposable
         Assert.Empty(_places);  // routine-test's plan names its own mill, not other's
     }
 
+    [Fact]
+    public void Work_runs_as_its_mod_and_a_reentrant_removal_does_not_restore_the_spot()
+    {
+        Assign(Mills(), 1);
+        ModContext? caller = null;
+        var effects = 0;
+        RoutineTravelDriver.Define(_mod, "mill", new RoutineStation
+        {
+            Spots = [SpotA], Work = _ =>
+            {
+                ++effects;
+                caller = ModContext.CurrentMod;
+                RoutineTravelDriver.Undefine(Mod, "mill");
+                return System.Threading.Tasks.Task.FromResult(RoutineJobOutcome.Done);
+            },
+        });
+        Step();
+        _tasks[1] = (11, RoutineTaskState.Working);
+        RoutineTravelDriver.Observe(Task(1, 11, Mill, RoutineTaskState.Started, RoutineTaskState.Working));
+        Step(30);
+        Step();
+        Assert.Same(_mod, caller);
+        Assert.Equal(1, effects);
+        Assert.Null(_places.Last().At);
+        Assert.Empty(_book.Jobs);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Stock_and_room_are_checked_again_before_work(bool missingItem)
+    {
+        Assign(Mills(), 1);
+        _stock[(Chest, Log)] = 2;
+        _free[Shelf] = 2;
+        var effects = 0;
+        RoutineTravelDriver.Define(_mod, "mill", new RoutineStation
+        {
+            Spots = [SpotA], Needs = [new(Chest, Log, 1), new(Chest, Log, 1)], Room = [new(Shelf, 2)],
+            Work = _ => { effects++; return System.Threading.Tasks.Task.FromResult(RoutineJobOutcome.Done); },
+        });
+        Step();
+        _tasks[1] = (11, RoutineTaskState.Working);
+        RoutineTravelDriver.Observe(Task(1, 11, Mill, RoutineTaskState.Started, RoutineTaskState.Working));
+        if (missingItem) _stock[(Chest, Log)]--; else _free[Shelf]--;
+        Step(30);
+        Assert.Equal(0, effects);
+        Assert.Equal(missingItem ? RoutineNative.WhyNoIngredients : RoutineNative.WhyNoOutputSpace, _places.Last().Why);
+    }
+
+    [Fact]
+    public void A_duplicate_working_event_after_settle_cannot_begin_another_effect()
+    {
+        Assign(Mills(), 1);
+        var calls = 0;
+        RoutineTravelDriver.Define(_mod, "mill", new RoutineStation
+        {
+            Spots = [SpotA], Work = _ => { calls++; return System.Threading.Tasks.Task.FromResult(RoutineJobOutcome.Done); },
+        });
+        Step();
+        _tasks[1] = (11, RoutineTaskState.Working);
+        var e = Task(1, 11, Mill, RoutineTaskState.Started, RoutineTaskState.Working);
+        RoutineTravelDriver.Observe(e);
+        Step(30);
+        RoutineTravelDriver.Observe(e);
+        Step(30);
+        Assert.Equal(1, calls);
+        Assert.Single(_settles);
+    }
+
+    [Fact]
+    public void A_foreign_world_cannot_replay_the_saved_jobs()
+    {
+        _book.World = "elsewhere";
+        _book.Jobs.Add(new SavedJob { Id = Guid.NewGuid(), Mod = Mod, Station = "mill", NpcId = 1 });
+        RoutineStore.Restore(_book, "here", _ => true, _ => null);
+        Assert.Empty(_book.Jobs);
+    }
+
     // ---- places that follow --------------------------------------------------------------------------------------------
 
     [Fact]

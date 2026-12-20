@@ -3063,6 +3063,31 @@ void test_travel_teleports_unloads_and_moving_places() {
     CHECK(m.v.state() == native::Idle);
 }
 
+void test_travel_first_step_and_interrupted_work() {
+    Traveller t(go_to("market"));
+    t.s.fixes[7] = fix_at(100, 20, 100, 6);
+    t.s.tick();
+    CHECK_STR(t.since(), "Started>Suspended:Teleported");
+
+    Traveller j(job_at("mill"));
+    j.s.fixes[7] = fix_at(100, 20, 100);
+    j.s.tick();
+    CHECK_STR(j.since(), "Started>Working:null");
+    j.s.fixes.erase(7);
+    j.s.tick();
+    CHECK_STR(j.since(), "Working>Suspended:Unloaded");
+
+    Traveller c(job_at("mill"));
+    c.s.fixes[7] = fix_at(100, 20, 100);
+    c.s.tick();
+    const uint64_t id = invocation_in(c.s.events.back());
+    c.since();
+    CHECK_EQ(c.s.book.settle_job(1, 7, id, 0), KILN_OK);
+    CHECK_EQ(c.s.book.hold(1, 7, 0), KILN_OK);
+    c.s.tick();
+    CHECK_STR(c.since(), "Working>Suspended:ManualSuspended");
+}
+
 void test_jobs_settle_once() {
     Traveller t(job_at("mill", 30, 2000, 1000));
     t.s.fixes[7] = fix_at(101, 20.5f, 100);
@@ -3153,5 +3178,6 @@ void test_state() {
     test_travel_places_in_the_book();
     test_travel_arrives_only_where_the_server_has_him();
     test_travel_teleports_unloads_and_moving_places();
+    test_travel_first_step_and_interrupted_work();
     test_jobs_settle_once();
 }
