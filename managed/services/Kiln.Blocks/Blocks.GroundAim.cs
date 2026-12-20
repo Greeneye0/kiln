@@ -49,13 +49,6 @@ public static partial class Blocks
         if (mod.Data == null) BlockJson.Read(mod, caller.Info.Directory, duringRegistration: true);
         var data = mod.Data!;
 
-        // A miss also read the files. A later Find can cache handles before retirement in either case.
-        if (!data.WatchingGroundAimOwner)
-        {
-            data.WatchingGroundAimOwner = true;
-            var owner = caller.Owner;
-            caller.Retiring += () => BlocksStartup.Retired(mod, owner);
-        }
         if (mod.Handles.ContainsKey(name) || mod.Compiling.Contains(name) || !mod.Pending.ContainsKey(name)) return false;
 
         BlockJson.DataEntry? target = null;

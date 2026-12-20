@@ -279,6 +279,10 @@ public static partial class Blocks
 
     internal static IEnumerable<ModBlocks> AllMods => Mods_.Values;
 
+    internal static bool IsRetired(ModEntry entry) =>
+        Mods_.TryGetValue(entry.Id, out var mod) && mod.RetiredInfo is { } retired &&
+        retired.TryGetTarget(out var info) && ReferenceEquals(info, entry.Info);
+
     internal static ModBlocks ModFor(string id, Func<ulong> owner)
     {
         var m = Mods_.GetOrAdd(id, i => new ModBlocks(i, owner()));
@@ -294,16 +298,19 @@ public static partial class Blocks
 
     private static ModBlocks CallerLedger()
     {
-        var id = BlocksBridge.CallerModId ?? throw new InvalidOperationException("Blocks.Define must be called from mod code");
+        if (ModContext.CurrentMod is not { Alive: true } caller)
+            throw new InvalidOperationException("Blocks.Define must be called from live mod code");
+        var id = caller.Info.Id;
         BlocksStartup.Touch();
         var m = ModFor(id, BlocksBridge.CallerOwner);
         var owner = BlocksBridge.CallerOwner();
         // A reload has a new owner: what the old one had went with it. The mod's OnLoad and its data files make all of it again.
         if (m.Owner != owner)
         {
-            if (m.OwnedByMod)
+            if (m.OwnedByMod || (m.WatchedOwner is { } previous && previous != owner))
             {
-                BlockJson.Unloaded(m);
+                if (m.WatchedOwner is { } watched) BlocksStartup.Retired(m, watched);
+                else BlockJson.Unloaded(m);
                 if (m.OwnedByMod && m.Owner != owner)
                     throw new InvalidOperationException($"Blocks.Define: another load of {id} took over while its old blocks were unloading");
             }
@@ -311,6 +318,8 @@ public static partial class Blocks
             m.Owner = owner;
         }
         m.OwnedByMod = true;
+        if (!BlocksStartup.WatchLoad(m, caller))
+            throw new InvalidOperationException($"Blocks.Define: the load of {id} ended before its blocks could be defined");
         return m;
     }
 
@@ -434,6 +443,10 @@ internal sealed class ModBlocks(string id, ulong owner)
     public bool OwnedByMod;
     /// <summary>Earlier data on this same load keeps its service owner when code takes over the ledger.</summary>
     public ulong? DataOwner;
+    /// <summary>The host load whose retirement clears this ledger. Data files can have a separate native owner.</summary>
+    public ulong? WatchedOwner;
+    /// <summary>FinishUnload can still list the retired load while its callbacks run. A reload has its own ModInfo.</summary>
+    public WeakReference<ModInfo>? RetiredInfo;
     /// <summary>Set on the isolated ledger of a kind's plan (Kinds/KindTransaction.cs): the consumer's real ledger, whose blocks
     /// and data files a staged block may name. Null on every ledger a mod's own blocks compile into.</summary>
     public ModBlocks? StagesFor;

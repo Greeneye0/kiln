@@ -605,10 +605,11 @@ public sealed class KilnFedRegistriesTests : IDisposable
             var next = new ModBlocks(id, 103);
             Compiler.Define(next, "fox", CostBlock());
             Publish(id, "axe", ledger: next);
-            caller.Retire();
             var before = _fake.Calls;
-            BlockJson.Unloaded(data);
+            caller.Retire();
             Assert.Equal(before + 1, _fake.Calls); // one tool snapshot after both owners leave
+            BlockJson.Unloaded(data);
+            Assert.Equal(before + 1, _fake.Calls); // a later pass cannot repeat the removal
             Assert.Null(data.DataOwner);
             late(Assert.Fail);
             Assert.Null(Pets.Definition($"{id}:fawn"));
@@ -627,6 +628,144 @@ public sealed class KilnFedRegistriesTests : IDisposable
             HostAccess.Current = prior;
             PetCompiler.FindItem = find;
             ToolFamilyRuntime.Forget(id);
+        }
+    }
+
+    private sealed class ListedMod(ModContext mod) : IModsBackend
+    {
+        private readonly ModEntry _entry = new(mod.Info.Id, mod.Info.Id, mod.Info.Version, mod.Info.Directory,
+            ModSide.Server, ModState.Loaded, null, [], 0, mod.Info);
+        public IReadOnlyList<ModEntry> All => [_entry];
+        public ModEntry? Get(string id) => id == _entry.Id ? _entry : null;
+        public ModSide Side => ModSide.Server;
+        public ModStats Stats(string id) => default;
+        public bool Send(ModContext? sender, string targetId, string method, object? payload) => false;
+        public Task<ModOperationResult> Request(ModOperation op, string arg) => throw new NotSupportedException();
+        public void Request(ModOperation op, string arg, Action<ModOperationResult> done, ModContext? caller) => throw new NotSupportedException();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_code_only_tool_leaves_when_the_next_load_defines_no_blocks(bool reloadEvent)
+    {
+        var prior = (HostAccess.Current, ModsBackend.Current);
+        var id = $"code-{Guid.NewGuid():N}";
+        var first = HostAccess.CreateContext(new ModInfo(id, id, "1", _dir), 401, "");
+        var next = HostAccess.CreateContext(new ModInfo(id, id, "2", _dir), 402, "");
+        var removed = new List<ulong>();
+        ToolFamilyRuntime.TestRemove = (owner, _) => removed.Add(owner);
+        try
+        {
+            ModsBackend.Current = new ListedMod(first);
+            HostAccess.Current = first;
+            AffixBlockFace.TheBlocks.Define("wolf", CostBlock());
+            HostAccess.Current = null;
+            var ledger = AffixBlockFace.TheBlocks.ModFor(id, () => throw new InvalidOperationException("missing code ledger"));
+            Publish(id, "pick", ledger: ledger);
+            Assert.Equal([ToolId(id, "pick")], Registries.Declared(Families)!.Ids);
+
+            first.Retire();
+            ModsBackend.Current = new ListedMod(next);
+            if (reloadEvent) BlocksStartup.Reloaded(new ModReloadedEvent(id, "2", true, []));
+            BlocksStartup.FollowMods();
+            BlocksStartup.CompileLoaded();
+            Assert.Empty(Registries.Declared(Families)!.Ids);
+            Assert.Equal([401ul], removed);
+            Assert.Null(AffixBlockFace.TheBlocks.Find("wolf", id));
+        }
+        finally
+        {
+            first.Retire();
+            next.Retire();
+            ToolFamilyRuntime.Forget(id);
+            (HostAccess.Current, ModsBackend.Current) = prior;
+        }
+    }
+
+    [Fact]
+    public void A_retired_code_caller_cannot_reset_the_replacements_blocks()
+    {
+        var prior = HostAccess.Current;
+        var id = $"late-{Guid.NewGuid():N}";
+        var first = HostAccess.CreateContext(new ModInfo(id, id, "1", _dir), 405, "");
+        var next = HostAccess.CreateContext(new ModInfo(id, id, "2", _dir), 406, "");
+        try
+        {
+            first.Retire();
+            HostAccess.Current = next;
+            var fox = AffixBlockFace.TheBlocks.Define("fox", CostBlock());
+            Publish(id, "pick", owner: 406);
+            HostAccess.Current = first;
+            Assert.Throws<InvalidOperationException>(() => AffixBlockFace.TheBlocks.Define("late", CostBlock()));
+            Assert.Same(fox, AffixBlockFace.TheBlocks.Find("fox", id));
+            Assert.Equal([ToolId(id, "pick")], Registries.Declared(Families)!.Ids);
+        }
+        finally
+        {
+            HostAccess.Current = prior;
+            next.Retire();
+            ToolFamilyRuntime.Forget(id);
+        }
+    }
+
+    [Fact]
+    public void A_new_code_load_cannot_adopt_the_previous_loads_data_pass()
+    {
+        var prior = (HostAccess.Current, ModsBackend.Current, PetCompiler.FindItem, BlockJson.RevokeServiceOwner);
+        var id = $"data-{Guid.NewGuid():N}";
+        var first = HostAccess.CreateContext(new ModInfo(id, id, "1", _dir), 411, "");
+        var next = HostAccess.CreateContext(new ModInfo(id, id, "1", _dir), 412, "");
+        var other = HostAccess.CreateContext(new ModInfo("other-" + id, id, "1", _dir), 414, "");
+        var ledger = AffixBlockFace.TheBlocks.ModFor(id, () => 413);
+        var revoked = new List<ulong>();
+        BlockJson.RevokeServiceOwner = owner => { revoked.Add(owner); return true; };
+        try
+        {
+            HostAccess.Current = other;
+            PetCompiler.FindItem = _ => (new ItemId(77), false);
+            ModsBackend.Current = new ListedMod(first);
+            var file = Path.Combine(_dir, "blocks", "pets.json");
+            Put(file, """
+                {"pets":{"wolf":{"creature":"game:enemy_wildbeast_wolf","revive":{"cost":{"item":"Material_T1_Twigs","count":3}}}}}
+                """);
+            BlocksStartup.CompileLoaded();
+            HostAccess.Current = null;
+            other.Retire();
+            Publish(id, "pick", ledger: ledger);
+            Tick();
+            Assert.Equal([$"{id}:wolf.revive"], Registries.Declared(Costs)!.Ids);
+
+            // FinishUnload retires the context before replacing the loaded-mod snapshot.
+            // A later callback can still ask for the data pass against that snapshot.
+            first.Retiring += () => BlocksStartup.CompileLoaded();
+            first.Retire();
+            Assert.False(ledger.DataLoaded);
+            Tick();
+            Assert.Empty(Registries.Declared(Costs)!.Ids);
+            Put(file, """{"pets":{}}""");
+            ModsBackend.Current = new ListedMod(next);
+            HostAccess.Current = next;
+            AffixBlockFace.TheBlocks.Define("fox", CostBlock());
+            HostAccess.Current = null;
+            BlocksStartup.Reloaded(new ModReloadedEvent(id, "1", true, []));
+            BlocksStartup.FollowMods();
+            BlocksStartup.CompileLoaded();
+            Tick();
+            Assert.True(ledger.DataLoaded);
+            Assert.Equal([$"{id}:fox.revive"], Registries.Declared(Costs)!.Ids);
+            Assert.Empty(Registries.Declared(Families)!.Ids);
+            Assert.Equal([413ul], revoked);
+            Assert.Equal(412ul, ledger.Owner);
+        }
+        finally
+        {
+            first.Retire();
+            next.Retire();
+            other.Retire();
+            BlocksStartup.ResetStartForTests();
+            BlockJson.Unloaded(ledger);
+            (HostAccess.Current, ModsBackend.Current, PetCompiler.FindItem, BlockJson.RevokeServiceOwner) = prior;
         }
     }
 

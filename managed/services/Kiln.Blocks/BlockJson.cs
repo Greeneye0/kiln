@@ -336,6 +336,7 @@ internal static class BlockJson
 
         // Reset and revocation can both run callbacks. Detach first so a new load cannot take
         // the retiring service owner, or have its own owner cleared when the callback returns.
+        mod.WatchedOwner = null;
         mod.DataOwner = null;
         mod.Owner = 0;
         mod.OwnedByMod = false;
@@ -379,7 +380,6 @@ internal static class BlockJson
     {
         public readonly List<JsonDocument> Docs = new();
         public readonly List<DataEntry> Entries = new();
-        internal bool WatchingGroundAimOwner;
 
         public void Dispose()
         {
@@ -406,7 +406,8 @@ internal static class BlocksStartup
     private static readonly Dictionary<string, ulong> DoneLoads = new(StringComparer.Ordinal);
     private static IDisposable? _tick, _reloads;
 
-    private static ulong LoadOf(ModEntry m) => m.Info is { } info ? ModContext.FindLive(info)?.Owner ?? 0 : 0;
+    private static ModContext? ContextOf(ModEntry m) => m.Info is { } info && info.Id == m.Id ? ModContext.FindLive(info) : null;
+    private static ulong LoadOf(ModEntry m) => ContextOf(m)?.Owner ?? 0;
 
     private static void ForgetLoad(string id)
     {
@@ -414,10 +415,28 @@ internal static class BlocksStartup
         DoneLoads.Remove(id);
     }
 
-    // A dependent can ask for this id during its OnLoad, before the reload event or the next tick.
-    internal static void Retired(ModBlocks mod, ulong owner)
+    // A reload may never call Blocks again. Follow the actual load from its first call (even a Ground Aim
+    // miss) or its data pass, whichever comes first. A service owner alone still uses the data pass's polling.
+    internal static bool WatchLoad(ModBlocks mod, ModContext context)
     {
-        if (!mod.OwnedByMod || mod.Owner != owner) return;
+        var owner = context.Owner;
+        var info = context.Info;
+        if (info.Id != mod.Id || (mod.OwnedByMod && mod.Owner != owner)) return false;
+        if (mod.WatchedOwner != owner)
+        {
+            mod.WatchedOwner = owner;
+            context.Retiring += () => Retired(mod, owner, info);
+        }
+        if (context.Alive) return true;
+        Retired(mod, owner, info); // retirement may have taken the callback list before the subscription
+        return false;
+    }
+
+    // A dependent can ask for this id during its OnLoad, before the reload event or the next tick.
+    internal static void Retired(ModBlocks mod, ulong owner, ModInfo? info = null)
+    {
+        if (mod.WatchedOwner != owner || (mod.OwnedByMod && mod.Owner != owner)) return;
+        if (info != null) mod.RetiredInfo = new(info);
         ForgetLoad(mod.Id);
         Reskins.Unloaded(mod.Id);
         BlockJson.Unloaded(mod);
@@ -545,7 +564,7 @@ internal static class BlocksStartup
     internal static bool PassDue => Mods.All.Any(Due);
 
     private static bool Due(ModEntry m) =>
-        m.IsLoaded && m.Directory.Length > 0 && !Done.Contains(m.Id) && HasBlocksFolder(m);
+        m.IsLoaded && m.Directory.Length > 0 && !Done.Contains(m.Id) && HasBlocksFolder(m) && !Blocks.IsRetired(m);
 
     // Whether a loaded mod has a blocks/ folder, asked of the disk once per load of the mod (ModFolders), not at every data
     // pass: a mod without one is never Done, so the pass (every 10th step, in the server's Pre) asked the disk once per such
@@ -597,9 +616,15 @@ internal static class BlocksStartup
             {
                 if (!Due(m) || m.Id == except) continue;
                 Done.Add(m.Id);
-                DoneLoads[m.Id] = LoadOf(m);
+                var context = ContextOf(m);
+                DoneLoads[m.Id] = context?.Owner ?? 0;
                 var mod = Blocks.ModFor(m.Id, () => BlocksBridge.ServiceOwner($"blocks:{m.Id}"));
                 if (mod.Owner == 0) mod.Owner = BlocksBridge.ServiceOwner($"blocks:{m.Id}");
+                if (context is not null && !WatchLoad(mod, context))
+                {
+                    ForgetLoad(m.Id);
+                    continue;
+                }
                 var n = BlockJson.LoadMod(mod, m.Directory, (section, name) => Report($"{m.Id}: {section} {name}"));
                 BlocksBridge.Log(LogLevel.Info, $"blocks: {m.Id}: {n} block(s) from blocks/*.json, {mod.Errors.Count} error(s)");
             }
