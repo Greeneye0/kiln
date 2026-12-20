@@ -4,6 +4,7 @@
 // kiln.camera's LOCAL_VISUAL backend: render_tx.h says what it is and which thread may do what.
 #include "render_tx.h"
 
+#include <algorithm>
 #include <cmath>
 #include <optional>
 
@@ -43,7 +44,7 @@ uint64_t LocalBackend::caps() const {
     // a faulted write, or a faulted capture (nothing could confirm a write any more): no visual write in this world
     if (write_fault_.load(std::memory_order_acquire) || frames_->faulted()) return 0;
     uint64_t bits = serving_.load(std::memory_order_acquire) & kLocalBits;
-    if (!aim_) bits &= ~static_cast<uint64_t>(KILN_CAMERA_CAP_LOCAL_AIM);  // no input path to carry it
+    if (!aim_ || !aim_->available()) bits &= ~static_cast<uint64_t>(KILN_CAMERA_CAP_LOCAL_AIM);  // no input path to carry it
     const uint32_t fe = sample_fault_epoch_.load(std::memory_order_acquire);
     if (fe && fe == frames_->epoch()) bits &= ~KILN_CAMERA_CAP_LOCAL_PROFILE;
     return bits;
@@ -118,6 +119,7 @@ void LocalBackend::cancel_update(KilnCameraLease lease, uint64_t revision) {
     std::lock_guard<std::mutex> lock(m_);
     if (!staged_ || staged_->lease != lease || staged_->revision != revision) return;
     staged_->stop.store(true, std::memory_order_release);
+    if (aim_gen_ == staged_->gen) aim_clear();
     retire(staged_);
     publish_mail();
 }
@@ -150,6 +152,13 @@ void LocalBackend::drop(KilnCameraLease lease) {
             changed = true;
         }
     if (changed) publish_mail();
+}
+
+void LocalBackend::owner_gone(KilnOwner owner) {
+    // Synchronize with publication. The next input precedes Pre and must not take a retired owner's pose.
+    std::lock_guard<std::mutex> lock(m_);
+    for (const auto* p : {&active_, &staged_})
+        if (*p && (*p)->owner == owner && aim_gen_ == (*p)->gen) aim_clear();
 }
 
 void LocalBackend::world_stopped(uint32_t epoch) {
@@ -197,23 +206,13 @@ bool LocalBackend::step() {
         // what the frames showed
         Frames::Outcome o;
         while (frames_->next_outcome(&outcome_cursor_, &o)) {
-            // AimToo: the newest pose a frame confirmed for one of our plans
+            // Drain to the newest frame before publishing. A visual match alone cannot commit AimToo.
             if (o.pose && ((staged_ && o.gen == staged_->gen) || (active_ && o.gen == active_->gen)) && o.frame > aim_pose_.frame)
                 aim_pose_ = o;
             if (staged_ && o.gen == staged_->gen) {
-                if (o.matched && staged_->aims()) {
-                    // AimToo is APPLIED once the input carries what a frame showed: a confirmed pose inside its window
-                    // (else a later frame's; the frame deadline still runs) that the input path took. A retired owner's
-                    // plan hands nothing over (the core drops its lease at this Pre).
-                    if (!o.pose || !staged_->live() || !aim_fresh(*staged_, now)) continue;
-                    if (!aim_publish(*staged_)) {
-                        reports.push_back({Report::Rejected, staged_->lease, staged_->revision, KILN_CAMERA_REASON_CLIENT_CAPABILITY, 0, KILN_CAMERA_MAY_HAVE_APPLIED,
-                                           o.frame, "the player's input did not take the camera that was shown"});
-                        staged_->stop.store(true, std::memory_order_release);
-                        retire(staged_);
-                        mail = true;
-                        continue;
-                    }
+                if (staged_->aims()) {
+                    if (o.pose) continue;
+                    o.matched = false;  // changed or invalid capture
                 }
                 if (o.matched) {
                     reports.push_back({Report::Committed, staged_->lease, staged_->revision, 0, 0, 0, o.frame, ""});
@@ -230,7 +229,7 @@ bool LocalBackend::step() {
                     retire(staged_);
                 }
                 mail = true;
-            } else if (active_ && o.gen == active_->gen && !o.matched) {
+            } else if (active_ && o.gen == active_->gen && (!o.matched || (active_->aims() && !o.pose))) {
                 reports.push_back({Report::Ended, active_->lease, active_->revision, KILN_CAMERA_END_SAFETY_REJECTED, KILN_CAMERA_REASON_FRAME_FAULT, 0, o.frame,
                                    "the frame did not show the camera that was written (another writer after kiln.camera?)"});
                 active_->stop.store(true, std::memory_order_release);
@@ -284,18 +283,21 @@ bool LocalBackend::step() {
             Plan& s = *staged_;
             const bool shown = s.first_selection.load(std::memory_order_acquire) != 0;
             uint32_t refusal = s.refusal.load(std::memory_order_acquire);
-            if (!shown && !refusal && s.expired(now)) refusal = KILN_CAMERA_REASON_EXPIRED_UPDATE;
+            if ((!shown || s.aims()) && !refusal && s.expired(now)) refusal = KILN_CAMERA_REASON_EXPIRED_UPDATE;
             if (s.follow() && !shown && !refusal) {
                 // this Pre's sampler asked for the target and the client world does not have it: TargetUnavailable
                 SampleSet set;
                 const Sample* t = samples_->try_read(&set) ? set.find(s.request.req.profile.follow_entity) : nullptr;
                 if (t && t->epoch == epoch && t->state == kSampleAbsent) refusal = KILN_CAMERA_REASON_TARGET_UNAVAILABLE;
             }
-            if (refusal || now - s.staged_ns > kFrameDeadlineNs) {
+            const bool waiting = s.aims() && aim_gen_ == s.gen;
+            if (!refusal && waiting && now - s.staged_ns > kFrameDeadlineNs && aim_->status(s.gen) == AimSink::Status::Pending)
+                refusal = KILN_CAMERA_REASON_CLIENT_CAPABILITY;
+            if (refusal || (!waiting && now - s.staged_ns > kFrameDeadlineNs)) {
                 // refused by the render path, or no frame confirmed it in time; a frame may have shown it already
                 reports.push_back({Report::Rejected, s.lease, s.revision, refusal ? refusal : static_cast<uint32_t>(KILN_CAMERA_REASON_NO_CAMERA_FRAME), 0,
                                    shown ? static_cast<uint32_t>(KILN_CAMERA_MAY_HAVE_APPLIED) : 0u, 0,
-                                   refusal ? "" : "no camera frame confirmed it within 1 s"});
+                                   refusal == KILN_CAMERA_REASON_CLIENT_CAPABILITY ? "no matching local input within 1 s" : refusal ? "" : "no camera frame confirmed it within 1 s"});
                 s.stop.store(true, std::memory_order_release);
                 retire(staged_);
                 mail = true;
@@ -358,13 +360,16 @@ void LocalBackend::flush(std::vector<Report>& reports) {
 // ---- AimToo (client side, the backend's lock held) -----------------------------------------------------------------------------
 
 bool LocalBackend::aim_fresh(const Plan& p, int64_t now) const {
-    return aim_pose_.pose && aim_pose_.gen == p.gen && now - aim_pose_.captured_ns < kSnapshotValidNs;
+    return aim_pose_.pose && aim_pose_.gen == p.gen && aim_pose_.frame == frames_->published() &&
+           now >= aim_pose_.captured_ns && now - aim_pose_.captured_ns < kSnapshotValidNs;
 }
 
 bool LocalBackend::aim_publish(const Plan& p) {
-    if (!aim_) return false;
+    if (!aim_ || !p.live() || p.epoch != frames_->epoch() || world_->local_player() != p.request.req.player_entity) return false;
     if (aim_gen_ == p.gen && aim_sent_frame_ == aim_pose_.frame) return true;  // handed over already
-    if (!aim_->publish(p.epoch, p.gen, aim_pose_.position, aim_pose_.rotation, aim_pose_.captured_ns + kSnapshotValidNs)) return false;
+    const int64_t end = p.first_ns.load(std::memory_order_acquire) + static_cast<int64_t>(p.request.req.duration_ms) * 1'000'000;
+    const int64_t until = std::min(aim_pose_.captured_ns + kSnapshotValidNs, end);
+    if (!aim_->publish(p.epoch, p.gen, aim_pose_.position, aim_pose_.rotation, until)) return false;
     aim_gen_ = p.gen;
     aim_sent_frame_ = aim_pose_.frame;
     ++c_aim_published_;
@@ -372,21 +377,54 @@ bool LocalBackend::aim_publish(const Plan& p) {
 }
 
 bool LocalBackend::aim_settle(int64_t now, std::vector<Report>& reports) {
-    // a retired owner's plan (alive cleared at owner_retiring) gives the input back at this Pre, before the core drops it
-    const bool aims = active_ && active_->aims() && !active_->stop.load(std::memory_order_acquire) && active_->live();
-    if (aims && aim_fresh(*active_, now) && !aim_publish(*active_)) {
-        // the input path refused a pose of a plan it carried: the lease ends, the view with it
+    bool changed = false;
+    if (staged_ && staged_->aims() && staged_->update && !active_) {
+        // The holder ended while its update waited for input. Core::finish_holder cancels the update on flush.
+        staged_->stop.store(true, std::memory_order_release);
+        retire(staged_);
+        aim_clear();
+        return true;
+    }
+    const auto status = aim_gen_ ? aim_->status(aim_gen_) : AimSink::Status::Pending;
+    const auto failed = [&](const Plan& p) {
+        return (aim_gen_ == p.gen && status == AimSink::Status::Failed) || world_->local_player() != p.request.req.player_entity;
+    };
+    // An unconfirmed candidate may draw and feed input, but cannot displace a holder until its own writer step
+    // reaches the message. Check the receipt before replacing the frame number with a newer publication.
+    if (staged_ && staged_->aims() && staged_->live()) {
+        Plan& s = *staged_;
+        if (aim_gen_ == s.gen && status == AimSink::Status::Confirmed && !failed(s)) {
+            reports.push_back({Report::Committed, s.lease, s.revision, 0, 0, 0, aim_sent_frame_, ""});
+            if (active_) {
+                active_->stop.store(true, std::memory_order_release);
+                retire(active_);
+            }
+            active_ = std::move(staged_);
+            changed = true;
+        } else if (failed(s) || (aim_fresh(s, now) && !aim_publish(s))) {
+            reports.push_back({Report::Rejected, s.lease, s.revision, KILN_CAMERA_REASON_CLIENT_CAPABILITY, 0,
+                               s.first_selection.load() ? static_cast<uint32_t>(KILN_CAMERA_MAY_HAVE_APPLIED) : 0u, 0,
+                               "the player's input did not take the camera that was shown"});
+            s.stop.store(true, std::memory_order_release);
+            retire(staged_);
+            changed = true;
+        } else if (aim_gen_ == s.gen) {
+            if (aim_pose_.frame != frames_->published()) aim_clear();
+            return false;
+        }
+    }
+
+    const bool aims = active_ && active_->aims() && active_->live();
+    if (aims && (failed(*active_) || (aim_fresh(*active_, now) && !aim_publish(*active_)))) {
         reports.push_back({Report::Ended, active_->lease, active_->revision, KILN_CAMERA_END_CAPABILITY_LOST, KILN_CAMERA_REASON_CLIENT_CAPABILITY, 0,
-                           frames_->published(), "the player's input did not take the camera that was shown"});
+                           frames_->published(), "the local input stopped carrying the shown camera"});
         active_->stop.store(true, std::memory_order_release);
         retire(active_);
         aim_clear();
         return true;
     }
-    // no AimToo plan drawn any more (ended, released, superseded, VisualOnly now): the input is the game's own again.
-    // A pose past its window is not carried either (kiln.client drops it), but the plan keeps its claim on the input.
-    if (!aims || aim_gen_ != active_->gen) aim_clear();
-    return false;
+    if (!aims || aim_gen_ != active_->gen || aim_pose_.frame != frames_->published() || aim_pose_.gen != active_->gen) aim_clear();
+    return changed;
 }
 
 void LocalBackend::aim_clear() {

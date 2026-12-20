@@ -238,7 +238,7 @@ Link ensure_link(const char** why) {
                       static_cast<KilnEntity>(reinterpret_cast<uintptr_t>(ev.worldCtx) & 0xffffffffu),
                       g_site);
               },
-              kInputObservedPriority, 0, "kiln.client/InputObserved")
+              kInputObservedPriority, 0, "kiln.client/InputObserved", &aim_disabled)
         : gf::Subscription{};
     const KilnResult rc = sub.status();
     if (rc == static_cast<KilnResult>(KILN_HOOKS_ERR_UNCHECKED)) {
@@ -372,14 +372,14 @@ constexpr const char* kAimLayoutFeature = "render.camera";
 client_aim::Layout g_aim_layout{};
 const char* g_aim_why = "kiln.client has not started";
 std::once_flag g_aim_once;
-std::atomic<bool> g_aim_bound{false};
+std::atomic<bool> g_aim_bound{false}, g_aim_failed{false};
 
 void ready_aim() {
     const char* why = nullptr;
     int64_t cam = -1, z = -1, rot = -1;
     if (image().side != KILN_SIDE_CLIENT) {
         g_aim_why = "only a game client has a local player's input";
-    } else if (!client_input::observation_ready(&why)) {
+    } else if (!client_input::observation_ready(&why) || !client_input::message_ready(&why)) {
         g_aim_why = why;
     } else if (!sigdb::feature(kAimLayoutFeature) || !sigdb::constant("render/client.cpi.camera", &cam) ||
                !sigdb::constant("render/client.cpi.position_z", &z) || !sigdb::constant("render/client.cpi.rotation", &rot)) {
@@ -393,15 +393,22 @@ void ready_aim() {
 }
 
 // The aim consumer (client_input::set_aim_consumer): last in the visit, the selected player only, main thread.
-void aim_visit(uintptr_t record, uintptr_t, uintptr_t, KilnEntity, uint32_t session, uint32_t) {
+int64_t aim_now() {
     // MSVC's steady_clock is QueryPerformanceCounter: the clock kiln.camera stamps valid_until_ns with.
-    const int64_t now = std::chrono::duration_cast<std::chrono::nanoseconds>(
-                            std::chrono::steady_clock::now().time_since_epoch()).count();
-    client_aim::visit(record, session, now, g_aim_layout, client_input::guarded_memory());
+    return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+void aim_visit(uintptr_t record, uintptr_t, uintptr_t, KilnEntity entity, uint32_t session, uint32_t step) {
+    if (session == live_client_session())
+        client_aim::visit({record, entity, session, step}, aim_now(), g_aim_layout, client_input::guarded_memory());
 }
 
 uint32_t KILN_CALL aim_ready(const char** why) {
     std::call_once(g_aim_once, &ready_aim);
+    if (g_aim_failed.load(std::memory_order_acquire)) {
+        if (why) *why = "the input observation or message guard is unavailable";
+        return 0;
+    }
     if (!g_aim_why) return 1;
     if (why) *why = g_aim_why;
     return 0;
@@ -411,7 +418,8 @@ KilnResult KILN_CALL aim_bind(const char** why) {
     if (!aim_ready(why)) return KILN_ERR_UNAVAILABLE;
     if (g_aim_bound.load(std::memory_order_acquire)) return KILN_OK;
     const char* link_why = nullptr;
-    switch (client_input::ensure_link(&link_why)) {
+    const auto guard = client_input::ensure_message(&link_why);
+    switch (guard == client_input::Link::Bound ? client_input::ensure_link(&link_why) : guard) {
         case client_input::Link::Bound:
             break;
         case client_input::Link::Again:
@@ -419,6 +427,7 @@ KilnResult KILN_CALL aim_bind(const char** why) {
                                                                 "threads that could not be checked (kiln.log says which)";
             return KILN_ERR_UNAVAILABLE;
         case client_input::Link::Failed:
+            g_aim_failed.store(true, std::memory_order_release);
             if (why) *why = link_why && *link_why ? link_why : "hooking the local input observation point failed";
             return KILN_ERR_UNAVAILABLE;
     }
@@ -432,7 +441,8 @@ KilnResult KILN_CALL aim_bind(const char** why) {
 
 KilnResult KILN_CALL aim_publish(const KilnClientAimPose* pose) {
     if (!pose) return KILN_ERR_INVALID_ARGUMENT;
-    return client_aim::publish(*pose, g_aim_bound.load(std::memory_order_acquire));
+    const auto local = client_input::selection();
+    return client_aim::publish(*pose, g_aim_bound.load(std::memory_order_acquire) && aim_ready(nullptr) && local.session == pose->session, local.entity);
 }
 void KILN_CALL aim_clear(uint64_t generation) { client_aim::clear(generation); }
 void KILN_CALL aim_stats(KilnClientAimStats* out) { client_aim::stats(out); }
@@ -528,6 +538,21 @@ bool init() {
 }
 
 }  // namespace
+
+namespace client_input {
+void aim_message(uintptr_t record, KilnEntity entity, uint32_t session, uint32_t step) {
+    if (!g_aim_bound.load(std::memory_order_acquire)) return;
+    const auto local = selection();
+    if (session && local.entity == entity && local.session == session)
+        client_aim::message({record, entity, session, step}, aim_now(), g_aim_layout, guarded_memory());
+}
+
+void aim_disabled(KilnHandle) {
+    // Keep the remaining consumer connected so it can restore matching bytes on the next eligible visit.
+    g_aim_failed.store(true, std::memory_order_release);
+    client_aim::clear(0);
+}
+}  // namespace client_input
 
 namespace client_aim {
 const KilnClientAimInternalApi* internal_table() { return &kAimTable; }

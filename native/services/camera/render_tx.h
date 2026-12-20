@@ -1,18 +1,18 @@
 // SPDX-License-Identifier: MIT
-// kiln.camera's LOCAL_VISUAL backend (chapter 03, 4.1-4.4): the render-only camera of this client's own player.
+// kiln.camera's LOCAL_VISUAL backend (chapter 03, 4.1-4.4): the camera of this client's own player.
 //
-// One commit point. Everything a visual request changes is written in the renderer's camera selection
+// VisualOnly. Everything this policy changes is written in the renderer's camera selection
 // (camera/RenderFovSelected, snapshot.h): the selected pose's 52 value bytes and/or the low float of xmm6 (the field of
 // view the game is about to store), nothing else. The player's input camera, the game's camera object, the local
 // player's camera transform and every component stay as they are, so aim and input never move (VisualOnly).
 //
 // AimToo (KILN_CAMERA_AIM_TOO): the same render write, and the pose a frame confirmed showing goes on to the local
 // player's input camera through AimSink (production: kiln.internal.client.aim, kiln.client's one local input
-// observation). The render path never touches the input: step() hands the sink the newest confirmed pose of the active
+// observation). The render path never touches the input: step() offers the newest pose of the staged or active
 // AimToo plan while it is fresh (kSnapshotValidNs after its capture), and clears it when that plan stops being drawn
 // (end, expiry, the release done, a supersede, an update to VisualOnly, a fault, a capability lost, a world change).
-// Such a plan is reported APPLIED only once a frame confirmed its pose and the sink took it: the next input carries
-// it. What the server does with that input stays the server's (its own checks, its own reach).
+// A pose requires matching input bytes at that writer step's message copy point before APPLIED or UPDATED.
+// This leaves the server's checks and reach alone.
 //
 // A request is a Plan: an immutable copy of one revision (the request, its keys, its timing) plus a few atomics that
 // the render path sets for the client Pre to report (its first frame, a refusal, an end, the release done). The client
@@ -21,9 +21,9 @@
 // is an atomic on the plan and needs no mailbox. Plans the render path may still hold are freed only after it has taken
 // a newer mailbox, so nothing is freed on the render path (unless it took none of the last 64: see step()).
 //
-// Applied only after a frame showed it: the selection writes the plan's values and tells the capture what it wrote
+// For the visual part the selection writes the plan's values and tells the capture what it wrote
 // (Frames::expect); the capture compares the final frame with that (position exact in 32.32, rotation and field of view
-// within 1e-5) and the next client Pre reports APPLIED (or UPDATED) with that frame, or FRAME_FAULT and
+// within 1e-5) and the next client Pre takes that frame as confirmation, or reports FRAME_FAULT and
 // MAY_HAVE_APPLIED when something after us changed it. No frame within 1 s: NO_CAMERA_FRAME.
 //
 // Timeline (4.3): T0 is the first committed frame (a Preserve update keeps it, a Restart restarts it), the clock is
@@ -31,8 +31,8 @@
 // is written. Blend in from the view shown before (the natural one on a fresh apply), blend out over the duration's
 // last part toward the fresh natural view, End blends the last shown view out to the natural one.
 //
-// Threads. Backend methods: the core's lock is held, the client world's thread (world_stopped: any thread, atomics
-// only). step(): the client Pre, outside the core's lock; it reports to the core after letting its own lock go.
+// Threads. Backend methods run under the core lock on the client world thread except owner_gone and world_stopped.
+// step() runs at client Pre, outside the core's lock, and reports to the core after letting its own lock go.
 // on_select(): the render path; atomics, the mailbox's try-lock, the renderer borrow, and an optional synchronous
 // follow-target sample refresh (no author code, no blocking lock).
 #ifndef KILN_CAMERA_RENDER_TX_H
@@ -72,9 +72,12 @@ public:
 class AimSink {
 public:
     virtual ~AimSink() = default;
+    enum class Status { Pending, Confirmed, Failed };
+    virtual Status status(uint64_t gen) = 0;  // the same step's input message saw this generation's bytes
+    virtual bool available() const = 0;
     // The input path is in (installs it at the first call). False with *why (a static string) when it cannot be.
     virtual bool bind(const char** why) = 0;
-    // The pose the next input of the local player in `session` carries until valid_until_ns. False: refused.
+    // Offer the pose until valid_until_ns. False means refusal. Only status() can confirm the writer's step.
     virtual bool publish(uint32_t session, uint64_t gen, const int64_t position[3], const float rotation[4], int64_t valid_until_ns) = 0;
     // That generation's pose ends (the input is the game's own again).
     virtual void clear(uint64_t gen) = 0;
@@ -163,6 +166,7 @@ public:
     bool release(KilnCameraLease lease, uint64_t revision) override;
     void drop(KilnCameraLease lease) override;
     void world_stopped(uint32_t epoch) override;
+    void owner_gone(KilnOwner owner) override;
 
     // The client Pre, after the sampler and before Core::pre(kClient). True: caps() changed (a fault, a new world).
     bool step();

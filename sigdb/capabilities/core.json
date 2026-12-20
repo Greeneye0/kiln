@@ -444,8 +444,8 @@
         "native/core/src/services/client_game_input.cpp:987",
         "native/core/src/services/client_game_input.cpp:1333-1351",
         "native/core/src/services/client_game_input.cpp:1410-1449",
-        "native/core/src/services/client_game_input_service.cpp:362-380",
-        "native/core/src/services/client_game_input_service.cpp:409-427"
+        "native/core/src/services/client_game_input_service.cpp:392-410",
+        "native/core/src/services/client_game_input_service.cpp:439-457"
       ],
       "confidence": "checked",
       "note": "the offset is captured twice by sigdb client.actionbar_input (the input sample's call of its client-only fill and the action-bar update's read) and checked against the build's reflection at the first use; a mismatch turns only this row off (client.game_input stays on)"
@@ -467,7 +467,7 @@
       ],
       "evidence": [
         "sigdb/symbols/client.d/client-actionbar.json:1",
-        "native/core/src/services/client_game_input_service.cpp:409-427",
+        "native/core/src/services/client_game_input_service.cpp:439-457",
         "tools/sigport/tests/test_client_actionbar_input.py:141"
       ],
       "confidence": "checked",
@@ -513,7 +513,7 @@
         {
           "symbol": "client/InputMessageCopy",
           "mode": "steer",
-          "at": "native/core/src/services/client_game_input_service.cpp:266"
+          "at": "native/core/src/services/client_game_input_service.cpp:272"
         }
       ],
       "writes": [
@@ -571,7 +571,7 @@
       ],
       "evidence": [
         "native/core/src/services/caps.cpp:574-598",
-        "native/core/src/services/client_game_input_service.cpp:348-362",
+        "native/core/src/services/client_game_input_service.cpp:378-392",
         "native/core/src/services/client_game_input.cpp:750-769",
         "native/core/src/services/client_game_input.cpp:849-868",
         "native/core/src/services/client_game_input.cpp:971-1012"
@@ -599,7 +599,7 @@
         {
           "symbol": "client/InputMessageCopy",
           "mode": "steer",
-          "at": "native/core/src/services/client_game_input_service.cpp:266"
+          "at": "native/core/src/services/client_game_input_service.cpp:272"
         },
         {
           "symbol": "client/InputObserved",
@@ -662,8 +662,8 @@
         "GameInput.Available"
       ],
       "evidence": [
-        "native/core/src/services/client_game_input_service.cpp:266",
-        "native/core/src/services/client_game_input_service.cpp:348-362",
+        "native/core/src/services/client_game_input_service.cpp:272",
+        "native/core/src/services/client_game_input_service.cpp:378-392",
         "native/core/src/services/client_game_input.cpp:750-769",
         "native/core/src/services/client_game_input.cpp:897-926",
         "native/core/src/services/client_game_input.cpp:1034",
@@ -701,7 +701,7 @@
         {
           "symbol": "client/InputMessageCopy",
           "mode": "steer",
-          "at": "native/core/src/services/client_game_input_service.cpp:266"
+          "at": "native/core/src/services/client_game_input_service.cpp:272"
         }
       ],
       "writes": [
@@ -733,8 +733,8 @@
         "native/core/src/services/caps.cpp:634-658",
         "native/core/src/services/client_game_input.cpp:1451-1470",
         "native/core/src/services/client_game_input.cpp:1122-1127",
-        "native/core/src/services/client_game_input_service.cpp:380-393",
-        "native/core/src/services/client_game_input_service.cpp:428-445"
+        "native/core/src/services/client_game_input_service.cpp:410-423",
+        "native/core/src/services/client_game_input_service.cpp:458-475"
       ],
       "confidence": "checked",
       "note": "the offset is captured from the input sample's two stores by sigdb client.movement_input and checked against the build's reflection (ClientPlayerInput.data + ClientPlayerInputData.movementStick, 8 bytes) at the first use; a mismatch or a build without the feature turns only this row off (a step with a direction is refused UNSUPPORTED; client.game_input stays on)"
@@ -757,7 +757,7 @@
       ],
       "evidence": [
         "sigdb/symbols/client.d/client-movement.json:1",
-        "native/core/src/services/client_game_input_service.cpp:428-445",
+        "native/core/src/services/client_game_input_service.cpp:458-475",
         "tools/sigport/tests/test_client_play_input.py:140"
       ],
       "confidence": "checked",
@@ -987,7 +987,7 @@
       "evidence": [
         "native/core/src/services/client.cpp:64",
         "native/core/src/services/client.cpp:72",
-        "native/core/src/services/client.cpp:517"
+        "native/core/src/services/client.cpp:527"
       ],
       "confidence": "checked",
       "note": "the client world's LocalPlayerData singleton read at client.local_player.entity (guarded copy) at each client Pre; IsLocalPlayer is capture-only. Also gates client.input_observation (client.cpp:171), whose writes are that row's"
@@ -1495,7 +1495,7 @@
           "literals": [
             "native/core/src/services/client_building_input.cpp:25-31 keen::WorldTransform 56-byte layout"
           ],
-          "at": "native/core/src/services/client.cpp:486-497",
+          "at": "native/core/src/services/client.cpp:496-507",
           "enums": [
             "keen::ecs::PlayerInputType.MainhandAction",
             "keen::ecs::PlayerInputType.MainhandAction_Tap",
@@ -1520,7 +1520,7 @@
         "Kiln.Client"
       ],
       "evidence": [
-        "native/core/src/services/client.cpp:486-537",
+        "native/core/src/services/client.cpp:496-562",
         "native/core/src/services/client_building_input.cpp:184-235"
       ],
       "confidence": "checked",
@@ -1621,7 +1621,7 @@
         {
           "symbol": "client/InputMessageCopy",
           "mode": "steer",
-          "at": "native/core/src/services/client_game_input_service.cpp:266"
+          "at": "native/core/src/services/client_game_input_service.cpp:272"
         }
       ],
       "writes": [
@@ -1641,7 +1641,7 @@
         "Kiln.GameInput"
       ],
       "evidence": [
-        "native/core/src/services/client_game_input_service.cpp:514-538"
+        "native/core/src/services/client_game_input_service.cpp:543-567"
       ],
       "confidence": "checked"
     },
@@ -1897,6 +1897,7 @@
       "class": 4,
       "inputs": {
         "features": [
+          "client.game_input_sites",
           "render.camera"
         ],
         "capabilities": [
@@ -1910,16 +1911,23 @@
           "symbol": "client/InputObserved",
           "mode": "steer",
           "at": "native/core/src/services/client.cpp:232"
+        },
+        {
+          "symbol": "client/InputMessageCopy",
+          "mode": "steer",
+          "at": "native/core/src/services/client_game_input_service.cpp:272"
         }
       ],
       "writes": [
         {
-          "what": "the local player's ClientPlayerInput camera position and rotation, set to the pose a Kiln service published (kiln.camera's AimToo) as the last step of kiln.client's one input visit: after the game, skill and building consumers, and after kiln.rules' camera check read the game's camera (this link's priority is -1). The game's own value goes back when the pose ends, unless something else wrote it since; a pose of another session or past its time is dropped",
+          "what": "the local player's ClientPlayerInput camera position and rotation, written last in kiln.client's input visit after game, skill and building input and the rules camera check (priority -1). The message guard checks the same step's bytes and restores only Kiln's bytes on a skipped writer, cancellation or expiry",
           "via": [
             "client/InputObserved",
-            "client/InputWriter"
+            "client/InputWriter",
+            "client/InputMessageCopy"
           ],
           "constants": [
+            "client/msg.step_modrm",
             "render/client.cpi.camera",
             "render/client.cpi.position_z",
             "render/client.cpi.rotation"
@@ -1927,7 +1935,7 @@
           "literals": [
             "native/core/src/services/client_aim.h:31 the copy's sizes: keen::WorldPosition int64[3] = 24 bytes, the rotation quaternion float[4] = 16 bytes (the offsets are sigdb's render.camera constants)"
           ],
-          "at": "native/core/src/services/client_aim.cpp:91-139"
+          "at": "native/core/src/services/client_aim.cpp:118-185"
         }
       ],
       "api": [
@@ -1940,13 +1948,17 @@
       "evidence": [
         "native/core/src/client_aim_internal.h:30",
         "native/core/src/services/client.cpp:377-393",
-        "native/core/src/services/client.cpp:396-401",
-        "native/core/src/services/client.cpp:440-447",
+        "native/core/src/services/client.cpp:401-404",
+        "native/core/src/services/client.cpp:417-440",
+        "native/core/src/services/client.cpp:450-457",
+        "native/core/src/services/client.cpp:543-554",
+        "native/core/src/services/client_aim.cpp:66-82",
+        "native/core/src/services/client_game_input_service.cpp:254-300",
         "native/core/src/api.cpp:310-313",
         "native/core/src/api.cpp:364-367"
       ],
       "confidence": "guess",
-      "note": "Private table for kiln.camera (camera.local_aim): the services' view only, never a plugin's or the managed host's, and nobody may publish the name. ready() needs the client side, kiln.client's input observation and render.camera's input camera layout; bind() puts the aim step into the one input visit. The core publishes no row for kiln.internal.* names. guess: no game client has shown the server's Player.Aim follow a carried pose"
+      "note": "Private table for kiln.camera (camera.local_aim), available only through the services' view. The name is reserved and has no public capability row. Binding needs the shared input observation, the message copy site and step register, and render.camera's input layout. Matching bytes at the copy point confirm a generation. No game client has shown the server's Player.Aim follow a carried pose"
     },
     "kiln.internal.gate": {
       "kind": "service",

@@ -12,8 +12,8 @@
 // delivery is taken from its queue under the lock and called outside it, after a last look at whether its owner is
 // still alive. Backend methods run under the lock and must not call the core back from inside them; a backend
 // reports from its own step (committed, rejected, released, ended), before Core::pre of that world.
-// owner_retiring and world_stopping may come on any thread: they change the model first and call backends only
-// through world_stopped (atomics only).
+// owner_retiring and world_stopping may come on any thread. The local backend can withdraw a published aim on
+// owner_gone before the next input. world_stopped uses atomics only. Neither touches game memory.
 //
 // The owner-retiring barrier (DECISIONS.md "Camera owner-retiring barrier", a deviation from chapter 03 4.6's
 // "the observer never waits"): every callback into an owner is reserved under the lock (a per-owner count) before it
@@ -110,7 +110,7 @@ public:
     virtual void drop(KilnCameraLease lease) = 0;
     // The world of this endpoint is going: everything of `epoch` is void. Any thread: atomics only, no game.
     virtual void world_stopped(uint32_t epoch) = 0;
-    // An owner retired (or faulted) and its leases of this endpoint's world were dropped. Under the lock: note it only.
+    // After cleanup, and for LOCAL_VISUAL also at retirement on any thread. Under the core lock, no game calls.
     virtual void owner_gone(KilnOwner owner) { (void)owner; }
 };
 

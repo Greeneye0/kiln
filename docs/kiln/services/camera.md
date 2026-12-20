@@ -185,7 +185,7 @@ protection and the entire edit on the server before any write. A visible surface
 
 ## The local visual camera: SetLocal
 
-On a game client, `Camera.SetLocal(request)` (the client world's thread) sets a render-only camera for this client's
+On a game client, `Camera.SetLocal(request)` (the client world's thread) sets a camera for this client's
 own player: a keyed `Path` (`camera.local_pose`) or a follow `Profile` (`camera.local_profile`) or neither, plus a
 `Lens` (`camera.local_fov`) and/or a `Shake` (`camera.local_shake`); a lens alone needs only `camera.local_fov`. Kiln writes it in one place, the renderer's camera selection: the selected pose's position and
 rotation (its scale stays the game's) and/or the field of view the game is about to store. With the default
@@ -197,48 +197,45 @@ after Kiln changes the frame (another camera writer), the request ends with `Fra
 no confirming frame within 1 s it is `NoCameraFrame` (`MayHaveApplied` when one may have been drawn). There is no
 collision: an authored camera can clip terrain and buildings.
 
-### AimToo: the shown camera as the player's aim
+### AimToo and the player’s input camera
 
-`InputPolicy = CameraInputPolicy.AimToo` on a visual request (`SetLocal`, or `Set` for a player whose client offers
-`LocalAim`) does what `VisualOnly` does, and also hands the pose a frame showed to the local player's input camera: the
-camera the client puts in each input it sends the server, which the game aims with and which `Player.Aim` reads
-(`players.aim`). Before Kiln 1.0, `AimToo` was refused `InputPolicyUnsupported`. It needs `camera.local_aim` on the
-client: `camera.local_pose`'s hooks plus kiln.client's input path (its input observation, the local player and the
-input camera's place in `ClientPlayerInput`, sigdb `render.camera`).
+Use `InputPolicy = CameraInputPolicy.AimToo` on a visual request to carry the displayed position and rotation
+into the local player’s input. A path, a follow profile and a shake can all move the pose. A lens alone has no
+pose to copy and completes on frame confirmation alone. Stock mode locks still use `StockMode`.
 
-- **What is carried.** The position and rotation the frame showed, as the capture read them. The input camera's
-  distance, field of view, aspect and clip planes stay the game's, and so does everything else in the input:
-  movement, buttons, the player's configured controls, tool and interaction checks, reach, and every server-side
-  validation. A part that moves the pose is carried (a `Path`, a `Profile`, a `Shake`, also the shaken pose). A `Lens`
-  alone moves no pose, so nothing is carried and the request applies as a `VisualOnly` one would.
-- **When it is `Ok`.** At the client Pre after a frame showed the lease, kiln.camera hands that frame's pose to
-  kiln.client. Only if kiln.client takes it is the request `Ok` (`ClientFrame`). Otherwise it is `ClientCapability`
-  with `MayHaveApplied` (the frame showed it). `Ok` means the next input the player sends carries that pose. It does
-  not mean the server has used it: read `Player.Aim` on the server to see what arrived.
-- **Order in the input.** kiln.client writes the pose once per input, after the game filled the input's camera, after
-  Kiln's other input consumers (game inputs, skills, building placement) and after kiln.rules' camera check has read the
-  game's own camera. Nothing hooks the game a second time: it is the last step of kiln.client's one input visit.
-- **One frame behind.** The game writes the input before the client Pre in which the frame's pose is handed over, so an
-  input carries the previous frame's pose.
-- **Freshness.** A pose is carried for at most 250 ms after its frame (the camera snapshot's window). When frames stop
-  (a loading screen, a stalled renderer) the input falls back to the game's own camera within 250 ms; the lease keeps
-  its claim and the next frame's pose is carried again. In a menu the game writes no input (it sends the last one again).
-- **Teardown.** The next input is the game's own again when the lease ends, expires, is released (after its blend out;
-  during the blend the blended pose is carried), is superseded, is updated to `VisualOnly`, a write faults,
-  `camera.local_aim` goes off, or the client world stops. kiln.client puts the game's own position and rotation back
-  into the input it changed, unless something else has written them since; then it leaves them alone.
-- **The owner goes.** When the owning mod unloads, the view stops at once. The pose already handed over is released at
-  the next client Pre. The game writes its input before that Pre, so at most one more input carries that pose, and never
-  past its 250 ms. No newer pose is handed over after the retirement, not even from a frame drawn just before it. A
-  request still staged is never applied. A mod loaded again is a new owner, and each lease revision has its own
-  generation: ending an old lease never clears a newer lease's pose.
-- **A new session.** When the client world stops, kiln.client forgets the pose and the input it wrote, and a pose
-  published for one session is never written into another session's input.
-- **Not verified in a game yet.** The native and managed host suites check what is written, its order, freshness and
-  teardown on fakes of the input record. No game client has yet shown that the server's `Player.Aim`, the crosshair,
-  hit tests or the client's own prediction follow the carried pose, or that the game does not feed its own camera back
-  through the input it sent. A remote `AimToo` is a server-requested aim of a player's client; the client's player still
-  moves with their own controls.
+`SetLocal` with `AimToo` needs `camera.local_aim`. A server can request the same policy through `Set` if the player’s Kiln
+client offers `LocalAim`. That client handles the request under its usual lease and priority rules. An older
+client that offers only visual parts can still handle `VisualOnly`. The server has no direct write to a player’s
+input. Kiln leaves the input camera’s distance, field of view, aspect and clip planes alone. It changes no
+bindings, movement axes, button presses, tool checks, interaction permissions, physical reach or server validation.
+
+For a pose, an `Ok` apply or update with `CameraCommitScope.ClientFrame` requires all three steps.
+
+1. The client captures a valid frame matching the requested view. At client Pre the newest confirmed pose goes
+   into kiln.client’s mailbox. Accepting it there leaves the request pending.
+2. At a later local input visit, kiln.rules checks the original camera. kiln.client runs the game, skill and
+   building consumers, then writes the pose for the selected player and session.
+3. At the same step’s input message copy point, Kiln checks the record, player, session and exact pose bytes.
+   The next client Pre can now confirm that revision and identify the frame it used. A foreign replacement,
+   failed copy or missing confirmation cannot produce a successful apply. A frame may already have been visible
+   on a refusal with `MayHaveApplied`.
+
+The writer normally runs before client Pre, so the input trails the displayed view. There is no fixed frame
+count. A busy mailbox skips a write. Focus loss alone does not tell you whether the game ran its writer. Some
+menus allow input visits, while blocked input can skip the writer and copy an old record. The existing message
+guard restores the original pose before a later step repeats that record, provided the bytes are still Kiln’s.
+Each pose expires after 250 ms or at the lease deadline, whichever comes first. Without a matching input the
+request can time out within the existing frame deadline. The next eligible frame can refresh an active lease.
+
+End (after any blend), expiry, a switch to `VisualOnly`, a superseding lease, a lost capability or a fault
+withdraws the pose. A mount mod can call `End` on dismount. Owner retirement withdraws the local mailbox before
+the next Pre drops the lease. Cleanup runs only on a matching input record, respects other writers and retries
+a failed restore when the game presents that record again. World stop forgets the old record. A new session
+or generation cannot confirm an earlier request.
+
+These checks stop at the client’s message copy point. They cannot establish that the game sent the message,
+that prediction or the server’s `Player.Aim` used it, or that a crosshair, interaction or hit followed the view.
+Those outcomes and possible camera feedback still need a game check.
 
 Times run on the process's monotonic clock (pausing the simulation does not pause them). T0 is the first frame that
 showed the lease; it ends at T0 + `Duration` and the next frame is the game's own. Path keys: positions in straight
@@ -290,7 +287,7 @@ Not yet seen in a real game: how far from the character the game streams and dra
 
 ## A server's visual for a player's client (`Camera.Set`)
 
-`Camera.Set(player, request)` with visual parts (no `Mode`) asks the render-only camera of one player's client, from the
+`Camera.Set(player, request)` with visual parts (no `Mode`) asks one player's client to set its camera from the
 server world. It needs `camera.remote`: Kiln.Camera binds its transport bridge at Kiln's first service tick (outside any
 mod, so no mod owns or unloads it), opens the channel `kiln.camera` version 1 (not required: vanilla and older clients
 still join; at most 16384 bytes a message) and turns the row on. Per player:
@@ -298,7 +295,8 @@ still join; at most 16384 bytes a message) and turns the row on. Per player:
 - **A guest whose client runs Kiln** gets the request over `kiln.camera`: its client says Hello with the local part rows
   it has, the server answers Welcome with a binding token, and each Apply, Update and End carries that binding, the
   lease and its revision. `Ok` comes only when a frame of that client was drawn with it (`CameraCommitScope.ClientFrame`,
-  `Camera.Changed`'s `Frame` is the client's). No answer within 3 s (two resends of the same request) is
+  `Camera.Changed`'s `Frame` is the client's). A pose with `AimToo` also needs that client's matching input at the
+  message copy point. No answer within 3 s (two resends of the same request) is
   `TransportTimeout` with `MayHaveApplied`, and the client is told to let go: a timed-out apply never becomes a lease (end
   it anyway if you keep its number), a timed-out update ends its lease `TransportTimeout` (`Changed` `Ended`), so the
   player's camera is free again. The client lets go by itself at the lease's duration, when the

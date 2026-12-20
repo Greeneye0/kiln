@@ -3,7 +3,7 @@
  *
  * Three endpoints, each with its own lease domain:
  *  - SERVER_MODE: the server locks a player's stock camera mode for a time. It reaches vanilla clients. Server world.
- *  - LOCAL_VISUAL: a render-only camera for the local player of this client (a path, a follow profile, a lens, a
+ *  - LOCAL_VISUAL: a visual camera for the local player of this client (a path, a follow profile, a lens, a
  *    shake). With VISUAL_ONLY the player's input camera and aim are never moved; with AIM_TOO the pose a frame showed
  *    goes on to the local player's input camera as well (camera.local_aim). Client world.
  *  - REMOTE_VISUAL: the same visual request, sent by the server to a player whose client runs Kiln, through the
@@ -49,8 +49,9 @@ enum { KILN_CAMERA_MODE = 1, KILN_CAMERA_PATH = 2, KILN_CAMERA_PROFILE = 4, KILN
 /* KilnCameraRequest.input_policy. MODE needs STOCK_MODE (AIM_TOO there is refused KILN_CAMERA_REASON_INPUT_POLICY: the
  * stock mode moves the game's own aim already). A visual request takes VISUAL_ONLY (the input camera stays the game's)
  * or AIM_TOO (since 1.0: the position and rotation a confirmed frame showed become the local player's input camera,
- * the aim the game sends its server, until the lease ends; needs KILN_CAMERA_CAP_LOCAL_AIM, on a remote player's
- * client too). APPLIED for AIM_TOO means a frame showed the pose and the input path took it for the next input. */
+ * requiring KILN_CAMERA_CAP_LOCAL_AIM on the player's client). For a pose, APPLIED and UPDATED also require matching
+ * bytes in the local input at that step's InputMessageCopy. A lens alone needs only frame confirmation. Neither
+ * confirms transmission, server acceptance, prediction or a hit. */
 enum { KILN_CAMERA_VISUAL_ONLY = 0, KILN_CAMERA_STOCK_MODE = 1, KILN_CAMERA_AIM_TOO = 2 };
 /* KilnCameraRequest.lens_source */
 enum { KILN_CAMERA_LENS_NONE = 0, KILN_CAMERA_LENS_CONSTANT = 1, KILN_CAMERA_LENS_KEYS = 2 };

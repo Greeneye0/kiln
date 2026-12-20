@@ -50,7 +50,9 @@ void writer(Record& r, const Camera& c, bool camera_object) {
 bool same_pose(const Record& r, const KilnClientAimPose& p) {
     return std::memcmp(r.camera.position, p.position, 24) == 0 && std::memcmp(r.camera.rotation, p.rotation, 16) == 0;
 }
-bool same_camera(const Record& r, const Camera& c) { return std::memcmp(&r.camera, &c, sizeof c) == 0; }
+bool same_camera(const Record& r, const Camera& c) {
+    return std::memcmp(&r.camera, &c, offsetof(Camera, far_plane) + sizeof c.far_plane) == 0;  // exclude tail padding
+}
 bool lens_is_games(const Record& r, const Camera& c) {
     return r.camera.distance == c.distance && r.camera.fov_y == c.fov_y && r.camera.aspect == c.aspect &&
            r.camera.near_plane == c.near_plane && r.camera.far_plane == c.far_plane;
@@ -100,29 +102,35 @@ KilnClientAimStats stats() {
     return s;
 }
 
+constexpr KilnEntity kPlayer = 19;
+KilnResult publish(const KilnClientAimPose& p, bool bound) { return ca::publish(p, bound, kPlayer); }
+void visit(uintptr_t r, uint32_t session, int64_t now, const ca::Layout& l, const bi::Memory& m) {
+    ca::visit({r, kPlayer, session, 1}, now, l, m);
+}
+
 void invalid_poses() {
     ca::reset_for_tests();
     KilnClientAimPose p = pose(1, 10);
     p.size = 0;
-    check(ca::publish(p, true) == KILN_ERR_INVALID_ARGUMENT, "invalid: a pose without its size is refused");
+    check(publish(p, true) == KILN_ERR_INVALID_ARGUMENT, "invalid: a pose without its size is refused");
     p = pose(1, 10, kNow + kWindow, 0);
-    check(ca::publish(p, true) == KILN_ERR_INVALID_ARGUMENT, "invalid: a pose without a session is refused");
+    check(publish(p, true) == KILN_ERR_INVALID_ARGUMENT, "invalid: a pose without a session is refused");
     p = pose(0, 10);
-    check(ca::publish(p, true) == KILN_ERR_INVALID_ARGUMENT, "invalid: a pose without a generation is refused");
+    check(publish(p, true) == KILN_ERR_INVALID_ARGUMENT, "invalid: a pose without a generation is refused");
     p = pose(1, 10);
     p.rotation[2] = std::numeric_limits<float>::quiet_NaN();
-    check(ca::publish(p, true) == KILN_ERR_INVALID_ARGUMENT, "invalid: a NaN rotation is refused");
+    check(publish(p, true) == KILN_ERR_INVALID_ARGUMENT, "invalid: a NaN rotation is refused");
     p.rotation[2] = std::numeric_limits<float>::infinity();
-    check(ca::publish(p, true) == KILN_ERR_INVALID_ARGUMENT, "invalid: an infinite rotation is refused");
+    check(publish(p, true) == KILN_ERR_INVALID_ARGUMENT, "invalid: an infinite rotation is refused");
     std::memset(p.rotation, 0, sizeof p.rotation);
-    check(ca::publish(p, true) == KILN_ERR_INVALID_ARGUMENT, "invalid: a rotation without length is refused");
-    check(ca::publish(pose(1, 10), false) == KILN_ERR_UNAVAILABLE, "unbound: a valid pose before the link is in is unavailable");
+    check(publish(p, true) == KILN_ERR_INVALID_ARGUMENT, "invalid: a rotation without length is refused");
+    check(publish(pose(1, 10), false) == KILN_ERR_UNAVAILABLE, "unbound: a valid pose before the link is in is unavailable");
 
     Record r{};
     Fake f;
     const Camera g = game_camera(100);
     writer(r, g, true);
-    ca::visit(at(r), kSession, kNow, kLayout, memory(&f));
+    visit(at(r), kSession, kNow, kLayout, memory(&f));
     check(same_camera(r, g) && f.writes == 0 && stats().visits == 0 && stats().written == 0,
           "invalid: nothing refused reaches the input; a visit with nothing pending returns at once");
 }
@@ -135,9 +143,9 @@ void carries_next_eligible_input() {
     Fake f;
     const Camera g1 = game_camera(100);
     const KilnClientAimPose p = pose(7, 10);
-    check(ca::publish(p, true) == KILN_OK, "carry: a valid pose is accepted once bound");
+    check(publish(p, true) == KILN_OK, "carry: a valid pose is accepted once bound");
     writer(r, g1, true);
-    ca::visit(at(r), kSession, kNow, kLayout, memory(&f));
+    visit(at(r), kSession, kNow, kLayout, memory(&f));
     bool untouched = true;
     for (uint8_t b : r.before) untouched &= b == 0xa5;
     for (uint8_t b : r.after) untouched &= b == 0x5a;
@@ -148,7 +156,7 @@ void carries_next_eligible_input() {
     // The next frame: the writer fills the game's fresh camera; the pose is still in its window: carried again.
     const Camera g2 = game_camera(200);
     writer(r, g2, true);
-    ca::visit(at(r), kSession, kNow + 16'000'000, kLayout, memory(&f));
+    visit(at(r), kSession, kNow + 16'000'000, kLayout, memory(&f));
     check(same_pose(r, p) && lens_is_games(r, g2) && stats().written == 2, "carry: every eligible input carries it");
 }
 
@@ -158,29 +166,29 @@ void stale_frame_and_session() {
     Fake f;
     const Camera g = game_camera(100);
     // Past its window: never carried, and the writer's own camera is left as it filled it.
-    check(ca::publish(pose(1, 10, kNow), true) == KILN_OK, "stale: published");
+    check(publish(pose(1, 10, kNow), true) == KILN_OK, "stale: published");
     writer(r, g, true);
-    ca::visit(at(r), kSession, kNow, kLayout, memory(&f));
+    visit(at(r), kSession, kNow, kLayout, memory(&f));
     check(same_camera(r, g) && stats().written == 0 && stats().stale == 1, "stale: a pose at or past valid_until_ns is dropped unwritten");
     writer(r, g, true);
-    ca::visit(at(r), kSession, kNow + 1, kLayout, memory(&f));
+    visit(at(r), kSession, kNow + 1, kLayout, memory(&f));
     check(same_camera(r, g) && stats().stale == 1, "stale: and stays dropped (nothing pending after it)");
 
     // Another session (a world change between publish and visit): never carried.
-    check(ca::publish(pose(2, 10, kNow + kWindow, kSession + 1), true) == KILN_OK, "session: published for another session");
+    check(publish(pose(2, 10, kNow + kWindow, kSession + 1), true) == KILN_OK, "session: published for another session");
     writer(r, g, true);
-    ca::visit(at(r), kSession, kNow, kLayout, memory(&f));
+    visit(at(r), kSession, kNow, kLayout, memory(&f));
     check(same_camera(r, g) && stats().written == 0 && stats().stale == 2, "session: a pose of another session is dropped unwritten");
 
     // Carried while fresh, then it ages out: the input after that is the game's own again.
     const KilnClientAimPose p = pose(3, 11);
-    ca::publish(p, true);
+    publish(p, true);
     writer(r, g, true);
-    ca::visit(at(r), kSession, kNow, kLayout, memory(&f));
+    visit(at(r), kSession, kNow, kLayout, memory(&f));
     check(same_pose(r, p), "stale: carried inside its window");
     const Camera g2 = game_camera(300);
     writer(r, g2, true);
-    ca::visit(at(r), kSession, kNow + kWindow, kLayout, memory(&f));
+    visit(at(r), kSession, kNow + kWindow, kLayout, memory(&f));
     check(same_camera(r, g2) && stats().stale == 3 && stats().left == 1,
           "stale: past the window the writer's fresh camera stays (the record was no longer Kiln's: left as found)");
 }
@@ -192,34 +200,34 @@ void clear_generation_and_restore() {
     const Camera g = game_camera(100);
     writer(r, g, true);
     const KilnClientAimPose p1 = pose(1, 10);
-    ca::publish(p1, true);
-    ca::visit(at(r), kSession, kNow, kLayout, memory(&f));
+    publish(p1, true);
+    visit(at(r), kSession, kNow, kLayout, memory(&f));
     check(same_pose(r, p1), "generation: generation 1 carried");
     // A mode switch: the next plan publishes generation 2; the game has no camera object meanwhile (stores skipped).
     const KilnClientAimPose p2 = pose(2, 20);
-    ca::publish(p2, true);
+    publish(p2, true);
     writer(r, g, false);
-    ca::visit(at(r), kSession, kNow + 1, kLayout, memory(&f));
+    visit(at(r), kSession, kNow + 1, kLayout, memory(&f));
     check(same_pose(r, p2) && stats().last_generation == 2, "generation: the newer plan's pose replaces the older one");
     ca::clear(1);  // the old plan's late clear: not the pending generation
     writer(r, g, false);
-    ca::visit(at(r), kSession, kNow + 2, kLayout, memory(&f));
+    visit(at(r), kSession, kNow + 2, kLayout, memory(&f));
     check(same_pose(r, p2) && stats().written == 3, "generation: clearing a stale generation leaves the newer pose");
     ca::clear(2);
     writer(r, g, false);  // still no camera object: the record holds exactly Kiln's last bytes
-    ca::visit(at(r), kSession, kNow + 3, kLayout, memory(&f));
+    visit(at(r), kSession, kNow + 3, kLayout, memory(&f));
     check(same_camera(r, g) && stats().restored == 1,
           "restore: the game's own camera (from before generation 1) is written back when the record still holds Kiln's bytes");
     const int writes = f.writes;
     writer(r, g, false);
-    ca::visit(at(r), kSession, kNow + 4, kLayout, memory(&f));
+    visit(at(r), kSession, kNow + 4, kLayout, memory(&f));
     check(same_camera(r, g) && f.writes == writes, "restore: once; nothing is written after it");
 
     // clear(0) ends whatever is pending.
-    ca::publish(pose(5, 30), true);
+    publish(pose(5, 30), true);
     ca::clear(0);
     writer(r, g, true);
-    ca::visit(at(r), kSession, kNow + 5, kLayout, memory(&f));
+    visit(at(r), kSession, kNow + 5, kLayout, memory(&f));
     check(same_camera(r, g) && f.writes == writes, "clear(0): ends any pending pose before it is carried");
 }
 
@@ -230,20 +238,20 @@ void foreign_change_is_left() {
     const Camera g = game_camera(100);
     writer(r, g, true);
     const KilnClientAimPose p = pose(1, 10);
-    ca::publish(p, true);
-    ca::visit(at(r), kSession, kNow, kLayout, memory(&f));
+    publish(p, true);
+    visit(at(r), kSession, kNow, kLayout, memory(&f));
     // Someone else changes the record's camera after Kiln's write (no camera object: the game's writer does not).
     r.camera.position[1] = 12345;
     ca::clear(1);
-    ca::visit(at(r), kSession, kNow + 1, kLayout, memory(&f));
+    visit(at(r), kSession, kNow + 1, kLayout, memory(&f));
     check(r.camera.position[1] == 12345 && r.camera.position[0] == p.position[0] && stats().restored == 0 && stats().left == 1,
           "foreign: a record anyone else changed after Kiln's write is left as found at the restore");
     // A rotation-only change counts too.
-    ca::publish(p, true);
-    ca::visit(at(r), kSession, kNow + 2, kLayout, memory(&f));
+    publish(p, true);
+    visit(at(r), kSession, kNow + 2, kLayout, memory(&f));
     r.camera.rotation[0] = 0.25f;
     ca::clear(0);
-    ca::visit(at(r), kSession, kNow + 3, kLayout, memory(&f));
+    visit(at(r), kSession, kNow + 3, kLayout, memory(&f));
     check(r.camera.rotation[0] == 0.25f && stats().left == 2, "foreign: a changed rotation is left as well");
 }
 
@@ -254,26 +262,26 @@ void world_end_and_record_change() {
     const Camera ga = game_camera(100), gb = game_camera(500);
     writer(a, ga, true);
     const KilnClientAimPose p = pose(1, 10);
-    ca::publish(p, true);
-    ca::visit(at(a), kSession, kNow, kLayout, memory(&f));
+    publish(p, true);
+    visit(at(a), kSession, kNow, kLayout, memory(&f));
     // The local player's input moves to another record (a new entity): the pose goes there; the old one is not touched.
     writer(b, gb, true);
-    ca::visit(at(b), kSession, kNow + 1, kLayout, memory(&f));
+    visit(at(b), kSession, kNow + 1, kLayout, memory(&f));
     check(same_pose(b, p) && same_pose(a, p), "record: the pose follows the local player's record");
     ca::clear(1);
     writer(b, gb, false);
-    ca::visit(at(b), kSession, kNow + 2, kLayout, memory(&f));
+    visit(at(b), kSession, kNow + 2, kLayout, memory(&f));
     check(same_camera(b, gb) && same_pose(a, p), "record: the restore touches only the record Kiln wrote last");
 
     // The client world ends: nothing pending, no record remembered, nothing written back into the destroyed records.
     writer(a, ga, true);
-    ca::publish(p, true);
-    ca::visit(at(a), kSession, kNow + 3, kLayout, memory(&f));
+    publish(p, true);
+    visit(at(a), kSession, kNow + 3, kLayout, memory(&f));
     ca::session_ended();
     const int writes = f.writes;
-    ca::visit(at(a), kSession, kNow + 4, kLayout, memory(&f));
+    visit(at(a), kSession, kNow + 4, kLayout, memory(&f));
     check(same_pose(a, p) && f.writes == writes, "world end: nothing is written after the world stops");
-    ca::visit(at(a), kSession + 1, kNow + 5, kLayout, memory(&f));
+    visit(at(a), kSession + 1, kNow + 5, kLayout, memory(&f));
     check(f.writes == writes, "world end: and the next session starts clean");
 }
 
@@ -284,34 +292,107 @@ void faults_and_layout() {
     const Camera g = game_camera(100);
     writer(r, g, true);
     const KilnClientAimPose p = pose(1, 10);
-    ca::publish(p, true);
+    publish(p, true);
     f.fail_read = at(r) + kLayout.rotation;
-    ca::visit(at(r), kSession, kNow, kLayout, memory(&f));
+    visit(at(r), kSession, kNow, kLayout, memory(&f));
     check(same_camera(r, g) && f.writes == 0 && stats().faults == 1, "fault: an unreadable camera is not written (counted)");
     f.fail_read = 0;
+    publish(pose(2, 10), true);
     f.fail_write = at(r) + kLayout.rotation;
-    ca::visit(at(r), kSession, kNow + 1, kLayout, memory(&f));
+    visit(at(r), kSession, kNow + 1, kLayout, memory(&f));
     check(same_camera(r, g) && stats().faults == 2 && stats().written == 0,
           "fault: a rotation write that faults puts the position back: never half a pose");
     f.fail_write = 0;
-    ca::visit(at(r), kSession, kNow + 2, kLayout, memory(&f));
+    publish(pose(3, 10), true);
+    visit(at(r), kSession, kNow + 2, kLayout, memory(&f));
     check(same_pose(r, p) && stats().written == 1, "fault: the next visit carries it (recovery)");
-    // A fault after publication: the restore faults; nothing more is tried on that record.
-    ca::clear(1);
+    // A transient restore fault must leave the restore pending while our bytes are still there.
+    ca::clear(3);
     f.fail_write = at(r) + kLayout.position;
     writer(r, g, false);
-    ca::visit(at(r), kSession, kNow + 3, kLayout, memory(&f));
+    visit(at(r), kSession, kNow + 3, kLayout, memory(&f));
     f.fail_write = 0;
     const int writes = f.writes;
-    ca::visit(at(r), kSession, kNow + 4, kLayout, memory(&f));
-    check(stats().faults == 3 && f.writes == writes, "fault: a faulting restore is counted and not retried");
+    visit(at(r), kSession, kNow + 4, kLayout, memory(&f));
+    check(stats().faults == 3 && f.writes > writes && same_camera(r, g), "fault: retry a failed restore on the next eligible visit");
+
+    publish(p, true);
+    visit(at(r), kSession, kNow, kLayout, memory(&f));
+    ca::clear(1);
+    f.fail_write = at(r) + kLayout.rotation;
+    visit(at(r), kSession, kNow + 1, kLayout, memory(&f));
+    f.fail_write = 0;
+    writer(r, game_camera(400), true);
+    visit(at(r), kSession, kNow + 2, kLayout, memory(&f));
+    check(same_camera(r, game_camera(400)), "fault: a foreign replacement before retry wins");
+
+    publish(p, true);
+    visit(at(r), kSession, kNow, kLayout, memory(&f));
+    const int previous = f.writes;
+    visit(at(r), kSession + 1, kNow + 1, kLayout, memory(&f));
+    check(f.writes == previous, "session: never restore a previous session into a reused address");
 
     ca::reset_for_tests();
-    ca::publish(p, true);
+    publish(p, true);
     writer(r, g, true);
-    ca::visit(at(r), kSession, kNow, ca::Layout{0, 0}, memory(&f));
-    ca::visit(0, kSession, kNow, kLayout, memory(&f));
+    visit(at(r), kSession, kNow, ca::Layout{0, 0}, memory(&f));
+    visit(0, kSession, kNow, kLayout, memory(&f));
     check(same_camera(r, g) && stats().written == 0, "layout: no layout or no record writes nothing");
+}
+
+void message_guard() {
+    ca::reset_for_tests();
+    Record r{};
+    Fake f;
+    const auto m = memory(&f);
+    const Camera g = game_camera(500);
+    writer(r, g, true);
+    const bi::Observation v{at(r), kPlayer, kSession, 41};
+    const bi::Observation next{at(r), kPlayer, kSession, 42};
+    const auto p = pose(15, 12);
+    publish(p, true);
+    ca::visit(v, kNow, kLayout, m);
+    check(same_pose(r, p) && !stats().confirmed_generation, "message: a write alone is not confirmed");
+    ca::message({at(r), 8, kSession, 41}, kNow, kLayout, m);
+    ca::message({at(r), kPlayer, kSession + 1, 41}, kNow, kLayout, m);
+    check(same_pose(r, p) && !stats().confirmed_generation, "message: foreign entity and session cannot confirm or restore");
+    ca::message({at(r), kPlayer, kSession, 40}, kNow, kLayout, m);
+    check(same_pose(r, p) && !stats().confirmed_generation, "message: a delayed older step cannot clear a newer writer");
+    ca::message(v, kNow, kLayout, m);
+    ca::message(v, kNow, kLayout, m);
+    check(same_pose(r, p) && stats().confirmed_generation == 15, "message: same step sees the exact pose including repeat");
+    ca::message(next, kNow + 1, kLayout, m);
+    check(same_camera(r, g), "blocked writer: later message restores stock even with a fresh publication");
+    ca::visit(next, kNow + 2, kLayout, m);
+    ca::clear(15);
+    ca::message(next, kNow + 3, kLayout, m);
+    check(same_camera(r, g), "message: clear between observation and copy restores stock");
+    publish(pose(16, 13), true);
+    ca::visit(v, kNow, kLayout, m);
+    ca::message(v, kNow + kWindow, kLayout, m);
+    check(same_camera(r, g) && stats().confirmed_generation == 15, "message: expiry before copy cannot confirm");
+    publish(pose(17, 14), true);
+    ca::visit(v, kNow, kLayout, m);
+    writer(r, game_camera(600), true);
+    ca::message(v, kNow, kLayout, m);
+    check(same_camera(r, game_camera(600)) && stats().failed_generation == 17 && stats().confirmed_generation == 15,
+          "message: foreign bytes win and fail only that generation");
+    publish(pose(18, 15), true);
+    ca::visit(v, kNow, kLayout, m);
+    ca::clear(18);
+    f.fail_write = at(r) + kLayout.rotation;
+    ca::message(next, kNow, kLayout, m);
+    check(same_pose(r, pose(18, 15)), "message: failed restore rolls back the position before a repeat");
+    f.fail_write = 0;
+    ca::message(next, kNow + 1, kLayout, m);
+    check(same_camera(r, game_camera(600)), "message: restore retry after a partial write");
+    publish(pose(19, 16), true);
+    ca::visit({at(r), 8, kSession, 42}, kNow, kLayout, m);
+    check(same_camera(r, game_camera(600)), "visit: a different local entity cannot inherit a pending pose");
+    publish(pose(20, 17), true);
+    ca::visit({at(r), kPlayer, kSession, UINT32_MAX}, kNow, kLayout, m);
+    ca::message({at(r), kPlayer, kSession, 0}, kNow + 1, kLayout, m);
+    check(same_camera(r, game_camera(600)), "message: a skipped writer at step wrap still restores stock");
 }
 
 void threads() {
@@ -323,13 +404,13 @@ void threads() {
     const Camera g = game_camera(100);
     std::atomic<bool> stop{false};
     std::thread pub([&] {
-        for (int i = 1; i < 20000; ++i) ca::publish(pose(static_cast<uint64_t>(i), i), true);
+        for (int i = 1; i < 20000; ++i) publish(pose(static_cast<uint64_t>(i), i), true);
         stop.store(true);
     });
     bool whole = true;
     while (!stop.load()) {
         writer(r, g, true);
-        ca::visit(at(r), kSession, kNow, kLayout, memory(&f));
+        visit(at(r), kSession, kNow, kLayout, memory(&f));
         const int64_t x = r.camera.position[0] >> 32;
         if (!same_camera(r, g)) whole &= x > 0 && r.camera.position[1] == -(x << 31) && r.camera.position[2] == 7;
     }
@@ -347,6 +428,7 @@ int main() {
     foreign_change_is_left();
     world_end_and_record_change();
     faults_and_layout();
+    message_guard();
     threads();
     std::printf("client aim: %d passed, %d failed\n", passed, failed);
     return failed ? 1 : 0;

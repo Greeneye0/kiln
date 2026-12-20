@@ -16,8 +16,9 @@ namespace Kiln;
 /// <para><b>Two kinds.</b> A <i>mode lock</i> (<see cref="SetMode"/>) makes the server hold a player in one of the
 /// game's own camera modes; it reaches every client, vanilla ones too, and an Ok result says the server's state holds
 /// it (<see cref="CameraCommitScope.ServerState"/>). A <i>visual</i> request (<see cref="SetLocal"/>, <see cref="Set"/>)
-/// changes only what is drawn, on a client that runs Kiln: the player's input camera and aim never move, and Ok means
-/// a frame was drawn with it (<see cref="CameraCommitScope.ClientFrame"/>).</para>
+/// changes the view on a Kiln client. The default <see cref="CameraInputPolicy.VisualOnly"/> leaves aim alone.
+/// <see cref="CameraInputPolicy.AimToo"/> also carries a displayed pose into that player's input.
+/// See <see cref="CameraCommitScope.ClientFrame"/> for what an Ok result confirms.</para>
 /// <para><b>Results.</b> A request the game or another lease refuses comes back with <c>Ok = false</c> and a
 /// <see cref="CameraReason"/>; a malformed one throws <see cref="ArgumentException"/>; a part whose capability row is
 /// off throws <see cref="KilnUnavailableException"/> naming the row. The task completes at a later step, never
@@ -66,7 +67,9 @@ public static unsafe class Camera
     }
 
     /// <summary>A camera request of the server for <paramref name="player"/>: a mode lock (see <see cref="SetMode"/>),
-    /// or visual parts for a player whose client runs Kiln.</summary>
+    /// or visual parts for a player whose client runs Kiln. <see cref="CameraInputPolicy.AimToo"/> requires
+    /// <see cref="CameraCapability.LocalAim"/> on that client. The client confirms its own input locally.
+    /// The server still checks the player's actions and reach.</summary>
     /// <exception cref="ArgumentException">The request is malformed, or there is no player.</exception>
     /// <exception cref="InvalidOperationException">Not on the tick thread, or called outside mod code.</exception>
     /// <exception cref="KilnUnavailableException">A row the request needs is off: <c>camera.server_mode</c> for a mode
@@ -82,7 +85,7 @@ public static unsafe class Camera
 
     /// <summary>A camera for this client's own player: a path, a follow profile, a lens, a shake. Render-only with
     /// <see cref="CameraInputPolicy.VisualOnly"/>; with <see cref="CameraInputPolicy.AimToo"/> the pose a frame showed
-    /// also goes on to the player's next inputs (see <see cref="CameraInputPolicy.AimToo"/>). Call it on the client
+    /// must also reach a matching local input for the request to succeed. Call it on the client
     /// world's thread (<c>Client.Tick</c>, <c>Client.Post</c>). A mode lock is not a local request: it is answered
     /// <see cref="CameraReason.WrongEndpoint"/> (use <see cref="SetMode"/> on the server).</summary>
     /// <exception cref="ArgumentException">The request is malformed.</exception>

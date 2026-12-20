@@ -17,10 +17,10 @@
 //  - v3's play stick: the record's movementStick from sigdb client.movement_input (its own feature: without it only
 //    KILN_GAME_STEP_STICK is refused), checked against the reflection at the first use too, and the plays' done callbacks
 //    under a structured-exception guard (client_game_input_seh.cpp).
-// Both links go in at the first last, subscribe or repeat of the process (the lazy producer, client_game_input.h),
-// never at the start: a game without a mod that uses game input never has them.
+// AimToo can also request the two links. The game input consumer itself stays lazy until its own first use.
 #include <atomic>
 #include <cstring>
+#include <mutex>
 #include <string>
 
 #include "../api.h"
@@ -172,8 +172,7 @@ void on_visit(uintptr_t record, uintptr_t input, uintptr_t world, KilnEntity ent
 }
 
 // At client/InputMessageCopy: messageObj (r13) = the record the message copies next, inputSrc (rdi low32) = its entity,
-// step in the build's register (read_layout). Reads registers only; may clear Kiln's own bits in the record
-// (client_game_input.cpp, message()).
+// step in the build's register (message_ready). Both consumers share this decoder and the message tap.
 uint32_t step_from_event(const gf::client::inputMessage::tap_copy::Event& ev, uint32_t reg) {
     switch (reg) {
         case 8: return ev.stepR8;
@@ -247,6 +246,61 @@ void KILN_CALL on_owner_retiring(KilnOwner owner, void*) {
     gi::owner_gone(owner);
 }
 
+}  // namespace
+
+namespace client_input {
+
+// The guard needs just the copy point and its step register. No play, item or action layout is needed for aim.
+bool message_ready(const char** why) {
+    static const bool ready = [] {
+        int64_t modrm = 0;
+        return hooks_enabled() && sigdb::feature(kFeature) && sigdb::symbol("client/InputMessageCopy", &g_message) &&
+               g_message && sigdb::constant("client/msg.step_modrm", &modrm) && gi::step_register(modrm, &g_step_reg);
+    }();
+    if (!ready && why) *why = "the input message copy or its step register is unavailable";
+    return ready;
+}
+
+Link ensure_message(const char** why) {
+    if (!message_ready(why)) return Link::Failed;
+    static std::mutex mutex;
+    std::lock_guard lock(mutex);
+    auto& subs = game_input_sub();
+    if (!subs.message_copy) {
+        const KilnGateFunctionsApi* gf_api = gate::game_functions::table();
+        gf::Subscription sub = gf_api
+            ? gf::client::inputMessage::tap_copy::observe(
+                  gf_api, 0,
+                  [](const gf::client::inputMessage::tap_copy::Event& ev) {
+                      const auto record = reinterpret_cast<uintptr_t>(ev.messageObj);
+                      const auto entity = static_cast<KilnEntity>(reinterpret_cast<uintptr_t>(ev.inputSrc) & 0xffffffffu);
+                      const uint32_t step = step_from_event(ev, g_step_reg), session = live_client_session();
+                      if (g_live.load(std::memory_order_acquire)) gi::message(record, entity, step, session, kGame);
+                      aim_message(record, entity, session, step);
+                  },
+                  0, 0, "kiln.client.game_input/InputMessageCopy", &aim_disabled)
+            : gf::Subscription{};
+        const KilnResult rc = sub.status();
+        if (rc == static_cast<KilnResult>(KILN_HOOKS_ERR_UNCHECKED)) {
+            KLOG_W("client.game_input: hooking the input message (client/InputMessageCopy) was refused: thread(s) "
+                   "could not be checked; a later use tries again");
+            if (why) *why = "hooking the input message was refused: threads could not be checked (kiln.log says which)";
+            return Link::Again;
+        }
+        if (!sub) {
+            KLOG_E("client.game_input: hooking the input message (client/InputMessageCopy) failed (%d); game input stays "
+                   "off until the game restarts", rc);
+            if (why) *why = "hooking the input message failed at the first use (kiln.log says why)";
+            return Link::Failed;
+        }
+        subs.message_copy = std::move(sub);
+    }
+    return Link::Bound;
+}
+
+}  // namespace client_input
+
+namespace {
 // The lazy installer: the first use's thread, under client_game_input's install mutex. The guard first, so no
 // synthetic press can go out before it is in; then the observation (shared with building input; it may be in already).
 const char* resolve_names(gi::Layout* l);  // below, with read_layout
@@ -262,34 +316,10 @@ gi::Install install_producer(gi::Layout* layout, const char** why) {
         }
         have_names = true;
     }
-    auto& subs = game_input_sub();
-    if (!subs.message_copy) {
-        const KilnGateFunctionsApi* gf_api = gate::game_functions::table();
-        gf::Subscription sub = gf_api
-            ? gf::client::inputMessage::tap_copy::observe(
-                  gf_api, 0,
-                  [](const gf::client::inputMessage::tap_copy::Event& ev) {
-                      gi::message(reinterpret_cast<uintptr_t>(ev.messageObj),
-                                  static_cast<KilnEntity>(reinterpret_cast<uintptr_t>(ev.inputSrc) & 0xffffffffu),
-                                  step_from_event(ev, g_step_reg), live_client_session(), kGame);
-                  },
-                  0, 0, "kiln.client.game_input/InputMessageCopy")
-            : gf::Subscription{};
-        const KilnResult rc = sub.status();
-        if (rc == static_cast<KilnResult>(KILN_HOOKS_ERR_UNCHECKED)) {
-            KLOG_W("client.game_input: hooking the input message (client/InputMessageCopy) was refused: thread(s) "
-                   "could not be checked; a later use tries again");
-            *why = "hooking the input message was refused on every attempt: threads that could not be checked (kiln.log "
-                   "says which)";
-            return gi::Install::Again;
-        }
-        if (!sub) {
-            KLOG_E("client.game_input: hooking the input message (client/InputMessageCopy) failed (%d); game input stays "
-                   "off until the game restarts", rc);
-            *why = "hooking the input message failed at the first use (kiln.log says why)";
-            return gi::Install::Failed;
-        }
-        subs.message_copy = std::move(sub);
+    switch (client_input::ensure_message(why)) {
+        case client_input::Link::Again: return gi::Install::Again;
+        case client_input::Link::Failed: return gi::Install::Failed;
+        case client_input::Link::Bound: break;
     }
     switch (client_input::ensure_link(why)) {
         case client_input::Link::Again:
@@ -325,7 +355,6 @@ const char* read_layout(gi::Layout* l) {
         {"client/nrw.size", 0x40, 0x70, 0},              {"client/nrw.state", 0, 0x6f, 0},
         {"client/nrw.type", 0, 0x6f, 0},                 {"client/nrw.charge", 0, 0x68, 0},
         {"client/nrw.start", 0, 0x68, 0},                {"client/nrw.item", 0, 0x6c, 0},
-        {"client/msg.step_modrm", 0, 0xff, 0},
     };
     for (Want& w : want)
         if (!sigdb::constant(w.name, &w.value) || w.value < w.lo || w.value > w.hi)
@@ -338,8 +367,6 @@ const char* read_layout(gi::Layout* l) {
     layout.step = v(3);
     layout.period = v(4);
     g_rw = {v(5), v(7), v(8), v(9), v(10), v(11), v(6)};
-    if (!gi::step_register(want[12].value, &g_step_reg))
-        return "client.game_input_sites' input message step register (client/msg.step_modrm) is not a [base + disp8] compare";
     if (g_rw.charge + 8 > g_rw.size || g_rw.start + 8 > g_rw.size || g_rw.item + 4 > g_rw.size ||
         g_rw.state >= g_rw.size || g_rw.type >= g_rw.size)
         return "a client.game_input_sites NetworkRangedWeapon offset is outside the component";
@@ -456,9 +483,8 @@ void ready_producer() {
         why = "hooks are off (safe idle)";
     } else if (!client_input::observation_ready(&why)) {
         // why: the observation point's own reason (no local player, no client.input_observation on this build)
-    } else if (!sigdb::feature(kFeature) || !sigdb::symbol("client/InputMessageCopy", &g_message) || !g_message ||
+    } else if (!client_input::message_ready(&why) ||
                !sigdb::symbol("GetComponent", &gc) || !gc) {
-        g_message = 0;
         gi::unbound_reason(nullptr);  // the default reason: no verified sites on this build
         KLOG_W("client.game_input: unavailable: sigdb %s is not resolved on this game build (GameInput stays off)",
                kFeature);

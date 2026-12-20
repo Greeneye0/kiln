@@ -1164,6 +1164,12 @@ void test_capability_lost() {
 // kiln.client's input path as the backend sees it (kiln.internal.client.aim): the pose the next input carries, and its end.
 struct FakeAim : AimSink {
     bool bind_ok = true, publish_ok = true;
+    bool available() const override { return true; }
+    uint64_t confirmed = 0, failed = 0;
+    Status status(uint64_t gen) override {
+        return failed == gen ? Status::Failed : confirmed == gen ? Status::Confirmed : Status::Pending;
+    }
+    void input() { confirmed = held; }
     int binds = 0;
     struct Pub {
         uint32_t session = 0;
@@ -1208,6 +1214,116 @@ bool carries(const FakeAim::Pub& p, const EnginePose& shown) {
     return std::memcmp(p.position, shown.position, sizeof p.position) == 0 && std::memcmp(p.rotation, shown.rotation, sizeof p.rotation) == 0;
 }
 
+void test_aim_pending_input() {
+    std::vector<KilnCameraKey> keys = {key(0, 1, 10, 0)};
+    int failures = 0;
+    for (int scenario = 0; scenario < 4; ++scenario) {
+        FakeAim aim;
+        Rig g(kAimRows);
+        g.backend.set_aim(&aim);
+        Result r;
+        g.apply(30, aim_too(g.path(keys, 100)), &r);
+        g.pre();
+        if (scenario == 1) std::memset(&g.mem.bytes[g.layout.proj_aspect], 0, sizeof(float));
+        g.frame();
+        const auto first = g.clock.now;
+        if (scenario == 2) g.backend.set_serving(KILN_CAMERA_CAP_LOCAL_POSE);
+        g.pre();
+        bool ok = !r.seen;
+        if (scenario == 1) ok = aim.pubs.empty() && !r.r.ok;
+        if (scenario == 2) ok = aim.pubs.empty() && r.seen && !r.r.ok;
+        if (scenario == 3) ok = aim.pubs.size() == 1 && aim.pubs.front().until <= first + 100'000'000;
+        if (!ok) {
+            const char* reason[] = {"Ok before any local input write", "invalid snapshot published", "capability lost before handover", "pose outlives lease"};
+            std::fprintf(stderr, "FAIL aim: %s\n", reason[scenario]);
+            ++failures;
+        }
+    }
+    CHECK(!failures);
+}
+
+void test_aim_input_receipts() {
+    {   // A restart update still waiting for its first matching input when the old lease expires.
+        FakeAim aim;
+        Rig g(kAimRows);
+        g.backend.set_aim(&aim);
+        Result first, update;
+        const auto lease = g.apply(30, g.lens(45, 100), &first);
+        g.frame();
+        g.pre();
+        std::vector<KilnCameraKey> path = {key(0, 2, 3, 4)};
+        const auto q = aim_too(g.path(path));
+        CHECK(first.r.ok && g.core.update(30, lease, KILN_CAMERA_RESTART_TIMELINE, &q, &on_done, &update, kOnClient) == KILN_OK);
+        g.frame();
+        g.pre();
+        CHECK(aim.held && !update.seen);
+        g.pre(100);
+        CHECK(update.seen && !update.r.ok && !aim.held && !g.core.live_leases());
+    }
+    {   // A mount mod ends its follow camera on dismount. No aim remains for the next step.
+        FakeAim aim;
+        Rig g(kAimRows | KILN_CAMERA_CAP_LOCAL_PROFILE);
+        g.backend.set_aim(&aim);
+        g.source.put(5, 4, 1, 0);
+        Result first, end;
+        const auto lease = g.apply(30, aim_too(follow_request(g, profile_of(5, 4, KILN_CAMERA_FOLLOW_HEADING))), &first);
+        g.pre();
+        g.frame();
+        g.pre();
+        aim.input();
+        g.pre();
+        CHECK(first.r.ok && aim.held);
+        CHECK(g.core.end(30, lease, &on_done, &end, kOnClient) == KILN_OK && !aim.held);
+        g.frame();
+        g.pre();
+        CHECK(g.pose_is_stock() && end.r.ok);
+    }
+    std::vector<KilnCameraKey> keys = {key(0, 1, 10, 0), key(1000, 5, 10, 0)};
+    for (int test = 0; test < 6; ++test) {
+        FakeAim aim;
+        Rig g(kAimRows);
+        g.backend.set_aim(&aim);
+        Result r;
+        const auto lease = g.apply(30, aim_too(g.path(keys)), &r);
+        g.pre();
+        g.frame();
+        g.frame();
+        g.pre();
+        CHECK(aim.pubs.size() == 1 && carries(aim.pubs.back(), g.pose()) && !r.seen);
+        if (test == 0) {
+            g.pre(1001);  // no input visit (blocked writer), no false success
+            CHECK(r.seen && !r.r.ok && r.r.reason_code == KILN_CAMERA_REASON_CLIENT_CAPABILITY && !aim.held);
+        } else if (test == 1) {
+            aim.failed = aim.held;
+            g.pre();
+            CHECK(r.seen && !r.r.ok && (r.r.flags & KILN_CAMERA_MAY_HAVE_APPLIED) && !aim.held);
+        } else if (test == 2) {
+            g.core.owner_retiring(30);
+            CHECK(!aim.held);
+            g.pre();
+            CHECK(!r.seen && !g.core.live_leases());
+        } else if (test == 3) {
+            Result end;
+            CHECK(g.core.end(30, lease, &on_done, &end, kOnClient) == KILN_OK);
+            CHECK(!aim.held);
+            g.pre();
+            CHECK(r.seen && !r.r.ok && end.r.ok);
+        } else if (test == 4) {
+            aim.input();
+            g.frame();
+            g.pre();
+            CHECK(r.r.ok && r.r.frame == 2 && aim.pubs.size() == 2);
+            aim.failed = aim.held;
+            g.pre();
+            CHECK(!aim.held && !g.core.live_leases());
+        } else {
+            g.world.id = 2;
+            g.pre();
+            CHECK(!aim.held && r.seen && !r.r.ok);
+        }
+    }
+}
+
 void test_aim_too_carries_the_shown_pose() {
     FakeAim aim;
     Rig g(kAimRows);
@@ -1229,7 +1345,9 @@ void test_aim_too_carries_the_shown_pose() {
     CHECK(near(g.position(), {0, 10, 0}));
     CHECK(aim.pubs.empty() && !r.seen);  // the render path never hands the input anything: only the Pre does
     g.pre();
-    // the Pre read the frame's confirmed pose, handed it to the input, then committed
+    CHECK(aim.held && !r.seen);
+    aim.input();
+    g.pre();
     CHECK(aim.pubs.size() == 1 && r.seen && r.r.ok && r.r.commit_scope == KILN_CAMERA_COMMIT_CLIENT_FRAME && r.r.frame == 1);
     CHECK(aim.pubs[0].session == 1 && aim.pubs[0].gen && aim.held == aim.pubs[0].gen);
     CHECK(carries(aim.pubs[0], g.pose()));                     // what the frame showed, bit for bit
@@ -1310,6 +1428,8 @@ void test_aim_too_refusals() {
     CHECK(!r4.seen && aim.pubs.empty());
     g.frame(0);
     g.pre();
+    aim.input();
+    g.pre();
     CHECK(r4.seen && r4.r.ok && r4.r.frame == g.frames.published() && aim.pubs.size() == 1);
     // the input path refuses a later pose: the lease ends CapabilityLost and the input is the game's again
     aim.publish_ok = false;
@@ -1337,6 +1457,8 @@ void test_aim_too_teardown() {
         g.pre();
         g.frame();
         g.pre();
+        aim.input();
+        g.pre();
         CHECK(r->r.ok && aim.held);
         return l;
     };
@@ -1362,6 +1484,8 @@ void test_aim_too_teardown() {
         g.pre();
         g.frame();
         g.pre();
+        aim.input();
+        g.pre();
         CHECK(r.r.ok && aim.pubs.size() == 1);
         CHECK(g.core.end(30, l, &on_done, &e, kOnClient) == KILN_OK);
         CHECK(aim.held);  // the blend out is still drawn
@@ -1375,9 +1499,7 @@ void test_aim_too_teardown() {
         g.pre();
         CHECK(e.seen && e.r.ok && aim.held == 0 && aim.clears.size() == 1);
     }
-    {   // the owner goes: the view at once; the input at the next client Pre (the input writer runs before that Pre, so
-        // at most the one input of that frame still carries the pose handed over before, inside its window). A frame
-        // drawn before the retirement and read at that Pre is not handed over.
+    {   // The owner goes. Neither a handed-over pose nor a drawn frame survives until the next input.
         FakeAim aim;
         Rig g(kAimRows);
         g.backend.set_aim(&aim);
@@ -1387,6 +1509,7 @@ void test_aim_too_teardown() {
         g.frame();  // drawn and confirmed before the retirement: in the outcome ring, not handed over yet
         CHECK(!g.pose_is_stock());
         g.core.owner_retiring(30);
+        CHECK(!aim.held);
         g.frame();
         CHECK(g.pose_is_stock());
         g.pre();
@@ -1436,6 +1559,9 @@ void test_aim_too_teardown() {
         g.pre();
         g.frame();
         g.pre();
+        CHECK(!b.seen && aim.held != first && aim.confirmed == first);
+        aim.input();
+        g.pre();
         CHECK(b.r.ok && aim.held && aim.held != first && carries(aim.pubs.back(), g.pose()));
         CHECK(near(fixed_to_metres(aim.pubs.back().position[0]), 3, 1e-9));
     }
@@ -1456,6 +1582,8 @@ void test_aim_too_teardown() {
         CHECK(g.core.update(30, l, 0, &again, &on_done, &u2, kOnClient) == KILN_OK);
         g.pre();
         g.frame();
+        g.pre();
+        aim.input();
         g.pre();
         CHECK(u2.r.ok && aim.held && aim.pubs.size() == 2);
     }
@@ -2039,6 +2167,8 @@ int main(int argc, char** argv) {
     test_follow_camera();
     test_follow_refusals();
     test_shake_through_the_transaction();
+    test_aim_pending_input();
+    test_aim_input_receipts();
     test_aim_too_carries_the_shown_pose();
     test_aim_too_refusals();
     test_aim_too_teardown();

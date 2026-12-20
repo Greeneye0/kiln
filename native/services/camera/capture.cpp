@@ -248,6 +248,8 @@ void Frames::capture(const Renderer& r) {
     EnginePose pose;
     std::memcpy(&pose, raw, sizeof pose);
     const uint64_t frame = frames_.fetch_add(1, std::memory_order_acq_rel) + 1;
+    Quat q{pose.rotation[0], pose.rotation[1], pose.rotation[2], pose.rotation[3]};
+    const bool valid = read && lens_ok(lens[3], lens[0], lens[1], lens[2]) && scale_ok(pose.scale) && engine_unit(&q);
     const Expected& e = p.expected;
     if (e.gen) {
         // what the selection wrote is what this frame shows, or something after us changed it
@@ -261,7 +263,7 @@ void Frames::capture(const Renderer& r) {
         o.gen = e.gen;
         o.frame = frame;
         o.matched = same;
-        o.pose = same && (e.wrote & kWrotePose);
+        o.pose = valid && same && (e.wrote & kWrotePose);
         if (o.pose) {  // the pose this frame showed, as the frame holds it
             for (int i = 0; i < 3; ++i) o.position[i] = pose.position[i];
             for (int i = 0; i < 4; ++i) o.rotation[i] = pose.rotation[i];
@@ -274,8 +276,7 @@ void Frames::capture(const Renderer& r) {
         publish_invalid(epoch, step, KILN_CAMERA_REASON_NO_CAMERA_FRAME, frame);
         return;
     }
-    Quat q{pose.rotation[0], pose.rotation[1], pose.rotation[2], pose.rotation[3]};
-    if (!lens_ok(lens[3], lens[0], lens[1], lens[2]) || !scale_ok(pose.scale) || !engine_unit(&q)) {
+    if (!valid) {
         // the game's own view is one v1 does not describe: say "no frame" rather than keep an older one valid
         publish_invalid(epoch, step, KILN_CAMERA_REASON_NO_CAMERA_FRAME, frame);
         return;

@@ -17,11 +17,11 @@
       "writes": [
         {
           "what": "see camera.local_*",
-          "at": "managed/services/Kiln.Camera/Camera.cs:93"
+          "at": "managed/services/Kiln.Camera/Camera.cs:96"
         }
       ],
       "evidence": [
-        "managed/services/Kiln.Camera/Camera.cs:93",
+        "managed/services/Kiln.Camera/Camera.cs:96",
         "managed/services/Kiln.Camera/CameraCapabilities.cs:15"
       ],
       "confidence": "guess",
@@ -42,10 +42,10 @@
       },
       "evidence": [
         "native/services/camera/camera.cpp:361",
-        "native/services/camera/local.cpp:400-411",
-        "native/services/camera/local.cpp:444",
-        "native/services/camera/render_tx.cpp:364-372",
-        "native/services/camera/render_tx.cpp:374-390"
+        "native/services/camera/local.cpp:411-423",
+        "native/services/camera/local.cpp:456",
+        "native/services/camera/render_tx.cpp:367-377",
+        "native/services/camera/render_tx.cpp:379-428"
       ],
       "confidence": "guess",
       "note": "AimToo: the pose a confirmed client frame showed (camera.local_pose's selection and capture) goes to kiln.internal.client.aim, whose write is the input camera's; class 4 for that write, no write of its own. guess: no game client has shown Player.Aim follow it"
@@ -66,12 +66,12 @@
         {
           "symbol": "camera/RenderFovSelected",
           "mode": "steer",
-          "at": "native/services/camera/local.cpp:429"
+          "at": "native/services/camera/local.cpp:441"
         },
         {
           "symbol": "camera/VisualFrameReady",
           "mode": "observe",
-          "at": "native/services/camera/local.cpp:432"
+          "at": "native/services/camera/local.cpp:444"
         }
       ],
       "writes": [
@@ -81,11 +81,11 @@
             "camera/RenderFovSelected",
             "camera/VisualFrameReady"
           ],
-          "at": "native/services/camera/local.cpp:429"
+          "at": "native/services/camera/local.cpp:441"
         }
       ],
       "evidence": [
-        "native/services/camera/local.cpp:397-434",
+        "native/services/camera/local.cpp:408-446",
         "native/services/camera/camera.cpp:355-360"
       ],
       "confidence": "checked",
@@ -107,12 +107,12 @@
         {
           "symbol": "camera/RenderFovSelected",
           "mode": "steer",
-          "at": "native/services/camera/local.cpp:429"
+          "at": "native/services/camera/local.cpp:441"
         },
         {
           "symbol": "camera/VisualFrameReady",
           "mode": "observe",
-          "at": "native/services/camera/local.cpp:432"
+          "at": "native/services/camera/local.cpp:444"
         }
       ],
       "writes": [
@@ -122,11 +122,11 @@
             "camera/RenderFovSelected",
             "camera/VisualFrameReady"
           ],
-          "at": "native/services/camera/local.cpp:429"
+          "at": "native/services/camera/local.cpp:441"
         }
       ],
       "evidence": [
-        "native/services/camera/local.cpp:397-434",
+        "native/services/camera/local.cpp:408-446",
         "native/services/camera/camera.cpp:355-360"
       ],
       "confidence": "checked",
@@ -148,12 +148,12 @@
         {
           "symbol": "camera/RenderFovSelected",
           "mode": "steer",
-          "at": "native/services/camera/local.cpp:429"
+          "at": "native/services/camera/local.cpp:441"
         },
         {
           "symbol": "camera/VisualFrameReady",
           "mode": "observe",
-          "at": "native/services/camera/local.cpp:432"
+          "at": "native/services/camera/local.cpp:444"
         }
       ],
       "writes": [
@@ -163,11 +163,11 @@
             "camera/RenderFovSelected",
             "camera/VisualFrameReady"
           ],
-          "at": "native/services/camera/local.cpp:429"
+          "at": "native/services/camera/local.cpp:441"
         }
       ],
       "evidence": [
-        "native/services/camera/local.cpp:397-434",
+        "native/services/camera/local.cpp:408-446",
         "native/services/camera/camera.cpp:355-360"
       ],
       "confidence": "checked",
@@ -189,12 +189,12 @@
         {
           "symbol": "camera/RenderFovSelected",
           "mode": "steer",
-          "at": "native/services/camera/local.cpp:429"
+          "at": "native/services/camera/local.cpp:441"
         },
         {
           "symbol": "camera/VisualFrameReady",
           "mode": "observe",
-          "at": "native/services/camera/local.cpp:432"
+          "at": "native/services/camera/local.cpp:444"
         }
       ],
       "writes": [
@@ -204,11 +204,11 @@
             "camera/RenderFovSelected",
             "camera/VisualFrameReady"
           ],
-          "at": "native/services/camera/local.cpp:429"
+          "at": "native/services/camera/local.cpp:441"
         }
       ],
       "evidence": [
-        "native/services/camera/local.cpp:397-434",
+        "native/services/camera/local.cpp:408-446",
         "native/services/camera/camera.cpp:355-360"
       ],
       "confidence": "checked",
@@ -254,11 +254,11 @@
         {
           "symbol": "camera/VisualFrameReady",
           "mode": "observe",
-          "at": "native/services/camera/local.cpp:432"
+          "at": "native/services/camera/local.cpp:444"
         }
       ],
       "evidence": [
-        "native/services/camera/local.cpp:397-434"
+        "native/services/camera/local.cpp:408-446"
       ],
       "confidence": "checked",
       "note": "the camera as it was drawn, captured at VisualFrameReady (a read of the frame)"
@@ -300,11 +300,11 @@
           "layouts": [
             "keen::ecs::NetworkCameraControl@size"
           ],
-          "at": "managed/services/Kiln.Camera/Camera.cs:74"
+          "at": "managed/services/Kiln.Camera/Camera.cs:77"
         }
       ],
       "evidence": [
-        "managed/services/Kiln.Camera/Camera.cs:74",
+        "managed/services/Kiln.Camera/Camera.cs:77",
         "managed/services/Kiln.Camera/CameraCapabilities.cs:13"
       ],
       "confidence": "guess",

@@ -9,9 +9,9 @@ public enum CameraEndpoint
 {
     /// <summary>The server locks a player's stock camera mode (<see cref="Camera.SetMode"/>). Reaches vanilla clients.</summary>
     ServerMode = 1,
-    /// <summary>The render-only camera of this game client's own player (<see cref="Camera.SetLocal"/>).</summary>
+    /// <summary>The camera of this game client's own player (<see cref="Camera.SetLocal"/>).</summary>
     Local = 2,
-    /// <summary>A render-only camera the server asks of a player whose client runs Kiln (<see cref="Camera.Set"/>).</summary>
+    /// <summary>A camera the server asks of a player whose client runs Kiln (<see cref="Camera.Set"/>).</summary>
     Remote = 3,
 }
 
@@ -50,11 +50,9 @@ public enum CameraInputPolicy
     /// <summary>A stock mode lock: the game's own camera mode changes, and with it what the game derives from it.</summary>
     StockMode = 1,
     /// <summary>
-    /// What is drawn and the aim: the position and rotation a frame showed become the player's input camera, the aim
-    /// the game sends its server (and, on a joined client, its own prediction), until the lease ends; the game's own
-    /// input camera comes back after. Visual parts only (needs <see cref="CameraCapability.LocalAim"/>, on a remote
-    /// player's client too); a lens alone moves no aim. Applied means a frame showed the pose and the input took it
-    /// for the next input; what the server then does with that input (its checks, its reach) stays the server's.
+    /// Copy a confirmed frame's position and rotation to the local player's input camera. Requires
+    /// <see cref="CameraCapability.LocalAim"/> on the player's client. A lens alone has no pose to copy.
+    /// A skipped input visit cannot confirm a request. See <see cref="CameraCommitScope.ClientFrame"/>.
     /// </summary>
     AimToo = 2,
 }
@@ -217,7 +215,10 @@ public enum CameraCommitScope
     None = 0,
     /// <summary>The server's state holds the value. A vanilla client sends no acknowledgement.</summary>
     ServerState = 1,
-    /// <summary>A frame of that player's client was drawn with it.</summary>
+    /// <summary>The client's frame capture confirmed the view. For an <see cref="CameraInputPolicy.AimToo"/>
+    /// apply or update that moves the pose, Kiln also wrote that pose to the local player's input and saw it
+    /// intact at the same step's message copy point. This does not confirm transmission, server acceptance,
+    /// prediction or a hit.</summary>
     ClientFrame = 2,
 }
 

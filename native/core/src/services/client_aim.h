@@ -31,7 +31,7 @@ struct Layout {
 constexpr uint32_t kPositionBytes = 24, kRotationBytes = 16;
 
 // The publisher's side (any thread). bound: the observation link is in (publish refuses otherwise).
-KilnResult publish(const KilnClientAimPose& pose, bool bound);
+KilnResult publish(const KilnClientAimPose& pose, bool bound, KilnEntity player);
 void clear(uint64_t generation);
 // The client world ended (kiln.client's KILN_WORLD_STOPPING, main thread): the pending pose and every record Kiln
 // wrote are forgotten; the records are gone with the world, so nothing is written back.
@@ -39,7 +39,9 @@ void session_ended();
 
 // One visit at the observation point (the client's main thread), for the selected local player only: `record` its
 // ClientPlayerInput, `session` the client session of the selection, `now_ns` the steady clock.
-void visit(uintptr_t record, uint32_t session, int64_t now_ns, const Layout& layout, const building_input::Memory& m);
+void visit(const building_input::Observation& input, int64_t now_ns, const Layout& layout, const building_input::Memory& m);
+// The same step confirms a write. A skipped writer must not let a later message repeat the previous step's pose.
+void message(const building_input::Observation& input, int64_t now_ns, const Layout& layout, const building_input::Memory& m);
 
 void stats(KilnClientAimStats* out);
 void reset_for_tests();

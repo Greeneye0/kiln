@@ -288,9 +288,20 @@ void KILN_CALL on_world(const KilnWorldEvent* e, void*) {
 // or the core's apply for bind()); never on the render path.
 const KilnClientAimInternalApi* g_aim_api = nullptr;
 struct ClientAim final : AimSink {
+    std::atomic<bool> live{true};
+    bool available() const override { return live.load(std::memory_order_acquire); }
+    void refresh() { live.store(g_aim_api && g_aim_api->ready(nullptr), std::memory_order_release); }
+    Status status(uint64_t gen) override {
+        KilnClientAimStats s{};
+        s.size = sizeof s;
+        g_aim_api->stats(&s);
+        if (s.size < sizeof s || s.failed_generation == gen) return Status::Failed;
+        return s.confirmed_generation == gen ? Status::Confirmed : Status::Pending;
+    }
     bool bind(const char** why) override {
         if (!g_aim_api) return *why = "kiln.internal.client.aim is not here", false;
         const KilnResult rc = g_aim_api->bind(why);
+        if (rc != KILN_OK) refresh();
         if (rc != KILN_OK) logf(KILN_LOG_WARN, "camera: AimToo: the player's input path is not there: %s", *why ? *why : "");
         return rc == KILN_OK;
     }
@@ -398,9 +409,10 @@ void local_start(const KilnApi* api, KilnOwner owner, Core* core, bool client_si
     const bool fov_row = api->feature(str("camera.local_fov")), pose_row = api->feature(str("camera.local_pose"));
     const bool profile_row = api->feature(str("camera.local_profile")), shake_row = api->feature(str("camera.local_shake"));
     // camera.local_aim: the pose rows' hooks and kiln.client's input path (no sigdb row of its own: kiln.client's ready()
-    // checks client.input_observation, client.local_player and render.camera, the input camera's layout)
+    // checks client.input_observation, client.game_input_sites, client.local_player and render.camera)
     const auto* aim = static_cast<const KilnClientAimInternalApi*>(api->service(str(KILN_CLIENT_AIM_INTERNAL_SERVICE), KILN_CLIENT_AIM_INTERNAL_VERSION));
-    g_aim_api = aim && aim->header.version == KILN_CLIENT_AIM_INTERNAL_VERSION && aim->header.size >= sizeof(KilnClientAimInternalApi) ? aim : nullptr;
+    g_aim_api = aim && aim->header.version == KILN_CLIENT_AIM_INTERNAL_VERSION && aim->header.size >= sizeof(KilnClientAimInternalApi) &&
+                aim->ready && aim->bind && aim->publish && aim->clear && aim->stats ? aim : nullptr;
     const char* aim_why = nullptr;
     const bool aim_ready = g_aim_api && g_aim_api->ready(&aim_why);
     if (!g_aim_api)
@@ -451,6 +463,7 @@ void local_start(const KilnApi* api, KilnOwner owner, Core* core, bool client_si
 
 bool local_pre(const KilnTickInfo* tick) {
     if (!g_backend) return false;
+    if (g_serving & KILN_CAMERA_CAP_LOCAL_AIM) g_aim.refresh();
     const uint64_t step = tick ? tick->step : 0;
     g_last_step.store(step, std::memory_order_release);
     if (g_sampling) {
@@ -467,6 +480,10 @@ bool local_pre(const KilnTickInfo* tick) {
 const char* local_why(uint64_t bit, uint32_t* reason) {
     const int i = bit_index(bit);
     if (!i || !g_backend) return nullptr;
+    if (bit == KILN_CAMERA_CAP_LOCAL_AIM && (g_serving & bit) && !g_aim.available()) {
+        *reason = KILN_CAP_REASON_FAULTED;
+        return "the input observation or message guard is unavailable";
+    }
     // a fault of this world first: it says when the row comes back
     if ((bit & kWriteBits) && (g_serving & bit) && g_backend->faulted()) {
         *reason = KILN_CAP_REASON_FAULTED;

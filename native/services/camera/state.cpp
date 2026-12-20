@@ -402,6 +402,8 @@ void Core::owner_retiring(KilnOwner owner) {
     dead_.emplace(owner, Dead{});  // the gate: from here no callback into it is reserved; each world drops its leases at its next Pre
     for (auto& [id, lease] : leases_)
         if (lease.owner == owner) lease.alive->store(false, std::memory_order_release);
+    // The input writer precedes the next Pre. Withdraw the local mailbox now, without touching game memory.
+    if (Backend* local = backend(KILN_CAMERA_LOCAL_VISUAL)) local->owner_gone(owner);
     // Calls into it that started before the gate closed: wait (the lock is let go while waiting) until those of other
     // threads returned. This thread's own (a retirement from inside the owner's callback) are not waited for.
     const uint32_t own = mine(owner);

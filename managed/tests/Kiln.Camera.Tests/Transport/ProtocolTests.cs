@@ -599,6 +599,25 @@ public sealed class ProtocolTests
     }
 
     [Fact]
+    public void Old_peer_never_gets_an_unnegotiated_aim_apply_or_update()
+    {
+        var rig = new Rig(clientCaps: CameraWireAbi.CapLocalProfile | CameraWireAbi.CapLocalShake);
+        var aim = Requests.Profile() with { InputPolicy = CameraWireAbi.AimToo };
+        rig.Submit(TransportOp.Apply, lease: 1000, request: aim);
+        rig.Bind();
+        Assert.Equal(CameraReasons.ClientCapability, Last(rig).Reason);
+        Assert.Equal(0, rig.Count(CameraMessage.Apply));
+        rig.Submit(TransportOp.Apply, lease: 2000, request: Requests.Profile());
+        rig.Tick();
+        Assert.True(Last(rig).Ok);
+        rig.Submit(TransportOp.UpdateRestart, lease: 2000, revision: 2, request: aim);
+        rig.Tick();
+        Assert.Equal(CameraReasons.ClientCapability, Last(rig).Reason);
+        Assert.Equal(0, rig.Count(CameraMessage.Update));
+        Assert.Equal(2000ul, rig.Client.ActiveLease);
+    }
+
+    [Fact]
     public void AimToo_needs_the_clients_aim_bit_and_crosses_the_wire_with_it()
     {
         var bare = new Rig(clientCaps: CameraWireAbi.CapLocalFov);   // a client without camera.local_aim

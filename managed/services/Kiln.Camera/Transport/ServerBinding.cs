@@ -261,6 +261,15 @@ internal sealed class ServerBinding
 
     private void SendPending(Pending p, long now)
     {
+        // An apply parked before Hello and updates to an established lease bypass the initial route check.
+        // Older peers know the policy number but cannot carry aim. Refuse before allocating a wire serial.
+        if (p.Request is { InputPolicy: CameraWireAbi.AimToo } request &&
+            CameraBridge.DecideRoute(request.Parts, true, false, CameraBridgePeer.Ready, _clientCaps, request.InputPolicy).Route == CameraBridgeRoute.Refused)
+        {
+            _pending = null;
+            Queue(p, TransportResult.Refused(CameraReasons.ClientCapability, p.Lease, p.Revision, 0, "the client did not offer the requested camera capabilities"));
+            return;
+        }
         p.Serial = ++_serial;
         p.RequestId = ++_requestId;
         var header = new WireHeader(_binding, p.Owner, p.Lease, p.RequestId, p.Serial, p.Revision);
