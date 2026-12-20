@@ -352,7 +352,8 @@ public static class Overrides
     private static bool _followsReloads;
 
     // The mod that made a resource can be loaded again, with other bytes, while other mods hold fields of it: by a reload, or, a
-    // client's server-side mod, with the next hosted world. Subscribed once, with the first claim on such a resource, as Kiln's own
+    // client's server-side mod, with the next hosted world (not on a dedicated server: no mod is loaded again there, and Rebase puts
+    // the claims above the overrides made after them). Subscribed once, with the first claim on such a resource, as Kiln's own
     // handlers.
     private static void FollowReloads()
     {
@@ -366,7 +367,10 @@ public static class Overrides
         try
         {
             Events.OnBeforeMods<ModReloadedEvent>(static _ => Rebase());
-            Events.OnBeforeMods<ServerStartingEvent>(static _ => Rebase());
+            Events.OnBeforeMods<ServerStartingEvent>(static _ =>
+            {
+                if (Mods.Side == ModSide.Client && Mods.All.Any(m => m.IsLoaded && m.Side == ModSide.Server)) Rebase();
+            });
         }
         finally { previous.Restore(); }
     }

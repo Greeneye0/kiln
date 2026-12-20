@@ -691,10 +691,43 @@ public class ReflectedResourceTests : KilnTest
         As(mod, () => Edit(false, "stack", 20));
         _game.Revoke(1);
         _game.Register(2, Made, MadeItem(12, "Another world's"));
-        Events.Post(new ServerStartingEvent(1));
+        ServerStarts(ModSide.Client, ModSide.Server);
         IsEdited(20, _game.Handle(Made), 12, "Another world's");
         mod.Retire();
         Assert.Equal(MadeItem(12, "Another world's"), _game.Served(Made));
+    }
+
+    // No mod was loaded again: the edits are not taken out and put back, which would move them above a later override.
+    [Theory]
+    [InlineData(ModSide.Server, ModSide.Server)]
+    [InlineData(ModSide.Client, ModSide.Both)]
+    public void AServerStartLeavesEditsAloneWhenNoModLoadedForIt(ModSide side, ModSide loaded)
+    {
+        _game.Register(1, Made, MadeItem());
+        As(NewMod("editor"), () => Edit(false, "stack", 20));
+        var (puts, removes) = (_game.Puts, _game.Removes);
+        ServerStarts(side, loaded);
+        Assert.Equal((puts, removes), (_game.Puts, _game.Removes));
+        IsEdited(20, _game.Handle(Made));
+    }
+
+    private static void ServerStarts(ModSide side, ModSide loaded)
+    {
+        var before = ModsBackend.Current;
+        ModsBackend.Current = new OneMod(side, new ModEntry("maker", "Maker", "1.0.0", "maker", loaded, ModState.Loaded, null, [], 0, null));
+        try { Events.Post(new ServerStartingEvent(1)); }
+        finally { ModsBackend.Current = before; }
+    }
+
+    private sealed class OneMod(ModSide side, ModEntry mod) : IModsBackend
+    {
+        public IReadOnlyList<ModEntry> All { get; } = [mod];
+        public ModSide Side => side;
+        public ModEntry? Get(string id) => All.FirstOrDefault(e => e.Id == id);
+        public ModStats Stats(string id) => default;
+        public bool Send(ModContext? sender, string targetId, string method, object? payload) => false;
+        public Task<ModOperationResult> Request(ModOperation op, string arg) => throw new NotSupportedException();
+        public void Request(ModOperation op, string arg, Action<ModOperationResult> done, ModContext? caller) => throw new NotSupportedException();
     }
 
     // 33.21 answered Applied here, so a mod that does it loaded: it still has to.
