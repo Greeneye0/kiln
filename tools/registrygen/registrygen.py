@@ -3169,10 +3169,9 @@ def render_gate_doc(reg, lock):
             notes.append(f"replicated by {r.spec['replicates']}")
         if r.spec.get("state", "unproven") == "unproven":
             why = r.spec.get("reason") or "no lab proof of this field on this game build yet"
-            # the state blocks no read; gate_core.cpp names it (gate:unproven) before read-only on a write or hold, after the
-            # ordinary checks of the request (its ref and key, the binder)
-            notes.append(f"unproven: reads not blocked, writes and holds refused with gate:unproven unless an ordinary check refuses "
-                         f"them first ({why})" if r.read_only else f"unproven: writes refused ({why})")
+            # the state blocks no read; the row names no reason, as a native ticket and Kiln.Gate's Hold give different ones (gate.md)
+            notes.append(f"unproven: reads not blocked, writes and holds refused ({why})" if r.read_only
+                         else f"unproven: writes refused ({why})")
         if r.spec.get("doc"):
             notes.append(r.spec["doc"])
         lines.append(f"| {q}{r.path}{q} | {type_text(r)} | {', '.join(r.spec.get('holds', [])) or '-'} | {r.spec.get('cadence', '-')} | "

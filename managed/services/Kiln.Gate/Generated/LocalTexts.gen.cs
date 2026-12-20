@@ -3,20 +3,20 @@
 #nullable enable
 namespace Kiln;
 
-/// <summary>The game's own texts on a game client, per language, as its loca tables hold them (with the game's markup): a read-only view, kiln.content's binder. Client-owned (owner decision 12): it lives only in the game client's own Gate and answers in the main menu and on a joined client too; a dedicated server's data has no texts (every read and every write there is refused). The key is a language and a page of its table: localTexts[de-de].count, localTexts[de-de:3].texts (a table is read in pages of whole texts: at most 60 KiB of JSON, or one larger text alone); the binder keeps at most 256 language names from keys while the game runs (a further one is gate:no_key). Kiln's text readers (Content.TextIn, Content.TryGetTexts, Items.Description, the game's names) read it; a mod reads them there. The Gate's instance registry localTexts: one value per language key.</summary>
+/// <summary>The game's own texts on a game client, per language and with the game's markup: a read-only view of its text tables. It belongs to the game client's own Gate and answers in the main menu and on a joined client too. A dedicated server's data has no texts: every read, write and hold there is refused. The key is a language and a page: localTexts[de-de].count, localTexts[de-de:3].texts (without a page: page 0). At most 256 language names from keys are kept while the game runs (a further one is gate:no_key). A read runs on the calling thread, and the first count, pages or texts of a language parses its whole table there (the two languages read last stay parsed). Content.TextIn, Content.TryGetTexts and Content.LoadTextsAsync read the tables on a worker and keep them: most mods use those. The Gate's instance registry localTexts: one value per language key.</summary>
 [global::System.Diagnostics.CodeAnalysis.Experimental("KILNX032")]
 public static class LocalTexts
 {
     /// <summary>The registry's name: <c>localTexts</c>.</summary>
     public const string Name = "localTexts";
-    /// <summary>The languages the game ships ("en-us", "de-de", ...), in the game's order; the same under every key. (read-only; read as JSON)</summary>
+    /// <summary>The languages the game ships ("en-us", "de-de", ...), in the game's order; the same under every key. One without a known name is left out. (read-only; read as JSON)</summary>
     public static readonly global::Kiln.GateField<string> Languages = new("localTexts", "languages");
-    /// <summary>The game ships the key's language. (read-only)</summary>
+    /// <summary>The game ships the key's language, also while its texts cannot be read yet. False: count, pages and texts are not found. (read-only)</summary>
     public static readonly global::Kiln.GateField<bool> Shipped = new("localTexts", "shipped");
-    /// <summary>The rows the language's pages serve, in all: a repeated tag counts once per row, a row of tag 0 or a left-out text not (its first read reads the table: a few MB, tens of milliseconds, off the game's threads). A text is left out when it is longer than 64 KiB or its row, escaped as JSON, would not fit one Gate read (more than 65,533 bytes). (read-only)</summary>
+    /// <summary>The rows of all the language's pages together; a repeated tag counts once per row. Left out: tag 0, a text longer than 64 KiB (its trailing NUL bytes included) and a text whose row is longer than 65,533 bytes of JSON. (read-only)</summary>
     public static readonly global::Kiln.GateField<int> Count = new("localTexts", "count");
-    /// <summary>Pages of the language's table: texts reads page 0 .. pages - 1. (read-only)</summary>
+    /// <summary>The pages of the language's table: texts reads page 0 .. pages - 1. An empty table has one empty page. (read-only)</summary>
     public static readonly global::Kiln.GateField<int> Pages = new("localTexts", "pages");
-    /// <summary>The key's page of the table: whole texts in the table's order, at most 60 KiB of JSON; a text whose row is larger than that is a page of its own (at most 65,535 bytes, one Gate read). A page past the last is not found. A later text of the same tag replaces an earlier one (both rows are served). (read-only; read as JSON)</summary>
+    /// <summary>The key's page of the table: whole rows in the table's order, at most 60 KiB of JSON. A longer row is a page of its own (at most 65,535 bytes). A page past the last is not found. A tag can have more than one row: Kiln's text readers take the last. (read-only; read as JSON)</summary>
     public static readonly global::Kiln.GateField<string> Texts = new("localTexts", "texts");
 }

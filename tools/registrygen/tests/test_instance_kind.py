@@ -158,13 +158,13 @@ class InstanceKind(unittest.TestCase):
             self.assertIn("unproven: writes refused (the faction's write is not traced yet)", doc)
             self.assertIn("| `damage` | `amount` (number) |", doc)
             # a mixed page keeps the write and hold promise of its writable fields; a read-only unproven field's state blocks no
-            # read, and a write or hold of it is refused with gate:unproven (the core names the state before read-only)
+            # read. The row names no reason token: a native ticket says gate:unproven, C#'s Gate.Hold gate:refused or gate:range
             self.assertIn("- Values are live: a write applies at the Gate's next turn (one-time, owned by the mod), a hold is re-applied "
                           "at its cadence until released. Kiln.Gate: `CreatureState.<Field>`; refs: `creatureState[<key>].<field>`.", doc)
             self.assertNotIn("- Read-only:", doc)
             self.assertIn("| `healthMax` | int 0..1000000 | - | - | world | read-only; unproven: reads not blocked, writes and holds "
-                          "refused with gate:unproven unless an ordinary check refuses them first (no lab proof of this field on this "
-                          "game build yet) |", doc)
+                          "refused (no lab proof of this field on this game build yet) |", doc)
+            self.assertNotIn("gate:unproven", doc)
             self.assertNotIn("read-only; unproven: writes refused", doc)
             # ... and a writable list or enum still says it is written as JSON
             self.assertIn("(read and written as JSON)</summary>\n    public static readonly global::Kiln.GateField<string> Faction", cs)
@@ -222,8 +222,8 @@ class InstanceKind(unittest.TestCase):
                           "on the wrong side or thread, or for a key with no value. Kiln.Gate: `LocalTexts.<Field>`; "
                           "refs: `localTexts[<key>].<field>`.", page)
             self.assertIn("| `pages` | int 1..9 | - | - | session | read-only; unproven: reads not blocked, writes and holds refused "
-                          "with gate:unproven unless an ordinary check refuses them first (no lab proof of this field on this game "
-                          "build yet) |", page)
+                          "(no lab proof of this field on this game build yet) |", page)
+            self.assertNotIn("gate:unproven", page)
             self.assertNotIn("writes refused (", page)
             self.assertIn("(read-only; read as JSON)</summary>\n    public static readonly global::Kiln.GateField<string> Languages", cs)
             self.assertIn("(read-only; read as JSON)</summary>\n    public static readonly global::Kiln.GateField<string> Texts", cs)

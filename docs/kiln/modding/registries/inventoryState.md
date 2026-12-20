@@ -9,7 +9,7 @@ One holder's inventories (a player, a chest, a villager): a read view of its slo
 
 | Field | Type | Holds | Cadence | Saved | Notes |
 |---|---|---|---|---|---|
-| `slots` | list of entries | - | - | world | read-only; unproven: reads not blocked, writes and holds refused with gate:unproven unless an ordinary check refuses them first (no lab proof of this field on this game build yet); Every stack: {slot (flat, as the save numbers it), item (the item id), count, itemState (ie:<entity>.<stamp> of gear, else absent), equipped}. |
+| `slots` | list of entries | - | - | world | read-only; unproven: reads not blocked, writes and holds refused (no lab proof of this field on this game build yet); Every stack: {slot (flat, as the save numbers it), item (the item id), count, itemState (ie:<entity>.<stamp> of gear, else absent), equipped}. |
 
 | Action | Arguments | What it does |
 |---|---|---|
