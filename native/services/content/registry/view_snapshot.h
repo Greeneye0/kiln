@@ -91,7 +91,7 @@ StreamResult stream_resource(Mutex& mutex, const Borrow& borrow, const std::stri
         bool ok = false;
     };
     const auto walk = [&](ResourceSpan span, Read& read, const Each& emit) {
-        const gd::ResourceReadScope bounds(span.data, span.size);
+        const gd::ResourceReadScope bounds(span.data, span.size, &gd::config_add_bytes);  // and the configs a pack added to it
         rbytes::Node root;
         read.ok = rbytes::root(span.data, span.size, type, &root, &read.why) &&
                   decode(root, emit, &read.other, &read.listed, &read.why, budget ? &read.guard : nullptr);
