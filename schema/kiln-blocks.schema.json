@@ -633,6 +633,13 @@
         },
         "removes": { "type": "array", "items": { "$ref": "#/$defs/statusRef" }, "description": "Statuses taken off the target: blocks by name, or the game's by their 0x id." },
         "cleanses": { "type": "array", "items": { "$ref": "#/$defs/buffTag" }, "description": "Every debuff of these kinds taken off the target, a step later on the server (since 0.2.0-dev.32.37): poison, fire, frost, slow, bleed, shroud, stun, wet, or a mod's own tag." },
+        "revives": {
+          "type": "object",
+          "description": "A downed player is revived, as when a friend has finished holding revive, with no hold (Players.Revive, a step or two later on the server): health is that share of their maximum. In an area or zone it reaches the downed ones in range (affects: friends for a friendly spell), who get the revive and nothing else; a living target gets the rest and no revive. Since 0.2.0-dev.33.23.",
+          "required": ["health"],
+          "properties": { "health": { "type": "number", "exclusiveMinimum": 0, "maximum": 1, "description": "The share of the player's maximum health they come back with: 0.5 is half." } },
+          "additionalProperties": false
+        },
         "spawns": { "type": "string", "minLength": 1, "description": "Spawned at the target or the place: a game template's name, or a template's GUID." },
         "sound": { "type": "string", "minLength": 1, "description": "A sound at the target or the place: a cue of this mod (needs clients: mod), \"other-mod:name\", or a cue's GUID." },
         "screen": { "$ref": "#/$defs/screenRef", "description": "A full-screen effect for the target, when it is a player, or for the players near the place. It needs seconds." },

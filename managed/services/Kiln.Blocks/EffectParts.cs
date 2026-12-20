@@ -53,6 +53,18 @@ public sealed record RestoreBlock
     };
 }
 
+/// <summary>A revive of a downed player (<see cref="EffectBlock.Revives"/>, since 0.2.0-dev.33.23). Not a pet's revive
+/// (<see cref="ReviveBlock"/>).</summary>
+public sealed record PlayerReviveBlock
+{
+    /// <summary>The share of the player's maximum health they get back: above 0, at most 1 (0.5 = half; to a thousandth).
+    /// The game's own revive gives the reviver's Revive Healing share.</summary>
+    public double Health { get; init; }
+
+    /// <summary>In words, never null or empty: "Revive at 50% health".</summary>
+    public string DisplayName => $"Revive at {Math.Round(Health * 100, 1)}% health";
+}
+
 /// <summary>Shorthands for <see cref="RestoreBlock"/>.</summary>
 public static class Restore
 {

@@ -274,10 +274,17 @@ internal sealed partial class EffectEmitter
         _originPosition = outerPosition;
         if (e.Screen is { } screen) PlayScreen(screen, target, id, $"{path}.screen");
         var hits = e.Damage != null || e.Knockback != Knockback.None;
-        if (hits || e.Heal != null || e.Restores != null || e.Removes is { Count: > 0 } || e.Cleanses is { Count: > 0 } || e.Applies != null || e.Casts != null || e.TakesCharges != null)
+        if (hits || e.Heal != null || e.Restores != null || e.Removes is { Count: > 0 } || e.Cleanses is { Count: > 0 } || e.Applies != null || e.Casts != null || e.TakesCharges != null || e.Revives != null)
         {
             if (target is not { } t)
-                throw new BlockError(_ctx.Block, path, "this place has no target of its own: put damage, heal, restores, removes, cleanses, applies and casts inside an Area, say On = EffectOn.Caster, or use a trigger that has a target");
+                throw new BlockError(_ctx.Block, path, "this place has no target of its own: put damage, heal, restores, removes, cleanses, applies, casts and revives inside an Area, say On = EffectOn.Caster, or use a trigger that has a target");
+            // a revive: the server revives the target when it is a downed player (Players.Revive); not where the target is known
+            // to be alive (an area's or a zone's living ones: its downed ones get it in their own branch, InRange)
+            if (e.Revives is { } revives)
+            {
+                var tag = ReviveTagOf(revives, $"{path}.revives");
+                if (!_livingTargets) Signal(tag, t, $"revive{tag:x8}");
+            }
             if (hits) Hit(e, t, id, path);
             if (e.Heal is { } heal) Change("Health", Health, heal, t, id);
             if (e.Restores is { } r)
@@ -446,14 +453,40 @@ internal sealed partial class EffectEmitter
     }
 
     private void Area(AreaBlock area, int origin, int id, string path) =>
-        InRange(origin, area.Radius, area.Affects, id, null, (who, _, _) => OnTarget(area.Effects, who, $"{path}.effects"));
+        InRange(origin, area.Radius, area.Affects, id, null, (who, _, _) => OnTarget(area.Effects, who, $"{path}.effects"),
+            reviveFrom: area.Effects, revivePath: $"{path}.effects");
+
+    // InRange's body runs on living ones only (health above 0): an effect's revive is left to the downed branch
+    private bool _livingTargets;
+
+    /// <summary>A revive's signal tag (<see cref="AbilityRuntime.ReviveTag"/>), its health share checked.</summary>
+    private uint ReviveTagOf(PlayerReviveBlock r, string path)
+    {
+        if (!double.IsFinite(r.Health) || r.Health <= 0 || r.Health > 1)
+            throw new BlockError(_ctx.Block, $"{path}.health", $"{r.Health} is not a share of the player's maximum health: more than 0 and at most 1 (0.5 = half)");
+        return AbilityRuntime.ReviveTag(r.Health);
+    }
+
+    /// <summary>The revive tags of these effects (each effect's own revives; not its Then or nested areas), each once.</summary>
+    private List<uint> RevivesIn(IReadOnlyList<EffectRef> effects, string path)
+    {
+        var tags = new List<uint>();
+        for (var i = 0; i < effects.Count; i++)
+            if (_ctx.Effect(effects[i], $"{path}[{i}]") is { Revives: { } r } && ReviveTagOf(r, $"{path}[{i}].revives") is var tag && !tags.Contains(tag))
+                tags.Add(tag);
+        return tags;
+    }
 
     /// <summary>Everyone in range who counts. <paramref name="filter"/> jumps to its label to skip one; <paramref name="body"/> gets the one found, and the labels of the next and of the end.</summary>
     /// <param name="any">Enemies and friends alike: no side test.</param>
     /// <param name="notSelf">Never the caster.</param>
+    /// <param name="reviveFrom">The effects the body runs: when one revives (<see cref="EffectBlock.Revives"/>), a downed one in range
+    /// (the game's Dead state, no health) gets those revives, and nothing else (since 0.2.0-dev.33.23).</param>
+    /// <param name="revivePath">Where <paramref name="reviveFrom"/> is, for errors.</param>
     private void InRange(int origin, float range, AreaAffects affects, int id, Action<int, ProgramBuilder.Label>? filter, Action<int, ProgramBuilder.Label, ProgramBuilder.Label> body,
-        bool any = false, bool notSelf = false)
+        bool any = false, bool notSelf = false, IReadOnlyList<EffectRef>? reviveFrom = null, string? revivePath = null)
     {
+        var revives = reviveFrom is { Count: > 0 } ? RevivesIn(reviveFrom, revivePath ?? "effects") : null;
         var site = $"area{id}";
         var who = _b.V($"who{id}", ImpactType.Entity);
         var index = _b.V($"index{id}", ImpactType.Uint32);
@@ -481,14 +514,40 @@ internal sealed partial class EffectEmitter
         var health = _b.V($"whoHealth{id}", ImpactType.Sint32);
         _b.Zero(health);
         _b.Call("fetchOptionalAttribute", null, health, _b.VGuid("attrHealth", ImpactType.Attribute, Health), who);
-        _b.Pop();
+        if (revives is not { Count: > 0 })
+        {
+            _b.Pop();
+            _b.Load(health);
+            _b.IfFalse(next);
+            filter?.Invoke(who, next);
+            body(who, next, done);
+            _b.Goto(next);
+            _b.Mark(done);
+            return;
+        }
+        // with a revive: one with a Health attribute and no health that the game marks Dead is a downed player; it gets the
+        // revives only (the server checks again before it revives). The living ones get the effects, without the revives.
+        _b.IfFalse(next);  // no Health attribute at all: a child entity
+        var alive = _b.NewLabel();
         _b.Load(health);
+        _b.IfTrue(alive);
+        _b.Call("isInState", null, _b.VByte("stateDead", ImpactType.StateFlag, StateDead), who);
         _b.IfFalse(next);
         filter?.Invoke(who, next);
-        body(who, next, done);
+        foreach (var tag in revives) Signal(tag, who, $"revive{tag:x8}");
+        _b.Goto(next);
+        _b.Mark(alive);
+        filter?.Invoke(who, next);
+        var outer = _livingTargets;
+        _livingTargets = true;
+        try { body(who, next, done); }
+        finally { _livingTargets = outer; }
         _b.Goto(next);
         _b.Mark(done);
     }
+
+    /// <summary>keen::actor::StateFlag.Dead: the game's dead mark (PlayerStateId.Dead's bit 7 of Actor.currentState).</summary>
+    private const byte StateDead = 7;  // kiln-game-value: kept: keen::actor::StateFlag.Dead, the bit the game's death program sets (docs/re/combat.md "Death", sigdb combat/ActorStateTest's `mov dl,7` witness); the number GV-0440 lists as pending kiln.types; the downed branch's isInState, which the server checks again (api-player-revive 12-20)
 
     /// <summary>What a tooltip shows, from another program of the same block.</summary>
     public void Adopt(EffectEmitter other)

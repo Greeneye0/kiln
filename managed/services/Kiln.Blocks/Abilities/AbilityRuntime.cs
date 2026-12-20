@@ -16,6 +16,7 @@ internal static class AbilityRuntime
     private static readonly Dictionary<uint, BuffTag> Cleanses = new();
     private static readonly Dictionary<string, (uint Node, string Talent)> Gates = new(StringComparer.OrdinalIgnoreCase);
     private static IDisposable? _signals, _gates;
+    private static volatile bool _revives;  // a program signals revives (EffectBlock.Revives)
 
     /// <summary>Registers an ability, in place of what the same block made before: a data file's block has no mod to take it away at a reload.</summary>
     public static AbilityHandle Register(AbilityDefinition d)
@@ -99,6 +100,18 @@ internal static class AbilityRuntime
             }
     }
 
+    /// <summary>The tag a program signals, with the downed player to revive as its value (<see cref="EffectBlock.Revives"/>):
+    /// the health share in thousandths, 1..1000. Since 0.2.0-dev.33.23.</summary>
+    public static uint ReviveTag(double share)
+    {
+        _revives = true;
+        return SignalTags.Revive | (uint)Math.Clamp(Math.Round(share * 1000), 1, 1000);
+    }
+
+    /// <summary>The health share a revive tag carries; null for a tag of another space.</summary>
+    public static float? ReviveShareOf(uint tag) =>
+        (tag & 0xFFFF8000) != SignalTags.Revive || (tag & 0x7FFF) is 0 or > 1000 ? null : (tag & 0x7FFF) / 1000f;
+
     /// <summary>Only those with this node of the game's tree can cast it.</summary>
     public static void GateOn(string ability, uint node, string talent)
     {
@@ -110,13 +123,18 @@ internal static class AbilityRuntime
     {
         lock (Gate)
         {
-            if (Casts.Count > 0 || Takes.Count > 0 || Cleanses.Count > 0) _signals ??= Events.On<ImpactSignalEvent>(OnSignal);
+            if (Casts.Count > 0 || Takes.Count > 0 || Cleanses.Count > 0 || _revives) _signals ??= Events.On<ImpactSignalEvent>(OnSignal);
             if (Gates.Count > 0) _gates ??= Events.On<AbilityCastEvent>(OnCast);
         }
     }
 
     private static void OnSignal(ImpactSignalEvent e)
     {
+        if (ReviveShareOf(e.Tag) is { } share)
+        {
+            Revive(e.AsEntity, share, e.Impact.Root);
+            return;
+        }
         Cast? cast;
         (string Item, int Count) take;
         BuffTag cleanse;
@@ -153,6 +171,21 @@ internal static class AbilityRuntime
         catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or NotSupportedException or NullReferenceException or KilnUnavailableException)
         {
             BlocksBridge.Log(LogLevel.Warn, $"blocks: a signal of a program did not go through ({who}): {ex.Message}");
+        }
+    }
+
+    // A revive from a program (since 0.2.0-dev.33.23): Players.Revive, credited to the program's root (the caster). It
+    // answers for itself: a player who is not downed (any living friend in the area) is a result, not an error.
+    private static void Revive(EntityId who, float share, EntityId root)
+    {
+        if (who.IsNone) return;
+        try
+        {
+            _ = Players.Revive(who, share, root == who ? EntityId.None : root);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or NotSupportedException or KilnUnavailableException)
+        {
+            BlocksBridge.Log(LogLevel.Warn, $"blocks: a revive of a program did not go through ({who}): {ex.Message}");
         }
     }
 
