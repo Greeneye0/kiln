@@ -72,6 +72,7 @@ public:
     void world_stopping();
 
     KilnResult send(KilnOwner owner, KilnEntity recipient, const KilnMarkerSpec* spec, KilnMarkerResult* r);
+    uint32_t sent_count(KilnEntity recipient);
     KilnResult unsend(KilnOwner owner, KilnEntity recipient, KilnStr key, KilnMarkerResult* r);
     KilnResult clear_sent(KilnOwner owner, KilnEntity recipient, KilnMarkerResult* r);
     KilnResult suppress_sent(KilnOwner owner, KilnEntity recipient, KilnStr key, KilnMarkerResult* r);
@@ -146,6 +147,7 @@ private:
     struct Link {
         uint32_t peer = 0, route = kRouteNetwork, entity = 0, flags = 0, max_body = 0;
         uint64_t generation = 0, identity = 0;
+        uint32_t sent_count = 0;  // playerMarkers.sent: accepted targeted sends on this connection in this world
         uint16_t record_schema = 1;
         // handshake
         bool hello = false;

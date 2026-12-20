@@ -91,6 +91,7 @@ void link_world(const KilnWorldEvent& e);
 void link_server_post();
 void link_client_post();
 KilnResult link_send(KilnOwner owner, KilnEntity recipient, const KilnMarkerSpec* spec, KilnMarkerResult* r);
+uint32_t link_sent_count(KilnEntity recipient);
 KilnResult link_unsend(KilnOwner owner, KilnEntity recipient, KilnStr key, KilnMarkerResult* r);
 KilnResult link_clear_sent(KilnOwner owner, KilnEntity recipient, KilnMarkerResult* r);
 KilnResult link_suppress_sent(KilnOwner owner, KilnEntity recipient, KilnStr key, KilnMarkerResult* r);

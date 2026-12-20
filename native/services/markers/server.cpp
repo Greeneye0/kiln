@@ -221,6 +221,7 @@ void Server::reset_data(Link& l) {
 
 // The connection's P layers go: one CLEARED per publisher scope (cause), its view of the broadcast comes back.
 void Server::drop_targets(Link& l, uint32_t cause) {
+    l.sent_count = 0;
     for (auto& [owner, p] : pubs_) {
         auto layer = p.P.find(l.identity);
         if (layer == p.P.end()) continue;
@@ -322,12 +323,19 @@ void Server::world_stopping() {
         reset_data(*l);
         l->outbox.clear();
         l->eff = l->followed = 0;
+        l->sent_count = 0;
     }
     live_ = false;
     epoch_ = {};
 }
 
 // ---- the API ------------------------------------------------------------------------------------------------------------
+
+uint32_t Server::sent_count(KilnEntity recipient) {
+    std::lock_guard g(mu_);
+    const Link* l = target(recipient);
+    return l ? l->sent_count : 0;
+}
 
 KilnResult Server::send(KilnOwner owner, KilnEntity recipient, const KilnMarkerSpec* spec, KilnMarkerResult* r) {
     if (!result_ok(r)) return KILN_ERR_INVALID_ARGUMENT;
@@ -418,12 +426,15 @@ KilnResult Server::send(KilnOwner owner, KilnEntity recipient, const KilnMarkerS
     std::vector<Delta> deltas;
     for (auto& lp : links_) {
         Link& l = *lp;
+        // An identical retry also visits unchanged values. Only the addressed
+        // link may be retried or counted for a targeted send of this key.
+        if (to && to != &l) continue;
         const Spec1* before = effective(*p, l, k);
         const Spec1* after = before;
         if (!to) {
             const auto layer = p->P.find(l.identity);
             if (layer == p->P.end() || !layer->second.count(k)) after = &s;
-        } else if (l.identity == identity) {
+        } else {
             after = &s;
         }
         deltas.push_back({&l, before, after, !same(before, after), before != nullptr, before && before->follow});
@@ -543,6 +554,7 @@ KilnResult Server::send(KilnOwner owner, KilnEntity recipient, const KilnMarkerS
         }
     }
     finish(r, t, identical ? 0 : 1);
+    if (to && r->status == KILN_MARKER_ACCEPTED) ++to->sent_count;
     return KILN_OK;
 }
 

@@ -1756,12 +1756,15 @@ void respawn_keeps_target_layer() {
     w.send(0, a);
     Spec b("k", "Only for you");
     w.send(101, b);
+    CHECK_EQ(w.srv.server->sent_count(101), 1u);
     w.net.settle();
     const ClientRow* row = p.row("k");
     CHECK(row && std::string(row->rec.text) == "Only for you");
     CHECK_EQ(up(*w.srv.bridge, peer(0, 0x81, kRouteNetwork, 0, kKiln & ~kHasPlayer, c.sgen)), KILN_OK);  // dead: no entity
     w.net.step(10);
     CHECK_EQ(up(*w.srv.bridge, peer(0, 0x81, kRouteNetwork, 105, kKiln, c.sgen)), KILN_OK);  // respawned as 105
+    CHECK_EQ(w.srv.server->sent_count(101), 0u);
+    CHECK_EQ(w.srv.server->sent_count(105), 1u);
     w.net.settle();
     row = p.row("k");
     CHECK(row && std::string(row->rec.text) == "Only for you");
@@ -1770,6 +1773,9 @@ void respawn_keeps_target_layer() {
     CHECK(r.status == KILN_MARKER_ACCEPTED && r.queued == 1);
     w.net.settle();
     CHECK(p.row("t2") != nullptr);
+    CHECK_EQ(w.srv.server->sent_count(105), 2u);
+    CHECK_EQ(up(*w.srv.bridge, peer(0, 0x81, kRouteNetwork, 105, kKiln, c.sgen + 1)), KILN_OK);
+    CHECK_EQ(w.srv.server->sent_count(105), 0u);  // another connection in the same slot
     kmk_test::end("link.respawn_keeps_target_layer: a player's per-player markers survive an entity id change on one connection");
 }
 

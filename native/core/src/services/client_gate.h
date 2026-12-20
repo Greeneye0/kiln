@@ -24,6 +24,7 @@
 // where kiln.internal.gate says (the kind's world thread at its turn; read on any thread with KILN_GATE_KIND_READ_ANY_THREAD).
 #pragma once
 #include <atomic>
+#include <charconv>
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
@@ -58,8 +59,9 @@ inline KilnContentValue vbool(bool b) {
     return v;
 }
 
-// "e:4711" or "e:4711.3" -> an entity key (a: id, b: generation, 0 = the one alive now)
-inline KilnResult entity_key(std::string_view text, KilnGateKey* out) {
+// "e:4711" or "e:4711.3" -> an entity key (a: id, b: generation, 0 = the one alive now).
+// Only binders that check a Kiln identity stamp at the turn accept a wider suffix.
+inline KilnResult entity_key(std::string_view text, KilnGateKey* out, bool (*valid_stamp)(uint64_t) = nullptr) {
     if (text.size() < 3 || text.substr(0, 2) != "e:") return KILN_ERR_NOT_FOUND;
     uint64_t a = 0, b = 0;
     size_t i = 2;
@@ -71,11 +73,10 @@ inline KilnResult entity_key(std::string_view text, KilnGateKey* out) {
     if (!any || a == 0) return KILN_ERR_NOT_FOUND;
     if (i < text.size()) {
         if (text[i] != '.' || i + 1 == text.size()) return KILN_ERR_NOT_FOUND;
-        for (++i; i < text.size(); ++i) {
-            if (text[i] < '0' || text[i] > '9') return KILN_ERR_NOT_FOUND;
-            b = b * 10 + static_cast<uint64_t>(text[i] - '0');
-            if (b > 0xffffffffull) return KILN_ERR_NOT_FOUND;
-        }
+        const auto* end = text.data() + text.size();
+        const auto parsed = std::from_chars(text.data() + i + 1, end, b);
+        if (parsed.ec != std::errc{} || parsed.ptr != end || (b > UINT32_MAX && (!valid_stamp || !valid_stamp(b))))
+            return KILN_ERR_NOT_FOUND;
     }
     *out = KilnGateKey{sizeof(KilnGateKey), KILN_GATE_KEY_ENTITY, a, b};
     return KILN_OK;
@@ -94,6 +95,7 @@ struct Callbacks {
     KilnResult (*read)(void* user, uint32_t field, const KilnGateKey& key, KilnContentValue* out) = nullptr;
     // entity-keyed kinds: 1 while the key names a live thing (NULL: always)
     int32_t (*alive)(void* user, const KilnGateKey& key) = nullptr;
+    bool (*valid_stamp)(uint64_t stamp) = nullptr;  // which EntityRef serials alive can check
 };
 
 class Kind {
@@ -226,7 +228,7 @@ private:
             if (s == "world" || s == "local" || s.empty()) return *out = world_key(), KILN_OK;
             return KILN_ERR_NOT_FOUND;
         }
-        if (k->key_kind_ == KILN_GATE_KEY_ENTITY) return entity_key(s, out);
+        if (k->key_kind_ == KILN_GATE_KEY_ENTITY) return entity_key(s, out, k->cb_.alive ? k->cb_.valid_stamp : nullptr);
         return KILN_ERR_NOT_FOUND;
     }
     static KilnResult KILN_CALL s_format_key(void* user, const KilnGateKey* key, char* buf, size_t cap, size_t* len) {
@@ -278,6 +280,12 @@ private:
             out->outcome = KILN_GATE_REFUSED;
             std::snprintf(out->reason, sizeof out->reason, "gate:no_key: %s's actions take its own key (%s)", k->registry_,
                           k->key_kind_ == KILN_GATE_KEY_ENTITY ? "e:<entity>, never e:0" : "world");
+            return KILN_OK;
+        }
+        // Keep direct calls with a pre-resolved key subject to the same identity check as Gate::process_action.
+        if (own.b && k->cb_.alive && s_alive(user, &own) != KILN_GATE_KEY_ALIVE) {
+            out->outcome = KILN_GATE_DROPPED;
+            std::snprintf(out->reason, sizeof out->reason, "gate:stale_key: %s's recipient changed", k->registry_);
             return KILN_OK;
         }
         return k->table_.dispatch(&own, w, out);

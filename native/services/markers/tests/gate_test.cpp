@@ -18,6 +18,8 @@
 #include "check.h"
 #include "../markers.cpp"
 #include "bridge.h"
+#include "../../../core/src/entity_stamp.h"
+#include "services/kiln_world.h"
 
 // ---- stand-ins for the parts that hook the game or draw (glue.h), as ready_test.cpp's --------------------------------------
 namespace kmk {
@@ -66,6 +68,8 @@ struct Fake {
     std::map<std::string, uint32_t> first;
     std::map<KilnOwner, std::string> mods;  // owner_info: the bound mod id ("" none)
     KilnOwner revoked = 0;
+    uint32_t generation = 3;
+    uint64_t joined = 27;
 } F;
 
 struct Rec {
@@ -120,6 +124,8 @@ const KilnGateActionsInternalApi kActs = {
 KilnCapsApi g_caps_table{};
 KilnAssetsApi g_assets_table{};
 KilnHooksApi g_hooks_table{};
+KilnPlayersApi g_players_table{};
+KilnWorldApi g_world_table{};
 KilnOwnerRetiringFn g_retiring = nullptr;
 KilnResult KILN_CALL c_report(KilnOwner, KilnStr, uint32_t, uint32_t, KilnStr) { return KILN_OK; }
 KilnResult KILN_CALL a_read(const KilnAssetKey*, void*, size_t, size_t* len) {
@@ -145,6 +151,8 @@ const void* KILN_CALL k_service(KilnStr name, uint32_t) {
     if (n == KILN_CAPS_SERVICE) return &g_caps_table;
     if (n == KILN_ASSETS_SERVICE) return &g_assets_table;
     if (n == KILN_HOOKS_SERVICE) return &g_hooks_table;
+    if (n == KILN_PLAYERS_SERVICE) return &g_players_table;
+    if (n == KILN_WORLD_SERVICE) return &g_world_table;
     if (n == KILN_GATE_INTERNAL_SERVICE) return &kGate;
     if (n == KILN_GATE_ACTIONS_INTERNAL_SERVICE) return &kActs;
     return nullptr;
@@ -174,6 +182,21 @@ KilnApi make_api() {
     g_assets_table.when_resources_ready = &a_when_ready;
     g_hooks_table.header = {sizeof(KilnHooksApi), KILN_HOOKS_VERSION};
     g_hooks_table.subscribe_owner_retiring = &h_subscribe_owner_retiring;
+    g_world_table.header = {sizeof g_world_table, KILN_WORLD_VERSION};
+    g_world_table.entity_open = [](KilnOwner, uint64_t, uint32_t kind, uint64_t, KilnEntity id, KilnObjectRef* ref) -> KilnResult {
+        if (kind != KILN_WORLD_SERVER || id != 100 || !F.generation) return KILN_ERR_NOT_FOUND;
+        ref->generation = F.generation;
+        return KILN_OK;
+    };
+    g_players_table.header = {sizeof g_players_table, KILN_PLAYERS_VERSION};
+    g_players_table.get = [](KilnEntity id, KilnPlayer* player) -> KilnResult {
+        if (id != 100 || !F.joined) return KILN_ERR_NOT_FOUND;
+        player->state = KILN_PLAYER_IN_GAME;
+        player->entity = id;
+        player->handle = 65;
+        player->joined_step = F.joined;
+        return KILN_OK;
+    };
     KilnApi api{};
     api.size = sizeof(KilnApi);
     api.abi_version = KILN_ABI_VERSION;
@@ -488,7 +511,97 @@ void send_action() {
     bool received = false;
     for (const auto& x : rows) received |= x.source == KILN_MARKER_RECEIVED && x.key == "host" && x.ns == "mod.alpha" && x.rec.appearance == 1u;
     CHECK(received);  // the hosting player's own receiver shows the request's marker, its appearance with it
+
+    // Accepted includes an unchanged, already synchronised send. Entity 12 has the same key
+    // but is still not ready. Its link must not be retried or counted for entity 100.
+    g_recs.clear();
+    g = send(kAlpha, 100, camp);
+    CHECK(g.outcome == KILN_GATE_APPLIED && g_recs.size() == 1 &&
+          g_recs[0].receipt == R"({"committed":true,"affected":0,"queued":0,"refused":0,"delivery":"accepted"})");
+    CHECK_EQ(sent_to(100), 3u);
+    CHECK_EQ(F.markers->send(kAlpha, 100, &s, &r), KILN_OK);
+    CHECK(r.status == KILN_MARKER_ACCEPTED && r.committed && !r.affected && !r.queued && !r.refused);
+    CHECK_EQ(sent_to(100), 4u);
+    CHECK_EQ(sent_to(12), 0u);
+    s = base_spec("broadcast", "For everyone");
+    CHECK_EQ(F.markers->send(kAlpha, 0, &s, &r), KILN_OK);
+    CHECK(r.status == KILN_MARKER_PARTIAL && r.committed && r.queued == 1 && r.refused == 1);
+    CHECK_EQ(sent_to(100), 4u);
     kmk_test::end("gate.playerMarkers_send");
+}
+
+void recipient_identity() {
+    kmk_test::begin();
+    const auto& d = F.kinds.at("playerMarkers");
+    const auto stamp = kiln::entitystamp::player(65, F.joined);
+    const std::string ref = "e:100." + std::to_string(stamp);
+    KilnGateKey session = cg::entity(100), generation = cg::entity(100);
+    CHECK_EQ(d.resolve_key(d.user, cg::str(ref), &session), KILN_OK);
+    CHECK_EQ(session.b, stamp);
+    CHECK_EQ(d.resolve_key(d.user, cg::str("e:100.3"), &generation), KILN_OK);
+    CHECK_EQ(generation.b, 3u);
+    for (auto bad : {"e:0", "e:4294967396", "e:100.", "e:100.-1", "e:100.3x", "e:100.+3", "e:100.4294967296",
+                     "e:100.18446744073709551619", "e:100.2305843009213693953", "e:100.3458764513820540929"}) {
+        KilnGateKey key{};
+        CHECK_EQ(d.resolve_key(d.user, cg::str(bad), &key), KILN_ERR_NOT_FOUND);
+    }
+    // Unrelated client kinds retain the original 32-bit generation syntax.
+    KilnGateKey unused{};
+    CHECK_EQ(cg::entity_key(ref, &unused), KILN_ERR_NOT_FOUND);
+    const std::string mark = R"({"key":"bound","position":[1,2,3],"text":"Bound","surfaces":2})";
+    auto call = [&](uint32_t action, KilnGateKey key, const std::string& args) {
+        return act("playerMarkers", gs::kPlayerMarkersActions, action, key, kBeta, args);
+    };
+    session.b = stamp;  // also exercise pre-resolved binary keys
+    CHECK_EQ(d.key_alive(d.user, &session), KILN_GATE_KEY_ALIVE);
+    CHECK_EQ(d.key_alive(d.user, &generation), KILN_GATE_KEY_ALIVE);
+    CHECK_EQ(call(gs::kPlayerMarkersActSend, cg::entity(0), mark).outcome, KILN_GATE_REFUSED);
+    auto overflow = cg::entity(100);
+    overflow.a += 1ull << 32;
+    CHECK_EQ(call(gs::kPlayerMarkersActSend, overflow, mark).outcome, KILN_GATE_REFUSED);
+    CHECK_EQ(call(gs::kPlayerMarkersActSend, session, mark).outcome, KILN_GATE_APPLIED);
+    CHECK_EQ(call(gs::kPlayerMarkersActUnsend, generation, R"({"key":"bound"})").outcome, KILN_GATE_APPLIED);
+    const auto accepted = sent_to(100);
+    ++F.joined;  // a replacement in the same slot even without a generation change
+    CHECK_EQ(d.key_alive(d.user, &session), KILN_GATE_KEY_GONE);
+    CHECK_EQ(d.key_alive(d.user, &generation), KILN_GATE_KEY_ALIVE);
+    ++F.generation;
+    CHECK_EQ(d.key_alive(d.user, &generation), KILN_GATE_KEY_GONE);
+    for (auto stale : {session, generation}) {
+        for (auto action : {gs::kPlayerMarkersActSend, gs::kPlayerMarkersActUnsend, gs::kPlayerMarkersActSuppress, gs::kPlayerMarkersActClear}) {
+            auto result = call(action, stale, action == gs::kPlayerMarkersActSend ? mark :
+                                            action == gs::kPlayerMarkersActClear ? "{}" : R"({"key":"camp"})");
+            CHECK(result.outcome == KILN_GATE_DROPPED && has(result.reason, "gate:stale_key"));
+        }
+    }
+    CHECK_EQ(sent_to(100), accepted);
+    session.b = kiln::entitystamp::player(65, F.joined);
+    CHECK_EQ(call(gs::kPlayerMarkersActSend, session, mark).outcome, KILN_GATE_APPLIED);
+    settle();
+    auto received = [] {
+        std::vector<kmk::ClientRow> rows;
+        g_store.snapshot_client(&rows);
+        for (const auto& r : rows)
+            if (r.source == KILN_MARKER_RECEIVED && r.ns == "mod.beta" && r.key == "bound") return true;
+        return false;
+    };
+    CHECK(received());
+    g_retiring(kBeta, nullptr);
+    settle();
+    CHECK(!received());
+    CHECK(!g_store.publisher(kBeta, nullptr, nullptr));
+    CHECK_EQ(call(gs::kPlayerMarkersActSend, session, mark).outcome, KILN_GATE_REFUSED);
+    F.joined = 0;
+    CHECK_EQ(d.key_alive(d.user, &session), KILN_GATE_KEY_GONE);
+    CHECK(sent_to(100) > 0);
+    KilnWorldEvent stop{sizeof(KilnWorldEvent), KILN_WORLD_STOPPING, KILN_WORLD_SERVER, 1, 0x1000};
+    F.world(&stop, nullptr);
+    CHECK_EQ(sent_to(100), 0u);
+    CHECK_EQ(send(kAlpha, 100, mark).outcome, KILN_GATE_REFUSED);
+    KilnWorldEvent start{sizeof(KilnWorldEvent), KILN_WORLD_STARTED, KILN_WORLD_SERVER, 2, 0x2000};
+    F.world(&start, nullptr);
+    CHECK_EQ(sent_to(100), 0u);
+    kmk_test::end("gate.playerMarkers_recipient");
 }
 
 }  // namespace
@@ -497,5 +610,6 @@ int main() {
     setup();
     set_action();
     send_action();
+    recipient_identity();
     return kmk_test::finish("gate_test");
 }

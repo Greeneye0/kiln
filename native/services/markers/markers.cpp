@@ -31,7 +31,9 @@
 #include "services/kiln_assets.h"
 #include "services/kiln_caps.h"
 #include "services/kiln_markers.h"
+#include "services/kiln_world.h"
 
+#include "../../core/src/entity_stamp.h"
 #include "../../core/src/gate_schema.g.h"
 #include "../../core/src/services/client_gate.h"
 #include "arena.h"
@@ -368,13 +370,23 @@ KilnResult KILN_CALL t_release_anchor(KilnOwner owner, KilnMarkerAnchor anchor) 
 namespace cg = kiln::clientgate;
 namespace gs = kiln::gate::schema;
 
-std::mutex g_sent_mu;  // a leaf
-std::unordered_map<KilnEntity, uint32_t> g_sent;  // accepted sends per recipient this session (bounded by the players)
-// a send the link accepted for every recipient: the recipient's `sent` view (the old call and the Gate's send alike)
-void count_sent(KilnEntity to, KilnResult rc, const KilnMarkerResult* r) {
-    if (rc != KILN_OK || !r || r->status != KILN_MARKER_ACCEPTED) return;
-    std::lock_guard l(g_sent_mu);
-    if (g_sent.size() < 65536) ++g_sent[to];
+// As in playerState's entity claim, a generation names one entity and a Players
+// stamp names one session even when the slot and its generation are reused.
+kiln::entitystamp::Source g_stamps;
+bool player_stamp(uint64_t stamp) { return kiln::entitystamp::place_of(stamp) == kiln::entitystamp::kPlayers; }
+int32_t player_alive(void*, const KilnGateKey& key) {
+    if (key.kind != KILN_GATE_KEY_ENTITY || !key.a || key.a > UINT32_MAX) return KILN_GATE_KEY_GONE;
+    if (!key.b) return KILN_GATE_KEY_ALIVE;  // the current recipient, resolved by the link
+    const auto id = static_cast<KilnEntity>(key.a);
+    if (key.b > UINT32_MAX) {
+        uint64_t now = 0;
+        return player_stamp(key.b) && g_stamps.now(id, kiln::entitystamp::kPlayers, &now) && key.b == now;
+    }
+    const auto* world = static_cast<const KilnWorldApi*>(g.api->service(KM_STR(KILN_WORLD_SERVICE), KILN_WORLD_VERSION));
+    KilnObjectRef ref{};
+    ref.size = sizeof ref;
+    return world && world->header.size >= offsetof(KilnWorldApi, entity_open) + sizeof(world->entity_open) && world->entity_open &&
+           world->entity_open(g.owner, 1, KILN_WORLD_SERVER, 0, id, &ref) == KILN_OK && ref.generation == key.b;
 }
 
 KilnResult KILN_CALL local_read(void*, uint32_t field, const KilnGateKey&, KilnContentValue* out) {
@@ -384,9 +396,7 @@ KilnResult KILN_CALL local_read(void*, uint32_t field, const KilnGateKey&, KilnC
 }
 KilnResult KILN_CALL player_read(void*, uint32_t field, const KilnGateKey& key, KilnContentValue* out) {
     if (field != 0) return KILN_ERR_INVALID_ARGUMENT;
-    std::lock_guard l(g_sent_mu);
-    auto it = g_sent.find(static_cast<KilnEntity>(key.a));
-    *out = cg::vint(it == g_sent.end() ? 0 : it->second);  // sent
+    *out = cg::vint(kmk::link_sent_count(static_cast<KilnEntity>(key.a)));
     return KILN_OK;
 }
 cg::Kind& local_kind() {
@@ -403,6 +413,8 @@ cg::Kind& player_kind() {
     static cg::Kind k = [] {
         cg::Callbacks cb;
         cb.read = &player_read;
+        cb.alive = &player_alive;
+        cb.valid_stamp = &player_stamp;
         return cg::Kind(gs::kPlayerMarkersRegistry, gs::kPlayerMarkersFields, gs::kPlayerMarkersFieldCount, gs::kPlayerMarkersActions,
                         gs::kPlayerMarkersActionCount, gs::kPlayerMarkersKey, KILN_WORLD_SERVER, gs::kPlayerMarkersSide, cb,
                         KILN_GATE_KIND_NO_SAVE | KILN_GATE_KIND_READ_ANY_THREAD);
@@ -527,7 +539,6 @@ void gate_send(void*, kiln::gate::actions::Call& c) {
     KilnMarkerResult r{};
     r.size = sizeof r;
     const KilnResult rc = kmk::link_send(c.w.owner, to, q.base(), &r);
-    count_sent(to, rc, &r);
     if (rc != KILN_OK) return c.refuse(refusal_of(rc, r, "markers.send"));
     // applied as Markers.Send's Ok and the old call's record: the link took it for the recipient. The server may have
     // stored it without delivering it (Server::finish): that refusal says so, and its receipt keeps committed.
@@ -541,6 +552,7 @@ void gate_send(void*, kiln::gate::actions::Call& c) {
     c.refuse("gate:refused: " + text_of(r, rc));
 }
 void attach_gate() {
+    g_stamps.init(g.api);
     local_kind().table().on(gs::kLocalMarkersActRemove, &gate_remove, nullptr);
     local_kind().table().on(gs::kLocalMarkersActClear, &gate_clear, nullptr);
     player_kind().table().on(gs::kPlayerMarkersActUnsend, &gate_remove, nullptr);
@@ -549,7 +561,7 @@ void attach_gate() {
     local_kind().table().on(gs::kLocalMarkersActSet, &gate_set, nullptr);
     player_kind().table().on(gs::kPlayerMarkersActSend, &gate_send, nullptr);
     const auto* gate = static_cast<const KilnGateInternalApi*>(g.api->service(cg::str(KILN_GATE_INTERNAL_SERVICE), KILN_GATE_INTERNAL_VERSION));
-    g_gate = gate;
+    g_gate = gate && gate->header.size >= offsetof(KilnGateInternalApi, owner_info) + sizeof(gate->owner_info) ? gate : nullptr;
     const auto* acts = static_cast<const KilnGateActionsInternalApi*>(
         g.api->service(cg::str(KILN_GATE_ACTIONS_INTERNAL_SERVICE), KILN_GATE_ACTIONS_INTERNAL_VERSION));
     std::string a, b, c;
@@ -581,7 +593,6 @@ KilnResult KILN_CALL t_clear_local(KilnOwner owner, KilnMarkerResult* r) {
 }
 KilnResult KILN_CALL t_send(KilnOwner owner, KilnEntity to, const KilnMarkerSpec* spec, KilnMarkerResult* r) {
     const KilnResult rc = kmk::link_send(owner, to, spec, r);
-    count_sent(to, rc, r);
     record(player_kind(), owner, gs::kPlayerMarkersActSend, cg::entity(to), "kiln.markers send", rc, r);
     return rc;
 }

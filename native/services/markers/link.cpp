@@ -181,6 +181,10 @@ KilnResult link_send(KilnOwner owner, KilnEntity recipient, const KilnMarkerSpec
     ensure();
     return g_server->send(owner, recipient, spec, r);
 }
+uint32_t link_sent_count(KilnEntity recipient) {
+    ensure();
+    return g_server->sent_count(recipient);
+}
 KilnResult link_unsend(KilnOwner owner, KilnEntity recipient, KilnStr key, KilnMarkerResult* r) {
     ensure();
     return g_server->unsend(owner, recipient, key, r);
