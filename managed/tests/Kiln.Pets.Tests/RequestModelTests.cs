@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: MIT
 // Pet requests in any order, against a model (review round 4 of petState's Gate requests): two owners with three pets each, every
 // kind of request, repeated request ids, logouts, unloads, world ends, downs, saves, costs that settle early, late or never,
-// and faults of single bodies or of the whole world, as a seeded run draws them. Whatever came, the rules below hold. A
-// failure names its rule, its seed and the last things that happened, so the same run can be looked at again.
+// and faults of single bodies or of the whole world, as a seeded run draws them. Whatever came, the rules below hold. After
+// that the owners leave and come back, with no fault on: what they wanted out is out again, once. A failure names its rule,
+// its seed and the last things that happened, so the same run can be looked at again.
+// Not in it: Adopt, attack orders and followers, which have tests of their own.
 using Kiln;
 using Xunit;
 
@@ -24,10 +26,10 @@ public sealed class RequestModelTests
             public readonly TaskCompletionSource<CostReceipt> Source = new();
             public PetCostDefinition Cost = null!;
             public Guid Id;
+            public int Calls;   // how often it was asked for
         }
 
         public readonly Dictionary<Guid, Debit> Debits = [];
-        public int Taken;
         public bool Calm;
         public bool QuoteFaulted;
 
@@ -43,11 +45,15 @@ public sealed class RequestModelTests
 
         public Task<CostReceipt> Commit(PetOwner owner, PetCostDefinition cost, ItemSelection? selection, Guid requestId)
         {
-            if (Debits.TryGetValue(requestId, out var have)) return have.Source.Task;
+            if (Debits.TryGetValue(requestId, out var have))
+            {
+                have.Calls++;
+                return have.Source.Task;
+            }
             var n = Calm ? 0 : rng.Next(20);
             var d = new Debit
             {
-                Id = requestId, Cost = cost, In = Calm ? 1 : rng.Next(4) == 0 ? CostWait + rng.Next(-3, 4) : rng.Next(6),
+                Id = requestId, Cost = cost, Calls = 1, In = Calm ? rng.Next(30) : rng.Next(4) == 0 ? CostWait + rng.Next(-3, 4) : rng.Next(6),
                 Ends = n switch { < 12 => Fate.Committed, < 15 => Fate.Refused, < 17 => Fate.Uncertain, < 19 => Fate.Pending, _ => Fate.Lost },
             };
             Debits[requestId] = d;
@@ -70,7 +76,6 @@ public sealed class RequestModelTests
         private void Settle(Debit d)
         {
             d.State = d.Ends;
-            if (d.Ends == Fate.Committed) Taken += d.Cost.Count;
             d.Source.TrySetResult(new CostReceipt(d.Cost.Item, d.Cost.Count, d.Ends == Fate.Refused ? 0 : d.Cost.Count, d.Ends == Fate.Committed)
                 { RequestId = d.Id, Uncertain = d.Ends == Fate.Uncertain });
         }
@@ -93,7 +98,9 @@ public sealed class RequestModelTests
         public Task<PetResult> Task = null!;
         public int At;
         public bool Answered;
-        public bool Fault;   // a fault was on while it ran
+        public double AnsweredAt;
+        public bool Fault;    // a fault was on while it ran
+        public int World;     // which of the run's worlds it was asked in (0: one the roster had not stepped into yet)
     }
 
     private sealed class Run : IDisposable
@@ -112,9 +119,15 @@ public sealed class RequestModelTests
         private readonly Dictionary<string, int> _count;
         private readonly SortedDictionary<string, int> _ends;   // how requests ended, over every run
         private readonly CharacterKey[] _owners;
+        private readonly HashSet<PetId> _away = [];             // dismissed, and not asked for since
+        private readonly HashSet<PetId> _goingDown = [];        // asked about (PetDowningEvent), not down yet
+        private readonly Dictionary<Guid, int> _cut = [];   // revives canceled or cut, and before which step
+        private readonly HashSet<PetId> _noPlace = [];          // other pets had every place at some step since its owner joined
         private uint _generation = 1;
         private int _step;
-        private bool _calm;
+        private ulong _world;     // the world of the roster's last step
+        private int _worlds = 1;  // counted: every time without a world has the same epoch, 0
+        private bool _calm, _repaired, _saveNext;
 
         private static readonly string[] Defs = ["mod-a:free", "mod-a:paid", "mod-a:lying"];
 
@@ -138,6 +151,7 @@ public sealed class RequestModelTests
             };
             _t.Roster.AskDowning = e =>
             {
+                if (!_goingDown.Add(e.Pet.Id)) Broken("the mods are asked about a down once", $"{Short(e.Pet.Id.Value)}, {e.Cause}", e.Pet.Id);
                 if (_calm) return e;
                 var n = _rng.Next(20);
                 if (n == 0) e.Outcome = PetDownedOutcome.Release;
@@ -176,6 +190,7 @@ public sealed class RequestModelTests
             if (e is PetReviveStartedEvent s) _started[s.Change.RequestId] = _started.GetValueOrDefault(s.Change.RequestId) + 1;
             if (e is PetReviveCanceledEvent c) _ended[c.Change.RequestId] = _ended.GetValueOrDefault(c.Change.RequestId) + 1;
             if (e is PetRevivedEvent r) _ended[r.Change.RequestId] = _ended.GetValueOrDefault(r.Change.RequestId) + 1;
+            if (e is PetDownedEvent d && !_goingDown.Remove(d.Pet)) Broken("the mods are asked before a pet is down", Describe(d.Pet), d.Pet);
         }
 
         // ---- what a run does ----
@@ -185,7 +200,10 @@ public sealed class RequestModelTests
             GrantAll();
             for (var i = 0; i < steps; i++)
             {
-                if (i > 3) Act();
+                if (_saveNext) Save(snapshot: true, commit: true);
+                _saveNext = false;
+                // now and then two things between two steps, as a mod that asks something as its player joins
+                for (var n = i <= 3 ? 0 : _rng.Next(4) == 0 ? 2 : 1; n > 0; n--) Act();
                 Step();
             }
             // nothing more is asked; the faults stay on: every request ends all the same
@@ -198,6 +216,8 @@ public sealed class RequestModelTests
             for (var i = 0; i < 900; i++) Step();
             AtRest();
             StillFree();
+            for (var i = 0; i < 3; i++) ComeBack();
+            AtRest();
         }
 
         private void GrantAll()
@@ -222,11 +242,23 @@ public sealed class RequestModelTests
             (w.GroundOn, w.BodiesOn, w.RetireRefuses, w.ReadySteps) = (true, true, false, 1);
             w.OwnerHp.Clear();
             foreach (var d in Defs) if (Pets.Definition(d) is null) Define(d);
-            if (w.WorldEpoch == 0) w.WorldEpoch = _lastEpoch + 1;
+            if (w.WorldEpoch == 0) (w.WorldEpoch, _worlds) = (_lastEpoch + 1, _worlds + 1);
             foreach (var o in _owners) if (!w.Online.ContainsKey(o)) w.Join(o, Home(o));
+            _repaired = true;
         }
 
         private ulong _lastEpoch = 1;
+
+        private void NextWorld(bool none)
+        {
+            var w = _t.World;
+            _lastEpoch = Math.Max(_lastEpoch, w.WorldEpoch);
+            w.WorldEpoch = none ? 0 : _lastEpoch + 1;
+            _worlds++;
+            w.Bodies.Clear();   // they go with their world
+            w.Decors.Clear();
+            Note($"world {w.WorldEpoch}");
+        }
 
         private static readonly string[] Sites = ["create", "poll", "activate", "read", "retire", "order", "health", "hostility", "ground", "decor", "hold"];
         private static readonly string[] BodySites = ["poll", "activate", "read", "retire", "order", "hold"];
@@ -243,8 +275,8 @@ public sealed class RequestModelTests
             else if (n < 44)
             {
                 var o = _owners[_rng.Next(2)];
-                if (w.Online.ContainsKey(o)) { if (_rng.Next(3) == 0) { w.Leave(o); Note($"{Short(o.Id)} leaves"); } }
-                else { w.Join(o, Home(o)); Note($"{Short(o.Id)} joins"); }
+                if (w.Online.ContainsKey(o)) { if (_rng.Next(3) == 0) Leave(o); }
+                else Join(o);
             }
             else if (n < 45) { w.OwnerHp[_owners[_rng.Next(2)]] = _rng.Next(0, 100); Note("an owner is hurt"); }
             else if (n < 47)
@@ -261,17 +293,40 @@ public sealed class RequestModelTests
                 b.Riders = _rng.Next(1, 4);
                 Note($"body {b.Entity} is ridden ({b.Riders})");
             }
-            else if (n < 49) Save();
+            else if (n < 49) Save(snapshot: _rng.Next(2) == 0, commit: _rng.Next(4) != 0);
             else if (n == 49 && _rng.Next(3) == 0)
             {
-                _lastEpoch = Math.Max(_lastEpoch, w.WorldEpoch);
-                w.WorldEpoch = w.WorldEpoch == 0 || _rng.Next(2) == 0 ? _lastEpoch + 1 : 0;
-                w.Bodies.Clear();   // they go with their world
-                w.Decors.Clear();
-                Note($"world {w.WorldEpoch}");
+                NextWorld(none: w.WorldEpoch != 0 && _rng.Next(2) != 0);
             }
-            else if (n == 50 && _rng.Next(3) == 0) { w.Now += 700; Note("the clock jumps 700 s"); }
+            else if (n == 50 && _rng.Next(3) == 0)
+            {
+                var by = _rng.Next(2) == 0 ? 400 : 700;   // around RetainSeconds
+                w.Now += by;
+                Note($"the clock jumps {by} s");
+            }
             else if (n is 52 or 53) Fault();
+        }
+
+        /// <summary>A login; now and then a mod asks for something at once, before the roster has seen the owner.</summary>
+        private void Join(CharacterKey o)
+        {
+            _t.World.Join(o, Home(o));
+            _noPlace.RemoveWhere(id => _t.Roster.Get(id)?.Owner == o);
+            Note($"{Short(o.Id)} joins");
+            foreach (var (_, id) in Here.Where(p => p.Owner == o))
+                if (_rng.Next(6) == 0) Request(o, id);
+        }
+
+        private void Leave(CharacterKey o)
+        {
+            _t.World.Leave(o);
+            Note($"{Short(o.Id)} leaves");
+        }
+
+        private void Cut(Func<PetRecord, bool> whose)
+        {
+            foreach (var p in _t.Roster.AllStates.Where(whose))
+                if (p.Running is { Kind: PetRoster.Kind.Revive } r) _cut.TryAdd(r.OperationId, _step);
         }
 
         private void Harm(FakeWorld.FakeBody b)
@@ -290,10 +345,7 @@ public sealed class RequestModelTests
         {
             var d = Defs[_rng.Next(Defs.Length)];
             if (Pets.Definition(d) is null) { Define(d); Note($"{d} is defined"); return; }
-            Note($"{d} unloads");
-            PetsRuntime.ResetForTests();   // the model keeps its other definitions
-            foreach (var other in Defs) if (other != d) Define(other);
-            Try("unload", () => _t.Roster.Unload([d]));
+            Unload(d);
             if (_rng.Next(2) != 0) return;
             Define(d);
             Note($"{d} is defined again at once");
@@ -301,13 +353,37 @@ public sealed class RequestModelTests
                 if (_rng.Next(2) == 0 && _t.World.Online.ContainsKey(owner)) Request(owner, id);
         }
 
-        private void Save()
+        private void Unload(string d)
         {
-            var snapshot = _rng.Next(2) == 0;
+            Note($"{d} unloads");
+            Cut(p => p.Definition == d);
+            PetsRuntime.ResetForTests();   // the model keeps its other definitions
+            foreach (var other in Defs) if (other != d && (_repaired || Pets.Definition(other) is null)) Define(other);
+            Try("unload", () => _t.Roster.Unload([d]));
+        }
+
+        private void Save(bool snapshot, bool commit)
+        {
             Note($"save {_generation} ({snapshot})");
             Try("save", () => _t.Store.Stage(_generation, snapshot));
-            if (_rng.Next(4) != 0) Try("commit", () => _t.Store.Commit(_generation));
+            if (_world == _t.World.WorldEpoch) Saved(snapshot);
+            if (commit) Try("commit", () => _t.Store.Commit(_generation));
             _generation++;
+        }
+
+        // what the save holds is what the pets are; the final snapshot reads the bodies again and never keeps a dead pet ready
+        private void Saved(bool snapshot)
+        {
+            foreach (var p in _t.Roster.AllStates)
+            {
+                var kept = _t.Store.Docs.TryGetValue(p.Owner, out var json) ? PetRecordJson.Read(json, p.Owner)?.Pets.FirstOrDefault(x => x.Id == p.Id) : null;
+                if (kept is null || (kept.Life, kept.WantsSummoned, kept.StateRevision) != (p.Life, p.WantsSummoned, p.StateRevision))
+                    Broken("a save holds every pet as it is", $"{kept?.ToString() ?? "nothing"}; {Describe(p.Id)}", p.Id);
+                if (!snapshot || kept is not { Life: PetLife.Ready } || p.Body is not { Tag: FakeWorld.FakeBody b }) continue;
+                var readable = !_t.World.Faulty.Contains("read") && b.Faulty?.Contains("read") != true;
+                if (readable && (!_t.World.Bodies.ContainsKey(b.Entity) || b.Health <= 0 || b.Dead || b.DownPending || b.ProtectionLost))
+                    Broken("a save never keeps a dead pet ready", Describe(p.Id), p.Id);
+            }
         }
 
         private void Fault()
@@ -341,7 +417,7 @@ public sealed class RequestModelTests
             var pets = _rng.Next(20) == 0 ? _granted : Here;   // now and then one that may be another world's
             if (pets.Count == 0)
             {
-                if (_t.Roster.InWorld && _t.World.WorldEpoch != 0) GrantAll();
+                if (_world == _t.World.WorldEpoch && _world != 0) GrantAll();
                 return;
             }
             if (_rng.Next(12) == 0 && _asked.Count > 0)
@@ -373,7 +449,6 @@ public sealed class RequestModelTests
                 < 13 => PetRoster.Kind.Dismiss,
                 < 16 => PetRoster.Kind.Command,
                 < 18 => PetRoster.Kind.CancelRevive,
-                < 19 => PetRoster.Kind.Summon,
                 _ => PetRoster.Kind.Release,
             };
             if (a.Kind == PetRoster.Kind.Revive && p?.RecoveryAnchor is { } at && _rng.Next(5) != 0) _t.World.Move(owner, at);
@@ -383,6 +458,7 @@ public sealed class RequestModelTests
                 var revive = _asked.LastOrDefault(x => x.Kind == PetRoster.Kind.Revive && x.Pet == pet);
                 if (revive is null) return;
                 a.CancelTarget = revive.Id;
+                _cut.TryAdd(revive.Id, _step);
             }
             a.Payload = $"{a.Kind}|{pet}|{a.Order}|{a.CancelTarget}";
             Ask(a);
@@ -396,24 +472,28 @@ public sealed class RequestModelTests
 
         private void Ask(Asked a)
         {
-            (a.At, a.Epoch) = (_step, _t.World.WorldEpoch);
             Note($"{a.Kind} {Short(a.Id)} of {Short(a.Pet.Value)}{(a.Kind == PetRoster.Kind.CancelRevive ? $" cancels {Short(a.CancelTarget)}" : "")}");
-            a.Task = _t.Roster.Submit(OpOf(a));
-            _asked.Add(a);
+            Asking(a, _t.Roster.Submit(OpOf(a)));
         }
 
-        private void Again(Asked first)
+        private void Asking(Asked a, Task<PetResult> task)
         {
-            if (first.Epoch != _t.World.WorldEpoch || !_t.Roster.InWorld) return;   // another world: another request
-            var retained = _t.Roster.Retains(first.Owner, first.Id);
+            (a.At, a.Epoch, a.World, a.Task) = (_step, _t.World.WorldEpoch, _world == _t.World.WorldEpoch ? _worlds : 0, task);
+            _asked.Add(a);
+            _cut.Remove(a.Id);   // an id used again, once its answer was let go, is another revive
+        }
+
+        // the first answer for RetainSeconds of the world's clock; asked again after that it is another request of that id
+        private void Again(Asked picked)
+        {
+            var first = _asked.Last(x => x.Id == picked.Id);
+            if (first.World != _worlds || _world != _t.World.WorldEpoch) return;   // another world: another request
             Note($"{first.Kind} {Short(first.Id)} again");
-            if (!retained)
-            {
-                Ask(new Asked { Kind = first.Kind, Id = first.Id, Owner = first.Owner, Pet = first.Pet, Order = first.Order, CancelTarget = first.CancelTarget, Payload = first.Payload });
-                return;
-            }
             var again = _t.Roster.Submit(OpOf(first));
-            if (!ReferenceEquals(again, _asked.Last(x => x.Id == first.Id).Task)) Broken("a request id asked again gets its first answer", $"{first.Kind} {Short(first.Id)}");
+            if (ReferenceEquals(again, first.Task)) return;
+            if (!first.Answered || _t.World.Now - first.AnsweredAt < PetRoster.RetainSeconds)
+                Broken("a request id asked again gets its first answer", $"{first.Kind} {Short(first.Id)}", first.Pet);
+            Asking(new Asked { Kind = first.Kind, Id = first.Id, Owner = first.Owner, Pet = first.Pet, Order = first.Order, CancelTarget = first.CancelTarget, Payload = first.Payload }, again);
         }
 
         // ---- the rules ----
@@ -430,23 +510,48 @@ public sealed class RequestModelTests
             var faulty = _costs.QuoteFaulted || _t.World.Faulty.Count > 0 || _t.World.Made.Any(b => b.Faulty is not null);   // also a lost body's
             if (faulty) foreach (var a in _asked) if (!a.Task.IsCompleted) a.Fault = true;
             _costs.QuoteFaulted = false;
+            if (_world != _t.World.WorldEpoch) { _away.Clear(); _goingDown.Clear(); }   // another world's pets
+            Cut(p => !_t.World.Online.ContainsKey(p.Owner));   // one that left and is back by now was never seen gone
+            var before = OutNow();
             Try("step", _t.Roster.Step);
+            _world = _t.World.WorldEpoch;
+            var now = _t.World.Now;
             _t.World.Step++;
             _t.World.Now += 1 / 60.0;
             _step++;
-            foreach (var a in _asked)
+            var answered = _asked.Where(a => !a.Answered && a.Task.IsCompleted).ToList();
+            // out before the step, after it, or within it
+            var places = before.Union(OutNow()).Union(answered.Where(a => a.Task.Result.Ok).Select(a => a.Pet)).ToHashSet();
+            int Others(CharacterKey owner, PetId than) => places.Count(id => id != than && _t.Roster.Get(id)?.Owner == owner);
+            foreach (var p in _t.Roster.AllStates)
+                if (p.Body is null && Others(p.Owner, p.Id) >= 2) _noPlace.Add(p.Id);
+            foreach (var a in answered)
             {
-                if (a.Answered || !a.Task.IsCompleted) continue;
-                a.Answered = true;
+                (a.Answered, a.AnsweredAt) = (true, now);
                 Note($"  {a.Kind} {Short(a.Id)} of {Short(a.Pet.Value)} -> {(a.Task.Result.Ok ? "Ok" : a.Task.Result.Reason)}{(a.Task.Result.Costs.Count > 0 ? $" [{a.Task.Result.Costs[0].State}]" : "")}");
                 Check(a, a.Task.Result);
+                if (a.Task.Result.Refusal == PetRefusal.Capacity && Others(a.Owner, a.Pet) < 2)
+                    Broken("Capacity only where the places are taken", a.Task.Result.Reason!, a.Pet);
             }
             foreach (var o in _owners)
             {
                 var live = _t.Roster.AllStates.Count(p => p.Owner == o && p.Body is not null);
                 if (live > 2) Broken("a character never has more live pets than the definition allows", $"{live} of {Short(o.Id)}");
             }
+            foreach (var p in _t.Roster.AllStates)
+            {
+                if (_away.Contains(p.Id) && (p.WantsSummoned || p.Body is not null || p.Presence == PetPresence.RecoveryAnchor))
+                    Broken("a dismissed pet stays away until it is asked for", Describe(p.Id), p.Id);
+                if (_goingDown.Contains(p.Id) && p.Transition != PetTransition.Downing) Broken("a pet that goes down is down", Describe(p.Id), p.Id);
+            }
+            if (!_repaired) return;
+            foreach (var pet in _t.World.Bodies.Values.Where(b => b.Active).GroupBy(b => b.Request.Pet).Where(g => g.Count() > 1))
+                Broken("a pet is there once", $"{pet.Count()} bodies of {Short(pet.Key.Value)}", pet.Key);
         }
+
+        // the pets that take one of their owner's places: with a body, or about to get one
+        private List<PetId> OutNow() => _t.Roster.AllStates.Where(p => p.Body is not null || p.Transition == PetTransition.Spawning ||
+            (p.Running is { Kind: PetRoster.Kind.Revive, Phase: >= 3 } r && !(_cut.TryGetValue(r.OperationId, out var at) && at < _step))).Select(p => p.Id).ToList();
 
         private void Check(Asked a, PetResult r)
         {
@@ -456,6 +561,11 @@ public sealed class RequestModelTests
             if (!r.Ok && r.Refusal == PetRefusal.Failed && !a.Fault) Broken("Failed only where something faulted", $"{a.Kind}: {r.Reason}", a.Pet);
             if (r.Ok && a.Kind == PetRoster.Kind.Grant) _granted.Add((a.Owner, r.Pet!.Id));
             if (a.Kind == PetRoster.Kind.Revive) CheckCosts(a, r);
+            if (r.Ok && a.Kind == PetRoster.Kind.Release) _saveNext = _rng.Next(2) == 0;   // the save that drops its record
+            if (r.Ok && a.Kind == PetRoster.Kind.Dismiss) _away.Add(a.Pet);
+            if (r.Ok && a.Kind is PetRoster.Kind.Summon or PetRoster.Kind.Revive) _away.Remove(a.Pet);
+            if (r.Ok && a.Kind == PetRoster.Kind.CancelRevive && _asked.Last(x => x.Id == a.CancelTarget).Task is not { IsCompleted: true, Result.Ok: false })
+                Broken("an Ok is what happened (CancelRevive)", $"the revive {Short(a.CancelTarget)} was not ended", a.Pet);
             if (!r.Ok || r.Pet is not { } p) return;
             var said = $"{a.Kind} Ok, and the pet is {p.Life}/{p.Presence}/{p.Transition}, body {p.Body}";
             switch (a.Kind)
@@ -510,8 +620,9 @@ public sealed class RequestModelTests
                 if (ended > started || (ended < started && a.Task.IsCompleted && a.Task.Result.Refusal != PetRefusal.WorldEnded && _asked.Count(x => x.Id == a.Id) == 1))
                     Broken("a channel that started ends once", $"revive {Short(a.Id)}: {started} started, {ended} ended ({a.Task.Result.Reason})", a.Pet);
             }
-            var paid = _costs.Debits.Values.Where(d => d.State == ModelCosts.Fate.Committed).Sum(d => d.Cost.Count);
-            if (paid != _costs.Taken) Broken("one debit per request", $"{_costs.Taken} taken for {paid}");
+            var revives = _asked.Where(a => a.Kind == PetRoster.Kind.Revive).GroupBy(a => GamePetCosts.RequestFor(a.Id, a.Epoch)).ToDictionary(g => g.Key, g => g.Count());
+            foreach (var d in _costs.Debits.Values.Where(d => d.Calls > revives.GetValueOrDefault(d.Id)))
+                Broken("one debit per revive", $"debit {Short(d.Id)} was asked for {d.Calls} times by {revives.GetValueOrDefault(d.Id)} revives");
         }
 
         // every pet can be put away and brought out again (all put away first: no more than the limit are out at once)
@@ -530,6 +641,80 @@ public sealed class RequestModelTests
                     else if (!a.Task.Result.Ok) Broken($"a pet takes requests afterwards ({kind})", a.Task.Result.Reason ?? "", id);
                 }
             }
+        }
+
+        /// <summary>The owners leave and come back, once or more: bodies still going (a rider, a game that does not let go yet),
+        /// pets going down, a revive whose debit is under way, their mod reloading, a world that ends. What they wanted out when
+        /// they left is out again, unless it was put away since. No fault is on then, so nothing excuses a pet that stays away.</summary>
+        private void ComeBack()
+        {
+            var w = _t.World;
+            foreach (var (owner, id) in Here)
+                if (_rng.Next(4) != 0 && _t.Roster.Get(id) is { Life: not PetLife.Released }) Finish(PetRoster.Kind.Summon, owner, id);
+            foreach (var b in w.Bodies.Values.Where(b => b.Active))
+            {
+                if (_rng.Next(3) == 0) { b.Health = 0; Note($"body {b.Entity} dies"); }
+                b.Riders = _rng.Next(5);
+            }
+            var lying = Here.Where(p => _t.Roster.Get(p.Id) is { Life: PetLife.Downed, RecoveryAnchor: not null }).ToList();
+            if (lying.Count > 0)
+            {
+                var (owner, id) = lying[_rng.Next(lying.Count)];
+                w.Move(owner, _t.Roster.Get(id)!.RecoveryAnchor!.Value);
+                Ask(new Asked { Kind = PetRoster.Kind.Revive, Id = Guid(), Owner = owner, Pet = id, Payload = "back" });
+            }
+            for (var i = _rng.Next(50); i > 0; i--) Step();
+            w.RetireRefuses = _rng.Next(2) == 0;
+            if (_rng.Next(4) == 0)
+            {
+                var d = Defs[_rng.Next(Defs.Length)];
+                Unload(d);
+                Define(d);
+            }
+            for (var n = _rng.Next(1, 4); n > 0; n--)
+            {
+                foreach (var o in _owners) Leave(o);
+                for (var i = _rng.Next(1, 6); i > 0; i--) Step();
+                if (_rng.Next(4) == 0)
+                {
+                    Save(snapshot: true, commit: true);
+                    NextWorld(none: false);
+                }
+                foreach (var o in _owners) Join(o);
+                for (var i = _rng.Next(1, 6); i > 0; i--) Step();
+            }
+            w.RetireRefuses = false;
+            for (var i = 0; i < 200; i++) Step();
+            foreach (var p in _t.Roster.AllStates.Where(p => p.WantsSummoned && p.Life != PetLife.Released))
+            {
+                // one whose place another summon took by then stays away (Capacity)
+                if ((p.Life, p.Presence) == (PetLife.Ready, PetPresence.Absent) && _noPlace.Contains(p.Id)) continue;
+                if ((p.Life, p.Presence) is not ((PetLife.Ready, PetPresence.Live) or (PetLife.Downed, PetPresence.RecoveryAnchor)))
+                    Broken("what its owner wanted out is out again after a login", Describe(p.Id), p.Id);
+                var back = $"back {p.Life}";
+                _ends[back] = _ends.GetValueOrDefault(back) + 1;
+            }
+            if (_t.Roster.AllStates.FirstOrDefault(p => p.Decor is not null) is { Decor.Tag: FakeWorld.FakeBody body } released && _rng.Next(2) == 0)
+            {
+                // released, and its record dropped by a save, before its lying body goes
+                if (_rng.Next(2) == 0) body.RetireRefuses = true;
+                else body.Faulty = ["retire"];
+                Finish(PetRoster.Kind.Release, released.Owner, released.Id);
+                Save(snapshot: true, commit: true);
+                Step();
+                (body.RetireRefuses, body.Faulty) = (false, null);
+                Step();
+            }
+            foreach (var (owner, id) in Here)
+                if (_t.Roster.Get(id) is { Life: not PetLife.Released }) Finish(PetRoster.Kind.Dismiss, owner, id);
+        }
+
+        private void Finish(PetRoster.Kind kind, CharacterKey owner, PetId pet)
+        {
+            var a = new Asked { Kind = kind, Id = Guid(), Owner = owner, Pet = pet, Payload = "back" };
+            Ask(a);
+            for (var i = 0; i < 30 && !a.Task.IsCompleted; i++) Step();
+            if (!a.Task.IsCompleted) Broken($"a pet takes requests afterwards ({kind})", $"no answer; {Describe(pet)}", pet);
         }
 
         private string Describe(PetId id) => _t.Roster.State(id) is not { } p ? "no record" :
@@ -561,7 +746,7 @@ public sealed class RequestModelTests
             "Summon None", "Summon Failed", "Summon DefinitionUnloaded", "Summon OwnerLeft", "Dismiss None", "Dismiss RetireFailed", "Dismiss BodyDowned", "Release None",
             "Command None", "Revive None", "Revive None Committed", "Revive CostUnavailable", "Revive UncertainCommit Uncertain", "Revive CanceledNoCost",
             "Revive CanceledCostCommitted Committed", "Revive ReviveFailedCostCommitted Committed", "Revive WorldEnded", "Revive WorldEnded Committed",
-            "Revive WorldEnded Uncertain", "Revive Capacity", "CancelRevive None",
+            "Revive WorldEnded Uncertain", "Revive Capacity", "CancelRevive None", "Summon Busy", "Dismiss Busy", "back Ready", "back Downed",
         ];
         Assert.True(wanted.All(ends.ContainsKey), "never reached: " + string.Join(", ", wanted.Where(w => !ends.ContainsKey(w))));
     }

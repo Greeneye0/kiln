@@ -1034,6 +1034,11 @@ internal sealed partial class PetRoster
             Complete(op, false, "AlreadyReleased: the pet was released", p);
             return;
         }
+        if (op is { Internal: true, Payload: "login" } && !p.WantsSummoned)
+        {
+            Complete(op, false, "NotSummoned: the pet was put away since its owner joined", p);   // that answer was Ok: it holds
+            return;
+        }
         if (op.Expected != 0 && op.Expected != p.StateRevision)
         {
             Complete(op, false, $"StaleRevision: the pet is at revision {p.StateRevision}, the request was made at {op.Expected}", p);

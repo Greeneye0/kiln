@@ -56,7 +56,8 @@ and committed with the world's other mod data). A random `PetId`, the definition
 - `PetTransition`: what is happening (Spawning, Downing, Dismissing, Reviving, Releasing); requests meanwhile are `Busy`.
   They are too while the body of a pet whose owner or mod left is not gone yet (a rider getting off).
 - `WantsSummoned`: set by Summon, cleared by Dismiss, kept through logout (the next login brings the pet back; a downed
-  one comes back as its anchor, never its health).
+  one comes back as its anchor, never its health). One that a mod dismisses as its owner joins stays away. One whose place
+  another summon took by then (`Capacity`) stays away too; its wish is kept for the next login.
 
 Saved: id, definition, life, wish, order (an attack order is saved as follow), level, health share, last maximum,
 anchor, state revision. Never saved: bodies, leases, targets, transitions, the HUD. A record whose definition is not
@@ -692,7 +693,7 @@ Each row's name is a public constant of `Pets` (`Capabilities.Is(Pets.SummonCapa
   kit's broker, following, the target rule, revive, the view and the bar; `RequestEndTests.cs`: every way a revive can end
   with what it took, a cost that never settles, a fault at every step, a logout or an unload while a body is made;
   `RequestModelTests.cs`: seeded runs of any requests, logouts, unloads, downs, saves, world ends and faults, with the rules
-  that hold whatever came; `KILN_PETS_MODEL_RUNS` and `KILN_PETS_MODEL_SEED` make a longer hunt); `Kiln.Blocks.Tests/PetBlockTests.cs`;
+  that hold whatever came, also when the owners leave and come back; `KILN_PETS_MODEL_RUNS` and `KILN_PETS_MODEL_SEED` make a longer hunt); `Kiln.Blocks.Tests/PetBlockTests.cs`;
   `Kiln.Saves.Tests/ServiceCharactersTests.cs`.
 - Native, host: `native/services/creature_control/tests/run.sh` (`pets_test.cpp`: rows, death and hit policies, pairs,
   withdrawal, worker reads under ASan and UBSan); `tests/test-pet-state.sh` (`pet_state_test.cpp`: petState's reads,

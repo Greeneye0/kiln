@@ -545,6 +545,25 @@ public sealed class RequestEndTests : IDisposable
         Assert.Equal((PetLife.Downed, PetPresence.RecoveryAnchor), (p.Life, p.Presence));
     }
 
+    // a mod that puts a pet away as its owner joins (its handler runs before the roster sees the owner): the Ok holds, the
+    // login does not bring the pet out again
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_pet_dismissed_as_its_owner_joins_stays_away(bool downed)
+    {
+        var pet = downed ? Downed().Id : _t.Summoned(_t.A).Id;
+        _t.World.Leave(_t.A);
+        _t.Step(2);
+        Assert.True(_t.Roster.Get(pet)!.WantsSummoned);
+        _t.World.Join(_t.A, new WorldPosition(10, 0, 10));
+        Assert.True(_t.Do(PetRoster.Kind.Dismiss, _t.A, pet).Ok);
+        _t.Step(10);
+        var p = _t.Roster.Get(pet)!;
+        Assert.Equal((PetPresence.Absent, false), (p.Presence, p.WantsSummoned));
+        Assert.Empty(_t.World.Bodies);
+    }
+
     /// <summary>B's pet takes a request in one step each, whatever is wrong with A's.</summary>
     private void OthersGoOn(PetId others)
     {
