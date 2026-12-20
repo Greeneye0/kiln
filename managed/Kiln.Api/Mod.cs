@@ -42,7 +42,7 @@ public abstract class Mod
     [TickThreadOnly]
     protected WorldConfig<T> WorldConfig<T>(string? name = null) where T : class, new()
     {
-        if (RegistryContext.Current is not null) return Config.RegisterWorld<T>(name);
+        if (RegistryContext.Current is { } registry) return Config.RegistryWorldInput<T>(registry, name, Context);  // this mod's own settings, in whichever frame runs
         Game.AssertTickThread();
         if (!Context.Alive) throw new InvalidOperationException("the mod is unloading");
         _worldConfigs ??= new();

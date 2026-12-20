@@ -1221,12 +1221,14 @@ public static partial class Config
     /// </remarks>
     /// <param name="kind">Common, Server or Client: picks the file name.</param>
     /// <param name="name">For a second config of the same kind: becomes part of the file name.</param>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]  // GetCallingAssembly: the code that registers
     public static ModConfig<T> Register<T>(ConfigKind kind = ConfigKind.Common, string? name = null) where T : class, new()
     {
-        if (RegistryContext.Current is { } registry) return RegistryInput<T>(registry, kind, name);
-        if (Game.InBoot) return RegisterInBoot<T>(kind, name);
+        var caller = System.Reflection.Assembly.GetCallingAssembly();
+        if (RegistryContext.Current is { } registry) return RegistryInput<T>(registry, kind, name, caller);
+        if (Game.InBoot) return RegisterInBoot<T>(kind, name, caller);
         Game.AssertTickThread();
-        var mod = ModContext.CurrentMod;
+        var mod = Registrant(caller, ModContext.CurrentMod);
         if (mod is { Alive: false }) throw new InvalidOperationException("the mod is unloading");
         var id = ConfigId(mod, kind, name);
         var file = new ModConfig<T>(mod, id, kind);
@@ -1266,6 +1268,31 @@ public static partial class Config
         };
     }
 
+    // ---------------------------------------------------------------------------------------- whose config ---------
+    // A config is the settings of the mod whose code registers it: the id, the file and the unload follow that mod. Kiln names
+    // the mod it runs on a thread (ModContext.CurrentMod; a registry frame's owner) and switches it for every callback Kiln
+    // makes, so in a mod's own code the two agree. A callback the framework runs does not switch it: a CancellationToken
+    // callback or a continuation run inline, of mod A's, run inside mod B's OnBoot or tick, still finds B named there. Its
+    // Register is A's: the calling code's load context says so (ModContext.OwnerOfAssembly, the first answer of
+    // ModAttribution.Calling). Register takes its caller itself ([MethodImpl(NoInlining)], Assembly.GetCallingAssembly).
+    // ModAttribution.Calling's later answers (the nearest mod frame above a framework frame, the flowed mod) are for a thread
+    // where Kiln names no mod; here it always names one, or says on purpose that none runs (ConfigLocks: Kiln's own config).
+
+    /// <summary>Which mod a registration belongs to: the mod whose code called Register, when that code is a mod's own (in
+    /// its load context, bound by Kiln.Host) and not <paramref name="running"/>, the mod Kiln runs on this thread. For any
+    /// other caller (Kiln's own code, the framework's: a lambda whose last call is Register can lose its frame to a tail call;
+    /// a mod's code Kiln never bound) <paramref name="running"/>, as before and as every other API does. An assembly the
+    /// calling mod exports (kiln.mod.json <c>exports</c>) is an API its dependents call directly, sharing its code without a
+    /// Kiln entry of the provider's: code there registers for the mod that runs, as it always has.</summary>
+    private static ModContext? Registrant(System.Reflection.Assembly caller, ModContext? running)
+    {
+        if (ModContext.OwnerOfAssembly(caller) is not { } code || ReferenceEquals(code, running)) return running;
+        return running is not null && Exports(code, caller) ? running : code;
+    }
+
+    private static bool Exports(ModContext mod, System.Reflection.Assembly assembly) =>
+        assembly.GetName().Name is { } name && mod.Info.Exports.Any(x => x.Equals(name + ".dll", StringComparison.OrdinalIgnoreCase));
+
     // ---------------------------------------------------------------------------------------- OnBoot -------------
     // A boot mod's OnBoot runs in a transient author instance (its own load context, unloaded when OnBoot returns), on the boot
     // thread, before the first tick. Its Register reads the file without writing and without joining the registry; the read is
@@ -1278,9 +1305,12 @@ public static partial class Config
 
     private static readonly Dictionary<string, BootRead> BootReads = new(StringComparer.OrdinalIgnoreCase);
 
-    private static ModConfig<T> RegisterInBoot<T>(ConfigKind kind, string? name) where T : class, new()
+    private static ModConfig<T> RegisterInBoot<T>(ConfigKind kind, string? name, System.Reflection.Assembly caller) where T : class, new()
     {
-        var mod = ModContext.CurrentMod;
+        var mod = ModContext.CurrentMod;  // the author whose OnBoot runs on this thread (Kiln.Host's RunBootAuthor)
+        // Boot authors share no exports (their load contexts resolve none), so code of another mod here is only ever
+        // something an author whose OnBoot already returned left behind.
+        if (ModContext.OwnerOfAssembly(caller) is { } code && !ReferenceEquals(code, mod)) return ReadOutsideItsBoot<T>(code, kind, name);
         var id = ConfigId(mod, kind, name);
         var file = new ModConfig<T>(mod, id, kind);
         var frame = BootFrame.Current;
@@ -1299,6 +1329,26 @@ public static partial class Config
                 list.Add(new BootValues(id, kind, typeof(T).Assembly.GetName().Name ?? "", typeof(T).FullName ?? typeof(T).Name, file.ValuesJson()));
             }
         }
+        return file;
+    }
+
+    /// <summary>Another mod's code calls Register in this OnBoot: a callback an earlier boot author left (a CancellationToken's,
+    /// a continuation run inline) that the framework runs here. The config is that mod's own: its id, its file and its values, read
+    /// as its OnBoot would have read them. The boot read is refused: its OnBoot has returned and Kiln.Host has already frozen what
+    /// it read (<see cref="TakeBootValues"/>), so nothing is kept (no boot read for its runtime to take over, no boot values) and
+    /// nothing is the running author's (no boot read, no boot values, no claim on the id: the author's own registration of the
+    /// same name goes on as if this never ran). As <c>PlayerAnimStates.DefinePose</c> refuses a frame that is not the mod's own,
+    /// without an exception: one thrown here would end the running author's OnBoot, which did nothing wrong
+    /// (CancellationTokenSource.Cancel rethrows what its callbacks throw). The mod's log says why.</summary>
+    private static ModConfig<T> ReadOutsideItsBoot<T>(ModContext mod, ConfigKind kind, string? name) where T : class, new()
+    {
+        if (!mod.Alive) throw new InvalidOperationException("the mod is unloading");
+        var id = ConfigId(mod, kind, name);
+        var file = new ModConfig<T>(mod, id, kind);
+        file.LoadForBoot();
+        mod.Log.Write(LogLevel.Warn,
+            $"config {id}: Config.Register ran in {BootFrame.Current?.ModId}'s OnBoot from {mod.Info.Id}'s code (a callback it left behind); " +
+            $"{mod.Info.Id}'s OnBoot has returned, so these values are not kept for its boot content or its runtime. Read the config in its own OnBoot or OnLoad");
         return file;
     }
 
