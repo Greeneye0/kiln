@@ -176,6 +176,18 @@
     "install": "Instalar",
     "installing": "Instalando…"
   },
+  "contextMenu": {
+    "actions": "Acciones",
+    "cut": "Cortar",
+    "paste": "Pegar",
+    "selectAll": "Seleccionar todo",
+    "selectFirst": "Selecciona primero un texto",
+    "browser": "Abrir en el navegador",
+    "busy": "Espera a que termine la tarea actual",
+    "loaded": "Este perfil está cargado",
+    "version": "No hay otra versión disponible",
+    "desktop": "Abre el lanzador de escritorio para hacerlo"
+  },
   "common": {
     "add": "Añadir",
     "back": "Atrás",

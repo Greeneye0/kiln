@@ -91,7 +91,7 @@ export function LogView({ lines, text, follow = true, height = 420, fill, filter
               const [line, n] = at(v.index);
               const lvl = classify(line);
               return (
-                <div key={v.key} className={"k-log-line" + (lvl ? ` l-${lvl}` : "") + (Date.now() - (born.current[n] ?? 0) < COOL_MS ? " fresh" : "")} style={{ transform: `translateY(${v.start}px)` }} title={line.length > 160 ? line : undefined}>
+                <div key={v.key} data-menu-copy={line} className={"k-log-line" + (lvl ? ` l-${lvl}` : "") + (Date.now() - (born.current[n] ?? 0) < COOL_MS ? " fresh" : "")} style={{ transform: `translateY(${v.start}px)` }} title={line.length > 160 ? line : undefined}>
                   {lineNumbers && <span className="ln">{n + 1}</span>}
                   {mark(line)}
                 </div>

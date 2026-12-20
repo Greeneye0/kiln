@@ -285,7 +285,7 @@ export function EntityPicker<T = unknown>(p: EntityPickerProps<T>) {
           return (
             <button key={`${o.id}\u0000${i}`} id={`${id}-opt-${i}`} type="button" role="option" tabIndex={-1} aria-selected={i === st.at} className={cx("ka-pick-row", i === st.at && "sel", isCurrent && "cur")}
               title={ref ?? undefined}
-              onMouseDown={(e) => { e.preventDefault(); pick(o); }} onMouseEnter={() => setSt((s) => (s.at === i ? s : { ...s, at: i }))}>
+              onMouseDown={(e) => { e.preventDefault(); if (e.button === 0) pick(o); }} onMouseEnter={() => setSt((s) => (s.at === i ? s : { ...s, at: i }))}>
               {p.renderIcon ? <span className="ka-pick-icon">{p.renderIcon(o)}</span> : null}
               <span className="ka-pick-text">
                 <span className={cx("ka-pick-name", o.tone, o.guess && "ka-name-guess")} title={o.guess ? (ref ? `${guessTitle}\n${ref}` : guessTitle) : undefined}>{o.name}</span>
@@ -309,7 +309,7 @@ export function EntityPicker<T = unknown>(p: EntityPickerProps<T>) {
       })}
       {offerTyped ? (
         <button id={`${id}-opt-${flat.length}`} type="button" role="option" tabIndex={-1} aria-selected={st.at === flat.length} className={cx("ka-pick-row ka-pick-typed", st.at === flat.length && "sel")}
-          onMouseDown={(e) => { e.preventDefault(); takeRaw(typed); }} onMouseEnter={() => setSt((s) => (s.at === flat.length ? s : { ...s, at: flat.length }))}>
+          onMouseDown={(e) => { e.preventDefault(); if (e.button === 0) takeRaw(typed); }} onMouseEnter={() => setSt((s) => (s.at === flat.length ? s : { ...s, at: flat.length }))}>
           <span className="ka-pick-icon"><Hash aria-hidden /></span>
           <span className="ka-pick-text"><span className="ka-pick-name">{t("admin.pick.useTyped", { text: typed })}</span></span>
         </button>

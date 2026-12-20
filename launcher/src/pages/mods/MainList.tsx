@@ -705,34 +705,36 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
         : (r.companionOptedOut ? t("companions.menuInclude") : t("companions.menuKeepOff"))
       : "";
     const compToggleTarget = comp ? (r.on ? !comp.on : !!r.companionOptedOut) : false;
+    const runningHint = running ? t("mods.list.closeGameFirst") : undefined;
+    const busyHint = busy ? t("contextMenu.busy") : undefined;
     const compItems: MenuItem[] = comp ? [
       // (kiln#317) a companion found in the game folder is read-only: the launcher has no switch for it
       ...(loaded && !comp.found ? [{ label: compToggleLabel, onSelect: () => mods.toggleCompanion(r, comp, compToggleTarget) }] : []),
-      ...(comp.changed ? [{ label: changedFilesLabel(), disabled: running || !!busy, onSelect: () => void takeChanged(comp) }] : []),
+      ...(comp.changed ? [{ label: changedFilesLabel(), disabled: running || !!busy, title: runningHint ?? busyHint, onSelect: () => void takeChanged(comp) }] : []),
       ...(withConfig.has(comp.id) && withConfig.has(r.id) ? [{ label: t("companions.menuConfigs"), onSelect: () => setConfigs(comp.id) }] : []),
-      ...(comp.kind === "kiln" && comp.on && cookable.has(comp.id) ? [{ label: t("mods.list.cookAgain"), disabled: running,
+      ...(comp.kind === "kiln" && comp.on && cookable.has(comp.id) ? [{ label: t("mods.list.cookAgain"), disabled: running, title: runningHint,
         onSelect: () => void cookAgain(game.id, comp.id, fullLabelOf(comp)).then(() => qc.invalidateQueries({ queryKey: ["cook_plan"] })) }] : []),
-      ...otherVersions(comp.lib, compCur).map((v) => ({ label: t("companions.menuUseVersion", { version: v.version }), disabled: !loaded, onSelect: () => mods.setVersion(comp, v.version, v.hash) })),
+      ...otherVersions(comp.lib, compCur).map((v) => ({ label: t("companions.menuUseVersion", { version: v.version }), disabled: !loaded, title: !loaded ? t("mods.list.loadProfileFirst") : undefined, onSelect: () => mods.setVersion(comp, v.version, v.hash) })),
       ...(comp.kind && comp.entry && pid ? rollbackTargets(comp.lib, comp.entry, pid).map((v) => ({
-        label: t("companions.menuRollBack", { version: v.version }), disabled: !!busy,
+        label: t("companions.menuRollBack", { version: v.version }), disabled: !!busy, title: busyHint,
         onSelect: () => void rollBack(qc, game.id, pid, comp.kind!, comp.id, fullLabelOf(comp), v, mods.edit.flush),
       })) : []),
       ...(comp.kind && comp.lib ? [{ label: t("companions.menuUpdates"), onSelect: () => setSource({ kind: comp.kind!, id: comp.id, name: fullLabelOf(comp) }) }] : []),
-      ...(removable(comp) ? [{ label: t("companions.menuRemoveOnly"), danger: true, disabled: running, onSelect: () => setRm({ row: comp, version: null }) }] : []),
+      ...(removable(comp) ? [{ label: t("companions.menuRemoveOnly"), danger: true, disabled: running, title: runningHint, onSelect: () => setRm({ row: comp, version: null }) }] : []),
     ] : [];
     if (compItems.length) compItems[0] = { ...compItems[0], sep: true };
     return [
-      ...(r.changed ? [{ label: changedFilesLabel(), disabled: running || !!busy, onSelect: () => void takeChanged(r) }] : []),
+      ...(r.changed ? [{ label: changedFilesLabel(), disabled: running || !!busy, title: runningHint ?? busyHint, onSelect: () => void takeChanged(r) }] : []),
       ...sw,
-      ...(canReplaceDll(r.kind, !!r.lib, !!r.entry && !!pid) ? [{ label: t("mods.list.replaceDllMenu"), disabled: !!busy || !api.isTauri(), onSelect: () => void replaceDll(r) }] : []),
+      ...(canReplaceDll(r.kind, !!r.lib, !!r.entry && !!pid) ? [{ label: t("mods.list.replaceDllMenu"), disabled: !!busy || !api.isTauri(), title: !api.isTauri() ? t("contextMenu.desktop") : busyHint, onSelect: () => void replaceDll(r) }] : []),
       ...(r.kind && r.entry && SETTINGS_KINDS.includes(r.kind) ? [{ label: t("mods.list.settings"), onSelect: () => setSettings({ kind: r.kind!, id: r.id, name: labelOf(r) }) }] : []),
       ...(withConfig.has(r.id) ? [{ label: t("mods.list.configs"), onSelect: () => setConfigs(r.id) }]
         : comp && withConfig.has(comp.id) ? [{ label: t("mods.list.configs"), onSelect: () => setConfigs(comp.id) }] : []),
-      ...(r.kind === "kiln" && r.on && cookable.has(r.id) ? [{ label: t("mods.list.cookAgain"), disabled: running,
+      ...(r.kind === "kiln" && r.on && cookable.has(r.id) ? [{ label: t("mods.list.cookAgain"), disabled: running, title: runningHint,
         onSelect: () => void cookAgain(game.id, r.id, labelOf(r)).then(() => qc.invalidateQueries({ queryKey: ["cook_plan"] })) }] : []),
-      ...otherVersions(r.lib, cur).map((v) => ({ label: t("mods.list.useVersion", { version: v.version }), disabled: !loaded, onSelect: () => mods.setVersion(r, v.version, v.hash) })),
+      ...otherVersions(r.lib, cur).map((v) => ({ label: t("mods.list.useVersion", { version: v.version }), disabled: !loaded, title: !loaded ? t("mods.list.loadProfileFirst") : undefined, onSelect: () => mods.setVersion(r, v.version, v.hash) })),
       // an earlier version an update kept, with its settings (shell/rollback.ts)
-      ...(r.kind && r.entry && pid ? rollbackTargets(r.lib, r.entry, pid).map((v) => ({ label: v.version === r.entry!.version ? t("mods.list.rollBackEarlier", { version: v.version }) : t("mods.list.rollBack", { version: v.version }), disabled: !!busy,
+      ...(r.kind && r.entry && pid ? rollbackTargets(r.lib, r.entry, pid).map((v) => ({ label: v.version === r.entry!.version ? t("mods.list.rollBackEarlier", { version: v.version }) : t("mods.list.rollBack", { version: v.version }), disabled: !!busy, title: busyHint,
         onSelect: () => void rollBack(qc, game.id, pid, r.kind!, r.id, labelOf(r), v, mods.edit.flush) })) : []),
       ...details,
       ...folderItems(offerOf(r), inInspector && newLook),
@@ -744,14 +746,14 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
           ? distinct.filter((ver) => ver !== r.entry?.version).map((ver, i) => ({
             label: t("mods.list.removeVersion", { version: ver }),
             danger: true,
-            disabled: running,
+            disabled: running, title: runningHint,
             sep: i === 0 && compItems.length > 0,
             onSelect: () => setRm(removeTargetFor(r, ver)),
           }))
           : [];
         return [
           ...removeVers,
-          { label: t("common.remove"), danger: true, disabled: running, sep: compItems.length > 0 && !removeVers.length, onSelect: () => setRm(removeTargetFor(r, null)) },
+          { label: t("common.remove"), danger: true, disabled: running, title: runningHint, sep: compItems.length > 0 && !removeVers.length, onSelect: () => setRm(removeTargetFor(r, null)) },
         ];
       })(),
     ];
@@ -1066,7 +1068,7 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
             <span className="k-mod-note">
               {newLook && (
                 <span className="k-d6-mod-sub" title={verTitle}>
-                  {r.version && <code className="k-mono">{r.version}{replacedNote(r)}</code>}
+                  {r.version && <code className="k-mono" data-menu-copy={r.version}>{r.version}{replacedNote(r)}</code>}
                   {r.version && (rowSide || !r.on || r.found) && <span className="k-d6-sub-dot" aria-hidden>·</span>}
                   {r.found ? <span className="k-mod-where">{t("mods.order.gameFolder")}</span>
                     : !r.on ? <span>{t("newLook.disabled")}</span>
@@ -1098,14 +1100,14 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
               {compIssue && <span className={`k-tone-${compIssue.tone}`} title={compIssue.title} data-testid="paired-companion-issue">{compIssue.text}</span>}
               {/* a launcher page (`to`: Runtime, whose header tab may be hidden), else the browser (`url`) */}
               {r.note?.link?.to ? <Link className="k-link" to={r.note.link.to} title={r.note.link.title}>{r.note.link.label}</Link> : r.note?.link && (
-                <button type="button" className="k-link" title={r.note.link.title}
+                <button type="button" className="k-link" title={r.note.link.title} data-menu-link={r.note.link.url}
                   onClick={() => { const url = r.note?.link?.url; if (url) api.appOpenUrl(url).catch((e) => toast.error(e)); }}>
                   {r.note.link.label}
                 </button>
               )}
               {compIssue?.link && (compIssue.link.to !== r.note?.link?.to || compIssue.link.url !== r.note?.link?.url) && (
                 compIssue.link.to ? <Link className="k-link" to={compIssue.link.to} title={compIssue.link.title}>{compIssue.link.label}</Link> : (
-                  <button type="button" className="k-link" title={compIssue.link.title}
+                  <button type="button" className="k-link" title={compIssue.link.title} data-menu-link={compIssue.link.url}
                     onClick={() => { const url = compIssue.link?.url; if (url) api.appOpenUrl(url).catch((e) => toast.error(e)); }}>
                     {compIssue.link.label}
                   </button>
@@ -1156,7 +1158,7 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
         <span className="k-mod-kind" data-engine={r.kind ?? undefined}>
           {r.kind && <Badge tone={KIND_TONE[r.kind]} title={KIND_NAME[r.kind]}>{KIND_SHORT[r.kind]}</Badge>}
         </span>
-        {!newLook && <span className="k-mono k-mod-ver" title={verTitle}>{r.version ?? ""}{replacedNote(r)}</span>}
+        {!newLook && <span className="k-mono k-mod-ver" data-menu-copy={r.version} title={verTitle}>{r.version ?? ""}{replacedNote(r)}</span>}
         {newLook ? (
           <span className="k-d6-row-actions">
             {quickGear ? (

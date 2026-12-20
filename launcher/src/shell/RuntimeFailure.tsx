@@ -36,7 +36,7 @@ export function RuntimeFailure({ error, platform, fallback, children, game, vers
       </div>
       <div>
         {t("shell.runtimeBlocked.fix")} {children}{" "}
-        <button type="button" className="k-link" onClick={() => void api.appOpenUrl(ANTIVIRUS_DOCS).catch((e) => toast.error(e))}>{t("runtime.antivirusHelp")}</button>
+        <button type="button" className="k-link" data-menu-link={ANTIVIRUS_DOCS} onClick={() => void api.appOpenUrl(ANTIVIRUS_DOCS).catch((e) => toast.error(e))}>{t("runtime.antivirusHelp")}</button>
       </div>
       <div className="k-hint" data-testid="runtime-blocked-raw" style={{ overflowWrap: "anywhere" }}>{t("shell.runtimeBlocked.raw", { error: error.message })}</div>
     </>

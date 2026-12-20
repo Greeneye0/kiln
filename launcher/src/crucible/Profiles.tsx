@@ -47,7 +47,7 @@ export function packMenu(profileId: ProfileId, instance: PackInstance, update: C
     ...(repair ? [{ label: repairLabel(lacking), onSelect: () => void repairPack(qc, gameId, profileId, instance.name).catch(() => {}) }] : []),
     ...(update ? [{ label: t("crucible.profiles.seeUpdate"), onSelect: () => useCrucibleUi.getState().openUpdate(profileId) }] : []),
     ...(instance.previous ? [{ label: t("crucible.profiles.undoUpdate", { version: instance.previous }), onSelect: () => void undoUpdate(qc, profileId, instance, gameId) }] : []),
-    { label: t("crucible.profiles.uninstall"), danger: true, disabled: loaded, onSelect: uninstall },
+    { label: t("crucible.profiles.uninstall"), danger: true, disabled: loaded, title: loaded ? t("contextMenu.loaded") : undefined, onSelect: uninstall },
   ];
 }
 
@@ -94,10 +94,10 @@ export function CruciblePacksCard() {
               <li key={pid}>
                 <span className="kcr-thumb" style={{ backgroundImage: "url(" + coverFor(i.crucible?.pack ?? i.pack) + ")" }} aria-hidden />
                 <span className="k-stack" style={{ gap: 1, flex: 1, minWidth: 0 }}>
-                  <span className="k-item-title k-ellipsis">{i.name} <span className="k-muted">{i.version}</span></span>
+                  <span className="k-item-title k-ellipsis">{i.name} <span className="k-muted" data-menu-copy={i.version}>{i.version}</span></span>
                   <span className="k-item-sub">{t("crucible.profiles.asProfile", { name: name(pid) })}</span>
                 </span>
-                {u && <Button size="s" onClick={() => open(pid)}>{t("crucible.profiles.updateTo", { version: u.to.version })}</Button>}
+                {u && <Button size="s" data-menu-action="" onClick={() => open(pid)}>{t("crucible.profiles.updateTo", { version: u.to.version })}</Button>}
               </li>
             );
           })}
@@ -142,7 +142,7 @@ function SharedRow({ profileId, stamp, name, onKnown }: { profileId: string; sta
       <span className="k-row" style={{ gap: 8, justifyContent: "space-between" }}>
         <span className="k-item-title">{name} <span className="k-muted">{t("crucible.profiles.sharedVersion", { number: s.version.number })}</span></span>
         {changed && <span className="k-row" style={{ gap: 8 }}><span className="kcr-pill">{t("crucible.share.changedPill")}</span>
-          <Button size="s" loading={busy} onClick={() => void startShare(qc, profileId)} title={changeWords(changed)}>{t("crucible.share.updateLink")}</Button></span>}
+          <Button size="s" data-menu-action={t("crucible.share.updateLink")} loading={busy} onClick={() => void startShare(qc, profileId)} title={changeWords(changed)}>{t("crucible.share.updateLink")}</Button></span>}
       </span>
       <LinkRows url={s.pack.url} code={s.pack.code} />
     </li>

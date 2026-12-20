@@ -139,15 +139,15 @@ function Characters({ target }: { target: Target }) {
       {!live ? <p className="k-hint">{t("servers.characters.stopped")}</p>
         : !data.enabled ? <p className="k-hint">{t("servers.characters.inactive")}</p>
         : !data.characters.length ? <p className="k-hint">{t("servers.characters.noCharacters")}</p>
-        : data.characters.map(row => <div key={row.key} className="kc-character" role="group" aria-label={label(row)}>
+        : data.characters.map(row => <div key={row.key} className="kc-character" data-menu-row="" role="group" aria-label={label(row)}>
           <div><strong>{label(row)}</strong> <span className="k-muted">{row.level == null ? "—" : t("servers.characters.levelN", { level: row.level })}</span>
             <div className="k-hint">{row.profile} · {t("servers.characters.lastSeen", { time: new Date(row.lastSeen).toLocaleString() })}</div>
             {row.pending && <span className="k-hint">{t("servers.characters.queued")}</span>}
           </div>
           <div className="k-row">
-            <Button disabled={busy} onClick={() => capture(row)}>{t("servers.characters.capture")}</Button>
-            <Button disabled={busy || row.pending} onClick={() => open({ kind: "reset", row })}>{t("servers.characters.reset")}</Button>
-            <Button variant="danger" disabled={busy} onClick={() => open({ kind: "delete", row })}>{t("servers.characters.delete")}</Button>
+            <Button data-menu-action="" disabled={busy} onClick={() => capture(row)}>{t("servers.characters.capture")}</Button>
+            <Button data-menu-action="" title={row.pending ? t("servers.characters.queued") : undefined} disabled={busy || row.pending} onClick={() => open({ kind: "reset", row })}>{t("servers.characters.reset")}</Button>
+            <Button variant="danger" data-menu-action="" disabled={busy} onClick={() => open({ kind: "delete", row })}>{t("servers.characters.delete")}</Button>
           </div>
         </div>)}
     </Card>

@@ -144,6 +144,7 @@ pub fn run() {
             commands::app::app_open_file,
             commands::app::app_open_url,
             commands::app::app_open_discord,
+            commands::app::app_clipboard_text,
             commands::app::task_list,
             commands::app::task_get,
             commands::app::task_cancel,

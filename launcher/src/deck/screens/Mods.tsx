@@ -654,7 +654,7 @@ function ModDetailsDialog({
             title={t("shell.modUpdates.openPage")}
             sub={updWords?.word}
             a={t("common.open")}
-            onClick={() => openUpdatePage(updateStatus)}
+            data-menu-link={updPage} onClick={() => openUpdatePage(updateStatus)}
           />
         )}
         {safeHome && (
@@ -663,7 +663,7 @@ function ModDetailsDialog({
             title={t("mods.details.homepage")}
             sub={safeHome.replace(/^https:\/\//i, "")}
             a={t("common.open")}
-            onClick={() => void api.appOpenUrl(safeHome).catch((e) => toast.error(e))}
+            data-menu-link={safeHome} onClick={() => void api.appOpenUrl(safeHome).catch((e) => toast.error(e))}
           />
         )}
         {!row.found && loaded && (

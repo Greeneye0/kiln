@@ -533,10 +533,10 @@ export function ModList({ mods }: { mods: PreviewMod[] }) {
       {mods.map((x) => (
         <li key={x.kind + x.id}>
           <span className="kcr-mod-main">
-            <span className="kcr-mod-name">{x.name} <span className="k-muted">{x.version}</span></span>
+            <span className="kcr-mod-name">{x.name} <span className="k-muted" data-menu-copy={x.version}>{x.version}</span></span>
             <span className="kcr-mod-sub">
               {x.author ? t("crucible.preview.modBy", { name: x.author }) : KIND_NAME[x.kind]}
-              {x.source && <> · <button type="button" className="k-link" onClick={() => api.appOpenUrl(x.source!).catch((e) => toast.error(e))}>{hostOf(x.source)}</button></>}
+              {x.source && <> · <button type="button" className="k-link" data-menu-link={x.source} onClick={() => api.appOpenUrl(x.source!).catch((e) => toast.error(e))}>{hostOf(x.source)}</button></>}
             </span>
           </span>
           <span className="kcr-mod-tags">

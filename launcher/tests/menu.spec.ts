@@ -17,7 +17,7 @@ test("a profile menu survives status refetches and scrolling recovery notices", 
     for (let i = 0; i < 3; i++) mock.emit("kiln://game", { gameId: "client-steam", kind: "status" });
   });
   // The refetched name proves the list's update reached React while the same menu remained open.
-  await expect(page.getByLabel("More for Vanilla plus refreshed")).toHaveAttribute("aria-expanded", "true");
+  await expect(page.getByRole("button", { name: "More for Vanilla plus refreshed" })).toHaveAttribute("aria-expanded", "true");
   await expect(menu).toBeVisible();
   await page.evaluate(async () => {
     const { toast } = await import("/src/ui/Toast.tsx");
@@ -29,7 +29,7 @@ test("a profile menu survives status refetches and scrolling recovery notices", 
   await menu.getByRole("menuitem", { name: "Delete", exact: true }).click();
   await expect(page.getByRole("dialog")).toContainText("Delete Vanilla plus refreshed?");
   await page.getByRole("dialog").getByRole("button", { name: "Cancel", exact: true }).click();
-  await page.getByLabel("More for Vanilla plus refreshed").click();
+  await page.getByRole("button", { name: "More for Vanilla plus refreshed" }).click();
   // a scroll already under way as the menu opens (a list coasting, a click that scrolled its row into view) leaves it open
   await page.locator(".k-sheet .k-page").first().dispatchEvent("scroll");
   await expect(menu).toBeVisible();

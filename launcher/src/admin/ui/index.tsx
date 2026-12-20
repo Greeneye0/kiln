@@ -253,7 +253,7 @@ export function SuggestInput<T>({ value, onChange, suggestions, onPick, placehol
       {open && suggestions.length ? (
         <div className="ka-suggest" role="listbox">
           {suggestions.map((s, i) => (
-            <button key={s.key} type="button" role="option" aria-selected={i === sel} className={i === sel ? "sel" : ""} onMouseDown={(e) => { e.preventDefault(); pick(s); }}>
+            <button key={s.key} type="button" role="option" aria-selected={i === sel} className={i === sel ? "sel" : ""} onMouseDown={(e) => { e.preventDefault(); if (e.button === 0) pick(s); }}>
               <span>{s.label}</span>
               {s.sub ? <small>{s.sub}</small> : null}
             </button>

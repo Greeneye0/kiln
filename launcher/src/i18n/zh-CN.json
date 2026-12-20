@@ -175,6 +175,18 @@
     "install": "安装",
     "installing": "正在安装…"
   },
+  "contextMenu": {
+    "actions": "操作",
+    "cut": "剪切",
+    "paste": "粘贴",
+    "selectAll": "全选",
+    "selectFirst": "请先选择文本",
+    "browser": "在浏览器中打开",
+    "busy": "请等待当前任务完成",
+    "loaded": "此配置已加载",
+    "version": "没有其他可用版本",
+    "desktop": "请打开桌面版启动器执行此操作"
+  },
   "common": {
     "add": "添加",
     "back": "返回",

@@ -44,7 +44,7 @@ export default function ServerBackupsPage() {
     { key: "created", header: t("servers.backups.madeCol"), width: "200px", render: (b) => <span title={fmtTime(b.created)}>{fmtAgo(b.created)}</span>, sort: (a, b) => a.created.localeCompare(b.created) },
     { key: "bytes", header: t("servers.backups.size"), width: "100px", align: "right", render: (b) => fmtBytes(b.bytes) },
     { key: "act", header: "", width: "56px", render: (b) => (
-      <IconButton icon={<ArchiveRestore size={16} />}
+      <IconButton data-menu-action={t("servers.backups.restore")} data-menu-danger="" icon={<ArchiveRestore size={16} />}
         label={running && b.source !== "kiln" ? t(b.source === "mods-off" || b.source === "new-build" ? "servers.backups.stopToRestoreModsOff" : "servers.backups.stopToRestore") : t("servers.backups.restore")}
         disabled={running && b.source !== "kiln"} onClick={() => setRestore(b)} />
     ) },

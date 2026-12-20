@@ -71,10 +71,10 @@ export default function CommunityPage() {
           <PresenceSection name={acct?.name ?? "you"} />
           <Card title={t("community.links.title")}>
             <div className="kc-link-list">
-              <button type="button" className="k-link" onClick={() => openUrl(LINKS.docs)}>{t("community.links.docs")}</button>
-              <button type="button" className="k-link" onClick={() => openUrl(LINKS.issues)}>{t("community.links.issues")}</button>
-              <button type="button" className="k-link" onClick={() => openUrl(LINKS.nexus)}>{t("community.links.nexus")}</button>
-              <button type="button" className="k-link" onClick={() => openUrl(LINKS.download)}>{t("community.links.download")}</button>
+              <button type="button" className="k-link" data-menu-link={LINKS.docs} onClick={() => openUrl(LINKS.docs)}>{t("community.links.docs")}</button>
+              <button type="button" className="k-link" data-menu-link={LINKS.issues} onClick={() => openUrl(LINKS.issues)}>{t("community.links.issues")}</button>
+              <button type="button" className="k-link" data-menu-link={LINKS.nexus} onClick={() => openUrl(LINKS.nexus)}>{t("community.links.nexus")}</button>
+              <button type="button" className="k-link" data-menu-link={LINKS.download} onClick={() => openUrl(LINKS.download)}>{t("community.links.download")}</button>
               <button type="button" className="k-link" data-testid="kc-privacy-link" onClick={() => useCommunityUi.getState().setPrivacy(true)}>{t("community.account.whatIsSent")}</button>
             </div>
           </Card>
@@ -100,11 +100,11 @@ export default function CommunityPage() {
         <TesterSection signedIn={!!acct} net={net} />
 
         <div className="kc-two">
-          <Card title={t("community.news.title")} actions={<button type="button" className="k-link" onClick={() => openUrl(LINKS.download)}>{t("community.news.all")}</button>} data-testid="kc-news">
+          <Card title={t("community.news.title")} actions={<button type="button" className="k-link" data-menu-link={LINKS.download} onClick={() => openUrl(LINKS.download)}>{t("community.news.all")}</button>} data-testid="kc-news">
             {feed.isLoading ? <Skeleton lines={3} /> : feed.error || !feed.data ? <EmptyState title={t("community.news.offline")} /> : (
               <ul className="kc-feed">
                 {feed.data.releases.map((r) => (
-                  <li key={r.title}><button type="button" className="kc-feed-title" onClick={() => openUrl(r.url)}>{r.title}</button> <span className="k-muted">{ago(r.date)}</span><div className="kc-feed-line">{r.line}</div></li>
+                  <li key={r.title}><button type="button" className="kc-feed-title" data-menu-link={r.url} onClick={() => openUrl(r.url)}>{r.title}</button> <span className="k-muted">{ago(r.date)}</span><div className="kc-feed-line">{r.line}</div></li>
                 ))}
               </ul>
             )}
@@ -113,7 +113,7 @@ export default function CommunityPage() {
             {feed.isLoading ? <Skeleton lines={2} /> : feed.error || !feed.data ? <EmptyState title={t("community.news.offline")} /> : !feed.data.events.length ? <EmptyState title={t("community.events.empty")} /> : (
               <ul className="kc-feed">
                 {feed.data.events.map((e) => (
-                  <li key={e.title}><button type="button" className="kc-feed-title" onClick={() => openUrl(e.url)}>{e.title}</button><div className="kc-feed-line">{eventTime(e.start)}.{e.where ? ` ${e.where}.` : ""}</div></li>
+                  <li key={e.title}><button type="button" className="kc-feed-title" data-menu-link={e.url} onClick={() => openUrl(e.url)}>{e.title}</button><div className="kc-feed-line">{eventTime(e.start)}.{e.where ? ` ${e.where}.` : ""}</div></li>
                 ))}
               </ul>
             )}
@@ -151,7 +151,7 @@ function PostRow({ p, net }: { p: SupportPost; net: boolean }) {
   const go = () => { openInDiscord(p.url); if (p.unread) api.communityPostSeen(p.id).then(() => refreshCommunity(qc)).catch(() => {}); };
   const refresh = () => qc.invalidateQueries({ queryKey: cq.posts }).then(() => qc.invalidateQueries({ queryKey: cq.status }));
   return (
-    <div className={"kc-post" + (p.unread ? " hot" : "")} data-testid="kc-post" data-post={p.id}>
+    <div className={"kc-post" + (p.unread ? " hot" : "")} data-menu-row="" data-testid="kc-post" data-post={p.id}>
       <div className="kc-post-main">
         <div className="kc-post-title">{p.title}</div>
         <div className="kc-post-line k-hint">{line} {p.replies ? t("community.posts.replies", { count: p.replies }) + "." : ""}</div>
@@ -160,8 +160,8 @@ function PostRow({ p, net }: { p: SupportPost; net: boolean }) {
       <Button size="s" variant={p.unread ? "secondary" : "ghost"} onClick={go}>{t("community.posts.open")}</Button>
       <Menu label={t("community.posts.more", { title: p.title })} icon={<MoreHorizontal />} size="s" items={[
         { label: t("community.posts.copyLink"), onSelect: () => { navigator.clipboard?.writeText(p.url).then(() => toast.ok(t("community.posts.copied"))).catch(() => {}); } },
-        { label: t("community.posts.fixed"), disabled: p.status === "solved" || !net, onSelect: () => { api.communityPostSolved(p.id).then(refresh).then(() => toast.ok(t("community.posts.fixedDone"), t("community.posts.fixedDetail"))).catch((e) => toast.error(e)); } },
-        { label: t("community.posts.delete"), danger: true, disabled: !net, onSelect: () => setDel(true) },
+        { label: t("community.posts.fixed"), disabled: p.status === "solved" || !net, title: p.status === "solved" ? t("community.posts.status.solved") : !net ? t("community.say.offlineOut") : undefined, onSelect: () => { api.communityPostSolved(p.id).then(refresh).then(() => toast.ok(t("community.posts.fixedDone"), t("community.posts.fixedDetail"))).catch((e) => toast.error(e)); } },
+        { label: t("community.posts.delete"), danger: true, disabled: !net, title: !net ? t("community.say.offlineOut") : undefined, onSelect: () => setDel(true) },
       ]} />
       <ConfirmDanger open={del} onClose={() => setDel(false)} title={t("community.posts.deleteAsk")} word={t("common.confirmWord.delete")} action={t("common.delete")}
         message={<p>{t("community.posts.deleteText")}</p>}

@@ -222,7 +222,7 @@ export default function ControlServer({ id }: { id: string }) {
         <div>
           <h1>{name} <Badge tone="info">{t("servers.runner.control")}</Badge></h1>
           <p className="k-hint k-row" style={{ gap: 4 }}>
-            <span data-testid="control-address">{spec ? `${spec.user}@${spec.host}:${spec.port}` : ""}</span>
+            <span data-testid="control-address" data-menu-copy={spec && `${spec.host}:${spec.port}`}>{spec ? `${spec.user}@${spec.host}:${spec.port}` : ""}</span>
             {spec && <IconButton size="s" label={t("servers.control.copyAddress")} icon={<Copy />} onClick={() => void copyText(`${spec.host}:${spec.port}`, t("servers.folder.copied"))} />}
             {status && <Badge tone="idle">{t(`servers.control.role.${status.control.role}`)}</Badge>}
           </p>

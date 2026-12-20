@@ -70,8 +70,8 @@ function StudioIndex() {
                 <span className="kst-pack-cover" style={{ backgroundImage: "url(" + COVER + ")" }} aria-hidden />
                 <span className="kst-pack-text">
                   <span className="kst-pack-name">{p.name}</span>
-                  <span className="kst-pack-sub">{t("studio.packLine", { version: p.version, count: p.mods, ago: fmtAgo(p.updated) })}</span>
-                  {p.published && <span className="kst-pack-pub">{p.published.visibility === "public" ? t("studio.state.public") : t("studio.state.link")}{p.published.code ? " · " + p.published.code : ""}</span>}
+                  <span className="kst-pack-sub" data-menu-copy={p.version}>{t("studio.packLine", { version: p.version, count: p.mods, ago: fmtAgo(p.updated) })}</span>
+                  {p.published && <span className="kst-pack-pub" data-menu-copy={p.published.code ?? undefined}>{p.published.visibility === "public" ? t("studio.state.public") : t("studio.state.link")}{p.published.code ? " · " + p.published.code : ""}</span>}
                 </span>
               </NavLink>
             </li>

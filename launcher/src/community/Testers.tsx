@@ -170,10 +170,10 @@ function Checklist({ plan, net }: { plan: TestPlan; net: boolean }) {
   };
   const sent = plan.sent;
   return (
-    <Card title={t("community.tester.plan.title", { build: plan.build })} sub={t("community.tester.plan.say", { done, count: steps.length, until: untilDate(plan.until) })} data-testid="kc-checklist"
+    <Card title={t("community.tester.plan.title", { build: plan.build })} sub={t("community.tester.plan.say", { done, count: steps.length, until: untilDate(plan.until) })} data-menu-row="" data-testid="kc-checklist"
       actions={<div className="k-row" style={{ gap: 10 }}>
         <button type="button" className="k-link" onClick={() => openInDiscord(plan.url)}>{t("community.tester.plan.openPost")}</button>
-        <Menu label={t("community.tester.plan.more")} icon={<MoreHorizontal />} size="s" items={[{ label: t("community.tester.leave"), danger: true, disabled: !net, onSelect: () => void stopTesting(qc) }]} />
+        <Menu label={t("community.tester.plan.more")} icon={<MoreHorizontal />} size="s" items={[{ label: t("community.tester.leave"), danger: true, disabled: !net, title: !net ? t("community.say.offlineOut") : undefined, onSelect: () => void stopTesting(qc) }]} />
       </div>}>
       {sent && (
         <p className="kc-p" data-testid="kc-results-state">

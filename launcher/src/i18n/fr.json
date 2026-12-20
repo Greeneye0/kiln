@@ -177,6 +177,18 @@
     "install": "Installer",
     "installing": "Installation…"
   },
+  "contextMenu": {
+    "actions": "Actions",
+    "cut": "Couper",
+    "paste": "Coller",
+    "selectAll": "Tout sélectionner",
+    "selectFirst": "Sélectionne d’abord du texte",
+    "browser": "Ouvrir dans le navigateur",
+    "busy": "Attends la fin de la tâche en cours",
+    "loaded": "Ce profil est chargé",
+    "version": "Aucune autre version disponible",
+    "desktop": "Ouvre le lanceur de bureau pour effectuer cette action"
+  },
   "common": {
     "add": "Ajouter",
     "back": "Retour",

@@ -129,8 +129,8 @@ export function ServerConsole({ serverId }: { serverId: string }) {
 
   return (
     <div className="k-console">
-      <div className="k-console-bar">
-        <span className="k-mono" style={{ color: "var(--k-text-1)" }} title={path ?? undefined}>{file}</span>
+      <div className="k-console-bar" data-menu-row="">
+        <span className="k-mono" style={{ color: "var(--k-text-1)" }} data-menu-copy={path ?? file} title={path ?? undefined}>{file}</span>
         <Segmented<LevelFilter> aria-label={t("servers.console.level")} value={levels} onChange={setLevels}
           options={[{ id: "all", label: t("servers.console.all") }, { id: "warn", label: t("servers.console.warnings") }, { id: "error", label: t("servers.console.errors") }]} />
         <div className="k-seg">
@@ -138,7 +138,7 @@ export function ServerConsole({ serverId }: { serverId: string }) {
         </div>
         <WellInput label={t("servers.console.filter")} compact value={filter} onChange={(e) => setFilter(e.target.value)} onClear={() => setFilter("")} wellStyle={{ flex: "1 1 110px", marginLeft: "auto", minHeight: 30 }} />
         <Menu label={t("servers.console.more")} icon={<MoreHorizontal />} size="s" items={[
-          { label: t("servers.console.copyLines", { count: shown.length }), disabled: !shown.length, onSelect: copy },
+          { label: t("servers.console.copyLines", { count: shown.length }), disabled: !shown.length, title: !shown.length ? t("servers.console.noOutput") : undefined, onSelect: copy },
           ...(running && inside ? [{ label: t("servers.console.kilnCommands"), onSelect: () => setCmds(true) }] : []),
         ]} />
       </div>
@@ -191,7 +191,7 @@ function ConsoleLines({ rows, follow, filter, empty, truncated }: { rows: Row[];
               if (!born.current.has(r)) born.current.set(r, now);
               const fresh = now - (born.current.get(r) ?? 0) < COOL_MS;
               return (
-                <div key={v.key} className={"k-log-line" + CLASS[r.level] + (r.level === "meta" && r.text.startsWith("---- ") ? " l-run" : "") + (fresh ? " fresh" : "")}
+                <div key={v.key} data-menu-copy={r.text} className={"k-log-line" + CLASS[r.level] + (r.level === "meta" && r.text.startsWith("---- ") ? " l-run" : "") + (fresh ? " fresh" : "")}
                   style={{ transform: `translateY(${v.start}px)` }} title={r.text.length > 160 ? r.text : undefined}>
                   {mark(r.text) || " "}
                 </div>
@@ -304,7 +304,7 @@ function LiveCommandLine({ serverId, onRows }: { serverId: string; onRows: (r: R
       {sugg.length > 0 && (
         <div className="k-popover k-cmd-sugg" role="listbox" aria-label={t("servers.console.completions")}>
           {sugg.map((s, i) => (
-            <button key={s} type="button" role="option" aria-selected={i === sel} className="k-menu-item" onMouseDown={(e) => { e.preventDefault(); setText(s); setSugg([]); }}>
+            <button key={s} type="button" role="option" aria-selected={i === sel} className="k-menu-item" onMouseDown={(e) => { e.preventDefault(); if (e.button === 0) { setText(s); setSugg([]); } }}>
               <span className="k-mono" style={{ color: "var(--k-text-0)", marginLeft: 0 }}>{s}</span>
             </button>
           ))}

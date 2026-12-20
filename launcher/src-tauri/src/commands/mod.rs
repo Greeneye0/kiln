@@ -70,6 +70,7 @@ pub const NAMES: &[&str] = &[
     "app_open_file",
     "app_open_url",
     "app_open_discord",
+    "app_clipboard_text",
     "task_list",
     "task_get",
     "task_cancel",

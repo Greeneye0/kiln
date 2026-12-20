@@ -61,7 +61,7 @@ export default function Kiln() {
           {running && <p className="deck-line"><Word tone="warn">{t("deck.shared.closeGameFirst")}</Word></p>}
           {updating && <p className="deck-line"><Word tone="warn">{t("deck.shared.steamUpdating")}</Word></p>}
           <dl className="deck-facts" tabIndex={0} data-deck-a="-" data-deck-id="facts" aria-label={t("deck.kiln.factsAria")}>
-            <div><dt>{t("deck.kiln.version")}</dt><dd>{current ? kilnLabel(current) : t("deck.kiln.none")}</dd></div>
+            <div><dt>{t("deck.kiln.version")}</dt><dd data-menu-copy={current ?? undefined}>{current ? kilnLabel(current) : t("deck.kiln.none")}</dd></div>
             <div><dt>{rt.receipt?.updated ? t("deck.kiln.updated") : t("deck.kiln.installed")}</dt><dd>{rt.receipt ? ago(rt.receipt.updated ?? rt.receipt.installed) : "-"}</dd></div>
             <div><dt>{t("deck.kiln.files")}</dt><dd>{rt.modified.length ? t("deck.kiln.filesChanged", { files: rt.receipt ? rt.receipt.files.length : "-", changed: rt.modified.length }) : rt.receipt ? rt.receipt.files.length : "-"}</dd></div>
             <div><dt>{t("deck.kiln.runsOn")}</dt><dd>{game.platform === "proton" ? "Proton" : game.platform === "wine" ? "Wine" : "Windows"}</dd></div>

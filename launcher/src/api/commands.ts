@@ -2123,6 +2123,9 @@ export const appOpenUrl = (url: string) => call<null>("app_open_url", { url });
 /** "Open in Discord": a discord.com link in the Discord app when this PC has it, else (or in Game Mode) in the browser;
  *  `fallback` is the web link to open instead of `url` then (default: `url`). Answers where it opened. */
 export const appOpenDiscord = (url: string, fallback?: string) => call<"app" | "web">("app_open_discord", { url, fallback: fallback ?? null });
+/** The right-click menu's Paste: the OS clipboard's text, read by the backend (never navigator.clipboard: WebView2 would
+ *  ask the player, WebKitGTK shows a paste prompt), only when the player picks Paste; null when it holds no text. */
+export const appClipboardText = () => call<string | null>("app_clipboard_text");
 export const taskList = () => call<Task[]>("task_list");
 export const taskGet = (taskId: TaskId) => call<Task>("task_get", { taskId });
 export const taskCancel = (taskId: TaskId) => call<null>("task_cancel", { taskId });
@@ -3884,7 +3887,7 @@ export const dataFolderRestart = () => call<null>("data_folder_restart");
 /** Every command name (the Rust side registers the same list; mock.ts answers or rejects each). */
 export const COMMANDS = [
   "snapshot_status", "snapshot_continue", "launcher_peer_show", "launcher_peer_close", "launcher_peer_retry",
-  "app_info", "app_settings_get", "app_settings_set", "app_open_path", "app_open_file", "app_open_url", "app_open_discord", "task_list", "task_get", "task_cancel",
+  "app_info", "app_settings_get", "app_settings_set", "app_open_path", "app_open_file", "app_open_url", "app_open_discord", "app_clipboard_text", "task_list", "task_get", "task_cancel",
   "game_list", "game_detect", "game_add", "game_remove", "game_status", "game_start_get", "game_start_set",
   "runtime_list", "runtime_import", "runtime_status", "runtime_install", "runtime_uninstall", "runtime_rollback", "runtime_classify",
   "profile_list", "profile_get", "profile_create", "profile_save", "profile_delete", "profile_resolve", "profile_activate",

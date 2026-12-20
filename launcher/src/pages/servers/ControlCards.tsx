@@ -173,7 +173,7 @@ export function ModsCard({ id, name, status, onRestart }: { id: string; name: st
                 <span className="k-spacer" />
                 {change && <Toggle checked={m.enabled} label={t("servers.control.mods.on")} disabled={busy === m.unit}
                   onChange={(v) => void op(m.unit, "host.mods_set_enabled", { unit: m.unit, on: v }, v ? t("servers.control.mods.switchedOn", { name: m.name }) : t("servers.control.mods.switchedOff", { name: m.name }))} />}
-                {change && <Button size="s" variant="ghost" onClick={() => setRemoving(m)} disabled={!!busy} data-testid={`control-mod-remove-${m.id}`}>{t("common.remove")}</Button>}
+                {change && <Button size="s" variant="ghost" data-menu-action="" data-menu-danger="" onClick={() => setRemoving(m)} disabled={!!busy} data-testid={`control-mod-remove-${m.id}`}>{t("common.remove")}</Button>}
               </li>
             );
           })}

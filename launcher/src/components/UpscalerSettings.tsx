@@ -272,7 +272,7 @@ function LicenseDialog({ c, onClose, onAgree }: { c: VendorComponent; onClose: (
         <KeyValue rows={licenseFacts(c)} />
         <div className="k-upscaler-license-head">
           <span className="k-panel-title">{c.license.name}</span>
-          <button type="button" className="k-link" onClick={() => api.appOpenUrl(c.license.from).catch((e) => toast.error(e))}>{t("settings.upscalers.dialog.licenseFrom")}</button>
+          <button type="button" className="k-link" data-menu-link={c.license.from} onClick={() => api.appOpenUrl(c.license.from).catch((e) => toast.error(e))}>{t("settings.upscalers.dialog.licenseFrom")}</button>
         </div>
         <span className="k-hint">{t("settings.upscalers.dialog.licenseLead", { vendor: c.vendorName, license: c.license.name })}</span>
         {lic.isLoading ? <Skeleton lines={4} /> : lic.error ? <EmptyState title={t("settings.upscalers.dialog.unreadable")} hint={errorText(lic.error)} /> : (

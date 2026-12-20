@@ -438,11 +438,11 @@ test("a right click on a row opens its menu where the pointer is", async ({ page
   await desktop(page, "/settings/mods");
   await page.getByRole("region", { name: "Profiles" }).getByRole("listitem").filter({ hasText: "Vanilla plus" }).click({ button: "right" });
   await expect(page.getByRole("menuitem", { name: "Rename" })).toBeVisible();
-  // a field keeps the webview's own menu (copy, paste): nothing of Kiln's opens
+  // The launcher supplies editing actions in place of the webview menu.
   await page.keyboard.press("Escape");
   await desktop(page);
   await page.locator(".k-hero").getByLabel("Filter", { exact: true }).click({ button: "right" });
-  await expect(page.getByRole("menu")).toHaveCount(0);
+  await expect(page.getByRole("menuitem")).toHaveText(["Cut", "Copy", "Paste", "Select all"]);
 });
 
 test("a mod with several Library versions: its menu picks one and removes another (what the Library page did)", async ({ page }) => {

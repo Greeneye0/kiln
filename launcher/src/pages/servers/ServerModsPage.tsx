@@ -176,6 +176,7 @@ function ModsView({ id, live, liveError, ops }: { id: string; live: KilnMod[] | 
   const marked = markCount([...rowUpdates.values()].map((u) => u.mark));
   const conflicts = packageConflicts(disk.data ?? []);
   const canWrite = !remote && !busy;
+  const writeHint = canWrite ? undefined : remote ? t("servers.addMods.remoteTitle") : t("contextMenu.busy");
 
   // ---------------------------------------------------------------- actions
   // one change at a time per server: a second one meanwhile says to wait (serverModsFlows.ts actOn)
@@ -235,9 +236,9 @@ function ModsView({ id, live, liveError, ops }: { id: string; live: KilnMod[] | 
     const items: MenuItem[] = [];
     if (m) {
       items.push(
-        { label: m.enabled ? t("servers.mods.menu.off") : t("servers.mods.menu.on"), disabled: !canWrite || (admin && m.enabled), title: admin ? t("servers.mods.adminWhy") : undefined, onSelect: () => enable(r, !m.enabled) },
-        { label: t("servers.mods.menu.updateTo"), disabled: !canWrite || !e || e.versions.length === 0, onSelect: () => updateTo(r) },
-        { label: t("servers.mods.menu.remove"), danger: true, disabled: !canWrite || admin, title: admin ? t("servers.mods.adminWhy") : t("servers.mods.menu.removeHint"), onSelect: () => void removeRows([r]) },
+        { label: m.enabled ? t("servers.mods.menu.off") : t("servers.mods.menu.on"), disabled: !canWrite || (admin && m.enabled), title: admin ? t("servers.mods.adminWhy") : writeHint, onSelect: () => enable(r, !m.enabled) },
+        { label: t("servers.mods.menu.updateTo"), disabled: !canWrite || !e || e.versions.length === 0, title: writeHint ?? (!e?.versions.length ? t("contextMenu.version") : undefined), onSelect: () => updateTo(r) },
+        { label: t("servers.mods.menu.remove"), danger: true, disabled: !canWrite || admin, title: admin ? t("servers.mods.adminWhy") : writeHint ?? t("servers.mods.menu.removeHint"), onSelect: () => void removeRows([r]) },
       );
       if (path && dir && !remote) items.push({ label: t("servers.mods.menu.show"), sep: true, onSelect: () => openServerPath(dir, path) });
       if (path) items.push({ label: t("servers.mods.menu.copyPath"), sep: !dir || remote, onSelect: () => void copyText(dir && !remote ? joinPath(dir, path) : path, t("servers.mods.menu.pathCopied")) });
@@ -408,7 +409,7 @@ function ModDetail({ id, row, live, canWrite, onEnable, onDone, update }: {
           <ServerUpdateLine mark={update.mark} status={update.status} match={update.match} current={update.current} name={row.name}
             server={update.server} block={update.block} disabled={!canWrite} onUpdate={update.onUpdate} />],
         d && [t("servers.mods.playersNeed"), d.clients === "mod" ? t("servers.mods.theMod") : d.clients === "kiln" ? "Kiln" : t("servers.mods.nothing")],
-        d && [t("servers.mods.from"), d.source ? <span className="k-mono" title={d.source.hash}>{t("servers.mods.fromLibrary", { hash: shortHash(d.source.hash) })}</span> : t("servers.mods.byHand")],
+        d && [t("servers.mods.from"), d.source ? <span className="k-mono" data-menu-copy={d.source.hash} title={d.source.hash}>{t("servers.mods.fromLibrary", { hash: shortHash(d.source.hash) })}</span> : t("servers.mods.byHand")],
         d && [t("servers.mods.folder"), <span className="k-mono" style={{ overflowWrap: "anywhere" }}>{modPath(d)}</span>],
         !d && row.folder && [t("servers.mods.folder"), <span className="k-mono">{row.folder}</span>],
         d?.steamMessages && [t("servers.mods.steam"), t("servers.mods.steamMessages")],

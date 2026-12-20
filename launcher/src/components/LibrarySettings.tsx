@@ -75,7 +75,7 @@ export function LibraryCard({ children }: { children?: ReactNode }) {
                   k.version.kept!.settings.length ? t("librarySettings.keptSettings", { count: k.version.kept!.settings.length }) : null,
                   k.version.kept!.replacedBy ? t("librarySettings.replacedBy", { name: k.version.kept!.replacedBy }) : null,
                 ].filter(Boolean).join(", ")} {fmtAgo(k.version.kept!.kept)}</span>
-                <Button size="s" variant="ghost" aria-label={t("librarySettings.removeVersion", { name: label, version: k.version.version })} onClick={() => setDrop(k)}>{t("common.remove")}</Button>
+                <Button size="s" variant="ghost" data-menu-action="" data-menu-danger="" aria-label={t("librarySettings.removeVersion", { name: label, version: k.version.version })} onClick={() => setDrop(k)}>{t("common.remove")}</Button>
               </li>
             );
           })}

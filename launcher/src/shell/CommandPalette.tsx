@@ -645,7 +645,7 @@ function PaletteModal({ onClose, backdropRef }: { onClose: () => void; backdropR
 
   const modsGroup = t("newLook.palette.groupMods");
   return (
-    <div ref={backdropRef} className="k-cmd-backdrop" role="presentation" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div ref={backdropRef} className="k-cmd-backdrop" role="presentation" onMouseDown={(e) => { if (e.button === 0 && e.target === e.currentTarget) onClose(); }}>
       <div className="k-palette-dialog" role="dialog" aria-modal="true" aria-label={t("newLook.palette.title")} data-testid="command-palette" onKeyDown={onKeyDown}>
         <div className="k-cmd-head">
           <div className="k-cmd-input-wrap">

@@ -1,9 +1,12 @@
 // Entry.
+// first: the webview's own right-click menu is gone before anything else loads
+import "./ui/webviewMenuGuard";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { createHashRouter, RouterProvider } from "react-router-dom";
 import App from "./App";
+import { ContextMenus } from "./ui/ContextMenus";
 import { isTauri, loadMock } from "./api/commands";
 // the admin pages talk to Kiln.Admin through the launcher's backend (Tauri commands); the hub gets that transport here
 import "./api/adminTauri";
@@ -68,6 +71,7 @@ createRoot(document.getElementById("root")!).render(
     {/* tells the backend the first screen is up (shell/started.ts): the Linux launcher's render watchdog */}
     <Started />
     <QueryClientProvider client={queryClient}>
+      <ContextMenus />
       <RouterProvider router={router} />
     </QueryClientProvider>
   </StrictMode>,

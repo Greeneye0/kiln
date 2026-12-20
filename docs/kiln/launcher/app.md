@@ -38,7 +38,7 @@ are translated into the launcher's eleven built-in languages. Dedicated servers 
 | Path | What |
 |---|---|
 | `src/main.tsx`, `src/App.tsx` | entry, routes (HashRouter). Server/admin pages load lazily; optional server slots via `import.meta.glob` (below) |
-| `src/shell/` | AppShell (the stage, the header with nav, tasks and the game's state word, the Play page in front of the stage, the sheet for every other page, the mouth: the Play button and pilot light; toasts, splash, route error boundary, the rows' right click), `play.ts` (the Play control shared by the mouth and the Play page), `firstRun.tsx` (the automatic game detection, Install Kiln on Play, one loaded profile per game: `useEnsureProfile`), `drop.tsx` (a mod dropped anywhere on the window, the dropped-modpack consent), `mods.ts` + `useMods.ts` (the one list of every mod: rows, notes, the count, the switches), `removeMod.ts` (Remove from the list), `runtimeChange.ts` (the runtime install task shared by Runtime and Play), `gameState.ts`, `nav.ts`, `serverNav.ts` (a server's grouped list) |
+| `src/shell/` | AppShell (the stage, the header with nav, tasks and the game's state word, the Play page in front of the stage, the sheet for every other page, the mouth: the Play button and pilot light; toasts, splash, route error boundary), `play.ts` (the Play control shared by the mouth and the Play page), `firstRun.tsx` (the automatic game detection, Install Kiln on Play, one loaded profile per game: `useEnsureProfile`), `drop.tsx` (a mod dropped anywhere on the window, the dropped-modpack consent), `mods.ts` + `useMods.ts` (the one list of every mod: rows, notes, the count, the switches), `removeMod.ts` (Remove from the list), `runtimeChange.ts` (the runtime install task shared by Runtime and Play), `gameState.ts`, `nav.ts`, `serverNav.ts` (a server's grouped list) |
 | `src/ui/` | the design system |
 | `src/i18n/` | the launcher's texts: `en.json` (every English string, by page and component), other `<tag>.json` files, `t`/`useT`/`rich` (`index.ts`), Settings' Language (`LanguageSync.tsx`, `components/LanguageSettings.tsx`); `scripts/i18n-check.ts` checks a translation ([translating.md](../translating.md)) |
 | `src/components/` | `ConfigEditor`, `SaveBackups` (shared with server pages), `ProfilesSettings` and `LibrarySettings` (Settings' Profiles and Library) |
@@ -195,8 +195,8 @@ text is about Kiln's own kind it says "Kiln mods".
 - **A game-folder mod** has no switch (nothing per mod could honour one): its state ("Loads from the game folder",
   "Does not load", "A copy is in your list", "Can't run", the reason on hover) and its fix: "Load them" (the profile's
   drop-in folder of that kind) or "Add it" (`found_add`: into the Library and the profile, on).
-- **The menu** (the "More" button, or a right click anywhere on the row; `useRowContextMenu` in `ui/Menu.tsx` gives every
-  row with a menu, in every list of the launcher, its menu at the pointer, fields keep the webview's own): Switch on/off,
+- **The menu** opens from the "More" button or a right click on the row. The app shares `ui/Menu.tsx` with
+  `ui/ContextMenus.tsx` for editing fields, copying values and opening links. The mod actions include Switch on/off,
   Settings (ShroudForge's `extended.mod.json`, Shroudtopia's `shroudtopia.json`; the window's "Open <file>" button,
   0.2.0-dev.31.25, opens the file the engine reads (`EngineSettings.openFile`): Shroudtopia's in the profile's config
   folder once it exists, ShroudForge's copy in the game's mods folder, never the Library's; while there is none, a line

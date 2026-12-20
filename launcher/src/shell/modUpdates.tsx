@@ -182,7 +182,7 @@ export function UpdateBadge({ status, installed, onUse }: { status: ModUpdateSta
   if (!up.hasUpdate(status) || !rowOffered(status, installed) || !url) return <span className="k-tone-idle k-mod-update" title={w.detail}>{status.state === "unknown" ? (status.stale ? t("shell.modUpdates.stale") : t("shell.modUpdates.unknown")) : w.word}</span>;
   return (
     <button type="button" className="k-link k-mod-update" title={t("shell.modUpdates.badgeTip", { detail: w.detail })} aria-label={t("shell.modUpdates.badgeAria", { word: w.word, name: status.name })}
-      onClick={() => openUpdatePage(status)}>{w.word}</button>
+      data-menu-link={up.pageOf(status)} onClick={() => openUpdatePage(status)}>{w.word}</button>
   );
 }
 
@@ -252,7 +252,7 @@ export function UpdateSourceModal({ target, onClose }: { target: { kind: ModKind
 
   return (
     <Modal open onClose={onClose} width={620} locked={busy} title={t("shell.modUpdates.title", { name: target.name })} footer={<>
-      {page && status && <Button variant="ghost" icon={<ExternalLink />} onClick={() => openUpdatePage(status)}>{t("shell.modUpdates.openPage")}</Button>}
+      {page && status && <Button variant="ghost" icon={<ExternalLink />} data-menu-link={up.pageOf(status)} onClick={() => openUpdatePage(status)}>{t("shell.modUpdates.openPage")}</Button>}
       {status?.source?.origin === "manual" && <Button variant="ghost" disabled={busy} onClick={() => void send({ offline: true, source: { action: "unmap", kind: target.kind, id: target.id } }, t("shell.modUpdates.sourceRemoved"))}>{t("shell.modUpdates.removeSource")}</Button>}
       <Button variant="primary" loading={busy} disabled={loading || !filled || !!conflict} onClick={() => void save(false)}>{t("shell.modUpdates.saveCheck")}</Button>
     </>}>

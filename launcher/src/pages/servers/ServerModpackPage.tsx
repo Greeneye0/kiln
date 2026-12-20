@@ -51,9 +51,9 @@ export default function ServerModpackPage() {
     }
   };
   const cols: Column<RequiredMod>[] = [
-    { key: "id", header: t("servers.modpack.mod"), render: (m) => <span><b>{m.name ?? m.id}</b> <span className="k-hint">{m.id} {m.version}</span></span> },
+    { key: "id", header: t("servers.modpack.mod"), render: (m) => <span><b>{m.name ?? m.id}</b> <span className="k-hint"><span data-menu-copy={m.id}>{m.id}</span> <span data-menu-copy={m.version}>{m.version}</span></span></span> },
     { key: "kind", header: t("servers.modpack.kind"), width: "90px", render: (m) => m.kind ?? "kiln" },
-    { key: "hash", header: "kdh1", width: "170px", render: (m) => <span className="k-mono" title={m.hash}>{shortHash(m.hash)}</span> },
+    { key: "hash", header: "kdh1", width: "170px", render: (m) => <span className="k-mono" data-menu-copy={m.hash} title={m.hash}>{shortHash(m.hash)}</span> },
   ];
   const stale = built && cfg && cfg.sha256 !== built.sha256;
   return (
@@ -81,7 +81,7 @@ export default function ServerModpackPage() {
       </Card>
       <Card title={t("servers.modpack.publish")} sub={t("servers.modpack.publishSub")}>
         {stale && <Banner tone="warn" title={t("servers.modpack.stale")}>{t("servers.modpack.staleText")}</Banner>}
-        {cfg && <KeyValue rows={[[t("servers.modpack.publishedUrl"), <span className="k-mono">{cfg.url}</span>], ["sha256", <span className="k-mono">{cfg.sha256}</span>], cfg.version && [t("servers.modpack.version"), cfg.version]]} />}
+        {cfg && <KeyValue rows={[[t("servers.modpack.publishedUrl"), <span className="k-mono" data-menu-link={cfg.url?.startsWith("https://") ? cfg.url : undefined}>{cfg.url}</span>], ["sha256", <span className="k-mono">{cfg.sha256}</span>], cfg.version && [t("servers.modpack.version"), <span data-menu-copy={cfg.version}>{cfg.version}</span>]]} />}
         <div className="k-row" style={{ gap: 12, alignItems: "flex-end", marginTop: 12 }}>
           <Field label={t("servers.modpack.downloadUrl")}><TextInput mono value={url} placeholder="https://example.org/ember-isles-3.zip" onChange={(e) => setUrl(e.target.value)} style={{ minWidth: 420 }} /></Field>
           <Button icon={<Send size={16} />} variant="primary" disabled={!built || !/^https?:\/\//i.test(url.trim())} loading={busy === "publish"} onClick={publish}>{t("servers.modpack.publish")}</Button>

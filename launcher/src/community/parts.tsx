@@ -113,7 +113,7 @@ export function QrDialog({ title, text, url, onClose }: { title: string; text: s
     <Dialog name="community-qr" title={title} wide onClose={onClose} backLabel={t("common.close")} buttons={<DeckButton primary onClick={onClose}>{t("community.deck.done")}</DeckButton>}>
       <div className="kdc-qr" data-testid="deck-qr-link">
         <div className="kdc-qr-code"><QrCode text={url} size={232} title={url} /></div>
-        <div className="kdc-qr-text"><p className="deck-say">{text}</p><p className="deck-mono kdc-url">{url.replace(/^https:\/\//, "")}</p></div>
+        <div className="kdc-qr-text"><p className="deck-say">{text}</p><p className="deck-mono kdc-url" data-menu-copy={url}>{url.replace(/^https:\/\//, "")}</p></div>
       </div>
     </Dialog>
   );

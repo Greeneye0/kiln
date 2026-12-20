@@ -148,7 +148,7 @@ export function ShareDock({ game, profileId, profileName, variant = "dock" }: { 
               <button type="button" role="tab" aria-selected={open === "code"} className={open === "code" ? "on" : ""} data-testid="crucible-got-code" onClick={() => setOpen("code")}>
                 {t("crucible.code.link")}
               </button>
-              <button type="button" className="k-d6-crucible-wiki" data-testid="crucible-what" onClick={openCrucibleWiki}>
+              <button type="button" className="k-d6-crucible-wiki" data-testid="crucible-what" data-menu-link={CRUCIBLE_WIKI} onClick={openCrucibleWiki}>
                 {t("crucible.share.what")}
               </button>
             </div>
@@ -171,7 +171,7 @@ export function ShareDock({ game, profileId, profileName, variant = "dock" }: { 
         <button type="button" className="k-link kcr-code-link" aria-expanded={open === "code"} data-testid="crucible-got-code" onClick={() => setOpen(open === "code" ? null : "code")}>
           {t("crucible.code.link")}
         </button>
-        <button type="button" className="k-link kcr-what-link" data-testid="crucible-what" onClick={openCrucibleWiki}>{t("crucible.share.what")}</button>
+        <button type="button" className="k-link kcr-what-link" data-testid="crucible-what" data-menu-link={CRUCIBLE_WIKI} onClick={openCrucibleWiki}>{t("crucible.share.what")}</button>
       </div>
       {open === "share" && profileId && <SharePanel game={game} profileId={profileId} profileName={profileName} />}
       {open === "code" && <CodePanel onDone={() => setOpen(null)} />}
@@ -313,8 +313,8 @@ export function LinkRows({ url, code }: { url: string; code: string }) {
   const copy = async (text: string, what: string) => { if (await copyText(text)) toast.ok(what); else toast.info(t("crucible.share.noClipboard")); };
   return (
     <div className="kcr-links">
-      <div className="kcr-link-row"><span className="k-mono kcr-ellipsis" data-testid="crucible-link" title={url}>{shortLink(url)}</span>
-        <Button size="s" onClick={() => void copy(url, t("crucible.share.linkCopied"))} data-testid="crucible-copy-link">{t("common.copy")}</Button></div>
+      <div className="kcr-link-row"><span className="k-mono kcr-ellipsis" data-menu-link={url} data-testid="crucible-link" title={url}>{shortLink(url)}</span>
+        <Button size="s" data-menu-action={t("community.posts.copyLink")} onClick={() => void copy(url, t("crucible.share.linkCopied"))} data-testid="crucible-copy-link">{t("common.copy")}</Button></div>
       <div className="kcr-link-row"><span>{t("crucible.share.codeLabel")} <b className="k-mono kcr-code" data-testid="crucible-code">{code}</b></span>
         <Button size="s" onClick={() => void copy(code, t("crucible.share.codeCopied"))} data-testid="crucible-copy-code">{t("common.copy")}</Button></div>
     </div>

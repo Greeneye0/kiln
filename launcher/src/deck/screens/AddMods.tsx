@@ -105,7 +105,7 @@ export default function AddMods() {
           {f?.mods.map((m) => {
             const there = inProfile(m);
             return (
-              <Row key={m.path} id={`file-${m.file}`} a={m.detected.kind === "modpack" ? t("common.install") : there ? t("deck.shared.addAgain") : t("common.add")} disabled={!!busy}
+              <Row key={m.path} subCopy={m.path} id={`file-${m.file}`} a={m.detected.kind === "modpack" ? t("common.install") : there ? t("deck.shared.addAgain") : t("common.add")} disabled={!!busy}
                 title={modName(m)} sub={`${KIND_WORD[one(m).kind]}${one(m).version && one(m).version !== "0.0.0" ? ` ${one(m).version}` : ""} · ${m.file}${m.size ? ` · ${size(m.size)}` : ""}${m.modified ? ` · ${ago(m.modified)}` : ""}`}
                 end={busy === m.path ? <Word tone="ember">{t("deck.shared.adding")}</Word> : there ? <Word tone="ok">{t("deck.shared.on")}</Word> : undefined}
                 onClick={() => void add(m)} />

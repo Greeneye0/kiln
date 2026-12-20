@@ -362,7 +362,7 @@ export function LiveNoticeDockView({
         footer={
           <>
             {notesModal?.url && (
-              <Button onClick={() => openSafeExternal(notesModal.url)}>{t("liveNotice.openFullNotes")}</Button>
+              <Button data-menu-link={notesModal.url} onClick={() => openSafeExternal(notesModal.url)}>{t("liveNotice.openFullNotes")}</Button>
             )}
             <Button variant="primary" onClick={() => onOpenNotes(null)}>{t("liveNotice.close")}</Button>
           </>
@@ -418,7 +418,7 @@ export function LiveNoticeDockView({
               <button
                 type="button"
                 className="k-strip-btn primary"
-                onClick={() => openSafeExternal(updateStrip.nexusUrl)}
+                data-menu-link={updateStrip.nexusUrl} onClick={() => openSafeExternal(updateStrip.nexusUrl)}
               >
                 {t("liveNotice.openNexus")}
                 <ExternalLink size={12} aria-hidden />
@@ -456,7 +456,7 @@ export function LiveNoticeDockView({
         footer={
           <>
             {notesModal?.url && (
-              <Button onClick={() => openSafeExternal(notesModal.url)}>{t("liveNotice.openFullNotes")}</Button>
+              <Button data-menu-link={notesModal.url} onClick={() => openSafeExternal(notesModal.url)}>{t("liveNotice.openFullNotes")}</Button>
             )}
             <Button variant="primary" onClick={() => onOpenNotes(null)}>{t("liveNotice.close")}</Button>
           </>
@@ -645,7 +645,7 @@ function AnnouncementStrip({
       </span>
       <span className="k-strip-acts" ref={moreRef}>
         {safeActionUrl && announcement.actionLabel && (
-          <button type="button" className="k-strip-btn" onClick={() => openSafeExternal(safeActionUrl)}>
+          <button type="button" className="k-strip-btn" data-menu-link={safeActionUrl} onClick={() => openSafeExternal(safeActionUrl)}>
             {announcement.actionLabel}
             <ExternalLink size={12} aria-hidden />
           </button>
@@ -712,7 +712,7 @@ function AnnouncementStrip({
                     {item.body && <p className="k-more-item-body">{item.body}</p>}
                     {itemUrl && item.actionLabel && (
                       <div className="k-more-item-acts">
-                        <button type="button" className="k-strip-btn" onClick={() => openSafeExternal(itemUrl)}>
+                        <button type="button" className="k-strip-btn" data-menu-link={itemUrl} onClick={() => openSafeExternal(itemUrl)}>
                           {item.actionLabel}
                           <ExternalLink size={12} aria-hidden />
                         </button>

@@ -633,7 +633,7 @@ function Offer({ s, onClose, frame }: { s: UpdateStatus; onClose: () => void; fr
         <Button variant="ghost" onClick={skip}>{t("shell.updateNotice.skip")}</Button>
         {s.install.inPlace
           ? <Button variant="primary" loading={busy} onClick={update}>{t("common.update")}</Button>
-          : <Button variant="primary" onClick={() => { frame?.onInteract(); void api.appOpenUrl(a.page || s.page).catch(() => failed(t("shell.channelSwitch.openPageFailed"))); }}>{t("shell.updateNotice.download")}</Button>}
+          : <Button variant="primary" data-menu-link={a.page || s.page} onClick={() => { frame?.onInteract(); void api.appOpenUrl(a.page || s.page).catch(() => failed(t("shell.channelSwitch.openPageFailed"))); }}>{t("shell.updateNotice.download")}</Button>}
       </div>
     </Card>
   );

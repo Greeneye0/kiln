@@ -816,6 +816,23 @@ pub async fn app_open_url(url: String) -> Result<(), Error> {
     crate::state::open_external(std::ffi::OsStr::new(&url))
 }
 
+/// The right-click menu's Paste (launcher/src/ui/ContextMenus.tsx), only when the player picks it: the OS clipboard's
+/// text, read here through arboard (as `crucible_clipboard`) and not by the webview, so WebView2 never asks the player
+/// for clipboard access and WebKitGTK shows no paste prompt of its own. None when the clipboard holds no text; an error
+/// when it cannot be read (the menu then falls back to the webview's own read). Never logged, never kept.
+#[tauri::command]
+pub async fn app_clipboard_text() -> Result<Option<String>, Error> {
+    crate::state::blocking(|| {
+        let unreadable = |e: arboard::Error| Error::new(ErrorCode::Unsupported, format!("The clipboard could not be read: {e}"));
+        match arboard::Clipboard::new().map_err(unreadable)?.get_text() {
+            Ok(text) => Ok(Some(text)),
+            Err(arboard::Error::ContentNotAvailable) => Ok(None),
+            Err(e) => Err(unreadable(e)),
+        }
+    })
+    .await
+}
+
 /// "Open in Discord" (a support post, the build's post in #testing, the server): in the Discord app when this PC has it,
 /// else in the browser (kiln_manage::community::open). `url` is the discord.com link; `fallback` the web link to open
 /// instead of it, when another one fits better (the invite, for the server). The web link alone in Game Mode, where an

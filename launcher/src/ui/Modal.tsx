@@ -77,7 +77,7 @@ export function Modal({ open, onClose, title, children, footer, width, locked, a
     return () => { window.removeEventListener("keydown", key, true); before?.focus?.(); };
   }, [open, locked]);
   if (!open) return null;
-  const backdrop = (e: React.MouseEvent) => { if (e.target === e.currentTarget && !locked) onClose(); };
+  const backdrop = (e: React.MouseEvent) => { if (e.button === 0 && e.target === e.currentTarget && !locked) onClose(); };
   if (arch) {
     return createPortal(
       <div className="k-modal-backdrop" onMouseDown={backdrop}>

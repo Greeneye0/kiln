@@ -662,12 +662,12 @@ function DeckHomeModDetailDialog({ row, title, updateStatus, nexusEnabled, canTo
           </DeckButton>
         )}
         {showUpdate && updateStatus && (
-          <DeckButton onClick={() => openUpdatePage(updateStatus)}>
+          <DeckButton data-menu-link={up.pageOf(updateStatus)} onClick={() => openUpdatePage(updateStatus)}>
             {up.updateWords(updateStatus).word}
           </DeckButton>
         )}
         {homepage && (
-          <DeckButton onClick={() => void api.appOpenUrl(homepage).catch((e) => toast.error(e))}>
+          <DeckButton data-menu-link={homepage} onClick={() => void api.appOpenUrl(homepage).catch((e) => toast.error(e))}>
             {t("mods.details.homepage")}
           </DeckButton>
         )}
