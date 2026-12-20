@@ -226,6 +226,8 @@ internal sealed class ServerBinding
                 _pending = null;
                 Queue(old, TransportResult.Refused(CameraReasons.Cancelled, old.Lease, old.Revision,
                     old.Bytes is not null ? CameraWireAbi.FlagMayHaveApplied : 0, "ended before the client answered"));
+                // Another lease's Apply may already show there, and its caller has no lease left to end.
+                if (old is { Op: TransportOp.Apply, Bytes: not null } && old.Lease != lease) SendEnd(old);
             }
         }
         else
@@ -508,15 +510,18 @@ internal sealed class ServerBinding
         }
         Queue(p, TransportResult.Refused(CameraReasons.TransportTimeout, p.Lease, p.Revision, CameraWireAbi.FlagMayHaveApplied,
             "the client did not answer within 3 s"));
-        if (p.Op != TransportOp.End)
-        {
-            var end = new WireHeader(_binding, p.Owner, p.Lease, ++_requestId, ++_serial, p.Revision);
-            _o.Send(CameraMessage.End, CameraWire.Mutation(CameraMessage.End, end, 0, null, _maxBody)!);
-        }
+        if (p.Op != TransportOp.End) SendEnd(p);
         // An Update of the applied lease timed out: the client lets go of the lease (the End above), so the lease ends here
         // too, TransportTimeout, at its applied revision. A refused update alone would keep it held at the server forever,
         // with nothing left to end it (review S8 M1). The refusal above is reported first, then this end.
         if (ended is { } gone) _ends.Add(new RemoteEnded(gone.Lease, gone.Revision, CameraEndReasons.TransportTimeout, CameraReasons.TransportTimeout, 0));
+    }
+
+    // Tells the client to let go of a request the server gave up. Sent once: the heartbeats stop covering it too.
+    private void SendEnd(Pending p)
+    {
+        var end = new WireHeader(_binding, p.Owner, p.Lease, ++_requestId, ++_serial, p.Revision);
+        _o.Send(CameraMessage.End, CameraWire.Mutation(CameraMessage.End, end, 0, null, _maxBody)!);
     }
 
     private void Refill(long now)

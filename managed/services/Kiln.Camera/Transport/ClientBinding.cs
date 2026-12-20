@@ -99,6 +99,7 @@ internal sealed class ClientBinding
         public required ulong Lease, Revision, Owner, EstablishedBySerial;
         public required uint DurationMs;
         public required long T0;
+        public required long Authority;  // when the server last authorized it (see OnHeartbeat)
         public required bool AimToo;
     }
 
@@ -321,7 +322,7 @@ internal sealed class ClientBinding
                     _active = new Active
                     {
                         Lease = r.Lease, Revision = r.Revision, Owner = r.OwnerToken, EstablishedBySerial = r.Serial,
-                        DurationMs = r.Request!.DurationMs, T0 = now, AimToo = r.Request.InputPolicy == CameraWireAbi.AimToo,
+                        DurationMs = r.Request!.DurationMs, T0 = now, Authority = _lastAuthority, AimToo = r.Request.InputPolicy == CameraWireAbi.AimToo,
                     };
                     break;
                 case CameraMessage.Update when _active is { } a && a.Lease == r.Lease:
@@ -378,12 +379,17 @@ internal sealed class ClientBinding
         var now = _o.Clock();
         _lastAuthority = now;
         // the server's authority covers one lease (or none). Acted on only once the server has sent everything this client
-        // holds (HighestSerial), so an answer still on its way never loses its lease.
-        if (_active is { } a && hb.HighestSerial >= a.EstablishedBySerial && hb.Lease != a.Lease && !CoversCandidate(hb))
+        // holds (HighestSerial), so an answer still on its way never loses its lease. A heartbeat for a candidate keeps the
+        // holder but does not renew it: a server that still authorizes the holder names it while the candidate waits.
+        if (_active is { } a)
         {
-            _active = null;
-            _o.Endpoint.Release(a.Lease, CameraEndReasons.AuthorityTimeout);
-            Tombstone(a.Lease, now);
+            if (hb.HighestSerial < a.EstablishedBySerial || hb.Lease == a.Lease) a.Authority = now;
+            else if (!CoversCandidate(hb))
+            {
+                _active = null;
+                _o.Endpoint.Release(a.Lease, CameraEndReasons.AuthorityTimeout);
+                Tombstone(a.Lease, now);
+            }
         }
         if (_pending is { } p && hb.HighestSerial >= p.Request.Serial && hb.Lease != p.Request.Lease && p.Request.Kind == CameraMessage.Apply)
         {
@@ -417,11 +423,12 @@ internal sealed class ClientBinding
             Answer(p.Header, false, CameraReasons.NoCameraFrame, 0, CameraWireAbi.FlagMayHaveApplied, "no camera frame within 1 s");
         }
         if (now - _lastAuthority >= AuthorityTimeoutMs) ClearRemote(CameraEndReasons.AuthorityTimeout, notify: true);
-        if (_active is { } a && now - a.T0 >= a.DurationMs)
+        if (_active is { } a && (now - a.Authority >= AuthorityTimeoutMs || now - a.T0 >= a.DurationMs))
         {
             // the client expires at Duration by itself, also when the server's End was lost
-            _o.Endpoint.Release(a.Lease, CameraEndReasons.Expired);
-            LocalEnded(a.Lease, CameraEndReasons.Expired, CameraReasons.None, 0);
+            var reason = now - a.T0 >= a.DurationMs ? CameraEndReasons.Expired : CameraEndReasons.AuthorityTimeout;
+            _o.Endpoint.Release(a.Lease, reason);
+            LocalEnded(a.Lease, reason, CameraReasons.None, 0);
         }
         Age(now);
     }

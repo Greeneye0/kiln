@@ -309,9 +309,12 @@ still join; at most 16384 bytes a message) and turns the row on. Per player:
   message copy point. No answer within 3 s (two resends of the same request) is
   `TransportTimeout` with `MayHaveApplied`, and the client is told to let go: a timed-out apply never becomes a lease (end
   it anyway if you keep its number), a timed-out update ends its lease `TransportTimeout` (`Changed` `Ended`), so the
-  player's camera is free again. The client lets go by itself at the lease's duration, when the
+  player's camera is free again. An `End` goes ahead of a request still waiting for its answer. That request is refused
+  `Cancelled`, with `MayHaveApplied` if it was already sent. If it was an apply for another lease, the client is told to
+  let go of that lease too. The client lets go by itself at the lease's duration, when the
   server's heartbeat is missing for 3 s, and when the connection or a world ends. A repeated copy of the same
-  heartbeat cannot extend that deadline. While the server waits for a replacement's reply, heartbeats keep
+  heartbeat cannot extend that deadline. Nor does a heartbeat that names only a replacement, waiting or refused,
+  extend it for the lease the client still holds. While the server waits for a replacement's reply, heartbeats keep
   the current lease alive if every copy of the request is lost. Their serial is lower than the replacement's,
   so a client that already switched keeps its new view. Once a later heartbeat confirms withdrawal, a
   delayed copy of the withdrawn request cannot start it again. Either the client's end notice or the
