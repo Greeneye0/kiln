@@ -1,1 +1,14 @@
 #nullable enable
+Kiln.PiecePlacingEvent
+Kiln.PiecePlacingEvent.DisplayName.get -> string!
+Kiln.PiecePlacingEvent.DisplayNameSource.get -> Kiln.DisplayNameSource
+Kiln.PiecePlacingEvent.Id.get -> Kiln.DecisionId
+Kiln.PiecePlacingEvent.Involves(Kiln.EntityId entity) -> bool
+Kiln.PiecePlacingEvent.Item.get -> Kiln.ItemId
+Kiln.PiecePlacingEvent.Kind.get -> Kiln.BuildKind
+Kiln.PiecePlacingEvent.Material.get -> Kiln.ItemId
+Kiln.PiecePlacingEvent.PiecePlacingEvent(Kiln.DecisionId id, Kiln.EventEntityKey player, Kiln.BuildKind kind, Kiln.ItemId item, Kiln.ItemId material, Kiln.WorldPosition position, System.Numerics.Quaternion rotation) -> void
+Kiln.PiecePlacingEvent.Player.get -> Kiln.EntityId
+Kiln.PiecePlacingEvent.PlayerKey.get -> Kiln.EventEntityKey
+Kiln.PiecePlacingEvent.Position.get -> Kiln.WorldPosition
+Kiln.PiecePlacingEvent.Rotation.get -> System.Numerics.Quaternion
