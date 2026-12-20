@@ -1565,7 +1565,9 @@ typedef struct KilnUiApi {
      * Kiln.Ui leaves out Ui.Inventory marks under them (GitHub issue 117). Feature ui.popups (a raw link on the game's
      * popup-panel builder, docs/re/game-ui.md "Popup panels over the inventory"); without it: KILN_ERR_UNAVAILABLE with
      * out->available 0. A panel's rectangle is the previous UI frame's layout: on a panel's first frame, and with more
-     * than KILN_UI_POPUPS_MAX panels, KILN_UI_POPUP_UNKNOWN says that some panel has no rectangle. Any thread.
+     * than KILN_UI_POPUPS_MAX panels, KILN_UI_POPUP_UNKNOWN says that some panel has no rectangle. Since 0.2.0-dev.33.23
+     * (GitHub issue 360, feature ui.item_viewer_popup) also the game's floating item tooltip: KILN_UI_POPUP_TOOLTIP, its
+     * rectangle among rect[] (this frame's position, the previous layout's size; none on its first frame). Any thread.
      * INVALID_ARGUMENT: NULL or size too small. */
     KilnResult(KILN_CALL* popups)(KilnUiPopups* out);
     /* Additive size-guarded tail (0.2.0-dev.31.16, GitHub issue 149; check header.size >= offsetof(KilnUiApi,

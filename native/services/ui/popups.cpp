@@ -22,6 +22,18 @@
 // counted); popups() on any (lock-free seqlock copy). popups_install runs while the UI frame link is already in (game_install
 // hooks GameUiFrame first), so the layout is filled in before g_on says so (release / acquire): a UI frame never reads a
 // half-written layout.
+//
+// The game's floating item tooltip (feature ui.item_viewer_popup, GitHub issue 360; docs/re/game-ui.md "The item tooltip
+// over the inventory"): a chest-style transfer window and the Character equipment screen draw the details of the hovered
+// or focused slot's item in a panel beside it, through ItemViewerWindow, not PopupWindowBegin. ItemViewerWindow places the
+// panel with UiNodeSetOffset(node, {x, y}) (mov [node+0x70], rdx), x and y in UI units next to the slot's own rect; a
+// checked read-only tap on that call (ui/ItemViewerPlace) takes this frame's position from rdx and the panel's size from
+// its node's rect (the previous layout, as for the panels), and the after-frame publishes it with KILN_UI_POPUP_TOOLTIP
+// (not KILN_UI_POPUP_PANEL: GameScreen.PopupOpen keeps meaning menus and drop-downs). On the tooltip's first frame its
+// node has no size yet: the flag without a rectangle (marks as before for that frame; UNKNOWN would blink every mark off
+// each time a tooltip appears). The tap sits after ItemViewerWindow's no-item return: without a tooltip it never runs.
+// Read only with ui.popups (the same frame, node layout and snapshot); without the feature or its tap the panels are read
+// as before and marks are drawn over the tooltip as before.
 #include <windows.h>
 
 #include <atomic>
@@ -45,6 +57,7 @@ std::atomic<bool> g_on{false};
 
 struct PopupsSubs {
     kiln::gate::functions::Subscription begin;
+    kiln::gate::functions::Subscription place;  // the item tooltip's (feature ui.item_viewer_popup)
 };
 PopupsSubs& popups_subs() {
     static auto* s = new PopupsSubs;  // never destroyed: static dtors must not call into kiln-core at process exit
@@ -107,6 +120,24 @@ void note_panel(uintptr_t frame) {
     c.rect[c.count++] = r;
 }
 
+// The item tooltip's panel, placed at position ({x, y} floats) this frame; its size is its node's previous layout.
+void note_tooltip(uintptr_t node, uint64_t position) {
+    Collect& c = t_collect;
+    c.flags |= KILN_UI_POPUP_TOOLTIP;
+    KilnUiPopupRect laid{}, r{};
+    std::memcpy(&r.x, &position, sizeof r.x);
+    std::memcpy(&r.y, reinterpret_cast<const char*>(&position) + sizeof r.x, sizeof r.y);
+    if (!node || !rd(node + static_cast<uintptr_t>(P.rect), laid)) return;
+    r.width = laid.width;
+    r.height = laid.height;
+    if (!popup_rect_plausible(r)) return;  // its first frame (no size yet): marks as before for it
+    if (c.count >= KILN_UI_POPUPS_MAX) {
+        c.flags |= KILN_UI_POPUP_UNKNOWN;
+        return;
+    }
+    c.rect[c.count++] = r;
+}
+
 bool cst(const char* n, int64_t* out) { return g_api->constant(KilnStr{n, std::strlen(n)}, out) == KILN_OK; }
 bool feat(const char* n) { return g_api->feature(KilnStr{n, std::strlen(n)}); }
 
@@ -114,6 +145,7 @@ bool feat(const char* n) { return g_api->feature(KilnStr{n, std::strlen(n)}); }
 
 bool popups_install() {
     g_on.store(false, std::memory_order_release);
+    popups_subs().place.reset();
     popups_subs().begin.reset();
     g_state_snap.write(KilnUiPopups{});
     namespace gf = kiln::gate::functions;
@@ -148,14 +180,32 @@ bool popups_install() {
         return false;
     }
     popups_subs().begin = std::move(sub);
+    // the item tooltip (GitHub issue 360): optional, the panels are read without it
+    const bool viewer = feat("ui.item_viewer_popup") && gf::ui::itemViewerWindow::tap_place::is_resolved(gf_api);
+    if (viewer) {
+        auto place = gf::ui::itemViewerWindow::tap_place::observe(
+            gf_api, g_owner,
+            [](const gf::ui::itemViewerWindow::tap_place::Event& ev) {
+                if (!t_collect.active) return;
+                note_tooltip(reinterpret_cast<uintptr_t>(ev.node), ev.position);
+            },
+            /*priority=*/0, /*flags=*/0, "ui/ItemViewerPlace");
+        if (place) {
+            popups_subs().place = std::move(place);
+        } else {
+            logf(KILN_LOG_WARN, "ui: hooking the game's item tooltip failed (%d): Ui.Inventory marks are drawn over it",
+                 static_cast<int>(place.status()));
+        }
+    }
+    const bool tooltip = static_cast<bool>(popups_subs().place);
     {
         KilnUiPopups init{};
         init.available = 1;
         g_state_snap.write(init);
     }
     g_on.store(true, std::memory_order_release);
-    logf(KILN_LOG_INFO, "ui: the game's popup panels are read (error popup %s): Ui.Inventory marks step aside for them",
-         P.error_on ? "on" : "off");
+    logf(KILN_LOG_INFO, "ui: the game's popup panels are read (error popup %s, item tooltip %s): Ui.Inventory marks step aside "
+                        "for them", P.error_on ? "on" : "off", tooltip ? "on" : viewer ? "refused" : "off on this build");
     return true;
 }
 
@@ -195,6 +245,7 @@ void popups_reset_for_tests() {
     P = PopupLayout{};
     t_collect = Collect{};
     g_state_snap.write(KilnUiPopups{});
+    popups_subs().place.reset();
     popups_subs().begin.reset();
 }
 #endif

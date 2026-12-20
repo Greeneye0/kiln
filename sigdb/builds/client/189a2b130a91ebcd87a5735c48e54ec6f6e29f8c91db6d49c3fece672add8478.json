@@ -84,9 +84,9 @@
     }
   },
   "declared": {
-    "symbols": 2492,
+    "symbols": 2494,
     "constants": 2739,
-    "features": 532
+    "features": 533
   },
   "features": {
     "abilities.attributes": true,
@@ -550,6 +550,7 @@
     "ui.hud.lines": true,
     "ui.inventory.panels": true,
     "ui.item_detail": true,
+    "ui.item_viewer_popup": true,
     "ui.language": true,
     "ui.main_menu": true,
     "ui.menu_footer": true,
@@ -2008,6 +2009,8 @@
     "ui/ItemDetail": "0xc1cc50",
     "ui/ItemSlot": "0xc0fbc0",
     "ui/ItemSlotResult": "0xc1084d",
+    "ui/ItemViewerPlace": "0xc2071c",
+    "ui/ItemViewerWindow": "0xc204c0",
     "ui/LootLogWindow": "0xc315e0",
     "ui/LootLogXpDrawCall": "0xc31c3f",
     "ui/LootLogXpUpdateCall": "0xc31901",
@@ -11957,6 +11960,8 @@
         "@ui/PopupWindowBegin.panel": "static",
         "@ui/PopupWindowBegin.subframe": "static",
         "@ui/UiNodeRect.offset": "static",
+        "ui/ItemViewerPlace": "static",
+        "ui/ItemViewerWindow": "static",
         "ui/PopupWindowBegin": "static",
         "ui/UiNodeRect": "static"
       },
@@ -11966,6 +11971,7 @@
         "ui/popup.subframe": "static"
       },
       "features": {
+        "ui.item_viewer_popup": "static",
         "ui.popups": "static"
       }
     },

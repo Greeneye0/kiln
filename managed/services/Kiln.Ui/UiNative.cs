@@ -1137,8 +1137,10 @@ internal static unsafe class UiNative
     /// <summary>Tests: a table of the pointer tail in place of kiln.ui's.</summary>
     internal static TableDrag* DragOverride;
 
-    /// <summary>KILN_UI_POPUP_* and KILN_UI_POPUPS_MAX (kiln_ui.h, 0.2.0-dev.31.9, GitHub issue 117).</summary>
-    public const uint PopupPanel = 1, PopupUnknown = 2, PopupError = 4;
+    /// <summary>KILN_UI_POPUP_* and KILN_UI_POPUPS_MAX (kiln_ui.h, 0.2.0-dev.31.9, GitHub issue 117). PopupTooltip
+    /// (0.2.0-dev.33.23, GitHub issue 360): the game's floating item tooltip was drawn; its rectangle is among the panels'
+    /// when Kiln could read it (not on its first frame). It is not a popup for <see cref="GameScreen.PopupOpen"/>.</summary>
+    public const uint PopupPanel = 1, PopupUnknown = 2, PopupError = 4, PopupTooltip = 8;
     public const int PopupsMax = 4;
 
     /// <summary>KilnUiPopups (kiln_ui.h, 0.2.0-dev.31.9): the game's popup panels over its UI in the last completed UI

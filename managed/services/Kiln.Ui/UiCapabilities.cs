@@ -20,7 +20,7 @@ internal static unsafe class UiCaps
     public static readonly string[] Features =
     [
         "ui.screens", "ui.main_menu", "ui.menu_page", "ui.menu_page_sound", "ui.system_menu", "ui.crafting", "ui.error_popup",
-        "ui.language", "ui.popups",
+        "ui.language", "ui.popups", "ui.item_viewer_popup",
     ];
 
     /// <summary>kiln.ui.values' sigdb features (in-core, client only): Ui.Values' rows.</summary>
@@ -54,13 +54,16 @@ internal static unsafe class UiCaps
                     "kiln.ui could not hook the game's UI frame (see kiln.log): no game-UI integration");
         // the game's popup panels for Ui.Inventory's marks (0.2.0-dev.31.9, GitHub issue 117)
         if (UiNative.T != null && UiNative.PopupsSlot == null)
-            ServiceCaps.LowerOff("ui.popups", CapabilityReason.ServiceOlder,
-                "kiln.ui has no popups (older than 0.2.0-dev.31.9): Ui.Inventory marks ignore the game's popups");
+            foreach (var name in (string[])["ui.popups", "ui.item_viewer_popup"])
+                ServiceCaps.LowerOff(name, CapabilityReason.ServiceOlder,
+                    "kiln.ui has no popups (older than 0.2.0-dev.31.9): Ui.Inventory marks ignore the game's popups");
         else if (UiNative.T != null && UiNative.ReadPopups() is null)
             // the feature resolved but kiln.ui does not read the popups: its link on the builder or the UI frame was refused
             // (kiln.ui answers before its first frame already: popups_install runs in its start). A row sigdb has off stays as it is.
-            ServiceCaps.LowerOff("ui.popups", CapabilityReason.Faulted,
-                "kiln.ui could not link the game's popup-panel builder (see kiln.log): Ui.Inventory marks ignore the game's popups");
+            // The item tooltip (GitHub issue 360) is read only with the popups.
+            foreach (var name in (string[])["ui.popups", "ui.item_viewer_popup"])
+                ServiceCaps.LowerOff(name, CapabilityReason.Faulted,
+                    "kiln.ui could not link the game's popup-panel builder (see kiln.log): Ui.Inventory marks ignore the game's popups");
         if (UiValuesNative.T == null) ServiceCaps.LowerFeatures(UiValuesNative.Service, ValueFeatures);
         else if (UiValuesNative.GemForgeT == null)
             ServiceCaps.LowerOff("ui.gemforge.inspect", CapabilityReason.ServiceOlder,

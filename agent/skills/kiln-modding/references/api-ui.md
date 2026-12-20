@@ -317,7 +317,9 @@ Ui.Tooltip.AddValues(myItem, (in UiValueContext c, in UiItemView v) => UiTooltip
   dev.32.12): use `Ui.Crafting.Current.Recipe` with `Ui.Crafting.AddPanel`, or `AddTab` / `AddSubcategory`.
   dev.31.9+ (#117; read from the game's code, not yet seen in a game): marks under the game's item menu (right-click a
   slot) and other popups are left out (row `ui.popups`), and `GameScreen.PopupOpen` (`Ui.Screens.Current`, `UiTick`) is
-  true while one is open, for a mod that draws over the game's screens itself.
+  true while one is open, for a mod that draws over the game's screens itself. dev.33.23+ (#360, same caveat): marks under
+  the game's floating item tooltip at a chest or the Character screen are left out too (row `ui.item_viewer_popup`); the
+  tooltip does not make `PopupOpen` true. No API for the tooltip's rectangle.
 - **The item's identity.** `SlotClick.ItemEntity` / `VisibleSlot.ClientEntity` is this game's entity, only for items with an
   item entity of their own (weapons, tools, armour, cans); a plain stack has none. `VisibleSlot.ServerEntity` (30.5) is the
   server's id for the local player's slots and the open container. `VisibleSlot.Rarity` and `Level` (30.5; also on
