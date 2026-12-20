@@ -166,11 +166,13 @@ private:
         bool same_worker(const Fix& f) const {
             return f.entity == entity && f.session == session && f.generation == generation;
         }
-        int32_t landed = -1;  // window of a teleport landing, until villager or place moves out of range
+        bool landed = false;
+        float landing[3] = {};  // the jump belongs to the actor, even when a window or assignment changes
     };
 
     KilnResult enqueue(Op op, KilnOwner owner, uint32_t npc_id, std::shared_ptr<const Plan> plan, KilnRoutineDone done, void* user,
-                       uint64_t* ticket);    void complete(const Change& c, bool ok, uint32_t code, std::string reason, uint64_t revision);
+                       uint64_t* ticket);
+    void complete(const Change& c, bool ok, uint32_t code, std::string reason, uint64_t revision);
     std::string snapshot(uint32_t npc_id, const Assignment& a, const char* state_override = nullptr) const;
     void assignment_event(const std::string& before, const std::string& after, std::string_view reason, bool teardown);
     void task_event(uint32_t npc_id, const Assignment& a, const TaskEvent& e, bool teardown);

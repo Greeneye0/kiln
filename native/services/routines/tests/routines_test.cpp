@@ -3175,6 +3175,22 @@ void test_travel_freshness_and_release() {
     gap.s.post();
     CHECK_STR(gap.since(), "None>Chosen:null Chosen>Refused:Teleported");
 
+    // Neither a new plan nor a missing station at the landing can turn that jump into a job.
+    Traveller waiting(job_at("mill"));
+    const auto busy = place_at(0, 0, 0, KILN_ROUTINE_WHY_STATION_BUSY);
+    CHECK_EQ(waiting.s.book.set_place(1, 7, "mill", &busy), KILN_OK);
+    waiting.s.fixes[7] = fix_at(100, 20, 100, 6);
+    waiting.s.tick();
+    CHECK_STR(waiting.since(), "Started>Suspended:Teleported");
+    waiting.s.assign(1, 7, wire("m:second", Kind::Idle, {job_at("mill")}));
+    const auto seat = place_at(100, 20, 100);
+    CHECK_EQ(waiting.s.book.set_place(1, 7, "mill", &seat), KILN_OK);
+    waiting.s.pre();
+    waiting.v.state() = native::DecideTask;
+    waiting.s.world.update(waiting.v);
+    waiting.s.post();
+    CHECK_STR(waiting.since(), "None>Chosen:null Chosen>Refused:Teleported");
+
     for (int change = 0; change < 5; ++change) {
         Traveller j(job_at("mill", 1, 2000, 1000, 0, 1));
         auto& f = j.s.fixes[7];

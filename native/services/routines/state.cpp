@@ -244,7 +244,8 @@ std::vector<Place> Book::places_for(uint32_t npc_id, const Assignment& a, const 
             p.refusal = Reason::Unloaded;
             continue;
         }
-        if (a.landed == static_cast<int32_t>(i)) {
+        if (a.landed && at_place(a.landing, e->second.pos, w.radius_mm, w.height_mm) &&
+            at_place(fix->pos, e->second.pos, w.radius_mm, w.height_mm)) {
             p.refusal = Reason::Teleported;
             continue;
         }
@@ -276,20 +277,20 @@ void Book::judge(uint32_t npc_id, Assignment& a, const Fix* fix) {
         a.session = fix->session;
         std::memcpy(a.seen, fix->pos, sizeof a.seen);
     }
-    if (readable && a.landed >= 0) {
-        const auto& blocked = a.plan->windows[static_cast<size_t>(a.landed)];
-        const auto p = places_.find(PlaceKey{a.plan->mod, npc_id, blocked.place});
-        if (replaced || (p != places_.end() && p->second.set &&
-            !at_place(fix->pos, p->second.pos, blocked.radius_mm, blocked.height_mm))) a.landed = -1;
-    }
+    if (replaced) a.landed = false;
     if (teleported) {
-        // The game can also jump between retries, including the first readable step after a gap.
+        // A target may temporarily be unavailable (e.g. waiting for stock) when the worker lands.
+        a.landed = true;
+        std::memcpy(a.landing, fix->pos, sizeof a.landing);
+    }
+    if (readable && a.landed) {
         const auto current = a.plan->select(fix->minute);
         if (current >= 0 && travels(a.plan->task_at(current))) {
             const auto& w = a.plan->windows[static_cast<size_t>(current)];
             const auto p = places_.find(PlaceKey{a.plan->mod, npc_id, w.place});
-            if (p != places_.end() && p->second.set && at_place(fix->pos, p->second.pos, w.radius_mm, w.height_mm))
-                a.landed = current;
+            if (p != places_.end() && p->second.set &&
+                (!at_place(fix->pos, p->second.pos, w.radius_mm, w.height_mm) ||
+                 !at_place(a.landing, p->second.pos, w.radius_mm, w.height_mm))) a.landed = false;
         }
     }
     if (replaced) rt.stop_walk = false;
@@ -521,12 +522,11 @@ void Book::release_travel(uint32_t npc, Assignment& a) {
     if (!a.has_seen || a.suspended || held(npc) || !(hold_flags_taken() & KILN_ROUTINES_HOLD_KEEP_HOME) ||
         !std::any_of(a.plan->windows.begin(), a.plan->windows.end(), [](const Window& w) { return travels(w.task); })) return;
     auto& tail = tails_[npc];
+    if (tail.owner) return;  // another hold already protects the home, leave its runtime alone
     if (!tail.runtime) tail.runtime = std::make_unique<Runtime>();
-    if (!tail.owner) {
-        tail.entity = a.entity;
-        tail.generation = a.generation;
-        tail.session = a.session;
-    }
+    tail.entity = a.entity;
+    tail.generation = a.generation;
+    tail.session = a.session;
     if (a.runtime->walking || a.runtime->stop_walk) {
         tail.runtime->stop_walk = true;
         std::memcpy(tail.runtime->aim, a.runtime->aim, sizeof a.runtime->aim);
@@ -596,7 +596,6 @@ void Book::pre(uint64_t step, const Resolver& where, const Resolver* saved, cons
                 }
                 Assignment& a = it->second;
                 a.plan = std::move(c.plan);
-                a.landed = -1;
                 a.revision = ++revision_;
                 a.present = where && where(c.npc_id) != 0;
                 assignment_event(before, snapshot(c.npc_id, a), before.empty() ? "Assigned" : "Replaced", false);
@@ -668,8 +667,12 @@ void Book::pre(uint64_t step, const Resolver& where, const Resolver* saved, cons
         if (rt.task != Kind::Job || rt.state != TaskState::Working || rt.invocation != q.invocation) continue;  // it ended meanwhile
         Fix current;
         const auto& w = assignment.plan->windows[static_cast<size_t>(rt.window)];
-        if (!where || !where(q.npc_id) || !locate || !*locate || !(*locate)(q.npc_id, current) ||
-            !assignment.same_worker(current) || current.teleports != rt.teleports ||
+        if (!where || !where(q.npc_id) || !locate || !*locate || !(*locate)(q.npc_id, current)) {
+            // This result is consumed once. A later successful read in judge must not strand it in Working.
+            rt.push(TaskState::Suspended, Reason::Unloaded);
+            continue;
+        }
+        if (!assignment.same_worker(current) || current.teleports != rt.teleports ||
             current.minute < 0 || assignment.plan->select(current.minute) != rt.window ||
             !at_place(current.pos, rt.aim, w.radius_mm, w.height_mm)) continue;
         const auto p = places_.find(PlaceKey{assignment.plan->mod, q.npc_id, w.place});
