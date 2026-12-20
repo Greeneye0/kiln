@@ -8204,25 +8204,25 @@
     {
       "title": "Kiln 1.0",
       "after": null,
-      "text": "Kiln 1.0 will freeze the C# modding API at 1.0.0. Future versions can add to it while keeping mods built for 1.0 working.",
+      "text": "Kiln 1.0.0 will end early access and freeze the C# modding API at 1.0.0. Future releases will add to the API while keeping mods built for 1.0 working. The goal is for compatible 0.x mods to load without repackaging.",
       "items": [
         {
           "title": "Which registries become stable",
           "text": "Decide which experimental registries become stable, from items and loot to the player's map and camera. Stable registries will only gain new features.",
           "area": "api",
-          "note": "Planned"
+          "note": "In progress"
         },
         {
           "title": "Unavailable parts of the API",
           "text": "Some options are reserved, including villager tasks at a specific place or station. Each needs an implementation or a clear notice that it remains unavailable. New terrain and biome tools can follow 1.0.",
           "area": "api",
-          "note": "Planned"
+          "note": "In progress"
         },
         {
           "title": "Experimental features",
           "text": "Review experimental features such as the in-game UI kit and spell preview numbers. Decide which to include in the freeze.",
           "area": "api",
-          "note": "Planned"
+          "note": "In progress"
         },
         {
           "title": "Character appearance",
@@ -8234,19 +8234,19 @@
           "title": "Item data between worlds",
           "text": "Today, mod data on an item stays in one world. With support in both worlds and on the player's PC, it could travel with saved gear. The new world could decline it.",
           "area": "api",
-          "note": "Planned"
+          "note": "In progress"
         },
         {
           "title": "Transparent shaders of your own",
           "text": "Mods could draw rigid models with their own transparent shaders. Today, Kiln reserves the shader setting but rejects custom surface shaders.",
           "area": "content",
-          "note": "Planned"
+          "note": "In progress"
         },
         {
           "title": "Live fog",
           "text": "Mods could change fog as you play, including height fog. Today, changes need a restart and leave height fog alone.",
           "area": "content",
-          "note": "Planned"
+          "note": "In progress"
         },
         {
           "title": "Chests and doors on a mod's own model",
