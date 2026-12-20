@@ -296,6 +296,15 @@ public:
         return KILN_ERR_NOT_FOUND;
     }
 
+    // The retiring observer cannot allocate a live() snapshot. Leave final records for Post.
+    void cancel_owner(KilnOwner owner, uint64_t step) {
+        for (auto& c : live_)
+            if (c->owner == owner && !c->final()) {
+                say(c->st, "the calling mod unloaded");
+                finish(*c, KILN_KNOW_CATCHUP_CANCELLED, step);
+            }
+    }
+
     // The target's live ones end: the player left.
     void left(KilnEntity target, uint64_t step) {
         for (auto& c : live_)

@@ -942,17 +942,21 @@ void on_apply_player_after(gf::quests::knowledgeApplyPlayer::AfterEvent& ev) {
     }
 }
 
+void guard_publish_locked(uint32_t block) {
+    uint64_t mask = g_guard_players.load();
+    mask = g_guard_ids[block].empty() ? mask & ~(1ull << block) : mask | (1ull << block);
+    g_guard_players.store(mask, std::memory_order_release);
+    uint32_t total = 0;
+    for (const auto& x : g_guard_ids) total += static_cast<uint32_t>(x.size());
+    g_guard_count = total;
+}
+
 void guard_rebuild_locked(uint32_t block) {
     auto& u = g_guard_ids[block];
     u.clear();
     for (const auto& [key, ids] : g_guard_sets)
         if (key.second == block + 1) u.insert(ids.begin(), ids.end());
-    uint64_t mask = g_guard_players.load();
-    mask = u.empty() ? mask & ~(1ull << block) : mask | (1ull << block);
-    g_guard_players.store(mask, std::memory_order_release);
-    uint32_t total = 0;
-    for (const auto& x : g_guard_ids) total += static_cast<uint32_t>(x.size());
-    g_guard_count = total;
+    guard_publish_locked(block);
 }
 
 // A player left (0: every player, the world stopped): their ids go.
@@ -1076,30 +1080,32 @@ bool quest_on() { return g_quest_state.load() > 0; }
 const KilnOwnersInternalApi* g_share_owners = nullptr;
 void KILN_CALL share_owner_retiring(KilnOwner owner, void*) {
     local_journal_owner_gone(owner);  // its joined-client journal watches (0.2.0-dev.33.17)
+    // A fault removes this observer for every subsequent owner, including journal watches.
+    // Finish the shared cleanup without allocating even when the process is out of memory.
     {
         std::lock_guard lock(g_cu_mu);
-        for (share::CatchUp* c : g_book.live())
-            if (c->owner == owner && !c->final()) {
-                g_book.cancel(c->id, g_step.load());
-                share::say(c->st, "the calling mod unloaded");
-            }
+        g_book.cancel_owner(owner, g_step.load());
         std::erase_if(g_cu_notes, [&](const GateNote& n) { return n.owner == owner; });
         g_cu_notes_count.store(static_cast<uint32_t>(g_cu_notes.size()), std::memory_order_release);
         // Keep g_cu_live until Post retires the final statuses, including when this cancelled the last live one.
     }
     {
         std::lock_guard lock(g_guard_mu);
-        uint64_t changed = 0;
-        for (auto it = g_guard_sets.begin(); it != g_guard_sets.end();) {
-            if (it->first.first == owner) {
-                changed |= 1ull << (it->first.second - 1);
-                it = g_guard_sets.erase(it);
-            } else {
-                ++it;
+        auto it = g_guard_sets.lower_bound({owner, 0});
+        while (it != g_guard_sets.end() && it->first.first == owner) {
+            const auto player = it->first.second;
+            // Only shrink the union. Use the departing owner's list as scratch and keep
+            // any id another owner still guards for this player (experience_guard_set sorts each list).
+            auto& removed = it->second;
+            for (const auto& [key, ids] : g_guard_sets) {
+                if (key.first == owner || key.second != player) continue;
+                std::erase_if(removed, [&](uint32_t id) { return std::binary_search(ids.begin(), ids.end(), id); });
+                if (removed.empty()) break;
             }
+            for (uint32_t id : removed) g_guard_ids[player - 1].erase(id);
+            it = g_guard_sets.erase(it);
+            guard_publish_locked(player - 1);
         }
-        for (uint32_t b = 0; b < 64; ++b)
-            if ((changed >> b) & 1) guard_rebuild_locked(b);
     }
 }
 
