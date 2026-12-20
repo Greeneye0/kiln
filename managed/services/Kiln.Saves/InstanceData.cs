@@ -182,6 +182,7 @@ public static partial class InstanceData
             : row is { State: CapabilityState.Pending } wait ? wait.Text
             : visit is null || visit.Key != character ? "the player's visit has not begun here yet"
             : !visit.Decided ? "this visit's carried values are being decided (the player's copy is on its way)"
+            : visit.Participates && !visit.Connected ? "the connection that offered the copy is no longer available"
             : visit.Participates ? visit.Blocked ?? ""
             : visit.Reason;
         var canTravel = reason.Length == 0;

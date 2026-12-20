@@ -42,7 +42,7 @@ internal sealed record CarriedParked(string Id, string Hash, string Reason, stri
         return o;
     }
 
-    public static CarriedParked Read(JsonObject o)
+    public static CarriedParked Read(JsonObject o, CharacterKey character, int position)
     {
         var bytes = o["bytes64"]?.GetValue<string>() is { } b64 ? Convert.FromBase64String(b64)
             : o["bytes"]?.GetValue<string>() is { } text ? Encoding.UTF8.GetBytes(text) : null;
@@ -53,7 +53,12 @@ internal sealed record CarriedParked(string Id, string Hash, string Reason, stri
             throw new FormatException("a kept offer needs either bytes or records");
         var timestamp = o["unixMs"]?.GetValue<long>() ?? 0;
         _ = DateTimeOffset.FromUnixTimeMilliseconds(timestamp);  // safe to display in /instances
-        return new CarriedParked(o["id"]?.GetValue<string>() ?? hash[..16], hash, o["reason"]?.GetValue<string>() ?? "", o["source"]?.GetValue<string>() ?? "",
+        // Older saves allowed several identical byte offers. The bytes alone cannot identify a discard.
+        // Give each original position its own stable id, persisted by Write before any reordering.
+        var id = o["id"]?.GetValue<string>();
+        if (id is null || (bytes is not null && id.Length == 16 && hash.StartsWith(id, StringComparison.Ordinal)))
+            id = CarriedStore.HashOf(Encoding.UTF8.GetBytes($"{character.Text}/{position}/{timestamp}/{hash}"))[..16];
+        return new CarriedParked(id, hash, o["reason"]?.GetValue<string>() ?? "", o["source"]?.GetValue<string>() ?? "",
             timestamp, o["revision"]?.GetValue<ulong>() ?? 0, bytes, records);
     }
 }
@@ -169,7 +174,7 @@ internal sealed class CarriedStore(WorldStore owner)
         else if (r.Ledger.LastId is not null) throw new FormatException("its last snapshot is missing");
         if (o.ContainsKey("parked") && o["parked"] is not JsonArray) throw new FormatException("invalid parked offer list");
         foreach (var p in o["parked"] as JsonArray ?? [])
-            r.Parked.Add(CarriedParked.Read(p as JsonObject ?? throw new FormatException("a parked offer is not an object")));
+            r.Parked.Add(CarriedParked.Read(p as JsonObject ?? throw new FormatException("a parked offer is not an object"), character, r.Parked.Count));
         r.Degraded = o["degraded"]?.GetValue<string>();
         r.ChangedHere = o["changedHere"]?.GetValue<string>();
     }

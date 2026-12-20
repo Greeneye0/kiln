@@ -63,6 +63,18 @@ internal sealed record CarriedResult(Guid Character, Guid Visit, CarriedVerdict 
 {
     public void Encode(NetWriter w) => w.Guid(Character).Guid(Visit).Byte((byte)Verdict).String(Reason).UInt64(Revision);
 
+    // The log and kept record retain the full reason. The wire has both a text and a message budget.
+    internal static string WireReason(string reason, int limit)
+    {
+        const int envelope = 16 + 16 + 1 + 2 + 8;  // two guids, verdict, VarUInt(MaxText), revision
+        var budget = limit > 0 ? Math.Min(CarriedSync.MaxText, limit - envelope) : CarriedSync.MaxText;
+        if (budget <= 0) return "";
+        if (System.Text.Encoding.UTF8.GetByteCount(reason) <= budget) return reason;
+        Span<byte> bytes = stackalloc byte[budget];
+        System.Text.Unicode.Utf8.FromUtf16(reason, bytes, out var chars, out _);
+        return reason[..chars];
+    }
+
     public static CarriedResult Decode(ref NetReader r) => new(r.Guid(), r.Guid(), (CarriedVerdict)r.Byte(), r.String(CarriedSync.MaxText), r.UInt64());
 }
 
@@ -163,6 +175,7 @@ internal static class CarriedSync
         public readonly ulong Stamp = VisitStamp(p.Entity, p.Key);
         public readonly ulong Started = step;
         public ICarriedLink? Link = p.Link;
+        public bool Connected => Local || Link is { Ready: true, Speaks: true };
         public bool HelloSent, Imports = true, ServerHeld;
         public int MaxCharacters;
 
@@ -409,7 +422,16 @@ internal static class CarriedSync
             var progress = CharacterSync.ProgressGate(v.Entity, v.Key, out _);
             if (matched && !v.WaitingForItems && progress != CharacterSync.Progress.Waiting && Current(v))
             {
-                Admit(v);
+                if (!v.Connected)
+                {
+                    Decide(v, CarriedVerdict.Refused, "the connection that offered the copy is no longer available", participates: false);
+                    return;
+                }
+                // Every verdict can keep an offer. A parked handler may claim it as soon as it is told.
+                var instances = SavesRuntime.Store.Instances;
+                instances.BeginPass();
+                try { Admit(v); }
+                finally { instances.EndPass(); }
                 return;
             }
             if (v.Settling.Poll(_steps * TicksPerStep, vanilla: false))
@@ -518,10 +540,7 @@ internal static class CarriedSync
                 return;
             }
             case CarriedVerdict.Accept:
-                // Publish parked notices after the entire decision. A handler may move or claim an item.
-                SavesRuntime.Store.Instances.BeginPass();
-                try { Accept(v, snapshot, bytes, join, record); }
-                finally { SavesRuntime.Store.Instances.EndPass(); }
+                Accept(v, snapshot, bytes, join, record);
                 return;
             case CarriedVerdict.Stale:
             {
@@ -580,7 +599,7 @@ internal static class CarriedSync
         {
             var ev = new CarriedItemsImportingEvent(v.Key, v.Entity, display, source, snapshot.Revision, record.Ledger.LastRevision, candidates);
             Events.Post(ev);
-            if (ev.Canceled && Current(v))
+            if (ev.Canceled && Current(v) && v.Connected)
             {
                 var refused = $"a mod refused the import: {ev.Reason}";
                 Decide(v, CarriedVerdict.Parked, Keep(v, bytes, snapshot.Entries, snapshot.Revision, refused) is { } nk
@@ -588,9 +607,9 @@ internal static class CarriedSync
                 return;
             }
         }
-        if (!Current(v))
+        if (!Current(v) || !v.Connected)
         {
-            Decide(v, CarriedVerdict.Refused, "the character changed during import", participates: false);
+            Decide(v, CarriedVerdict.Refused, "the character or connection changed during import", participates: false);
             return;
         }
         // A handler can move or retire the item. Check the stamped ref again before applying even a removal.
@@ -665,8 +684,8 @@ internal static class CarriedSync
         if (verdict == CarriedVerdict.Refused) Refused++;
         var level = verdict is CarriedVerdict.Accept or CarriedVerdict.Same or CarriedVerdict.Missing ? LogLevel.Info : LogLevel.Warn;
         SavesRuntime.Log(level, $"carried: {v}: {verdict}: {reason}{(v.Participates ? "" : " (no updates this visit)")}");
-        if (!v.Local && v.HelloSent && v.Link is { } link)
-            link.Send(new CarriedResult(v.Key.Id, v.Token, verdict, reason,
+        if (!v.Local && v.HelloSent && v.Connected && v.Link is { } link)
+            link.Send(new CarriedResult(v.Key.Id, v.Token, verdict, CarriedResult.WireReason(reason, Limit(v)),
                 revision ?? SavesRuntime.Store.Carried.RecordOf(v.Key).Ledger.LastRevision));
 
     }
@@ -796,7 +815,7 @@ internal static class CarriedSync
         v.OfferCame = true;
         v.OfferAt = _steps;
         v.PeerMax = Math.Max(0, m.MaxBytes);
-        if (m.Format != Format && m.Snapshot is not null) v.Withheld = $"format {m.Format} is not this world's {Format}";
+        if (m.Format != Format) v.Withheld = $"format {m.Format} is not this world's {Format}";
         else
         {
             v.Offer = m.Snapshot;

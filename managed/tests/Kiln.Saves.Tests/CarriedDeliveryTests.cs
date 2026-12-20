@@ -2264,4 +2264,119 @@ public sealed class CarriedDeliveryTests : IDisposable
         Assert.Equal(parked.RecordId, Assert.Single(KeptHere()).RecordId);
         Assert.Equal(-1, Travels(sword));
     }
+
+    [Fact]
+    public void CarriedRoundThreeParkedHandlerSeesTheDecisionAndCanClaim()
+    {
+        var (_, first) = FirstVisit();
+        Assert.True(CarriedCompanion.Write(Hero.Id, CarriedCodec.Encode(Dispute(first, 44)), out _));
+        var b = Join(Enter(_h.Root, "world-a", 1));
+        var sword = _h.World.At(b, 3);
+        bool? decided = null;
+        bool claimed = false;
+        using (Events.On<InstanceDataParkedEvent>(e =>
+        {
+            if (!e.Detail.Contains("carried offer")) return;
+            decided = CarriedSync.VisitOf(b)!.Decided;
+            TestMods.As(_h.Mod, () =>
+            {
+                sword.Remove(_travels);
+                claimed = InstanceData.Claim(Assert.Single(KeptHere()), sword).Ok;
+            });
+        }))
+            Step((b, new TestLink(b)));
+        Assert.True(decided);
+        Assert.True(claimed);
+        Assert.Equal(44, Travels(sword));
+        Assert.Empty(RecordHere().Parked);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CarriedRoundThreeOfferNeedsItsPeerAtApplication(bool duringCallback)
+    {
+        FirstVisit();
+        var b = Join(Enter(_rootB, "world-b", null));
+        var link = new TestLink(b) { HoldOffers = true };
+        Step((b, link));
+        link.Deliver();
+        if (!duringCallback) link.IsReady = false;
+        using (Events.On<CarriedItemsImportingEvent>(_ => link.IsReady = false))
+            Step((b, link));
+        Assert.False(CarriedSync.VisitOf(b)!.Participates);
+        Assert.Empty(Store.Instances.CarriedKeysOf(_h.World.At(b, 3)));
+        Assert.Null(RecordHere().Last);
+    }
+
+    [Fact]
+    public void CarriedRoundThreeStatusFollowsTheBoundPeer()
+    {
+        var (a, _) = FirstVisit();
+        var visit = CarriedSync.VisitOf(a)!;
+        var link = Assert.IsType<TestLink>(visit.Link);
+        Assert.True(InstanceData.CarriedStatus(a).CanTravel);
+        link.IsReady = false;
+        Assert.False(InstanceData.CarriedStatus(a).CanTravel);
+        Assert.False(string.IsNullOrWhiteSpace(InstanceData.CarriedStatus(a).Reason));
+        Assert.Same(visit, CarriedSync.VisitOf(a));
+    }
+
+    [Theory]
+    [InlineData(1024)]
+    [InlineData(262144)]
+    public void CarriedRoundThreeLongVetoStillDeliversTheVerdict(int limit)
+    {
+        FirstVisit();
+        var b = Join(Enter(_rootB, "world-b", null));
+        var link = new TestLink(b) { Limit = limit };
+        var reason = string.Concat(Enumerable.Repeat("保留🧭", 500));
+        using (Events.On<CarriedItemsImportingEvent>(e => { e.Reason = reason; e.Cancel(); }))
+            Step((b, link));
+        var result = Assert.Single(link.Of<CarriedResult>());
+        Assert.Equal(CarriedVerdict.Parked, result.Verdict);
+        var writer = new NetWriter();
+        result.Encode(writer);
+        Assert.True(writer.Length <= limit);
+        Assert.DoesNotContain("\ufffd", result.Reason);
+        Assert.Contains(reason, Assert.Single(RecordHere().Parked).Reason);
+    }
+
+    [Fact]
+    public void CarriedRoundThreeOldRepeatedOffersHaveIndependentSelections()
+    {
+        var (a, _) = FirstVisit();
+        var slot = Store.GetBundleRaw(CarriedStore.Scope(Hero), CarriedStore.Mod).Keys[CarriedStore.Key];
+        var record = JsonNode.Parse(slot.Json!)!.AsObject();
+        var offer = new JsonObject { ["bytes"] = "{}", ["source"] = "player", ["reason"] = "old dispute", ["unixMs"] = 1 };
+        record["parked"] = new JsonArray(offer, offer.DeepClone());
+        slot.Json = record.ToJsonString();
+        Store.Carried.Clear();
+        var first = RecordHere().Parked[0].Id;
+        var other = RecordHere().Parked[1].Id;
+        Assert.True(Store.Carried.DiscardOpaque(Hero, first, "review"));
+        Assert.False(Store.Carried.DiscardOpaque(Hero, first, "stale choice"));
+        Assert.Null(Store.Carried.FindOffer(first));
+        Save(a, 2);
+        Enter(_h.Root, "world-a", 2);
+        Assert.Equal(other, Assert.Single(RecordHere().Parked).Id);
+        Assert.True(Store.Carried.DiscardOpaque(Hero, other, "review"));
+    }
+
+    [Fact]
+    public void CarriedRoundThreeNoCopyInADifferentFormatDoesNotEnableDelivery()
+    {
+        _h.World.CharacterFiles[Hero] = [(3, Rec.Of(Rec.Sword))];
+        var a = Join(_h.World);
+        var link = new TestLink(a) { HoldOffers = true };
+        Step((a, link));
+        var offer = Assert.Single(link.Offers);
+        Assert.Null(offer.Snapshot);
+        CarriedSync.Offered(a, offer with { Format = CarriedSync.Format + 1 });
+        Step((a, link));
+        Assert.False(CarriedSync.VisitOf(a)!.Participates);
+        SetTravels(_h.World.At(a, 3), 10);
+        Save(a, 1);
+        Assert.Empty(link.Of<CarriedUpdate>());
+    }
 }
