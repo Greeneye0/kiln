@@ -1,0 +1,10 @@
+{
+  "id": "zone-line-test",
+  "name": "Line zones across, level and on the ground lab test",
+  "version": "0.1.0",
+  "apiVersion": "0.2",
+  "entryAssembly": "ZoneLineTest.dll",
+  "side": "server",
+  "clients": "kiln",
+  "description": "Lab only (0.2.0-dev.33.23, lane api-zone-line-across): with three lab bots (drive.py), finds a slope near the caster, has the driver put a bot at each end of a 12 m line across the caster's facing, casts it level and following the ground, and prints 'zone-line-test: PASS|FAIL|INFO ...' and 'zone-line-test: done' to kiln.log."
+}
