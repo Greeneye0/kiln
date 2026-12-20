@@ -646,6 +646,7 @@ const char* walk(uint32_t& seed, int steps, std::string& did) {
                 if (x.page == r.line && (before ? x.asked < t : x.asked <= t) && (!x.stopped || x.stopped > t) && (!x.ended || x.ended > t)) return true;
             return false;
         };
+        if (r.to - r.from >= length && !wanted(r.from, false)) return "a page nobody wants is not read again";
         if (r.to - r.from >= length) continue;
         if (!wanted(r.from, false)) {
             if (r.to - r.from > 16 || r.fade) return "a stopped page that starts is heard for one frame, without a fade";
