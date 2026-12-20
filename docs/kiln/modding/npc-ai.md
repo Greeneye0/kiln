@@ -34,7 +34,8 @@ Every creature of the block gets its own copy of the values (kiln.creatures' pri
 
 | Field | What it does | Game field |
 |---|---|---|
-| `Sight`, `SightAngle`, `Aggro`, `Leash` | See [npc-blocks.md](npc-blocks.md#ai) | `combatCommitmentSetup.view.*`, `homeZoneSetup.radius` |
+| `Sight`, `SightAngle`, `Aggro` | See [npc-blocks.md](npc-blocks.md#ai) | `combatCommitmentSetup.view.*`, `gain.inRange.range` |
+| `Leash` | How far from its home it chases a target, in metres; 0 is no limit. See [The leash](#the-leash) | `EnemySettings.maxTargetDistanceToHomeZone` |
 | `NightSight` | Share of `Sight` at night, 0..4 (the Vukah's 0.6) | `combatCommitmentSetup.view.nightRangeFactor` |
 | `Hears`, `Hearing` | Reacts to noise at all; share of the game's noise ranges | `noiseListenerSetup.isEnabled`, `listenRangeFactor` |
 | `Threat` | How much it draws enemies' attention, 1 as the game has it | `threatFactor` |
@@ -48,6 +49,21 @@ Every creature of the block gets its own copy of the values (kiln.creatures' pri
 | `SenseFilter`, `SenseEvery` | Its view of single creatures and players (below) | kiln.npcai |
 | `PickTarget`, `PickEvery` | Your code picks its target | kiln.creatures |
 | `Tune` | Any other field by path; wins over the fields above | `Enemy01BehaviorState.*` |
+
+### The leash
+`Leash` is how far from its home a creature chases a target. Home is where it spawned, or where `CreatureRef.Home` says. While its target is
+farther out than that, the creature leaves it alone: it doesn't follow it and doesn't attack it, also not from range. It moves about near its
+home, between half the leash and the whole leash away from it, goes after the target again when that comes back within the leash, and walks home
+once it has lost the target. Creatures with the game's FleeHome feature run home instead.
+
+A player with a bow who stands outside the leash can therefore hit it without an answer. Where that matters, give it a longer leash, or `0`.
+
+- `0` is no limit. Without a `Leash` the creature keeps what its spawner gave it, which is no limit for most of the game's creatures.
+- `AIs.Heavy` has a leash of 40 m.
+- Where its walk home ends is another setting: `Tune = { ["homeZoneSetup.radius"] = "10" }` (10 m for nearly all of the game's creatures).
+  Before 1.0, `Leash` set that one, and the chase had no limit.
+- The creature needs a place for the value. Kiln gives it one when it spawns the creature, and so do the game's spawners. When one has none,
+  kiln.log says `leash: ...` with the reason, and the creature is otherwise as the block says.
 
 ### Who fights whom
 The game decides it in five small functions over the factions (`keen::FactionType`): "would a fight b" (enemy targeting's candidate check and the

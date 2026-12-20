@@ -631,7 +631,7 @@ internal static partial class NpcCompiler
             ["model"] = model == Guid.Empty ? null : model.ToString(), ["states"] = new JsonArray(states.Keys.Order().Select(k => (JsonNode)k).ToArray()),
             ["arsenal"] = info.Arsenal?.ToString(), ["brain"] = info.Brain != null, ["clients"] = own ? "mod" : spec != null && attacks.Any(a => a.Block.Sequence == null) ? "kiln" : "none",
             ["variantValues"] = JsonSerializer.SerializeToNode(new { variant.Level, Faction = variant.Faction?.ToString(), variant.Scale, variant.DamageFactor, variant.XpFactor,
-                Disable = variant.DisableFeatures.ToString(), Ai = new SortedDictionary<string, string>(variant.Ai) }),
+                Disable = variant.DisableFeatures.ToString(), Ai = new SortedDictionary<string, string>(variant.Ai), variant.Leash }),
         };
         if (drops != null) ((JsonObject)low.Json["creature"]!)["drops"] = drops.ToJson();
         var spawns = c.Spawns ?? [];
@@ -779,7 +779,6 @@ internal static partial class NpcCompiler
         }
         if (ai.SightAngle is { } sa) v["combatCommitmentSetup.view.coneHalfAngle"] = N(sa);
         if (ai.Aggro is { } ag) v["combatCommitmentSetup.gain.inRange.range"] = N(ag);
-        if (ai.Leash is { } l) v["homeZoneSetup.radius"] = N(l);
         AiLowering.Values(ai, v);   // npcai's fields; Tune still wins
         foreach (var (k, x) in ai.Tune ?? new Dictionary<string, string>()) v[k] = x;
         return v;
@@ -809,6 +808,7 @@ internal static partial class NpcCompiler
         {
             Id = info.Variant, Base = info.Template, Name = c.Name, Level = stats.Level, Faction = ai.Faction, Scale = own ? null : (float?)body.Scale,
             DamageFactor = (float?)stats.Damage, XpFactor = (float?)stats.Experience, Resistances = resist, DisableFeatures = off, EnableFeatures = AiLowering.Enabled(ai) & ~off, Ai = values,
+            Leash = ai.Leash,   // each creature's own, on the game's body and on one of yours: no template has it
         };
     }
 

@@ -88,6 +88,26 @@ public sealed class NpcAiTests : IDisposable
         Assert.Equal("None", c["variantValues"]!["Disable"]!.GetValue<string>());
     }
 
+    // ai.leash is one thing for creatures and villagers: how far from home it chases. Where its walk home ends (homeZoneSetup.radius)
+    // is another setting, which it used to write instead; tune still has that one.
+    [Fact]
+    public void A_leash_is_each_creatures_chase_limit_and_not_where_its_walk_home_ends()
+    {
+        var mod = Mod("ai-leash");
+        Compiler.Define(mod, "guard", new CreatureBlock { Body = Bodies.Vukah, AI = AIs.Vukah with { Leash = 25 } });
+        var v = mod.Lowered["guard"]["creature"]!["variantValues"]!;
+        Assert.Equal(25, v["Leash"]!.GetValue<double>());
+        Assert.Null(v["Ai"]!["homeZoneSetup.radius"]);
+
+        Compiler.Define(mod, "heavy", new CreatureBlock { Body = Bodies.Vukah, AI = AIs.Heavy });
+        Assert.Equal(40, mod.Lowered["heavy"]["creature"]!["variantValues"]!["Leash"]!.GetValue<double>());
+
+        Compiler.Define(mod, "tuned", new CreatureBlock { Body = Bodies.Vukah, AI = AIs.Vukah with { Tune = new Dictionary<string, string> { ["homeZoneSetup.radius"] = "25" } } });
+        v = mod.Lowered["tuned"]["creature"]!["variantValues"]!;
+        Assert.Null(v["Leash"]);
+        Assert.Equal("25", v["Ai"]!["homeZoneSetup.radius"]!.GetValue<string>());
+    }
+
     [Theory]
     [InlineData("flee.below", 1.5)]
     [InlineData("nightSight", -1.0)]

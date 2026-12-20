@@ -390,7 +390,10 @@ public sealed partial record AIBlock : INpcBlock, IPremade
     /// <summary>Within this distance a target it sees is engaged at once (<c>combatCommitmentSetup.gain.inRange.range</c>; the game's 0 is its
     /// combat distances + 0.5 m).</summary>
     public double? Aggro { get; init; }
-    /// <summary>How far from home it chases before it goes back.</summary>
+    /// <summary>How far from its home it chases a target, in metres (the game's <c>EnemySettings.maxTargetDistanceToHomeZone</c>). It leaves a
+    /// target farther out alone: it moves about near its home until the target comes back within the leash or is lost. 0: no limit. Not set:
+    /// what its spawner gives it, which is no limit for most of the game's creatures. Home is where it spawned, or
+    /// <see cref="CreatureRef.Home"/>. Where its walk home ends is another setting, <c>Tune["homeZoneSetup.radius"]</c>.</summary>
     public double? Leash { get; init; }
     /// <summary>Its side: who it fights. Equal factions are friends, as are the players' side.</summary>
     public Faction? Faction { get; init; }
@@ -421,7 +424,7 @@ public static class AIs
     public static readonly AIBlock Vukah = new() { Key = "vukah", Template = "Enemy_Vukah_Melee" };
     /// <summary>The scavenger melee fighter.</summary>
     public static readonly AIBlock Scavenger = new() { Key = "scavenger", Template = "Enemy_Scavenger_Melee01" };
-    /// <summary>A heavy fighter: the Vukah's AI, slower to turn away, holding its ground longer.</summary>
+    /// <summary>A heavy fighter: the Vukah's AI that holds its ground: it chases no farther than 40 m from its home (<see cref="AIBlock.Leash"/>).</summary>
     public static readonly AIBlock Heavy = Vukah with { Key = "heavy", Leash = 40 };
     /// <summary>One that stands where it is put and never starts a fight: guards, townsfolk.</summary>
     public static readonly AIBlock Still = Vukah with { Key = "still", Moves = false, Fights = false };

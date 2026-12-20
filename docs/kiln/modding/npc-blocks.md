@@ -303,7 +303,7 @@ gets wall vision back. `npc.PerceptionStats` counts what happened (`Visible`, `O
 error (`behaviour.perception`) on a behaviour without a brain: the game's own AI sees as the game decides.
 
 ## AI
-`Sight`, `SightAngle`, `Aggro`, `Leash` (its home zone's radius), `Faction`, `Moves`, `Fights`, `PickTarget`, and `Tune` for any other field of the game's AI
+`Sight`, `SightAngle`, `Aggro`, `Leash` (how far from its home it chases a target: [The leash](npc-ai.md#the-leash)), `Faction`, `Moves`, `Fights`, `PickTarget`, and `Tune` for any other field of the game's AI
 by path (`["combatSetup.preferedDistance"] = "3"`). Night sight, hearing, roaming, fleeing, feature switches and **who it fights** (`Relations`, `SenseFilter`, `Factions.Relate`): [npc-ai.md](npc-ai.md). It starts from a game creature's tuning (`Template`, the Vukah's by default), because hundreds of fields
 have no neutral value. A body of your own runs that creature's AI program; a friendly fighter is a creature with `Faction = Faction.PlayerAlly`.
 On an `NpcBlock` villager, `ai` and `behaviour` tune the enemy brain of his

@@ -65,6 +65,10 @@ public sealed class CreatureVariant
     /// (Kiln.Saves EntityData of the registering mod) and apply it again after a restart. Enemies are DoNotSave.</summary>
     public bool Persist { get; init; }
 
+    /// <summary>How far from its home each creature chases (metres, 0: no limit); null leaves what its spawner gave it. A creature
+    /// block's <c>ai.leash</c>.</summary>
+    internal double? Leash { get; init; }
+
     /// <summary>The display name when there is one, else the id.</summary>
     public override string ToString() => Name ?? Id;
 }
@@ -328,7 +332,8 @@ public static class CreatureVariants
         l.Add(e);
     }
 
-    internal static IReadOnlyList<string> ApplyTo(EntityId entity, Entry e, bool natural)
+    // noLeash: why its spawn could not make room for a leash
+    internal static IReadOnlyList<string> ApplyTo(EntityId entity, Entry e, bool natural, string? noLeash = null)
     {
         var v = e.Variant;
         var c = new CreatureRef(entity, e.Owner);
@@ -354,6 +359,11 @@ public static class CreatureVariants
         if (v.EnableFeatures != 0) Try("features on", () => c.Features.Enable(v.EnableFeatures));
         if (v.DisableFeatures != 0) Try("features off", () => c.Features.Disable(v.DisableFeatures));
         foreach (var (path, val) in v.Ai) Try($"ai {path}", () => c.Ai.Set(path, val));
+        if (v.Leash is { } m) Try("leash", () =>
+        {
+            if (noLeash != null) throw new NotSupportedException(noLeash);
+            c.SetLeash(m);
+        });
         Applied[entity] = v.Id;
         if (v.Persist && e.Owner.Mod is { } mod) Persist(mod, entity, v.Id);
         if (errors.Count > 0)
@@ -367,8 +377,10 @@ public static class CreatureVariants
         var mod = ModContext.CurrentMod;
         if (!TryResolveBase(e)) throw new SpawnException($"variant {e.Variant.Id}: base template '{e.Variant.Base}' is not loaded", 2);
         // by name: kiln.spawn finds kiln.content clones by name as soon as they are registered
-        var id = await Spawn.Entity(e.BaseName, pos, yaw, new SpawnOptions { Tag = o.Tag, Flags = o.Flags });
-        ApplyTo(id, e, natural: false);
+        string? noLeash = null;
+        var settings = e.Variant.Leash != null ? ChaseLeash.For(e.BaseName, out noLeash) : null;
+        var id = await Spawn.Entity(e.BaseName, pos, yaw, new SpawnOptions { Tag = o.Tag, Flags = o.Flags, Components = settings != null ? [settings] : null });
+        ApplyTo(id, e, natural: false, noLeash);
         if (o.DespawnOnUnload && mod != null) TrackDespawn(mod, id);
         return id;
     }
