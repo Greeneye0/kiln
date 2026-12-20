@@ -418,19 +418,46 @@ std::string prune(const Env& env, const std::string& made) {
     return failed;
 }
 
+// The worlds a copy made before mod content went missing has (backup.json missingContent.worlds).
+std::set<std::string> copied_worlds(const json& manifest) {
+    std::set<std::string> worlds;
+    const json& mc = manifest["missingContent"];
+    if (mc.contains("worlds") && mc["worlds"].is_array())
+        for (const json& w : mc["worlds"])
+            if (w.is_object() && w.contains("world") && w["world"].is_string()) worlds.insert(w["world"].get<std::string>());
+    return worlds;
+}
+
+// Whether a copy was made because things from mods were going: a start without mods (withoutMods), or a world that missed
+// some (missingContent.missing names them). Not the copy once after an update, which knew of nothing missing.
+bool made_for_a_loss(const json& manifest) {
+    const json& mc = manifest["missingContent"];
+    return manifest.contains("withoutMods") || (mc.contains("missing") && mc["missing"].is_array() && !mc["missing"].empty());
+}
+
 // Keeps the newest kKeepPerWorld copies of each world made before mod content went missing: a copy goes only when every
-// world in it has that many newer ones. Every other backup stays.
+// world in it has that many newer ones. The first copy of a world and the first made for a loss of it always stay: a loss
+// that repeats (a mod that is there at one start and not at the next) makes a copy at every start without it, and only the
+// first of them still has what the first start without it took. Every other backup stays.
 std::string prune_missing(const Env& env, const std::string& made) {
+    const std::vector<Listed> all = listed_backups(env.root);  // newest first
+    std::map<std::string, std::string> first, first_loss;
+    for (const Listed& b : all) {
+        if (!missing_content_kind(b.manifest)) continue;
+        const bool loss = made_for_a_loss(b.manifest);
+        for (const std::string& w : copied_worlds(b.manifest)) {
+            first[w] = b.id;
+            if (loss) first_loss[w] = b.id;
+        }
+    }
     std::map<std::string, size_t> newer;
     std::string failed;
-    for (const Listed& b : listed_backups(env.root)) {
+    for (const Listed& b : all) {
         if (!missing_content_kind(b.manifest)) continue;
-        const json& mc = b.manifest["missingContent"];
-        std::set<std::string> worlds;
-        if (mc.contains("worlds") && mc["worlds"].is_array())
-            for (const json& w : mc["worlds"])
-                if (w.is_object() && w.contains("world") && w["world"].is_string()) worlds.insert(w["world"].get<std::string>());
-        const bool spare = b.id != made && !worlds.empty() &&
+        const std::set<std::string> worlds = copied_worlds(b.manifest);
+        const bool kept_first =
+            std::any_of(worlds.begin(), worlds.end(), [&](const std::string& w) { return first[w] == b.id || first_loss[w] == b.id; });
+        const bool spare = b.id != made && !kept_first && !worlds.empty() &&
                            std::all_of(worlds.begin(), worlds.end(), [&](const std::string& w) { return newer[w] >= kKeepPerWorld; });
         if (spare) remove_backup(b, &failed);
         else

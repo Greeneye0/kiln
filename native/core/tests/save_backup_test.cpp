@@ -955,9 +955,36 @@ static void test_the_two_kinds_keep_their_own() {
     }
     size_t left = 0;
     for (const auto& f : of_a) left += fs::exists(f);
-    CHECK_MSG(left == 10 && !fs::exists(of_a[0]) && !fs::exists(of_a[1]) && !fs::exists(lost.folder), std::to_string(left));
+    // the idle start's copy is A's first: it stays (test_the_first_copy_of_a_loss_stays)
+    CHECK_MSG(left == 10 && !fs::exists(of_a[0]) && !fs::exists(of_a[1]) && fs::exists(lost.folder), std::to_string(left));
     CHECK(fs::exists(only.folder));
-    CHECK(backups_in(m.env.root).size() == 10 + 1 + 2);
+    CHECK(backups_in(m.env.root).size() == 10 + 1 + 2 + 1);
+}
+
+// A world loaded without a mod again and again, with the mod in between (two profiles, a mod that fails now and then): every
+// start without it makes a copy, and each later one already misses what the first loss took. The first copy of the world, and
+// the first that names something missing, never go; past them the newest ten stay.
+static void test_the_first_copy_of_a_loss_stays() {
+    reset_hooks();
+    Log log;
+    Modded m = modded_fixture("first-of-a-loss", &log);
+    std::vector<fs::path> made;
+    for (uint32_t i = 0; i < 14; ++i) {
+        WorldCopy a;
+        a.world = kWorldA, a.revision = 60 + i, a.file = m.remote / "world0.ksd";
+        if (i > 0) a.missing = {"chestmod:big_chest"};  // the first: the copy once after the update (nothing known to be missing)
+        put(a.file, world_bytes(kWorldA, a.revision, 0, i == 1 ? "A with the chest" : "A"));
+        g_now += 3600;
+        const Result r = run_world(m.env, a);
+        CHECK_MSG(r.outcome == Outcome::Made, log.all());
+        made.push_back(r.folder);
+    }
+    CHECK_MSG(fs::exists(made[0] / "backup.json"), "the world's first copy was pruned");
+    CHECK_MSG(fs::exists(made[1] / "backup.json") && read(made[1] / "steam-111" / "world0.ksd") == world_bytes(kWorldA, 61, 0, "A with the chest"),
+              "the first copy of the loss was pruned");
+    CHECK(!fs::exists(made[2]) && !fs::exists(made[3]));
+    for (size_t i = 4; i < made.size(); ++i) CHECK_MSG(fs::exists(made[i]), made[i].string());
+    CHECK(backups_in(m.env.root).size() == 2 + 10);
 }
 
 int main() {
@@ -985,6 +1012,7 @@ int main() {
     test_one_loaded_world();
     test_a_disk_that_fills_up();
     test_the_two_kinds_keep_their_own();
+    test_the_first_copy_of_a_loss_stays();
 
     std::printf("save_backup_test: %d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;

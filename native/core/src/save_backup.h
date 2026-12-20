@@ -111,7 +111,8 @@ struct WorldCopy {
     std::vector<std::string> missing;  // what is missing, as "mod:name" (the manifest's record, for a support report)
 };
 Result run_world(const Env& env, const WorldCopy& w);
-inline constexpr size_t kKeepPerWorld = 10;  // copies of a world these two keep, newest first (kiln-manage's KEEP)
+inline constexpr size_t kKeepPerWorld = 10;  // copies of a world these two keep, newest first (kiln-manage's KEEP), besides its
+                                              // first copy and its first made for a loss, which always stay
 
 // The folders of a dedicated server in `game` (kiln-manage server_backup_dirs): its savegame folder (enshrouded_server.json
 // "saveDirectory", relative to `game`, else <game>/savegame; label savegame, recursive) and Kiln's world records under
