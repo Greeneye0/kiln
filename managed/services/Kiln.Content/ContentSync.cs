@@ -1221,19 +1221,19 @@ public static unsafe class ContentSync
     {
         count = 0;
         if (!NewContent.Available) return json;
-        var send = NewContent.Definitions()
-            .Where(d => d.State != "orphaned" && d.DefinitionJson != null && d.Worlds.Contains("server") && (d.IsPlaceholder || d.Mod is { } mod && eligible.Contains(mod)))
-            .ToList();
-        if (send.Count == 0) return json;
+        var here = NewContent.Definitions().Where(d => d.State != "orphaned" && d.DefinitionJson != null && d.Worlds.Contains("server")).ToList();
+        bool Goes(ContentDefinition d) => d.IsPlaceholder || d.Mod is { } mod && eligible.Contains(mod);
+        if (!here.Any(Goes)) return json;
         if (JsonNode.Parse(json) is not JsonObject doc) return json;
         var arr = new JsonArray();
-        var bodies = send.Select(d => (Definition: d, Body: JsonNode.Parse(d.DefinitionJson!) as JsonObject)).Where(x => x.Body != null).ToList();
+        var bodies = here.Select(d => (Definition: d, Body: JsonNode.Parse(d.DefinitionJson!) as JsonObject)).Where(x => x.Body != null).ToList();
         // a PNG icon is a file on the server: clients show the icon the item has without it
         var icons = new SharedIcons();
         foreach (var (d, body) in bodies)
-            if (d.Kind == ContentKind.Items) icons.Add(d.Guid, body!);
+            if (d.Kind == ContentKind.Items) icons.Add(d.Guid, body!, Goes(d));
         foreach (var (d, body) in bodies)
         {
+            if (!Goes(d)) continue;
             var sent = (JsonObject)body!.DeepClone();
             if (d.Kind == ContentKind.Items) icons.Apply(body, sent);
             arr.Add(new JsonObject { ["kind"] = d.Kind == ContentKind.Items ? "item" : "recipe", ["mod"] = d.Mod, ["definition"] = sent });

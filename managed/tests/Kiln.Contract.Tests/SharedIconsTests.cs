@@ -9,7 +9,7 @@ public sealed class SharedIconsTests
 {
     private static Guid IdFor(string name) => new(System.Security.Cryptography.MD5.HashData(System.Text.Encoding.UTF8.GetBytes(name)));
 
-    // "name = base | icon | fallback", an empty part left out
+    // "name = base | icon | fallback", an empty part left out; "own name" is an item the players have from its own mod
     private static Dictionary<string, JsonObject> Sent(out SharedIcons icons, params string[] items)
     {
         var all = new Dictionary<string, JsonObject>(StringComparer.Ordinal);
@@ -17,11 +17,13 @@ public sealed class SharedIconsTests
         foreach (var item in items)
         {
             var (name, rest) = (item.Split('=')[0].Trim(), item.Split('=')[1].Split('|').Select(p => p.Trim()).ToArray());
+            var own = name.StartsWith("own ", StringComparison.Ordinal);
+            if (own) name = name[4..];
             var body = new JsonObject { ["name"] = name, ["base"] = rest[0] };
             if (rest.Length > 1 && rest[1].Length > 0) body["icon"] = rest[1];
             if (rest.Length > 2) body[NewContent.FallbackKey] = rest[2];
             all[name] = body;
-            icons.Add(IdFor(name), body);
+            icons.Add(IdFor(name), body, sent: !own);
         }
         return all;
     }
@@ -39,6 +41,13 @@ public sealed class SharedIconsTests
     [InlineData("a = Twigs | item:B ; b = Logs | /m/b.png", "item:Logs")]
     [InlineData("a = b ; b = Logs | /m/b.png | item:Sword", "item:Sword")]
     [InlineData("a = Twigs | /m/a.png | item:b ; b = c ; c = Logs | /m/c.png", "item:Logs")]
+    // an item that isn't sent, as every player has its mod: where it ends if a file draws it there, else on to the game item under it too
+    [InlineData("a = Twigs | item:b ; own b = Logs | /m/b.png", "item:b")]
+    [InlineData("a = b ; own b = Logs | /m/b.png", null)]
+    [InlineData("a = Twigs | item:b ; own b = Logs", "item:Logs")]
+    [InlineData("a = b ; own b = Logs | item:Sword", "item:Sword")]
+    [InlineData("a = b ; own b = c ; c = Logs | /m/c.png", "item:Logs")]
+    [InlineData("a = Twigs | item:b ; own b = Logs | item:a", "item:Twigs")]
     // a loop of icons: the game item under it
     [InlineData("a = Twigs | item:b ; b = Logs | item:a", "item:Twigs")]
     [InlineData("a = Twigs | item:a", "item:Twigs")]

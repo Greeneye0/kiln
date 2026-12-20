@@ -633,22 +633,26 @@ public sealed unsafe class ContentSyncTickCostTests : FakeTableTest
     }, ("icon-probe", "kiln"));
 
     [Fact]
-    public void An_icon_of_a_mods_item_goes_out_as_a_game_items_and_only_where_that_item_goes_out_too() => WithMods(() =>
+    public void An_icon_of_a_mods_item_goes_out_as_a_game_items_unless_every_player_has_that_items_png() => WithMods(() =>
     {
         Setup(6); Join();
         _registryExport = "{\"format\":1,\"@fields\":0}";
-        const string own = "22222222-0000-4000-8000-000000000001", hat = "22222222-0000-4000-8000-000000000002";
+        const string own = "22222222-0000-4000-8000-000000000001", hat = "22222222-0000-4000-8000-000000000002", cap = "22222222-0000-4000-8000-000000000003", plain = "22222222-0000-4000-8000-000000000004";
         _definitions = "[" + string.Join(",",
             ItemRow(Ring, "icon-probe", $$"""{"guid":"{{Ring}}","name":"Ring","base":"Material_T1_Twigs","icon":"item:Gem"}"""),
             ItemRow(Gem, "icon-lender", $$"""{"guid":"{{Gem}}","name":"Gem","base":"Material_T1_Twigs","icon":"/srv/icons/gem.png","iconFallback":"item:Weapon_T1_Sword"}"""),
             ItemRow(hat, "icon-probe", $$"""{"guid":"{{hat}}","name":"Hat","base":"Material_T1_Twigs","icon":"item:Own"}"""),
-            ItemRow(own, "icon-everyone", $$"""{"guid":"{{own}}","name":"Own","base":"Material_T1_Twigs","icon":"/srv/icons/own.png"}""")) + "]";
+            ItemRow(own, "icon-everyone", $$"""{"guid":"{{own}}","name":"Own","base":"Material_T1_Twigs","icon":"/srv/icons/own.png"}"""),
+            ItemRow(cap, "icon-probe", $$"""{"guid":"{{cap}}","name":"Cap","base":"Material_T1_Twigs","icon":"item:Plain"}"""),
+            ItemRow(plain, "icon-everyone", $$"""{"guid":"{{plain}}","name":"Plain","base":"Material_T1_Logs"}""")) + "]";
         Tick(25);
         // an older client looks one item further and no more, and the game has no texture of the gem's own: the sword is named instead
         Assert.Equal("item:Weapon_T1_Sword", (string?)SentDefinition("Ring")["icon"]);
         // clients: mod, so each player has that item, and its PNG, from its own mod
         Assert.Equal("item:Own", (string?)SentDefinition("Hat")["icon"]);
-        Assert.Equal(3, JsonNode.Parse(ServedDocument())!["@definitions"]!.AsArray().Count);
+        // theirs too, but without a PNG there is no texture of its own to name
+        Assert.Equal("item:Material_T1_Logs", (string?)SentDefinition("Cap")["icon"]);
+        Assert.Equal(4, JsonNode.Parse(ServedDocument())!["@definitions"]!.AsArray().Count);
     }, ("icon-probe", "kiln"), ("icon-lender", "kiln"), ("icon-everyone", "mod"));
 
     private static readonly List<string> Defined = [];
