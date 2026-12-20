@@ -11,6 +11,7 @@
 //  - a client: a write of a server-owned field goes to the outbox (a kiln:gate request), its answer completes the
 //    ticket in the core; a server's view reaches the client's journal.
 // Run by test-gate-save.sh (ASan/UBSan).
+#include <barrier>
 #include <cstdarg>
 #include <cstdio>
 #include <cstring>
@@ -35,7 +36,15 @@ Registrar::Registrar(Service*) {}
 namespace {
 kiln::gate::Gate* g_real = nullptr;
 KilnResult KILN_CALL t_result(uint64_t t, KilnGateResult* out) { return g_real->result(t, out); }
-KilnResult KILN_CALL t_owner_info(KilnOwner o, KilnGateOwnerInfo* out) { return g_real->owner_info(o, out); }
+std::barrier<>* handoff = nullptr;
+KilnResult KILN_CALL t_owner_info(KilnOwner o, KilnGateOwnerInfo* out) {
+    const auto rc = g_real->owner_info(o, out);
+    if (handoff) {
+        handoff->arrive_and_wait();
+        handoff->arrive_and_wait();
+    }
+    return rc;
+}
 KilnResult KILN_CALL t_resolve(KilnStr r, KilnGateField* f, KilnGateKey* k) { return g_real->resolve(r, f, k); }
 KilnGateApi g_api{};
 KilnGateInternalApi g_internal{};
@@ -119,6 +128,141 @@ struct World {
     }
     void turn() { g->turn(KILN_WORLD_SERVER, ++step); }
 };
+
+// Joined clients hand off to the real network service. Successful take_requests is the
+// local point of no return. A size query or a call that did not fit leaves the work unsent.
+void request_lifetimes() {
+    World c(KILN_SIDE_CLIENT);
+    auto& gate = *c.g;
+    const auto* net = kiln::gate_net::table();
+    const auto client = KILN_WORLD_CLIENT;
+    gate.world_started(client, 1);
+    net->client_channel(1);
+    const auto author = c.core.make("mod:author");
+    const auto other = c.core.make("mod:other");
+    auto w = wr(c.cr.field(6), Creatures::key(1), vi(0), KILN_GATE_OP_SET, KILN_GATE_ACTION);
+    w.json = ks("{}");
+    auto submit = [&](KilnOwner owner, bool explicit_request = false) {
+        uint64_t t = 0;
+        const auto rc = explicit_request ? gate.request(owner, &w, &t) : gate.write(owner, &w, &t);
+        return rc == KILN_OK ? t : 0;
+    };
+    auto drain = [&] {
+        std::vector<uint64_t> tickets;
+        std::string buf(8192, '\0');
+        size_t len = 0;
+        if (net->take_requests(buf.data(), buf.size(), &len) != KILN_OK) return std::vector<uint64_t>{0};
+        for (const auto& row : nlohmann::json::parse(buf.substr(0, len)))
+            tickets.push_back(nlohmann::json::parse(row.get<std::string>()).at("ticket").get<uint64_t>());
+        return tickets;
+    };
+    auto outcome = [&](uint64_t t, uint32_t expected) {
+        const auto r = res(gate, t);
+        return t && r.outcome == expected && r.ticket == t && (r.flags & KILN_GATE_RESULT_REQUEST) && r.field == w.field;
+    };
+    std::map<uint64_t, unsigned> notices;
+    KilnHandle sub = 0;
+    gate.subscribe(other, KILN_GATE_NOTICE_ALL_OWNERS | (1u << KILN_GATE_DROPPED) | (1u << KILN_GATE_APPLIED) |
+                   (1u << KILN_GATE_UNCERTAIN) | (1u << KILN_GATE_REFUSED),
+                   [](const KilnGateResult* r, KilnStr, void* u) {
+                       ++(*static_cast<std::map<uint64_t, unsigned>*>(u))[r->ticket];
+                   }, &notices, &sub);
+    const auto sent = submit(author);
+    gate.world_started(client, 1);
+    gate.world_started(KILN_WORLD_PREDICTION, 1);
+    gate.world_started(KILN_WORLD_PREDICTION, 2);
+    net->client_channel(1);
+    check(sent && drain() == std::vector{sent}, "outbox: same session, channel refresh and prediction turnover preserve a request");
+    const auto a = submit(author), b = submit(other, true);
+    size_t needed = 0;
+    check(net->take_requests(nullptr, 0, &needed) == KILN_ERR_BUFFER_TOO_SMALL && needed > 2,
+          "outbox: the sizing call leaves the requests unsent");
+    gate.world_started(client, 2);
+    check(outcome(a, KILN_GATE_DROPPED) && outcome(b, KILN_GATE_DROPPED),
+          "outbox: replacement without STOPPING settles both owners before the next network tick");
+    const auto fresh = submit(other);
+    check(fresh && drain() == std::vector{fresh} && net->request_result(a, KILN_GATE_APPLIED, ks("")) == KILN_ERR_NOT_FOUND,
+          "outbox: a larger buffer only returns new work and a dropped ticket cannot be answered");
+    check(net->request_result(sent, KILN_GATE_APPLIED, ks("")) == KILN_OK && outcome(sent, KILN_GATE_APPLIED) &&
+          net->request_result(sent, KILN_GATE_APPLIED, ks("")) == KILN_ERR_NOT_FOUND,
+          "outbox: a sent request retains its original answer once while the connection stays open");
+    const auto unsent = submit(author);
+    net->client_channel(0);
+    net->client_channel(1);
+    check(outcome(fresh, KILN_GATE_UNCERTAIN) && outcome(unsent, KILN_GATE_REFUSED) && drain().empty() &&
+          net->request_result(fresh, KILN_GATE_APPLIED, ks("")) == KILN_ERR_NOT_FOUND,
+          "outbox: close and reopen settles unanswered vs unsent once and rejects late replies");
+    check(outcome(sent, KILN_GATE_APPLIED) && outcome(unsent, KILN_GATE_REFUSED) && outcome(fresh, KILN_GATE_UNCERTAIN),
+          "outbox: a second result read consumes the cached answers before notice delivery");
+    gate.turn(client, 1);
+    gate.turn(client, 2);
+    check(notices.size() == 5 && notices[a] == 1 && notices[b] == 1 && notices[sent] == 1 &&
+          notices[fresh] == 1 && notices[unsent] == 1, "outbox: one notice apiece for both drops, reply, disconnect and refusal");
+    gate.unsubscribe(sub);
+
+    const auto stopping = submit(author, true);
+    gate.world_stopping(client);
+    check(outcome(stopping, KILN_GATE_DROPPED) && outcome(submit(other), KILN_GATE_REFUSED),
+          "outbox: explicit stop settles outstanding work and a later stop subscriber cannot send");
+    auto scalar = wr(c.cr.field(1), Creatures::key(1), vf(80));
+    uint64_t late = 0;
+    check(gate.request(other, &scalar, &late) == KILN_OK && res(gate, late).outcome == KILN_GATE_REFUSED,
+          "outbox: a scalar request cannot enter the next session during STOPPING");
+    gate.world_started(client, 3);
+    check(drain().empty(), "outbox: a restart cannot deliver pre-stop requests");
+
+    // Pause after the sink looked up the owner but before it takes the outbox lock.
+    for (int pass = 0; pass < 3; ++pass) {
+        const auto sender = c.core.make("mod:writer");
+        std::barrier pause(2);
+        handoff = &pause;
+        uint64_t t = 0;
+        std::thread writer([&] { t = submit(sender, pass == 1); });
+        pause.arrive_and_wait();
+        if (pass == 0) gate.world_started(client, 4);
+        if (pass == 1) {
+            net->client_channel(0);
+            net->client_channel(1);
+        }
+        if (pass == 2) c.core.revoke(sender);
+        pause.arrive_and_wait();
+        writer.join();
+        handoff = nullptr;
+        const auto valid = submit(other);
+        const auto rows = drain();
+        check(outcome(t, pass == 1 ? KILN_GATE_REFUSED : KILN_GATE_DROPPED) && valid && rows == std::vector{valid},
+              "outbox: handoff cannot cross " + std::string(pass == 0 ? "world replacement" : pass == 1 ? "reconnect" : "revocation"));
+        net->request_result(valid, KILN_GATE_APPLIED, ks(""));
+    }
+    const auto first = submit(other), revoked = submit(author);
+    c.core.revoke(author);
+    const auto last = submit(c.core.make("mod:author"));
+    check(outcome(revoked, KILN_GATE_DROPPED) && first && last && drain() == std::vector{first, last},
+          "outbox: retirement discards only its owner's work even if the same mod reloads");
+    net->client_channel(0);
+    net->client_channel(1);
+    std::vector<uint64_t> full;
+    for (size_t i = 0; i < kiln::gate_net::kOutboxLimit; ++i) full.push_back(submit(other));
+    const auto overflow = submit(other);
+    check(outcome(overflow, KILN_GATE_REFUSED) && has(res(gate, overflow).reason, "gate:queue_full"),
+          "outbox: a genuinely full outbox refuses the extra request");
+    gate.world_started(client, 5);
+    const auto next = submit(other);
+    check(std::all_of(full.begin(), full.end(), [&](auto t) { return outcome(t, KILN_GATE_DROPPED); }) &&
+          next && drain() == std::vector{next}, "outbox: replacing a full queue frees its entire capacity before retry");
+    check(net->request_result(next, KILN_GATE_PENDING, ks("")) == KILN_ERR_INVALID_ARGUMENT &&
+          net->request_result(next, KILN_GATE_APPLIED, ks("")) == KILN_OK && outcome(next, KILN_GATE_APPLIED),
+          "outbox: an intermediate answer cannot consume the only final receipt");
+    const auto joined = submit(other);
+    c.core.worlds[KILN_WORLD_SERVER] = true;
+    gate.world_started(KILN_WORLD_SERVER, 1);
+    const auto hosted = submit(other);
+    gate.turn(KILN_WORLD_SERVER, 1);
+    check(outcome(joined, KILN_GATE_DROPPED) && drain().empty() && res(gate, hosted).outcome == KILN_GATE_APPLIED &&
+          c.cr.calls.size() == 1 && c.cr.calls.back().owner == other,
+          "outbox: becoming the host ends remote work and applies fresh work locally once");
+    net->client_channel(0);
+}
 }  // namespace
 
 int main() {
@@ -557,6 +701,7 @@ int main() {
               "client: a view update reaches the client's Gate: the server's hold shows in its journal");
         net->client_channel(0);
     }
+    request_lifetimes();
     kiln::gate_net::set_core(nullptr);
     g_real = nullptr;
     return finish("gate_g1b_core_test");

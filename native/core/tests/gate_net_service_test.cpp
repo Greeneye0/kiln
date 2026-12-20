@@ -124,6 +124,13 @@ int main() {
     check(g_sink == nullptr, "client: no sink while the channel is closed (the core refuses gate:server_owned)");
     t->client_channel(1);
     check(g_sink != nullptr, "client: the channel opens: the core's writes of server-owned fields become requests");
+    auto submit = [](KilnOwner owner, const KilnGateWrite& w, std::string_view ref, uint64_t ticket) {
+        // Stand in for Gate::send_request's reservation around the real adapter.
+        client_requests.unsent.emplace(ticket, owner);
+        const auto rc = g_sink(owner, w, ref, ticket, g_sink_user);
+        if (rc != KILN_OK) client_requests.unsent.erase(ticket);
+        return rc;
+    };
     KilnGateWrite w{};
     w.size = sizeof w;
     w.kind = KILN_GATE_ONCE;
@@ -132,8 +139,8 @@ int main() {
     static const std::string kPotion = "potion";
     w.source = S(kPotion);
     w.flags = KILN_GATE_SESSION | KILN_GATE_NOW;  // NOW never travels
-    check(g_sink(42, w, "creatureState[e:4711.3].attributes.stamina", 501, g_sink_user) == KILN_OK, "client: the sink queues a request");
-    check(g_sink(7, w, "creatureState[e:4711.3].attributes.stamina", 502, g_sink_user) == KILN_ERR_INVALID_ARGUMENT,
+    check(submit(42, w, "creatureState[e:4711.3].attributes.stamina", 501) == KILN_OK, "client: the sink queues a request");
+    check(submit(7, w, "creatureState[e:4711.3].attributes.stamina", 502) == KILN_ERR_INVALID_ARGUMENT,
           "client: a write whose owner names no mod is refused (the server could not name it)");
     size_t len = 0;
     check(t->take_requests(nullptr, 0, &len) == KILN_ERR_BUFFER_TOO_SMALL && len > 0, "client: take_requests says how much");
@@ -151,9 +158,9 @@ int main() {
     check(t->request_result(501, KILN_GATE_APPLIED, S("")) == KILN_ERR_NOT_FOUND && t->request_result(999, KILN_GATE_APPLIED, S("")) == KILN_ERR_NOT_FOUND &&
               g_completed.size() == 1,
           "client: an answer twice, or to a request this game never sent, is not taken");
-    g_sink(42, w, "creatureState[e:4711.3].attributes.stamina", 504, g_sink_user);
+    submit(42, w, "creatureState[e:4711.3].attributes.stamina", 504);
     t->take_requests(buf.data(), buf.size(), &len);  // 504 is sent, not answered
-    g_sink(42, w, "creatureState[e:4711.3].attributes.stamina", 503, g_sink_user);
+    submit(42, w, "creatureState[e:4711.3].attributes.stamina", 503);
     t->client_channel(0);
     check(g_sink == nullptr && g_completed.size() == 3 && g_completed[1].first == 503 && g_completed[1].second.outcome == KILN_GATE_REFUSED &&
               std::string(g_completed[1].second.reason).rfind("gate:no_channel", 0) == 0,
@@ -168,11 +175,11 @@ int main() {
     const std::string localized = prefix + "猫";
     const std::string latin1 = "caf\xe9";
     w.source = S(localized);
-    g_sink(42, w, "test[world].field", 601, g_sink_user);
+    submit(42, w, "test[world].field", 601);
     w.source = S(latin1);
-    g_sink(42, w, "test[world].field", 602, g_sink_user);
+    submit(42, w, "test[world].field", 602);
     w.source = S(kPotion);
-    g_sink(42, w, "test[world].field", 603, g_sink_user);
+    submit(42, w, "test[world].field", 603);
     const auto before_batch = g_completed.size();
     bool batch_ok = false;
     try {

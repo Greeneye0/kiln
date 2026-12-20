@@ -30,6 +30,7 @@
 // and what passes it counts by rule 4. A lease's share and a strict admission see C as settled so far: a soft raw read
 // still in its thread's slot is not in it yet (soft refuses nothing).
 #include "gate_core.h"
+#include "gate_net_service.h"
 
 #include <algorithm>
 #include <array>
@@ -974,8 +975,8 @@ struct Gate::Impl {
     std::mutex rmu;
     std::unordered_map<uint64_t, Slot> results;
     std::deque<std::pair<uint64_t, uint64_t>> result_order;  // (ticket, created), in creation order: pruning is FIFO
-    // Snapshot drops before the turn under rmu so delivery survives pruning and callers consuming their cached results.
-    std::deque<Slot> drop_notices[KILN_WORLD_KINDS];
+    // Snapshot receipts before the turn under rmu so delivery survives pruning and callers consuming their cached results.
+    std::deque<Slot> early_notices[KILN_WORLD_KINDS];
     std::atomic<uint64_t> next_ticket{1};
     std::atomic<uint64_t> next_handle{1};
 
@@ -1315,7 +1316,11 @@ struct Gate::Impl {
         Slot& slot = it->second;
         slot.r.outcome = KILN_GATE_DROPPED;
         set_reason(slot.r.reason, reason);
-        auto& notices = drop_notices[slot.world];
+        snapshot_notice_locked(slot);
+    }
+
+    void snapshot_notice_locked(const Slot& slot) {
+        auto& notices = early_notices[slot.world];
         notices.push_back(slot);
         if (notices.size() > cfg.per_world_queue && !env.has_world(env.user, slot.world)) notices.pop_front();
     }
@@ -1350,8 +1355,8 @@ struct Gate::Impl {
         std::erase_if(subs, [](const auto& sub) { return sub->calls.retired(); });
     }
 
-    void deliver(const std::vector<uint64_t>& done, const std::vector<Slot>& dropped) {
-        if (done.empty() && dropped.empty()) return;
+    void deliver(const std::vector<uint64_t>& done, const std::vector<Slot>& early) {
+        if (done.empty() && early.empty()) return;
         std::vector<std::shared_ptr<Sub>> s;
         {
             std::lock_guard l(smu);
@@ -1398,7 +1403,7 @@ struct Gate::Impl {
             }
             notify(slot);
         }
-        for (const Slot& slot : dropped) notify(slot);
+        for (const Slot& slot : early) notify(slot);
     }
 
     void log(int level, const std::string& text) { env.log(env.user, level, text.c_str()); }
@@ -1998,6 +2003,29 @@ struct Gate::Impl {
         }
     }
 
+    // Serialize withdrawal with reservation and with the network's final take.
+    // The sink may still be running. It cannot reinsert a withdrawn ticket.
+    void drop_unsent(KilnOwner owner, std::string_view why, bool starting_host = false) {
+        std::vector<uint64_t> dropped;
+        {
+            std::lock_guard l(nmu);
+            auto& channel = gate_net::client_requests;
+            if (request_user != &channel) return;
+            // The first local server start changes routing without an earlier
+            // stop. Fence requests still resolving, preserving local startup work.
+            if (starting_host) request_epoch = txn_epoch.fetch_add(1, std::memory_order_relaxed) + 1;
+            std::lock_guard lock(channel.mutex);
+            std::erase_if(channel.unsent, [&](const auto& row) {
+                if (owner && row.second != owner) return false;
+                dropped.push_back(row.first);
+                return true;
+            });
+        }
+        if (dropped.empty()) return;
+        std::lock_guard l(rmu);
+        for (uint64_t t : dropped) drop_locked(t, why);
+    }
+
     KilnResult send_request(KilnOwner owner, const KilnGateWrite& w, uint32_t field, const KilnGateKey& key,
                             uint64_t* ticket, uint32_t submission_epoch) {
         const uint32_t wk = KILN_WORLD_CLIENT;
@@ -2006,22 +2034,29 @@ struct Gate::Impl {
         const std::string ref = ref_text(field, key);
         RequestSink fn;
         void* user;
-        bool stale, stopped;
+        auto& channel = gate_net::client_requests;
+        const bool client_live = env.has_world(env.user, wk);
+        bool stale, stopped, revoked;
         {
-            std::scoped_lock l(xmu, nmu);
+            std::scoped_lock l(xmu, nmu, omu);
             stale = submission_epoch < worlds[wk].txn_epoch || submission_epoch < worlds[KILN_WORLD_SERVER].txn_epoch ||
                     submission_epoch < request_epoch;
-            stopped = worlds[wk].txn_stopped;
             fn = request_sink, user = request_user;
+            stopped = worlds[wk].txn_stopped || (user == &channel && !client_live);
+            revoked = owners.at(owner).revoked;
+            if (fn && user == &channel && !stale && !stopped && !revoked) {
+                std::lock_guard lock(channel.mutex);
+                channel.unsent.emplace(t, owner);
+            }
         }
-        // The network owns the request after handoff. Do not call its sink under a Gate lock.
-        if (stale || is_revoked(owner)) {
+        // No Gate lock spans the sink or its owner lookup.
+        if (stale || revoked) {
             std::lock_guard l(rmu);
             drop_locked(t, stale ? "gate:stale_key: the world or request channel changed" : "gate:revoked: its owner was revoked");
             return KILN_OK;
         }
-        if (stopped && w.kind == KILN_GATE_ACTION) {
-            refuse_now(wk, t, owner, "gate:no_world: the action's world has stopped", 0, ref);
+        if (stopped) {
+            refuse_now(wk, t, owner, "gate:no_world: the request needs a running client world", 0, ref);
             return KILN_OK;
         }
         if (!fn) {
@@ -2031,8 +2066,14 @@ struct Gate::Impl {
         KilnGateWrite copy = w;
         copy.field = field;
         copy.key = key;
-        if (fn(owner, copy, ref, t, user) != KILN_OK)
-            refuse_now(wk, t, owner, "gate:server_owned: the request could not be sent", 0, ref);
+        if (const auto rc = fn(owner, copy, ref, t, user); rc != KILN_OK) {
+            if (user == &channel) {
+                std::lock_guard lock(channel.mutex);
+                if (!channel.unsent.erase(t)) return KILN_OK;  // withdrawal already owns its receipt
+            }
+            refuse_now(wk, t, owner, rc == KILN_ERR_BUFFER_TOO_SMALL ? "gate:queue_full: the request outbox is full"
+                                                                     : "gate:server_owned: the request could not be sent", 0, ref);
+        }
         return KILN_OK;
     }
 
@@ -2331,15 +2372,15 @@ struct Gate::Impl {
         flush_published(W);
         std::vector<uint64_t> notices;
         notices.swap(W.finished);
-        std::vector<Slot> dropped;
+        std::vector<Slot> early;
         {
             std::lock_guard l(rmu);
-            auto& pending = drop_notices[W.kind];
-            dropped.assign(std::make_move_iterator(pending.begin()), std::make_move_iterator(pending.end()));
+            auto& pending = early_notices[W.kind];
+            early.assign(std::make_move_iterator(pending.begin()), std::make_move_iterator(pending.end()));
             pending.clear();
         }
         tl.unlock();
-        deliver(notices, dropped);
+        deliver(notices, early);
         --t_in_turn;
     }
     uint64_t last_applied[KILN_WORLD_KINDS] = {};
@@ -2359,12 +2400,6 @@ struct Gate::Impl {
         if (hh == hold_handles.end() || !hh->second.field) return false;
         *out = cell_of(hh->second.field, hh->second.key);
         return true;
-    }
-
-    bool is_revoked(KilnOwner owner) {
-        std::lock_guard l(omu);
-        auto it = owners.find(owner);
-        return it != owners.end() && it->second.revoked;
     }
 
     bool dropped_for_revoke(World& W, Entry& e) {
@@ -4492,6 +4527,7 @@ struct Gate::Impl {
             }
             revokes.fetch_add(1, std::memory_order_release);
         }
+        if (known) drop_unsent(owner, "gate:revoked: its owner was revoked");
         std::vector<Kind*> retiring_kinds;
         {
             std::unique_lock l(kmu);
@@ -6256,6 +6292,8 @@ void Gate::world_started(uint32_t world_kind, uint64_t session) {
     {
         std::lock_guard xl(impl_->xmu);
         // A submission begun during STOPPING may still be resolving its key at STARTED.
+        if (world_kind == KILN_WORLD_SERVER && (!W.session || W.txn_stopped))
+            impl_->drop_unsent(0, "gate:stale_key: this client started hosting", !W.session && !W.txn_stopped);
         if (W.txn_stopped) impl_->advance_epoch(W);
         W.txn_stopped = false;
     }
@@ -6270,6 +6308,8 @@ void Gate::world_stopping(uint32_t world_kind) {
         std::lock_guard xl(impl_->xmu);
         if (!W.txn_stopped) {
             W.txn_stopped = true;
+            if (world_kind == KILN_WORLD_CLIENT || world_kind == KILN_WORLD_SERVER)
+                impl_->drop_unsent(0, "gate:stale_key: the request's world stopped");
             impl_->end_transaction_session(W);
         }
         std::lock_guard l(W.qmu);
@@ -6579,22 +6619,18 @@ void Gate::set_request_sink(RequestSink fn, void* user) {
     impl_->request_user = user;
 }
 void Gate::complete_request(uint64_t ticket, const KilnGateResult& r) {
-    uint32_t world = KILN_WORLD_CLIENT;
-    {
-        std::lock_guard l(impl_->rmu);
-        auto it = impl_->results.find(ticket);
-        if (it == impl_->results.end()) return;
-        KilnGateResult& s = it->second.r;
-        const uint32_t flags = s.flags;
-        s = r;
-        s.size = sizeof s;
-        s.ticket = ticket;
-        s.flags = flags | r.flags | KILN_GATE_RESULT_REQUEST;
-        world = it->second.world;
-    }
-    Impl::World& W = impl_->worlds[world];
-    std::lock_guard tl(W.tmx);
-    impl_->notice_later(W, ticket);
+    std::lock_guard l(impl_->rmu);
+    auto it = impl_->results.find(ticket);
+    if (it == impl_->results.end()) return;
+    KilnGateResult& s = it->second.r;
+    if (!(s.flags & KILN_GATE_RESULT_REQUEST) || s.outcome != KILN_GATE_QUEUED) return;
+    const uint32_t flags = s.flags, field = s.field;
+    s = r;
+    s.size = sizeof s;
+    s.ticket = ticket;
+    s.field = field;
+    s.flags = flags | r.flags;
+    impl_->snapshot_notice_locked(it->second);
 }
 KilnResult Gate::apply_request(KilnOwner accepting, const KilnGateWrite& w, std::string_view source, uint64_t* ticket) {
     if (!ticket) return KILN_ERR_INVALID_ARGUMENT;

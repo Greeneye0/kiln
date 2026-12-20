@@ -35,10 +35,10 @@ public:
             if (t->owner_info(owner, &info) == KILN_OK) r.mod = info.mod;
         }
         if (r.mod.empty() || r.ref.empty() || r.ref.size() > kMaxRefBytes) return KILN_ERR_INVALID_ARGUMENT;  // the server could not name it
-        return outbox_push(std::move(r)) ? KILN_OK : KILN_ERR_BUFFER_TOO_SMALL;  // gate:queue_full
+        return outbox_push(std::move(r));
     }
 
-    void set_sink(bool on) override { gate::set_request_sink(on ? &HostNetCore::sink : nullptr, this); }
+    void set_sink(bool on) override { gate::set_request_sink(on ? &HostNetCore::sink : nullptr, on ? &client_requests : nullptr); }
 
     void complete(uint64_t ticket, uint32_t outcome, const std::string& reason) override {
         KilnGateResult res{};
