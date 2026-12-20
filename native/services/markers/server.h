@@ -132,6 +132,7 @@ private:
     };
     struct ViewRow {
         uint64_t wire_id = 0, revision = 0;
+        uint64_t spec_seq = 0;  // snapshot or delta carrying this revision, independent of other keys and poses
         Spec1 spec;
         double px = 0, py = 0, pz = 0;  // the last position sent (followed rows)
         uint32_t reason = 0;            // the last source reason sent

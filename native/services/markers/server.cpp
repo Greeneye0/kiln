@@ -426,8 +426,6 @@ KilnResult Server::send(KilnOwner owner, KilnEntity recipient, const KilnMarkerS
     // (decided before the commit: a stored entry is overwritten in place, so "before" may not be read after it)
     struct Delta {
         Link* l;
-        const Spec1* before;
-        const Spec1* after;
         bool changed, had, had_follow;
     };
     std::vector<Delta> deltas;
@@ -436,15 +434,14 @@ KilnResult Server::send(KilnOwner owner, KilnEntity recipient, const KilnMarkerS
         // An identical retry also visits unchanged values. Only the addressed
         // link may be retried or counted for a targeted send of this key.
         if (to && to != &l) continue;
-        const Spec1* before = effective(*p, l, k);
-        const Spec1* after = before;
         if (!to) {
+            // A player's own layer masks both changes and retries of the broadcast.
+            // A broadcast retry must not restart a stalled private send.
             const auto layer = p->P.find(l.identity);
-            if (layer == p->P.end() || !layer->second.count(k)) after = &s;
-        } else {
-            after = &s;
+            if (layer != p->P.end() && layer->second.count(k)) continue;
         }
-        deltas.push_back({&l, before, after, !same(before, after), before != nullptr, before && before->follow});
+        const Spec1* before = effective(*p, l, k);
+        deltas.push_back({&l, !same(before, &s), before != nullptr, before && before->follow});
     }
 
     if (!identical) {
@@ -465,8 +462,8 @@ KilnResult Server::send(KilnOwner owner, KilnEntity recipient, const KilnMarkerS
         if (s.follow && s.follow != was_follow && !follow_refs_.count(s.follow) && follow_refs_.size() >= kServerFollowAnchors)
             return refuse(r, KILN_MARKER_FULL, "Full: the server follows %u entities (the most)", kServerFollowAnchors);
         for (const Delta& d : deltas) {
-            const int de = (d.after ? 1 : 0) - (d.before ? 1 : 0);
-            const int df = (d.after && d.after->follow ? 1 : 0) - (d.before && d.before->follow ? 1 : 0);
+            const int de = d.had ? 0 : 1;
+            const int df = (s.follow ? 1 : 0) - (d.had_follow ? 1 : 0);
             if (de > 0 && pub_view(*p, d.l->identity) + de > kPerPublisherSent)
                 return refuse(r, KILN_MARKER_FULL, "Full: a recipient (peer 0x%x) would see more than %u markers of '%s'", d.l->peer, kPerPublisherSent,
                               ns.c_str());
@@ -483,13 +480,11 @@ KilnResult Server::send(KilnOwner owner, KilnEntity recipient, const KilnMarkerS
             return refuse(r, KILN_MARKER_FULL, "Full: %s", why ? why : "the change queue is full");
         // commit
         if (p == &fresh) p = &pubs_.emplace(owner, std::move(fresh)).first->second;
-        Spec1* stored = nullptr;
         if (!to) {
             Spec1& b = p->B[k];
             if (existed && b.follow) --broadcast_followed_;
             count_follow(existed ? &b : nullptr, &s);
             b = s;
-            stored = &b;
             if (s.follow) ++broadcast_followed_;
             if (!existed) ++broadcast_;
         } else {
@@ -497,15 +492,10 @@ KilnResult Server::send(KilnOwner owner, KilnEntity recipient, const KilnMarkerS
             count_follow(existed && !o.suppress ? &o.spec : nullptr, &s);
             o.suppress = false;
             o.spec = s;
-            stored = &o.spec;
         }
         if (!existed) {
             ++p->count;
             ++defs_;
-        }
-        for (Delta& d : deltas) {
-            if (d.after == &s) d.after = stored;  // the stored copy from here
-            d.before = nullptr;                   // may be overwritten: only changed/had/had_follow are read below
         }
     }
 
@@ -515,8 +505,8 @@ KilnResult Server::send(KilnOwner owner, KilnEntity recipient, const KilnMarkerS
         Link& l = *d.l;
         const bool changed = d.changed;
         if (changed) {
-            l.eff = l.eff + (d.after ? 1 : 0) - (d.had ? 1 : 0);
-            l.followed = l.followed + (d.after && d.after->follow ? 1 : 0) - (d.had_follow ? 1 : 0);
+            if (!d.had) ++l.eff;
+            l.followed = l.followed + (s.follow ? 1 : 0) - (d.had_follow ? 1 : 0);
             l.dirty.insert(ek);
             if (l.dirty.size() > kPeerEffective) {
                 l.dirty.clear();
@@ -524,11 +514,8 @@ KilnResult Server::send(KilnOwner owner, KilnEntity recipient, const KilnMarkerS
             }
         }
         Class c = classify(l);
-        if (c == Class::None || !d.after) continue;
-        // A broadcast change can be hidden by a player's layer. A targeted send
-        // still needs that player's link even when it matches the broadcast.
-        if (!to && !changed && !identical) continue;
-        const bool supported = compatible(l, *d.after);
+        if (c == Class::None) continue;
+        const bool supported = compatible(l, s);
         if (identical && supported && ((c == Class::Full && l.refused) || (c == Class::NotReady && l.stalled))) {
             // Retry a refused transaction or a stall. Neither grants a data slot
             // or makes a peer ready, so use the same admission check as tick().
@@ -539,16 +526,14 @@ KilnResult Server::send(KilnOwner owner, KilnEntity recipient, const KilnMarkerS
         }
         LinkMark& m = marks[&l];
         if (c == Class::Ready && supported) {
-            if (changed) {
-                m.queued = true;
+            // The view includes the current flight. An equal spec may already
+            // be on its way, but a flight for another key is not work for this one.
+            const auto v = l.view.find(ek);
+            if (!l.need_full && v != l.view.end() && v->second.spec == s) {
+                m.queued = l.flight && l.flight->seq == v->second.spec_seq;
             } else {
-                // A matching override or retry only needs what the link does not hold yet.
-                auto v = l.view.find(ek);
-                const bool synced = v != l.view.end() && v->second.spec == *d.after && !l.dirty.count(ek) && !l.flight && !l.need_full;
-                if (!synced) {
-                    l.dirty.insert(ek);
-                    m.queued = true;
-                }
+                if (!changed && !l.need_full) l.dirty.insert(ek);
+                m.queued = true;
             }
         } else {
             m.refused = c == Class::NoKiln || c == Class::Ready ? 1 : c == Class::NotReady ? 2 : 3;
@@ -1353,6 +1338,7 @@ void Server::build_snapshot(Link& l, uint64_t now) {
             pose_of(*s, &v);
             v.spec = *s;
         }
+        v.spec_seq = l.seq + 1;
         v.pose_ms = now;
         recs.push_back(to_wire(k, v));
         view.emplace(k, std::move(v));
@@ -1397,6 +1383,7 @@ void Server::build_delta(Link& l, uint64_t now) {
                 pose_of(*cur, &v->second);
                 ++v->second.revision;
                 v->second.spec = *cur;
+                v->second.spec_seq = l.seq + 1;
                 v->second.pose_ms = now;
                 wire::DeltaOp op;
                 op.record = to_wire(k, v->second);
@@ -1406,6 +1393,7 @@ void Server::build_delta(Link& l, uint64_t now) {
             ViewRow row;
             row.wire_id = ++wire_ids_;
             row.revision = 1;
+            row.spec_seq = l.seq + 1;
             pose_of(*cur, &row);
             row.spec = *cur;
             row.pose_ms = now;

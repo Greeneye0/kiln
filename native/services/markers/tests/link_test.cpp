@@ -611,6 +611,56 @@ void m10_partial_and_retry() {
     kmk_test::end("link.m10_partial_counts_retry_late_join_reconnect");
 }
 
+void retry_only_the_requested_layer() {
+    kmk_test::begin();
+    World w;
+    auto& p = w.client();
+    auto& q = w.client();
+    w.net.join(&p, 0x81, 101);
+    w.net.join(&q, 0x82, 102);
+    w.net.settle();
+    Spec shared("key", "Public"), own("key", "Private"), other("other", "Other");
+    CHECK_EQ(w.send(0, shared).queued, 2u);
+    w.net.settle();
+    CHECK_EQ(w.send(101, other).queued, 1u);
+    w.net.step();  // only "other" is awaiting its ACK
+    const auto matching = w.send(101, shared);
+    CHECK(matching.status == KILN_MARKER_ACCEPTED && matching.affected == 1 && !matching.queued);
+    CHECK_EQ(w.send(101, shared).queued, 0u);
+    CHECK_EQ(w.send(101, other).queued, 1u);
+    Server::LinkInfo li;
+    CHECK(w.srv.server->link_info(0x81, &li) && li.in_flight && !li.dirty);
+    w.net.settle();
+    CHECK_EQ(p.count(1, KILN_MARKER_ADDED), size_t{2});
+    CHECK_EQ(q.count(1, KILN_MARKER_ADDED), size_t{1});
+
+    // Lose a private update. Repeating the broadcast must leave that stall
+    // alone, even though the private and broadcast layers share their key.
+    w.net.filter = [](bool, Conn& c, uint32_t m, const auto&) {
+        return c.entity == 101 && (m == wire::kDelta || m == wire::kResync) ? 0 : 1;
+    };
+    CHECK_EQ(w.send(101, own).queued, 1u);
+    w.net.step(200);
+    CHECK(w.srv.server->link_info(0x81, &li) && li.stalled);
+    // Keep dropping RESYNC so heartbeat recovery cannot restart the link
+    // independently of either call. A retry snapshot would still get through.
+    w.net.sent_seq.clear();
+    const auto masked = w.send(0, shared);
+    CHECK(masked.status == KILN_MARKER_ACCEPTED && !masked.queued && !masked.refused && !masked.affected);
+    CHECK(w.srv.server->link_info(0x81, &li) && li.stalled);
+    w.net.step(3);
+    for (const auto& [packet, count] : w.net.sent_seq) CHECK(packet.first == wire::kHeartbeat);
+    CHECK(p.row("key") && p.row("key")->rec.text == "Public");
+    w.net.filter = nullptr;
+    const auto retry = w.send(101, own);
+    CHECK(retry.status == KILN_MARKER_ACCEPTED && retry.queued == 1 && !retry.affected);
+    w.net.settle();
+    CHECK(p.row("key") && p.row("key")->rec.text == "Private");
+    CHECK(q.row("key") && q.row("key")->rec.text == "Public");
+    CHECK_EQ(w.srv.count(0, KILN_MARKER_UPDATED, KILN_MARKER_SERVER_TARGET), size_t{1});
+    kmk_test::end("link.retry_only_the_requested_layer");
+}
+
 void retry_needs_a_recipient_slot() {
     kmk_test::begin();
     World w;
@@ -2007,6 +2057,7 @@ int main(int argc, char** argv) {
     m09_layers();
     updates_in_place();
     m10_partial_and_retry();
+    retry_only_the_requested_layer();
     retry_needs_a_recipient_slot();
     retry_needs_a_supported_surface();
     m11_loss_and_resync();
