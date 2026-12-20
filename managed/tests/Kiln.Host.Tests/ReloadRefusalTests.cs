@@ -72,7 +72,8 @@ public sealed class ReloadRefusalTests : ModsFixture
         Mod("fuel-dep", "1.1.0", "\"items.fuel\"", "\"fuel\": \">=1.0.0\"");
         r = mods.ReloadCore("fuel");
         Assert.False(r.Ok);
-        Assert.Equal("mod fuel-dep 1.1.0 not loaded: " + reason + Stays, r.Message);
+        Assert.Equal("mod fuel-dep 1.1.0 not loaded: " + reason +
+                     ". It depends on fuel, so fuel is not reloaded: the running versions stay loaded", r.Message);
         StayedLoaded(mods, host, fuel, dep);
 
         // without the feature the reload goes ahead as before
@@ -193,6 +194,154 @@ public sealed class ReloadRefusalTests : ModsFixture
         Assert.EndsWith(Stays, r.Message);
         Assert.DoesNotContain("..", r.Message);
         StayedLoaded(mods, host, before);
+    }
+
+    // Someone deletes a mod and updates the one it depends on while both run: the update goes in, and the deleted mod only unloads.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]  // only its kiln.mod.json: a folder half deleted
+    public void A_dependent_that_is_gone_from_disk_stays_unloaded_and_does_not_hold_up_the_reload(bool folder)
+    {
+        var host = new FakeHost();
+        Mod("fuel", "1.0.0");
+        var gone = Mod("fuel-gone", "1.0.0", dependsOn: "\"fuel\": \"*\"");
+        Mod("fuel-dep", "1.0.0", dependsOn: "\"fuel\": \"*\"");
+        using var mods = Manager(host);
+        mods.LoadAll();
+        Assert.Equal(3, mods.Mods.Count);
+        var events = new List<ModReloadedEvent>();
+        using var observer = Events.On<ModReloadedEvent>(events.Add);
+
+        if (folder) Directory.Delete(gone, recursive: true);
+        else File.Delete(Path.Combine(gone, Manifest.FileName));
+        Mod("fuel", "1.1.0");
+        var r = mods.ReloadCore("fuel");
+        Assert.True(r.Ok, r.Message);
+        Assert.Equal("reloaded fuel 1.1.0 with fuel-dep; fuel-gone stays unloaded: its files are gone from disk", r.Message);
+        Assert.True(host.Has("Warn: reload fuel: " + r.Message), host.Dump());
+        Assert.Equal(["fuel", "fuel-dep"], mods.Mods.Select(m => m.Id).Order());
+        Assert.Contains("fuel-gone", r.Affected);
+        Assert.Null(Kiln.Mods.Get("fuel-gone"));  // neither running nor on disk: no failed row
+        mods.Pre(Tick(1), []);
+        var told = Assert.Single(events);
+        Assert.True(told.Ok);
+        Assert.Equal(["fuel-dep"], told.Cascade);
+
+        // said once, and the mod loads again when its files are back
+        r = mods.ReloadCore("fuel");
+        Assert.Equal("reloaded fuel 1.1.0 with fuel-dep", r.Message);
+        Assert.True(mods.TryLoad(Mod("fuel-gone", "1.0.1", dependsOn: "\"fuel\": \"*\""), out var error), error);
+        r = mods.ReloadCore("fuel");
+        Assert.True(r.Ok, r.Message);
+        Assert.Equal("1.0.1", mods.Find("fuel-gone")!.Manifest.Version);
+    }
+
+    // What needed the deleted mod fails for want of it, with the load's own message, and comes back with it.
+    [Fact]
+    public void What_depends_on_a_mod_gone_from_disk_is_told_apart_from_it()
+    {
+        var host = new FakeHost();
+        Mod("fuel", "1.0.0");
+        var one = Mod("gone-a", "1.0.0", dependsOn: "\"fuel\": \"*\"");
+        var two = Mod("gone-b", "1.0.0", dependsOn: "\"fuel\": \"*\"");
+        Mod("user", "1.0.0", dependsOn: "\"gone-a\": \"*\"");
+        using var mods = Manager(host);
+        mods.LoadAll();
+        Assert.Equal(4, mods.Mods.Count);
+        Directory.Delete(one, recursive: true);
+        Directory.Delete(two, recursive: true);
+        Mod("fuel", "1.1.0");
+        var r = mods.ReloadCore("fuel");
+        Assert.False(r.Ok);  // a mod that is still installed did not come back
+        Assert.StartsWith("reloaded fuel, but not all dependents came back: user; ", r.Message);
+        Assert.Matches("; (gone-a, gone-b|gone-b, gone-a) stay unloaded: their files are gone from disk$", r.Message);
+        Assert.Equal("1.1.0", Assert.Single(mods.Mods).Manifest.Version);
+        Assert.Contains("missing dependency gone-a", Kiln.Mods.Get("user")!.Error);
+        Assert.True(mods.TryLoad(Mod("gone-a", "1.0.0", dependsOn: "\"fuel\": \"*\""), out var error), error);
+        Assert.NotNull(mods.Find("user"));
+    }
+
+    // Its files go while the reload waits for a call that is still inside the old version.
+    [Fact]
+    public void A_dependent_whose_files_go_while_the_unload_waits_does_not_fail_the_reload()
+    {
+        var host = new FakeHost();
+        Mod("fuel", "1.0.0");
+        var gone = Mod("fuel-gone", "1.0.0", dependsOn: "\"fuel\": \"*\"");
+        using var mods = Manager(host);
+        mods.LoadAll();
+        var held = true;
+        mods.Find("fuel")!.ModContext.UnloadStarting += () => held ? "fixture call" : null;
+        Mod("fuel", "1.1.0");
+        var r = mods.ReloadCore("fuel");
+        Assert.True(r.Ok, r.Message);
+        Assert.Contains("its unload waits", r.Message);
+        Directory.Delete(gone, recursive: true);
+        held = false;
+        mods.Pre(Tick(1), []);
+        Assert.Equal("1.1.0", Assert.Single(mods.Mods).Manifest.Version);
+        Assert.True(host.Has("Warn: reload fuel: reloaded fuel 1.1.0; fuel-gone stays unloaded: its files are gone from disk"), host.Dump());
+    }
+
+    // Switched off in the launcher while it runs (a .disabled file): what it would say about this process holds up nothing.
+    [Fact]
+    public void A_dependent_that_is_switched_off_does_not_hold_up_the_reload()
+    {
+        var host = new FakeHost();
+        Mod("fuel", "1.0.0");
+        var off = Mod("fuel-off", "1.0.0", dependsOn: "\"fuel\": \"*\"");
+        using var mods = Manager(host);
+        mods.LoadAll();
+        Mod("fuel-off", "1.1.0", "\"items.fuel\"", "\"fuel\": \"*\"");
+        Mod("fuel", "1.1.0");
+        Assert.False(mods.ReloadCore("fuel").Ok);  // on: refused
+        Assert.Equal(2, mods.Mods.Count);
+        File.WriteAllText(Path.Combine(off, ".disabled"), "");
+        mods.ReloadCore("fuel");
+        Assert.Equal("1.1.0", mods.Find("fuel")!.Manifest.Version);
+        Assert.Null(mods.Find("fuel-off"));
+    }
+
+    // The symbols a mod ships are rows from its OnLoad until it unloads: no load of it ever finds them.
+    [Fact]
+    public void A_new_version_that_needs_a_symbol_only_its_running_version_registered_is_refused_before_the_unload()
+    {
+        var host = new FakeHost();
+        Mod("heater", "1.0.0");
+        using var mods = Manager(host);
+        mods.LoadAll();
+        var running = mods.Find("heater")!;
+        _rows["sig/heater/Warm"] = new("sig/heater/Warm", CapabilityState.Available, CapabilityReason.None, "", "sigdb");
+        host.OnLine = line => { if (line.StartsWith("mod heater unloaded", StringComparison.Ordinal)) _rows.Remove("sig/heater/Warm"); };
+        Mod("heater", "1.1.0", "\"sig/heater/Warm\"");
+        var r = mods.ReloadCore("heater");
+        Assert.False(r.Ok);
+        Assert.Equal("mod heater 1.1.0 not loaded: needs feature sig/heater/Warm, unavailable: no capability of this name is registered [unknown]" +
+                     Stays, r.Message);
+        StayedLoaded(mods, host, running);
+    }
+
+    // A mod named like one of Kiln's own symbol areas, or like a native mod beside it: those rows stay when the mod unloads.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_symbol_of_the_same_area_that_is_not_the_mods_own_is_left_alone(bool native)
+    {
+        var host = new FakeHost();
+        Mod("items", "1.0.0");
+        if (native)
+        {
+            var drop = Directory.CreateDirectory(Path.Combine(Root, "native", "items")).FullName;
+            File.WriteAllText(Path.Combine(drop, "native.json"), """{"format": 1, "id": "items", "version": "1.0.0", "dlls": ["a.dll"]}""");
+        }
+        using var mods = Manager(host);
+        if (!native) host.Feature = name => name is "sig/items/Drop";
+        mods.LoadAll();
+        _rows["sig/items/Drop"] = new("sig/items/Drop", CapabilityState.Available, CapabilityReason.None, "", "sigdb");
+        Mod("items", "1.1.0", "\"sig/items/Drop\"");
+        var r = mods.ReloadCore("items");
+        Assert.True(r.Ok, r.Message);
+        Assert.Equal("1.1.0", mods.Find("items")!.Manifest.Version);
     }
 
     // Another mod can still cure these: the mod that could not load for want of one comes back by itself with it. They stay the

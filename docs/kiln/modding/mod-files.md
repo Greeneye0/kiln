@@ -29,7 +29,8 @@ folder and a package declare the same id, the folder wins; the log and Mods page
 `reload <id>` resolves a package by its manifest id, not by its filename, and cascades to dependents. Kiln watches package
 files in the mods directory and enabled profile locations. Accepted updates use a memory snapshot and release the source
 file for replacement; replacing it again cannot change a reload already in progress. Invalid replacements retain the
-running instance and report a reason. Removing the package also keeps the running copy until you unload it or restart.
+running instance and report a reason. Removing the package also keeps the running copy until you unload it, restart, or
+reload a mod it depends on (an update of that mod reloads it too).
 Boot content and side changes still obey their existing restart requirements.
 
 Kiln prepares package content in a file-only CLR preflight before native services initialize, including on starts with

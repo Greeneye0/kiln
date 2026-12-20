@@ -25,6 +25,92 @@ public sealed class PackageReloadTests : ModsFixture
         return path;
     }
 
+    /// <summary>A package of a manifest alone (a mod without code), moved into place like a finished download.</summary>
+    private string PackData(string id, string version, string dependencies = "", string features = "")
+    {
+        var staged = Path.Combine(Root, "next.kiln");
+        using (var zip = ZipFile.Open(staged, ZipArchiveMode.Create))
+        using (var entry = new StreamWriter(zip.CreateEntry(Manifest.FileName).Open()))
+            entry.Write($$"""{ "id": "{{id}}", "name": "{{id}}", "version": "{{version}}", "apiVersion": "0.2", "features": [{{features}}], "dependencies": { {{dependencies}} } }""");
+        var path = Path.Combine(ModsDir, id + ".kiln");
+        File.Move(staged, path, true);
+        return path;
+    }
+
+    private const string OnEngine = "\"engine\": \">=1.0.0\"";
+
+    [Fact]
+    public void A_dependent_package_that_is_gone_from_disk_does_not_hold_up_its_providers_update()
+    {
+        PackData("engine", "1.0.0");
+        var gone = PackData("gone", "1.0.0", OnEngine);
+        PackData("stays", "1.0.0", OnEngine);
+        var host = new FakeHost();
+        using var mods = NewManager(host);
+        mods.LoadAll();
+        Assert.Equal(3, mods.Mods.Count);
+        File.Delete(gone);
+        PackData("engine", "1.1.0");
+        var r = mods.ReloadCore("engine");
+        Assert.True(r.Ok, r.Message);
+        Assert.Equal("reloaded engine 1.1.0 with stays; gone stays unloaded: its files are gone from disk", r.Message);
+        Assert.Equal(["engine", "stays"], mods.Mods.Select(m => m.Id).Order());
+        Assert.Null(Kiln.Mods.Get("gone"));
+
+        // the updated mod's own package gone: nothing to load from, so the running version stays
+        File.Delete(Path.Combine(ModsDir, "engine.kiln"));
+        var running = mods.Mods.ToArray();
+        Assert.False(mods.ReloadCore("engine").Ok);
+        Assert.Equal(running, mods.Mods);
+    }
+
+    // Removed after the reload took its bytes: the mod comes back from them, as an update written in that moment does not count.
+    [Fact]
+    public void A_dependent_package_removed_during_the_reload_still_comes_back()
+    {
+        PackData("engine", "1.0.0");
+        var late = PackData("late", "1.0.0", OnEngine);
+        var host = new FakeHost();
+        using var mods = NewManager(host);
+        mods.LoadAll();
+        PackData("engine", "1.1.0");
+        host.OnLine = line => { if (line.StartsWith("mod late unloaded", StringComparison.Ordinal)) File.Delete(late); };
+        var r = mods.ReloadCore("engine");
+        Assert.False(File.Exists(late));
+        Assert.True(r.Ok, r.Message);
+        Assert.Equal("reloaded engine 1.1.0 with late", r.Message);
+        Assert.NotNull(mods.Find("late"));
+    }
+
+    // engine's update waits for a dependent whose new version cannot load here. The watcher tries it again when that one changes.
+    [Theory]
+    [InlineData(">=1.0.0")]
+    [InlineData(">=1.1.0")]  // the fixed version needs the update that was refused for the broken one's sake
+    [InlineData(null)]       // removed instead of fixed
+    public void An_update_refused_for_a_dependent_goes_in_when_the_dependent_changes(string? engine)
+    {
+        PackData("engine", "1.0.0");
+        PackData("user", "1.0.0", OnEngine);
+        var host = new FakeHost();
+        using var mods = NewManager(host);
+        mods.LoadAll();
+        var before = mods.Mods.ToArray();
+        var user = PackData("user", "1.1.0", OnEngine, "\"no.such.feature\"");
+        PackData("engine", "1.1.0");
+        Run(mods, () => Kiln.Mods.Get("engine")!.Error is not null, max: 1000, sleepMs: 5);
+        Assert.StartsWith("mod user 1.1.0 not loaded: needs feature no.such.feature, unavailable on this game build. ", Kiln.Mods.Get("engine")!.Error);
+        Run(mods, () => false, max: 80, sleepMs: 5);  // the notices of both files are through
+        Assert.Equal(before, mods.Mods);
+
+        if (engine is null) File.Delete(user);
+        else PackData("user", "1.2.0", $"\"engine\": \"{engine}\"");
+        Run(mods, () => mods.Find("engine")?.Manifest.Version == "1.1.0" && (engine is null || mods.Find("user")?.Manifest.Version == "1.2.0"),
+            max: 1000, sleepMs: 5);
+        Assert.True(mods.Find("engine")?.Manifest.Version == "1.1.0", host.Dump());
+        Assert.Equal(engine is null ? null : "1.2.0", mods.Find("user")?.Manifest.Version);
+        Assert.Null(Kiln.Mods.Get("engine")!.Error);
+    }
+
     [Fact]
     public void Hot_package_update_honors_a_folder_that_arrived_after_startup()
     {
