@@ -2,6 +2,7 @@
 // Ability list slots over the real walker and pack slot resolver, not the live binder's fake.
 #include "../gamedata_walk.cpp"
 #include "../gamedata_packs.cpp"
+#include "../registry/model_bytes.cpp"  // the registry views' reader (kiln.registry.view) over the same bytes
 #include <array>
 #include <stdexcept>
 
@@ -19,7 +20,14 @@ std::string read_blob_string(uintptr_t) { return {}; }
 bool clones_registry_known(const uint8_t[16]) { return false; }
 void logf(int, const char*, ...) {}
 bool guid_parse(const std::string&, uint8_t[16]) { return false; }
-KilnContentValue decode(const Field&, const uint8_t*) { return {}; }
+KilnContentValue decode(const Field& f, const uint8_t* b) {  // whole numbers (the views' reads of the costs' configs), else none
+    KilnContentValue v{};
+    if (f.vt != KILN_CV_INT || f.bytes > 8) return v;
+    int64_t i = 0;
+    std::memcpy(&i, b, f.bytes);
+    v.type = f.vt, v.i = i, v.f = static_cast<double>(i);
+    return v;
+}
 std::map<uintptr_t, std::array<uint8_t, 16>> originals;
 bool store_original(uintptr_t p, uint8_t n, uint8_t* out) { const auto it = originals.find(p); if (it == originals.end()) return false; std::memcpy(out, it->second.data(), n); return true; }
 bool store_below_registry(uintptr_t, uint8_t, uint8_t*) { return false; }  // attr-gear: no layers here (memory as it is)
@@ -192,7 +200,7 @@ void pack_added_configs() {
     // the resource (80 bytes): parts header +0, the part's events header +8, one PayUsageCost variant +16 with its payload at +32
     // (time +32, impactValues +40: simple +40 with one variant at +56, scaled +48 none), the event's mana config at +72 (100).
     // Kiln's near memory: the arena from +256 on.
-    std::vector<uint8_t> arena(1024);
+    std::vector<uint8_t> arena(2048);
     resource = reinterpret_cast<uintptr_t>(arena.data()), resource_size = 80;
     near_next = arena.data() + 256, near_end = arena.data() + 768;
     put<int32_t>(arena, 0, 8), put<uint32_t>(arena, 4, 1);
@@ -236,6 +244,51 @@ void pack_added_configs() {
     check(!slots[0][0].absent && slots[0][0].addr == resource + 76 && value(slots[0][0]) == 100,
           "the event keeps its own mana, read where the game has it, after a pack added another cost");
     check(!slots[0][1].absent && value(slots[0][1]) == 11, "the pack's stamina reads as the pack set it");
+    // the registry views' reader (kiln.registry.view: model_bytes.cpp over a resource's span)
+    const std::string simple = "subSequences[0].events[keen::actor::PayUsageCost#0].impactValues.simple";
+    auto view_of = [&](uintptr_t at, kc::rbytes::Node* root) {
+        std::string vwhy;
+        check(kc::rbytes::root(reinterpret_cast<const void*>(at), static_cast<size_t>(resource_size), sequence.name, root, &vwhy),
+              ("a view's root: " + vwhy).c_str());
+    };
+    // another resource (+1024, the same layout) whose configs header points at this one's moved array: Kiln made those blocks
+    // for this resource's header, so neither the walk of the other one nor a view of it reads them
+    {
+        const uintptr_t other = resource + 1024;
+        std::memcpy(arena.data() + 1024, arena.data(), 80);
+        put<int32_t>(arena, 1024 + 40, static_cast<int32_t>(static_cast<intptr_t>(moved) - static_cast<intptr_t>(other + 40)));
+        Entry e2 = e;
+        e2.addr = other;
+        const uintptr_t mine = resource;
+        resource = other;
+        why.clear();
+        check(gd_variant_slots(KILN_GD_SEQUENCES, e2, "subSequences[0].events", event.name, {"impactValues.0xaf236ece", "impactValues.0x727d7f78"}, &slots, &why) &&
+                  slots.size() == 1 && slots[0][0].absent && slots[0][1].absent,
+              ("another resource's walk reads none of the blocks made for this one's header: " + why).c_str());
+        kc::rbytes::Node root;
+        view_of(other, &root);
+        std::string vwhy;
+        std::unordered_map<std::string, uint32_t> held;
+        check(!kc::rbytes::kinds(root, simple, &held, &vwhy) && vwhy.find("outside the resource") != std::string::npos,
+              ("nor a view of it: " + vwhy).c_str());
+        resource = mine;
+    }
+    // the registry views read the array the game reads too: the game's mana and the pack's stamina. Before, the moved list was
+    // "outside the resource"
+    {
+        kc::rbytes::Node root;
+        view_of(resource, &root);
+        std::string vwhy;
+        std::unordered_map<std::string, uint32_t> held;
+        check(kc::rbytes::kinds(root, simple, &held, &vwhy) && held.size() == 1 && held["keen::impact::Sint32ImpactConfig"] == 2,
+              ("a view's kinds of the event's configs after the pack's add: the game's and the pack's: " + vwhy).c_str());
+        nlohmann::json j;
+        check(kc::rbytes::column(root, simple, "value", &j, &vwhy) && j == nlohmann::json::parse("[100, 11]"),
+              ("a view's column of the event's configs after the pack's add: " + j.dump() + " " + vwhy).c_str());
+        check(kc::rbytes::member_typed(root, simple, &j, &vwhy) && j.is_array() && j.size() == 2 && j[0].value("value", 0) == 100 &&
+                  j[1].value("value", 0) == 11,
+              ("a view's read of the event's configs after the pack's add: " + j.dump()).c_str());
+    }
     // a header the store did not write, pointing at an array Kiln did not make: out of reach, as any byte past the resource
     std::memcpy(arena.data() + 800, arena.data() + (moved - resource), 24);
     for (int i = 0; i < 2; ++i) {  // the copy's variants point where the original's do

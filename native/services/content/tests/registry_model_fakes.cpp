@@ -152,6 +152,8 @@ const TType* type_named(const std::string& n) {
     return it == named().end() ? nullptr : it->second;
 }
 bool res_list(uint32_t, std::vector<std::array<uint8_t, 16>>*) { return false; }
+// a copy of a resource holds no header a config add moved (resource_read.h): nothing past its bytes
+bool config_add_bytes(uintptr_t, size_t, uintptr_t, size_t) { return false; }
 uintptr_t res_data(const uint8_t[16], uint32_t, uint64_t*) { return 0; }
 }  // namespace gd
 namespace rbtest {

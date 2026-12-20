@@ -92,6 +92,14 @@ uintptr_t res_data(const uint8_t[16], uint32_t type, uint64_t* len) {
     if (len) *len = g_program.size();
     return reinterpret_cast<uintptr_t>(g_program.data());
 }
+// resource_read.h's blocks of Kiln's config adds (gamedata_packs.cpp keeps the real ones): here one block and the header it was
+// made for, as config_add_bytes answers for them (gd_variant_slots_test checks the real one after a real config add)
+uintptr_t g_block = 0, g_block_header = 0;
+size_t g_block_size = 0;
+bool config_add_bytes(uintptr_t begin, size_t size, uintptr_t address, size_t count) {
+    if (!g_block || address < g_block || address - g_block > g_block_size || count > g_block_size - (address - g_block)) return false;
+    return g_block_header >= begin && g_block_header - begin <= size && 8 <= size - (g_block_header - begin);
+}
 }  // namespace gd
 }  // namespace kc
 
@@ -378,6 +386,55 @@ void snapshot_tests() {
     g_types.erase(variable.hash);
     g_types.erase(byte_resource.hash);
 }
+// A pack's config add moves a list out of its resource into a block of Kiln's (gamedata_packs.cpp add_config), and the game reads
+// the moved list. A registry view reads it there too, streamed (stream_resource's bound) or not (the node's span); a block made for
+// another resource's header stays out of reach, and so does memory Kiln did not make
+void config_add_tests() {
+    using namespace kc::registry::views;
+    // one buffer: the resource (a template, its levels list at +20) in its first 256 bytes, Kiln's block (two Levels) at +384
+    std::vector<uint8_t> buf(512, 0);
+    {
+        const std::vector<uint8_t> b = bytes();
+        std::memcpy(buf.data(), b.data(), b.size());
+    }
+    const uintptr_t base = reinterpret_cast<uintptr_t>(buf.data());
+    const auto u = [&](size_t at, uint32_t v) { std::memcpy(buf.data() + at, &v, 4); };
+    const auto i = [&](size_t at, int32_t v) { std::memcpy(buf.data() + at, &v, 4); };
+    i(20, 384 - 20), u(24, 3);  // the levels header now names three Levels in the block
+    u(384, 7), u(388, 9), u(392, 1), u(396, 2), u(400, 40), u(404, 41);
+    struct NoMutex {
+        void lock() {}
+        void unlock() {}
+    } store;
+    std::string why;
+    json out, got = json::array();
+    bool listed = false;
+    const auto borrow = [&](std::string*) { return ResourceSpan{buf.data(), 256}; };
+    const auto column = [&](const kc::rbytes::Node& root, const kc::rbytes::Each& emit, json*, bool*, std::string* err, kc::rbytes::Budget* guard) {
+        return kc::rbytes::column(root, "levels", "max", emit, err, guard);
+    };
+    const kc::rbytes::Each keep = [&](json&& x) { got.push_back(std::move(x)); return true; };
+    kc::rbytes::Node root;
+    CHECK(kc::rbytes::root(buf.data(), 256, "keen::ecs::TemplateResource", &root, &why), "the root: " + why);
+    json j;
+    for (const int made : {0, 1, 2}) {  // none of Kiln's; Kiln's, for this resource's levels header; Kiln's, for another resource's
+        kc::gd::g_block = made ? base + 384 : 0, kc::gd::g_block_size = 24, kc::gd::g_block_header = made == 1 ? base + 20 : base + 300;
+        const bool readable = made == 1;
+        const std::string how = made == 0 ? " (memory Kiln did not make)" : made == 1 ? " (Kiln's block for this header)" : " (Kiln's block for another resource)";
+        got = json::array();
+        const StreamResult r = stream_resource(store, borrow, tmpl.name, column, keep, &out, &listed, &why, nullptr);
+        CHECK(readable ? r == StreamResult::Ok && got == json::parse("[9, 2, 41]") : r == StreamResult::Failed && got.empty() && why.find("outside the resource") != std::string::npos,
+              "a streamed column of a moved list" + how + ": " + got.dump() + " " + why);
+        CHECK(readable ? kc::rbytes::column(root, "levels", "current", &j, &why) && j == json::parse("[7, 1, 40]")
+                       : !kc::rbytes::column(root, "levels", "current", &j, &why) && why.find("outside the resource") != std::string::npos,
+              "a column of a moved list" + how + ": " + j.dump() + " " + why);
+        CHECK(kc::rbytes::member_typed(root, "levels", &j, &why) && (readable ? j.is_array() && j.size() == 3 && j[2].value("max", 0) == 41 : j.is_null()),
+              "a moved list read whole" + how + ": " + j.dump());
+        size_t offset = 0, size = 0;
+        CHECK(!kc::rbytes::span(root, "levels[0]", &offset, &size, &why), "an offset into the resource's bytes is never one in Kiln's block" + how);
+    }
+    kc::gd::g_block = kc::gd::g_block_header = 0, kc::gd::g_block_size = 0;
+}
 }  // namespace
 
 int main() {
@@ -387,6 +444,7 @@ int main() {
     std::string why;
     try {
         snapshot_tests();
+        config_add_tests();
         CHECK(kc::rbytes::root(b.data(), b.size(), "keen::ecs::TemplateResource", &root, &why), "the root: " + why);
         json j;
         CHECK(kc::rbytes::member_typed(root, "components", &j, &why), "components: " + why);

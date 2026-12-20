@@ -91,8 +91,14 @@ gd::Node node_of(const Node& n) { return gd::Node{static_cast<const gd::TType*>(
 
 // Registry values are not dump summaries: byte arrays, including nested ones, are numbers, never "(N bytes)".
 // Every byte read is guarded; buffer-backed nodes keep their owning span through member/element traversal.
-bool contains(const Node& root, uintptr_t address, size_t count) {
+bool inside(const Node& root, uintptr_t address, size_t count) {
     return root.size == 0 || (address >= root.begin && address - root.begin <= root.size && count <= root.size - (address - root.begin));
+}
+// inside the span, or in a block Kiln made for a configs header inside it (a pack's config add moved that header's array out of
+// the resource, and the game reads the moved one: gd::config_add_bytes). A copy of a resource has no such header in its span, so
+// its pointers out of it stay unreadable
+bool contains(const Node& root, uintptr_t address, size_t count) {
+    return inside(root, address, count) || gd::config_add_bytes(root.begin, root.size, address, count);
 }
 nlohmann::json json_of(const gd::Node& n, int depth, const Node& root, bool typed = false, Budget* b = nullptr);
 
@@ -458,7 +464,7 @@ bool span(const Node& at, const std::string& path, size_t* offset, size_t* size,
         return *why = err.empty() ? path + ": not one member here" : err, false;
     const gd::TType* t = rs[0].node.t->resolved();
     if (!t || !t->size) return *why = path + ": its type has no size", false;
-    if (!contains(at, rs[0].node.addr, t->size)) return *why = path + ": outside the resource's bytes", false;
+    if (!inside(at, rs[0].node.addr, t->size)) return *why = path + ": outside the resource's bytes", false;  // an offset into them
     *offset = rs[0].node.addr - at.begin;
     *size = t->size;
     return true;

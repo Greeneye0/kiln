@@ -62,21 +62,21 @@ struct Added {
 };
 std::map<std::pair<KilnOwner, uintptr_t>, std::vector<Added>> g_added;
 std::unordered_map<uintptr_t, uintptr_t> g_added_data;  // an added element's data -> its Configurations array header
-// The bytes config adds made in Kiln's near memory (never freed): each added config and each array add_config writes (the game's
-// elements, then the added ones). A config add points an entry's configs out of its resource, so the bounded walk of an ability's
-// events (gd_variant_slots) reads these as well: else the event would read as having no config at all, its own ones too.
-std::map<uintptr_t, size_t> g_added_bytes;
-void note_added_bytes(uintptr_t at, size_t n) {
+// The blocks config adds made in Kiln's near memory (never freed), each with the configs header it was made for: each added
+// config and each array add_config writes (the game's elements, then the added ones). A config add points an entry's configs
+// out of its resource, so the bounded reads of a resource (gd_variant_slots, the registry views) read the blocks made for a
+// header inside that resource as well (config_add_bytes): else the event would read as having no config at all, its own ones
+// too. Its own lock, a leaf: the views ask from any thread
+struct AddedBlock {
+    size_t size;
+    uintptr_t header;
+};
+std::mutex g_added_bytes_mu;
+std::map<uintptr_t, AddedBlock> g_added_bytes;
+void note_added_bytes(uintptr_t at, size_t n, uintptr_t header) {
     if (!at || !n) return;
-    size_t& have = g_added_bytes[at];
-    have = std::max(have, n);
-}
-bool added_bytes(uintptr_t at, size_t n) {
-    auto it = g_added_bytes.upper_bound(at);
-    if (it == g_added_bytes.begin()) return false;
-    --it;
-    const size_t offset = at - it->first;
-    return offset <= it->second && n <= it->second - offset;
+    std::lock_guard l(g_added_bytes_mu);
+    g_added_bytes[at] = AddedBlock{n, header};
 }
 
 // sub-sequences whose event times were changed: events header -> (entry id)
@@ -234,7 +234,7 @@ bool add_config(KilnOwner owner, uint64_t seq, uint32_t section, const GEntry& e
             *err = "no memory near the configs";
             return false;
         }
-        note_added_bytes(data, ex.size);
+        note_added_bytes(data, ex.size, header);
         std::memcpy(reinterpret_cast<void*>(data), ex.bytes.data(), ex.size);
         if (const TField* lt = vt->field("locaTag")) std::memset(reinterpret_cast<void*>(data + lt->offset), 0, 16);  // no tooltip
     }
@@ -279,7 +279,7 @@ bool add_config(KilnOwner owner, uint64_t seq, uint32_t section, const GEntry& e
         return false;
     }
     const uintptr_t abase = reinterpret_cast<uintptr_t>(arr);
-    note_added_bytes(abase, static_cast<size_t>(total) * 12);
+    note_added_bytes(abase, static_cast<size_t>(total) * 12, header);
     auto write_el = [&](uint32_t i, uint32_t hash, uintptr_t d, uint32_t size) {
         const uintptr_t el = abase + i * 12;
         const int64_t rel = static_cast<int64_t>(d) - static_cast<int64_t>(el + 4);
@@ -569,6 +569,18 @@ bool resolve_logic_type_id(const GRegistry& R, uint32_t section, const GEntry& e
 }
 
 }  // namespace
+
+bool config_add_bytes(uintptr_t begin, size_t size, uintptr_t address, size_t count) {
+    std::lock_guard l(g_added_bytes_mu);
+    auto it = g_added_bytes.upper_bound(address);
+    if (it == g_added_bytes.begin()) return false;
+    --it;
+    const size_t offset = address - it->first;
+    if (offset > it->second.size || count > it->second.size - offset) return false;
+    // made for a configs header (8 bytes) inside this resource: another resource's blocks stay out of its reach
+    const uintptr_t h = it->second.header;
+    return h >= begin && h - begin <= size && 8 <= size - (h - begin);
+}
 
 void forget_added(KilnOwner owner, uintptr_t header) { g_added.erase({owner, header}); }
 
@@ -1747,7 +1759,7 @@ bool gd_variant_slots(uint32_t section, const Entry& e, const std::string& list,
     const uintptr_t base = res_data(e.guid, root.t->hash, &size);
     if (!base || base != root.addr || !size || size > SIZE_MAX)
         return *why = "the ability's resource bounds are not readable", false;
-    ResourceReadScope bounds(reinterpret_cast<const void*>(base), static_cast<size_t>(size), &added_bytes);  // and configs a pack added
+    ResourceReadScope bounds(reinterpret_cast<const void*>(base), static_cast<size_t>(size), &config_add_bytes);  // and configs a pack added
     std::vector<Resolved> rs;
     if (!resolve(root_kind, root, list, &rs, why) || rs.size() != 1 || !rs[0].node.t)
         return *why = "the ability's events list is not readable", false;
