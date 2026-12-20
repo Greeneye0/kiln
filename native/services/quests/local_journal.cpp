@@ -17,6 +17,7 @@
 #include <cstdint>
 #include <cstring>
 
+#include "../../core/src/owners_internal.h"
 #include "game_functions/quests.g.h"
 #include "knowledge_internal.h"
 #include "local_journal_core.h"
@@ -36,7 +37,6 @@ local::Book& book() {
 }
 std::atomic<bool> g_local_symbols{false};
 std::atomic<bool> g_local_fault_logged{false};
-std::atomic<uint32_t> g_client_session{0};  // the client world's KilnWorldEvent.session (its STARTED); 0 before one
 
 // A fault of the game's journal code (either function): logged once, and the capability row goes off with it.
 void local_fault(const char* what, uint32_t id, uint32_t type, int status) {
@@ -76,11 +76,11 @@ uint8_t eval_one(uintptr_t knowledge, const KilnKnowledgeQuery& q, uint32_t mode
     return (out[8] & 0x04) ? KILN_KNOW_LOCAL_MET : KILN_KNOW_LOCAL_UNMET;
 }
 
-void KILN_CALL on_client_post(const KilnTickInfo*, void*) {
-    local::Book& b = book();
-    if (b.idle() || b.faulted()) return;  // after a fault nothing of the game is called again
+// Sample once at entry and once after a non-empty batch, before publishing any of it. Neither the version
+// getter nor the evaluator runs under the book lock.
+local::Frame sample_frame(void*) {
     local::Frame f;
-    f.session = g_client_session.load(std::memory_order_acquire);
+    if (!book().client_session(f.session)) return f;
     if (!g_local_symbols.load(std::memory_order_acquire)) {
         f.why_off = KILN_KNOW_LOCAL_WHY_NO_SYMBOLS;
     } else if (qb::layout_set() && !qb::layout().query_ok()) {
@@ -98,22 +98,36 @@ void KILN_CALL on_client_post(const KilnTickInfo*, void*) {
             }
         }
     }
-    b.step(f, &eval_one, nullptr);
+    return f;
+}
+
+void KILN_CALL on_client_post(const KilnTickInfo*, void*) {
+    book().post(&sample_frame, &eval_one, nullptr);
+}
+
+// Usually drop_owner can remember a retiring owner. If it ran out of memory, repeat the core liveness check
+// at the point of admission. The registry releases its lock before calling retirement observers.
+KilnResult recheck_owner(KilnOwner owner) {
+    const auto* owners = static_cast<const KilnOwnersInternalApi*>(g_api->service(kstr(KILN_OWNERS_INTERNAL_SERVICE), 1));
+    if (!owners || owners->header.size < offsetof(KilnOwnersInternalApi, grants) + sizeof(void*) || !owners->grants)
+        return KILN_ERR_INTERNAL;
+    uint32_t grants = 0;
+    return owners->grants(owner, &grants);
 }
 
 // The client world's lifecycle: STARTED gives the new world's session (a world at the old address is still a new one),
 // STOPPING ends what was read at once (the main menu has no client step to notice). Any thread.
 void KILN_CALL on_world(const KilnWorldEvent* e, void*) {
     if (!e || e->size < offsetof(KilnWorldEvent, session) + sizeof(e->session) || e->kind != KILN_WORLD_CLIENT) return;
-    if (e->event == KILN_WORLD_STARTED) g_client_session.store(e->session, std::memory_order_release);
-    else if (e->event == KILN_WORLD_STOPPING) book().world_stopped();
+    if (e->event == KILN_WORLD_STARTED) book().world_started(e->session);
+    else if (e->event == KILN_WORLD_STOPPING) book().world_stopped(e->session);
 }
 
 }  // namespace
 
 KilnResult KILN_CALL local_watch(KilnOwner owner, const KilnKnowledgeQuery* queries, uint32_t count, uint32_t mode,
                                  uint64_t* out_id) {
-    return book().add(owner, queries, count, mode, out_id);
+    return book().add(owner, queries, count, mode, out_id, &recheck_owner);
 }
 KilnResult KILN_CALL local_read(uint64_t id, uint8_t* states, uint32_t cap, KilnKnowledgeLocalInfo* out) {
     return book().read(id, states, cap, out);

@@ -170,6 +170,27 @@ public sealed unsafe class LocalJournalTests
     }
 
     [Fact]
+    public void A_partial_read_makes_no_deadline_promise_and_queries_stay_paired_with_the_native_copy()
+    {
+        Reset(status: 2);
+        With(Full, () =>
+        {
+            var input = Enumerable.Repeat(KnowledgeQuery.IsSet(1), LocalJournal.MaxQueries + 1).ToArray();
+            using var watch = LocalJournal.Watch(input);
+            input[^1] = KnowledgeQuery.IsSet(2);
+            var read = watch.Read();
+            Assert.Equal(LocalJournalStatus.Reading, read.Status);
+            Assert.DoesNotContain("next client step", read.Reason);
+            Assert.All(read.States, state => Assert.Equal(LocalJournalState.Unknown, state));
+            Assert.Equal(_queries[^1].Id, read.Queries[^1].Id);
+            if (read.Queries is IList<KnowledgeQuery> list)
+                Assert.Throws<NotSupportedException>(() => list[^1] = input[^1]);
+            Assert.Equal(_queries[^1].Id, watch.Queries[^1].Id);
+            return 0;
+        });
+    }
+
+    [Fact]
     public void Dispose_ends_the_watch_once()
     {
         Reset();

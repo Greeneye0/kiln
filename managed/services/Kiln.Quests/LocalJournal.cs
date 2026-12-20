@@ -31,7 +31,7 @@ public enum LocalJournalStatus
     Off = 0,
     /// <summary>No client world (main menu, loading): every state is <see cref="LocalJournalState.Unknown"/>.</summary>
     NoWorld = 1,
-    /// <summary>In a world; the first read of this watch has not run yet (it runs in the next client step).</summary>
+    /// <summary>In a world and waiting for the first complete read of this watch.</summary>
     Reading = 2,
     /// <summary>The states are the client's journal at <see cref="LocalJournalReading.KnowledgeVersion"/>.</summary>
     Ready = 3,
@@ -93,12 +93,22 @@ public sealed unsafe class LocalJournalWatch : IDisposable
 {
     private ulong _id;
 
-    internal LocalJournalWatch(ulong id, string displayName, KnowledgeQuery[] queries, KnowledgeMode mode)
+    internal LocalJournalWatch(string displayName, KnowledgeQuery[] queries, KnowledgeMode mode)
     {
-        _id = id;
         DisplayName = displayName;
-        Queries = queries;
+        Queries = Array.AsReadOnly(queries);
         Mode = mode;
+    }
+
+    // Allocate the name, handle and read-only list before the native side takes ownership of a watch.
+    internal int Register(KnowledgeNative.LocalTable* table, ulong owner, KnowledgeNative.Query[] native)
+    {
+        ulong id = 0;
+        int rc;
+        fixed (KnowledgeNative.Query* p = native)
+            rc = table->LocalWatch(owner, p, (uint)native.Length, (uint)Mode, &id);
+        if (rc == KnowledgeNative.Ok) _id = id;
+        return rc;
     }
 
     /// <summary>The name the mod gave the watch (or "Journal watch (n queries)"); shown in logs.</summary>
@@ -108,7 +118,7 @@ public sealed unsafe class LocalJournalWatch : IDisposable
     /// <summary>How the queries read knowledge that has a world object and a player twin.</summary>
     public KnowledgeMode Mode { get; }
     /// <summary>True once <see cref="Dispose"/> ran.</summary>
-    public bool IsDisposed => _id == 0;
+    public bool IsDisposed => Volatile.Read(ref _id) == 0;
 
     /// <summary>The current <see cref="LocalJournalReading.Revision"/> without copying the states (cheap enough to poll
     /// every frame): read again when it moved. 0 after <see cref="Dispose"/>.</summary>
@@ -139,7 +149,7 @@ public sealed unsafe class LocalJournalWatch : IDisposable
     {
         var info = new KnowledgeNative.LocalInfo { Size = (uint)sizeof(KnowledgeNative.LocalInfo) };
         rc = KnowledgeNative.NotFound;
-        var id = _id;
+        var id = Volatile.Read(ref _id);
         var t = KnowledgeNative.Local(KnowledgeNative.T);
         if (id == 0 || t == null) return default;
         rc = t->LocalRead(id, states, cap, &info);
@@ -168,10 +178,8 @@ public sealed unsafe class LocalJournalWatch : IDisposable
 [Experimental("KILNX002", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx002")]
 public static unsafe class LocalJournal
 {
-    /// <summary>4096: once the most queries one watch could hold. It is no longer a limit: a watch takes any number of
-    /// queries and a mod any number of watches. It is still the most times Kiln asks the game's journal in one client
-    /// step, all watches together (they take turns), so a watch with more queries is read over several steps; its
-    /// states still come whole, all from one read of one knowledge version.</summary>
+    /// <summary>The former limit of 4096 queries per watch. This is now the number of journal queries Kiln
+    /// can evaluate per client step across all watches. A larger watch takes several steps.</summary>
     public const int MaxQueries = 4096;
 
     /// <summary>True when kiln.knowledge has these reads (0.2.0-dev.33.17 or later). Whether this process and game build
@@ -181,12 +189,13 @@ public static unsafe class LocalJournal
     public static bool Available => KnowledgeNative.Local(KnowledgeNative.T) != null;
 
     /// <summary>Starts reading <paramref name="queries"/> from the client's journal. Every state starts
-    /// <see cref="LocalJournalState.Unknown"/>; the first read runs in the next client step while in a world, and again
-    /// whenever the client's knowledge changes. <paramref name="mode"/>: the game's journal pages read
-    /// <see cref="KnowledgeMode.Shared"/>, its player quests <see cref="KnowledgeMode.Personal"/>. A watch holds any
-    /// number of queries and a mod any number of watches (each keeps a copy of its queries until disposed); the game is
-    /// asked at most <see cref="MaxQueries"/> times a client step, all watches taking turns, so a bigger watch takes a few
-    /// steps for each read and still reads whole. Throws <see cref="ArgumentException"/> for no queries, an id of 0 or a
+    /// <see cref="LocalJournalState.Unknown"/>. Watches take turns in client steps and each keeps a copy of its
+    /// queries. Kiln evaluates at most <see cref="MaxQueries"/> queries per step across all watches. Each read must
+    /// finish at one knowledge version. If the version keeps changing before the read finishes, the watch can stay
+    /// <see cref="LocalJournalStatus.Reading"/> indefinitely or remain <see cref="LocalJournalStatus.Ready"/> with
+    /// the last complete read and its older <see cref="LocalJournalReading.KnowledgeVersion"/>. The game's journal
+    /// pages use <see cref="KnowledgeMode.Shared"/> and its player quests use <see cref="KnowledgeMode.Personal"/>.
+    /// Throws <see cref="ArgumentException"/> for no queries, an id of 0 or a
     /// type / comparison none of the enums' names (or, from an older kiln.knowledge, more than <see cref="MaxQueries"/>
     /// queries); <see cref="InvalidOperationException"/> when the mod is unloading, kiln.knowledge has no memory for the
     /// copy, or an older kiln.knowledge refuses (64 watches per mod, 65536 queries for all mods);
@@ -224,14 +233,12 @@ public static unsafe class LocalJournal
         // the owner its watches end with: the mod whose callback runs here, else the calling code's mod (a mod's own
         // thread or task: ModAttribution)
         var owner = (ModContext.CurrentMod ?? ModAttribution.Calling("LocalJournal.Watch", caller))?.Owner ?? 0;
-        ulong id = 0;
-        int rc;
-        fixed (KnowledgeNative.Query* p = native)
-            rc = t->LocalWatch(owner, p, (uint)native.Length, (uint)mode, &id);
         var name = string.IsNullOrWhiteSpace(displayName) ? $"Journal watch ({list.Length} queries)" : displayName!;
+        var watch = new LocalJournalWatch(name, list, mode);
+        var rc = watch.Register(t, owner, native);
         return rc switch
         {
-            KnowledgeNative.Ok => new LocalJournalWatch(id, name, list, mode),
+            KnowledgeNative.Ok => watch,
             KnowledgeNative.InvalidArgument => throw new ArgumentException($"LocalJournal.Watch: kiln.knowledge refused " +
                 $"the queries of {name}" + (list.Length > MaxQueries
                     ? $" (an older kiln.knowledge takes at most {MaxQueries} queries a watch)" : ""), nameof(queries)),
@@ -254,7 +261,7 @@ public static unsafe class LocalJournal
         {
             LocalJournalStatus.Ready => null,
             LocalJournalStatus.NoWorld => "no client world (main menu or loading)",
-            LocalJournalStatus.Reading => "the first read has not run yet (it runs in the next client step)",
+            LocalJournalStatus.Reading => "waiting for the first read to finish at one knowledge version",
             _ => why switch
             {
                 1 => "a dedicated server has no client journal: use Knowledge.Query on the server",

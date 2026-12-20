@@ -447,7 +447,7 @@ void big_watch_whole() {
 
 // The knowledge version moves while a big watch is being read: what was read for the old version is dropped and the
 // pass starts again, so a published pass never mixes versions; while the version moves every step the watch keeps its
-// last whole pass; a version back at the published one needs no pass.
+// last whole pass. Reused version numbers after an intervening change require a fresh pass.
 void version_mid_watch() {
     local::Book b;
     Game g;
@@ -477,11 +477,13 @@ void version_mid_watch() {
     CHECK(steps_to_pass(b, id, g, in_world(13), 2) == 3);
     info = info_of(b, id, &st);
     CHECK(info.knowledge_version == 13 && info.revision == 2 && st == all(n, KILN_KNOW_LOCAL_MET));
-    // half way into version 14, back to 13 (what is published): nothing to read
+    // Half way into version 14, back to 13. The old 13 remains readable during a fresh pass.
     CHECK(step(b, g, in_world(14)) == local::kBudget);
-    CHECK(step(b, g, in_world(13)) == 0);
+    CHECK(step(b, g, in_world(13)) == local::kBudget);
     info = info_of(b, id);
     CHECK(info.knowledge_version == 13 && info.passes == 2);
+    CHECK(steps_to_pass(b, id, g, in_world(13), 3) == 2);
+    CHECK(info_of(b, id).revision == 2 && step(b, g, in_world(13)) == 0);
     // a watch that never had a whole pass stays READING with UNKNOWN states while the version moves
     local::Book c;
     Game h;
@@ -564,8 +566,8 @@ void no_starvation() {
     std::puts("PASS no starvation");
 }
 
-// More watches waiting than a step can serve, one of them passed over: the step still fills its budget in turn order
-// (the watches past the first kBudget are put in order only then), and the passed-over one goes first next step.
+// More watches waiting than a step can serve. Even with a watch passed over, the step fills its budget in turn
+// order and the passed-over one goes first next step.
 void many_watches() {
     local::Book b;
     Game g;
@@ -1026,6 +1028,339 @@ void threads_big() {
     std::puts("PASS threads big");
 }
 
+// A stop or a removal during a call also cancels the remaining evaluations. The next
+// query might fault on a dead world, or on behalf of an owner who has already gone.
+void stop_calls() {
+    local::Book b;
+    Game g;
+    auto qs = many(local::kBudget + 10);
+    uint64_t id = 0;
+    CHECK(b.add(1, qs.data(), qs.size(), 0, &id) == KILN_OK);
+    const auto f = in_world(1, 0x4000, 1);
+    CHECK(step(b, g, f) == local::kBudget);
+    g.on_call_at = g.calls + 1;
+    g.on_call = [&] { b.world_stopped(); };
+    g.fault_at = g.on_call_at + 1;
+    CHECK(step(b, g, f) == 1 && !b.faulted());
+    CHECK(info_of(b, id).status == KILN_KNOW_LOCAL_NO_WORLD);
+    b.world_stopped();
+    CHECK(step(b, g, f) == 0);  // a late Post for the session that just stopped
+}
+
+void revoked_calls() {
+    local::Book b;
+    Game g;
+    auto qs = many(4);
+    uint64_t a = 0, c = 0, d = 0, keep = 0;
+    CHECK(b.add(1, qs.data(), 4, 0, &a) == KILN_OK && b.add(1, qs.data(), 4, 0, &c) == KILN_OK);
+    CHECK(b.add(2, qs.data(), 4, 0, &d) == KILN_OK && b.add(3, qs.data(), 1, 0, &keep) == KILN_OK);
+    g.on_call_at = 1;
+    g.on_call = [&] {
+        CHECK(b.drop_owner(1) == 2);
+        CHECK(b.remove(d) == KILN_OK);
+    };
+    CHECK(step(b, g, in_world(1)) == 2);
+    CHECK(info_of(b, keep).passes == 1);
+}
+
+void off_after_ready() {
+    local::Book b;
+    Game g;
+    auto qs = many(local::kBudget + 3);
+    uint64_t id = 0;
+    CHECK(b.add(1, qs.data(), qs.size(), 0, &id) == KILN_OK);
+    CHECK(steps_to_pass(b, id, g, in_world(1), 1) == 2);
+    CHECK(step(b, g, in_world(2)) == local::kBudget);
+    g.on_call_at = g.calls + 1;
+    g.on_call = [&] { b.set_off(KILN_KNOW_LOCAL_WHY_NO_LAYOUT); };
+    step(b, g, in_world(2));
+    std::vector<uint8_t> states;
+    auto i = info_of(b, id, &states);
+    CHECK(i.status == KILN_KNOW_LOCAL_OFF && i.passes == 0 && i.knowledge_version == 0 && i.revision == 2);
+    CHECK(states == all(qs.size(), KILN_KNOW_LOCAL_UNKNOWN));
+    CHECK(g.calls == g.on_call_at);
+}
+
+// The source can change during the last slice. The first answer and the last
+// then disagree. Neither the old version nor the new one describes this batch.
+void changed_during_read() {
+    local::Book b;
+    Game g;
+    auto qs = many(local::kBudget + 3);
+    uint64_t id = 0;
+    CHECK(b.add(1, qs.data(), qs.size(), 0, &id) == KILN_OK);
+    auto f = in_world(1);
+    CHECK(step(b, g, f) == local::kBudget);
+    g.on_call_at = g.calls + 2;
+    g.on_call = [&] {
+        f.version = 2;
+        g.met_below = 0x10000;
+    };
+    step(b, g, f);
+    CHECK(info_of(b, id).passes == 0);
+    CHECK(steps_to_pass(b, id, g, f, 1) == 2);
+    std::vector<uint8_t> states;
+    CHECK(info_of(b, id, &states).knowledge_version == 2 && states == all(qs.size(), KILN_KNOW_LOCAL_MET));
+    CHECK(b.remove(id) == KILN_OK);
+    CHECK(b.add(1, qs.data(), 3, 0, &id) == KILN_OK);
+    g.on_call_at = g.calls + 2;
+    g.on_call = [&] {
+        f.version = 3;
+        g.met_below = 0;
+    };
+    step(b, g, f);
+    CHECK(info_of(b, id, &states).passes == 0 && states == all(3, KILN_KNOW_LOCAL_UNKNOWN));
+}
+
+void nested_invalidation() {
+    for (int change = 0; change < 5; ++change) {
+        local::Book b;
+        Game g;
+        auto qs = many(3);
+        uint64_t id = 0;
+        CHECK(b.add(1, qs.data(), qs.size(), 0, &id) == KILN_OK);
+        const auto f = in_world(1, 0x4000, 1);
+        auto next = f;
+        if (change == 0) ++next.session;
+        if (change == 1) ++next.world;
+        if (change == 2) ++next.knowledge;
+        if (change == 3) next.version_ok = false;
+        if (change == 4) ++next.version;
+        g.on_call_at = 2;
+        g.on_call = [&] { CHECK(step(b, g, next) == 0); };
+        step(b, g, f);
+        CHECK(info_of(b, id).passes == 0 && g.calls == 2);
+        CHECK(step(b, g, f) == 3 && info_of(b, id).passes == 1);
+    }
+}
+
+void nested_fault() {
+    local::Book b;
+    Game g;
+    auto qs = many(3);
+    uint64_t id = 0;
+    CHECK(b.add(1, qs.data(), qs.size(), 0, &id) == KILN_OK);
+    g.on_call_at = 1;
+    g.on_call = [&] {
+        auto fault = in_world(2);
+        fault.why_off = KILN_KNOW_LOCAL_WHY_FAULTED;
+        CHECK(step(b, g, fault) == 0);
+    };
+    CHECK(step(b, g, in_world(1)) == 1 && b.faulted());
+    CHECK(info_of(b, id).why == KILN_KNOW_LOCAL_WHY_FAULTED && step(b, g, in_world(3)) == 0);
+}
+
+// The game's version field is finite. A previously published number is no
+// proof of freshness after we have already seen an intervening change.
+void reused_version() {
+    local::Book b;
+    Game g;
+    auto qs = many(local::kBudget + 1);
+    uint64_t id = 0;
+    CHECK(b.add(1, qs.data(), qs.size(), 0, &id) == KILN_OK);
+    CHECK(steps_to_pass(b, id, g, in_world(7), 1) == 2);
+    CHECK(step(b, g, in_world(8)) == local::kBudget);
+    g.met_below = 0x10000;
+    CHECK(steps_to_pass(b, id, g, in_world(7), 2, 2) == 2);
+    std::vector<uint8_t> states;
+    CHECK(info_of(b, id, &states).revision == 2 && states == all(qs.size(), KILN_KNOW_LOCAL_MET));
+}
+
+void owner_memory() {
+    local::Book b;
+    auto one = q(1);
+    uint64_t id = 0;
+    CHECK(b.add(1, &one, 1, 0, &id) == KILN_OK);
+    g_fail_in = 0;
+    const auto n = b.drop_owner(1);
+    g_fail_in = -1;
+    CHECK(n == 1 && b.idle());
+    // A registration which already passed the table's owner check must ask the registry again.
+    const auto lookup = [](KilnOwner owner) -> KilnResult { return owner == 1 ? KILN_ERR_REVOKED : KILN_OK; };
+    CHECK(b.add(1, &one, 1, 0, &id) == KILN_ERR_INTERNAL && id == 0);  // no registry to consult
+    CHECK(b.add(1, &one, 1, 0, &id, lookup) == KILN_ERR_REVOKED && id == 0);
+    CHECK(b.add(2, &one, 1, 0, &id, lookup) == KILN_OK);
+}
+
+void evaluator_exception() {
+    local::Book b;
+    Game g;
+    auto one = q(1);
+    uint64_t id = 0;
+    CHECK(b.add(1, &one, 1, 0, &id) == KILN_OK);
+    g.on_call_at = 1;
+    g.on_call = [] { throw 42; };
+    bool threw = false;
+    try {
+        step(b, g, in_world(1));
+    } catch (...) {
+        threw = true;
+    }
+    CHECK(!threw && b.faulted() && info_of(b, id).passes == 0);
+}
+
+void idle_work() {
+    local::Book b;
+    Game g;
+    const auto f = in_world(1);
+    auto one = q(1);
+    uint64_t id = 0;
+    for (uint32_t i = 0; i < local::kBudget * 3; ++i) CHECK(b.add(1, &one, 1, 0, &id) == KILN_OK);
+    for (int i = 0; i < 3; ++i) CHECK(step(b, g, f) == local::kBudget);
+    const auto before = g_news.load();
+    CHECK(step(b, g, f) == 0 && g_news.load() == before);
+    CHECK(b.add(1, &one, 1, 0, &id) == KILN_OK);
+    CHECK(step(b, g, f) == 1 && info_of(b, id).passes == 1);
+}
+
+// Two 4097-query watches cannot both finish in two steps. If each step only starts a new pass, neither
+// ever publishes, even though there is time to finish one and rotate to the other in the next window.
+void short_windows() {
+    local::Book b;
+    Game g;
+    auto qs = many(local::kBudget + 1);
+    uint64_t a = 0, c = 0;
+    CHECK(b.add(1, qs.data(), qs.size(), 0, &a) == KILN_OK && b.add(2, qs.data(), qs.size(), 0, &c) == KILN_OK);
+    for (uint32_t version = 1; version <= 8; ++version) {
+        g.met_below = version & 1 ? 0x10000 : 0;
+        step(b, g, in_world(version));
+        step(b, g, in_world(version));
+    }
+    CHECK(info_of(b, a).passes == 4 && info_of(b, c).passes == 4);
+    // A request for the last slice cannot monopolize a new version, or suppress a small watch.
+    uint64_t small = 0;
+    CHECK(b.add(3, qs.data(), 1, 0, &small) == KILN_OK);
+    for (uint32_t version = 9; version <= 20; ++version) step(b, g, in_world(version));
+    CHECK(info_of(b, small).knowledge_version >= 18);
+
+    // The same problem recurs with longer reads if each partial pass always goes straight to the back.
+    for (uint32_t width : {3u, 5u, 9u}) {
+        local::Book t;
+        Game h;
+        auto big = many((width - 1) * local::kBudget + 1);
+        CHECK(t.add(1, big.data(), big.size(), 0, &a) == KILN_OK && t.add(2, big.data(), big.size(), 0, &c) == KILN_OK);
+        for (uint32_t version = 1; version <= 4 * width; ++version) {
+            h.met_below = version & 1 ? 0x10000 : 0;
+            for (uint32_t i = 0; i < width; ++i) step(t, h, in_world(version));
+        }
+        for (auto id : {a, c}) {
+            std::vector<uint8_t> states;
+            auto info = info_of(t, id, &states);
+            CHECK(info.passes > 1 && info.knowledge_version >= 4 * width - 1);
+            CHECK(states == all(big.size(), info.knowledge_version & 1 ? KILN_KNOW_LOCAL_MET : KILN_KNOW_LOCAL_UNMET));
+        }
+    }
+}
+
+// Use a second independent sample, as the real Post does. Recheck every result in the batch before
+// publishing any of it, including when the getter faults or a world changes during that second sample.
+void confirmation() {
+    struct Context : Game {
+        local::Frame next = in_world(2, 0x4000, 1);
+        unsigned samples = 0;
+        bool change_session = false;
+    };
+    auto finish = [](void* user) -> local::Frame {
+        auto& ctx = *static_cast<Context*>(user);
+        ++ctx.samples;
+        if (ctx.change_session) ctx.book->world_started(2);
+        return ctx.next;
+    };
+    local::Book b;
+    Context ctx;
+    ctx.book = &b;
+    uint32_t session = 0;
+    b.world_started(1);
+    CHECK(b.client_session(session) && session == 1);
+    uint64_t a = 0, c = 0;
+    auto one = q(1);
+    CHECK(b.add(1, &one, 1, 0, &a) == KILN_OK && b.add(2, &one, 1, 0, &c) == KILN_OK);
+    b.step(in_world(1, 0x4000, 1), &eval, &ctx, finish);
+    CHECK(ctx.samples == 1 && ctx.calls == 2 && !info_of(b, a).passes && !info_of(b, c).passes);
+    b.step(ctx.next, &eval, &ctx, finish);
+    CHECK(ctx.samples == 2 && info_of(b, a).passes == 1 && info_of(b, c).passes == 1);
+    b.step(ctx.next, &eval, &ctx, finish);
+    CHECK(ctx.samples == 2 && ctx.calls == 4);  // no second sample without work
+    ctx.change_session = true;
+    ctx.next.version = 3;
+    b.step(ctx.next, &eval, &ctx, finish);
+    CHECK(ctx.samples == 3 && b.client_session(session) && session == 2);
+    CHECK(!info_of(b, a).passes && !info_of(b, c).passes && info_of(b, a).revision == 2);
+    CHECK(step(b, ctx, ctx.next) == 0);  // the late frame for session 1
+    b.world_stopped(1);  // a late event also cannot end the new session
+    CHECK(b.client_session(session) && session == 2);
+    ctx.change_session = false;
+    ctx.next.session = 2;
+    b.step(ctx.next, &eval, &ctx, finish);
+    CHECK(info_of(b, a).passes == 1 && info_of(b, a).revision == 3);
+    b.world_stopped(2);
+    CHECK(!b.client_session(session) && info_of(b, a).status == KILN_KNOW_LOCAL_NO_WORLD);
+    CHECK(step(b, ctx, ctx.next) == 0);
+    b.world_started(3);
+    ctx.next.session = 3;
+    ctx.next.why_off = KILN_KNOW_LOCAL_WHY_FAULTED;
+    b.step(in_world(3, 0x4000, 3), &eval, &ctx, finish);
+    CHECK(b.faulted() && !info_of(b, a).passes && !info_of(b, c).passes);
+    CHECK(!b.client_session(session) && ctx.samples == 5);
+}
+
+// The array belongs to the caller, even if it is destroyed before the first read. A known answer only in
+// an early slice still causes one revision when forgotten. A whole UNKNOWN pass causes no revision on forget.
+void lifetime_and_forget() {
+    local::Book b;
+    Game g;
+    uint64_t id = 0;
+    const uint32_t n = local::kBudget + 3;
+    {
+        std::vector<KilnKnowledgeQuery> qs(n, q(0x9001));
+        qs.front() = q(1);
+        CHECK(b.add(1, qs.data(), n, 0, &id) == KILN_OK);
+        qs.front() = q(0x9001);
+    }
+    CHECK(steps_to_pass(b, id, g, in_world(1), 1) == 2);
+    std::vector<uint8_t> st;
+    CHECK(info_of(b, id, &st).revision == 1 && st.front() == KILN_KNOW_LOCAL_UNMET && st.back() == KILN_KNOW_LOCAL_UNKNOWN);
+    CHECK(step(b, g, in_world(2)) == local::kBudget);
+    auto missing = in_world(2);
+    missing.version_ok = false;
+    CHECK(step(b, g, missing) == 0);
+    CHECK(info_of(b, id, &st).revision == 2 && st == all(n, KILN_KNOW_LOCAL_UNKNOWN));
+    auto odd = in_world(2);
+    ++odd.knowledge;  // the test evaluator cannot answer at this address
+    CHECK(steps_to_pass(b, id, g, odd, 1) == 2);
+    CHECK(info_of(b, id, &st).revision == 3 && st == all(n, KILN_KNOW_LOCAL_UNKNOWN));
+    b.world_stopped();
+    CHECK(info_of(b, id).revision == 3 && info_of(b, id).passes == 0);
+}
+
+// The first version getter, evaluator and confirming getter can all reenter Post. Only the outer Post
+// is allowed to call the game. A fault from the getter prevents all future calls.
+void post_reentry() {
+    struct Client : Game {
+        uint32_t samples = 0;
+        static local::Frame sample(void* user) {
+            auto& c = *static_cast<Client*>(user);
+            if (++c.samples == 3) throw std::bad_alloc();
+            c.book->post(&sample, &eval, user);
+            return in_world(1);
+        }
+    };
+    local::Book b;
+    Client c;
+    c.book = &b;
+    auto qs = many(local::kBudget + 1);
+    uint64_t id = 0;
+    CHECK(b.add(1, qs.data(), qs.size(), 0, &id) == KILN_OK);
+    c.on_call_at = 1;
+    c.on_call = [&] { b.post(&Client::sample, &eval, &c); };
+    b.post(&Client::sample, &eval, &c);
+    CHECK(c.samples == 2 && c.calls == local::kBudget && !info_of(b, id).passes);
+    b.post(&Client::sample, &eval, &c);
+    CHECK(c.samples == 3 && b.faulted() && info_of(b, id).why == KILN_KNOW_LOCAL_WHY_FAULTED);
+    b.post(&Client::sample, &eval, &c);
+    CHECK(c.samples == 3 && c.calls == local::kBudget);
+}
+
 struct Test {
     const char* name;
     void (*run)();
@@ -1052,17 +1387,35 @@ const Test kTests[] = {
     {"lifecycle_and_turns", lifecycle_and_turns},
     {"threads", threads},
     {"threads_big", threads_big},
+    {"stop_calls", stop_calls},
+    {"revoked_calls", revoked_calls},
+    {"off_after_ready", off_after_ready},
+    {"changed_during_read", changed_during_read},
+    {"nested_invalidation", nested_invalidation},
+    {"nested_fault", nested_fault},
+    {"reused_version", reused_version},
+    {"owner_memory", owner_memory},
+    {"evaluator_exception", evaluator_exception},
+    {"idle_work", idle_work},
+    {"short_windows", short_windows},
+    {"confirmation", confirmation},
+    {"lifetime_and_forget", lifetime_and_forget},
+    {"post_reentry", post_reentry},
 };
 
 }  // namespace
 
 int main(int argc, char** argv) {
     static_assert(sizeof(KilnKnowledgeLocalInfo) == 40, "KilnKnowledgeLocalInfo is 40 bytes");
+    unsigned groups = 0;
     for (const Test& t : kTests) {
         bool run = argc < 2;
         for (int i = 1; i < argc; ++i) run |= std::strcmp(argv[i], t.name) == 0;
-        if (run) t.run();
+        if (run) {
+            t.run();
+            ++groups;
+        }
     }
-    std::printf("local_journal_test: %d checks passed\n", g_checks.load());
+    std::printf("local_journal_test: %u groups, %d checks passed\n", groups, g_checks.load());
     return 0;
 }
