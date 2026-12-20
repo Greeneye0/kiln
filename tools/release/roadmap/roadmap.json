@@ -8167,6 +8167,12 @@
           "text": "A config registered from one mod's callback while another mod was starting was filed under the other mod, which then couldn't register its own. Kiln now gives the config to the mod whose code called it.",
           "area": "core",
           "kind": "fix"
+        },
+        {
+          "title": "Blocks files with a byte order mark load",
+          "text": "Some Windows editors start a file with a hidden marker. Kiln refused a mod's blocks file saved that way, so every block in it was missing. Those files now load.",
+          "area": "content",
+          "kind": "fix"
         }
       ]
     },
