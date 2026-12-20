@@ -71,6 +71,8 @@ Read the offline target as well. The preview, applied receipt and verification r
 A provider or consumer of `gameFunction` needs API `0.2.64` or a stable 1.x API and the matching checker bundle.
 An operator running 33.7 needs the newer framework before selecting those packages. Keep the
 host's `Kiln.Hooks.dll` in the checker bundle. A mod archive that includes its own copy is invalid.
+A package compiled with a Kiln 1.x release that uses `Kiln.Blocks` or `Kiln.Hooks` needs that release
+or a later 1.x host, whatever its `apiVersion` floor says. A 1.x checker names the release it needs.
 Checking the archive cannot prove that the provider's game mapping works on your build.
 
 To apply, repeat the same command with `--confirm` and its full confirmation value. A different workspace, profile edit, source, archive or mode requires a new review. The confirmation identifies a selection. It supplies no publisher authentication.

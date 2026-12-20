@@ -627,12 +627,13 @@ public sealed unsafe class LibraryLocalBlockPackageTests : ModsFixture
                 Assert.DoesNotContain(camp!.Context.Assemblies,
                     a => string.Equals(a.GetName().Name, "Kiln.Blocks", StringComparison.OrdinalIgnoreCase));
                 // Ask for the identity the package itself references. On 0.x that is the host's own
-                // version. An unchanged 0.x package on a 1.x host references the legacy 0.2.0.0.
+                // version. An unchanged 0.x package on a 1.x host references the legacy 0.2.0.0, and
+                // one compiled with an earlier 1.x release references that release.
                 var reference = ModCandidate.Read(Path.Combine(ModsDir, "camp-lights-1.0.0.kiln")).LibraryImage!.BlocksVersion!;
                 var hostBlocks = liveTarget.BlockService!.GetName().Version!;
-                Assert.True(reference == hostBlocks ||
-                    (reference == LibraryTarget.LegacyServiceReference && hostBlocks.Major == LibraryManifest.LastBindingMajor),
-                    $"{reference} on {hostBlocks}");
+                LibraryServiceReferences.Expect("BLOCKS", reference, hostBlocks);
+                Assert.True(LibraryServiceReferences.Binds(reference, hostBlocks), $"{reference} on {hostBlocks}");
+                Assert.Equal("0.2.63", camp.Manifest.ApiVersion);
                 var resolved = camp.Context.LoadFromAssemblyName(new AssemblyName("Kiln.Blocks") { Version = reference });
                 Assert.Same(liveTarget.BlockService, resolved);
                 Assert.Same(AssemblyLoadContext.GetLoadContext(typeof(LibraryTarget).Assembly),
@@ -642,6 +643,111 @@ public sealed unsafe class LibraryLocalBlockPackageTests : ModsFixture
                 Assert.Contains("RestartRequired", reload.Message);
                 manager.UnloadAll("done");
             }
+        }
+        finally
+        {
+            s_probe = null;
+        }
+    }
+
+    [Fact]
+    public void ACrossedBlocksReferenceBindsOnlyToAnEqualOrNewerVerifiedService()
+    {
+        // The real CampLights archive with only its Kiln.Blocks reference rewritten, through the loader's
+        // preflight, resolver, load context and service check. Wick stays as packed.
+        var dir = RequirePackagesDir();
+        var source = Path.Combine(dir, "camp-lights-1.0.0.kiln");
+        var packed = ModCandidate.Read(source);
+        Assert.Null(packed.Error);
+        var entry = packed.Manifest!.EntryAssembly!;
+        File.Copy(Path.Combine(dir, "wick-1.0.0.kiln"), Path.Combine(ModsDir, "wick-1.0.0.kiln"));
+        var camp = Path.Combine(ModsDir, "camp-lights-1.0.0.kiln");
+        var config = HostConfig.Default with { CommunityLibraries = true };
+        var api = Api();
+        s_probe = new HostProbe { Build = Build(), HasContent = true, HasGameData = true, HasAssets = true };
+        try
+        {
+            var liveBuild = s_probe.Build;
+            var target = LibraryInstallation.Select(config, &api, in liveBuild)!;
+            var service = target.BlockService!.GetName().Version!;
+            LibraryServiceReferences.Expect("BLOCKS", packed.LibraryImage!.BlocksVersion!, service);
+            var bound = new List<Version>();
+            foreach (var reference in LibraryServiceReferences.Around(service, packed.LibraryImage!.BlocksVersion!))
+            {
+                LibraryServiceReferences.Repack(source, camp, entry, "Kiln.Blocks", reference);
+                var read = ModCandidate.Read(camp);
+                Assert.Null(read.Error);
+                Assert.Equal(reference, read.LibraryImage!.BlocksVersion);
+                var binds = LibraryServiceReferences.Binds(reference, service);
+                var host = new FakeHost();
+                using (var manager = NewManager(host, new ModManagerOptions { Libraries = target }))
+                {
+                    manager.PreparePackageFiles();
+                    manager.LoadAll();
+                    Assert.NotNull(manager.Find("wick"));
+                    var loaded = manager.Find("camp-lights");
+                    Assert.True(binds == (loaded is not null), $"{reference} on Kiln.Blocks {service}: {host.Dump()}");
+                    if (loaded is not null)
+                    {
+                        Assert.Same(target.BlockService,
+                            loaded.Context.LoadFromAssemblyName(new AssemblyName("Kiln.Blocks") { Version = reference }));
+                        // The binding never rewrites the declaration it was admitted with.
+                        Assert.Equal("0.2.63", loaded.Manifest.ApiVersion);
+                        bound.Add(reference);
+                    }
+                    else
+                    {
+                        Assert.True(host.Has($"Kiln.Blocks {reference} product queries require the matching host service"), host.Dump());
+                        if (LibraryServiceReferences.NeedsLaterHost(reference, service))
+                            Assert.True(host.Has($"needs a verified Kiln {reference.ToString(3)} or later 1.x host"), host.Dump());
+                    }
+                    manager.UnloadAll("done");
+                }
+                File.Delete(camp);
+            }
+            Assert.Contains(service, bound);
+        }
+        finally
+        {
+            s_probe = null;
+        }
+    }
+
+    [Fact]
+    public void ALaterReleasesBlocksPackageNamesTheHostItNeeds()
+    {
+        // CampLights and Wick packed, unchanged, by a later 1.x release than this host.
+        var dir = Environment.GetEnvironmentVariable("KILN_LATER_BLOCKS_PACKAGES");
+        if (string.IsNullOrEmpty(dir))
+            Assert.Skip("Set KILN_LATER_BLOCKS_PACKAGES to CampLights and Wick packed by a later 1.x release.");
+        CopyPackages(dir);
+        var config = HostConfig.Default with { CommunityLibraries = true };
+        var api = Api();
+        s_probe = new HostProbe { Build = Build(), HasContent = true, HasGameData = true, HasAssets = true };
+        try
+        {
+            var liveBuild = s_probe.Build;
+            var target = LibraryInstallation.Select(config, &api, in liveBuild)!;
+            var service = target.BlockService!.GetName().Version!;
+            var camp = ModCandidate.Read(Path.Combine(ModsDir, "camp-lights-1.0.0.kiln"));
+            var reference = camp.LibraryImage!.BlocksVersion!;
+            LibraryServiceReferences.Expect("BLOCKS", reference, service);
+            Assert.True(reference.Major == 1 && reference.Revision == 0 && reference > service, $"{reference} on {service}");
+            Assert.Equal("0.2.63", camp.Manifest!.ApiVersion);
+            var needs = $"needs a verified Kiln {reference.ToString(3)} or later 1.x host";
+            var env = new ResolveEnvironment(SemVersion.Parse("0.2"), target.Api, ManifestSide.Server, _ => true,
+                ResolveEnvironment.NoneLoaded) { Libraries = target };
+            var wick = ModCandidate.Read(Path.Combine(ModsDir, "wick-1.0.0.kiln"));
+            var rejected = Assert.Single(Resolver.Resolve([camp, wick], env).Rejected, r => r.Candidate.Id == "camp-lights");
+            Assert.Contains(needs, rejected.Reason);
+            Assert.Contains($"This host provides Kiln.Blocks {service}.", rejected.Reason);
+            var host = new FakeHost();
+            using var manager = NewManager(host, new ModManagerOptions { Libraries = target });
+            manager.PreparePackageFiles();
+            manager.LoadAll();
+            Assert.Null(manager.Find("camp-lights"));
+            Assert.True(host.Has(needs), host.Dump());
+            manager.UnloadAll("done");
         }
         finally
         {

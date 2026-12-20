@@ -250,13 +250,19 @@ public sealed class LibraryVersionOneInstalledTests
     {
         var host = RequireOneBuild();
         var target = LibraryInstallation.Installed! with { BlockService = LibraryBlocksService.ResolveInstalled() };
-        foreach (var requested in new[] { LibraryTarget.LegacyServiceReference, host })
+        // The legacy identity, this release and every earlier 1.x release bind to the host's own services.
+        var earlier = new List<Version> { LibraryTarget.LegacyServiceReference, host };
+        if (host > new Version(1, 0, 0, 0)) earlier.Add(new Version(1, 0, 0, 0));
+        if (host.Build > 0) earlier.Add(new Version(host.Major, host.Minor, host.Build - 1, 0));
+        if (host.Minor > 0) earlier.Add(new Version(host.Major, host.Minor - 1, 0, 0));
+        foreach (var requested in earlier)
         {
             Assert.Null(LibraryTarget.BlockRefusal(requested, target));
             Assert.Null(LibraryTarget.HooksRefusal(requested, target));
         }
         foreach (var other in new[] { new Version(0, 2, 0, 1), new Version(0, 3, 0, 0), new Version(0, 1, 0, 0),
-            new Version(host.Major, host.Minor + 1, 0, 0), new Version(host.Major + 1, 0, 0, 0) })
+            new Version(host.Major, host.Minor + 1, 0, 0), new Version(host.Major, host.Minor, host.Build + 1, 0),
+            new Version(host.Major, host.Minor, host.Build, 1), new Version(host.Major + 1, 0, 0, 0) })
         {
             Assert.Contains("Kiln.Blocks", LibraryTarget.BlockRefusal(other, target));
             Assert.Contains("Kiln.Hooks", LibraryTarget.HooksRefusal(other, target));

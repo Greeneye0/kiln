@@ -60,6 +60,128 @@ public sealed class LibraryEnginePackageTests : ModsFixture
         Assert.Equal(failure.Reason, Assert.Single(Resolver.Resolve([metadata], noHooks).Rejected).Reason);
     }
 
+    [Fact]
+    public void ACrossedHooksReferenceBindsOnlyToAnEqualOrNewerVerifiedService()
+    {
+        // The real provider archive with only its Kiln.Hooks reference rewritten. Its OnLoad attaches the
+        // checked adapter through Kiln.Hooks, so a load runs the provider's own code against the service.
+        var installed = LibraryInstallation.Installed!;
+        var service = installed.HooksService!.GetName().Version!;
+        var provider = Archive("OrchardEngine");
+        var source = Path.Combine(Root, "orchard-engine-as-packed.kiln");
+        File.Move(provider, source);
+        var packed = ModCandidate.Read(source);
+        Assert.Null(packed.Error);
+        LibraryServiceReferences.Expect("HOOKS", packed.LibraryImage!.HooksVersion!, service);
+        var env = new ResolveEnvironment(SemVersion.Parse("0.2"), installed.Api, ManifestSide.Server,
+            _ => true, ResolveEnvironment.NoneLoaded) { Libraries = installed };
+        var owner = HookCookies.CreateOwner;
+        TestHookTable.Install(typed: true);
+        try
+        {
+            HookCookies.CreateOwner = _ => 800;
+            var bound = new List<Version>();
+            foreach (var reference in LibraryServiceReferences.Around(service, packed.LibraryImage!.HooksVersion!))
+            {
+                LibraryServiceReferences.Repack(source, provider, packed.Manifest!.EntryAssembly!, "Kiln.Hooks", reference);
+                var read = ModCandidate.Read(provider);
+                Assert.Null(read.Error);
+                Assert.Equal(reference, read.LibraryImage!.HooksVersion);
+                var binds = LibraryServiceReferences.Binds(reference, service);
+                var resolved = Resolver.Resolve([read], env);
+                Assert.Equal(binds, resolved.Order.Count == 1);
+                if (!binds)
+                {
+                    var reason = Assert.Single(resolved.Rejected).Reason;
+                    Assert.Contains($"Kiln.Hooks {reference} game function adapters require the matching host service", reason);
+                    Assert.Equal(LibraryServiceReferences.NeedsLaterHost(reference, service),
+                        reason.Contains($"needs a verified Kiln {reference.ToString(3)} or later 1.x host", StringComparison.Ordinal));
+                }
+
+                FakeTyped.SymbolTable[Symbol] = 0x1357;
+                var host = new FakeHost();
+                using (var manager = NewManager(host, new()
+                {
+                    Libraries = installed,
+                    GameSession = (role, token) => role == LibraryRole.Authority && token == 1,
+                }))
+                {
+                    manager.LoadAll();
+                    var orchard = manager.Find("orchard");
+                    Assert.True(binds == (orchard is not null), $"{reference} on Kiln.Hooks {service}: {host.Dump()}");
+                    if (orchard is not null)
+                    {
+                        Assert.True(TestHookTable.HasSymbols("orchard"), host.Dump());
+                        Assert.NotNull(Registries.GameFunctions.Find(Harvest));
+                        Assert.Same(installed.HooksService,
+                            orchard.Context.LoadFromAssemblyName(new System.Reflection.AssemblyName("Kiln.Hooks") { Version = reference }));
+                        Assert.Equal("0.2.64", orchard.Manifest.ApiVersion);
+                        bound.Add(reference);
+                    }
+                    else
+                    {
+                        Assert.True(host.Has($"Kiln.Hooks {reference} game function adapters require the matching host service"), host.Dump());
+                        Assert.False(TestHookTable.HasSymbols("orchard"));
+                    }
+                    manager.UnloadAll("done");
+                }
+                Assert.Empty(TestHookTable.Live);
+                Assert.Null(Registries.GameFunctions.Find(Harvest));
+                File.Delete(provider);
+            }
+            Assert.Contains(service, bound);
+        }
+        finally
+        {
+            HookCookies.CreateOwner = owner;
+            TestHookTable.Uninstall();
+        }
+    }
+
+    [Fact]
+    public void ALaterReleasesHooksProviderNamesTheHostItNeeds()
+    {
+        // The OrchardEngine provider packed, unchanged, by a later 1.x release than this host.
+        var later = Environment.GetEnvironmentVariable("KILN_LATER_ORCHARD_ENGINE");
+        if (string.IsNullOrEmpty(later))
+            Assert.Skip("Set KILN_LATER_ORCHARD_ENGINE to the OrchardEngine package of a later 1.x release.");
+        var installed = LibraryInstallation.Installed!;
+        var service = installed.HooksService!.GetName().Version!;
+        var provider = Path.Combine(ModsDir, "OrchardEngine.kiln");
+        File.Copy(later, provider);
+        var read = ModCandidate.Read(provider);
+        Assert.Null(read.Error);
+        var reference = read.LibraryImage!.HooksVersion!;
+        LibraryServiceReferences.Expect("HOOKS", reference, service);
+        Assert.True(reference.Major == 1 && reference.Revision == 0 && reference > service, $"{reference} on {service}");
+        Assert.Equal("0.2.64", read.Manifest!.ApiVersion);
+        var needs = $"needs a verified Kiln {reference.ToString(3)} or later 1.x host";
+        var env = new ResolveEnvironment(SemVersion.Parse("0.2"), installed.Api, ManifestSide.Server,
+            _ => true, ResolveEnvironment.NoneLoaded) { Libraries = installed };
+        var rejected = Assert.Single(Resolver.Resolve([read], env).Rejected);
+        Assert.Contains(needs, rejected.Reason);
+        Assert.Contains($"This host provides Kiln.Hooks {service}.", rejected.Reason);
+        var owner = HookCookies.CreateOwner;
+        TestHookTable.Install(typed: true);
+        try
+        {
+            HookCookies.CreateOwner = _ => 800;
+            FakeTyped.SymbolTable[Symbol] = 0x1357;
+            var host = new FakeHost();
+            using var manager = NewManager(host, new() { Libraries = installed });
+            manager.LoadAll();
+            Assert.Null(manager.Find("orchard"));
+            Assert.True(host.Has(needs), host.Dump());
+            Assert.False(TestHookTable.HasSymbols("orchard"));
+            manager.UnloadAll("done");
+        }
+        finally
+        {
+            HookCookies.CreateOwner = owner;
+            TestHookTable.Uninstall();
+        }
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

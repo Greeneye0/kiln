@@ -111,36 +111,69 @@ internal sealed record LibraryTarget(SemVersion Api, int Format, int Binding, bo
     internal bool MissingGameRegistry { get; init; }
 
     // Every 0.2.0 build stamped Kiln's assemblies 0.2.0.0, so an unchanged 0.x library names
-    // exactly this identity for Kiln.Blocks or Kiln.Hooks. Kiln's API only grows within 1.x.
+    // exactly this identity for Kiln.Blocks or Kiln.Hooks.
     internal static readonly Version LegacyServiceReference = new(0, 2, 0, 0);
 
-    // The service itself is always the verified host component. Only the reference may be the
-    // legacy identity, and only on a qualified 1.x target with the local binding pin.
-    internal static bool ServiceReferenceMatches(Version requested, Version? service, LibraryTarget target) =>
-        service is not null && (service == requested ||
-            (requested == LegacyServiceReference && service.Major == LibraryManifest.LastBindingMajor &&
-             target.BindingPin == LibraryManifest.LocalPin && target.Api.Major == LibraryManifest.LastBindingMajor &&
-             LibraryManifest.QualifiedRuntimeApi(target.Api)));
-
-    internal static string? BlockRefusal(Version? requested, LibraryTarget? target)
+    /// <summary>Whether a library's own reference to Kiln.Blocks or Kiln.Hooks may bind to the host's
+    /// <paramref name="service"/>, compared by the service's real assembly version. The exact identity binds as
+    /// it always has; the target, format and binding of that case are the resolver's and loader's checks.
+    /// Kiln's assembly versions follow the product (X.Y.Z.0) and its API only grows within a major, so across
+    /// releases a verified 1.x service also takes the legacy 0.2.0.0 of an unchanged 0.x library, or the
+    /// reference of a library compiled with an earlier 1.x release. Both need a qualified stable 1.x target
+    /// with format 1, binding 1 and the local pin. A later release than the service, another major, another
+    /// 0.x identity and version data Kiln never stamps (a revision, or a missing component) never cross.
+    /// The mod API, a manifest range and the version a package was built for play no part here.</summary>
+    internal static bool ServiceReferenceMatches(Version requested, Version? service, LibraryTarget? target)
     {
-        if (requested is null) return null;
-        if (target?.BlockService is { IsCollectible: false, IsDynamic: false } assembly &&
-            assembly.GetName() is { Name: "Kiln.Blocks", Version: var version } && ServiceReferenceMatches(requested, version, target) &&
-            System.Runtime.Loader.AssemblyLoadContext.GetLoadContext(assembly) ==
-                System.Runtime.Loader.AssemblyLoadContext.GetLoadContext(typeof(LibraryTarget).Assembly)) return null;
-        return $"Unavailable: Kiln.Blocks {requested} product queries require the matching host service. Use a qualified target and restart.";
+        if (service is null || !Complete(requested) || !Complete(service)) return false;
+        if (service == requested) return true;
+        return target is not null && ProductReference(service) && service.Major == LibraryManifest.LastBindingMajor &&
+            CarriesServiceReferences(target) &&
+            (requested == LegacyServiceReference ||
+             (ProductReference(requested) && requested.Major == service.Major && requested < service));
     }
 
-    internal static string? HooksRefusal(Version? requested, LibraryTarget? target)
+    private static bool Complete(Version version) => version.Build >= 0 && version.Revision >= 0;
+    private static bool ProductReference(Version version) => Complete(version) && version.Revision == 0;
+
+    // A qualified installed 1.x target: stable 1.x API, format 1, binding 1 and the local binding pin.
+    private static bool CarriesServiceReferences(LibraryTarget target) =>
+        target.Format == 1 && target.Binding == 1 && target.BindingPin == LibraryManifest.LocalPin &&
+        target.Api.Major == LibraryManifest.LastBindingMajor && LibraryManifest.QualifiedRuntimeApi(target.Api);
+
+    internal static string? BlockRefusal(Version? requested, LibraryTarget? target) =>
+        ServiceRefusal(requested, target, target?.BlockService, "Kiln.Blocks", "product queries");
+
+    internal static string? HooksRefusal(Version? requested, LibraryTarget? target) =>
+        ServiceRefusal(requested, target, target?.HooksService, "Kiln.Hooks", "game function adapters");
+
+    private static string? ServiceRefusal(Version? requested, LibraryTarget? target, System.Reflection.Assembly? assembly,
+        string name, string use)
     {
         if (requested is null) return null;
-        if (target?.HooksService is { IsCollectible: false, IsDynamic: false } assembly &&
-            assembly.GetName() is { Name: "Kiln.Hooks", Version: var version } && ServiceReferenceMatches(requested, version, target) &&
-            System.Runtime.Loader.AssemblyLoadContext.GetLoadContext(assembly) ==
-                System.Runtime.Loader.AssemblyLoadContext.GetLoadContext(typeof(LibraryTarget).Assembly)) return null;
-        return $"Unavailable: Kiln.Hooks {requested} game function adapters require the matching host service. Use a qualified target and restart.";
+        var service = HostService(assembly, name);
+        // Across releases the service must also be this host's own build, as the installed lookup verifies.
+        if (service is not null && ServiceReferenceMatches(requested, service, target) &&
+            (service == requested || service == typeof(LibraryTarget).Assembly.GetName().Version)) return null;
+        var refusal = $"Unavailable: {name} {requested} {use} require the matching host service.";
+        // A library compiled with a later 1.x release than this host's service. Its apiVersion can still be a
+        // binding floor, so say which host it needs.
+        if (service is not null && ProductReference(requested) && requested.Major == LibraryManifest.LastBindingMajor &&
+            (service.Major != requested.Major || requested > service))
+        {
+            var release = requested.ToString(3);
+            return refusal + $" A library compiled with Kiln {release} needs a verified Kiln {release} or later " +
+                $"{requested.Major}.x host, even when its apiVersion is {LibraryManifest.LocalApi} or {LibraryManifest.GameFunctionApi}. " +
+                $"This host provides {name} {service}. Update Kiln and restart, or rebuild the library with the oldest Kiln it supports.";
+        }
+        return refusal + " Use a qualified target and restart.";
     }
+
+    // The host's own service assembly: the expected name, loaded and non-collectible in the host's load context.
+    private static Version? HostService(System.Reflection.Assembly? assembly, string name) =>
+        assembly is { IsCollectible: false, IsDynamic: false } && assembly.GetName() is { Name: var simple, Version: { } version } &&
+        simple == name && System.Runtime.Loader.AssemblyLoadContext.GetLoadContext(assembly) ==
+            System.Runtime.Loader.AssemblyLoadContext.GetLoadContext(typeof(LibraryTarget).Assembly) ? version : null;
 
     internal static string? Refusal(Manifest manifest, SemVersion actual, LibraryTarget? target, bool selectingFiles = false,
         ManifestSide process = ManifestSide.Server)
