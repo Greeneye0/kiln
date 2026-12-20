@@ -70,7 +70,7 @@ perks also have `armor.*`: the share of the item's armour they add per kind.
 - `damage.*` (the simple damage perks' bonus, since round 3) applies **now**: each hit's start adds the shares of every unlocked
   perk of the weapon used. The game adds cut, pierce, blunt, fire, ice, shroud, lightning and poison; no hit takes `healing`,
   `wood`, `stone`, `metal` or `explosion` from a perk, and edits of those stay refused. A server never reads them; a player's
-  own game reads them for the perk's tooltip, where `healing` is shown.
+  own game shows `healing` in the perk's tooltip and uses the other four nowhere.
 - A perk's effect reads `value` when it starts: equipping the item, unlocking the perk. An effect already running keeps its value
   until it starts again.
 

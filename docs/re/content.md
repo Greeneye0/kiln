@@ -1017,6 +1017,9 @@ function. Both exes resolve every row (`regmap_check.py --exe`, server and clien
   VeryEasy 0 .. VeryHard 4). `0x9375b0`, called from `server_player_fishing` (`0x1550ee`), copies element
   `GameSettings+0x2f` (the world's fishingDifficulty) out of the table at the BalancingRegistry's `+0x20`
   (`(d + 0x25) * 16`), or `{1, 1.0, 1.0, 1.0}` without a table, at each call. `balance.fishing.<difficulty>.*`: read now.
+  **Since game build 1313305 the index is the player's own:** `server_player_fishing` copies `PlayerInput.fromClientSettings`
+  `.fishingDifficulty` (`+0x5c0`) into that player's `NetworkFishing.difficulty` (`+0x24`; server 27410843 `0x15ee67` -> `0x15eec3`), and
+  the lookup (`0x948eb0`, called at `0x157aca`) takes it from there. The same code is in servers 27054986, 27094742 and 27235125.
   The game's own: very easy 1.5 / 1.5 / 1.5 with no harder fight; easy 6 rounds fewer and 1.25; normal 1 / 1 / 1.25; hard
   0.9 / 1 / 1; very hard 0.9 / 0.8 / 0.8.
 - **Ammunition** (`ItemInfo.ammunitionType` `+0xcd`, `keen::AmmunitionType` Invalid 0, Arrow 1, Spell 2, FishingBait 3) **[data]**:

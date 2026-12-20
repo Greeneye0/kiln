@@ -17,8 +17,8 @@ Edits use the same shape as every registry ([items](items.md#edit-it-from-a-data
   start** (`restart`): a character takes its angles when it is made, at each join.
 
 The five `slide.*` values are in the game's data but no game code reads them on this game build: an edit of them is refused
-with that reason, never silently kept. `slope.steepFloor` is refused for another reason: the game does read it, together with
-`slope.sliding`, for a force on a character moving over ground, but no edit of it has been shown to take effect yet. (The
+with that reason, never silently kept. `slope.steepFloor` is refused for another reason: the game does read it (with
+`slope.sliding` it sets how much the ground slows a moving character), but no edit of it has been shown to take effect yet. (The
 Mapping column above still has the older note for it; the running game's refusal and `registry.movement.slope.steepFloor`
 give the current one.)
 

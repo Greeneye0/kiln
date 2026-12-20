@@ -142,7 +142,7 @@ Some apply to what happens next (a buff, a death, a loot roll, a spawn) rather t
 | tombstoneMode | 3 options | AddBackpackMaterials | next death | `player_items_loot` reads `+0x2C` via its binding (`0x1aaa3c`) | |
 | enableGliderTurbulences | bool | true | live | `0x91dde0` ← `locomotion_execution` | yes |
 | weatherFrequency | 4 options | Normal | live: passed to the weather system every frame; new weather follows | instance tick `0x7bce13` → `0x2390c0` → `0x946ef0` → weather update | |
-| fishingDifficulty | 5 options | Normal | next bite | `0x9375c0` ← `server_player_fishing` | yes |
+| fishingDifficulty (until game build 1313305; each player's own since, content.md section 14) | 5 options | Normal | next bite | `0x9375c0` ← `server_player_fishing` | yes |
 | miningDamageFactor | 0.5–2 | 1 | next hit | `0x93df30`, `0xb28e0` ← `player_control_action_sequence` | |
 | plantGrowthSpeedFactor | 0.25–2 | 1 | live | `0x93fda0` ← `growth` | |
 | resourceDropStackAmountFactor | 0.25–2 | 1 | next loot roll | `0x941430` ← `random_loot_on_interaction`, `loot_pickup_*`, `default_inventory` | |

@@ -34,7 +34,7 @@ Applies: `now` = takes effect at the next use; `worldLoad` = takes effect when a
 | `tombstoneMode` | enum (addBackpackMaterials, everything, noTombstone) | restart | set | 0.1.0 | mapped | serverOnly | What a player leaves in a tombstone on death. Since 0.2.0-dev.32.2. |
 | `enableGliderTurbulences` | bool | restart | set | 0.1.0 | mapped | serverOnly | Whether gliders experience turbulence. Since 0.2.0-dev.32.2. |
 | `weatherFrequency` | enum (disabled, rare, normal, often) | restart | set | 0.1.0 | mapped | serverOnly | How frequently weather occurs. Since 0.2.0-dev.32.2. |
-| `fishingDifficulty` | enum (veryEasy, easy, normal, hard, veryHard) | restart | set | 0.1.0 | mapped | serverOnly | The fishing difficulty. Since 0.2.0-dev.32.2. |
+| `fishingDifficulty` | enum (veryEasy, easy, normal, hard, veryHard) | restart | set | 0.1.0 | mapped | serverOnly | The fishing difficulty, on game builds before 1313305 only. Since then each player has their own, so an edit is refused; balance.fishing holds the fight of each difficulty. Since 0.2.0-dev.32.2. |
 | `miningDamageFactor` | float -3.4028234663852886e+38..3.4028234663852886e+38 | restart | number | 0.1.0 | mapped | serverOnly | The preset value for mining damage (miningDamageFactor). Since 0.2.0-dev.32.2. |
 | `plantGrowthSpeedFactor` | float -3.4028234663852886e+38..3.4028234663852886e+38 | restart | number | 0.1.0 | mapped | serverOnly | The preset value for how fast plants grow (plantGrowthSpeedFactor). Since 0.2.0-dev.32.2. |
 | `resourceDropStackAmountFactor` | float -3.4028234663852886e+38..3.4028234663852886e+38 | restart | number | 0.1.0 | mapped | serverOnly | The preset value for how much resources drop (resourceDropStackAmountFactor). Since 0.2.0-dev.32.2. |
@@ -158,7 +158,8 @@ joining, non-hosting client cannot change the host's settings.
   those menu copies or its slider choices. The sliders' steps are the separate [`difficultyUi`](difficultyUi.md) registry
   (since 0.2.0-dev.32.2, edited on each player's own game); the menu's preset descriptions and comparisons are in neither.
 - `fishingDifficulty` applies only on game builds before 1313305. The game then took it out of the world's settings: it is each
-  player's own setting now, so a preset has no place for it and an edit of it is refused with that reason.
+  player's own setting now, so a preset has no place for it and an edit of it is refused with that reason. To change the
+  fishing fight itself, edit [`balance.fishing`](balance.md), one set per difficulty.
 - All writes need a host restart. Reloading a pack, changing worlds without restarting the process, or rejoining alone is
   not a live update of these definitions.
 - Editing a named preset does not edit Custom settings, the separate difficulty bounds, or an already-running world's

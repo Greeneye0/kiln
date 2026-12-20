@@ -461,7 +461,7 @@
       "type": "struct",
       "applies": "restart",
       "typeName": "BalanceFishing",
-      "doc": "The fishing fight per difficulty: one set for each value of the world setting fishingDifficulty (very easy to very hard). Read at each bite, by the world's difficulty then.",
+      "doc": "The fishing fight per fishing difficulty: one set for each, very easy to very hard. Read at each bite, by the difficulty of the player who fishes: the one they picked in their game's options (on game builds before 1313305 the world setting fishingDifficulty, one for everybody).",
       "fields": {
         "veryEasy": {
           "type": "struct",

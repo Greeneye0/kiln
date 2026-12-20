@@ -584,7 +584,7 @@
             "pin"
           ],
           "cadence": "step",
-          "doc": "The world setting fishingDifficulty (enshrouded_server.json gameSettings, group Other): the next bite. The option's value as the game stores it (Settings.Options names them); a value that is not an option is refused.",
+          "doc": "The world setting fishingDifficulty (enshrouded_server.json gameSettings, group Other), on game builds before 1313305 only: the next bite. Since then each player picks their own in the game's options, so there is no such world setting and a write is refused; edit balance.fishing to change the fight itself. The option's value as the game stores it (Settings.Options names them); a value that is not an option is refused.",
           "applies": "now",
           "save": "world",
           "replicates": "game",

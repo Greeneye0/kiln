@@ -88,7 +88,7 @@ public sealed partial class MovementSlope
     private readonly int _i;
     internal MovementSlope(IRegistryCells cells, int index) { _c = cells; _i = index; }
 
-    /// <summary>An angle the template carries for steep floor. The game reads it together with slope.sliding for a force on a character moving over ground; no edit of it has been shown to take effect yet, so edits of it stay refused.</summary>
+    /// <summary>With slope.sliding, sets how much the ground slows a moving character. No edit of it has been shown to take effect yet, so edits of it stay refused.</summary>
     [RegistryField("movement.slope.steepFloor", RegistryApplies.Restart, JoinedClient = "unknown")]
     public double SteepFloor { get => RegistryCells.Double(_c, MovementFields.SlopeSteepFloor, _i); set => RegistryCells.Set(_c, MovementFields.SlopeSteepFloor, _i, value); }
 

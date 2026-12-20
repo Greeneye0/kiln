@@ -86,7 +86,7 @@
         "steepFloor": {
           "type": "float",
           "ops": "number",
-          "doc": "An angle the template carries for steep floor. The game reads it together with slope.sliding for a force on a character moving over ground; no edit of it has been shown to take effect yet, so edits of it stay refused.",
+          "doc": "With slope.sliding, sets how much the ground slows a moving character. No edit of it has been shown to take effect yet, so edits of it stay refused.",
           "joinedClient": "unknown",
           "min": -3.4028234663852886e+38,
           "max": 3.4028234663852886e+38,

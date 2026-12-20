@@ -28,7 +28,7 @@ Groups of fields:
 - `unlockCost`: What unlocking a perk costs.
 - `gear`: The constants of the power and armour formulas (items.power, items.armor). Read-only in this version: Kiln's solver follows them.
 - `salvage`: What the game's salvage (an item's Trash) gives back for each unlocked upgrade, as a multiple of the upgrade's cost: start at level 0, end at level 100, in proportion between.
-- `fishing`: The fishing fight per difficulty: one set for each value of the world setting fishingDifficulty (very easy to very hard). Read at each bite, by the world's difficulty then.
+- `fishing`: The fishing fight per fishing difficulty: one set for each, very easy to very hard. Read at each bite, by the difficulty of the player who fishes: the one they picked in their game's options (on game builds before 1313305 the world setting fishingDifficulty, one for everybody).
 - `fishing.veryEasy`: The fishing fight at the difficulty very easy.
 - `fishing.easy`: The fishing fight at the difficulty easy.
 - `fishing.normal`: The fishing fight at the difficulty normal.
@@ -139,9 +139,12 @@ table once. Edits use the same shape as every registry ([items](items.md#edit-it
 - `salvage.start` and `salvage.end` (since round 3): what a salvage (an item's Trash) gives back per unlocked upgrade, as a multiple
   of the upgrade's cost, at level 0 and at level 100. `unlockCost.item` (the rune an upgrade costs and a salvage gives) is read-only.
 - `gemSalvage` and `fishing.<difficulty>.*` (since 0.2.0-dev.32.1): what recycling a gem gives back (a share of its upgrades'
-  cost), and the fishing fight for each value of the world setting `fishingDifficulty` (`veryEasy`, `easy`, `normal`, `hard`,
-  `veryHard`): `"field": "fishing.normal.rodStrength", "op": {"mul": 1.5}`. The game reads both at use (each recycle, each
-  bite), but they go through the start's write like the table's other fields.
+  cost), and the fishing fight for each fishing difficulty (`veryEasy`, `easy`, `normal`, `hard`, `veryHard`):
+  `"field": "fishing.normal.rodStrength", "op": {"mul": 1.5}`. The game reads both at use (each recycle, each bite), but they go
+  through the start's write like the table's other fields.
+- **Which fishing set counts:** since game build 1313305 each player picks their fishing difficulty in their own game's options, and
+  a bite uses the set of the player who fishes. A mod cannot pick it for them: change all five sets to change the fight for
+  everybody. On older game builds the world setting `fishingDifficulty` picked one set for the whole world.
 - An older data pack's `gearRules` (durability, rarity durability, socket chance, unlock cost) is a **front-end** of this registry
   since 0.2.0-dev.32: Kiln writes its values through this registry's mapping when that gives the game the same bytes
   ([older paths as front-ends](README.md#older-paths-as-front-ends-020-dev32);

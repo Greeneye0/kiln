@@ -79,7 +79,7 @@ public sealed partial class DifficultyPresetEntry : IRegistryEntry
     [RegistryField("difficultyPresets.weatherFrequency", RegistryApplies.Restart, JoinedClient = "serverOnly")]
     public DifficultyPresetWeatherFrequency WeatherFrequency { get => (DifficultyPresetWeatherFrequency)RegistryCells.Enum(_c, DifficultyPresetFields.WeatherFrequency, _i, DifficultyPresetWeatherFrequencyNames.All); set => RegistryCells.SetEnum(_c, DifficultyPresetFields.WeatherFrequency, _i, DifficultyPresetWeatherFrequencyNames.All, (int)value); }
 
-    /// <summary>The fishing difficulty. Since 0.2.0-dev.32.2.</summary>
+    /// <summary>The fishing difficulty, on game builds before 1313305 only. Since then each player has their own, so an edit is refused; balance.fishing holds the fight of each difficulty. Since 0.2.0-dev.32.2.</summary>
     [RegistryField("difficultyPresets.fishingDifficulty", RegistryApplies.Restart, JoinedClient = "serverOnly")]
     public DifficultyPresetFishingDifficulty FishingDifficulty { get => (DifficultyPresetFishingDifficulty)RegistryCells.Enum(_c, DifficultyPresetFields.FishingDifficulty, _i, DifficultyPresetFishingDifficultyNames.All); set => RegistryCells.SetEnum(_c, DifficultyPresetFields.FishingDifficulty, _i, DifficultyPresetFishingDifficultyNames.All, (int)value); }
 
@@ -237,7 +237,7 @@ internal static class DifficultyPresetWeatherFrequencyNames
     internal static readonly string[] All = { "disabled", "rare", "normal", "often" };
 }
 
-/// <summary>The fishing difficulty. Since 0.2.0-dev.32.2.</summary>
+/// <summary>The fishing difficulty, on game builds before 1313305 only. Since then each player has their own, so an edit is refused; balance.fishing holds the fight of each difficulty. Since 0.2.0-dev.32.2.</summary>
 [global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/difficultyPresets.md")]
 public enum DifficultyPresetFishingDifficulty
 {

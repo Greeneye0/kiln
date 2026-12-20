@@ -22,7 +22,7 @@ var r = await t.ResultWithReceipt();                                       // r.
 | `timeScale` | the day/night clock's speed (0 stopped, 1 normal, up to 1000) | pin, inline: the game's own speed changes (sleeping) are refused while held |
 | `dayLength`, `nightLength`, `isDay` | read-only views of the clock | |
 | `weather.layer0` .. `layer15` | the phenomenon a weather layer runs (table index, -1 nothing); layers the build lacks are refused | pin, inline: every time the game rolls the layer it starts the pinned one again |
-| `settings.<name>` | the 38 world settings of enshrouded_server.json (no Kiln limits: owner-calls) | pin/min/max/range (numbers), pin (bools, options), checked every step |
+| `settings.<name>` | the world settings of enshrouded_server.json: 38, and 37 since game build 1313305, where `fishingDifficulty` became each player's own choice (no Kiln limits: owner-calls) | pin/min/max/range (numbers), pin (bools, options), checked every step |
 | `flameLevel` | the Mother Flame's level (applied by kiln.knowledge's program in the next step; CLAMPED when the game's formula limits it) | none |
 
 Actions: `spawn` (kiln.spawn: a template at a position; receipt `entity`), `destroy` (any non-player entity), `build` (a prop

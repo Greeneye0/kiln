@@ -154,7 +154,7 @@
     "fishingDifficulty": {
       "applies": "restart",
       "joinedClient": "serverOnly",
-      "doc": "The fishing difficulty. Since 0.2.0-dev.32.2.",
+      "doc": "The fishing difficulty, on game builds before 1313305 only. Since then each player has their own, so an edit is refused; balance.fishing holds the fight of each difficulty. Since 0.2.0-dev.32.2.",
       "type": "enum",
       "values": [
         "veryEasy",

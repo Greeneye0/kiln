@@ -79,7 +79,7 @@ public sealed partial class BalanceEntry : IRegistryEntry
     [RegistryField("balance.gemSalvage", RegistryApplies.Restart, JoinedClient = "restart")]
     public double GemSalvage { get => RegistryCells.Double(_c, BalanceFields.GemSalvage, _i); set => RegistryCells.Set(_c, BalanceFields.GemSalvage, _i, value); }
 
-    /// <summary>The fishing fight per difficulty: one set for each value of the world setting fishingDifficulty (very easy to very hard). Read at each bite, by the world's difficulty then.</summary>
+    /// <summary>The fishing fight per fishing difficulty: one set for each, very easy to very hard. Read at each bite, by the difficulty of the player who fishes: the one they picked in their game's options (on game builds before 1313305 the world setting fishingDifficulty, one for everybody).</summary>
     public BalanceFishing Fishing => new(_c, _i);
 
     /// <summary>Startup skill-point rewards for roots and wells. Per-entry knowledge reward edits take precedence.</summary>
@@ -465,7 +465,7 @@ public sealed partial class BalanceFishingVeryHard
     public double QuickTimeEvents { get => RegistryCells.Double(_c, BalanceFields.FishingVeryHardQuickTimeEvents, _i); set => RegistryCells.Set(_c, BalanceFields.FishingVeryHardQuickTimeEvents, _i, value); }
 }
 
-/// <summary>The fishing fight per difficulty: one set for each value of the world setting fishingDifficulty (very easy to very hard). Read at each bite, by the world's difficulty then.</summary>
+/// <summary>The fishing fight per fishing difficulty: one set for each, very easy to very hard. Read at each bite, by the difficulty of the player who fishes: the one they picked in their game's options (on game builds before 1313305 the world setting fishingDifficulty, one for everybody).</summary>
 [global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/balance.md")]
 public sealed partial class BalanceFishing
 {
