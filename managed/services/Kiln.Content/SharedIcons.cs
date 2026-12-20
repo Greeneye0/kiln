@@ -62,13 +62,28 @@ internal sealed class SharedIcons
         else sent.Remove("icon");
     }
 
-    // the item whose icon a definition shows without its file: its icon's, or its base
-    private static string? Shown(JsonObject definition) =>
-        WithoutFile(definition) is not { } icon ? Text(definition, "base") : icon.StartsWith("item:", StringComparison.Ordinal) ? icon[5..] : icon;
+    // the item whose icon a definition shows without its file: its icon's where kiln.content takes it ("item:<name>", or an item's GUID:
+    // refs.cpp kitbash), else its base. "none", an empty GUID or any other text leaves the base's icon on every Kiln, so the line goes on
+    // through the base: a client looks the base's key up there, which is a mod item's own when the base is one.
+    private static string? Shown(JsonObject definition) => WithoutFile(definition) switch
+    {
+        { } icon when icon.StartsWith("item:", StringComparison.Ordinal) => icon[5..],
+        { Length: 36 } icon when Guid.TryParse(icon, out var guid) && guid != Guid.Empty => icon,
+        _ => Text(definition, "base"),
+    };
 
     private JsonObject? Find(string? item)
     {
         if (item is null) return null;
+        if (Named(item) is { } whole) return whole;
+        // "item:<name>.<field>": kiln.content takes the item before a dot (refs.cpp item_spec), and so its icon
+        for (var dot = item.IndexOf('.'); dot > 0; dot = item.IndexOf('.', dot + 1))
+            if (Named(item[..dot]) is { } part) return part;
+        return null;
+    }
+
+    private JsonObject? Named(string item)
+    {
         if (_byName.TryGetValue(item, out var named)) return named;
         if (Guid.TryParse(item, out var guid)) return _byId.GetValueOrDefault(NewContent.IdOf(guid));
         return item.StartsWith("0x", StringComparison.OrdinalIgnoreCase) && uint.TryParse(item.AsSpan(2), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var id)

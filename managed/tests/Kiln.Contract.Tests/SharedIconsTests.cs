@@ -44,6 +44,17 @@ public sealed class SharedIconsTests
     [InlineData("a = Twigs | item:b ; b = Logs", "item:Logs")]
     [InlineData("a = b ; b = Logs | item:Sword", "item:Sword")]
     [InlineData("a = b ; b = c ; c = Logs | /m/c.png", "item:Logs")]
+    // an icon kiln.content doesn't take ("none", an empty GUID, a bare id, "Item:"): the base's, so on through a base that is a mod item
+    [InlineData("a = Twigs | none", "none")]
+    [InlineData("a = b | none ; b = Logs", "item:Logs")]
+    [InlineData("a = b | 00000000-0000-0000-0000-000000000000 ; b = Logs", "item:Logs")]
+    [InlineData("a = b | 0x00000001 ; b = Logs", "item:Logs")]
+    [InlineData("a = b | Item:Sword ; b = Logs", "item:Logs")]
+    [InlineData("a = Twigs | item:b ; b = c | none ; c = Logs", "item:Logs")]
+    [InlineData("a = b ; b = Logs | /m/b.png | none", "item:Logs")]
+    // "item:<name>.<field>": the item before the dot
+    [InlineData("a = Twigs | item:b.iconScene ; b = Logs", "item:Logs")]
+    [InlineData("a = Twigs | item:Sword.iconScene", "item:Sword.iconScene")]
     // a loop of icons: the game item under it
     [InlineData("a = Twigs | item:b ; b = Logs | item:a", "item:Twigs")]
     [InlineData("a = Twigs | item:a", "item:Twigs")]
