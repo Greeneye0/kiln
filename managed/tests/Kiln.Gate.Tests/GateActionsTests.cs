@@ -154,7 +154,7 @@ public sealed class GateActionsTests : IDisposable
         Assert.Null(r.Reason);
         Assert.Equal("e:9120.1", r.Get("entity"));
         Assert.Null(r.Get("missing"));
-        // a refused call has no receipt, and says why
+        // a range refusal has no receipt, and says why
         var bad = GateActions.Act("creatureState", GateKey.Of(new EntityId(1)), "damage", new GateArgs().Set("amount", -1));
         _gate.Results[bad.Ticket] = new GateResult(GateOutcome.Refused, bad.Ticket, 9, default, default, "gate:range: damage: \"amount\" is number in [0, 1000000]");
         var rb = await bad.ResultWithReceipt();
@@ -163,6 +163,46 @@ public sealed class GateActionsTests : IDisposable
         Assert.Null(rb.Receipt);
         _actions.Records = "{\"actions\":[{\"action\":\"worldState.spawn\",\"who\":\"m\",\"calls\":1}],\"recent\":[]}";
         Assert.Contains("\"worldState.spawn\"", GateActions.Records());
+    }
+
+    [Fact]
+    public async Task RefusedMarkerDeliveryKeepsTheStoredReceiptForItsTicket()
+    {
+        var player = GateKey.Of(new EntityRef(new EntityId(100), 1729382274090139675));
+        var send = PlayerMarkers.SendMarker(player, "camp", System.Numerics.Vector3.Zero, "Camp", surfaces: 2);
+        var t = Gate.Act(send);
+        Assert.True(t.Ok);
+        Assert.Equal(0x777ul, _gate.LastOwner);
+        Assert.Equal("playerMarkers[e:100.1729382274090139675].send", Assert.Single(_gate.Writes).Ref);
+        var waiting = t.ResultWithReceipt();
+        GateNotices.Deliver(new GateResult(GateOutcome.Pending, t.Ticket, 7, default, default, ""));
+        Assert.False(waiting.IsCompleted);
+        Assert.Null(GateActions.Receipt(t));
+        var other = Gate.Act(send);
+        _actions.Receipts[other.Ticket] = """{"delivery":"accepted"}""";
+        GateNotices.Deliver(new GateResult(GateOutcome.Applied, other.Ticket, 8, default, default, ""));
+        Assert.False(waiting.IsCompleted);
+
+        const string receipt = """{"committed":true,"affected":1,"queued":0,"refused":1,"delivery":"notReady"}""";
+        const string reason = "gate:refused: stored, not delivered (unsend or clear removes it)";
+        _actions.Receipts[t.Ticket] = receipt;
+        GateNotices.Deliver(new GateResult(GateOutcome.Refused, t.Ticket, 9, default, default, reason));
+        var r = await waiting;
+        Assert.False(r.Ok);
+        Assert.Equal(GateOutcome.Refused, r.Result.Outcome);
+        Assert.Equal(t.Ticket, r.Result.Ticket);
+        Assert.Equal(reason, r.Reason);
+        Assert.Equal(receipt, r.Receipt);
+        Assert.Equal("true", r.Get("committed"));
+        Assert.Equal("notReady", r.Get("delivery"));
+        Assert.Equal(receipt, GateActions.Receipt(t));
+
+        Gate.TestOwner = 0;
+        _actions.Receipts[0] = receipt;  // no ticket must never look up a receipt
+        var immediate = await Gate.Act(send).ResultWithReceipt();
+        Assert.False(immediate.Ok);
+        Assert.StartsWith("gate:revoked:", immediate.Reason);
+        Assert.Null(immediate.Receipt);
     }
 
     [Fact]

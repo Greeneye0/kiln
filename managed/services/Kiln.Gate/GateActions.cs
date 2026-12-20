@@ -151,14 +151,14 @@ public sealed class GateArgs
 
 /// <summary>An action's outcome with its receipt: what the game did (<c>{"entity": "e:9120.1"}</c>, <c>{"given": 5}</c>).</summary>
 /// <param name="Result">The call's outcome, as for a write.</param>
-/// <param name="Receipt">The receipt as JSON; null when the call did not run or the action gives none.</param>
+/// <param name="Receipt">The receipt as JSON, or null when none is available. A refused delivery can still report what the server stored.</param>
 [Experimental("KILNX032")]
 public sealed record GateActionResult(GateResult Result, string? Receipt) : IKilnResult
 {
-    /// <summary>The action ran.</summary>
+    /// <summary>The action was applied.</summary>
     public bool Ok => Result.Ok;
 
-    /// <summary>Why it did not run (a stable <c>gate:</c> token first); null when it did.</summary>
+    /// <summary>Why the action did not succeed (a stable <c>gate:</c> token first), or null on success.</summary>
     public string? Reason => Ok ? null : Result.Reason;
 
     /// <summary>One member of the receipt as text (a string's value, a number or true/false as written); null when absent.</summary>
@@ -215,7 +215,8 @@ public static class GateActions
         return null;
     }
 
-    /// <summary>An action's receipt as JSON, once it ran; null before, for a refusal, or for an action that gives none.</summary>
+    /// <summary>An action's receipt as JSON, or null when none is available. A refusal can have a receipt.
+    /// Receipts are kept separately from results for up to ten minutes, with room for the latest 16,384.</summary>
     [AnyThread]
     public static string? Receipt(GateTicket ticket)
     {
@@ -228,7 +229,8 @@ public static class GateActions
     public static async Task<GateActionResult> ResultWithReceipt(this GateTicket ticket)
     {
         var r = await ticket.Result.ConfigureAwait(false);
-        return new GateActionResult(r, r.Ok ? Receipt(ticket) : null);
+        // A queued action can report a partial effect even on refusal (playerMarkers.send stored the marker).
+        return new GateActionResult(r, Receipt(ticket));
     }
 
     /// <summary>The action records as JSON: per (action, mod) calls, refusals and old APIs' noted calls, and the recent calls

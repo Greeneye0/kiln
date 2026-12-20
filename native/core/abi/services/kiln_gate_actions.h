@@ -101,9 +101,9 @@ typedef struct KilnGateActionsApi {
     /* one action by name ("creatureState.damage") or, with name empty, by its field handle (out->size set).
      * KILN_ERR_NOT_FOUND: no such action registered now */
     KilnResult(KILN_CALL* find)(KilnStr name, uint32_t field, KilnGateActionInfo* out);
-    /* one call's receipt as JSON (what the game did), kept as long as the ticket's result (10 minutes, or until read
-     * twice). KILN_ERR_NOT_FOUND: no such ticket, no receipt yet (QUEUED, PENDING) or none (a refusal, an action without
-     * one) */
+    /* one call's receipt as JSON, kept independently of result reads for up to 10 minutes (latest 16,384).
+     * A refusal can carry a receipt, e.g. when playerMarkers.send stored a marker but could not deliver it.
+     * KILN_ERR_NOT_FOUND when no receipt is available, including while QUEUED or PENDING. */
     KilnResult(KILN_CALL* receipt_json)(uint64_t ticket, char* buf, size_t cap, size_t* out_len);
     /* the action records: {"actions": [{"action", "who", "calls", "noted", "refused", "pending", "lastStep", "slow" (calls
      * whose handler ran longer than the turn's 1.0 ms budget; kiln.log names the first), "maxUs" (the longest)}], "recent":
