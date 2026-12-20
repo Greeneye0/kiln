@@ -2176,6 +2176,9 @@ static Result compose_impl(const Schema& schema, const BaseModel& base, const st
             Result ignored;
             ignored.removed = out.removed;
             Ctx sc{schema, ignored, base, c.converted, {}, {}, c.cover, {}};
+            // Later Final selectors must see the same fog layer order as the committed edits.
+            sc.live = c.live;
+            sc.generation = c.generation;
             sc.preserve_removals = c.preserve_removals;
             sc.pending_reward_family = c.pending_reward_family;
             sc.protected_items = c.protected_items;

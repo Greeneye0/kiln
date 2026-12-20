@@ -5286,16 +5286,21 @@ FogFields fog_fields(bool unsupported_only = false) {
     return out;
 }
 void fog_refuse(const std::map<std::string, std::string>& refused, const FogFields& fields) {
+    std::map<std::string_view, std::map<std::string_view, const ChainRow*>> unsupported;
     for (const auto& [name, why] : refused) {
         const auto fo = fields.find(name);
         if (fo == fields.end()) continue;
         const auto& chain = fo->second->chain;
-        // Height compilation rejects a game-base step itself. WorldLoad can carry several authors in one
-        // turn, so exclude that exact edit before retrying the other rows. A field-wide failure still
+        // Keep the first rejected step on each field per batch. A field-wide failure still
         // belongs to the latest submission, even when it runs below an already accepted stack layer.
-        const ChainRow* last = unsupported_height_step(name, *fo->second);
+        if (unsupported_height_step(name, *fo->second)) {
+            for (const auto& row : chain) if (registry::is_live_registry_row(row) && row.op.base_game)
+                unsupported[row.source].try_emplace(name, &row);
+            continue;
+        }
+        const ChainRow* last = nullptr;
         uint64_t order = 0;
-        if (!last) for (const auto& [handle, change] : g.changes) {
+        for (const auto& [handle, change] : g.changes) {
             if (change.order <= order) continue;
             const auto prefix = "live:" + std::to_string(handle) + ":";
             auto row = std::find_if(chain.rbegin(), chain.rend(), [&](const ChainRow& c) {
@@ -5304,6 +5309,29 @@ void fog_refuse(const std::map<std::string, std::string>& refused, const FogFiel
             if (row != chain.rend()) last = &*row, order = change.order;
         }
         if (last) refuse_rows({"fog", "game:fog", name}, last->mod, last->source, last->stage, last->n, "live fog: " + why);
+    }
+    if (unsupported.empty()) return;
+    // Selectors see edits in submission order, even when the generation bands reverse two
+    // writers in a field's chain. Retry later batches and dependent selectors after recomposing.
+    const registry::Batch* first = nullptr;
+    uint64_t order = 0;
+    for (const auto& [handle, change] : g.changes) {
+        if (!change.order) continue;
+        for (const auto& batch : change.batches) {
+            if (first && std::tie(change.order, batch.stage) >= std::tie(order, first->stage)) continue;
+            if (unsupported.contains(batch.source)) first = &batch, order = change.order;
+        }
+    }
+    if (!first) return;
+    const auto& steps = unsupported.at(first->source);
+    bool earlier = false;
+    for (const auto& edit : first->edits) {
+        const auto step = steps.find(edit.field);
+        if (step == steps.end() || step->second->n != edit.n) continue;
+        if (earlier && !edit.select.where.empty()) continue;
+        const ChainRow& row = *step->second;
+        refuse_rows({"fog", "game:fog", edit.field}, row.mod, row.source, row.stage, row.n, "live fog: " + refused.at(edit.field));
+        earlier = true;
     }
 }
 void fog_check(const FogFields& fields) {
@@ -5462,8 +5490,9 @@ bool exclude_refused_entries(const std::vector<registry::Refusal>& refused) {
             if (r->registry != "fog" || !fog_height_field(r->field)) continue;
             const auto field = g.in->result.fields.find({"fog", "game:fog", r->field});
             if (field == g.in->result.fields.end()) continue;
-            const auto* bad = unsupported_height_step(r->field, field->second);
-            if (!bad || bad->source != r->source || bad->n != r->n) continue;
+            if (std::none_of(field->second.chain.begin(), field->second.chain.end(), [&](const ChainRow& step) {
+                return registry::is_live_registry_row(step) && step.op.base_game && step.source == r->source && step.n == r->n;
+            })) continue;
             // The renderer rejects game-base steps independently of their input. Exclude the
             // other selected steps of that kind from this batch in the same pass, with a row
             // for each. Recompose before judging other authors' claims or dependent selectors.
@@ -6892,12 +6921,16 @@ KilnResult registry_live_submit(KilnOwner owner, uint64_t handle, const std::str
 }
 
 namespace {
+bool has_prefix(const registry::FieldOutcome& fo, const std::string& prefix) {
+    return std::any_of(fo.chain.begin(), fo.chain.end(), [&](const ChainRow& row) {
+        return registry::is_live_registry_row(row) && row.source.starts_with(prefix);
+    });
+}
 std::vector<uintptr_t> change_slots(uint64_t handle) {
     std::vector<uintptr_t> slots;
     const std::string source = "live:" + std::to_string(handle) + ":";
     for (const auto& [ref, fo] : g.in->result.fields) {
-        const bool mine = std::any_of(fo.chain.begin(), fo.chain.end(), [&](const auto& row) { return row.source.rfind(source, 0) == 0; });
-        if (!mine) continue;
+        if (!has_prefix(fo, source)) continue;
         if (const auto it = g.fields.find(ref); it != g.fields.end())
             for (const auto& slot : it->second.slots) slots.push_back(slot.addr);
     }
@@ -6946,7 +6979,7 @@ struct Admit {
 };
 // result(): the composition with the candidates in; recompose(): compose again. A candidate refused whole leaves (drop, before
 // the last composition) and its row goes to *early.
-void admit(std::vector<Admit*>& cs, const std::function<const registry::Result&()>& result, const std::function<void()>& recompose,
+void admit(std::vector<Admit*>& cs, size_t stage_refusals, const std::function<const registry::Result&()>& result, const std::function<void()>& recompose,
            const std::function<void(Admit&)>& drop, std::vector<registry::Refusal>* early) {
     bool again = false;
     for (Admit* c : cs) {
@@ -6955,11 +6988,15 @@ void admit(std::vector<Admit*>& cs, const std::function<const registry::Result&(
         // can reduce the accepted edit count here (exclusive, dependency or selector failures).
         std::set<std::pair<std::string, uint32_t>> submitted;
         for (const auto& row : *c->refused) submitted.emplace(row.source, row.n);
-        for (const auto& row : result().refused)
+        // compose_after appends to the stage result. GameStart labels can look exactly like a live handle.
+        const auto& rows = result().refused;
+        for (size_t i = stage_refusals; i < rows.size(); ++i) {
+            const auto& row = rows[i];
             if (row.source.rfind(c->prefix, 0) == 0 && !submitted.count({row.source, row.n})) {
                 refused_rows.push_back(row);
                 if (c->refusal.empty()) c->refusal = row.reason;
             }
+        }
         for (const auto& row : refused_rows) {
             if (c->entries && !row.id.empty()) {  // review2 S3: an entry point drops that selected entry alone
                 for (auto& batch : *c->batches)
@@ -6989,7 +7026,7 @@ void admit(std::vector<Admit*>& cs, const std::function<const registry::Result&(
         std::set<std::pair<std::string, uint32_t>> present;
         for (const auto& [ref, fo] : result().fields)
             for (const auto& row : fo.chain)
-                if (row.source.rfind(c->prefix, 0) == 0) present.emplace(row.source, row.n);
+                if (registry::is_live_registry_row(row) && row.source.starts_with(c->prefix)) present.emplace(row.source, row.n);
         uint32_t empty = 0;
         for (auto& batch : *c->batches)
             std::erase_if(batch.edits, [&](const auto& edit) {
@@ -7117,7 +7154,7 @@ void turn(const std::vector<TurnItem>& commit, const std::vector<TurnItem>& repl
         for (Candidate& c : cs) admits.push_back(&c.admit);
         if (g_fog_live && std::any_of(cs.begin(), cs.end(), [](const Candidate& c) { return c.admit.entries; }))
             fog_before_admission();
-        admit(admits, [] () -> const registry::Result& { return g.in->result; }, [] { compose_changes(); },
+        admit(admits, g.stage_result->refused.size(), [] () -> const registry::Result& { return g.in->result; }, [] { compose_changes(); },
               [](Admit& a) { g.changes.erase(a.handle); }, &early);
         std::erase_if(cs, [](const Candidate& c) { return !c.admit.go; });
     }
@@ -7173,7 +7210,7 @@ void turn(const std::vector<TurnItem>& commit, const std::vector<TurnItem>& repl
         if (!c.bound.empty() && reply.reason.empty()) reply.reason = c.bound.front().reason;
         const std::string& prefix = c.admit.prefix;
         c.nothing = !c.bound.empty() && std::none_of(g.in->result.fields.begin(), g.in->result.fields.end(), [&](const auto& kv) {
-            return std::any_of(kv.second.chain.begin(), kv.second.chain.end(), [&](const ChainRow& row) { return row.source.rfind(prefix, 0) == 0; });
+            return has_prefix(kv.second, prefix);
         });
         if (!failed && (c.admit.handle == applied.failed || reply.skipped || c.nothing)) failed = &c;
     }
@@ -7190,7 +7227,8 @@ void turn(const std::vector<TurnItem>& commit, const std::vector<TurnItem>& repl
             RegistryLiveReply& reply = *c.admit.reply;
             const std::string why = &c == failed ? own : "its turn rolled back: live change " + std::to_string(failed->admit.handle) + ": " + own;
             reply.outcome = rollback.error.empty() ? (reply.skipped ? RegistryLiveOutcome::Skipped : RegistryLiveOutcome::Refused) : RegistryLiveOutcome::Unverified;
-            reply.accepted = 0; ++reply.refused;
+            reply.accepted = 0;
+            if (!c.nothing) ++reply.refused;  // an empty candidate's refused entries were already counted above
             reply.reason = not_exact_reason(why) ? why : "the live transaction was not committed: " + why;
             if (!rollback.error.empty()) reply.reason += "; rollback unverified: " + rollback.error;
             g.refused.push_back({c.admit.mod, "live:" + std::to_string(c.admit.handle), registry::Stage::Alter, 0, reply.reason, ""});
@@ -7212,8 +7250,7 @@ void turn(const std::vector<TurnItem>& commit, const std::vector<TurnItem>& repl
         // disabled slots wait for leaves an unrelated change Applied (registry-proof, 31.x)
         const bool own_pending = std::any_of(g.pending_tables.fields.begin(), g.pending_tables.fields.end(), [&](const registry::FieldRef& field) {
             const auto it = g.in->result.fields.find(field);
-            return it != g.in->result.fields.end() && std::any_of(it->second.chain.begin(), it->second.chain.end(),
-                [&](const ChainRow& row) { return row.source.rfind(prefix, 0) == 0; });
+            return it != g.in->result.fields.end() && has_prefix(it->second, prefix);
         });
         const bool fog = fog_pending(prefix);  // Kiln 1.0 live fog: written when the renderer reads it, not now
         reply.outcome = own_pending || fog ? RegistryLiveOutcome::PendingResource : RegistryLiveOutcome::Applied;
@@ -7413,9 +7450,6 @@ bool plan_bind(Plan& p) {
         }
     }
     return true;
-}
-bool has_prefix(const registry::FieldOutcome& fo, const std::string& prefix) {
-    return std::any_of(fo.chain.begin(), fo.chain.end(), [&](const ChainRow& row) { return row.source.rfind(prefix, 0) == 0; });
 }
 // review4 NS6 in the plan (exclude_refused_entries): a call's entries refused at binding or evaluation are left out for this
 // world. True: one was newly left out (compose and bind again). Rows of a change the turn keeps, or rows without an entry, are
@@ -7623,7 +7657,7 @@ KilnResult registry_live_prepare(const std::vector<RegistryLiveCall>& calls, con
         std::vector<Admit*> admits;
         for (PlanCall& c : p->calls)
             if (c.go) admits.push_back(&c.admit);
-        admit(admits, [&]() -> const registry::Result& { return p->result; }, [&] { p->result = plan_compose(*p); },
+        admit(admits, p->stage->refused.size(), [&]() -> const registry::Result& { return p->result; }, [&] { p->result = plan_compose(*p); },
               [&](Admit& a) {
                   for (PlanCall& c : p->calls)
                       if (c.handle == a.handle) c.go = false;

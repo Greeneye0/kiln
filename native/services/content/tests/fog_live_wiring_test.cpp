@@ -327,9 +327,17 @@ void refused_at_binding() {
     g_pub.clear();
     KilnResult rc = KILN_OK;
     const RegistryLiveReply r = change({{"weather.rain", "0.5"}, {"trees.extinction", "0.3"}}, nullptr, &rc);
-    check(r.outcome == RegistryLiveOutcome::Refused, "the change is refused whole");
+    check(r.outcome == RegistryLiveOutcome::Refused && !r.accepted && r.refused == 1, "the manual change is refused whole");
     check(has(r.reason, "live fog: the composed value is no finite 32-bit float"), "naming the route's reason: " + r.reason);
     check(last("weather.rain").second == 0 && last("trees.extinction").second == 0, "none of its rows is handed over (its other field neither)");
+    const auto rain = change({{"weather.rain", "0.5"}}, nullptr, nullptr, KILN_REGISTRY_LIVE_WORLD_LOAD);
+    check(rain.outcome == RegistryLiveOutcome::Refused && !rain.accepted && rain.refused == 1, "one refused rain entry counts once");
+    g_check_refuse["weather.snow"] = "cannot carry snow";
+    const auto both = change({{"weather.rain", "0.5"}, {"weather.snow", "0.75"}}, nullptr, nullptr, KILN_REGISTRY_LIVE_WORLD_LOAD);
+    check(both.outcome == RegistryLiveOutcome::Refused && !both.accepted && both.refused == 2, "two refused entries count twice");
+    const auto mixed = change({{"weather.rain", "0.5"}, {"height.density", "0.75"}}, nullptr, nullptr, KILN_REGISTRY_LIVE_WORLD_LOAD);
+    check(mixed.outcome == RegistryLiveOutcome::PendingResource && mixed.refused == 1 && is(last("height.density"), 0.75, 1) &&
+          !last("weather.rain").second, "a failed rain entry leaves its valid neighbor pending");
     g_check_refuse.clear();
     check(change({{"trees.extinction", "0.3"}}).outcome == RegistryLiveOutcome::PendingResource && last("trees.extinction").second == 1,
           "a later change of the other field alone goes through");
@@ -439,6 +447,14 @@ void startup_label() {
           is(last("cloud.density"), 0.75, 1), "only the live multiplier is a render row");
     RegistryLiveReply reply;
     check(registry_live_revert(77, h, &reply) == KILN_OK && boot_only(), "a revert leaves the startup row alone");
+
+    boot.batches[0].source = "live:" + std::to_string(g_next_change + 1) + ":2:0:code";
+    boot.batches[0].edits.front().select.id = "game:missing";
+    start({boot});
+    check(!g.stage_result->refused.empty(), "the missing startup target has its own refusal");
+    reply = change({{"height.density", "0.75"}}, &h, nullptr, KILN_REGISTRY_LIVE_WORLD_LOAD);
+    check(reply.outcome == RegistryLiveOutcome::PendingResource && !reply.refused && is(last("height.density"), 0.75, 1),
+          "a GameStart refusal cannot reject a live edit with the same source and number");
 }
 
 // A reloaded pack changes what will be written at the next start. Live layers
@@ -901,6 +917,16 @@ void generation_order() {
     }
     check(registry_live_revert(77, below, &r) == KILN_OK && is(last("cloud.density"), 2, 1) &&
           is(last("height.density"), 1.5, 1), "revert recomputes stack rows on the original base");
+    auto final = registry::json::parse(ir({{"height.density", "2"}, {"cloud.density", "4"}, {"weather.rain", "7"}, {"weather.snow", "8"}}));
+    final["stage"] = "final";
+    final["edits"][2]["select"] = {{"id", "game:fog"}, {"where", {{"height.density", 6}}}};
+    final["edits"][3]["select"] = {{"id", "game:fog"}, {"where", {{"cloud.density", 5}}}};
+    check(registry_live_begin(77, "change", KILN_REGISTRY_LIVE_WORLD_LOAD, &below) == KILN_OK &&
+          registry_live_submit(77, below, final.dump(), &r, nullptr) == KILN_OK && r.accepted == 4 &&
+          registry_live_commit(77, below, &r) == KILN_OK && r.outcome == RegistryLiveOutcome::PendingResource &&
+          read("height.density") == 6 && read("cloud.density") == 5 && is(last("weather.rain"), 7, 1) && is(last("weather.snow"), 8, 1),
+          "Final selectors see their own edits under the existing stack");
+    check(registry_live_revert(77, below, &r) == KILN_OK, "remove Final edits");
     check(change({{"height.density", "2e38"}}).outcome == RegistryLiveOutcome::Refused &&
           read("height.density") == 1.5, "a new lower input cannot overflow the existing stack");
     static const auto refuse_pair = [] {
@@ -934,7 +960,9 @@ void prepared_height_refusal() {
         return h;
     }();
     g_fog_live = &hooks, g_off.clear(), g_check_refuse.clear();
-    start();
+    auto boot = gamestart("packmod", "trees.density", 0.625);
+    boot.batches[0].source = "live:" + std::to_string(g_next_change + 3) + ":2:0:code";
+    start({boot});
     g.in->generations["stack"] = 1;
     auto one = ir({{"height.density", R"({"mul":2,"base":"game"})"}, {"weather.snow", "1.25"}});
     auto two = registry::json::parse(ir({{"height.density", R"({"mul":4})"}, {"weather.rain", "1.75"}}));
@@ -961,7 +989,8 @@ void prepared_height_refusal() {
                                 {{113, old}}, registry_live_epoch(), &ticket, &stale) == KILN_OK && !stale &&
           registry_live_install_turn(ticket, 0, &replies, &handles, &stale) == KILN_OK && !stale &&
           replies.at(0).outcome == RegistryLiveOutcome::Refused && replies.at(1).outcome == RegistryLiveOutcome::Refused &&
-          is(last("height.density"), 2, 1), "a failed height binding keeps the prior WorldLoad layer");
+          replies.at(0).refused == 1 && !replies.at(0).accepted && g.changes.contains(old) && is(last("height.density"), 2, 1),
+          "a failed height binding keeps the prior WorldLoad layer even if a startup label matches the replacement");
 
     for (bool supported : {true, false}) {
         start();
@@ -1000,6 +1029,9 @@ void prepared_height_refusal() {
     bad["n"] = 200;
     bad["select"] = {{"id", "game:fog"}, {"where", {{"height.density", 1}}}};
     many["edits"].push_back(bad);
+    bad["n"] = 201;
+    bad["field"] = "height.extinction";
+    many["edits"].push_back(bad);
     expected.insert(0);
     binding_checks = 0;
     check(registry_live_prepare({{77, "change", KILN_REGISTRY_LIVE_WORLD_LOAD, many.dump()},
@@ -1014,6 +1046,22 @@ void prepared_height_refusal() {
     check(is(last("height.density"), 2, 1) && is(last("height.extinction"), 0.875, 1) && is(last("cloud.density"), 0.75, 1) &&
           is(last("weather.snow"), 1.25, 1) && is(last("weather.rain"), 1.75, 1), "unrelated fields and existing layers survive");
     check(binding_checks == 2, "one trial and one final binding, got " + std::to_string(binding_checks));
+
+    // The upper layer was submitted first. A later legacy edit runs below it, but its selector
+    // must be retried without the rejected upper value, even on the same field.
+    start();
+    g.in->generations["stack"] = 1;
+    auto upper = registry::json::parse(one);
+    upper["mod"] = "stack";
+    auto lower = registry::json::parse(one);
+    lower["edits"][0]["select"] = {{"id", "game:fog"}, {"where", {{"height.density", 1}}}};
+    lower["edits"][1]["field"] = "weather.rain";
+    check(registry_live_prepare({{113, "stack", KILN_REGISTRY_LIVE_WORLD_LOAD, upper.dump()},
+                                 {77, "change", KILN_REGISTRY_LIVE_WORLD_LOAD, lower.dump()}},
+                                {}, registry_live_epoch(), &ticket, &stale) == KILN_OK && !stale &&
+          registry_live_install_turn(ticket, 0, &replies, &handles, &stale) == KILN_OK && !stale &&
+          replies.at(0).refused == 1 && !replies.at(1).refused && !last("height.density").second &&
+          is(last("weather.rain"), 1.25, 1) && is(last("weather.snow"), 1.25, 1), "a trial value cannot charge a later legacy author");
 }
 
 // World end and the next world: world 0 is handed over (every owned value goes back); a process change comes back with the
