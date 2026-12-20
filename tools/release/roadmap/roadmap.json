@@ -8181,6 +8181,13 @@
           "kind": "fix"
         },
         {
+          "title": "Borrowed item icons can't stop the game",
+          "text": "When a mod item used the icon of another mod item that had no picture of its own, the game could close with \"corrupted game ui texture\". Such items now show the icon of the game item they're based on.",
+          "area": "content",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
           "title": "Closing a world no longer affects the next one",
           "text": "Changes a mod made while your own world was closing could carry over into the next world you opened. They now end with the world they belong to.",
           "area": "core",
