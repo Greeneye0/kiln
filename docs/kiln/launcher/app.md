@@ -450,8 +450,9 @@ them (dev.27, `shell/cook.ts`, `cook_plan` / `cook_run`, `kiln_manage::cook`):
   progress line and notice ([../modding/boot-snapshot.md](../modding/boot-snapshot.md)).
 - **From nothing, and nothing lost.** A mod that needs a cook gets its `assets/cooked` moved aside (to
   `assets/.kiln-cooked-prev-<hex>/cooked`) and every recipe run, also one whose own check calls it up to date (that check
-  reads the mod's files, never the game). The same cook puts it back, with the receipts and the mod's own files it
-  remembered, when the cook does not end well (a missing source, a cancel, a tool that fails). A set-aside an earlier
+  reads the mod's files, never the game). The same cook puts it back, with the receipts, when the cook
+  does not end well (a missing source, a cancel, a tool that fails), and takes what its tools wrote into the mod's own files
+  out again; a file the author saved, made or deleted meanwhile stays, and the notice names it. A set-aside an earlier
   cook left (its putting back failed, or it was stopped) is never read for anything else: when `assets/cooked` is
   missing, the newest one's plain `cooked` folder becomes `assets/cooked` again (without receipts: the next cook that
   ends well writes them), and every set-aside of the mod is deleted only after a cook of it that ended well. A mod whose

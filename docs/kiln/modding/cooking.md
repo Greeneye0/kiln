@@ -76,7 +76,9 @@ what it says.
   emptied first and every recipe runs, whatever the recipe's own up-to-date check says (that check reads the mod's files,
   not the game). A failed cook (a missing source, a cancel, a tool that fails) stops neither the other mods nor the start, and
   the mod keeps the files of its last cook, which the same cook puts back: one notice names the mod with the tools' own
-  words. When even putting back fails, they stay in `assets/.kiln-cooked-prev-<hex>/cooked`; the next cook makes that
+  words. What the cook wrote into your own files (`assets/assets.json`, `assets/cook.json`, `blocks/*.materials.json`) is
+  taken out again too. A file you saved, made or deleted while the cook ran stays as you left it, and the notice names it.
+  When even putting back fails, the cooked files stay in `assets/.kiln-cooked-prev-<hex>/cooked`; the next cook makes that
   folder `assets/cooked` again if that is missing (without receipts), and a cook that ends well deletes every such
   folder. Nothing else is read from one: a mod that ships its own `.kiln-cooked-prev-*` gets at most a folder named
   `cooked` in its own `assets` folder, without receipts, as if it had shipped `assets/cooked`.

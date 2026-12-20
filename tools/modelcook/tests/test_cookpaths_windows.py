@@ -61,6 +61,36 @@ class PackagePaths(unittest.TestCase):
             self.assertEqual([f.name for f in path.parent.iterdir()], [path.name])
             self.assertEqual(CP.fs_path(path).read_bytes(), b"first")
 
+    def test_what_a_cook_replaces_of_the_mods_own_files_is_kept_and_noted_first(self):
+        """What Kiln reads after a failed cook to take this cook's writes out again and leave the author's (cook.rs `SetAside::undo`)."""
+        sha = lambda b: hashlib.sha256(b).hexdigest()
+        with tempfile.TemporaryDirectory() as d:
+            kept, mod = Path(d) / "kept", Path(d) / "mod"
+            manifest, blocks = mod / "assets/assets.json", mod / "blocks/gl\u00f6ckchen.materials.json"
+            kept.mkdir()
+            CP.write(manifest, b"1")
+            self.assertEqual(list(kept.iterdir()), [], "a tool run by hand keeps nothing")
+            with mock.patch.dict(os.environ, KILN_COOK_REPLACED=str(kept)):
+                CP.write(manifest, b"2")
+                CP.write(mod / "assets/cooked/a.bin", b"made here")
+                CP.write(blocks, b"3")
+                with mock.patch.object(os, "replace", side_effect=PermissionError("in use")), self.assertRaises(PermissionError):
+                    CP.write(manifest, b"4")
+            want = [(sha(b"1"), sha(b"2"), "assets.json"), ("-", sha(b"3"), blocks.name), (sha(b"2"), sha(b"4"), "assets.json")]
+            self.assertEqual((kept / "writes").read_bytes().decode(), "".join(" ".join(w) + "\n" for w in want))
+            self.assertEqual({f.name: f.read_bytes() for f in kept.iterdir() if f.name != "writes"}, {sha(b"1"): b"1", sha(b"2"): b"2"})
+            notes = (kept / "writes").read_bytes()
+            real = Path.write_bytes
+
+            def full(path, data):
+                if path.parent == kept:
+                    raise OSError(28, "No space left on device")
+                return real(path, data)
+            for folder, text in ((Path(d) / "gone", b"5"), (kept, b"6")):
+                with mock.patch.dict(os.environ, KILN_COOK_REPLACED=str(folder)), mock.patch.object(Path, "write_bytes", full):
+                    CP.write(manifest, text)
+                self.assertEqual((manifest.read_bytes(), (kept / "writes").read_bytes()), (text, notes), "no room for the copy stops no cook, and nothing is noted")
+
     def test_tool_copies_match(self):
         copies = [(TOOLS / package / "cookpaths.py").read_bytes() for package in
                   ("modelcook/cook", "animcook/anicook", "soundcook/sndcook", "impact/impact")]

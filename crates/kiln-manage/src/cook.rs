@@ -494,6 +494,15 @@ fn with_receipt(mut cmd: Command) -> Command {
     cmd
 }
 
+/// A cook tool's command that keeps in `replaced` what it replaces of the mod's own files (`KILN_COOK_REPLACED`,
+/// tools/*/cookpaths.py `write`), for [`SetAside::undo`].
+fn with_replaced(mut cmd: Command, replaced: Option<&Path>) -> Command {
+    if let Some(r) = replaced {
+        cmd.env("KILN_COOK_REPLACED", r);
+    }
+    cmd
+}
+
 /// Recipes with sound steps the blocks made, so that deleting the last sound block also removes its steps.
 fn has_sound_blocks(dir: &Path) -> bool {
     let has_sounds = std::fs::read_dir(dir.join("blocks")).into_iter().flatten().flatten()
@@ -510,15 +519,15 @@ pub fn wants_tools(dir: &Path) -> bool {
 /// `assets/cook.json` (soundcook `blocks`), or with `check` compared with it. -> whether the recipe is current. Nothing
 /// runs for a mod without sound blocks. A failure stops a strict run and is a warning otherwise.
 pub fn sound_blocks(tools: &CookTools, dir: &Path, opts: &CookOptions, say: &mut dyn FnMut(&str)) -> std::result::Result<bool, CookStop> {
-    sound_blocks_watched(tools, dir, opts, say, &|| false)
+    sound_blocks_watched(tools, dir, opts, None, say, &|| false)
 }
 
-fn sound_blocks_watched(tools: &CookTools, dir: &Path, opts: &CookOptions, say: &mut dyn FnMut(&str), stop: &dyn Fn() -> bool)
+fn sound_blocks_watched(tools: &CookTools, dir: &Path, opts: &CookOptions, replaced: Option<&Path>, say: &mut dyn FnMut(&str), stop: &dyn Fn() -> bool)
                         -> std::result::Result<bool, CookStop> {
     if !has_sound_blocks(dir) {
         return Ok(true);
     }
-    let mut cmd = tools.script_command("tools/soundcook/soundcook.py");
+    let mut cmd = with_replaced(tools.script_command("tools/soundcook/soundcook.py"), replaced);
     cmd.arg("blocks").arg(dir);
     if opts.check {
         cmd.arg("--check");
@@ -592,7 +601,7 @@ fn cook_folder_held(tools: &CookTools, dir: &Path, opts: &CookOptions, on_line: 
         return Err(fail("busy", why));
     }
     if opts.check {
-        return cook_steps(tools, dir, opts, on_line, stop);
+        return cook_steps(tools, dir, opts, None, on_line, stop);
     }
     // What earlier runs left set aside (their putting back failed, or they were stopped) is never read as instructions
     // and never deleted before a cook of this mod ended well. All it may do: when assets/cooked is missing, its plain
@@ -604,7 +613,7 @@ fn cook_folder_held(tools: &CookTools, dir: &Path, opts: &CookOptions, on_line: 
     // A clean cook sets what it replaces aside, held by this run (set_aside) and put back by this run when the cook
     // does not end well (a missing source, a cancel, a tool that fails): a mod that worked keeps working.
     let kept = if opts.clean { Some(set_aside(dir, opts.game.as_deref()).map_err(|e| fail("io", e.message))?) } else { None };
-    let mut r = cook_steps(tools, dir, opts, on_line, stop);
+    let mut r = cook_steps(tools, dir, opts, kept.as_ref().map(|k| k.replaced.as_path()), on_line, stop);
     if let (Ok(rep), Some(n)) = (&mut r, &note)
         && !rep.ok
     {
@@ -618,18 +627,30 @@ fn cook_folder_held(tools: &CookTools, dir: &Path, opts: &CookOptions, on_line: 
             remove_left_overs(dir);
         }
     } else if let Some(k) = kept {
-        match k.restore(dir, opts.game.as_deref()) {
+        let back = k.restore(dir, opts.game.as_deref());
+        let mut told = Vec::new();
+        let changed: Vec<String> = k.changed(dir).iter().map(|f| f.strip_prefix(dir).unwrap_or(f).display().to_string()).collect();
+        if !changed.is_empty() {
+            told.push(format!("kiln: changed while this cook ran, and left as it is now: {}", changed.join(", ")));
+        }
+        match back {
             Ok(()) => on_line(false, &format!("kiln: {} keeps the files of its last cook", dir.display())),
-            Err(e) => on_line(false, &format!("kiln: the files of {} from before this cook could not be put back ({}): they stay in {}, and \
+            Err(e) => told.push(format!("kiln: the files of {} from before this cook could not be put back ({}): they stay in {}, and \
                 become its assets/cooked again at its next cook if that folder is missing then", dir.display(), e.message,
                 k.prev.as_deref().unwrap_or(dir).display())),
+        }
+        for line in told {
+            on_line(false, &line);
+            if let Ok(rep) = &mut r {
+                rep.text.push_str(&format!("{line}\n")); // for the notice, as above
+            }
         }
     }
     r
 }
 
-/// The steps of [`cook_folder_watched`], the folder's lock held.
-fn cook_steps(tools: &CookTools, dir: &Path, opts: &CookOptions, on_line: &mut dyn FnMut(bool, &str), stop: &dyn Fn() -> bool)
+/// The steps of [`cook_folder_watched`], the folder's lock held. `replaced`: [`SetAside::replaced`] of a clean cook.
+fn cook_steps(tools: &CookTools, dir: &Path, opts: &CookOptions, replaced: Option<&Path>, on_line: &mut dyn FnMut(bool, &str), stop: &dyn Fn() -> bool)
               -> std::result::Result<CookReport, CookStop> {
     let mut text = Tail::default();
     let mut tell = |err: bool, line: &str, text: &mut Tail| {
@@ -649,7 +670,7 @@ fn cook_steps(tools: &CookTools, dir: &Path, opts: &CookOptions, on_line: &mut d
     });
 
     // 1. sound blocks
-    match sound_blocks_watched(tools, dir, opts, &mut |l| tell(false, l, &mut text), stop) {
+    match sound_blocks_watched(tools, dir, opts, replaced, &mut |l| tell(false, l, &mut text), stop) {
         Ok(current) => all_ok &= current,
         Err(e) => return Err(e),
     }
@@ -703,7 +724,7 @@ fn cook_steps(tools: &CookTools, dir: &Path, opts: &CookOptions, on_line: &mut d
             results.push(entry(Some(true), Some(false), None, None));
             continue;
         }
-        let mut cmd = with_receipt(tools.command(&tool).expect("the tool's script was found above"));
+        let mut cmd = with_replaced(with_receipt(tools.command(&tool).expect("the tool's script was found above")), replaced);
         match &opts.game {
             Some(g) => {
                 cmd.arg("--game").arg(g);
@@ -764,7 +785,7 @@ fn cook_steps(tools: &CookTools, dir: &Path, opts: &CookOptions, on_line: &mut d
                 }
                 results.push(entry(Some(true), Some(false), None, None));
             } else if let Some(game) = &opts.game {
-                let mut cmd = with_receipt(tools.script_command(script));
+                let mut cmd = with_replaced(with_receipt(tools.script_command(script)), replaced);
                 cmd.arg("--game").arg(game).arg("looks").arg(dir).arg("--update-manifest");
                 // a model's GUID follows from the mod's id: a project whose kiln.mod.json is made by the build says it
                 if let Some(id) = opts.mod_id.as_deref().filter(|id| !id.is_empty() && !dir.join("kiln.mod.json").is_file()) {
@@ -812,7 +833,13 @@ struct SetAside {
     /// Each receipt with its bytes and its write time: a cook writes a receipt anew (a new file renamed over it), and one
     /// written again with the same bytes (the same files, in the same second) is still this cook's.
     receipts: Vec<(PathBuf, Vec<u8>, Option<std::time::SystemTime>)>,
+    /// The mod's own files a cook may write, as they were: to name those that are not, once a
+    /// failed cook put back its own ([`SetAside::changed`]).
     own: Vec<(PathBuf, Option<Vec<u8>>)>,
+    /// Where the tools of this cook keep what they replace of those files ([`with_replaced`]): the author may save one
+    /// meanwhile. It goes with this run.
+    replaced: PathBuf,
+    _replaced: Option<crate::library::TempDir>,
 }
 
 const PREV_PREFIX: &str = ".kiln-cooked-prev-";
@@ -841,6 +868,40 @@ fn own_files(dir: &Path) -> std::io::Result<Vec<PathBuf>> {
     }
     v.sort();
     Ok(v)
+}
+
+/// What is in `f` now. "Not there" is None: what the system says is not there, or what is there and is no file (a folder
+/// of that name, a link: a putting back leaves both alone). A question that fails is no answer, and an error.
+fn read_own(f: &Path) -> Result<Option<Vec<u8>>> {
+    match std::fs::read(f) {
+        Ok(b) => Ok(Some(b)),
+        Err(e) if matches!(e.kind(), std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory) => Ok(None),
+        Err(_) if std::fs::symlink_metadata(f).is_ok_and(|m| !m.is_file()) => Ok(None),
+        Err(e) => Err(crate::util::io_at(f, "reading")(e)),
+    }
+}
+
+/// A content as the cook tools note it ([`with_replaced`]): its SHA-256, `-` for no file.
+fn content_note(bytes: Option<&[u8]>) -> String {
+    bytes.map_or_else(|| "-".into(), crate::hash::sha256_hex)
+}
+
+/// What the cook tools made of `file`, by their notes: first what it held before their writes (the author's version when
+/// they wrote over something saved meanwhile), then every content they gave it. Empty: they noted no write of it.
+fn contents_of<'a>(notes: &'a str, file: &Path) -> Vec<&'a str> {
+    let mut held = Vec::new();
+    for line in notes.lines() {
+        let mut part = line.splitn(3, ' ');
+        if let (Some(was), Some(wrote), Some(name)) = (part.next(), part.next(), part.next())
+            && file.file_name().is_some_and(|n| n == name)
+        {
+            if !held.contains(&was) {
+                held = vec![was];
+            }
+            held.push(wrote);
+        }
+    }
+    held
 }
 
 /// The set-asides earlier runs left in `dir`'s assets folder, newest first (whatever they hold, links too). None when
@@ -915,24 +976,24 @@ fn set_aside(dir: &Path, game: Option<&Path>) -> Result<SetAside> {
     let cooked = assets.join("cooked");
     crate::engine_mods::refuse_symlink_path(dir, &cooked)?;
     // "not there" is remembered as absent (put back as absent); a file that is there and cannot be read stops the cook
-    // before anything moved: remembered as absent, a failed cook's putting back would delete it. Absent is what the
-    // system says is not there, or what is there and is no file (a folder of that name, a link: a putting back leaves
-    // both alone); a question that fails is no answer, and stops the cook as well
-    let read = |f: &Path| match std::fs::read(f) {
-        Ok(b) => Ok(Some(b)),
-        Err(e) if matches!(e.kind(), std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory) => Ok(None),
-        Err(_) if std::fs::symlink_metadata(f).is_ok_and(|m| !m.is_file()) => Ok(None),
-        Err(e) => Err(crate::util::io_at(f, "reading")(e)),
-    };
+    // before anything moved
     let mut receipts = Vec::new();
     for (f, _) in game.map(|g| receipts_of(g, dir)).unwrap_or_default() {
-        if let Some(b) = read(&f)? {
+        if let Some(b) = read_own(&f)? {
             let at = std::fs::symlink_metadata(&f).and_then(|m| m.modified()).ok();
             receipts.push((f, b, at));
         }
     }
     let own = own_files(dir).map_err(crate::util::io_at(&dir.join("blocks"), "listing"))?
-        .into_iter().map(|f| read(&f).map(|b| (f, b))).collect::<Result<Vec<_>>>()?;
+        .into_iter().map(|f| read_own(&f).map(|b| (f, b))).collect::<Result<Vec<_>>>()?;
+    // named after the folder's lock, which this run holds: what a killed cook of this folder left goes. One that cannot
+    // be made (a full disk) stops no cook: what its tools write then stays after a failure, and is named
+    let name = format!(".kiln-cook-replaced-{}-", crate::state::cook_folder_lock_path(dir).file_stem().unwrap_or_default().to_string_lossy());
+    for e in std::fs::read_dir(std::env::temp_dir()).into_iter().flatten().flatten().filter(|e| e.file_name().to_string_lossy().starts_with(&name)) {
+        let _ = std::fs::remove_dir_all(e.path());
+    }
+    let replaced = std::env::temp_dir().join(format!("{name}{}", crate::hash::hex(&crate::util::random_bytes::<6>()?)));
+    let _replaced = crate::library::TempDir::create_new(replaced.clone()).ok();
     let prev = match std::fs::symlink_metadata(&cooked) {
         Ok(m) if m.is_dir() => {
             let hex: String = crate::util::random_bytes::<6>()?.iter().map(|b| format!("{b:02x}")).collect();
@@ -950,7 +1011,7 @@ fn set_aside(dir: &Path, game: Option<&Path>) -> Result<SetAside> {
         }
         Err(_) => None,
     };
-    Ok(SetAside { prev, receipts, own })
+    Ok(SetAside { prev, receipts, own, replaced, _replaced })
 }
 
 impl SetAside {
@@ -966,13 +1027,67 @@ impl SetAside {
         }
     }
 
-    /// The cook did not end well: this run puts back what it set aside (the cooked files, the receipts, the mod's own
-    /// files as they were); what the failed cook made goes. Every part is tried, whatever became of the others: when
-    /// the cooked folder cannot be put back (a sharing violation, a permission), the receipts and the mod's own files,
-    /// which only this run's memory holds, still go back, and the set-aside stays where it is. The cooked folder
-    /// comes first because removing the failed cook's outputs frees the space the other writes may need (a cook that
-    /// failed on a full disk). Nothing is written through a link: a temporary file gets a new name of its own, and a
-    /// file of the mod that is reached through a link is left alone. Err is the first thing that went wrong.
+    /// What the tools noted. Nothing when that cannot be read: no write is known to be theirs then.
+    fn notes(&self) -> String {
+        std::fs::read_to_string(self.replaced.join("writes")).unwrap_or_default()
+    }
+
+    /// The content of that SHA-256 as the tools kept it.
+    fn kept(&self, sha: &str) -> Result<Vec<u8>> {
+        let copy = self.replaced.join(sha);
+        let bytes = std::fs::read(&copy).map_err(crate::util::io_at(&copy, "reading"))?;
+        if content_note(Some(&bytes)) != sha {
+            return Err(Error::new(ErrorCode::Io, format!("{}: damaged", copy.display())));
+        }
+        Ok(bytes)
+    }
+
+    /// Takes this cook's own writes out of `file`, one of the mod's own: what its tools replaced there comes back, the
+    /// author's version when they wrote over something saved meanwhile. A file that holds anything but what they wrote
+    /// was saved, made or deleted by someone else since, and stays.
+    fn undo(&self, dir: &Path, notes: &str, file: &Path) -> Result<()> {
+        let held = contents_of(notes, file);
+        let Some(old) = held.first() else { return Ok(()) };
+        let now = content_note(read_own(file)?.as_deref());
+        if now == *old || !held.contains(&now.as_str()) {
+            return Ok(());
+        }
+        crate::engine_mods::refuse_symlink_path(dir, file)?;
+        if *old == "-" {
+            return std::fs::remove_file(file).map_err(crate::util::io_at(file, "removing"));
+        }
+        let bytes = self.kept(old)?;
+        crate::util::write_atomic_exclusive(file, &bytes).map_err(|e| {
+            // this run's folder goes: the one copy left gets a place of its own, which no cook clears
+            let saved = self.replaced.with_file_name(format!("kiln-cook-saved-{}.json", &old[..16]));
+            match crate::util::write_atomic_exclusive(&saved, &bytes) {
+                Ok(()) => Error::new(e.code, format!("{}; what the cook replaced there is in {}", e.message, saved.display())),
+                Err(_) => e,
+            }
+        })
+    }
+
+    fn before(&self, file: &Path) -> Option<&[u8]> {
+        self.own.iter().find(|(f, _)| f == file).and_then(|(_, b)| b.as_deref())
+    }
+
+    /// After a failed cook's putting back: the mod's own files that are not as they were when it began.
+    fn changed(&self, dir: &Path) -> Vec<PathBuf> {
+        let mut files: Vec<PathBuf> = self.own.iter().map(|(f, _)| f.clone()).chain(own_files(dir).unwrap_or_default()).collect();
+        files.sort();
+        files.dedup();
+        files.retain(|f| !read_own(f).is_ok_and(|now| now.as_deref() == self.before(f)));
+        files
+    }
+
+    /// The cook did not end well: this run puts back what it set aside (the cooked files, the receipts) and takes its
+    /// tools' own writes out of the mod's own files ([`SetAside::undo`]); what the failed cook made goes. Every part is
+    /// tried, whatever became of the others: when the cooked folder cannot be put back (a sharing violation, a
+    /// permission), the receipts and the mod's own files, which only this run holds, still go back, and the set-aside
+    /// stays where it is. The cooked folder comes first because removing the failed cook's outputs frees the space the
+    /// other writes may need (a cook that failed on a full disk). Nothing is written through a link: a temporary file
+    /// gets a new name of its own, and a file of the mod that is reached through a link is left alone. Err is the first
+    /// thing that went wrong.
     fn restore(&self, dir: &Path, game: Option<&Path>) -> Result<()> {
         let cooked = dir.join("assets").join("cooked");
         crate::engine_mods::refuse_symlink_path(dir, &cooked)?;
@@ -991,28 +1106,14 @@ impl SetAside {
                 note(crate::util::write_atomic_exclusive(file, bytes));
             }
         }
-        let before: Vec<&PathBuf> = self.own.iter().map(|(f, _)| f).collect();
         match own_files(dir) {
-            Ok(now) => {
-                for f in now {
-                    if !before.contains(&&f) && crate::engine_mods::refuse_symlink_path(dir, &f).is_ok() {
-                        let _ = std::fs::remove_file(&f); // made by the failed cook
-                    }
+            Ok(files) => {
+                let notes = self.notes();
+                for file in files {
+                    note(self.undo(dir, &notes, &file));
                 }
             }
-            // what the failed cook made there cannot be told from the rest: nothing is removed, and the error says so
             Err(e) => note(Err(crate::util::io_at(&dir.join("blocks"), "listing")(e))),
-        }
-        for (file, bytes) in &self.own {
-            if let Err(e) = crate::engine_mods::refuse_symlink_path(dir, file) {
-                note(Err(e));
-                continue;
-            }
-            match bytes {
-                Some(b) if std::fs::read(file).ok().as_deref() != Some(b.as_slice()) => note(crate::util::write_atomic_exclusive(file, b)),
-                None if file.is_file() => note(std::fs::remove_file(file).map_err(crate::util::io_at(file, "removing"))),
-                _ => {}
-            }
         }
         match first {
             Some(e) => Err(e),
@@ -1783,9 +1884,9 @@ mod tests {
         // the cook fails after it wrote things: all of it goes, and the folder has what it had
         std::fs::create_dir_all(folder.join("assets/cooked")).unwrap();
         std::fs::write(folder.join("assets/cooked/half.bin"), b"half").unwrap();
-        std::fs::write(folder.join("assets/assets.json"), b"{ \"rewritten\": true }").unwrap();
+        tool_writes(&kept, &folder.join("assets/assets.json"), b"{ \"rewritten\": true }");
         std::fs::create_dir_all(folder.join("blocks")).unwrap();
-        std::fs::write(folder.join("blocks/new.materials.json"), b"{}").unwrap();
+        tool_writes(&kept, &folder.join("blocks/new.materials.json"), b"{}");
         crate::util::write_json_atomic(&receipts_dir(&game).join("r3.json"), &receipt(serde_json::json!({ "cooked/half.bin": digest }))).unwrap();
         kept.restore(&folder, Some(&game)).unwrap();
         assert_eq!(std::fs::read(folder.join("assets/cooked/b.bin")).unwrap(), b"x");
@@ -1816,6 +1917,45 @@ mod tests {
             std::os::unix::fs::symlink(d.path().join("store-elsewhere"), &store).unwrap();
             assert!(receipts_of(&game, &folder).is_empty());
         }
+    }
+
+    /// What a cook tool does with one of the mod's own files (tools/*/cookpaths.py `write`): kept and noted, then written.
+    fn tool_writes(kept: &SetAside, file: &Path, data: &[u8]) {
+        use std::io::Write;
+        let was = match std::fs::read(file) {
+            Ok(old) => {
+                let was = crate::hash::sha256_hex(&old);
+                std::fs::write(kept.replaced.join(&was), old).unwrap();
+                was
+            }
+            Err(_) => "-".into(),
+        };
+        let mut notes = std::fs::OpenOptions::new().create(true).append(true).open(kept.replaced.join("writes")).unwrap();
+        writeln!(notes, "{was} {} {}", crate::hash::sha256_hex(data), file.file_name().unwrap().to_str().unwrap()).unwrap();
+        std::fs::write(file, data).unwrap();
+    }
+
+    /// The same as lines of a shell script in the mod's folder: `was` ("": no file) is what it replaces.
+    #[cfg(unix)]
+    fn sh_writes(was: &str, text: &str, file: &str) -> String {
+        let sha = |text: &str| crate::hash::sha256_hex(text.as_bytes());
+        let (keep, was) = if was.is_empty() { (String::new(), "-".into()) } else { (format!("cp '{file}' \"$KILN_COOK_REPLACED/{0}\"; ", sha(was)), sha(was)) };
+        format!("[ -z \"$KILN_COOK_REPLACED\" ] || {{ {keep}echo '{was} {} {}' >> \"$KILN_COOK_REPLACED/writes\"; }}\nprintf '%s' '{text}' > '{file}'\n",
+            sha(text), file.rsplit('/').next().unwrap())
+    }
+
+    /// A cook of `folder` whose tool runs `script` there, and the lines it said.
+    #[cfg(unix)]
+    fn cook_with(d: &Path, game: &Path, folder: &Path, clean: bool, script: &str) -> (CookReport, Vec<String>) {
+        use std::os::unix::fs::PermissionsExt;
+        let interpreter = d.join("tool");
+        std::fs::write(&interpreter, format!("#!/bin/sh\ncd '{}' || exit 2\n{script}", folder.display())).unwrap();
+        std::fs::set_permissions(&interpreter, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let opts = CookOptions { game: Some(game.to_path_buf()), force: true, clean, ..CookOptions::default() };
+        let mut said = Vec::new();
+        let report = cook_folder_watched(&fake_tools(&d.join("t"), interpreter.to_str().unwrap()), folder, &opts,
+            &mut |_, l| said.push(l.to_string()), &|| false).unwrap();
+        (report, said)
     }
 
     /// A cook tools stand-in: a "Python" that fails every run (`/bin/false`) or ends well (`/bin/true`).
@@ -1881,6 +2021,122 @@ mod tests {
         assert!(left_over(&folder).is_empty());
     }
 
+    /// A clean cook that fails takes out what it wrote itself, and nothing the mod's author did while it ran: the author
+    /// reads the cook's error and fixes the recipe while the mod's other recipes still cook.
+    #[cfg(unix)]
+    #[test]
+    fn a_failed_cook_leaves_what_the_author_saved_meanwhile() {
+        let d = crate::library::TempDir::new(&std::env::temp_dir(), "cook-author").unwrap();
+        let (game, folder) = cooked_mod(d.path());
+        std::fs::create_dir_all(folder.join("blocks")).unwrap();
+        for name in ["before", "between", "gone"] {
+            std::fs::write(folder.join(format!("blocks/{name}.materials.json")), b"old").unwrap();
+        }
+        let (report, said) = cook_with(d.path(), &game, &folder, true, &[
+            "echo \"$KILN_COOK_REPLACED\" > ../where\n".into(),
+            // the cook's own writes: over a file that was there (twice), and a new one
+            sh_writes("{ \"shipped\": true }", "first", "assets/assets.json"), sh_writes("first", "second", "assets/assets.json"), sh_writes("", "made", "blocks/made.materials.json"),
+            // the author's: a fixed recipe, a new file, a copy of the cook's new one, a deleted file
+            "printf fixed > assets/cook.json; printf mine > blocks/mine.materials.json; cp blocks/made.materials.json blocks/copy.materials.json; rm blocks/gone.materials.json\n".into(),
+            // and two saved before the cook wrote them: one before its first write, one between two
+            sh_writes("old", "first", "blocks/between.materials.json"), "printf new > blocks/before.materials.json; printf newer > blocks/between.materials.json\n".into(),
+            sh_writes("new", "new, cooked", "blocks/before.materials.json"), sh_writes("newer", "newer, cooked", "blocks/between.materials.json"),
+            "exit 1\n".into()].concat());
+        let now = |f: &str| std::fs::read_to_string(folder.join(f)).ok();
+        assert!(!report.ok);
+        assert_eq!([now("assets/assets.json"), now("blocks/made.materials.json")], [Some("{ \"shipped\": true }".into()), None], "the cook's");
+        let author = ["assets/cook.json", "blocks/mine.materials.json", "blocks/copy.materials.json", "blocks/gone.materials.json", "blocks/before.materials.json", "blocks/between.materials.json"];
+        assert_eq!(author.map(now), [Some("fixed".into()), Some("mine".into()), Some("made".into()), None, Some("new".into()), Some("newer".into())], "the author's");
+        let named = said.iter().find(|l| l.contains("changed while this cook ran")).expect("named");
+        assert!(author.iter().all(|f| named.contains(f)) && !named.contains("assets.json") && !named.contains("made"), "{named}");
+        assert!(error_text(&report.text, "").contains(named), "the notice of the failed cook names them too: {}", report.text);
+        assert_eq!(check_receipts(&game, &folder), (1, true), "the last good cook's files are back");
+        let copies = now("../where").unwrap();
+        assert!(copies.contains(".kiln-cook-replaced-") && !Path::new(copies.trim()).exists(), "the copies go with the cook: {copies}");
+    }
+
+    /// What a cook keeps goes with it, and what a killed one left goes at that folder's next cook. A cook on the command
+    /// line keeps nothing.
+    #[cfg(unix)]
+    #[test]
+    fn what_a_cook_replaced_is_kept_only_while_it_runs() {
+        let d = crate::library::TempDir::new(&std::env::temp_dir(), "cook-copies").unwrap();
+        let (game, folder) = cooked_mod(d.path());
+        let killed = set_aside(&folder, Some(&game)).unwrap();
+        let left = killed.replaced.clone();
+        std::mem::forget(killed);
+        assert!(left.is_dir());
+        let script = format!("echo \"$KILN_COOK_REPLACED\" > ../where\n{}", sh_writes("{ \"shipped\": true }", "cooked", "assets/assets.json"));
+        assert!(cook_with(d.path(), &game, &folder, true, &script).0.ok);
+        assert_eq!(std::fs::read(folder.join("assets/assets.json")).unwrap(), b"cooked");
+        let copies = std::fs::read_to_string(folder.join("../where")).unwrap();
+        assert!(copies.contains(".kiln-cook-replaced-") && !Path::new(copies.trim()).exists() && !left.exists(), "{copies}");
+        assert!(cook_with(d.path(), &game, &folder, false, "[ -z \"$KILN_COOK_REPLACED\" ] || exit 1\n").0.ok);
+    }
+
+    /// Nothing is guessed: a write no tool noted (there was no room for its copy, a damaged note, the tools of an older
+    /// checkout) stays and is named. What cannot be put back (its file is in use, say) stays as the cook left it, and its
+    /// old content is where the error says.
+    #[cfg(unix)]
+    #[test]
+    fn a_failed_cook_names_what_it_cannot_take_back() {
+        let d = crate::library::TempDir::new(&std::env::temp_dir(), "cook-unsure").unwrap();
+        let (game, folder) = cooked_mod(d.path());
+        let manifest = folder.join("assets/assets.json");
+        for notes in [&b""[..], b"\xff damaged"] {
+            std::fs::write(&manifest, b"shipped").unwrap();
+            let kept = set_aside(&folder, Some(&game)).unwrap();
+            tool_writes(&kept, &manifest, b"rewritten");
+            std::fs::write(kept.replaced.join("writes"), notes).unwrap();
+            kept.restore(&folder, Some(&game)).unwrap();
+            assert_eq!((std::fs::read(&manifest).unwrap(), kept.changed(&folder)), (b"rewritten".to_vec(), vec![manifest.clone()]));
+        }
+        // a name with no room for the temporary file beside it: that write fails for every user, root too
+        let long = format!("blocks/{}.materials.json", "n".repeat(225));
+        std::fs::create_dir_all(folder.join("blocks")).unwrap();
+        std::fs::write(folder.join(&long), b"old").unwrap();
+        let (report, said) = cook_with(d.path(), &game, &folder, true, &(sh_writes("old", "cooked", &long) + "exit 1\n"));
+        assert!(!report.ok);
+        assert_eq!(std::fs::read(folder.join(&long)).unwrap(), b"cooked");
+        assert!(said.iter().any(|l| l.contains(&long) && l.contains("changed while this cook ran")), "{said:?}");
+        let copy = report.text.lines().find_map(|l| l.split_once("what the cook replaced there is in ")).map(|(_, l)| Path::new(l.split_once(')').unwrap().0)).expect("where it is");
+        assert_eq!(std::fs::read(copy).unwrap(), b"old");
+        std::fs::remove_file(copy).unwrap();
+    }
+
+    /// The cook tools of this repository keep and note what they replace as [`SetAside::undo`] reads it: the steps the sound
+    /// blocks wrote into the author's recipe go when that recipe's cook fails. Skipped without a python3.
+    #[cfg(unix)]
+    #[test]
+    fn what_the_real_sound_step_wrote_goes_after_a_failed_cook() {
+        use crate::cooktools::{CookTools, Python, Source};
+        if !Command::new("python3").args(["-I", "-c", "import sys; sys.exit(sys.version_info < (3, 10))"]).status().is_ok_and(|s| s.success()) {
+            eprintln!("skipped: no python3 of 3.10 or newer");
+            return;
+        }
+        let d = crate::library::TempDir::new(&std::env::temp_dir(), "cook-realstep").unwrap();
+        let (game, folder) = cooked_mod(d.path());
+        for sub in ["blocks", "audio"] {
+            std::fs::create_dir_all(folder.join(sub)).unwrap();
+        }
+        std::fs::write(folder.join("audio/a.wav"), b"RIFF").unwrap();
+        std::fs::write(folder.join("blocks/s.json"), br#"{ "format": 1, "sounds": { "hum": { "clips": ["audio/a.wav"] } } }"#).unwrap();
+        let recipe = br#"{ "format": 1, "tool": "soundcook", "out": "cooked", "steps": [{ "op": "sound", "name": "own", "src": "../audio/missing.wav" }] }"#;
+        std::fs::write(folder.join("assets/cook.json"), recipe).unwrap();
+        let tools = CookTools { root: Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."), source: Source::Checkout, sound_helper: None,
+            python: Python { program: "python3".into(), version: (3, 10), zstd: String::new(), given: false } };
+        let opts = CookOptions { game: Some(game), force: true, clean: true, ..CookOptions::default() };
+        let (mut said, mut written) = (Vec::new(), Vec::new());
+        let report = cook_folder_watched(&tools, &folder, &opts, &mut |_, l| {
+            if l.starts_with("kiln: cooking") {
+                written = std::fs::read(folder.join("assets/cook.json")).unwrap();
+            }
+            said.push(l.to_string());
+        }, &|| false).unwrap();
+        assert!(!report.ok && String::from_utf8_lossy(&written).contains("\"hum.1\""), "the sound step wrote the recipe and its cook failed: {said:?}");
+        assert_eq!(std::fs::read(folder.join("assets/cook.json")).unwrap(), recipe, "{said:?}");
+    }
+
     /// A clean cook whose tool fails and whose putting back fails too (a sharing violation, a permission) leaves its
     /// set-aside; the next cook, whose tool fails as well, makes that set-aside's cooked folder assets/cooked again (it
     /// was missing) and puts back what it set aside itself: the files and receipts of the last good cook are there. A
@@ -1928,8 +2184,8 @@ mod tests {
         std::os::unix::fs::symlink(d.path().join("theirs"), folder.join("blocks")).unwrap();
         let kept = set_aside(&folder, Some(&game)).unwrap();
         // the failed cook rewrote the manifest and the materials file
-        std::fs::write(folder.join("assets/assets.json"), b"{ \"rewritten\": true }").unwrap();
-        std::fs::write(d.path().join("theirs/x.materials.json"), b"theirs, changed since").unwrap();
+        tool_writes(&kept, &folder.join("assets/assets.json"), b"{ \"rewritten\": true }");
+        tool_writes(&kept, &d.path().join("theirs/x.materials.json"), b"theirs, changed since");
         assert!(kept.restore(&folder, Some(&game)).is_err(), "the linked blocks file is named as not put back");
         assert_eq!(std::fs::read(&canary).unwrap(), b"the player's file", "nothing was written through assets.json.tmp");
         assert_eq!(std::fs::read(folder.join("assets/assets.json")).unwrap(), b"{ \"shipped\": true }", "the manifest is back");
@@ -1970,7 +2226,7 @@ mod tests {
         std::fs::create_dir_all(folder.join("assets/cooked")).unwrap();
         std::fs::write(folder.join("assets/cooked/half.bin"), b"half").unwrap();
         std::fs::write(&before[0].0, b"{ \"format\": 1, \"rewritten\": true }").unwrap();
-        std::fs::write(folder.join("assets/assets.json"), b"{ \"rewritten\": true }").unwrap();
+        tool_writes(&kept, &folder.join("assets/assets.json"), b"{ \"rewritten\": true }");
         FAIL_RESTORE.with(|f| f.set(true));
         assert!(kept.restore(&folder, Some(&game)).is_err());
         assert_eq!(std::fs::read(folder.join("assets/assets.json")).unwrap(), b"{ \"shipped\": true }");
@@ -2099,7 +2355,7 @@ mod tests {
         // a file that is not there is remembered as absent: a failed cook that made it removes it again
         std::fs::remove_file(&manifest).unwrap();
         let kept = set_aside(&folder, Some(&game)).unwrap();
-        std::fs::write(&manifest, b"{ \"made\": true }").unwrap();
+        tool_writes(&kept, &manifest, b"{ \"made\": true }");
         kept.restore(&folder, Some(&game)).unwrap();
         assert!(!manifest.exists());
     }
