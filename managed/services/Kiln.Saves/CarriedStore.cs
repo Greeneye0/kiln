@@ -15,6 +15,8 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
 
 namespace Kiln;
 
@@ -36,7 +38,7 @@ internal sealed record CarriedParked(string Id, string Hash, string Reason, stri
         if (Opaque is { } bytes)
         {
             // exactly as they came: as text when they are UTF-8, else base64 (never a lossy decode)
-            if (CarriedStore.Utf8(bytes) is { } text) o["bytes"] = text;
+            if (CarriedStore.Utf8(bytes) is not null) o["bytes"] = CarriedStore.Utf8Text(bytes);
             else o["bytes64"] = Convert.ToBase64String(bytes);
         }
         return o;
@@ -167,7 +169,7 @@ internal sealed class CarriedStore(WorldStore owner)
         return _records[character] = r;
     }
 
-    private static void Read(string json, CharacterKey character, Record r)
+    internal static void Read(string json, CharacterKey character, Record r)
     {
         if (JsonNode.Parse(json) is not JsonObject o) throw new FormatException("not a JSON object");
         if (o["format"]?.GetValue<int>() is not Format) throw new FormatException($"format {o["format"]?.ToJsonString() ?? "none"}");
@@ -198,18 +200,47 @@ internal sealed class CarriedStore(WorldStore owner)
     private void Write(CharacterKey character, Record r)
     {
         if (r.Unreadable is not null) return;  // never staged over
+        owner.GetBundleRaw(Scope(character), Mod).Keys[Key] = new WorldStore.Slot { Json = Text(character, r) };
+    }
+
+    /// <summary>The record as <see cref="Write"/> keeps it and <see cref="Read"/> reads it.</summary>
+    internal static string Text(CharacterKey character, Record r)
+    {
         var o = new JsonObject
         {
             ["format"] = Format,
             ["character"] = character.Id.ToString("D"),
             ["ledger"] = r.Ledger.Write(),
         };
-        if (r.Last is { } last) o["snapshot"] = Encoding.UTF8.GetString(CarriedCodec.Encode(last));
+        if (r.Last is { } last) o["snapshot"] = Utf8Text(CarriedCodec.Encode(last));
         if (r.Parked.Count > 0) o["parked"] = new JsonArray(r.Parked.Select(p => (JsonNode?)p.Write()).ToArray());
         if (r.Degraded is { } d) o["degraded"] = d;
         if (r.ChangedHere is { } changed) o["changedHere"] = changed;
-        owner.GetBundleRaw(Scope(character), Mod).Keys[Key] = new WorldStore.Slot { Json = o.ToJsonString() };
+        return o.ToJsonString();
     }
+
+    /// <summary>A JSON string node of UTF-8 <paramref name="bytes"/> (a snapshot, a kept offer's text), written from them:
+    /// the same text as a string node of their UTF-16 copy, without that copy. Escaping UTF-8 also needs no buffer of six
+    /// characters per character, nor output room for three bytes per character, as UTF-16 did. For a 16 MiB snapshot that
+    /// was about 33 MB at every write and 218 MB more at the first. The bytes are valid UTF-8 and unchanged while the node
+    /// lives.</summary>
+    internal static JsonNode Utf8Text(byte[] bytes) => JsonValue.Create(new Utf8Bytes(bytes), Utf8BytesInfo)!;
+
+    private readonly record struct Utf8Bytes(byte[] Value);
+
+    // Written only, the way BlobCatalog's converters write; the record is read as JSON text (Read).
+    private sealed class Utf8BytesConverter : JsonConverter<Utf8Bytes>
+    {
+        public override Utf8Bytes Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) => throw new NotSupportedException();
+        public override void Write(Utf8JsonWriter writer, Utf8Bytes value, JsonSerializerOptions options) => writer.WriteStringValue(value.Value);
+    }
+
+    // The node keeps this type info and writes through it when it is written without options, as Text writes the record.
+    private static readonly JsonTypeInfo<Utf8Bytes> Utf8BytesInfo = (JsonTypeInfo<Utf8Bytes>)new JsonSerializerOptions
+    {
+        TypeInfoResolver = new DefaultJsonTypeInfoResolver(),
+        Converters = { new Utf8BytesConverter() },
+    }.GetTypeInfo(typeof(Utf8Bytes));
 
     // ------------------------------------------------------------------------------------------------ staging ----
 
