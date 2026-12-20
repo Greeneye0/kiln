@@ -113,7 +113,7 @@ out when read and is no part of the receipt's identity.
 |---|---|
 | `Committed` | it happened: `Taken` is what moved (items, or the durability the game applied) |
 | `Refused` | nothing changed: `Refusal` and `Reason` say why |
-| `Uncertain` | a fault inside the game's change (`Taken` is what was read afterwards), or a receipt let go before Kiln.Items read it (`Taken` is 0: the world was paused for 10 minutes right after the step that ran the cost): whether the cost was paid is not known. Never submit it again as if nothing happened, and `Refund` never refunds it |
+| `Uncertain` | a fault inside the game's change (`Taken` is what was read afterwards), or a receipt let go before Kiln.Items read it (`Taken` is 0; only when Kiln's own tick did not run for 10 minutes while the game's did): whether the cost was paid is not known. Never submit it again as if nothing happened, and `Refund` never refunds it |
 
 `Disposition`: `Exact`; `WearWaivedByWorld` (a world with durability off: the use costs 0, as the game's own debits
 there); `ModifiedByOtherMod` (another hook changed the wear, negative for a repair; the use happened once);
@@ -165,8 +165,8 @@ restored ids first in line to go. A table of 0.2.0-dev.32.34 or before has no ta
 `KilnSelectedCost` (80 bytes) names the world (`world_epoch`, `KilnItemCostsStatus.world_epoch`), the holder and, for a
 player holder, its session (`(handle << 32) ^ joined_step` from kiln.players; a chest passes 0), the slot, the item, the
 expected count, the item entity and stamp (gear), the amount, `allow_break` and the request id. `KilnCostResult` (264
-bytes) is the receipt. A receipt is kept until its owner acknowledges it, or 10 minutes after it settled; 1,024 held at
-most (`KILN_ITEM_COSTS_BUSY`). A world that closes refuses what did not run (`WORLD_ENDED`); a program that did not run
+bytes) is the receipt. A receipt is kept until its owner acknowledges it, or for 10 minutes from the first tick its owner could
+read it (a pause right after the step that settled it does not count); 1,024 held at most (`KILN_ITEM_COSTS_BUSY`). A world that closes refuses what did not run (`WORLD_ENDED`); a program that did not run
 for 10 s refuses it (`NOT_RUN`).
 
 Host test: `native/services/items/tests/costs_test.cpp` (the shape checks, the wear arithmetic, the receipt table, the

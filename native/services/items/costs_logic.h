@@ -22,7 +22,7 @@ constexpr uint32_t kMaxStack = 100000;      // as kiln.items' give/take
 constexpr uint32_t kMaxWear = 32767;        // as kiln.toolwear's cost
 constexpr uint32_t kMaxHeld = 1024;         // queued + unacknowledged receipts, process-wide
 constexpr size_t kMaxClosed = 65536;        // closed request ids remembered (oldest forgotten first)
-constexpr uint64_t kExpireMs = 10 * 60 * 1000;  // a settled receipt nobody acknowledges is let go after this
+constexpr uint64_t kExpireMs = 10 * 60 * 1000;  // a settled receipt nobody acknowledges is let go after this (expire)
 constexpr uint64_t kNotRunSteps = 250;      // ~10 s at 24.5 Hz without a program update: NOT_RUN
 
 inline bool is_stack(uint32_t kind) { return kind == KILN_COST_STACK_TAKE || kind == KILN_COST_STACK_REFUND; }
@@ -289,10 +289,17 @@ public:
         }
     }
 
-    // Settled receipts nobody acknowledged for kExpireMs are let go (their request ids stay closed).
+    // Every Pre: settled receipts nobody acknowledged for kExpireMs are let go (their request ids stay closed). The time
+    // counts from the first Pre that finds the receipt settled, not from the step that settled it: a world paused, or a PC
+    // asleep, for 10 minutes between the two took the receipt before its owner had one tick to read it.
     void expire(uint64_t now_ms) {
         for (auto it = entries_.begin(); it != entries_.end();) {
-            if (it->second.result.state != KILN_COST_QUEUED && now_ms >= it->second.settled_ms + kExpireMs) it = close(it);
+            Entry& e = it->second;
+            if (e.result.state != KILN_COST_QUEUED && !e.readable) {
+                e.readable = true;
+                e.settled_ms = now_ms;
+            }
+            if (e.readable && now_ms >= e.settled_ms + kExpireMs) it = close(it);
             else ++it;
         }
     }
@@ -392,7 +399,8 @@ private:
         Job job;
         KilnCostResult result{};
         bool running = false;
-        uint64_t settled_ms = 0;
+        bool readable = false;    // a Pre came since it settled: its owner could read it
+        uint64_t settled_ms = 0;  // readable: that Pre's time (expire)
     };
     // A request id that will never run again: what its cost asked (fingerprint), how it ended and where.
     struct Closed {

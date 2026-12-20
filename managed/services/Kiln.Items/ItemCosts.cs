@@ -951,10 +951,14 @@ public static unsafe partial class ItemCosts
             }
             foreach (var p in live)
             {
+                // settled meanwhile: a handler of an earlier receipt here made the world save, and the save's staging pumped
+                // too. Its ticket is unknown now because it was read, so it must not end a second time as lost
+                lock (Gate)
+                    if (!InFlight.TryGetValue(p.Ticket, out var held) || held != p) continue;
                 var rc = t.Peek(p.Ticket, out var n);
                 // NotFound is final: kiln.item_costs knows a ticket from its submit until its settled receipt is acknowledged
-                // (here) or let go unread after 10 minutes (a world paused right after the step that settled it). The cost ran
-                // or was refused, and nothing says which now. Any other refusal is of this moment: asked again next pump
+                // (here) or let go unread for 10 minutes. The cost ran or was refused, and its receipt no longer says which.
+                // Any other refusal is of this moment: asked again next pump
                 var lost = rc == ItemCostsNative.NotFound;
                 if (!lost && (rc != ItemCostsNative.Ok || n.State == ItemCostsNative.Queued)) continue;
                 var receipt = (lost ? Lost(p.Ask, p.Ticket) : ReceiptOf(n, p.Ask)) with { WorldEpoch = p.Cost.WorldEpoch };
