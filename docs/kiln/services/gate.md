@@ -187,7 +187,9 @@ first), and a ONCE's removal compares against the value the field holds.
 
 - `read(owner, field, key)`: on the field's world thread, live through the binder. On another thread: the last turn's
   published value of a field the Gate wrote or held, else `KILN_ERR_WRONG_THREAD` (a binder whose values are its own sets
-  `KILN_GATE_KIND_READ_ANY_THREAD`). Lists and text: `read_json(ref)`.
+  `KILN_GATE_KIND_READ_ANY_THREAD`). Off the world's thread a value is found only under the key form it was written, held or
+  recorded with: your own write's form, `e:<id>` for kiln.combat's changes, `e:<id>.<generation>` for kiln.creatures'. Lists
+  and text: `read_json(ref)`.
 - A field's state (`unproven`, `unmapped`, `removed`) is not checked on a read: the read succeeds or fails on its side, thread,
   key and value. A write or a hold finds its field, key and binder first, then names the state (`gate:unproven`) and only then
   `gate:read_only` or the side. So a write or a hold of a read-only unproven field says `gate:unproven` on its ticket.
