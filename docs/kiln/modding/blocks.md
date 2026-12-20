@@ -520,9 +520,12 @@ var wall = new ZoneBlock
 [`kiln.ZoneLine`](../services/abilities.md#kilnzoneline-since-020-dev3323) once, where it is put, and waits for the
 answer before its VFX and its first hit. Between steps, on the server's tick thread, Kiln casts
 [`Queries.GroundBelow`](../services/queries.md) under the middle of each stretch: from 0.25 m above the line down
-`MaxGroundOffset` and 0.25 m. Where that ray starts inside the ground (the ground rises above the line there), a second
-looks from `MaxGroundOffset` above the line down to 0.25 m above it. So a stretch costs one ray, or two where the ground
-rises: at most 32 for a line of 16 stretches, once for the zone. Every line together casts at most 16 rays a step, out of
+`MaxGroundOffset` and 0.25 m. Where that ray starts inside the ground (the ground rises above the line there), Kiln climbs:
+the next ray starts 1 m higher and looks down to where the last one started, until one starts in the air, at most up to
+`MaxGroundOffset` above the line (in at most 8 such rays: longer steps for a `MaxGroundOffset` over 8.25 m). So the
+stretch stands on the ground it runs into, not on a roof, a ceiling or an overhang above that ground. A stretch costs one
+ray, and one more per metre where the ground rises above the line: at most 5 with the default 4 m, once for the zone.
+Every line together casts at most 16 rays a step, out of
 the step's shared 64 ([the budget](../services/queries.md#the-budget)); a line usually starts a step after it is put,
 a few steps when many lines are put at once, and never waits more than 1.25 s. After that its hits cast no rays: each
 hit costs one call of the native per creature or player the zone's query found.
@@ -537,8 +540,14 @@ hit costs one call of the native per creature or player the zone's query found.
 - **A building**: its blocks are voxels, so a stretch over a floor or a roof stands on it. Props (furniture, plants) and
   creatures are not ground.
 - **Ground not loaded**: asked again each step for 1 s, then that stretch stays at the line's height.
-- **Refused** (a game client, more than 256 lines at once, or an older `kiln-abilities.dll`): the whole line is level at
-  its height and hit as a level line, as without `FollowsGround`.
+- **A place apart from the overworld** (the Cinder Vault a new character starts in): the rays are the overworld's, as the
+  aim's are, and answer "not loaded" there, so the line starts after 1 s and stays at its height.
+- **Refused** (a game client, or more than 256 lines at once): the whole line is level at its height and hit as a level
+  line, as without `FollowsGround`.
+- **No `kiln.ZoneLine`** (the game build has no `abilities.natives.sync`, or an older `kiln-abilities.dll`): Kiln can't
+  register the native, so a zone with `FollowsGround` or `Facing = ZoneFacing.Level` stops before it starts, as a zone
+  at the aim does without [`kiln.AimPoint`](../services/abilities.md#kilnaimpoint-since-020-dev3237). The capability
+  row `abilities.natives.sync` or `kiln.log` says why.
 
 Each stretch hits who stands within half the line's `Width` of it, at that stretch's height, as a level line does along
 its length; one who stands at a step between two stretches is tested against both. A line needs Kiln 0.2.0-dev.33.23

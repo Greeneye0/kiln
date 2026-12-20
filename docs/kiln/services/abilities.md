@@ -1704,7 +1704,11 @@ Kiln's own synchronous native like `kiln.AimPoint`, typed, registered once a blo
 for a line that follows the ground (`FollowsGround`; [Walls](../modding/blocks.md#walls-across-level-and-on-the-ground)).
 It is Kiln's own synchronous native like `kiln.AimPoint` (`0xa7da3907`, argc 5), typed, registered on the server's first
 step after a block that needs it is compiled. No mod registers, declares or takes a name whose FNV-1a-32 equals it
-(`spoof.iipg4L` does: refused; lint KL514).
+(`spoof.iipg4L` does: refused; lint KL514). Where it is not registered (`abilities.natives.sync` unavailable on that game
+build, or an older kiln-abilities.dll), a program that calls it stops with Error 0x1F, as one that calls `kiln.AimPoint`:
+a zone with `Facing = ZoneFacing.Level` or `FollowsGround` then does not start. The capability row
+`abilities.natives.sync` says why, or for an older kiln-abilities.dll the `kiln.log` line `kiln.abilities: Kiln's native
+kiln.ZoneLine was not registered: ...`.
 
 | Arg | Type | Dir | Meaning |
 |---|---|---|---|
@@ -1729,7 +1733,10 @@ step after a block that needs it is compiled. No mod registers, declares or take
 - **The rays.** The calls only read and write Kiln's table (job thread). The abilities service's tick (the server's tick
   thread, between steps) casts `Queries.GroundBelow` for the waiting stretches, oldest line first, at most 16 rays a step
   for every line together, out of the step's shared 64 ([queries.md](queries.md#the-budget)): from 0.25 m above the line
-  down the reach and 0.25 m; where that starts inside the ground, a second from the reach above the line down to 0.25 m
+  down the reach and 0.25 m. Where that starts inside the ground (the game's ray answers a start in an occupied cell as a
+  hit at distance 0), the stretch climbs: the next ray starts 1 m higher (reach / 8 for a reach over 8.25 m, so at most 8
+  climbing rays) and looks down to where the last one started, until one starts in the air or one has started at the
+  reach. The surface that ray finds is the top of the ground the line runs into, not a roof, a ceiling or an overhang
   above it. `NotLoaded` is asked again next step, `BudgetExceeded` waits for the next step, other refusals leave the
   stretch at the line's height.
 

@@ -104,7 +104,8 @@ public sealed record ZoneBlock : PlacedDelivery
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool Across { get; init; }
     /// <summary>Which way it faces: where the caster aims, up or down too (<see cref="ZoneFacing.Aim"/>, the default), or that heading
-    /// alone (<see cref="ZoneFacing.Level"/>): aiming up or down tilts neither the zone, its <see cref="Ahead"/> nor its VFX. Since 0.2.0-dev.33.23.</summary>
+    /// alone (<see cref="ZoneFacing.Level"/>): aiming up or down tilts neither the zone, its <see cref="Ahead"/> nor its VFX. A line that
+    /// <see cref="FollowsGround"/> faces level whatever this says. Since 0.2.0-dev.33.23.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public ZoneFacing Facing { get; init; } = ZoneFacing.Aim;
     /// <summary>A line puts each stretch (each copy of its <see cref="PlacedDelivery.Vfx"/>, and whom it hits there) on the ground under it,

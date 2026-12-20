@@ -9,10 +9,14 @@
 // of its hits, whether one stands on the line. A stationary zone casts nothing after that.
 //
 // The ground under a stretch: a ray from Above (0.25 m) over the line's height straight down, at most the reach (MaxGroundOffset) below
-// it. A ray that starts inside the ground (the ground rises there) is cast again from the reach above the line down to where the first
-// one started. The first surface either finds is the stretch's ground. None within reach (a cliff's edge, deep water whose bed is
-// further down: voxel rays see no water), the ground higher than the reach, or no answer within GiveUpMs (not loaded): the stretch
-// stays at the line's own height, as before 33.23. Voxel rays see terrain and building blocks, not props or creatures.
+// it. A ray that starts inside the ground (the ground rises there: the game's voxel ray answers a start in an occupied cell as a hit at
+// distance 0, docs/kiln/services/queries.md) climbs: the next ray starts a rung (RungMetres, longer for a reach of more than MaxRungs
+// of them) higher and looks down to where the last one started, until one starts in the air or the reach is used up. That ray's
+// surface is the top of the ground the line runs into. (One ray from the reach above would find a roof, a ceiling or an overhang over
+// that ground instead, or start inside it.) The first surface found is the stretch's ground. None within reach (a cliff's edge, deep
+// water whose bed is further down: voxel rays see no water), the ground higher than the reach, or no answer within GiveUpMs (not
+// loaded): the stretch stays at the line's own height, as before 33.23. Voxel rays see terrain and building blocks, not props or
+// creatures.
 //
 // The geometry is the game's: the transform's rotation turns local offsets as a Hamilton quaternion (v' = v + 2 q x (q x v + w v),
 // docs/re/abilities.md "The spawn parameters"), as System.Numerics' Vector3.Transform does, so the stretches here are where the
@@ -38,15 +42,29 @@ internal sealed class ZoneLineTable
     internal const double Above = 0.25;
     /// <summary>The shortest and longest reach above and below the line, in metres.</summary>
     internal const float MinReach = 0.5f, MaxReach = 32f;
+    /// <summary>Where the ground rises above the line, each climbing ray starts this many metres higher than the last...</summary>
+    internal const double RungMetres = 1;
+    /// <summary>...and a stretch climbs at most this many rungs (a reach longer than that makes its rungs longer).</summary>
+    internal const int MaxRungs = 8;
 
     /// <summary>A line's shape: <paramref name="Length"/> metres along its heading (or across it, centred), <paramref name="Count"/> stretches.</summary>
     internal readonly record struct Shape(float Length, float HalfWidth, float Reach, int Count, bool Across)
     {
         internal bool Valid => float.IsFinite(Length) && Length > 0 && float.IsFinite(HalfWidth) && HalfWidth > 0 &&
             float.IsFinite(Reach) && Reach >= MinReach && Reach <= MaxReach && Count is >= 1 and <= MaxStretches;
+
+        /// <summary>How much higher each climbing ray starts than the last: <see cref="RungMetres"/>, or more for a reach of more than
+        /// <see cref="MaxRungs"/> of them.</summary>
+        internal double Rung => Math.Max(RungMetres, (Reach - Above) / MaxRungs);
+
+        /// <summary>How many rungs a stretch climbs at most: the last one starts at the reach above the line.</summary>
+        internal int Rungs => Math.Max(1, (int)Math.Ceiling((Reach - Above) / Rung - 1e-9));
+
+        /// <summary>Where climbing ray <paramref name="rung"/> (1 to <see cref="Rungs"/>) starts, in metres above the line.</summary>
+        internal double RungTop(int rung) => Math.Min(Reach, Above + rung * Rung);
     }
 
-    private enum Stage : byte { First, Second, Found, None }
+    private enum Stage : byte { First, Climb, Found, None }
 
     private sealed class Line(uint self, WorldPosition start, Vector3 direction, Shape shape, long asked, long expires)
     {
@@ -58,6 +76,8 @@ internal sealed class ZoneLineTable
         public readonly Stage[] Stages = new Stage[shape.Count];
         public readonly double[] Heights = Enumerable.Repeat(start.Y, shape.Count).ToArray();
         public readonly long[] Retry = new long[shape.Count];
+        /// <summary>In <see cref="Stage.Climb"/>: the climbing ray the stretch is at, 1 to <see cref="Shape.Rungs"/>.</summary>
+        public readonly int[] Rung = new int[shape.Count];
         public int Pending = shape.Count;
 
         public WorldPosition Middle(int i)
@@ -69,7 +89,7 @@ internal sealed class ZoneLineTable
         public void GiveUp()
         {
             for (var i = 0; i < Stages.Length; i++)
-                if (Stages[i] is Stage.First or Stage.Second) Stages[i] = Stage.None;
+                if (Stages[i] is Stage.First or Stage.Climb) Stages[i] = Stage.None;
             Pending = 0;
         }
     }
@@ -202,7 +222,7 @@ internal sealed class ZoneLineTable
         get { lock (_gate) return _lines.Values.Any(l => l.Pending > 0); }
     }
 
-    private readonly record struct Ray(uint Impact, Line Line, int Index, Stage Stage, WorldPosition From, double Down);
+    private readonly record struct Ray(uint Impact, Line Line, int Index, Stage Stage, int Rung, WorldPosition From, double Down);
 
     /// <summary>Casts rays under the waiting stretches, the oldest line first (tick thread, between steps): at most <paramref name="budget"/>.
     /// <paramref name="below"/> is <see cref="Queries.GroundBelow"/> (from, metres down). Returns the rays cast.</summary>
@@ -223,8 +243,14 @@ internal sealed class ZoneLineTable
                         if (line.Retry[i] > now) continue;
                         var mid = line.Middle(i);
                         var reach = line.Shape.Reach;
-                        if (line.Stages[i] == Stage.First) work.Add(new Ray(impact, line, i, Stage.First, mid with { Y = mid.Y + Above }, reach + Above));
-                        else if (line.Stages[i] == Stage.Second) work.Add(new Ray(impact, line, i, Stage.Second, mid with { Y = mid.Y + reach }, reach - Above));
+                        if (line.Stages[i] == Stage.First) work.Add(new Ray(impact, line, i, Stage.First, 0, mid with { Y = mid.Y + Above }, reach + Above));
+                        else if (line.Stages[i] == Stage.Climb)
+                        {
+                            // from this rung down to where the last ray started (inside the ground)
+                            var rung = line.Rung[i];
+                            double top = line.Shape.RungTop(rung), bottom = rung == 1 ? Above : line.Shape.RungTop(rung - 1);
+                            work.Add(new Ray(impact, line, i, Stage.Climb, rung, mid with { Y = mid.Y + top }, top - bottom));
+                        }
                     }
                     if (work.Count >= budget - cast) break;
                 }
@@ -256,7 +282,8 @@ internal sealed class ZoneLineTable
     private void Apply(Ray ray, VoxelRayResult result, long now)
     {
         var line = ray.Line;
-        if (!_lines.TryGetValue(ray.Impact, out var current) || !ReferenceEquals(current, line) || line.Stages[ray.Index] != ray.Stage) return;
+        if (!_lines.TryGetValue(ray.Impact, out var current) || !ReferenceEquals(current, line) || line.Stages[ray.Index] != ray.Stage ||
+            line.Rung[ray.Index] != ray.Rung) return;
         var i = ray.Index;
         void Done(Stage stage, double? height = null)
         {
@@ -276,8 +303,12 @@ internal sealed class ZoneLineTable
         var reach = line.Shape.Reach;
         if (!(hit.Distance > 0) || !double.IsFinite(hit.Distance))
         {
-            // the ray started inside the ground: it rises here, look again from the reach above; from there, the ground is higher still
-            if (ray.Stage == Stage.First) line.Stages[i] = Stage.Second;
+            // the ray started inside the ground: it rises here; a rung higher, down to here, until the reach is used up
+            if (ray.Stage == Stage.First || ray.Rung < line.Shape.Rungs)
+            {
+                line.Stages[i] = Stage.Climb;
+                line.Rung[i] = ray.Rung + 1;
+            }
             else Done(Stage.None);
             return;
         }
