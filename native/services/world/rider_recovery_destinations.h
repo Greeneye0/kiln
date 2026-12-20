@@ -19,8 +19,7 @@ struct RiderRecoveryDestinationsApi {
     kw::recover::Live(KILN_CALL* live)(const KilnAttachmentKey* rider);
     // Cheap current readiness of the services a recovery needs. Repeated every Pre while mounted.
     bool(KILN_CALL* qualified)(const KilnAttachmentKey* rider);
-    // Look ahead for a voluntary exit. The rider is still attached at this point. Submits nothing; only Nearby can
-    // answer true.
+    // Legacy v2 nearby probe retained for layout compatibility. Dismounts never call it.
     bool(KILN_CALL* can_place)(const KilnAttachmentKey* rider, kw::recover::Destination route, uint32_t clock);
     // One bounded step of the route's candidate search. Accepted means exactly one guarded displacement was
     // submitted; its final revalidation runs in the Pre of the step that consumes it. Refused leaves the rider

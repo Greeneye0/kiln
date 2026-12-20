@@ -47,7 +47,7 @@ constexpr double kStill = 0.01;
 struct Agent {
     KilnAttachmentKey key{};
     bool searching = false;
-    size_t look_index = 0;     // next offset for a voluntary lookahead deferred by a shared query budget
+    size_t look_index = 0;     // next offset for a nearby probe deferred by a shared query budget
     Destination route = Destination::Nearby;
     uint32_t count = 0, index = 0;
     bool probing = false;      // incremental Nearby start() in progress; resumes on RayBudget without recasting
@@ -239,8 +239,7 @@ Verdict nearby(const KilnAttachmentKey& key, const KilnVec3& at, size_t index, C
     return Verdict::Clear;
 }
 
-// Only a fully checked local destination permits voluntary detachment. Keep just the offset cursor
-// across budget waits, never a cached clearance or position. Placement after removal repeats every check.
+// Legacy v2 probe. Keep only the offset cursor across budget waits. No exit depends on it.
 bool KILN_CALL can_place(const KilnAttachmentKey* r, Destination route, uint32_t) {
     if (!r || route != Destination::Nearby || !phase_ok()) return false;
     KilnVec3 at{};
@@ -548,7 +547,7 @@ bool KILN_CALL settled(const KilnAttachmentKey* r) {
         return false;
     } else {
         // A budget wait says nothing about the landing. Preserve the still count
-        // and pause the settle window until the core's settle grace runs out.
+        // and pause the settle window until the core's placement deadline.
         if (budget_wait(why)) ++a->held;
         else a->clears = 0;
         if (why && std::strcmp(why, a->waiting) != 0) {

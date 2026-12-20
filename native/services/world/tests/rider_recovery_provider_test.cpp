@@ -673,16 +673,14 @@ static void player_admission() {
     std::puts("PASS player admission: exact in-game player record, root and point seats, player carry off closes it");
 }
 
-// A voluntary exit's look ahead (core prepare(forced=false)): it may start only when ground is found beside the rider
-// now and its support, path and clearance are current. Only the search index survives a budget wait.
-// No engine destination is offered to a voluntary exit
-// (the rider asked to step off here, not to be taken to a spawn point).
-static void voluntary_look_ahead() {
+// The legacy v2 probe still checks a nearby destination without submitting a move.
+// Voluntary exits have no dependency on this probe.
+static void legacy_nearby_probe() {
     reset();
-    // Ground beside the rider: the exit may start. The look ahead submits no move.
+    // A successful probe submits no move.
     assert(provider->can_place(&rider, Destination::Nearby, 0));
     assert(ground_rays >= 1 && !flight.ticket && moves == 0);
-    // A ground ray alone cannot authorize an exit through a blocked or unverified body.
+    // A ground ray alone cannot clear a path through a blocked or unverified body.
     voxel_support = false;
     assert(!provider->can_place(&rider, Destination::Nearby, 0));
     voxel_support = true;
@@ -692,17 +690,17 @@ static void voluntary_look_ahead() {
     assert(!provider->can_place(&rider, Destination::Nearby, 0));
     check_answer = Verdict::Clear;
     assert(provider->can_place(&rider, Destination::Nearby, 0));
-    // No ground under any nearby offset (a bridge over a gorge, deep water): the rider keeps its seat.
+    // No ground under any nearby offset (a bridge over a gorge, deep water): the probe fails.
     grounds.assign(kw::landing::nearby_offsets.size(), Verdict::Blocked);
     assert(!provider->can_place(&rider, Destination::Nearby, 0));
     // Ground only under the last offset is enough.
     grounds.assign(kw::landing::nearby_offsets.size() - 1, Verdict::Blocked);
     assert(provider->can_place(&rider, Destination::Nearby, 0));
-    // A ray the budget holds back is not a destination: refused now, the rider asks again.
+    // A ray the budget holds back is not a destination: refused now, the probe resumes next step.
     grounds = {Verdict::Pending};
     assert(!provider->can_place(&rider, Destination::Nearby, 0));
     assert(provider->can_place(&rider, Destination::Nearby, 0));
-    // F1: ground behind a solid wall (PathBlocked) is not a voluntary dismount destination; LOS RayBudget also refuses.
+    // F1: ground behind a solid wall (PathBlocked) fails the probe; LOS RayBudget also refuses.
     los_answers.assign(kw::landing::nearby_offsets.size(), Verdict::Blocked);
     assert(!provider->can_place(&rider, Destination::Nearby, 0));
     los_answers = {Verdict::Blocked, Verdict::Clear};
@@ -718,7 +716,7 @@ static void voluntary_look_ahead() {
     assert(!provider->can_place(&rider, Destination::Nearby, 0));
     assert(ground_rays - rays == kw::landing::nearby_offsets.size() - 1);
     los_answers.clear();
-    // Never the engine destination or an escape for a voluntary exit; never for no rider or off-phase.
+    // Never the engine destination or an escape for this probe; never for no rider or off-phase.
     assert(!provider->can_place(&rider, Destination::EngineDestination, 0));
     assert(!provider->can_place(&rider, Destination::Escape, 0));
     assert(!provider->can_place(nullptr, Destination::Nearby, 0));
@@ -731,7 +729,7 @@ static void voluntary_look_ahead() {
     assert(!flight.ticket && moves == 0);
     // The look ahead leaves no search behind: the forced placement that follows starts its own.
     assert(provider->place(&rider, Destination::Nearby, 0, 9) == Place::Accepted);
-    std::puts("PASS voluntary exit look ahead: ground beside the rider now, no move submitted, no engine destination");
+    std::puts("PASS legacy nearby probe: ground beside the rider now, no move submitted, no engine destination");
 }
 
 int main() {
@@ -752,7 +750,7 @@ int main() {
     lab_admission_gating();
     carry_settings();
     player_admission();
-    voluntary_look_ahead();
+    legacy_nearby_probe();
 
     // An escape onto a prop needs its slab contact on the step after the complete check. When the slab answer comes
     // later (the one-per-step placement volume was spent elsewhere), that check is too old for the move: the search
@@ -818,7 +816,7 @@ int main() {
     }
     // A native verification the query budget holds back (the per-step budgets, the operator's strict Gate frame-read
     // budget answering FrameBudget, the scanner's entity limit: all read as a budget wait) neither fails the move nor
-    // spends a rung, however long it lasts; the core's settle grace bounds it. The move settles once the budget returns.
+    // spends a rung, however long it lasts; the core's deadline bounds it. The move settles once the budget returns.
     for (const char* why : {"OriginBudget", "VolumeBudget", "OriginScanLimit"}) {
         reset();
         assert(provider->place(&rider, Destination::Nearby, 0, 9) == Place::Accepted);
@@ -963,7 +961,7 @@ int main() {
         assert(last_submitted.feet[0] == kw::m_to_fixed(100) && last_submitted.feet[2] == kw::m_to_fixed(100));
     }
 
-    // Budget retries may settle during grace, but no new submission may start at the placement deadline.
+    // No retry submission may start at the placement deadline.
     {
         reset();
         const auto since = static_cast<uint32_t>(step * 2);

@@ -64,7 +64,7 @@ struct Frame {
 
     bool present() const {
         return fall && fall->begin && fall->valid && fall->release && destinations && destinations->seat &&
-            destinations->live && destinations->qualified && destinations->can_place && destinations->place &&
+            destinations->live && destinations->qualified && destinations->place &&
             destinations->settled && destinations->placement_refused && destinations->standing_here &&
             destinations->forget && destinations->on_ground;
     }
@@ -98,13 +98,6 @@ struct Frame {
     }
     bool protected_now(KilnHandle protection) const { return fall->valid(protection); }
     void release(KilnHandle protection) const { fall->release(protection); }
-    bool try_release(KilnHandle protection) const {
-        return fall && fall->release && fall->release(protection) == KILN_OK;
-    }
-    bool can_place(const Key& key, Destination route, uint32_t clock) const {
-        const auto rider = of(key);
-        return destinations->can_place(&rider, route, clock);
-    }
     Place place(const Key& key, Destination route, uint32_t exit_clock, KilnHandle protection) const {
         const auto rider = of(key);
         return destinations->place(&rider, route, exit_clock, protection);
@@ -147,9 +140,15 @@ Frame frame(attachments::RiderAdmission open = {}) {
     };
 }
 
+// Both private tables are static in kiln.world itself. Retain the endpoints for existing
+// holds only. A failed service lookup never admits a rider or starts another move.
+Frame cleanup{};
 bool providers_present(const Frame& game, uint32_t clock) {
-    if (game.present()) return true;
-    if (recovery.provider_lost(clock))
+    if (game.present()) {
+        cleanup = {game.destinations, game.fall};
+        return true;
+    }
+    if (recovery.provider_lost(clock, cleanup))
         KW_E("rider recovery: provider lost; revoking carry authority and retaining current protection; new rides are "
              "held until every rider is off");
     return false;
@@ -209,21 +208,14 @@ KilnResult KILN_CALL prepare_end(KilnHandle token, uint32_t reason) {
     KilnTickInfo tick{};
     const bool forced = reason != KILN_ATTACH_VOLUNTARY;
     auto game = frame();
-    const bool clock_ready = now(tick);
-    const auto clock = clock_ready ? tick.clock : last_clock;
+    const auto clock = now(tick) ? tick.clock : last_clock;
     const bool present = providers_present(game, clock);
-    if (terminal_rider_loss(reason)) {
-        const bool ended = present ? recovery.end_terminal(token, game) : recovery.defer_terminal(token, game);
-        return ended ? KILN_OK : KILN_ERR_UNAVAILABLE;
-    }
-    if (!forced && (!clock_ready || !present)) {
-        voluntary_refused(rider, !present ? "fall protection or the recovery destinations provider is missing"
-                                          : "no server step is running");
-        return KILN_ERR_UNAVAILABLE;
-    }
-    if (recovery.prepare(token, forced, clock, game)) return KILN_OK;
-    // A refused voluntary exit: the exact admitted rider is not valid now (valid() already revoked or ended it).
-    if (!forced) voluntary_refused(rider, "the rider is not the exact admitted rider with fall protection now");
+    auto& current = present ? game : cleanup;
+    if (terminal_rider_loss(reason))
+        return recovery.end_terminal(token, current) ? KILN_OK : KILN_ERR_UNAVAILABLE;
+    if (recovery.prepare(token, forced, clock, current)) return KILN_OK;
+    // A refused voluntary exit: the exact admitted rider is not valid now (prepare already revoked or ended it).
+    if (!forced) voluntary_refused(rider, "the rider is no longer the exact admitted rider");
     return KILN_ERR_UNAVAILABLE;
 }
 
@@ -290,9 +282,9 @@ void KILN_CALL pre(const KilnTickInfo* tick, void*) {
         return report_admission(frame());
     }
     auto game = frame();
-    if (!providers_present(game, tick->clock)) return report_admission(game);
+    const bool present = providers_present(game, tick->clock);
     const bool already_faulted = recovery.faulted();
-    recovery.tick(tick->clock, game);
+    recovery.tick(tick->clock, present ? game : cleanup);
     if (!already_faulted && recovery.faulted())
         KW_E("rider recovery: fall protection was lost during a recovery; new rides are held until every rider is off");
     reopen_when_idle();
@@ -303,6 +295,7 @@ void KILN_CALL world_event(const KilnWorldEvent* event, void*) {
     if (event && event->kind == KILN_WORLD_SERVER && event->event == KILN_WORLD_STOPPING) {
         drill_primed = false;
         recovery.world_stopped();
+        cleanup = {};
         report_admission(kNoServerWorld, KILN_CAP_REASON_SESSION);
     }
 }

@@ -24,7 +24,7 @@
     "native/services/world/attachments.cpp:736-741": "if (const char* reason",
     "native/services/world/creature_visual.h:20-27": {"text": "struct VisualApi {", "offset": 1},
     "native/services/world/rider_carry_settings.h:30-60": "inline Carry carry",
-    "native/services/world/rider_recovery.cpp:252-270": "void report_admission(const Frame",
-    "native/services/world/tests/rider_recovery_test.cpp:525-637": "static void player_service_path"
+    "native/services/world/rider_recovery.cpp:248-266": "void report_admission(const Frame",
+    "native/services/world/tests/rider_recovery_test.cpp:529-641": "static void player_service_path"
   }
 }
