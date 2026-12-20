@@ -88,6 +88,13 @@ inline bool line_from_args(const char* action, const kiln::gate::actions::Args& 
     return true;
 }
 
+// VoiceoverSetPosition receives signed 32.32 metres. The largest double
+// below +2^31 still rounds inside int64_t when scaled by 2^32.
+inline bool voice_position_fits(const KilnVec3& at) {
+    const auto fits = [](double m) { return m >= -0x1p31 && m < 0x1p31; };
+    return fits(at.x) && fits(at.y) && fits(at.z);
+}
+
 inline bool voiceover_from_args(const kiln::gate::actions::Args& a, LineRequest* out, std::string* why) {
     LineRequest r;
     if (!line_from_args("voiceover", a, &r, why)) return false;
@@ -96,6 +103,8 @@ inline bool voiceover_from_args(const kiln::gate::actions::Args& a, LineRequest*
         const auto v = a.vec3("at");
         r.has_at = true;
         r.at = KilnVec3{v.x, v.y, v.z};
+        if (!voice_position_fits(r.at))
+            return *why = "gate:range: voiceover: the position must fit signed 32.32 metres", false;
     }
     *out = r;
     return true;

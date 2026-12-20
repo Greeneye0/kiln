@@ -913,6 +913,7 @@ KilnSound KILN_CALL api_voiceover_play(KilnOwner owner, const uint8_t vo[16], Ki
     e.scene = KILN_AUDIO_SCENE_GAME;
     e.entity = speaker;
     if (pos && std::isfinite(pos->x) && std::isfinite(pos->y) && std::isfinite(pos->z)) {
+        if (!voice_position_fits(*pos)) return 0;
         e.position = *pos;
         e.req_flags = KILN_AUDIO_AT;
     }

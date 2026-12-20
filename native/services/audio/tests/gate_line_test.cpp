@@ -27,7 +27,7 @@ ProbeThread g_probe_threads[kProbeThreads];
 std::atomic<uint64_t> g_probe_calls{0}, g_probe_off_main{0};
 std::atomic<uint64_t> g_probe_first_ms{0};
 void alog(int, const char*, ...) {}
-int64_t m_to_fixed(double m) { return static_cast<int64_t>(m * 4294967296.0); }
+int64_t m_to_fixed(double m) { return static_cast<int64_t>(std::llround(m * 4294967296.0)); }
 double fixed_to_m(int64_t v) { return static_cast<double>(v) / 4294967296.0; }
 uint64_t now_ms() { return 1000; }
 bool game_init() { return true; }
@@ -181,6 +181,18 @@ int main() {
     check(r.outcome == KILN_GATE_APPLIED && entry(static_cast<KilnSound>(r.after.i))->guid[0] == 0x33,
           "voiceover: a duplicated argument name: the last one counts (the framework's JSON reading)");
 
+    // VoiceoverSetPosition takes signed 32.32 metres. Keep the exact
+    // negative endpoint and the last representable double below +2^31.
+    const KilnVec3 edge{-2147483648.0, 0, std::nextafter(2147483648.0, 0.0)};
+    const KilnSound edge_line = t_voiceover_play(kMod, line, 0, &edge);
+    r = act(kMod, gs::kLocalAudioActVoiceover, std::string(R"({"line": ")") + kLine + R"(", "at":[-2147483648,0,2147483647.9999998]})");
+    check(edge_line && r.outcome == KILN_GATE_APPLIED && same(entry(edge_line), entry(static_cast<KilnSound>(r.after.i))),
+          "voiceover accepts both edges of the signed 32.32 position");
+    const KilnVec3 outside{0, 2147483648.0, 0};
+    g_recs.clear();
+    check(!t_voiceover_play(kMod, line, 0, &outside) && g_recs.size() == 1 && g_recs[0].outcome == KILN_GATE_REFUSED,
+          "a direct line beyond signed 32.32 is refused once");
+
     // ---- refusals: the service never called ----
     struct Bad {
         const char* json;
@@ -198,6 +210,8 @@ int main() {
         {R"({"line": "00112233-4455-6677-8899-aabbccddeeff", "speaker": -1})", "\"speaker\" is int", "a speaker below 0"},
         {R"({"line": "00112233-4455-6677-8899-aabbccddeeff", "speaker": 1.5})", "a whole number", "a fractional speaker"},
         {R"({"line": "00112233-4455-6677-8899-aabbccddeeff", "at": [1, 2]})", "\"at\" is vec3", "an at of two numbers"},
+        {R"({"line": "00112233-4455-6677-8899-aabbccddeeff", "at": [2147483648, 0, 0]})", "32.32", "a positive overflow"},
+        {R"({"line": "00112233-4455-6677-8899-aabbccddeeff", "at": [0, 0, -2147483648.0000005]})", "32.32", "a negative overflow"},
         {R"({"line": "00112233-4455-6677-8899-aabbccddeeff", "volume": 1})", "no argument \"volume\"", "an unknown argument"},
         {"[1]", "one JSON object", "not an object"},
         {"{\"line\":", "not JSON", "malformed JSON"},
