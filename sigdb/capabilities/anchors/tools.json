@@ -41,7 +41,7 @@
     "native/services/tools/hooks/presentation.cpp:445": "report(\"ui.ammo.pick",
     "native/services/tools/hooks/presentation.cpp:446": "report(\"tools.material_lookup",
     "native/services/tools/hooks/presentation.cpp:447": "report(\"tools.material_picker",
-    "native/services/tools/hooks/presentation.cpp:448": "report(\"tools.material_snapshot",
+    "native/services/tools/hooks/presentation.cpp:448": "kiln_tools_material_report",
     "native/services/tools/hooks/presentation.cpp:449": "report(\"tools.preview",
     "native/services/tools/hooks/presentation.cpp:451": "report(\"tools.identity",
     "native/services/tools/hooks/presentation.cpp:471-480": "bool install_selector",
@@ -86,6 +86,11 @@
     "native/services/tools/impact_binding.cpp:443-469": "bool kiln_tools_impact_install",
     "native/services/tools/impact_binding.cpp:472": "impact_after_sub.assign",
     "native/services/tools/impact_entry.h:11-30": "// not a fourth push",
+    "native/services/tools/material_runtime.inl:69-140": "struct GameSources final",
+    "native/services/tools/material_runtime.inl:129": "if(!gf_api||!copy_held_component",
+    "native/services/tools/material_runtime.inl:171-204": "void kiln_tools_material_start",
+    "native/services/tools/material_runtime.inl:212-237": "void kiln_tools_material_world",
+    "native/services/tools/material_runtime.inl:274-309": "void kiln_tools_material_report",
     "native/services/tools/presentation.h:148-176": "struct SelectorGroup",
     "native/services/tools/presentation.h:174": "static_assert(sizeof(SelectorRow",
     "native/services/tools/presentation.h:176": "static_assert(sizeof(PreviewRow",
@@ -95,6 +100,7 @@
     "native/services/tools/tools.cpp:167": "report(\"tools.callbacks",
     "native/services/tools/tools.cpp:168-172": "// tools.build_area is",
     "native/services/tools/tools.cpp:235-242": "const kt::ToolPackage",
+    "native/services/tools/tools.cpp:245": "world.store(w);kiln_tools_impact_world",
     "native/services/tools/tools.cpp:285-287": "KilnResult KILN_CALL register_action",
     "native/services/tools/tools.cpp:289-296": "const KilnToolsApi table"
   }

@@ -652,7 +652,31 @@
       ],
       "producer": "kiln.tools",
       "class": 1,
-      "game": false,
+      "inputs": {
+        "features": [
+          "world.lifecycle",
+          "players.records",
+          "players.admin",
+          "stations.read"
+        ],
+        "symbols": [
+          "GetComponent"
+        ],
+        "layouts": [
+          "keen::ecs::SlotSelection.actionbarSlotSelection",
+          "keen::ActionbarSlotSelection.index",
+          "keen::ecs::SlotSelection.materialSelection",
+          "keen::ecs::MaterialSelection.terrainMaterialItemId"
+        ],
+        "capabilities": [
+          "kiln.players",
+          "kiln.items",
+          "kiln.stations"
+        ],
+        "literals": [
+          "native/services/tools/material_runtime.inl:129 SlotSelection component 0x34bc3e2f copied whole, 216 bytes (held_state.h:14); MainHand: the action item at +0xb0, else the actionbar inventory at +0xa0 and its Inventory component 0xb19528a9 stack at 12 * (index & 7) (held_state.h:18)"
+        ]
+      },
       "api": [
         "ToolMaterials.Available",
         "ToolMaterials.TrySnapshot"
@@ -660,10 +684,15 @@
       "evidence": [
         "native/services/tools/hooks/presentation.cpp:448",
         "native/services/tools/hooks/presentation.cpp:597-603",
+        "native/services/tools/material_runtime.inl:69-140",
+        "native/services/tools/material_runtime.inl:171-204",
+        "native/services/tools/material_runtime.inl:212-237",
+        "native/services/tools/material_runtime.inl:274-309",
+        "native/services/tools/tools.cpp:245",
         "managed/services/Kiln.Tools/ToolMaterials.cs:43"
       ],
       "confidence": "checked",
-      "note": "always reported unavailable; material_snapshot returns KILN_ERR_UNAVAILABLE without touching the game"
+      "note": "Reads only, on the server world's Pre (tools.cpp:245; a dedicated server or a hosting client) every 4 steps and at once when the family set changes, per in-game player: kiln.items read of every linked inventory (Backpack); with BasicPlayerInfos+0x9D bit 0x02 for that entity (kiln.players raw_slot), kiln.stations base_storage of base_at_position(player) and a kiln.items read of each container (MagicChests); the server's SlotSelection through GetComponent. Any incomplete read leaves that player unpublished. material_snapshot (any thread) serves one player's publication through Registry::snapshot, for the same session, family set and login, at most 8 steps after its pass. A joined client is wrong-side. Starts only where the build record qualifies tools.presentation. No game run yet."
     },
     "tools.paid_terrain": {
       "kind": "sigdb-feature",
