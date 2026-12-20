@@ -24,7 +24,7 @@ public sealed class RoutinesTravelTestMod : Mod
 {
     private const string Me = "routines-travel-test", BotName = "Travel Bot";
     private const double Radius = 4, Height = 2;
-    private static readonly WorldPosition Base = new(3870, 834, 1470);  // the lab save's base (routines-test's villagers)
+    private static readonly WorldPosition Base = new(2996, 902.6, 1545);  // open, level ground in a new world (build-test's plateau)
 
     private BlockHandle<RoutineBlock> _go = null!, _work = null!, _slow = null!;
     private readonly List<RoutineTaskChangedEvent> _tasks = [];
