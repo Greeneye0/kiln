@@ -3265,8 +3265,9 @@ void KILN_CALL on_server_pre(const KilnTickInfo* t, void*) {
 // (building tools are blocks and placed things alike: by category alone, a new station went to the stone blocks);
 // else one whose recipes make the most items of the same item category; else the workshop's last subcategory. The
 // subcategory's 8-byte BlobArray
-// header (read-only resource memory) is pointed at a copy with the new ids appended; the original comes back when no
-// new recipe is left in it. Main thread (client-world Pre).
+// header (read-only resource memory) is pointed at a copy with the new ids appended in registration order (#356: the
+// order of g_defs); the original comes back when no new recipe is left in it. Main thread (the menu's category lookup,
+// on_menu_before).
 struct MenuSub {
     uintptr_t header = 0;
     int32_t orig_off = 0;
@@ -3400,8 +3401,31 @@ void menu_sync(const WorldState& ws) {
     }
     if (!wss.count || cats.count < wss.count) return;
     const Field* catf = L.item.find("category");
-    std::map<uintptr_t, std::vector<uint32_t>> want;  // subcategory header -> new ids
-    std::map<uint32_t, OwnMenu> own_menus;            // a station's own workshop -> its recipes and where they go
+    // #356: the new recipes in registration order, g_defs' order (Register calls and packs' "add" lists as Kiln got them), not the
+    // listed map's hash order, so that a subcategory's list, a station's own menu and a fallback keep it; one walk, then a sort. An id
+    // without a definition (none is expected: listed comes from g_defs) goes last, by id.
+    std::unordered_map<uint32_t, uint32_t> rank;  // recipe id -> its place in g_defs (the first definition with that id)
+    rank.reserve(listed.size());
+    for (const auto& [id, info] : listed) rank.emplace(id, UINT32_MAX);
+    if (!rank.empty()) {
+        const codefront::Look look;  // gate-writes-loops (F5): the menu hook reads definitions only
+        std::lock_guard lock(store_mutex());
+        uint32_t n = 0;
+        for (const DefPtr& d : g_defs) {
+            if (d->kind != KILN_CONTENT_RECIPES) continue;
+            if (const auto it = rank.find(d->id); it != rank.end() && it->second == UINT32_MAX) {
+                it->second = n++;
+                if (n == rank.size()) break;
+            }
+        }
+    }
+    const auto earlier = [&rank](uint32_t a, uint32_t b) {
+        const uint32_t ra = rank.find(a)->second, rb = rank.find(b)->second;
+        return ra != rb ? ra < rb : a < b;
+    };
+    std::sort(listed.begin(), listed.end(), [&](const auto& a, const auto& b) { return earlier(a.first, b.first); });
+    std::map<uintptr_t, std::vector<uint32_t>> want;  // subcategory header -> new ids, in registration order
+    std::map<uint32_t, OwnMenu> own_menus;            // a station's own workshop -> its recipes (in registration order) and where they go
     std::set<uintptr_t> kiln_headers, kiln_groups;
     std::set<uint32_t> kiln_recipes;
     {
@@ -3416,8 +3440,7 @@ void menu_sync(const WorldState& ws) {
         {
             const codefront::Look look;  // gate-writes-loops (F5): the menu hook reads definitions only; Post lands what waits
             std::lock_guard lock(store_mutex());
-            for (const DefPtr& d : g_defs)
-                if (d->kind == KILN_CONTENT_RECIPES && d->id == id) def = d;
+            if (const auto* defs = g_index.with_id(KILN_CONTENT_RECIPES, id)) def = defs->back();
         }
         // the menu it shows in: its own workshop's, or the one its definition names (a workshop of its own that opens another's menu)
         uint32_t wid = 0;
@@ -3451,8 +3474,7 @@ void menu_sync(const WorldState& ws) {
             std::string like;
             {
                 std::lock_guard lock(store_mutex());
-                for (const DefPtr& d : g_defs)
-                    if (d->kind == KILN_CONTENT_ITEMS && d->id == my_item) like = d->base;
+                if (const auto* defs = g_index.with_id(KILN_CONTENT_ITEMS, my_item)) like = defs->back()->base;
             }
             NameRec r{};
             if (!like.empty() && resolve_item(const_cast<WorldState&>(ws), like, &r)) like_id = r.id;
@@ -3517,10 +3539,13 @@ void menu_sync(const WorldState& ws) {
              wi, own, reinterpret_cast<void*>(by_base), reinterpret_cast<void*>(by_like), reinterpret_cast<void*>(by_placed),
              reinterpret_cast<void*>(by_cat), reinterpret_cast<void*>(last));
     }
-    // the stations' own menus; when they can't be made, their recipes are listed in the menus they take their tabs from, as before
-    if (!own_build(cfg, own_menus))
+    // the stations' own menus; when they can't be made, their recipes are listed in the menus they take their tabs from, as before, each
+    // in its registration place among the recipes already there
+    if (!own_build(cfg, own_menus) && !own_menus.empty()) {
         for (auto& [w, om] : own_menus)
             for (const OwnPlace& p : om.places) want[p.fallback].push_back(p.id);
+        for (auto& [hdr, ids] : want) std::sort(ids.begin(), ids.end(), earlier);
+    }
     // headers that had new ids but no longer do: back to the original
     for (auto& [hdr, m] : g_menu)
         if (!want.count(hdr)) want[hdr];
@@ -3542,8 +3567,7 @@ void menu_sync(const WorldState& ws) {
         }
         std::vector<uint32_t> add;
         for (uint32_t id : ids)
-            if (std::find(m.orig.begin(), m.orig.end(), id) == m.orig.end() && std::find(add.begin(), add.end(), id) == add.end())
-                add.push_back(id);
+            if (std::find(m.orig.begin(), m.orig.end(), id) == m.orig.end()) add.push_back(id);
         if (add == m.added) continue;
         Write w{hdr, 8, {}};
         if (add.empty()) {
