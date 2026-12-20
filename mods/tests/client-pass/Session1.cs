@@ -317,7 +317,7 @@ public sealed partial class ClientPassMod
     }
 
     [ClientCheck("blocks.sound-block", "Sounds declared as blocks", Area = "Blocks", Since = Dev16,
-        Tags = [Audio], Needs = ClientCheckNeeds.Hosted, Order = 121)]
+        Tags = [ClientCheckTags.Audio], Needs = ClientCheckNeeds.Hosted, Order = 121)]
     public async Task BlocksSoundBlock(CheckContext c)
     {
         if (!await Need(c, BlocksMore) || !await NeedPlayer(c)) return;
@@ -482,7 +482,7 @@ public sealed partial class ClientPassMod
     }
 
     [ClientCheck("quests.npc-sample", "A Kiln NPC and quest in the game's own UI", Area = "Gameplay", Since = Dev21,
-        Tags = [Visual, Audio], Needs = ClientCheckNeeds.Hosted, Order = 133)]
+        Tags = [Visual, ClientCheckTags.Audio], Needs = ClientCheckNeeds.Hosted, Order = 133)]
     public async Task QuestsNpcSample(CheckContext c)
     {
         if (!await Need(c, NpcSample) || !await NeedPlayer(c)) return;
