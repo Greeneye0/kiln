@@ -4,8 +4,8 @@
 # lab with the lab save and no client. The mod does run 1 by itself with its own lab bot player; this script waits for
 # "routines-travel-test: RUN1 DONE", restarts the server with the lab's control shim (a clean stop, so the shutdown save
 # runs, then a start of the same lab), waits for "RUN2 DONE" and writes the PASS/FAIL lines to $KILN_LAB_OUT/summary.txt.
-# Exit 0: both runs done and no FAIL; 1: a FAIL or a run missing; 3: no restart shim (KILN_LAB_CTL, hz1 labs only), so
-# run 2 (the replay after a restart) was not run.
+# Exit 0: both runs done and no FAIL; 1: a FAIL or a run missing; 3: no FAIL in run 1 but no restart shim
+# (KILN_LAB_CTL, hz1 labs only), so run 2 (the replay after a restart) was not run.
 #
 # From a Kiln worktree with this mod committed (or --dirty):
 #   /mnt/Dongus/kiln-wave/tools/run lab <worktree> --on hz1 --name routines-travel --build \
@@ -28,26 +28,27 @@ def say(*a):
     print(time.strftime("[%H:%M:%S]"), *a, flush=True)
 
 
-def text(since=0):
+def text(since=None):
+    """kiln.log from `since` (a mark: the file's inode and size), or all of it when the file is another one now."""
     try:
+        st = os.stat(log)
+        start = since[1] if since and since[0] == st.st_ino and st.st_size >= since[1] else 0
         with open(log, "rb") as f:
-            f.seek(0, os.SEEK_END)
-            if f.tell() < since:  # a new file after the restart
-                since = 0
-            f.seek(since)
+            f.seek(start)
             return f.read().decode("utf-8", "replace")
     except OSError:
         return ""
 
 
-def size():
+def mark_now():
     try:
-        return os.path.getsize(log)
+        st = os.stat(log)
+        return (st.st_ino, st.st_size)
     except OSError:
-        return 0
+        return None
 
 
-def wait(marker, seconds, since=0):
+def wait(marker, seconds, since=None):
     end = time.time() + seconds
     while time.time() < end:
         t = text(since)
@@ -76,7 +77,7 @@ else:
         summary.append("RUN2 NOT RUN: no restart shim")
         rc = 3
     else:
-        mark = size()
+        mark = mark_now()
         say("restart:", subprocess.call([ctl, "restart"]))
         t2 = wait(f"{MOD}: RUN2 DONE", 900, mark)
         if t2 is None:
@@ -87,7 +88,7 @@ else:
             summary += lines(t2)
             say("run 2:", summary[-1])
             rc = 0
-if rc == 0 and any(l.startswith("FAIL") for l in summary):
+if any(l.startswith("FAIL") for l in summary):
     rc = 1
 os.makedirs(out, exist_ok=True)
 with open(os.path.join(out, "summary.txt"), "w") as f:
