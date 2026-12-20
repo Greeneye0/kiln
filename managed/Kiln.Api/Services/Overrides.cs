@@ -28,6 +28,9 @@ public sealed record OverrideResult(OverrideStatus Status, string Message, strin
 {
     /// <summary>True when <see cref="Status"/> is <see cref="OverrideStatus.Applied"/>.</summary>
     public bool Ok => Status == OverrideStatus.Applied;
+    // A field edit Kiln up to 0.2.0-dev.33.21 called applied although the game never got it. The indexer logs it and does not
+    // throw: a mod that loaded then still loads.
+    internal bool LogOnly { get; init; }
     /// <summary>The status and the message.</summary>
     public override string ToString() => $"{Status}: {Message}";
 }
@@ -274,6 +277,9 @@ public static class Overrides
 
     private static bool Overlaps(FieldClaim c, int offset, int size) => c.Offset < offset + size && offset < c.Offset + c.Size;
 
+    private const string NotServed = "the game does not have it, and no loaded mod registers it now";
+    private const string MadeByAMod = "a mod registered this resource, and a field change reaches the game's own resources only; change the bytes that mod registers instead (Assets.Register)";
+
     // Puts the resource together from the original bytes and every claim, oldest claim first; no claims: the game's own again.
     // Null when it worked, else what went wrong. Under Gate.
     private static string? Recompose(ResourceId id, ResourceState st)
@@ -289,7 +295,7 @@ public static class Overrides
         var rc = ResourceStore.Put(owner, id, bytes);
         if (rc != 0) return $"kiln.assets did not take the resource (error {rc})";
         var served = ResourceStore.Read(id);
-        return served != null && served.AsSpan().SequenceEqual(bytes) ? null
+        return served == null ? NotServed : served.AsSpan().SequenceEqual(bytes) ? null : ResourceStore.IsNew(id) ? MadeByAMod
             : "the game does not get the changed bytes: the resource is not one of the game's own, or another override of it takes precedence";
     }
 
@@ -337,7 +343,7 @@ public static class Overrides
             state.Claims.AddRange(before);
             Recompose(id, state);                                    // back to what was served before this call
             if (state.Claims.Count == 0) Resources.Remove(id);
-            return new(OverrideStatus.Unavailable, $"{what} was not changed: {problem}");
+            return new(OverrideStatus.Unavailable, $"{what} was not changed for mod '{who.Mod}': {problem}") { LogOnly = problem is NotServed or MadeByAMod };
         }
         Resources[id] = state;
         return new(OverrideStatus.Applied, $"{what} = {shown} (was {Show(spot.Type, original.AsSpan(spot.Offset, bytes.Length))})");
