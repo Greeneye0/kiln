@@ -235,6 +235,13 @@ if [[ -n $notes ]]; then
 elif [[ $channel != beta ]] && ((!worktree)) && [[ -f $repo/docs/kiln/release-notes/$version.md ]]; then
   echo "WARNING: no --notes: the release notes will be the commit subjects since the last release, though docs/kiln/release-notes/$version.md exists (--notes $repo/docs/kiln/release-notes/$version.md)" >&2
 fi
+# ShroudForge's source (the fork and the submodules inside it): a new worktree has none of it, and the export below would
+# stop on that only after the preflight's builds.
+sfpin=$(git -C "$repo" ls-tree "${commit:-HEAD}" third_party/shroudforge | awk '$2 == "commit" {print $3}')
+if [[ -n $sfpin ]]; then
+  "$lib/sf-source.sh" --check "$repo/third_party/shroudforge" "$sfpin" ||
+    { echo "release: ShroudForge's source at $sfpin is not all here: git -C $repo submodule update --init --recursive third_party/shroudforge" >&2; exit 1; }
+fi
 # One release at a time per work folder and per Linux build folder (KILN_GLIBC_DIR), taken before anything is removed
 # or written (the --force removal of $out below included): two runs sharing one swap each other's files (the
 # 0.2.0-dev.30 T1b trial shipped the kilnctl another run built minutes later in the same KILN_GLIBC_DIR/cargo). Held

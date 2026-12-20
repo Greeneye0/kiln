@@ -430,7 +430,8 @@ work folder went and the release built again from nothing. Two things prevent th
 **The preflight.** Everything that can stop a release and needs no build of the release runs first, before the export
 and any compile, with the same messages as before: the roadmap entry (`roadmap.py check`), the release notes (`--notes
 FILE` must exist and not be empty; a first line other than `# Kiln <name>` and a missing `--notes` while
-`docs/kiln/release-notes/<version>.md` exists are warnings), `VERSION` in the commit, the API gate and
+`docs/kiln/release-notes/<version>.md` exists are warnings), ShroudForge's source with the submodules inside it
+(`lib/sf-source.sh --check`; a new worktree has none), `VERSION` in the commit, the API gate and
 `KILN_API_BASELINE`, the agent API index, and the doc gate: the managed projects with a `PublicAPI.Shipped.txt` (the
 SDK's assemblies) are built for their XML docs as `pack.sh` builds them, in `<work>/preflight` from an export of their
 own, then `tools/docs-site/build.sh --gate-only` with `KILN_DOCS_STRICT=1` judges them (about two minutes). The
