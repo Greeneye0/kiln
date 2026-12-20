@@ -380,6 +380,18 @@ public sealed class NpcVillagerMindTests : IDisposable
         Assert.Empty(Back(Mind(Lower(Tobin(behaviour: new BehaviourBlock { Rules = [new RuleBlock { When = [Is.InCombat], Do = [Act.Immune()] }] })))));
     }
 
+    // As for a creature block: a rule of his own called <block>.afterFlee keeps that name (and its id), and Kiln's takes a number
+    [Fact]
+    public void A_rule_named_as_Kilns_way_back_keeps_its_name_and_Kilns_takes_a_number()
+    {
+        List<string?> Names(RuleAction then) => Mind(Lower(Tobin(new AIBlock { Flee = new FleeBlock { Below = 0.3 } }, new BehaviourBlock
+        {
+            Rules = [new RuleBlock { Name = "tobin.afterFlee", When = [Is.InState(EnemyState.WaitAfterFlee)], Do = [then] }],
+        })))["rules"]!.AsArray().Select(r => (string?)r!["name"]).ToList();
+        Assert.Equal(["tobin.afterFlee", "tobin.flee", "tobin.afterFlee#2"], Names(Act.Immune()));
+        Assert.Equal(["tobin.afterFlee", "tobin.flee"], Names(Act.Game("TriggerStateConditionAction", ("condition", "IsFinished"))));   // his own ends the wait
+    }
+
     [Fact]
     public void His_flee_rules_share_the_arsenals_32_rules()
     {

@@ -212,6 +212,92 @@ public sealed class NpcAiTests : IDisposable
         Assert.DoesNotContain(names, n => n!.StartsWith("full.afterFlee#", StringComparison.Ordinal));
     }
 
+    // A rule of the block's own keeps the name (and so the GUID) it had before 1.0 also where Kiln adds its rule, or where its own ends the wait:
+    // Kiln's takes a number
+    [Fact]
+    public void A_rule_named_as_Kilns_keeps_its_name_and_Kilns_takes_a_number()
+    {
+        var made = 0;
+        List<string?> Names(RuleAction does)
+        {
+            var mod = Mod($"ai-name-own-{made++}");
+            Compiler.Define(mod, "full", new CreatureBlock
+            {
+                Body = Bodies.Vukah, AI = AIs.Vukah with { Flee = new FleeBlock { Below = 0.3 } },
+                Behaviour = Behaviours.None with { Rules = [new RuleBlock { Name = "full.afterFlee", When = [Is.InState(EnemyState.WaitAfterFlee)], Do = [does] }] },
+            });
+            return Rules(mod, "full").AsArray().Select(r => (string?)r!["name"]).ToList();
+        }
+        Assert.Equal(["full.afterFlee", "full.flee", "full.afterFlee#2"], Names(Act.Immune()));
+        Assert.Equal(["full.afterFlee", "full.flee"], Names(Act.Game("TriggerStateConditionAction", ("condition", "IsFinished"))));   // its own ends the wait
+    }
+
+    private static PartRef<RuleBlock>[] Own(int n) => [.. Enumerable.Range(0, n).Select(PartRef<RuleBlock> (_) => new RuleBlock { When = [Is.HealthBelow(0.5)], Do = [Act.Immune()] })];
+
+    // A game client defines its blocks in the menu, with no world: the game's arsenal a behaviour starts from (here the Vukah's) cannot be counted
+    // there. A block whose rules with that arsenal's are 32 loaded before 1.0; with Kiln's rule the hosted world's writer would refuse its whole
+    // arsenal. So the client puts it in by no count: its Lowered shows it as one the server world puts in where there is room.
+    [Fact]
+    public void A_game_client_puts_in_no_rule_by_a_count_without_the_arsenal_it_starts_from()
+    {
+        var mod = Mod("ai-client-start");
+        Compiler.Define(mod, "full", new CreatureBlock
+        {
+            Body = Bodies.Vukah, AI = AIs.Vukah with { Flee = new FleeBlock { Below = 0.3 } }, Behaviour = Behaviours.VukahMelee with { Rules = Own(30) },
+        });
+        var after = Assert.Single(Rules(mod, "full").AsArray(), r => ((string)r!["name"]!).StartsWith("full.afterFlee", StringComparison.Ordinal))!;
+        Assert.True((bool?)after["ifRoom"]);
+        Assert.DoesNotContain(mod.Warnings, w => w.Contains("WaitAfterFlee", StringComparison.Ordinal));   // not decided yet
+    }
+
+    // Where the arsenal is written, the rules of the arsenal it starts from count: on a dedicated server's OnLoad (the server world's tick) at once,
+    // and for a game client's block when the world it hosts runs. Kiln's rule goes in only where the 32 have room; else, or where that arsenal
+    // cannot be counted, the block's arsenal is written as before 1.0 and the mod's report says why the creature waits.
+    [Theory]
+    [InlineData(true, 1, 29, false, true)]
+    [InlineData(true, 1, 30, false, false)]
+    [InlineData(true, 1, 28, true, true)]
+    [InlineData(true, 1, 29, true, false)]
+    [InlineData(true, null, 10, false, false)]
+    [InlineData(false, 1, 29, false, true)]
+    [InlineData(false, 1, 30, false, false)]
+    [InlineData(false, 3, 27, true, false)]
+    [InlineData(false, null, 10, false, false)]
+    public void The_rules_of_the_arsenal_it_starts_from_count_where_it_is_written(bool client, int? start, int own, bool picker, bool after)
+    {
+        var (here, startOf, write) = (NpcCompiler.ArsenalsHere, NpcCompiler.StartRulesOf, NpcCompiler.WriteArsenal);
+        var written = new List<ArsenalSpec>();
+        try
+        {
+            NpcCompiler.ArsenalsHere = () => true;
+            NpcCompiler.StartRulesOf = t => t == "Enemy_Vukah_Melee" && start is { } n ? (n, true) : null;
+            NpcCompiler.WriteArsenal = (_, spec, _, _, _) => written.Add(spec);
+            NpcServerSide.OnTickThread = () => !client;
+            NpcServerSide.IsClient = () => client;
+            var mod = Mod($"ai-start-{client}-{start}-{own}-{picker}");
+            Compiler.Define(mod, "full", new CreatureBlock
+            {
+                Body = Bodies.Vukah, AI = AIs.Vukah with { Flee = new FleeBlock { Below = 0.3 }, PickTarget = picker ? _ => default : null },
+                Behaviour = Behaviours.VukahMelee with { Rules = Own(own) },
+            });
+            if (client)
+            {
+                Assert.Empty(written);
+                (NpcServerSide.OnTickThread, NpcServerSide.ServerRunning) = (() => true, () => true);   // the world it hosts runs
+                NpcServerSide.OnTick(1);
+            }
+            var spec = Assert.Single(written);
+            Assert.True((start ?? 0) + spec.Rules.Count + (picker ? 1 : 0) <= 32);
+            Assert.Equal(own + 1 + (after ? 1 : 0), spec.Rules.Count);
+            Assert.Equal(after, spec.Rules.Any(r => r.Name == "full.afterFlee"));
+            if (after) Assert.Equal("full.afterFlee", spec.Rules[^1].Name);   // after the block's and running away's, as where it is decided at once
+            Assert.Equal(!after, mod.Warnings.Any(w => w.Contains("Kiln adds no rule that ends the game's WaitAfterFlee", StringComparison.Ordinal)));
+            Assert.Equal(start == null, mod.Warnings.Any(w => w.Contains("could not be counted", StringComparison.Ordinal)));
+            if (!client) Assert.Equal(after, Rules(mod, "full").AsArray().Any(r => (string?)r!["name"] == "full.afterFlee" && r!["ifRoom"] == null));
+        }
+        finally { (NpcCompiler.ArsenalsHere, NpcCompiler.StartRulesOf, NpcCompiler.WriteArsenal) = (here, startOf, write); }
+    }
+
     [Theory]
     [InlineData("flee.below", 1.5)]
     [InlineData("nightSight", -1.0)]

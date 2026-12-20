@@ -612,8 +612,9 @@ internal static partial class NpcCompiler
             States = stateInputs, Gaits = gaits,
         };
 
-        // the behaviour: an arsenal of its own when it adds anything
-        var spec = Arsenal(ctx, low, mod, key, name, bh, ai, attacks, graph, own, p.Anim, phases, info);
+        // the behaviour: an arsenal of its own when it adds anything; written now on the tick thread of a server world, else when one runs
+        var writeNow = ArsenalsHere() && NpcServerSide.Now;
+        var spec = Arsenal(ctx, low, mod, key, name, bh, ai, attacks, graph, own, p.Anim, phases, info, writeNow, out var later);
         if (spec != null)
         {
             info.Arsenal = RuleIds.Derive(mod, "arsenal", key);
@@ -646,10 +647,10 @@ internal static partial class NpcCompiler
         // The arsenal, the variant and the spawn rules are the server world's. On the tick thread (a server's OnLoad, a data file's block) they are
         // written now, and what the arsenal's writer refuses is refused by name before anything else of the block is registered. A game client runs
         // OnLoad off the tick thread and has no server world until it hosts one: there they wait for it (NpcServerSide).
-        if (spec != null && Creatures.Available && NpcServerSide.Now)
+        if (spec != null && writeNow)
             DefineArsenal(ctx, info, spec, owner, mod, name, thrown: true);
         else if (spec != null)
-            NpcServerSide.Post(ctx.Mod, ctx.Block, () => DefineArsenal(ctx, info, spec, owner, mod, name, thrown: false));
+            NpcServerSide.Post(ctx.Mod, ctx.Block, () => DefineArsenal(ctx, info, spec, owner, mod, name, thrown: false, later));
         low.AfterCommit(() =>
         {
             NpcRuntime.Register(info);
@@ -812,10 +813,16 @@ internal static partial class NpcCompiler
         };
     }
 
-    private static void DefineArsenal(BlockContext ctx, NpcCreature info, ArsenalSpec spec, Creatures.OwnerKey owner, string mod, string name, bool thrown)
+    // What writes a block's arsenal, and how many rules the game's arsenal a behaviour starts from has (tests put their own in).
+    internal static Func<bool> ArsenalsHere = () => Creatures.Available;
+    internal static Func<string, (int Rules, bool Exact)?> StartRulesOf = ReadStartRules;
+    internal static Action<Guid, ArsenalSpec, Creatures.OwnerKey, string, string> WriteArsenal = (id, spec, owner, mod, source) => Arsenals.DefineFor(id, spec, owner, mod, source);
+
+    private static void DefineArsenal(BlockContext ctx, NpcCreature info, ArsenalSpec spec, Creatures.OwnerKey owner, string mod, string name, bool thrown, AfterFleeLater? later = null)
     {
-        if (!Creatures.Available) return;
-        try { Arsenals.DefineFor(info.Arsenal!.Value, spec, owner, mod, $"blocks:{name}"); }
+        if (!ArsenalsHere()) return;
+        if (later != null) spec = AfterFleeWhereRoom(ctx.Mod, ctx.Block, spec, later);
+        try { WriteArsenal(info.Arsenal!.Value, spec, owner, mod, $"blocks:{name}"); }
         catch (Exception e) when (e is ArgumentException or NotSupportedException or InvalidOperationException or KeyNotFoundException)
         {
             if (thrown) throw new BlockError(ctx.Block, "behaviour", e.Message);
@@ -849,8 +856,10 @@ internal static partial class NpcCompiler
     // ---- the arsenal ------------------------------------------------------------------------------------------------
 
     private static ArsenalSpec? Arsenal(BlockContext ctx, Lowered low, string mod, string key, string name, BehaviourBlock bh, AIBlock ai,
-        List<(AttackBlock Block, int Index)> attacks, Graph graph, bool own, Part<AnimationBlock> anim, HashSet<string>? phases, NpcCreature info)
+        List<(AttackBlock Block, int Index)> attacks, Graph graph, bool own, Part<AnimationBlock> anim, HashSet<string>? phases, NpcCreature info,
+        bool writeNow, out AfterFleeLater? later)
     {
+        later = null;
         var rules = bh.Rules ?? [];
         var aiRules = AiLowering.Rules(ai, name);   // npcai: the AI block's own rules (flee)
         var pickTarget = ai.PickTarget ?? (ai.PickTargetName is { } tn ? NpcRuntime.Lookup(NpcRuntime.Targets, tn) : null);
@@ -871,31 +880,47 @@ internal static partial class NpcCompiler
             list.Add(ArsenalAttackOf(mod, aname, a, sequence));
         }
 
-        var after = AfterFlee(name);
         var flees = aiRules.Count > 0;
-        // Kiln's rule takes no place a block had for its own before 1.0 (each of its rules is one): where the 32 are full, the creature
-        // waits as the game has it, and the name stays the block's
-        var from = StartRules(bh);
-        var room = from + rules.Count + aiRules.Count + (pickTarget != null ? 1 : 0) < MaxArsenalRules;
-        var outRules = ArsenalRules(ctx, low, mod, key, name, rules, phases, names, info, room ? [.. aiRules, after] : aiRules, act => flees |= Flees(act));
+        var outRules = ArsenalRules(ctx, low, mod, key, name, rules, phases, names, info, aiRules, act => flees |= Flees(act));
         var below = aiRules.Count > 0;
+        var picker = pickTarget != null;
+        // the game's arsenal the behaviour starts from, counted here only where its arsenal is written now (a game client's OnLoad has no world)
+        var start = bh.Template != null && writeNow ? StartRulesOf(bh.Template) : null;
+        CheckRuleCount(ctx, bh, start is { Exact: true } exact ? exact.Rules : 0, outRules.Count, aiRules.Count, below, picker);
         if (flees && !outRules.Any(EndsFleeWait))
         {
-            if (room) aiRules.Add(after);
-            else NoRoomAfterFlee(ctx, low);
+            // Kiln's rule takes no place and no name a block had for its own before 1.0 (each of its rules is one): where the 32 are full, the
+            // creature waits as the game has it. They count with the rules of the game's arsenal the behaviour starts from; where a game client
+            // defines the block those are counted when a server world writes the arsenal (AfterFleeWhereRoom).
+            var after = AfterFlee(name, [.. outRules, .. aiRules]);
+            var field = below ? "ai.flee" : "behaviour.rules";
+            var others = outRules.Count + aiRules.Count + (picker ? 1 : 0);
+            if (bh.Template != null && !writeNow) later = new AfterFleeLater(after, bh.Template, field);
+            else if ((bh.Template == null ? 0 : start?.Rules) is { } from && from + others < MaxArsenalRules) aiRules.Add(after);
+            else NoRoomAfterFlee(ctx, low, NoRoomText(ctx.Block, field, bh.Template != null && start == null ? bh.Template : null));
         }
-        CheckRuleCount(ctx, bh, from, outRules.Count, aiRules.Count, below, pickTarget != null);
         outRules.AddRange(aiRules);   // npcai
 
         Func<NpcView, string?>? pick = null;
         if (pickAttack != null)
             pick = npc => pickAttack(npc) is { } n ? names.Contains(n) ? RuleIds.Derive(mod, "attack", n).ToString() : n : null;
+        static JsonObject RuleShown(ArsenalRule r) => new()
+        {
+            ["name"] = r.Name, ["on"] = r.When.ToString(), ["every"] = r.Every, ["cooldown"] = r.Cooldown,
+            ["when"] = new JsonArray(r.If.Select(x => (JsonNode)Shown(x.Json)).ToArray()), ["do"] = new JsonArray(r.Do.Select(x => (JsonNode)Shown(x.Json)).ToArray()),
+        };
+        var shownRules = new JsonArray(outRules.Select(r => (JsonNode)RuleShown(r)).ToArray());
+        if (later != null)
+        {
+            var j = RuleShown(later.Rule);
+            j["ifRoom"] = true;   // the server world puts it in where the 32 have room when it writes the arsenal
+            shownRules.Add(j);
+        }
         low.Json["arsenal"] = new JsonObject
         {
             ["from"] = bh.Template,
             ["attacks"] = new JsonArray(list.Select(a => (JsonNode)new JsonObject { ["name"] = a.Name, ["sequence"] = a.Sequence?.ToString(), ["style"] = string.Join(",", a.Style ?? []), ["range"] = a.MaxRange, ["chance"] = a.Chance }).ToArray()),
-            ["rules"] = new JsonArray(outRules.Select(r => (JsonNode)new JsonObject { ["name"] = r.Name, ["on"] = r.When.ToString(), ["every"] = r.Every, ["cooldown"] = r.Cooldown,
-                ["when"] = new JsonArray(r.If.Select(x => (JsonNode)Shown(x.Json)).ToArray()), ["do"] = new JsonArray(r.Do.Select(x => (JsonNode)Shown(x.Json)).ToArray()) }).ToArray()),
+            ["rules"] = shownRules,
             ["pickAttack"] = pickAttack != null, ["pickTarget"] = pickTarget != null,
         };
         return new ArsenalSpec
@@ -905,29 +930,55 @@ internal static partial class NpcCompiler
         };
     }
 
-    /// <summary>The rules of the game's arsenal the behaviour starts from, where the running game can say; else 0.</summary>
-    private static int StartRules(BehaviourBlock bh)
+    /// <summary>The rules of the game's arsenal a behaviour starts from, as the running game has them now (on the tick thread): exact while only the
+    /// game's are there; with another mod's additions (<c>Arsenals.Extend</c>) more than the writer counts, which it does not add. Null where it cannot say.</summary>
+    private static (int Rules, bool Exact)? ReadStartRules(string template)
     {
-        if (bh.Template is not { } t || !Creatures.Available || !Game.IsTickThread) return 0;
-        try { return Arsenals.OfTemplate(t) is { } id && Arsenals.Info(id) is { IsKiln: false } game ? game.Rules.Count : 0; }
-        catch (Exception e) when (e is NotSupportedException or InvalidOperationException) { return 0; }   // not readable now: the writer refuses it by its own count
+        if (!Creatures.Available || !Game.IsTickThread) return null;
+        try
+        {
+            if (Arsenals.OfTemplate(template) is not { } id) return (0, true);   // nothing to start from
+            return Arsenals.Info(id) is { } a ? (a.Rules.Count, !a.IsKiln) : null;
+        }
+        catch (Exception e) when (e is NotSupportedException or InvalidOperationException) { return null; }   // not readable now
     }
 
-    /// <summary>The block's 32 rules are full: no rule of Kiln's ends the wait after running away. Said once per load, in kiln.log and the mod's report.</summary>
-    private static void NoRoomAfterFlee(BlockContext ctx, Lowered low)
+    /// <summary>Kiln's rule that ends the wait after running away, for a block a game client defined: put in when a server world writes the arsenal,
+    /// where the rules of the game's arsenal it starts from and the block's leave room in the 32.</summary>
+    private sealed record AfterFleeLater(ArsenalRule Rule, string Template, string Field);
+
+    private static ArsenalSpec AfterFleeWhereRoom(ModBlocks mod, string block, ArsenalSpec spec, AfterFleeLater later)
+    {
+        var start = StartRulesOf(later.Template);   // with another mod's additions more than the writer counts: never past the 32
+        var others = spec.Rules.Count + (spec.PickTarget != null ? 1 : 0);
+        if (start is { } s && s.Rules + others < MaxArsenalRules)
+            return new ArsenalSpec { From = spec.From, Attacks = spec.Attacks, Rules = [.. spec.Rules, later.Rule], PickAttack = spec.PickAttack, PickTarget = spec.PickTarget, PickEvery = spec.PickEvery };
+        SayNoRoom(mod, NoRoomText(block, later.Field, start == null ? later.Template : null));
+        return spec;
+    }
+
+    /// <summary>Why no rule of Kiln's ends the wait after running away: the block's 32 rules are full, or the rules of the game's arsenal it starts
+    /// from (<paramref name="uncounted"/>) could not be counted.</summary>
+    private static string NoRoomText(string block, string field, string? uncounted) => uncounted == null
+        ? $"block {block}: {field}: its arsenal's {MaxArsenalRules} rules are full, so Kiln adds no rule that ends the game's WaitAfterFlee. After running away the creature waits where it is until something hits it, as the game has it. One rule fewer makes room, or a rule of your own on EnemyState.WaitAfterFlee"
+        : $"block {block}: {field}: the rules of the arsenal of {uncounted}, which the behaviour starts from, could not be counted, so Kiln adds no rule that ends the game's WaitAfterFlee: it could take the arsenal past its {MaxArsenalRules} rules. After running away the creature waits where it is until something hits it, as the game has it. A rule of your own on EnemyState.WaitAfterFlee ends the wait";
+
+    /// <summary>No rule of Kiln's ends the wait after running away: said once per load, in kiln.log and the mod's report.</summary>
+    private static void NoRoomAfterFlee(BlockContext ctx, Lowered low, string text)
     {
         var mod = ctx.Mod;
-        var text = $"block {ctx.Block}: ai.flee: its arsenal's {MaxArsenalRules} rules are full, so Kiln adds no rule that ends the game's WaitAfterFlee. After running away the creature waits where it is until something hits it, as the game has it. One rule fewer makes room, or a rule of your own on EnemyState.WaitAfterFlee";
-        low.AfterCommit(() =>
+        low.AfterCommit(() => SayNoRoom(mod, text));
+    }
+
+    private static void SayNoRoom(ModBlocks mod, string text)
+    {
+        lock (mod.Warnings)
         {
-            lock (mod.Warnings)
-            {
-                if (mod.Warnings.Contains(text)) return;
-                mod.Warnings.Add(text);
-            }
-            mod.ReportDirty = true;
-            BlocksBridge.Log(LogLevel.Warn, $"blocks: {mod.Id}: {text}");
-        });
+            if (mod.Warnings.Contains(text)) return;
+            mod.Warnings.Add(text);
+        }
+        mod.ReportDirty = true;
+        BlocksBridge.Log(LogLevel.Warn, $"blocks: {mod.Id}: {text}");
     }
 
     /// <summary>The game keeps 32 rules for each creature. With one more, kiln.creatures refuses the whole arsenal when it writes it, attacks and
