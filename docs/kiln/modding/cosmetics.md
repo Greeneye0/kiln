@@ -55,7 +55,7 @@ A piece has no armour, no stats and no tooltip rows. It is made at one level and
 | `Hides` | Body parts, or another slot's piece, not drawn while this is worn |
 | `Lods`, `PixelSizes` | Coarser files of `Model`, and when each shows |
 | `Materials` | A glTF material's name, or `"*"`, to a [material block](materials.md) or a game material's GUID. One it leaves out becomes a block of its own |
-| `Icon` | A PNG in the mod's folder, or `item:<name>`. Default: the game draws the model. A player without the mod sees that default in place of a PNG |
+| `Icon` | A PNG in the mod's folder, or `item:<name>`. Default: the icon of `Like`, else of the game item the block starts from. A player without the mod sees that default in place of a PNG |
 
 `wornLooks` in `blocks/*.json` holds looks to name from several pieces. Armor takes one too: `ArmorBlock.Look`, and an armor set's slots ([item-blocks.md](item-blocks.md)).
 
