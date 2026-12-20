@@ -14,7 +14,8 @@
 //  - Themes (theme_create / push_theme): a base look's palette with a mod's roles, single colours, spacing, rounding,
 //    background opacity and font. Fonts (font_load): mod TTF/OTF fonts in ImGui's font atlas (font_budget.h).
 //  - Images: PNG -> RGBA texture registered with ImGui (ImGui::RegisterUserTexture; the Vulkan backend uploads it at the
-//    next frame).
+//    next frame). The registry (image_registry_core.h) keeps the records, publishes their state at each frame's begin and
+//    parks idle reloadable ones (game_art.cpp's pictures) on their owner's request, keeping their handles.
 #include <windows.h>
 
 #include <atomic>
@@ -37,6 +38,8 @@
 #include "theme.h"
 #include "image_budget.h"
 #include "image_rect.h"
+#include "image_registry.h"
+#include "image_registry_imgui.h"
 #include "character_preview.h"
 #include "render_texture.h"
 #include "look_palette.h"
@@ -1204,23 +1207,13 @@ void push_look(const ImGuiStyle& st, ImFont* font, const look::Palette& pal) {
     g_stack.push_back(p);
 }
 
-// ---- images ----
-struct Image {
-    KilnHandle handle;
-    KilnOwner owner;
-    ImTextureData* tex;  // created on the render thread
-    std::vector<uint8_t> rgba;
-    int w, h;
-    bool registered;
-    bool dead;
-    bool failed = false;  // uploaded without a descriptor set (image_budget.h): never drawn
-    img::Rect opaque{};   // its opaque bounds, found when loaded (image_rect.h): trimmed draws, image_opaque_rect
-    bool preview = false; // kiln.preview's image-source record: never upload an empty pixel buffer
-    bool texture = false; // kiln.render's render texture (since 0.2.0-dev.32.14): no pixels of its own either
-};
-std::mutex g_img_mu;
-std::unordered_map<KilnHandle, Image*> g_images;
-std::vector<Image*> g_img_dead;
+// ---- images (image_registry_core.h: records, uploads, the published state, freed and parked textures) ----
+using ImageRegistry = imgreg::Registry<imgreg::ImGuiTextures>;
+// Never destroyed: game_art's detached worker and other threads may still ask while the process ends.
+ImageRegistry& images() {
+    static ImageRegistry* r = new ImageRegistry();
+    return *r;
+}
 
 }  // namespace
 
@@ -1542,186 +1535,150 @@ void style_frame_begin() {
     // style and scale only where it is pushed (Kiln.Ui does for its own windows and those of mods made for mod API 0.2.35+).
     ImGui::GetStyle() = g_player_classic.st;
     ImGui::GetStyle().FontSizeBase = 0.0f;  // ... at the default font's size; a look with its own size pushes it (push_look)
-    // images: textures for new ones (at most img::kUploadsPerFrame a frame: the backend submits each without waiting), a
-    // texture the backend uploaded without a descriptor set marked failed (never drawn), freed ones dropped
-    std::lock_guard lk(g_img_mu);
-    img::upload_some(g_images.begin(), g_images.end(), [](const auto& p) { return !p.second->registered && !p.second->dead; }, [](auto& p) {
-        Image* img = p.second;
-        img->tex = IM_NEW(ImTextureData)();
-        img->tex->Create(ImTextureFormat_RGBA32, img->w, img->h);
-        std::memcpy(img->tex->GetPixels(), img->rgba.data(), img->rgba.size());
-        img->tex->UseColors = true;
-        img->tex->SetStatus(ImTextureStatus_WantCreate);
-        ImGui::RegisterUserTexture(img->tex);
-        img->registered = true;
-        img->rgba.clear();
-        img->rgba.shrink_to_fit();
-    });
+    // images (image_registry_core.h): freed and parked textures the backend destroyed go, each image's state is published
+    // for other threads (only here does the registry read what the backend writes: this thread, between its frames), and
+    // new textures are made (at most img::kUploadsPerFrame a frame: the backend submits each without waiting)
+    imgreg::Registry<imgreg::ImGuiTextures>::FrameNote note;
+    images().frame_begin(&note);
     static bool s_failed_logged = false;
-    for (auto& [h, img] : g_images)
-        if (img->tex && !img->failed && img->tex->Status == ImTextureStatus_OK && img->tex->TexID == ImTextureID_Invalid) {
-            img->failed = true;
-            if (!s_failed_logged) {
-                s_failed_logged = true;
-                logf(KILN_LOG_WARN, "ui: an overlay image got no descriptor set from the Vulkan pool (%u sets): it is not drawn "
-                                    "(image state failed; its owner frees it)", img::kDescriptorPoolSize);
-            }
-        }
-    // freed images: the backend destroys a texture marked WantDestroy at its next update and marks it Destroyed;
-    // then it leaves ImGui's list and its memory goes
-    std::vector<Image*> keep;
-    for (Image* img : g_img_dead) {
-        if (!img->tex) {
-            delete img;
-            continue;
-        }
-        if (img->tex->Status == ImTextureStatus_Destroyed) {
-            ImGui::UnregisterUserTexture(img->tex);
-            IM_DELETE(img->tex);
-            delete img;
-            continue;
-        }
-        if (img->tex->Status != ImTextureStatus_WantDestroy) {
-            img->tex->DestroyPixels();  // else SetStatus(Destroyed) would ask for it to be created again
-            img->tex->SetStatus(ImTextureStatus_WantDestroy);
-        }
-        keep.push_back(img);
+    if (note.no_set && !s_failed_logged) {
+        s_failed_logged = true;
+        logf(KILN_LOG_WARN, "ui: an overlay image got no descriptor set from the Vulkan pool (%u sets): it is not drawn "
+                            "(image state failed; its owner frees it, or reloads it)", img::kDescriptorPoolSize);
     }
-    g_img_dead.swap(keep);
 }
 
-// Admission: every image takes a descriptor set once uploaded; past img::kMaxImages (live and freed-not-yet-destroyed) a
-// load is refused (0), logged once, so the pool never runs out (image_budget.h).
-static bool image_room_locked() {
-    if (img::can_add(g_images.size(), g_img_dead.size())) return true;
-    static bool logged = false;
-    if (!logged) {
-        logged = true;
+namespace {
+// Admission: every image takes a descriptor set once uploaded; past img::kMaxImages (live, freed and parking ones until
+// the backend destroyed their textures; parked ones hold none) a load is refused (0), logged once, so the pool never runs
+// out (image_budget.h).
+void said_full() {
+    static std::atomic<bool> logged{false};
+    if (!logged.exchange(true))
         logf(KILN_LOG_WARN, "ui: %u overlay images exist: a new one is refused until some are freed", img::kMaxImages);
-    }
-    return false;
 }
+
+// Pixels (w * h * 4 bytes, copied) into a new image; wake: reloadable. Nothing escapes: out of memory is a refusal (0).
+KilnHandle load_rgba(KilnOwner owner, const uint8_t* rgba, uint32_t w, uint32_t h, imgreg::Wake wake) noexcept {
+    if (!rgba || w == 0 || h == 0 || w > 4096 || h > 4096) return 0;
+    try {
+        std::vector<uint8_t> px(rgba, rgba + static_cast<size_t>(w) * h * 4);
+        const img::Rect opaque = img::opaque_bounds(px.data(), static_cast<int>(w), static_cast<int>(h));  // once, here
+        const uint64_t dg = wake ? imgreg::digest(px.data(), px.size()) : 0;
+        bool full = false;
+        const KilnHandle handle = images().add_pixels(owner, next_handle(), std::move(px), static_cast<int>(w), static_cast<int>(h),
+                                                      opaque, wake, dg, now_ms(), &full);
+        if (full) said_full();
+        return handle;
+    } catch (...) {
+        return 0;
+    }
+}
+
+// An owner's wake (game_art.cpp's): told outside the registry's lock; it must not throw (a throw is dropped).
+void tell(imgreg::Wake wake, KilnHandle h) noexcept {
+    if (!wake) return;
+    try {
+        wake(h);
+    } catch (...) {
+    }
+}
+}  // namespace
 
 // A kiln.preview image is a real image-table record, but has no pixels or GPU resource until a backend publishes one.
 KilnHandle image_create_preview(KilnOwner owner, uint32_t w, uint32_t h) {
-    auto* image = new Image{next_handle(), owner, nullptr, {}, static_cast<int>(w), static_cast<int>(h), true, false};
-    image->preview = true;
-    std::lock_guard lk(g_img_mu);
-    g_images[image->handle] = image;
-    return image->handle;
+    return images().add_record(owner, next_handle(), static_cast<int>(w), static_cast<int>(h), imgreg::Kind::preview);
 }
 
 // A kiln.render render texture's image (render_texture.cpp): a record like kiln.preview's, without pixels or a GPU resource
 // of its own, that draws the texture's newest capture. Unlike a preview it counts in the image budget (0: kiln.ui is full).
 KilnHandle image_create_texture(KilnOwner owner, uint32_t w, uint32_t h) {
-    auto* image = new Image{next_handle(), owner, nullptr, {}, static_cast<int>(w), static_cast<int>(h), true, false};
-    image->texture = true;
-    image->opaque = {0, 0, image->w, image->h};  // all of it (a capture's alpha is 1)
-    std::lock_guard lk(g_img_mu);
-    if (!image_room_locked()) {
-        delete image;
-        return 0;
-    }
-    g_images[image->handle] = image;
-    return image->handle;
+    bool full = false;
+    const KilnHandle handle = images().add_record(owner, next_handle(), static_cast<int>(w), static_cast<int>(h), imgreg::Kind::texture, &full);
+    if (full) said_full();
+    return handle;
 }
 
 void image_preview_resize(KilnHandle h, uint32_t w, uint32_t height) {
-    std::lock_guard lk(g_img_mu);
-    const auto it = g_images.find(h);
-    if (it != g_images.end() && it->second->preview) {
-        it->second->w = static_cast<int>(w);
-        it->second->h = static_cast<int>(height);
-    }
+    images().resize_preview(h, static_cast<int>(w), static_cast<int>(height));
 }
 
 KilnHandle image_load(KilnOwner owner, const void* png, size_t len) {
     if (!png || len < 8 || len > (64u << 20)) return 0;
-    {
-        std::lock_guard lk(g_img_mu);
-        if (!image_room_locked()) return 0;
+    if (!images().room()) {
+        said_full();
+        return 0;
     }
     int w = 0, h = 0, n = 0;
-    stbi_uc* px = stbi_load_from_memory(static_cast<const stbi_uc*>(png), static_cast<int>(len), &w, &h, &n, 4);
-    if (!px) return 0;
-    if (w <= 0 || h <= 0 || w > 4096 || h > 4096) {
-        stbi_image_free(px);
-        return 0;
-    }
-    auto* img = new Image{next_handle(), owner, nullptr, {}, w, h, false, false};
-    img->rgba.assign(px, px + static_cast<size_t>(w) * h * 4);
-    stbi_image_free(px);
-    img->opaque = img::opaque_bounds(img->rgba.data(), w, h);
-    std::lock_guard lk(g_img_mu);
-    if (!image_room_locked()) {
-        delete img;
-        return 0;
-    }
-    g_images[img->handle] = img;
-    return img->handle;
+    struct Free {
+        void operator()(stbi_uc* p) const { stbi_image_free(p); }
+    };
+    const std::unique_ptr<stbi_uc, Free> px(stbi_load_from_memory(static_cast<const stbi_uc*>(png), static_cast<int>(len), &w, &h, &n, 4));
+    if (!px || w <= 0 || h <= 0 || w > 4096 || h > 4096) return 0;
+    return load_rgba(owner, px.get(), static_cast<uint32_t>(w), static_cast<uint32_t>(h), nullptr);
 }
 
 // The same image from pixels (kiln.assets' texture_rgba: the game's item icons, Kiln.Ui's Ui.ItemImage).
 KilnHandle image_load_rgba(KilnOwner owner, const uint8_t* rgba, uint32_t w, uint32_t h) {
-    if (!rgba || w == 0 || h == 0 || w > 4096 || h > 4096) return 0;
-    auto* img = new Image{next_handle(), owner, nullptr, {}, static_cast<int>(w), static_cast<int>(h), false, false};
-    img->rgba.assign(rgba, rgba + static_cast<size_t>(w) * h * 4);
-    img->opaque = img::opaque_bounds(img->rgba.data(), img->w, img->h);  // once, on the loading thread
-    std::lock_guard lk(g_img_mu);
-    if (!image_room_locked()) {
-        delete img;
-        return 0;
-    }
-    g_images[img->handle] = img;
-    return img->handle;
+    return load_rgba(owner, rgba, w, h, nullptr);
 }
+
+// ---- reloadable images (image_registry.h: game_art.cpp's pictures) ----
+KilnHandle image_load_rgba_reloadable(KilnOwner owner, const uint8_t* rgba, uint32_t w, uint32_t h, imgreg::Wake wake) {
+    return wake ? load_rgba(owner, rgba, w, h, wake) : 0;
+}
+
+KilnHandle image_park_idle(KilnOwner owner) { return images().park_idle(owner, now_ms()); }
+
+bool image_park_failed(KilnHandle image) { return images().park_failed(image); }
+
+imgreg::Refill image_refill_rgba(KilnHandle image, const uint8_t* rgba, uint32_t w, uint32_t h) {
+    if (!rgba || w == 0 || h == 0 || w > 4096 || h > 4096) return imgreg::Refill::mismatch;
+    try {
+        std::vector<uint8_t> px(rgba, rgba + static_cast<size_t>(w) * h * 4);
+        const uint64_t dg = imgreg::digest(px.data(), px.size());
+        return images().refill(image, std::move(px), static_cast<int>(w), static_cast<int>(h), dg, now_ms());
+    } catch (...) {  // out of memory copying them: as the overlay being full, tried again later
+        return imgreg::Refill::room;
+    }
+}
+
+imgreg::Peek image_peek(KilnHandle image) { return images().peek(image); }
+
+imgreg::Stats image_stats() { return images().stats(); }
 
 namespace {
-img::State state_locked(const Image* i) {
-    const bool created = i->tex != nullptr;
-    return img::state_of(i->failed, created, created && i->tex->Status == ImTextureStatus_OK,
-                         created && i->tex->TexID != ImTextureID_Invalid);
-}
-
-// The texture to draw for h: only an uploaded one with its descriptor set (else ImGui would bind a null set). A
-// kiln.preview image draws its newest published target (character_preview.cpp), a kiln.render texture's its newest capture
-// (render_texture.cpp), both asked outside g_img_mu; else nothing.
+// The texture to draw for h: only an uploaded one with its descriptor set (else ImGui would bind a null set), from the state
+// published at this frame's begin. A parked image draws nothing and tells its owner. A kiln.preview image draws its newest
+// published target (character_preview.cpp), a kiln.render texture's its newest capture (render_texture.cpp), both asked
+// outside the registry's lock; else nothing.
 bool drawable(KilnHandle h, float* iw, float* ih, ImTextureRef* ref, img::Rect* opaque = nullptr) {
-    bool texture = false;
-    {
-        std::lock_guard lk(g_img_mu);
-        auto it = g_images.find(h);
-        if (it == g_images.end()) return false;
-        *iw = static_cast<float>(it->second->w);
-        *ih = static_cast<float>(it->second->h);
-        if (opaque) *opaque = it->second->opaque;
-        if (!it->second->preview && !it->second->texture) {
-            if (state_locked(it->second) != img::kReady) return false;
-            *ref = it->second->tex->GetTexRef();
-            return true;
-        }
-        texture = it->second->texture;
+    const auto d = images().draw(h, now_ms());
+    tell(d.wake, h);
+    if (!d.found) return false;
+    *iw = static_cast<float>(d.w);
+    *ih = static_cast<float>(d.h);
+    if (opaque) *opaque = d.opaque;
+    if (d.kind == imgreg::Kind::pixels) {
+        if (!d.tex) return false;
+        *ref = d.tex->GetTexRef();  // the pointer only: only this thread (frame_begin) deletes a texture
+        return true;
     }
     uint64_t id = 0;
-    if (!(texture ? rtex::texture_sample(h, &id) : preview_texture(h, &id)) || !id) return false;
+    if (!(d.kind == imgreg::Kind::texture ? rtex::texture_sample(h, &id) : preview_texture(h, &id)) || !id) return false;
     *ref = ImTextureRef(static_cast<ImTextureID>(id));
     return true;
 }
 }  // namespace
 
 int32_t image_state(KilnHandle h) {
-    std::lock_guard lk(g_img_mu);
-    auto it = g_images.find(h);
-    return it == g_images.end() ? img::kUnknown : state_locked(it->second);
+    const auto a = images().state(h, now_ms());
+    tell(a.wake, h);
+    return a.state;
 }
 
 bool image_size(KilnHandle h, uint32_t* w, uint32_t* hgt) {
-    std::lock_guard lk(g_img_mu);
-    auto it = g_images.find(h);
-    if (it == g_images.end()) return false;
-    if (w) *w = static_cast<uint32_t>(it->second->w);
-    if (hgt) *hgt = static_cast<uint32_t>(it->second->h);
-    return true;
+    return images().size(h, w, hgt);
 }
 
 void image_draw(KilnHandle h, float w, float hgt) {
@@ -1779,10 +1736,8 @@ bool image_draw_ex(const char* id, KilnHandle h, uint32_t flags, float w, float 
 }
 
 bool image_opaque_rect(KilnHandle h, uint32_t* x, uint32_t* y, uint32_t* w, uint32_t* hgt) {
-    std::lock_guard lk(g_img_mu);
-    auto it = g_images.find(h);
-    if (it == g_images.end()) return false;
-    const img::Rect& r = it->second->opaque;
+    img::Rect r;
+    if (!images().opaque_rect(h, &r)) return false;
     if (x) *x = static_cast<uint32_t>(r.x0);
     if (y) *y = static_cast<uint32_t>(r.y0);
     if (w) *w = static_cast<uint32_t>(r.w());
@@ -1790,15 +1745,8 @@ bool image_opaque_rect(KilnHandle h, uint32_t* x, uint32_t* y, uint32_t* w, uint
     return true;
 }
 
-void image_free(KilnHandle h) {
-    std::lock_guard lk(g_img_mu);
-    auto it = g_images.find(h);
-    if (it == g_images.end()) return;
-    it->second->dead = true;
-    if ((it->second->preview || it->second->texture) && !it->second->tex) delete it->second; // no GPU use to drain, even if the overlay never draws
-    else g_img_dead.push_back(it->second);
-    g_images.erase(it);
-}
+// The handle goes now; a texture it holds goes once the backend destroyed it (frame_begin). Never allocates or throws.
+void image_free(KilnHandle h) { images().free(h); }
 
 // For kiln.render (render.cpp): the texture of an image once it exists (render thread, inside a frame).
 bool image_texture(KilnHandle h, ImTextureRef* out) {

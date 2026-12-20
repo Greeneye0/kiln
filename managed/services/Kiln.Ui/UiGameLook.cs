@@ -779,9 +779,11 @@ public static unsafe class UiGameLook
     /// <summary>Any texture field of the game's UI configuration by its path, a UiTexture or a UiNineSliceTexture
     /// ("inputAssets.gamepadButtons.xbox.faceBottom"). Null where kiln.ui.theme is not here or the path is not a dotted
     /// name. No path is refused: Kiln remembers the 4096 paths asked most recently, and one asked before them is looked up
-    /// again when asked (<see cref="UiArtState.Loading"/> for a frame or two, then its same picture). A picture stays loaded
-    /// for the session once Kiln has handed it out; Kiln holds at most 384 at once, and while they are all handed out a new
-    /// one is <see cref="UiArtState.Failed"/> for now and read again when asked later.</summary>
+    /// again when asked (<see cref="UiArtState.Loading"/> for a frame or two, then its same picture). A handle Kiln has
+    /// handed out stays valid for the session. Kiln keeps at most 384 pictures loaded and unloads the one unused longest
+    /// (for at least two seconds) to load another, keeping its handle: drawn again, it is blank for a moment while Kiln
+    /// reads it again, then the same picture. While all 384 were used recently a new one is
+    /// <see cref="UiArtState.Failed"/> for now and read again when asked later.</summary>
     [AnyThread]
     public static UiGameArt? ArtAt(string path)
     {

@@ -231,8 +231,10 @@ configuration by its path. Both are read from the player's game the first time t
 way, and so does `Failed` for a texture that cannot be decoded. A failure for now (no room for another picture, a
 texture the game's files cannot give yet) is read again when you ask later. No path is refused: Kiln remembers the 4096
 paths asked most recently, and one asked before them is looked up again (`Loading` for a frame or two, then its same
-picture). A picture stays loaded for the session once Kiln has handed it to you. Kiln holds at most 384 at once, and while
-they are all handed out a new one is `Failed` for now, so ask for the pieces you draw, not for every field.
+picture). A handle Kiln has handed you stays valid for the session. Kiln keeps at most 384 pictures loaded: for another
+one it unloads the picture drawn or asked for longest ago (unused for at least two seconds) and keeps its handle. Drawn
+again, that picture is blank for a moment while Kiln reads it again (`Loading` if you ask), then it is the same picture.
+Only while all 384 were used recently is a new one `Failed` for now, so ask for the pieces you draw, not for every field.
 
 - `ui.NineSlice(art, x0, y0, x1, y1, tint)` draws it over a rectangle in nine pieces, the corners keeping their shape,
   with the border the game's own data gives. Most of the game's shapes are white masks: `tint` gives them their

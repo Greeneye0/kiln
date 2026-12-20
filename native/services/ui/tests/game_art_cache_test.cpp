@@ -14,6 +14,16 @@
 //    ones (no such field, an unsupported format) stay and cost no work when asked again;
 //  - game_art frees an image only outside its lock (the fake's image_free takes it: a deadlock trips the watchdog), and
 //    only one no caller holds as READY; a freed handle is never answered again.
+// Built with KILN_ART_REAL_REGISTRY (game_art_cache_test.sh's second binary, mode "residency"), the image calls are
+// kiln.ui's image registry itself (image_registry_core.h, as style.cpp makes them) over a fake GPU side
+// (fake_image_backend.h) with a render thread running frames. That proves, past the share of 384 resident pictures:
+//  - every distinct picture gets its own handle and keeps it: the one drawn or asked about longest ago is parked, never
+//    freed; a parked picture asked again (or through an alias) is LOADING, then READY under its first handle; one only
+//    drawn (a held copy whose path was forgotten) reloads too;
+//  - while every resident picture is drawn, a new picture is FAILED for now and a parked one drawn waits, both without
+//    decoding anything or parking anything (no thrashing), and they load once pictures go idle;
+//  - a reload whose upload gets no descriptor set gives its texture back and reloads later under the same handle;
+//  - nothing touches the backend's texture state off the render thread.
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -31,8 +41,12 @@
 #include <vector>
 
 #include "fake_game.h"
+#ifdef KILN_ART_REAL_REGISTRY
+#include "fake_image_backend.h"
+#endif
 #include "game_art.h"
 #include "image_budget.h"
+#include "image_registry.h"
 #include "theme.h"
 #include "ui.h"
 
@@ -75,6 +89,54 @@ bool was_freed(KilnHandle h) {
 }
 }  // namespace fake
 
+#ifdef KILN_ART_REAL_REGISTRY
+// ---- kiln.ui's image registry itself over a fake GPU side, and a render thread running frames ----
+namespace real {
+using Gpu = kui::imgreg::test::FakeGpu;
+kui::imgreg::test::Backend backend;
+kui::imgreg::Registry<Gpu>& reg() {
+    static auto* r = new kui::imgreg::Registry<Gpu>(kui::img::kMaxImages, Gpu{&backend});  // never destroyed (as style.cpp's)
+    return *r;
+}
+std::atomic<KilnHandle> next{5000};  // never reused, as next_handle()
+std::atomic<size_t> frees{0};
+std::atomic<uint64_t> frames{0};
+std::mutex draw_mu;
+std::vector<KilnHandle> drawn;  // what a window draws every frame (handles it holds, whatever their paths)
+void draw_every_frame(std::vector<KilnHandle> hs) {
+    std::lock_guard lk(draw_mu);
+    drawn = std::move(hs);
+}
+uint64_t now();
+// The render thread: style_frame_begin's registry step, the frame's draws (image_draw: a wake goes to its owner outside
+// the registry's lock), the backend recording the frame.
+void render_loop() {
+    backend.render = std::this_thread::get_id();
+    std::vector<KilnHandle> hs;
+    for (;;) {
+        reg().frame_begin();
+        {
+            std::lock_guard lk(draw_mu);
+            hs = drawn;
+        }
+        for (const KilnHandle h : hs)
+            if (const auto d = reg().draw(h, now()); d.wake) d.wake(h);
+        backend.render_frame();
+        ++frames;
+        std::this_thread::sleep_for(std::chrono::microseconds(200));
+    }
+}
+bool wait_frames(uint64_t n) {
+    const uint64_t until = frames.load() + n;
+    const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (frames.load() < until)
+        if (std::chrono::steady_clock::now() >= end) return false;
+        else std::this_thread::sleep_for(std::chrono::microseconds(200));
+    return true;
+}
+}  // namespace real
+#endif
+
 namespace kui {
 const KilnApi* g_api = nullptr;
 KilnOwner g_owner = 7;
@@ -91,6 +153,7 @@ void logf(int, const char* fmt, ...) {
     g_logs.emplace_back(buf);
 }
 uint64_t now_ms() { return g_clock.load(); }
+#ifndef KILN_ART_REAL_REGISTRY
 KilnHandle image_load_rgba(KilnOwner, const uint8_t* rgba, uint32_t w, uint32_t h) {
     if (fake::pause_load) {
         fake::loading = true;
@@ -127,7 +190,64 @@ void image_free(KilnHandle h) {
     if (fake::live.erase(h) && fake::defer_destroy) ++fake::dying;
     fake::freed.push_back(h);
 }
+// Reloadable images (image_registry.h): this fixture's registry never parks one (every picture counts as drawn just now),
+// so the share behaves as when all its pictures are in use. Parking and reloading run against the real registry in
+// art_residency_test.cpp.
+KilnHandle image_load_rgba_reloadable(KilnOwner owner, const uint8_t* rgba, uint32_t w, uint32_t h, imgreg::Wake) {
+    return image_load_rgba(owner, rgba, w, h);
+}
+KilnHandle image_park_idle(KilnOwner) { return 0; }
+bool image_park_failed(KilnHandle) { return false; }
+imgreg::Refill image_refill_rgba(KilnHandle, const uint8_t*, uint32_t, uint32_t) { return imgreg::Refill::unknown; }
+imgreg::Peek image_peek(KilnHandle h) {
+    std::lock_guard lk(fake::mu);
+    const auto it = fake::live.find(h);
+    imgreg::Peek p;
+    if (it == fake::live.end()) return p;
+    p.residency = imgreg::Residency::resident;
+    p.state = it->second.state;
+    p.reloadable = true;
+    return p;
+}
+imgreg::Stats image_stats() { return {}; }
+#else
+// The calls as style.cpp makes them over its registry (load_rgba, image_state's wake outside the lock, the refill's copy
+// and digest).
+KilnHandle image_load_rgba_reloadable(KilnOwner owner, const uint8_t* rgba, uint32_t w, uint32_t h, imgreg::Wake wake) {
+    if (!rgba || !w || !h || w > 4096 || h > 4096) return 0;
+    std::vector<uint8_t> px(rgba, rgba + static_cast<size_t>(w) * h * 4);
+    const img::Rect opaque{0, 0, static_cast<int>(w), static_cast<int>(h)};
+    const uint64_t dg = wake ? imgreg::digest(px.data(), px.size()) : 0;
+    return real::reg().add_pixels(owner, real::next++, std::move(px), static_cast<int>(w), static_cast<int>(h), opaque, wake, dg,
+                                  now_ms());
+}
+KilnHandle image_load_rgba(KilnOwner owner, const uint8_t* rgba, uint32_t w, uint32_t h) {
+    return image_load_rgba_reloadable(owner, rgba, w, h, nullptr);
+}
+int32_t image_state(KilnHandle h) {
+    const auto a = real::reg().state(h, now_ms());
+    if (a.wake) a.wake(h);
+    return a.state;
+}
+void image_free(KilnHandle h) {
+    ++real::frees;
+    real::reg().free(h);
+}
+KilnHandle image_park_idle(KilnOwner owner) { return real::reg().park_idle(owner, now_ms()); }
+bool image_park_failed(KilnHandle h) { return real::reg().park_failed(h); }
+imgreg::Refill image_refill_rgba(KilnHandle h, const uint8_t* rgba, uint32_t w, uint32_t hh) {
+    if (!rgba || !w || !hh || w > 4096 || hh > 4096) return imgreg::Refill::mismatch;
+    std::vector<uint8_t> px(rgba, rgba + static_cast<size_t>(w) * hh * 4);
+    const uint64_t dg = imgreg::digest(px.data(), px.size());
+    return real::reg().refill(h, std::move(px), static_cast<int>(w), static_cast<int>(hh), dg, now_ms());
+}
+imgreg::Peek image_peek(KilnHandle h) { return real::reg().peek(h); }
+imgreg::Stats image_stats() { return real::reg().stats(); }
+#endif
 }  // namespace kui
+#ifdef KILN_ART_REAL_REGISTRY
+uint64_t real::now() { return kui::now_ms(); }
+#endif
 
 namespace {
 using namespace harness;
@@ -850,6 +970,114 @@ void handed_out_handles_stay() {
     check(gone == 0, "every handle answered READY still draws");
 }
 
+#ifdef KILN_ART_REAL_REGISTRY
+// ---- the real registry: past the share, pictures park and reload under their handles ----
+constexpr size_t kMany = 640;  // distinct pictures in a session: well past the share
+std::string many(size_t i) { return "many." + std::to_string(i); }
+// What is not drawn or asked about now goes idle (kiln.ui's kIdleMs and kIdleFrames)
+void let_idle() {
+    g_clock += kui::imgreg::kIdleMs + 1000;
+    check(real::wait_frames(kui::imgreg::kIdleFrames + 2), "frames run");
+}
+bool drawable(KilnHandle h) {
+    const kui::imgreg::Peek p = kui::image_peek(h);
+    return p.residency == kui::imgreg::Residency::resident && p.state == kui::img::kReady;
+}
+bool parked(KilnHandle h) { return kui::image_peek(h).residency == kui::imgreg::Residency::parked; }
+
+void residency() {
+    std::vector<KilnHandle> hs(kMany);
+    for (size_t i = 0; i < kMany; ++i) {
+        if (i == kShare) let_idle();  // the first share's pictures were not used since
+        const KilnUiArt a = until(many(i), KILN_UI_ART_READY);
+        if (a.state != KILN_UI_ART_READY) {
+            std::fprintf(stderr, "  picture %zu did not load\n", i);
+            check(false, "every picture loads, past the share too");
+            return;
+        }
+        hs[i] = a.image;
+    }
+    check(std::set<KilnHandle>(hs.begin(), hs.end()).size() == kMany, "every distinct picture has its own handle");
+    check(wait_for([] { return kui::image_stats().parked == kMany - kShare; }), "the pictures used longest ago were parked");
+    check(parked(hs[0]) && drawable(hs[kMany - 1]) && real::frees == 0, "parked, never freed; the newest resident");
+    const KilnUiThemeStatus st = status();
+    check(st.art_ready == kShare && st.art_missing == 0, "the status counts the drawable pictures only");
+
+    // asked again: LOADING, then READY under its first handle, decoded once
+    let_idle();
+    size_t tex = g_tex_calls.load();
+    check(ask(many(0)).state == KILN_UI_ART_LOADING, "a parked picture asked again is loading");
+    check(until(many(0), KILN_UI_ART_READY).image == hs[0], "then ready under its first handle");
+    check(g_tex_calls == tex + 1, "decoded once, at its own level");
+    check(wait_for([] { return kui::image_stats().parked == kMany - kShare; }), "another idle picture made room");
+    // an alias of a parked picture shares it
+    check(parked(hs[1]), "many.1 is parked");
+    check(until("many.alias1", KILN_UI_ART_READY).image == hs[1], "an alias reloads the parked picture under its handle");
+
+    // only drawn (a held copy), its path forgotten: it reloads too, and its path looked up again finds it
+    check(parked(hs[2]), "many.2 is parked");
+    for (size_t i = 0; i <= kPaths; ++i) ask("gone." + std::to_string(i));
+    drain();
+    real::draw_every_frame({hs[2]});
+    check(wait_for([&] { return drawable(hs[2]); }), "a parked picture only drawn reloads");
+    check(until(many(2), KILN_UI_ART_READY).image == hs[2], "its forgotten path finds the same handle");
+
+    // every resident picture drawn each frame (more than the share is in use): nothing parks, nothing decodes
+    std::vector<KilnHandle> resident;
+    check(wait_for([&] {
+              resident.clear();
+              for (const KilnHandle h : hs)
+                  if (drawable(h)) resident.push_back(h);
+              return resident.size() == kShare;
+          }),
+          "the share is full");
+    const KilnHandle wanted = hs[3];
+    check(parked(wanted), "many.3 is parked");
+    resident.push_back(wanted);
+    real::draw_every_frame(resident);
+    let_idle();
+    const auto before = kui::image_stats();
+    tex = g_tex_calls.load();
+    check(settle("over.0").state == KILN_UI_ART_FAILED, "a new picture while every resident one is drawn: FAILED for now");
+    for (int i = 0; i < 4; ++i) {  // the parked one drawn again and again
+        g_clock += kui::imgreg::kWakeGapMs;
+        real::wait_frames(2);
+    }
+    drain();
+    const auto during = kui::image_stats();
+    check(g_tex_calls == tex && during.parks == before.parks && during.refills == before.refills && parked(wanted),
+          "while all are in use: no decoding, no parking, no reload (no thrashing)");
+    // drawn less: it reloads after its wait, under its handle
+    real::draw_every_frame({wanted});
+    let_idle();
+    g_clock += 5000;
+    check(wait_for([&] { return drawable(wanted); }), "once others are idle the drawn picture reloads");
+    g_clock += 5000;
+    check(until("over.0", KILN_UI_ART_READY).state == KILN_UI_ART_READY, "and the new picture loads when asked later");
+
+    // a reload whose upload gets no descriptor set: given back, reloaded later under the same handle
+    const KilnHandle lost = hs[4];
+    check(parked(lost), "many.4 is parked");
+    real::backend.no_set = true;
+    real::draw_every_frame({lost});
+    let_idle();
+    check(wait_for([&] { return kui::image_peek(lost).state == kui::img::kFailed || parked(lost); }), "its upload failed");
+    real::backend.no_set = false;
+    check(wait_for([&] { return parked(lost); }), "and it gave its texture back");
+    g_clock += 6000;  // past its reload's wait
+    check(wait_for([&] { return drawable(lost); }), "then reloads under its handle");
+    real::draw_every_frame({});
+    check(real::frees == 0, "no handed-out picture was ever freed");
+    check(real::backend.foreign == 0, "nothing touched the backend's texture state off the render thread");
+    const auto end = kui::image_stats();
+    std::printf("  residency: %zu handles, %zu parked, %zu textured; records %zu bytes, textures %zu bytes; %llu parks, %llu "
+                "refills, %llu wakes, %llu uploads\n",
+                end.live, end.parked, end.textured, end.record_bytes, end.texture_bytes,
+                static_cast<unsigned long long>(end.parks), static_cast<unsigned long long>(end.refills),
+                static_cast<unsigned long long>(end.wakes), static_cast<unsigned long long>(end.uploads));
+}
+#endif
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -887,6 +1115,12 @@ int main(int argc, char** argv) {
     add_art("kiln.after_share", 601);
     add_art("kiln.after_share2", 602);
     for (int i = 0; i < 400; ++i) add_art("share." + std::to_string(i), 100 + i);
+#ifdef KILN_ART_REAL_REGISTRY
+    for (size_t i = 0; i < kMany; ++i) add_art(many(i), static_cast<uint32_t>(1000 + i));
+    add_art("many.alias1", 1001);
+    add_art("over.0", 3000);
+    std::thread(&real::render_loop).detach();
+#endif
     for (const char* s : kui::art::kSoundPaths) add_sound(s);
     end_config();
 
@@ -916,6 +1150,9 @@ int main(int argc, char** argv) {
         else if (mode == "publish") retirement_during_lookup();
         else if (mode == "churn") pending_churn();
         else if (mode == "oom") logging_oom();
+#ifdef KILN_ART_REAL_REGISTRY
+        else if (mode == "residency") residency();
+#endif
         else check(false, "unknown test mode");
     } else {
         for (const Case& c : cases) {

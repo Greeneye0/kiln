@@ -320,8 +320,15 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -I"$here/../../
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -I"$here/../../../core/abi" "$here/theme_test.cpp" -o "$out/theme_test"
 "$out/theme_test"
 # kiln.ui.theme's art cache (game_art.cpp) over the harness's fake game and a fake image registry: paths past the ones
-# remembered, aliases and variants, temporary and permanent failures, the pictures' share, handed-out handles kept
+# remembered, aliases and variants, temporary and permanent failures, the pictures' share, handed-out handles kept; then
+# over kiln.ui's image registry itself: pictures past the share parked and reloaded under their handles
 bash "$here/game_art_cache_test.sh"
+# kiln.ui's image registry (image_registry_core.h) over a fake GPU side: admission, uploads per frame, the state published
+# at the frame's begin, idle reloadable images parked and refilled, frees in every state, a lost device, threads
+bash "$here/image_registry_test.sh"
+# kiln.ui's image calls in the real style.cpp on a headless ImGui context: reloadable images park, reload and survive a
+# lost device; off-frame image questions while frames upload and free (style_image_test.cpp; --tsan for ThreadSanitizer)
+bash "$here/style_image_test.sh"
 # the display's scale and a live Windows display-scale change: the rule, simulated WM_DPICHANGED / WM_DISPLAYCHANGE /
 # monitor moves, the window thread's notes taken at the render thread's frame start (display_scale.h)
 g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined "$here/display_scale_test.cpp" -o "$out/display_scale_test"
