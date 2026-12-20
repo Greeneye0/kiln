@@ -497,6 +497,39 @@ fn is_code(rel: &str) -> bool {
     [".dll", ".exe", ".so", ".dylib", ".lua", ".js", ".py", ".ps1", ".bat", ".cmd", ".sh", ".asi"].iter().any(|x| l.ends_with(x))
 }
 
+/// The packaged Kiln mods (contentHash: Crucible's Library wrapper of kiln.mod.json, icons and `<id>.kiln`) whose
+/// package holds code: a file [`is_code`] names in the package's central directory, the names Kiln.Host unpacks it by
+/// (the launcher's reader refuses a package whose local headers name other files). The wrapper's own files never
+/// count, so without this the install warning left every packaged mod out. Each package is copied out of the pack
+/// into a scratch folder (at most [`MAX_FILE`], as any entry of a pack) and read after the pack check's end-record
+/// guard; a package that cannot be read that way counts as code. Only for the mods the pack carries.
+#[cfg(feature = "zip")]
+fn packaged_code(dirs: &DataDirs, zip_file: &Path, r: &ReadPack) -> BTreeSet<String> {
+    use std::io::Read;
+    let packaged: Vec<&PackMod> = r.index.mods.iter()
+        .filter(|m| m.kind == ModKind::Kiln && m.content_hash.is_some() && !r.code.contains(&m.id) && !r.absent.contains(&m.id))
+        .collect();
+    if packaged.is_empty() {
+        return BTreeSet::new();
+    }
+    let all = || packaged.iter().map(|m| m.id.clone()).collect();
+    let Ok(scratch) = crate::library::TempDir::new(&dirs.root.join("modpacks"), "preview") else { return all() };
+    let Some(mut pack) = std::fs::File::open(zip_file).ok().and_then(|f| zip::ZipArchive::new(f).ok()) else { return all() };
+    let mut holds = |m: &PackMod| -> Option<bool> {
+        let file = crate::mod_package::filename(&m.id);
+        let copy = scratch.path().join(&file);
+        let entry = pack.by_name(&format!("{}/{file}", m.path)).ok()?;
+        let n = std::io::copy(&mut entry.take(MAX_FILE + 1), &mut std::fs::File::create_new(&copy).ok()?).ok()?;
+        let names = (n <= MAX_FILE && super::check::claimed_entries(&copy)? <= MAX_ENTRIES as u64)
+            .then(|| std::fs::File::open(&copy).ok().and_then(|f| zip::ZipArchive::new(f).ok()))
+            .flatten()
+            .map(|pkg| pkg.file_names().any(|name| name.map_or(true, |n| !n.ends_with('/') && is_code(&n))));
+        let _ = std::fs::remove_file(&copy);
+        names
+    };
+    packaged.iter().filter(|m| holds(m).unwrap_or(true)).map(|m| m.id.clone()).collect()
+}
+
 impl ReadPack {
     fn override_text(&self, side: PartSide, path: &str) -> Option<String> {
         self.overrides.get(&(side, path.to_string())).map(|b| crate::manifest::decode_text(b))
@@ -1742,7 +1775,11 @@ pub fn inspect(dirs: &DataDirs, zip_file: &Path, sha256: Option<&str>) -> Result
     for lr in r.index.mods.iter().filter(|m| m.env().client != Need::Unsupported).map(PackMod::library_ref).chain(layer) {
         if have.contains(&(lr.kind, lr.id.clone(), lr.hash.clone())) { present.push(lr) } else { missing.push(lr) }
     }
-    let code = r.code.iter().cloned().collect::<Vec<_>>();
+    #[allow(unused_mut)]
+    let mut code = r.code.clone();
+    #[cfg(feature = "zip")]
+    code.extend(packaged_code(dirs, zip_file, &r));
+    let code = code.into_iter().collect::<Vec<_>>();
     let optional = r.index.mods.iter().filter(|m| m.dep == Dep::Optional).map(|m| (m.id.clone(), m.default.unwrap_or(true))).collect();
     let instance = instances(dirs)?.into_iter().find(|(_, i)| i.pack == r.index.id).map(|(p, _)| p);
     let repair = instance.as_deref().and_then(|pid| lacking_of(dirs, pid).ok());

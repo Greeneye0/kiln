@@ -63,7 +63,8 @@ No kiln.json in packs and no client world settings (decided).
 - each mod's and the layer's kdh1 recomputed from the entries; each override's sha256 (and size when given); a Kiln mod carrying cook
   outputs (`assets/cooked/`) is refused (they are made on each machine);
 - JSON and INI overrides must parse.
-The read also lists the mods with code files (.dll .exe .so .lua scripts ...) for the install warning.
+The read also lists the mods with code files (.dll .exe .so .lua scripts ...) for the install warning. A packaged mod
+(`contentHash`) counts when its `<id>.kiln` names such a file in its central directory, or cannot be read (33.19).
 
 ### Settings allowlist (overrides)
 Only files below the profile's configDir with a settings extension (`txt ini cfg json toml yaml yml`), never
@@ -358,6 +359,7 @@ holds; Crucible runs it in a sandbox without network (crucible repo, `src/worker
 | kiln lint on the layer with the pack's Kiln mods as its profile (catalog with `--catalog`; Crucible's is built from the dedicated server's files and never shipped) | error / warning | `KLxxx` |
 | data conflicts between every pair of mods (KL701 data-conflict, [lint.md](../modding/lint.md#kl701-data-conflict)); listed in `conflicts[]` | warning | `KL701` |
 | code scan: managed assemblies (CLR header), native DLLs/EXEs (PE imports: networking DLLs, process creation, registry), scripts; manifest capabilities (`advanced`, `boot`, `writes`, `features`). Roslyn analyzers need source, so compiled assemblies are read for the API names they reference instead | warning (touches) / note | `code-network`, `code-process`, `code-registry`, `code`, `capability` |
+| packaged mods (33.19): a mod with `contentHash` is stored as its Library wrapper (`kiln.mod.json`, `mod-icon.png`, `<id>.kiln`). The wrapper must be the package's own and the package must be the `contentHash`'s, as the install asks (`mod_package::pack_import_path`). The package is then unpacked by the launcher's `.kiln` reader in the wrapper's place, so the code scan, resolver, data conflicts and lint see what Kiln.Host loads (its paths show as `<id>.kiln/...`). Any other `.kiln` in a mod is opened for the code scan, one level deep (a package inside a package is a note). Before anything is inflated, each central directory is held to the pack's limits for all packages together (512 MiB an entry, 4 GiB, 50 000 entries; the entry count from every end record and zip64 record a zip reader may use). A package over them or that cannot be read: error for the mod's own (what Kiln.Host loads goes unchecked; an unreadable one does not install), warning for another | error / warning / note | `package` |
 
 Identification (`credits[]`, DESIGN.md 6.2, first match wins): Kiln's own mods (`--own`, Crucible's
 `data/kiln-own-mods.json`: by id "likely", with a listed kdh1 "certain") -> earlier confirmed credits for the same kdh1
