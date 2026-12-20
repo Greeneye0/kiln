@@ -140,7 +140,8 @@ is deprecated and kept only for `KILN_EMF_LUA_ARCHIVE` test comparisons against 
    the receipt's SHA-256 as it began) before its first change and removes the mark when it ends whole or is undone whole,
    so a launcher closed or crashed meanwhile leaves the same state. Until an install goes through (a receipt written since),
    every start with Kiln and every start of a local server there is refused with `refused` and `detail.halfInstalled`
-   (vanilla still starts), `InstallState.halfInstalled` is set and Runtime offers Repair. A kilnctl instance's `kilnctl run`
+   (vanilla still starts), `InstallState.halfInstalled` is set and Runtime offers Repair (a server's refusal names the
+   server's own Install Kiln or Update Kiln instead, and kilnctl's deploy for a kilnctl instance). A kilnctl instance's `kilnctl run`
    refuses too, so `kilnctl start`, the `kiln@` unit and its restarts, the control port and the Docker image do (kilnctl
    names `kilnctl deploy <name> --bundle <zip>`; the Docker image installs Kiln again at its next start, the receipt's
    version when the update feed cannot be reached or `UPDATE_ON_START=false`, never an older one). A start without Kiln

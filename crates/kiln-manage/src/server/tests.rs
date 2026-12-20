@@ -144,18 +144,24 @@ fn a_start_moves_rights_an_older_kiln_wrote_before_the_game_reads_the_file() {
 }
 
 /// An install stopped in the server's folder and could not put every file back (or the launcher closed meanwhile): the
-/// server is not started with half of one Kiln and half of another, and Repair is said.
+/// server is not started with half of one Kiln and half of another. The way out is said: Kiln installed on the server
+/// again from its own page (the Runtime page's Repair is the game's folder), or kilnctl's deploy for a kilnctl instance.
 #[test]
 fn a_start_refuses_a_half_installed_kiln() {
     let root = scratch("start-half");
-    let instance = fake_instance(&root, ServerRunner::Windows);
+    let mut instance = fake_instance(&root, ServerRunner::Windows);
     let dir = instance.dir.clone().unwrap();
     std::fs::create_dir_all(dir.join("kiln")).unwrap();
     std::fs::write(dir.join(crate::install::CHANGING), r#"{"receipt":null}"#).unwrap();
-    let e = run::start_via(None, &instance, &mut crate::task::NoProgress, &mut |_, _, _, _| panic!("started a half-installed Kiln"))
-        .unwrap_err();
+    let start = |instance: &ServerInstance| run::start_via(None, instance, &mut crate::task::NoProgress,
+        &mut |_, _, _, _| panic!("started a half-installed Kiln")).unwrap_err();
+    let e = start(&instance);
     assert_eq!((e.code, e.detail.as_ref().map(|d| d["halfInstalled"].clone())), (ErrorCode::Refused, Some(true.into())), "{e}");
-    assert!(e.message.contains("Repair Kiln"), "{e}");
+    assert!(e.message.contains("Install Kiln") && e.message.contains("Update Kiln") && !e.message.contains("Runtime page")
+        && !e.message.contains("kilnctl"), "{e}");
+    instance.kilnctl = Some("srv".into());
+    let e = start(&instance);
+    assert!(e.message.contains("kilnctl deploy srv --bundle"), "{e}");
     std::fs::remove_dir_all(root).unwrap();
 }
 

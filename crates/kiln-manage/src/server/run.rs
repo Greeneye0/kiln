@@ -469,9 +469,15 @@ pub fn start_via(dirs: Option<&crate::paths::DataDirs>, instance: &ServerInstanc
     // an install stopped there and could not put every file back (or the launcher closed meanwhile): a world loaded with
     // half of one Kiln and half of another can lose its mods' blocks and items at its next save. A start without Kiln
     // (KILN_DISABLE=1 in what this start passes the server: adopt.rs) loads none of it and goes on, as Vanilla does.
-    if let Some(e) = crate::install::half_refusal(dir)
+    if let Some(mut e) = crate::install::half_refusal(dir)
         && super::adopt::expected_at_start(instance) != Some(false)
     {
+        // a server's Kiln is installed again from the server's own page (the Runtime page's Repair is the game's folder)
+        let kilnctl = instance.kilnctl.as_deref()
+            .map(|n| format!(", or kilnctl deploy {n} --bundle <kiln-runtime zip> on its machine")).unwrap_or_default();
+        e.message = format!("Kiln is only partly installed in this server's folder: an install stopped before it finished and \
+            could not put every file back, or the program installing it was closed meanwhile. Install Kiln on this server again \
+            (Install Kiln or Update Kiln on its page{kilnctl}), then start again. Nothing was started.");
         return Err(e);
     }
     // user group rights an older Kiln wrote under keys the game does not read: moved before the game reads the file
