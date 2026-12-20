@@ -60,6 +60,15 @@ FINAL = (("managed/Kiln.Host/ApiRequirement.cs", r'public const string\? FinalZe
 FINAL_PATHS = tuple(f[0] for f in FINAL)
 
 
+def conditional(path, text):
+    """Only the test/debug build uses the literal that matches the bump writer."""
+    if path.endswith(".cs"):
+        return re.sub(r"^ *public const string\?? (?:ApiVersion|FinalZeroApi) = .*?;", lambda m:
+                      "#if DEBUG\n" + m[0] + "\n#else\n" + m[0].replace(" = ", "=") + "\n#endif", text, flags=re.M)
+    return re.sub(r"^pub const (?:KILN_API|FINAL_ZERO_API): .*?;", lambda m:
+                  "#[cfg(test)]\n" + m[0] + "\n#[cfg(not(test))]\n" + m[0].replace(" = ", "="), text, flags=re.M)
+
+
 def with_final(path, text, value):
     """text (one of the three places) with the final 0.x API set to value (None: unset)."""
     for p, rx, line, unset, form in FINAL:
@@ -844,6 +853,17 @@ class BumpApi(Base):
         self.assertIn("0.2.1", out)
         self.assertEqual(before, self.snapshot())
 
+    def test_bump_must_not_change_only_a_debug_or_test_stamp(self):
+        original = self.snapshot()
+        for path in (ag.MODS_CS, ag.PROFILE_RS, *FINAL_PATHS[:2]):
+            self.r.put({p: text.decode() for p, text in original.items()})
+            self.r.put({path: conditional(path, self.r.read(path))})
+            before = self.snapshot()
+            with self.subTest(path=path):
+                code, out = run(self.r, "bump-api", "--major")
+                self.assertNotEqual(0, code, out)
+                self.assertEqual(before, self.snapshot())
+
     def test_bump_refuses_overridden_or_conditional_sdk_properties(self):
         props = self.r.read(ag.VERSION_PROPS)
         original = self.snapshot()
@@ -899,6 +919,9 @@ class BumpApi(Base):
         self.r.put({p: None for p in FINAL_PATHS})  # a checkout from before the 0.x bridge
         self.assertEqual(0, run(self.r, "bump-api")[0])
         self.assertEqual(("0.4.0", "0.4", "0.4.0"), self.state())
+        self.r.put({FINAL_PATHS[1]: "pub struct SemVersion;\n"})  # semver.rs alone predates the bridge
+        self.assertEqual(0, run(self.r, "bump-api")[0])
+        self.assertEqual(0, run(self.r, "record", "--worktree")[0])
 
     def test_an_extra_zero_patch_keeps_an_explicit_cutoff_in_sync_until_cutover(self):
         self.set_finals("0.1.9")
@@ -917,6 +940,26 @@ class BumpApi(Base):
             code, out = run(self.r, *args)
             self.assertEqual(0, code, out)
         self.assertEqual(("0.2.1",) * 3, self.finals())
+
+    def test_an_extra_zero_patch_cannot_leave_a_partial_cutoff_or_stale_carrier(self):
+        self.set_finals("0.2.0")
+        self.r.commit({}, tag="last0")
+        original = self.snapshot()
+        for change in ({FINAL_PATHS[2]: None},
+                       {FINAL_PATHS[1]: with_final(FINAL_PATHS[1], self.r.read(FINAL_PATHS[1]), None)},
+                       {f"{API}/{ag.SHIPPED}": api(const("0.1.9"))}):
+            self.r.put({p: text.decode() for p, text in original.items()})
+            self.r.put(change)
+            before = self.snapshot()
+            for args in (("record", "--worktree"), ("removed", "last0", "--worktree"),
+                         ("version-rule", "last0", "--worktree"), ("promote",), ("bump-api", "0.2.1")):
+                with self.subTest(path=list(change), args=args):
+                    code, out = run(self.r, *args)
+                    self.assertEqual(1, code, out)
+                    if f"{API}/{ag.SHIPPED}" not in change:
+                        self.assertIn("final 0.x API", out)
+                        self.assertNotIn("the 1.0 rule applies", out)
+                    self.assertEqual(before, self.snapshot())
 
     def test_a_later_1x_bump_keeps_the_final_0x_api(self):
         self.r.commit(self.project(API, ["Kiln.A", const("0.2.0")]), tag="v0.2")
@@ -1231,6 +1274,24 @@ class Freeze(Base):
             code, out = run(self.r, *args)
             self.assertEqual(0, code, f"after promote {args}: {out}")
 
+    def test_a_member_cannot_move_separately_from_its_type(self):
+        item, member = "Kiln.ItemId", "Kiln.ItemId.Value.get -> uint"
+        other = " (forwarded, contained in Kiln.Game)"
+        self.r.commit(self.chat("1.0.0", [item, member]), tag="v1")
+        for type_to, member_to in (("", FWD), (FWD, ""), (FWD, other), (FWD, FWD)):
+            pending = [line for symbol, dest in ((item, type_to), (member, member_to)) if dest
+                       for line in ("*REMOVED*" + symbol, symbol + dest)]
+            for promoted in (False, True):
+                source = ([item + type_to, member + member_to], []) if promoted else ([item, member], pending)
+                self.r.commit({**self.chat("1.1.0", *source), **self.release("1.1.0", [const("1.1.0"), item, member]),
+                               **self.project(GAME, [item, member]), f"{GAME}/Kiln.Game.csproj": "<Project />"})
+                for args in (("removed", "v1"), ("version-rule", "v1"), ("record",), ("promote",)):
+                    with self.subTest(type_to=type_to, member_to=member_to, promoted=promoted, args=args):
+                        code, out = run(self.r, *args)
+                        self.assertEqual(0 if type_to == member_to else 1, code, out)
+                        if code:
+                            self.assertIn(member, out)
+
     def test_a_forward_without_evidence_is_refused(self):
         self.r.commit({**self.project(SVC, ["Kiln.ItemId", "Kiln.Items.X"]), CHAT_CSPROJ: "<Project />\n",
                        **self.release("1.0.0")}, tag="v1")
@@ -1544,6 +1605,31 @@ class Freeze(Base):
             self.r.commit(candidate)
             for args in (("removed", "last0"), ("version-rule", "last0"), ("record",), ("promote",)):
                 with self.subTest(i=i, paths=list(change), args=args):
+                    code, out = run(self.r, *args)
+                    self.assertEqual(1, code, out)
+                    self.assert_unchanged(candidate)
+
+    def test_cutover_needs_the_last_sdk_and_launcher_to_confirm_the_outgoing_stamp(self):
+        last, later = self.release("0.2.69"), self.release("0.2.70")
+        for path in (ag.VERSION_PROPS, ag.PROFILE_RS):
+            for value in (None, later[path]):
+                self.r.commit({**last, path: value})
+                self.assertEqual(0, run(self.r, "record")[0], "ordinary 0.x rules still apply")
+                self.r.commit(self.release("1.0.0"))
+                for cmd in ("removed", "version-rule"):
+                    with self.subTest(cmd=cmd, path=path, missing=value is None):
+                        code, out = run(self.r, cmd, "HEAD^")
+                        self.assertEqual(1, code, out)
+                        self.assertIn(path, out)
+
+    def test_the_cutover_needs_unconditional_stamps_and_cutoffs(self):
+        self.r.commit(self.release("0.2.69"), tag="last0")
+        files = self.release("1.0.0", unshipped=["Kiln.New"])
+        for path in (ag.MODS_CS, ag.PROFILE_RS, *FINAL_PATHS[:2]):
+            candidate = {**files, path: conditional(path, files[path])}
+            self.r.commit(candidate)
+            for args in (("removed", "last0"), ("version-rule", "last0"), ("record",), ("promote",)):
+                with self.subTest(path=path, args=args):
                     code, out = run(self.r, *args)
                     self.assertEqual(1, code, out)
                     self.assert_unchanged(candidate)

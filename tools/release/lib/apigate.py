@@ -43,6 +43,7 @@ history ledger, so the move from the last 0.x release to 1.0.0 is held to it too
   - "made experimental" is a refusal (a stable line marked [KILNX...] could go later as a lab line), in every form: the
     Unshipped.txt pair, the pair after promote (in Shipped.txt), the working tree, tag to tag;
   - Every stable forward, including a promoted one, needs a single target whose record ships the plain line.
+    A member moves with its declaring type.
     If a type moves again, both earlier assemblies must resolve to the same plain declaration. Promotion applies
     removals last. An experimental entry or a removed line cannot serve as a target.
   - Every record needs both files and a project with a known assembly name. Both release checks compare the
@@ -387,9 +388,17 @@ def props_form(v):
     return f"{v[0]}.{v[1]}" if v[2] == 0 else version_text(v)
 
 
-def in_block_comment(text, match):
-    """The source stamps live on their own lines. Ignore a line inside a disabled block."""
-    return text.rfind("/*", 0, match.start()) > text.rfind("*/", 0, match.start())
+def disabled_or_conditional(text, match, *, rust):
+    """Require the same literal for every build, including release builds without DEBUG or cfg(test)."""
+    prefix = text[:match.start()]
+    if prefix.rfind("/*") > prefix.rfind("*/"):
+        return True
+    if rust:
+        # An outer cfg applies to the following item, across comments and other attributes.
+        return bool(re.search(r"(?m)^[ \t]*#\s*\[\s*cfg(?:_attr)?\b[^\]]*\]\s*"
+                              r"(?:(?://[^\n]*|#\s*\[[^\]]*\]|/\*(?:[^*]|\*(?!/))*\*/)\s*)*\Z", prefix))
+    directives = re.findall(r"(?m)^[ \t]*#[ \t]*(if|endif)\b", prefix)
+    return directives.count("if") != directives.count("endif")
 
 
 def declaration(text, rx):
@@ -401,7 +410,8 @@ def declaration(text, rx):
     if rx is PROPS_RE:
         if msbuild_property(text, "KilnModApiVersion") != value:
             return None
-    elif in_block_comment(text, matches[0]) or (rx is CONST_RE and API_RE.findall(text) != [value]):
+    elif disabled_or_conditional(text, matches[0], rust=rx is PROFILE_RE) or (
+            rx is CONST_RE and API_RE.findall(text) != [value]):
         return None
     return value
 
@@ -469,14 +479,15 @@ def unique_cutoff(pairs):
 
 
 def final_zero(t):
-    """The final 0.x mod API in t's three places (FINAL_ZERO): (state, value, problems). state "absent" (none of the
-    files: a tree from before the 0.x bridge), "unset" (all three unset), "set" (all three name value, a 0.x X.Y.Z), or
+    """The final 0.x mod API in t's three places (FINAL_ZERO): (state, value, problems). state "absent" (a tree from
+    before the 0.x bridge), "unset" (all three unset), "set" (all three name value, a 0.x X.Y.Z), or
     None with the problems: a place missing (when another is there), not exactly one declaration, not JSON or not the
     top-level key, the three disagree, or a value that is not a 0.x release X.Y.Z."""
     found, missing, problems = {}, [], []
     for path, rx, _, _ in FINAL_ZERO:
         text = t.read(path)
-        if text is None:
+        # semver.rs predates both the bridge and the other two files.
+        if text is None or (path.endswith(".rs") and "FINAL_ZERO_API" not in text):
             missing.append(path)
             continue
         ms = list(rx.finditer(text))
@@ -493,8 +504,8 @@ def final_zero(t):
             if not isinstance(doc, dict) or "finalZeroApi" not in doc or doc["finalZeroApi"] != value:
                 problems.append(f"{path}: its top-level \"finalZeroApi\" is not the declaration found")
                 continue
-        elif in_block_comment(text, ms[0]):
-            problems.append(f"{path}: the final 0.x API declaration is commented out")
+        elif disabled_or_conditional(text, ms[0], rust=path.endswith(".rs")):
+            problems.append(f"{path}: the final 0.x API declaration is commented out or conditional")
             continue
         found[path] = value
     if len(missing) == len(FINAL_ZERO):
@@ -534,6 +545,11 @@ def cutoff_problems(new, old, v_old):
     if not v_old:
         return []
     if v_old < FREEZE:
+        # A last 0.x release with conflicting stamps cannot establish the cutoff.
+        for path, rx, expected in ((VERSION_PROPS, PROPS_RE, props_form(v_old)),
+                                   (PROFILE_RS, PROFILE_RE, version_text(v_old))):
+            if declaration(old.read(path), rx) != expected:
+                return [f"cannot verify the final 0.x API at {old.label}: {path} must declare {expected}"]
         if parse_version(value) != v_old:
             direction = "below" if parse_version(value) < v_old else "above"
             return [f"the final 0.x API {value} at {new.label} is {direction} the API of {old.label} "
@@ -584,12 +600,15 @@ def rule_for(new, old=None):
     if not (baseline and baseline.stable) and not unreadable_stamp and not any(v and v >= FREEZE for v in stamps):
         record = shipped_at(new, project(MODS_CS)) or ()
         marked = any((parse_version(m.group(1)) or ()) >= FREEZE for l in record if (m := CONST_RECORD_RE.fullmatch(l)))
-        state, cutoff, _ = final_zero(new)
+        state, cutoff, why = final_zero(new)
+        if not marked and why:
+            # A partial bridge is invalid even before cutover. Keep 0.x removal rules.
+            return Rule(problems=[f"the final 0.x API at {new.label}: {w}" for w in why])
         # Both compatibility readers allow the final 0.x release to record its own stamp.
         # A cutoff alone cannot prove cutover when every API stamp still agrees with it.
         matches_zero = (v_new and cutoff == text_new == rust and sdk == props_form(v_new)
                         and not carrier_problem(new, text_new))
-        if not marked and (state != "set" or matches_zero):
+        if not marked and (state in ("absent", "unset") or matches_zero):
             return LEGACY
 
     notes = [f"the 1.0 rule applies (mod API {text_new or '?'} at {new.label}"
@@ -693,6 +712,24 @@ def removal_case(line, beside, records, rule=LEGACY, *, proj=None):
     return None, STABLE_REFUSAL if rule.stable else REFUSAL
 
 
+def member_forward_problems(proj, destinations):
+    """TypeForwardedTo moves a type as a whole. A copy of one member elsewhere is not a forward."""
+    types = {line.lstrip("~"): asm for line, asm in destinations.items() if " -> " not in line}
+    for line, asm in destinations.items():
+        if " -> " not in line:
+            continue
+        # Match the longest recorded type prefix, including generic and nested types.
+        # Drop modifiers first, and ignore parameter, return and constant value text.
+        name = re.sub(r"^(?:\w+ )*", "", line.lstrip("~"))
+        name = re.split(r" -> | = |\(|\[", name, maxsplit=1)[0]
+        while "." in name:
+            name = name.rsplit(".", 1)[0]
+            if name in types:
+                break
+        if types.get(name) != asm:
+            yield f"{proj}: member must move with its declaring type: {line}"
+
+
 def stable_record_problems(t, rule):
     """Check both sides' project structure. Check stable forwards even after promotion."""
     records = Records(t, stable=True)
@@ -726,13 +763,16 @@ def stable_record_problems(t, rule):
                     yield f"{proj}/{UNSHIPPED}: both added and removed: {x}"
         if not rule.stable:  # the last 0.x tag can still contain a legal pre-freeze demotion
             continue
-        symbols = {}
+        symbols, destinations = {}, {}
         for l in effective_lines(before, entries):
             m = FORWARDED.match(l)
             symbol = unprefixed(m.group("line") if m else l)
             if symbols.setdefault(symbol, l) != l:
                 yield f"{proj}: conflicting records for {symbol}: {symbols[symbol]} and {l}"
-            if not m or EXPERIMENTAL.match(l):
+            if EXPERIMENTAL.match(l):
+                continue
+            destinations[symbol] = m.group("asm") if m else None
+            if not m:
                 continue
             if FORWARDED.fullmatch(m.group("line")):
                 yield f"{proj}: a forward must name a plain line: {l}"
@@ -743,6 +783,8 @@ def stable_record_problems(t, rule):
             _, why = removal_case(m.group("line"), [l], records, rule, proj=proj)
             if why:
                 yield f"{proj}: {l}: {why}"
+        if any(destinations.values()):
+            yield from member_forward_problems(proj, destinations)
 
 
 def initial_record(old, rev, path, *, stable):
@@ -759,7 +801,7 @@ def removals(old, new, rule=None):
     problems, allowed, notes = [], [], []
     rule = rule or rule_for(new, old)
     notes.extend(rule.notes)
-    if rule.stable:
+    if rule.stable or rule.problems:
         # The effective delta alone can hide a still-pending edit that promotion would refuse.
         bad, _ = record_problems(new, rule)
         problems.extend((p, f"{line}: {why}") for p, line, why in bad)
@@ -1210,7 +1252,7 @@ def final_zero_bump(a, cur, new):
             with open(p, encoding="utf-8", newline="") as f:
                 texts[path] = f.read()
     state, value, why = final_zero(Texts(texts))
-    if new < FREEZE and state != "set":
+    if new < FREEZE and state in ("absent", "unset"):
         return {}
     if state == "absent":
         why = [f"none of {FINAL_ZERO_PATHS} is here"]
@@ -1292,14 +1334,14 @@ def cmd_bump_api(a):
               file=sys.stderr)
         return 1
     old = found[MODS_CS]
-    if new >= FREEZE:
+    final = final_zero_bump(a, cur, new)
+    if isinstance(final, int):
+        return final
+    if new >= FREEZE or final:
         why = carrier_problem(WorkTree(a.repo), old)
         if why:
             print(f"api-gate: bump-api refused, nothing written: {why}", file=sys.stderr)
             return 1
-    final = final_zero_bump(a, cur, new)
-    if isinstance(final, int):
-        return final
     for k, t in final.items():
         paths[k], texts[k] = os.path.join(a.repo, k), t
     for k, rx, value in ((MODS_CS, CONST_RE, text), (VERSION_PROPS, PROPS_RE, props_form(new)),
@@ -1322,7 +1364,7 @@ def cmd_bump_api(a):
             texts[k] = updated
             if updated != record:
                 paths[k] = p
-    if new >= FREEZE:
+    if new >= FREEZE or final:
         why = carrier_problem(Texts(texts), text)
         if why:
             print(f"api-gate: bump-api refused, nothing written: {why}", file=sys.stderr)
