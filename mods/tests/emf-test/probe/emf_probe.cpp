@@ -228,6 +228,10 @@ void ws_cb(const char* key, double, void*) {
 // ---- v28-v49 (EMF 0.6.3 to 0.6.22) on a dedicated server, inside a server world callback ----
 int g_v40_callbacks = 0;
 uint32_t g_on_hits = 0, g_on_hit_kills = 0;  // on_hit deliveries (v31, carried since 0.2.0-dev.30.3), killing blows
+std::atomic<uint32_t> g_before_calls{0};
+std::atomic<int32_t> g_before_amount{0};
+uint32_t g_damage_rule = 0;
+int32_t g_expected_amount = 0;
 uint32_t g_on_players = 0;  // on_player deliveries (v28, carried since 0.2.0-dev.32.17): none without players
 void v40_checks(EmfWorld* w) {
     // carried: chat lines with flags (kiln.chat's server lines have no speaker), world_to_screen (a server has no screen)
@@ -259,9 +263,7 @@ void v40_checks(EmfWorld* w) {
     // not carried yet: the documented failure, cleared buffers, a reason where the request has room, no callback
     dirty();
     check(!A->player_character_name(w, 1, buf, sizeof buf) && buf[0] == 0, "player_character_name answers false with an empty buffer");
-    EmfHitRule rule{};
-    rule.size = sizeof rule;
-    // on_hit is carried since 0.2.0-dev.30.3 (the server world's HitEvents after its step); changing hits is not yet
+    // The server delivers on_hit after the step and on_hit_before on the impact worker.
     check(A->on_hit(
               [](EmfWorld*, const EmfHit* h, void*) {
                   if (!h || h->size != sizeof(EmfHit)) return;
@@ -271,9 +273,18 @@ void v40_checks(EmfWorld* w) {
               nullptr) &&
               !A->on_hit(nullptr, nullptr),
           "hits: on_hit takes a callback and refuses none");
-    check(!A->on_hit_before([](EmfWorld*, EmfHit*, void*) { ++g_v40_callbacks; }, nullptr) && A->hit_rule_add(&rule) == 0 &&
-              !A->hit_rule_remove(1),
-          "hits: on_hit_before, hit_rule_add, hit_rule_remove answer false / 0");
+    check(A->on_hit_before(
+              [](EmfWorld*, EmfHit* h, void*) {
+                  if (h && h->from_mod && h->target && h->target == g_died_target.load()) {
+                      g_before_amount = h->amount;
+                      ++g_before_calls;
+                  }
+              }, nullptr) && !A->on_hit_before(nullptr, nullptr),
+          "hits: on_hit_before accepts a callback and rejects null");
+    EmfHitRule environment{};
+    environment.size = sizeof environment;
+    environment.kinds = (1u << EMF_HIT_KIND_HIT) | (1u << EMF_HIT_KIND_FALL);
+    check(!A->hit_rule_add(&environment), "hits: a rule including fall damage is refused in full");
     // buffs are carried since 0.2.0-dev.31.13: the server world's types, an entity's buffs; gives and removals of a type
     // the game does not have (and gives with an item) are refused at once, without a callback; a dedicated server has
     // no texts
@@ -820,6 +831,15 @@ void on_tick(EmfWorld* w, void*) {
         int32_t hp = 0, max = 0;
         const bool h = A->attribute_get(w, F.vukah, EMF_ATTR_HEALTH, &hp) && A->attribute_get(w, F.vukah, EMF_ATTR_MAX_HEALTH, &max);
         check(h && hp > 0 && max >= hp, "attribute_get health / max health of the Vukah", std::to_string(hp) + " / " + std::to_string(max));
+        // Only modify the probe's own killing hit. The callback must observe the rule's bonus.
+        EmfHitRule rule{};
+        rule.size = sizeof rule;
+        rule.target = F.vukah;
+        rule.scale = 1;
+        rule.add = 7;
+        g_expected_amount = hp + 1000 + rule.add;
+        g_damage_rule = A->hit_rule_add(&rule);
+        check(g_damage_rule != 0, "hit_rule_add accepts the Vukah damage bonus");
         g_died_target = F.vukah;
         check(A->damage(w, 0, F.vukah, hp + 1000), "damage: a killing hit (no attacker)");
         F.killed = true;
@@ -882,6 +902,14 @@ void on_tick(EmfWorld* w, void*) {
     check(!F.vukah || g_hits >= 1, "on_event HitEvent: the killing hit's HitEvent (248 bytes on this build) reached the callback", b);
     std::snprintf(b, sizeof b, "%u hit(s), %u killing blow(s)", g_on_hits, g_on_hit_kills);
     check(!F.vukah || (g_on_hits >= 1 && g_on_hit_kills >= 1), "on_hit: the killing hit reached the callback with EMF_HIT_KILLED", b);
+    if (F.vukah) {
+        check(g_before_calls.load() == 1 && g_before_amount.load() == g_expected_amount,
+              "on_hit_before saw the Vukah hit once with its rule bonus");
+        check(g_damage_rule && A->hit_rule_remove(g_damage_rule) && !A->hit_rule_remove(g_damage_rule),
+              "hit_rule_remove removes the probe's rule once");
+    } else {
+        skip("on_hit_before delivery and hit rule", "no Vukah was spawned");
+    }
     A->log(kMod, "emf-probe done: %d PASS, %d FAIL", g_pass, g_fail);
     F.done = true;
 }

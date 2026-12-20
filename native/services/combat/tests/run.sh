@@ -27,6 +27,11 @@ PYCODE
 g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -D__fastcall= \
     -I"$here/../../../core/abi" -I"$out" "$here/inline_hit_test.cpp" -o "$out/inline-hit-test"
 "$out/inline-hit-test"
+# The same layout over the game's own reflection of every build Kiln has a type dump of, with that build's hook captures
+# (combat.before_hit was off on every build until 0.2.0-dev.33.20: the record's fields are its bases').
+g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined \
+    -I"$here/../../../core/abi" -I"$here/../../../third_party" "$here/inline_hit_dump_test.cpp" -o "$out/inline-hit-dump-test"
+"$out/inline-hit-dump-test" "$repo" "$repo"/sigdb/types/*/*.json
 # the lazy fall taps' arm decision (fall_taps.h): fallStore never dropped under a worker's restore
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined "$here/fall_taps_test.cpp" -o "$out/fall-taps-test"
 "$out/fall-taps-test"

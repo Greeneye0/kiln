@@ -3789,19 +3789,19 @@ void inline_caps() {
 
 void KILN_CALL on_ready(void*) {
     if (!gf::bound()) gf::bind_from(g_api);
-    g_inline_layout=kc::inlinehit::resolve(kiln::game_enum::types(g_api),static_cast<uint32_t>(H.size));
-    if(g_inline_layout.ok) {
-        using namespace kc::inlinehit;
-        for(const auto [field,offset]:std::initializer_list<std::pair<Field,int64_t>>{
-            {Attacker,H.root_source},{Source,H.source},{Target,H.root_target},{Part,H.target},{Amount,H.health_change},
-            {Flags,H.flags},{Impact,H.impact},{Kind,H.kind}})
-            if(offset<0 || g_inline_layout.at[field]!=static_cast<uint64_t>(offset)) {
-                g_inline_layout.ok=false;g_inline_layout.why="reflected hit fields disagree with the qualified hook captures";break;
-            }
+    // The hook captures and the reflected fields (including the fields declared on base classes) must agree
+    // before subscribers can change a hit. The dump test checks the same pair of calls on each recorded build.
+    g_inline_layout = kc::inlinehit::resolve(kiln::game_enum::types(g_api), static_cast<uint32_t>(H.size));
+    if (g_inline_layout.ok && g_hits_ok)
+        kc::inlinehit::agrees(g_inline_layout, H);
+    const bool has_component = gf::world::getComponent::is_resolved();
+    const bool has_template = gf::world::getTemplateComponent::is_resolved();
+    if (g_inline_layout.ok) {
+        if (!g_hits_ok) g_inline_layout.why = "qualified hit hooks are unavailable";
+        else if (!has_component) g_inline_layout.why = "GetComponent is unavailable";
+        else if (!has_template) g_inline_layout.why = "GetTemplateComponent is unavailable";
     }
-    const bool has_template=gf::world::getTemplateComponent::is_resolved();
-    if(!has_template && g_inline_layout.ok)g_inline_layout.why="GetTemplateComponent is unavailable";
-    g_inline_on=g_hits_ok && gf::world::getComponent::is_resolved() && has_template && g_inline_layout.ok;
+    g_inline_on = g_hits_ok && has_component && has_template && g_inline_layout.ok;
     inline_caps();
     const auto*env_types=kiln::game_enum::types(g_api);uint32_t fog_width=0;
     g_env_fog_size=kiln::game_enum::type_size(env_types,"keen::ecs::EnvironmentSensor");
