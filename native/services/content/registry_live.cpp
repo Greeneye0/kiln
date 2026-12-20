@@ -5278,6 +5278,14 @@ void fog_check() {
     g_fog_live->check(fields, &refused);
     fog_refuse(refused, refs);
 }
+void fog_gate_pump();
+void fog_gate_reset();
+void fog_disarm() {
+    fog_gate_reset();
+    if (!g.in || !g_fog_live) return;
+    std::map<std::string, std::string> ignored;
+    g_fog_live->publish({}, 0, &ignored);
+}
 void fog_written() {
     if (!g_fog_live || !g.in) return;
     std::map<std::string, registry::FieldRef> refs;
@@ -5438,7 +5446,6 @@ ApplyOutcome apply_changes(const std::set<uint64_t>& candidates, bool keep_refus
         action_speed_written();  // attr-gear: items.attackSpeed's cells to kiln.combat
         mod_bonus_written();     // lane modattr-equip: mod attribute bonuses on items to kiln.combat
         base_stock_written();  // cstock-live step 2: storage.craftingStock's cells to kiln-items' crafting stock overlay
-        fog_written();         // Kiln 1.0 live fog: game:fog's composition to the renderer's snapshot
         unwritten = {missed.begin(), missed.end()};
         if (refuse_removals(failed_drop_exclusions(true))) continue;
         const std::string visibility_error = g.in->verify_visibility ? g.in->verify_visibility(missed) : std::string();
@@ -5461,6 +5468,8 @@ ApplyOutcome apply_changes(const std::set<uint64_t>& candidates, bool keep_refus
         if (!charge || !reject_unwritten_changes(candidates, unwritten, &rejected)) break;
         compose_changes();
     }
+    // A candidate can still roll back (including after a successful flush). Its turn publishes only on acceptance.
+    if (candidates.empty()) fog_written();
     if (!unwritten.empty() && out.candidate.empty()) {
         out.error = write_failure(unwritten);
         for (auto& refusal : rejected) refusal.reason += "; rollback unverified: " + out.error;
@@ -5847,6 +5856,7 @@ uint64_t registry_live_prepared_builds() { return g_prepared_builds.load(); }
 void registry_live_install(RegistryLive in) {
     std::shared_ptr<const registry::Result> old_reported, old_pending;
     std::lock_guard lock(store_mutex());
+    if (g.world) fog_disarm();
     g.in = std::make_shared<RegistryLive>(std::move(in));
     ++g.epoch, ++g.bind_epoch;
     g.stage_result = std::make_shared<const registry::Result>(g.in->result);
@@ -6213,6 +6223,7 @@ bool build_report_sliced(bool as_change, uint32_t trigger = kTriggerNone, uint32
 }  // namespace
 
 void registry_live_publish() {
+    fog_gate_pump();
     decltype(RegistryLive::report) fn;
     std::shared_ptr<const registry::Result> r;
     bool application = false;
@@ -6553,7 +6564,17 @@ struct Submission {
 // is read at game start as before (Restart, with why the route is off) and a height field is refused: no start writes it.
 // None: not game:fog, or no route installed (host tests, and every behaviour before Kiln 1.0).
 enum class FogRoute { None, Carried, Restart, Refused };
-bool fog_height_field(const std::string& name) { return name.rfind("height.", 0) == 0; }
+bool fog_height_field(const std::string& name) { return name == "height.density" || name == "height.extinction"; }
+// Only the ineffective boot writer is replaced by the renderer proof. Missing/edited regmaps still refuse.
+bool fog_height_record(const rmap::RegMap& rm, const std::string& field) {
+    if (rm.side != "client" || !rm.has_build || !rm.build.verified || rm.build.regmap_digest != rm.common_digest) return false;
+    const auto b = rm.build.rows.find("fog." + field);
+    if (b == rm.build.rows.end() || b->second != rmap::BuildRow::Unproven) return false;
+    const auto reg = rm.registries.find("fog");
+    if (reg == rm.registries.end()) return false;
+    const auto row = reg->second.rows.find(field);
+    return row != reg->second.rows.end() && row->second.state == rmap::RowState::Unproven;
+}
 FogRoute fog_route(const registry::Edit& edit, const FieldSpec* field, const registry::map::RegMap* rm, std::string* reason) {
     if (!g_fog_live || edit.registry != "fog" || !field || edit.element.on) return FogRoute::None;
     const std::string off = g_fog_live->refusal(field->name, rm);
@@ -6567,11 +6588,9 @@ FogRoute fog_route(const registry::Edit& edit, const FieldSpec* field, const reg
     return FogRoute::Refused;
 }
 bool fog_height_routed(const registry::Edit& edit, const RegistryLive& in) {
-    if (!g_fog_live || edit.registry != "fog" || edit.element.on || edit.entry != registry::EntryOp::None || !edit.raw.empty()) return false;
-    if (!fog_height_field(edit.field)) return false;
-    std::string ignored;
-    const auto* reg = in.schema->registry(edit.registry);
-    return fog_route(edit, reg ? reg->field(edit.field) : nullptr, in.regmap.get(), &ignored) == FogRoute::Carried;
+    // Called only on the plain edits already admitted by fog_route. Do not repeat a mutable activation decision.
+    return g_fog_live && edit.registry == "fog" && fog_height_field(edit.field) && !edit.element.on &&
+           in.regmap && fog_height_record(*in.regmap, edit.field);
 }
 
 Submission parse_submission(const SubmitContext& c, const std::string& ir) {
@@ -7047,6 +7066,7 @@ void turn(const std::vector<TurnItem>& commit, const std::vector<TurnItem>& repl
         return;
     }
     take_out(&applied);
+    fog_written();
     for (Candidate& c : cs) {
         RegistryLiveReply& reply = *c.admit.reply;
         const std::string& prefix = c.admit.prefix;
@@ -7716,7 +7736,9 @@ void registry_live_world_begin(uint32_t kind) {
     // never call out under the store's lock (it is recursive: a caller holding it keeps the last world's suspects)
     const bool ask = suspects && !store_locked_here();
     std::vector<std::string> named = ask ? suspects() : std::vector<std::string>{};
-    std::unique_lock lock(store_mutex()); g.world = ++g_next_world; g.world_kind = kind; ++g.epoch, ++g.bind_epoch;
+    std::unique_lock lock(store_mutex());
+    if (g.world) fog_disarm();
+    g.world = ++g_next_world; g.world_kind = kind; ++g.epoch, ++g.bind_epoch;
     g.report_trigger_logged.clear();
     if (ask) g.suspects = std::move(named);
     // G6: the older front-ends' definitions as registry entries, before this world binds anything: those of the boot and of
@@ -7770,7 +7792,7 @@ void registry_live_world_stop() {
     g.tables_changed = false; g.tables_changed_at = 0; g.tables_changed_count = 0; g.report_owed = false; g.change_report_immediate = false; g.report_owed_at = 0;
     if (g.in) {
         compose_changes();
-        fog_written();  // Kiln 1.0 live fog: world 0, so the renderer puts back every fog value Kiln owned
+        fog_disarm();  // Cancel Gate work and restore the primary renderer on its next update.
         queue_change_report();  // review2 N4: registry.json drops the ended world's live rows at the next pump
     }
 }
@@ -7847,7 +7869,12 @@ KilnResult registry_live_read(const std::string& reg_name, const std::string& id
     }
     if (!spec) return KILN_ERR_INVALID_ARGUMENT;
     std::string why;
-    if (g.in->regmap->mapping(reg_name, registry::generic_path(field), &why) != rmap::Mapping::Mapped) return KILN_ERR_UNAVAILABLE;
+    const auto mapping = g.in->regmap->mapping(reg_name, registry::generic_path(field), &why);
+    // Height has no boot writer. A qualified live reader sees the same resource composition used in reauthoring.
+    if (mapping != rmap::Mapping::Mapped &&
+        !(mapping == rmap::Mapping::Unproven && reg_name == "fog" && fog_height_field(field) &&
+          fog_height_record(*g.in->regmap, field) && g_fog_live && g_fog_live->refusal(field, g.in->regmap.get()).empty()))
+        return KILN_ERR_UNAVAILABLE;
     // attr-gear: a field one value with another (regmap sameAs: items.chargeTime, arrowSpeed) reads that field, whose chain holds both
     if (const auto sa = g.in->base.same_as.find(reg_name); sa != g.in->base.same_as.end())
         if (const auto to = sa->second.find(field); to != sa->second.end())
@@ -8024,13 +8051,39 @@ struct GateKind {
 std::mutex g_gate_mu;  // leaf: the kinds and the id numbers (never held across a registry call)
 std::vector<std::unique_ptr<GateKind>> g_gate_kinds;
 std::map<std::string, uint64_t> g_gate_num;  // a Kiln id -> the Gate's number for it (KILN_GATE_KEY_ID's a)
-std::vector<std::string> g_gate_ids;          // and back (number - 1)
+// gate_id_of returns pointers after releasing g_gate_mu. Only append, so concurrent key insertion preserves them.
+std::deque<std::string> g_gate_ids;           // and back (number - 1)
 struct GateOwner {
     std::string mod;
     uint64_t handle = 0;  // its retained MANUAL change
     std::map<std::tuple<std::string, std::string, std::string>, registry::json> edits;  // (registry, id, field) -> op
 };
 std::map<KilnOwner, GateOwner> g_gate_owners;  // under store_mutex
+
+// Fog is client-local even when a hosted world's registry lives on the server tick.
+// Keep these MANUAL layers separate from the owner's server definitions.
+std::map<KilnOwner, GateOwner> g_fog_owners;
+struct FogGateEdit {
+    KilnOwner owner;
+    uint32_t generation;
+    uint64_t ticket;
+    std::string mod, field, source;
+    registry::json op;
+};
+struct FogReceipt {
+    uint64_t ticket, after;
+};
+std::deque<FogGateEdit> g_fog_edits;
+std::map<std::pair<KilnOwner, std::string>, FogReceipt> g_fog_receipts;
+std::vector<std::pair<uint64_t, KilnGateResult>> g_fog_finished;
+decltype(KilnGateInternalApi::complete) g_fog_complete = nullptr;
+void fog_gate_reset() {
+    // Gate expires the world's tickets. No borrowed arguments or layers may cross into the next world.
+    g_fog_edits.clear();
+    g_fog_receipts.clear();
+    g_fog_finished.clear();
+    g_fog_owners.clear();
+}
 
 uint32_t gate_type(const FieldSpec& f) {
     switch (f.type) {
@@ -8066,12 +8119,19 @@ KilnResult KILN_CALL gate_format_key(void*, const KilnGateKey* key, char* buf, s
     if (!id) return KILN_ERR_NOT_FOUND;
     return registry::stage::copy_out(*id, buf, cap, len);
 }
+KilnResult gate_definition_read(const GateKind& k, const std::string& id, uint32_t field, std::string* text) {
+    if (k.registry == "fog") {
+        std::lock_guard lock(store_mutex());
+        if (!on_live_thread()) return registry_live_read(k.registry, id, k.names[field], text, {}, g.world);
+    }
+    return registry_live_read(k.registry, id, k.names[field], text);
+}
 KilnResult KILN_CALL gate_read_json(void* user, const KilnGateKey* key, uint32_t field, char* buf, size_t cap, size_t* len) {
     const auto* k = static_cast<const GateKind*>(user);
     const std::string* id = key ? gate_id_of(key->a) : nullptr;
     if (!k || !id || field >= k->names.size()) return KILN_ERR_INVALID_ARGUMENT;
     std::string text;
-    const KilnResult rc = registry_live_read(k->registry, *id, k->names[field], &text);
+    const KilnResult rc = gate_definition_read(*k, *id, field, &text);
     return rc == KILN_OK ? registry::stage::copy_out(text, buf, cap, len) : rc;
 }
 KilnResult KILN_CALL gate_read(void* user, const KilnGateKey* key, uint32_t field, KilnContentValue* out) {
@@ -8079,7 +8139,7 @@ KilnResult KILN_CALL gate_read(void* user, const KilnGateKey* key, uint32_t fiel
     const std::string* id = key ? gate_id_of(key->a) : nullptr;
     if (!k || !id || !out || field >= k->names.size()) return KILN_ERR_INVALID_ARGUMENT;
     std::string text;
-    if (const KilnResult rc = registry_live_read(k->registry, *id, k->names[field], &text); rc != KILN_OK) return rc;
+    if (const KilnResult rc = gate_definition_read(*k, *id, field, &text); rc != KILN_OK) return rc;
     const auto j = registry::json::parse(text, nullptr, false);
     *out = KilnContentValue{};
     if (j.is_boolean()) out->type = KILN_CV_BOOL, out->i = j.get<bool>(), out->f = static_cast<double>(out->i);
@@ -8088,38 +8148,20 @@ KilnResult KILN_CALL gate_read(void* user, const KilnGateKey* key, uint32_t fiel
     else return KILN_ERR_INVALID_ARGUMENT;  // a list, id or name: read_json
     return KILN_OK;
 }
-KilnResult KILN_CALL gate_write(void* user, const KilnGateKey* key, const KilnGateBindWrite* w, KilnGateResult* out) {
-    const auto* k = static_cast<const GateKind*>(user);
-    if (!k || !key || !w || !out) return KILN_ERR_INVALID_ARGUMENT;
-    out->outcome = KILN_GATE_APPLIED, out->reason[0] = 0;
-    if (w->bind != KILN_GATE_BIND_LAYER) return gate_refuse(out, "gate:use_a_layer: a definitions field takes layers only"), KILN_OK;
-    const std::string* id = gate_id_of(key->a);
-    if (!id || w->field >= k->names.size()) return gate_refuse(out, "gate:no_key: no such entry or field"), KILN_OK;
-    std::string mod;
-    if (registry::stage::bound_owner(w->owner, &mod) != KILN_OK) return gate_refuse(out, "gate:revoked: the write's owner is bound to no mod"), KILN_OK;
-    // the op as the registry's IR has it: a value (a list, id or name from json), or a relative op of a number
-    registry::json value;
-    if (w->json.len) value = registry::json::parse(std::string(w->json.ptr, w->json.len), nullptr, false);
-    else if (w->value.type == KILN_CV_BOOL) value = w->value.i != 0;
-    else if (w->value.type == KILN_CV_INT) value = w->value.i;
-    else if (w->value.type == KILN_CV_FLOAT || w->value.type == KILN_CV_TIME) value = w->value.f;
-    if (value.is_discarded() || value.is_null()) return gate_refuse(out, "gate:range: no value to write"), KILN_OK;
-    registry::json op = value;
-    if (w->op == KILN_GATE_OP_ADD) op = {{"add", value}};
-    else if (w->op == KILN_GATE_OP_MUL) op = {{"mul", value}};
-    else if (w->op != KILN_GATE_OP_SET) return gate_refuse(out, "gate:range: an op is set, add or mul"), KILN_OK;
-    std::lock_guard lock(store_mutex());
-    if (!g.in) return gate_refuse(out, "gate:unmapped: the registry is not ready"), KILN_OK;
+// store_mutex held, on the registry thread
+KilnResult gate_apply(const std::string& reg, const std::string& id, const std::string& field, const std::string& mod,
+                      const std::string& source, const registry::json& op, const KilnGateBindWrite* w, KilnGateResult* out) {
+    const bool fog = reg == "fog";
     // a generation the order rows do not name (a plugin's or native mod's owner): the Gate's word for it
     if (w->generation == KILN_GATE_GEN_STACK && !g.in->generations.count(mod)) g.in->generations[mod] = 1;
-    GateOwner& o = g_gate_owners[w->owner];
+    GateOwner& o = (fog ? g_fog_owners : g_gate_owners)[w->owner];
+    if (fog && o.handle && !g.changes.count(o.handle)) o = {};
     o.mod = mod;
     auto edits = o.edits;
-    edits[{k->registry, *id, k->names[w->field]}] = op;
+    edits[{reg, id, field}] = op;
     registry::json list = registry::json::array();
     for (const auto& [where, e] : edits)
         list.push_back({{"registry", std::get<0>(where)}, {"select", {{"id", std::get<1>(where)}}}, {"field", std::get<2>(where)}, {"op", e}});
-    const std::string source = w->source.len ? std::string(w->source.ptr, w->source.len) : std::string("gate");
     const std::string ir = registry::json{{"ir", 1}, {"mod", mod}, {"stage", "alter"}, {"source", "gate: " + source}, {"edits", list}}.dump();
     uint64_t h = 0;
     RegistryLiveReply reply;
@@ -8147,13 +8189,107 @@ KilnResult KILN_CALL gate_write(void* user, const KilnGateKey* key, const KilnGa
         rc = registry_live_commit(w->owner, h, &reply);
     }
     // Kiln 1.0 live fog: a fog change waits for the renderer's next fog update (PendingResource): kept, and the Gate says pending
-    const bool fog_wait = rc == KILN_OK && reply.outcome == RegistryLiveOutcome::PendingResource && fog_pending("live:" + std::to_string(h) + ":");
+    const bool fog_wait = fog && rc == KILN_OK && reply.outcome == RegistryLiveOutcome::PendingResource && fog_pending("live:" + std::to_string(h) + ":");
     if (rc != KILN_OK || (reply.outcome != RegistryLiveOutcome::Applied && reply.outcome != RegistryLiveOutcome::PendingWorld && !fog_wait))
         return gate_refuse(out, "gate:refused: " + (reply.reason.empty() ? "the registry did not apply the edit (" + std::to_string(rc) + ")" : reply.reason)), KILN_OK;
-    if (fog_wait) out->outcome = KILN_GATE_PENDING;
+    if (fog_wait) {
+        out->outcome = KILN_GATE_PENDING;
+        if (w->ticket && g_fog_complete && g_fog_live->updates && g_fog_live->sample) {
+            auto& prior = g_fog_receipts[{w->owner, field}];
+            if (prior.ticket) {
+                KilnGateResult dropped{};
+                dropped.size = sizeof dropped;
+                gate_refuse(&dropped, "gate:superseded: a newer fog layer replaced this edit before confirmation");
+                dropped.outcome = KILN_GATE_DROPPED;
+                g_fog_finished.emplace_back(prior.ticket, dropped);
+            }
+            prior = {w->ticket, g_fog_live->updates()};
+        }
+    }
     o.handle = h;
     o.edits = std::move(edits);
     return KILN_OK;
+}
+KilnResult KILN_CALL gate_write(void* user, const KilnGateKey* key, const KilnGateBindWrite* w, KilnGateResult* out) {
+    const auto* k = static_cast<const GateKind*>(user);
+    if (!k || !key || !w || !out) return KILN_ERR_INVALID_ARGUMENT;
+    out->outcome = KILN_GATE_APPLIED, out->reason[0] = 0;
+    if (w->bind != KILN_GATE_BIND_LAYER) return gate_refuse(out, "gate:use_a_layer: a definitions field takes layers only"), KILN_OK;
+    const std::string* id = gate_id_of(key->a);
+    if (!id || w->field >= k->names.size()) return gate_refuse(out, "gate:no_key: no such entry or field"), KILN_OK;
+    std::string mod;
+    if (registry::stage::bound_owner(w->owner, &mod) != KILN_OK) return gate_refuse(out, "gate:revoked: the write's owner is bound to no mod"), KILN_OK;
+    // the op as the registry's IR has it: a value (a list, id or name from json), or a relative op of a number
+    registry::json value;
+    if (w->json.len) value = registry::json::parse(std::string(w->json.ptr, w->json.len), nullptr, false);
+    else if (w->value.type == KILN_CV_BOOL) value = w->value.i != 0;
+    else if (w->value.type == KILN_CV_INT) value = w->value.i;
+    else if (w->value.type == KILN_CV_FLOAT || w->value.type == KILN_CV_TIME) value = w->value.f;
+    if (value.is_discarded() || value.is_null()) return gate_refuse(out, "gate:range: no value to write"), KILN_OK;
+    registry::json op = value;
+    if (w->op == KILN_GATE_OP_ADD) op = {{"add", value}};
+    else if (w->op == KILN_GATE_OP_MUL) op = {{"mul", value}};
+    else if (w->op != KILN_GATE_OP_SET) return gate_refuse(out, "gate:range: an op is set, add or mul"), KILN_OK;
+    std::lock_guard lock(store_mutex());
+    if (!g.in) return gate_refuse(out, "gate:unmapped: the registry is not ready"), KILN_OK;
+    const std::string source = w->source.len ? std::string(w->source.ptr, w->source.len) : std::string("gate");
+    if (k->registry == "fog") {
+        if (*id != "game:fog" || !g.world) return gate_refuse(out, "gate:no_key: fog needs game:fog in a world"), KILN_OK;
+        if (!on_live_thread()) {
+            if (!g_fog_complete || !w->ticket) return gate_refuse(out, "gate:no_binder: cannot confirm a deferred fog edit"), KILN_OK;
+            g_fog_edits.push_back({w->owner, w->generation, w->ticket, mod, k->names[w->field], source, std::move(op)});
+            out->outcome = KILN_GATE_PENDING;
+            return KILN_OK;
+        }
+    }
+    return gate_apply(k->registry, *id, k->names[w->field], mod, source, op, w, out);
+}
+
+void fog_gate_pump() {
+    if (store_locked_here()) return;
+    decltype(g_fog_finished) finished;
+    {
+        std::lock_guard lock(store_mutex());
+        if (!g_fog_complete || !g.in || !g.world || !on_live_thread()) return;
+        while (!g_fog_edits.empty()) {
+            auto e = std::move(g_fog_edits.front());
+            g_fog_edits.pop_front();
+            KilnGateBindWrite w{};
+            w.owner = e.owner, w.generation = e.generation, w.ticket = e.ticket;
+            KilnGateResult r{};
+            r.size = sizeof r, r.outcome = KILN_GATE_APPLIED;
+            if (retired(e.owner)) gate_refuse(&r, "gate:revoked: the fog layer's owner retired");
+            else gate_apply("fog", "game:fog", e.field, e.mod, e.source, e.op, &w, &r);
+            if (r.outcome != KILN_GATE_PENDING) g_fog_finished.emplace_back(e.ticket, r);
+        }
+        std::erase_if(g_fog_receipts, [](const auto& row) {
+            const auto& [key, receipt] = row;
+            const auto& [owner, field] = key;
+            KilnGateResult r{};
+            r.size = sizeof r;
+            const auto it = g_fog_owners.find(owner);
+            if (retired(owner) || it == g_fog_owners.end() || !g.changes.count(it->second.handle)) {
+                gate_refuse(&r, "gate:revoked: the fog layer has ended");
+                r.outcome = KILN_GATE_DROPPED;
+            } else {
+                float value = 0;
+                using Sample = FogLiveHooks::Sample;
+                const auto state = g_fog_live->sample(field, g.world, receipt.after, &value);
+                if (state == Sample::Waiting) return false;
+                if (state == Sample::Applied) {
+                    r.outcome = KILN_GATE_APPLIED;
+                    r.after.type = KILN_CV_FLOAT, r.after.f = value;
+                } else {
+                    gate_refuse(&r, "gate:uncertain: this update skipped the fog field. The layer is retained");
+                    r.outcome = KILN_GATE_UNCERTAIN;
+                }
+            }
+            g_fog_finished.emplace_back(receipt.ticket, r);
+            return true;
+        });
+        finished.swap(g_fog_finished);
+    }
+    for (const auto& [ticket, result] : finished) g_fog_complete(ticket, &result);
 }
 }  // namespace
 
@@ -8193,6 +8329,7 @@ std::vector<const KilnGateKindDesc*> registry_live_gate_kinds(const registry::Sc
             d.registry = KilnStr{k->registry.data(), k->registry.size()};
             d.fields = k->fields.data(), d.field_count = static_cast<uint32_t>(k->fields.size());
             d.key_kind = KILN_GATE_KEY_ID, d.world_kind = KILN_WORLD_SERVER, d.side = KILN_SIDE_SERVER;
+            if (name == "fog") d.world_kind = KILN_WORLD_CLIENT, d.side = KILN_SIDE_CLIENT;
             d.hold_point = KILN_GATE_POINT_PRE, d.flags = KILN_GATE_KIND_LAYERED | KILN_GATE_KIND_NO_SAVE;
             d.user = k.get();
             d.resolve_key = &gate_resolve_key, d.format_key = &gate_format_key, d.read = &gate_read, d.read_json = &gate_read_json;
@@ -8211,6 +8348,7 @@ size_t registry_live_gate_register(const KilnGateInternalApi* t, KilnOwner servi
         return 0;
     done = true;
     size_t n = 0;
+    if (t->header.size >= offsetof(KilnGateInternalApi, complete) + sizeof(t->complete)) g_fog_complete = t->complete;
     for (const KilnGateKindDesc* d : registry_live_gate_kinds(schema)) {
         uint32_t kind = 0, first = 0;
         if (t->register_kind(service, d, &kind, &first) == KILN_OK) ++n;

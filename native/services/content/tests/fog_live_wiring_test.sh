@@ -6,8 +6,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 : "${KILN_OUT:?set KILN_OUT to the build directory}"
 out=$KILN_OUT/content-tests
 mkdir -p "$out"
-. "$here/regmap_fixture.sh"
-regmap=$(regmap_fixture "$out")  # every row of the build records ok: the back-end, not the proof
+regmap="$here/../../../../regmap"  # keep the real record: height has no boot mapping
 echo "== fog-live-wiring-test (host)"
 g++ -std=c++20 -O1 -g -Wall -Wextra -Wno-unused-function -Wno-missing-field-initializers -D__fastcall= -ffunction-sections -fdata-sections \
     -fsanitize=address,undefined -fno-sanitize-recover=all -I"$here/host" -I"$here/../../../core/abi" -I"$here/../../../third_party" \

@@ -6,7 +6,8 @@
 // copies its resource again, evaluates the height pair over the game's fresh sample every update without compounding, drops a
 // replaced object without touching it, and that a published snapshot is never freed under a reader (the stress part runs
 // under ThreadSanitizer in fog_render_test.sh). No game, no hook: simulated memory only.
-#include "../registry/fog_render.h"
+#include <windows.h>
+#include "../fog_live.cpp"
 
 #include <atomic>
 #include <cfloat>
@@ -132,6 +133,12 @@ void layout_checks() {
 
 // evaluate() is ir.cpp op_result over a float field, step by step, with the band's float rounding at its end.
 void arithmetic_parity() {
+    Step overflow{};
+    overflow.mul = 1e308, overflow.has_max = true, overflow.max = 10;
+    float result = 0;
+    CHECK(!evaluate(&overflow, &overflow + 1, 10, &result));
+    overflow.set = true;
+    CHECK(!evaluate(&overflow, &overflow + 1, std::numeric_limits<float>::quiet_NaN(), &result));
     FieldSpec spec;
     spec.name = "decorative.density";
     spec.type = FieldType::Float;
@@ -255,6 +262,10 @@ void foreign_values_are_kept() {
     CHECK((g.word(g.l.dirty) & 0x1fu) == 0u);
     r.update(g.p(), g.l, 0);  // still theirs: still kept
     CHECK(g.get(offset_of(g.l, CloudExtinction)) == 0.75f && r.board().read().state[CloudExtinction] == State::Foreign);
+    g.put(offset_of(g.l, CloudExtinction), 0.5f);  // even the old baseline is a foreign write
+    for (int i = 0; i < 2; ++i) r.update(g.p(), g.l, 0);
+    CHECK(g.get(offset_of(g.l, CloudExtinction)) == 0.5f && r.board().read().state[CloudExtinction] == State::Foreign);
+    g.put(offset_of(g.l, CloudExtinction), 0.75f);
     // a revert restores only what is still Kiln's: trees goes back, the cloud keeps the other writer's value
     ch.publish(snap(3, {}));
     r.update(g.p(), g.l, 0);
@@ -411,6 +422,16 @@ void late_refresh() {
 }
 
 void channel_lifetime() {
+    {
+        Channel aliases;
+        auto shared = snap(1, {{WeatherSnow, {set_row(1.0)}}});
+        aliases.publish(shared);
+        const auto* first = aliases.enter();
+        shared->steps.front().value = 7;
+        aliases.publish(shared);
+        CHECK(first->seq == 1 && first->steps.front().value == 1 && aliases.current()->steps.front().value == 7);
+        aliases.leave();
+    }
     Channel ch;
     CHECK(ch.enter() == nullptr);
     ch.leave();
@@ -537,11 +558,15 @@ void derive_from_captures() {
     p.at[HeightDensity] = 0x98;
     x = derive(client_constants(), true, true, p, &wl, &wh);
     CHECK(x.materials && !x.height);
-    // a dirty mask on a field's place fails the layout's own check: both parts off
+    // a dirty mask on a field's place fails the layout's own check: height survives
     c = client_constants();
     c["fog/live.dirty"] = 0xcc;
     x = derive(c, true, true, client_places(), &wl, &wh);
-    CHECK(!x.materials && !x.height && !wl.empty());
+    CHECK(!x.materials && x.height && !wl.empty());
+    c = client_constants();
+    c["fog/live.store2.from"] = c["fog/live.store1.from"];
+    x = derive(c, true, true, client_places(), &wl, &wh);
+    CHECK(x.materials && !x.height && !wh.empty());
 }
 
 // ---- plan: the composed result of game:fog as the snapshot ----
@@ -557,6 +582,8 @@ void plan_from_result() {
     // a GameStart row and a later mod's live row: the snapshot carries the composed value, never the rows again
     live_res.chain = {row_from("pack:a/fog.json", mul_row(2.0)), row_from("live:7:2:0:code", mul_row(3.0))};
     live_res.result = Value::number(0.0057);
+    live_height.result = Value::number(1.0);
+    start_height.result = Value::number(0.1);
     live_height.chain = {row_from("live:9:1:0:code", mul_row(0.5)), row_from("live:9:1:0:code", set_row(1.0), 1)};
     start_height.chain = {row_from("pack:b/fog.json", set_row(0.2)), row_from("live:9:1:0:code", mul_row(0.5))};
     huge.chain = {row_from("live:3:2:0:code", set_row(1e39))};
@@ -596,7 +623,167 @@ void plan_from_result() {
     CHECK(!s->fields[WeatherRain].owned && !s->fields[HeightDensity].owned);
 }
 
+// Exercise the real decisions, publication and callbacks. Only the service tables,
+// reflection and game objects are simulated. No game or detour is installed.
+namespace kc {
+const KilnApi* g_api = nullptr;
+KilnOwner g_owner = 1;
+const FogLiveHooks* g_fog_live;
+void logf(int, const char*, ...) {}
+StoreMutex& store_mutex() { static StoreMutex m; return m; }
+void StoreMutex::lock() { m_.lock(); }
+void StoreMutex::unlock() { m_.unlock(); }
+namespace gd {
+const TType* resource = nullptr;
+const TType* type_named(const std::string&) { return resource; }
+const TType* TField::type() const { return reinterpret_cast<const TType*>(type_rec); }
+const TType* TType::inner() const { return reinterpret_cast<const TType*>(inner_rec); }
+const TType* TType::resolved() const { return this; }
+const TField* TType::field(const std::string& n) const {
+    for (const auto& f : fields) if (f.name == n) return &f;
+    return nullptr;
+}
+}  // namespace gd
+}  // namespace kc
+
+void real_route(bool permanent) {
+    using namespace kc;
+    static KilnApi api{};
+    static KilnHooksApi hooks{};
+    static KilnMidFn callbacks[4]{};
+    static int attempts[4]{};
+    static bool fail;
+    fail = permanent;
+    api.size = sizeof api;
+    api.side = []() -> uint32_t { return KILN_SIDE_CLIENT; };
+    api.feature = [](KilnStr) { return true; };
+    api.constant = [](KilnStr name, int64_t* out) -> KilnResult {
+        static const auto constants = client_constants();
+        const std::string n(name.ptr, name.len);
+        *out = n == "fog/renderer.object" ? 0x164a0 : n == "fog/live.handle" ? 0x4c : constants.at(n);
+        return KILN_OK;
+    };
+    api.symbol = [](KilnStr name, uintptr_t* out) -> KilnResult {
+        const std::string n(name.ptr, name.len);
+        *out = n == "fog/client.FogRetire" ? 1 : n == "fog/client.FogFrame" ? 2 : n == "fog/client.FogUpdated" ? 3 : 0;
+        return KILN_OK;
+    };
+    api.service = [](KilnStr, uint32_t) -> const void* { return &hooks; };
+    hooks.header.size = sizeof hooks, hooks.header.version = 2;
+    hooks.mid2_checked = [](KilnOwner, uintptr_t site, const KilnHookOrder*, KilnMidFn fn, void*, KilnHandle*, uint32_t* unchecked) -> KilnResult {
+        if (++attempts[site] == 1 && site == 3) {
+            *unchecked = 1;
+            return fail ? KILN_ERR_UNAVAILABLE : KILN_HOOKS_ERR_UNCHECKED;
+        }
+        callbacks[site] = fn;
+        return KILN_OK;
+    };
+    g_api = &api;
+    registry::map::RegMap rm;
+    gd::TType resource, number;
+    number.kind = gd::K_F32, number.size = 4;
+    resource.kind = gd::K_STRUCT;
+    const auto places = client_places();
+    for (size_t f = 0; f < kFields; ++f) {
+        const auto name = "value" + std::to_string(f);
+        rm.registries["fog"].rows[field_name(f)].paths = {name};
+        resource.fields.push_back({name, reinterpret_cast<uintptr_t>(&number), places.at[f]});
+    }
+    const auto& route = *g_fog_live;
+    CHECK(!route.refusal("height.density", &rm).empty());
+    gd::resource = &resource;
+    std::atomic<int> ready{0};
+    std::vector<std::thread> threads;
+    for (size_t i = 0; i < 8; ++i)
+        threads.emplace_back([&, i] { if (route.refusal(field_name(i * 2), &rm).empty()) ++ready; });
+    for (auto& t : threads) t.join();
+    CHECK(ready == 8);
+    FieldOutcome density, height;
+    density.chain = {row_from("live:5:1", set_row(0.8))};
+    density.result = Value::number(0.8);
+    height.chain = {row_from("live:5:1", mul_row(2))};
+    height.result = Value::number(1);
+    FogFields fields = {{"cloud.density", &density}, {"height.density", &height}};
+    std::map<std::string, std::string> refused;
+    std::lock_guard lock(store_mutex());
+    CHECK(route.publish(fields, 0, &refused) == 0 && !attempts[1]);
+    route.check(fields, &refused);
+    CHECK(refused.size() == 2 && attempts[3] == 1 && callbacks[1] && callbacks[2]);
+    KilnRegisters regs{};
+    regs.rcx = regs.rdx = 1;  // inert partial installation must not dereference anything
+    callbacks[1](&regs, nullptr);
+    callbacks[2](&regs, nullptr);
+    refused.clear();
+    route.check(fields, &refused);
+    if (permanent) {
+        CHECK(refused.size() == 2 && attempts[3] == 1 && !route.refusal("cloud.density", &rm).empty());
+        return;
+    }
+    CHECK(refused.empty() && attempts[1] == 1 && attempts[2] == 1 && attempts[3] == 2);
+    const auto seq = route.publish(fields, 11, &refused);
+    CHECK(seq && route.publish(fields, 11, &refused) == seq);
+    FakeFog primary, preview;
+    primary.game_update(true), preview.game_update(true);
+    const auto off = offset_of(primary.l, CloudDensity);
+    std::vector<uint8_t> renderer(0x164a0 + sizeof(uintptr_t));
+    auto frame = [&] {
+        auto* ptr = primary.p();
+        std::memcpy(renderer.data() + 0x164a0, &ptr, sizeof ptr);
+        regs.rcx = reinterpret_cast<uintptr_t>(renderer.data());
+        callbacks[2](&regs, nullptr);
+    };
+    auto update = [&](FakeFog& obj) {
+        obj.game_update(false);
+        regs.r14 = reinterpret_cast<uintptr_t>(obj.p());
+        callbacks[3](&regs, nullptr);
+    };
+    auto retire = [&](FakeFog& obj) {
+        auto* ptr = obj.p();
+        regs.rdx = reinterpret_cast<uintptr_t>(&ptr);
+        callbacks[1](&regs, nullptr);
+    };
+    float value = 0;
+    using Sample = FogLiveHooks::Sample;
+    for (unsigned i = 0; i < 5; ++i) {
+        const auto after = route.updates();
+        frame();
+        update(preview);
+        CHECK(route.updates() == after && preview.get(off) == preview.resource[CloudDensity]);
+        update(primary);
+        retire(preview);
+        CHECK(primary.get(off) == 0.8f && primary.get(primary.l.height_density) == 2 * primary.src_density);
+        CHECK(route.sample("cloud.density", 11, after, &value) == Sample::Applied && value == 0.8f);
+        CHECK(route.sample("cloud.density", 12, after, &value) == Sample::Waiting);
+        update(primary);  // an extra update outside the main frame never consumes this program
+        CHECK(route.updates() == after + 1);
+    }
+    route.publish({}, 0, &refused);
+    frame(); update(preview); update(primary);
+    CHECK(primary.get(off) == primary.resource[CloudDensity] && primary.get(primary.l.height_density) == primary.src_density);
+    CHECK(route.publish(fields, 12, &refused) > seq);
+    frame(); update(primary);
+    frame(); retire(primary);
+    const auto after = route.updates();
+    update(primary);
+    CHECK(route.updates() == after);
+    // A new object at the same address with identical handle, generation and bytes matching the old override.
+    route.publish({}, 0, &refused);
+    frame(); update(primary);
+    CHECK(primary.get(off) == 0.8f);
+    route.publish(fields, 13, &refused);
+    primary.put(off, 0.4f);
+    primary.set_word(0x4c, 3);
+    frame(); update(primary);
+    CHECK(primary.get(off) == 0.8f);
+    route.publish({}, 0, &refused);
+    frame(); update(primary);
+    CHECK(primary.get(off) == 0.4f);
+}
+
 int main(int argc, char** argv) {
+    const bool fail_link = argc > 1 && std::strcmp(argv[1], "--fail-link") == 0;
+    real_route(fail_link);
+    if (fail_link) return failures ? 1 : 0;
     const bool stress_only = argc > 1 && std::strcmp(argv[1], "--stress") == 0;
     if (!stress_only) {
         layout_checks();

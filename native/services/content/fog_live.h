@@ -19,7 +19,7 @@ namespace kc {
 using FogFields = std::map<std::string, const registry::FieldOutcome*>;
 
 struct FogLiveHooks {
-    // Parse side (tick thread, the store's lock held): why the render route cannot carry `field` of game:fog on this process
+    // Parse side (including off-thread preparation, takes the recursive store lock): why the render route cannot carry `field` of game:fog on this process
     // and build now; empty: it can. rm: the start's regmap (its fog rows name each field's member path in the fog resource).
     std::string (*refusal)(const std::string& field, const registry::map::RegMap* rm);
     // Bind side, before anything is written: the fields the route would own but cannot carry (a composed value that is no
@@ -31,6 +31,10 @@ struct FogLiveHooks {
     uint64_t (*publish)(const FogFields& fields, uint64_t world, std::map<std::string, std::string>* refused);
     // The newest published snapshot's number, and the newest one the renderer has read (an update of the fog ran with it).
     void (*progress)(uint64_t* published, uint64_t* read);
+    // Gate receipts require a newer update of this field in this world, including for an unchanged snapshot.
+    uint64_t (*updates)() = nullptr;
+    enum class Sample { Waiting, Applied, Failed };
+    Sample (*sample)(const std::string& field, uint64_t world, uint64_t after, float* value) = nullptr;
 };
 
 // Set by fog_live.cpp in the content service; null elsewhere.

@@ -120,13 +120,17 @@ bool compile(const std::vector<ChainRow>& rows, std::vector<Step>* out, std::str
 }
 
 bool evaluate(const Step* begin, const Step* end, float base, float* out) {
+    if (!std::isfinite(base)) return false;
     double v = base;
     for (const Step* s = begin; s != end; ++s) {
         double r;
         if (s->set) {
             r = s->value;
         } else {  // ir.cpp op_result's order
-            r = v * s->mul + s->add;
+            r = v * s->mul;
+            if (!std::isfinite(r)) return false;
+            r += s->add;
+            if (!std::isfinite(r)) return false;
             if (s->has_min && r < s->min) r = s->min;
             if (s->has_max && r > s->max) r = s->max;
             if (s->raise_only) r = std::max(r, v);
@@ -174,6 +178,8 @@ std::shared_ptr<Snapshot> SnapshotBuilder::build(uint64_t world) const {
 uint64_t Channel::publish(std::shared_ptr<Snapshot> s) {
     std::lock_guard lock(m_);
     const uint64_t n = seq_.load(std::memory_order_relaxed) + 1;
+    // A retained mutable alias must never change a snapshot a reader may have entered.
+    if (s.use_count() != 1) s = std::make_shared<Snapshot>(*s);
     s->seq = n;
     std::shared_ptr<const Snapshot> c = std::move(s);
     keep_.push_back(c);
@@ -257,7 +263,8 @@ const char* state_name(State s) {
 
 // ---- Renderer ----
 void Renderer::reset(uint8_t* fog, const Layout& l, uint64_t lifetime) {
-    object_ = fog, lifetime_ = lifetime, tracked_ = true;
+    object_ = fog, lifetime_ = lifetime;
+    std::fill_n(foreign_, kResourceFields, false);
     generation_ = l.materials ? load(fog + l.generation) : 0;
     // generation 0: the game has not copied its resource into this object yet; the values there are no baseline
     refreshed_ = generation_ != 0;
@@ -270,13 +277,14 @@ void Renderer::update(uint8_t* fog, const Layout& l, uint64_t lifetime) {
     if (busy_.test_and_set(std::memory_order_acquire)) return;  // never two writers at once, never a wait
     const Snapshot* s = channel_->enter();
     ++updates_;
-    if (!tracked_ || fog != object_ || lifetime != lifetime_) {
+    if (fog != object_.load() || lifetime != lifetime_) {
         reset(fog, l, lifetime);  // another object: nothing of the old one is ours to restore through this pointer
     } else if (l.materials) {
         const uint32_t gen = load(fog + l.generation);
         if (gen != generation_) {  // the game copied its resource again: those are the game's values now
             generation_ = gen;
             refreshed_ = true;
+            std::fill_n(foreign_, kResourceFields, false);
             for (size_t f = 0; f < kResourceFields; ++f) baseline_[f] = load(fog + offset_of(l, f)), written_[f] = false;
         }
     }
@@ -299,16 +307,18 @@ void Renderer::update(uint8_t* fog, const Layout& l, uint64_t lifetime) {
         State st = State::Idle;
         if (!refreshed_) {
             st = owned ? State::Waiting : State::Idle;
+        } else if (foreign_[f] || (written_[f] ? cur != last_[f] : cur != baseline_[f])) {
+            // A writer may put the original value back. Do not reclaim it on the next frame.
+            foreign_[f] = true;
+            written_[f] = false;
+            st = State::Foreign;
         } else if (owned) {
             float target = 0;
             const Step* steps = s->steps.data();
             if (!evaluate(steps + s->fields[f].begin, steps + s->fields[f].end, as_float(baseline_[f]), &target)) {
                 // no number to write: Kiln's earlier value (if still its own) comes out, the game's stands
-                if (written_[f] && cur == last_[f] && cur != baseline_[f]) store(p, baseline_[f]), dirty |= mask;
-                st = written_[f] && cur != last_[f] ? State::Foreign : State::NotFinite;
-                written_[f] = false;
-            } else if (written_[f] ? cur != last_[f] : cur != baseline_[f]) {
-                st = State::Foreign;  // another writer's value since Kiln's (or since the game's copy): kept
+                if (written_[f] && cur != baseline_[f]) store(p, baseline_[f]), dirty |= mask;
+                st = State::NotFinite;
                 written_[f] = false;
             } else {
                 const uint32_t t = bits(target);
@@ -317,12 +327,8 @@ void Renderer::update(uint8_t* fog, const Layout& l, uint64_t lifetime) {
                 st = State::Applied;
             }
         } else if (written_[f]) {
-            if (cur == last_[f]) {
-                if (cur != baseline_[f]) store(p, baseline_[f]), dirty |= mask;
-                st = State::Restored;
-            } else {
-                st = State::Foreign;
-            }
+            if (cur != baseline_[f]) store(p, baseline_[f]), dirty |= mask;
+            st = State::Restored;
             written_[f] = false;
         }
         a.state[f] = st;
@@ -462,7 +468,11 @@ Layout derive(const Constants& c, bool live, bool height, const Places& res, std
         }
     }
     std::string why;
-    if ((l.materials || l.height) && !layout_ok(l, &why)) {
+    Layout materials = l, heights = l;
+    materials.height = heights.materials = false;
+    if (l.materials && !layout_ok(materials, why_live)) l.materials = false;
+    if (l.height && !layout_ok(heights, why_height)) l.height = false;
+    if (l.materials && l.height && !layout_ok(l, &why)) {  // cross-group overlap
         if (l.materials) *why_live = why;
         if (l.height) *why_height = why;
         l.materials = l.height = false;
@@ -484,12 +494,12 @@ Plan plan(const std::map<std::string, const FieldOutcome*>& fields, const Layout
             p.refused[f] = "this game build's layout does not prove the field's place";
             continue;
         }
+        const double v = fo->result.as_double();
+        if (!fo->result.numeric() || !std::isfinite(v) || std::fabs(v) > std::numeric_limits<float>::max()) {
+            p.refused[f] = "the composed value is no finite 32-bit float";
+            continue;
+        }
         if (!is_height(f)) {
-            const double v = fo->result.as_double();
-            if (!fo->result.numeric() || !std::isfinite(v) || std::fabs(v) > std::numeric_limits<float>::max()) {
-                p.refused[f] = "the composed value is no finite 32-bit float";
-                continue;
-            }
             Step s;
             s.set = true, s.value = v;
             p.snap.own(f, {s});

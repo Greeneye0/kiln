@@ -30,6 +30,12 @@
 
 namespace kc {
 const KilnApi* g_api = nullptr;
+KilnOwner g_owner = 1;
+KilnResult registry::stage::bound_owner(KilnOwner owner, std::string* mod) {
+    if (!owner) return KILN_ERR_REVOKED;
+    if (mod) *mod = "change";
+    return KILN_OK;
+}
 Engine E;
 RecipeLayout RL;
 DropLayout DL;
@@ -175,7 +181,14 @@ uint64_t f_publish(const FogFields& fields, uint64_t world, std::map<std::string
     return g_pub.size();
 }
 void f_progress(uint64_t* published, uint64_t* read) { *published = g_pub.size(), *read = 0; }
-const FogLiveHooks kFake = {&f_refusal, &f_check, &f_publish, &f_progress};
+uint64_t g_updates = 0;
+std::map<uint64_t, KilnGateResult> g_results;
+const FogLiveHooks kFake = {&f_refusal, &f_check, &f_publish, &f_progress, [] { return g_updates; },
+    [](const std::string& field, uint64_t world, uint64_t after, float* value) {
+        if (after >= g_updates || g_pub.back().world != world) return FogLiveHooks::Sample::Waiting;
+        *value = static_cast<float>(g_pub.back().fields.at(field).first);
+        return FogLiveHooks::Sample::Applied;
+    }};
 
 std::shared_ptr<registry::map::RegMap> g_regmap;
 const char* const kFields[] = {"decorative.density", "decorative.extinction", "dangerous.density", "dangerous.extinction", "deadly.density",
@@ -183,6 +196,7 @@ const char* const kFields[] = {"decorative.density", "decorative.extinction", "d
                                "weather.snow", "weather.blizzard", "barrier.dangerous", "barrier.deadly", "height.density", "height.extinction"};
 
 // The start: game:fog's base (every field 1.0 but the height pair), an optional GameStart edit, installed; then a world.
+const std::thread::id tick = std::this_thread::get_id();
 void start(const std::vector<registry::ModInput>& mods = {}) {
     std::string e;
     store_reset(false, &e);
@@ -196,7 +210,7 @@ void start(const std::vector<registry::ModInput>& mods = {}) {
     base.registries["fog"].push_back(fog);
     RegistryLive in;
     in.schema = std::make_shared<const registry::Schema>(sc);
-    in.on_world_thread = [](uint32_t) { return true; };
+    in.on_world_thread = [](uint32_t) { return std::this_thread::get_id() == tick; };
     in.regmap = g_regmap;
     in.base = base;
     in.mods = mods;
@@ -324,6 +338,171 @@ void mixed_owners() {
     check(is(last("cloud.density"), 0.8, 1), "the composed value is the live op over the GameStart value (0.4 x 2)");
 }
 
+void world_load() {
+    g_fog_live = &kFake, g_off.clear(), g_check_refuse.clear();
+    start();
+    std::string why;
+    check(g_regmap->mapping("fog", "height.density", &why) == registry::map::Mapping::Unproven, "no height boot mapping");
+    for (const char* f : kFields) {
+        auto boot = gamestart("packmod", f, 0.2);
+        std::vector<registry::Refusal> refused;
+        registry::refuse_unmapped_edits(*g_regmap, registry_schema(), &boot.batches[0], &refused);
+        const bool height = std::string(f).starts_with("height.");
+        check(refused.size() == size_t(height) && boot.batches[0].edits.size() == size_t(!height), std::string("boot ") + f);
+    }
+    auto r = change({{"height.density", R"({"mul":3})"}, {"trees.density", "0.4"}}, nullptr, nullptr, KILN_REGISTRY_LIVE_WORLD_LOAD);
+    check(r.outcome == RegistryLiveOutcome::PendingResource && r.accepted == 2 && is(last("trees.density"), 0.4, 1), "WorldLoad pending");
+    std::string v;
+    check(registry_live_read("fog", "game:fog", "height.density", &v) == KILN_OK && std::stod(v) == 1.5, "live height composition readable");
+    check(registry_live_read("fog", "game:fog", "height.density", &v, "change") == KILN_OK && std::stod(v) == 0.5, "reauthor excludes own height");
+    g_off["height.density"] = "unqualified";
+    check(registry_live_read("fog", "game:fog", "height.density", &v) == KILN_ERR_UNAVAILABLE, "no height proof, no live read");
+    g_off.clear();
+    const auto digest = g_regmap->common_digest;
+    g_regmap->common_digest = "changed";
+    const auto read = registry_live_read("fog", "game:fog", "height.density", &v);
+    auto invalid = change({{"height.extinction", "0.1"}});
+    g_regmap->common_digest = digest;
+    check(read == KILN_ERR_UNAVAILABLE && invalid.outcome == RegistryLiveOutcome::Refused && !last("height.extinction").second,
+          "renderer proof never bypasses a changed regmap");
+}
+
+void before_world() {
+    g_fog_live = &kFake, g_off.clear(), g_check_refuse.clear();
+    start();
+    registry_live_world_stop();
+    g_pub.clear();
+    auto pending = change({{"weather.blizzard", "0.6"}}, nullptr, nullptr, KILN_REGISTRY_LIVE_MOD_LOAD);
+    check(pending.outcome == RegistryLiveOutcome::PendingWorld && g_pub.empty(), "no menu publication from a pending mod load");
+    registry_live_world_begin(KILN_WORLD_CLIENT);
+    const auto schema = registry_live_schema();
+    {
+        std::lock_guard lock(store_mutex());
+        registry_live_apply({}, schema.get());
+    }
+    check(g_pub.back().world && is(last("weather.blizzard"), 0.6, 1), "process edit reaches joined client world");
+    check(change({{"height.extinction", "0.9"}}, nullptr, nullptr, KILN_REGISTRY_LIVE_HOT_RELOAD).outcome ==
+          RegistryLiveOutcome::PendingResource, "HotReload uses live fog");
+    g_pub.clear();
+    start();
+    check(g_pub.size() >= 2 && !g_pub.front().world && !last("weather.blizzard").second, "reinstall disarms old world before replacement");
+}
+
+void prepared() {
+    g_fog_live = &kFake, g_off.clear(), g_check_refuse.clear();
+    start();
+    g_pub.clear();
+    auto prepare = [&](uint64_t replaced) {
+        uint64_t ticket = 0;
+        uint32_t stale = 0;
+        KilnResult rc = KILN_ERR_INTERNAL;
+        std::thread worker([&] {
+            std::vector<RegistryLiveCall> calls;
+            std::vector<std::pair<KilnOwner, uint64_t>> old;
+            if (replaced) old.emplace_back(77, replaced);
+            else calls.push_back({77, "change", KILN_REGISTRY_LIVE_WORLD_LOAD, ir({{"height.extinction", "0.9"}})});
+            rc = registry_live_prepare(calls, old, registry_live_epoch(), &ticket, &stale);
+        });
+        worker.join();
+        check(rc == KILN_OK && ticket && !stale, "off-thread preparation");
+        return ticket;
+    };
+    std::vector<RegistryLiveReply> replies;
+    std::vector<uint64_t> handles;
+    uint32_t stale = 0;
+    auto land = [&](uint64_t t) { return registry_live_install_turn(t, 0, &replies, &handles, &stale); };
+    registry_live_discard(prepare(0));
+    uint64_t ticket = prepare(0);
+    check(g_pub.empty(), "preparation and discard publish nothing");
+    check(land(ticket) == KILN_OK && replies.size() == 1 && handles.size() == 1 && handles[0] &&
+          replies[0].outcome == RegistryLiveOutcome::PendingResource && is(last("height.extinction"), 0.9, 1), "prepared WorldLoad lands pending");
+    ticket = prepare(handles[0]);
+    check(land(ticket) == KILN_OK && replies.size() == 1 && replies[0].outcome == RegistryLiveOutcome::Reverted &&
+          last("height.extinction").second == 0, "replacement-only turn restores");
+    ticket = prepare(0);
+    registry_live_world_stop();
+    check(land(ticket) != KILN_OK && g_pub.back().world == 0 && !last("height.extinction").second, "expired ticket cannot reach menu");
+}
+
+void gate_pending() {
+    g_fog_live = &kFake, g_off.clear(), g_check_refuse.clear();
+    start();
+    const KilnGateKindDesc* fog = nullptr;
+    for (auto* d : registry_live_gate_kinds(registry_schema()))
+        if (std::string(d->registry.ptr, d->registry.len) == "fog") fog = d;
+    check(fog && fog->world_kind == KILN_WORLD_CLIENT && fog->side == KILN_SIDE_CLIENT, "Gate fog is client-local even when joined");
+    KilnGateKey key{};
+    check(fog->resolve_key(fog->user, {"game:fog", 8}, &key) == KILN_OK, "resolve fog");
+    const auto* retained = gate_id_of(key.a);
+    std::atomic<bool> inserted{true};
+    std::thread insert_keys([&] {
+        for (int i = 0; i < 512; ++i) {
+            const auto id = "game:entry_" + std::to_string(i);
+            KilnGateKey other{};
+            if (fog->resolve_key(fog->user, {id.data(), id.size()}, &other) != KILN_OK) inserted = false;
+        }
+    });
+    insert_keys.join();
+    check(inserted && retained && retained == gate_id_of(key.a) && *retained == "game:fog", "Gate key references survive insertions");
+    KilnGateBindWrite w{};
+    w.size = sizeof w, w.owner = 85, w.bind = KILN_GATE_BIND_LAYER, w.op = KILN_GATE_OP_SET;
+    KilnGateInternalApi gate{};
+    gate.header = {sizeof gate, KILN_GATE_INTERNAL_VERSION};
+    gate.kind_desc_size = sizeof(KilnGateKindDesc), gate.bind_write_size = sizeof w;
+    gate.register_kind = [](KilnOwner, const KilnGateKindDesc*, uint32_t*, uint32_t*) -> KilnResult { return KILN_OK; };
+    gate.complete = [](uint64_t ticket, const KilnGateResult* r) -> KilnResult {
+        check(!store_locked_here(), "Gate completion outside store");
+        g_results[ticket] = *r;
+        return KILN_OK;
+    };
+    check(registry_live_gate_register(&gate, 1, registry_schema()) > 0, "Gate binder registration");
+    w.ticket = 1;
+    w.value.type = KILN_CV_FLOAT, w.value.f = 0.7;
+    for (w.field = 0; w.field < fog->field_count; ++w.field) {
+        const auto name = fog->fields[w.field].name;
+        if (std::string(name.ptr, name.len) == "height.density") break;
+    }
+    KilnGateResult result{};
+    check(fog->write(fog->user, &key, &w, &result) == KILN_OK && result.outcome == KILN_GATE_PENDING &&
+          is(last("height.density"), 0.7, 1), "Gate keeps pending layer");
+    registry_live_publish();
+    check(g_results.empty(), "no early Gate success");
+    w.ticket = 2;
+    w.value.f = 0.8;
+    check(fog->write(fog->user, &key, &w, &result) == KILN_OK && result.outcome == KILN_GATE_PENDING &&
+          is(last("height.density"), 0.8, 1), "Gate replaces pending layer");
+    ++g_updates;
+    registry_live_publish();
+    check(g_results.at(1).outcome == KILN_GATE_DROPPED && g_results.at(2).outcome == KILN_GATE_APPLIED &&
+          g_results.at(2).after.f == 0.8f, "only current Gate edit confirmed");
+    w.ticket = 3;
+    w.value.f = 0.3;
+    auto hosted = [&] {
+        std::string source = "temporary";
+        w.source = {source.data(), source.size()};
+        fog->write(fog->user, &key, &w, &result);
+    };
+    KilnContentValue read{};
+    KilnResult read_rc = KILN_ERR_INTERNAL;
+    std::thread([&] {
+        read_rc = fog->read(fog->user, &key, w.field, &read);
+        hosted();
+    }).join();
+    check(read_rc == KILN_OK && std::fabs(read.f - 0.8) < 1e-6, "hosted Gate reads this world's composition");
+    check(result.outcome == KILN_GATE_PENDING && is(last("height.density"), 0.8, 1), "hosted client hands off to registry tick");
+    registry_live_publish();
+    check(is(last("height.density"), 0.3, 1) && !g_results.count(3), "hosted edit waits for renderer");
+    registry_live_owner_gone(85);
+    registry_live_publish();
+    check(!last("height.density").second && g_results.at(3).outcome == KILN_GATE_DROPPED, "owner retirement drops Gate layer");
+    w.owner = 86, w.ticket = 4;
+    std::thread(hosted).join();
+    registry_live_world_stop();
+    start();
+    registry_live_publish();
+    check(!last("height.density").second && !g_results.count(4), "expired hosted edit cannot cross worlds");
+}
+
 // World end and the next world: world 0 is handed over (every owned value goes back); a process change comes back with the
 // next world, a world change does not.
 void world_end() {
@@ -361,7 +540,7 @@ int main() {
     int failed = 0;
     const std::pair<const char*, void (*)()> groups[] = {{"without_route", &without_route}, {"carried", &carried}, {"route_off", &route_off},
                                                          {"refused_at_binding", &refused_at_binding}, {"mixed_owners", &mixed_owners},
-                                                         {"world_end", &world_end}};
+                                                         {"world_load", &world_load}, {"before_world", &before_world}, {"prepared", &prepared}, {"gate_pending", &gate_pending}, {"world_end", &world_end}};
     for (const auto& [name, fn] : groups) {
         try {
             fn();

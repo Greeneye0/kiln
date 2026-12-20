@@ -20,7 +20,9 @@ relies on:
      places or to the dirty mask with that object as the base (the material refresh that consumes the bits runs after the
      update returns);
   7. a lost probe turns off only the feature that lists it, and no other client feature lists a fog name;
-  8. the qualification's constants are this build's values (for the builds it lists).
+  8. the qualification's constants are this build's values (for the builds it lists);
+  9. the primary frame and retirement call sites use the captured object, and the qualified client still has the measured
+     dirty-bit consumer and preview mask. These checks fingerprint instructions, not pixels or all possible views.
 
 Usage: fog_live_sigdb_test.py [--client=<enshrouded.exe> ...] [--server=<enshrouded_server.exe> ...]: the given exes, else every
 archived static copy (client-*/enshrouded.exe, server-*/enshrouded_server.exe). Reads the files only; launches nothing.
@@ -226,6 +228,65 @@ def object_stores(code, reg, disps):
     return hits
 
 
+def check_frame(x, symbols, c):
+    frame, renderer, retire, update = (symbols["fog/client." + n]["rva"]
+                                       for n in ("FogFrame", "RendererUpdate", "FogRetire", "FogUpdate"))
+    offset = c["fog/renderer.object"]
+    assert offset > 0 and offset % 8 == 0
+    assert 0 < c["fog/live.handle"] == c["fog/live.generation"] - 4
+    for site, arg, producer in [(frame, "rcx", "mov rcx, qword ptr [rsi + "),
+                                (retire, "rdx", f"lea rdx, [rbx + {offset:#x}]")]:
+        ins = x.code(x.function(site))
+        k = next(j for j, i in enumerate(ins) if i.address == site)
+        assert ins[k].mnemonic == "call" and ins[k].operands[0].type == X86_OP_IMM
+        if site == frame:
+            assert ins[k].operands[0].imm == renderer
+        last = next(i for i in reversed(ins[:k]) if any(full(i.reg_name(r)) == arg for r in i.regs_access()[1]))
+        assert f"{last.mnemonic} {last.op_str}".startswith(producer), last
+        assert not any(i.group(CS_GRP_CALL) for i in ins[:k] if i.address > last.address)
+        assert not any(i.group(CS_GRP_JUMP) and i.operands[0].type == X86_OP_IMM and
+                       last.address < i.operands[0].imm < site + 5 for i in ins)
+    ins = x.code(renderer)
+    calls = [k for k, i in enumerate(ins) if i.mnemonic == "call" and i.operands[0].type == X86_OP_IMM
+             and i.operands[0].imm == update]
+    assert len(calls) == 1, calls
+    k = calls[0]
+    writes = [i for i in ins[:k] if any(full(i.reg_name(r)) == "rsi" for r in i.regs_access()[1])]
+    assert [(i.mnemonic, i.op_str) for i in writes] == [("mov", "rsi, rcx")], writes
+    assert [i.mnemonic for i in ins[k-3:k]] == ["mov", "test", "je"]
+    assert ins[k-3].op_str == f"rcx, qword ptr [rsi + {offset:#x}]" and ins[k-2].op_str == "rcx, rcx"
+    assert ins[k-1].operands[0].imm == ins[k].address + 5
+    assert any(i.op_str == f"ebx, dword ptr [r14 + {c['fog/live.handle']:#x}]" for i in x.code(update))
+
+
+def qualified_consumers(x):
+    # Fingerprints for the only qualified client. Re-measure before adding a new qualification.
+    def measured(rows):
+        ins = {i.address: (i.mnemonic + " " + i.op_str) for i in x.code(x.function(next(iter(rows))))}
+        for at, text in rows.items():
+            assert ins.get(at) == text, (hex(at), text, ins.get(at))
+
+    # The retire call consumes the old pointer through rdx, passes it to the allocator and clears its slot.
+    measured({0x10a06c: "lea rdx, [rbx + 0x164a0]", 0x10a076: "call 0x1bc870"})
+    measured({0x1bc879: "mov rdi, qword ptr [rdx]", 0x1bc87c: "mov rsi, rdx",
+              0x1bcacd: "mov rdx, rdi", 0x1bcad3: "call qword ptr [rax + 0x10]",
+              0x1bca83: "xor r13d, r13d", 0x1bcaea: "mov qword ptr [rsi], r13"})
+    # Each instance's index selects its dirty bit. The caller clears the mask after this pass.
+    measured({0x1d2a1d: "movzx ecx, byte ptr [rbx + 8]", 0x1d2a21: "mov eax, dword ptr [rsi + 0xc8]",
+              0x1d2a27: "bt eax, ecx", 0x1d2a2a: "jae 0x1d2a30", 0x1d2a2c: "or dword ptr [rbx + 0x60], 2"})
+    measured({0x1d3974: "call 0x1d2970", 0x1d39f6: "xor r12d, r12d", 0x1d39f9: "mov dword ptr [r14 + 0xc8], r12d"})
+    measured({0x1d2c83: "add rcx, rcx", 0x1d2c8a: "movss xmm1, dword ptr [rax + rcx*8 + 0x78]",
+              0x1d2c90: "movss xmm2, dword ptr [rax + rcx*8 + 0x80]"})
+    # The measured character preview requests bits 2,9,20 and optionally 1,13. The fog binding requires bit 3.
+    measured({0x24455f: "mov word ptr [rsp + 0x34], 0x902", 0x244566: "mov byte ptr [rsp + 0x36], 0x14",
+              0x244576: "bts ecx, eax", 0x24458c: "mov word ptr [rsp + 0x30], 0xd01",
+              0x2445a7: "bts eax, edx", 0x2445b4: "or eax, ecx", 0x2445d9: "call 0xf60b0"})
+    measured({0x1072a0: "test byte ptr [rsi], 8", 0x1072a3: "je 0x1072ed",
+              0x1072ad: "mov rax, qword ptr [rcx + 0x164a0]", 0x1072e6: "mov qword ptr [rdi + 0xb40], rax"})
+    measured({0x13c525: "mov rcx, qword ptr [rbx + 0xb40]", 0x13c52c: "call 0x1bf000",
+              0x13c531: "test al, al", 0x13c533: "je 0x13c999"})
+
+
 def check_client(x, doc, paths):
     symbols, constants, features = Resolver(x.im, doc).run()
     bad = {n: s for n, s in symbols.items() if not s.get("ok")}
@@ -233,6 +294,7 @@ def check_client(x, doc, paths):
     c = {n: r["value"] for n, r in constants.items() if r.get("ok")}
     site, update, cached = symbols[SITE]["rva"], symbols[UPDATE]["rva"], symbols[CACHED]["rva"]
 
+    check_frame(x, symbols, c)
     # 2. the site: one function, the cached tail reached by both paths, straight to the call
     assert x.function(site) == update and x.function(cached) == update, (hex(site), hex(update))
     assert cached == site - SITE_OFFSET, (hex(cached), hex(site))
@@ -339,6 +401,8 @@ def check_client(x, doc, paths):
             if b["exe_sha256"] == sha:
                 listed += 1
                 assert b["constants"] == {n: c[n] for n in doc["features"][f]["constants"]}, (f, b["constants"])
+    if listed:
+        qualified_consumers(x)
     print(f"{Path(x.path).parent.name}: site {site:#x} in {update:#x}, tail {cached:#x}, dirty {dirty:#x}, "
           f"materials {l0:#x}+{stride:#x}·i, height {height} from {sources}, callees {sorted(hex(t) for t in callees)} clean, "
           f"{'qualified' if listed == 2 else 'not in the qualification'}")

@@ -1,14 +1,8 @@
 // SPDX-License-Identifier: MIT
 // gate: binder definitions (kiln.content's live fog: game:fog's WorldLoad and live registry edits, written into the renderer's fog copy by the render back-end, registry/fog_render.h)
-// gate: raw-function a checked kiln.hooks mid link at fog/client.FogUpdated (the fog update's own object in r14 after its last store of the height pair, which a gameFunctions tap's bindings cannot name) and its one sigdb symbol lookup; the site and offsets from sigdb features render.fog_live and render.fog_height
-// kiln.content: live fog on the client (fog_live.h). The tick side's half of the render route: this build's layout (the
-// sigdb captures of fog-live.json paired with the game's reflection), the render link (a checked mid link at
-// fog/client.FogUpdated, placed on first need) and the snapshots handed to the render side (registry/fog_render.h).
-//
-// Everything here runs on the tick thread under the store's lock (the live back-end's hooks), except on_fog_updated, which runs
-// inside the game's fog update and only calls Renderer::update (no lock, no allocation, no log, no managed call). The layout is
-// decided once, before the link is placed, and never changes after it: the render side reads it without synchronisation
-// because the link's placement publishes it.
+// gate: raw-function checked kiln.hooks mid links and sigdb symbol lookups for the primary renderer, fog lifetime and final height stores. A gameFunctions tap cannot name these registers.
+// Layout and link decisions are serialized by the recursive store lock, including off-thread preparation.
+// The checked callbacks see the immutable layout only after all three links have been installed.
 #include "fog_live.h"
 
 #include <atomic>
@@ -34,9 +28,9 @@ namespace fr = registry::fog;
 KilnStr ks(const char* s) { return KilnStr{s, std::strlen(s)}; }
 
 constexpr const char* kResourceType = "keen::VolumetricFog3Resource";
-constexpr const char* kSite = "fog/client.FogUpdated";
 // fog-live.json's captures (sigdb constants), as fog_render.cpp derive() reads them
 constexpr const char* kConstants[] = {
+    "fog/renderer.object", "fog/live.handle",
     "fog/live.generation", "fog/live.dirty", "fog/res.materials", "fog/live.materials", "fog/res.materials_last",
     "fog/live.materials_last", "fog/res.rain", "fog/live.rain", "fog/res.snow", "fog/live.snow", "fog/res.blizzard",
     "fog/live.blizzard", "fog/res.barrier_dangerous", "fog/live.barrier_dangerous", "fog/res.barrier_deadly",
@@ -49,16 +43,44 @@ fr::Layout g_layout;  // written once before the link is placed (decide), read b
 fr::Channel g_channel;
 fr::Renderer g_renderer(&g_channel);
 
+uint32_t g_object_offset = 0, g_handle_offset = 0;
+std::atomic<bool> g_fog_ready{false};
+std::atomic<uintptr_t> g_expected{0};
+
+uintptr_t pointer_at(uintptr_t p) {
+    uintptr_t v;
+    std::memcpy(&v, reinterpret_cast<const void*>(p), sizeof v);
+    return v;
+}
+
+void KILN_CALL on_fog_frame(KilnRegisters* r, void*) {
+    if (!g_fog_ready.load(std::memory_order_acquire)) return;
+    // The regular frame's direct call, with its primary renderer in rcx. No writes via this pointer.
+    g_expected.store(r->rcx ? pointer_at(r->rcx + g_object_offset) : 0);
+}
+
+void KILN_CALL on_fog_retire(KilnRegisters* r, void*) {
+    if (!g_fog_ready.load(std::memory_order_acquire) || !r->rdx) return;
+    uintptr_t object = pointer_at(r->rdx);
+    g_renderer.retire(reinterpret_cast<uint8_t*>(object));
+    g_expected.compare_exchange_strong(object, 0);
+}
+
 void KILN_CALL on_fog_updated(KilnRegisters* r, void*) {
-    // r14: the renderer's fog object, the update's own pointer (fog-live.json's site contract: written once by mov r14, rcx)
-    g_renderer.update(reinterpret_cast<uint8_t*>(r->r14), g_layout, 0);
+    if (!g_fog_ready.load(std::memory_order_acquire)) return;
+    uintptr_t object = r->r14;
+    if (!object || !g_expected.compare_exchange_strong(object, 0)) return;
+    auto* fog = reinterpret_cast<uint8_t*>(object);
+    uint32_t handle = 0;
+    if (g_layout.materials) std::memcpy(&handle, fog + g_handle_offset, sizeof handle);
+    g_renderer.update(fog, g_layout, handle);
 }
 
 // ---- the tick side (the store's lock held by every caller) ----
 struct Tick {
     bool decided = false;
     std::string why_live, why_height;  // a part that is off, why (empty: on)
-    bool linked = false;
+    size_t installed = 0;
     std::string link_failed;  // a permanent failure (empty: none)
     std::shared_ptr<const fr::Snapshot> last;
 } T;
@@ -107,7 +129,11 @@ bool place_of(const gd::TType* t, const std::string& path, uint32_t* at) {
 // This build's layout, once. false + *not_yet: not decided now (the game's reflection is not there yet); asked again later.
 bool decide(const registry::map::RegMap* rm, std::string* not_yet) {
     if (T.decided) return true;
-    if (!g_api || g_api->side() != KILN_SIDE_CLIENT) {
+    if (!g_api || !rm) {
+        *not_yet = "the fog registry is not ready";
+        return false;
+    }
+    if (g_api->side() != KILN_SIDE_CLIENT) {
         T.why_live = T.why_height = "the fog is drawn by the client; this process is not one";
         T.decided = true;
         return true;
@@ -137,6 +163,15 @@ bool decide(const registry::map::RegMap* rm, std::string* not_yet) {
 #endif
     }
     g_layout = fr::derive(c, live, height, places, &T.why_live, &T.why_height);
+    const int64_t object = c["fog/renderer.object"], handle = c["fog/live.handle"];
+    if (object <= 0 || object % sizeof(uintptr_t) || object > UINT32_MAX) {
+        g_layout.materials = g_layout.height = false;
+        T.why_live = T.why_height = "the primary renderer's fog object is not qualified";
+    } else g_object_offset = static_cast<uint32_t>(object);
+    if (g_layout.materials && (handle <= 0 || handle % 4 || handle > static_cast<int64_t>(g_layout.generation) - 4)) {
+        g_layout.materials = false;
+        T.why_live = "the fog resource handle is not qualified";
+    } else if (g_layout.materials) g_handle_offset = static_cast<uint32_t>(handle);
     T.decided = true;
     LOGI("live fog: on this game build the 15 resource fields are %s%s%s; the height pair is %s%s%s", g_layout.materials ? "live" : "off",
          T.why_live.empty() ? "" : ": ", T.why_live.c_str(), g_layout.height ? "live" : "off", T.why_height.empty() ? "" : ": ",
@@ -146,34 +181,38 @@ bool decide(const registry::map::RegMap* rm, std::string* not_yet) {
 
 // The render link, once (empty: placed). A refusal for unchecked threads is asked again at the next change.
 std::string link() {
-    if (T.linked) return {};
+    if (g_fog_ready.load(std::memory_order_acquire)) return {};
     if (!T.link_failed.empty()) return T.link_failed;
-    uintptr_t site = 0;
-    if (g_api->symbol(ks(kSite), &site) != KILN_OK || !site)
-        return T.link_failed = std::string("the game's fog update (sigdb ") + kSite + ") did not resolve on this build";
     const KilnHooksApi* h = kiln::hooks_v2(g_api);
     if (!h || h->header.size < offsetof(KilnHooksApi, mid2_checked) + sizeof(void*) || !h->mid2_checked)
         return T.link_failed = "kiln.hooks has no checked mid installation";
-    KilnHookOrder order{};
-    order.size = sizeof order;
-    order.label = ks("content/FogUpdated");
-    KilnHandle handle = 0;
-    uint32_t unchecked = 0;
-    const KilnResult rc = h->mid2_checked(g_owner, site, &order, &on_fog_updated, nullptr, &handle, &unchecked);
-    if (rc == KILN_OK) {
-        T.linked = true;
-        const uintptr_t base = h->image_base ? h->image_base() : 0;
-        LOGI("live fog: the render link is placed in the game's fog update (+0x%llx)",
-             static_cast<unsigned long long>(base && site >= base ? site - base : site));
-        return {};
+    struct Site { const char* name; const char* label; KilnMidFn fn; };
+    static constexpr Site sites[] = {
+        {"fog/client.FogRetire", "content/FogRetire", on_fog_retire},
+        {"fog/client.FogFrame", "content/FogFrame", on_fog_frame},
+        {"fog/client.FogUpdated", "content/FogUpdated", on_fog_updated},
+    };
+    for (; T.installed < std::size(sites); ++T.installed) {
+        const Site& s = sites[T.installed];
+        uintptr_t site = 0;
+        if (g_api->symbol(ks(s.name), &site) != KILN_OK || !site)
+            return T.link_failed = std::string(s.name) + " did not resolve on this build";
+        KilnHookOrder order{};
+        order.size = sizeof order;
+        order.label = ks(s.label);
+        KilnHandle handle = 0;
+        uint32_t unchecked = 0;
+        const KilnResult rc = h->mid2_checked(g_owner, site, &order, s.fn, nullptr, &handle, &unchecked);
+        if (rc == KILN_HOOKS_ERR_UNCHECKED)
+            return std::string(s.name) + " could not be placed now (" + std::to_string(unchecked) +
+                   " game thread(s) could not be checked). The next fog change tries again";
+        if (rc != KILN_OK)
+            return T.link_failed = std::string(s.name) + " installation failed (" + std::to_string(rc) +
+                                   "). Live fog stays off until the game restarts";
     }
-    if (rc == KILN_HOOKS_ERR_UNCHECKED) {
-        LOGW("live fog: placing the render link was refused: %u thread(s) could not be checked; the next fog change tries again", unchecked);
-        return "the render link could not be placed now (" + std::to_string(unchecked) +
-               " game thread(s) could not be checked); the next fog change tries again";
-    }
-    LOGW("live fog: placing the render link failed (%d); live fog stays off until the game restarts", rc);
-    return T.link_failed = "placing the render link failed (" + std::to_string(rc) + "); live fog stays off until the game restarts";
+    g_fog_ready.store(true, std::memory_order_release);
+    LOGI("live fog: linked the primary renderer, fog lifetime and fog update");
+    return {};
 }
 
 bool same_steps(const fr::Step& a, const fr::Step& b) {
@@ -189,7 +228,7 @@ bool owns_any(const fr::Snapshot& s) {
 // Whether publishing `n` after `o` changes nothing the render side does.
 bool same(const fr::Snapshot* o, const fr::Snapshot& n) {
     const bool on = o && owns_any(*o), nn = owns_any(n);
-    if (!on || !nn) return on == nn;
+    if (!on || !nn) return on == nn && (!o || o->world == n.world);
     if (o->world != n.world) return false;
     for (size_t f = 0; f < fr::kFields; ++f) {
         const auto &a = o->fields[f], &b = n.fields[f];
@@ -215,6 +254,7 @@ fr::Plan planned(const FogFields& fields, std::map<std::string, std::string>* re
 }
 
 std::string t_refusal(const std::string& field, const registry::map::RegMap* rm) {
+    std::lock_guard lock(store_mutex());
     const int f = fr::field_index(field);
     if (f < 0) return "game:fog has no field " + field;
     std::string not_yet;
@@ -228,14 +268,14 @@ std::string t_refusal(const std::string& field, const registry::map::RegMap* rm)
 void t_check(const FogFields& fields, std::map<std::string, std::string>* refused) { planned(fields, refused); }
 
 uint64_t t_publish(const FogFields& fields, uint64_t world, std::map<std::string, std::string>* refused) {
-    fr::Plan p = planned(fields, refused);
+    fr::Plan p = world ? planned(fields, refused) : fr::Plan{};
     std::shared_ptr<fr::Snapshot> s = p.snap.build(world);
     if (same(T.last.get(), *s)) return T.last ? T.last->seq : 0;
     std::string owned;
     for (size_t f = 0; f < fr::kFields; ++f)
         if (s->fields[f].owned) owned += std::string(owned.empty() ? "" : ", ") + fr::field_name(f);
-    const uint64_t seq = g_channel.publish(s);
-    T.last = std::move(s);
+    const uint64_t seq = g_channel.publish(std::move(s));
+    T.last = g_channel.current();
     LOGI("live fog: snapshot %llu for world %llu: %s", static_cast<unsigned long long>(seq), static_cast<unsigned long long>(world),
          owned.empty() ? "Kiln owns no fog field (the game's values come back)" : ("Kiln owns " + owned).c_str());
     return seq;
@@ -246,7 +286,20 @@ void t_progress(uint64_t* published, uint64_t* read) {
     if (read) *read = g_renderer.board().read().seq;
 }
 
-const FogLiveHooks kHooks = {&t_refusal, &t_check, &t_publish, &t_progress};
+uint64_t t_updates() { return g_renderer.board().read().updates; }
+FogLiveHooks::Sample t_sample(const std::string& field, uint64_t world, uint64_t after, float* value) {
+    using Sample = FogLiveHooks::Sample;
+    const auto a = g_renderer.board().read();
+    if (!world || a.world != world || a.seq != g_channel.seq() || a.updates <= after) return Sample::Waiting;
+    const int f = fr::field_index(field);
+    if (f < 0) return Sample::Failed;
+    if (a.state[f] == fr::State::Waiting || a.state[f] == fr::State::Stale) return Sample::Waiting;
+    if (a.state[f] != fr::State::Applied) return Sample::Failed;
+    *value = a.value[f];
+    return Sample::Applied;
+}
+
+const FogLiveHooks kHooks = {&t_refusal, &t_check, &t_publish, &t_progress, &t_updates, &t_sample};
 [[maybe_unused]] const bool g_installed = (g_fog_live = &kHooks, true);
 
 }  // namespace

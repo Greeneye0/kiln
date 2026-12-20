@@ -21,7 +21,7 @@
 //                - a value another writer changed after Kiln's write is left as that writer made it (Foreign), never
 //                  overwritten nor restored; a value Kiln restores is put back only while the bytes are still Kiln's last.
 //                What it did is published on the AckBoard (a seqlock), which the tick side reads for reports and reads.
-//   lifetime     the renderer's fog object is tracked by address, the creation count the caller gives and the resource
+//   lifetime     the renderer's fog object is tracked by address, its retirement, its resource handle and the resource
 //                generation the game keeps in it. Another object (or a new creation at the same address) drops every
 //                ownership without touching memory of the old one: the old object's values were never restored through
 //                a stale pointer, because every write happens inside the game's own update of the object it is given.
@@ -165,9 +165,9 @@ private:
 class Renderer {
 public:
     explicit Renderer(const Channel* channel) : channel_(channel) {}
-    // fog: the object the game updates (its own pointer at the site); lifetime: how many times the game created one (0 when the
-    // build gives no creation hook: the address and the generation then tell objects apart). A second thread arriving while
-    // one is inside writes nothing and never waits.
+    // Only the primary frame calls update. A retire notification invalidates even a reused
+    // address with the same resource handle and generation. Neither callback waits.
+    void retire(uint8_t* fog) { object_.compare_exchange_strong(fog, nullptr); }
     void update(uint8_t* fog, const Layout& l, uint64_t lifetime);
     const AckBoard& board() const { return board_; }
 
@@ -176,12 +176,13 @@ private:
     const Channel* channel_;
     std::atomic_flag busy_ = ATOMIC_FLAG_INIT;
     AckBoard board_;
+    std::atomic<uint8_t*> object_{nullptr};
     // render-side state, touched only inside update
-    uint8_t* object_ = nullptr;
     uint64_t lifetime_ = 0, updates_ = 0;
     uint32_t generation_ = 0;
-    bool tracked_ = false, refreshed_ = false;
+    bool refreshed_ = false;
     uint32_t baseline_[kResourceFields] = {};
+    bool foreign_[kResourceFields] = {};
     bool written_[kFields] = {};
     uint32_t last_[kFields] = {};
 };
