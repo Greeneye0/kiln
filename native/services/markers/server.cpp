@@ -311,6 +311,9 @@ void Server::world_stopping() {
 
 void Server::stop_locked() {
     if (!live_) return;
+    // A HELLO copied before the stop might never have reached Post. It
+    // has no server epoch and cannot claim the next world's target layer.
+    inbox_.clear();
     for (auto& [owner, p] : pubs_) {
         if (!p.B.empty())
             store_.server_change(owner, KILN_MARKER_CLEARED, KILN_MARKER_SERVER_BROADCAST, 0, 0, {}, static_cast<uint32_t>(p.B.size()),
@@ -447,7 +450,7 @@ KilnResult Server::send(KilnOwner owner, KilnEntity recipient, const KilnMarkerS
     // (decided before the commit: a stored entry is overwritten in place, so "before" may not be read after it)
     struct Delta {
         Link* l;
-        bool changed, had, had_follow;
+        bool changed, had, had_follow, had_compatible;
     };
     std::vector<Delta> deltas;
     for (auto& lp : links_) {
@@ -462,7 +465,7 @@ KilnResult Server::send(KilnOwner owner, KilnEntity recipient, const KilnMarkerS
             if (layer != p->P.end() && layer->second.count(k)) continue;
         }
         const Spec1* before = effective(*p, l, k);
-        deltas.push_back({&l, !same(before, &s), before != nullptr, before && before->follow});
+        deltas.push_back({&l, !same(before, &s), before != nullptr, before && before->follow, before && compatible(l, *before)});
     }
 
     if (!identical) {
@@ -534,15 +537,21 @@ KilnResult Server::send(KilnOwner owner, KilnEntity recipient, const KilnMarkerS
                 l.need_full = true;
             }
         }
+        const bool supported = compatible(l, s);
+        if (l.refused == wire::kAckFull && d.had_compatible && !supported) {
+            // Replacing a visible row with an unsupported one frees a
+            // receiver slot just as removing that row does.
+            l.refused = 0;
+            l.need_full = true;
+        }
         Class c = classify(l);
         if (c == Class::None) continue;
-        const bool supported = compatible(l, s);
         const bool retry = identical && supported && ((c == Class::Full && l.refused) || (c == Class::NotReady && l.stalled));
-        // A retry needs a full snapshot. Don't promise one that build_snapshot
-        // already knows cannot fit. Only a peer advertising less room than
-        // its effective view needs the exact count of compatible records.
+        // The negotiated view has to fit after a delta too. Only a peer
+        // advertising less room than its effective view needs the exact
+        // count of compatible records.
         const auto limit = snapshot_limit(l.max_records);
-        if ((retry || (c == Class::Ready && supported && l.need_full)) && l.eff > limit && snapshot_rows(l).size() > limit) {
+        if ((retry || (c == Class::Ready && supported)) && l.eff > limit && snapshot_rows(l).size() > limit) {
             c = Class::Full;
         } else if (retry) {
             // Retry a refused transaction or a stall. Neither grants a data slot
@@ -1067,6 +1076,7 @@ void Server::on_hello(Link& l, const wire::Header& h, const wire::Hello& m, uint
     l.suspended = false;
     l.bad.clear();
     l.caps = m.capabilities;
+    if (snapshot_limit(l.max_records) != snapshot_limit(m.max_records)) l.need_full = true;
     l.max_records = m.max_records;
     l.client_body = m.max_body;
     l.exe = m.exe_sha256;
@@ -1539,9 +1549,12 @@ void Server::tick(Link& l, uint64_t now) {
         }
     }
     if (classify(l) != Class::Ready || l.flight || l.outbox.size() > 40) return;
-    if (l.need_full) build_snapshot(l, now);
+    // A smaller receiver may fit only the compatible subset. Let the
+    // snapshot builder select that subset and enforce its record limit
+    // before any update can exceed it, including a revealed broadcast.
+    if (l.need_full || (!l.dirty.empty() && l.eff > snapshot_limit(l.max_records))) build_snapshot(l, now);
     else if (!l.dirty.empty()) build_delta(l, now);
-    if (!l.flight) build_poses(l, now);
+    if (!l.flight && !l.refused) build_poses(l, now);
 }
 
 void Server::post() {

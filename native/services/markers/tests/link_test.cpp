@@ -731,6 +731,30 @@ void retry_needs_snapshot_room() {
     CHECK(p.received().size() == 1 && p.row("first"));
     CHECK_EQ(w.srv.server->sent_count(101), 1u);
     CHECK_EQ(p.count(1, KILN_MARKER_ADDED), size_t{1});
+    // A delta and its retry must respect the same advertised room once
+    // the first snapshot has been acknowledged.
+    const auto extra = w.send(101, b);
+    CHECK(extra.status == KILN_MARKER_FULL && extra.committed && extra.affected == 1 && !extra.queued && extra.refused == 1);
+    w.net.settle();
+    CHECK(p.received().size() == 1 && p.row("first") && !p.row("second"));
+    const auto again = w.send(101, b);
+    CHECK(again.status == KILN_MARKER_FULL && again.committed && !again.affected && !again.queued && again.refused == 1);
+    CHECK_EQ(w.srv.server->sent_count(101), 1u);
+    CHECK_EQ(w.unsend(101, "first").affected, 1u);
+    CHECK_EQ(w.send(101, b).queued, 1u);
+    w.net.settle();
+    CHECK(p.received().size() == 1 && p.row("second") && !p.row("first"));
+    CHECK_EQ(p.count(1, KILN_MARKER_ADDED), size_t{2});
+    CHECK_EQ(w.srv.server->sent_count(101), 2u);
+    // Changing a key to a surface this peer lacks also frees its slot.
+    CHECK_EQ(w.send(101, a).status, KILN_MARKER_FULL);
+    w.net.settle();
+    Spec hidden("second", "Map only", KILN_MARKER_MAP, kCamp);
+    CHECK_EQ(w.send(101, hidden).status, KILN_MARKER_REQUIRES_CLIENT);
+    w.net.settle();
+    CHECK(p.received().size() == 1 && p.row("first") && !p.row("second"));
+    const auto synced = w.send(101, a);
+    CHECK(synced.status == KILN_MARKER_ACCEPTED && !synced.queued && !synced.affected);
     kmk_test::end("link.retry_needs_snapshot_room");
 }
 
@@ -1728,6 +1752,37 @@ void next_server_before_hello(bool delayed = false) {
     kmk_test::end(delayed ? "link.late_hello_before_handshake" : "link.next_server_before_hello");
 }
 
+void queued_hello_during_server_turnover() {
+    kmk_test::begin();
+    World w;
+    auto& p = w.client();
+    auto& connection = w.net.join(&p, 0x81, 101);
+    // The old client's very first HELLO has reached the server inbox
+    // but the old world ends before its Post can consume it.
+    p.receiver->post();
+    Net::ClientCtx ctx{&w.net, &connection};
+    uint32_t done = 0;
+    p.bridge->pump(1, 16, &Net::client_send, &ctx, &done, g_now);
+    CHECK_EQ(w.srv.inbox[0].size(), size_t{1});
+    p.receiver->world_stopping();
+    p.store.world_stopping(KILN_WORLD_CLIENT);
+    w.srv.server->world_stopping();
+    w.srv.store.world_stopping(KILN_WORLD_SERVER);
+    w.srv.store.world_started(KILN_WORLD_SERVER);
+    w.srv.server->world_started();
+    Spec fresh("fresh");
+    const auto waiting = w.send(101, fresh);
+    CHECK(waiting.committed && waiting.status == KILN_MARKER_NOT_READY);
+    p.store.world_started(KILN_WORLD_CLIENT);
+    p.receiver->world_started();
+    w.net.settle();
+    CHECK(p.row("fresh") && p.count(1, KILN_MARKER_ADDED) == 1);
+    CHECK_EQ(w.srv.count(0, KILN_MARKER_CLEARED, KILN_MARKER_SERVER_TARGET), size_t{0});
+    const auto retry = w.send(101, fresh);
+    CHECK(retry.status == KILN_MARKER_ACCEPTED && !retry.affected && !retry.queued);
+    kmk_test::end("link.queued_hello_during_server_turnover");
+}
+
 void hello_retry_after_server_stop() {
     kmk_test::begin();
     for (const bool linked : {false, true}) {
@@ -2302,6 +2357,7 @@ int main(int argc, char** argv) {
     client_world_stop();
     next_server_before_hello();
     next_server_before_hello(true);
+    queued_hello_during_server_turnover();
     hello_retry_after_server_stop();
     server_turnover_during_map_delete();
     bridge_rules();
