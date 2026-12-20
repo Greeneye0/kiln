@@ -36,7 +36,7 @@
 - `Bed { get; init; } -> EntityId` — Its bed (the animal's side of the link); `EntityId.None` when it has none.
 - `BedRadius { get; init; } -> float` — How far from `AnimalInfo.Home` its bed search looks, in metres (its template's); 0 when unknown.
 - `DisplayName { get; init; } -> string` — The name of the animal's own item, otherwise its readable kind or "Animal" and its entity id.
-- `DisplayNameIn(string? language) -> string` `upcoming` — Looks up the animal's item name in the requested language.
+- `DisplayNameIn(string? language) -> string` `0.2.69` — Looks up the animal's item name in the requested language.
 - `DisplayNameSource { get; init; } -> DisplayNameSource` — Where `AnimalInfo.DisplayName` comes from.
 - `Entity { get; init; } -> EntityId` — The animal's entity (it changes at every load, like every entity's).
 - `Feeders { get; init; } -> IReadOnlyList<EntityId>` — The feeders it eats from (up to 8): the ones its last search found with food, within reach.
@@ -45,7 +45,7 @@
 - `Home { get; init; } -> WorldPosition?` — Its home, null when it has none: where it was placed or tamed (saved with the world).
 - `Hungry { get; } -> bool` — The hungry icon: `AnimalNeeds.Food` is set.
 - `IsPet { get; init; } -> bool` — The game counts it as a pet (a cat, dog or later kind), not a farm animal: pet bowls and pillows serve it.
-- `Item { get; init; } -> ItemId` `upcoming` — The farm animal, pet or baby item carried in `UsedItem`, or `ItemId.None` when absent or unrecognized.
+- `Item { get; init; } -> ItemId` `0.2.69` — The farm animal, pet or baby item carried in `UsedItem`, or `ItemId.None` when absent or unrecognized.
 - `Kind { get; init; } -> AnimalKind` — Its kind (its template's animal type).
 - `KindName { get; init; } -> string` — The game's kind name with word breaks ("Sand Digger" since 0.2.0-dev.33.19), or an empty string when unavailable.
 - `MealDue { get; init; } -> bool` — A meal is due: the game takes food from one of `AnimalInfo.Feeders` at its next feeding check, and counts it hungry...
