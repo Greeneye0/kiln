@@ -618,17 +618,26 @@ unproven until a lab proves them: the Gate refuses them `gate:unproven` before a
   Kiln.Pets published under it; a key two ids fold to, a tame attempt's key or a key nobody published is `gate:no_key`;
   `request.pet` names the pet outright and must fold to the key), and the optional `request` object holds only
   `requestId` (a GUID), `expectedStateRevision` (0: any), `pet`, and for `command` `order` (`follow`, `stay`, `attack`)
-  and, with an attack only, `target` (`"e:<id>"` or `"e:<id>.<serial>"`). Anything else is `gate:range`.
+  and, with an attack only, `target` (`"e:<id>"`, or `"e:<id>.<serial>"` as `GateKey.Of(EntityRef)` writes it). Anything
+  else is `gate:range`.
 - **At its tick** Kiln.Pets takes the waiting calls (`state_take`, a JSON array) and runs each as the request a mod
   makes, for the pet's owner in game (`OwnerOffline` otherwise): the same checks (`NotOwner`, `StaleRevision`, `Busy`,
   the target rule, the revive's cost and channel; a revive pays from the owner's first slot that holds the whole cost),
   the same payload and the same request ids. A request id asked again, through the Gate or by a direct call, is the same
   request: its first answer, nothing done twice (the receipt says `"repeat": true`); the same id for another request is
-  `RequestConflict`. No request id: Kiln.Pets makes a new one.
+  `RequestConflict`, this request's own refusal (no `repeat`). Answers are kept 10 minutes, a release's too when a save
+  dropped the released pet's record meanwhile; a released pet's key names no pet, so a release asked again names it in
+  `request.pet`. No request id: Kiln.Pets makes a new one.
+- **A new world**: Kiln.Pets takes its requests once the roster is in it (the tick after its first), so none is judged by
+  the world before.
 - **Its answer** comes once, when the request settles (a revive: when its channel ends): applied, or refused
   `gate:refused: <the Pets reason>`, or dropped `gate:stale_key: WorldEnded` when the world ended first. The receipt
-  holds the request id, the pet, its result, revision, life, presence, order, and the costs taken (also on a refusal
-  after a debit). Kiln.Pets answers through `state_answer`; kiln.pets calls no managed code.
+  holds `requestId`, `pet`, `result` (`Ok` or the `PetRefusal` word), and of the pet's record `stateRevision`, `life`
+  (`ready`, `downed`, `released`), `presence` (`absent`, `live`, `recoveryAnchor`, `retiring`), `summoned` and `order`
+  (`follow`, `stay`, `attack`, as petState's field). A revive adds `costs`, each `item`, `requested`, `taken` and `state`:
+  `committed`, also on a refusal after the debit, or `uncertain` with the refusal `UncertainCommit` (the pet stays downed,
+  and whether the cost was taken is not known: neither paid nor free). A fault while Kiln.Pets takes one request refuses
+  that one alone. Kiln.Pets answers through `state_answer`; kiln.pets calls no managed code.
 - **Dropped by kiln.pets itself**: a call of a world that ended before Kiln.Pets took it (`gate:stale_key`), of a mod
   removed or reloaded meanwhile (`gate:revoked`), or one nobody took for 600 steps (`gate:unavailable`; new calls are
   refused while Kiln.Pets takes none). At most 65,536 calls wait (`gate:queue_full`).
@@ -667,7 +676,8 @@ Each row's name is a public constant of `Pets` (`Capabilities.Is(Pets.SummonCapa
   withdrawal, worker reads under ASan and UBSan); `tests/test-pet-state.sh` (`pet_state_test.cpp`: petState's reads,
   the held refunds, noted requests, and the Gate requests' checks, take, answer and drops, under the real Gate core).
 - Gate requests, managed: `PetsGateTests.cs` (`PetsGateRequestTests`: a taken request run as the owner's request, a
-  repeated request id, refusals, the world ending, never noted).
+  repeated request id, refusals, the world ending, never noted; and the tick's `Serve` against a native table of the
+  test's: each taken request answered once, a fault in one, a new world, a table without the requests).
 - Clearance: `ClearanceTests.cs` (format 1, the sources and their order, build, scale and body checks, the template
   scale, a body read again, game ids in any case, body profiles, the follower's pair, every shipped profile, the
   wildlife and farm ones included);

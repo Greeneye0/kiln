@@ -3,6 +3,9 @@
 // a released pet as gone, and which requests are counted as petState's actions. Since 1.0: a Gate request kiln.pets hands
 // out (state_take) runs as the owner's Pets request and settles into one answer (state_answer), never also noted.
 using System.Reflection;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using System.Text;
 using System.Text.Json;
 using Kiln;
 using Xunit;
@@ -63,10 +66,11 @@ public sealed class PetsGateRequestTests : IDisposable
     private sealed class TestBackend : IKilnBackend
     {
         public bool Tick = true;
+        public nint Pets;  // kiln.pets' table (0: not here)
         public string Version => "test";
         public bool IsTickThread => Tick;
         public bool HasFeature(string name) => false;
-        public nint Service(string name, uint minVersion) => 0;
+        public nint Service(string name, uint minVersion) => name == PetsNative.Service ? Pets : 0;
         public void Log(ulong owner, LogLevel level, string text) { }
     }
 
@@ -98,6 +102,7 @@ public sealed class PetsGateRequestTests : IDisposable
 
     public void Dispose()
     {
+        NativeTable(0);
         PetsRuntime.StopForTests();
         PetsRuntime.TestRows = false;
         PetsRuntime.ResetForTests();
@@ -155,7 +160,7 @@ public sealed class PetsGateRequestTests : IDisposable
         using var receipt = JsonDocument.Parse(a.Receipt);
         Assert.Equal(id.ToString("D"), receipt.RootElement.GetProperty("requestId").GetString());
         Assert.Equal(pet.Value.ToString("D"), receipt.RootElement.GetProperty("pet").GetString());
-        Assert.Equal("Live", receipt.RootElement.GetProperty("presence").GetString());
+        Assert.Equal("live", receipt.RootElement.GetProperty("presence").GetString());
         Assert.Equal(_roster.Get(pet)!.StateRevision, receipt.RootElement.GetProperty("stateRevision").GetUInt64());
         Assert.False(receipt.RootElement.TryGetProperty("repeat", out _));
         Assert.Equal(11ul, Retained(id)!.GateTicket);   // the Gate's request: Submit did not note it
@@ -231,7 +236,7 @@ public sealed class PetsGateRequestTests : IDisposable
         var stay = Ask(12, "command", pet, new { order = "stay" });
         Assert.Equal(PetsNative.GateApplied, stay.Outcome);
         Assert.Equal(PetOrder.Stay, _roster.Get(pet)!.RequestedOrder);
-        Assert.Equal("Stay", JsonDocument.Parse(stay.Receipt).RootElement.GetProperty("order").GetString());
+        Assert.Equal("stay", JsonDocument.Parse(stay.Receipt).RootElement.GetProperty("order").GetString());
         var revive = Ask(13, "revive", pet);   // not downed: refused before any cost
         Assert.Equal(PetsNative.GateRefused, revive.Outcome);
         Assert.StartsWith("gate:refused: NotDowned", revive.Reason);
@@ -256,5 +261,219 @@ public sealed class PetsGateRequestTests : IDisposable
         var all = PetsGate.RunAll(_roster, JsonDocument.Parse("[]").RootElement);
         Assert.Empty(all);
         Assert.Empty(_world.Bodies);
+    }
+
+    private PetId Downed(PlayerRef owner)
+    {
+        var pet = Granted(owner);
+        Assert.Equal(PetsNative.GateApplied, Ask(1, "summon", pet).Outcome);
+        _world.Bodies[_roster.Get(pet)!.Body.Id.Value].Health = 0;
+        Step();
+        var down = _roster.Get(pet)!;
+        Assert.Equal((PetLife.Downed, PetPresence.RecoveryAnchor), (down.Life, down.Presence));
+        _world.Move(_a, down.RecoveryAnchor!.Value);
+        return pet;
+    }
+
+    // an uncertain debit is neither paid nor free: the receipt says so, never "not committed" with items taken
+    [Fact]
+    public void A_revives_receipt_tells_a_committed_cost_from_an_uncertain_one()
+    {
+        var owner = Join(_a);
+        var pet = Downed(owner);
+        _costs.HeldCommit = new TaskCompletionSource<CostReceipt>();
+        _costs.HeldCommit.SetResult(new CostReceipt(new ItemId(77), 3, 3, false) { Uncertain = true, Reason = "a fault in the game's change" });
+        var unsure = Ask(11, "revive", pet);
+        Assert.Equal(PetsNative.GateRefused, unsure.Outcome);  // the pet stays downed: not revived
+        Assert.StartsWith("gate:refused: UncertainCommit", unsure.Reason);
+        var cost = Assert.Single(JsonDocument.Parse(unsure.Receipt).RootElement.GetProperty("costs").EnumerateArray().ToArray());
+        Assert.Equal((77u, 3, 3, "uncertain"), (cost.GetProperty("item").GetUInt32(), cost.GetProperty("requested").GetInt32(), cost.GetProperty("taken").GetInt32(), cost.GetProperty("state").GetString()));
+        Assert.False(cost.TryGetProperty("committed", out _));
+        _costs.HeldCommit = null;
+        var paid = Ask(12, "revive", pet);
+        Assert.Equal(PetsNative.GateApplied, paid.Outcome);
+        Assert.Equal("committed", JsonDocument.Parse(paid.Receipt).RootElement.GetProperty("costs")[0].GetProperty("state").GetString());
+        Assert.Equal(PetLife.Ready, _roster.Get(pet)!.Life);
+    }
+
+    // "repeat" says the answer is the first one's: a conflict is this request's own refusal
+    [Fact]
+    public void A_conflicting_request_id_is_not_called_a_repeat()
+    {
+        var owner = Join(_a);
+        var pet = Granted(owner);
+        var id = Guid.NewGuid();
+        Assert.Equal(PetsNative.GateApplied, Ask(11, "summon", pet, new { requestId = id.ToString("D") }).Outcome);
+        var conflict = Ask(12, "dismiss", pet, new { requestId = id.ToString("D") });
+        Assert.StartsWith("gate:refused: RequestConflict", conflict.Reason);
+        Assert.False(JsonDocument.Parse(conflict.Receipt).RootElement.TryGetProperty("repeat", out _));
+    }
+
+    // the receipt's words are petState's own (its order field, a command's request): what a mod reads it can ask again
+    [Fact]
+    public void A_receipts_order_life_and_presence_are_petStates_words()
+    {
+        var owner = Join(_a);
+        var pet = Downed(owner);
+        Assert.Equal(PetsNative.GateApplied, Ask(11, "revive", pet).Outcome);
+        using var live = JsonDocument.Parse(Ask(12, "command", pet, new { order = "stay" }).Receipt);
+        Assert.Equal(("stay", "ready", "live"), (live.RootElement.GetProperty("order").GetString(), live.RootElement.GetProperty("life").GetString(), live.RootElement.GetProperty("presence").GetString()));
+        _world.Bodies[_roster.Get(pet)!.Body.Id.Value].Health = 0;
+        Step();
+        using var down = JsonDocument.Parse(Ask(13, "summon", pet).Receipt);
+        Assert.Equal(("downed", "recoveryAnchor"), (down.RootElement.GetProperty("life").GetString(), down.RootElement.GetProperty("presence").GetString()));
+    }
+
+    // a retried release whose tombstone a save already took away: still the first answer, as the direct call gives
+    [Fact]
+    public void A_release_asked_again_after_the_save_dropped_its_record_gives_the_first_answer()
+    {
+        var owner = Join(_a);
+        var pet = Granted(owner);
+        var id = Guid.NewGuid();
+        Assert.Equal(PetsNative.GateApplied, Ask(11, "release", pet, new { requestId = id.ToString("D") }).Outcome);
+        _store.Stage(1, snapshot: true);
+        _store.Commit(1);
+        Assert.Null(_roster.Get(pet));
+        Assert.True(Settle(Pets.Release(owner, pet, new PetRequest(id))).Ok);  // the direct retry
+        var again = Ask(12, "release", pet, new { requestId = id.ToString("D") });
+        Assert.Equal((PetsNative.GateApplied, ""), (again.Outcome, again.Reason));
+        Assert.True(JsonDocument.Parse(again.Receipt).RootElement.GetProperty("repeat").GetBoolean());
+        var other = Ask(13, "release", pet);  // another request: there is no such pet any more
+        Assert.StartsWith("gate:no_key", other.Reason);
+    }
+
+    // ---- Serve: the native take and answer (kiln_pets.h state_take, state_answer) ----
+
+    private static readonly Queue<string> Waiting = new();
+    private static readonly List<(ulong Ticket, uint Outcome, string Receipt, string Reason)> Answered = [];
+    private static int _takes;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static unsafe int Take(ulong owner, byte* buf, nuint cap, nuint* len)
+    {
+        _takes++;
+        *len = 0;
+        if (Waiting.Count == 0) return PetsNative.Ok;
+        var b = Encoding.UTF8.GetBytes(Waiting.Peek());
+        *len = (nuint)b.Length;
+        if ((nuint)b.Length + 1 > cap) return PetsNative.BufferTooSmall;
+        Waiting.Dequeue();
+        b.CopyTo(new Span<byte>(buf, b.Length));
+        buf[b.Length] = 0;
+        return PetsNative.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int Answer(ulong owner, ulong ticket, uint outcome, NativeStr receipt, NativeStr reason)
+    {
+        Answered.Add((ticket, outcome, receipt.ToString(), reason.ToString()));
+        return PetsNative.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int Publish(ulong owner, NativeStr json) => PetsNative.Ok;
+
+    private nint _table;
+
+    // kiln.pets' table of this many bytes (0: none); PetsNative keeps the first it gets, so each change forgets it
+    private unsafe void NativeTable(uint size)
+    {
+        Waiting.Clear();
+        Answered.Clear();
+        _takes = 0;
+        _backend.Pets = 0;
+        if (_table != 0) NativeMemory.Free((void*)_table);
+        _table = 0;
+        if (size > 0)
+        {
+            var t = (PetsNative.TableGateRequests*)NativeMemory.AllocZeroed((nuint)sizeof(PetsNative.TableGateRequests));
+            t->V1Gate.V1.Header = new ServiceHeader { Size = size, Version = PetsNative.Version };
+            t->V1Gate.StatePublish = &Publish;
+            t->StateTake = &Take;
+            t->StateAnswer = &Answer;
+            _backend.Pets = _table = (nint)t;
+        }
+        typeof(PetsNative).GetField("_table", BindingFlags.NonPublic | BindingFlags.Static)!.SetValue(null, null);
+    }
+
+    private static string Batch(params JsonElement[] taken) => JsonSerializer.Serialize(taken);
+
+    // the pets tick's order (PetsRuntime.Tick): the Gate's requests, then the roster's step
+    private void Tick(int times = 1)
+    {
+        for (var i = 0; i < times; i++)
+        {
+            PetsGate.Serve(_roster);
+            Step();
+            Thread.Sleep(1);
+        }
+    }
+
+    [Fact]
+    public unsafe void Each_taken_request_is_answered_once_and_a_big_batch_gets_a_bigger_buffer()
+    {
+        var owner = Join(_a);
+        var pet = Granted(owner);
+        NativeTable((uint)sizeof(PetsNative.TableGateRequests));
+        Waiting.Enqueue(Batch(Taken(11, "summon", pet), Taken(12, "summon", new PetId(Guid.NewGuid()))));
+        Waiting.Enqueue(Batch([.. Enumerable.Range(100, 400).Select(i => Taken((ulong)i, "fly", pet))]));  // over 16 KiB
+        Tick(20);
+        Assert.Empty(Waiting);
+        Assert.Equal(402, Answered.Count);
+        Assert.Equal(402, Answered.Select(a => a.Ticket).Distinct().Count());
+        Assert.Equal((PetsNative.GateApplied, ""), Answered.Where(a => a.Ticket == 11).Select(a => (a.Outcome, a.Reason)).Single());
+        Assert.StartsWith("gate:no_key", Answered.Single(a => a.Ticket == 12).Reason);
+        Assert.Single(_world.Bodies);
+        Tick(5);
+        Assert.Equal(402, Answered.Count);
+    }
+
+    [Fact]
+    public void A_runtime_without_the_requests_tail_is_never_asked()
+    {
+        NativeTable(112);  // the Gate's dev.32 tail: state_publish and state_noted
+        Waiting.Enqueue("[]");
+        Tick(3);
+        Assert.Equal((0, 0), (_takes, Answered.Count));
+    }
+
+    [Fact]
+    public unsafe void A_request_that_throws_is_answered_and_the_others_run()
+    {
+        var b = new CharacterKey(0xB, new Guid("bbbbbbbb-0000-0000-0000-00000000000b"));
+        var mine = Granted(Join(_a));
+        var theirs = Granted(Join(b));
+        _world.OwnerFault = b;
+        NativeTable((uint)sizeof(PetsNative.TableGateRequests));
+        Waiting.Enqueue(Batch(Taken(11, "summon", theirs), Taken(12, "summon", mine)));
+        PetsGate.Serve(_roster);
+        _world.OwnerFault = null;
+        Tick(20);
+        Assert.Equal([11ul, 12ul], Answered.Select(a => a.Ticket).Order());
+        var fault = Answered.Single(a => a.Ticket == 11);
+        Assert.Equal(PetsNative.GateRefused, fault.Outcome);
+        Assert.StartsWith("gate:refused: ", fault.Reason);
+        Assert.Equal(PetsNative.GateApplied, Answered.Single(a => a.Ticket == 12).Outcome);
+        Assert.Single(_world.Bodies);
+        Assert.Equal(0ul, PetsGate.Asking);
+    }
+
+    // the roster enters a new world at its step, after Serve: a request of the new world waits for it, so it is never
+    // judged by (or ended with) the world before
+    [Fact]
+    public unsafe void A_new_worlds_request_is_taken_once_the_roster_is_in_that_world()
+    {
+        var owner = Join(_a);
+        var old = Granted(owner);
+        NativeTable((uint)sizeof(PetsNative.TableGateRequests));
+        _world.WorldEpoch++;
+        Waiting.Enqueue(Batch(Taken(11, "summon", old)));
+        PetsGate.Serve(_roster);
+        Assert.Single(Waiting);  // not taken yet
+        Tick(10);
+        Assert.Empty(Waiting);
+        var a = Assert.Single(Answered);
+        Assert.DoesNotContain("WorldEnded", a.Reason);
     }
 }

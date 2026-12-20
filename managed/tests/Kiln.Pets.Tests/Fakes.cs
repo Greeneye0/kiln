@@ -63,7 +63,10 @@ internal sealed class FakeWorld : IPetWorld
     }
 
     public int OnlineOwnersCalls;
-    public PetOwner? OnlineOwner(CharacterKey key) => Online.TryGetValue(key, out var o) ? o : null;
+    /// <summary>The owner whose lookup throws (a fault no request caused).</summary>
+    public CharacterKey? OwnerFault { get; set; }
+    public PetOwner? OnlineOwner(CharacterKey key) =>
+        key == OwnerFault ? throw new NullReferenceException("in the test") : Online.TryGetValue(key, out var o) ? o : null;
     public IReadOnlyList<PetOwner> OnlineOwners() { OnlineOwnersCalls++; return Online.Values.ToList(); }
 
     /// <summary>A decorative body's parts, as the game makes them with a creature (lab: a wolf's hookshot and weak-spot

@@ -268,6 +268,19 @@ internal sealed partial class PetRoster
     /// <summary>True when the owner's request id names a request still retained (a retry gets its first answer).</summary>
     internal bool Retains(CharacterKey owner, Guid operation) => _retained.ContainsKey((owner, operation));
 
+    /// <summary>The owner whose retained request of this id was about <paramref name="pet"/> (a released pet's record goes
+    /// with the save that kept its release; the request's answer stays), or null.</summary>
+    internal CharacterKey? RetainedOwner(PetId pet, Guid operation)
+    {
+        foreach (var ((owner, id), op) in _retained)
+            if (id == operation && op.Pet == pet) return owner;
+        return null;
+    }
+
+    /// <summary>False from a change of the server world until the roster's next step, which ends the old world's records and
+    /// requests.</summary>
+    internal bool InWorld => _world.WorldEpoch == _epoch;
+
     private void Complete(Op op, bool ok, string? reason, PetRecord? p)
     {
         if (op.Source.Task.IsCompleted) return;

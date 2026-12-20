@@ -105,6 +105,7 @@ internal static unsafe class PetsGate
         var t = PetsNative.TRequests;
         if (t == null) return;
         Flush(t);
+        if (!roster.InWorld) return;  // a new world's requests wait for the roster's step into it (this tick)
         for (var i = 0; i < MaxTakes; i++)
         {
             nuint len = 0;
@@ -163,16 +164,19 @@ internal static unsafe class PetsGate
         var requestId = Guid.TryParse(Text(req, "requestId"), out var id) && id != Guid.Empty ? id : Guid.NewGuid();
         var expected = ulong.TryParse(Text(req, "expectedStateRevision"), NumberStyles.None, CultureInfo.InvariantCulture, out var x) ? x : 0;
         var pet = new PetId(g);
-        // the pet's record and its owner now: the request is that owner's, as a direct request names them
-        if (roster.Get(pet) is not { } snapshot) return Refused(ticket, $"gate:no_key: Kiln.Pets has no pet {g:D} in this world");
-        if (roster.World.OnlineOwner(snapshot.Owner) is not { } owner) return Refused(ticket, "gate:refused: OwnerOffline: the pet's owner is not in game");
-        var who = new PlayerRef(owner.Key.Account, owner.Key.Id, owner.Entity);
         var request = new PetRequest(requestId, expected);
-        var repeat = roster.Retains(owner.Key, requestId);
+        bool repeat;
         Task<PetResult>? task;
         Asking = ticket;
         try
         {
+            // the pet's record and its owner now: the request is that owner's, as a direct request names them. A released pet
+            // whose record a save already dropped: the owner of the retained request asked again (its first answer)
+            if ((roster.Get(pet)?.Owner ?? roster.RetainedOwner(pet, requestId)) is not { } key)
+                return Refused(ticket, $"gate:no_key: Kiln.Pets has no pet {g:D} in this world");
+            if (roster.World.OnlineOwner(key) is not { } owner) return Refused(ticket, "gate:refused: OwnerOffline: the pet's owner is not in game");
+            var who = new PlayerRef(owner.Key.Account, owner.Key.Id, owner.Entity);
+            repeat = roster.Retains(owner.Key, requestId);
             task = action switch
             {
                 "summon" => Pets.Summon(who, pet, request),
@@ -186,6 +190,9 @@ internal static unsafe class PetsGate
         catch (KilnUnavailableException u) { return Refused(ticket, "gate:unavailable: " + u.Message); }
         catch (ArgumentException a) { return Refused(ticket, "gate:range: " + a.Message); }
         catch (InvalidOperationException o) { return Refused(ticket, "gate:unavailable: " + o.Message); }
+        // any other fault came before Submit queued the request (it throws nothing after that): nothing was done. The fault is
+        // this request's answer, so the others of its batch still run and none waits for the Gate's timeout
+        catch (Exception f) { return Refused(ticket, $"gate:refused: Kiln.Pets could not take the request ({f.GetType().Name}: {f.Message})"); }
         finally { Asking = 0; }
         if (task is null) return Refused(ticket, $"gate:unmapped: \"{action}\" is not one of petState's actions");
         return task.ContinueWith(t => AnswerOf(ticket, pet, repeat, t), CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
@@ -198,7 +205,8 @@ internal static unsafe class PetsGate
         if (!t.IsCompletedSuccessfully)
             return new(ticket, PetsNative.GateRefused, "", $"gate:refused: Kiln.Pets did not finish the request ({t.Exception?.InnerException?.GetType().Name ?? "canceled"})");
         var r = t.Result;
-        var receipt = ReceiptOf(r, pet, repeat);
+        // a request id used for another request: that refusal is this request's own answer, not the first one's
+        var receipt = ReceiptOf(r, pet, repeat && r.Refusal != PetRefusal.RequestConflict);
         if (r.Ok) return new(ticket, PetsNative.GateApplied, receipt, "");
         var why = string.IsNullOrEmpty(r.Reason) ? "Refused" : r.Reason;
         return why.StartsWith("WorldEnded", StringComparison.Ordinal)
@@ -206,6 +214,8 @@ internal static unsafe class PetsGate
             : new(ticket, PetsNative.GateRefused, receipt, "gate:refused: " + why);
     }
 
+    // Names are petState's (its order field, a command's request): "stay", "recoveryAnchor". A cost's state is "committed" or
+    // "uncertain" (whether it was taken is not known: neither paid nor free, CostReceipt); a refused cost is not in Costs
     internal static string ReceiptOf(PetResult r, PetId pet, bool repeat)
     {
         var o = new Dictionary<string, object?>
@@ -217,16 +227,18 @@ internal static unsafe class PetsGate
         if (r.Pet is { } p)
         {
             o["stateRevision"] = p.StateRevision;
-            o["life"] = p.Life.ToString();
-            o["presence"] = p.Presence.ToString();
+            o["life"] = Word(p.Life);
+            o["presence"] = Word(p.Presence);
             o["summoned"] = p.WantsSummoned;
-            o["order"] = p.RequestedOrder.ToString();
+            o["order"] = Word(p.RequestedOrder);
         }
         if (repeat) o["repeat"] = true;  // the request id named a request Kiln.Pets already had: its answer, nothing done again
         if (r.Costs.Count > 0)
-            o["costs"] = r.Costs.Select(c => new { item = c.Item.Value, requested = c.Requested, taken = c.Taken, committed = c.Committed }).ToArray();
+            o["costs"] = r.Costs.Select(c => new { item = c.Item.Value, requested = c.Requested, taken = c.Taken, state = Word(c.State) }).ToArray();
         return JsonSerializer.Serialize(o);
     }
+
+    private static string Word<T>(T value) where T : struct, Enum => JsonNamingPolicy.CamelCase.ConvertName(value.ToString());
 
     private static Task<GateAnswer> Refused(ulong ticket, string why) => Task.FromResult(new GateAnswer(ticket, PetsNative.GateRefused, "", why));
 
