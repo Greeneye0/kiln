@@ -477,7 +477,7 @@ def _made_here(path, mod_dir, mod_files):
 
 
 def run(path, k, t, exe_sha256=None, update_manifest=False, given=None):
-    p = Path(path)
+    p = Path(path).absolute()  # cookpaths puts a relative path on the recipe's folder
     doc = load(p, given)
     out_dir(p, doc)
     base_dir = p.parent
