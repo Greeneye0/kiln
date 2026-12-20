@@ -99,6 +99,10 @@ internal static class CharacterSync
         public bool ServerOwned, ValuesOffered;
         public PartRule? ImportRule;
         public bool ProgressAllowed = true, StorageTrusted = true, StorageJoined;
+
+        /// <summary>Why a <see cref="CharacterImportingEvent"/> handler refused this session's progress import (null: none
+        /// did). Decided once per session: a later handler change or a resent offer does not undo it.</summary>
+        public string? Veto;
         public readonly StorageOfferWindow StorageWindow = new(_ticks);
         public string? StorageOffer;
 
@@ -164,6 +168,43 @@ internal static class CharacterSync
         if (session is null) return null;
         if (consume) session.ValuesOffered = true;
         return session.ImportRule;
+    }
+
+    /// <summary>The players' sessions now: the visits of Kiln.Saves' carried values (CarriedSync) are these, with the
+    /// hosted-local and server-owned state this file decided. Tick thread.</summary>
+    internal static IEnumerable<(EntityId Entity, CharacterKey Key, string Name, bool Local, bool ServerOwned)> Visits() =>
+        Sessions.Values.Select(s => (s.Entity, s.Key, s.Name, s.Local, s.ServerOwned));
+
+    internal enum Progress
+    {
+        /// <summary>The visit's progress import let its carried values be decided (taken, refused for itself, or none came).</summary>
+        Open,
+
+        /// <summary>The player's progress offer is still due: a mod may yet refuse the visit's import.</summary>
+        Waiting,
+
+        /// <summary>A <see cref="CharacterImportingEvent"/> handler refused the visit's progress import.</summary>
+        Vetoed,
+    }
+
+    /// <summary>What the ordinary progress import of <paramref name="player"/>'s session as <paramref name="character"/>
+    /// says for its carried values (CarriedSync, and a claim of a kept carried offer): a refusal by a mod's
+    /// <see cref="CharacterImportingEvent"/> handler holds for the whole session (<paramref name="reason"/>). Open with no
+    /// such session (none of this file's), for a hosted game's own player (its sidecar is decided at the session's start),
+    /// a server-owned one, one whose imports are off here (its carried values are refused by the same setting), one
+    /// whose offer came, and a player whose game has no kiln:character. Tick thread.</summary>
+    internal static Progress ProgressGate(EntityId player, CharacterKey character, out string reason)
+    {
+        reason = "";
+        if (player.IsNone || !Sessions.TryGetValue(player.Value, out var s) || s.Key != character) return Progress.Open;
+        if (s.Veto is { } veto)
+        {
+            reason = veto;
+            return Progress.Vetoed;
+        }
+        if (s.Local || s.ServerOwned || !s.ProgressAllowed || s.Offered) return Progress.Open;
+        var peer = s.Peer ?? (Network.Available ? Network.PeerOf(s.Entity) : null);
+        return peer is { State: NetPeerState.Ready } && !peer.HasChannel(ChannelName) ? Progress.Open : Progress.Waiting;
     }
 
     /// <summary>Client side: the character the server said this player joined with (empty before its hello).</summary>
@@ -455,6 +496,7 @@ internal static class CharacterSync
             {
                 _refused++;
                 s.Speaks = false;
+                s.Veto = ev.Reason;
                 SavesRuntime.Log(LogLevel.Info, $"characters: {s}: offer refused: {ev.Reason}");
                 return Answer(s, false, ev.Reason);
             }
@@ -938,6 +980,22 @@ internal static class CharacterSidecar
         return path;
     }
 
+    /// <summary>Replaces a player-side file of Kiln's own (this sidecar, the carried items' copy, CarriedCompanion) atomically
+    /// and through to the disk: a <paramref name="readable"/> file becomes <c>.prev</c> first (never a broken file over the
+    /// good older copy); an unreadable one is archived (<c>.corrupt-...</c>) first, and when that fails nothing is replaced
+    /// (the only copy of the damaged bytes must not disappear). The caller holds its folder's write lock.</summary>
+    internal static void Replace(string path, byte[] bytes, bool readable, ref DiskTime disk)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        if (readable) File.Copy(path, path + ".prev", overwrite: true);
+        else if (File.Exists(path))
+        {
+            var archive = path + ".corrupt-" + DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + "-" + Guid.NewGuid().ToString("N");
+            WorldStore.WriteAtomic(archive, File.ReadAllBytes(path), ref disk, WorldStore.Durability.Through);
+        }
+        WorldStore.WriteAtomic(path, bytes, ref disk, WorldStore.Durability.Through);
+    }
+
     /// <summary>Writes the newest contents of <paramref name="path"/> if they are not written yet (a later save's job finds
     /// them written by an earlier one, which took the newest). On a failure they stay to be written by the next write of
     /// the file.</summary>
@@ -953,15 +1011,7 @@ internal static class CharacterSidecar
                 if (!Known.TryGetValue(path, out known) || known.Pending is null) return disk;
                 bytes = known.Pending;
             }
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            if (Readable(path)) File.Copy(path, path + ".prev", overwrite: true);  // never a broken file over the good older copy
-            else if (File.Exists(path))
-            {
-                // If preservation fails, abort the replacement: the only copy of the damaged bytes must not disappear.
-                var archive = path + ".corrupt-" + DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + "-" + Guid.NewGuid().ToString("N");
-                WorldStore.WriteAtomic(archive, File.ReadAllBytes(path), ref disk, WorldStore.Durability.Through);
-            }
-            WorldStore.WriteAtomic(path, bytes, ref disk, WorldStore.Durability.Through);
+            Replace(path, bytes, Readable(path), ref disk);
             lock (Known)
                 if (Known.TryGetValue(path, out var latest) && ReferenceEquals(latest, known) && ReferenceEquals(known.Pending, bytes))
                 {

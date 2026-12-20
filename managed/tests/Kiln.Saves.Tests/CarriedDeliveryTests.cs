@@ -161,7 +161,7 @@ public sealed class CarriedDeliveryTests : IDisposable
     /// <summary>kiln.net between the world and the player's Kiln, in one process: every message is encoded and decoded.</summary>
     private sealed class TestLink(EntityId player) : ICarriedLink
     {
-        public bool IsReady = true, HasChannel = true, DropAcks, HoldOffers;
+        public bool IsReady = true, HasChannel = true, DropAcks, HoldOffers, HoldWrites;
         public int Limit = 256 * 1024;  // kiln.net's default maxMessageBytes, on both ends
         public readonly List<object> Sent = [];
         public readonly List<CarriedOffer> Offers = [];
@@ -192,11 +192,21 @@ public sealed class CarriedDeliveryTests : IDisposable
         {
             Assert.True(Size(m) <= Limit, "the world sent a message over the connection's limit");
             Sent.Add(m);
-            var ack = CarriedSync.ClientUpdate(Wire(m, (x, w) => x.Encode(w), CarriedUpdate.Decode));
-            if (ack is null || DropAcks) return true;
-            Acks++;
-            CarriedSync.Ack(player, Wire(ack, (x, w) => x.Encode(w), CarriedAck.Decode));
+            CarriedSync.ClientUpdate(Wire(m, (x, w) => x.Encode(w), CarriedUpdate.Decode));
+            if (!HoldWrites) Land();
             return true;
+        }
+
+        /// <summary>The player's writer finishes its writes; the player's Kiln acknowledges the ones that landed (its tick).</summary>
+        public void Land()
+        {
+            InstanceHarness.Written();
+            foreach (var ack in CarriedSync.ClientAcks())
+            {
+                if (DropAcks) continue;
+                Acks++;
+                CarriedSync.Ack(player, Wire(ack, (x, w) => x.Encode(w), CarriedAck.Decode));
+            }
         }
 
         public void Deliver() => CarriedSync.Offered(player, Offers[^1]);
@@ -461,7 +471,9 @@ public sealed class CarriedDeliveryTests : IDisposable
         Assert.Empty(link3.Of<CarriedUpdate>());
         Assert.Equal(other.Id, Copy()!.Id);  // the player's other lineage stays theirs
         Assert.Equal(2, RecordHere().Parked.Count);
-        Assert.Contains(RecordHere().Parked, p => p.Bytes.Contains("world-z"));
+        // both sides are kept: the player's other lineage as set-aside records of the character, claimable and discardable
+        var kept = TestMods.As(_h.Mod, () => InstanceData.Parked(_travels));
+        Assert.Contains(kept, p => p.Value!.Count == 77 && p.State == ParkedState.SetAside && p.Character == Hero);
     }
 
     [Fact]
@@ -550,6 +562,47 @@ public sealed class CarriedDeliveryTests : IDisposable
         Save(b, 1);
         var s2 = Copy()!;
         Assert.Contains(s2.Entries, e => e is { Mod: "quiver-mod", Key: "arrows" } && e.Json.Contains("\"Count\":12"));
+    }
+
+    /// <summary>What a mod made for 0.x does (InstanceApiTests: the refusal by name): it catches the refusal and keeps the value
+    /// with Persist.World.</summary>
+    private InstanceKey<Kills> OldModsKey(ModContext old)
+    {
+        try
+        {
+            return _h.Declare<Kills>("travels", CarriedOptions, old);
+        }
+        catch (KilnUnavailableException e) when (e.Capability == InstanceData.CarriedCapability)
+        {
+            return _h.Declare<Kills>("travels", mod: old);
+        }
+    }
+
+    [Fact]
+    public void AModMadeBeforeOnePointOhKeepsItsWorldFallbackOnThisWorldAndNothingOfItTravels()
+    {
+        var old = TestMods.Create("old-mod");
+        old.BuiltForApi = new Version(0, 2, 60);  // ModApiBuiltFor: kilnBuild.api, else the floor of apiVersion
+        var fallback = OldModsKey(old);
+        Assert.Equal(Persist.World, fallback.Persist);
+        _h.World.CharacterFiles[Hero] = [(3, Rec.Of(Rec.Sword))];
+        var a = Join(_h.World);
+        Step((a, new TestLink(a)));
+        var sword = _h.World.At(a, 3);
+        SetTravels(sword, 7);                  // the 1.0 mod's Carried value
+        SetTravels(sword, 40, fallback, old);  // the old mod's World value, on the same item in the player's inventory
+        Save(a, 1);
+        var only = Assert.Single(Copy()!.Entries);
+        Assert.Equal(("sword-mod", "travels"), (only.Mod, only.Key));
+        Assert.False(Store.Instances.LiveOf(sword)!.Values.ByMod["old-mod"]["travels"].Carried);
+
+        // another world: the old mod's value stayed on world A's save (never read as Carried), the 1.0 mod's came along
+        var b = Join(Enter(_rootB, "world-b", load: null));
+        Step((b, new TestLink(b)));
+        fallback = OldModsKey(old);
+        Assert.Equal(7, Travels(_h.World.At(b, 3)));
+        Assert.False(TestMods.As(old, () => _h.World.At(b, 3).Has(fallback)));
+        Assert.DoesNotContain(("old-mod", "travels"), Store.Instances.CarriedKeysOf(_h.World.At(b, 3)));
     }
 
     [Fact]
@@ -773,5 +826,598 @@ public sealed class CarriedDeliveryTests : IDisposable
         _fake.CarriedOn = false;
         Assert.Null(Store.Storage.Native!.CarriedJoin(a, out var why));
         Assert.Contains("carried pairs are off", why);
+    }
+
+    // ------------------------------------------------------------------------------- recovery (v1-carry-recovery) ----
+
+    /// <summary>A copy of another lineage at the same revision (a conflict): the world keeps it as a dispute.</summary>
+    private static CarriedSnapshot Dispute(CarriedSnapshot s, int count, string world = "world-z") =>
+        new(Hero.Id, world, 9, s.Revision, [], s.Witness, [s.Entries[0] with { Json = $"{{\"Count\":{count},\"Tag\":null}}" }]);
+
+    private IReadOnlyList<ParkedInstance<Kills>> KeptHere() => TestMods.As(_h.Mod, () => InstanceData.Parked(_travels));
+
+    /// <summary>Character A's first visit with a sword carrying 7, saved and sent: the player's copy is s1.</summary>
+    private (EntityId Player, CarriedSnapshot S1) FirstVisit()
+    {
+        _h.World.CharacterFiles[Hero] = [(3, Rec.Of(Rec.Sword)), (5, Rec.Of(Rec.Bow))];
+        var a = Join(_h.World);
+        Step((a, new TestLink(a)));
+        SetTravels(_h.World.At(a, 3), 7);
+        Save(a, 1);
+        return (a, Copy()!);
+    }
+
+    [Fact]
+    public void FourKeptOffersStayTheFifthIsRefusedAndStaysThePlayersDuplicatesAreKeptOnceAndARestartKeepsThemAll()
+    {
+        var (a, s1) = FirstVisit();
+        // four disputes of the account (the existing bound: CarriedStore.MaxParked), each with its values as a set-aside record
+        for (var i = 1; i <= CarriedStore.MaxParked; i++)
+        {
+            var d = Dispute(s1, 100 + i);
+            var kept = Store.Carried.Park(Hero, CarriedCodec.Encode(d), d.Entries, d.Revision, $"dispute {i}", "test");
+            Assert.True(kept.Kept, kept.Why);
+        }
+        var oldest = RecordHere().Parked[0];
+        // the same bytes again: kept once, not counted again
+        var again = Dispute(s1, 101);
+        var dup = Store.Carried.Park(Hero, CarriedCodec.Encode(again), again.Entries, again.Revision, "dispute 1 again", "test");
+        Assert.Equal((true, "kept already", oldest.Id), (dup.Kept, dup.Why, dup.Offer!.Id));
+        Assert.Equal(CarriedStore.MaxParked, RecordHere().Parked.Count);
+        // bytes over the wire bound are never stored
+        var huge = Store.Carried.Park(Hero, new byte[CarriedCodec.MaxBytes + 1], null, 0, "too big", "test");
+        Assert.False(huge.Kept);
+        Assert.Contains("over the", huge.Why);
+        Save(a, 2);
+
+        // a restart: every kept offer and its records come back (nothing kept is erased at a load)
+        var b = Join(Enter(_h.Root, "world-a", load: 2));
+        Assert.Equal(CarriedStore.MaxParked, RecordHere().Parked.Count);
+        Assert.Equal(oldest.Id, RecordHere().Parked[0].Id);
+        Assert.Equal([101, 102, 103, 104], KeptHere().Select(p => p.Value!.Count).Order());
+        Assert.All(KeptHere(), p => Assert.Equal(ParkedState.SetAside, p.State));
+        Assert.Contains(Store.Carried.Listing(Hero), l => l.Contains($"kept offer {oldest.Id}"));
+
+        // a fifth dispute through a visit: refused, nothing kept is dropped, the player's copy stays theirs
+        var fifth = Dispute(s1, 105);
+        Assert.True(CarriedCompanion.Write(Hero.Id, CarriedCodec.Encode(fifth), out _));
+        var link = new TestLink(b);
+        Step((b, link));
+        var v = CarriedSync.VisitOf(b)!;
+        Assert.Equal((CarriedVerdict.Parked, false), (v.Verdict, v.Participates));
+        Assert.Contains("not kept here", v.Reason);
+        Assert.Contains($"{CarriedStore.MaxParked} unresolved offer(s)", Assert.Single(link.Of<CarriedResult>()).Reason);
+        Assert.Equal(CarriedStore.MaxParked, RecordHere().Parked.Count);
+        Assert.Equal(oldest.Id, RecordHere().Parked[0].Id);
+        Assert.DoesNotContain(KeptHere(), p => p.Value!.Count == 105);
+        SetTravels(_h.World.At(b, 3), 8);
+        Save(b, 3);
+        Assert.Empty(link.Of<CarriedUpdate>());
+        Assert.Equal(fifth.Id, Copy()!.Id);  // the player's original is untouched
+
+        // an oversized broken copy through a visit is not kept either: refused and left with the player
+        var c = Join(Enter(_rootB, "world-b", load: null));
+        var big = new TestLink(c) { HoldOffers = true };
+        Step((c, big));
+        CarriedSync.Offered(c, big.Offers[0] with { Snapshot = new byte[CarriedCodec.MaxBytes + 1] });
+        Step((c, big));
+        var vc = CarriedSync.VisitOf(c)!;
+        Assert.Equal((CarriedVerdict.Refused, false), (vc.Verdict, vc.Participates));
+        Assert.Empty(RecordHere().Parked);
+    }
+
+    [Fact]
+    public void AHoldersRecordCapNeverDropsAKeptOffer()
+    {
+        var (_, s1) = FirstVisit();
+        Assert.True(CarriedCompanion.Write(Hero.Id, CarriedCodec.Encode(Dispute(s1, 77)), out _));
+        var b = Join(Enter(_h.Root, "world-a", load: 1));
+        Step((b, new TestLink(b)));
+        var kept = Assert.Single(KeptHere());
+        // the same mod's values on the player's own items pass the 256 records a holder keeps per mod: the oldest waiting
+        // or set-aside records go (InstanceStore.ApplyCap), never a kept offer's (before: it was the oldest, so it went)
+        for (var slot = 10; slot < 10 + InstanceStore.MaxRecordsPerHolderPerMod; slot++)
+            _h.Tag(_h.World.Give(b, slot, Rec.Of(Rec.Ring)), 1);
+        Save(b, 2);
+        Assert.Equal(kept.RecordId, Assert.Single(KeptHere()).RecordId);
+        Assert.Equal(77, Assert.Single(KeptHere()).Value!.Count);
+    }
+
+    [Fact]
+    public void ACopyReplacedByThisWorldIsOnDiskHereFirst()
+    {
+        var (a, s1) = FirstVisit();
+        var sword = _h.World.At(a, 3);
+        SetTravels(sword, 8);
+        Save(a, 2, commit: false);  // generation 2 staged: its snapshot is on its way
+        var before = Store.Carried.Park(Hero, CarriedCodec.Encode(Dispute(s1, 50)), Dispute(s1, 50).Entries, 1, "kept after the staging", "test");
+        Assert.True(before.Kept);
+        Assert.True(Store.Carried.HoldsDelivery(Hero));
+        var updates = CarriedSync.VisitOf(a)!.AckedId;
+        Store.Commit(2, 1002, SaveReason.Request);
+        Written();
+        Store.Carried.PollWrites();
+        // generation 2 is published, but the offer kept after its staging is not on disk yet: nothing replaces the copy
+        Assert.Equal(updates, CarriedSync.VisitOf(a)!.AckedId);
+        Assert.Equal(s1.Id, Copy()!.Id);
+        Assert.True(Store.Carried.HoldsDelivery(Hero));
+        // a failed staging keeps holding it
+        SetTravels(sword, 9);
+        WorldStore.IoHook = op => { if (op is "create" or "rename") throw new IOException("disk full"); };
+        Save(a, 3, commit: false);
+        Written();
+        WorldStore.IoHook = _hook;
+        Store.Commit(3, 1003, SaveReason.Request);
+        Written();
+        Store.Carried.PollWrites();
+        Assert.Equal(s1.Id, Copy()!.Id);
+        // the next good save has the kept offer: the copy goes
+        Save(a, 4);
+        Assert.False(Store.Carried.HoldsDelivery(Hero));
+        Assert.Contains("\"Count\":9", Assert.Single(Copy()!.Entries.Where(e => e.Index == 3)).Json);
+    }
+
+    // ---- claim and discard: the existing parked records and /instances ----
+
+    private static void RegisterCommand()
+    {
+        _ = typeof(Commands).Assembly;
+        Commands.Unregister(InstanceCommand.Name);
+        InstanceCommand.ResetForTests();
+        Assert.True(InstanceCommand.TryRegister(final: true));
+    }
+
+    [Fact]
+    public void AKeptDisputeIsClaimedOnlyOntoItsItemInItsCharactersInventoryWithAReasonAndTheCarriedRules()
+    {
+        RegisterCommand();
+        var (a, s1) = FirstVisit();
+        // the player comes back from another lineage: kept, not taken
+        Assert.True(CarriedCompanion.Write(Hero.Id, CarriedCodec.Encode(Dispute(s1, 77)), out _));
+        var b = Join(Enter(_h.Root, "world-a", load: 1));
+        Step((b, new TestLink(b)));
+        Assert.Equal(CarriedVerdict.Parked, CarriedSync.VisitOf(b)!.Verdict);
+        var kept = Assert.Single(KeptHere());
+        Assert.Equal((77, ParkedState.SetAside, Hero), (kept.Value!.Count, kept.State, kept.Character));
+        var offer = Assert.Single(RecordHere().Parked);
+        Assert.Contains($"carried offer {offer.Id}", kept.Reason);
+        var sword = _h.World.At(b, 3);
+        var listing = Commands.Execute(CommandSource.Console, $"/instances {b.Value}");
+        Assert.Contains(listing.Output, l => l.Contains($"record {kept.RecordId}") && l.Contains("set aside"));
+
+        // the claim names the record, the item and a reason; anything else is refused and changes nothing
+        var noReason = Commands.Execute(CommandSource.Console, $"/instances claim {kept.RecordId} {b.Value} 3");
+        Assert.Contains("give a reason", noReason.Error);
+        var wrongItem = Commands.Execute(CommandSource.Console, $"/instances claim {kept.RecordId} {b.Value} 5 the bow");
+        Assert.Contains("go only onto that item type", string.Join("\n", wrongItem.Output));
+        var taken = Commands.Execute(CommandSource.Console, $"/instances claim {kept.RecordId} {b.Value} 3 player asked");
+        Assert.Contains("already has", string.Join("\n", taken.Output));  // this world's own value stays until removed
+        Assert.Equal(7, Travels(sword));
+        TestMods.As(_h.Mod, () => sword.Remove(_travels));
+        var chest = _h.World.Chest(ChestTemplate, A);
+        _h.World.Move(sword, chest, 0);
+        var away = Commands.Execute(CommandSource.Console, $"/instances claim {kept.RecordId} {chest.Value} 0 into the chest");
+        Assert.Contains("character's inventory", string.Join("\n", away.Output));
+        _h.World.Move(sword, b, 3);
+        // a mod's veto of carried imports holds for a claim too
+        using (Events.On<CarriedItemsImportingEvent>(e =>
+               {
+                   e.Reason = "no rollbacks";
+                   e.Cancel();
+               }))
+            Assert.Contains("no rollbacks", string.Join("\n", Commands.Execute(CommandSource.Console, $"/instances claim {kept.RecordId} {b.Value} 3 player asked").Output));
+        // imports off: no carried data from players, kept or not
+        Directory.CreateDirectory(KilnPaths.Config);
+        File.WriteAllText(Path.Combine(KilnPaths.Config, "characters.json"), "{\"importProgress\":false}");
+        Assert.Contains("takes no carried data", string.Join("\n", Commands.Execute(CommandSource.Console, $"/instances claim {kept.RecordId} {b.Value} 3 player asked").Output));
+        File.Delete(Path.Combine(KilnPaths.Config, "characters.json"));
+        Assert.Single(KeptHere());
+        Assert.Equal(-1, Travels(sword));
+
+        var ok = Commands.Execute(CommandSource.Console, $"/instances claim {kept.RecordId} {b.Value} 3 player asked for the other world's");
+        Assert.True(ok.Ok, ok.Error);
+        Assert.Equal(77, Travels(sword));  // a carried value again: it travels with the next snapshot
+        Assert.True(Store.Instances.LiveOf(sword)!.Values.ByMod[_h.Mod.Info.Id]["travels"].Carried);
+        Assert.Empty(KeptHere());
+        Assert.Empty(RecordHere().Parked);  // resolved: nothing of it is left
+        // a stale selection: the record is gone
+        Assert.Contains("no parked record", Commands.Execute(CommandSource.Console, $"/instances claim {kept.RecordId} {b.Value} 3 again").Error);
+        Save(b, 2);
+        Assert.Contains("\"Count\":77", Assert.Single(RecordHere().Last!.Entries).Json);
+    }
+
+    [Fact]
+    public void AModClaimsOnlyItsOwnKeptValuesByTheKeysRulesAndAnOpaqueOfferIsDiscardedByItsIdWithAReason()
+    {
+        RegisterCommand();
+        var (_, s1) = FirstVisit();
+        Assert.True(CarriedCompanion.Write(Hero.Id, CarriedCodec.Encode(Dispute(s1, 77)), out _));
+        var b = Join(Enter(_h.Root, "world-a", load: 1));
+        Step((b, new TestLink(b)));
+        var kept = Assert.Single(KeptHere());
+        var bow = _h.World.At(b, 5);
+        // the mod's own claim (InstanceData.Claim) takes the same rules: the record's item only
+        var e = TestMods.As(_h.Mod, () => InstanceData.Claim(kept, bow));
+        Assert.False(e.Ok);
+        Assert.Contains("item type", e.Reason);
+        var discarded = Commands.Execute(CommandSource.Console, $"/instances discard {kept.RecordId}");
+        Assert.Contains("give a reason", discarded.Error);
+        Assert.True(Commands.Execute(CommandSource.Console, $"/instances discard {kept.RecordId} the player kept this world's").Ok);
+        Assert.Empty(KeptHere());
+        Assert.Empty(RecordHere().Parked);
+
+        // bytes that do not read: kept as they came, never claimed, discarded by the offer's id and a reason
+        var c = Join(Enter(_rootB, "world-b", load: null));
+        var link = new TestLink(c) { HoldOffers = true };
+        Step((c, link));
+        var raw = new byte[] { 0xff, 0xfe, (byte)'{' };
+        CarriedSync.Offered(c, link.Offers[0] with { Snapshot = raw });
+        Step((c, link));
+        var opaque = Assert.Single(RecordHere().Parked);
+        Assert.Equal(raw, opaque.Opaque);  // exactly as it came (not a lossy text decode)
+        Assert.Contains("cannot be claimed", Commands.Execute(CommandSource.Console, $"/instances claim {opaque.Id} {c.Value} 3 x").Error);
+        Assert.Contains("with a reason", Commands.Execute(CommandSource.Console, $"/instances discard {opaque.Id}").Error);
+        Assert.True(Commands.Execute(CommandSource.Console, $"/instances discard {opaque.Id} garbage from a broken client").Ok);
+        Assert.Empty(RecordHere().Parked);
+    }
+
+    [Fact]
+    public void ANewArrivalNeverResolvesAnOlderDispute()
+    {
+        var (_, s1) = FirstVisit();
+        Assert.True(CarriedCompanion.Write(Hero.Id, CarriedCodec.Encode(Dispute(s1, 77)), out _));
+        var b = Join(Enter(_h.Root, "world-a", load: 1));
+        Step((b, new TestLink(b)));
+        SetTravels(_h.World.At(b, 3), 8);
+        Save(b, 2);
+        var kept = Assert.Single(KeptHere());
+
+        // the player's copy is lost (another machine): that visit has none, this world's values go to the player
+        File.Delete(CarriedCompanion.PathOf(Hero.Id));
+        File.Delete(CarriedCompanion.PathOf(Hero.Id) + ".prev");  // (the copy before is read when the newest is gone)
+        var c = Join(Enter(_h.Root, "world-a", load: 2));
+        Step((c, new TestLink(c)));
+        Assert.Equal(CarriedVerdict.Missing, CarriedSync.VisitOf(c)!.Verdict);
+        SetTravels(_h.World.At(c, 3), 9);
+        Save(c, 3);
+        Assert.Equal(RecordHere().Ledger.LastId, Copy()!.Id);
+        Assert.Equal(kept.RecordId, Assert.Single(KeptHere()).RecordId);
+
+        // the player's next copy descends from this world's: taken, and the older dispute is still there
+        var d = Join(Enter(_rootB, "world-b", load: null));
+        Step((d, new TestLink(d)));
+        SetTravels(_h.World.At(d, 3), 20);
+        Save(d, 1);
+        var back = Join(Enter(_h.Root, "world-a", load: 3));
+        Step((back, new TestLink(back)));
+        Assert.Equal(CarriedVerdict.Accept, CarriedSync.VisitOf(back)!.Verdict);
+        Assert.Equal(20, Travels(_h.World.At(back, 3)));
+        var still = Assert.Single(KeptHere());  // never resolved by a new arrival
+        Assert.Equal((kept.RecordId, 77), (still.RecordId, still.Value!.Count));
+    }
+
+    /// <summary>A world save with no character in game (nothing of the player is captured).</summary>
+    private void SaveWithoutThePlayer(uint revision)
+    {
+        Store.Stage(revision, SaveReason.Request, late: false);
+        Store.Stage(revision, SaveReason.Request, late: false, snapshot: true);
+        _fake.SaveRevision = revision;
+        _fake.SavesSeq = revision * 10;
+        _fake.CapturesDone();
+        Store.Commit(revision, 1000 + revision, SaveReason.Request);
+        Written();
+        Store.Carried.PollWrites();
+    }
+
+    [Fact]
+    public void AValueChangedHereAfterTheCharacterLeftIsNotReplacedSilentlyByItsNextCopyEvenAfterARestart()
+    {
+        var (a, s1) = FirstVisit();
+        _h.World.Leave(a);
+        Step();
+        _h.Tick();
+        // a paid change of this world's settled on the character's waiting record (PaidChanges.Settle marks it so)
+        Store.Carried.ChangedHere(Hero, "paid change test settled after the character left");
+        SaveWithoutThePlayer(2);
+
+        // the player plays world B; that copy descends from this world's last snapshot
+        var c = Join(Enter(_rootB, "world-b", load: null));
+        Step((c, new TestLink(c)));
+        Assert.Equal(CarriedVerdict.Accept, CarriedSync.VisitOf(c)!.Verdict);
+        SetTravels(_h.World.At(c, 3), 30);
+        Save(c, 1);
+        var fromB = Copy()!;
+        Assert.Contains(s1.Id, fromB.Ancestry);
+
+        // world A again, from its save (the mark is in it): the copy is kept, not taken over this world's values
+        var home = Join(Enter(_h.Root, "world-a", load: 2));
+        Assert.Contains("settled after the character left", RecordHere().ChangedHere);
+        Step((home, new TestLink(home)));
+        var v = CarriedSync.VisitOf(home)!;
+        Assert.Equal((CarriedVerdict.Parked, false), (v.Verdict, v.Participates));
+        Assert.Contains("changed the character's carried values after its last snapshot", v.Reason);
+        Assert.Equal(7, Travels(_h.World.At(home, 3)));
+        Assert.Equal(30, Assert.Single(KeptHere()).Value!.Count);  // the player's branch, claimable by the usual tools
+        Assert.Equal(fromB.Id, Copy()!.Id);  // nothing replaced the player's copy this visit
+        // the next snapshot holds this world's own values: the mark is gone
+        Save(home, 3);
+        Assert.Null(RecordHere().ChangedHere);
+    }
+
+    // ---- the ordinary progress veto: CharacterSync's session decides it once for the visit ----
+
+    private static readonly BindingFlags AnyHidden = BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static;
+
+    private static System.Collections.IDictionary Sessions =>
+        (System.Collections.IDictionary)typeof(CharacterSync).GetField("Sessions", AnyHidden)!.GetValue(null)!;
+
+    /// <summary>CharacterSync's session of the player (as its tick makes one): remote, or this machine's (hosted).</summary>
+    private static object Session(EntityId player, bool local = false)
+    {
+        var type = typeof(CharacterSync).GetNestedType("Session", BindingFlags.NonPublic)!;
+        var s = Activator.CreateInstance(type, AnyHidden, null, [Hero, player, "Hero"], null)!;
+        type.GetField("Local", AnyHidden)!.SetValue(s, local);
+        Sessions[player.Value] = s;
+        return s;
+    }
+
+    /// <summary>The session's progress offer, as CharacterSync's handler takes it (once).</summary>
+    private static CharResult ProgressOffer(object session)
+    {
+        session.GetType().GetField("Offered", AnyHidden)!.SetValue(session, true);
+        var offered = new Dictionary<string, Dictionary<string, string>> { ["game"] = new() { ["points"] = "5" } };
+        return (CharResult)typeof(CharacterSync).GetMethod("Decide", AnyHidden)!.Invoke(null, [session, 1L, offered])!;
+    }
+
+    private static IDisposable Veto(string why) => Events.On<CharacterImportingEvent>(e =>
+    {
+        e.Reason = why;
+        e.Cancel();
+    });
+
+    [Fact]
+    public void AProgressVetoRefusesTheVisitsCarriedValuesWhicheverComesFirstAndHoldsForTheWholeVisit()
+    {
+        var (_, s1) = FirstVisit();
+        try
+        {
+            // the carried offer first: it waits for the progress decision, which a mod refuses
+            var b = Join(Enter(_rootB, "world-b", load: null));
+            var session = Session(b);
+            var link = new TestLink(b);
+            Step((b, link));
+            var v = CarriedSync.VisitOf(b)!;
+            Assert.True(v.OfferCame);
+            Assert.False(v.Decided);
+            using (Veto("progress is this server's"))
+                Assert.False(ProgressOffer(session).Accepted);
+            Step((b, link));
+            Assert.Equal((CarriedVerdict.Refused, false), (v.Verdict, v.Participates));
+            Assert.Contains("progress is this server's", v.Reason);
+            Assert.Equal(-1, Travels(_h.World.At(b, 3)));
+            // the handler is gone (the mod reloaded), the offer comes again: the visit's decision stays
+            link.Deliver();
+            Step((b, link));
+            Assert.Equal(CarriedVerdict.Refused, v.Verdict);
+            Assert.Equal(CharacterSync.Progress.Vetoed, CharacterSync.ProgressGate(b, Hero, out _));
+            Assert.Equal(-1, Travels(_h.World.At(b, 3)));
+            Save(b, 1);
+            Assert.Empty(link.Of<CarriedUpdate>());
+            Assert.Equal(s1.Id, Copy()!.Id);
+
+            // the progress offer first: the carried offer is refused at once
+            Sessions.Clear();
+            var c = Join(Enter(_rootC, "world-c", load: null));
+            var first = Session(c);
+            using (Veto("not here"))
+                ProgressOffer(first);
+            Step((c, new TestLink(c)));
+            Assert.Equal((CarriedVerdict.Refused, false), (CarriedSync.VisitOf(c)!.Verdict, CarriedSync.VisitOf(c)!.Participates));
+
+            // the next visit (a new session, no veto) decides again: taken
+            Sessions.Clear();
+            var d = Join(Enter(_rootC, "world-c2", load: null));
+            ProgressOffer(Session(d));
+            Step((d, new TestLink(d)));
+            Assert.Equal(CarriedVerdict.Accept, CarriedSync.VisitOf(d)!.Verdict);
+            Assert.Equal(7, Travels(_h.World.At(d, 3)));
+        }
+        finally
+        {
+            Sessions.Clear();
+        }
+    }
+
+    [Fact]
+    public void AHostedPlayersVetoedProgressRefusesItsCarriedValuesAndAProgressOfferThatNeverComesTakesNothing()
+    {
+        FirstVisit();
+        try
+        {
+            var b = Join(Enter(_rootB, "world-b", load: null));
+            var local = Session(b, local: true);
+            using (Veto("hosted rule"))
+                ProgressOffer(local);  // a hosted game's sidecar is decided at the session's start
+            Step((b, null));
+            var v = CarriedSync.VisitOf(b)!;
+            Assert.Equal((CarriedVerdict.Refused, false), (v.Verdict, v.Participates));
+            Assert.Contains("hosted rule", v.Reason);
+
+            // a remote player whose progress offer never comes: its carried values wait the window, then nothing is taken
+            Sessions.Clear();
+            var c = Join(Enter(_rootC, "world-c", load: null));
+            Session(c);
+            var link = new TestLink(c);
+            for (var i = 0; i <= CarriedSync.OfferSteps; i++) Step((c, link));
+            var vc = CarriedSync.VisitOf(c)!;
+            Assert.Equal((true, true, false), (vc.Decided, vc.TimedOut, vc.Participates));
+            Assert.Contains("progress offer did not come", vc.Reason);
+            Assert.Equal(-1, Travels(_h.World.At(c, 3)));
+        }
+        finally
+        {
+            Sessions.Clear();
+        }
+    }
+
+    [Fact]
+    public void TheVisitsAreCharacterSyncsSessionsAndTheOfferWindowIsPlayerStoragesFifteenSeconds()
+    {
+        _h.World.CharacterFiles[Hero] = [(3, Rec.Of(Rec.Sword))];
+        var a = Join(_h.World);
+        try
+        {
+            // one rule for who is hosted-local: CharacterSync's, as it decided each session
+            Session(a, local: true);
+            var other = new EntityId(a.Value + 7);
+            Session(other);
+            var present = CarriedSync.Present();
+            Assert.Equal([(a, true), (other, false)], present.Select(p => (p.Entity, p.Local)).OrderBy(p => p.Item1.Value));
+            Assert.All(present, p => Assert.Equal(Hero, p.Key));
+            Assert.All(present.Where(p => p.Local), p => Assert.Null(p.Link));
+        }
+        finally
+        {
+            Sessions.Clear();
+        }
+
+        // timing: the window is StorageOfferWindow's (15 s of ticks); before 1.0's follow-up the visit waited one step more
+        Assert.Equal(StorageOfferWindow.TimeoutSteps, (ulong)CarriedSync.OfferSteps * CarriedSync.TicksPerStep);
+        var silent = new TestLink(a) { HoldOffers = true };
+        Step((a, silent));  // the visit begins (step 0 of its window)
+        var v = CarriedSync.VisitOf(a)!;
+        for (var i = 1; i < CarriedSync.OfferSteps; i++) Step((a, silent));
+        Assert.False(v.Decided);  // 14 steps in: still waiting
+        var storage = new StorageOfferWindow(0);
+        Assert.False(storage.Poll(StorageOfferWindow.TimeoutSteps - 1, vanilla: false));
+        Step((a, silent));  // 15 steps: decided, the same step player storage's window ends (the old rule took a 16th)
+        Assert.True(storage.Poll(StorageOfferWindow.TimeoutSteps, vanilla: false));
+        Assert.Equal((true, true), (v.Decided, v.TimedOut));
+    }
+
+    // ---- the player's side: writes off the tick, acknowledged only when that exact write landed for its visit ----
+
+    [Fact]
+    public void AnUpdateIsWrittenOffTheTickAndAcknowledgedOnlyForItsVisitOnceItLanded()
+    {
+        _h.World.CharacterFiles[Hero] = [(3, Rec.Of(Rec.Sword))];
+        var a = Join(_h.World);
+        var link = new TestLink(a) { HoldWrites = true };
+        Step((a, link));
+        var v = CarriedSync.VisitOf(a)!;
+        SetTravels(_h.World.At(a, 3), 1);
+        Save(a, 1);
+        var s1 = Assert.Single(link.Of<CarriedUpdate>());
+        Assert.Null(v.AckedId);  // not acknowledged before it landed
+        Assert.Equal(s1.Id, Copy()!.Id);  // the newest: what the next hello offers
+        link.Land();
+        Assert.Equal(s1.Id, v.AckedId);
+        Assert.True(File.Exists(CarriedCompanion.PathOf(Hero.Id)));
+
+        // a failed write on the player's disk: no ack, the file before stays; the world sends it again and that one lands
+        SetTravels(_h.World.At(a, 3), 2);
+        WorldStore.IoHook = op =>  // the player's disk only (the world's writes land)
+        {
+            if (op is "create" && Environment.StackTrace.Contains(nameof(CarriedCompanion))) throw new IOException("disk full");
+        };
+        Save(a, 2);
+        link.Land();
+        WorldStore.IoHook = _hook;
+        var s2 = link.Of<CarriedUpdate>().Last();
+        Assert.NotEqual(s1.Id, s2.Id);
+        Assert.NotEqual(s2.Id, v.AckedId);
+        Assert.Equal(s1.Id, CarriedCodec.Decode(File.ReadAllBytes(CarriedCompanion.PathOf(Hero.Id)), Hero.Id, out _, out _)!.Id);
+        for (var i = 0; i < CarriedSync.RetrySteps; i++) Step((a, link));
+        link.Land();
+        Assert.Equal(s2.Id, v.AckedId);
+
+        // an update that does not read, or names another id: never written, never acknowledged
+        var forged = s2 with { Id = new string('0', 64) };
+        Assert.True(CarriedSync.ClientUpdate(forged));
+        Assert.True(CarriedSync.ClientUpdate(s2 with { Snapshot = "{"u8.ToArray() }));
+        Written();
+        Assert.Empty(CarriedSync.ClientAcks());
+        Assert.Equal(s2.Id, Copy()!.Id);
+
+        // two updates waiting: the newest is written once and only it is acknowledged
+        SetTravels(_h.World.At(a, 3), 3);
+        link.HoldWrites = true;
+        Save(a, 3);
+        var s3 = link.Of<CarriedUpdate>().Last();
+        Assert.True(CarriedSync.ClientUpdate(s2));
+        Assert.True(CarriedSync.ClientUpdate(s3));
+        Written();
+        var acks = CarriedSync.ClientAcks().ToList();
+        Assert.Equal(s3.Id, Assert.Single(acks).Id);
+        Assert.Equal(s3.Id, Copy()!.Id);
+    }
+
+    [Fact]
+    public void AWriteThatLandsAfterTheNextVisitBeganIsNotAcknowledgedAndThatVisitIsOfferedTheNewestCopy()
+    {
+        _h.World.CharacterFiles[Hero] = [(3, Rec.Of(Rec.Sword))];
+        var a = Join(_h.World);
+        var link = new TestLink(a) { HoldWrites = true };
+        Step((a, link));
+        SetTravels(_h.World.At(a, 3), 1);
+        Save(a, 1);
+        var s1 = Assert.Single(link.Of<CarriedUpdate>());
+        // the player is in another world before the write lands: its hello offers the newest copy (the one being written)
+        var hello = new CarriedHello(Hero.Id, Guid.NewGuid(), CarriedSync.Format, 256 * 1024, true);
+        var offer = CarriedSync.ClientHello(hello, 256 * 1024);
+        Assert.Equal(s1.Snapshot, offer.Snapshot);
+        Written();
+        Assert.Empty(CarriedSync.ClientAcks());  // A's visit is over here: no ack goes to the next world
+        Assert.Equal(s1.Id, CarriedCodec.Decode(File.ReadAllBytes(CarriedCompanion.PathOf(Hero.Id)), Hero.Id, out _, out _)!.Id);
+        Assert.Null(CarriedSync.VisitOf(a)!.AckedId);
+
+        // an update of this visit, then the player switches to another character before it lands: written, not acknowledged
+        var s2 = s1 with { Visit = hello.Visit };
+        Assert.True(CarriedSync.ClientUpdate(s2));
+        var other = Guid.Parse("aaaaaaaa-bbbb-cccc-dddd-000000000002");
+        Assert.Null(CarriedSync.ClientHello(new CarriedHello(other, Guid.NewGuid(), CarriedSync.Format, 0, true), 0).Snapshot);
+        Written();
+        Assert.Empty(CarriedSync.ClientAcks());
+        Assert.False(CarriedSync.ClientUpdate(s2));  // the earlier character's visit is over: nothing more of it is written
+    }
+
+    [Fact]
+    public void TheLargestUpdateKilnNetCarriesCostsTheTickOnlyItsHandOff()
+    {
+        // a snapshot near 16 MiB (kiln.net's largest message), each value under InstanceStore's 64 KiB value bound: measured, the
+        // decode and the write through are the writer's
+        var entries = Enumerable.Range(0, 255).Select(i => new CarriedEntry(CarriedPlace.Main, (uint)i, Rec.Sword.Value, (ulong)i + 1, "sword-mod", "travels",
+            $"{{\"Count\":{i},\"Tag\":\"{new string('x', 63 * 1024)}\"}}")).ToList();
+        var snapshot = new CarriedSnapshot(Hero.Id, "world-a", 1, 1, [], 0x1234, entries);
+        var bytes = CarriedCodec.Encode(snapshot);
+        Assert.InRange(bytes.Length, 15 * 1024 * 1024, CarriedCodec.MaxBytes);
+        var hello = new CarriedHello(Hero.Id, Guid.NewGuid(), CarriedSync.Format, 0, true);
+        CarriedSync.ClientHello(hello, 0);
+        var update = new CarriedUpdate(Hero.Id, hello.Visit, snapshot.Id, bytes, false);
+        var cold = System.Diagnostics.Stopwatch.StartNew();  // the first call of the process (its code compiled)
+        Assert.True(CarriedSync.ClientUpdate(update));
+        cold.Stop();
+        var writer = System.Diagnostics.Stopwatch.StartNew();
+        Written();
+        var ack = Assert.Single(CarriedSync.ClientAcks());
+        writer.Stop();
+        Assert.Equal(snapshot.Id, ack.Id);
+
+        // the next one, as a running game hands it off
+        var next = new CarriedSnapshot(Hero.Id, "world-a", 2, 2, [snapshot.Id], 0x1234, entries);
+        var nextBytes = CarriedCodec.Encode(next);
+        var tick = System.Diagnostics.Stopwatch.StartNew();
+        Assert.True(CarriedSync.ClientUpdate(new CarriedUpdate(Hero.Id, hello.Visit, next.Id, nextBytes, false)));
+        tick.Stop();
+        Written();
+        Assert.Equal(next.Id, Assert.Single(CarriedSync.ClientAcks()).Id);
+        var decode = System.Diagnostics.Stopwatch.StartNew();
+        Assert.NotNull(CarriedCodec.Decode(bytes, Hero.Id, out _, out _));
+        decode.Stop();
+        TestContext.Current.TestOutputHelper?.WriteLine(
+            $"carried update {bytes.Length} bytes: tick hand-off {tick.Elapsed.TotalMilliseconds:F3} ms (first call of the process " +
+            $"{cold.Elapsed.TotalMilliseconds:F2} ms), writer decode+check+write through {writer.Elapsed.TotalMilliseconds:F1} ms " +
+            $"(decode alone {decode.Elapsed.TotalMilliseconds:F1} ms)");
+        Assert.True(tick.Elapsed < writer.Elapsed, $"the tick's part ({tick.Elapsed.TotalMilliseconds} ms) is not its hand-off");
     }
 }

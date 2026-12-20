@@ -171,7 +171,7 @@ public static partial class InstanceData
         {
             var record = SavesRuntime.Store.Carried.RecordOf(character);
             revision = record.Ledger.LastRevision;
-            parked = record.Parked.Count;
+            parked = record.Parked.Count(p => SavesRuntime.Store.Carried.Unresolved(character, p));
         }
         var row = InstanceCapabilities.CarriedNow();
         string reason = character.IsNone ? "not a player with a known character"
@@ -407,7 +407,9 @@ public sealed record CarriedItemStatus
     /// <summary>The revision of the last snapshot of the character's carried values this world took or made (0: none).</summary>
     public ulong Revision { get; }
 
-    /// <summary>Snapshots or values of the character kept for inspection, not attached (stale, ambiguous, conflicting).</summary>
+    /// <summary>Unresolved offers of the character kept here, not attached (stale, refused, conflicting, or values that did not
+    /// fit their items). Their values are set-aside records (<see cref="InstanceData.Parked{T}"/>, <c>/instances</c>):
+    /// claimed or discarded there.</summary>
     public int ParkedCount { get; }
 
     /// <summary>The status in one line, for a log.</summary>

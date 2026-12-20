@@ -302,6 +302,110 @@ public sealed unsafe class PaidChangesTests : IDisposable
         Assert.DoesNotContain(InstanceStore.WorldPrefix + InstanceStore.PaidOwner, _h.Scopes(2));
     }
 
+    private InstanceKey<Kills> Travels()
+    {
+        _h.Mod.BuiltForApi = new Version(1, 0, 0);
+        return _h.Declare<Kills>("travels", new InstanceKeyOptions { Persist = Persist.Carried });
+    }
+
+    private InstanceChanges PaidCarried(InstanceKey<Kills> travels, int count) =>
+        new InstanceChanges().Set(travels, new Kills { Count = count, Tag = "paid" }).Set(_h.Kills, new Kills { Count = 2 });
+
+    [Fact]
+    public void A_carried_key_of_the_mods_own_keeps_its_scope_in_the_intent_through_a_crash_and_the_load_and_is_never_paid_twice()
+    {
+        InstanceData.CarriedOpen = true;
+        try
+        {
+            var travels = Travels();
+            var id = Guid.NewGuid();
+            var sword = World();
+            Apply(Stack(Stock), id, sword, PaidCarried(travels, 7));
+            // the server-only intent says the carried key's scope; a World change's says nothing (as before 1.0.0)
+            var intent = JsonNode.Parse(Store.Instances.LiveOf(sword)!.Values.ByMod[InstanceStore.PaidOwner].Values.Single().Json!)!;
+            var changes = intent["changes"]!.AsArray().Select(c => c!.AsObject()).ToList();
+            Assert.True(changes.Single(c => c["key"]!.GetValue<string>() == "travels")["carried"]!.GetValue<bool>());
+            Assert.False(changes.Single(c => c["key"]!.GetValue<string>() == "kills").ContainsKey("carried"));
+            PaidChanges.CrashBeforeApply = true;
+            _table.Settle(id, ItemCostsNative.Committed, taken: 2);
+            ItemCosts.Runtime.Pump();
+            _h.Save(1);  // the intent and the committed receipt, not the changes
+
+            Assert.Equal(DataMatch.Exact, Restart(1));
+            Assert.Equal(PaidChangeState.Recovered, PaidChanges.Find(id)!.State);
+            var values = Store.Instances.LiveOf(SwordNow)!.Values.ByMod[_h.Mod.Info.Id];
+            Assert.Equal((true, false), (values["travels"].Carried, values["kills"].Carried));  // each in its own scope
+            Assert.Equal(7, TestMods.As(_h.Mod, () => SwordNow.TryGet(travels, out var k) ? k.Count : -1));  // read as Carried
+            Assert.Equal(2, _h.Count(SwordNow));
+            Assert.False(HasIntent(Store.Instances.LiveOf(SwordNow)!.Values));
+            // the replay: answered from the save, never charged again
+            Assert.Equal(PaidChangeState.Recovered, Apply(Stack(Stock), id, SwordNow, PaidCarried(travels, 7)).Result.State);
+            Assert.Equal(PaidChangeRefusal.RequestConflict, Apply(Stack(Stock), id, SwordNow, PaidCarried(travels, 8)).Result.Refusal);
+            Assert.Empty(_table.Submitted);
+        }
+        finally
+        {
+            InstanceData.CarriedOpen = null;
+        }
+    }
+
+    [Fact]
+    public void A_paid_change_applies_a_carried_value_as_carried_and_refuses_another_mods_carried_key()
+    {
+        InstanceData.CarriedOpen = true;
+        try
+        {
+            var travels = Travels();
+            var other = TestMods.Create("quiver-mod");
+            other.BuiltForApi = new Version(1, 0, 0);
+            var quiver = _h.Declare<Kills>("arrows", new InstanceKeyOptions { Persist = Persist.Carried }, other);
+            var sword = World();
+            var e = Assert.Throws<ArgumentException>(() => { _ = Apply(Stack(Stock), Guid.NewGuid(), sword, new InstanceChanges().Set(quiver, new Kills())); });
+            Assert.Contains($"not {_h.Mod.Info.Id}'s own", e.Message);
+            Assert.Empty(_table.Submitted);
+            var id = Guid.NewGuid();
+            var task = Apply(Stack(Stock), id, sword, PaidCarried(travels, 9));
+            _table.Settle(id, ItemCostsNative.Committed, taken: 2);
+            ItemCosts.Runtime.Pump();
+            Assert.Equal(PaidChangeState.Applied, task.Result.State);
+            Assert.True(Store.Instances.LiveOf(sword)!.Values.ByMod[_h.Mod.Info.Id]["travels"].Carried);
+            Assert.Equal(9, TestMods.As(_h.Mod, () => sword.TryGet(travels, out var k) ? k.Count : -1));
+        }
+        finally
+        {
+            InstanceData.CarriedOpen = null;
+        }
+    }
+
+    [Fact]
+    public void A_carried_change_recovered_on_a_record_waiting_with_its_character_marks_the_values_past_the_last_snapshot()
+    {
+        InstanceData.CarriedOpen = true;
+        try
+        {
+            var travels = Travels();
+            var id = Guid.NewGuid();
+            var sword = World();
+            Apply(Stack(Stock), id, sword, PaidCarried(travels, 7));
+            PaidChanges.CrashBeforeApply = true;
+            _table.Settle(id, ItemCostsNative.Committed, taken: 2);
+            ItemCosts.Runtime.Pump();
+            _player = _h.World.Join(Hero);
+            _h.World.Move(sword, _player, 3);  // the item went to the player before the save
+            _h.Tick();
+            _h.Save(1);
+
+            Restart(1);  // the player is not in game: the record waits with the character
+            Assert.Equal(PaidChangeState.Recovered, PaidChanges.Find(id)!.State);
+            // the player's copy (made before the change) must not silently replace it at the next visit (CarriedDeliveryTests)
+            Assert.Contains($"paid change {id} recovered at the load", Store.Carried.RecordOf(Hero).ChangedHere);
+        }
+        finally
+        {
+            InstanceData.CarriedOpen = null;
+        }
+    }
+
     [Fact]
     public void A_crash_after_a_cost_paid_from_a_player_is_uncertain_after_the_load_nothing_applied_and_never_refunded()
     {

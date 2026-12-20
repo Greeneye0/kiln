@@ -13,7 +13,7 @@ internal static class InstanceCommand
     internal const string Name = "instances";
 
     /// <summary>The command's arguments, as registered and as every usage error repeats them.</summary>
-    internal const string UsageText = "[player|entity] | claim <record> <player|holder entity> <flat slot> | discard <record>";
+    internal const string UsageText = "[player|entity] | claim <record> <player|holder entity> <flat slot> [reason] | discard <record|kept offer> [reason]";
 
     /// <summary>What every "no parked record" error adds: what a record id looks like and where to find one.</summary>
     internal const string RecordIdHint = "record ids are 16 hex characters; /instances lists them";
@@ -146,6 +146,9 @@ internal static class InstanceCommand
             lines = SavesRuntime.Store.Instances.Listing(entity: e).Concat(SavesRuntime.Store.Instances.Listing(character: c).Skip(1)).ToList();
         }
         else lines = SavesRuntime.Store.Instances.Listing(entity: entity);
+        // carried offers this world kept (Persist.Carried): their values are the set-aside records above
+        if (SavesRuntime.Ensure() && (args.Count == 0 || character is not null))
+            lines = lines.Concat(SavesRuntime.Store.Carried.Listing(character)).ToList();
         foreach (var line in lines) _reply!.Invoke(context, [line]);
         if (args.Count == 0 && InstanceSyncRuntime.Started) _reply!.Invoke(context, [InstanceSyncRuntime.Describe()]);  // what goes to players' games
     }
@@ -168,18 +171,38 @@ internal static class InstanceCommand
     /// <summary>A record id's shape: 16 hex characters (8 random bytes).</summary>
     internal static bool LooksLikeRecordId(string text) => text.Length == 16 && text.All(char.IsAsciiHexDigit);
 
-    /// <summary>/instances claim &lt;record&gt; &lt;player|holder entity&gt; &lt;flat slot&gt; and /instances discard &lt;record&gt;:
-    /// every mod's values of the record (an admin acts for all of them).</summary>
+    /// <summary>/instances claim &lt;record&gt; &lt;player|holder entity&gt; &lt;flat slot&gt; [reason] and /instances discard
+    /// &lt;record|kept offer&gt; [reason]: every mod's values of the record (an admin acts for all of them). A record of a
+    /// carried offer this world kept (a dispute: the player's values against this world's) needs the reason, which the
+    /// log keeps; its claim follows the carried rules (InstanceStore.CarriedClaimRefusal). A kept offer whose bytes do not
+    /// read is discarded by its own id, one offer at a time.</summary>
     internal static IReadOnlyList<string> ClaimOrDiscard(IReadOnlyList<string> args)
     {
         var claim = args[0] == "claim";
         if (args.Count < (claim ? 4 : 2))
-            throw Usage(claim ? $"usage: /{Name} claim <record> <player|holder entity> <flat slot>" : $"usage: /{Name} discard <record>");
+            throw Usage(claim ? $"usage: /{Name} claim <record> <player|holder entity> <flat slot> [reason]" : $"usage: /{Name} discard <record|kept offer> [reason]");
         if (!SavesRuntime.Ensure()) return ["kiln.saves is not loaded"];
         var store = SavesRuntime.Store.Instances;
+        var reason = string.Join(' ', args.Skip(claim ? 4 : 2)).Trim();
+        var by = reason.Length == 0 ? "an admin (/instances)" : $"an admin (/instances: {reason})";
         if (store.FindRecord(args[1]) is not { } found)
-            throw Usage($"no parked record '{args[1]}': {RecordIdHint}");
-        var by = "an admin (/instances)";
+        {
+            if (SavesRuntime.Store.Carried.FindOffer(args[1]) is not { } at)
+                throw Usage($"no parked record '{args[1]}': {RecordIdHint}");  // (a kept offer's id looks the same and is listed too)
+            var (character, offer) = at;
+            if (offer.Records.Count > 0)
+                throw Usage($"kept carried offer {offer.Id} of character {character} holds record(s) {string.Join(", ", offer.Records)}: " +
+                            $"{(claim ? "claim" : "discard")} each by its record id");
+            if (claim) throw Usage($"kept carried offer {offer.Id} does not read as carried values: it cannot be claimed, only discarded");
+            if (reason.Length == 0) throw Usage($"a kept carried offer is discarded with a reason: /{Name} discard {offer.Id} <reason>");
+            return SavesRuntime.Store.Carried.DiscardOpaque(character, offer.Id, by)
+                ? [$"kept carried offer {offer.Id} of character {character} discarded"]
+                : [$"kept carried offer {offer.Id} is no longer kept"];
+        }
+        if (found.Holder.Key.Kind == HolderKind.Player && SavesRuntime.Store.Carried.OfferOfRecord(found.Holder.Key.Character, found.Record.Id) is { } kept
+            && reason.Length == 0)
+            throw Usage($"record {found.Record.Id} holds values of kept carried offer {kept.Id} (a dispute of character {found.Holder.Key.Character}): " +
+                        $"give a reason after the command ({(claim ? $"/{Name} claim {found.Record.Id} {args[2]} {args[3]} <reason>" : $"/{Name} discard {found.Record.Id} <reason>")})");
         if (!claim)
         {
             var gone = store.DiscardRecord(found.Holder, found.Record, null, by);

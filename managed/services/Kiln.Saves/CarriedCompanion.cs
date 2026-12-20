@@ -2,7 +2,9 @@
 // The player's copy of a character's carried values (Persist.Carried): kiln/data/characters/items/<character>.json on the
 // player's machine, next to the character sidecar (CharacterSidecar) and, like it, never in the game's save folder. It holds
 // the last snapshot a world sent (CarriedSync) or a hosted world wrote, exactly as that world made it (canonical JSON with its
-// id), and one older copy (.prev). Written atomically and through to the disk before the world is told it arrived. A file of
+// id), and one older copy (.prev). Written atomically and through to the disk, off the tick thread (Kiln.Saves' writer), before
+// the world is told it arrived: a world's update is decoded and checked there too, and acknowledged on a later tick only when
+// that exact write landed and the visit is still the one it came for (CarriedSync.ClientAcks). A file of
 // another format (a newer Kiln's) is never rewritten: it is not offered, and an update is refused while it is there. A file
 // that cannot be read is moved aside (.corrupt-...) before a good one replaces it, never lost.
 // The values in it are readable and editable by whoever controls this machine: the next world validates them, and a world
@@ -34,20 +36,29 @@ internal static class CarriedCompanion
 
     private static readonly object Writing = new();
 
-    /// <summary>A hosted world's writes still to do, by path: the newest bytes (the writer's job takes them).</summary>
-    private static readonly Dictionary<string, (Guid Id, byte[] Bytes, string SnapshotId)> Pending = new(StringComparer.Ordinal);
+    /// <summary>Writes still to do, by path: the newest bytes (the writer's job takes them), the snapshot they are, and for a
+    /// world's update to this player (<see cref="Visit"/> not empty) that they are still to be decoded and checked.</summary>
+    private sealed record Job(Guid Id, byte[] Bytes, string SnapshotId, Guid Visit);
 
-    /// <summary>Hosted writes that finished (path, snapshot id, success), told on the tick thread (<see cref="Landed"/>).</summary>
+    private static readonly Dictionary<string, Job> Pending = new(StringComparer.Ordinal);
+
+    /// <summary>Writes that finished, told on the tick thread: a hosted world's (<see cref="Landed"/>) and a world's updates
+    /// to this player (<see cref="ClientLanded"/>).</summary>
     private static readonly ConcurrentQueue<(Guid Id, string SnapshotId, bool Ok)> Done = new();
+    private static readonly ConcurrentQueue<(Guid Id, Guid Visit, string SnapshotId, bool Ok, string Why)> ClientDone = new();
 
     internal static string Dir => Path.Combine(KilnPaths.Root, "data", "characters", "items");
 
     internal static string PathOf(Guid id) => Path.Combine(Dir, $"{id:N}.json");
 
-    /// <summary>The character's copy: the file, else its older copy.</summary>
+    /// <summary>The character's copy: what is still to be written of it (the newest, as the character sidecar's
+    /// <c>Load</c> gives its newest contents), else the file, else its older copy.</summary>
     internal static Read Load(Guid id)
     {
         var path = PathOf(id);
+        lock (Pending)
+            if (Pending.TryGetValue(path, out var waiting))
+                return new Read(State.Ok, waiting.Bytes, "");
         var first = Classify(path);
         if (first.State is State.Ok or State.Unknown) return first;
         var older = Classify(path + ".prev");
@@ -105,16 +116,13 @@ internal static class CarriedCompanion
                     why = $"{Path.GetFileName(path)} is {now.Why}: it is kept as it is";
                     return false;
                 }
-                var disk = new DiskTime();
-                Directory.CreateDirectory(Dir);
-                if (now.State == State.Ok) File.Copy(path, path + ".prev", overwrite: true);
-                else if (now.State == State.Damaged && File.Exists(path))
+                if (now.State == State.Ok && now.Bytes.AsSpan().SequenceEqual(bytes))
                 {
-                    // the only copy of the damaged bytes must not disappear: aside first, or no replacement
-                    var aside = path + ".corrupt-" + DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + "-" + Guid.NewGuid().ToString("N");
-                    WorldStore.WriteAtomic(aside, File.ReadAllBytes(path), ref disk, WorldStore.Durability.Through);
+                    why = "";  // written already (an update whose ack was lost)
+                    return true;
                 }
-                WorldStore.WriteAtomic(path, bytes, ref disk, WorldStore.Durability.Through);
+                var disk = new DiskTime();
+                CharacterSidecar.Replace(path, bytes, now.State == State.Ok, ref disk);
                 why = "";
                 return true;
             }
@@ -128,10 +136,17 @@ internal static class CarriedCompanion
 
     /// <summary>A hosted world's own player: the write goes to Kiln.Saves' writer, off the tick thread; its outcome is told
     /// by <see cref="Landed"/> on the tick. A newer one replaces a write still waiting.</summary>
-    internal static void WriteLater(Guid id, byte[] bytes, string snapshotId, string? world)
+    internal static void WriteLater(Guid id, byte[] bytes, string snapshotId, string? world) => Later(new Job(id, bytes, snapshotId, Guid.Empty), world);
+
+    /// <summary>A world's update to this player (<paramref name="visit"/>): decoded and checked, then written, by Kiln.Saves'
+    /// writer, off the tick thread; its outcome is told by <see cref="ClientLanded"/> on the tick. A newer update of the
+    /// character replaces one still waiting (the newest is written once).</summary>
+    internal static void UpdateLater(Guid id, Guid visit, byte[] bytes, string snapshotId) => Later(new Job(id, bytes, snapshotId, visit), null);
+
+    private static void Later(Job job, string? world)
     {
-        var path = PathOf(id);
-        lock (Pending) Pending[path] = (id, bytes, snapshotId);
+        var path = PathOf(job.Id);
+        lock (Pending) Pending[path] = job;
         Queue(path, world);
     }
 
@@ -143,15 +158,29 @@ internal static class CarriedCompanion
 
     private static DiskTime Flush(string path)
     {
-        (Guid Id, byte[] Bytes, string SnapshotId) job;
+        Job? job;
         lock (Pending)
             if (!Pending.TryGetValue(path, out job)) return new DiskTime();
-        var ok = Write(job.Id, job.Bytes, out var why);
+        var why = "";
+        var ok = (job.Visit == Guid.Empty || Valid(job, out why)) && Write(job.Id, job.Bytes, out why);
         lock (Pending)
-            if (Pending.TryGetValue(path, out var now) && ReferenceEquals(now.Bytes, job.Bytes) && ok) Pending.Remove(path);
-        if (!ok) SavesRuntime.Log(LogLevel.Warn, $"carried: {Path.GetFileName(path)} not written ({why}); the next save tries again");
-        Done.Enqueue((job.Id, job.SnapshotId, ok));
+            // written, or a world's update that does not read (never written): the job is done; a hosted write that failed waits
+            if (Pending.TryGetValue(path, out var now) && ReferenceEquals(now, job) && (ok || job.Visit != Guid.Empty)) Pending.Remove(path);
+        if (!ok) SavesRuntime.Log(LogLevel.Warn, $"carried: {Path.GetFileName(path)} not written ({why}); " +
+                                                 (job.Visit == Guid.Empty ? "the next save tries again" : "not acknowledged: the world sends it again"));
+        if (job.Visit == Guid.Empty) Done.Enqueue((job.Id, job.SnapshotId, ok));
+        else ClientDone.Enqueue((job.Id, job.Visit, job.SnapshotId, ok, why));
         return new DiskTime();
+    }
+
+    // a world's update: a snapshot of this format of the character, with the id the update named
+    private static bool Valid(Job job, out string why)
+    {
+        var snapshot = CarriedCodec.Decode(job.Bytes, job.Id, out why, out _);
+        if (snapshot is null) return false;
+        if (snapshot.Id == job.SnapshotId) return true;
+        why = "its id is not the update's";
+        return false;
     }
 
     /// <summary>Hosted writes still to do are tried again (every save and a world's close).</summary>
@@ -166,5 +195,19 @@ internal static class CarriedCompanion
     internal static IEnumerable<(Guid Id, string SnapshotId, bool Ok)> Landed()
     {
         while (Done.TryDequeue(out var d)) yield return d;
+    }
+
+    /// <summary>The world's updates whose write finished (or that did not read) since the last call. Tick thread.</summary>
+    internal static IEnumerable<(Guid Id, Guid Visit, string SnapshotId, bool Ok, string Why)> ClientLanded()
+    {
+        while (ClientDone.TryDequeue(out var d)) yield return d;
+    }
+
+    /// <summary>Tests: a new process (writes still queued are forgotten).</summary>
+    internal static void ResetForTests()
+    {
+        lock (Pending) Pending.Clear();
+        while (Done.TryDequeue(out _)) { }
+        while (ClientDone.TryDequeue(out _)) { }
     }
 }

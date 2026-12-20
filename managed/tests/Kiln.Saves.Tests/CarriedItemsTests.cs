@@ -72,6 +72,8 @@ public sealed class CarriedItemsTests
     public static TheoryData<string, string> Broken => new()
     {
         { "kiln:gate", "Kiln's own" },
+        { "kiln:paid", "Kiln's own" },
+        { "kiln:uid", "Kiln's own" },
         { "worn16", "out of range" },
         { "witness", "16 hex digits" },
         { "unsorted", "not sorted" },
@@ -93,6 +95,9 @@ public sealed class CarriedItemsTests
         switch (how)
         {
             case "kiln:gate": entries.Add(E(CarriedPlace.Main, 3, "{}", mod: "kiln:gate", key: "key")); break;
+            // a paid change's intent and Kiln's item id never come in from a player's machine (nor go out: CarriedValuesOf)
+            case "kiln:paid": entries.Add(E(CarriedPlace.Main, 3, """{"state":"pending"}""", mod: "kiln:paid", key: "0123456789abcdef0123456789abcdef")); break;
+            case "kiln:uid": entries.Add(E(CarriedPlace.Main, 3, "\"8f2b6c1e-0000-4000-8000-000000000001\"", mod: "kiln:uid", key: "id")); break;
             case "worn16": entries.Add(E(CarriedPlace.Worn, 16, "{}")); break;
             case "big": entries.Add(E(CarriedPlace.Main, 3, $"{{\"Tag\":\"{new string('x', InstanceStore.MaxValueBytes)}\"}}")); break;
             case "ancestors": ancestry.AddRange(Enumerable.Range(0, CarriedCodec.MaxAncestry + 1).Select(i => i.ToString("x64"))); break;

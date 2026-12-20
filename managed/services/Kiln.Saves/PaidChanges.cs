@@ -18,9 +18,10 @@ namespace Kiln;
 /// <summary>The instance data changes of one paid change: keys of one item set to values or removed, all applied in the same
 /// tick once the cost is committed, or none. Since 0.2.0-dev.32.35.</summary>
 /// <remarks>Each key at most once; at most <see cref="MaxChanges"/> changes; <see cref="Persist.Session"/> keys are refused
-/// (a paid change must outlive a restart), and so are <see cref="Persist.Carried"/> keys (since 1.0.0: a paid change's
-/// record keeps no scope, so its recovery could not give the value back as Carried). The values are read as JSON when <see cref="PaidChanges.Apply"/> is called: later
-/// edits to the objects do not count.</remarks>
+/// (a paid change must outlive a restart). A <see cref="Persist.Carried"/> key of the calling mod's own is changed as
+/// Carried (since 1.0.0): the intent on the item's record keeps each key's scope, so a recovery after a restart gives the
+/// value back as Carried; the intent itself, the cost and its receipt stay on this world and never travel. The values are
+/// read as JSON when <see cref="PaidChanges.Apply"/> is called: later edits to the objects do not count.</remarks>
 public sealed class InstanceChanges
 {
     /// <summary>The most changes one paid change makes.</summary>
@@ -35,8 +36,8 @@ public sealed class InstanceChanges
 
     /// <summary>Sets <paramref name="key"/> to <paramref name="value"/> (replacing what the item has).</summary>
     /// <exception cref="ArgumentNullException"><paramref name="key"/> or <paramref name="value"/> is null.</exception>
-    /// <exception cref="ArgumentException">A <see cref="Persist.Session"/> or <see cref="Persist.Carried"/> key, a key already
-    /// in these changes, or more than <see cref="MaxChanges"/> changes.</exception>
+    /// <exception cref="ArgumentException">A <see cref="Persist.Session"/> key, a key already in these changes, or more than
+    /// <see cref="MaxChanges"/> changes.</exception>
     public InstanceChanges Set<T>(InstanceKey<T> key, T value) where T : class, new()
     {
         ArgumentNullException.ThrowIfNull(key);
@@ -61,9 +62,6 @@ public sealed class InstanceChanges
     {
         if (info.Persist == Persist.Session)
             throw new ArgumentException($"instance key {info.ModId}:{info.Name} is Persist.Session: a paid change must outlive a restart", "key");
-        if (info.Persist == Persist.Carried)
-            throw new ArgumentException($"instance key {info.ModId}:{info.Name} is Persist.Carried: a paid change cannot carry a value " +
-                                        "between worlds (its record keeps no scope); use a Persist.World key", "key");
         if (List.Any(c => ReferenceEquals(c.Info, info) || (c.Info.ModId == info.ModId && c.Info.Name == info.Name)))
             throw new ArgumentException($"instance key {info.ModId}:{info.Name} is in these changes already", "key");
         if (List.Count >= MaxChanges) throw new ArgumentException($"at most {MaxChanges} changes in one paid change", "key");
@@ -215,7 +213,7 @@ public static class PaidChanges
         public required string RecordId;
         public required ItemInstanceRef Target;
         public required ItemId Item;
-        public required List<(string Mod, string Key, string? Json)> Changes;
+        public required List<(string Mod, string Key, string? Json, bool Carried)> Changes;
         public required string Fingerprint;
         public required int World;
         public required TaskCompletionSource<PaidChangeResult> Tcs;
@@ -272,7 +270,10 @@ public static class PaidChanges
         var store = InstanceData.Use("PaidChanges.Apply", changes.List[0].Info);
         foreach (var c in changes.List) InstanceData.Use("PaidChanges.Apply", c.Info);
         var caller = ModContext.CurrentMod ?? throw new InvalidOperationException("PaidChanges.Apply must be called from a mod's code (its handlers, OnLoad or tasks)");
-        var list = changes.List.Select(c => (c.Info.ModId, c.Info.Name, c.Json?.Invoke(store))).ToList();
+        foreach (var c in changes.List.Where(c => c.Info.Persist == Persist.Carried && c.Info.ModId != caller.Info.Id))
+            throw new ArgumentException($"instance key {c.Info.ModId}:{c.Info.Name} is Persist.Carried and not {caller.Info.Id}'s own: a paid change " +
+                                        "changes only the calling mod's own carried keys", nameof(changes));
+        var list = changes.List.Select(c => (c.Info.ModId, c.Info.Name, c.Json?.Invoke(store), c.Info.Persist == Persist.Carried)).ToList();
         var bytes = list.Sum(c => c.Item3 is { } j ? Encoding.UTF8.GetByteCount(j) : 0);
         if (bytes > InstanceStore.MaxValueBytes)
             throw new ArgumentException($"the changes are {bytes} bytes as JSON together; at most {InstanceStore.MaxValueBytes} in one paid change", nameof(changes));
@@ -292,7 +293,10 @@ public static class PaidChanges
         // the item: live in this session, allowed for every key, in a holder a save keeps
         LiveItem? live = null;
         foreach (var c in changes.List)
+        {
             live = store.Lookup(target, c.Info, create: true) ?? throw new ArgumentException($"{target} is stale: the item is gone, or its id belongs to another item now", nameof(target));
+            InstanceData.CarriedDecided(store, c.Info, target);  // a carried value of a player whose visit is being decided waits
+        }
         if (!InstanceStore.Kept(live!))
         {
             store.DropIfEmpty(live!);
@@ -378,17 +382,19 @@ public static class PaidChanges
             else
             {
                 var touchedVisuals = false;
-                foreach (var (mod, k, json) in op.Changes)
+                foreach (var (mod, k, json, carried) in op.Changes)
                 {
-                    InstanceStore.PutJson(a.Values, mod, k, json);
+                    InstanceStore.PutJson(a.Values, mod, k, json, carried);
                     if (mod == InstanceStore.VisualsOwner) touchedVisuals = true;
                 }
                 if (touchedVisuals) store.BumpVisualsVersion();
                 InstanceStore.PutJson(a.Values, InstanceStore.PaidOwner, key, null);
+                // carried values changed on a record the character left with: past the snapshot the player took along
+                if (a.Live is null && op.Changes.Any(c => c.Carried)) ChangedHere(store, op.RecordId, op.Id);
                 if (a.Live is { } l)
                 {
                     if (Events.HasSubscribers<InstanceDataChangedEvent>())
-                        foreach (var (mod, k, json) in op.Changes) Waiting.Add(new InstanceDataChangedEvent(l.Ref, mod, k, removed: json is null));
+                        foreach (var (mod, k, json, _) in op.Changes) Waiting.Add(new InstanceDataChangedEvent(l.Ref, mod, k, removed: json is null));
                     store.DropIfEmpty(l);
                     made = made with { Target = l.Ref };
                 }
@@ -526,7 +532,7 @@ public static class PaidChanges
         var decided = 0;
         foreach (var h in store.Instances.Holders)
             foreach (var r in h.Records)
-                decided += Recover(store.Instances, r.Values, exact);
+                decided += Recover(store.Instances, r.Values, exact, h.Key.Kind == HolderKind.Player ? h.Key.Character : CharacterKey.None);
         if (decided > 0)
             SavesRuntime.Log(LogLevel.Info, $"Kiln.Saves: {decided} paid change(s) running at the save decided: " +
                                             string.Join(", ", RecoveredIds.Select(id => Results.GetValueOrDefault(id)?.Result.State.ToString() ?? "?")));
@@ -559,7 +565,7 @@ public static class PaidChanges
     }
 
     // one record's intents: decided from what the save proves; returns how many were decided now
-    private static int Recover(InstanceStore instances, InstanceValues values, bool exact)
+    private static int Recover(InstanceStore instances, InstanceValues values, bool exact, CharacterKey character)
     {
         if (!values.ByMod.TryGetValue(InstanceStore.PaidOwner, out var intents)) return 0;
         var n = 0;
@@ -571,15 +577,17 @@ public static class PaidChanges
                 continue;
             }
             JsonObject intent;
-            List<(string Mod, string Key, string? Json)> changes;
+            List<(string Mod, string Key, string? Json, bool Carried)> changes;
             PaidChangeResult made;
             string fp;
             try
             {
                 intent = JsonNode.Parse(slot.Json) as JsonObject ?? throw new JsonException("the intent is no JSON object");
                 if (intent["state"]?.GetValue<string>() == "recovered") continue;  // decided at an earlier load; its item not back yet
+                // an intent without scopes (before 1.0.0) changes World values
                 changes = (intent["changes"] as JsonArray ?? []).OfType<JsonObject>()
-                    .Select(c => (Mod: c["mod"]!.GetValue<string>(), Key: c["key"]!.GetValue<string>(), Json: c["json"]?.GetValue<string>())).ToList();
+                    .Select(c => (Mod: c["mod"]!.GetValue<string>(), Key: c["key"]!.GetValue<string>(), Json: c["json"]?.GetValue<string>(),
+                        Carried: c["carried"]?.GetValue<bool>() == true)).ToList();
                 made = new PaidChangeResult(id, PaidChangeState.Pending, ItemInstanceRef.None, new ItemId(intent["item"]?.GetValue<uint>() ?? 0),
                     intent["mod"]?.GetValue<string>() ?? "", changes.Select(c => $"{c.Mod}:{c.Key}").ToList());
                 fp = intent["fp"]?.GetValue<string>() ?? "";
@@ -641,12 +649,14 @@ public static class PaidChanges
             if (roll)
             {
                 var touchedVisuals = false;
-                foreach (var (mod, k, json) in changes)
+                foreach (var (mod, k, json, carried) in changes)
                 {
-                    InstanceStore.PutJson(values, mod, k, json);
+                    InstanceStore.PutJson(values, mod, k, json, carried);
                     if (mod == InstanceStore.VisualsOwner) touchedVisuals = true;
                 }
                 if (touchedVisuals) instances.BumpVisualsVersion();
+                if (!character.IsNone && changes.Any(c => c.Carried))
+                    SavesRuntime.Store.Carried.ChangedHere(character, $"paid change {id} recovered at the load");
                 intent["state"] = "recovered";
                 slot.Json = intent.ToJsonString();
             }
@@ -740,15 +750,33 @@ public static class PaidChanges
         {
             ["kind"] = cost.IsStack ? "take" : "wear", ["item"] = cost.ExpectedItem.Value, ["amount"] = amount, ["allowBreak"] = allowBreak,
         },
-        ["changes"] = new JsonArray(op.Changes.Select(c => (JsonNode?)new JsonObject { ["mod"] = c.Mod, ["key"] = c.Key, ["json"] = c.Json }).ToArray()),
+        ["changes"] = new JsonArray(op.Changes.Select(c => (JsonNode?)Change(c)).ToArray()),
     }.ToJsonString();
 
-    // what the call asks, in words that mean the same in any session (no entity ids)
-    private static string Fingerprint(bool stack, ItemId item, int amount, bool allowBreak, List<(string Mod, string Key, string? Json)> changes)
+    // one change of the intent: its scope is said only for a Carried key (an intent without it changes World values)
+    private static JsonObject Change((string Mod, string Key, string? Json, bool Carried) c)
+    {
+        var o = new JsonObject { ["mod"] = c.Mod, ["key"] = c.Key, ["json"] = c.Json };
+        if (c.Carried) o["carried"] = true;
+        return o;
+    }
+
+    // a carried value changed on a record whose character is not in game: CarriedStore keeps the next visit's copy from
+    // silently replacing it
+    private static void ChangedHere(InstanceStore store, string record, Guid id)
+    {
+        if (store.CharacterOfRecord(record) is { IsNone: false } character)
+            SavesRuntime.Store.Carried.ChangedHere(character, $"paid change {id} settled after the character left");
+    }
+
+    // what the call asks, in words that mean the same in any session (no entity ids); a carried change's scope is part of it
+    // (a World change's text is as before 1.0.0)
+    private static string Fingerprint(bool stack, ItemId item, int amount, bool allowBreak, List<(string Mod, string Key, string? Json, bool Carried)> changes)
     {
         var sb = new StringBuilder();
         sb.Append(stack ? "take" : "wear").Append('|').Append(item.Value).Append('|').Append(amount).Append('|').Append(allowBreak ? 1 : 0);
-        foreach (var (mod, key, json) in changes) sb.Append('\n').Append(mod).Append('\0').Append(key).Append('\0').Append(json ?? "\u0001remove");
+        foreach (var (mod, key, json, carried) in changes)
+            sb.Append('\n').Append(mod).Append('\0').Append(key).Append('\0').Append(json ?? "\u0001remove").Append(carried ? "\0carried" : "");
         return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(sb.ToString())))[..32];
     }
 }

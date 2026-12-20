@@ -103,8 +103,12 @@ internal static class CarriedSync
     private const ushort MsgHello = 1, MsgOffer = 2, MsgResult = 3, MsgUpdate = 4, MsgAck = 5;
 
     /// <summary>Steps (one per 25 ticks, about a second) a visit waits for the player's offer, and for the world's join
-    /// pass of the character after it.</summary>
-    internal const int OfferSteps = 15;
+    /// pass of the character and its progress decision after it: the window of player storage's offer
+    /// (<see cref="StorageOfferWindow"/>, 15 seconds of ticks), timed by the same class.</summary>
+    internal const int OfferSteps = (int)(StorageOfferWindow.TimeoutSteps / TicksPerStep);
+
+    /// <summary>The server ticks of one step (<see cref="Tick"/> steps every 25th).</summary>
+    internal const ulong TicksPerStep = 25;
 
     /// <summary>An update not acknowledged goes again (same id) every <see cref="RetrySteps"/>, at most <see cref="MaxTries"/> times.</summary>
     internal const int RetrySteps = 5, MaxTries = 6;
@@ -123,6 +127,11 @@ internal static class CarriedSync
 
     internal sealed class Visit(CarriedPresence p, ulong step)
     {
+        /// <summary>The offer's window from the visit's start, and after the offer the window of the join pass and the
+        /// visit's progress decision (both <see cref="StorageOfferWindow"/>, on the steps' tick clock).</summary>
+        public readonly StorageOfferWindow Window = new(step * TicksPerStep);
+        public StorageOfferWindow? Settling;
+
         public readonly CharacterKey Key = p.Key;
         public readonly EntityId Entity = p.Entity;
         public readonly string Name = p.Name;
@@ -202,6 +211,7 @@ internal static class CarriedSync
         _steps = _ticks = 0;
         _clientCharacter = _clientVisit = Guid.Empty;
         Imports = Parked = Refused = Updates = Acks = 0;
+        CarriedCompanion.ResetForTests();
         SavesRuntime.Store.Carried.Published = Published;
     }
 
@@ -209,18 +219,25 @@ internal static class CarriedSync
 
     private static void Tick(in TickInfo tick)
     {
-        if (++_ticks % 25 != 0 || !Lifecycle.IsServerRunning || !Players.Available) return;
+        // the player's side: an update written through is acknowledged to the world
+        if (_channel is { } channel)
+            foreach (var ack in ClientAcks()) channel.SendToServer(ack);
+        if (++_ticks % TicksPerStep != 0 || !Lifecycle.IsServerRunning || !Players.Available) return;
         if (!SavesRuntime.WorldDataReady) return;
+        Step(Present());
+    }
+
+    /// <summary>The visits now: CharacterSync's sessions, who is in game as which character, hosted-local or server-owned, as
+    /// it decided them (one rule for both). A remote player's messages go to its kiln.net peer.</summary>
+    internal static List<CarriedPresence> Present()
+    {
         var present = new List<CarriedPresence>();
-        foreach (var p in Players.All)
+        foreach (var (entity, key, name, local, _) in CharacterSync.Visits())
         {
-            if (!p.InGame || p.Entity.IsNone) continue;
-            var key = CharacterStore.KeyOf(p);
-            if (key.IsNone || key.IsAccountOnly) continue;
-            var local = !ServerCharacters.Enabled && Client.Available && Client.IsHosting && (p.Slot == 0 || Client.LocalPlayer == p.Entity);
-            present.Add(new CarriedPresence(p.Entity, key, p.Name, local, local || _channel is null ? null : new PeerLink(_channel, p.Entity)));
+            if (entity.IsNone || key.IsNone || key.IsAccountOnly) continue;
+            present.Add(new CarriedPresence(entity, key, name, local, local || _channel is null ? null : new PeerLink(_channel, entity)));
         }
-        Step(present);
+        return present;
     }
 
     /// <summary>One step of every visit (about once a second): who is in game, hellos, admissions, timeouts, retries.</summary>
@@ -341,23 +358,30 @@ internal static class CarriedSync
         }
         if (v.OfferCame)
         {
-            if (SavesRuntime.Store.Instances.JoinMatched(v.Key, v.Entity))
+            v.Settling ??= new StorageOfferWindow(v.OfferAt * TicksPerStep);
+            var matched = SavesRuntime.Store.Instances.JoinMatched(v.Key, v.Entity);
+            // a mod may refuse the visit's progress import (CharacterImportingEvent): its carried values wait for that answer
+            var progress = CharacterSync.ProgressGate(v.Entity, v.Key, out _);
+            if (matched && progress != CharacterSync.Progress.Waiting)
             {
                 Admit(v);
                 return;
             }
-            if (_steps - v.OfferAt > OfferSteps)
-                Decide(v, CarriedVerdict.Missing, "the world's own records of the character were not matched to its items in time: the player's copy " +
-                                                  "is not taken and stays as it is", participates: false, timedOut: true);
+            if (v.Settling.Poll(_steps * TicksPerStep, vanilla: false))
+                Decide(v, CarriedVerdict.Missing, (matched
+                        ? "the player's progress offer did not come in time (a mod may refuse the visit's import)"
+                        : "the world's own records of the character were not matched to its items in time") +
+                    ": the player's copy is not taken and stays as it is", participates: false, timedOut: true);
             return;
         }
-        if (_steps - v.Started > OfferSteps)
+        if (v.Window.Poll(_steps * TicksPerStep, vanilla: false))
             Decide(v, CarriedVerdict.Missing, $"no answer from the player's Kiln within {OfferSteps} seconds: nothing is taken, nothing is sent this visit",
                 participates: false, timedOut: true);
     }
 
     private static void LocalOffer(Visit v)
     {
+        v.Window.Offer();
         v.OfferCame = true;
         v.OfferAt = _steps;
         var file = CarriedCompanion.Load(v.Key.Id);
@@ -388,6 +412,12 @@ internal static class CarriedSync
                                               "the player's copy stays as it is", participates: false);
             return;
         }
+        if (CharacterSync.ProgressGate(v.Entity, v.Key, out var vetoed) == CharacterSync.Progress.Vetoed)
+        {
+            Decide(v, CarriedVerdict.Refused, $"a mod refused this visit's progress import ({vetoed}): no carried values are taken in it; the player's " +
+                                              "copy stays as it is", participates: false);
+            return;
+        }
         var record = store.RecordOf(v.Key);
         if (record.Unreadable is not null)
         {
@@ -399,19 +429,20 @@ internal static class CarriedSync
             Decide(v, CarriedVerdict.Missing, "the player has no carried values yet", participates: true);
             return;
         }
-        var text = System.Text.Encoding.UTF8.GetString(bytes);
         var snapshot = CarriedCodec.Decode(bytes, v.Key.Id, out var why, out var unknown);
         if (snapshot is null)
         {
-            store.Park(v.Key, text, why, Source(v));
-            // a copy of another format is the player's newer Kiln's: never replaced; a broken one is replaced (kept here and in .prev)
-            Decide(v, unknown ? CarriedVerdict.Parked : CarriedVerdict.Refused, $"the player's copy is not taken: {why}", participates: !unknown);
+            // a copy of another format is the player's newer Kiln's: never replaced; a broken one is replaced once it is kept here
+            // (and in the player's .prev); one this world cannot keep stays the player's
+            if (Keep(v, bytes, null, 0, why) is { } notKept) Decide(v, CarriedVerdict.Refused, $"the player's copy is not taken: {why}; {notKept}", participates: false);
+            else Decide(v, unknown ? CarriedVerdict.Parked : CarriedVerdict.Refused, $"the player's copy is not taken: {why}", participates: !unknown);
             return;
         }
         if (v.Join is not { } join)
         {
-            store.Park(v.Key, text, $"no carried pairs of the join: {v.JoinWhy}", Source(v));
-            Decide(v, CarriedVerdict.Parked, $"the player's copy is kept, not taken: kiln.items gave no carried pairs of the join ({v.JoinWhy})", participates: false);
+            var reason = $"the player's copy is kept, not taken: kiln.items gave no carried pairs of the join ({v.JoinWhy})";
+            Decide(v, CarriedVerdict.Parked, Keep(v, bytes, snapshot.Entries, snapshot.Revision, $"no carried pairs of the join: {v.JoinWhy}") is { } nk
+                ? $"{reason}; {nk}" : reason, participates: false);
             return;
         }
         var d = record.Ledger.Decide(snapshot, v.Key.Id, join.Witness);
@@ -421,29 +452,53 @@ internal static class CarriedSync
                 v.AckedId = snapshot.Id;  // the player's copy is this world's last already
                 Decide(v, CarriedVerdict.Same, d.Reason, participates: true, revision: snapshot.Revision);
                 return;
+            case CarriedVerdict.Accept when record.ChangedHere is { } changed:
+            {
+                // this world changed the values after the snapshot the player's copy descends from: two branches, both kept
+                var reason = $"this world changed the character's carried values after its last snapshot ({changed}): the player's copy is kept here, " +
+                             "not taken over them, and stays theirs";
+                var nk = Keep(v, bytes, snapshot.Entries, snapshot.Revision, reason);
+                Decide(v, CarriedVerdict.Parked, nk is null ? reason : $"{reason}; {nk}", participates: false);
+                return;
+            }
             case CarriedVerdict.Accept:
-                Accept(v, snapshot, text, join, record);
+                Accept(v, snapshot, bytes, join, record);
                 return;
             case CarriedVerdict.Stale:
-                store.Park(v.Key, text, d.Reason, Source(v));
-                Decide(v, CarriedVerdict.Stale, d.Reason, participates: true);
+            {
+                // this world's lineage replaces the player's older copy only once that copy is kept here
+                var nk = Keep(v, bytes, snapshot.Entries, snapshot.Revision, d.Reason);
+                Decide(v, CarriedVerdict.Stale, nk is null ? d.Reason : $"{d.Reason}; {nk}", participates: nk is null);
                 return;
+            }
             case CarriedVerdict.Parked:
-                store.Park(v.Key, text, d.Reason, Source(v));
+            {
+                var nk = Keep(v, bytes, snapshot.Entries, snapshot.Revision, d.Reason);
                 // a snapshot of another inventory than the character's save is no longer the player's (it can never attach): this world's
-                // replaces it; a conflict of two lineages leaves the player's copy alone (both are kept)
-                Decide(v, CarriedVerdict.Parked, d.Reason, participates: snapshot.Witness != join.Witness);
+                // replaces it once it is kept here; a conflict of two lineages leaves the player's copy alone (both are kept)
+                Decide(v, CarriedVerdict.Parked, nk is null ? d.Reason : $"{d.Reason}; {nk}", participates: nk is null && snapshot.Witness != join.Witness);
                 return;
+            }
             default:
-                store.Park(v.Key, text, d.Reason, Source(v));
-                Decide(v, d.Verdict, d.Reason, participates: false);
+            {
+                var nk = Keep(v, bytes, snapshot.Entries, snapshot.Revision, d.Reason);
+                Decide(v, d.Verdict, nk is null ? d.Reason : $"{d.Reason}; {nk}", participates: false);
                 return;
+            }
         }
+    }
+
+    /// <summary>Keeps (part of) the visit's offer here (CarriedStore.Park). Null when it is kept, else why not: then the
+    /// player's copy must stay theirs (the visit takes no updates).</summary>
+    private static string? Keep(Visit v, byte[] bytes, IReadOnlyList<CarriedEntry>? entries, ulong revision, string reason)
+    {
+        var kept = SavesRuntime.Store.Carried.Park(v.Key, bytes, entries, revision, reason, Source(v));
+        return kept.Kept ? null : $"it is not kept here ({kept.Why}): the player's copy stays theirs";
     }
 
     private static string Source(Visit v) => v.Local ? "this machine's player" : $"player {v.Name}";
 
-    private static void Accept(Visit v, CarriedSnapshot snapshot, string text, CarriedMap join, CarriedStore.Record record)
+    private static void Accept(Visit v, CarriedSnapshot snapshot, byte[] bytes, CarriedMap join, CarriedStore.Record record)
     {
         var store = SavesRuntime.Store;
         var (attach, left) = CarriedPairing.Attach(join, snapshot);
@@ -468,19 +523,36 @@ internal static class CarriedSync
             Events.Post(ev);
             if (ev.Canceled)
             {
-                store.Carried.Park(v.Key, text, $"a mod refused the import: {ev.Reason}", Source(v));
-                Decide(v, CarriedVerdict.Parked, $"a mod refused the import: {ev.Reason}; the player's copy is kept here and stays as it is",
-                    participates: false);
+                var refused = $"a mod refused the import: {ev.Reason}";
+                Decide(v, CarriedVerdict.Parked, Keep(v, bytes, snapshot.Entries, snapshot.Revision, refused) is { } nk
+                    ? $"{refused}; {nk}" : $"{refused}; the player's copy is kept here and stays as it is", participates: false);
                 return;
             }
         }
-        var applied = new List<CarriedCandidate>();
+        // what cannot go on its item is known before anything changes: it must be kept here, or nothing is taken
+        var put = new List<(InstanceItem Item, List<CarriedEntry> Entries)>();
         foreach (var (item, entries) in proven)
+        {
+            var ok = new List<CarriedEntry>();
+            foreach (var e in entries)
+                if (store.Instances.CarriedPutRefusal(item.Ref, e.Mod, e.Key, e.Json) is { } why) left.Add((e, why));
+                else ok.Add(e);
+            put.Add((item, ok));
+        }
+        if (left.Count > 0 && Keep(v, bytes, left.Select(l => l.Entry).ToList(), snapshot.Revision, $"{left.Count} value(s) not attached: " +
+                string.Join("; ", left.Take(8).Select(l => $"{l.Entry}: {l.Why}")) + (left.Count > 8 ? "; ..." : "")) is { } notKept)
+        {
+            Decide(v, CarriedVerdict.Refused, $"{left.Count} of its value(s) cannot go on their items and {notKept}; nothing of it is taken", participates: false);
+            return;
+        }
+        var applied = new List<CarriedCandidate>();
+        foreach (var (item, entries) in put)
         {
             var listed = entries.Select(e => (e.Mod, e.Key)).ToHashSet();
             foreach (var e in entries)
             {
-                if (store.Instances.PutCarried(item.Ref, e.Mod, e.Key, e.Json) is { } why) left.Add((e, why));
+                if (store.Instances.PutCarried(item.Ref, e.Mod, e.Key, e.Json) is { } why)
+                    SavesRuntime.Log(LogLevel.Warn, $"carried: {v}: {e} was checked and still not attached: {why}");
                 else applied.Add(new CarriedCandidate(item.Ref, e.Mod, e.Key, e.Json));
             }
             foreach (var (mod, key) in store.Instances.CarriedKeysOf(item.Ref).ToArray())
@@ -495,9 +567,6 @@ internal static class CarriedSync
             foreach (var (mod, key) in store.Instances.CarriedKeysOf(built.Ref).ToArray()) store.Instances.PutCarried(built.Ref, mod, key, null);
         }
         store.Carried.Took(v.Key, snapshot);
-        if (left.Count > 0)
-            store.Carried.Park(v.Key, text, $"{left.Count} value(s) not attached: " +
-                                            string.Join("; ", left.Take(8).Select(l => $"{l.Entry}: {l.Why}")) + (left.Count > 8 ? "; ..." : ""), Source(v));
         Imports++;
         v.AckedId = snapshot.Id;  // the player's copy is this snapshot
         var taken = $"taken: revision {snapshot.Revision}, {snapshot.Entries.Count} value(s)";
@@ -554,6 +623,12 @@ internal static class CarriedSync
     private static void Deliver(Visit v, CarriedSnapshot snapshot)
     {
         if (v.AckedId == snapshot.Id || (v.Sending is { } s && s.Id == snapshot.Id)) return;
+        if (SavesRuntime.Store.Carried.HoldsDelivery(v.Key))
+        {
+            // an offer kept here is not on disk yet: the player's copy is replaced only once it is (the next published save)
+            SavesRuntime.Log(LogLevel.Info, $"carried: {v}: snapshot {snapshot.Id[..12]} waits until the offer kept here is saved");
+            return;
+        }
         v.Sending = snapshot;
         v.Tries = 0;
         Send(v);
@@ -651,7 +726,7 @@ internal static class CarriedSync
     internal static void Offered(EntityId from, CarriedOffer m)
     {
         if (!Visits.TryGetValue(from.Value, out var v) || v.Local || v.Key.Id != m.Character || v.Token != m.Visit) return;
-        if (v.Decided || v.OfferCame || !v.HelloSent) return;  // late, again, or never asked: ignored
+        if (v.Decided || v.OfferCame || !v.HelloSent || !v.Window.Offer()) return;  // late, again, or never asked: ignored
         v.OfferCame = true;
         v.OfferAt = _steps;
         v.PeerMax = Math.Max(0, m.MaxBytes);
@@ -735,34 +810,43 @@ internal static class CarriedSync
         return offer;
     }
 
-    /// <summary>The player's side of an update: validated, written through to the player's disk, then acknowledged. Null:
-    /// not this visit's, not valid, or not written (no ack: the world sends it again).</summary>
-    internal static CarriedAck? ClientUpdate(CarriedUpdate m)
+    /// <summary>The player's side of an update: handed to Kiln.Saves' writer, which decodes and checks it and writes it
+    /// through to the player's disk off the tick thread (CarriedCompanion.UpdateLater); acknowledged by
+    /// <see cref="ClientAcks"/> once that write landed. False: not this visit's (nothing is written).</summary>
+    internal static bool ClientUpdate(CarriedUpdate m)
     {
-        if (m.Character != _clientCharacter || m.Visit != _clientVisit || m.Character == Guid.Empty) return null;
-        var snapshot = CarriedCodec.Decode(m.Snapshot, m.Character, out var why, out _);
-        if (snapshot is null || snapshot.Id != m.Id)
+        if (m.Character != _clientCharacter || m.Visit != _clientVisit || m.Character == Guid.Empty) return false;
+        CarriedCompanion.UpdateLater(m.Character, m.Visit, m.Snapshot, m.Id);
+        return true;
+    }
+
+    /// <summary>The acks of updates whose write landed, for the visit they came for (an update of an earlier visit or
+    /// character, one that did not read or was not written, is not acknowledged: the world keeps its own and sends it again
+    /// while the visit lasts). Tick thread.</summary>
+    internal static IEnumerable<CarriedAck> ClientAcks()
+    {
+        var told = new HashSet<string>(StringComparer.Ordinal);  // an update that came twice and landed twice: one ack
+        foreach (var (character, visit, id, ok, why) in CarriedCompanion.ClientLanded())
         {
-            SavesRuntime.Log(LogLevel.Warn, $"carried: an update of character {m.Character} is not valid ({(snapshot is null ? why : "its id")}): not written");
-            return null;
+            if (!ok)
+            {
+                SavesRuntime.Log(LogLevel.Warn, $"carried: character {character}'s copy not written ({why}): the world keeps its own");
+                continue;
+            }
+            if (character != _clientCharacter || visit != _clientVisit)
+            {
+                SavesRuntime.Log(LogLevel.Info, $"carried: character {character}'s copy is snapshot {id[..Math.Min(12, id.Length)]} (written after its visit ended: not acknowledged)");
+                continue;
+            }
+            if (!told.Add(id)) continue;
+            SavesRuntime.Log(LogLevel.Info, $"carried: character {character}'s copy is snapshot {id[..Math.Min(12, id.Length)]}");
+            yield return new CarriedAck(character, visit, id);
         }
-        if (CarriedCompanion.Load(m.Character) is { State: CarriedCompanion.State.Ok, Bytes: { } have } && have.AsSpan().SequenceEqual(m.Snapshot))
-            return new CarriedAck(m.Character, m.Visit, m.Id);  // written already (a lost ack)
-        if (!CarriedCompanion.Write(m.Character, m.Snapshot, out why))
-        {
-            SavesRuntime.Log(LogLevel.Warn, $"carried: character {m.Character}'s copy not written ({why}): the world keeps its own");
-            return null;
-        }
-        SavesRuntime.Log(LogLevel.Info, $"carried: character {m.Character}'s copy is {snapshot}");
-        return new CarriedAck(m.Character, m.Visit, m.Id);
     }
 
     private static void OnHello(CarriedHello m, NetContext ctx) => ctx.Reply(ClientHello(m, _channel?.MaxMessageBytes ?? 0));
 
-    private static void OnUpdate(CarriedUpdate m, NetContext ctx)
-    {
-        if (ClientUpdate(m) is { } ack) ctx.Reply(ack);
-    }
+    private static void OnUpdate(CarriedUpdate m, NetContext ctx) => ClientUpdate(m);
 
     private static void OnResult(CarriedResult m, NetContext ctx)
     {

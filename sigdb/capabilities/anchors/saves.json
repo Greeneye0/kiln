@@ -3,8 +3,8 @@
   "area": "saves",
   "comment": "Written by tools/capdeps/capdeps.py --anchor. Each citation of sigdb/capabilities/saves.json -> a snippet of the code it cites (on its first line; with an offset: that many lines below it). sigdb/capabilities/README.md, Anchors.",
   "anchors": {
-    "managed/services/Kiln.Saves/CarriedStore.cs:145": "internal void Stage(uint generation",
-    "managed/services/Kiln.Saves/CarriedSync.cs:179": "_channel = Network.Channel(ChannelName",
+    "managed/services/Kiln.Saves/CarriedStore.cs:199": "internal void Stage(uint generation",
+    "managed/services/Kiln.Saves/CarriedSync.cs:188": "_channel = Network.Channel(ChannelName",
     "managed/services/Kiln.Saves/InstanceCapabilities.cs:107-125": "? CarriedNow()",
     "managed/services/Kiln.Saves/InstanceData.cs:127": "internal const string CarriedCapability",
     "managed/services/Kiln.Saves/InstanceData.cs:141-149": "internal static string? CarriedRefusal",

@@ -125,8 +125,8 @@
         "managed/services/Kiln.Saves/InstanceCapabilities.cs:107-125",
         "managed/services/Kiln.Saves/InstanceData.cs:127",
         "managed/services/Kiln.Saves/InstanceData.cs:141-149",
-        "managed/services/Kiln.Saves/CarriedStore.cs:145",
-        "managed/services/Kiln.Saves/CarriedSync.cs:179"
+        "managed/services/Kiln.Saves/CarriedStore.cs:199",
+        "managed/services/Kiln.Saves/CarriedSync.cs:188"
       ],
       "confidence": "checked",
       "note": "Persist.Carried (since 1.0.0): available with saves.instance_data when kiln.items' player-storage persistence is bound, stages at the captures-done point and has its carried pairs row (items.storage.carried); else unavailable with that input's reason. A mod made for a mod API before 1.0.0 cannot declare a Carried key whatever the row says. Snapshots are staged into Kiln's own generation (carried-items/<character>) and delivered on kiln:carried-items; it reads and writes nothing of the game itself."

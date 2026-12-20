@@ -53,12 +53,7 @@ internal sealed partial class InstanceStore
     /// values of an absent mod are.</summary>
     internal string? PutCarried(ItemInstanceRef item, string mod, string key, string? json)
     {
-        var info = Declared(mod, key);
-        if (json is not null && info is not null)
-        {
-            if (info.Persist != Persist.Carried) return $"{mod}:{key} is declared Persist.{info.Persist} here: the travelled value is kept, not read as it";
-            if (info.Items is { } allowed && !allowed.Contains(item.Item)) return $"{mod}:{key} is not for item {item.Item} here";
-        }
+        if (CarriedPutRefusal(item, mod, key, json) is { } refused) return refused;
         var live = Lookup(item, null, create: json is not null);
         if (live is null) return json is null ? null : "the item is gone";
         live.Values.ByMod.TryGetValue(mod, out var keys);
@@ -80,6 +75,103 @@ internal sealed partial class InstanceStore
         if (slot is { Value: null } && slot.Json == json) return null;  // already this value
         keys[key] = new InstanceSlot { Json = json, Carried = true, LastSyncPass = SyncPass };
         return null;
+    }
+
+    /// <summary>Why <see cref="PutCarried"/> would leave a travelled value (null: it would put it), changing nothing: the key
+    /// is declared here as another Persist or for other item types, or a World value of the key is on the item.</summary>
+    internal string? CarriedPutRefusal(ItemInstanceRef item, string mod, string key, string? json)
+    {
+        if (json is not null && Declared(mod, key) is { } info)
+        {
+            if (info.Persist != Persist.Carried) return $"{mod}:{key} is declared Persist.{info.Persist} here: the travelled value is kept, not read as it";
+            if (info.Items is { } allowed && !allowed.Contains(item.Item)) return $"{mod}:{key} is not for item {item.Item} here";
+        }
+        return LiveOf(item) is { } live && live.Values.ByMod.TryGetValue(mod, out var keys) && keys.GetValueOrDefault(key) is { Carried: false }
+            ? $"a World value of {mod}:{key} is on the item: it stays, the travelled value is kept"
+            : null;
+    }
+
+    /// <summary>A kept carried offer's values (CarriedStore.Park): one set-aside record per item of the offer in
+    /// <paramref name="character"/>'s holder, carried slots, with <paramref name="reason"/>. Never attached by the matcher
+    /// (set aside), listed and claimed or discarded as any parked record (/instances, InstanceData.Parked, Claim, Discard),
+    /// with the carried rules of <see cref="CarriedClaimRefusal"/>. Null with <paramref name="why"/> when the holder's record
+    /// cap (<see cref="MaxRecordsPerHolderPerMod"/> per mod) would be passed: nothing is made, nothing kept is dropped.</summary>
+    internal IReadOnlyList<string>? ParkCarried(CharacterKey character, IReadOnlyList<CarriedEntry> entries, string reason, out string why)
+    {
+        var h = EntryOfCharacter(character, create: true)!;
+        var groups = entries.GroupBy(e => (e.Place, e.Index, e.Item)).ToList();
+        foreach (var (mod, adding) in groups.SelectMany(g => g.Select(e => e.Mod).Distinct()).GroupBy(m => m).Select(g => (g.Key, g.Count())))
+        {
+            var have = h.Records.Count(r => r.Values.ByMod.TryGetValue(mod, out var k) && k.Count > 0);
+            if (have + adding <= MaxRecordsPerHolderPerMod) continue;
+            why = $"{h.Describe} holds {have} waiting or set-aside record(s) of {mod}; {adding} more would pass the {MaxRecordsPerHolderPerMod} a holder keeps " +
+                  "per mod: the offer is not kept";
+            return null;
+        }
+        var ids = new List<string>();
+        foreach (var g in groups)
+        {
+            var r = new SavedRecord
+            {
+                Id = NewRecordId(), Slot = -1, Fields = default(InstanceFields) with { Item = new ItemId(g.Key.Item) }, Aside = true,
+                Reason = $"{reason} ({CarriedCodec.PlaceName(g.Key.Place)} {g.Key.Index})", Since = _owner.Generation,
+            };
+            foreach (var e in g)
+            {
+                if (!r.Values.ByMod.TryGetValue(e.Mod, out var keys))
+                    r.Values.ByMod[e.Mod] = keys = new SortedDictionary<string, InstanceSlot>(StringComparer.Ordinal);
+                keys[e.Key] = new InstanceSlot { Json = e.Json, Carried = true };
+            }
+            h.Records.Add(r);
+            ids.Add(r.Id);
+        }
+        why = "";
+        return ids;
+    }
+
+    /// <summary>Whether <paramref name="character"/>'s holder has record <paramref name="id"/> now.</summary>
+    internal bool HasRecord(CharacterKey character, string id) =>
+        EntryOfCharacter(character, create: false)?.Records.Any(r => string.Equals(r.Id, id, StringComparison.OrdinalIgnoreCase)) == true;
+
+    /// <summary>The kept carried offer a record of <paramref name="h"/> holds values of (null: an ordinary record).</summary>
+    private CarriedParked? CarriedOfferOf(HolderEntry h, SavedRecord r) =>
+        h.Key.Kind == HolderKind.Player && !h.Key.Character.IsNone ? _owner.Carried.OfferOfRecord(h.Key.Character, r.Id) : null;
+
+    /// <summary>Why the values of a kept carried offer's record cannot go onto <paramref name="live"/> (null: they can). They
+    /// came from a player's machine, so a claim is an import: this world must take carried data (importProgress), the item
+    /// must be the record's own item type in the inventory of the record's character, whose visit is decided and whose
+    /// progress import no mod refused, every key a loaded mod declares must be Carried and allow the item, and no
+    /// <see cref="CarriedItemsImportingEvent"/> handler may refuse it. The values stay Carried: they never become proof.</summary>
+    private string? CarriedClaimRefusal(HolderEntry h, SavedRecord r, CarriedParked offer, LiveItem live,
+        IReadOnlyList<KeyValuePair<string, SortedDictionary<string, InstanceSlot>>> parts)
+    {
+        var character = h.Key.Character;
+        if (ServerCharacters.Enabled) return "server-held characters keep carried values on this server: a kept offer is not claimed";
+        if (!CharacterSettings.Load().ImportProgress)
+            return "this world takes no carried data from players (importProgress in kiln/config/characters.json): the kept offer stays";
+        if (live.Ref.Item != r.Fields.Item)
+            return $"the item is {ItemText(live.Ref.Item)}, the kept values are of {ItemText(r.Fields.Item)}: they go only onto that item type";
+        if (live.Holder.Kind != HolderKind.Player || live.Holder.Character != character)
+            return $"kept carried values of character {character} go only onto an item in that character's inventory";
+        if (CarriedSync.PendingReason(live.Place.Holder, this) is { } pending) return pending;
+        if (CharacterSync.ProgressGate(live.Place.Holder, character, out var vetoed) == CharacterSync.Progress.Vetoed)
+            return $"a mod refused this visit's progress import ({vetoed}): no carried values are taken in it";
+        foreach (var (mod, keys) in parts)
+        {
+            if (mod.Contains(':')) return $"owner {mod} is Kiln's own: it never travels";
+            foreach (var key in keys.Keys)
+                if (Declared(mod, key) is { } info)
+                {
+                    if (info.Persist != Persist.Carried) return $"{mod}:{key} is declared Persist.{info.Persist} here: the kept value is not read as it";
+                    if (info.Items is { } allowed && !allowed.Contains(live.Ref.Item)) return $"{mod}:{key} is not for item {ItemText(live.Ref.Item)} here";
+                }
+        }
+        if (!Events.HasSubscribers<CarriedItemsImportingEvent>()) return null;
+        var candidates = parts.SelectMany(p => p.Value.Select(k => new CarriedCandidate(live.Ref, p.Key, k.Key, k.Value.Json ?? "null"))).ToList();
+        var ev = new CarriedItemsImportingEvent(character, live.Place.Holder, $"Carried item data of character {character.Text}", DisplayNameSource.Derived,
+            offer.Revision, _owner.Carried.RecordOf(character).Ledger.LastRevision, candidates);
+        Events.Post(ev);
+        return ev.Canceled ? $"a mod refused the claim: {ev.Reason}" : null;
     }
 
     /// <summary>The carried (mod, key) pairs on a live item now.</summary>

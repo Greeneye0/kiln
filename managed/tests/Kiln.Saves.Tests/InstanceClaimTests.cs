@@ -318,7 +318,7 @@ public sealed class InstanceClaimTests : IDisposable
         SetAside();
         var id = _h.Parked()[0].RecordId;
         var holder = _h.World.HolderAt(ChestTemplate, A);
-        const string usage = "usage: /instances [player|entity] | claim <record> <player|holder entity> <flat slot> | discard <record>";
+        const string usage = "usage: /instances [player|entity] | claim <record> <player|holder entity> <flat slot> [reason] | discard <record|kept offer> [reason]";
 
         var noClaim = Commands.Execute(CommandSource.Console, $"/instances {id} {holder.Value} 6");
         Assert.False(noClaim.Ok);

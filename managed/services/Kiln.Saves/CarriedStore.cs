@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: MIT
 // One world's record of each character's carried values (Persist.Carried): the ledger of the snapshots it made or took, its
-// last snapshot, and the offers it kept for inspection. Staged with the world's save, in the same generation as the
+// last snapshot, the offers it kept (their values as set-aside records of the character in InstanceStore, resolved only by
+// the existing claim and discard: /instances, InstanceData.Claim/Discard; at most MaxParked unresolved per account, the next
+// refused, none evicted), and whether this world changed the values after that snapshot (ChangedHere: a paid change that
+// settled with the character away). Staged with the world's save, in the same generation as the
 // character's instance records: kiln.items' captures-done staging hands over the carried pairs of each character it froze
 // (PlayerStorageNative.StageBatch), and this store pairs them with the carried values of the same settled InstanceStore
 // state (WorldStore.Stage). A snapshot is published (sent to the player's Kiln, CarriedSync.cs) only once BOTH its
@@ -8,28 +11,64 @@
 // write, a refused capture or a snapshot over the wire budget keeps the last good copy and says why; the next save retries.
 // Nothing here edits the game's saves. docs/kiln/services/saves.md "Carried values".
 using System.Collections.Concurrent;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
 namespace Kiln;
 
-/// <summary>An offer a world did not take, kept for inspection: its bytes as they came (any format), why, and from where.</summary>
-internal sealed record CarriedParked(string Reason, string Source, long UnixMs, string Bytes)
+/// <summary>An offer a world did not take, kept until an admin or a mod resolves it. Its values that read as this Kiln's format
+/// are set-aside records of the character's own holder (<see cref="Records"/>: InstanceStore's parked records, which
+/// <c>/instances</c> and InstanceData.Parked, Claim and Discard list, claim and discard); bytes that do not read as this
+/// format are kept as they came (<see cref="Opaque"/>), for inspection only. <see cref="Hash"/>: the offer's bytes, one
+/// unresolved copy each.</summary>
+internal sealed record CarriedParked(string Id, string Hash, string Reason, string Source, long UnixMs, ulong Revision, byte[]? Opaque,
+    IReadOnlyList<string> Records)
 {
-    public JsonObject Write() => new() { ["reason"] = Reason, ["source"] = Source, ["unixMs"] = UnixMs, ["bytes"] = Bytes };
+    public JsonObject Write()
+    {
+        var o = new JsonObject
+        {
+            ["id"] = Id, ["hash"] = Hash, ["reason"] = Reason, ["source"] = Source, ["unixMs"] = UnixMs, ["revision"] = Revision,
+            ["records"] = new JsonArray(Records.Select(r => (JsonNode?)r).ToArray()),
+        };
+        if (Opaque is { } bytes)
+        {
+            // exactly as they came: as text when they are UTF-8, else base64 (never a lossy decode)
+            if (CarriedStore.Utf8(bytes) is { } text) o["bytes"] = text;
+            else o["bytes64"] = Convert.ToBase64String(bytes);
+        }
+        return o;
+    }
 
-    public static CarriedParked Read(JsonObject o) => new(o["reason"]?.GetValue<string>() ?? "", o["source"]?.GetValue<string>() ?? "",
-        o["unixMs"]?.GetValue<long>() ?? 0, o["bytes"]?.GetValue<string>() ?? throw new FormatException("a parked offer without its bytes"));
+    public static CarriedParked Read(JsonObject o)
+    {
+        var bytes = o["bytes64"]?.GetValue<string>() is { } b64 ? Convert.FromBase64String(b64)
+            : o["bytes"]?.GetValue<string>() is { } text ? Encoding.UTF8.GetBytes(text) : null;
+        var hash = o["hash"]?.GetValue<string>() ?? (bytes is null ? throw new FormatException("a kept offer without its hash") : CarriedStore.HashOf(bytes));
+        var records = (o["records"] as JsonArray ?? []).Select(r => r?.GetValue<string>() ?? throw new FormatException("a kept offer's record id is null")).ToList();
+        if (bytes is null && records.Count == 0) throw new FormatException("a kept offer with neither bytes nor records");
+        return new CarriedParked(o["id"]?.GetValue<string>() ?? hash[..16], hash, o["reason"]?.GetValue<string>() ?? "", o["source"]?.GetValue<string>() ?? "",
+            o["unixMs"]?.GetValue<long>() ?? 0, o["revision"]?.GetValue<ulong>() ?? 0, bytes, records);
+    }
 }
+
+/// <summary>Whether an offer was kept here (<see cref="CarriedStore.Park"/>): kept now or already, else why it was not.</summary>
+internal readonly record struct CarriedKept(bool Kept, string Why, CarriedParked? Offer);
 
 internal sealed class CarriedStore(WorldStore owner)
 {
     internal const string Prefix = "carried-items/", Mod = "kiln-carried", Key = "record";
     internal const int Format = 1;
 
-    /// <summary>Offers kept per character; the oldest goes first (said in the log). Offers come from players' machines: the
-    /// bound keeps a client that sends a new offer at every join from growing this world's save without end.</summary>
+    /// <summary>Unresolved offers kept per account (its characters together). Offers come from players' machines, and so do
+    /// the character ids under the account: the server authenticates only the account. Each offer is at most
+    /// <see cref="CarriedCodec.MaxBytes"/> (kiln.net's largest message), so this keeps a client that sends a new offer at
+    /// every join, under any character id, from growing this world's save without end. A full account keeps what it has:
+    /// the next offer is refused and stays the player's (CarriedSync); nothing kept is ever dropped to make room. An admin or
+    /// a mod resolves an offer with /instances or InstanceData.Claim and Discard. A storage bound, not a gameplay one: mods
+    /// never see it, and a world that takes the player's copy keeps nothing.</summary>
     internal const int MaxParked = 4;
 
     internal static string Scope(CharacterKey c) => Prefix + c.Text;
@@ -47,6 +86,19 @@ internal sealed class CarriedStore(WorldStore owner)
 
         /// <summary>Why this world's last save did not make a new snapshot for the character (its last good one stays).</summary>
         public string? Degraded;
+
+        /// <summary>An offer was kept since the last staging (<see cref="ParkedUnstaged"/>), or in the staging of generation
+        /// <see cref="ParkedIn"/> not published yet: nothing goes to the player's copy until the kept offer is on disk with
+        /// its world file, so a replaced copy is always recoverable here.</summary>
+        public bool ParkedUnstaged;
+        public uint ParkedIn;
+
+        public bool HoldsDelivery => ParkedUnstaged || ParkedIn != 0;
+
+        /// <summary>Why this world changed the character's carried values after its last snapshot while the character was
+        /// not in game (a paid change settled or recovered then): the next copy the player brings is not taken over them
+        /// (kept as a dispute). Cleared by the next snapshot, which holds the change.</summary>
+        public string? ChangedHere;
     }
 
     private readonly Dictionary<CharacterKey, Record> _records = [];
@@ -111,6 +163,7 @@ internal sealed class CarriedStore(WorldStore owner)
         foreach (var p in o["parked"] as JsonArray ?? [])
             r.Parked.Add(CarriedParked.Read(p as JsonObject ?? throw new FormatException("a parked offer is not an object")));
         r.Degraded = o["degraded"]?.GetValue<string>();
+        r.ChangedHere = o["changedHere"]?.GetValue<string>();
     }
 
     private void Write(CharacterKey character, Record r)
@@ -125,6 +178,7 @@ internal sealed class CarriedStore(WorldStore owner)
         if (r.Last is { } last) o["snapshot"] = Encoding.UTF8.GetString(CarriedCodec.Encode(last));
         if (r.Parked.Count > 0) o["parked"] = new JsonArray(r.Parked.Select(p => (JsonNode?)p.Write()).ToArray());
         if (r.Degraded is { } d) o["degraded"] = d;
+        if (r.ChangedHere is { } changed) o["changedHere"] = changed;
         owner.GetBundleRaw(Scope(character), Mod).Keys[Key] = new WorldStore.Slot { Json = o.ToJsonString() };
     }
 
@@ -144,6 +198,13 @@ internal sealed class CarriedStore(WorldStore owner)
     /// generation. Tick thread, inside WorldStore.Stage before the bundles are serialized.</summary>
     internal void Stage(uint generation, Dictionary<string, JsonSerializerOptions> json)
     {
+        // offers kept since the last staging are in this one: they are on disk once this generation is published
+        foreach (var r in _records.Values)
+            if (r.HoldsDelivery)
+            {
+                r.ParkedUnstaged = false;
+                r.ParkedIn = generation;
+            }
         foreach (var (character, (gen, map, why)) in _captured.ToArray())
         {
             if (gen != generation) continue;
@@ -198,6 +259,7 @@ internal sealed class CarriedStore(WorldStore owner)
             r.Last = snapshot;
         }
         r.Degraded = null;
+        r.ChangedHere = null;  // the new snapshot holds this world's own changes
         Write(character, r);
         if (!_pending.TryGetValue(generation, out var pending)) _pending[generation] = pending = [];
         pending[character] = snapshot;
@@ -275,6 +337,9 @@ internal sealed class CarriedStore(WorldStore owner)
         foreach (var older in _pending.Keys.Where(g => g < generation).ToArray()) _pending.Remove(older);
         _worldWritten.RemoveWhere(g => g <= generation);
         Failure = null;
+        foreach (var r in _records.Values)
+            if (!r.ParkedUnstaged && r.ParkedIn != 0 && r.ParkedIn <= generation)
+                r.ParkedIn = 0;  // its kept offers are on disk with this generation's world file
         foreach (var (character, snapshot) in snapshots)
         {
             // a visit took a newer snapshot after this staging: the next save publishes that one
@@ -300,30 +365,134 @@ internal sealed class CarriedStore(WorldStore owner)
         Write(character, r);
     }
 
-    /// <summary>Keeps an offer this world did not take, as it came, for inspection.</summary>
-    internal void Park(CharacterKey character, string bytes, string reason, string source)
+    /// <summary>This world changed <paramref name="character"/>'s carried values while it was not in game (a paid change):
+    /// the next copy the player brings is kept as a dispute, not taken over them. Tick thread.</summary>
+    internal void ChangedHere(CharacterKey character, string why)
     {
         var r = RecordOf(character);
         if (r.Unreadable is not null) return;
-        if (r.Parked.Any(p => p.Bytes == bytes)) return;  // kept already
-        r.Parked.Add(new CarriedParked(reason, source, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), bytes));
-        while (r.Parked.Count > MaxParked)
+        r.ChangedHere = why;
+        Write(character, r);
+        SavesRuntime.Log(LogLevel.Info, $"carried: character {character}: {why}: its values here are past its last snapshot until the next one");
+    }
+
+    /// <summary>Whether delivery to <paramref name="character"/>'s copy waits for a kept offer to be on disk.</summary>
+    internal bool HoldsDelivery(CharacterKey character) => _records.TryGetValue(character, out var r) && r.HoldsDelivery;
+
+    internal static string HashOf(ReadOnlySpan<byte> bytes) => Convert.ToHexStringLower(SHA256.HashData(bytes));
+
+    internal static string? Utf8(byte[] bytes)
+    {
+        try { return new UTF8Encoding(false, true).GetString(bytes); }
+        catch (DecoderFallbackException) { return null; }
+    }
+
+    /// <summary>Keeps an offer this world did not take (all of it, or only <paramref name="entries"/> of it: values not
+    /// attached), with why and from where. Values that read (<paramref name="entries"/>) become set-aside records of the
+    /// character's holder, which nothing attaches by itself; bytes that do not read are kept as they came. The same bytes
+    /// unresolved already: kept. Not kept, with why: over the account's bound or the holder's record cap (nothing kept is
+    /// dropped for it), over the wire bound, or the character's record here is unreadable. Tick thread.</summary>
+    internal CarriedKept Park(CharacterKey character, byte[] bytes, IReadOnlyList<CarriedEntry>? entries, ulong revision, string reason, string source)
+    {
+        var r = RecordOf(character);
+        if (r.Unreadable is not null) return new CarriedKept(false, "this world's record of the character is unreadable: nothing more is kept in it", null);
+        if (bytes.Length > CarriedCodec.MaxBytes)
+            return new CarriedKept(false, $"the offer is {bytes.Length} bytes, over the {CarriedCodec.MaxBytes} kiln.net carries at most: not kept here", null);
+        // the values left over of a taken snapshot are another thing to keep than the whole snapshot
+        var hash = HashOf(bytes) + (entries is not null ? $"+{entries.Count}" : "");
+        if (r.Parked.FirstOrDefault(p => p.Hash == hash && Unresolved(character, p)) is { } already) return new CarriedKept(true, "kept already", already);
+        var held = UnresolvedOf(character.Account);
+        if (held >= MaxParked)
+            return new CarriedKept(false, $"this world keeps {held} unresolved offer(s) of the account already, the most it keeps ({MaxParked}; resolve one " +
+                                          "with /instances claim or discard): this one is not kept", null);
+        var id = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(8));
+        var text = $"carried offer {id} from {source}, revision {revision}: {reason}";
+        IReadOnlyList<string> records = [];
+        if (entries is not null)
         {
-            SavesRuntime.Log(LogLevel.Warn, $"carried: character {character}: the oldest kept offer goes ({r.Parked[0].Reason}), " +
-                                            $"{MaxParked} are kept");
-            r.Parked.RemoveAt(0);
+            if (owner.Instances.ParkCarried(character, entries, text, out var refused) is not { } made) return new CarriedKept(false, refused, null);
+            records = made;
+        }
+        var kept = new CarriedParked(id, hash, reason, source, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), revision, entries is null ? bytes : null, records);
+        r.Parked.Add(kept);
+        r.ParkedUnstaged = true;
+        Write(character, r);
+        SavesRuntime.Log(LogLevel.Warn, $"carried: character {character}: {text} " +
+                                        (entries is null ? $"({bytes.Length} bytes kept as they came)" : $"({entries.Count} value(s) in {records.Count} set-aside record(s))"));
+        return new CarriedKept(true, "", kept);
+    }
+
+    /// <summary>Whether a kept offer still holds something: its bytes, or one of its records in the character's holder.</summary>
+    internal bool Unresolved(CharacterKey character, CarriedParked p) =>
+        p.Opaque is not null || p.Records.Any(id => owner.Instances.HasRecord(character, id));
+
+    /// <summary>The unresolved offers of an account's characters on this world.</summary>
+    internal int UnresolvedOf(ulong account)
+    {
+        var prefix = $"{Prefix}{account:x16}.";
+        var characters = owner.BundlesWithPrefix(prefix).Select(b => CharacterKey.TryParse(b.Scope[Prefix.Length..], out var c) ? c : default)
+            .Concat(_records.Keys.Where(c => c.Account == account)).Where(c => !c.IsNone).Distinct();
+        return characters.Sum(c => RecordOf(c) is { Unreadable: null } r ? r.Parked.Count(p => Unresolved(c, p)) : 0);
+    }
+
+    /// <summary>The kept offer <paramref name="id"/> and its character (null: none).</summary>
+    internal (CharacterKey Character, CarriedParked Offer)? FindOffer(string id)
+    {
+        foreach (var b in owner.BundlesWithPrefix(Prefix))
+            if (CharacterKey.TryParse(b.Scope[Prefix.Length..], out var c) && RecordOf(c).Parked.FirstOrDefault(p => string.Equals(p.Id, id, StringComparison.OrdinalIgnoreCase)) is { } p)
+                return (c, p);
+        return null;
+    }
+
+    /// <summary>A record of a kept offer was claimed or discarded: an offer that holds nothing any more is resolved (it goes
+    /// with the next save). Tick thread.</summary>
+    internal void Resolved(CharacterKey character)
+    {
+        var r = RecordOf(character);
+        if (r.Unreadable is not null) return;
+        var done = r.Parked.Where(p => !Unresolved(character, p)).ToList();
+        if (done.Count == 0) return;
+        foreach (var p in done)
+        {
+            r.Parked.Remove(p);
+            SavesRuntime.Log(LogLevel.Info, $"carried: character {character}: kept offer {p.Id} is resolved (its records were claimed or discarded)");
         }
         Write(character, r);
     }
 
-    /// <summary>Drops the kept offers of a character (an admin's discard); their count.</summary>
-    internal int DiscardParked(CharacterKey character)
+    /// <summary>The kept offer of a record of <paramref name="character"/>'s holder (null: the record is not one).</summary>
+    internal CarriedParked? OfferOfRecord(CharacterKey character, string record) =>
+        RecordOf(character).Parked.FirstOrDefault(p => p.Records.Contains(record, StringComparer.OrdinalIgnoreCase));
+
+    /// <summary>Drops one kept offer of bytes that did not read (<see cref="CarriedParked.Opaque"/>): an admin's discard of
+    /// exactly that offer, logged with who and why. An offer with records is discarded record by record (its values are
+    /// InstanceStore's set-aside records). False: no such offer, or it holds records.</summary>
+    internal bool DiscardOpaque(CharacterKey character, string id, string by)
     {
         var r = RecordOf(character);
-        var n = r.Parked.Count;
-        if (n == 0 || r.Unreadable is not null) return 0;
-        r.Parked.Clear();
+        if (r.Unreadable is not null || r.Parked.FirstOrDefault(p => p.Id == id) is not { Opaque: { } bytes } p || p.Records.Count > 0) return false;
+        r.Parked.Remove(p);
         Write(character, r);
-        return n;
+        SavesRuntime.Log(LogLevel.Warn, $"carried: character {character}: kept offer {id} ({bytes.Length} bytes, {p.Reason}) discarded by {by}");
+        return true;
+    }
+
+    /// <summary>What the admin command shows of the kept offers (<paramref name="character"/>: one character's).</summary>
+    internal IReadOnlyList<string> Listing(CharacterKey? character)
+    {
+        var lines = new List<string>();
+        foreach (var b in owner.BundlesWithPrefix(Prefix).OrderBy(b => b.Scope, StringComparer.Ordinal))
+        {
+            if (!CharacterKey.TryParse(b.Scope[Prefix.Length..], out var c) || (character is { } only && only != c)) continue;
+            var r = RecordOf(c);
+            if (r.Unreadable is not null) lines.Add($"  character {c}: its carried record is unreadable and kept as it is");
+            foreach (var p in r.Parked.Where(p => Unresolved(c, p)))
+                lines.Add($"  kept offer {p.Id} of character {c} from {p.Source}, revision {p.Revision}, " +
+                          DateTimeOffset.FromUnixTimeMilliseconds(p.UnixMs).ToString("yyyy-MM-dd HH:mm") + " UTC: " + p.Reason + "; " +
+                          (p.Opaque is { } o ? $"{o.Length} bytes that do not read as carried values (discard {p.Id})"
+                              : $"records {string.Join(", ", p.Records.Where(id => owner.Instances.HasRecord(c, id)))} (claim or discard each)"));
+        }
+        if (lines.Count > 0) lines.Insert(0, "carried offers kept here:");
+        return lines;
     }
 }

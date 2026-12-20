@@ -809,6 +809,17 @@ internal sealed partial class InstanceStore
             return new InstanceClaimResult(live.Ref, r.Id, mod ?? "", taken, false,
                 $"the item already has {string.Join(", ", taken)}: remove {(taken.Count == 1 ? "it" : "them")} first");
         }
+        var offer = CarriedOfferOf(h, r);
+        if (offer is not null && CarriedClaimRefusal(h, r, offer, live, parts) is { } carried)
+        {
+            if (existed is null && live.Values.IsEmpty)
+            {
+                _live.Remove(live.Ref.Entity.Id.Value);  // made for this claim only
+                Unfollow(live);
+            }
+            SavesRuntime.Log(LogLevel.Info, $"Kiln.Saves: record {r.Id} of {h.Describe} (kept carried offer {offer.Id}) not claimed by {by}: {carried}");
+            return new InstanceClaimResult(live.Ref, r.Id, mod ?? "", names, false, carried);
+        }
         foreach (var (m, keys) in parts)
         {
             if (!live.Values.ByMod.TryGetValue(m, out var mine))
@@ -820,6 +831,7 @@ internal sealed partial class InstanceStore
         var detail = $"claimed by {by}: record {r.Id} of {h.Describe} slot {r.Slot} ({(r.Aside ? "set aside" : "waiting")})";
         if (MoveUid(r, live, detail) && (mod is null || mod == UidOwner)) names.Add(mod is null ? $"{UidOwner}:{UidKeyName}" : UidKeyName);
         if (r.Values.IsEmpty) h.Records.Remove(r);
+        if (offer is not null) _owner.Carried.Resolved(h.Key.Character);
         if (!r.Values.ByMod.ContainsKey(GateOwner)) Returned(r.Id, live.Values, live.Ref);  // Kiln's mark moved with it
         SavesRuntime.Log(LogLevel.Info, $"Kiln.Saves: instance data {string.Join(", ", names)} {detail} onto {live.Ref}");
         if (Events.HasSubscribers<InstanceDataRestoredEvent>())
@@ -841,7 +853,10 @@ internal sealed partial class InstanceStore
             r.Values.ByMod.Remove(m);
         }
         if (r.Values.IsEmpty) h.Records.Remove(r);
-        var detail = $"discarded by {by}: record {r.Id} of {h.Describe} slot {r.Slot} ({(r.Aside ? "set aside" : "waiting")})";
+        var offer = CarriedOfferOf(h, r);
+        if (offer is not null) _owner.Carried.Resolved(h.Key.Character);
+        var detail = $"discarded by {by}: record {r.Id} of {h.Describe} slot {r.Slot} ({(r.Aside ? "set aside" : "waiting")})" +
+                     (offer is null ? "" : $", of kept carried offer {offer.Id}");
         var told = gone;
         if (UidIn(gone) is { } id && UidKeptBy(id) is { } keeper)
         {
@@ -2799,7 +2814,9 @@ internal sealed partial class InstanceStore
     }
 
     /// <summary>PLAN D7: at most 256 records per holder per mod; over that, the oldest waiting or set-aside parts go
-    /// first, reported.</summary>
+    /// first, reported. A kept carried offer's records never go here: they may be the only copy of a player's values,
+    /// and they are bounded where they are kept (CarriedStore.MaxParked offers per account, ParkCarried's check of this
+    /// cap).</summary>
     private void ApplyCap(HolderEntry h, List<WriteRec>? live)
     {
         var mods = h.Records.SelectMany(r => r.Values.ByMod.Keys).Concat(live?.SelectMany(r => r.Values.ByMod.Keys) ?? []).Distinct(StringComparer.Ordinal).ToArray();
@@ -2809,7 +2826,11 @@ internal sealed partial class InstanceStore
                         h.Records.Count(r => r.Values.ByMod.ContainsKey(mod));
             var over = count - MaxRecordsPerHolderPerMod;
             if (over <= 0) continue;
-            foreach (var r in h.Records.Where(r => r.Values.ByMod.ContainsKey(mod)).OrderBy(r => r.Since).ThenByDescending(r => r.Missed).Take(over).ToArray())
+            var going = h.Records.Where(r => r.Values.ByMod.ContainsKey(mod) && CarriedOfferOf(h, r) is null)
+                .OrderBy(r => r.Since).ThenByDescending(r => r.Missed).Take(over).ToArray();
+            over = going.Length;
+            if (over == 0) continue;
+            foreach (var r in going)
             {
                 var keys = r.Values.ByMod[mod];
                 if (mod == UidOwner) PostUidLost(r.Values, r.Fields.Item, ItemInstanceRef.None, InstanceLossReason.Capped,

@@ -109,13 +109,14 @@ public sealed unsafe class CarriedScopeTests : IDisposable
     }
 
     [Fact]
-    public void APaidChangeRefusesACarriedKey()
+    public void APaidChangeTakesACarriedKeyAndStillRefusesASessionOne()
     {
+        // since 1.0.0 the intent keeps each key's scope (PaidChangesTests: the round trip through a crash and the load)
         var travels = DeclareCarried();
-        var e = Assert.Throws<ArgumentException>(() => new InstanceChanges().Set(travels, new Kills()));
-        Assert.Contains("Persist.Carried", e.Message);
-        Assert.Throws<ArgumentException>(() => new InstanceChanges().Remove(travels));
-        Assert.Equal(1, new InstanceChanges().Set(_h.Kills, new Kills()).Count);
+        Assert.Equal(1, new InstanceChanges().Set(travels, new Kills()).Count);
+        Assert.Equal(1, new InstanceChanges().Remove(travels).Count);
+        var session = TestMods.As(_h.Mod, () => Store.Instances.Declare<Kills>(_h.Mod, "now", new InstanceKeyOptions { Persist = Persist.Session }));
+        Assert.Contains("Persist.Session", Assert.Throws<ArgumentException>(() => new InstanceChanges().Set(session, new Kills())).Message);
     }
 
     [Fact]
@@ -152,8 +153,14 @@ public sealed unsafe class CarriedScopeTests : IDisposable
         var t = (StorageNative.Table*)System.Runtime.InteropServices.NativeMemory.AllocZeroed(136);
         try
         {
+            // no table, or a table without the row: off as a whole, and always a reason
+            Assert.Null(CarriedNative.Read(null, StorageNative.CarriedJoin, 78, out var why, out var off));
+            Assert.True(off);
+            Assert.False(string.IsNullOrEmpty(why));
             t->Header.Size = 128;
-            Assert.Null(CarriedNative.Read(t, StorageNative.CarriedJoin, 78, out var why));
+            Assert.Null(CarriedNative.Read(t, StorageNative.CarriedJoin, 78, out why, out off));
+            Assert.True(off);
+            Assert.False(string.IsNullOrEmpty(why));
             Assert.Contains("older than 1.0.0", why);
 
             t->Header.Size = 136;
