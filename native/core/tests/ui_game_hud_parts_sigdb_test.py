@@ -14,6 +14,11 @@ ui.game_hud_parts and ui.game_hud_scale); no game process.
    multiToolRoot are NOT: the game names those two nodes after wrapping an existing node (0xa43910 on 27234833, then the
    node's name setter 0x11fdef0) and no hash of theirs is in the exe, so kiln-core cannot tell them by their hash (printed
    as a note, not checked: docs say so). A build whose exe is not on this machine is skipped and named.
+   The play HUD and the menu screens (direct calls, functions from .pdata): every part's scope is opened only by the play
+   HUD's function (the one that opens playerStatusParent), except the hotbar and the oxygen meter inside it, which the
+   inventory's Backpack and a chest's screen draw too; the play HUD draws those two inside their home,
+   doActionbarHudLayer() (its scope open around the call of the hotbar's function), and no other path from the play HUD
+   reaches them. That is what ui_gamehud_parts_core.h's kHomes rests on: kiln-core edits a part with a home only inside it.
 3. On client 27234833 (enshrouded.exe 598f0973): each new symbol at the RVA below (EMF 0.6.24's signatures name the same
    four), each constant at its value, and the static anchors the layout rests on hold:
    - UiScopeOpen stores the layout node at scope + 8 and clears the outline byte at scope + 0x20; UiScopeClose tests it;
@@ -26,6 +31,7 @@ import copy
 import hashlib
 import json
 import os
+import bisect
 import re
 import struct
 import sys
@@ -91,9 +97,15 @@ check(all(fns[k]['symbol'] in tap_syms for k in ('ui.uiScopeClose', 'ui.uiPushTr
       'the gate functions are on symbols the features list')
 
 part_src = (root / 'native/core/src/services/ui_gamehud_parts_core.h').read_text()
-scopes = re.findall(r'make\("([a-z]+)", "([A-Za-z]+)"\)', part_src)
-check([i for i, _ in scopes] == ['vitals', 'buffs', 'hotbar', 'compass', 'shroud', 'quests', 'oxygen', 'loot', 'boss',
-                                 'crosshair', 'chat', 'notifications', 'multitool'], 'the part table has the 13 ids in order')
+scopes = re.findall(r'make\("([a-z]+)", "([A-Za-z]+)"(?:, (k[A-Za-z]+Home))?\)', part_src)
+check([i for i, _, _ in scopes] == ['vitals', 'buffs', 'hotbar', 'compass', 'shroud', 'quests', 'oxygen', 'loot', 'boss',
+                                    'crosshair', 'chat', 'notifications', 'multitool'], 'the part table has the 13 ids in order')
+home_index = {k: int(v) for k, v in re.findall(r'(k[A-Za-z]+Home) = (\d+)', part_src)}
+homes = re.findall(r'\{"([^"]+)", fnv1a64\("\1"\)\}', part_src)
+part_home = {scope: homes[home_index[h]] for _, scope, h in scopes if h}
+check(homes == ['doActionbarHudLayer()'] and part_home == {'doActionbar': 'doActionbarHudLayer()',
+                                                           'headDiveAndGliderParent': 'doActionbarHudLayer()'},
+      'the hotbar and the oxygen meter have the home doActionbarHudLayer(); no other part has one')
 check(fnv64('playerStatusParent') == 0x9f1a106062b445da and fnv64('doPlayStateUi()') == 0xf5139eefe5b90316,
       'the FNV-1a 64 helper matches EMF\'s hashes')
 
@@ -104,7 +116,7 @@ BINARIES = Path('/mnt/Dongus/kiln-wave/sfi/out/binaries')
 EXE_CACHE = Path.home() / '.local/state/kiln/exe-cache'
 NAMES = ['playerStatusParent', 'buffRow', 'doActionbar', 'compassSurvivalMeterParent', 'meterParent', 'journalInfo',
          'headDiveAndGliderParent', 'lootLogRoot', 'bossRoot', 'crosshairAligner', 'chatParent', 'notificationParent',
-         'multiToolRoot', 'doPlayStateUi()']
+         'multiToolRoot', 'doPlayStateUi()', 'doActionbarHudLayer()']
 
 records = {}
 for f in sorted((root / 'sigdb/builds/client').glob('*.json')):
@@ -156,6 +168,59 @@ def rel(img, at):
     return at + 5 + struct.unpack_from('<i', img, at + 1)[0]
 
 
+def functions(image):
+    """the function an address is in: .pdata's entries, a chained one folded into the function it continues"""
+    img = image.img
+    va, size = image.sections['.pdata']
+    ents = sorted(e for e in (struct.unpack_from('<III', img, va + i) for i in range(0, size - 11, 12)) if e[0])
+    starts = [e[0] for e in ents]
+
+    def of(at):
+        i = bisect.bisect_right(starts, at) - 1
+        if i < 0 or not ents[i][0] <= at < ents[i][1]:
+            return None
+        begin, unwind = ents[i][0], ents[i][2]
+        for _ in range(16):
+            if not (img[unwind] >> 3) & 4:  # UNW_FLAG_CHAININFO
+                break
+            begin, _end, unwind = struct.unpack_from('<III', img, unwind + 4 + ((img[unwind + 2] + 1) & ~1) * 2)
+        return begin
+    return of, set(starts)
+
+
+def direct_callers(image, of, starts):
+    """function -> the functions that call or jump to it directly (e8 / e9 rel32)"""
+    img, bimg = image.img, bytes(image.img)
+    lo, hi = image.text_va, image.text_va + len(image.text)
+    out = {}
+    for m in re.finditer(b'[\xe8\xe9]', bimg[lo:hi - 5]):
+        at = lo + m.start()
+        t = rel(img, at)
+        if t in starts:
+            src = of(at)
+            if src is not None:
+                out.setdefault(t, set()).add(src)
+    return out
+
+
+def roots(callers, f, stops):
+    """where the direct callers of f lead: the names of the stops reached, and every function no one calls directly
+    (a hex RVA: called through a pointer)"""
+    seen, todo, out = {f}, [f], set()
+    while todo:
+        g = todo.pop()
+        if g in stops:
+            out.add(stops[g])
+            continue
+        if not callers.get(g):
+            out.add(hex(g))
+            continue
+        for c in callers[g] - seen:
+            seen.add(c)
+            todo.append(c)
+    return out
+
+
 resolved = {}  # build -> (image, found, consts)
 for sha, exe in sorted(exes.items(), key=lambda e: records[e[0]]['steam_build']):
     r = records[sha]
@@ -178,7 +243,7 @@ for sha, exe in sorted(exes.items(), key=lambda e: records[e[0]]['steam_build'])
     bimg = bytes(img)
     lo, hi = image.text_va, image.text_va + len(image.text)
     OPEN = found['ui/UiScopeOpen']['rva']
-    check(all(bimg.find(b'\0' + n.encode() + b'\0') > 0 for n in NAMES), f'{b}: the exe holds all 13 scope names and the UI space\'s as strings')
+    check(all(bimg.find(b'\0' + n.encode() + b'\0') > 0 for n in NAMES), f'{b}: the exe holds all 13 scope names, the UI space\'s and the home\'s as strings')
 
     def opens_scope(at):
         """a call within 150 bytes after the hash constant that is UiScopeOpen or a function that calls it in its first 64 bytes"""
@@ -202,6 +267,54 @@ for sha, exe in sorted(exes.items(), key=lambda e: records[e[0]]['steam_build'])
         check(any(opens_scope(s + 8) for s in sites), f'{b}: "{n}": its FNV-1a 64 hash is a constant in the game\'s code, followed by a UiScopeOpen call')
     check(noted == ['lootLogRoot', 'multiToolRoot'], f'{b}: only lootLogRoot and multiToolRoot have no hash constant in the exe (noted: {noted})')
     print(f'NOTE {b}: {noted} are not opened through UiScopeOpen with their hash on this build: kiln-core cannot see them by hash here')
+
+    # the play HUD and the menu screens
+    CLOSE = found['ui/UiScopeClose']['rva']
+    of, starts = functions(image)
+    callers = direct_callers(image, of, starts)
+
+    def holders(name):
+        h = struct.pack('<Q', fnv64(name))
+        return [(lo + m.start(), of(lo + m.start())) for m in re.finditer(re.escape(h), bimg[lo:hi])]
+    hud = {f for _, f in holders('playerStatusParent')}
+    check(len(hud) == 1 and None not in hud, f'{b}: one function opens playerStatusParent (the play HUD\'s)')
+    hud = hud.pop()
+    home_sites = {n: holders(n) for n in homes}
+    check(all(len(s) == 1 and s[0][1] for s in home_sites.values()), f'{b}: each home is opened by one function')
+    for n in NAMES[:13]:
+        fns = {f for _, f in holders(n)}
+        if not fns:
+            continue
+        home = part_home.get(n)
+        stops = {hud: 'hud'}
+        if home:
+            stops[home_sites[home][0][1]] = 'home'
+        reach = set().union(*(roots(callers, f, stops) for f in fns))
+        if not home:
+            check(reach == {'hud'}, f'{b}: "{n}" is opened only by the play HUD (its callers lead nowhere else: {sorted(reach)})')
+        else:
+            others = sorted(reach - {'home'})
+            check('home' in reach and 'hud' not in reach and others,
+                  f'{b}: "{n}" is opened by the play HUD only inside {home}, and by menu screens elsewhere ({others})')
+    for n, ((site, f),) in home_sites.items():
+        check(roots(callers, f, {hud: 'hud'}) == {'hud'}, f'{b}: {n} is opened only by the play HUD')
+        # its scope stays open around the call of the hotbar's function: lea rcx, [rbp + d] before the open, the same before
+        # the close that follows the call
+        bar = {g for _, g in holders('doActionbar')}.pop()
+        o = next((a for a in range(site, site + 0x80) if bimg[a] == 0xe8 and rel(img, a) == OPEN), None)
+
+        def lea_rcx_rbp(a):
+            if bimg[a:a + 3] == b'\x48\x8d\x4d':
+                return struct.unpack_from('<b', img, a + 3)[0], 4
+            if bimg[a:a + 3] == b'\x48\x8d\x8d':
+                return struct.unpack_from('<i', img, a + 3)[0], 7
+            return None, 0
+        disp = next((d for a in range(o - 4, o - 0x60, -1) for d, k in [lea_rcx_rbp(a)] if d is not None and a + k <= o), None) if o else None
+        call = next((a for a in range(o, o + 0x800) if bimg[a] == 0xe8 and rel(img, a) == bar), None) if o else None
+        closes = [a for a in range(o, o + 0x800) for d, k in [lea_rcx_rbp(a)]
+                  if d == disp and bimg[a + k] == 0xe8 and rel(img, a + k) == CLOSE] if o and disp is not None else []
+        check(o is not None and disp is not None and call is not None and len(closes) == 1 and o < call < closes[0],
+              f'{b}: {n} opens its scope (rbp{disp or 0:+#x}) before the call of the hotbar\'s function and closes it after')
 
 if missing:
     print(f'NOTE no exe here for client {missing}: skipped')

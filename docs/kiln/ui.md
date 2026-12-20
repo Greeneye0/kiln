@@ -3748,11 +3748,11 @@ It needs the capabilities `ui.game_hud_parts` (move, hide, read) and `ui.game_hu
 |---|---|---|
 | `Vitals` | Health, mana and stamina | |
 | `Buffs` | Buffs and food | Inside `Vitals` |
-| `Hotbar` | The hotbar | |
+| `Hotbar` | The hotbar | The play HUD's: the inventory and chest screens keep their own hotbar where the game puts it |
 | `Compass` | The compass | |
 | `Shroud` | The shroud timer and meters | Inside `Compass` |
 | `Quests` | The quest tracker | |
-| `Oxygen` | Oxygen and the glider | |
+| `Oxygen` | Oxygen and the glider | The play HUD's, as `Hotbar` |
 | `Loot` | The loot log | Probably never seen on the current build |
 | `Boss` | The boss bar | |
 | `Crosshair` | The crosshair | Its rectangle is not in screen space: no layout entry |

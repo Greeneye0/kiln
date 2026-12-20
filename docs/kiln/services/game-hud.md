@@ -110,11 +110,11 @@ method is EMF's HUD editor (MIT, EMF contributors; see [CREDITS.md](../../../CRE
 |---|---|---|
 | 0 `VITALS` | Health, mana and stamina | `playerStatusParent` |
 | 1 `BUFFS` | Buffs and food | `buffRow` |
-| 2 `HOTBAR` | The hotbar | `doActionbar` |
+| 2 `HOTBAR` | The hotbar | `doActionbar`, inside `doActionbarHudLayer()` |
 | 3 `COMPASS` | The compass | `compassSurvivalMeterParent` |
 | 4 `SHROUD` | Shroud timer and meters | `meterParent` |
 | 5 `QUESTS` | The quest tracker | `journalInfo` |
-| 6 `OXYGEN` | Oxygen and glider | `headDiveAndGliderParent` |
+| 6 `OXYGEN` | Oxygen and glider | `headDiveAndGliderParent`, inside `doActionbarHudLayer()` |
 | 7 `LOOT` | The loot log | `lootLogRoot` |
 | 8 `BOSS` | The boss bar | `bossRoot` |
 | 9 `CROSSHAIR` | The crosshair | `crosshairAligner` |
@@ -140,6 +140,14 @@ The bars of health, mana and stamina alone, and EMF's lines of mod text, are not
   that part's node. Whether `ui/node.rect` is relative to the node's parent or absolute is not determined from the code: the
   crosshair reported `-50, -50, 100 x 100` while the other parts report screen positions, so do not assume one space for all
   13 parts; compare a part with its own earlier values.
+- **Menu screens.** A part is the play HUD's piece. The game also draws its hotbar, with the oxygen and glider meter inside
+  it, on the inventory screen (the Backpack, inside `backpackRoot`) and on a chest's screen (inside `actionbarContainer`),
+  through the same function and the same scope names. The play HUD calls it inside `doActionbarHudLayer()`, the hotbar's
+  and the oxygen meter's home. Kiln moves, hides, scales, outlines and reads those two parts only inside their home. On a
+  menu screen the hotbar stays where the game puts it, and the game's clicks on its slots land where they are drawn.
+  Up to 0.2.0-dev.33.21 a moved hotbar was moved on the inventory screen too, beside its slots, and a click on it still
+  went to the game's place. `SEEN`, `DRAWN` and the rectangle are the play HUD's. No other part is drawn by a menu screen:
+  `ui_game_hud_parts_sigdb_test.py` checks both on every client build at hand (direct calls only).
 - **Move and hide.** Just before the game closes the part's scope, Kiln adds the edit to the position of the scope's layout
   node (the game takes the position at the close). The game resets the position at the first touch of the next frame, so
   Kiln writes once after each reset. Hide moves the part 20000 units up and to the left.
@@ -186,6 +194,8 @@ Not verified (kiln-core's half; the managed half is in [ui.md](../ui.md#the-game
   hash is not passed to `UiScopeOpen` and is not in the exe. `LOOT` and `MULTITOOL` will probably never be `SEEN`. The other
   eleven parts, and the play HUD's space, have their hash in the game's code, followed by a call that reaches `UiScopeOpen`;
 - whether `ui/node.rect` is parent-relative for the crosshair (not determined, above);
+- the menu screens' hotbar in a game since the fix (inventory, chest, and the screens that draw the Backpack through a
+  pointer); the rule rests on static analysis of the seven client builds 26404966 to 27410447 and on unit tests;
 - the anchor of a scale on a part that moves (the anchor is chosen from the part's last layout, which already holds the move);
 - whether a part opened under another scope that is itself scaled stacks as intended (it pushes on the stack's top);
 - that no other mod's hook on the same two game functions changes what Kiln sees;
