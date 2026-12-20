@@ -6897,11 +6897,14 @@ fn shroudforge_client_log_collects_bounded_redacted_startup_evidence_with_privac
         let rc = build(&fc.input());
         assert!(file(&rc, SF_CLIENT_LOG_FILE).is_some_and(|t| t.contains("case variant")));
 
-        // Ambiguous case collision refused cleanly.
-        fc.w("ShroudForge/logs/shroudforge-client.log", "[INFO] ShroudForge startup second dir\n");
-        let r_amb = build(&fc.input());
-        assert!(file(&r_amb, SF_CLIENT_LOG_FILE).is_none());
-        assert!(r_amb.errors.iter().any(|e| e.contains(SF_CLIENT_LOG_FILE) && e.contains("ambiguous")), "{:?}", r_amb.errors);
+        // Ambiguous case collision refused cleanly. Only a case-sensitive file system can hold both folders; on one that
+        // ignores case (macOS by default) the second write lands in the same folder, so there is nothing ambiguous.
+        if !fc.game.join("shroudforge").exists() {
+            fc.w("ShroudForge/logs/shroudforge-client.log", "[INFO] ShroudForge startup second dir\n");
+            let r_amb = build(&fc.input());
+            assert!(file(&r_amb, SF_CLIENT_LOG_FILE).is_none());
+            assert!(r_amb.errors.iter().any(|e| e.contains(SF_CLIENT_LOG_FILE) && e.contains("ambiguous")), "{:?}", r_amb.errors);
+        }
 
         // Symlink file refused without leaking target content.
         let fs_file = Fx::healthy("sf-client-log-symfile");

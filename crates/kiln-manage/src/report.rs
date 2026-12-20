@@ -2778,13 +2778,14 @@ pub const SF_FOLDER_SUMMARY_MAX: usize = 16;
 fn shroudforge_folder(game: &Path) -> Option<Vec<String>> {
     let dir = crate::sf_paths::ci_child(game, "shroudforge");
     let asked = dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "shroudforge".into());
-    // the folder's name as the game folder holds it: on Windows ci_child keeps the name it was asked for (Windows finds any
-    // case of it), which listed a `ShroudForge` folder as `shroudforge/`
-    let name = if cfg!(windows) {
-        std::fs::read_dir(game).into_iter().flatten().flatten().map(|e| e.file_name().to_string_lossy().into_owned())
-            .find(|n| n.to_lowercase() == asked.to_lowercase()).unwrap_or(asked)
-    } else {
-        asked
+    // the folder's name as the game folder holds it: where the file system ignores case (Windows, and macOS by default)
+    // ci_child keeps the name it was asked for, which listed a `ShroudForge` folder as `shroudforge/`. An exact match
+    // comes first, so a case-sensitive file system keeps the name ci_child found.
+    let name = {
+        let names: Vec<String> =
+            std::fs::read_dir(game).into_iter().flatten().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+        names.iter().find(|n| **n == asked).or_else(|| names.iter().find(|n| n.to_lowercase() == asked.to_lowercase()))
+            .cloned().unwrap_or(asked)
     };
     let md = match std::fs::symlink_metadata(&dir) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return None,

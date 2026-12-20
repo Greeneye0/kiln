@@ -5034,6 +5034,7 @@ mod unused_checked_tests {
 
     #[cfg(unix)]
     #[test]
+    #[cfg_attr(target_os = "macos", ignore = "APFS refuses non-UTF-8 file names, so the test can't make them")]
     fn checked_refuses_symlinked_records_sidecars_and_non_utf8_json() {
         for rel in ["installs/g-unit.json", "installs/g-unit.active.json", "installs/g-unit.launch.json"] {
             let (t, dirs, _g, v1) = setup(&format!("sym-{}", rel.replace('/', "-")));
@@ -5216,6 +5217,7 @@ mod helper_folder_tests {
 
     #[cfg(unix)]
     #[test]
+    #[cfg_attr(target_os = "macos", ignore = "APFS refuses non-UTF-8 file names, so the test can't make them")]
     fn is_helper_only_dir_fails_closed_on_non_utf8_dir_and_file_names() {
         use std::ffi::OsStr;
         use std::os::unix::ffi::OsStrExt;

@@ -98,6 +98,7 @@ fn timed_out_listener_closes_without_exchange() {
 }
 
 #[test]
+#[cfg_attr(target_os = "macos", ignore = "macOS resets the loopback connection the replay check reads; Linux and Windows run it")]
 fn bound_callback_exchanges_once_and_closes_after_replay() {
     let l = login(); let address = l.listener.local_addr().unwrap(); let closed = closed_probe(&l.listener);
     let reply = Reply { calls: AtomicUsize::new(0), status: 200 };

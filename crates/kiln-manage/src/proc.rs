@@ -787,6 +787,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(target_os = "macos", ignore = "process start times are read on Linux and Windows only; macOS isn't a Kiln target")]
     fn own_start_time_is_in_the_past_and_stable() {
         let a = start_time(std::process::id()).expect("own start time");
         let now = std::time::SystemTime::now();
@@ -797,6 +798,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(target_os = "macos", ignore = "process liveness is read on Linux and Windows only; macOS isn't a Kiln target")]
     fn self_is_listed_and_alive() {
         assert!(alive(std::process::id()));
         let me = list().unwrap();
