@@ -1452,7 +1452,9 @@ before boot, then write commands (`info`, `column x z`, `dump`, `surface`, `tile
 `fogsample x y z`: the fog world's store and job queue, its id levels, a Shroud lift job of one's own through the game's
 FogJobPush, and the game's FogSample; `waterstore`, `waterballast <MiB> [block KiB]` and
 `waterfill x y z units radius [n] [step]`: the water heap's use, both meters and the game's trim radius, heap blocks
-taken to fill it (0 gives them back), and real water through the game's Add on an n x n grid) to
+taken to fill it (0 gives them back), and real water through the game's Add on an n x n grid; `waterstore` also says how
+many water chunks flow, sleep, asked to wake and failed to, and `waterwatch [seconds]` follows those counts once a server
+step: `docs/re/world.md` "Waking a sleeping chunk, and the 100-chunk ceiling") to
 `kiln/data/kiln.build/cmd` (see `native/services/build/debug.cpp`).
 
 ## Voxels from tasks (since 0.2.0-dev.30.3)
