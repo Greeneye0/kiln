@@ -59,6 +59,10 @@ public sealed partial class VillagerMindRuntimeTests
         var line = Assert.Single(_game.Logs);
         Assert.Contains("ai.roam.fromHome (25 m)", line);
         Assert.Contains("a roaming range of 7.5 m is saved with him", line);
+        // another body: his values go on again, and the line is not said again
+        _game.Life++;
+        Steps(2);
+        Assert.Single(_game.Logs);
         // a block that asks for no range, then one that does on a villager with none saved: nothing to say
         Lives(Civilian(AIs.Still), Again);
         Steps(2);

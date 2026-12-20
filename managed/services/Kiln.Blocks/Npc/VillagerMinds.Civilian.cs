@@ -21,7 +21,7 @@ internal static partial class VillagerMinds
     {
         public Villager? Held;  // his worker rests for the brain whenever it can: until EndHold
         public object? Run;     // the brain that drives him now
-        public long NextAskMs, NextApplyMs, NextDriveMs;
+        public long NextAskMs, NextApplyMs;
         public bool Threw;
     }
 
@@ -57,7 +57,6 @@ internal static partial class VillagerMinds
             NoLease(l, c, now, "its movement lease ended");
             return;
         }
-        if (now < c.NextDriveMs) return;
         if (!has)
         {
             if (now < c.NextAskMs) return;
@@ -86,7 +85,7 @@ internal static partial class VillagerMinds
     private static void NoLease(Live l, Civil c, long now, string what)
     {
         EndHold(c);
-        c.NextDriveMs = c.NextAskMs = now + RetryMs;
+        c.NextAskMs = now + RetryMs;  // with no hold he is asked for again only then
         Warn(l, "lease", LogLevel.Warn, $"blocks: {l.Mind.Mod}: npc {l.Mind.Name}: his brain does not drive {l.Villager}: {what}. He goes on with his day, and Kiln tries again every {RetryMs / 1000} s");
     }
 
