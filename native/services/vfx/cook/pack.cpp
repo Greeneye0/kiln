@@ -146,6 +146,10 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
         }
     }
 
+    const auto supported_format = [](const ojson& doc) {
+        return !doc.contains("format") || (doc["format"].is_number_integer() && doc["format"] == 1);
+    };
+    const auto valid_target = [&](const MaterialDef& m) { return !m.replaces || !opt.game_has_material || opt.game_has_material(*m.replaces); };
     Shared shared;
     std::map<std::string, BuiltMesh> meshes;  // built-ins used so far
     std::set<std::string> seen_mods;
@@ -187,9 +191,8 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
             }
             const auto mat = doc.find("materials");
             if (mat != doc.end() && !opt.skip_materials) {
-                const auto mfmt = doc.find("format");
-                if (mfmt != doc.end() && (!mfmt->is_number_integer() || mfmt->get<int>() != 1)) {
-                    diag.errors.push_back(mod.id + ": " + file + ": format " + mfmt->dump() + ": this Kiln reads format 1");
+                if (!supported_format(doc)) {
+                    diag.errors.push_back(mod.id + ": " + file + ": format " + doc["format"].dump() + ": this Kiln reads format 1");
                 } else if (!mat->is_object()) {
                     diag.errors.push_back(mod.id + ": " + file + ": materials: expected an object of blocks by name");
                 } else {
@@ -197,7 +200,7 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
                         const std::string where = mod.id + ": " + file + ": materials." + it.key();
                         MaterialBlock b;
                         if (!parse_material(it.value(), it.key(), where, &b.def, &diag)) continue;
-                        if (b.def.replaces && opt.game_has_material && !opt.game_has_material(*b.def.replaces)) {
+                        if (!valid_target(b.def)) {
                             diag.errors.push_back(where + ".replaces: not a material of this game build (mod-defined materials cannot be replaced)");
                             continue;
                         }
@@ -222,9 +225,8 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
             }
             const auto sec = doc.find("vfx");
             if (sec == doc.end() || opt.skip_vfx) continue;
-            const auto fmt = doc.find("format");
-            if (fmt != doc.end() && (!fmt->is_number_integer() || fmt->get<int>() != 1)) {
-                diag.errors.push_back(mod.id + ": " + file + ": format " + fmt->dump() + ": this Kiln reads format 1");
+            if (!supported_format(doc)) {
+                diag.errors.push_back(mod.id + ": " + file + ": format " + doc["format"].dump() + ": this Kiln reads format 1");
                 continue;
             }
             if (!sec->is_object()) {
@@ -250,20 +252,18 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
         }
         if (!blocks.empty() || !material_blocks.empty() || !diag.errors.empty()) ++out.mods_with_vfx;
         for (const MaterialBlock& m : material_blocks) material_named[m.def.name] = &m.def;
-        // Materials that aren't built here but that a particle may name: what a definition from code came without, or all of them when new materials are off.
-        // What is wrong in them is said where they are built.
+        // Particle lookup for code or disabled materials follows boot admission. The normal build reports the errors.
         std::deque<MaterialDef> looked_up;
         if (!blocks.empty()) {
             Diagnostics ignored;
             const auto look_in = [&](const std::string& text) {
                 const ojson doc = parse_relaxed(text);
-                if (doc.is_discarded() || !doc.is_object() || !doc.contains("materials") || !doc["materials"].is_object()) return;
+                if (!doc.is_object() || !supported_format(doc) || !doc.contains("materials") || !doc["materials"].is_object()) return;
                 for (auto it = doc["materials"].begin(); it != doc["materials"].end(); ++it) {
                     MaterialDef def;
-                    if (!material_named.count(it.key()) && parse_material(it.value(), it.key(), "", &def, &ignored)) {
-                        looked_up.push_back(std::move(def));
-                        material_named[it.key()] = &looked_up.back();
-                    }
+                    if (material_named.count(it.key()) || !parse_material(it.value(), it.key(), "", &def, &ignored)) continue;
+                    if (!valid_target(def) || !material_ids.insert(material_guid(def, mod.id)).second) continue;
+                    material_named[it.key()] = &looked_up.emplace_back(std::move(def));
                 }
             };
             for (const std::string& text : mod.lookup_documents) look_in(text);

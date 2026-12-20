@@ -138,6 +138,39 @@ int main(int argc, char** argv) {
     };
     opt.skip_shaders = true;
     tinted("\"shaders\": false");
+    // cook_code and a boot without material serving both look up the particle's
+    // material in data files. A rejected definition cannot hide a later Grid.
+    {
+        const std::string mist = R"({"vfx":{"mist":{"particles":[{"burst":1,"material":"pane"}]}}})";
+        const std::string grid = glass.documents.front().second;
+        const std::string metal = R"({"materials":{"pane":{"kind":"metal"}}})";
+        for (bool skip : {false, true}) {
+            auto particle = [&](const std::string& rejected, const std::string& valid) {
+                ModInput m = glass;
+                m.documents = {{"mist", mist}};
+                if (skip) {
+                    m.documents.emplace_back("a", rejected);
+                    m.documents.emplace_back("z", valid);
+                } else {
+                    m.lookup_documents = {rejected, valid};
+                }
+                CookOptions lookup = opt;
+                lookup.skip_materials = skip;
+                lookup.game_has_material = [](const Guid&) { return false; };
+                return cook_mods({m}, lookup);
+            };
+            for (const auto& first : {
+                    R"({"format":2,"materials":{"pane":{}}})",
+                    R"({"materials":{"pane":{"replaces":"00000000-0000-0000-0000-000000000001"}}})",
+                    R"({"materials":{"steel":{},"pane":{"was":"steel"}}})"}) {
+                const auto refused = particle(first, grid);
+                require(refused.blocks.empty() && refused.errors.size() == 1 && refused.errors[0].find("transparent surface") != std::string::npos,
+                        "particle lookup skips a rejected ordinary definition before Grid");
+            }
+            const auto accepted = particle(R"({"format":2,"materials":{"pane":{"kind":"transparent","shader":"a.spv"}}})", metal);
+            require(accepted.errors.empty() && accepted.blocks.size() == 1, "particle lookup skips a rejected Grid before Metal");
+        }
+    }
     // A code definition can have different JSON spelling from the boot file. Only a material change needs another tag.
     {
         CookOptions replay = opt;
