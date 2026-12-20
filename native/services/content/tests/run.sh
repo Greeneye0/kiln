@@ -56,6 +56,11 @@ fi
 # settings menu holds 32 steps per difficultyUi list, the schema's maxItems, on every client build of regmap/client it finds).
 echo "== difficulty_ui_steps_sigdb_test.py"
 python3 -I "$here/difficulty_ui_steps_sigdb_test.py"
+# Static input files only; fog_live_sigdb_test.py never launches or modifies an executable (live fog: the fog update's
+# site, the object's layout paired with the resource's reflection, the dirty bits, and nothing stored to those places after the
+# site, on every archived client build; no match on the servers).
+echo "== fog_live_sigdb_test.py"
+python3 -I "$here/fog_live_sigdb_test.py"
 bash "$here/bootpatch_test.sh"
 bash "$here/baserules_test.sh"
 bash "$here/altar_ui_guard_test.sh"
@@ -131,6 +136,8 @@ bash "$here/export_revision_test.sh"  # the real combiner, including change-and-
 bash "$here/registry_live_reauthor_tsan_test.sh"
 bash "$here/registry_stage_review_test.sh"
 bash "$here/registry_live_review_test.sh"
+bash "$here/fog_render_test.sh"  # live fog: the render adapter over a simulated fog object, and under ThreadSanitizer
+bash "$here/fog_live_wiring_test.sh"  # live fog: the live back-end's hand-over to the render route (a fake route)
 echo "== pre-parts-test (host)"
 bash "$here/pre_parts_test.sh"  # kiln.content's Pre timed part by part (dev.32.25)
 echo "== recipe-water-test (host)"

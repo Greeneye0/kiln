@@ -176,6 +176,7 @@ struct ChainRow {
     // in the old stack as before; 1: built for the Gate, its row composed after every generation-0 row of every stage (the
     // live back-end evaluates it in the store's stack band, above code). Old rows (OldWrite) are always 0.
     uint8_t generation = 0;
+    bool live = false;  // appended by compose_after. The source label alone can also come from GameStart IR.
     // An op with "base": "game" (Op::base_game): the game's value it computes on, as the stage saw it (the value below every data
     // pack, Content code and registry edit: the archive's, the older boot patches', the archive writers'). Every back-end that
     // evaluates the row (the live one, the boot one, a report) takes it from here, so all of them compute the same number.
@@ -183,6 +184,8 @@ struct ChainRow {
     Value after;  // the field's value after this row
     uint64_t reward_order = 0;  // one startup reward edit, shared by all its targets; 0 for other/older writers
 };
+inline bool is_live_row(const ChainRow& r) { return r.source.starts_with("live:"); }
+inline bool is_live_registry_row(const ChainRow& r) { return r.kind == WriterKind::Registry && r.live; }
 
 struct FieldOutcome {
     Value base;
@@ -291,6 +294,9 @@ struct Result {
     // (taking its values off a running world would lower what saves hold without the stack guard), and why; registry.json "replay"
     // adds it to the package's row.
     std::map<std::string, std::string> stand_ins_partial;
+    // Live reports only. Resolved views still use the resource composition in fields, including for relative height ops.
+    struct FogSample { std::optional<float> value; std::string winner; };
+    std::map<std::string, FogSample> fog_samples;
 };
 
 Result compose(const Schema& schema, const BaseModel& base, const std::vector<OldWrite>& old, const std::vector<ModInput>& mods);

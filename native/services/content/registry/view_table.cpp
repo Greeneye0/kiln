@@ -11,6 +11,7 @@
 #include <sstream>
 
 #include "../content.h"
+#include "../fog_live.h"
 #include "../registry_live.h"
 #include "model_bytes.h"
 #include "services/kiln_registry.h"
@@ -209,6 +210,11 @@ ServiceEnv make_env() {
     e.registry_mapping = [](const std::string& q, std::string* state, std::string* reason) {
         stage::Runner::FieldInfo fi;
         if (!stage::runner().field_info(q, &fi)) return false;
+        // field_info describes the boot writer. This view reads the resolved composition, including live height.
+        if (fi.mapping == KILN_REGISTRY_UNPROVEN && q.starts_with("fog.") && fog_height_readable(q.substr(4))) {
+            fi.mapping = KILN_REGISTRY_MAPPED;
+            fi.reason.clear();
+        }
         static const char* names[] = {"mapped", "unmapped", "unproven", "removed"};
         *state = fi.mapping < 4 ? names[fi.mapping] : "unmapped";
         *reason = fi.reason;
