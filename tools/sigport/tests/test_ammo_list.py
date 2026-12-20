@@ -40,7 +40,7 @@ HEADER = ROOT / "native/core/abi/services/kiln_ui_ammo.h"
 PRESENTATION = ROOT / "native/services/tools/presentation.h"
 MANAGED_UI = ROOT / "managed/services/Kiln.Ui/GameInputAmmo.cs"
 MANAGED_ITEMS = ROOT / "managed/services/Kiln.Items/AmmoSelection.cs"
-# the client builds with ui.ammo.list -> sha256 (26404966 is measured in sigdb; no copy of it is pinned here)
+# the client builds with ui.ammo.list -> sha256 (26404966 has no reflection in sigdb/types: its code is checked, not its types)
 CLIENTS = {
     26404966: "ce6fdba63e27744943b695921383a29133285d359e07671f6ca33a47e2147618",
     26430625: "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77",
@@ -53,12 +53,16 @@ CLIENTS = {
 # the client builds whose input action writer has the ammunition's selection (game input's SELECT_AMMO)
 SELECTS = {27054636, 27063612, 27093864, 27234833, 27410447}
 SERVERS = {
+    26404334: "c5c9fe50c6398d2adedd98923c2d04bf9d9b4af64c1447ac167cdf8f874ff84f",
     26430253: "f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2",
     27054986: "d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605",
     27094742: "3eda8e4e573afc5cea38620d1cc00edfc9944ccab1dc2a9fe8360dfe7c3ed956",
     27235125: "41bef0566eefafc2c40e44d40d3c95249c718958f11a4677980a063e9fa35ea3",
     27410843: "8fbc801bcbe6645cf0a37f8f98a7d9352e475506bb7118640f55e9037814a427",
 }
+# a server build whose sigdb/types dump names none of these types (26404334's holds 9 ECS components) is checked
+# against the next build's reflection: its code then has to read the same offsets and map the same slot types
+REFLECTED_AS = {26404334: 26430253}
 ACTION = "keen::ecs::InventoryStockCycleAction"
 CYCLE = "keen::ecs::ClientCycleInventoryStock"
 SLOT_TYPE = "keen::EquipmentSlotType"
@@ -206,8 +210,8 @@ class Definitions(unittest.TestCase):
     def test_the_builds_reflect_the_stock_cycle(self):
         for side, builds in (("client", CLIENTS), ("server", SERVERS)):
             for build, sha in builds.items():
-                if side == "client" and build == 26404966:
-                    continue  # measured without its reflection
+                if (side == "client" and build == 26404966) or (side == "server" and build in REFLECTED_AS):
+                    continue  # measured without (these types of) its reflection
                 t = reflection(side, sha)
                 self.assertEqual({"versionData": 0, "selectedItemId": 4}, offsets(t, ACTION), build)
                 self.assertEqual(0, offsets(t, CYCLE)["inventoryStockType"], build)
@@ -300,7 +304,7 @@ class ServerCode(unittest.TestCase):
         s = header_stocks()
         for build, img in sorted(self.images.items()):
             sha = SERVERS[build]
-            rec, t = record("server", sha), reflection("server", sha)
+            rec, t = record("server", sha), reflection("server", SERVERS[REFLECTED_AS.get(build, build)])
             found = list(CONSUMER.finditer(img))
             self.assertEqual(1, len(found), build)
             c = found[0]
