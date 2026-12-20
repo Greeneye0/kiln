@@ -6,7 +6,7 @@
 //                            index, link and category; a filled one also its item id, count, item entity, worn
 //                            state and instance ref. SelectedCell reads the actual worn and reference selections.
 //   cl equip SLOT WHERE TOKEN  Items.Equip of the item in SLOT (hex id from snap) to EquipmentSlot WHERE
-//   cl move SLOT TO TOKEN      Items.Move of the stack in SLOT to the bot's own slot TO (hex)
+//   cl move SLOT TO TOKEN      Items.MoveWithin from the stamped before-move read to an empty cell of this bot
 //   cl take SLOT TOKEN         Items.TakeChecked on the stamped gear in the preceding j2-live read
 //   cl save TOKEN              Saves.Request: a world save (the captures of every player in game)
 // The answer comes at once ("cl ... started"); the outcome of equip, move, take and save is a kiln.log line
@@ -20,7 +20,7 @@ namespace CarriedLabTest;
 public sealed class CarriedLabTestMod : Mod
 {
     private IDisposable? _cmd;
-    private (int Visit, InventoryContents Inventory)? _takeSource;
+    private (int Visit, string Label, InventoryContents Inventory)? _source;
 
     public override void OnLoad()
     {
@@ -31,7 +31,7 @@ public sealed class CarriedLabTestMod : Mod
 
     public override void OnUnload()
     {
-        _takeSource = null;
+        _source = null;
         _cmd?.Dispose();
     }
 
@@ -63,9 +63,24 @@ public sealed class CarriedLabTestMod : Mod
                     });
                     break;
                 case "move" when a.Count == 4:
+                    var move = _source;
+                    _source = null;
+                    if (move is not { Label: "before-move" } prior || prior.Visit != visit || prior.Inventory.Entity != bot)
+                        throw new InvalidOperationException("move needs this visit's before-move snapshot");
+                    var fromCell = Slot(a[1]);
+                    var toCell = Slot(a[2]);
+                    var expected = prior.Inventory.Slots.FirstOrDefault(s => s.Slot == fromCell && !s.IsEmpty && !s.Ref.IsNone)
+                                   ?? throw new ArgumentException("no stamped item at that slot in before-move");
+                    var emptyCell = prior.Inventory.Slots.FirstOrDefault(s => s.Slot == toCell && s.IsEmpty)
+                                    ?? throw new ArgumentException("no empty destination in before-move");
                     Later(visit, a[3], "move", async o =>
                     {
-                        var r = await Items.Move(bot, Slot(a[1]), bot, toSlot: Slot(a[2]));
+                        var r = await Items.MoveWithin(bot, expected, emptyCell, 1, MoveOptions.ActionBar);
+                        o["slot"] = expected.Slot.Value.ToString("x");
+                        o["to"] = emptyCell.Slot.Value.ToString("x");
+                        o["item"] = expected.Item.Value;
+                        o["entity"] = expected.ItemEntity.Value;
+                        o["serial"] = expected.Ref.Entity.Serial;
                         o["ok"] = r.Succeeded;
                         o["status"] = r.Status.ToString();
                         o["done"] = r.Done;
@@ -73,9 +88,9 @@ public sealed class CarriedLabTestMod : Mod
                     break;
                 case "take" when a.Count == 3:
                     var from = Slot(a[1]);
-                    var source = _takeSource;
-                    _takeSource = null;
-                    if (source is not { } read || read.Visit != visit || read.Inventory.Entity != bot)
+                    var source = _source;
+                    _source = null;
+                    if (source is not { Label: "j2-live" } read || read.Visit != visit || read.Inventory.Entity != bot)
                         throw new InvalidOperationException("take needs this visit's j2-live snapshot");
                     var slot = read.Inventory.Slots.FirstOrDefault(s => s.Slot == from && !s.IsEmpty && !s.Ref.IsNone)
                                ?? throw new ArgumentException("no stamped item at that slot in j2-live");
@@ -141,7 +156,7 @@ public sealed class CarriedLabTestMod : Mod
 
     private int Snap(EntityId bot, int visit, string label)
     {
-        _takeSource = null;
+        _source = null;
         var inv = Items.Read(bot) ?? throw new InvalidOperationException("the bot has no inventory");
         if (!inv.Initialized || inv.Entity != bot) throw new InvalidOperationException("inventory not ready");
         var selected = new JsonObject();
@@ -175,7 +190,7 @@ public sealed class CarriedLabTestMod : Mod
             ["event"] = "snap", ["label"] = label, ["bot"] = visit, ["selected"] = selected, ["entity"] = bot.Value, ["generic"] = inv.GenericSlots, ["available"] = inv.AvailableSlots,
             ["inventories"] = inventories, ["slots"] = slots,
         });
-        if (label == "j2-live") _takeSource = (visit, inv);
+        if (label is "before-move" or "j2-live") _source = (visit, label, inv);
         return slots.Count;
     }
 

@@ -67,8 +67,13 @@ files out of shared caches. Use the driver from that archive with `--server-dir 
 `--port LAB_PORT`, `--commit FULL_SHA`, `--archive-sha256 SHA256`, `--patch-sha256 SHA256` and
 `--stamp-sha256 SHA256` from the build record. Use `--check-deployment` before starting the lab with
 `labstart`. Run the scenario with `--out NEW_ABSOLUTE_DIRECTORY` through `tools/run exec` with
-`--need lab-local`. The driver verifies the deployed files and server profiles before joining.
-One fresh visit seeds the character. Three saved visits exercise capture, restoration,
+`--need lab-local`. The driver verifies the shared assemblies, native services, both probes, scripts and
+server profiles before joining. Use a fresh build and plan together. Earlier plans are inconclusive.
+
+One fresh visit seeds the character. A give can equip its item automatically. The probe checks the selected
+cell before asking to equip. If the crafted sword lands in the main inventory, the probe uses
+`Items.MoveWithin` with the stamped sword and an empty backpack slot from the same read. A sword already
+in the backpack must stay in that cell. Three saved visits exercise capture, restoration,
 removal and restoration again. The same bot also tries missing, stale and incomplete saves. Use `--judge DIR` to
 evaluate the filtered lines and plan offline. A missing observation leaves the result inconclusive.
 

@@ -26,7 +26,8 @@ ITEMS = {"backpack": "Backpack_T1", "ring": "Ring_T1_Ring_of_Health", "helmet": 
          "craft": "Weapon_T1_1H_Sword_Craft", "logs": "Material_T1_Wood_Logs"}
 STAMP = "kiln/host/Kiln.Saves.LabInstrumented.txt"
 FILES = ("dinput8.dll", "kiln-core.dll", "host/Kiln.Host.dll", "host/Kiln.Api.dll", "host/Kiln.Saves.dll", "host/Kiln.Items.dll", "host/Kiln.Players.dll",
-         "host/Kiln.Chat.dll", "host/Kiln.Network.dll", "services/kiln-world.dll", "services/kiln-net.dll",
+         "host/Kiln.Chat.dll", "host/Kiln.Network.dll", "host/Kiln.World.dll", "services/kiln-engine.dll",
+         "services/kiln-world.dll", "services/kiln-net.dll",
          "services/kiln-players.dll", "services/kiln-types.dll",
          "services/kiln-labbot.dll", "services/kiln-items.dll", "services/kiln-characters.dll",
          "services/kiln-saves.dll", "mods/labbot-test/LabBotTest.dll", "mods/labbot-test/kiln.mod.json",
@@ -80,6 +81,12 @@ def deployment_files(kiln, source=None):
         else:
             path = kiln / name
         files[name] = path
+    # deploy-server.sh copies all shared Kiln assemblies, generated game assemblies and native services.
+    # Include the optional ones actually built too. Extras left in the lab must fail the same comparison.
+    binary = kiln / "cmake/bin" if source else kiln
+    for base, pattern in ((kiln, "host/Kiln.*.dll"), (kiln, "host/game/**/*.dll"), (binary, "services/*.dll")):
+        for path in base.glob(pattern):
+            files[path.relative_to(base).as_posix()] = path
     profiles = source or kiln
     symbols = profiles / ("sigdb/symbols" if source else "sigdb")
     files["sigdb/server.json"] = symbols / "server.json"
@@ -243,7 +250,7 @@ def page_layout(start, equipped):
 
 
 def prepare(port, build):
-    return dict(version=3, port=port, build=build, visits={}, marks={}, roles={}, actions=[])
+    return dict(version=4, port=port, build=build, visits={}, marks={}, roles={}, actions=[])
 
 
 class Scenario:
@@ -320,7 +327,7 @@ class Scenario:
         need(o["ok"] is True or (optional and o["ok"] is False), "failed " + event)
         return o
 
-    def give(self, role, count=1):
+    def give(self, role, count=1, where=None):
         old = {s["slot"] for s in self.bot.inventory()}
         need(self.bot.give(ITEMS[role], count)["done"] == count, "partial give")
         new = [s for s in self.bot.inventory() if s["slot"] not in old]
@@ -330,6 +337,9 @@ class Scenario:
         slot = next(s for s in snap["slots"] if s["slot"] == new[0]["slot"])
         check(slot["item"] == new[0]["item"] and slot["count"] == count, "give disagrees with snapshot")
         roles.append(slot["slot"])
+        # The game can equip a give into a vacant slot. Only that exact selection skips the command.
+        if where and snap["selected"].get(where) != slot["slot"]:
+            self.act(f"equip {slot['slot']} {where}", optional=where == "Arrow")
         return slot["slot"]
 
     def save(self, label):
@@ -344,12 +354,12 @@ class Scenario:
         self.leave("A0")
         self.join("A1")
         start = self.snap("a1-start")
-        self.act("equip " + self.give("backpack") + " Backpack")
+        self.give("backpack", where="Backpack")
         equipped = self.snap("a1-backpack")
         main, links = page_layout(start, equipped)
         for role, where in (("ring", "Ring0"), ("ring", "Ring1"), ("helmet", "ArmourHead"), ("bow", "RangedWeapon")):
-            self.act("equip " + self.give(role) + " " + where)
-        self.act("equip " + self.give("arrows", 20) + " Arrow", optional=True)
+            self.give(role, where=where)
+        self.give("arrows", 20, "Arrow")
         self.give("sword")
         self.give("sword")
         craft = self.give("craft")
@@ -601,7 +611,7 @@ class Judge:
         m = self.p["marks"]["s%d" % n]
         snapshot = self.snaps["s1-live" if n == 1 else "j2-after-take"][0]
         check(snapshot < m <= self.p["actions"][action]["start"] <= i, "save boundary precedes snapshot")
-        caps = [(j, row) for j, row in enumerate(self.rows[m:v["end"]], m) if row.get("kind") == "capture"]
+        caps = [(j, row) for j, row in enumerate(self.rows[snapshot:v["end"]], snapshot) if row.get("kind") == "capture"]
         explicit = only([r for j, r in caps if self.p["actions"][action]["start"] <= j < i and r["revision"] == save["revision"]], "save capture")
         leave = next(j for j in range(v["leaving"], v["end"]) if self.rows[j].get("native") == "leave")
         kept = next(j for j in range(leave, v["end"]) if self.rows[j].get("native") == "kept")
@@ -616,13 +626,13 @@ class Judge:
               "rebuilt snapshot precedes join or has another witness")
         verify_pairs(join, rebuilt, pairs)
         self.passed(f"Save {n}, logout and saved rejoin agree on every record and witness")
-        return explicit["witness"]
+        return explicit["witness"], pairs
 
     def run(self):
         p = self.p
         if p.get("failure") == "mismatch":
             raise Mismatch("live observations disagree")
-        need(p["version"] == 3 and not p.get("failure") and not p.get("cleanup_failed"), "unfinished scenario")
+        need(p["version"] == 4 and not p.get("failure") and not p.get("cleanup_failed"), "unfinished scenario")
         need(all(valid_hash(p["build"][k], 40 if k == "commit" else 64) for k in ("commit", "patch", "archive", "stamp")),
              "missing build identity")
         preflight(self.rows[:2], p["port"])
@@ -645,6 +655,7 @@ class Judge:
         def given(role, idx=0):
             i, snap = self.snaps[f"given-{role}-{idx}"]
             check(start[0] < i < first[0], "give outside setup")
+            inventory(snap, main, links[:main] if role == "backpack" and len(pages(snap)) == main else links)
             slot = p["roles"][role][idx]
             s = only([s for s in snap["slots"] if s["slot"] == slot and not s["empty"]], "given item")
             check(s["count"] == {"logs": 37, "arrows": 20}.get(role, 1), "wrong give count")
@@ -654,53 +665,68 @@ class Judge:
             _, s = given(role, idx)
             return only([k for k, t in a.items() if matches(t, s)], "live " + role)
 
-        for n, (role, idx, where) in enumerate((("backpack", 0, "Backpack"), ("ring", 0, "Ring0"),
-                                                 ("ring", 1, "Ring1"), ("helmet", 0, "ArmourHead"),
-                                                 ("bow", 0, "RangedWeapon"))):
+        save = 0
+        for role, idx, where in (("backpack", 0, "Backpack"), ("ring", 0, "Ring0"), ("ring", 1, "Ring1"),
+                                 ("helmet", 0, "ArmourHead"), ("bow", 0, "RangedWeapon"), ("arrows", 0, "Arrow")):
             gi, s = given(role, idx)
-            ai, equip = self.action(n, f"equip {s['slot']} {where}", "A1")
+            if self.rows[gi]["selected"].get(where) != s["slot"]:
+                ai, equip = self.action(save, f"equip {s['slot']} {where}", "A1", optional=where == "Arrow")
+                check(gi < p["actions"][save]["start"] <= ai < first[0], "wrong equip order")
+                save += 1
+                if not equip["ok"]:
+                    self.checks.append(dict(status="observed", check="Optional arrow selection refused"))
+                    continue
+                check(equip["item"] == s["item"], "wrong equipped item")
             pos = ar[where] if where in REFS else ("worn", OWNED.index(where))
-            check(gi < ai < first[0] and matches(s, a[pos]) and equip["item"] == s["item"] and s["entity"],
-                  "selected equipment or reference mismatch")
+            check(matches(s, a[pos]) and (s["entity"] or where == "Arrow"), "selected equipment or reference mismatch")
+            if where == "Arrow":
+                self.passed("Selected arrows also point into the inventory")
         rings = [a["worn", k] for k in (10, 11)]
         swords = [locate("sword", k) for k in range(2)]
         check(rings[0]["item"] == rings[1]["item"] and swords[0] != swords[1] and
               all(k[0] == "main" and a[k]["entity"] for k in swords) and a[swords[0]]["item"] == a[swords[1]]["item"],
               "missing equivalent rings or distinct inventory twins")
-        check(locate("craft")[0] == "extra" and not a[locate("logs")]["entity"], "missing backpack item or plain stack")
-        gi, arrows = given("arrows")
-        ai, arrow = self.action(5, "equip " + arrows["slot"] + " Arrow", "A1", optional=True)
-        check(gi < ai < first[0], "wrong arrow action")
-        if arrow["ok"]:
-            check(arrow["item"] == arrows["item"] and matches(arrows, a[ar["Arrow"]]), "wrong selected arrow")
-            self.passed("Selected arrows also point into the inventory")
-        else:
-            self.checks.append(dict(status="observed", check="Optional arrow selection refused"))
-        save = 6
-        if p["actions"][save]["command"].startswith("move "):
-            _, craft = given("craft")
-            ai, move = self.action(save, f"move {craft['slot']} {a[locate('craft')]['slot']}", "A1")
-            check(self.snaps["before-move"][0] < ai < first[0] and move["done"] == 1, "wrong backpack move")
+        ci, craft = given("craft")
+        mi, before = self.snaps["before-move"]
+        li, _ = given("logs")
+        prior, _ = inventory(before, main, links)
+        origin = only([k for k, s in prior.items() if s["slot"] == craft["slot"]], "backpack source")
+        target = locate("craft")
+        check(ci < mi < li and craft["entity"] and matches(prior[origin], craft) and target[0] == "extra" and
+              not a[locate("logs")]["entity"], "missing backpack item or plain stack")
+        if origin[0] != "extra":
+            dest = a[target]["slot"]
+            free = [s["slot"] for s in before["slots"] if s["category"] == "Generic" and
+                    s["link"] in links[main:] and s["empty"]]
+            ai, move = self.action(save, f"move {craft['slot']} {dest}", "A1")
+            check(origin[0] == "main" and free and free[0] == dest and mi < p["actions"][save]["start"] <= ai < li and
+                  move["done"] == 1 and move["to"] == dest and move["serial"] == craft["ref"]["serial"] and
+                  all(move[k] == craft[k] for k in ("slot", "item", "entity")), "wrong backpack move")
             save += 1
+        else:
+            check(origin == target and craft["slot"] == a[target]["slot"], "backpack cell changed without a move")
         self.passed("Distinct worn and main twins, selected bow, backpack and plain stack")
         target = swords[0]
         ti, take = self.action(save + 1, "take " + b[target]["slot"], "A2")
-        check(second[0] < ti < after[0] and take["done"] == 1 and
+        check(second[0] < p["actions"][save + 1]["start"] <= ti < after[0] and take["done"] == 1 and
               all(take[k] == b[target][k] for k in ("slot", "item", "entity")) and
               take["serial"] == b[target]["ref"]["serial"] and
               {k: s for k, s in b.items() if k != target} == c and target not in d, "take changed the wrong cell")
         check(len(self.results) == len(p["actions"]) == save + 3, "extra action")
-        w1 = self.cycle(1, save, a, b)
-        w2 = self.cycle(2, save + 2, c, d)
+        w1, first_pairs = self.cycle(1, save, a, b)
+        w2, second_pairs = self.cycle(2, save + 2, c, d)
         check(w1 != w2, "witness unchanged after removal")
         self.passed("Only the chosen twin disappeared and its cell stayed empty")
-        v = p["visits"]["A3"]
-        terminal = [r for r in self.rows[v["start"]:v["end"]] if r.get("kind") == "capture"]
-        final = only([r for r in terminal if r["left"]], "last logout capture")
-        check(terminal[-1] == final, "capture after last logout")
-        for row in terminal:
-            check(row["witness"] == w2, "last visit changed the witness")
-            verify_pairs(self.joins["A3"][1], d, verify_pairs(row, d))
+        # A repeated capture before removal or on the last visit includes plain stacks skipped by join.
+        for key, end, live, witness, pairs in (("A2", p["actions"][save + 1]["start"], b, w1, first_pairs),
+                                               ("A3", p["visits"]["A3"]["end"], d, w2, second_pairs)):
+            repeated = [r for r in self.rows[p["visits"][key]["start"]:end] if r.get("kind") == "capture"]
+            if key == "A3":
+                final = only([r for r in repeated if r["left"]], "last logout capture")
+                check(repeated[-1] == final, "capture after last logout")
+            for row in repeated:
+                check(row["witness"] == witness, "repeated capture changed the witness")
+                verify_pairs(row, live, pairs)
         self.passed("Seed join and final logout agree with their independent snapshots")
 
 
@@ -731,7 +757,7 @@ def write_verdict(out, rows, plan):
 def deployment(args):
     root, port = args.server_dir, args.port
     need(root and root.is_absolute() and root.resolve(strict=True) == root and
-         re.fullmatch(r"v1-carry-[a-z0-9-]+", root.name) and port and 0 < port <= 65535, "missing private lab")
+         re.fullmatch(r"v1-carry-[a-z0-9]+(?:-[a-z0-9]+)*", root.name) and port and 0 < port <= 65535, "missing private lab")
     # lab.sh new supplies this name and private save directory. Only the loopback lab transport is used.
     cfg = json.loads((root / "enshrouded_server.json").read_text())
     need(cfg["name"] == "Kiln lab " + root.name and cfg["saveDirectory"] == "./savegame" and

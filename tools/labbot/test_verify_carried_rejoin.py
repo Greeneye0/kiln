@@ -28,8 +28,10 @@ class PeerError(Exception):
 class FakeLab:
     LabBotError = PeerError
 
-    def __init__(self, path, swap=False):
+    def __init__(self, path, swap=False, auto=False, in_bag=False, periodic=False):
         self.path, self.swap = path, swap
+        self.auto, self.in_bag = auto, in_bag
+        self.periodic = periodic
         self.id = self.revision = self.ordinal = 0
         self.active = False
         self.taken = None
@@ -119,6 +121,12 @@ class FakeLab:
     def give(self, item, count):
         role = next(r for r, name in v.ITEMS.items() if name == item)
         pos = {"logs": 1, "arrows": 12, "bow": 0, "craft": 7, "sword": 11 if 3 in self.slots else 3}.get(role, 2)
+        if role == "craft" and self.in_bag:
+            pos = 24
+        if self.auto and role in ("backpack", "ring", "bow", "arrows"):
+            where = {"backpack": "Backpack", "ring": "Ring1" if 18 in self.slots else "Ring0",
+                     "bow": "RangedWeapon", "arrows": "Arrow"}[role]
+            self.selected[where] = pos = dict(Backpack=16, Ring0=18, Ring1=19, RangedWeapon=0, Arrow=12)[where]
         assert pos not in self.slots
         self.fill(pos, TYPES[role], len(self.slots) + 1)
         return dict(done=count)
@@ -141,6 +149,8 @@ class FakeLab:
                           **pages[i // 8], **self.slots.get(i, {})) for i in range(8 * len(pages))]
             self.emit(dict(**o, slots=cells, inventories=pages, label=token, entity=16,
                            selected={k: self.cell(pos) for k, pos in self.selected.items()}))
+            if self.periodic and token in ("s1-live", "j2-live"):
+                self.carried("capture")
             return dict(found=True, done=True, output=[f"cl snap {token}: {len(cells)} slots logged"])
         o.update(token=token, ok=True)
         if op == "save":
@@ -152,11 +162,13 @@ class FakeLab:
             o.update(done=1, item=s["item"])
             if op == "equip":
                 where = args[1]
+                assert self.selected.get(where) != pos
                 dest = dict(Backpack=16, ArmourHead=17, Ring0=18, Ring1=19, RangedWeapon=0, Arrow=12)[where]
                 self.selected[where] = dest
                 self.slots[dest] = s
             elif op == "move":
                 assert args[1] == self.cell(24)
+                o.update(slot=args[0], to=args[1], entity=s["entity"], serial=s["ref"]["serial"])
                 self.slots[24] = s
             else:
                 assert op == "take"
@@ -187,8 +199,8 @@ class FakeLab:
                        witness=format(len(self.slots) + 1, "016x"), character=v.CHARACTER, pairs=pairs))
 
 
-def fixture(path, swap=False):
-    lab = FakeLab(path, swap)
+def fixture(path, swap=False, **options):
+    lab = FakeLab(path, swap, **options)
     log, plan = v.KilnLog(path), v.prepare(321, BUILD)
     with patch.object(v, "digest", return_value=v.CHARACTER), patch.object(v.time, "sleep"), \
             patch.object(v.time, "monotonic", side_effect=range(0, 100000, 10)):
@@ -223,6 +235,46 @@ class JudgeTests(unittest.TestCase):
             (out / "lines.log").write_text("{")
             self.assertEqual(v.main(["--judge", d]), 2)
             self.assertEqual(json.loads((out / "verdict.json").read_text())["verdict"], "inconclusive")
+
+    def test_auto_equipped_gives_and_direct_backpack_placement(self):
+        with tempfile.TemporaryDirectory() as d:
+            _, self.r, self.p = fixture(Path(d) / "kiln.log", auto=True, in_bag=True)
+        self.code(0)
+        self.assertEqual([a["command"].split()[0] for a in self.p["actions"]], ["equip", "save", "take", "save"])
+        del self.get(label="given-ring-0")["selected"]["Ring0"]
+        self.assertNotEqual(v.judge(self.r, self.p)[0], 0)
+
+    def test_backpack_move_needs_the_actual_read_and_stamped_result(self):
+        for key in ("serial", "slot", "to", "entity", "item", "source", "destination", "incomplete", "give"):
+            with self.subTest(key=key):
+                self.setUp()
+                before = self.get(label="before-move")["slots"]
+                if key == "source":
+                    before[7]["ref"]["serial"] += 1
+                elif key == "destination":
+                    before[24].update(empty=False, item=76, count=1, entity=0, ref=None)
+                elif key == "incomplete":
+                    before.pop()
+                elif key == "give":
+                    self.get(label="given-sword-1")["slots"].pop()
+                else:
+                    self.get(event="move")[key] = 999
+                self.assertNotEqual(v.judge(self.r, self.p)[0], 0)
+
+    def test_repeated_captures_include_plain_record_hashes(self):
+        self.get(kind="capture", seq=5)["pairs"][5]["record"] = "f" * 16
+        self.code(1)
+
+    def test_periodic_capture_after_snapshot_and_before_take(self):
+        with tempfile.TemporaryDirectory() as d:
+            _, self.r, self.p = fixture(Path(d) / "kiln.log", periodic=True)
+        self.code(0)
+        for seq in (1, 4):
+            pair = self.get(kind="capture", seq=seq)["pairs"][5]
+            original = pair["record"]
+            pair["record"] = "f" * 16
+            self.code(1)
+            pair["record"] = original
 
     def test_circular_twin_swap_does_not_steer_the_driver(self):
         with tempfile.TemporaryDirectory() as d:
@@ -463,6 +515,14 @@ class JudgeTests(unittest.TestCase):
                     "--archive-sha256", BUILD["archive"], "--patch-sha256", BUILD["patch"],
                     "--stamp-sha256", v.file_hash(root / v.STAMP)]
             self.assertEqual(v.main(args + ["--check-deployment"]), 0)
+            for extra in ("host/Kiln.Extra.dll", "host/game/server-abc/Kiln.Game.dll", "services/kiln-extra.dll"):
+                with self.subTest(extra=extra):
+                    path = kiln / extra
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_bytes(b"stale")
+                    result = v.main(args + ["--check-deployment"])
+                    path.unlink()
+                    self.assertEqual(result, 2)
             for index, bad in ((1, "."), (3, "322"), (7, "a" * 64)):
                 changed = args.copy()
                 changed[index] = bad
@@ -484,7 +544,13 @@ class JudgeTests(unittest.TestCase):
             root = Path(d)
             (root / "kiln/sigdb/server.d").mkdir(parents=True)
             (root / "kiln/sigdb/server.d/parts.json").write_text("{}")
+            for name in ("host/Kiln.Permissions.dll", "host/game/server-abc/Kiln.Game.dll", "services/kiln-optional.dll"):
+                path = root / "kiln" / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(name.encode())
             paths = v.deployment_files(root / "kiln")
+            self.assertTrue({"host/Kiln.Permissions.dll", "host/game/server-abc/Kiln.Game.dll",
+                             "services/kiln-optional.dll"} <= paths.keys())
             files = {}
             for name, path in paths.items():
                 path.parent.mkdir(parents=True, exist_ok=True)
