@@ -59,7 +59,7 @@
         "CreatureControl.InspectFlight"
       ],
       "evidence": [
-        "native/services/creature_control/control.cpp:569-574",
+        "native/services/creature_control/control.cpp:572-578",
         "native/services/creature_control/flight.cpp:117-128",
         "native/services/creature_control/flight.cpp:363-367",
         "native/services/creature_control/flight.cpp:375-392",
