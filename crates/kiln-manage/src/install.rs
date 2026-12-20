@@ -227,6 +227,11 @@ pub struct InstallState {
     /// the proxy's version (`proxy.version`): the last start's boot.json says only which core ran then.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub core_version: Option<String>,
+    /// An install stopped in the game and could not put every file back, or the launcher closed while one ran
+    /// ([`half_refusal`]): every start with Kiln is refused until an install goes through, so Runtime offers Repair
+    /// even when every file the receipt lists is as it says.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub half_installed: bool,
 }
 
 /// kiln-core.dll, relative to the game.
@@ -599,7 +604,7 @@ pub fn status(dirs: &DataDirs, install: &GameInstall) -> Result<InstallState> {
     let upgrade_available = receipt.as_ref().and_then(|r| newer_bundle(r, side, bundles.as_deref()?));
     crate::filecache::flush();
     let core_version = core_version(&install.path, receipt.as_ref(), &modified);
-    Ok(InstallState { installed: receipt.is_some(), greeneye, greeneye_can_apply, receipt, proxy, modified, missing_files, dinput8_recycled_by_shroudforge, repair_blocked, upgrade_available, missing_parts, switch_back: None, core_version })
+    Ok(InstallState { installed: receipt.is_some(), greeneye, greeneye_can_apply, receipt, proxy, modified, missing_files, dinput8_recycled_by_shroudforge, repair_blocked, upgrade_available, missing_parts, switch_back: None, core_version, half_installed: half_refusal(&install.path).is_some() })
 }
 
 /// The newest of `bundles` (newest first, [`crate::bundle::list`]) for `side` that is newer than the runtime of `receipt`:
@@ -1082,9 +1087,13 @@ fn undo(steps: Vec<Step>) -> Result<()> {
     else { Err(Error::new(ErrorCode::Io, format!("rollback incomplete: {}", failures.join("; ")))) }
 }
 
-fn rollback_error(steps: Vec<Step>, original: Error, staging: &Path) -> Error {
+fn rollback_error(mark: &Mark, steps: Vec<Step>, original: Error, staging: &Path) -> Error {
     match undo(steps) {
-        Ok(()) => original,
+        Ok(()) => {
+            mark.undone();
+            original
+        }
+        // the mark stays: the game is refused a start with Kiln until an install goes through (half_refusal)
         Err(e) => half_installed(Error {
             // a cancel leaves the game as it was, and this one did not: it is a failure the player has to see
             code: if original.code == ErrorCode::Canceled { e.code } else { original.code },
@@ -1096,14 +1105,103 @@ fn rollback_error(steps: Vec<Step>, original: Error, staging: &Path) -> Error {
 }
 
 /// `e` with `detail.halfInstalled`: the game folder holds neither the Kiln it had nor the new one whole. A start with
-/// Kiln must not go on after it; Runtime's Repair (the install again) puts it right.
+/// Kiln must not go on after it; Runtime's Repair (the install again) puts it right. A detail that is not an object is
+/// kept under `detail.detail`.
 pub fn half_installed(mut e: Error) -> Error {
-    match &mut e.detail {
-        Some(serde_json::Value::Object(o)) => { o.insert("halfInstalled".into(), true.into()); }
-        Some(_) => {}
+    match e.detail.take() {
+        Some(serde_json::Value::Object(mut o)) => {
+            o.insert("halfInstalled".into(), true.into());
+            e.detail = Some(o.into());
+        }
+        Some(other) => e.detail = Some(serde_json::json!({ "halfInstalled": true, "detail": other })),
         None => e.detail = Some(serde_json::json!({ "halfInstalled": true })),
     }
     e
+}
+
+/// Kiln's mark of an install that is changing the game folder, written before its first change ([`changing`]) and
+/// removed once it ended whole, or was undone whole over a folder that was whole before it ([`Mark`]). It stays when the
+/// undo could not put everything back, and when the launcher was closed or crashed meanwhile: then the folder holds
+/// neither the Kiln it had nor the new one whole, and [`half_refusal`] refuses a start with Kiln until an install goes
+/// through. Under the reserved `kiln/.install` names, so no runtime can own it.
+pub(crate) const CHANGING: &str = "kiln/.install.changing";
+
+/// What [`CHANGING`] holds: the receipt as it was when the install began (the SHA-256 of `kiln/.install.json`; `None`:
+/// there was none). A receipt written since is an install that went through, also one by a launcher that does not know
+/// the mark, so the mark is over then.
+#[derive(Serialize, Deserialize)]
+struct Changing {
+    receipt: Option<String>,
+}
+
+fn receipt_sha(game_dir: &Path) -> Result<Option<String>> {
+    let p = game_dir.join(crate::paths::game::RECEIPT);
+    match crate::hash::sha256_file_io(&p) {
+        Ok((h, _)) => Ok(Some(h)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(io_at(&p, "reading")(e)),
+    }
+}
+
+/// One install's [`CHANGING`] mark.
+struct Mark<'a> {
+    game_dir: &'a Path,
+    /// The folder was half-installed already when this install began (an earlier one's mark applies): undone whole, it
+    /// is that again, and the mark stays.
+    half_before: bool,
+}
+
+/// Marks `game_dir` as being changed by an install ([`CHANGING`]); nothing has changed there yet when this fails.
+fn changing(game_dir: &Path) -> Result<Mark<'_>> {
+    let half_before = half_refusal(game_dir).is_some();
+    if !half_before {
+        let receipt = receipt_sha(game_dir)?;
+        crate::util::write_json_atomic(&game_dir.join(CHANGING), &Changing { receipt })?;
+    }
+    Ok(Mark { game_dir, half_before })
+}
+
+impl Mark<'_> {
+    /// The install went through: the folder holds the new Kiln whole. A mark that cannot be removed is over all the same,
+    /// since the receipt changed ([`Changing`]).
+    fn whole(&self) {
+        let _ = std::fs::remove_file(self.game_dir.join(CHANGING));
+    }
+
+    /// The install was undone whole: the folder is as it was before it.
+    fn undone(&self) {
+        if !self.half_before {
+            self.whole();
+        }
+    }
+
+    /// A GreenEye-only install went through: it put one part in, not the rest a stopped install may have left, so a
+    /// mark from before it goes on (naming the receipt it wrote).
+    fn part_done(&self) {
+        if !self.half_before {
+            self.whole();
+        } else if let Ok(receipt) = receipt_sha(self.game_dir) {
+            let _ = crate::util::write_json_atomic(&self.game_dir.join(CHANGING), &Changing { receipt });
+        }
+    }
+}
+
+/// An install stopped in `game_dir` and could not put everything back, or the launcher was closed or crashed while it
+/// changed the folder ([`CHANGING`]): the refusal of a start with Kiln, which would load half of one Kiln and half of
+/// another (`detail.halfInstalled`). None otherwise.
+pub fn half_refusal(game_dir: &Path) -> Option<Error> {
+    let mark = game_dir.join(CHANGING);
+    std::fs::symlink_metadata(&mark).ok()?;
+    // a mark that cannot be read, or a receipt that cannot be read now, still means an install did not end
+    if let (Ok(Some(m)), Ok(now)) = (crate::util::read_json::<Changing>(&mark), receipt_sha(game_dir))
+        && m.receipt != now
+    {
+        return None;
+    }
+    Some(Error::new(ErrorCode::Refused,
+        "Kiln is only partly installed in this folder: an install stopped before it finished and could not put every file \
+         back, or the launcher closed while it ran. Repair Kiln on the Runtime page, then start again. Nothing was started.")
+        .with_detail(serde_json::json!({ "halfInstalled": true })))
 }
 
 fn is_half_installed(e: &Error) -> bool {
@@ -1568,7 +1666,11 @@ fn install_report_adding(dirs: &DataDirs, install: &GameInstall, bundle: &Path, 
         }
         res
     };
+    // a failed or canceled install over a folder an earlier one left half installed leaves it so (undone, it is as it
+    // was): said with the failure, as Play refuses until an install goes through (half_refusal). Under the install lock,
+    // so the mark is no other install's that is running.
     result.map_err(|e| offer_without(started_meanwhile(install, e), &files))
+        .map_err(|e| if !is_half_installed(&e) && half_refusal(game_dir).is_some() { half_installed(e) } else { e })
 }
 
 /// A file Windows refused ([`crate::blocked`]) while the game runs: the game started during the install and may be
@@ -1616,6 +1718,7 @@ fn install_greeneye_staged(dirs: &DataDirs, install: &GameInstall, bundle: &Path
     let mut steps: Vec<Step> = Vec::new();
     let mut changed_backed_up: Vec<String> = Vec::new();
 
+    let mark = changing(game_dir)?;
     let outcome: Result<()> = (|| {
         for f in &target_files {
             if progress.canceled() {
@@ -1667,7 +1770,7 @@ fn install_greeneye_staged(dirs: &DataDirs, install: &GameInstall, bundle: &Path
         verify_tree(game_dir, &target_files)
     })();
     if let Err(e) = outcome {
-        return Err(rollback_error(steps, e, staging));
+        return Err(rollback_error(&mark, steps, e, staging));
     }
 
     let finish = (|| {
@@ -1695,8 +1798,11 @@ fn install_greeneye_staged(dirs: &DataDirs, install: &GameInstall, bundle: &Path
         Ok((receipt, InstallReport { changed_backed_up, backup, restored_shroudforge: Vec::new(), warnings: Vec::new() }))
     })();
     match finish {
-        Ok(r) => Ok(r),
-        Err(e) => Err(rollback_error(steps, e, staging)),
+        Ok(r) => {
+            mark.part_done();
+            Ok(r)
+        }
+        Err(e) => Err(rollback_error(&mark, steps, e, staging)),
     }
 }
 
@@ -1732,6 +1838,7 @@ fn install_staged(dirs: &DataDirs, install: &GameInstall, bundle: &Path, bundle_
     let mut warnings = Vec::new();
     let mut emf_content = old.as_ref().and_then(|o| o.emf_content.clone());
 
+    let mark = changing(game_dir)?;
     let outcome: Result<()> = (|| {
         disable_emf_chain(install, &mut steps, &mut warnings)?;
         emf_content = emf_content_off(game_dir, emf_content.take(), &mut steps, &mut warnings, progress);
@@ -2176,7 +2283,7 @@ fn install_staged(dirs: &DataDirs, install: &GameInstall, bundle: &Path, bundle_
         verify_tree(game_dir, files)
     })();
     if let Err(e) = outcome {
-        return Err(rollback_error(steps, e, staging));
+        return Err(rollback_error(&mark, steps, e, staging));
     }
 
     // All remaining mutations, including the receipt, are in the same rollback boundary.
@@ -2251,8 +2358,11 @@ fn install_staged(dirs: &DataDirs, install: &GameInstall, bundle: &Path, bundle_
         Ok((receipt, InstallReport { changed_backed_up, backup, restored_shroudforge, warnings }))
     })();
     match finish {
-        Ok(r) => Ok(r),
-        Err(e) => Err(rollback_error(steps, e, staging)),
+        Ok(r) => {
+            mark.whole();
+            Ok(r)
+        }
+        Err(e) => Err(rollback_error(&mark, steps, e, staging)),
     }
 }
 
@@ -2504,4 +2614,60 @@ pub fn rollback(dirs: &DataDirs, install: &GameInstall, version: &str, progress:
     let b = crate::bundle::find(dirs, version)?;
     let options = InstallOptions::default();
     self::install(dirs, install, &b.file, &options, progress)
+}
+
+#[cfg(test)]
+mod changing_tests {
+    use super::*;
+
+    fn game(tag: &str) -> std::path::PathBuf {
+        let p = std::env::temp_dir().join(format!("km-changing-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&p);
+        std::fs::create_dir_all(p.join("kiln")).unwrap();
+        p
+    }
+
+    fn receipt(g: &Path, n: u32) {
+        std::fs::write(g.join(crate::paths::game::RECEIPT), format!("{{\"n\":{n}}}")).unwrap();
+    }
+
+    /// GreenEye's narrow install puts one DLL in and writes the receipt again; it does not put right what a stopped
+    /// install left (a file the old receipt does not list), so the refusal goes on until a whole install.
+    #[test]
+    fn a_greeneye_only_install_over_a_half_folder_keeps_the_refusal() {
+        let g = game("greeneye");
+        receipt(&g, 1);
+        let stopped = changing(&g).unwrap();
+        drop(stopped); // the launcher closed: neither whole nor undone
+        assert!(half_refusal(&g).is_some());
+        let narrow = changing(&g).unwrap();
+        assert!(narrow.half_before);
+        receipt(&g, 2);
+        narrow.part_done();
+        assert!(half_refusal(&g).is_some(), "GreenEye alone ended a stopped install's refusal");
+        let undone = changing(&g).unwrap();
+        undone.undone();
+        assert!(half_refusal(&g).is_some(), "a canceled try ended an earlier stopped install's refusal");
+        let whole = changing(&g).unwrap();
+        receipt(&g, 3);
+        whole.whole();
+        assert!(half_refusal(&g).is_none());
+        // over a whole folder: refused only while the install runs
+        let narrow = changing(&g).unwrap();
+        assert!(!narrow.half_before && half_refusal(&g).is_some());
+        receipt(&g, 4);
+        narrow.part_done();
+        assert!(half_refusal(&g).is_none());
+        let _ = std::fs::remove_dir_all(&g);
+    }
+
+    /// A mark that cannot be read still refuses: an install began and nothing says it ended.
+    #[test]
+    fn an_unreadable_mark_still_refuses() {
+        let g = game("unreadable");
+        receipt(&g, 1);
+        std::fs::write(g.join(CHANGING), b"not json").unwrap();
+        assert!(half_refusal(&g).is_some());
+        let _ = std::fs::remove_dir_all(&g);
+    }
 }

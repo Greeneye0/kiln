@@ -466,6 +466,11 @@ pub fn start_via(dirs: Option<&crate::paths::DataDirs>, instance: &ServerInstanc
     if !dir.join(super::game::EXE).exists() {
         return Err(Error::not_found(format!("{} has no {} (install it first)", dir.display(), super::game::EXE)));
     }
+    // an install stopped there and could not put every file back (or the launcher closed meanwhile): a world loaded with
+    // half of one Kiln and half of another can lose its mods' blocks and items at its next save
+    if let Some(e) = crate::install::half_refusal(dir) {
+        return Err(e);
+    }
     // user group rights an older Kiln wrote under keys the game does not read: moved before the game reads the file
     if let Some(line) = super::settings::repair_legacy_rights(&dir.join(super::game::CONFIG)) {
         progress.report(None, &line);

@@ -143,6 +143,22 @@ fn a_start_moves_rights_an_older_kiln_wrote_before_the_game_reads_the_file() {
     std::fs::remove_dir_all(root).unwrap();
 }
 
+/// An install stopped in the server's folder and could not put every file back (or the launcher closed meanwhile): the
+/// server is not started with half of one Kiln and half of another, and Repair is said.
+#[test]
+fn a_start_refuses_a_half_installed_kiln() {
+    let root = scratch("start-half");
+    let instance = fake_instance(&root, ServerRunner::Windows);
+    let dir = instance.dir.clone().unwrap();
+    std::fs::create_dir_all(dir.join("kiln")).unwrap();
+    std::fs::write(dir.join(crate::install::CHANGING), r#"{"receipt":null}"#).unwrap();
+    let e = run::start_via(None, &instance, &mut crate::task::NoProgress, &mut |_, _, _, _| panic!("started a half-installed Kiln"))
+        .unwrap_err();
+    assert_eq!((e.code, e.detail.as_ref().map(|d| d["halfInstalled"].clone())), (ErrorCode::Refused, Some(true.into())), "{e}");
+    assert!(e.message.contains("Repair Kiln"), "{e}");
+    std::fs::remove_dir_all(root).unwrap();
+}
+
 #[test]
 fn a_wine_start_has_the_wine_stage_and_kilns_line_ends_the_wait() {
     let root = scratch("start-wine");

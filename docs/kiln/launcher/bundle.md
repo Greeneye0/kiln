@@ -136,7 +136,12 @@ is deprecated and kept only for `KILN_EMF_LUA_ARCHIVE` test comparisons against 
 8. Files move into place (rename from staging; the previous file waits in `staging/previous/`), `dinput8.dll` last.
    Any failure undoes every step in reverse (files, moved proxies, chain lines); the backups stay. When the undo itself
    cannot put everything back, the error says what is left and where, is never `canceled`, and has `detail.halfInstalled: true`:
-   the game has neither the Kiln it had nor the new one whole.
+   the game has neither the Kiln it had nor the new one whole. The install marks the folder (`kiln/.install.changing`, with
+   the receipt's SHA-256 as it began) before its first change and removes the mark when it ends whole or is undone whole,
+   so a launcher closed or crashed meanwhile leaves the same state. Until an install goes through (a receipt written since),
+   every start with Kiln and every start of a local server there is refused with `refused` and `detail.halfInstalled`
+   (vanilla still starts), `InstallState.halfInstalled` is set and Runtime offers Repair. An install that fails or is
+   canceled over such a folder says `detail.halfInstalled` too: undone, the folder is as the earlier one left it.
 9. Upgrade: an `adopted` file the new bundle changes is backed up first and its record becomes `replaced`. Files of the
    previous receipt that the new bundle no longer has are deleted only when unchanged (empty folders below `kiln/` go
    too); an adopted one stays, a replaced one gets its original back; changed ones stay and are reported.
@@ -344,7 +349,8 @@ start when a game or server that has Kiln is offered it (after a launcher update
 second one also runs while the game runs. The runtime goes into a game only while the game is closed. Play waits for it in one
 case, after going back from a test build ([releasing.md](releasing.md)): there **Cancel**, in the tasks or on the Deck's Kiln
 screen, starts the game with the Kiln it has. It never starts a game whose install stopped halfway and could not put every
-file back (`detail.halfInstalled`): the start ends, and Runtime says that Kiln must be installed or repaired first. When Play
+file back (`detail.halfInstalled`): the start ends, and Runtime says that Kiln must be installed or repaired first. The
+backend refuses every start with Kiln of such a game as well (step 8 above), also after the launcher was restarted. When Play
 adds a part of Kiln a mod needs and the game's runtime has to be downloaded again for it, Cancel ends the start.
 
 **By hand, offline:** the launcher's Runtime page names the zip. A zip that says it is the paired version must be that very file
