@@ -1169,7 +1169,7 @@ enum ServerAdmin {
 fn server_admin(r: &ReadPack, unpacked: &Path, scratch: &Path) -> Option<ServerAdmin> {
     let m = r.index.find(ModKind::Kiln, ADMIN_ID).filter(|m| pack::placed_on_server(m, &BTreeMap::new()))?;
     let named = |items: &[crate::server::add::ServerAddItem]| items.iter().any(|i| i.entry.kind == m.kind && i.entry.id == m.id);
-    let plan = pack::plan_new_server(r, unpacked, scratch, m).ok()?;
+    let plan = pack::plan_new_server(m, unpacked, scratch).ok()?;
     if named(&plan.not_needed) {
         return Some(ServerAdmin::NotNeeded);
     }

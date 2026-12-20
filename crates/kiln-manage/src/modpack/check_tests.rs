@@ -1061,7 +1061,8 @@ fn on_server(tag: &str, mods: &[&Mod], layer: Option<&Mod>, edit: impl Fn(&mut V
 }
 
 impl OnServer {
-    /// The check warns, once, exactly when the server install refuses the pack because of its Kiln.Admin copy.
+    /// For a pack whose preview goes through: the check warns, once, exactly when the server install refuses the pack
+    /// because of its Kiln.Admin copy.
     fn agrees(&self, tag: &str) {
         assert_eq!(self.failed, None, "{tag}: the server install's preview failed");
         let admin = self.refused.iter().any(|(id, why)| id == "kiln-admin" && why.starts_with("Kiln.Admin is part of Kiln"));
@@ -1070,7 +1071,7 @@ impl OnServer {
     }
 
     /// The install can't take the pack's kiln-admin copy itself: it fails at the Library import
-    /// (pack::import_unpacked), not at Kiln.Admin's refusal, so no warning.
+    /// (pack::import_parts), not at Kiln.Admin's refusal, so no warning.
     fn fails_before_its_plan(&self, tag: &str) {
         let failed = self.failed.as_deref().unwrap_or_else(|| panic!("{tag}: the preview went through: refused {:?}", self.refused));
         assert!(failed.starts_with("the library did not take kiln kiln-admin"), "{tag}: {failed}");
@@ -1152,10 +1153,10 @@ fn no_server_install_warning_when_a_local_server_takes_no_kiln_admin_from_the_pa
     c.agrees("admin-side-client");
 }
 
-/// A broken or mismatched copy keeps its findings exactly. The warning follows what the install does with the copy: one it takes
-/// into the Library as kiln-admin (another Kiln API, another version) reaches Kiln.Admin's refusal and is warned of; one
-/// it takes as another mod (its manifest names another id) or not at all (unreadable) fails the install earlier, at the
-/// import, and is not.
+/// A broken or mismatched copy keeps its findings exactly. The warning follows what the install does with the copy: one
+/// it takes into the Library as kiln-admin (another Kiln API, another version) reaches Kiln.Admin's refusal and is warned
+/// of; one it takes as another mod (its manifest names another id) or not at all (unreadable) fails the install earlier,
+/// at the import, and is not.
 #[test]
 fn a_broken_or_mismatched_kiln_admin_keeps_its_findings_and_is_warned_of_when_refused() {
     let api = crate::profile::KILN_API;
@@ -1294,8 +1295,7 @@ fn the_plan_must_find_the_index_version_in_the_library() {
 }
 
 /// The check asks about the kiln-admin copy alone, so another mod that stops the install at its import (which comes first)
-/// does not hide the warning: that server still won't install the pack while it includes kiln-admin. This also pins that
-/// the check imports no other mod (a large pack's second import cost minutes and gigabytes in Crucible's sandbox).
+/// does not hide the warning: that server still won't install the pack while it includes kiln-admin.
 #[test]
 fn another_mod_that_fails_the_server_import_does_not_hide_the_admin_warning() {
     let admin = kiln("kiln-admin", &[], json!({}));
@@ -1317,6 +1317,32 @@ fn another_mod_that_fails_the_server_import_does_not_hide_the_admin_warning() {
     let c = on_server("other-excluded", &[&admin, &other], None, |ix| ix["mods"][1]["env"] = client_only().unwrap());
     c.agrees("other-excluded");
     assert_eq!(c.warned, [admin_warning()]);
+}
+
+/// The check imports the kiln-admin copy and nothing else of the pack. The Library flushes every file it takes to disk: a
+/// pack of 48,912 small files took minutes in Crucible's sandbox when all of it was imported.
+#[test]
+fn the_check_imports_no_mod_but_the_admin_copy() {
+    fn imported(dir: &Path, out: &mut Vec<String>) {
+        for e in std::fs::read_dir(dir).unwrap().flatten() {
+            if e.path().is_dir() {
+                imported(&e.path(), out);
+            } else if e.file_name() == "kiln.mod.json" {
+                // library/kiln/<id>/<version>+<hash>/kiln.mod.json
+                out.push(e.path().ancestors().nth(2).unwrap().file_name().unwrap().to_string_lossy().into_owned());
+            }
+        }
+    }
+    let (admin, other, layer) = (kiln("kiln-admin", &[], json!({})), kiln("other", &[], json!({})), kiln("pack.test-pack", &[], json!({})));
+    let d = tmp("admin-alone");
+    let p = d.join("p.kilnpack");
+    whole(&p, &index(&[&admin, &other], Some(&layer), json!({})), &[&admin, &other], Some(&layer), &[]);
+    let r = pack::read(&p, None, Some(&d.join("x"))).unwrap();
+    assert!(server_admin(&r, &d.join("x"), &d.join("scratch")) == Some(ServerAdmin::Refused));
+    let mut ids = Vec::new();
+    imported(&d.join("scratch"), &mut ids);
+    assert_eq!(ids, ["kiln-admin"]);
+    std::fs::remove_dir_all(&d).unwrap();
 }
 
 /// A mod folder past the Library's import limits (32 folders deep) stops the install. Another mod's doesn't hide the
@@ -1424,7 +1450,7 @@ fn the_server_checks_settings_and_overrides_before_refusing_an_existing_admin() 
 }
 
 #[test]
-fn the_warning_respects_engine_library_ids_and_skipped_kinds() {
+fn other_engines_mods_do_not_change_the_admin_warning() {
     let admin = kiln("kiln-admin", &[], json!({}));
     let engine = Mod { kind: "eml", id: "stacks".into(), files: vec![
         ("mod.json".into(), content(json!({"id": "Stacks", "name": "Stacks", "version": "1.0.0"}))),
