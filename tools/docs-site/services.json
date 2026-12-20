@@ -324,8 +324,16 @@
           "members": 3
         },
         {
+          "name": "routines.anchors",
+          "members": 3
+        },
+        {
           "name": "routines.decisions",
           "members": 4
+        },
+        {
+          "name": "routines.jobs",
+          "members": 3
         },
         {
           "name": "saves.instance_data.sync",
@@ -1361,7 +1369,7 @@
         },
         {
           "name": "labbot.join",
-          "members": 5
+          "members": 6
         },
         {
           "name": "players.aim",
