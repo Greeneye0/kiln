@@ -270,20 +270,22 @@ cursor refused the input), or its sequence spawned another program.
 Managed code reads this trace only through the capability text; it has no typed counter access. The native
 `KilnToolsStatus` carries the totals `dispatched` and `refused`.
 
-**Still unavailable:** the per-actor producer that separates backpack and magic-chest observations. Static qualification,
-filtering fixtures and native runner tests do not establish actual menu rendering, network behavior or the complete
-real-game tool. **Seen in a real game** (0.2.0-dev.30.7): the picker lists a family's brushes. **Not yet seen in the
-real game:** a stroke that changes terrain. Until 0.2.0-dev.30.8 every stroke was refused before the game's terraform
-ran (the binding compared the wrong pointer with the server world), and a Remove on primary also failed the game's
-material check; 0.2.0-dev.30.8 is the first release whose strokes can reach the terrain. Unseen with it: the action
-trace's own lines for a real stroke (its states, the removal report it reads and the result's `done` byte are checked
-statically and on host fixtures only), the sound and effect a Remove on primary plays (the base brush's primary is its
-Add), the brush radius (`impactValues.0x5258131e`), yields, undo, Add payment, and the brushes' terrain model
+**Not yet seen in a real game:** the per-player material observations (`tools.material_snapshot`, backpack and Magic
+chests apart). They are checked on host fixtures only (below); `tools/labbot/verify_tool_materials.py` is the lab
+scenario that compares them with ground truth on a dedicated server with two bot players, and it has not run yet. Static
+qualification, filtering fixtures and native runner tests do not establish actual menu rendering, network behavior or
+the complete real-game tool. **Seen in a real game** (0.2.0-dev.30.7): the picker lists a family's brushes. **Not yet
+seen in the real game:** a stroke that changes terrain. Until 0.2.0-dev.30.8 every stroke was refused before the game's
+terraform ran (the binding compared the wrong pointer with the server world), and a Remove on primary also failed the
+game's material check; 0.2.0-dev.30.8 is the first release whose strokes can reach the terrain. Unseen with it: the
+action trace's own lines for a real stroke (its states, the removal report it reads and the result's `done` byte are
+checked statically and on host fixtures only), the sound and effect a Remove on primary plays (the base brush's primary
+is its Add), the brush radius (`impactValues.0x5258131e`), yields, undo, Add payment, and the brushes' terrain model
 (`equipment.terrainVoxelObject`; vanilla Overgrowth shapes carry none, only the game's terrain blueprints do: with one,
 the server cursor's material check takes its voxel-object branch instead of the terraformer one (docs/re/rules.md 2.1),
 which matters only to an input that checks materials, an Add). The item-presentation constructor's traced caller uses
-the selected hotbar model, which need not be the running action's item; its last item must never be cached as
-evidence of what the player holds.
+the selected hotbar model, which need not be the running action's item; its last item must never be cached as evidence
+of what the player holds.
 
 ## Checks without running the game
 
