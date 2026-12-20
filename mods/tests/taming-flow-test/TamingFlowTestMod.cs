@@ -64,8 +64,12 @@ public sealed class TamingFlowTestMod : Mod
 
     private WorldLoadedEvent? _loaded;
     private double _seconds;
+    private ulong _step;
     private int _notices;
     private object? _last;
+    private EntityId _placement;
+    private int _receipts;
+    private object? _received;
     private bool _placing;
     private static readonly SpawnOptions Transient = new() { Flags = SpawnFlags.Transient | SpawnFlags.NoTrack };
 
@@ -100,17 +104,37 @@ public sealed class TamingFlowTestMod : Mod
     public override void OnLoad()
     {
         Events.On<WorldLoadedEvent>(e => _loaded = e);
-        Context.Tick.Pre += (in TickInfo t) => _seconds += t.ClockDeltaTime.TotalSeconds;
+        Context.Tick.Pre += (in TickInfo t) =>
+        {
+            _step = t.Step;
+            _seconds += t.ClockDeltaTime.TotalSeconds;
+        };
         Events.On<EntitySpawnedEvent>(e =>
         {
             if (!_placing) return;
             _notices++;
+            _placement = e.Entity;
             _last = new { id = e.Entity.Value, template = e.Template, origin = e.Origin, at = Xyz(e.Position) };
         });
+        Events.On<ItemsReceivedEvent>(Received);
         Events.On<NativeTamingProgressEvent>(e => Log.Info($"taming-flow: EVENT progress {e} by {Who(e.By)} creature {e.CreatureId}"));
         Events.On<NativeTamedEvent>(e => Log.Info($"taming-flow: EVENT tamed {e} by {Who(e.TamedBy)} creature {e.CreatureId}"));
         Events.On<NativeBaitEatenEvent>(e => Log.Info($"taming-flow: EVENT bait {e}"));
         Log.Info($"taming-flow: loaded; taming.native {Capabilities.Is(NativeTaming.Capability)}, taming.native_observe {Capabilities.Is(NativeTaming.ObserveCapability)}");
+    }
+
+    // A vanished entity and an inventory delta alone cannot identify a pickup. Retain the
+    // game's transaction for the placement, including the spawn origin checked at commit.
+    private void Received(ItemsReceivedEvent e)
+    {
+        if (_placement.IsNone || e.Source != _placement) return;
+        _receipts++;
+        _received = new
+        {
+            source = e.Source.Value, player = e.Player.Value, item = e.Item.Value, count = e.Count,
+            kind = e.Kind.ToString(), pickup = e.Pickup, mod = e.Mod, step = e.Step,
+            origin = e.SourceOrigin.ToString(), sourceMod = e.SourceMod,
+        };
     }
 
     public override void OnUnload()
@@ -316,6 +340,9 @@ public sealed class TamingFlowTestMod : Mod
         {
             _notices = 0;
             _last = null;
+            _placement = default;
+            _receipts = 0;
+            _received = null;
             _placing = true;
             var t = NativeTaming.PlaceBait(dog, at, distance);
             _placed = t;
@@ -391,12 +418,18 @@ public sealed class TamingFlowTestMod : Mod
             var s = NativeTaming.Read(_dog) ?? throw new CommandException("no wildlife state");
             if (Reflected.Component(_dog, "keen::ecs::DynamicWildlife") is not { } w || !World.TryGetPosition(_dog, out var pos))
                 throw new CommandException("incomplete dog observation");
+            // Cross-check the decoder used by PlaceBait with direct, named component reads.
+            var state = w.Get<byte>("state");
+            var bait = w.Get<uint>("foodBaitEntityId.id");
+            var progress = w.Get<byte>("tamingProgress");
+            if (state != s.RawState || bait != s.Bait.Value || progress != s.Progress)
+                throw new CommandException("dog observation disagrees with NativeTaming");
             var body = Open(_dog);
             dog = new
             {
                 id = _dog.Value, session = body.Session, generation = body.Generation, at = Xyz(pos),
                 yaw = World.Transform(_dog)?.YawDegrees, favourite = s.BaitTemplate, range = s.SensorRangeMeters,
-                state = s.RawState, bait = s.Bait.Value, progress = s.Progress,
+                state, bait, progress,
                 sensed = w.Get<bool>("hasSensedFoodBait"), ate = w.Get<bool>("hasFullyAtenFoodBait"),
                 needy = w.Get<long>("foodBaitNeedinessTimeStamp.value"),
                 timer = w.Get<long>("foodBaitEatTimer.value") / 1e9,
@@ -425,6 +458,7 @@ public sealed class TamingFlowTestMod : Mod
         {
             load = _load, process = Environment.ProcessId, started = _started, seconds = _seconds, version = Game.KilnVersion,
             policy = row.State.ToString(), reason = row.Reason.ToString(), notices = _notices, spawn = _last,
+            step = _step, receipts = _receipts, received = _received,
             dog, baits = rows, result = BaitResult(), world = save?.WorldId, revision = save?.Revision,
             loadedWorld = _loaded?.WorldId, loadedRevision = _loaded?.Revision, newWorld = _loaded?.NewWorld,
             writes = save?.Written, accepted = save?.Accepted, failures = save?.Failed,
