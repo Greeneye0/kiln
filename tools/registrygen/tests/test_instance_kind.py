@@ -87,7 +87,7 @@ class InstanceKind(unittest.TestCase):
         bad(lambda s: s["fields"]["health"].update(state="probably"), "state is proven")
         bad(lambda s: s["fields"]["health"].update(reason="x"), "reason is the text of an unproven field")
         bad(lambda s: s["actions"].update(health={"doc": "x"}), "share a name")
-        bad(lambda s: s["actions"].update(heal={"doc": "x", "cost": 1}), "takes arguments, doc, pending, reason, receipt, state only")
+        bad(lambda s: s["actions"].update(heal={"doc": "x", "cost": 1}), "takes arguments, csBuilder, doc, pending, reason, receipt, state only")
         bad(lambda s: s["actions"].update(heal={"doc": "x", "arguments": {"amount": {"type": "money"}}}), "needs a type")
         bad(lambda s: s["actions"].update(heal={"doc": "x", "arguments": {"why": {"type": "enum"}}}), "an enum's values")
         bad(lambda s: s["actions"].update(heal={"doc": "x", "arguments": {"n": {"type": "bool", "min": 1}}}), "min is a number")
@@ -302,6 +302,133 @@ class InstanceKind(unittest.TestCase):
         self.assertEqual(real.errors, [])
         self.assertIn("    public static class DeathLoot\n",
                       rg.render(real, rg.read_lock(REPO))[f"{rg.GATE_CS_DIR}/CreatureState.gen.cs"])
+
+    def test_a_typed_builder_beside_a_published_key_only_builder(self):
+        """v1-gate-media: an action whose builder was published taking the key only (its request {}) keeps that builder byte for
+        byte and gets its arguments through a builder of its own name (csBuilder); an overload under the old name would break
+        `var f = LocalAudio.Voiceover;` (CS8917). csRequired makes an argument a required parameter of the typed builder while the
+        wire keeps it optional, so the old {} still parses and the freeze reads the arguments as appended optional ones. Both
+        keys are checked, and the typed builder is a member of its class like every other."""
+        base = copy.deepcopy(CREATURE)
+        base["actions"]["poke"] = {"doc": "Pokes it."}
+        typed = copy.deepcopy(base)
+        typed["actions"]["poke"] = {"doc": "Pokes it.", "csBuilder": "PokeWith", "receipt": {"poked": "bool"}, "arguments": {
+            "how": {"type": "string", "required": False, "csRequired": True},
+            "where": {"type": "vec3", "required": False, "csRequired": True},
+            "hard": {"type": "bool", "required": False}}}
+
+        def render(s):
+            self.assertEqual(self.errors_of(s), [])
+            t = self.tree(s)
+            try:
+                rg.update_lock(t.root)
+                m = rg.load(t.root)
+                return rg.render(m, t.lock()), m.registries["creatureState"]
+            finally:
+                t.close()
+        (before, reg0), (after, reg1) = render(base), render(typed)
+        path = f"{rg.GATE_CS_DIR}/CreatureState.gen.cs"
+        cs0, cs1 = before[path], after[path]
+        start = cs0.index("    /// <summary>Pokes it.</summary>\n")
+        old = cs0[start:cs0.index("    }\n", start) + 6]
+        self.assertIn("public static global::Kiln.GateAction Poke(global::Kiln.GateKey key)\n", old)
+        self.assertIn(old, cs1)  # the published key-only builder, summary and body unchanged
+        self.assertEqual(cs1.count("GateAction Poke("), 1)
+        self.assertIn("    /// <summary>Pokes it. Poke(key) builds the request with no arguments.</summary>\n"
+                      "    public static global::Kiln.GateAction PokeWith(global::Kiln.GateKey key, string how, "
+                      "global::System.Numerics.Vector3 where, bool? hard = null)\n"
+                      "    {\n        var a = new global::Kiln.GateArgs();\n        a.Set(\"how\", how);\n"
+                      "        a.Set(\"where\", where.X, where.Y, where.Z);\n        if (hard != null) a.Set(\"hard\", hard.Value);\n"
+                      "        return global::Kiln.GateActions.Of(Name, key, \"poke\", a);\n    }\n", cs1)
+        # the wire: no argument is required, so the key-only request {} still parses (the binder answers the missing ones)
+        native = after[rg.GATE_NATIVE]
+        self.assertIn('{{"how", 3}, KILN_GATE_ARG_STRING, 0u,', native)
+        self.assertIn('{{"where", 5}, KILN_GATE_ARG_VEC3, 0u,', native)
+        self.assertNotIn("csRequired", native + cs1)
+        page = after[f"{rg.DOCS}/creatureState.md"]
+        self.assertIn("`how` (string, needed)", page)
+        self.assertIn("`hard` (bool, optional)", page)
+        self.assertIn("Kiln.Gate: `CreatureState.PokeWith(key, ...)` with its arguments; `CreatureState.Poke(key)` builds the "
+                      "request with none", page)
+        # the freeze: appended optional arguments and a new receipt are additive; the C# names are not lock contract
+        import freeze
+        add, brk = freeze.actions_change(freeze.action_contracts(reg0), freeze.action_contracts(reg1))
+        self.assertEqual(brk, [])
+        self.assertIn("action poke: argument how (optional)", add)
+        self.assertNotIn("csBuilder", json.dumps(freeze.action_contracts(reg1)))
+
+        def bad(change, needle):
+            s = copy.deepcopy(typed)
+            change(s)
+            errs = self.errors_of(s)
+            self.assertTrue(any(needle in e for e in errs), f"{needle!r} not in {errs}")
+        poke = lambda s: s["actions"]["poke"]  # noqa: E731
+        bad(lambda s: poke(s).update(csBuilder="Poke"), "csBuilder Poke is the name of the action's key-only builder")
+        bad(lambda s: poke(s).update(csBuilder="poke-with"), "csBuilder is the C# name of the action's typed builder")
+        bad(lambda s: poke(s).update(csBuilder=7), "csBuilder is the C# name of the action's typed builder")
+        bad(lambda s: poke(s).update(arguments={}), "csBuilder names a builder of the action's arguments: the action has none")
+        bad(lambda s: poke(s)["arguments"]["how"].pop("required"), "csRequired is for an argument the wire keeps optional")
+        bad(lambda s: poke(s)["arguments"]["how"].update(required=True), "csRequired is for an argument the wire keeps optional")
+        bad(lambda s: poke(s)["arguments"]["how"].update(csRequired=False), "csRequired is true (or left out)")
+        bad(lambda s: poke(s)["arguments"]["how"].update(csRequired="yes"), "csRequired is true (or left out)")
+        bad(lambda s: poke(s).pop("csBuilder"), "csRequired is for an argument of an action with a csBuilder")
+        bad(lambda s: s["actions"]["damage"]["arguments"]["amount"].update(csRequired=True),
+            "csRequired is for an argument of an action with a csBuilder")
+        bad(lambda s: s["actions"]["damage"]["arguments"]["amount"].update(csName="Amount"), "takes csRequired, doc, max, min,")
+        # its name in its class: CS0102 against every other member, CS0542 against the class
+        bad(lambda s: poke(s).update(csBuilder="Name"),
+            "creatureState action poke: Kiln.CreatureState.Name is also the registry's Name constant")
+        bad(lambda s: poke(s).update(csBuilder="Health"),
+            "creatureState action poke: Kiln.CreatureState.Health is also the GateField of creatureState.health")
+        bad(lambda s: poke(s).update(csBuilder="Damage"),
+            "creatureState action poke: Kiln.CreatureState.Damage is also the builder of the action damage")
+        bad(lambda s: poke(s).update(csBuilder="Attributes"), "Kiln.CreatureState.Attributes is also the nested class of "
+            "creatureState.attributes")
+        bad(lambda s: poke(s).update(csBuilder="CreatureState"),
+            "creatureState action poke: Kiln.CreatureState.CreatureState has the name of the class it is in")
+        bad(lambda s: s["actions"].update(prod={"doc": "x", "csBuilder": "PokeWith", "arguments": {"n": {"type": "int", "required": False}}}),
+            "creatureState action prod: Kiln.CreatureState.PokeWith is also the typed builder of the action poke")
+        bad(lambda s: s["actions"].update(pokeWith={"doc": "x"}),
+            "Kiln.CreatureState.PokeWith is also the builder of the action pokeWith")
+        # a present but falsy csBuilder would render the csRequired arguments as required parameters of the published Poke(key)
+        for falsy in (None, "", False, 0):
+            bad(lambda s, f=falsy: poke(s).update(csBuilder=f), "csBuilder is the C# name of the action's typed builder")
+        # Poke(key)'s request {} is valid only while no argument is required on the wire: a required one is refused, csRequired or not
+        bad(lambda s: poke(s)["arguments"]["hard"].pop("required"), "argument 'hard': an action with a csBuilder keeps its key-only builder")
+        bad(lambda s: poke(s)["arguments"]["hard"].update(required=True), "argument 'hard': an action with a csBuilder keeps its key-only")
+        # the renderer on its own: csRequired counts in the typed builder only, so a schema past the checks keeps Poke(key)'s parameters
+        loose = {"doc": "x", "arguments": {"how": {"type": "string", "required": False, "csRequired": True}}}
+        for falsy in (None, ""):
+            cs = "".join(rg.render_gate_cs_action(None, "poke", {**loose, "csBuilder": falsy}))
+            self.assertIn("Poke(global::Kiln.GateKey key, string? how = null)", cs)
+        # every builder's parameters (the shared renderer: the key, cs_param_name of each argument, the GateArgs local a)
+        dmg = lambda s: s["actions"]["damage"]["arguments"]  # noqa: E731
+        bad(lambda s: dmg(s).update(a={"type": "int", "required": False}),
+            "creatureState.damage: argument 'a' is the C# parameter a, the name of the builder's GateArgs local (CS0136)")
+        bad(lambda s: dmg(s).update(key={"type": "string", "required": False}, keyArgument={"type": "string", "required": False}),
+            "argument 'keyArgument' is the C# parameter keyArgument, the parameter of argument 'key' too (CS0100)")
+        bad(lambda s: poke(s)["arguments"].update(a={"type": "int", "required": False}), "the name of the builder's GateArgs local")
+        ok = copy.deepcopy(typed)  # an argument key (keyArgument) and a keyword (@class) are parameters of their own
+        ok["actions"]["poke"]["arguments"].update({"key": {"type": "string", "required": False},  # keyArgument alone: fine too
+                                                   "class": {"type": "string", "required": False}})
+        self.assertEqual(self.errors_of(ok), [])
+
+        # the repository's three: the seven key-only builders as published, the four typed ones beside them
+        real = rg.load(REPO)
+        self.assertEqual(real.errors, [])
+        out = rg.render(real, rg.read_lock(REPO))
+        for cls, old_name, new_name, action in (("LocalAudio", "Voiceover", "PlayVoiceover", "voiceover"),
+                                                ("LocalAudio", "Narrate", "NarrateVoiceover", "narrate"),
+                                                ("LocalMarkers", "Set", "SetMarker", "set"),
+                                                ("PlayerMarkers", "Send", "SendMarker", "send")):
+            cs = out[f"{rg.GATE_CS_DIR}/{cls}.gen.cs"]
+            self.assertIn(f"    public static global::Kiln.GateAction {old_name}(global::Kiln.GateKey key)\n    {{\n"
+                          f"        var a = new global::Kiln.GateArgs();\n"
+                          f"        return global::Kiln.GateActions.Of(Name, key, \"{action}\", a);\n    }}\n", cs)
+            self.assertIn(f"    public static global::Kiln.GateAction {new_name}(global::Kiln.GateKey key, ", cs)
+            spec = real.registries[cls[0].lower() + cls[1:]].doc["actions"][action]
+            self.assertEqual(spec.get("state"), "unproven")
+            self.assertTrue(all(a.get("required") is False for a in spec["arguments"].values()), action)
 
     def test_no_regmap_rows(self):
         t = self.tree()

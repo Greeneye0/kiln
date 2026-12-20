@@ -131,6 +131,16 @@ What holds for the mapping:
   description loca tags (`nameLoca`, `descriptionLoca`).
 - `Voiceover.Stop` stops Kiln's dialogue line; `Sound.Stop(handle)` on a narration stops it when it is the playing head
   of the queue. A queued one reads `Stopped` at once and is stopped when it gets there.
+- **The Gate** (registry `localAudio`, client-owned): `LocalAudio.PlayVoiceover(key, line, speaker, at)` and
+  `LocalAudio.NarrateVoiceover(key, line, nameLoca, descriptionLoca)` build the `voiceover` and `narrate` requests. The
+  client's turn answers them with kiln.audio's `voiceover_play` and `narrate`, the calls `Voiceover.Play` and `Narrate`
+  make, under the calling mod. The receipt is the line's handle (`sound`), owned by that mod as an old call's handle is:
+  `localAudio.stop`, `Sound.Stop` and the mod's unloading stop it. When the service takes no line (the feature off on
+  this build, the mod unloading, 4096 sounds and lines live) the request is refused with that reason. The Gate request
+  plays the line only. HUD subtitles (`Subtitles`) and ending a line at its cooked length (`Lengths`) are what the C#
+  `Voiceover.Play` and `Narrate` add on top, in Kiln.Audio. A request without `line` (the key-only `Voiceover(key)` and
+  `Narrate(key)` send none) is refused `gate:range`. Both actions stay unproven, refused `gate:unproven`, until a game
+  client has played one.
 
 ### Cooked index
 `<mod>/assets/cooked/audio.json` (written by tools/soundcook):

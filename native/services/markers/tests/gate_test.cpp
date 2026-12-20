@@ -1,0 +1,501 @@
+// SPDX-License-Identifier: MIT
+// localMarkers.set and playerMarkers.send (v1-gate-media) on the real glue (markers.cpp, included), store and link, in a
+// hosting game client (both worlds; a fake core, anchors and surfaces stand-ins as in ready_test.cpp): the handlers
+// attach_gate() registers, driven through each kind's action callback as the Gate's turn calls it (cg::Kind ->
+// Table::dispatch over the generated descriptors), with kiln.internal.gate and kiln.internal.gate.actions faked so each
+// record is seen.
+//  - set: a request and Markers.Set's call with the same inputs store the same record (left-out arguments are MarkerSpec's
+//    defaults), under the calling mod's namespace (bound on its first marker as Kiln.Markers binds it); the store's own
+//    rules refuse in its words; a request without key, position or text is refused gate:range, the store never called;
+//  - send: applied only when the player's link took it (MarkerResult.Ok); a marker stored but delivered to nobody yet is
+//    refused with committed true in its receipt and stays stored (an identical retry likewise); a recipient that is not
+//    connected stores nothing; one record per call, the `sent` view counts accepted sends only, as for the old call.
+#include <cmath>
+#include <map>
+#include <string>
+#include <vector>
+
+#include "check.h"
+#include "../markers.cpp"
+#include "bridge.h"
+
+// ---- stand-ins for the parts that hook the game or draw (glue.h), as ready_test.cpp's --------------------------------------
+namespace kmk {
+void pins_start(bool) {}
+void pins_pre() {}
+void pins_types(PinTypeRead, void*) {}
+void pins_ready() {}
+void pins_world(const KilnWorldEvent&) {}
+void pins_post() {}
+const KilnPinsApi kPinsTable = {{sizeof(KilnPinsApi), KILN_PINS_VERSION}, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr};
+void anchors_start() {}
+void anchors_ready() {}
+void anchors_world(const KilnWorldEvent&) {}
+void anchors_post(uint32_t) {}
+KilnResult anchors_capture(KilnOwner, uint32_t, uint64_t, KilnEntity, KilnMarkerAnchorResult*) { return KILN_ERR_UNAVAILABLE; }
+KilnResult anchors_release(KilnOwner, KilnMarkerAnchor) { return KILN_ERR_UNAVAILABLE; }
+void anchors_release_owner(KilnOwner) {}
+bool anchors_follow(uint64_t, KilnVec3*, uint32_t*) { return false; }
+uint32_t anchors_retain(KilnOwner, uint32_t, KilnMarkerAnchor, uint64_t*, char*, size_t) { return KILN_MARKER_INVALID_ANCHOR; }
+void anchors_drop(uint64_t) {}
+void surfaces_ready() {}
+void surfaces_world(const KilnWorldEvent&, std::vector<Note>*) {}
+void surfaces_client_post(std::vector<Note>*) {}
+void surfaces_apply_deletes() {}
+KilnResult game_rules_set(KilnOwner, const KilnMarkerGameRule*, uint32_t) { return KILN_ERR_UNAVAILABLE; }
+KilnResult game_rows_detail_copy(KilnMarkerGameRowDetail*, uint32_t, uint32_t* count, uint64_t*) {
+    if (count) *count = 0;
+    return KILN_ERR_UNAVAILABLE;
+}
+KilnResult game_rows_copy(KilnMarkerGameRow*, uint32_t, uint32_t* count, uint64_t*) {
+    if (count) *count = 0;
+    return KILN_ERR_UNAVAILABLE;
+}
+}  // namespace kmk
+
+namespace {
+// ---- the fake core -----------------------------------------------------------------------------------------------------------
+std::string str_of(KilnStr v) { return v.ptr && v.len ? std::string(v.ptr, v.len) : std::string(); }
+
+struct Fake {
+    const KilnMarkersApi* markers = nullptr;
+    const KilnMarkersBridgeApi* bridge = nullptr;
+    KilnTickFn client_post = nullptr, server_post = nullptr;
+    KilnWorldEventFn world = nullptr;
+    std::map<std::string, KilnGateKindDesc> kinds;  // by registry
+    std::map<std::string, uint32_t> first;
+    std::map<KilnOwner, std::string> mods;  // owner_info: the bound mod id ("" none)
+    KilnOwner revoked = 0;
+} F;
+
+struct Rec {
+    uint32_t field, outcome, flags;
+    KilnOwner owner;
+    uint64_t ticket;
+    std::string receipt, reason;
+};
+std::vector<Rec> g_recs;
+
+KilnResult KILN_CALL f_register_kind(KilnOwner, const KilnGateKindDesc* d, uint32_t* kind, uint32_t* first) {
+    const std::string name = str_of(d->registry);
+    F.kinds[name] = *d;
+    *kind = static_cast<uint32_t>(F.kinds.size());
+    *first = F.first[name] = 1000 * *kind;
+    return KILN_OK;
+}
+KilnResult KILN_CALL f_unregister_kind(KilnOwner, uint32_t) { return KILN_OK; }
+KilnResult KILN_CALL f_owner_info(KilnOwner owner, KilnGateOwnerInfo* out) {
+    if (!out || out->size < sizeof *out) return KILN_ERR_INVALID_ARGUMENT;
+    std::memset(out, 0, sizeof *out);
+    out->size = sizeof *out;
+    auto it = F.mods.find(owner);
+    if (it == F.mods.end()) return KILN_ERR_REVOKED;
+    out->kind = it->second.empty() ? KILN_GATE_OWNER_PLUGIN : KILN_GATE_OWNER_MOD;
+    std::snprintf(out->mod, sizeof out->mod, "%s", it->second.c_str());
+    std::snprintf(out->label, sizeof out->label, "%s", it->second.empty() ? "plugin:x" : it->second.c_str());
+    return owner == F.revoked ? KILN_ERR_REVOKED : KILN_OK;
+}
+KilnGateInternalApi gate_table() {
+    KilnGateInternalApi t{};
+    t.header = {sizeof t, KILN_GATE_INTERNAL_VERSION};
+    t.kind_desc_size = sizeof(KilnGateKindDesc);
+    t.bind_write_size = sizeof(KilnGateBindWrite);
+    t.register_kind = &f_register_kind;
+    t.unregister_kind = &f_unregister_kind;
+    t.owner_info = &f_owner_info;
+    return t;
+}
+const KilnGateInternalApi kGate = gate_table();
+const KilnGateActionsInternalApi kActs = {
+    {sizeof(KilnGateActionsInternalApi), KILN_GATE_ACTIONS_INTERNAL_VERSION},
+    sizeof(KilnGateActionDesc),
+    sizeof(KilnGateActionRecord),
+    [](KilnOwner, const KilnGateKindDesc*, uint32_t, const KilnGateActionDesc*, uint32_t) -> KilnResult { return KILN_OK; },
+    [](const KilnGateActionRecord* r) -> KilnResult {
+        g_recs.push_back(Rec{r->field, r->outcome, r->flags, r->owner, r->ticket, str_of(r->receipt), str_of(r->reason)});
+        return KILN_OK;
+    },
+};
+
+KilnCapsApi g_caps_table{};
+KilnAssetsApi g_assets_table{};
+KilnHooksApi g_hooks_table{};
+KilnOwnerRetiringFn g_retiring = nullptr;
+KilnResult KILN_CALL c_report(KilnOwner, KilnStr, uint32_t, uint32_t, KilnStr) { return KILN_OK; }
+KilnResult KILN_CALL a_read(const KilnAssetKey*, void*, size_t, size_t* len) {
+    if (len) *len = 0;
+    return KILN_ERR_NOT_FOUND;
+}
+KilnResult KILN_CALL a_when_ready(void(KILN_CALL*)(void*), void*) { return KILN_OK; }  // the catalog stays warming up
+KilnResult KILN_CALL h_subscribe_owner_retiring(KilnOwner, KilnOwnerRetiringFn fn, void*, KilnHandle* out) {
+    g_retiring = fn;
+    *out = 3;
+    return KILN_OK;
+}
+void KILN_CALL k_log(KilnOwner, int32_t, KilnStr) {}
+KilnResult KILN_CALL k_build_info(KilnBuildInfo* out) {
+    out->side = KILN_SIDE_CLIENT;
+    std::memset(out->exe_sha256, '0', 64);
+    out->exe_sha256[64] = 0;
+    return KILN_OK;
+}
+bool KILN_CALL k_feature(KilnStr name) { return str_of(name) == "world.lifecycle"; }
+const void* KILN_CALL k_service(KilnStr name, uint32_t) {
+    const std::string n = str_of(name);
+    if (n == KILN_CAPS_SERVICE) return &g_caps_table;
+    if (n == KILN_ASSETS_SERVICE) return &g_assets_table;
+    if (n == KILN_HOOKS_SERVICE) return &g_hooks_table;
+    if (n == KILN_GATE_INTERNAL_SERVICE) return &kGate;
+    if (n == KILN_GATE_ACTIONS_INTERNAL_SERVICE) return &kActs;
+    return nullptr;
+}
+KilnResult KILN_CALL k_register(KilnOwner, KilnStr name, const void* table) {
+    if (str_of(name) == KILN_MARKERS_SERVICE) F.markers = static_cast<const KilnMarkersApi*>(table);
+    if (str_of(name) == KILN_MARKERS_BRIDGE_SERVICE) F.bridge = static_cast<const KilnMarkersBridgeApi*>(table);
+    return KILN_OK;
+}
+uint32_t KILN_CALL k_side() { return KILN_SIDE_CLIENT; }
+bool KILN_CALL k_on_world_thread(uint32_t) { return true; }
+KilnResult KILN_CALL k_world_tick(KilnOwner, uint32_t kind, int32_t phase, KilnTickFn fn, void*, KilnHandle* out) {
+    if (phase != KILN_TICK_PRE) (kind == KILN_WORLD_CLIENT ? F.client_post : F.server_post) = fn;
+    if (out) *out = 1;
+    return KILN_OK;
+}
+KilnResult KILN_CALL k_subscribe_world(KilnOwner, KilnWorldEventFn fn, void*, KilnHandle* out) {
+    F.world = fn;
+    if (out) *out = 2;
+    return KILN_OK;
+}
+KilnApi make_api() {
+    g_caps_table.header = {sizeof(KilnCapsApi), KILN_CAPS_VERSION};
+    g_caps_table.report = &c_report;
+    g_assets_table.header = {sizeof(KilnAssetsApi), KILN_ASSETS_VERSION};
+    g_assets_table.resource_read = &a_read;
+    g_assets_table.when_resources_ready = &a_when_ready;
+    g_hooks_table.header = {sizeof(KilnHooksApi), KILN_HOOKS_VERSION};
+    g_hooks_table.subscribe_owner_retiring = &h_subscribe_owner_retiring;
+    KilnApi api{};
+    api.size = sizeof(KilnApi);
+    api.abi_version = KILN_ABI_VERSION;
+    api.log = &k_log;
+    api.build_info = &k_build_info;
+    api.feature = &k_feature;
+    api.service = &k_service;
+    api.register_service = &k_register;
+    api.side = &k_side;
+    api.on_world_thread = &k_on_world_thread;
+    api.subscribe_world_tick = &k_world_tick;
+    api.subscribe_world = &k_subscribe_world;
+    return api;
+}
+
+constexpr KilnOwner kAlpha = 31, kBeta = 32, kPlugin = 33, kGone = 34, kSquatter = 35, kService = 7;
+uint64_t g_ticket = 0;
+
+KilnGateResult act(const char* registry, const KilnGateActionDesc* acts, uint32_t action, KilnGateKey key, KilnOwner owner,
+                   const std::string& json) {
+    KilnGateBindWrite w{};
+    w.size = sizeof w;
+    w.bind = KILN_GATE_BIND_ACTION;
+    w.field = acts[action].field;
+    w.owner = owner;
+    w.ticket = ++g_ticket;
+    w.json = KilnStr{json.data(), json.size()};
+    KilnGateResult out{};
+    out.size = sizeof out;
+    const KilnGateKindDesc& d = F.kinds[registry];
+    if (d.action) d.action(d.user, &key, &w, &out);
+    return out;
+}
+KilnGateResult set(KilnOwner owner, const std::string& json) {
+    return act("localMarkers", gs::kLocalMarkersActions, gs::kLocalMarkersActSet, KilnGateKey{sizeof(KilnGateKey), KILN_GATE_KEY_WORLD, 0, 0},
+               owner, json);
+}
+KilnGateResult send(KilnOwner owner, uint32_t to, const std::string& json) {
+    return act("playerMarkers", gs::kPlayerMarkersActions, gs::kPlayerMarkersActSend, KilnGateKey{sizeof(KilnGateKey), KILN_GATE_KEY_ENTITY, to, 0},
+               owner, json);
+}
+bool has(const std::string& s, const std::string& part) { return s.find(part) != std::string::npos; }
+const kmk::ClientRow* row(const std::vector<kmk::ClientRow>& rows, const std::string& ns, const std::string& key) {
+    for (const auto& r : rows)
+        if (r.source == KILN_MARKER_LOCAL && r.ns == ns && r.key == key) return &r;
+    return nullptr;
+}
+uint32_t sent_to(uint32_t entity) {
+    KilnContentValue v{};
+    player_read(nullptr, 0, KilnGateKey{sizeof(KilnGateKey), KILN_GATE_KEY_ENTITY, entity, 0}, &v);
+    return static_cast<uint32_t>(v.i);
+}
+KilnMarkerSpec base_spec(const char* key, const char* text) {
+    KilnMarkerSpec s{};
+    s.size = sizeof s;
+    s.surfaces = KILN_MARKER_COMPASS;
+    s.key = KilnStr{key, std::strlen(key)};
+    s.position = KilnVec3{3670, 820, 1500};
+    s.rgba = 0xffffffffu;
+    s.text = KilnStr{text, std::strlen(text)};
+    s.show_icon = 1;
+    return s;
+}
+// the hosted loopback's handshake: the server and the hosting player's own receiver exchange their messages
+void settle() {
+    for (int i = 0; i < 40; ++i) {
+        if (F.client_post) F.client_post(nullptr, nullptr);
+        uint32_t done = 0;
+        F.bridge->pump(1, 16, nullptr, nullptr, &done);
+        if (F.server_post) F.server_post(nullptr, nullptr);
+        F.bridge->pump(0, 16, nullptr, nullptr, &done);
+    }
+}
+
+void setup() {
+    static KilnApi api = make_api();
+    KilnPluginInfo info{};
+    info.size = sizeof info;
+    CHECK_EQ(kiln_plugin_main(&api, kService, &info), KILN_OK);
+    if (info.on_ready) info.on_ready(info.user);
+    CHECK(F.markers && F.bridge && F.world && F.client_post && F.server_post);
+    CHECK(F.kinds.count("localMarkers") && F.kinds.count("playerMarkers"));
+    F.mods = {{kAlpha, "mod.alpha"}, {kBeta, "mod.beta"}, {kPlugin, ""}, {kGone, "mod.gone"}, {kSquatter, "mod.squatter"}};
+    for (const uint32_t kind : {static_cast<uint32_t>(KILN_WORLD_CLIENT), static_cast<uint32_t>(KILN_WORLD_SERVER)}) {
+        KilnWorldEvent e{sizeof(KilnWorldEvent), KILN_WORLD_STARTED, kind, 1, 0x1000};
+        F.world(&e, nullptr);
+    }
+    g_switches.compass = true;  // the surfaces' rows (a stand-in here)
+    g_switches.world = true;
+    CHECK_EQ(F.bridge->attach(kService), KILN_OK);  // Kiln.Markers' built-in receiver: markers.send on
+}
+
+void set_action() {
+    kmk_test::begin();
+    // Markers.Set's call, as Kiln.Markers makes it (bind, then set_local) ...
+    CHECK_EQ(F.markers->bind_owner(kAlpha, KilnStr{"mod.alpha", 9}), KILN_OK);
+    KilnMarkerSpec s = base_spec("old", "Raid entrance");
+    KilnMarkerResult r{};
+    r.size = sizeof r;
+    g_recs.clear();
+    CHECK_EQ(F.markers->set_local(kAlpha, &s, &r), KILN_OK);
+    CHECK(r.status == KILN_MARKER_ACCEPTED && g_recs.size() == 1 && (g_recs[0].flags & KILN_GATE_ACTION_NOTED));
+    // ... and a request with the same inputs: the same record, recorded once
+    g_recs.clear();
+    KilnGateResult g = set(kAlpha, R"({"key": "new", "position": [3670, 820, 1500], "text": "Raid entrance", "surfaces": 2})");
+    CHECK(g.outcome == KILN_GATE_APPLIED);
+    if (g.outcome != KILN_GATE_APPLIED) std::printf("  set: %s\n", g.reason);
+    CHECK(g_recs.size() == 1 && !(g_recs[0].flags & KILN_GATE_ACTION_NOTED) && g_recs[0].owner == kAlpha && g_recs[0].ticket == g_ticket &&
+          g_recs[0].receipt == R"({"affected":1})" && g_recs[0].field == F.first["localMarkers"] + gs::kLocalMarkersActions[gs::kLocalMarkersActSet].field);
+    std::vector<kmk::ClientRow> rows;
+    g_store.snapshot_client(&rows);
+    const kmk::ClientRow *a = row(rows, "mod.alpha", "old"), *b = row(rows, "mod.alpha", "new");
+    CHECK(a && b && a->rec.same(b->rec));
+    // every argument given, the appearance tail as Markers.Set's Ex call takes it
+    KilnMarkerSpecEx ex{};
+    ex.base = base_spec("old2", "Boss");
+    ex.base.size = sizeof ex;
+    ex.base.surfaces = KILN_MARKER_COMPASS | KILN_MARKER_WORLD;
+    ex.base.height = 2.5f;
+    ex.base.max_distance = 300;
+    ex.base.priority = -7;
+    ex.base.rgba = 0x9A732BFFu;
+    ex.base.text_style = 5;
+    ex.base.show_icon = 0;
+    ex.appearance = KILN_MARKER_APPEAR_DISTANCE | KILN_MARKER_APPEAR_BAR | KILN_MARKER_APPEAR_SHAPE;
+    ex.bar = 0.25f;
+    ex.shape = 1;
+    CHECK_EQ(F.markers->set_local_ex(kAlpha, &ex, &r), KILN_OK);
+    g = set(kAlpha, R"({"key": "new2", "position": [3670, 820, 1500], "text": "Boss", "surfaces": 6, "height": 2.5, "maxDistance": 300,
+        "priority": -7, "rgba": 2591239167, "mapLabel": "none", "textStyle": "bossName", "showIcon": false, "showDistance": true,
+        "bar": 0.25, "shape": "circle"})");
+    CHECK(g.outcome == KILN_GATE_APPLIED);
+    rows.clear();
+    g_store.snapshot_client(&rows);
+    a = row(rows, "mod.alpha", "old2"), b = row(rows, "mod.alpha", "new2");
+    CHECK(a && b && a->rec.same(b->rec) && b->rec.appearance == 7u && b->rec.shape == 1u && b->rec.text_style == 5u);
+    // false, zero and the defaults' own values are what leaving them out gives
+    g = set(kAlpha, R"({"key": "new3", "position": [3670, 820, 1500], "text": "Raid entrance", "surfaces": 2, "height": 0, "maxDistance": 0,
+        "priority": 0, "rgba": 4294967295, "mapLabel": "none", "textStyle": "none", "showIcon": true, "showDistance": false, "icon": null,
+        "bar": null, "shape": null})");
+    rows.clear();
+    g_store.snapshot_client(&rows);
+    a = row(rows, "mod.alpha", "old"), b = row(rows, "mod.alpha", "new3");
+    CHECK(g.outcome == KILN_GATE_APPLIED && a && b && a->rec.same(b->rec));
+    // setting it again with the same value: applied, nothing changed
+    g_recs.clear();
+    g = set(kAlpha, R"({"key": "new", "position": [3670, 820, 1500], "text": "Raid entrance", "surfaces": 2})");
+    CHECK(g.outcome == KILN_GATE_APPLIED && g_recs.size() == 1 && g_recs[0].receipt == R"({"affected":0})");
+    // a Gate-only mod: its namespace is its mod id, bound on its first marker
+    g = set(kBeta, R"({"key": "camp", "position": [1, 2, 3], "text": "", "surfaces": 2})");
+    std::string ns;
+    CHECK(g.outcome == KILN_GATE_APPLIED && g_store.publisher(kBeta, &ns, nullptr) && ns == "mod.beta");
+    CHECK_EQ(F.markers->bind_owner(kBeta, KilnStr{"mod.beta", 8}), KILN_OK);  // Kiln.Markers' later Bind: the same namespace
+    // refusals: the request's own (gate:range, the store never called) ...
+    struct Bad {
+        const char* json;
+        const char* needle;
+    };
+    const Bad bad[] = {
+        {"", "\"key\" is required"},
+        {"{}", "\"key\" is required"},
+        {R"({"key": null, "position": [1, 2, 3], "text": "x"})", "\"key\" is required"},
+        {R"({"key": "k", "text": "x"})", "\"position\" is required"},
+        {R"({"key": "k", "position": [1, 2, 3]})", "\"text\" is required"},
+        {R"({"key": "k", "position": [1, 2], "text": "x"})", "\"position\" is vec3"},
+        {R"({"key": "k", "position": [1, 2, 3], "text": 5})", "\"text\" is string"},
+        {R"({"key": "k", "position": [1, 2, 3], "text": "x", "shape": "star"})", "\"shape\" is enum"},
+        {R"({"key": "k", "position": [1, 2, 3], "text": "x", "follow": 5})", "no argument \"follow\""},
+        {R"({"key": "k", "position": [1, 2, 3], "text": "x", "priority": 2147483648})", "\"priority\" is int"},
+        {"{\"key\": \"k\",", "not JSON"},
+    };
+    for (const Bad& x : bad) {
+        const uint32_t before = g_store.local_count();
+        g_recs.clear();
+        g = set(kAlpha, x.json);
+        CHECK(g.outcome == KILN_GATE_REFUSED && has(g.reason, "gate:range") && has(g.reason, x.needle) && g_store.local_count() == before &&
+              g_recs.size() == 1);
+        if (!has(g.reason, x.needle)) std::printf("  %s -> %s\n", x.json, g.reason);
+    }
+    // ... and the store's, in its words (validate)
+    const Bad store_says[] = {
+        {R"({"key": "", "position": [1, 2, 3], "text": "x"})", "key"},
+        {R"({"key": "bad key", "position": [1, 2, 3], "text": "x"})", "key"},
+        {R"({"key": "k", "position": [99999, 2, 3], "text": "x"})", "position"},
+        {R"({"key": "k", "position": [1e300, 2, 3], "text": "x"})", "position"},
+        {R"({"key": "k", "position": [1, 2, 3], "text": "x", "surfaces": 0})", "surfaces"},
+        {R"({"key": "k", "position": [1, 2, 3], "text": "x", "surfaces": 8})", "surfaces"},
+        {R"({"key": "k", "position": [1, 2, 3], "text": "x", "priority": 40000})", "priority"},
+        {R"({"key": "k", "position": [1, 2, 3], "text": "x", "height": 500})", "height"},
+        {R"({"key": "k", "position": [1, 2, 3], "text": "x", "surfaces": 2, "bar": 2})", "bar"},
+        {R"({"key": "k", "position": [1, 2, 3], "text": "a\nb"})", "text"},
+    };
+    for (const Bad& x : store_says) {
+        const uint32_t before = g_store.local_count();
+        g = set(kAlpha, x.json);
+        CHECK(g.outcome == KILN_GATE_REFUSED && has(g.reason, "gate:refused") && has(g.reason, x.needle) && g_store.local_count() == before);
+        if (!has(g.reason, x.needle) || !has(g.reason, "gate:refused")) std::printf("  %s -> %s\n", x.json, g.reason);
+    }
+    g = set(kAlpha, R"({"key": "k", "position": [1, 2, 3], "text": "x", "surfaces": 1, "icon": "type:0000002a"})");
+    CHECK(g.outcome == KILN_GATE_REFUSED && has(g.reason, "gate:refused: icon: CatalogNotReady"));
+    g = set(kAlpha, R"({"key": "k", "position": [1, 2, 3], "text": "x", "icon": "\u0001"})");
+    CHECK(g.outcome == KILN_GATE_REFUSED && has(g.reason, "gate:refused: icon: an icon name is"));
+    g = set(kAlpha, R"({"key": "k", "position": [1, 2, 3], "text": "x"})");  // map + compass by default: the map needs an icon
+    CHECK(g.outcome == KILN_GATE_REFUSED && has(g.reason, "gate:refused"));
+    g_switches.compass = false;
+    g = set(kAlpha, R"({"key": "k", "position": [1, 2, 3], "text": "x", "surfaces": 2})");
+    CHECK(g.outcome == KILN_GATE_REFUSED && has(g.reason, "gate:unavailable: markers.compass is off"));
+    if (!has(g.reason, "gate:unavailable")) std::printf("  compass off -> %s\n", g.reason);
+    g_switches.compass = true;
+    // the caller: no mod (a plugin's owner), a namespace another owner holds, an unloading mod
+    g = set(kPlugin, R"({"key": "k", "position": [1, 2, 3], "text": "x", "surfaces": 2})");
+    CHECK(g.outcome == KILN_GATE_REFUSED && has(g.reason, "gate:refused") && has(g.reason, "mod id"));
+    CHECK_EQ(F.markers->bind_owner(kService, KilnStr{"mod.squatter", 12}), KILN_OK);
+    g = set(kSquatter, R"({"key": "k", "position": [1, 2, 3], "text": "x", "surfaces": 2})");
+    CHECK(g.outcome == KILN_GATE_REFUSED && has(g.reason, "NamespaceInUse") && has(g.reason, "mod.squatter"));
+    g = set(kGone, R"({"key": "k", "position": [1, 2, 3], "text": "x", "surfaces": 2})");
+    CHECK(g.outcome == KILN_GATE_APPLIED);
+    if (g_retiring) g_retiring(kGone, nullptr);
+    F.revoked = kGone;
+    g = set(kGone, R"({"key": "k2", "position": [1, 2, 3], "text": "x", "surfaces": 2})");
+    CHECK(g.outcome == KILN_GATE_REFUSED && has(g.reason, "gate:revoked"));
+    rows.clear();
+    g_store.snapshot_client(&rows);
+    CHECK(row(rows, "mod.gone", "k") == nullptr);  // the unloading mod's request markers went with it
+    kmk_test::end("gate.localMarkers_set");
+}
+
+void send_action() {
+    kmk_test::begin();
+    // a network player (entity 12) whose link has not said HELLO: the server stores the marker, delivers to nobody yet
+    KilnMarkerPeer p{};
+    p.size = sizeof p;
+    p.role = kmk::kRoleServer;
+    p.peer = 0x40;
+    p.route = kmk::kRouteNetwork;
+    p.entity = 12;
+    p.max_message_bytes = 16384;
+    p.flags = kmk::kHasPlayer | kmk::kNetworkReady | kmk::kHasMarkersChannel;
+    p.generation = 77;
+    p.record_schema = 3;
+    CHECK_EQ(F.bridge->peer_up(&p), KILN_OK);
+    const std::string camp = R"({"key": "camp", "position": [3670, 820, 1500], "text": "Camp", "surfaces": 2})";
+    g_recs.clear();
+    KilnGateResult g = send(kAlpha, 12, camp);
+    CHECK(g.outcome == KILN_GATE_REFUSED && has(g.reason, "gate:refused: stored, not delivered (unsend or clear removes it); NotReady: stored") &&
+          !has(g.reason, "retr") && !has(g.reason, "rolled"));
+    std::printf("  stored, not delivered: %s\n", g.reason);
+    CHECK(g_recs.size() == 1 && g_recs[0].outcome == KILN_GATE_REFUSED && g_recs[0].ticket == g_ticket && has(g_recs[0].reason, "full or stalled)") &&
+          g_recs[0].receipt == R"({"committed":true,"affected":1,"queued":0,"refused":1,"delivery":"notReady"})" &&
+          g_recs[0].field == F.first["playerMarkers"] + gs::kPlayerMarkersActions[gs::kPlayerMarkersActSend].field);
+    if (!g_recs.empty()) std::printf("  its receipt: %s\n", g_recs[0].receipt.c_str());
+    CHECK_EQ(sent_to(12), 0u);
+    // the identical retry: still stored (nothing changed), still not delivered, one more record
+    g_recs.clear();
+    g = send(kAlpha, 12, camp);
+    CHECK(g.outcome == KILN_GATE_REFUSED && g_recs.size() == 1 && has(g_recs[0].receipt, R"("committed":true,"affected":0)") &&
+          has(g_recs[0].receipt, R"("delivery":"notReady")"));
+    if (!g_recs.empty()) std::printf("  identical retry's receipt: %s\n", g_recs[0].receipt.c_str());
+    // the old call's record for the same: noted, refused, as before (unchanged)
+    g_recs.clear();
+    KilnMarkerSpec s = base_spec("camp", "Camp");
+    KilnMarkerResult r{};
+    r.size = sizeof r;
+    CHECK_EQ(F.markers->send(kAlpha, 12, &s, &r), KILN_OK);
+    CHECK(r.committed == 1 && r.status == KILN_MARKER_NOT_READY && g_recs.size() == 1 && (g_recs[0].flags & KILN_GATE_ACTION_NOTED) &&
+          g_recs[0].outcome == KILN_GATE_REFUSED);
+    // a recipient that is not connected: nothing stored
+    g_recs.clear();
+    g = send(kAlpha, 99, camp);
+    CHECK(g.outcome == KILN_GATE_REFUSED && has(g.reason, "NotFound") && !has(g.reason, "stored") && g_recs.size() == 1 &&
+          g_recs[0].receipt == R"({"committed":false,"affected":0,"queued":0,"refused":0,"delivery":"notFound"})");
+    // the request's own refusals and the store's words, as for set
+    g = send(kAlpha, 12, R"({"position": [1, 2, 3], "text": "x"})");
+    CHECK(g.outcome == KILN_GATE_REFUSED && has(g.reason, "gate:range: send: \"key\" is required"));
+    g = send(kAlpha, 12, R"({"key": "k", "position": [1, 2, 3], "text": "x", "surfaces": 9})");
+    CHECK(g.outcome == KILN_GATE_REFUSED && has(g.reason, "gate:refused") && has(g.reason, "surfaces"));
+    g = send(kAlpha, 12, R"({"key": "k", "position": [1, 2, 3], "text": "x", "surfaces": 1, "icon": "type:0000002a"})");
+    CHECK(g.outcome == KILN_GATE_REFUSED && has(g.reason, "icon"));
+
+    // the hosting player (entity 100) through the loopback: once its receiver said HELLO, a send is taken
+    KilnMarkerPeer srv{};
+    srv.size = sizeof srv;
+    srv.role = kmk::kRoleServer;
+    srv.peer = kmk::kLoopbackServerPeer;
+    srv.route = kmk::kRouteLoopback;
+    srv.entity = 100;
+    srv.max_message_bytes = 16384;
+    srv.flags = kmk::kHasPlayer | kmk::kNetworkReady | kmk::kHasMarkersChannel;
+    srv.generation = 9;
+    srv.record_schema = 3;
+    KilnMarkerPeer cli = srv;
+    cli.role = kmk::kRoleClient;
+    cli.peer = kmk::kServerPeer;
+    cli.entity = 0;
+    cli.flags = kmk::kNetworkReady | kmk::kHasMarkersChannel;
+    CHECK_EQ(F.bridge->peer_up(&srv), KILN_OK);
+    CHECK_EQ(F.bridge->peer_up(&cli), KILN_OK);
+    settle();
+    g_recs.clear();
+    g = send(kAlpha, 100, R"({"key": "host", "position": [3670, 820, 1500], "text": "Host", "surfaces": 2, "showDistance": true})");
+    CHECK(g.outcome == KILN_GATE_APPLIED && g_recs.size() == 1 && g_recs[0].outcome == KILN_GATE_APPLIED &&
+          g_recs[0].receipt == R"({"committed":true,"affected":1,"queued":1,"refused":0,"delivery":"accepted"})");
+    if (g.outcome != KILN_GATE_APPLIED) std::printf("  loopback send -> %s\n", g.reason);
+    if (!g_recs.empty()) std::printf("  accepted receipt: %s\n", g_recs[0].receipt.c_str());
+    CHECK_EQ(sent_to(100), 1u);  // the `sent` view counts the accepted request, as the old call's
+    CHECK_EQ(F.markers->send(kAlpha, 100, &s, &r), KILN_OK);
+    CHECK(r.status == KILN_MARKER_ACCEPTED);
+    CHECK_EQ(sent_to(100), 2u);
+    settle();
+    std::vector<kmk::ClientRow> rows;
+    g_store.snapshot_client(&rows);
+    bool received = false;
+    for (const auto& x : rows) received |= x.source == KILN_MARKER_RECEIVED && x.key == "host" && x.ns == "mod.alpha" && x.rec.appearance == 1u;
+    CHECK(received);  // the hosting player's own receiver shows the request's marker, its appearance with it
+    kmk_test::end("gate.playerMarkers_send");
+}
+
+}  // namespace
+
+int main() {
+    setup();
+    set_action();
+    send_action();
+    return kmk_test::finish("gate_test");
+}

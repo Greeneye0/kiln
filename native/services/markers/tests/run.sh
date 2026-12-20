@@ -94,6 +94,15 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -fno-s
   -o "$out/ready_test"
 "$out/ready_test"
 
+# v1-gate-media: localMarkers.set and playerMarkers.send as Gate actions (the handlers attach_gate registers, through the kind's
+# action callback and Table::dispatch, one record per call) against the old calls, on the same hosting fake (markers.cpp is
+# included: its store and switches are the test's).
+g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -fno-sanitize-recover=undefined -I"$here/stubs" -I"$src" \
+  -I"$abi" -I"$src/../../third_party" "$here/gate_test.cpp" "$src/pins_gate.cpp" "$src/map_hits.cpp" "$src/link.cpp" "$src/server.cpp" "$src/receiver.cpp" "$src/bridge.cpp" \
+  "$src/wire.cpp" "$src/catalog.cpp" "$src/store.cpp" "$src/events.cpp" "$src/arena.cpp" "$src/text.cpp" "$src/guard.cpp" \
+  -o "$out/gate_test"
+"$out/gate_test"
+
 # bugs-1206 (owner-retire-p1): the owner-retiring observer and release_owner (markers.cpp, cut out here) over the real
 # subscription list and store: the observer never waits for the retiring owner's running callback, none of its callbacks
 # starts after it, its later subscribe and bind_owner are refused under their locks, release_owner still waits.

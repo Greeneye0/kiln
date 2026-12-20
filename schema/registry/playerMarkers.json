@@ -24,10 +24,124 @@
   },
   "actions": {
     "send": {
-      "doc": "A marker sent to the player (kiln.markers send). Old calls are recorded here with their mod.",
-      "arguments": {},
+      "doc": "Sends a marker of the calling mod to the player (kiln.markers send, as Kiln.Markers' Markers.Send; marker JSON's names and MarkerSpec's defaults, no follow lease). Applied when the player's link took it (MarkerResult.Ok). Refused otherwise, and a marker the server stored without delivering it says so: committed true in the receipt, the server's words in the reason; it stays stored until unsend or clear. Old calls are recorded here with their mod.",
+      "csBuilder": "SendMarker",
+      "arguments": {
+        "key": {
+          "type": "string",
+          "doc": "The marker's key: 1 to 64 of A-Z a-z 0-9 _ . : - (MarkerSpec.Id); one record per key and mod, sending again replaces it. Needed: a request without it is refused (gate:range).",
+          "required": false,
+          "csRequired": true
+        },
+        "position": {
+          "type": "vec3",
+          "doc": "Where it is, world metres: x and z in [-1000, 12000], y in [-1000, 5000]. Needed: a request without it is refused (gate:range).",
+          "required": false,
+          "csRequired": true
+        },
+        "text": {
+          "type": "string",
+          "doc": "Its text on the compass and world surfaces (and the map's tooltip with mapLabel nativeTooltip): at most 128 bytes of UTF-8 on one line; may be empty. Needed: a request without it is refused (gate:range).",
+          "required": false,
+          "csRequired": true
+        },
+        "icon": {
+          "type": "string",
+          "doc": "The map icon: a canonical key (type: and eight hex digits) or an alias of the icon catalog (Markers.Icons); needed with the map surface, absent: none.",
+          "required": false
+        },
+        "surfaces": {
+          "type": "int",
+          "doc": "Where it is shown: 1 map, 2 compass, 4 world, added (MarkerSurface's values; absent: 3, map and compass).",
+          "min": 0,
+          "max": 4294967295,
+          "required": false
+        },
+        "height": {
+          "type": "number",
+          "doc": "Metres above the point for the world label, in [-128, 128] (absent: 0).",
+          "required": false
+        },
+        "maxDistance": {
+          "type": "number",
+          "doc": "Metres from the camera beyond which it is not shown, in [0, 100000]; 0 or absent: unlimited.",
+          "required": false
+        },
+        "priority": {
+          "type": "int",
+          "doc": "Higher first when a surface has no room, in [-32768, 32767] (absent: 0).",
+          "min": -2147483648,
+          "max": 2147483647,
+          "required": false
+        },
+        "rgba": {
+          "type": "int",
+          "doc": "Colour of the compass glyph, the world label and a custom-pin map icon, 0xRRGGBBAA (absent: 4294967295, white).",
+          "min": 0,
+          "max": 4294967295,
+          "required": false
+        },
+        "mapLabel": {
+          "type": "enum",
+          "doc": "nativeTooltip: the text is also the title of the game's map tooltip (absent: none).",
+          "values": [
+            "none",
+            "nativeTooltip"
+          ],
+          "required": false
+        },
+        "textStyle": {
+          "type": "enum",
+          "doc": "The world label's named game text style (MarkerTextStyle; absent: none, the existing look).",
+          "values": [
+            "none",
+            "playerName",
+            "mapPlayerName",
+            "mapLabel",
+            "placeName",
+            "bossName",
+            "title",
+            "notice",
+            "hint"
+          ],
+          "required": false
+        },
+        "showIcon": {
+          "type": "bool",
+          "doc": "Whether the world label draws its glyph (absent: true).",
+          "required": false
+        },
+        "showDistance": {
+          "type": "bool",
+          "doc": "Show the distance below the world label (absent: false).",
+          "required": false
+        },
+        "bar": {
+          "type": "number",
+          "doc": "A bar below the world label, in [0, 1] (absent: none).",
+          "required": false
+        },
+        "shape": {
+          "type": "enum",
+          "doc": "The world glyph (MarkerShape; absent: the diamond).",
+          "values": [
+            "diamond",
+            "circle",
+            "square",
+            "none"
+          ],
+          "required": false
+        }
+      },
+      "receipt": {
+        "committed": "bool",
+        "affected": "int",
+        "queued": "int",
+        "refused": "int",
+        "delivery": "string"
+      },
       "state": "unproven",
-      "reason": "performed through Kiln.Markers' Markers.Send (its calls are recorded here with their mod); not a Gate action yet"
+      "reason": "a Gate request sends the marker through kiln.markers send as Markers.Send does (host tests); not yet proven on a server with a Kiln client"
     },
     "unsend": {
       "doc": "Takes a sent marker of the calling mod back by its key.",

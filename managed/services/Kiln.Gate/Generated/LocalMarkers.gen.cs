@@ -11,10 +11,31 @@ public static class LocalMarkers
     public const string Name = "localMarkers";
     /// <summary>Local marker records of every mod. (read-only)</summary>
     public static readonly global::Kiln.GateField<int> Count = new("localMarkers", "count");
-    /// <summary>A local marker of the calling mod (kiln.markers set_local). Old calls are recorded here with their mod.</summary>
+    /// <summary>Sets a local marker of the calling mod (kiln.markers set_local, as Kiln.Markers' Markers.Set; marker JSON's names and MarkerSpec's defaults, no follow lease). The marker's rules are the store's, in its words. Old calls are recorded here with their mod.</summary>
     public static global::Kiln.GateAction Set(global::Kiln.GateKey key)
     {
         var a = new global::Kiln.GateArgs();
+        return global::Kiln.GateActions.Of(Name, key, "set", a);
+    }
+    /// <summary>Sets a local marker of the calling mod (kiln.markers set_local, as Kiln.Markers' Markers.Set; marker JSON's names and MarkerSpec's defaults, no follow lease). The marker's rules are the store's, in its words. Old calls are recorded here with their mod. Set(key) builds the request with no arguments.</summary>
+    public static global::Kiln.GateAction SetMarker(global::Kiln.GateKey key, string keyArgument, global::System.Numerics.Vector3 position, string text, string? icon = null, long? surfaces = null, double? height = null, double? maxDistance = null, long? priority = null, long? rgba = null, string? mapLabel = null, string? textStyle = null, bool? showIcon = null, bool? showDistance = null, double? bar = null, string? shape = null)
+    {
+        var a = new global::Kiln.GateArgs();
+        a.Set("key", keyArgument);
+        a.Set("position", position.X, position.Y, position.Z);
+        a.Set("text", text);
+        if (icon != null) a.Set("icon", icon);
+        if (surfaces != null) a.Set("surfaces", surfaces.Value);
+        if (height != null) a.Set("height", height.Value);
+        if (maxDistance != null) a.Set("maxDistance", maxDistance.Value);
+        if (priority != null) a.Set("priority", priority.Value);
+        if (rgba != null) a.Set("rgba", rgba.Value);
+        if (mapLabel != null) a.Set("mapLabel", mapLabel);
+        if (textStyle != null) a.Set("textStyle", textStyle);
+        if (showIcon != null) a.Set("showIcon", showIcon.Value);
+        if (showDistance != null) a.Set("showDistance", showDistance.Value);
+        if (bar != null) a.Set("bar", bar.Value);
+        if (shape != null) a.Set("shape", shape);
         return global::Kiln.GateActions.Of(Name, key, "set", a);
     }
     /// <summary>Removes a local marker of the calling mod by its key.</summary>

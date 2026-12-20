@@ -33,16 +33,34 @@ public static class LocalAudio
         if (fadeMs != null) a.Set("fadeMs", fadeMs.Value);
         return global::Kiln.GateActions.Of(Name, key, "stop", a);
     }
-    /// <summary>A voice-over line on the game's dialogue channel. Old calls are recorded here with their mod.</summary>
+    /// <summary>Speaks a voice-over line for the calling mod on the game's dialogue channel (kiln.audio voiceover_play, as Kiln.Audio's Voiceover.Play and PlayAt): as a speaker, at a place, or at the local player; it replaces the line playing there. Old calls are recorded here with their mod.</summary>
     public static global::Kiln.GateAction Voiceover(global::Kiln.GateKey key)
     {
         var a = new global::Kiln.GateArgs();
         return global::Kiln.GateActions.Of(Name, key, "voiceover", a);
     }
-    /// <summary>A voice-over line through the lore queue. Old calls are recorded here with their mod.</summary>
+    /// <summary>Speaks a voice-over line for the calling mod on the game's dialogue channel (kiln.audio voiceover_play, as Kiln.Audio's Voiceover.Play and PlayAt): as a speaker, at a place, or at the local player; it replaces the line playing there. Old calls are recorded here with their mod. Voiceover(key) builds the request with no arguments.</summary>
+    public static global::Kiln.GateAction PlayVoiceover(global::Kiln.GateKey key, string line, long? speaker = null, global::System.Numerics.Vector3? at = null)
+    {
+        var a = new global::Kiln.GateArgs();
+        a.Set("line", line);
+        if (speaker != null) a.Set("speaker", speaker.Value);
+        if (at != null) a.Set("at", at.Value.X, at.Value.Y, at.Value.Z);
+        return global::Kiln.GateActions.Of(Name, key, "voiceover", a);
+    }
+    /// <summary>Narrates a voice-over line for the calling mod through the lore queue (kiln.audio narrate, as Kiln.Audio's Voiceover.Narrate): at once or after the current lore line, per the player's setting. Old calls are recorded here with their mod.</summary>
     public static global::Kiln.GateAction Narrate(global::Kiln.GateKey key)
     {
         var a = new global::Kiln.GateArgs();
+        return global::Kiln.GateActions.Of(Name, key, "narrate", a);
+    }
+    /// <summary>Narrates a voice-over line for the calling mod through the lore queue (kiln.audio narrate, as Kiln.Audio's Voiceover.Narrate): at once or after the current lore line, per the player's setting. Old calls are recorded here with their mod. Narrate(key) builds the request with no arguments.</summary>
+    public static global::Kiln.GateAction NarrateVoiceover(global::Kiln.GateKey key, string line, long? nameLoca = null, long? descriptionLoca = null)
+    {
+        var a = new global::Kiln.GateArgs();
+        a.Set("line", line);
+        if (nameLoca != null) a.Set("nameLoca", nameLoca.Value);
+        if (descriptionLoca != null) a.Set("descriptionLoca", descriptionLoca.Value);
         return global::Kiln.GateActions.Of(Name, key, "narrate", a);
     }
 }

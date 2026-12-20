@@ -10,6 +10,11 @@ g++ -std=c++20 -O1 -g -pthread -Wall -Wextra -fsanitize=address,undefined -fno-s
     -I"$here/stubs" -I"$here/../../../core/abi" -I"$here/../../../third_party" \
     "$here/retire_test.cpp" "$here/vibration_test.cpp" -o "$out/retire_test"
 "$out/retire_test"
+# localAudio's voiceover and narrate Gate actions through the real handlers (v1-gate-media)
+g++ -std=c++20 -O1 -g -pthread -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+    -I"$here/stubs" -I"$here/../../../core/abi" -I"$here/../../../third_party" \
+    "$here/gate_line_test.cpp" "$here/vibration_test.cpp" -o "$out/gate_line_test"
+"$out/gate_line_test"
 # the SoundStart probe's window and KILN_AUDIO_PROBE (audio.h)
 g++ -std=c++20 -O1 -g -pthread -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined \
     -I"$here/stubs" -I"$here/../../../core/abi" -I"$here/../../../third_party" "$here/probe_window_test.cpp" -o "$out/probe_window_test"

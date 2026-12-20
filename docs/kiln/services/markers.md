@@ -316,6 +316,25 @@ Since 0.2.0-dev.31.13 a client whose HELLO gets no answer (such an older server,
 the connection lingers) says HELLO once a second five times, then after 5, 10, 20 and 40 s, then once a minute; a new
 connection, client world or lapsed lease starts over at once a second.
 
+## The Gate (localMarkers.set, playerMarkers.send)
+`LocalMarkers.SetMarker(key, keyArgument, position, text, ...)` (registry `localMarkers`, client-owned) and
+`PlayerMarkers.SendMarker(key, keyArgument, position, text, ...)` (registry `playerMarkers`, keyed by the recipient
+`e:<id>`) build the Gate's `set` and `send` requests. Their arguments are the marker JSON's names (`icon`, `surfaces` as
+MarkerSurface's values, `height`, `maxDistance`, `priority`, `rgba`, `mapLabel`, `textStyle`, `showIcon`) plus the
+appearance (`showDistance`, `bar`, `shape`), with MarkerSpec's defaults. There is no `follow`, because a capture lease is
+a handle of one process. The side's turn answers a request as `Markers.Set` and `Markers.Send` do: the same store or
+link, under the calling mod. Its markers are named by its mod id, which is bound on its first marker, as for the C#
+calls. The marker's rules and their words are the store's, refused `gate:refused`. A request without `key`, `position`
+or `text` (the key-only `Set(key)` and `Send(key)` send none) is refused `gate:range`.
+
+`set`'s receipt is `affected`. `send` is applied when the player's link took the marker, the same test as `Ok`, the old
+call's record and the other playerMarkers actions. Its receipt gives `committed`, `affected`, `queued`, `refused` and
+`delivery`, the status by name (`accepted`, `partial`, `requiresClient`, `full`, `notReady`, `notFound`, ...). The receipt
+is also kept on a refusal. A marker the server stored but could not deliver is refused `gate:refused: stored, not
+delivered`, then the server's words, with `committed` true in its receipt. It stays stored, as `Committed` above, until
+`unsend` or `clear` takes it back. The broadcast layer (`EntityId.None`) is not a Gate key. Both actions stay unproven,
+refused `gate:unproven`, until a game has shown one.
+
 ## Limits
 **No limit on a game's own markers** (since 0.2.0-dev.32.24, kiln#142: before, 128 local markers per mod, 512 in all and
 1024 with received ones). **No limit on how many a server holds** (since 0.2.0-dev.32.24; 1024 definitions before).

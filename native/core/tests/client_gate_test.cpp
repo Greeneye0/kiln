@@ -9,8 +9,12 @@
 //  - a dedicated server: the same kind refuses every write gate:client_owned and never calls the binder;
 //  - a server-owned per-player kind (playerCamera): applied on the server keyed by the recipient; on a joined client a
 //    write becomes a request (sent, never applied locally), and without a channel it is refused gate:server_owned;
-//  - the binders' argument mappers (screen/gate_kind.h, camera/gate_kind.h, audio/gate_kind.h, client_gate_build.h):
-//    the schema's checked arguments to the services' own records; what the schema cannot say is refused gate:range.
+//  - the binders' argument mappers (screen/gate_kind.h, camera/gate_kind.h, audio/gate_kind.h, client_gate_build.h,
+//    markers/gate_spec.h): the schema's checked arguments to the services' own records; what the schema cannot say is
+//    refused gate:range;
+//  - v1-gate-media: localAudio.voiceover/narrate, localMarkers.set and playerMarkers.send list their arguments in the catalog
+//    and stay unproven (gate:unproven before any side rule or handler); under an isolated test activation the real dispatch
+//    runs one handler call with one record, and the side rules hold.
 // Run by test-client-gate.sh (ASan/UBSan).
 #include <chrono>
 #include <cstdio>
@@ -28,6 +32,7 @@
 #include "../src/services/gate_actions_store.h"
 #include "../../services/audio/gate_kind.h"
 #include "../../services/camera/gate_kind.h"
+#include "../../services/markers/gate_spec.h"
 #include "../../services/screen/gate_kind.h"
 
 namespace {
@@ -606,6 +611,247 @@ void build_mapper() {
           "build: undo needs nothing more");
 }
 
+// v1-gate-media's mappers (audio/gate_kind.h voiceover and narrate, markers/gate_spec.h set and send) on the generated
+// descriptors. Every argument is optional on the wire, since LocalAudio.Voiceover(key) and the other key-only builders
+// send {}. What the typed builders require (line; key, position, text) is answered by the mapper with gate:range, the
+// service never called. JSON null counts as left out; false, zero and "" are values; with a duplicate key the last one
+// counts (the JSON parser's reading).
+void media_mapper() {
+    A::Args a;
+    std::string why;
+    kau::LineRequest q;
+    const std::string line = R"("line": "00112233-4455-6677-8899-aabbccddeeff")";
+    auto vo = [&](const std::string& body) { return args_of(gs::kLocalAudioActions, gs::kLocalAudioActVoiceover, ("{" + body + "}").c_str(), &a, &why); };
+    auto nr = [&](const std::string& body) { return args_of(gs::kLocalAudioActions, gs::kLocalAudioActNarrate, ("{" + body + "}").c_str(), &a, &why); };
+    check(vo("") && !kau::voiceover_from_args(a, &q, &why) && has(why, "gate:range: voiceover: \"line\" is required") && has(why, "nothing was played"),
+          "media: voiceover's {} (the key-only builder's) passes the schema; the mapper refuses it without its line (" + why + ")");
+    check(vo(R"("line": null)") && !kau::voiceover_from_args(a, &q, &why) && has(why, "\"line\" is required"), "media: a null line is left out");
+    check(vo(R"("line": "")") && !kau::voiceover_from_args(a, &q, &why) && has(why, "\"line\" is a GUID"),
+          "media: an empty line is a malformed GUID, not a missing one");
+    check(vo(R"("line": "00000000-0000-0000-0000-000000000000")") && !kau::voiceover_from_args(a, &q, &why) && has(why, "not all zero"),
+          "media: the zero GUID is no line");
+    check(!vo(R"("line": 5)") && has(why, "line"), "media: a line that is no string is refused by the schema");
+    check(vo(line) && kau::voiceover_from_args(a, &q, &why) && q.line[0] == 0x33 && q.speaker == 0 && !q.has_at,
+          "media: a line alone: no speaker, no position (Voiceover.Play(line))");
+    check(vo(line + R"(, "speaker": 0, "at": null)") && kau::voiceover_from_args(a, &q, &why) && q.speaker == 0 && !q.has_at,
+          "media: speaker 0 and a null position are what leaving them out gives");
+    check(vo(line + R"(, "speaker": 77, "at": [1, 2, 3])") && kau::voiceover_from_args(a, &q, &why) && q.speaker == 77 && q.has_at &&
+              q.at.z == 3,
+          "media: a speaker and a place (Voiceover.Play(line, speaker, at))");
+    check(vo(line + R"(, "at": [0, 0, 0])") && kau::voiceover_from_args(a, &q, &why) && q.has_at, "media: the origin is a position given");
+    check(!vo(line + R"(, "speaker": -1)") && has(why, "speaker"), "media: a speaker below 0 is refused (the schema)");
+    check(!vo(line + R"(, "speaker": 4294967296)") && has(why, "speaker"), "media: a speaker past 32 bits is refused (the schema)");
+    check(!vo(line + R"(, "at": [1, 2])") && has(why, "at"), "media: a position is 3 numbers (the schema)");
+    check(!vo(line + R"(, "nameLoca": 1)") && has(why, "nameLoca"), "media: narrate's arguments are not voiceover's");
+    check(vo(R"("line": "x", )" + line) && kau::voiceover_from_args(a, &q, &why) && q.line[0] == 0x33, "media: a duplicate key: the last one counts");
+    check(nr("") && !kau::narrate_from_args(a, &q, &why) && has(why, "gate:range: narrate: \"line\" is required"),
+          "media: narrate's {} passes the schema; the mapper refuses it without its line");
+    check(nr(line) && kau::narrate_from_args(a, &q, &why) && q.name_loca == 0 && q.description_loca == 0,
+          "media: narrate's loca tags are 0 when left out (Voiceover.Narrate(line))");
+    check(nr(line + R"(, "nameLoca": 7, "descriptionLoca": 0)") && kau::narrate_from_args(a, &q, &why) && q.name_loca == 7 &&
+              q.description_loca == 0,
+          "media: a name tag, description 0 given");
+    check(!nr(line + R"(, "nameLoca": 4294967296)") && has(why, "nameLoca"), "media: a loca tag past 32 bits is refused (the schema)");
+    check(!nr(line + R"(, "speaker": 1)") && has(why, "speaker"), "media: voiceover's arguments are not narrate's");
+
+    const KilnGateActionDesc* acts[] = {gs::kLocalMarkersActions, gs::kPlayerMarkersActions};
+    const uint32_t index[] = {gs::kLocalMarkersActSet, gs::kPlayerMarkersActSend};
+    const char* names[] = {"set", "send"};
+    for (int i = 0; i < 2; ++i) {
+        const std::string n = names[i];
+        auto mk = [&](const std::string& body) { return args_of(acts[i], index[i], ("{" + body + "}").c_str(), &a, &why); };
+        kmk::gate::SpecRequest r;
+        check(mk("") && !kmk::gate::spec_from_args(names[i], a, &r, &why) && has(why, "gate:range: " + n + ": \"key\" is required") &&
+                  has(why, i ? "no marker was sent" : "no marker was set"),
+              "media: " + n + "'s {} passes the schema; the mapper refuses it without its key (" + why + ")");
+        check(mk(R"("key": "k", "text": "x")") && !kmk::gate::spec_from_args(names[i], a, &r, &why) && has(why, "\"position\" is required"),
+              "media: " + n + " without a position");
+        check(mk(R"("key": "k", "position": [1, 2, 3], "text": null)") && !kmk::gate::spec_from_args(names[i], a, &r, &why) &&
+                  has(why, "\"text\" is required"),
+              "media: " + n + ": a null text is left out");
+        check(mk(R"("key": "k", "position": [1, 2, 3], "text": "")") && kmk::gate::spec_from_args(names[i], a, &r, &why) && r.text.empty() &&
+                  r.spec.base.size == sizeof(KilnMarkerSpec) && r.spec.base.surfaces == (KILN_MARKER_MAP | KILN_MARKER_COMPASS) &&
+                  r.spec.base.rgba == 0xffffffffu && r.spec.base.show_icon == 1 && r.spec.base.text_style == 0 && !r.appearance && !r.has_icon,
+              "media: " + n + ": an empty text is a value; the rest are MarkerSpec's defaults, no appearance tail");
+        check(mk(R"("key": "k", "position": [1, 2, 3], "text": "x", "showIcon": false, "priority": 0, "showDistance": false, "icon": null)") &&
+                  kmk::gate::spec_from_args(names[i], a, &r, &why) && r.spec.base.show_icon == 0 && r.spec.base.priority == 0 && !r.appearance &&
+                  !r.has_icon && r.spec.base.size == sizeof(KilnMarkerSpec),
+              "media: " + n + ": false and zero are values; showDistance false adds no tail; a null icon is none");
+        check(mk(R"("key": "k", "position": [1, 2, 3], "text": "x", "bar": 0, "shape": "none", "textStyle": "bossName", "mapLabel": "nativeTooltip")") &&
+                  kmk::gate::spec_from_args(names[i], a, &r, &why) && r.appearance && r.spec.base.size == sizeof(KilnMarkerSpecEx) &&
+                  r.spec.appearance == (KILN_MARKER_APPEAR_BAR | KILN_MARKER_APPEAR_SHAPE) && r.spec.bar == 0 && r.spec.shape == 3 &&
+                  r.spec.base.text_style == 5 && r.spec.base.map_label_mode == KILN_MARKER_LABEL_NATIVE_TOOLTIP,
+              "media: " + n + ": a bar of 0 and the shape none are given (the Ex tail), names to their numbers");
+        check(mk(R"("key": "a", "position": [1, 2, 3], "text": "x", "key": "b")") && kmk::gate::spec_from_args(names[i], a, &r, &why) && r.key == "b",
+              "media: " + n + ": a duplicate key: the last one counts");
+        check(!mk(R"("key": "k", "position": [1, 2, 3], "text": "x", "follow": 5)") && has(why, "follow"),
+              "media: " + n + " has no follow (a capture lease is one process's handle)");
+        check(!mk(R"("key": "k", "position": [1, 2, 3], "text": "x", "textStyle": "huge")") && has(why, "textStyle"),
+              "media: " + n + ": a text style the schema does not name is refused");
+        check(!mk(R"("key": 5, "position": [1, 2, 3], "text": "x")") && has(why, "key"), "media: " + n + ": a key that is no string is refused");
+    }
+}
+
+// v1-gate-media on the real Gate: the four actions' catalog entries carry their arguments and stay unproven on this build:
+// refused gate:unproven before any side rule or handler. Under an isolated test activation (set_mapping 0 on this test's
+// own Gate, never a lock or a schema) the real dispatch runs the handler once and records the call once with its receipt;
+// a client-owned action is refused gate:client_owned on a server, and a server-owned one on a joined client becomes a
+// request (gate:server_owned without a channel), never run there.
+uint32_t g_media_calls = 0;
+char kVoiceover[] = "voiceover", kNarrate[] = "narrate", kSet[] = "set", kSend[] = "send";
+void media_handler(void* what, A::Call& c) {
+    ++g_media_calls;
+    const std::string action = static_cast<const char*>(what);
+    std::string why;
+    if (action == kVoiceover || action == kNarrate) {
+        kau::LineRequest q;
+        if (!(action == kVoiceover ? kau::voiceover_from_args(c.args, &q, &why) : kau::narrate_from_args(c.args, &q, &why))) return c.refuse(why);
+        return c.applied(cg::receipt("sound", static_cast<int64_t>(5)));
+    }
+    kmk::gate::SpecRequest q;
+    if (!kmk::gate::spec_from_args(action.c_str(), c.args, &q, &why)) return c.refuse(why);
+    c.applied(cg::receipt("affected", static_cast<int64_t>(1)));
+}
+std::unique_ptr<cg::Kind> media_kind(int which) {
+    cg::Callbacks cb;
+    cb.read = &no_read;
+    const uint32_t flags = KILN_GATE_KIND_NO_SAVE | KILN_GATE_KIND_READ_ANY_THREAD;
+    std::unique_ptr<cg::Kind> k;
+    if (which == 0) {
+        k = std::make_unique<cg::Kind>(gs::kLocalAudioRegistry, gs::kLocalAudioFields, gs::kLocalAudioFieldCount, gs::kLocalAudioActions,
+                                       gs::kLocalAudioActionCount, gs::kLocalAudioKey, KILN_WORLD_CLIENT, gs::kLocalAudioSide, cb, flags);
+        k->table().on(gs::kLocalAudioActVoiceover, &media_handler, kVoiceover);
+        k->table().on(gs::kLocalAudioActNarrate, &media_handler, kNarrate);
+    } else if (which == 1) {
+        k = std::make_unique<cg::Kind>(gs::kLocalMarkersRegistry, gs::kLocalMarkersFields, gs::kLocalMarkersFieldCount, gs::kLocalMarkersActions,
+                                       gs::kLocalMarkersActionCount, gs::kLocalMarkersKey, KILN_WORLD_CLIENT, gs::kLocalMarkersSide, cb, flags);
+        k->table().on(gs::kLocalMarkersActSet, &media_handler, kSet);
+    } else {
+        k = std::make_unique<cg::Kind>(gs::kPlayerMarkersRegistry, gs::kPlayerMarkersFields, gs::kPlayerMarkersFieldCount, gs::kPlayerMarkersActions,
+                                       gs::kPlayerMarkersActionCount, gs::kPlayerMarkersKey, KILN_WORLD_SERVER, gs::kPlayerMarkersSide, cb, flags);
+        k->table().on(gs::kPlayerMarkersActSend, &media_handler, kSend);
+    }
+    return k;
+}
+// one action's catalog entry ({"action":"<name>", ... up to the next entry)
+std::string entry_of(const std::string& catalog, const std::string& action) {
+    const size_t at = catalog.find("{\"action\":\"" + action + "\"");
+    if (at == std::string::npos) return {};
+    const size_t next = catalog.find("{\"action\":", at + 1);
+    return catalog.substr(at, next == std::string::npos ? std::string::npos : next - at);
+}
+size_t count_of(const std::string& s, const std::string& part) {
+    size_t n = 0;
+    for (size_t at = s.find(part); at != std::string::npos; at = s.find(part, at + part.size())) ++n;
+    return n;
+}
+void media_gate() {
+    const char* vo = R"({"line": "00112233-4455-6677-8899-aabbccddeeff", "speaker": 77})";
+    const char* nr = R"({"line": "00112233-4455-6677-8899-aabbccddeeff", "nameLoca": 7})";
+    const char* mark = R"({"key": "camp", "position": [3670, 820, 1500], "text": "Camp", "surfaces": 2})";
+    g_media_calls = 0;
+    {
+        Side c(KILN_SIDE_CLIENT);
+        c.g->set_request_sink(&count_sink, &c.sent);
+        auto audio = media_kind(0), local = media_kind(1), player = media_kind(2);
+        check(audio->attach(&c.t, &kActionsInternal, c.svc) && local->attach(&c.t, &kActionsInternal, c.svc) &&
+                  player->attach(&c.t, &kActionsInternal, c.svc),
+              "media: localAudio, localMarkers and playerMarkers register on a joined client");
+        const std::string cat = c.catalog();
+        const std::string e_vo = entry_of(cat, "localAudio.voiceover"), e_nr = entry_of(cat, "localAudio.narrate"),
+                          e_set = entry_of(cat, "localMarkers.set"), e_send = entry_of(cat, "playerMarkers.send");
+        // each argument: type, required, then its range or values, then its doc
+        check(has(e_vo, R"("line":{"type":"string","required":false,)") && has(e_vo, R"("speaker":{"type":"int","required":false,"min":0,"max":4294967295,)") &&
+                  has(e_vo, R"("at":{"type":"vec3","required":false,)") && has(e_vo, R"("receipt":{"sound":"int"})") && has(e_vo, R"("state":"unproven")"),
+              "media: the catalog lists voiceover's arguments, none required on the wire, its receipt, unproven (" + e_vo.substr(0, 400) + ")");
+        check(has(e_nr, R"("line":{"type":"string","required":false,)") && has(e_nr, R"("nameLoca":{"type":"int","required":false,"min":0,"max":4294967295,)") &&
+                  has(e_nr, R"("descriptionLoca":{)") && has(e_nr, R"("state":"unproven")"),
+              "media: ... narrate's");
+        for (const std::string* e : {&e_set, &e_send})
+            check(has(*e, R"("key":{"type":"string","required":false,)") && has(*e, R"("position":{"type":"vec3","required":false,)") &&
+                      has(*e, R"("textStyle":{"type":"enum","required":false,"values":["none","playerName","mapPlayerName","mapLabel","placeName","bossName","title","notice","hint"])") &&
+                      has(*e, R"("shape":{"type":"enum","required":false,"values":["diamond","circle","square","none"])") && !has(*e, "\"follow\"") &&
+                      has(*e, R"("state":"unproven")"),
+                  "media: ... set's and send's, the marker JSON's names (" + e->substr(0, 200) + ")");
+        check(has(e_set, R"("receipt":{"affected":"int"})") && has(e_send, R"("committed":"bool")") && has(e_send, R"("affected":"int")") &&
+                  has(e_send, R"("queued":"int")") && has(e_send, R"("refused":"int")") && has(e_send, R"("delivery":"string")") &&
+                  has(e_send, R"("side":"server")") && has(e_set, R"("side":"client")"),
+              "media: set's receipt is affected; send's keeps committed and the delivery");
+
+        // this build: unproven, refused before the side rules (no request either) and before any handler
+        const struct { const char* ref; const char* json; uint32_t world; } prod[] = {
+            {"localAudio[world].voiceover", vo, KILN_WORLD_CLIENT}, {"localAudio[world].narrate", nr, KILN_WORLD_CLIENT},
+            {"localMarkers[world].set", mark, KILN_WORLD_CLIENT},   {"playerMarkers[e:3].send", mark, KILN_WORLD_SERVER},
+            {"localAudio[world].voiceover", "{}", KILN_WORLD_CLIENT}};
+        for (const auto& x : prod) {
+            const KilnGateResult r = c.act(c.mod, x.ref, x.json, x.world);
+            check(r.outcome == KILN_GATE_REFUSED && has(r.reason, "gate:unproven") && g_media_calls == 0 && c.sent == 0,
+                  std::string("media: ") + x.ref + " is refused gate:unproven on this build, no handler, no request (" + r.reason + ")");
+        }
+
+        // the isolated test activation: this test's Gate only
+        check(c.g->set_mapping(audio->field(gs::kLocalAudioFieldVoiceover), 0, ks("")) == KILN_OK &&
+                  c.g->set_mapping(audio->field(gs::kLocalAudioFieldNarrate), 0, ks("")) == KILN_OK &&
+                  c.g->set_mapping(local->field(gs::kLocalMarkersFieldSet), 0, ks("")) == KILN_OK &&
+                  c.g->set_mapping(player->field(gs::kPlayerMarkersFieldSend), 0, ks("")) == KILN_OK,
+              "media: a test activation of the four (set_mapping 0 on this Gate)");
+        KilnGateResult r = c.act(c.mod, "localAudio[world].voiceover", vo, KILN_WORLD_CLIENT);
+        std::string rec = c.records();
+        check(r.outcome == KILN_GATE_APPLIED && g_media_calls == 1 && c.sent == 0 && count_of(rec, R"("receipt":{"sound":5})") == 1 &&
+                  has(rec, R"("action":"localAudio.voiceover","key":)") && has(rec, R"("arguments":{"line":"00112233-4455-6677-8899-aabbccddeeff","speaker":77})"),
+              std::string("media: voiceover runs its handler once at the client turn, one record with its receipt (") + r.reason + ")");
+        r = c.act(c.mod, "localAudio[world].narrate", nr, KILN_WORLD_CLIENT);
+        rec = c.records();
+        check(r.outcome == KILN_GATE_APPLIED && g_media_calls == 2 && count_of(rec, R"("receipt":{"sound":5})") == 2,
+              std::string("media: narrate likewise (") + r.reason + ")");
+        r = c.act(c.mod, "localAudio[world].voiceover", "{}", KILN_WORLD_CLIENT);
+        rec = c.records();
+        check(r.outcome == KILN_GATE_REFUSED && has(r.reason, "gate:range: voiceover: \"line\" is required") && g_media_calls == 3 &&
+                  count_of(rec, R"("receipt":{"sound":5})") == 2 && has(rec, R"("outcome":"refused")"),
+              std::string("media: the key-only request reaches the handler and is refused there, recorded once (") + r.reason + ")");
+        r = c.act(c.mod, "localMarkers[world].set", mark, KILN_WORLD_CLIENT);
+        check(r.outcome == KILN_GATE_APPLIED && g_media_calls == 4 && c.sent == 0 && count_of(c.records(), R"("receipt":{"affected":1})") == 1,
+              std::string("media: set runs at the client turn, never sent (") + r.reason + ")");
+        // the server-owned send on a joined client: a request to the server, its handler never run here
+        uint64_t t = 0;
+        KilnGateWrite w{};
+        w.size = sizeof w;
+        w.kind = KILN_GATE_ACTION;
+        w.ref = ks("playerMarkers[e:3].send");
+        w.json = ks(mark);
+        check(c.g->write(c.mod, &w, &t) == KILN_OK && c.sent == 1 && g_media_calls == 4,
+              "media: send on a joined client becomes a request (sent), never run there");
+        c.g->set_request_sink(nullptr, nullptr);
+        r = c.act(c.mod, "playerMarkers[e:3].send", mark, KILN_WORLD_SERVER);
+        check(r.outcome == KILN_GATE_REFUSED && has(r.reason, "gate:server_owned") && g_media_calls == 4 && c.sent == 1,
+              std::string("media: ... without a channel it is refused gate:server_owned (") + r.reason + ")");
+    }
+    {
+        Side s(KILN_SIDE_SERVER);
+        auto audio = media_kind(0), local = media_kind(1), player = media_kind(2);
+        check(audio->attach(&s.t, &kActionsInternal, s.svc) && local->attach(&s.t, &kActionsInternal, s.svc) &&
+                  player->attach(&s.t, &kActionsInternal, s.svc),
+              "media: the three register on a server");
+        KilnGateResult r = s.act(s.mod, "playerMarkers[e:3].send", mark, KILN_WORLD_SERVER);
+        check(r.outcome == KILN_GATE_REFUSED && has(r.reason, "gate:unproven") && g_media_calls == 4,
+              std::string("media: send on a server: unproven on this build (") + r.reason + ")");
+        s.g->set_mapping(audio->field(gs::kLocalAudioFieldVoiceover), 0, ks(""));
+        s.g->set_mapping(local->field(gs::kLocalMarkersFieldSet), 0, ks(""));
+        s.g->set_mapping(player->field(gs::kPlayerMarkersFieldSend), 0, ks(""));
+        r = s.act(s.mod, "localAudio[world].voiceover", vo, KILN_WORLD_SERVER);
+        check(r.outcome == KILN_GATE_REFUSED && has(r.reason, "gate:client_owned") && g_media_calls == 4,
+              std::string("media: voiceover activated on a server is refused gate:client_owned, no handler (") + r.reason + ")");
+        r = s.act(s.mod, "localMarkers[world].set", mark, KILN_WORLD_SERVER);
+        check(r.outcome == KILN_GATE_REFUSED && has(r.reason, "gate:client_owned") && g_media_calls == 4,
+              std::string("media: set likewise (") + r.reason + ")");
+        r = s.act(s.mod, "playerMarkers[e:3].send", mark, KILN_WORLD_SERVER);
+        check(r.outcome == KILN_GATE_APPLIED && g_media_calls == 5 && count_of(s.records(), R"("receipt":{"affected":1})") == 1,
+              std::string("media: send activated on a server runs once at the server turn, keyed by the recipient (") + r.reason + ")");
+        r = s.act(s.mod, "playerMarkers[world].send", mark, KILN_WORLD_SERVER);
+        check(r.outcome != KILN_GATE_APPLIED && g_media_calls == 5, std::string("media: send's key is a player's, no world key (") + r.reason + ")");
+    }
+}
+
 // the cost of an old front-end's record (DESIGN 9.1): printed, and bounded loosely so a regression shows
 void cost() {
     Screen screen;
@@ -639,6 +885,8 @@ int main() {
     camera_mapper();
     audio_mapper();
     build_mapper();
+    media_mapper();
+    media_gate();
     cost();
     return finish("client_gate_test");
 }

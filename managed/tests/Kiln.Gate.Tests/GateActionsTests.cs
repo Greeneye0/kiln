@@ -212,6 +212,43 @@ public sealed class GateActionsTests : IDisposable
     }
 
     [Fact]
+    public void TypedMediaBuildersCarryTheArgumentsBesideTheKeyOnlyOnes()
+    {
+        // v1-gate-media: the arguments go through builders of other names (csBuilder), so the key-only builders above keep
+        // their one signature and their {}. Required parameters first, then the optional ones in the schema's order; an
+        // optional one left null is left out of the request, while zero, false and "" are values.
+        var world = GateKey.World;
+        var player = GateKey.Of(new EntityId(7));
+        const string line = "00112233-4455-6677-8899-aabbccddeeff";
+        Assert.Equal(new GateAction("localAudio[world].voiceover", $$"""{"line":"{{line}}"}"""), LocalAudio.PlayVoiceover(world, line));
+        Assert.Equal(new GateAction("localAudio[world].voiceover", $$"""{"line":"{{line}}","speaker":77,"at":[1,2.5,3]}"""),
+            LocalAudio.PlayVoiceover(world, line, speaker: 77, at: new System.Numerics.Vector3(1, 2.5f, 3)));
+        Assert.Equal(new GateAction("localAudio[world].voiceover", $$"""{"line":"{{line}}","speaker":0,"at":[0,0,0]}"""),
+            LocalAudio.PlayVoiceover(world, line, speaker: 0, at: System.Numerics.Vector3.Zero));
+        Assert.Equal(new GateAction("localAudio[world].narrate", $$"""{"line":"{{line}}","descriptionLoca":9}"""),
+            LocalAudio.NarrateVoiceover(world, line, descriptionLoca: 9));
+        Assert.Equal(new GateAction("localMarkers[world].set", """{"key":"camp","position":[1,2,3],"text":"Camp"}"""),
+            LocalMarkers.SetMarker(world, "camp", new System.Numerics.Vector3(1, 2, 3), "Camp"));
+        Assert.Equal(new GateAction("localMarkers[world].set",
+                """{"key":"boss","position":[1,2,3],"text":"Boss","icon":"type:0000002a","surfaces":6,"priority":-7,"textStyle":"bossName","bar":0.25}"""),
+            LocalMarkers.SetMarker(world, "boss", new System.Numerics.Vector3(1, 2, 3), "Boss", icon: "type:0000002a", surfaces: 6, priority: -7,
+                textStyle: "bossName", bar: 0.25));
+        Assert.Equal(new GateAction("playerMarkers[e:7].send",
+                """{"key":"camp","position":[1,2,3],"text":"","surfaces":2,"showIcon":false,"showDistance":true,"bar":0,"shape":"none"}"""),
+            PlayerMarkers.SendMarker(player, "camp", new System.Numerics.Vector3(1, 2, 3), "", surfaces: 2, showIcon: false, showDistance: true, bar: 0,
+                shape: "none"));
+
+        // each is a method group of its own: the key-only one still infers, the typed one binds to its own delegate
+        var voiceover = LocalAudio.Voiceover;
+        Func<GateKey, string, long?, System.Numerics.Vector3?, GateAction> play = LocalAudio.PlayVoiceover;
+        Func<GateKey, string, long?, long?, GateAction> narrate = LocalAudio.NarrateVoiceover;
+        Assert.Equal(new GateAction("localAudio[world].voiceover", "{}"), voiceover(world));
+        Assert.Equal(LocalAudio.PlayVoiceover(world, line), play(world, line, null, null));
+        Assert.Equal(LocalAudio.NarrateVoiceover(world, line), narrate(world, line, null, null));
+        Assert.Throws<ArgumentException>(() => LocalMarkers.SetMarker(world, "k", new System.Numerics.Vector3(float.NaN, 0, 0), "x"));
+    }
+
+    [Fact]
     public unsafe void TheTableLayoutIsKilnGateActionsH()
     {
         // kiln_gate_actions.h: KilnGateActionsApi is 40 bytes, members at 8, 16, 24, 32

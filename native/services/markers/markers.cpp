@@ -7,10 +7,10 @@
 // at each step (and on the stopping thread when a world stops).
 //
 // The Gate (lane G15; DESIGN 2.6, owner decision 12): kiln.markers is the binder of three kinds (client_gate.h):
-//  - localMarkers (client-owned, the client world): the local store's records as a view, remove and clear as actions for
-//    Kiln.Gate under the calling mod's owner at the client turn (set stays Kiln.Markers': a spec is more than a JSON line);
+//  - localMarkers (client-owned, the client world): the local store's records as a view, set, remove and clear as actions
+//    for Kiln.Gate under the calling mod's owner at the client turn (set: a marker from its arguments, gate_spec.h);
 //  - playerMarkers (server-owned, keyed by the recipient; e:0 is the broadcast layer): what the server sends one player;
-//    unsend, clear and suppress as actions under the calling mod's owner at the server turn (send stays Kiln.Markers');
+//    send, unsend, clear and suppress as actions under the calling mod's owner at the server turn (send: gate_spec.h);
 //  - personalPins (client-owned, the client world; EMBER #15 step 4, pins_gate.h): the player's own map pins through
 //    kiln.pins' table: count as a view, remove queued under the calling mod's owner (create stays Kiln.Markers' Pins).
 // The table keeps its immediate behaviour and records each call with the Gate under its caller, on the kind of its layer.
@@ -37,6 +37,7 @@
 #include "arena.h"
 #include "catalog.h"
 #include "events.h"
+#include "gate_spec.h"
 #include "glue.h"
 #include "map_hits.h"
 #include "pins_gate.h"
@@ -369,6 +370,12 @@ namespace gs = kiln::gate::schema;
 
 std::mutex g_sent_mu;  // a leaf
 std::unordered_map<KilnEntity, uint32_t> g_sent;  // accepted sends per recipient this session (bounded by the players)
+// a send the link accepted for every recipient: the recipient's `sent` view (the old call and the Gate's send alike)
+void count_sent(KilnEntity to, KilnResult rc, const KilnMarkerResult* r) {
+    if (rc != KILN_OK || !r || r->status != KILN_MARKER_ACCEPTED) return;
+    std::lock_guard l(g_sent_mu);
+    if (g_sent.size() < 65536) ++g_sent[to];
+}
 
 KilnResult KILN_CALL local_read(void*, uint32_t field, const KilnGateKey&, KilnContentValue* out) {
     if (field != 0) return KILN_ERR_INVALID_ARGUMENT;
@@ -443,13 +450,106 @@ void gate_suppress(void*, kiln::gate::actions::Call& c) {
     if (rc != KILN_OK || r.status != KILN_MARKER_ACCEPTED) return c.refuse("gate:refused: " + text_of(r, rc));
     c.applied(cg::receipt("suppressed", true));
 }
+// localMarkers.set and playerMarkers.send (v1-gate-media): what Markers.Set and Markers.Send do (the store's set_local, the
+// link's send, with the appearance tail as their _ex entries take it) under the calling mod's owner at its side's turn,
+// with gate_spec.h's marker. The store's and the link's functions, not the table's t_* entries: Table::dispatch records
+// this call once, and t_* would note it a second time. A caller's markers are named by its mod id, bound on its first
+// marker as Kiln.Markers binds it (Markers.cs Bind), so a mod's Gate requests and its old calls are one publisher.
+const KilnGateInternalApi* g_gate = nullptr;  // attach_gate: the caller's mod id (owner_info)
+
+// a refusal in the service's words, under the Gate's token for what its answer means
+std::string refusal_of(KilnResult rc, const KilnMarkerResult& r, const char* capability) {
+    switch (rc) {
+        case KILN_ERR_UNAVAILABLE: return std::string("gate:unavailable: ") + (r.reason[0] ? r.reason : capability) + " is off on this build (kiln/state caps)";
+        case KILN_ERR_WRONG_THREAD: return "gate:wrong_thread: " + text_of(r, rc);
+        case KILN_ERR_REVOKED: return "gate:revoked: " + text_of(r, rc);
+        default: return "gate:refused: " + text_of(r, rc);
+    }
+}
+bool bind_caller(KilnOwner owner, std::string* why) {
+    if (g_store.publisher(owner, nullptr, nullptr)) return true;
+    KilnGateOwnerInfo info{};
+    info.size = sizeof info;
+    const KilnResult got = g_gate && g_gate->owner_info ? g_gate->owner_info(owner, &info) : KILN_ERR_UNAVAILABLE;
+    if (got == KILN_ERR_REVOKED) return *why = "gate:revoked: the calling mod is unloading (kiln.markers takes no marker from it)", false;
+    const std::string mod(info.mod, strnlen(info.mod, sizeof info.mod));
+    if (got != KILN_OK || mod.empty())
+        return *why = "gate:refused: kiln.markers names a caller's markers by its mod id, and the caller is no mod's owner", false;
+    switch (g_store.bind(owner, KilnStr{mod.data(), mod.size()})) {
+        case KILN_OK: return true;
+        case KILN_ERR_REVOKED:
+            return *why = "gate:revoked: kiln.markers no longer takes markers from '" + mod + "' (its owner was revoked: the mod is unloading)", false;
+        case KILN_ERR_BUFFER_TOO_SMALL:
+            return *why = "gate:refused: Full: 64 mods have used markers in this game; '" + mod + "' cannot be bound until the game restarts", false;
+        default: return *why = "gate:refused: NamespaceInUse: kiln.markers refused the namespace '" + mod + "' (another publisher holds it)", false;
+    }
+}
+// the request's icon through the icon catalog (Markers.Icons.Resolve, as marker JSON names one); none: 0
+bool resolve_icon(kmk::gate::SpecRequest* q, std::string* why) {
+    if (!q->has_icon) return true;
+    KilnMarkerIcon icon{};
+    icon.size = sizeof icon;
+    KilnMarkerResult r{};
+    r.size = sizeof r;
+    const KilnResult rc = t_catalog_resolve(KilnStr{q->icon.data(), q->icon.size()}, &icon, &r);
+    if (rc == KILN_OK && r.status == KILN_MARKER_ACCEPTED) return q->spec.base.icon_type = icon.id, true;
+    return *why = rc == KILN_ERR_UNAVAILABLE ? refusal_of(rc, r, kCatalog) : "gate:refused: icon: " + text_of(r, rc), false;
+}
+// a send's status by name (the receipt's delivery): the link's answer for its recipients, or why nothing was stored
+const char* delivery_of(uint32_t status) {
+    switch (status) {
+        case KILN_MARKER_ACCEPTED: return "accepted";
+        case KILN_MARKER_NOT_FOUND: return "notFound";
+        case KILN_MARKER_FULL: return "full";
+        case KILN_MARKER_REQUIRES_CLIENT: return "requiresClient";
+        case KILN_MARKER_NOT_READY: return "notReady";
+        case KILN_MARKER_PARTIAL: return "partial";
+        case KILN_MARKER_INVALID_ANCHOR: return "invalidAnchor";
+        case KILN_MARKER_CATALOG_NOT_READY: return "catalogNotReady";
+        default: return "other";
+    }
+}
+void gate_set(void*, kiln::gate::actions::Call& c) {
+    kmk::gate::SpecRequest q;
+    std::string why;
+    if (!kmk::gate::spec_from_args("set", c.args, &q, &why) || !bind_caller(c.w.owner, &why) || !resolve_icon(&q, &why)) return c.refuse(why);
+    KilnMarkerResult r{};
+    r.size = sizeof r;
+    const KilnResult rc = g_store.set_local(c.w.owner, q.base(), &r);
+    if (rc != KILN_OK || r.status != KILN_MARKER_ACCEPTED) return c.refuse(refusal_of(rc, r, "markers.local"));
+    c.applied(cg::receipt("affected", static_cast<int64_t>(r.affected)));
+}
+void gate_send(void*, kiln::gate::actions::Call& c) {
+    kmk::gate::SpecRequest q;
+    std::string why;
+    if (!kmk::gate::spec_from_args("send", c.args, &q, &why) || !bind_caller(c.w.owner, &why) || !resolve_icon(&q, &why)) return c.refuse(why);
+    const auto to = static_cast<KilnEntity>(c.key.a);
+    KilnMarkerResult r{};
+    r.size = sizeof r;
+    const KilnResult rc = kmk::link_send(c.w.owner, to, q.base(), &r);
+    count_sent(to, rc, &r);
+    if (rc != KILN_OK) return c.refuse(refusal_of(rc, r, "markers.send"));
+    // applied as Markers.Send's Ok and the old call's record: the link took it for the recipient. The server may have
+    // stored it without delivering it (Server::finish): that refusal says so, and its receipt keeps committed.
+    std::string receipt = std::string("{\"committed\":") + (r.committed ? "true" : "false") + ",\"affected\":" + std::to_string(r.affected) +
+                          ",\"queued\":" + std::to_string(r.queued) + ",\"refused\":" + std::to_string(r.refused) +
+                          ",\"delivery\":\"" + delivery_of(r.status) + "\"}";
+    if (r.status == KILN_MARKER_ACCEPTED) return c.applied(std::move(receipt));
+    c.receipt = std::move(receipt);  // Table::dispatch records it with the refusal
+    // the stored fact first: a KilnGateResult's reason holds 159 bytes (the record keeps the whole text)
+    if (r.committed) return c.refuse("gate:refused: stored, not delivered (unsend or clear removes it); " + text_of(r, rc));
+    c.refuse("gate:refused: " + text_of(r, rc));
+}
 void attach_gate() {
     local_kind().table().on(gs::kLocalMarkersActRemove, &gate_remove, nullptr);
     local_kind().table().on(gs::kLocalMarkersActClear, &gate_clear, nullptr);
     player_kind().table().on(gs::kPlayerMarkersActUnsend, &gate_remove, nullptr);
     player_kind().table().on(gs::kPlayerMarkersActClear, &gate_clear, nullptr);
     player_kind().table().on(gs::kPlayerMarkersActSuppress, &gate_suppress, nullptr);
+    local_kind().table().on(gs::kLocalMarkersActSet, &gate_set, nullptr);
+    player_kind().table().on(gs::kPlayerMarkersActSend, &gate_send, nullptr);
     const auto* gate = static_cast<const KilnGateInternalApi*>(g.api->service(cg::str(KILN_GATE_INTERNAL_SERVICE), KILN_GATE_INTERNAL_VERSION));
+    g_gate = gate;
     const auto* acts = static_cast<const KilnGateActionsInternalApi*>(
         g.api->service(cg::str(KILN_GATE_ACTIONS_INTERNAL_SERVICE), KILN_GATE_ACTIONS_INTERNAL_VERSION));
     std::string a, b, c;
@@ -481,10 +581,7 @@ KilnResult KILN_CALL t_clear_local(KilnOwner owner, KilnMarkerResult* r) {
 }
 KilnResult KILN_CALL t_send(KilnOwner owner, KilnEntity to, const KilnMarkerSpec* spec, KilnMarkerResult* r) {
     const KilnResult rc = kmk::link_send(owner, to, spec, r);
-    if (rc == KILN_OK && r && r->status == KILN_MARKER_ACCEPTED) {
-        std::lock_guard l(g_sent_mu);
-        if (g_sent.size() < 65536) ++g_sent[to];
-    }
+    count_sent(to, rc, r);
     record(player_kind(), owner, gs::kPlayerMarkersActSend, cg::entity(to), "kiln.markers send", rc, r);
     return rc;
 }

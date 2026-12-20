@@ -1048,10 +1048,10 @@ inline constexpr KilnGateFieldDesc kLocalAudioFields[] = {
      1.0, 0.0, {"", 0}},
     {{"voiceover", 9}, KILN_REGISTRY_TYPE_INT, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,
      KILN_GATE_F_ACTION | KILN_GATE_F_CLIENT_OWNED, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_UNPROVEN, 0u,
-     1.0, 0.0, {"performed through Kiln.Audio's Voiceover.Play (its calls are recorded here with their mod); not a Gate action yet", 113}},
+     1.0, 0.0, {"a Gate request speaks the line through kiln.audio voiceover_play as Voiceover.Play does (host tests); not yet proven in a game client", 133}},
     {{"narrate", 7}, KILN_REGISTRY_TYPE_INT, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,
      KILN_GATE_F_ACTION | KILN_GATE_F_CLIENT_OWNED, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_UNPROVEN, 0u,
-     1.0, 0.0, {"performed through Kiln.Audio's Voiceover.Narrate (its calls are recorded here with their mod); not a Gate action yet", 116}},
+     1.0, 0.0, {"a Gate request queues the line through kiln.audio narrate as Voiceover.Narrate does (host tests); not yet proven in a game client", 129}},
 };
 inline constexpr uint32_t kLocalAudioFieldCount = sizeof(kLocalAudioFields) / sizeof(kLocalAudioFields[0]);
 // localAudio's actions (kiln::gate::actions::Table; field kLocalAudioField<Name>, table index kLocalAudioAct<Name>)
@@ -1073,17 +1073,27 @@ inline constexpr KilnGateActionArg kLocalAudioStopArgs[] = {
 };
 inline constexpr uint32_t kLocalAudioFieldVoiceover = 4;
 inline constexpr uint32_t kLocalAudioActVoiceover = 2;
+inline constexpr KilnGateActionArg kLocalAudioVoiceoverArgs[] = {
+    {{"line", 4}, KILN_GATE_ARG_STRING, 0u, 1.0, 0.0, {nullptr, 0}, {"The line's VoiceoverResource GUID (8-4-4-4-12 hex). Needed: a request without it is refused (gate:range).", 105}},
+    {{"speaker", 7}, KILN_GATE_ARG_INT, 0u, 0.0, 4294967295.0, {nullptr, 0}, {"A client-world entity that speaks it; the line stays at it (0 or absent: none).", 79}},
+    {{"at", 2}, KILN_GATE_ARG_VEC3, 0u, 1.0, 0.0, {nullptr, 0}, {"Where it starts, world metres (absent: at the speaker, or with no speaker at the local player).", 95}},
+};
 inline constexpr uint32_t kLocalAudioFieldNarrate = 5;
 inline constexpr uint32_t kLocalAudioActNarrate = 3;
+inline constexpr KilnGateActionArg kLocalAudioNarrateArgs[] = {
+    {{"line", 4}, KILN_GATE_ARG_STRING, 0u, 1.0, 0.0, {nullptr, 0}, {"The line's VoiceoverResource GUID (8-4-4-4-12 hex). Needed: a request without it is refused (gate:range).", 105}},
+    {{"nameLoca", 8}, KILN_GATE_ARG_INT, 0u, 0.0, 4294967295.0, {nullptr, 0}, {"A loca tag id the game's lore UI may show as its name (0 or absent: none).", 74}},
+    {{"descriptionLoca", 15}, KILN_GATE_ARG_INT, 0u, 0.0, 4294967295.0, {nullptr, 0}, {"A loca tag id the game's lore UI may show as its description (0 or absent: none).", 81}},
+};
 inline constexpr KilnGateActionDesc kLocalAudioActions[] = {
     {sizeof(KilnGateActionDesc), 2, {"play", 4}, {"Plays a cue for the calling mod (kiln.audio play): 2D, at a place, or following an entity.", 90}, {"{\"sound\":\"int\"}", 15}, kLocalAudioPlayArgs, 6u,
      KILN_GATE_ACTION_F_RECEIPT | KILN_GATE_ACTION_F_CLIENT},
     {sizeof(KilnGateActionDesc), 3, {"stop", 4}, {"Stops one sound of the calling mod (sound), or every sound and line it started (no sound).", 90}, {"{\"stopped\":\"int\"}", 17}, kLocalAudioStopArgs, 2u,
      KILN_GATE_ACTION_F_RECEIPT | KILN_GATE_ACTION_F_CLIENT},
-    {sizeof(KilnGateActionDesc), 4, {"voiceover", 9}, {"A voice-over line on the game's dialogue channel. Old calls are recorded here with their mod.", 93}, {nullptr, 0}, nullptr, 0u,
-     KILN_GATE_ACTION_F_CLIENT},
-    {sizeof(KilnGateActionDesc), 5, {"narrate", 7}, {"A voice-over line through the lore queue. Old calls are recorded here with their mod.", 85}, {nullptr, 0}, nullptr, 0u,
-     KILN_GATE_ACTION_F_CLIENT},
+    {sizeof(KilnGateActionDesc), 4, {"voiceover", 9}, {"Speaks a voice-over line for the calling mod on the game's dialogue channel (kiln.audio voiceover_play, as Kiln.Audio's Voiceover.Play and PlayAt): as a speaker, at a place, or at the local player; it replaces the line playing there. Old calls are recorded here with their mod.", 277}, {"{\"sound\":\"int\"}", 15}, kLocalAudioVoiceoverArgs, 3u,
+     KILN_GATE_ACTION_F_RECEIPT | KILN_GATE_ACTION_F_CLIENT},
+    {sizeof(KilnGateActionDesc), 5, {"narrate", 7}, {"Narrates a voice-over line for the calling mod through the lore queue (kiln.audio narrate, as Kiln.Audio's Voiceover.Narrate): at once or after the current lore line, per the player's setting. Old calls are recorded here with their mod.", 236}, {"{\"sound\":\"int\"}", 15}, kLocalAudioNarrateArgs, 3u,
+     KILN_GATE_ACTION_F_RECEIPT | KILN_GATE_ACTION_F_CLIENT},
 };
 inline constexpr uint32_t kLocalAudioActionCount = sizeof(kLocalAudioActions) / sizeof(kLocalAudioActions[0]);
 
@@ -1151,7 +1161,7 @@ inline constexpr KilnGateFieldDesc kLocalMarkersFields[] = {
      0.0, 1000000.0, {"", 0}},
     {{"set", 3}, KILN_REGISTRY_TYPE_INT, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,
      KILN_GATE_F_ACTION | KILN_GATE_F_CLIENT_OWNED, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_UNPROVEN, 0u,
-     1.0, 0.0, {"performed through Kiln.Markers' Markers.Set (its calls are recorded here with their mod); not a Gate action yet", 111}},
+     1.0, 0.0, {"a Gate request sets the marker through kiln.markers set_local as Markers.Set does (host tests); not yet proven in a game client", 127}},
     {{"remove", 6}, KILN_REGISTRY_TYPE_INT, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,
      KILN_GATE_F_ACTION | KILN_GATE_F_CLIENT_OWNED, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_MAPPED, 0u,
      1.0, 0.0, {"", 0}},
@@ -1163,6 +1173,23 @@ inline constexpr uint32_t kLocalMarkersFieldCount = sizeof(kLocalMarkersFields) 
 // localMarkers's actions (kiln::gate::actions::Table; field kLocalMarkersField<Name>, table index kLocalMarkersAct<Name>)
 inline constexpr uint32_t kLocalMarkersFieldSet = 1;
 inline constexpr uint32_t kLocalMarkersActSet = 0;
+inline constexpr KilnGateActionArg kLocalMarkersSetArgs[] = {
+    {{"key", 3}, KILN_GATE_ARG_STRING, 0u, 1.0, 0.0, {nullptr, 0}, {"The marker's key: 1 to 64 of A-Z a-z 0-9 _ . : - (MarkerSpec.Id); one record per key and mod, set again replaces it. Needed: a request without it is refused (gate:range).", 170}},
+    {{"position", 8}, KILN_GATE_ARG_VEC3, 0u, 1.0, 0.0, {nullptr, 0}, {"Where it is, world metres: x and z in [-1000, 12000], y in [-1000, 5000]. Needed: a request without it is refused (gate:range).", 127}},
+    {{"text", 4}, KILN_GATE_ARG_STRING, 0u, 1.0, 0.0, {nullptr, 0}, {"Its text on the compass and world surfaces (and the map's tooltip with mapLabel nativeTooltip): at most 128 bytes of UTF-8 on one line; may be empty. Needed: a request without it is refused (gate:range).", 203}},
+    {{"icon", 4}, KILN_GATE_ARG_STRING, 0u, 1.0, 0.0, {nullptr, 0}, {"The map icon: a canonical key (type: and eight hex digits) or an alias of the icon catalog (Markers.Icons); needed with the map surface, absent: none.", 150}},
+    {{"surfaces", 8}, KILN_GATE_ARG_INT, 0u, 0.0, 4294967295.0, {nullptr, 0}, {"Where it is shown: 1 map, 2 compass, 4 world, added (MarkerSurface's values; absent: 3, map and compass).", 105}},
+    {{"height", 6}, KILN_GATE_ARG_NUMBER, 0u, 1.0, 0.0, {nullptr, 0}, {"Metres above the point for the world label, in [-128, 128] (absent: 0).", 71}},
+    {{"maxDistance", 11}, KILN_GATE_ARG_NUMBER, 0u, 1.0, 0.0, {nullptr, 0}, {"Metres from the camera beyond which it is not shown, in [0, 100000]; 0 or absent: unlimited.", 92}},
+    {{"priority", 8}, KILN_GATE_ARG_INT, 0u, -2147483648.0, 2147483647.0, {nullptr, 0}, {"Higher first when a surface has no room, in [-32768, 32767] (absent: 0).", 72}},
+    {{"rgba", 4}, KILN_GATE_ARG_INT, 0u, 0.0, 4294967295.0, {nullptr, 0}, {"Colour of the compass glyph, the world label and a custom-pin map icon, 0xRRGGBBAA (absent: 4294967295, white).", 111}},
+    {{"mapLabel", 8}, KILN_GATE_ARG_ENUM, 0u, 1.0, 0.0, {"none,nativeTooltip", 18}, {"nativeTooltip: the text is also the title of the game's map tooltip (absent: none).", 83}},
+    {{"textStyle", 9}, KILN_GATE_ARG_ENUM, 0u, 1.0, 0.0, {"none,playerName,mapPlayerName,mapLabel,placeName,bossName,title,notice,hint", 75}, {"The world label's named game text style (MarkerTextStyle; absent: none, the existing look).", 91}},
+    {{"showIcon", 8}, KILN_GATE_ARG_BOOL, 0u, 1.0, 0.0, {nullptr, 0}, {"Whether the world label draws its glyph (absent: true).", 55}},
+    {{"showDistance", 12}, KILN_GATE_ARG_BOOL, 0u, 1.0, 0.0, {nullptr, 0}, {"Show the distance below the world label (absent: false).", 56}},
+    {{"bar", 3}, KILN_GATE_ARG_NUMBER, 0u, 1.0, 0.0, {nullptr, 0}, {"A bar below the world label, in [0, 1] (absent: none).", 54}},
+    {{"shape", 5}, KILN_GATE_ARG_ENUM, 0u, 1.0, 0.0, {"diamond,circle,square,none", 26}, {"The world glyph (MarkerShape; absent: the diamond).", 51}},
+};
 inline constexpr uint32_t kLocalMarkersFieldRemove = 2;
 inline constexpr uint32_t kLocalMarkersActRemove = 1;
 inline constexpr KilnGateActionArg kLocalMarkersRemoveArgs[] = {
@@ -1171,8 +1198,8 @@ inline constexpr KilnGateActionArg kLocalMarkersRemoveArgs[] = {
 inline constexpr uint32_t kLocalMarkersFieldClear = 3;
 inline constexpr uint32_t kLocalMarkersActClear = 2;
 inline constexpr KilnGateActionDesc kLocalMarkersActions[] = {
-    {sizeof(KilnGateActionDesc), 1, {"set", 3}, {"A local marker of the calling mod (kiln.markers set_local). Old calls are recorded here with their mod.", 103}, {nullptr, 0}, nullptr, 0u,
-     KILN_GATE_ACTION_F_CLIENT},
+    {sizeof(KilnGateActionDesc), 1, {"set", 3}, {"Sets a local marker of the calling mod (kiln.markers set_local, as Kiln.Markers' Markers.Set; marker JSON's names and MarkerSpec's defaults, no follow lease). The marker's rules are the store's, in its words. Old calls are recorded here with their mod.", 252}, {"{\"affected\":\"int\"}", 18}, kLocalMarkersSetArgs, 15u,
+     KILN_GATE_ACTION_F_RECEIPT | KILN_GATE_ACTION_F_CLIENT},
     {sizeof(KilnGateActionDesc), 2, {"remove", 6}, {"Removes a local marker of the calling mod by its key.", 53}, {"{\"removed\":\"bool\"}", 18}, kLocalMarkersRemoveArgs, 1u,
      KILN_GATE_ACTION_F_RECEIPT | KILN_GATE_ACTION_F_CLIENT},
     {sizeof(KilnGateActionDesc), 3, {"clear", 5}, {"Removes every local marker of the calling mod.", 46}, {"{\"cleared\":\"bool\"}", 18}, nullptr, 0u,
@@ -1467,7 +1494,7 @@ inline constexpr KilnGateFieldDesc kPlayerMarkersFields[] = {
      0.0, 1000000.0, {"", 0}},
     {{"send", 4}, KILN_REGISTRY_TYPE_INT, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,
      KILN_GATE_F_ACTION, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_UNPROVEN, 0u,
-     1.0, 0.0, {"performed through Kiln.Markers' Markers.Send (its calls are recorded here with their mod); not a Gate action yet", 112}},
+     1.0, 0.0, {"a Gate request sends the marker through kiln.markers send as Markers.Send does (host tests); not yet proven on a server with a Kiln client", 138}},
     {{"unsend", 6}, KILN_REGISTRY_TYPE_INT, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,
      KILN_GATE_F_ACTION, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_MAPPED, 0u,
      1.0, 0.0, {"", 0}},
@@ -1482,6 +1509,23 @@ inline constexpr uint32_t kPlayerMarkersFieldCount = sizeof(kPlayerMarkersFields
 // playerMarkers's actions (kiln::gate::actions::Table; field kPlayerMarkersField<Name>, table index kPlayerMarkersAct<Name>)
 inline constexpr uint32_t kPlayerMarkersFieldSend = 1;
 inline constexpr uint32_t kPlayerMarkersActSend = 0;
+inline constexpr KilnGateActionArg kPlayerMarkersSendArgs[] = {
+    {{"key", 3}, KILN_GATE_ARG_STRING, 0u, 1.0, 0.0, {nullptr, 0}, {"The marker's key: 1 to 64 of A-Z a-z 0-9 _ . : - (MarkerSpec.Id); one record per key and mod, sending again replaces it. Needed: a request without it is refused (gate:range).", 174}},
+    {{"position", 8}, KILN_GATE_ARG_VEC3, 0u, 1.0, 0.0, {nullptr, 0}, {"Where it is, world metres: x and z in [-1000, 12000], y in [-1000, 5000]. Needed: a request without it is refused (gate:range).", 127}},
+    {{"text", 4}, KILN_GATE_ARG_STRING, 0u, 1.0, 0.0, {nullptr, 0}, {"Its text on the compass and world surfaces (and the map's tooltip with mapLabel nativeTooltip): at most 128 bytes of UTF-8 on one line; may be empty. Needed: a request without it is refused (gate:range).", 203}},
+    {{"icon", 4}, KILN_GATE_ARG_STRING, 0u, 1.0, 0.0, {nullptr, 0}, {"The map icon: a canonical key (type: and eight hex digits) or an alias of the icon catalog (Markers.Icons); needed with the map surface, absent: none.", 150}},
+    {{"surfaces", 8}, KILN_GATE_ARG_INT, 0u, 0.0, 4294967295.0, {nullptr, 0}, {"Where it is shown: 1 map, 2 compass, 4 world, added (MarkerSurface's values; absent: 3, map and compass).", 105}},
+    {{"height", 6}, KILN_GATE_ARG_NUMBER, 0u, 1.0, 0.0, {nullptr, 0}, {"Metres above the point for the world label, in [-128, 128] (absent: 0).", 71}},
+    {{"maxDistance", 11}, KILN_GATE_ARG_NUMBER, 0u, 1.0, 0.0, {nullptr, 0}, {"Metres from the camera beyond which it is not shown, in [0, 100000]; 0 or absent: unlimited.", 92}},
+    {{"priority", 8}, KILN_GATE_ARG_INT, 0u, -2147483648.0, 2147483647.0, {nullptr, 0}, {"Higher first when a surface has no room, in [-32768, 32767] (absent: 0).", 72}},
+    {{"rgba", 4}, KILN_GATE_ARG_INT, 0u, 0.0, 4294967295.0, {nullptr, 0}, {"Colour of the compass glyph, the world label and a custom-pin map icon, 0xRRGGBBAA (absent: 4294967295, white).", 111}},
+    {{"mapLabel", 8}, KILN_GATE_ARG_ENUM, 0u, 1.0, 0.0, {"none,nativeTooltip", 18}, {"nativeTooltip: the text is also the title of the game's map tooltip (absent: none).", 83}},
+    {{"textStyle", 9}, KILN_GATE_ARG_ENUM, 0u, 1.0, 0.0, {"none,playerName,mapPlayerName,mapLabel,placeName,bossName,title,notice,hint", 75}, {"The world label's named game text style (MarkerTextStyle; absent: none, the existing look).", 91}},
+    {{"showIcon", 8}, KILN_GATE_ARG_BOOL, 0u, 1.0, 0.0, {nullptr, 0}, {"Whether the world label draws its glyph (absent: true).", 55}},
+    {{"showDistance", 12}, KILN_GATE_ARG_BOOL, 0u, 1.0, 0.0, {nullptr, 0}, {"Show the distance below the world label (absent: false).", 56}},
+    {{"bar", 3}, KILN_GATE_ARG_NUMBER, 0u, 1.0, 0.0, {nullptr, 0}, {"A bar below the world label, in [0, 1] (absent: none).", 54}},
+    {{"shape", 5}, KILN_GATE_ARG_ENUM, 0u, 1.0, 0.0, {"diamond,circle,square,none", 26}, {"The world glyph (MarkerShape; absent: the diamond).", 51}},
+};
 inline constexpr uint32_t kPlayerMarkersFieldUnsend = 2;
 inline constexpr uint32_t kPlayerMarkersActUnsend = 1;
 inline constexpr KilnGateActionArg kPlayerMarkersUnsendArgs[] = {
@@ -1495,8 +1539,8 @@ inline constexpr KilnGateActionArg kPlayerMarkersSuppressArgs[] = {
     {{"key", 3}, KILN_GATE_ARG_STRING, KILN_GATE_ARG_REQUIRED, 1.0, 0.0, {nullptr, 0}, {"The marker's key.", 17}},
 };
 inline constexpr KilnGateActionDesc kPlayerMarkersActions[] = {
-    {sizeof(KilnGateActionDesc), 1, {"send", 4}, {"A marker sent to the player (kiln.markers send). Old calls are recorded here with their mod.", 92}, {nullptr, 0}, nullptr, 0u,
-     0u},
+    {sizeof(KilnGateActionDesc), 1, {"send", 4}, {"Sends a marker of the calling mod to the player (kiln.markers send, as Kiln.Markers' Markers.Send; marker JSON's names and MarkerSpec's defaults, no follow lease). Applied when the player's link took it (MarkerResult.Ok). Refused otherwise, and a marker the server stored without delivering it says so: committed true in the receipt, the server's words in the reason; it stays stored until unsend or clear. Old calls are recorded here with their mod.", 450}, {"{\"committed\":\"bool\",\"affected\":\"int\",\"queued\":\"int\",\"refused\":\"int\",\"delivery\":\"string\"}", 88}, kPlayerMarkersSendArgs, 15u,
+     KILN_GATE_ACTION_F_RECEIPT},
     {sizeof(KilnGateActionDesc), 2, {"unsend", 6}, {"Takes a sent marker of the calling mod back by its key.", 55}, {"{\"removed\":\"bool\"}", 18}, kPlayerMarkersUnsendArgs, 1u,
      KILN_GATE_ACTION_F_RECEIPT},
     {sizeof(KilnGateActionDesc), 3, {"clear", 5}, {"Takes back every marker the calling mod sent to the player.", 59}, {"{\"cleared\":\"bool\"}", 18}, nullptr, 0u,

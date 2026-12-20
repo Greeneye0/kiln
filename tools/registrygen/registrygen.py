@@ -719,18 +719,43 @@ def check_instance(d, name):
 
 
 # the Gate's actions framework (lane G10; native/core/src/gate_actions.h): what one action of an instance registry declares
-ACTION_KEYS = {"doc", "arguments", "receipt", "pending", "state", "reason"}
+ACTION_KEYS = {"doc", "arguments", "receipt", "pending", "state", "reason", "csBuilder"}
 ARG_TYPES = {"number": "KILN_GATE_ARG_NUMBER", "int": "KILN_GATE_ARG_INT", "bool": "KILN_GATE_ARG_BOOL",
              "string": "KILN_GATE_ARG_STRING", "id": "KILN_GATE_ARG_ID", "key": "KILN_GATE_ARG_KEY",
              "vec3": "KILN_GATE_ARG_VEC3", "enum": "KILN_GATE_ARG_ENUM", "json": "KILN_GATE_ARG_JSON"}
-ARG_KEYS = {"type", "required", "min", "max", "values", "doc"}
+ARG_KEYS = {"type", "required", "min", "max", "values", "doc", "csRequired"}
 RECEIPT_TYPES = {"number", "int", "bool", "string", "id", "key", "vec3", "json", "list"}
 
 
 def check_action(name, a, spec):
-    """One action: its arguments (type, required, range, enum values, doc), its receipt's fields, pending, state/reason."""
+    """One action: its arguments (type, required, range, enum values, doc), its receipt's fields, pending, state/reason, and
+    the C# names of an action whose published builder is key-only (csBuilder, csRequired: render_gate_cs_action)."""
     errs = []
     q = f"{name}.{a}"
+    if "csBuilder" in spec:  # null, "" and false included: a falsy builder would put its arguments on the key-only one
+        builder = spec["csBuilder"]
+        if not isinstance(builder, str) or not TYPE_NAME.match(builder):
+            errs.append(f"{q}: csBuilder is the C# name of the action's typed builder (a C# member name)")
+        elif builder == pascal(a):
+            errs.append(f"{q}: csBuilder {builder} is the name of the action's key-only builder: a typed builder takes another name")
+        if not spec.get("arguments"):
+            errs.append(f"{q}: csBuilder names a builder of the action's arguments: the action has none")
+        for arg, aspec in (spec.get("arguments") or {}).items():
+            if isinstance(aspec, dict) and aspec.get("required", True) is not False:
+                errs.append(f"{q}: argument {arg!r}: an action with a csBuilder keeps its key-only builder, whose request has no "
+                            f"arguments: each argument is optional on the wire (required: false; csRequired for the typed builder)")
+    params = {"key": "the key"}  # the C# parameters of the action's builders (render_gate_cs_builder: cs_param_name)
+    for arg in (spec.get("arguments") or {}):
+        p = cs_param_name(arg).lstrip("@")  # @class and class are one C# name
+        if not NAME.match(arg):
+            continue
+        if p == CS_ARGS_LOCAL:
+            errs.append(f"{q}: argument {arg!r} is the C# parameter {p}, the name of the builder's GateArgs local (CS0136): "
+                        f"rename the argument")
+        elif p in params:
+            errs.append(f"{q}: argument {arg!r} is the C# parameter {p}, the parameter of {params[p]} too (CS0100): rename the argument")
+        else:
+            params[p] = f"argument {arg!r}"
     for arg, aspec in (spec.get("arguments") or {}).items():
         if not NAME.match(arg):
             errs.append(f"{q}: argument {arg!r} is not a Kiln name (lower camel case)")
@@ -754,6 +779,14 @@ def check_action(name, a, spec):
             errs.append(f"{q}: argument {arg!r}: values are an enum's")
         if "doc" in aspec and not isinstance(aspec["doc"], str):
             errs.append(f"{q}: argument {arg!r}: doc is a string")
+        if "csRequired" in aspec:
+            if aspec["csRequired"] is not True:
+                errs.append(f"{q}: argument {arg!r}: csRequired is true (or left out)")
+            elif "csBuilder" not in spec:
+                errs.append(f"{q}: argument {arg!r}: csRequired is for an argument of an action with a csBuilder")
+            elif aspec.get("required", True):
+                errs.append(f"{q}: argument {arg!r}: csRequired is for an argument the wire keeps optional (required: false): "
+                            f"a required one is required in every builder already")
     rec = spec.get("receipt", {})
     if not isinstance(rec, dict) or any(not NAME.match(k) or v not in RECEIPT_TYPES for k, v in rec.items()):
         errs.append(f"{q}: receipt is an object of field name -> {', '.join(sorted(RECEIPT_TYPES))}")
@@ -2936,35 +2969,58 @@ ARG_CS = {"number": "double", "int": "long", "bool": "bool", "string": "string",
 
 
 def render_gate_cs_action(reg, a, spec):
-    """A typed builder of one action: CreatureState.Damage(key, amount, kind = null) -> GateAction (GateArgs inside)."""
-    args = list((spec.get("arguments") or {}).items())
-    req = [(n, s) for n, s in args if s.get("required", True)]
-    opt = [(n, s) for n, s in args if not s.get("required", True)]
-    params, body = ["global::Kiln.GateKey key"], []
+    """A typed builder of one action: CreatureState.Damage(key, amount, kind = null) -> GateAction (GateArgs inside).
 
-    def pname(n):
-        p = n + "Argument" if n == "key" else n
-        return "@" + p if p in CS_KEYWORDS else p
+    An action whose C# builder was published key-only (LocalAudio.Voiceover(key): its exact empty request) keeps it, and its
+    arguments get a builder of their own name, csBuilder (LocalAudio.PlayVoiceover(key, line, ...)): a second signature under
+    the old name, an overload, breaks `var f = LocalAudio.Voiceover;` (CS8917). Both build the same action, by its name. An
+    argument with csRequired is a parameter the typed builder requires while the wire keeps it optional (the key-only
+    request has none of it; the binder answers a request without it)."""
+    if spec.get("csBuilder"):  # the key-only builder exactly as published, then the typed one
+        return (render_gate_cs_builder(a, {**spec, "arguments": {}}, pascal(a), "")
+                + render_gate_cs_builder(a, spec, spec["csBuilder"], f" {pascal(a)}(key) builds the request with no arguments.", True))
+    return render_gate_cs_builder(a, spec, pascal(a), "")
+
+
+CS_ARGS_LOCAL = "a"  # the GateArgs local of every builder: no argument's parameter takes its name (check_action)
+
+
+def cs_param_name(n):
+    """The C# parameter of argument n in its action's builders: the key's own parameter is key (an argument key is keyArgument),
+    a C# keyword is escaped (@class). check_action checks that the parameters of one action are distinct names."""
+    p = n + "Argument" if n == "key" else n
+    return "@" + p if p in CS_KEYWORDS else p
+
+
+def render_gate_cs_builder(a, spec, method, note, typed=False):
+    """One builder method of action a, named method; note: what follows the action's doc in its summary. typed: the csBuilder
+    one, the only builder whose parameters csRequired makes required (the key-only one keeps every wire-optional one optional)."""
+    args = list((spec.get("arguments") or {}).items())
+    needed = lambda s: s.get("required", True) or (typed and s.get("csRequired"))  # noqa: E731
+    req = [(n, s) for n, s in args if needed(s)]
+    opt = [(n, s) for n, s in args if not needed(s)]
+    params, body, loc = ["global::Kiln.GateKey key"], [], CS_ARGS_LOCAL
 
     for n, s in req + opt:
-        p, optional = pname(n), (n, s) in opt
+        p, optional = cs_param_name(n), (n, s) in opt
         if s["type"] == "vec3":
             params.append(f"global::System.Numerics.Vector3{'?' if optional else ''} {p}{' = null' if optional else ''}")
             v = f"{p}.Value" if optional else p
-            line = f"a.Set({json.dumps(n)}, {v}.X, {v}.Y, {v}.Z);"
+            line = f"{loc}.Set({json.dumps(n)}, {v}.X, {v}.Y, {v}.Z);"
         else:
             cs = ARG_CS[s["type"]]
             nullable = optional and not cs.startswith("string")
             params.append(f"{cs}{'?' if optional else ''} {p}{' = null' if optional else ''}")
             call = "SetJson" if s["type"] == "json" else "Set"
-            line = f"a.{call}({json.dumps(n)}, {p}{'.Value' if nullable else ''});"
+            line = f"{loc}.{call}({json.dumps(n)}, {p}{'.Value' if nullable else ''});"
         body.append(f"        if ({p} != null) {line}" if optional else f"        {line}")
-    lines = summary(spec.get("doc", a) + (" The game finishes it in a later step (its result is pending first)." if spec.get("pending") else ""), "    ")
-    lines.append(f"    public static global::Kiln.GateAction {pascal(a)}({', '.join(params)})")
+    lines = summary(spec.get("doc", a) + (" The game finishes it in a later step (its result is pending first)." if spec.get("pending") else "")
+                    + note, "    ")
+    lines.append(f"    public static global::Kiln.GateAction {method}({', '.join(params)})")
     lines.append("    {")
-    lines.append("        var a = new global::Kiln.GateArgs();")
+    lines.append(f"        var {loc} = new global::Kiln.GateArgs();")
     lines += body
-    lines.append(f"        return global::Kiln.GateActions.Of(Name, key, {json.dumps(a)}, a);")
+    lines.append(f"        return global::Kiln.GateActions.Of(Name, key, {json.dumps(a)}, {loc});")
     lines.append("    }")
     return lines
 
@@ -3027,9 +3083,11 @@ def check_gate_cs_names(reg):
             if isinstance(v, dict):
                 scope(v, f"{cls}.{class_name[prefix + key]}", prefix + key + ".", [])
 
-    actions = reg.doc.get("actions")
-    scope(tree, reg.type_name, "", [(f"{reg.name} action {a}", pascal(a), f"the builder of the action {a}")
-                                    for a in (actions if isinstance(actions, dict) else {})])
+    actions = reg.doc.get("actions") if isinstance(reg.doc.get("actions"), dict) else {}
+    builders = [(f"{reg.name} action {a}", pascal(a), f"the builder of the action {a}") for a in actions]
+    builders += [(f"{reg.name} action {a}", str(spec["csBuilder"]), f"the typed builder of the action {a}")
+                 for a, spec in actions.items() if isinstance(spec, dict) and isinstance(spec.get("csBuilder"), str)]
+    scope(tree, reg.type_name, "", builders)
     return errs
 
 
@@ -3104,13 +3162,17 @@ def render_gate_doc(reg, lock):
         lines += ["", "| Action | Arguments | What it does |", "|---|---|---|"]
         for a, spec in acts.items():
             def arg_text(k, sp):
-                t = sp.get("type", "?") + ("" if sp.get("required", True) else ", optional")
+                t = sp.get("type", "?") + ("" if sp.get("required", True) else ", needed" if sp.get("csRequired") else ", optional")
                 if sp.get("min") is not None or sp.get("max") is not None:
                     t += f", {sp.get('min', '')}..{sp.get('max', '')}"
                 if sp.get("values"):
                     t += ": " + "/".join(sp["values"])
                 return f"{q}{k}{q} ({t})"
             what = spec.get("doc", "")
+            if spec.get("csBuilder"):
+                what += (f" Kiln.Gate: {q}{reg.type_name}.{spec['csBuilder']}(key, ...){q} with its arguments; "
+                         f"{q}{reg.type_name}.{pascal(a)}(key){q} builds the request with none (a needed argument left out is "
+                         "refused). The wire keeps every argument optional.")
             if spec.get("receipt"):
                 what += " Receipt: " + ", ".join(f"{q}{k}{q} ({v})" for k, v in spec["receipt"].items()) + "."
             if spec.get("pending"):

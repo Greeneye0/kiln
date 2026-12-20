@@ -11,10 +11,31 @@ public static class PlayerMarkers
     public const string Name = "playerMarkers";
     /// <summary>Marker sends to this recipient that kiln.markers accepted in this session (every mod; a count Kiln keeps). (read-only)</summary>
     public static readonly global::Kiln.GateField<int> Sent = new("playerMarkers", "sent");
-    /// <summary>A marker sent to the player (kiln.markers send). Old calls are recorded here with their mod.</summary>
+    /// <summary>Sends a marker of the calling mod to the player (kiln.markers send, as Kiln.Markers' Markers.Send; marker JSON's names and MarkerSpec's defaults, no follow lease). Applied when the player's link took it (MarkerResult.Ok). Refused otherwise, and a marker the server stored without delivering it says so: committed true in the receipt, the server's words in the reason; it stays stored until unsend or clear. Old calls are recorded here with their mod.</summary>
     public static global::Kiln.GateAction Send(global::Kiln.GateKey key)
     {
         var a = new global::Kiln.GateArgs();
+        return global::Kiln.GateActions.Of(Name, key, "send", a);
+    }
+    /// <summary>Sends a marker of the calling mod to the player (kiln.markers send, as Kiln.Markers' Markers.Send; marker JSON's names and MarkerSpec's defaults, no follow lease). Applied when the player's link took it (MarkerResult.Ok). Refused otherwise, and a marker the server stored without delivering it says so: committed true in the receipt, the server's words in the reason; it stays stored until unsend or clear. Old calls are recorded here with their mod. Send(key) builds the request with no arguments.</summary>
+    public static global::Kiln.GateAction SendMarker(global::Kiln.GateKey key, string keyArgument, global::System.Numerics.Vector3 position, string text, string? icon = null, long? surfaces = null, double? height = null, double? maxDistance = null, long? priority = null, long? rgba = null, string? mapLabel = null, string? textStyle = null, bool? showIcon = null, bool? showDistance = null, double? bar = null, string? shape = null)
+    {
+        var a = new global::Kiln.GateArgs();
+        a.Set("key", keyArgument);
+        a.Set("position", position.X, position.Y, position.Z);
+        a.Set("text", text);
+        if (icon != null) a.Set("icon", icon);
+        if (surfaces != null) a.Set("surfaces", surfaces.Value);
+        if (height != null) a.Set("height", height.Value);
+        if (maxDistance != null) a.Set("maxDistance", maxDistance.Value);
+        if (priority != null) a.Set("priority", priority.Value);
+        if (rgba != null) a.Set("rgba", rgba.Value);
+        if (mapLabel != null) a.Set("mapLabel", mapLabel);
+        if (textStyle != null) a.Set("textStyle", textStyle);
+        if (showIcon != null) a.Set("showIcon", showIcon.Value);
+        if (showDistance != null) a.Set("showDistance", showDistance.Value);
+        if (bar != null) a.Set("bar", bar.Value);
+        if (shape != null) a.Set("shape", shape);
         return global::Kiln.GateActions.Of(Name, key, "send", a);
     }
     /// <summary>Takes a sent marker of the calling mod back by its key.</summary>
