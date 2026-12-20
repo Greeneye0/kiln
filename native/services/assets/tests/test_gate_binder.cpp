@@ -11,6 +11,7 @@
 
 #include <memory>
 
+#include "../../content/include/kiln_resource_rules.h"
 #include "gate_test_support.h"
 #include "services/kiln_registry.h"
 #include "nlohmann/json.hpp"
@@ -77,8 +78,29 @@ KilnGateInternalApi make_table() {
     return t;
 }
 const KilnGateInternalApi g_table = make_table();
+
+// kiln.content's kiln.internal.resource_rules, when the test says (g_rules_on): read gives an asset's bytes without data rules
+// (here: "<GUID's first byte>-NO-RULES"), refuses one whose list cannot be read (first byte 0x44), and can't say for one
+// (0x55: the type is not in its reflection).
+bool g_rules_on = false;
+int g_rules_reads = 0;
+KilnResult KILN_CALL r_read(const KilnAssetKey* key, void* buffer, size_t capacity, size_t* out_len, char* why, size_t why_cap) {
+    ++g_rules_reads;
+    if (key->guid[3] == 0x44) return std::snprintf(why, why_cap, "the list 'configs' could not be read there"), KILN_ERR_INVALID_ARGUMENT;
+    if (key->guid[3] == 0x55) return KILN_ERR_UNAVAILABLE;
+    char head[8];
+    std::snprintf(head, sizeof head, "%02X", key->guid[3]);
+    const std::string b = std::string(head) + "-NO-RULES";
+    *out_len = b.size();
+    if (capacity < b.size()) return KILN_ERR_BUFFER_TOO_SMALL;
+    std::memcpy(buffer, b.data(), b.size());
+    return KILN_OK;
+}
+const KilnResourceRulesApi g_rules = {{sizeof(KilnResourceRulesApi), KILN_RESOURCE_RULES_VERSION}, &r_read, nullptr, nullptr};
+
 const void* KILN_CALL services(KilnStr name, uint32_t version) {
     if (std::string_view(name.ptr, name.len) == KILN_GATE_INTERNAL_SERVICE) return &g_table;
+    if (std::string_view(name.ptr, name.len) == KILN_RESOURCE_RULES_SERVICE) return g_rules_on ? &g_rules : nullptr;
     return ka::fake_service(name, version);
 }
 
@@ -211,6 +233,34 @@ int main() {
     size_t jn = 0;
     gt::check(g_gate->journal_json(ks(ref), jbuf.data(), jbuf.size(), &jn) == KILN_OK && jbuf.find("retex-b") != std::string::npos,
               "the Gate's journal of the field is the binder's entry");
+
+    std::puts("-- 3b: with kiln.content's data rules: the other asset without them, every list in it; one that can't be copied is refused");
+    {
+        const Key rules_bad = key("44444444-4444-5555-6666-777777777777", item_type);
+        const Key rules_unknown = key("55555555-4444-5555-6666-777777777777", item_type);
+        g_game[rules_bad] = {kItemHandle + 8, "GAME-BAD"};
+        g_game[rules_unknown] = {kItemHandle + 9, "GAME-UNKNOWN"};
+        g_rules_on = true;
+        const uint64_t r1 = gate_write(b, ref, json(other_id).dump());
+        turn();
+        gt::check(gt::res(*g_gate, r1).outcome == KILN_GATE_APPLIED && read(item) == "33-NO-RULES" && g_rules_reads > 0,
+                  "the other asset's bytes without rules are served: " + read(item));
+        const uint64_t r2 = gate_write(b, ref, json("game:resource.b5ce8765/44444444-4444-5555-6666-777777777777").dump());
+        turn();
+        const KilnGateResult refused = gt::res(*g_gate, r2);
+        gt::check(refused.outcome == KILN_GATE_REFUSED && std::string(refused.reason).find("'configs'") != std::string::npos &&
+                      read(item) == "33-NO-RULES",
+                  std::string("a list that can't be read: refused, naming it, nothing changed: ") + refused.reason);
+        const uint64_t r3 = gate_write(b, ref, json("game:resource.b5ce8765/55555555-4444-5555-6666-777777777777").dump());
+        turn();
+        gt::check(gt::res(*g_gate, r3).outcome == KILN_GATE_APPLIED && read(item) == "GAME-UNKNOWN",
+                  "kiln.content can't say (a type outside its reflection): the bytes as served: " + read(item));
+        g_rules_on = false;
+        const uint64_t r4 = gate_write(b, ref, json(other_id).dump());
+        turn();
+        gt::check(gt::res(*g_gate, r4).outcome == KILN_GATE_APPLIED && read(item) == "GAME-OTHER",
+                  "without kiln.content (no data rules): the bytes as served, as before");
+    }
 
     std::puts("-- 4: refusals, per write");
     const uint64_t t3 = gate_write(b, ref, R"("retex-a:file/item.bin")");
