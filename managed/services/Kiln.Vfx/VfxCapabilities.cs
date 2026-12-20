@@ -3,8 +3,8 @@
 // features and the kiln.vfx row answer for playback. On the server side nothing is played here: calls are relayed to
 // Kiln clients, and vfx.relay and screen.relay are what Vfx.Available says there. Reported at the service's start (the first service
 // tick) and refreshed on the service tick, which runs on the server world's thread.
-// vfx.budget and blocks.vfx_registration (since 0.2.0-dev.29) are kiln.vfx's own rows, reported with its table; where that table is
-// missing (a dedicated server) or older, nobody would report them, so they are reported here, off, with the reason.
+// vfx.budget and blocks.vfx_registration (since 0.2.0-dev.29) and vfx.surface_transparent are kiln.vfx's own rows, reported with its
+// table; where that table is missing (a dedicated server) or older, nobody would report them, so they are reported here, off, with the reason.
 namespace Kiln;
 
 internal static class VfxCaps
@@ -23,6 +23,12 @@ internal static class VfxCaps
     /// <summary>kiln.vfx's row of the result-bearing VFX definitions: Kiln.Blocks' <c>Blocks.Define(name, VfxBlock, options)</c> and
     /// <c>Blocks.GetVfxRegistration</c> (native, since 0.2.0-dev.29).</summary>
     public const string RegistrationRow = "blocks.vfx_registration";
+
+    /// <summary>kiln.vfx's row of transparent materials' own shaders (<c>MaterialBlock.Shader</c>): whether the game's Grid pass runs
+    /// them this start; until it does, and wherever it can't, a transparent material draws the game's grid in its tint. kiln.vfx reports it
+    /// from its start (native/services/vfx/surface.cpp). A dedicated server draws nothing: it builds and checks transparent materials
+    /// without a renderer, and the row is off there.</summary>
+    public const string SurfaceRow = "vfx.surface_transparent";
 
     private const string Net = "kiln.net";
 
@@ -46,13 +52,18 @@ internal static class VfxCaps
         var budget = VfxNative.Has(VfxNative.Member.ResourceBudget) == null && Capabilities.Get(BudgetRow).Reason == CapabilityReason.Unknown;
         var registration = (VfxNative.Has(VfxNative.Member.DefineVfxResult) == null || VfxNative.Has(VfxNative.Member.VfxRegistration) == null) &&
                            Capabilities.Get(RegistrationRow).Reason == CapabilityReason.Unknown;
-        if (!budget && !registration) return;
+        var surface = Capabilities.Get(SurfaceRow).Reason == CapabilityReason.Unknown;  // a kiln.vfx that has it reports it before any tick
+        if (!budget && !registration && !surface) return;
         ServiceCaps.Probe(VfxNative.Name);  // kiln.vfx's own row says why it is missing, under this registry binding
         var (reason, text) = VfxNative.T != null
             ? (CapabilityReason.ServiceOlder, "this kiln.vfx has no resource budget or result-bearing VFX definitions (older than 0.2.0-dev.29: update Kiln)")
             : (CapabilityReason.ServiceMissing, "kiln.vfx is not here (a dedicated server has no VFX; in a game client kiln-vfx.dll is missing or off)");
         if (budget) ServiceCaps.Static(BudgetRow, false, reason, text, VfxNative.Name);
         if (registration) ServiceCaps.Static(RegistrationRow, false, reason, text, VfxNative.Name);
+        if (surface)
+            ServiceCaps.Static(SurfaceRow, false, reason, VfxNative.T != null
+                ? "this kiln.vfx does not run transparent materials' shaders (an older kiln-vfx.dll: update Kiln); they draw the game's grid in their tints"
+                : text, VfxNative.Name);
     }
 
     /// <summary>The exception a budget member throws when its row is off; the row is reported first, so it says why.</summary>

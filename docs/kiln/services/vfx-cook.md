@@ -244,12 +244,13 @@ kiln-vfxcook shader build --mod DIR [--glslang PATH] [--linked]   # a mod's shad
 kiln-vfxcook shader check FILE.spv ...     # the verify-and-link kiln.vfx runs at boot (JSON: hooks, cost, loop cap, clamped indices)
 kiln-vfxcook surface build --mod DIR [--glslang PATH]   # a mod's surfaces/*.hlsl -> surface hooks surfaces/build/*.spv: stamped, verified, test-linked
 kiln-vfxcook surface check FILE.spv ...    # a transparent material's hook: the cook's verify and a link alone (JSON)
+kiln-vfxcook surface graft GRID_FS.spv SURFACE.spv --out OUT.spv   # kiln.ui's graft of a cooked surface module into a Grid fragment shader (JSON: verdict grafted, not_grid or refused, why; spirv-val); exit 1 unless grafted
 kiln-vfxcook shader link FILE.spv --out LINKED.spv   # the linked module the game would compile (for the harnesses)
 kiln-vfxcook shader kit --out DIR          # the hook kits' headers (particle and surface)
 ```
 
 `cook` writes what the game would be served: `assets.json`, `cooked/` and `report.json`, the report above plus which file is what. With transparent
-materials whose hooks passed, it also writes `cooked/surface.spv`, the linked surface module (`report.json` `surfaceModule`), which nothing serves yet. It exits 1 on any error
+materials whose hooks passed, it also writes `cooked/surface.spv`, the linked surface module (`report.json` `surfaceModule`). The game is never served it as a file: at boot kiln.vfx keeps it in memory and grafts it into the game's Grid shader when kiln.ui asks (`surface graft` runs the same code). It exits 1 on any error
 or refusal. A blob's `hash` in `assets.json` is kiln.assets' spelling (the size in decimal, the words in hex:
 [assets.md](assets.md#mod-layout-assetsassetsjson)); the file names and the report use the cook's own all-hex spelling. Up to 0.2.0-dev.31.21 the
 manifest had the all-hex one too, which kiln.assets read as another size.
