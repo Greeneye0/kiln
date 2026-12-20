@@ -390,7 +390,8 @@ class ServerCook(unittest.TestCase):
         files, receipts = cook(self.root, mod / "assets" / "cook.json")
         self.assertIn("assets/cooked/cook-report.json", files)
         self.assertEqual([r["recipe"] for r in receipts.values()], ["assets/cook.json"])
-        for folder, recipe in ((mod, "assets/cook.json"), (mod / "assets", "cook.json"), (self.root, "mod-relative/assets/cook.json")):
+        # mod.parent, not self.root: Windows keeps a folder's short name (RUNNER~1) in the current folder, and the report names the recipe by it
+        for folder, recipe in ((mod, "assets/cook.json"), (mod / "assets", "cook.json"), (mod.parent, "mod-relative/assets/cook.json")):
             with self.subTest(recipe=recipe):
                 again, theirs = cook(folder, recipe)
                 self.assertEqual(sorted(again), sorted(files))
