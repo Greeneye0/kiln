@@ -658,10 +658,9 @@ internal static class AppearanceRuntime
                 else if (SeenPlayers.TryGetValue(entity.Value, out var seen))
                 {
                     seen.Correction = null;
-                    // A later slot edit can write just the preset's vanilla id
-                    // over the old fields. Only the chosen setup settles Apply.
-                    if (seen.LateDraft is { Accepted: not null, Pending: null } draft &&
-                        (draft.Target is null || draft.Target == seen.Game))
+                    // A slot edit can write only the preset or style base
+                    // over old fields. Only the chosen setup settles Apply.
+                    if (seen.LateDraft is { Accepted: not null, Pending: null } draft && draft.Target == seen.Game)
                         seen.LateDraft = draft.Completed();
                 }
             }
@@ -1094,16 +1093,15 @@ internal static class AppearanceRuntime
         // dispatch, its captured vanilla base is still the fallback for this pick.
         if (draft is { Preset: not 0 } && look.Preset.Value == draft.Preset && CharacterCatalog.IsGamePreset(accepted.Preset))
             game = accepted;
-        var saved = Write(entity, key, bytes!, game, look, out var effective, incoming);
+        var saved = Write(entity, key, bytes!, game, look, out var effective, out var target, incoming);
         if (held is not null && mayRepeat)
             held.LateDraft = new(opening, submitted);
         if (held is not null && awaitingGame && held.LateDraft is null)
         {
-            // Only an actual match can establish that a failed write's target
-            // landed. Until then the allowed input remains the fallback.
-            var target = !saved ? Split(look, game).Game : effective == look ? held.Game : null;
+            // A saved overlay can mask a missing game field after a refused
+            // write. Compare the actual game setup with the original split.
             lock (Gate)
-                held.LateDraft = saved && effective == look && !Writing.ContainsKey(entity.Value)
+                held.LateDraft = saved && held.Game == target && !Writing.ContainsKey(entity.Value)
                     ? new(opening, submitted) : new(opening, submitted, accepted, saved ? null : look, target);
         }
         if (!saved) return false;
@@ -1112,11 +1110,13 @@ internal static class AppearanceRuntime
     }
 
     /// <summary>Splits and writes <paramref name="look"/>: the component, the overlay (carried for a player, the session's
-    /// for another character) and the Kiln-drawn hair and beard. <paramref name="effective"/>: the look as it now is.</summary>
+    /// for another character) and the Kiln-drawn hair and beard. <paramref name="effective"/> is the resulting look.
+    /// <paramref name="target"/> is the requested game setup before any fallback on refusal.</summary>
     private static bool Write(EntityId entity, CharacterKey key, byte[] bytes, CharacterLook game, CharacterLook look,
-        out CharacterLook effective, CharacterLook? incoming = null)
+        out CharacterLook effective, out CharacterLook target, CharacterLook? incoming = null)
     {
         var (newGame, overlay) = Split(look, game);
+        target = newGame;
         var newBytes = (byte[])bytes.Clone();
         newGame.EncodeComponent(newBytes);
         (CharacterLook Raw, CharacterLook Restore)? correction = null;
@@ -1491,7 +1491,7 @@ internal static class AppearanceRuntime
                 allowed = allowed with { Preset = Split(wanted, game).Game.Preset };
             s.Correction = (game, allowed);
         }
-        if (write && Write(p, key, bytes, game, wanted, out var edited, wanted.Preset == look.Preset ? incoming : null))
+        if (write && Write(p, key, bytes, game, wanted, out var edited, out _, wanted.Preset == look.Preset ? incoming : null))
             look = edited;
         else if (s.Correction is not null)
         {
@@ -1556,7 +1556,7 @@ internal static class AppearanceRuntime
             if (ev.Look != look)
             {
                 lock (Gate) s.Overlay = carried;   // compare against the actual carried copy
-                if (Write(p, s.Key, s.Bytes, s.Game, ev.Look, out var edited))
+                if (Write(p, s.Key, s.Bytes, s.Game, ev.Look, out var edited, out _))
                 {
                     Changed(p, LookChangeSource.Join, old, edited);
                     return;
@@ -1607,7 +1607,7 @@ internal static class AppearanceRuntime
                     var previous = s.Overlay?.Over(s.Game) ?? s.Game;
                     var arrived = game == draft.Game ? draft.Accepted : FirstDraftStep(s.Game, draft.Accepted);
                     var pick = draft.Pending ?? s.Overlay?.Over(arrived) ?? arrived;
-                    if (Write(p, s.Key, bytes, arrived, pick, out var applied, incoming: arrived) && draft.Pending is not null)
+                    if (Write(p, s.Key, bytes, arrived, pick, out var applied, out _, incoming: arrived) && draft.Pending is not null)
                         notice = (previous, applied);
                 }
                 // The styles can still arrive after the preset. Never apply
@@ -1697,7 +1697,7 @@ internal static class AppearanceRuntime
                 s.Bytes = bytes;
                 s.Game = game;
             }
-            if (Write(p, s.Key, bytes, splitOver, wanted, out var edited, incoming))
+            if (Write(p, s.Key, bytes, splitOver, wanted, out var edited, out _, incoming))
             {
                 Changed(p, LookChangeSource.Barber, old, edited);
                 return;

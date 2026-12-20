@@ -2055,6 +2055,62 @@ public sealed class PresetPartsTests : IDisposable
     }
 
     [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void A_partial_preset_with_mod_hair_still_receives_the_game_style_and_colours(bool submitted, bool editSlot)
+    {
+        const uint hair = 0x7e5e7901;
+        var preset = ModPresetOf(Tiefling, "tiefling", TieflingParts);
+        var original = editSlot ? Game(1).Look : Game(0).Look with { Hair = Game(1).Look.Hair };
+        var skin = editSlot ? CharacterCatalog.SkinColors.First(c => !c.IsMod && c.Id != original.Skin).Id : original.Skin;
+        ModLooks.Register(new ModStyle("races", "style", hair, LookItemKind.Hair, preset.Look.Hair.Value, [], null, LookUnlock.Always));
+        ModLooks.Register(preset with { Look = preset.Look with { Hair = new(hair), Skin = skin } });
+        Spawn(original);
+        var editor = OpenHostedBarber(original);
+        try
+        {
+            var pick = original.WithPreset(new(Tiefling)) with { NewProportions = !original.NewProportions };
+            CharacterEditor.SetDraft(pick);
+            var game = CharacterLook.DecodeComponent(editor.DraftSetup);
+            var first = FirstBarberStep(original, game);
+            Assert.NotEqual(first.Hair, game.Hair);
+            _host.Setups[P.Value] = Component(first);
+            _host.RejectWrites = !submitted;
+            _host.FailSubmittedWrite = submitted;
+            editor.EnqueueClosed(CharacterEditorNative.ModeBarber, true, Guid.Empty, "");
+            AppearanceRuntime.Pump(1);
+            _host.RejectWrites = _host.FailSubmittedWrite = false;
+            Assert.Equal(first, Appearance.GameLook(P));
+            Assert.Equal(pick.Hair, Appearance.Of(P)!.Hair);
+
+            var expected = pick;
+            if (editSlot)
+            {
+                // The slot edit can write the hairstyle's base before the colours arrive.
+                Assert.True(AppearanceRuntime.WearPart(P, BodyPartSlot.Feet, new(ModFeet), "BodyParts.Wear"));
+                Assert.Equal(first with { Hair = game.Hair }, Appearance.GameLook(P));
+                expected = pick.WithPart(BodyPartSlot.Feet, new(ModFeet));
+            }
+            else
+            {
+                // The mod hairstyle masks the one remaining difference in the component.
+                Assert.Equal(pick, Appearance.Of(P));
+                Assert.Equal(first with { Hair = game.Hair }, game);
+            }
+            _host.Setups[P.Value] = Component(game);
+            AppearanceRuntime.Pump(1);
+            Assert.Single(_changing, e => e.Source == LookChangeSource.Barber);
+            SameParts(expected.Parts, _host.Store[Key]);
+            Assert.Equal(expected, Appearance.Of(P));
+            Assert.Equal(game, Appearance.GameLook(P));
+            Vanilla(CharacterLook.Decode(game.Encode()));
+        }
+        finally { CharacterEditorRuntime.ResetForTests(); }
+    }
+
+    [Theory]
     [InlineData(false, false, false)]
     [InlineData(false, true, false)]
     [InlineData(true, false, false)]
