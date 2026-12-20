@@ -15,6 +15,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "flight_gate.h"
 #include "flight_landing.h"
 #include "flight_math.h"
 #include "flight_momentum.h"
@@ -35,8 +36,17 @@ Broker* g_broker = nullptr;
 Layout g_layout{};
 
 static bool g_world_stopping_flag = false;
-static bool g_flight_runtime_gate = true;
-static bool g_ridden_flight_gate = false;
+static_assert(kFlightUnderLedger);
+static FlightGate g_flight_gate;
+static bool g_ledger_ready, g_ridden_lab;
+static int g_ready_calls, g_lab_calls;
+static KilnResult KILN_CALL ledger_ready(char*, size_t) {
+    ++g_ready_calls;
+    return g_ledger_ready ? KILN_OK : KILN_ERR_UNAVAILABLE;
+}
+static const KilnWorldLifetimeInternalApi ledger{{}, ledger_ready, nullptr, nullptr, nullptr};
+static bool lab_available() { ++g_lab_calls; return g_ridden_lab; }
+static void refresh_gates() { g_flight_gate.refresh(&ledger, false, g_ridden_lab, lab_available); }
 static bool g_ground_covered = true;
 static uint32_t g_last_ground_cap = KILN_CAP_REASON_SESSION;
 static uint32_t g_last_jump_cap = KILN_CAP_REASON_SESSION;
@@ -48,8 +58,8 @@ void logf(int32_t, const char*, ...) {}
 bool on_tick() { return true; }
 bool ground_lifetime_ready() { return g_ground_covered; }
 bool world_stopping(uint64_t) { return g_world_stopping_flag; }
-bool flight_runtime_allowed() { return g_flight_runtime_gate; }
-bool ridden_flight_allowed() { return g_ridden_flight_gate; }
+bool flight_runtime_allowed() { return g_flight_gate.scripted(); }
+bool ridden_flight_allowed() { return g_flight_gate.ridden(); }
 void flight_report(uint32_t reason, const std::string&) { g_last_flight_cap = reason; }
 void landing_report(uint32_t reason, const std::string&) { g_last_landing_cap = reason; }
 void flight_profiles_report(uint32_t reason, const std::string&) { g_last_profiles_cap = reason; }
@@ -246,7 +256,7 @@ struct Harness {
     KilnGateFunctionsApi gf_api{};
 
     static int32_t KILN_CALL lifetime_same(KilnEntity e, uint32_t incarnation) {
-        if (g_h->lifetime_busy) return 0;
+        if (!g_ledger_ready || g_h->lifetime_busy) return 0;
         auto it = g_h->entities.find(e);
         return it != g_h->entities.end() && it->second.exists && it->second.incarnation &&
                        it->second.incarnation == incarnation
@@ -466,8 +476,10 @@ struct Harness {
     Harness() {
         g_h = this;
         g_world_stopping_flag = false;
-        g_flight_runtime_gate = true;
-        g_ridden_flight_gate = false;
+        g_ledger_ready = true;
+        g_ridden_lab = false;
+        g_ready_calls = g_lab_calls = 0;
+        refresh_gates();
         g_layout = Layout{};
 
         api.size = sizeof api;
@@ -599,6 +611,7 @@ struct Harness {
             info.world_kind = KILN_WORLD_SERVER;
             info.step = step;
             info.clock_delta = clock_delta;
+            refresh_gates();
             flight_pre(epoch, broker_program_id, &info, sim_ns);
             if (run_program && program_each) {
                 uint64_t iter[2]{1, 0};
@@ -675,7 +688,7 @@ BodyRead HarnessGame::read(KilnEntity e) {
     r.ready = (b.actor_flags & kReadyBit) != 0;
     r.dead = (b.actor_flags & kDeadBit) != 0;
     r.action_active = b.action_active;
-    r.incarnation = b.incarnation;
+    r.observe_lifetime(g_ledger_ready ? KILN_OK : KILN_ERR_UNAVAILABLE, b.incarnation);
     return r;
 }
 bool HarnessGame::steering_bytes(KilnEntity e, std::vector<uint8_t>* out) {
@@ -1140,7 +1153,8 @@ void test_authority_driver_loss_and_ridden_gate() {
     CHECK(flight_land(kOwner, &ride_auth, &site, &st) == KILN_OK && st.result == KILN_FLIGHT_NO_AUTHORITY);
 
     // Disposable lab S4 gate open: Ridden lease starts, arms, steers, and responds to mid-flight gate closure.
-    g_ridden_flight_gate = true;
+    g_ridden_lab = true;
+    refresh_gates();
     CHECK(flight_start(kOwner, &ride_auth, &prof, &st) == KILN_OK && st.result == KILN_FLIGHT_ACCEPTED &&
           st.phase == KILN_FLIGHT_AIRBORNE);
     h.tick(1);
@@ -1153,7 +1167,8 @@ void test_authority_driver_loss_and_ridden_gate() {
     CHECK(std::abs(ridden_v.velocity.x - 2.0f) < 0.01f && std::abs(ridden_v.velocity.y) < 0.01f);
 
     // Mid-flight S4 gate closes: immediate fail-closed refusal in velocity_store, DriveFlight, InspectFlight, and flight_pre!
-    g_ridden_flight_gate = false;
+    g_ridden_lab = false;
+    refresh_gates();
     const auto blocked = h.invoke_store(true, 2040, {9, 9, 9});
     CHECK(blocked.velocity.x == 9 && blocked.velocity.y == 9 && blocked.velocity.z == 9);
     CHECK(h.drive(ride_auth, {1, 0, 0}) == KILN_FLIGHT_NO_AUTHORITY);
@@ -1162,7 +1177,8 @@ void test_authority_driver_loss_and_ridden_gate() {
     CHECK(!flight_owns_body(2040));
 
     // Re-open lab gate and test airborne driver loss (lease release at altitude): zero StopFlyingEvent at altitude!
-    g_ridden_flight_gate = true;
+    g_ridden_lab = true;
+    refresh_gates();
     h.emitted.clear();
     CHECK(flight_start(kOwner, &ride_auth, &prof, &st) == KILN_OK && st.result == KILN_FLIGHT_ACCEPTED);
     h.tick(1);
@@ -1208,8 +1224,8 @@ void test_authority_driver_loss_and_ridden_gate() {
     CHECK(lost.phase == KILN_FLIGHT_LOST_AUTHORITY && lost.result == KILN_FLIGHT_NO_AUTHORITY);
     CHECK(!flight_owns_body(2042));
 
-    // Runtime lab gate drop -> Unavailable + KILN_CAP_REASON_POLICY.
-    g_flight_runtime_gate = false;
+    // Runtime ledger loss -> Unavailable + KILN_CAP_REASON_POLICY.
+    g_ledger_ready = false;
     h.tick(1);
     CHECK(g_last_flight_cap == KILN_CAP_REASON_POLICY);
     CHECK(flight_start(kOwner, &ko_auth, &prof, &st) == KILN_OK && st.result == KILN_FLIGHT_UNAVAILABLE);
@@ -1283,6 +1299,59 @@ KilnFlightAuthority armed(Harness& h, KilnEntity id, bool momentum = false) {
     return a;
 }
 
+void test_flight_ledger_gate() {
+    FlightGate gate;
+    CHECK(!gate.scripted() && !gate.ridden());
+    for (bool production : {false, true}) for (bool marker : {false, true}) for (bool ridden : {false, true}) {
+        for (bool session : {false, true}) for (bool ready : {true, false}) {
+            g_ledger_ready = ready;
+            g_ridden_lab = session;
+            g_ready_calls = g_lab_calls = 0;
+            gate.refresh(&ledger, marker, ridden, lab_available, production);
+            CHECK(gate.scripted() == (ready && (production || ((marker || ridden) && session))));
+            CHECK(gate.ridden() == (ready && ridden && session));
+            CHECK(g_ready_calls == 1 && g_lab_calls == (ready && (marker || ridden) ? 1 : 0));
+        }
+    }
+    gate.refresh(nullptr, true, true, lab_available);
+    CHECK(!gate.scripted() && !gate.ridden());
+
+    Harness h;
+    CHECK(h.register_flight());
+    auto& body = h.add_entity(2080);
+    const auto a = armed(h, 2080);
+    CHECK(body.ai_off && !body.steering);
+    const int sampled = g_ready_calls;
+    g_ledger_ready = false;
+    // Before the next Pre the cached permission is still on. The per-write identity check refuses the tap.
+    CHECK(flight_runtime_allowed() && h.invoke_store(false, 2080).velocity.x == 99);
+    CHECK(g_ready_calls == sampled);
+    h.tick();
+    CHECK(g_ready_calls == sampled + 1 && g_lab_calls == 0);
+    CHECK(!flight_runtime_allowed() && !flight_owns_body(2080));
+    CHECK(g_last_flight_cap == KILN_CAP_REASON_POLICY && g_last_profiles_cap == KILN_CAP_REASON_POLICY);
+    CHECK(h.drive(a, {1, 0, 0}) == KILN_FLIGHT_UNAVAILABLE);
+    CHECK(h.broker.release(kOwner, a.lease) == KILN_OK);
+    h.tick();
+    CHECK(body.exists && !body.steering && h.emitted.empty());
+    g_ledger_ready = true;
+    h.tick(6);
+    CHECK(body.exists && body.steering && !body.ai_off && h.emitted.empty());
+    CHECK(!flight_owns_body(2080));
+
+    auto& replaced = h.add_entity(2081);
+    const auto old = armed(h, 2081);
+    g_ledger_ready = false;
+    h.tick();
+    CHECK(h.broker.release(kOwner, old.lease) == KILN_OK);
+    ++replaced.incarnation;
+    g_ledger_ready = true;
+    h.tick(6);
+    // Even a queued release may not put the old steering or AI on another incarnation.
+    CHECK(replaced.exists && !replaced.steering && replaced.ai_off && h.emitted.empty());
+    CHECK(h.inspect(old).result == KILN_FLIGHT_NO_AUTHORITY);
+}
+
 void test_idle_interrupt_and_renewal() {
     for (int loss = 0; loss < 8; ++loss) {
         Harness h;
@@ -1297,7 +1366,7 @@ void test_idle_interrupt_and_renewal() {
         switch (loss) {
             case 0: break; // no refresh
             case 1: h.taps[0].disabled(501, h.taps[0].user); break;
-            case 2: g_flight_runtime_gate = false; break;
+            case 2: g_ledger_ready = false; refresh_gates(); break;
             case 3: h.program_state_val = KILN_PROGRAM_PENDING; break;
             case 4: body.has_dynamic = false; break;
             case 5: body.actor_flags = kReadyBit; break;
@@ -1309,6 +1378,13 @@ void test_idle_interrupt_and_renewal() {
             CHECK(h.invoke_store(true, 2051).velocity.x == 99);
         }
         h.tick(1, 6);
+        if (loss == 2) {
+            // With no identity the broker cannot write even a stop. It must expire the input on recovery.
+            CHECK(h.inspect(a).result == KILN_FLIGHT_UNAVAILABLE);
+            g_ledger_ready = true;
+            h.tick();
+            CHECK(h.inspect(a).result == KILN_FLIGHT_NOT_STARTED);
+        }
         CHECK(body.read_input_world_move().x == 0);
         CHECK(h.emitted.empty());
         if (!loss) {
@@ -1607,6 +1683,7 @@ int main() {
     test_controlled_landing_and_post_landing_handoff();
     test_authority_driver_loss_and_ridden_gate();
     test_dependency_loss_and_registration_rollback();
+    test_flight_ledger_gate();
     test_idle_interrupt_and_renewal();
     test_landing_requires_current_evidence();
     test_ground_program_dependencies();

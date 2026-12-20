@@ -59,11 +59,13 @@
         "CreatureControl.InspectFlight"
       ],
       "evidence": [
-        "native/services/creature_control/control.cpp:572-578",
+        "native/services/creature_control/control.cpp:564-566",
+        "native/services/creature_control/flight_gate.h:10-29",
+        "native/services/creature_control/tests/flight_runtime_test.cpp:1302-1352",
         "native/services/creature_control/flight.cpp:117-128",
         "native/services/creature_control/flight.cpp:363-367",
         "native/services/creature_control/flight.cpp:375-392",
-        "native/services/creature_control/tests/flight_runtime_test.cpp:706-718",
+        "native/services/creature_control/tests/flight_runtime_test.cpp:719-731",
         "native/services/creature_control/tests/flight_test.cpp:1",
         "mods/tests/current-build-riding-test/ProductionFlight.cs:1"
       ],

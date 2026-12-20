@@ -15,7 +15,7 @@
 #include <cstring>
 #include "services/kiln_labbot.h"
 #include "../combat/gate_note.h"
-#include "../world/kiln_world_lifetime_internal.h"
+#include "flight_gate.h"
 #include "internal.h"
 #include "services/kiln_caps.h"
 #include "services/kiln_creatures.h"
@@ -52,10 +52,6 @@ constexpr char kRow[] = "creature_control";
 // the broker binds, checks at every Pre and right before every write and op (Broker::set_lifetime).
 const KilnWorldLifetimeInternalApi* g_lifetime = nullptr;  // set at on_ready while the ledger covers the world
 std::string g_lifetime_why = "kiln.world's entity lifetime ledger was not asked";
-// Flight's lifetime hold: true runs scripted flight wherever the same ledger covers the server world (and only while it is
-// ready, flight_runtime_allowed); false keeps flight to a marked lab. true since 0.2.0-dev.33.20 (owner, 2026-12-19: game
-// tested by the community; held in every build from 0.2.0-dev.33 to 33.19). Ridden flight keeps its own lab switch.
-constexpr bool kFlightUnderLedger = true;
 constexpr char kFlightLedgerHold[] =
     "EntityLifetimeUnverified: flight has not been requalified under kiln.world's entity lifetime ledger";
 
@@ -103,8 +99,7 @@ public:
         if (g_lifetime) {
             uint32_t incarnation = 0;
             const KilnResult rc = g_lifetime->current(e, &incarnation);
-            if (rc == KILN_OK) r.incarnation = incarnation;
-            r.lifetime_busy = rc == KILN_ECS_ERR_BUSY;  // no answer now, not "another entity"
+            r.observe_lifetime(rc, incarnation);
         }
         if (a && in && na >= L.actor_state + 8 && na > L.actor_play_state && ni >= L.input_trigger_sequence + 4) {
             uint64_t state = 0;
@@ -232,7 +227,8 @@ void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {
     std::vector<Op> ops;
     g_broker->pre(g_sim_ns, &ops);
     program_publish(std::move(ops));
-    refresh_lab_gates(); flight_pre(epoch, broker_id, tick, g_sim_ns);
+    refresh_lab_gates();
+    flight_pre(epoch, broker_id, tick, g_sim_ns);
 }
 
 void KILN_CALL on_world(const KilnWorldEvent* ev, void*) {
@@ -455,7 +451,7 @@ void KILN_CALL on_ready(void*) {
             g_broker->set_lifetime(t->same);
         }
         logf(KILN_LOG_INFO, g_lifetime ? "bodies bind under kiln.world's entity lifetime ledger (incarnation checked before every write)"
-                                       : "no entity lifetime ledger: %s; bodies bind as before and the ground drivers stay off",
+                                       : "no entity lifetime ledger: %s; bodies bind as before and ground drive and flight stay off",
              g_lifetime_why.c_str());
     }
     init_lab_gates();
@@ -533,9 +529,7 @@ void KILN_CALL on_ready(void*) {
 
 bool g_flight_lab_marker = false;
 bool g_ridden_flight_lab_marker = false;
-std::atomic<bool> g_flight_lab_active{false};
-std::atomic<bool> g_ridden_flight_lab_active{false};
-std::atomic<bool> g_flight_ledger_active{false};  // kFlightUnderLedger and the ledger ready at the last Pre
+FlightGate g_flight_gate;
 
 bool lab_marker_present(const wchar_t* name) {
     char utf8[1024] = {};
@@ -567,21 +561,15 @@ bool lab_available() {
     return bots->status(&status) == KILN_OK && status.available != 0;
 }
 
-// Every Pre (before flight_pre) and at init: the flight gates the hooks read as atomics (they run inside the world's
-// programs, where ready() is not documented as safe).
 void refresh_lab_gates() {
-    const bool ledger = g_lifetime && g_lifetime->ready(nullptr, 0) == KILN_OK;
-    g_flight_ledger_active.store(kFlightUnderLedger && ledger, std::memory_order_release);
-    const bool lab = (g_flight_lab_marker || g_ridden_flight_lab_marker) && ledger && lab_available();
-    g_flight_lab_active.store(lab && (g_flight_lab_marker || g_ridden_flight_lab_marker), std::memory_order_release);
-    g_ridden_flight_lab_active.store(lab && g_ridden_flight_lab_marker, std::memory_order_release);
+    g_flight_gate.refresh(g_lifetime, g_flight_lab_marker, g_ridden_flight_lab_marker, &lab_available);
 }
 
 void init_lab_gates() {
     g_flight_lab_marker = lab_marker_present(L"flight-lab");
     g_ridden_flight_lab_marker = lab_marker_present(L"ridden-flight-lab");
     refresh_lab_gates();
-    if (g_lifetime && flight_lab_present())
+    if (!kFlightUnderLedger && g_lifetime && flight_lab_present())
         logf(KILN_LOG_WARN, "flight under lifetime ledger is armed via disposable lab switch (requires kiln.labbot)");
     if (g_lifetime && g_ridden_flight_lab_marker && labbot_service() != nullptr)
         logf(KILN_LOG_WARN, "ridden flight S4 lab switch is armed (disposable lab server only; requires kiln.labbot)");
@@ -637,12 +625,8 @@ void flight_report(uint32_t reason, const std::string& why) {
 }
 
 bool world_stopping(uint64_t epoch) { return epoch == g_stopped.load(std::memory_order_acquire); }
-// Production flight (kFlightUnderLedger) runs only while the ledger is ready, sampled every Pre in refresh_lab_gates as
-// ground drive checks it; the lab path checks the same there.
-bool flight_runtime_allowed() {
-    return g_flight_ledger_active.load(std::memory_order_acquire) || g_flight_lab_active.load(std::memory_order_acquire);
-}
-bool ridden_flight_allowed() { return g_ridden_flight_lab_active.load(std::memory_order_acquire); }
+bool flight_runtime_allowed() { return g_flight_gate.scripted(); }
+bool ridden_flight_allowed() { return g_flight_gate.ridden(); }
 
 uint64_t server_epoch() { return current_epoch(); }
 bool body_exists(KilnEntity e) { return W && W->exists(e); }
