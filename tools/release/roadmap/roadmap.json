@@ -8091,7 +8091,6 @@
       "title": "Fixes as they are reviewed",
       "summary": "Fixes from players' reports, small additions and changes to creature flight, character saves and loading mods on Windows 11.",
       "patch": true,
-      "note": "These changes are planned for this patch. Player riding is still in development and may move to a later release.",
       "features": [
         {
           "title": "Fixes from players' reports",
@@ -8100,15 +8099,11 @@
           "kind": "fix"
         },
         {
-          "title": "Player riding and creature flight",
-          "text": "With riding enabled, players can steer a ground mount. Mods can also make creatures fly without a rider. Things a mod saves with your character can return when you host or play alone. On Windows 11, Kiln uses a file for mod content by default when the game supports it.",
+          "title": "Creature flight",
+          "text": "Mods can make creatures fly without a rider. Things a mod saves with your character can return when you host or play alone. On Windows 11, Kiln uses a file for mod content by default when the game supports it.",
           "area": "content",
           "kind": "improved",
           "switchesOn": [
-            {
-              "version": "0.2.0-dev.33",
-              "title": "Riding framework"
-            },
             {
               "version": "0.2.0-dev.33",
               "title": "Creature flight"
