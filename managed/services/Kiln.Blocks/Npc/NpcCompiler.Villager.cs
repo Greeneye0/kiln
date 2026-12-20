@@ -15,7 +15,8 @@ internal static partial class NpcCompiler
 {
     // The enemy brain's motions whose state his graph lacks, and the field that names each one's sequence. His graph is the villager's with
     // the player's melee, block, hit, stun and combat idle merged in; docs/re/villager-combat.md 1.6 has every motion's state from the
-    // game's data. The rest of them (sleep, idle turn, block) are there. Without a state he does it with no motion to see.
+    // game's data. The rest of them (sleep, idle turn, block) are there. Without a state he does it with no motion to see. This is what that data
+    // says; the warning asks the running game (VillagerMinds.Look).
     private static readonly (EnemyFeatures Feature, string Field, string? Brain)[] VillagerLacks =
     [
         (EnemyFeatures.UseTaunt, "tauntSetup.tauntSequence", null),
@@ -190,13 +191,15 @@ internal static partial class NpcCompiler
         // ---- the motions of his enemy brain ----
         bool Tuned(string field) => values.Keys.Any(k => VillagerMind.Bare(k).Equals(field, StringComparison.OrdinalIgnoreCase));
         if (flees && !Tuned(FleeMotion)) values[FleeMotion] = AnimState.Walk.Guid(mod)!.Value.ToString();
+        var motions = attacks.Select(x => new VillagerMotion(x.Key, Sequence: x.Value.Sequence)).ToList();
+        if (flees) motions.Add(new VillagerMotion("running away", FleeMotion, State: true));
         var without = EnemyFeatures.None;
         foreach (var (feature, field, of) in VillagerLacks)
         {
-            if ((shown & feature) == 0 || of != null && of != brainAi.Key || Tuned(field)) continue;
-            without |= feature;
-            low.AfterCommit(() => BlocksBridge.Log(LogLevel.Warn,
-                $"blocks: {mod}: npc {name}: {feature}: {brainAi.Template}'s motion for it is a state his graph does not have, so nothing is seen of it. Set ai.tune[\"{field}\"] to a game sequence his graph can play"));
+            if ((shown & feature) == 0) continue;
+            var lacks = (of == null || of == brainAi.Key) && !Tuned(field);
+            if (lacks) without |= feature;
+            motions.Add(new VillagerMotion(feature.ToString(), field, Lacks: lacks));  // said once he is there (VillagerMinds.Look)
         }
         low.Json["villagerMind"] = new JsonObject
         {
@@ -214,7 +217,7 @@ internal static partial class NpcCompiler
         return new VillagerMind
         {
             Mod = mod, Name = name, Key = key, Clone = cloneGuid, Info = info, Ai = ai, Values = values, Enable = on, Disable = off, Faction = ai?.Faction,
-            PickTarget = pickTarget, PickAttack = pickAttack, PickEvery = pickEvery, Attacks = attacks, Own = own,
+            PickTarget = pickTarget, PickAttack = pickAttack, PickEvery = pickEvery, Attacks = attacks, Motions = motions, Own = own,
             Definition = live, TargetContext = targetContext, AttackContext = attackContext, FilterContext = filterContext,
             Owners = new[] { live, brainContext, targetContext, attackContext, filterContext }.OfType<ModContext>().Distinct().ToArray(),
             Instance = live?.Info ?? Mods.Get(mod)?.Info,

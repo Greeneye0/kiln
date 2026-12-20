@@ -86,5 +86,12 @@ internal static class NpcReactions
         return true;
     }
 
+    /// <summary>The full-body states a sequence of the running game plays (its SetAnimationEvents); null: no such sequence, or it can't be read.</summary>
+    internal static IReadOnlyList<Guid>? States(Guid sequence) =>
+        Content.Sequences.Get(sequence.ToString()) is { } s && Value(s.GetJson("events")) is JsonArray events
+            ? events.OfType<JsonObject>().Where(e => e["$type"]?.ToString() == "SetAnimationEvent")
+                .Select(e => Guid.TryParse(e["animationName"]?.ToString(), out var g) ? g : Guid.Empty).Where(g => g != Guid.Empty).Distinct().ToList()
+            : null;
+
     private static JsonNode? Value(JsonNode? j) => j is JsonObject o && o.ContainsKey("value") && o.ContainsKey("path") ? o["value"] : j;
 }

@@ -524,6 +524,41 @@ public sealed partial class VillagerMindRuntimeTests : IDisposable
         return ((NpcHandle)Compiler.Lower(mod, key, npc).Handle).Mind!;
     }
 
+    // The running game decides; only where it can't be read does the data Kiln was made with.
+    [Fact]
+    public void What_his_graph_cannot_show_is_named_once_he_is_there()
+    {
+        var ai = new AIBlock { Enable = EnemyFeatures.UseTaunt, CallsForHelp = true, Flee = new FleeBlock { Below = 0.2 } };
+        var behaviour = new BehaviourBlock { Attacks = [new AttackBlock { Name = "jab", Sequence = Jab, Range = 3 }, new AttackBlock { Name = "hook", Sequence = Guid.NewGuid(), Range = 3 }] };
+        List<string> Said(string key, params (string Name, bool Shows)[] game)
+        {
+            _game.Seen.Clear();
+            _game.Logs.Clear();
+            foreach (var (name, shows) in game) _game.Seen[name] = shows;
+            var m = Here(Mind(key, ai, behaviour), Him);
+            Assert.Empty(_game.Logs);
+            Steps((int)VillagerMinds.FindEvery * 3);
+            _game.Life++;  // a new body of the same definition: said once
+            Steps((int)VillagerMinds.FindEvery * 3);
+            VillagerMinds.Register(m.Mod, m.Key, null);
+            Steps();
+            return _game.Logs;
+        }
+
+        var unread = Said("unread");
+        Assert.Equal(2, unread.Count);
+        Assert.Contains(unread, x => x.Contains("UseTaunt: his tauntSetup.tauntSequence plays a state his graph does not have", StringComparison.Ordinal) && x.Contains("ai.tune[\"tauntSetup.tauntSequence\"] to a game sequence", StringComparison.Ordinal));
+        Assert.Contains(unread, x => x.Contains("CallForHelp: his callForHelpSequence", StringComparison.Ordinal));
+
+        Assert.Empty(Said("all", ("UseTaunt", true), ("CallForHelp", true), ("running away", true), ("jab", true), ("hook", true)));
+
+        var some = Said("some", ("UseTaunt", true), ("CallForHelp", false), ("running away", false), ("jab", true), ("hook", false));
+        Assert.Equal(3, some.Count);
+        Assert.Contains(some, x => x.Contains("CallForHelp", StringComparison.Ordinal));
+        Assert.Contains(some, x => x.Contains("running away: his fleeSetup.fleeAnimation", StringComparison.Ordinal) && x.Contains("to a game state his graph can play", StringComparison.Ordinal));
+        Assert.Contains(some, x => x.Contains("attack \"hook\" plays a state his graph does not have, so he stands still while it hits", StringComparison.Ordinal));
+    }
+
     private VillagerMind Here(VillagerMind m, EntityId e)
     {
         _game.Villagers[m.Clone] = e;
@@ -1309,6 +1344,10 @@ public sealed partial class VillagerMindRuntimeTests : IDisposable
         public VillagerAttackChooser? Chooser => Choosers.Count == 0 ? null : Choosers[^1].Fn;
         public Action<VillagerAttackResult>? Result => Choosers.Count == 0 ? null : Choosers[^1].Result;
         public Func<EntityId, IReadOnlyList<string>?>? Holds;
+
+        /// <summary>What the running game says of a motion (its name); none: it can't be read.</summary>
+        public readonly Dictionary<string, bool> Seen = [];
+        public bool? Shows(VillagerMind m, EntityId e, VillagerMotion x) => Seen.TryGetValue(x.Name, out var shows) ? shows : null;
 
         public bool Alive(VillagerMind m) => !Dead.Contains(m.Mod);
         public EntityId Find(Guid clone) => Villagers.TryGetValue(clone, out var e) ? e : default;

@@ -516,6 +516,8 @@ The compiler reports unsupported settings at their fields.
 
 **Motions of his enemy brain.** The game's data says which of them his graph can play
 ([states](../../re/villager-combat.md#16-his-graph-and-the-enemy-brains-motions-data)). None has been seen in a real game yet.
+Once he is in the world, the server reads his sequences and his graph from the running game. It names in kiln.log each attack, and
+each motion the block turns on, whose state his graph does not have. So after a game update the log is right and this table may not be.
 
 | Setting | On a villager |
 | --- | --- |

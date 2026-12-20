@@ -27,6 +27,11 @@ namespace Kiln;
 /// <summary>An attack a villager's mind can name: a game sequence, and when it may be chosen.</summary>
 internal sealed record VillagerMindAttack(Guid Sequence, double Range, double? MinRange, double? Cooldown, double? Chance);
 
+/// <summary>Something he is to play, looked up in his animation graph once he is in the world: one of his attacks (<paramref name="Field"/>
+/// null), or a motion of his enemy brain by the field that names it: a sequence, or with <paramref name="State"/> a state itself.</summary>
+/// <param name="Lacks">The game data Kiln was made with has no such state in his graph: the answer where the running game can't be read.</param>
+internal sealed record VillagerMotion(string Name, string? Field = null, Guid Sequence = default, bool State = false, bool Lacks = false);
+
 /// <summary>A villager's mind as NpcCompiler lowered it.</summary>
 internal sealed class VillagerMind
 {
@@ -53,6 +58,8 @@ internal sealed class VillagerMind
     public Func<NpcView, string?>? PickAttack;
     public double PickEvery = 0.25;
     public IReadOnlyDictionary<string, VillagerMindAttack> Attacks = new Dictionary<string, VillagerMindAttack>();
+    /// <summary>What of it his graph has to have a state for; what it has none for is named in kiln.log.</summary>
+    public IReadOnlyList<VillagerMotion> Motions = [];
     /// <summary>His behaviour's own attacks and rules on his order's arsenal; null when it has none.</summary>
     public VillagerAdditions? Own;
     /// <summary>The mod instance that defined it: when another is loaded (or none), the mind goes.</summary>
@@ -102,6 +109,8 @@ internal interface IVillagerMindGame
     VillagerWalks.Fight? Fight(EntityId e);
     /// <summary>The fields his fight order holds now (VillagerFights.OrderHolds); null when no mod ordered him.</summary>
     IReadOnlyList<string>? OrderHolds(EntityId e);
+    /// <summary>Whether his graph of this start has a state for it, as both are in the running game; null when that can't be read.</summary>
+    bool? Shows(VillagerMind m, EntityId e, VillagerMotion motion);
     /// <summary>These values on his enemy brain, and with <paramref name="features"/> his mind's feature switches.</summary>
     void Apply(VillagerMind m, EntityId e, IReadOnlyDictionary<string, string> values, bool features);
     void SetFaction(VillagerMind m, EntityId e, Faction? faction);
@@ -325,6 +334,7 @@ internal static partial class VillagerMinds
             var free = m.Free;
             if (free.Count > 0 || m.Enable != EnemyFeatures.None || m.Disable != EnemyFeatures.None) Game.Apply(m, v, free, features: true);
             l.Applied = true;
+            Look(l, v);
         }
         if (!Current(l, v)) return;
         var fight = Game.Fight(v);
@@ -376,6 +386,20 @@ internal static partial class VillagerMinds
         {
             Game.ReleaseTarget(m, v);
             l.Preferred = false;
+        }
+    }
+
+    // What he is to play and his graph has no state for, once per definition. Asked with his values on him: a field may name another
+    // sequence than his body's, and a game update may change the sequences or the graph.
+    private static void Look(Live l, EntityId v)
+    {
+        var m = l.Mind;
+        foreach (var x in m.Motions)
+        {
+            if (Game.Shows(m, v, x) ?? !x.Lacks) continue;
+            Warn(l, $"motion {x.Field} {x.Name}", LogLevel.Warn, x.Field == null
+                ? $"blocks: {m.Mod}: npc {m.Name}: attack \"{x.Name}\" plays a state his graph does not have, so he stands still while it hits. Let it play one of the player's melee states his styles bring, or a game sequence that does"
+                : $"blocks: {m.Mod}: npc {m.Name}: {x.Name}: his {x.Field} plays a state his graph does not have, so nothing is seen of it. Set ai.tune[\"{x.Field}\"] to a game {(x.State ? "state" : "sequence")} his graph can play");
         }
     }
 
@@ -618,6 +642,22 @@ internal sealed partial class GameVillagerMinds : IVillagerMindGame
     }
 
     private static CreatureRef Of(VillagerMind m, EntityId e) => Creatures.Of(e).As(m.Info.Owner);
+
+    public bool? Shows(VillagerMind m, EntityId e, VillagerMotion x)
+    {
+        if (VillagerMoves.Graph() != PlayerAnimGraphState.Merged) return null;
+        try
+        {
+            var id = x.Field == null ? x.Sequence : Guid.TryParse(Of(m, e).Ai.Get(x.Field), out var now) ? now : Guid.Empty;
+            if (id == Guid.Empty) return null;
+            var states = x.State ? [id] : NpcReactions.States(id);
+            return states is { Count: > 0 } ? states.Any(s => VillagerMoves.Enters(PlayerAnimStates.IdOf(s))) : null;
+        }
+        catch (Exception ex) when (ex is ArgumentException or KeyNotFoundException or InvalidOperationException or NotSupportedException or KilnUnavailableException)
+        {
+            return null;
+        }
+    }
 
     public void Apply(VillagerMind m, EntityId e, IReadOnlyDictionary<string, string> values, bool features)
     {
