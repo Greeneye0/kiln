@@ -819,6 +819,11 @@ static void test_one_loaded_world() {
     WorldCopy bad = w;
     put(m.remote / "world1.ksd", world_bytes(kWorldB, 8, 2100, "saved since"));
     CHECK(run_world(m.env, bad).outcome == Outcome::Failed);
+    // the same revision saved at another time (a backup put back and played on): not the save that was loaded either
+    bad.revision = 8;
+    bad.unix_s = 2099;
+    CHECK(run_world(m.env, bad).outcome == Outcome::Failed);
+    bad = w;
     bad.world = kWorldA;
     CHECK(run_world(m.env, bad).outcome == Outcome::Failed);
     bad.world = "no id";
@@ -863,12 +868,16 @@ static void test_one_loaded_world() {
     // but it is not the save that was loaded; only the copy's own header tells
     put(target, world_bytes(kWorldB, 8, 2100, "saved since"));
     later = world_bytes(kWorldB, 9, 2200, "saved since");
+    static int tries;
+    tries = 0;
     g_copy_hook = [](const fs::path& src) {
+        if (src == target) ++tries;
         if (src != target || later.empty()) return;  // the world itself, once
         std::ofstream(target, std::ios::binary | std::ios::trunc) << later;
         later.clear();
     };
     CHECK(run_world(m.env, bad).outcome == Outcome::Failed);
+    CHECK_MSG(tries == 1, std::to_string(tries));  // the file is another save now: not tried again
     CHECK(backups_in(m.env.root).size() == have);
     nothing_left(m.env.root);
     g_copy_hook = [](const fs::path& src) {
@@ -891,6 +900,34 @@ static void test_one_loaded_world() {
     bad.revision = 9;
     bad.unix_s = 2200;
     CHECK_MSG(run_world(m.env, bad).outcome == Outcome::Made, log.all());
+#ifndef _WIN32
+    // the copy on the disk is not what was written (a disk or a scanner that loses it; a link to /dev/null stands for it).
+    // Nothing but the read-back looks at the copy of Kiln's records: refused at every try, nothing left
+    static fs::path root, record;
+    root = m.env.root;
+    record = m.data / "kiln.terrain" / kWorldB / "mod.json";
+    g_copy_hook = [](const fs::path& src) {
+        if (src != record) return;
+        for (const auto& e : fs::directory_iterator(root)) {
+            const std::string n = e.path().filename().string();
+            if (n.size() < 8 || n.compare(n.size() - 8, 8, ".partial") != 0) continue;
+            const fs::path dst = e.path() / "kiln-terrain" / kWorldB / "mod.json";
+            fs::create_directories(dst.parent_path());
+            fs::create_symlink("/dev/null", dst);
+        }
+    };
+    const size_t had = backups_in(m.env.root).size();
+    g_now += 5;
+    put(target, world_bytes(kWorldB, 10, 2300, "saved since"));
+    bad.revision = 10;
+    bad.unix_s = 2300;
+    log.lines.clear();
+    r = run_world(m.env, bad);
+    CHECK_MSG(r.outcome == Outcome::Failed && log.has("after the copy"), log.all());
+    CHECK(backups_in(m.env.root).size() == had);
+    nothing_left(m.env.root);
+    g_copy_hook = &copy_hook;
+#endif
 }
 
 // A disk that fills up while a big world is copied (a limit on the size of a file stands for it): the half copy is removed,
