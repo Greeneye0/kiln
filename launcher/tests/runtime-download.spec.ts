@@ -201,6 +201,17 @@ test("a Kiln an install left half installed before a restart: Play refuses with 
   await expect.poll(() => started(page)).toBe(true);
 });
 
+test("a half-installed Kiln whose undo put ShroudForge's loader back: Runtime's Repair asks to switch from ShroudForge, as its other Repairs do", async ({ page }) => {
+  await open(page, "");
+  const id = await clientId(page);
+  await mock(page, "markHalfInstalled", id, "shroudforge");
+  await page.evaluate((game) => { location.hash = `#/runtime?game=${game}`; }, id);
+  await page.locator(".k-banner").filter({ has: page.getByTestId("runtime-half-status") }).getByRole("button", { name: "Repair" }).click();
+  await expect(page.getByRole("dialog", { name: "Switch from ShroudForge?" })).toBeVisible();
+  // a plain install would only be refused: ShroudForge's loader is in Kiln's place
+  await expect(page.getByRole("dialog", { name: /^Install Kiln/ })).toHaveCount(0);
+});
+
 test("Runtime's Repair that stops halfway, then a canceled retry: Runtime keeps saying so and Play still refuses", async ({ page }) => {
   await open(page, "", "/runtime");
   await mock(page, "setModified", ["kiln/kiln-core.dll"]);

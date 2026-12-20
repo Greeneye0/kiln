@@ -192,7 +192,7 @@ export default function RuntimePage() {
           with Kiln until one goes through. Said here unless the change below says it already */}
       {st?.halfInstalled && change?.state !== "running" && !(change?.state === "failed" && halfInstalled(change.error)) && (
         <Banner tone="err" title={t("runtime.repair")} actions={!st.repairBlocked && installedBundle && (
-          <Button ref={files.missing.length === 0 && files.changed.length === 0 ? repairButton : undefined} size="s" disabled={running || busy || !!status.data?.steamUpdating} onClick={() => setPick({ bundle: installedBundle, mode: "install" })}>{t("runtime.repair")}</Button>
+          <Button ref={files.missing.length === 0 && files.changed.length === 0 ? repairButton : undefined} size="s" disabled={running || busy || !!status.data?.steamUpdating} onClick={() => (sf ? setSwitchSf(installedBundle) : setPick({ bundle: installedBundle, mode: "install" }))}>{t("runtime.repair")}</Button>
         )}><span data-testid="runtime-half-status">{t("shell.runtimeHalf")}</span></Banner>
       )}
       {st?.installed && coreStep(st, null).differs && (

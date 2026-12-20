@@ -4938,8 +4938,15 @@ if (typeof window !== "undefined") (window as unknown as { __kilnMock?: unknown 
   },
   setGameFileUsers: (users: Record<string, string[]>) => { gameFileUsers = users; },
   failNextInstall: (failure: string | KilnError) => { failNextInstall = failure; },
-  /** The game's Kiln as an install left it half installed before this launcher started (InstallState.halfInstalled). */
-  markHalfInstalled: (gameId: string) => { const st = runtime[gameId]; if (st) { runtime[gameId] = { ...st, halfInstalled: true }; emitGame(gameId, "status"); } },
+  /** The game's Kiln as an install left it half installed before this launcher started (InstallState.halfInstalled).
+   *  `shroudforge`: the undo of a switch from ShroudForge put ShroudForge's loader back as dinput8.dll. */
+  markHalfInstalled: (gameId: string, proxy?: "shroudforge") => {
+    const st = runtime[gameId];
+    if (!st) return;
+    const sf: ProxyClass = { kind: "shroudforge", version: "0.9.2", abi: null, sha256: hex("shroudforge"), size: 81_920, detail: "ShroudForge loader" };
+    runtime[gameId] = { ...st, halfInstalled: true, ...(proxy === "shroudforge" ? { proxy: sf } : {}) };
+    emitGame(gameId, "status");
+  },
   setNeededParts: (parts: string[]) => { neededParts = [...parts]; },
   /** The player changes a mod's files in its Library folder ("Open folder", mod.json edited): its newest version. */
   editInLibrary: (kind: ModKind, id: string, change: { name?: string; version?: string }) => {
