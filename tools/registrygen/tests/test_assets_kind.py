@@ -112,6 +112,11 @@ class AssetsKind(unittest.TestCase):
             self.assertIn('[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX032")]', cs)
             self.assertIn('public static readonly global::Kiln.GateField<string> Override = new("assets", "override", global::Kiln.GateSpace.Asset);', cs)
             self.assertIn('public static readonly global::Kiln.GateField<long> Loaded = new("assets", "loaded", global::Kiln.GateSpace.Asset);', cs)
+            # JSON text: a read-only field is only read, a layer is read and written
+            self.assertIn("kind (read-only; read as JSON)</summary>", cs)
+            self.assertIn("usedBy (read-only; read as JSON)</summary>", cs)
+            self.assertIn("A layer. (a layer of the writing mod; read and written as JSON)</summary>", cs)
+            self.assertEqual(cs.count("read and written as JSON"), 1)
             page = out[f"{rg.DOCS}/assets.md"]
             self.assertIn("# assets (asset registry)", page)
             self.assertIn("| `override` | ref assets | restart |", page)

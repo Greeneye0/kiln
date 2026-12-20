@@ -5,7 +5,7 @@ Generated from schema/registry/localUi.json by tools/registrygen/registrygen.py:
 The game's own UI on this client as Kiln's mods change it (kiln.ui.values and its siblings: item detail values and lines, slot tints and bars, the native chest row, the Gem Forge's grid; Kiln's details window). Client-owned (owner decision 12): it lives only in the game client's own Gate, a write or action applies there and is never sent; a server refuses it (gate:client_owned).
 
 - Key: `world` (one value per world); side: client; version 0.1.0, experimental (KILNX032)
-- Values are live: a write applies at the Gate's next turn (one-time, owned by the mod), a hold is re-applied at its cadence until released. Kiln.Gate: `LocalUi.<Field>`; refs: `localUi[<key>].<field>`.
+- Read-only: mods read these values; the Gate refuses a write or a hold of any of them; the actions below are requests of their own. A read can still fail: on the wrong side or thread, or for a key with no value. Kiln.Gate: `LocalUi.<Field>`; refs: `localUi[<key>].<field>`.
 
 | Field | Type | Holds | Cadence | Saved | Notes |
 |---|---|---|---|---|---|

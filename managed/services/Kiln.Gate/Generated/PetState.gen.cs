@@ -11,7 +11,7 @@ public static class PetState
     public const string Name = "petState";
     /// <summary>Its owner wants it out (Pets.Summon sets it, Pets.Dismiss clears it; kept across logout). (read-only)</summary>
     public static readonly global::Kiln.GateField<bool> Summoned = new("petState", "summoned");
-    /// <summary>The order its owner gave: follow, stay or attack. (read-only; read and written as JSON)</summary>
+    /// <summary>The order its owner gave: follow, stay or attack. (read-only; read as JSON)</summary>
     public static readonly global::Kiln.GateField<string> Order = new("petState", "order");
     /// <summary>It is down (its body was retired at a lethal hit; a revive brings it back). (read-only)</summary>
     public static readonly global::Kiln.GateField<bool> Downed = new("petState", "downed");

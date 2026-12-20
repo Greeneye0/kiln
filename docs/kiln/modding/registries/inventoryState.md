@@ -5,11 +5,11 @@ Generated from schema/registry/inventoryState.json by tools/registrygen/registry
 One holder's inventories (a player, a chest, a villager): a read view of its slots, and the game's own inventory actions (give, take, move, equip, unequip, rename) owned by the mod that asks. Keyed by the holder entity (h:<entity>).
 
 - Key: `holder` (one value per holder); side: server; version 0.1.0, experimental (KILNX032)
-- Values are live: a write applies at the Gate's next turn (one-time, owned by the mod), a hold is re-applied at its cadence until released. Kiln.Gate: `InventoryState.<Field>`; refs: `inventoryState[<key>].<field>`.
+- Read-only: mods read these values; the Gate refuses a write or a hold of any of them; the actions below are requests of their own. A read can still fail: on the wrong side or thread, or for a key with no value. Kiln.Gate: `InventoryState.<Field>`; refs: `inventoryState[<key>].<field>`.
 
 | Field | Type | Holds | Cadence | Saved | Notes |
 |---|---|---|---|---|---|
-| `slots` | list of entries | - | - | world | read-only; unproven: writes refused (no lab proof of this field on this game build yet); Every stack: {slot (flat, as the save numbers it), item (the item id), count, itemState (ie:<entity>.<stamp> of gear, else absent), equipped}. |
+| `slots` | list of entries | - | - | world | read-only; unproven: reads not blocked, writes and holds refused (no lab proof of this field on this game build yet); Every stack: {slot (flat, as the save numbers it), item (the item id), count, itemState (ie:<entity>.<stamp> of gear, else absent), equipped}. |
 
 | Action | Arguments | What it does |
 |---|---|---|

@@ -15,7 +15,8 @@
 // shipped, count, pages, texts (the page's rows). Every read runs on the caller's thread (KILN_GATE_KIND_READ_ANY_THREAD): the
 // first read of a language reads and parses its blob (tens of milliseconds, a few MB) there, which GameTextStore does on a
 // worker; a reader of another language or of the languages list never waits for it. Two languages are kept parsed.
-// Refusals: on a dedicated server every read is KILN_ERR_UNAVAILABLE (and every write gate:client_owned, the core's); a
+// Refusals: the core refuses every write and hold before this binder (gate:unproven while the fields are unproven; then
+// gate:read_only, or gate:client_owned for a server's write). On a dedicated server every read is KILN_ERR_UNAVAILABLE; a
 // language the game does not ship: shipped false, count/pages/texts KILN_ERR_NOT_FOUND; the collection or the blob not
 // readable yet (the game has not opened its content index): KILN_ERR_UNAVAILABLE; a blob that does not read as a text table on
 // this build: KILN_ERR_INTERNAL, and kiln.log says so once.
@@ -312,7 +313,7 @@ KilnResult KILN_CALL t_read_json(void*, const KilnGateKey* key, uint32_t field, 
     return copy(page_json(*t, static_cast<size_t>(key->b)), buf, cap, len);
 }
 
-// every value of the kind is a view: a write is refused (the core refuses it on a server first: gate:client_owned)
+// every value of the kind is a view: the core refuses a write before it gets here (the file's header says how)
 KilnResult KILN_CALL t_write(void*, const KilnGateKey*, const KilnGateBindWrite*, KilnGateResult* out) {
     if (!out) return KILN_ERR_INVALID_ARGUMENT;
     out->outcome = KILN_GATE_REFUSED;
