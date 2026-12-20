@@ -1893,6 +1893,7 @@ public static unsafe class ContentSync
             Log(LogLevel.Info, $"content state {stateId:x8}: {defined} new item / recipe definition(s) from the server" +
                                (localDefs > 0 ? $" ({localDefs} defined by this game's own mods)" : ""));
         server.Remove("@definitions");
+        PutBack(server, _serverState);
         var reset = SyncSettings.Current.MatchServer ? AddResets(server, MachineLocal()) : 0;
         // Load sequences and their effective rules first. No item may select them until this client's registry/graph accepts them.
         var nonSlots = server.DeepClone().AsObject();
@@ -1925,6 +1926,31 @@ public static unsafe class ContentSync
             ok ? $"{applied} change(s) from the server" : ContentNative.Message(rc));
         Answer(ack);
         if (Events.HasSubscribers<ContentSyncedEvent>()) Events.Post(new ContentSyncedEvent(false, applied, reset, errors, stateId));
+    }
+
+    private static Func<IReadOnlyList<(string Section, Guid Entry, string Name, string Field)>>? _serverState;
+
+    /// <summary>Asked on a client at each state it takes from its server: the fields of this game's own clones that go back to the game's original there, whatever
+    /// the server sent for them. Kiln.Blocks sets it once a mod has a door whose animation the server's must equal (World/FurnitureGate.cs); no one else does.</summary>
+    internal static void OnServerState(Func<IReadOnlyList<(string Section, Guid Entry, string Name, string Field)>> putBack) => _serverState = putBack;
+
+    /// <summary>Puts those fields in the server's document. A callback that throws changes nothing of it (logged). Pure otherwise (tests).</summary>
+    internal static void PutBack(JsonObject server, Func<IReadOnlyList<(string Section, Guid Entry, string Name, string Field)>>? fields)
+    {
+        if (fields == null) return;
+        IReadOnlyList<(string Section, Guid Entry, string Name, string Field)> back;
+        try { back = [.. fields()]; }
+        catch (Exception e)
+        {
+            Log(LogLevel.Warn, $"content sync: what differs from the server could not be asked, so its state is taken as sent: {e.Message}");
+            return;
+        }
+        foreach (var (section, entry, name, field) in back)
+        {
+            if (server[section] is not JsonObject of) server[section] = of = new JsonObject();
+            if (of[entry.ToString()] is not JsonObject body) of[entry.ToString()] = body = new JsonObject { ["@name"] = name };
+            body[field] = new JsonObject { ["mul"] = 1 };
+        }
     }
 
     /// <summary>Match the server: what this game changed on its own (local packs and mods; the sync layer must be off)
