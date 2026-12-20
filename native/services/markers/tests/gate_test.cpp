@@ -527,6 +527,45 @@ void send_action() {
     CHECK_EQ(F.markers->send(kAlpha, 0, &s, &r), KILN_OK);
     CHECK(r.status == KILN_MARKER_PARTIAL && r.committed && r.queued == 1 && r.refused == 1);
     CHECK_EQ(sent_to(100), 4u);
+    settle();
+
+    // A new target layer equal to the broadcast is a real store change. Player 12 still
+    // has no HELLO. The matching broadcast on the host cannot make this send successful.
+    const std::string same = R"({"key":"broadcast","position":[3670,820,1500],"text":"For everyone","surfaces":2})";
+    g_recs.clear();
+    g = send(kAlpha, 12, same);
+    CHECK(g.outcome == KILN_GATE_REFUSED && has(g.reason, "NotReady") && g_recs.size() == 1 &&
+          g_recs[0].owner == kAlpha && g_recs[0].ticket == g_ticket && !(g_recs[0].flags & KILN_GATE_ACTION_NOTED) &&
+          g_recs[0].receipt == R"({"committed":true,"affected":1,"queued":0,"refused":1,"delivery":"notReady"})");
+    CHECK_EQ(sent_to(12), 0u);
+    CHECK_EQ(F.markers->unsend(kAlpha, 12, s.key, &r), KILN_OK);
+    CHECK(r.affected == 1 && r.committed);
+    g_recs.clear();
+    CHECK_EQ(F.markers->send(kAlpha, 12, &s, &r), KILN_OK);
+    CHECK(r.status == KILN_MARKER_NOT_READY && r.committed && r.affected == 1 && !r.queued && r.refused == 1);
+    CHECK(g_recs.size() == 1 && g_recs[0].outcome == KILN_GATE_REFUSED && (g_recs[0].flags & KILN_GATE_ACTION_NOTED));
+    CHECK_EQ(sent_to(12), 0u);
+
+    // The ready host already has the broadcast. Its own identical override pins
+    // that value without queuing a duplicate. Unsend reveals the new broadcast.
+    g_recs.clear();
+    g = send(kAlpha, 100, same);
+    CHECK(g.outcome == KILN_GATE_APPLIED && sent_to(100) == 5 && g_recs.size() == 1 &&
+          g_recs[0].receipt == R"({"committed":true,"affected":1,"queued":0,"refused":0,"delivery":"accepted"})");
+    s = base_spec("broadcast", "Changed");
+    CHECK_EQ(F.markers->send(kAlpha, 0, &s, &r), KILN_OK);
+    CHECK(r.committed && r.affected == 1 && !r.queued && !r.refused);
+    auto host_sees = [&](const char* label) {
+        settle();
+        rows.clear();
+        g_store.snapshot_client(&rows);
+        for (const auto& x : rows)
+            if (x.source == KILN_MARKER_RECEIVED && x.ns == "mod.alpha" && x.key == "broadcast") return x.rec.text == label;
+        return false;
+    };
+    CHECK(host_sees("For everyone"));
+    CHECK_EQ(F.markers->unsend(kAlpha, 100, s.key, &r), KILN_OK);
+    CHECK(host_sees("Changed"));
     kmk_test::end("gate.playerMarkers_send");
 }
 

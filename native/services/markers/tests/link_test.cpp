@@ -611,6 +611,68 @@ void m10_partial_and_retry() {
     kmk_test::end("link.m10_partial_counts_retry_late_join_reconnect");
 }
 
+void retry_needs_a_recipient_slot() {
+    kmk_test::begin();
+    World w;
+    for (uint32_t i = 0; i <= kDataRecipients; ++i) w.net.join(&w.client(), 0x81 + i, 101 + i);
+    w.net.settle();
+    const KilnEntity last = 101 + kDataRecipients;
+    Spec s("target", "Last player");
+    for (unsigned attempt = 0; attempt < 2; ++attempt) {
+        const auto r = w.send(last, s);
+        CHECK(r.status == KILN_MARKER_FULL && r.committed && r.affected == (attempt == 0) && r.refused == 1 && !r.queued);
+        CHECK_EQ(w.srv.server->sent_count(last), 0u);
+        w.net.settle();
+        CHECK(w.clients.back()->received().empty());
+    }
+    // The one stored change reaches just the intended connection when it gets a slot.
+    CHECK_EQ(w.srv.count(0, KILN_MARKER_ADDED, KILN_MARKER_SERVER_TARGET), size_t{1});
+    CHECK(w.srv.changes[0].size() == 1 && w.srv.changes[0][0].recipient == last &&
+          w.srv.changes[0][0].peer_generation == w.net.conns.back().sgen);
+    w.net.leave(w.net.conns.front());
+    w.net.settle();
+    CHECK(w.clients.back()->row("target") != nullptr);
+    CHECK_EQ(w.clients.back()->count(1, KILN_MARKER_ADDED), size_t{1});
+    for (uint32_t i = 0; i < kDataRecipients; ++i) CHECK(w.clients[i]->received().empty());
+    const auto synced = w.send(last, s);
+    CHECK(synced.status == KILN_MARKER_ACCEPTED && !synced.affected && !synced.queued && !synced.refused);
+    CHECK_EQ(w.srv.server->sent_count(last), 1u);
+    kmk_test::end("link.retry_needs_a_recipient_slot");
+}
+
+void retry_needs_a_supported_surface() {
+    kmk_test::begin();
+    World w;
+    Proc& p = w.client(false);  // no map
+    w.net.join(&p, 0x81, 101);
+    w.net.settle();
+    w.net.filter = [](bool, Conn&, uint32_t m, const std::vector<uint8_t>&) {
+        return m == wire::kDelta || m == wire::kResync ? 0 : 1;
+    };
+    Spec compass("camp", "Camp", KILN_MARKER_COMPASS);
+    CHECK_EQ(w.send(101, compass).queued, 1u);
+    w.net.step(200);  // no ACK after three resends
+    Server::LinkInfo li;
+    CHECK(w.srv.server->link_info(0x81, &li) && li.stalled && !(li.accepted & wire::kCapMap));
+    Spec map("chest", "Chest", KILN_MARKER_MAP, kCamp);
+    for (unsigned attempt = 0; attempt < 2; ++attempt) {
+        const auto r = w.send(101, map);
+        CHECK(r.committed && r.affected == (attempt == 0) && r.refused == 1 && !r.queued);
+        CHECK_EQ(w.srv.server->sent_count(101), 1u);
+        CHECK(w.srv.server->link_info(0x81, &li) && li.stalled);
+    }
+    // A compatible retry still restarts this link without another stored change.
+    w.net.filter = nullptr;
+    const auto retry = w.send(101, compass);
+    CHECK(retry.status == KILN_MARKER_ACCEPTED && !retry.affected && retry.queued == 1 && !retry.refused);
+    CHECK(w.srv.server->link_info(0x81, &li) && !li.stalled);
+    w.net.settle();
+    CHECK(p.row("camp") && !p.row("chest"));
+    CHECK_EQ(p.count(1, KILN_MARKER_ADDED), size_t{1});
+    CHECK_EQ(w.srv.count(0, KILN_MARKER_ADDED, KILN_MARKER_SERVER_TARGET), size_t{2});
+    kmk_test::end("link.retry_needs_a_supported_surface");
+}
+
 void m11_loss_and_resync() {
     kmk_test::begin();
     World w;
@@ -1945,6 +2007,8 @@ int main(int argc, char** argv) {
     m09_layers();
     updates_in_place();
     m10_partial_and_retry();
+    retry_needs_a_recipient_slot();
+    retry_needs_a_supported_surface();
     m11_loss_and_resync();
     m11_bad_messages();
     receiver_limits();

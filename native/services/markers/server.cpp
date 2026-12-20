@@ -516,15 +516,26 @@ KilnResult Server::send(KilnOwner owner, KilnEntity recipient, const KilnMarkerS
                 l.need_full = true;
             }
         }
-        const Class c = classify(l);
+        Class c = classify(l);
         if (c == Class::None || !d.after) continue;
-        if (!changed && !identical) continue;
+        // A broadcast change can be hidden by a player's layer. A targeted send
+        // still needs that player's link even when it matches the broadcast.
+        if (!to && !changed && !identical) continue;
+        const bool supported = compatible(l, *d.after);
+        if (identical && supported && ((c == Class::Full && l.refused) || (c == Class::NotReady && l.stalled))) {
+            // Retry a refused transaction or a stall. Neither grants a data slot
+            // or makes a peer ready, so use the same admission check as tick().
+            l.refused = 0;
+            l.stalled = false;
+            l.need_full = true;
+            c = classify(l);
+        }
         LinkMark& m = marks[&l];
-        if (c == Class::Ready && compatible(l, *d.after)) {
+        if (c == Class::Ready && supported) {
             if (changed) {
                 m.queued = true;
             } else {
-                // an identical retry: only what this link does not hold yet goes again
+                // A matching override or retry only needs what the link does not hold yet.
                 auto v = l.view.find(ek);
                 const bool synced = v != l.view.end() && v->second.spec == *d.after && !l.dirty.count(ek) && !l.flight && !l.need_full;
                 if (!synced) {
@@ -532,12 +543,6 @@ KilnResult Server::send(KilnOwner owner, KilnEntity recipient, const KilnMarkerS
                     m.queued = true;
                 }
             }
-        } else if (identical && (c == Class::Full || (c == Class::NotReady && l.stalled))) {
-            // a refused or stalled link is tried again on an identical retry
-            l.refused = 0;
-            l.stalled = false;
-            l.need_full = true;
-            m.queued = true;
         } else {
             m.refused = c == Class::NoKiln || c == Class::Ready ? 1 : c == Class::NotReady ? 2 : 3;
         }
