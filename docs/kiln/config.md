@@ -247,6 +247,10 @@ public override void OnBoot(BootContext boot)
   ([modding/onboot.md](modding/onboot.md#after-a-change-restart)).
 - `OnBoot` runs on an instance of the mod that is unloaded when it returns, so `Register` again in `OnLoad`: the object from
   `OnBoot` is not the one the running mod keeps. The config is in `Config.All` from that registration on.
+- A callback your `OnBoot` leaves behind (a `CancellationToken`'s, say) can run later, inside another mod's `OnBoot` or on the
+  tick. `Register` there gives your mod's values, but Kiln keeps nothing: not for your boot content, not for your running
+  mod, and the config is not in `Config.All`. kiln.log says so in a line that starts with `boot: <your mod id>: config`.
+  `RegisterWorld` there throws. Read the config in `OnBoot` itself, or in `OnLoad`.
 - Refused in `OnBoot`, with "… is not available in OnBoot (it runs before the game's first tick); call it in OnLoad":
   `Set`/`TrySet`, `Save`, `Reload`, adding a `Changed` handler, and `RegisterWorld` (no world exists yet). The same message
   comes from every other tick-thread member called there.
@@ -274,4 +278,8 @@ The file is a server-kind config (`<modid>-world`); `ConfigFile.PerWorld`, `Worl
   Reading a config never fails for this: a file Kiln cannot rewrite at registration is only logged.
 - Threads: `Register`, `Set`, `Save`, `Reload` on the tick thread (`Register` also in `Mod.OnBoot`, see above); reads anywhere
   (values are plain objects).
+- A config belongs to the mod whose code calls `Register` or `RegisterWorld`, even in a callback that .NET runs inside
+  another mod's code (a `CancellationToken`'s). Two exceptions belong to the mod that is running: code in an assembly its mod
+  lists in `exports`, and a lambda that only returns `Register`'s result (`() => Config.Register<T>()`), where .NET can drop
+  the lambda from the call stack. Store the result in a variable first to avoid the second.
 - A mod's configs leave the registry when it unloads; the file stays.

@@ -1230,6 +1230,7 @@ public static partial class Config
         Game.AssertTickThread();
         var mod = Registrant(caller, ModContext.CurrentMod);
         if (mod is { Alive: false }) throw new InvalidOperationException("the mod is unloading");
+        if (mod is { BootEnded: true }) return ReadOutsideItsBoot<T>(mod, kind, name);  // a callback its OnBoot left: the id is its runtime's
         var id = ConfigId(mod, kind, name);
         var file = new ModConfig<T>(mod, id, kind);
         lock (Lock)
@@ -1332,23 +1333,23 @@ public static partial class Config
         return file;
     }
 
-    /// <summary>Another mod's code calls Register in this OnBoot: a callback an earlier boot author left (a CancellationToken's,
-    /// a continuation run inline) that the framework runs here. The config is that mod's own: its id, its file and its values, read
-    /// as its OnBoot would have read them. The boot read is refused: its OnBoot has returned and Kiln.Host has already frozen what
-    /// it read (<see cref="TakeBootValues"/>), so nothing is kept (no boot read for its runtime to take over, no boot values) and
-    /// nothing is the running author's (no boot read, no boot values, no claim on the id: the author's own registration of the
-    /// same name goes on as if this never ran). As <c>PlayerAnimStates.DefinePose</c> refuses a frame that is not the mod's own,
-    /// without an exception: one thrown here would end the running author's OnBoot, which did nothing wrong
-    /// (CancellationTokenSource.Cancel rethrows what its callbacks throw). The mod's log says why.</summary>
+    /// <summary>A callback that <paramref name="mod"/>'s OnBoot left with the framework (a CancellationToken's, a continuation run
+    /// inline) calls Register after that OnBoot returned: in a later author's OnBoot, or on the tick. The config is that mod's own: its
+    /// id, its file and its values, read as its OnBoot would have read them. Nothing is kept. In boot, Kiln.Host has already frozen what
+    /// the OnBoot read (<see cref="TakeBootValues"/>), and the running author's registration of the same name goes on as if this never
+    /// ran. On the tick, the id is the runtime's to register, and nothing would unregister a boot author's config
+    /// (<see cref="ModContext.BootEnded"/>). It is no exception, unlike a retired mod's call: CancellationTokenSource.Cancel rethrows
+    /// what its callbacks throw, so one would end the running mod's OnBoot or OnLoad, which did nothing wrong. kiln.log says why.</summary>
     private static ModConfig<T> ReadOutsideItsBoot<T>(ModContext mod, ConfigKind kind, string? name) where T : class, new()
     {
         if (!mod.Alive) throw new InvalidOperationException("the mod is unloading");
         var id = ConfigId(mod, kind, name);
         var file = new ModConfig<T>(mod, id, kind);
         file.LoadForBoot();
+        var where = BootFrame.Current is { } frame ? $"in {frame.ModId}'s OnBoot" : "on the tick thread";
         mod.Log.Write(LogLevel.Warn,
-            $"config {id}: Config.Register ran in {BootFrame.Current?.ModId}'s OnBoot from {mod.Info.Id}'s code (a callback it left behind); " +
-            $"{mod.Info.Id}'s OnBoot has returned, so these values are not kept for its boot content or its runtime. Read the config in its own OnBoot or OnLoad");
+            $"config {id}: Config.Register ran {where}, from a callback {mod.Info.Id}'s OnBoot left behind. That OnBoot has returned, so these " +
+            "values are kept neither for its boot content nor for its runtime. Read the config in OnBoot itself, or in OnLoad");
         return file;
     }
 

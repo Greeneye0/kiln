@@ -52,6 +52,7 @@ public static partial class Config
         Game.AssertTickThread();
         var mod = Registrant(caller, ModContext.CurrentMod);
         if (mod is { Alive: false }) throw new InvalidOperationException("the mod is unloading");
+        if (mod is { BootEnded: true }) throw new InvalidOperationException(Game.NotInBoot("Config.RegisterWorld"));  // a callback its OnBoot left
         if (mod is null && string.IsNullOrEmpty(name)) throw new InvalidOperationException("Config.RegisterWorld outside a mod needs a name");
         if (name is not null && !ValidName(name)) throw new ArgumentException($"config name '{name}' must be [a-z0-9_.-]", nameof(name));
         var id = (mod?.Info.Id ?? "") is { Length: > 0 } modId ? modId + (name is null ? "" : "-" + name) : name!;

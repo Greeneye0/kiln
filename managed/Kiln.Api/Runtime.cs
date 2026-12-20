@@ -22,11 +22,21 @@ public enum LogLevel
 public sealed class Logger
 {
     private readonly ulong _owner;
+    private volatile string? _ownerGone;  // set: the prefix of the lines, which are Kiln's own from then on
 
     internal Logger(ulong owner) => _owner = owner;
 
+    /// <summary>The owner is about to be revoked while code that holds this logger can still run (<see cref="ModContext.EndBoot"/>).
+    /// The core tags a revoked owner's line "(revoked)", which names nobody; from now on the lines are Kiln's own (owner 0), each
+    /// after <paramref name="prefix"/>.</summary>
+    internal void OwnerGone(string prefix) => _ownerGone = prefix;
+
     /// <summary>Writes a line at <paramref name="level"/>.</summary>
-    public void Write(LogLevel level, string message) => Backend.Current.Log(_owner, level, message);
+    public void Write(LogLevel level, string message)
+    {
+        if (_ownerGone is { } prefix) Backend.Current.Log(0, level, prefix + message);
+        else Backend.Current.Log(_owner, level, message);
+    }
     /// <summary>Writes an <see cref="LogLevel.Error"/> line.</summary>
     public void Error(string message) => Write(LogLevel.Error, message);
     /// <summary>Writes a <see cref="LogLevel.Warn"/> line.</summary>

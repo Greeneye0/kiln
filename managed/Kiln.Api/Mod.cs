@@ -235,6 +235,19 @@ public sealed class ModContext
     /// have chosen (Kiln.Ui: the world behind a window is calmed only for mods made for mod API 0.2.35 or later).</summary>
     internal Version? BuiltForApi { get; set; }
 
+    /// <summary>A boot author's context whose OnBoot has returned (Kiln.Host's RunBootAuthor). Its instance is gone and its native
+    /// owner is revoked, but a callback it left with the framework can still run its code. That code is not the mod's runtime:
+    /// nothing unregisters what it registers (a boot author's context is never retired).</summary>
+    internal bool BootEnded { get; private set; }
+
+    /// <summary>OnBoot returned or threw. The lines its leftover code still logs read as Kiln.Host's own lines about a boot
+    /// mod ("boot: id: ..."), not as a revoked owner's.</summary>
+    internal void EndBoot()
+    {
+        BootEnded = true;
+        Log.OwnerGone($"boot: {Info.Id}: ");
+    }
+
     /// <summary>Services use this to attribute work (and callbacks) to the calling mod. Tick thread only.</summary>
     [ThreadStatic] internal static ModContext? CurrentMod;
 

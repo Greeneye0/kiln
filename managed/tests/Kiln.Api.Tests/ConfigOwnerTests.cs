@@ -63,6 +63,12 @@ public static class ConfigOwnerWork
     }
 }
 
+/// <summary>A mod that asks for its per-world config (Mod.WorldConfig).</summary>
+public sealed class ConfigOwnerMod : Mod
+{
+    public ConfigFile World() => WorldConfig<ConfigOwnerSettings>("own");
+}
+
 public sealed class ConfigOwnerTests : KilnTest
 {
     private readonly List<AssemblyLoadContext> _loads = [];
@@ -116,6 +122,7 @@ public sealed class ConfigOwnerTests : KilnTest
             frame.Open = false;
             BootFrame.Current = null;
             Backend.TickThread = true;
+            author.EndBoot();
         }
     }
 
@@ -144,15 +151,19 @@ public sealed class ConfigOwnerTests : KilnTest
         Assert.Same(earlier, read.Owner);
         Assert.Equal(4, read.Get("count"));
         Assert.Empty(Config.TakeBootValues("earlier"));
-        Assert.True(Backend.Logged("Config.Register ran in later's OnBoot from earlier's code"), string.Join("\n", Backend.Lines));
+        Assert.True(Backend.Logged("boot: earlier: config earlier-review: Config.Register ran in later's OnBoot"), string.Join("\n", Backend.Lines));
         Assert.Equal("{ \"count\": 4 }\n", File.ReadAllText(FilePath("earlier-review")));  // nothing written in boot
 
         // the files change before the runtimes register: the later one takes over its OnBoot read (and says the file changed
         // since), the earlier one has no read to take over and reads its file as a mod with no OnBoot read does
         File.WriteAllText(FilePath("earlier-review"), "{ \"count\": 15 }\n");
         File.WriteAllText(FilePath("later-review"), "{ \"count\": 18 }\n");
-        Assert.Equal(15, ((ConfigFile)As(earlier, () => Call(earlierCode, nameof(ConfigOwnerWork.Register), "review"))!).Get("count"));
-        Assert.Equal(18, ((ConfigFile)As(later, () => Call(laterCode, nameof(ConfigOwnerWork.Register), "review"))!).Get("count"));
+        var earlierRuntime = NewMod("earlier");
+        var laterRuntime = NewMod("later");
+        var earlierRuntimeCode = CodeOf(earlierRuntime);
+        var laterRuntimeCode = CodeOf(laterRuntime);
+        Assert.Equal(15, ((ConfigFile)As(earlierRuntime, () => Call(earlierRuntimeCode, nameof(ConfigOwnerWork.Register), "review"))!).Get("count"));
+        Assert.Equal(18, ((ConfigFile)As(laterRuntime, () => Call(laterRuntimeCode, nameof(ConfigOwnerWork.Register), "review"))!).Get("count"));
         Assert.True(Backend.Logged($"config later-review: {FilePath("later-review")} changed after the mod's OnBoot read it"),
             string.Join("\n", Backend.Lines));
         Assert.False(Backend.Logged("config earlier-review: " + FilePath("earlier-review") + " changed after"), string.Join("\n", Backend.Lines));
@@ -246,6 +257,51 @@ public sealed class ConfigOwnerTests : KilnTest
         var theirs = Assert.IsAssignableFrom<ConfigFile>(_got.Value);
         Assert.Equal("earlier-review-world", theirs.Id);
         Assert.Same(earlier, theirs.Owner);
+    }
+
+    [Fact]
+    public void A_later_mods_registry_frame_reads_the_earlier_mods_own_per_world_input()
+    {
+        var earlier = NewMod("earlier");
+        var later = NewMod("later");
+        var earlierCode = CodeOf(earlier);
+        var laterCode = CodeOf(later);
+        var world = Path.Combine(Root, "data", "worlds", "w1");
+        Directory.CreateDirectory(Path.Combine(world, "config"));
+        File.WriteAllText(Path.Combine(world, "config", "earlier-review-world.json"), "{ \"count\": 4 }\n");
+        File.WriteAllText(Path.Combine(world, "config", "later-review-world.json"), "{ \"count\": 7 }\n");
+        var previous = WorldConfigs.DirectoryProvider;
+        WorldConfigs.DirectoryProvider = () => world;
+        try
+        {
+            As(earlier, () => Call(earlierCode, nameof(ConfigOwnerWork.LeaveWorldCallback), _source.Token, "review", _got));
+            var instance = new ConfigOwnerMod();
+            HostAccess.Bind(instance, earlier);
+
+            var frame = new RegistryContext(later, RegistryEntryPoint.WorldLoad, RegistryPhase.Alter,
+                new RegistryWorld(1, WorldKind.Server, "w1"), "test-code", (_, _, _) => "null", (_, _) => []);
+            ConfigFile own, viaMod;
+            using (frame.Enter())
+            {
+                own = (ConfigFile)Call(laterCode, nameof(ConfigOwnerWork.CancelThenRegisterWorld), _source, "review")!;
+                viaMod = instance.World();  // the earlier mod's own instance, asked inside the later mod's frame
+            }
+            frame.Close();
+
+            Assert.Equal("later-review-world", own.Id);
+            Assert.Same(later, own.Owner);
+            Assert.Equal(7, own.Get("count"));
+            var theirs = Assert.IsAssignableFrom<ConfigFile>(_got.Value);
+            Assert.Equal("earlier-review-world", theirs.Id);
+            Assert.Same(earlier, theirs.Owner);
+            Assert.Equal(4, theirs.Get("count"));
+            Assert.Equal("earlier-own-world", viaMod.Id);
+            Assert.Same(earlier, viaMod.Owner);
+        }
+        finally
+        {
+            WorldConfigs.DirectoryProvider = previous;
+        }
     }
 
     [Fact]

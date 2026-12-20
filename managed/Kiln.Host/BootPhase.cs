@@ -717,6 +717,7 @@ internal sealed partial class ModManager
                 BootFrame.Current = null;
                 ModContext.CurrentMod = previous;
                 ModAttribution.Restore(previousFlow);
+                context.EndBoot();  // a callback it left with the framework can still run its code; its owner is revoked next (RunOne)
                 var configs = Kiln.Config.TakeBootValues(manifest.Id);
                 lock (_bootConfigs) _bootConfigs[manifest.Id] = configs;
             }
