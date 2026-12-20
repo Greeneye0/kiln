@@ -862,6 +862,9 @@ bool fog_shader_on() { return false; }
 void mesh_glow_shader_after_present() {}
 bool mesh_glow_shader_on() { return false; }
 void mesh_glow_device_gone(VkDevice) {}
+bool surface_shader_on() { return false; }
+void surface_shader_after_present() {}
+void surface_device_gone(VkDevice) {}
 void set_error(const char*) {}
 bool imgui_ready() { return ImGui::GetCurrentContext() != nullptr; }
 bool imgui_create(HWND, float) { return true; }

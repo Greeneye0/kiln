@@ -53,6 +53,7 @@
 #include "faces.h"
 #include "fog_shader.h"
 #include "mesh_glow_shader.h"
+#include "surface_shader.h"
 #include "chat_setting.h"
 #include "ui.h"
 #include "upscale.h"
@@ -1327,6 +1328,7 @@ void VKAPI_CALL hk_destroy_device(VkDevice dev, const VkAllocationCallbacks* a) 
     }
     tell_overlay();
     mesh_glow_device_gone(dev);
+    surface_device_gone(dev);
     R.destroy_device.load()(dev, a);
 }
 
@@ -1372,21 +1374,44 @@ FogReal fog_real() {
 MeshGlowReal mesh_glow_real() {
     return {R.create_shader_module.load(), R.create_graphics_pipelines.load(), R.gdpa.load()};
 }
+// Transparent materials' hooks in the game's Grid pass (surface_shader.cpp): its pipeline layer sits on top of mesh glow's, so a
+// fallback it makes with the game's Grid shader still goes through mesh glow's layer for the other stages of the batch.
+VkResult VKAPI_CALL mesh_glow_layer(VkDevice dev, VkPipelineCache cache, uint32_t count, const VkGraphicsPipelineCreateInfo* infos,
+                                    const VkAllocationCallbacks* a, VkPipeline* out) {
+    return mesh_glow_create_graphics_pipelines(mesh_glow_real(), dev, cache, count, infos, a, out);
+}
+SurfaceReal surface_real() {
+    return {R.create_shader_module.load(), &mesh_glow_layer, R.gdpa.load()};
+}
 VkResult VKAPI_CALL hk_create_shader_module(VkDevice dev, const VkShaderModuleCreateInfo* info, const VkAllocationCallbacks* a,
                                             VkShaderModule* out) {
     if (mesh_glow_shader_on()) {
         VkResult r = VK_SUCCESS;
-        if (mesh_glow_create_shader_module(mesh_glow_real(), dev, info, a, out, &r)) return r;
+        if (mesh_glow_create_shader_module(mesh_glow_real(), dev, info, a, out, &r)) {
+            // Double defense against driver handle reuse: a G-buffer module never refers to an older grafted Grid entry.
+            if (r == VK_SUCCESS && out && *out != VK_NULL_HANDLE && surface_shader_on()) surface_destroy_shader_module(dev, *out);
+            return r;
+        }
+    }
+    if (surface_shader_on()) {
+        VkResult r = VK_SUCCESS;
+        if (surface_create_shader_module(surface_real(), dev, info, a, out, &r)) {
+            if (r == VK_SUCCESS && out && *out != VK_NULL_HANDLE && mesh_glow_shader_on()) mesh_glow_destroy_shader_module(dev, *out);
+            return r;
+        }
     }
     const VkResult r = fog_shader_on() ? fog_create_shader_module(fog_real(), dev, info, a, out)
                                        : R.create_shader_module.load()(dev, info, a, out);
     // Double defense against driver handle reuse: a non-candidate module can never refer to an older patched entry.
-    if (r == VK_SUCCESS && out && *out != VK_NULL_HANDLE && mesh_glow_shader_on())
-        mesh_glow_destroy_shader_module(dev, *out);
+    if (r == VK_SUCCESS && out && *out != VK_NULL_HANDLE) {
+        if (mesh_glow_shader_on()) mesh_glow_destroy_shader_module(dev, *out);
+        if (surface_shader_on()) surface_destroy_shader_module(dev, *out);
+    }
     return r;
 }
 void VKAPI_CALL hk_destroy_shader_module(VkDevice dev, VkShaderModule mod, const VkAllocationCallbacks* a) {
     if (mesh_glow_shader_on()) mesh_glow_destroy_shader_module(dev, mod);
+    if (surface_shader_on()) surface_destroy_shader_module(dev, mod);
     if (const auto fn = R.destroy_shader_module.load()) fn(dev, mod, a);
 }
 VkResult VKAPI_CALL hk_create_compute_pipelines(VkDevice dev, VkPipelineCache cache, uint32_t count,
@@ -1397,7 +1422,7 @@ VkResult VKAPI_CALL hk_create_compute_pipelines(VkDevice dev, VkPipelineCache ca
 VkResult VKAPI_CALL hk_create_graphics_pipelines(VkDevice dev, VkPipelineCache cache, uint32_t count,
                                                  const VkGraphicsPipelineCreateInfo* infos, const VkAllocationCallbacks* a,
                                                  VkPipeline* out) {
-    return mesh_glow_create_graphics_pipelines(mesh_glow_real(), dev, cache, count, infos, a, out);
+    return surface_create_graphics_pipelines(surface_real(), dev, cache, count, infos, a, out);
 }
 
 void describe_patch(const void* target, char* out, size_t cap);
@@ -1751,6 +1776,7 @@ VkResult VKAPI_CALL hk_present(VkQueue queue, const VkPresentInfoKHR* info) {
         graphics_after_present();
         fog_shader_after_present();  // kiln#203: counts toward the "light loop not found" line
         mesh_glow_shader_after_present();  // kiln#325: counts toward the G-buffer watch on pass-through presents too
+        surface_shader_after_present();  // transparent materials: a switched-off patch is told to kiln.vfx from here
         return result;
     }
     // the crash guard watches the overlay's first draw of this process from inside draw(), once its checks found a
@@ -1790,6 +1816,7 @@ VkResult VKAPI_CALL hk_present(VkQueue queue, const VkPresentInfoKHR* info) {
     graphics_after_present();  // Kiln's frame cap after the present (g_mu was released by guarded_draw)
     fog_shader_after_present();
     mesh_glow_shader_after_present();
+    surface_shader_after_present();
     return result;
 }
 
@@ -1846,13 +1873,14 @@ PFN_vkVoidFunction swap_in(const char* name, PFN_vkVoidFunction real) {
     KUI_SWAP("vkCreateSwapchainKHR", create_swapchain, hk_create_swapchain)
     KUI_SWAP("vkDestroySwapchainKHR", destroy_swapchain, hk_destroy_swapchain)
     KUI_SWAP("vkQueuePresentKHR", present, hk_present)
-    if (fog_shader_on() || mesh_glow_shader_on()) {  // fog (#203) and held-weapon mesh glow (#325) shader patches
+    // fog (#203), held-weapon mesh glow (#325) and transparent materials' (surface_shader.cpp) shader patches
+    if (fog_shader_on() || mesh_glow_shader_on() || surface_shader_on()) {
         KUI_SWAP("vkCreateShaderModule", create_shader_module, hk_create_shader_module)
     }
     if (fog_shader_on()) {
         KUI_SWAP("vkCreateComputePipelines", create_compute_pipelines, hk_create_compute_pipelines)
     }
-    if (mesh_glow_shader_on()) {
+    if (mesh_glow_shader_on() || surface_shader_on()) {
         KUI_SWAP("vkDestroyShaderModule", destroy_shader_module, hk_destroy_shader_module)
         KUI_SWAP("vkCreateGraphicsPipelines", create_graphics_pipelines, hk_create_graphics_pipelines)
     }
@@ -2155,7 +2183,7 @@ bool enable_hook(const PreparedHook& p) {
 // of what the patch needs installed, kept apart so that an installer which hooks only these two (with the overlay's drawing off)
 // can call it (kiln#203, DESIGN 8: not built, the owner chose overlay-only).
 void prepare_fog_shader_hooks(HMODULE vulkan, bool& attempted, std::vector<PreparedHook>& prepared) {
-    if (!fog_shader_on() && !mesh_glow_shader_on()) return;
+    if (!fog_shader_on() && !mesh_glow_shader_on() && !surface_shader_on()) return;
     auto P = [&](const char* n) { return reinterpret_cast<void*>(GetProcAddress(vulkan, n)); };
     hook(h_create_shader_module, P("vkCreateShaderModule"), reinterpret_cast<void*>(KUI_VK_ENTRY(hk_create_shader_module)),
          R.create_shader_module, "vkCreateShaderModule", attempted, prepared, false);
@@ -2164,7 +2192,7 @@ void prepare_fog_shader_hooks(HMODULE vulkan, bool& attempted, std::vector<Prepa
              reinterpret_cast<void*>(KUI_VK_ENTRY(hk_create_compute_pipelines)), R.create_compute_pipelines,
              "vkCreateComputePipelines", attempted, prepared, false);
     }
-    if (mesh_glow_shader_on()) {
+    if (mesh_glow_shader_on() || surface_shader_on()) {
         hook(h_destroy_shader_module, P("vkDestroyShaderModule"),
              reinterpret_cast<void*>(KUI_VK_ENTRY(hk_destroy_shader_module)), R.destroy_shader_module,
              "vkDestroyShaderModule", attempted, prepared, false);

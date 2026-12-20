@@ -144,6 +144,9 @@ bash "$here/fog_shader_test.sh"
 # held-weapon mesh glow (kiln#325; mesh_glow_core.h, mesh_glow_patch.cpp): RGB565/intensity packing, pulse, 2-hop links,
 # lock-free upload table, SPIR-V G-buffer matcher/rewriter + spirv-val on synthetic fixture
 bash "$here/mesh_glow_test.sh"
+# transparent materials' hooks in the game's Grid pass (surface_shader.cpp over shader_swap.h, with mesh glow's module swap) over a
+# fake driver and a fake kiln.internal.vfx.surface: the graft's verdicts, the driver's refusals, the crash marker and the switch
+bash "$here/surface_shader_test.sh"
 # the same patcher on every shader module of the installed game (read only, through tools/kfc): exactly one is patched, the
 # fog volume's populate pass, and it validates (fog_patch_game_test.py; skipped without KILN_GAME). fog_patch_gpu.py compiles it
 # and dispatches the fixture on a GPU (skipped without a Vulkan device; run by hand, this suite takes no GPU)

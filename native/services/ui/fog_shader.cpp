@@ -39,6 +39,7 @@
 
 #include "fog_patch.h"
 #include "fog_shader.h"
+#include "shader_swap.h"
 #include "ui.h"
 
 namespace kui {
@@ -53,18 +54,18 @@ constexpr uint32_t kPresentsWatched = 600;  // presents after which "not found" 
 std::atomic<bool> g_on{false};
 std::atomic<uint32_t> g_presents{0}, g_candidates{0}, g_patched{0};
 
+// the game shader copy, the hash and the kiln/state files, as the graphics-pipeline patches (shader_swap.h)
+using shader_swap::fnv64;
+using shader_swap::read_text;
+using shader_swap::remove_file;
+using shader_swap::seh_copy;
+using shader_swap::state_file;
+using shader_swap::write_text;
+
 // ---- game memory, guarded (no C++ objects in the __try frames) ----
 __declspec(noinline) bool seh_candidate(const uint32_t* words, size_t count) {
     __try {
         return fog::candidate(words, count);
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        return false;
-    }
-}
-__declspec(noinline) bool seh_copy(void* to, const void* from, size_t bytes) {
-    __try {
-        std::memcpy(to, from, bytes);
-        return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
     }
@@ -75,11 +76,6 @@ struct Key {
     uint64_t size = 0, hash = 0;  // bytes of SPIR-V; FNV-1a 64 of them
     bool operator==(const Key& other) const { return size == other.size && hash == other.hash; }
 };
-uint64_t fnv64(const void* data, size_t bytes) {
-    uint64_t h = 0xcbf29ce484222325ull;
-    for (size_t i = 0; i < bytes; ++i) h = (h ^ static_cast<const uint8_t*>(data)[i]) * 0x100000001b3ull;
-    return h;
-}
 // One line of fog-patch.off and the whole of fog-patch.trying: "<size>-<hash> v<patch version>"
 std::string record_of(const Key& key) {
     char b[80];
@@ -128,41 +124,6 @@ void say(int level, const char* fmt, ...) {
     logf(level, "ui: fog patch: %s", b);
 }
 
-std::filesystem::path state_file(const char* name) {
-    char b[4096];
-    size_t n = 0;
-    if (!g_api || g_api->path(KILN_PATH_STATE, b, sizeof b, &n) != KILN_OK || n == 0 || n >= sizeof b) return {};
-    try {
-        return std::filesystem::path(std::u8string(reinterpret_cast<const char8_t*>(b), n)) / name;
-    } catch (...) {
-        return {};
-    }
-}
-std::string read_text(const std::filesystem::path& file) {
-    if (file.empty()) return {};
-    try {
-        std::ifstream in(file, std::ios::binary);
-        return in ? std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>()) : std::string();
-    } catch (...) {
-        return {};
-    }
-}
-bool write_text(const std::filesystem::path& file, const std::string& text, bool append) {
-    if (file.empty()) return false;
-    try {
-        std::ofstream out(file, std::ios::binary | (append ? std::ios::app : std::ios::trunc));
-        out.write(text.data(), static_cast<std::streamsize>(text.size()));
-        out.flush();
-        return bool(out);
-    } catch (...) {
-        return false;
-    }
-}
-void remove_file(const std::filesystem::path& file) {
-    if (file.empty()) return;
-    std::error_code ec;
-    std::filesystem::remove(file, ec);
-}
 
 bool is_off(const Key& key) {  // g_mu held
     for (const Key& k : g_off)

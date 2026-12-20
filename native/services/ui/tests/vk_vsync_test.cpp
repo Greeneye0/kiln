@@ -222,6 +222,8 @@ void fog_shader_after_present() {}
 bool fog_shader_on() { return false; }
 void mesh_glow_shader_after_present() {}
 bool mesh_glow_shader_on() { return false; }
+bool surface_shader_on() { return false; }
+void surface_shader_after_present() {}
 void set_error(const char*) {}
 bool imgui_ready() { return ImGui::GetCurrentContext(); }
 bool imgui_create(HWND, float) { return true; }
