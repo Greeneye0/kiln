@@ -244,6 +244,8 @@ public:
         rider_identity::AdmittedRider admitted{};
         if ((!free && !landing) || game.live(rider, admitted) != Live::Same || !admitted.bound() ||
             !game.qualified(rider)) return 0;
+        // The fall book holds one protection per rider, so the landing one goes first. Should the new hold then fail,
+        // the rider is simply off, as after any dismount.
         if (landing) {
             finish(*landing, game, Outcome::Released);
             if (!free) free = landing;
