@@ -239,7 +239,7 @@ restart.
   and a boot mod did not load on a client without `"preview"` in `kiln/kiln.json`. A client builds every mod's VFX
   and material files at start, before the game's entry point and outside the boot generation, as it always did.
   Staging VFX or materials into a boot generation is not supported (`mods.boot.vfx` reads unavailable, with the
-  reason "not in this build", on a client). One of a required mod's blocks files left out, a VFX or material error of the cook,
+  reason `reserved`, "not in this version", on a client). One of a required mod's blocks files left out, a VFX or material error of the cook,
   or a game build Kiln's VFX or materials cannot be built for still stops the start; the stop line names the file and
   why. An optional boot mod and a mod without `boot` lose only that file, with a line in kiln.log.
 - A server where the phase does not run (safe idle, .NET off) does not load boot mods either. The row `mods.boot.phase`

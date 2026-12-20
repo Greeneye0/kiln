@@ -139,9 +139,9 @@ and `AppliedHealth`.
 | `events.equip` | kiln.playerstate cannot hold an equipment input alone (an older kiln-players.dll, no hold point on the build), or kiln.decisions is not here |
 | `decisions.native_guards` | the death hook cannot be prepared (unresolved, faulted), or the service stopped |
 | `events.build.pieces` | always in 0.2.0-dev.29: player build pieces are not cancelable yet |
-| `events.build.terraform` | always: managed terraform cancel is not part of V1 (`Gameplay.Protect`'s native policy still applies) |
+| `events.build.terraform` | Managed cancellation of terraforming is unavailable (`reserved`). `Gameplay.Protect` still enforces zone rules. |
 | `events.component_net` | named component watches (below): off when kiln.decisions is off, the game's `GetComponent` or `WaitWorldJobs` does not resolve on the build (a sigdb feature of each executable), kiln.world is missing, or one of the service's window calls faulted (`faulted`, for the process). On since 0.2.0-dev.29; on a game client only while it hosts the world; never run in a game client or with a connected player (`07-watch.hosted`) |
-| `events.component_writes.exact` | always: a feed of every component store is not promised (component watches report net changes) |
+| `events.component_writes.exact` | A feed of every component write is unavailable (`reserved`). Component watches report net changes. |
 
 While a row is off, `Events.On<T>` for its event throws `KilnUnavailableException` naming it, and nothing is
 subscribed. A handler for a base class is never refused. Check `Capabilities.Is` first.

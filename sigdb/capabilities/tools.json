@@ -482,7 +482,7 @@
         "native/services/tools/tools.cpp:285-287"
       ],
       "confidence": "checked",
-      "note": "always unavailable (policy): register_action returns KILN_ERR_UNAVAILABLE"
+      "note": "always unavailable (reserved, policy before Kiln 1.0): register_action returns KILN_ERR_UNAVAILABLE"
     },
     "tools.history": {
       "kind": "sigdb-feature",

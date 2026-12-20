@@ -2220,10 +2220,10 @@ void vfx_row_cases() {
             kiln::boot_svc::decide(true, "");
             CHECK(shown("mods.boot.vfx") && shown("mods.boot.vfx")->state == KILN_CAP_UNAVAILABLE);
             CHECK(shown("mods.boot.vfx")->reason == (side == KILN_SIDE_CLIENT ?
-                  KILN_CAP_REASON_SERVICE_MISSING : KILN_CAP_REASON_WRONG_SIDE));
+                  KILN_CAP_REASON_RESERVED : KILN_CAP_REASON_WRONG_SIDE));
             CHECK(std::string(shown("mods.boot.vfx")->text.ptr, shown("mods.boot.vfx")->text.len) ==
                   (side == KILN_SIDE_CLIENT ?
-                   "not in this build: a client builds VFX and material files at start; staging them into a boot generation comes later" :
+                   "not in this version: a client builds VFX and material files at start; staging them into a boot generation is not built" :
                    "a dedicated server renders no VFX: its vfx collector prepares an empty plan"));
             CHECK(kiln::boot_svc::g_deferred);
             for (int i = 0; i < 7; ++i)

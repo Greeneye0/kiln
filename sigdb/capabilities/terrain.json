@@ -40,7 +40,7 @@
         "managed/services/Kiln.Terrain/TerrainCapabilities.cs:37"
       ],
       "confidence": "checked",
-      "note": "reserved name: always unavailable (Policy, not built in this version); nothing behind it."
+      "note": "reserved name: always unavailable (Reserved, not built in this version); nothing behind it."
     },
     "terrain.biome_map": {
       "kind": "managed-row",
@@ -87,7 +87,7 @@
         "managed/services/Kiln.Terrain/TerrainCapabilities.cs:38"
       ],
       "confidence": "checked",
-      "note": "reserved name: always unavailable (Policy, biome changes not built in this version); nothing behind it."
+      "note": "reserved name: always unavailable (Reserved, biome changes not built in this version); nothing behind it."
     },
     "terrain.overlays": {
       "kind": "managed-row",

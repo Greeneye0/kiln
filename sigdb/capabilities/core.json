@@ -2670,7 +2670,7 @@
         "native/services/vfx/vfx.cpp:153"
       ],
       "confidence": "guess",
-      "note": "staging VFX and material files into a boot generation: not in this build (the row is always unavailable); class 3 for when it lands"
+      "note": "staging VFX and material files into a boot generation: not in this version (always unavailable: reserved on a client, wrong-side on a server); class 3 for when it lands"
     },
     "net.steam_messages": {
       "kind": "core",

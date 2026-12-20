@@ -164,7 +164,7 @@ void report_caps() {
     const auto any=remove.state==KILN_CAP_AVAILABLE ? remove : add.state==KILN_CAP_AVAILABLE ? add :
         remove.state==KILN_CAP_PENDING ? remove : add.state==KILN_CAP_PENDING ? add : remove;
     report_actions("tools.actions",any);
-    report("tools.callbacks",KILN_CAP_UNAVAILABLE,KILN_CAP_REASON_POLICY,"declarative tool actions only in this release");
+    report("tools.callbacks",KILN_CAP_UNAVAILABLE,KILN_CAP_REASON_RESERVED,"not in this version: tool actions are declarative only (register_action is not built)");
     // tools.build_area is also a static sigdb feature; do not mark that static name pending for a missing session.
     const bool area=impact_ready.load() && kiln_tools_hook_installed(KILN_TOOL_HOOK_EDGE_CHECK);
     uint32_t area_reason=KILN_CAP_REASON_NONE;

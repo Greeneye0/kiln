@@ -642,10 +642,10 @@ void KILN_CALL on_ready(void*) {
         // watches' (component_changes.cpp reports it).
         g_caps->report(g_owner, ks("events.build.pieces"), KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SERVICE_MISSING,
                        ks("player build pieces are not cancelable in this build (their replay gate has not passed)"));
-        g_caps->report(g_owner, ks("events.build.terraform"), KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SERVICE_MISSING,
-                       ks("not implemented: managed terraform cancel is not part of V1 (Gameplay.Protect's native policy still applies)"));
-        g_caps->report(g_owner, ks("events.component_writes.exact"), KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SERVICE_MISSING,
-                       ks("reserved: Kiln promises no feed of every component store"));
+        g_caps->report(g_owner, ks("events.build.terraform"), KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_RESERVED,
+                       ks("not in this version: managed terraform cancel is not built (Gameplay.Protect's native policy still applies)"));
+        g_caps->report(g_owner, ks("events.component_writes.exact"), KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_RESERVED,
+                       ks("not in this version: Kiln builds no feed of every component store"));
     }
 }
 

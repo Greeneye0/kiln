@@ -357,6 +357,8 @@ int main(int argc,char** argv) {
         std::cout<<"service presentation lifecycle ("<<scenario<<"): "<<checks<<" checks passed\n";
         return 0;
     }
+    // Kiln 1.0: callback tool actions are not built, so tools.callbacks is "not in this version", never a hold.
+    CHECK(rows.at("tools.callbacks").state==KILN_CAP_UNAVAILABLE&&rows.at("tools.callbacks").reason==KILN_CAP_REASON_RESERVED);
     if(scenario=="carve-stopped") {
         CHECK(rows.at("tools.actions.remove").reason==KILN_CAP_REASON_POLICY);
         CHECK(rows.at("tools.actions.remove").text.find("not qualified")==std::string::npos);

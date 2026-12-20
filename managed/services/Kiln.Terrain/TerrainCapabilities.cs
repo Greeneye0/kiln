@@ -34,8 +34,8 @@ internal static class TerrainCaps
                 BuildTerrainBackend.PersistenceReason();
         if (failure is not null) ServiceCaps.Report(Overlays, CapabilityState.Unavailable, CapabilityReason.Session, failure);
         else ServiceCaps.Static(Overlays, on, CapabilityReason.ServiceMissing, "kiln.build or kiln.saves is not loaded", Needs);
-        ServiceCaps.Report(Baked, CapabilityState.Unavailable, CapabilityReason.Policy, "baked terrain regions are not built in this version");
-        ServiceCaps.Report(Biomes, CapabilityState.Unavailable, CapabilityReason.Policy, "biome changes are not built in this version");
+        ServiceCaps.Report(Baked, CapabilityState.Unavailable, CapabilityReason.Reserved, "baked terrain regions are not built in this version");
+        ServiceCaps.Report(Biomes, CapabilityState.Unavailable, CapabilityReason.Reserved, "biome changes are not built in this version");
         Kiln.Biomes.ReportRow();  // terrain.biome_map (since 0.2.0-dev.31.33): the map is read at the first Biomes call
     }
 
