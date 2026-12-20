@@ -218,11 +218,22 @@ void request_keys() {
     gate.turn(KILN_WORLD_CLIENT, 1);
     check(notices == std::vector<std::string>(2, "playerMarkers.suppress"),
           "keys: the client gets both refusals without inventing an entity ref");
-    gate.unsubscribe(sub);
     w.field = markers.field(schema::kPlayerMarkersFieldSend);
     check(gate.write(owner, &w, &t) == KILN_OK && has(res(gate, t).reason, "gate:unproven") && take_tickets(net).empty(),
           "keys: the unproven mapping still takes precedence");
+    notices.clear();
+    w.key = kiln::clientgate::entity(100);
+    check(gate.request(owner, &w, &t) == KILN_OK && has(res(gate, t).reason, "gate:unproven") &&
+              res(gate, t).outcome == KILN_GATE_REFUSED, "keys: a valid recipient cannot bypass an unproven mapping");
+    gate.turn(KILN_WORLD_CLIENT, 2);
+    check(notices == std::vector<std::string>{"playerMarkers.send", "playerMarkers[e:100].send"},
+          "keys: both mapping refusals reach the joined client with honest refs");
+    notices.clear();
+    gate.unsubscribe(sub);
     w.field = markers.field(schema::kPlayerMarkersFieldSuppress);
+    w.key.a = (1ull << 32) + 100;
+    check(gate.request(owner, &w, &t) == KILN_OK && has(res(gate, t).reason, "gate:no_key") && take().empty(),
+          "keys: an unrepresentable entity cannot reach the outbox");
     w.key = kiln::clientgate::entity(100);
     check(gate.write(owner, &w, &t) == KILN_OK && t, "keys: a joined entity can still request the action");
     const auto batch = take();
@@ -243,6 +254,118 @@ void request_keys() {
         check(net->request_result(t, KILN_GATE_APPLIED, ks("")) == KILN_OK && res(gate, t).outcome == KILN_GATE_APPLIED,
               "keys: the reply belongs to the valid client ticket");
     }
+    net->client_channel(0);
+}
+
+void request_world_key() {
+    World c(KILN_SIDE_CLIENT);
+    auto& gate = *c.g;
+    const auto* net = kiln::gate_net::table();
+    const auto owner = c.core.make("mod:author");
+    const auto acceptor = c.core.make("mod:acceptor");
+    // chat, ecs and repl use a WORLD action with a resolver and no formatter.
+    unsigned calls = 0;
+    WorldState world;
+    world.build();
+    world.kind.user = &calls;
+    world.kind.read = [](void*, const KilnGateKey*, uint32_t, KilnContentValue*) -> KilnResult {
+        return KILN_ERR_INVALID_ARGUMENT;
+    };
+    world.kind.write = nullptr;
+    world.kind.registry = ks("chat");
+    world.descs[0] = Creatures::fd("say", 1, 0, KILN_GATE_CADENCE_STEP, KILN_GATE_F_ACTION);
+    world.kind.resolve_key = [](void*, KilnStr text, KilnGateKey* key) -> KilnResult {
+        if (std::string_view(text.ptr, text.len) != "world") return KILN_ERR_NOT_FOUND;
+        *key = kiln::clientgate::world_key();
+        return KILN_OK;
+    };
+    world.kind.action = [](void* u, const KilnGateKey* key, const KilnGateBindWrite*, KilnGateResult*) -> KilnResult {
+        if (key->kind != KILN_GATE_KEY_WORLD) return KILN_ERR_NOT_FOUND;
+        ++*static_cast<unsigned*>(u);
+        return KILN_OK;
+    };
+    check(gate.register_kind(c.svc, &world.kind, &world.kind_id, &world.first) == KILN_OK, "keys: world action registered");
+    gate.world_started(KILN_WORLD_CLIENT, 1);
+    net->client_channel(1);
+    auto w = wr(world.first, {}, vi(0), KILN_GATE_OP_SET, KILN_GATE_ACTION);
+    w.json = ks("{}");
+    uint64_t a = 0, b = 0;
+    gate.write(owner, &w, &a);
+    w.field = 0;
+    w.ref = ks("chat.say");
+    gate.request(owner, &w, &b);
+    char buf[4096];
+    size_t n = 0;
+    check(a && b && net->take_requests(buf, sizeof buf, &n) == KILN_OK, "keys: both world shorthand requests taken");
+    const auto batch = nlohmann::json::parse(buf, buf + n);
+    c.core.worlds[KILN_WORLD_SERVER] = true;
+    gate.world_started(KILN_WORLD_SERVER, 1);
+    std::vector<uint64_t> accepted;
+    for (const auto& row : batch) {
+        const auto wire = row.get<std::string>();
+        check(nlohmann::json::parse(wire).at("ref") == "chat[world].say", "keys: world shorthand encodes as world");
+        char why[160]{};
+        uint64_t t = 0;
+        if (net->accept(acceptor, ks(wire), ks("client via acceptor"), &t, why, sizeof why) == KILN_OK)
+            accepted.push_back(t);
+    }
+    c.turn();
+    check(accepted.size() == 2 && calls == 2, "keys: both world requests resolve and run once after acceptance");
+    net->client_channel(0);
+}
+
+void request_definition_keys() {
+    World c(KILN_SIDE_CLIENT);
+    auto& gate = *c.g;
+    const auto* net = kiln::gate_net::table();
+    const auto owner = c.core.make("mod:author");
+    Items items, defs;
+    items.add(gate, c.svc);
+    KilnGateField field{};
+    field.size = sizeof field;
+    KilnGateKey key{};
+    check(gate.resolve(ks("items[game:wood].maxStack"), &field, &key) == KILN_OK && key.a == 1,
+          "keys: Gate interned the first definition");
+    // Like registry_live, this binder numbers its own ids from one.
+    std::string id = "game:stone";
+    defs.build();
+    defs.kind.registry = ks("defs");
+    defs.kind.user = &id;
+    defs.kind.write = nullptr;
+    defs.kind.resolve_key = [](void* u, KilnStr text, KilnGateKey* out) -> KilnResult {
+        if (std::string_view(text.ptr, text.len) != *static_cast<std::string*>(u)) return KILN_ERR_NOT_FOUND;
+        *out = KilnGateKey{sizeof(KilnGateKey), KILN_GATE_KEY_ID, 1, 0};
+        return KILN_OK;
+    };
+    defs.kind.format_key = [](void* u, const KilnGateKey* k, char* buf, size_t cap, size_t* len) -> KilnResult {
+        if (k->a != 1) return KILN_ERR_NOT_FOUND;
+        const auto& name = *static_cast<std::string*>(u);
+        *len = name.size();
+        if (cap <= *len) return KILN_ERR_BUFFER_TOO_SMALL;
+        std::memcpy(buf, name.c_str(), *len + 1);
+        return KILN_OK;
+    };
+    check(gate.register_kind(c.svc, &defs.kind, &defs.kind_id, &defs.first) == KILN_OK, "keys: binder has its own ids");
+    gate.world_started(KILN_WORLD_CLIENT, 1);
+    net->client_channel(1);
+    for (int i = 0; i < 2; ++i) {
+        if (i) id += std::string(260, 'a');
+        const std::string ref = "defs[" + id + "].maxStack";
+        auto w = wr(0, {}, vi(30));
+        w.ref = ks(ref);
+        uint64_t t = 0;
+        char buf[4096];
+        size_t n = 0;
+        check(gate.request(owner, &w, &t) == KILN_OK && t && net->take_requests(buf, sizeof buf, &n) == KILN_OK,
+              "keys: requested a binder definition");
+        const auto batch = nlohmann::json::parse(buf, buf + n);
+        check(batch.size() == 1 && nlohmann::json::parse(batch[0].get<std::string>()).at("ref") == ref,
+              "keys: the complete binder id survives a colliding Gate id");
+    }
+    auto bad = wr(defs.first, KilnGateKey{sizeof(KilnGateKey), KILN_GATE_KEY_ID, 99, 0}, vi(30));
+    uint64_t t = 0;
+    check(gate.write(owner, &bad, &t) == KILN_OK && res(gate, t).outcome == KILN_GATE_REFUSED &&
+              take_tickets(net).empty(), "keys: a failed formatter cannot turn a diagnostic string into another id");
     net->client_channel(0);
 }
 
@@ -903,6 +1026,8 @@ int main() {
     request_lifetimes();
     request_boundaries();
     request_keys();
+    request_world_key();
+    request_definition_keys();
     kiln::gate_net::set_core(nullptr);
     g_real = nullptr;
     g_core_env = nullptr;
