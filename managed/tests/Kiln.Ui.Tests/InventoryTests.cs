@@ -332,8 +332,11 @@ public sealed unsafe class InventoryTests : IDisposable
     {
         var red = new SlotMark(Color.Red);
         var tint = new SlotMark(Color.Yellow.WithAlpha(80), SlotMarkStyle.Fill);
+        Assert.Null(Ui.Inventory.MarkOf(new EntityId(900)));
         Ui.Inventory.Mark(new EntityId(900), red);
+        Assert.Equal(red, Ui.Inventory.MarkOf(new EntityId(900)));  // 33.23: the mark reads back by the item
         using var rule = Ui.Inventory.MarkWhen(s => s.Item.Value == 0xCC ? tint : null);
+        Assert.Null(Ui.Inventory.MarkOf(new EntityId(0xCC)));  // a rule's marks are not the item's own
         var rules = UiInventoryBridge.Find(UiInventoryBridge.ToVisible(Slot(0xAA, 900)), UiInventoryBridge.ByItem(),
             [(s => s.Item.Value == 0xAA ? tint : null, null)]);
         Assert.Equal(red, rules);
@@ -343,6 +346,10 @@ public sealed unsafe class InventoryTests : IDisposable
         Assert.Null(UiInventoryBridge.Find(UiInventoryBridge.ToVisible(Slot(0xDD, 902)), byItem, []));
         Ui.Inventory.Unmark(new EntityId(900));
         Assert.Empty(UiInventoryBridge.ByItem());
+        Assert.Null(Ui.Inventory.MarkOf(new EntityId(900)));
+        Ui.Inventory.Mark(new EntityId(901), tint);
+        Ui.Inventory.ClearMarks();
+        Assert.Null(Ui.Inventory.MarkOf(new EntityId(901)));
     }
 
     [Fact]

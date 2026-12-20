@@ -4127,3 +4127,12 @@ Kiln's in-game UI can be drawn without the game:
 
 Game assets stay out of the tree: the harness and the preview read them from the local install at run time into
 `$KILN_OUT`, never into the repository.
+
+## Read it back
+
+What a mod sets here, it can read back by the same key (API contract, section 5; since 0.2.0-dev.33.23):
+
+- `Ui.Values.OpenTooltipDetails()` / `CloseTooltipDetails()` → the Gate's `LocalUi.DetailsOpen`.
+- `Ui.Inventory.Mark(item, mark)` / `Unmark` / `ClearMarks` → `Ui.Inventory.MarkOf(item)` (new): the calling mod's own mark, or null.
+- `Ui.Menus.KilnEntryVisible` can be read as well as set (new): whether the Kiln entry shows in the game menu.
+- `Hud.Show(id, ...)` / `Hud.Remove(id)` → `Hud.Find(id)` (new): the line with that id, or null.

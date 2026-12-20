@@ -1,1 +1,7 @@
 #nullable enable
+static Kiln.Hud.Find(string! id) -> Kiln.HudLine?
+static Kiln.Ui.GameCompass.Get(string! id) -> Kiln.GameCompassMark?
+static Kiln.Ui.GameHints.Get(string! id) -> Kiln.GameHint?
+static Kiln.Ui.GameScreenRows.Get(string! id) -> Kiln.GameScreenRow?
+static Kiln.Ui.Inventory.MarkOf(Kiln.EntityId item) -> Kiln.SlotMark?
+static Kiln.Ui.Menus.KilnEntryVisible.get -> bool

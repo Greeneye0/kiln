@@ -950,6 +950,8 @@ public sealed unsafe class WindowChromeTests : IDisposable
         var icon = new UiImage { Handle = 91, Width = 64, Height = 64 };
         try
         {
+            Assert.Same(line, Kiln.Hud.Find("plates.target"));  // the read by the id Show took (33.23)
+            Assert.Null(Kiln.Hud.Find("plates.nothing"));
             Assert.Null(line.Icon);
             Assert.Null(line.Value);
             line.Icon = icon;
@@ -968,8 +970,11 @@ public sealed unsafe class WindowChromeTests : IDisposable
         finally
         {
             line.Dispose();
+            Kiln.Hud.Remove("plates.older");
             other.Dispose();
         }
+        Assert.Null(Kiln.Hud.Find("plates.target"));  // gone once removed, by the line or by its id
+        Assert.Null(Kiln.Hud.Find("plates.older"));
     }
 
     // ---- the title row's mark (UiTitleMark, GitHub issue 256) ----

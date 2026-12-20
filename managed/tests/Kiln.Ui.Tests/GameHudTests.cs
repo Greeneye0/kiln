@@ -129,6 +129,58 @@ public sealed unsafe class GameHudLifetimeTests
     }
 
     [Fact]
+    public void A_mods_hints_and_compass_marks_read_back_by_their_id_for_that_mod_only()
+    {
+        var mod = HostAccess.CreateContext(new ModInfo("read-back", "Read test", "1.0.0", Path.GetTempPath()), 0, Path.GetTempPath());
+        var other = HostAccess.CreateContext(new ModInfo("read-other", "Other test", "1.0.0", Path.GetTempPath()), 0, Path.GetTempPath());
+        var hints = typeof(GameHintsRuntime);
+        var entries = (System.Collections.IList)hints.GetField("Entries", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!;
+        var entry = hints.GetNestedType("Entry", BindingFlags.NonPublic)!;
+        var marksField = typeof(GameCompassRuntime).GetField("_marks", BindingFlags.NonPublic | BindingFlags.Static)!;
+        var markType = typeof(GameCompassRuntime).GetNestedType("Mark", BindingFlags.NonPublic)!;
+        var previousMarks = marksField.GetValue(null);
+        var outer = HostAccess.Current;
+        var hint = new GameHint("Sort") { Key = new KeyChord('G', KeyMods.None) };
+        var mark = new GameCompassMark(new WorldPosition(10, 0, 20));
+        try
+        {
+            // Set refuses without kiln-core's hint bar and the camera; the read sees what Set keeps, so the entries go in directly
+            entries.Add(Activator.CreateInstance(entry, [mod, "sort", hint, 1L]));
+            var marks = Array.CreateInstance(markType, 1);
+            marks.SetValue(Activator.CreateInstance(markType, [mod, "camp", mark]), 0);
+            marksField.SetValue(null, marks);
+
+            Assert.Same(hint, GameHintsRuntime.Get(mod, "sort"));
+            Assert.Null(GameHintsRuntime.Get(other, "sort"));  // another mod's id is its own
+            Assert.Null(GameHintsRuntime.Get(mod, "nothing"));
+            Assert.Same(mark, GameCompassRuntime.Get(mod, "camp"));
+            Assert.Null(GameCompassRuntime.Get(other, "camp"));
+            HostAccess.Current = mod;
+            Assert.Same(hint, GameHudReadShim.Reads.Hint("sort"));  // the public reads: the calling mod's entries
+            Assert.Same(mark, GameHudReadShim.Reads.Mark("camp"));
+            HostAccess.Current = other;
+            Assert.Null(GameHudReadShim.Reads.Hint("sort"));
+            Assert.Null(GameHudReadShim.Reads.Mark("camp"));
+            HostAccess.Current = outer;
+
+            Assert.True(GameHintsRuntime.Remove(mod, "sort"));
+            Assert.Null(GameHintsRuntime.Get(mod, "sort"));
+            Assert.True(GameCompassRuntime.Remove(mod, "camp"));
+            Assert.Null(GameCompassRuntime.Get(mod, "camp"));
+            Assert.Throws<ArgumentNullException>(() => GameHintsRuntime.Get(mod, null!));
+            Assert.Throws<ArgumentNullException>(() => GameCompassRuntime.Get(mod, null!));
+        }
+        finally
+        {
+            HostAccess.Current = outer;
+            GameHintsRuntime.RemoveOwnedBy(mod);
+            marksField.SetValue(null, previousMarks);
+            mod.Retire();
+            other.Retire();
+        }
+    }
+
+    [Fact]
     public void CompassDrawingSurvivesTheFirstModsUnload()
     {
         var runtime = typeof(GameCompassRuntime);

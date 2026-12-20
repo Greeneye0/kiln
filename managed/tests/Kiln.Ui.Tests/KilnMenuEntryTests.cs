@@ -96,21 +96,26 @@ public sealed class KilnMenuEntryTests : KilnMenuEntryFixture
     [Fact]
     public void A_mod_cannot_show_the_entry_the_player_hid_and_the_player_cannot_show_what_a_mod_hid()
     {
+        Assert.True(KilnMenuEntryShim.Menus.Visible);  // 33.23: the property reads what shows
         KilnMenuEntryShim.Menus.PlayerVisible(false);
         KilnMenuEntryShim.Menus.ModVisible(true);   // a mod saying "visible" is no vote to show it
         Assert.Equal(Hidden, Told());
+        Assert.False(KilnMenuEntryShim.Menus.Visible);
         KilnMenuEntryShim.Menus.ModVisible(false);
         Assert.Equal(Hidden, Told());
         KilnMenuEntryShim.Menus.ModVisible(true);
         Assert.Equal(Hidden, Told());
         KilnMenuEntryShim.Menus.PlayerVisible(true);  // both off the entry: shown
         Assert.Equal(0u, Told());
+        Assert.True(KilnMenuEntryShim.Menus.Visible);
 
         KilnMenuEntryShim.Menus.ModVisible(false);
         Assert.Equal(Hidden, Told());
+        Assert.False(KilnMenuEntryShim.Menus.Visible);
         KilnMenuEntryShim.Menus.PlayerVisible(false);
         KilnMenuEntryShim.Menus.PlayerVisible(true);  // the mod's hide stands: the player's setting only adds
         Assert.Equal(Hidden, Told());
+        Assert.False(KilnMenuEntryShim.Menus.Visible);
         KilnMenuEntryShim.Menus.ModVisible(true);
         Assert.Equal(0u, Told());
     }
