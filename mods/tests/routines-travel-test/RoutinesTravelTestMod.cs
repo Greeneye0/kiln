@@ -33,6 +33,7 @@ public sealed class RoutinesTravelTestMod : Mod
     private readonly List<RoutineJob> _replays = [];
     private readonly Dictionary<uint, Villager> _actors = [];
     private readonly Dictionary<uint, ConcurrentEntity> _lives = [];
+    private ConcurrentEntity _chest;
     private readonly List<ItemCostSettledEvent> _costs = [];
     private WorldPosition[] _bench = [];
     private readonly Dictionary<RoutineTaskChangedEvent, (WorldPosition Feet, WorldPosition Bot, byte Count)> _arrivals = [];
@@ -179,6 +180,11 @@ public sealed class RoutinesTravelTestMod : Mod
             }
             // a lab's first start may still stream the world in: no spawn position yet
             Info($"bot join {attempt}: {LabBots.Info(_bot)?.Reason}");
+            if (LabBots.Info(_bot) is { Ended: false })
+            {
+                LabBots.Leave(_bot);
+                if (!await Until(() => LabBots.Info(_bot) is null or { Ended: true }, 90)) return false;
+            }
             await Steps(1800);
         }
         return false;
@@ -244,10 +250,11 @@ public sealed class RoutinesTravelTestMod : Mod
             await Steps(10);
         }
         var e = await Spawn.Entity(template, Base with { X = Base.X + dx }, 90, new SpawnOptions { Flags = SpawnFlags.NoTrack });
+        var life = Open(e);
         await Steps(60);
         var actor = Villagers.Of(e) ?? throw new InvalidOperationException($"no villager for {template} ({e})");
         _actors.Add(actor.NpcId, actor);
-        _lives.Add(actor.NpcId, Open(e));
+        _lives.Add(actor.NpcId, life);
         Info($"{template} {e} npc={actor.NpcId} at {Feet(actor)}");
         return actor;
     }
@@ -428,24 +435,32 @@ public sealed class RoutinesTravelTestMod : Mod
             throw new InvalidOperationException("station callback did not enter the owning mod's world data");
     }
 
-    // Only the chest spawned for this probe may be touched, even on an existing lab save.
+    // A reused entity id must never become the test chest while waiting for inventory initialization or a receipt.
+    private InventoryContents? ReadChest(EntityId id)
+    {
+        if (_chest.Id != id || WorldConcurrent.Validate(_chest) != ReadStatus.Ok)
+            throw new InvalidOperationException($"lost test chest {id}");
+        return Items.Read(id);
+    }
+
     private async Task<ItemSelection> Supply(int count)
     {
         var chest = await Spawn.Entity("LootChest_Random_Cairn_Sarcophagus_Wood", Base with { Z = Base.Z + count + 4 });
-        if (!await Until(() => Items.Read(chest) is { Initialized: true } c && c.FreeSlots() >= 2, 60))
+        _chest = Open(chest);
+        if (!await Until(() => ReadChest(chest) is { Initialized: true } c && c.FreeSlots() >= 2, 60))
             throw new InvalidOperationException($"test chest {chest} did not initialize");
         var logs = Items.Lookup("Material_T1_Wood_Logs")!.Id;
-        var before = Items.Read(chest)!;
+        var before = ReadChest(chest)!;
         var occupied = before.Slots.Where(s => !s.IsEmpty).Select(s => s.Slot).ToHashSet();
         var given = await Items.Give(chest, logs, count, options: GiveOptions.NoMerge);
-        var after = Items.Read(chest)!;
+        var after = ReadChest(chest)!;
         if (given.Status != ItemsStatus.Done || after.Count(logs) != before.Count(logs) + count)
             throw new InvalidOperationException($"could not seed {count} logs in {chest}");
         var slot = after.Slots.Single(s => !occupied.Contains(s.Slot) && s.Item == logs && s.Count == count);
         return ItemSelection.Of(EntityRef.Of(chest), slot);
     }
 
-    private static int Remaining(ItemSelection pick) => Items.Read(pick.InventoryOwner)?.Slots
+    private int Remaining(ItemSelection pick) => ReadChest(pick.InventoryOwner)?.Slots
         .SingleOrDefault(s => s.Slot == pick.Slot && s.Item == pick.ExpectedItem && !s.IsEmpty)?.Count ?? -1;
 
     private static bool Paid(CostReceipt r, Guid id, ItemId item) =>
