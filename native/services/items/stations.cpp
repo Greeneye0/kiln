@@ -445,20 +445,24 @@ struct HitCall {
     void* sys;
     float pos[3];
     BaseHit hit;
+    bool ok = false;
 };
 void base_at_impl(void* p) {
     auto* h = static_cast<HitCall*>(p);
     const auto r = gf::stations::baseAtPosition::call(g_owner, &h->hit, h->sys, h->pos);
-    if (gf_check_fault(r) || !r.ok()) return;
+    h->ok = !gf_check_fault(r) && r.ok();
 }
-// The base (record index) a position is in, by the game's own lookup; -1: none.
-int32_t base_index_at(void* sys, const KilnVec3& pos) {
+// Internal callers retain -1 for both absence and failure. Only a successful 0x1f means known absence.
+int32_t base_index_at(void* sys, const KilnVec3& pos, bool* known = nullptr) {
+    if (known) *known = false;
     if (!sys) return -1;
     HitCall h{sys, {static_cast<float>(pos.x), static_cast<float>(pos.y), static_cast<float>(pos.z)}, {}};
     h.hit.error = 0xff;
     unsigned long code = 0;
-    if (!guard(&base_at_impl, &h, &code)) return -1;
-    return h.hit.error == 0 && h.hit.index < KILN_STATIONS_MAX_BASES ? h.hit.index : -1;
+    if (!guard(&base_at_impl, &h, &code) || !h.ok) return -1;
+    const bool found = h.hit.error == 0 && h.hit.index < KILN_STATIONS_MAX_BASES;
+    if (known) *known = found || h.hit.error == 0x1f;
+    return found ? h.hit.index : -1;
 }
 
 bool position_of(KilnEntity e, KilnVec3* out) {
@@ -4311,7 +4315,9 @@ KilnResult KILN_CALL t_base_at_position(const KilnVec3* p, KilnStationBase* out)
     if (KilnResult g = read_gate(); g != KILN_OK) return g;
     RawBases rb{};
     if (!read_bases(&rb)) return KILN_ERR_UNAVAILABLE;
-    const int32_t i = base_index_at(rb.sys, *p);
+    bool known = false;
+    const int32_t i = base_index_at(rb.sys, *p, &known);
+    if (!known || i >= static_cast<int32_t>(rb.count)) return KILN_ERR_INTERNAL;
     if (i < 0) return KILN_ERR_NOT_FOUND;
     return base_fill(static_cast<uint32_t>(i), out, rb);
 }

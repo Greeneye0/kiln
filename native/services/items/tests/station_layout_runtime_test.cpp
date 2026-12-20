@@ -210,6 +210,35 @@ int main() {
     CHECK(!recipe_station(E.recipe_layout, recipe, station, sizeof station));
     E.recipe_layout.ok = false;
     CHECK(!recipe_station(E.recipe_layout, reinterpret_cast<const uint8_t*>(1), station, sizeof station) && E.tx_ok && E.op_layout_ok);
+    // A base lookup has three outcomes. Only the game's 0x1f means the player's storage is known empty.
+    api.session = &::session; api.on_tick_thread = &tick_thread; api.singleton = &::singleton;
+    uint8_t records[0x200]{};
+    G.bases_count = 0x100; G.stride = 0x80; G.stock_items = 0x108; G.stock_items_count = 0x110;
+    G.stock_water = 0x118; G.stock_water_count = 0x120; G.aabb_y = 0x134; G.zone_mask_rel = 0x20;
+    put(records, G.bases_count, uint32_t{1});
+    fixture::bases = records; g_scanned = true;
+    KilnStationBase result{}; result.size = sizeof result;
+    KilnVec3 point{};
+    gf_test_shim::reset();
+    CHECK(t_base_at_position(&point, &result) == KILN_ERR_INTERNAL); // no Gate binding
+    CHECK(base_index_at(records, point) == -1);
+    static BaseHit answer{};
+    auto lookup = gf::stations::baseAtPosition::set_fake([](void* out, void*, const void*) -> void* {
+        *static_cast<BaseHit*>(out) = answer;
+        return out;
+    });
+    CHECK(t_base_at_position(&point, &result) == KILN_OK && result.index == 0);
+    answer.index = 1;
+    CHECK(t_base_at_position(&point, &result) == KILN_ERR_INTERNAL);
+    CHECK(t_base_at(1, &result) == KILN_ERR_NOT_FOUND); // indexed access retains its contract
+    answer.index = KILN_STATIONS_MAX_BASES;
+    CHECK(t_base_at_position(&point, &result) == KILN_ERR_INTERNAL);
+    answer.error = 0x16;
+    CHECK(t_base_at_position(&point, &result) == KILN_ERR_INTERNAL);
+    answer.error = 0x1f;
+    CHECK(t_base_at_position(&point, &result) == KILN_ERR_NOT_FOUND);
+    CHECK(base_index_at(records, point) == -1);
+    fixture::bases = nullptr;
     std::printf("station layout runtime: %d checks, %d failed\n", checks, failed);
     return failed ? 1 : 0;
 }

@@ -249,6 +249,8 @@ struct ReadOut {
     // set by the caller: leave the stamp table alone (slot.reserved stays 0). kiln.stations.client reads the client world,
     // whose item entities the server-world stamp table must not learn (review 31.13).
     bool no_stamp = false;
+    // A linked page or setup was unreadable or did not fit the walk. Internal callers may still inspect partial data.
+    bool incomplete = false;
 };
 bool read_inventory(uintptr_t world, void* registry, KilnEntity entity, ReadOut* out, unsigned long* code);
 // Entity-map scan. ids: capacity entries; *total = matches.

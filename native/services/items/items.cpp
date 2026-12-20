@@ -1785,6 +1785,7 @@ KilnResult KILN_CALL t_read(KilnEntity entity, KilnItemsInventory* info, KilnIte
         LOGE("reading entity %u's inventory faulted (0x%08lx)", entity, code);
         return KILN_ERR_INTERNAL;
     }
+    if (ro.incomplete) return KILN_ERR_UNAVAILABLE; // no partial result or move marks, even with a small buffer
     if (!ro.found) return KILN_ERR_NOT_FOUND;
     if (info) *info = ro.info;
     if (out_count) *out_count = ro.written;

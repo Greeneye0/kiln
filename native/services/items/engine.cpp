@@ -103,21 +103,26 @@ struct Tree {
 
 using SetupOf = const uint8_t* (*)(const void* ctx, KilnEntity e);
 
-void walk(const uint8_t* setup, SetupOf get, const void* ctx, Tree* t, int depth, int outer_link) {
+// Only the component reader supplies incomplete. Transaction accessors keep their best-effort walk unchanged.
+void walk(const uint8_t* setup, SetupOf get, const void* ctx, Tree* t, int depth, int outer_link, bool* incomplete = nullptr) {
     for (int k = 0; k < 16; ++k) {
         const KilnEntity id = rd<uint32_t>(setup, 4 * k);
         if (id == 0) break;
         const uint8_t cat = setup[0x40 + k];
         const int link = outer_link >= 0 ? outer_link : k;
         if (cat == 5) {  // Virtual: another InventorySetup
-            if (depth < 3) {
-                if (const uint8_t* inner = get(ctx, id)) walk(inner, get, ctx, t, depth + 1, link);
-            }
+            const auto* inner = depth < 3 ? get(ctx, id) : nullptr;
+            if (incomplete && (!inner || !inner[E.setup_initialized])) *incomplete = true;
+            if (inner) walk(inner, get, ctx, t, depth + 1, link, incomplete);
             continue;
         }
         bool dup = false;
         for (uint32_t j = 0; j < t->n; ++j) dup = dup || t->ids[j] == id;
-        if (dup || t->n >= KILN_ITEMS_MAX_INVENTORIES) continue;
+        if (dup) continue;
+        if (t->n >= KILN_ITEMS_MAX_INVENTORIES) {
+            if (incomplete) *incomplete = true;
+            continue;
+        }
         t->ids[t->n] = id;
         t->cats[t->n] = cat;
         t->links[t->n] = static_cast<uint8_t>(link);
@@ -142,10 +147,13 @@ struct WorldCtx {
     uintptr_t world;
 };
 
-const void* component(uintptr_t world, uint32_t hash, KilnEntity e, uint64_t min_size) {
+const void* component(uintptr_t world, uint32_t hash, KilnEntity e, uint64_t min_size, bool* incomplete = nullptr) {
     PtrSize ps{};
-    if (!gf_ok(gf::world::getComponent::call(items_owner(), &ps, reinterpret_cast<void*>(world), hash, e))) return nullptr;
-    if (!ps.ptr || ps.size < min_size) return nullptr;
+    if (!gf_ok(gf::world::getComponent::call(items_owner(), &ps, reinterpret_cast<void*>(world), hash, e)) ||
+        (ps.ptr && ps.size < min_size)) {
+        if (incomplete) *incomplete = true;
+        return nullptr;
+    }
     return ps.ptr;
 }
 
@@ -812,7 +820,9 @@ void run_take(const Access& a, const KilnItemsRequest& r, uint32_t stamp, uint64
 // ---- reading ----
 void read_impl(uintptr_t world, void* registry, KilnEntity e, ReadOut* out) {
     const WorldCtx wc{world};
-    const auto* setup = setup_via_world(&wc, e);
+    out->incomplete = false;
+    // A successful lookup with no component is the normal missing-root case.
+    const auto* setup = static_cast<const uint8_t*>(component(world, kHashInventorySetup, e, kSetupSize, &out->incomplete));
     out->found = setup != nullptr;
     if (!setup) return;
     KilnItemsInventory& inf = out->info;
@@ -822,13 +832,14 @@ void read_impl(uintptr_t world, void* registry, KilnEntity e, ReadOut* out) {
     inf.generic_slots = setup[0x51];
     inf.available_slots = setup[0x52];
     Tree t{};
-    walk(setup, &setup_via_world, &wc, &t, 0, -1);
+    walk(setup, &setup_via_world, &wc, &t, 0, -1, &out->incomplete);
     inf.inventory_count = t.n;
     inf.slot_total = 8 * t.n;
     for (uint32_t i = 0; i < t.n; ++i) {
         inf.inventories[i] = t.ids[i];
         inf.categories[i] = t.cats[i];
         const auto* inv = static_cast<const uint8_t*>(component(world, kHashInventory, t.ids[i], kInventorySize));
+        if (!inv) out->incomplete = true;
         for (uint32_t k = 0; k < 8; ++k) {
             KilnItemsSlot sl{};
             sl.slot = KILN_SLOT_ID(t.ids[i], k);
