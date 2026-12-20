@@ -6,12 +6,15 @@
 //  - a revive of a player who is standing answers "not downed";
 //  - Ash goes down (Combat.Kill): Players.IsDowned, PlayerDownedEvent;
 //  - Birch revives Ash from code (Players.Revive(ash, 0.5, birch)): the result, Ash's health half its maximum, the dead state
-//    gone, PlayerRevivedEvent naming Birch, no PlayerGaveUpEvent;
+//    gone, PlayerRevivedEvent (kind KilnRevive) naming Birch, no PlayerGaveUpEvent;
 //  - Ash down again: Birch casts the block spell "resurrection" (around, friends, revives 0.6): Ash's health 60%;
 //  - two revives in the same step: one revives, the other is "not downed"; one PlayerRevivedEvent;
-//  - a revive and a health write (Combat.SetHealth, as a respawn would) in the same step: the write wins, the revive stands down;
-//  - a downed player back without a revive (the same health write; a lab bot cannot press the game's Respawn):
-//    PlayerGaveUpEvent after PlayerGaveUpEvent.WindowSteps.
+//  - a revive and a health write (Combat.SetHealth) in the same step: whichever the game takes first, Ash is up once, with
+//    one PlayerRevivedEvent (KilnRevive or Heal) and no give-up; the log says which came first;
+//  - a heal (Combat.Heal, a quarter of the maximum) of a downed Ash: up where they lay, PlayerRevivedEvent kind Heal
+//    after PlayerGaveUpEvent.WindowSteps, no give-up (owner 12-20: any heal stands a downed player up);
+//  - a give-up: a lab bot cannot press the game's Respawn, so the stand-in is what Kiln reads of one, a teleport of the
+//    downed Ash (Teleport.To, kiln.gameplay's TeleportEvent) then a health write: PlayerGaveUpEvent, no heal.
 using System.Diagnostics;
 using Kiln;
 
@@ -31,7 +34,7 @@ public sealed class ReviveTestMod : Mod
             Delivery = new AroundBlock { Radius = 8, Affects = AreaAffects.Friends, Effects = [new EffectBlock { Revives = new PlayerReviveBlock { Health = 0.6 } }] },
         });
         Events.On<PlayerDownedEvent>(e => Saw($"downed {e.Player.Value} killer {e.Killer.Value} origin {e.Origin} step {e.Step}"));
-        Events.On<PlayerRevivedEvent>(e => Saw($"revived {e.Player.Value} by {e.Reviver.Value} health {e.Health}/{e.HealthMax} step {e.Step}"));
+        Events.On<PlayerRevivedEvent>(e => Saw($"revived {e.Player.Value} by {e.Reviver.Value} kind {e.Kind} health {e.Health}/{e.HealthMax} step {e.Step} at {e.Position}"));
         Events.On<PlayerGaveUpEvent>(e => Saw($"gaveup {e.Player.Value} health {e.Health}/{e.HealthMax} step {e.Step} downed {e.DownedStep}"));
         Events.On<PlayerRespawnEvent>(e => Saw($"respawn {e.Player.Value} health {e.Health}/{e.HealthMax} step {e.Step}"));
         _ = Run();
@@ -142,9 +145,10 @@ public sealed class ReviveTestMod : Mod
         for (var i = 0; i < 30 && Players.IsDowned(ash); i++) await Steps(1);
         Check(!Players.IsDowned(ash), $"ash is no longer downed: hp {Hp(ash)}");
         for (var i = 0; i < 30 && Seen($"revived {ash.Value} ").Count == 0; i++) await Steps(1);
-        Check(Seen($"revived {ash.Value} by {birch.Value} ").Count == 1, $"PlayerRevivedEvent names birch: {string.Join(" | ", Seen("revived"))}");
+        Check(Seen($"revived {ash.Value} by {birch.Value} kind KilnRevive ").Count == 1, $"PlayerRevivedEvent (KilnRevive) names birch: {string.Join(" | ", Seen("revived"))}");
         await Steps(PlayerGaveUpEvent.WindowSteps + 10);
         Check(Seen("gaveup").Count == 0, $"no PlayerGaveUpEvent after a revive: {string.Join(" | ", Seen("gaveup"))}");
+        Check(Seen("revived").Count == 1, $"and no heal after it: {string.Join(" | ", Seen("revived"))}");
 
         // 3. down again, revived by the block spell (around 8 m, friends, revives 0.6) Birch casts
         if (!await Down(ash, "spell revive")) return;
@@ -155,7 +159,7 @@ public sealed class ReviveTestMod : Mod
         await Steps(5);
         var spell = Combat.TryGetHealth(ash, out var sh) ? sh : default;
         Check(!Players.IsDowned(ash) && Near(spell.Current, spell.Max, 0.6), $"the spell revives ash at 60%: {spell} downed {Players.IsDowned(ash)}");
-        Check(Seen($"revived {ash.Value} by {birch.Value} ").Count == 2, $"and PlayerRevivedEvent names the caster: {string.Join(" | ", Seen("revived"))}");
+        Check(Seen($"revived {ash.Value} by {birch.Value} kind KilnRevive ").Count == 2, $"and PlayerRevivedEvent (KilnRevive) names the caster: {string.Join(" | ", Seen("revived"))}");
 
         // 4. two revives in one step: one revives, the other stands down
         if (!await Down(ash, "two revives")) return;
@@ -170,7 +174,7 @@ public sealed class ReviveTestMod : Mod
         await Steps(20);
         Check(Seen("revived").Count == before + 1, $"one PlayerRevivedEvent: {string.Join(" | ", Seen("revived").Skip(before))}");
 
-        // 5. a revive and a health write in one step (as a respawn's): the write first, the revive stands down
+        // 5. a revive and a health write in one step: whichever the game takes first, up once, one event, no give-up
         if (!await Down(ash, "revive and write")) return;
         await Steps(3);
         before = Seen("revived").Count;
@@ -179,20 +183,47 @@ public sealed class ReviveTestMod : Mod
         var max = Combat.TryGetHealth(ash, out var h5) ? h5.Max : 100;
         Combat.SetHealth(ash, max);
         var r5 = await both;
-        Info($"revive with a health write in the same step: {r5}; hp {Hp(ash)}");
-        Check(!r5.Ok && r5.Reason?.Contains("not downed") == true, $"the revive stands down: {r5.Reason}");
+        Info($"revive with a health write in the same step: {r5}; hp {Hp(ash)} ({(r5.Ok ? "the revive ran first" : "the write ran first")})");
+        Check(r5.Ok || r5.Reason?.Contains("not downed") == true, $"the revive ran or stood down: {r5}");
         await Steps(PlayerGaveUpEvent.WindowSteps + 20);
-        Check(Seen("revived").Count == before, "no PlayerRevivedEvent for it");
-        Check(Seen($"gaveup {ash.Value} ").Count == gaveBefore + 1, $"the write counts as back without a revive: {string.Join(" | ", Seen("gaveup"))}");
+        var back5 = Seen("revived").Skip(before).ToList();
+        Check(!Players.IsDowned(ash) && back5.Count == 1 && back5[0].Contains(r5.Ok ? " kind KilnRevive " : " kind Heal "),
+            $"one PlayerRevivedEvent of the kind that won: {string.Join(" | ", back5)}");
+        Check(Seen("gaveup").Count == gaveBefore, "no PlayerGaveUpEvent");
 
-        // 6. a give-up: a lab bot cannot press the game's Respawn, so the stand-in is the same health write
+        // 6. a heal of a downed player stands them up where they lay (owner 12-20)
+        if (!await Down(ash, "heal")) return;
+        await Steps(3);
+        before = Seen("revived").Count;
+        var lay = World.Position(ash);
+        var healed = Combat.Heal(ash, max / 4);
+        Info($"Combat.Heal(ash, {max / 4}) = {healed}; hp {Hp(ash)}");
+        for (var i = 0; i < 30 && Players.IsDowned(ash); i++) await Steps(1);
+        var h6 = Combat.TryGetHealth(ash, out var hh6) ? hh6 : default;
+        Check(!Players.IsDowned(ash) && h6.Current >= 1, $"the heal stood ash up: {h6} downed {Players.IsDowned(ash)}; at {World.Position(ash)} (lay at {lay})");
+        await Steps(2);
+        Check(Seen("revived").Count == before, "no PlayerRevivedEvent before its window (a revive or a respawn's teleport may still come)");
+        await Steps(PlayerGaveUpEvent.WindowSteps + 10);
+        var back6 = Seen("revived").Skip(before).ToList();
+        Check(back6.Count == 1 && back6[0].StartsWith($"revived {ash.Value} by 0 kind Heal ", StringComparison.Ordinal),
+            $"PlayerRevivedEvent kind Heal, no reviver: {string.Join(" | ", back6)}");
+        Check(Seen("gaveup").Count == gaveBefore, "no PlayerGaveUpEvent for a heal");
+
+        // 7. a give-up as Kiln reads one (a lab bot cannot press the game's Respawn): a teleport of the downed player, then
+        //    health back
         if (!await Down(ash, "give up")) return;
-        gaveBefore = Seen("gaveup").Count;
+        await Steps(3);
+        before = Seen("revived").Count;
+        if (World.Position(ash) is { } p7)
+        {
+            var tp = await Teleport.To(ash, new WorldPosition(p7.X + 20, p7.Y, p7.Z));
+            Info($"teleport of the downed ash: {tp}; downed {Players.IsDowned(ash)}");
+        }
         Combat.SetHealth(ash, max);
-        await Steps(PlayerGaveUpEvent.WindowSteps - 2);
-        Check(Seen("gaveup").Count == gaveBefore, "no PlayerGaveUpEvent before its window");
-        await Steps(20);
-        Check(Seen($"gaveup {ash.Value} ").Count == gaveBefore + 1, $"PlayerGaveUpEvent after its window: {Seen("gaveup").LastOrDefault()}");
+        for (var i = 0; i < 30 && Seen($"gaveup {ash.Value} ").Count == 0; i++) await Steps(1);
+        Check(Seen($"gaveup {ash.Value} ").Count == gaveBefore + 1, $"PlayerGaveUpEvent: {Seen("gaveup").LastOrDefault()}");
+        await Steps(PlayerGaveUpEvent.WindowSteps + 10);
+        Check(Seen("revived").Count == before, $"and no heal: {string.Join(" | ", Seen("revived").Skip(before))}");
         Info($"respawn events: {string.Join(" | ", Seen("respawn"))}");
     }
 }
