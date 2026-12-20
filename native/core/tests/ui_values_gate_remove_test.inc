@@ -4,6 +4,42 @@
 // bound disposer with none of its locks held and checks the provider is gone. The disposer here stands in for Kiln.Ui's
 // UiGateRemoval: it removes through the table's own unsubscribe, as the registration's Dispose does.
 namespace gate_remove {
+namespace gs = kiln::gate::schema;
+
+// Run the real handlers over the same UI registry as the public thunks. Gate dispatch
+// itself records the call, so no old-API note should come from either handler.
+static void request(KilnOwner owner, uint32_t index, const std::string& args, uint32_t expected, const char* receipt) {
+    gateact::Service svc{&sockets_set, &sockets_effective, &remove_for_gate};
+    KilnGateBindWrite w{};
+    w.owner = owner;
+    const KilnGateKey key{sizeof(KilnGateKey), KILN_GATE_KEY_WORLD, 0, 0};
+    gateact::act::Call call(gs::kLocalUiActions[index], index, key, w);
+    std::string why;
+    CHECK(gateact::act::parse(call.action, args, &call.args, &why), "gate: parsed %s (%s)", args.c_str(), why.c_str());
+    const auto notes = g_gate_calls.size();
+    (index == gs::kLocalUiActGemForge ? gateact::gem_forge : gateact::remove_provider)(&svc, call);
+    CHECK(call.outcome == expected && call.receipt == receipt && g_gate_calls.size() == notes,
+          "gate: %s answered once, receipt '%s', reason '%s'", args.c_str(), call.receipt.c_str(), call.reason.c_str());
+}
+
+static void masks() {
+    SocketsFixture f;
+    g_gate_calls.clear();
+    env().gate_noted = &gate_recorder;
+    CHECK(T()->gemforge_sockets(f.a, 2) == KILN_OK && g_gate_calls.size() == 1 && std::get<0>(g_gate_calls[0]) == f.a,
+          "gate: the old call sets Equipment and records its owner");
+    request(f.b, gs::kLocalUiActGemForge, R"({"categories":260})", KILN_GATE_APPLIED, R"({"categories":260,"effective":258})");
+    CHECK((f.run() == std::pair<uint32_t, uint32_t>{262, 262}), "gate: both forge lists see both owners plus Weapons");
+    fake::rows.erase("gems.sockets");
+    request(f.b, gs::kLocalUiActGemForge, R"({"categories":1})", KILN_GATE_REFUSED, "");
+    CHECK(sockets_effective() == 258, "gate: a failed replacement preserves both owners");
+    request(f.b, gs::kLocalUiActGemForge, R"({"categories":0})", KILN_GATE_APPLIED, R"({"categories":0,"effective":2})");
+    CHECK((f.run() == std::pair<uint32_t, uint32_t>{6, 6}), "gate: zero removes just the caller even when the row went off");
+    fake::revoke(f.a);
+    CHECK((f.run() == std::pair<uint32_t, uint32_t>{4, 4}), "gate: retirement restores the original masks");
+    env().gate_noted = nullptr;
+}
+
 struct Disposer {
     int answer = 1;             // what it returns
     bool unsubscribe = true;    // removes the provider, as Dispose does
@@ -29,6 +65,7 @@ int32_t KILN_CALL other_dispose(KilnOwner, KilnHandle, void*) { return 1; }
 static void gate_remove_tests() {
     using namespace gate_remove;
     using kiln::uivalues::GateRemove;
+    masks();
     prime_bars();
     gate_disposer_reset_for_tests();
     g_d = Disposer{};
@@ -71,7 +108,13 @@ static void gate_remove_tests() {
           "gate remove: a handle never given: not found");
 
     // the requester's own: disposed through Kiln.Ui, gone
-    CHECK(remove_for_gate(mine, r1.handle) == GateRemove::Removed && g_d.calls.size() == 1 && g_d.calls[0].first == mine &&
+    env().gate_noted = &gate_recorder;
+    const auto args = "{\"handle\":\"" + std::to_string(r1.handle) + "\"}";
+    request(theirs, gs::kLocalUiActProvider, args, KILN_GATE_REFUSED, "");
+    request(mine, gs::kLocalUiActProvider, args, KILN_GATE_APPLIED, R"({"removed":true})");
+    request(mine, gs::kLocalUiActProvider, args, KILN_GATE_REFUSED, "");
+    env().gate_noted = nullptr;
+    CHECK(g_d.calls.size() == 1 && g_d.calls[0].first == mine &&
               g_d.calls[0].second == r1.handle && live_providers() == live - 1,
           "gate remove: the requester's own provider is disposed by Kiln.Ui (requester and handle passed) and gone");
     // stale: removed already (its handle is never given again)

@@ -125,7 +125,6 @@ struct Fake {
 Fake g_fake;
 KilnResult fake_sockets_set(KilnOwner o, uint32_t mask) {
     g_fake.sockets.emplace_back(o, mask);
-    if (g_fake.sockets_rc == KILN_OK) g_fake.effective |= mask;
     return g_fake.sockets_rc;
 }
 uint32_t fake_sockets_effective() { return g_fake.effective; }
@@ -248,16 +247,22 @@ void provider_requests() {
 
 void gem_forge_requests() {
     Fixture f(true);
+    // Service outputs are supplied by the fixture. ui_values_gate_remove_test.inc
+    // checks the actual masks, including Weapons, replacement, clear and retirement.
+    g_fake.effective = 1;
     KilnGateResult r = f.gem(f.c.mod, R"({"categories":5})");
     check(r.outcome == KILN_GATE_APPLIED && g_fake.sockets.size() == 1 && g_fake.sockets[0].first == f.c.mod &&
-              g_fake.sockets[0].second == 5 && has(f.c.records(), R"("receipt":{"categories":5,"effective":5})"),
+              g_fake.sockets[0].second == 5 && has(f.c.records(), R"("receipt":{"categories":5,"effective":1})"),
           "gemForge: the calling mod's mask set, the effective mask in the receipt (" + text(r) + ")");
+    g_fake.effective = 3;
     r = f.gem(f.c.other, R"({"categories":2})");
     check(r.outcome == KILN_GATE_APPLIED && g_fake.sockets.back().first == f.c.other &&
-              has(f.c.records(), R"("receipt":{"categories":2,"effective":7})"),
+              has(f.c.records(), R"("receipt":{"categories":2,"effective":3})"),
           "gemForge: another mod's mask is its own; the receipt shows them together");
+    g_fake.effective = 2;
     r = f.gem(f.c.mod, R"({"categories":0})");
-    check(r.outcome == KILN_GATE_APPLIED && g_fake.sockets.back().second == 0, "gemForge: 0 takes the calling mod's back");
+    check(r.outcome == KILN_GATE_APPLIED && g_fake.sockets.back().second == 0 &&
+              has(f.c.records(), R"("receipt":{"categories":0,"effective":2})"), "gemForge: 0 takes the calling mod's back");
     const size_t before = g_fake.sockets.size();
     r = f.gem(f.c.mod, "{}");
     check(r.outcome == KILN_GATE_REFUSED && has(r.reason, "gate:range: gemForge: \"categories\" is needed") && g_fake.sockets.size() == before,
@@ -279,7 +284,13 @@ void gem_forge_requests() {
 
 void game_ui_request() {
     Fixture f(true);
+    f.render->noted(0, gs::kLocalRenderActGameUi, cg::world_key(), "kiln.ui popup panels");
     const KilnGateResult r = f.c.act(f.c.mod, "localRender[world].gameUi", "{}");
+    const auto rec = f.c.records();
+    check(has(rec, R"("action":"localRender.gameUi","who":"kiln.ui","calls":1,"noted":1,"refused":0)") &&
+              has(rec, R"("action":"localRender.gameUi","who":"panels","calls":1,"noted":0,"refused":1)") &&
+              has(rec, R"("source":"kiln.ui popup panels")"),
+          "gameUi: the service note stays separate from a refused request (" + rec.substr(0, 320) + ")");
     check(r.outcome == KILN_GATE_REFUSED &&
               has(r.reason, "gate:refused: gameUi: Kiln's own menu and popup lines are a record of what Kiln shows"),
           "gameUi: even activated, a request is refused in plain words (" + text(r) + ")");

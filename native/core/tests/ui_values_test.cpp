@@ -21,6 +21,8 @@
 #include <tuple>
 #include <vector>
 
+#include "../src/gate_schema.g.h"
+#include "../src/services/ui_gate_actions.h"
 #include "../src/services/ui_values.cpp"
 #include "../src/services/ui_values_text.cpp"
 #include "../src/services/ui_values_bars.cpp"
