@@ -73,7 +73,7 @@ internal sealed class CarriedSnapshot
 
     public ulong Generation { get; }
 
-    /// <summary>One more than the snapshot it descends from (1: the first).</summary>
+    /// <summary>One more than the snapshot it descends from (1: the first, and the one after the last number there is).</summary>
     public ulong Revision { get; }
 
     /// <summary>The ids of the snapshots it descends from, the most important first (<see cref="CarriedLedger.Next"/>): a
@@ -468,14 +468,13 @@ internal sealed class CarriedLedger
     private IEnumerable<(string Id, ulong Revision)> Joining => _settled.Where(s => s.Id != LastId && !LastAncestry.Contains(s.Id));
 
     /// <summary>The kept offer of snapshot <paramref name="id"/> is claimed or discarded: this world's next snapshot descends
-    /// from it too, so the world that has it as its last takes that one. False: its revision leaves no room for a next.</summary>
-    public bool Settle(string id, ulong revision)
+    /// from it too, so the world that has it as its last takes that one.</summary>
+    public void Settle(string id, ulong revision)
     {
-        if (revision >= ulong.MaxValue - 1) return false;
+        if (revision >= ulong.MaxValue - 1) revision = 0;  // no number comes after it (Next): its id is what counts
         _settled.RemoveAll(s => s.Id == id);
         _settled.Insert(0, (id, revision));
         if (_settled.Count > MaxSettled) _settled.RemoveRange(MaxSettled, _settled.Count - MaxSettled);
-        return true;
     }
 
     /// <summary>Records <paramref name="s"/>, taken from a visit, as this world's last.</summary>
@@ -524,8 +523,14 @@ internal sealed class CarriedLedger
     /// from them.</summary>
     public CarriedSnapshot Next(Guid character, string world, ulong generation, ulong witness, IEnumerable<CarriedEntry> entries)
     {
-        // Decode needs a representable successor. Keep the last readable generation on exhaustion.
-        if (LastRevision >= ulong.MaxValue - 1) throw new InvalidDataException("no representable next carried snapshot");
+        // A copy comes from the player's machine, and any server they joined wrote it: its revision can be the last there is
+        // (Decode refuses one without a next). The numbers start again then. What is newer is said by the ancestry (Decide).
+        if (LastRevision >= ulong.MaxValue - 1)
+        {
+            var again = Clone();
+            again.LastRevision = 0;
+            return again.Next(character, world, generation, witness, entries);
+        }
         // This world's saves come last: after a restart all of these are _taken, and what is cut there must be the oldest saves,
         // not the visits. No id twice: Decode refuses that.
         var made = _made.Except(_began).ToList();
@@ -604,9 +609,10 @@ internal sealed class CarriedLedger
             return new(CarriedVerdict.Parked, "the character's saved inventory is not the one the snapshot was made with " +
                                               "(a restored, edited or newer character save)");
         if (LastId is null) return new(CarriedVerdict.Accept, "the character's first visit with carried values");
+        // before the numbers: they can have started again since (Next)
+        if (offer.Ancestry.Contains(LastId)) return new(CarriedVerdict.Accept, "a descendant of the last snapshot this world took or made");
         if (offer.Revision < LastRevision) return new(CarriedVerdict.Stale, $"revision {offer.Revision} is older than this world's {LastRevision}: values never roll back");
         if (offer.Revision == LastRevision) return new(CarriedVerdict.Parked, $"revision {offer.Revision} again, with other contents");
-        if (offer.Ancestry.Contains(LastId)) return new(CarriedVerdict.Accept, "a descendant of the last snapshot this world took or made");
         return new(CarriedVerdict.Parked, "the snapshot does not descend from the last one this world took or made (lost ancestry)");
     }
 }

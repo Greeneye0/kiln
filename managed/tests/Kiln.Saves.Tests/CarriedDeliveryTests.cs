@@ -1930,21 +1930,67 @@ public sealed class CarriedDeliveryTests : IDisposable
         if (mixed) Assert.Equal(53, _h.Count(w.At(a, 3)));
     }
 
-    [Fact]
-    public void CarriedRoundTwoTerminalRevisionCannotWriteAnUnreadableGeneration()
+    // A copy is a file on the player's machine, and any server they join writes it: its revision can be any number. The worlds
+    // that take it go on, start the numbers again, and still know each other's snapshots.
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    public void CarriedRoundNineACharacterIsNeverStuckAtTheLastRevision(uint below)
     {
         var (_, s) = FirstVisit();
-        var last = new CarriedSnapshot(Hero.Id, "world-x", 1, ulong.MaxValue - 1, [], s.Witness, s.Entries);
+        uint a = 1, b = 0;
+        var last = new CarriedSnapshot(Hero.Id, "world-x", 1, ulong.MaxValue - below, [s.Id], s.Witness, s.Entries);
         Assert.True(CarriedCompanion.Write(Hero.Id, CarriedCodec.Encode(last), out _));
-        var b = Join(Enter(_rootB, "world-b", null));
-        Step((b, new TestLink(b)));
-        Assert.Equal(CarriedVerdict.Accept, CarriedSync.VisitOf(b)!.Verdict);
-        SetTravels(_h.World.At(b, 3), 12);
-        Save(b, 1);
-        Enter(_rootB, "world-b", 1);
-        Assert.Null(RecordHere().Unreadable);
-        Assert.Equal(last.Id, RecordHere().Last!.Id);
-        Assert.NotNull(RecordHere().Degraded);
+        var onB = Visit(_rootB, "world-b", null, CarriedVerdict.Accept);
+        Stay(onB, ref b, 20, 5);  // every save of the one visit reaches the player
+        Assert.Null(RecordHere().Degraded);
+        Assert.Equal((CarriedVerdict.Same, 24), (CarriedSync.VisitOf(onB = Visit(_rootB, "world-b", b, CarriedVerdict.Same))!.Verdict, Travels(_h.World.At(onB, 3))));
+        Stay(onB, ref b, 30, 2);
+        var onA = Visit(_h.Root, "world-a", a, CarriedVerdict.Accept);
+        Assert.Equal(31, Travels(_h.World.At(onA, 3)));
+        Stay(onA, ref a, 40, 2);
+        onB = Visit(_rootB, "world-b", b, CarriedVerdict.Accept);
+        Assert.Equal(41, Travels(_h.World.At(onB, 3)));
+        // the copy with the large number is known for what it is
+        Assert.True(CarriedCompanion.Write(Hero.Id, CarriedCodec.Encode(last), out _));
+        Expect(Come(_rootB, "world-b", b), CarriedVerdict.Stale, true, 31);
+    }
+
+    // Claiming or discarding a copy with such a revision decides for both worlds as any other does.
+    [Theory]
+    [InlineData(1, true)]
+    [InlineData(1, false)]
+    [InlineData(2, true)]
+    [InlineData(2, false)]
+    public void CarriedRoundNineASettledOfferWithTheLastRevisionGoesOn(uint below, bool claim)
+    {
+        var (_, s) = FirstVisit();
+        uint a = 1;
+        var theirs = new CarriedSnapshot(Hero.Id, "world-z", 1, ulong.MaxValue - below, [], s.Witness, [s.Entries[0] with { Json = """{"Count":50,"Tag":null}""" }]);
+        Assert.True(CarriedCompanion.Write(Hero.Id, theirs.Wire, out _));
+        var home = Come(_h.Root, "world-a", a);
+        Expect(home, CarriedVerdict.Parked, false, 7);
+        if (claim)
+        {
+            var sword = _h.World.At(home, 3);
+            var kept = Assert.Single(KeptHere());
+            TestMods.As(_h.Mod, () => sword.Remove(_travels));
+            Assert.True(TestMods.As(_h.Mod, () => InstanceData.Claim(kept, sword)).Ok);
+        }
+        else Discard();
+        Save(home, ++a);
+        Assert.Contains(theirs.Id, Copy()!.Ancestry);
+        Assert.Equal(claim ? 50 : 7, JsonNode.Parse(Assert.Single(Copy()!.Entries).Json)!["Count"]!.GetValue<int>());
+        Stay(home, ref a, 60, 3);
+        Assert.Equal(CarriedVerdict.Accept, There(theirs).Decide(Copy()!, Hero.Id, s.Witness).Verdict);
+
+        static CarriedLedger There(CarriedSnapshot last)
+        {
+            var ledger = new CarriedLedger();
+            ledger.Take(last);
+            return ledger;
+        }
     }
 
     [Fact]
@@ -3376,8 +3422,41 @@ public sealed class CarriedDeliveryTests : IDisposable
 
     // ------------------------------------------------------- values past this world's last snapshot (review 8) ----
 
+    /// <summary>A save whose generation is not the staging with the game's captures. That one never comes (kiln.items turned its
+    /// storage off) or is refused; or the process ended before it was on the disk (killed, or the disk stayed full), with the
+    /// game's world file complete; or nothing was staged before the world file.</summary>
+    private void SaveWithoutCaptures(string how, EntityId player, uint revision)
+    {
+        if (how != "late")
+        {
+            Store.Stage(revision, SaveReason.Request, late: false);
+            Store.Stage(revision, SaveReason.Request, late: false, snapshot: true);
+        }
+        if (how == "killed")
+        {
+            Written();
+            return;
+        }
+        if (how == "refused")
+        {
+            _fake.WorldGuid = Guid.NewGuid();
+            _fake.CarriedPairs[0] = PairsOf(_h.World, player);
+            _h.World.SendCharacter(player);
+            (_fake.SaveRevision, _fake.SavesSeq) = (revision, revision * 10);
+            _fake.CaptureOf(0, WitnessOf(_h.World, player));
+            _fake.CapturesDone();
+            _fake.WorldGuid = Guid.Empty;
+        }
+        Store.Commit(revision, 1000 + revision, SaveReason.Request);
+        Written();
+        Store.Carried.PollWrites();
+    }
+
+    private static bool WithoutCaptures(string how) => how is "none" or "refused" or "killed" or "late";
+
     /// <summary>A visit on A whose saves all make no snapshot: kiln.items refuses the captures' pairs, or gave none for the
-    /// join, or a value cannot be written, or kiln.items gives no pairs at all, from the start or from now on.</summary>
+    /// join, or a value cannot be written, or kiln.items gives no pairs at all, from the start or from now on; or the saves
+    /// are <see cref="SaveWithoutCaptures"/>.</summary>
     private void AVisitWithoutSnapshots(string how, int? count, ref uint revision)
     {
         if (how == "join") _fake.CarriedRefuse = 8;
@@ -3394,8 +3473,10 @@ public sealed class CarriedDeliveryTests : IDisposable
         var last = RecordHere().Ledger.LastId;
         if (how == "captures") _fake.CarriedRefuse = 1;
         if (how == "later") _fake.CarriedOn = false;
-        for (var i = 0; i < 2; i++) Save(a, ++revision);
-        Assert.Equal(last, RecordHere().Ledger.LastId);
+        for (var i = 0; i < 2; i++)
+            if (WithoutCaptures(how)) SaveWithoutCaptures(how, a, ++revision);
+            else Save(a, ++revision);
+        Assert.Equal((last, last), (RecordHere().Ledger.LastId, Copy()!.Id));
         _fake.CarriedRefuse = null;
         _fake.CarriedOn = true;
     }
@@ -3412,6 +3493,14 @@ public sealed class CarriedDeliveryTests : IDisposable
     [InlineData("off", -1)]
     [InlineData("later", 8)]
     [InlineData("later", -1)]
+    [InlineData("none", 8)]
+    [InlineData("none", -1)]
+    [InlineData("refused", 8)]
+    [InlineData("refused", -1)]
+    [InlineData("killed", 8)]
+    [InlineData("killed", -1)]
+    [InlineData("late", 8)]
+    [InlineData("late", -1)]
     public void CarriedRoundEightACopyIsNotTakenOverValuesNoSnapshotHolds(string how, int count)
     {
         FirstVisit();
@@ -3470,6 +3559,10 @@ public sealed class CarriedDeliveryTests : IDisposable
     [InlineData("join")]
     [InlineData("off")]
     [InlineData("later")]
+    [InlineData("none")]
+    [InlineData("refused")]
+    [InlineData("killed")]
+    [InlineData("late")]
     public void CarriedRoundEightSavesWithoutASnapshotAndWithoutAChangeCostNothing(string how)
     {
         FirstVisit();
@@ -3479,6 +3572,72 @@ public sealed class CarriedDeliveryTests : IDisposable
         var last = Stay(Visit(_rootB, "world-b", null, CarriedVerdict.Accept), ref b, 20, 1);
         var home = Visit(_h.Root, "world-a", a, CarriedVerdict.Accept);
         Assert.Equal(last, Travels(_h.World.At(home, 3)));
+    }
+
+    // The account had no room for another character here: no record was kept of it, so nothing says what its items got. Once
+    // there is room, the copy from elsewhere looks like a first visit's.
+    [Theory]
+    [InlineData(8)]
+    [InlineData(null)]
+    public void CarriedRoundNineACharacterThatHadNoRoomKeepsWhatItsItemsGotHere(int? count)
+    {
+        uint b = 0;
+        _h.World.CharacterFiles[Hero] = [(3, Rec.Of(Rec.Sword)), (5, Rec.Of(Rec.Bow))];
+        var config = Path.Combine(KilnPaths.Config, "characters.json");
+        Directory.CreateDirectory(KilnPaths.Config);
+        File.WriteAllText(config, """{"maxCharactersPerAccount":1}""");
+        var other = new CharacterKey(Hero.Account, Guid.NewGuid());
+        Store.GetBundleRaw(CarriedStore.Scope(other), CarriedStore.Mod).Keys[CarriedStore.Key] =
+            new WorldStore.Slot { Json = CarriedStore.Text(other, new CarriedStore.Record()) };
+        var a = Join(_h.World);
+        Step((a, new TestLink(a)));
+        Assert.Equal(CarriedVerdict.Refused, CarriedSync.VisitOf(a)!.Verdict);
+        if (count is { } n) SetTravels(_h.World.At(a, 3), n);
+        Save(a, 1);
+        Assert.Null(Store.FindBundle(CarriedStore.Scope(Hero)));
+
+        File.Delete(config);
+        var onB = Join(Enter(_rootB, "world-b", null));
+        Step((onB, new TestLink(onB)));
+        Stay(onB, ref b, 20, 1);
+        var home = Come(_h.Root, "world-a", 1);
+        if (count is null)
+        {
+            Expect(home, CarriedVerdict.Accept, true, 20);
+            return;
+        }
+        Expect(home, CarriedVerdict.Parked, false, 8);
+        Assert.Equal(20, Assert.Single(KeptHere()).Value!.Count);
+        Discard();
+        Save(home, 2);
+        Expect(Come(_rootB, "world-b", b), CarriedVerdict.Accept, true, 8);
+    }
+
+    // Each save of changed values has stagings before the one with its snapshot. kiln.log warns only about a save that made none.
+    [Fact]
+    public void CarriedRoundNineTheLogNamesValuesPastTheLastSnapshotOnce()
+    {
+        var (a, _) = FirstVisit();
+        var backend = Backend.Current;
+        var tap = new LogTap(backend);
+        Backend.Current = tap;
+        int Past() => tap.Lines.Count(l => l.Contains("its values here are past its last snapshot"));
+        try
+        {
+            SetTravels(_h.World.At(a, 3), 8);
+            Save(a, 2);
+            Assert.Null(RecordHere().ChangedHere);
+            Assert.Equal(0, Past());
+            SetTravels(_h.World.At(a, 3), 9);
+            for (uint r = 3; r < 8; r++) SaveWithoutCaptures("none", a, r);
+            Assert.NotNull(RecordHere().ChangedHere);
+            Assert.Equal(1, Past());
+            Save(a, 8);
+            Assert.Null(RecordHere().ChangedHere);
+            Assert.Equal(9, JsonNode.Parse(Assert.Single(Copy()!.Entries).Json)!["Count"]!.GetValue<int>());
+            Assert.Equal(1, Past());
+        }
+        finally { Backend.Current = backend; }
     }
 
     // A visit whose join gave no pairs takes nothing. This world's own copy that came with it is not another world's offer.

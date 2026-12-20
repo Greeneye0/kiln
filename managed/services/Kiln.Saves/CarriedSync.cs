@@ -559,7 +559,7 @@ internal static class CarriedSync
                 record.Ledger.Began(snapshot.Id);
                 Decide(v, CarriedVerdict.Same, d.Reason, participates: true, revision: snapshot.Revision);
                 return;
-            case CarriedVerdict.Accept when record.ChangedHere is { } changed:
+            case CarriedVerdict.Accept when (record.ChangedHere ?? SavesRuntime.Store.Instances.CarriedPast(join, v.Key, record.Last)) is { } changed:
             {
                 // this world changed the values after the snapshot the player's copy descends from: two branches, both kept
                 var reason = $"this world changed the character's carried values after its last snapshot ({changed}): the player's copy is kept here, " +

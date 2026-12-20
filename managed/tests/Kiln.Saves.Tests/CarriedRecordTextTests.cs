@@ -178,7 +178,7 @@ public sealed class CarriedRecordTextTests
         Assert.Null(JsonNode.Parse(before)!["parked"]![0]!["snapshot"]);
         string id = new('a', 64), other = new('b', 64);
         r.Parked[0] = r.Parked[0] with { Snapshot = id };
-        Assert.True(r.Ledger.Settle(other, 12));
+        r.Ledger.Settle(other, 12);
         var text = CarriedStore.Text(Hero, r);
         var back = new CarriedStore.Record();
         CarriedStore.Read(text, Hero, back);

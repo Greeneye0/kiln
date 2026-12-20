@@ -2652,7 +2652,7 @@ internal sealed partial class InstanceStore
             }
         }
         // Share the exact strings of this freeze. Calling a mod converter a second time can give a different answer.
-        Dictionary<InstanceSlot, string>? carried = capturesDone ? new(ReferenceEqualityComparer.Instance) : null;
+        var carried = new Dictionary<InstanceSlot, string>(ReferenceEqualityComparer.Instance);
         var captured = new List<CapturedBundle>();
         foreach (var (scope, entries) in bundles)
         {
@@ -2679,7 +2679,7 @@ internal sealed partial class InstanceStore
                         // this thread; the worker must never enumerate the live value or its dictionaries later.
                         if (Serialize(slot, opts, mod, key, r.Id, force: true) is not { } text) continue;
                         frozen[key] = new InstanceSlot { Json = text, Carried = slot.Carried };
-                        if (carried is not null && slot.Carried && slot.TooBig == 0 && !slot.SerializationFailed)
+                        if (slot.Carried && slot.TooBig == 0 && !slot.SerializationFailed)
                             carried[slot] = text;
                     }
                     records.Add((r with { Values = new InstanceValues(), Alt = r.Alt.ToArray() }, frozen));
@@ -2690,7 +2690,7 @@ internal sealed partial class InstanceStore
                 ? _origins.GetValueOrDefault(ServerCharacters.DataKey(entries[0].h.Key.Character)) : null;
             captured.Add(new CapturedBundle(scope, holders, origins));
         }
-        if (carried is not null) _owner.Carried.Stage(gen, carried);
+        _owner.Carried.Stage(gen, carried, capturesDone);
         var inactive = _inactiveCharacters.Select(p => (p.Key, p.Value)).ToArray();
         var carriedBundles = _owner.CaptureCarriedBundles();
         return () => [.. Encode(captured), .. inactive, .. carriedBundles()];

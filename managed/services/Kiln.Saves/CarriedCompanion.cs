@@ -66,11 +66,11 @@ internal static class CarriedCompanion
         internal readonly string SnapshotId = snapshotId;
 
         // Usually only the writer reads this. A new hello can overtake that writer and needs the same check.
-        private readonly Lazy<(ulong Revision, string Why)> _check = new(() =>
+        private readonly Lazy<(ulong Revision, IReadOnlyList<string> Ancestry, string Why)> _check = new(() =>
         {
             var snapshot = CarriedCodec.Decode(bytes, id, out var why, out _);
-            if (snapshot is null) return (0, why);
-            return snapshot.Id == snapshotId ? (snapshot.Revision, "") : (0, "its id is not the update's");
+            if (snapshot is null) return (0, [], why);
+            return snapshot.Id == snapshotId ? (snapshot.Revision, snapshot.Ancestry, "") : (0, [], "its id is not the update's");
         });
 
         internal bool Valid(out ulong revision, out string why)
@@ -78,10 +78,11 @@ internal static class CarriedCompanion
             revision = 0;
             why = "";
             if (Visit == Guid.Empty) return true;  // the hosted world froze this copy
-            (revision, why) = _check.Value;
+            (revision, var ancestry, why) = _check.Value;
             if (why.Length != 0) return false;
             lock (Pending)
-                if (_landed.Character == Id && _landed.Visit == Visit &&
+                // the one after the last number there is has a lower one (CarriedLedger.Next), and names the landed one
+                if (_landed.Character == Id && _landed.Visit == Visit && !ancestry.Contains(_landed.Id) &&
                     (revision < _landed.Revision || (revision == _landed.Revision && SnapshotId != _landed.Id)))
                 {
                     why = "this visit already wrote a later or conflicting snapshot";

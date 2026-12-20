@@ -611,8 +611,10 @@ recover against the server's own items without marking the personal ledger.
   stay: they can be newer). A first visit takes one made with the inventory the join read. A world takes a newer
   snapshot only when it descends from the last one it took or made (A to B and back, or A to B to C and back). An
   older snapshot never rolls values back; the same revision with other contents, lost ancestry, or a character save
-  that is not the snapshot's are kept for inspection and attach nothing. A complete empty snapshot removes the
-  character's carried values. When the world accepts a complete snapshot, it sets aside any carried values
+  that is not the snapshot's are kept for inspection and attach nothing. The ids decide before the revision does. A
+  copy is a file on the player's machine, and any server they joined wrote it. So its revision can be the last number
+  there is: the snapshot after that one has revision 1, and the worlds still take it as its descendant. A complete
+  empty snapshot removes the character's carried values. When the world accepts a complete snapshot, it sets aside any carried values
   still waiting for a missing item in that character's physical inventory. They remain available for inspection
   and cannot attach automatically to a later look-alike. World values and linked storage keep their usual matching.
 - **Attaching.** An entry goes only to the item entity the join built at its own place, with the same item id and
@@ -628,8 +630,11 @@ unreadable, Kiln preserves the bundle and skips imports and publication for that
 keeps this protection across saves. The same protection covers a kept offer with a broken or duplicate id
 or bytes that disagree with its stored hash. A valid snapshot with no entries still records an explicit removal.
 A snapshot uses the exact serialized values in that staging. A failed or oversized value retains the prior snapshot.
-When such a save writes values that the prior snapshot does not hold, it marks the character's record, also on a visit or
-in a session without carried pairs. The next copy the player brings then is a dispute (see "First on disk" below).
+Each staging of a save compares the values it writes with the prior snapshot, also on a visit or in a session without
+carried pairs. When they differ, it marks the character's record, and only the new snapshot of the captures-done staging
+clears the mark. So the mark is on disk whichever staging was the save's last: kiln.items turned its storage off, its
+batch was refused, or the process ended in between. The next copy the player brings then is a dispute (see "First on disk"
+below). kiln.log warns once, at the next save at the latest.
 Publication requires both a durable staging and a successful world write for the same world session, generation and
 save sequence, in either order. A replacement staging supersedes the previous capture. A save before a visit was
 decided makes no snapshot for that character. A closed visit can receive its leave save for up to two minutes while
@@ -702,9 +707,12 @@ world changed after the character's last snapshot) is kept here, and the player'
   arrival never resolves an older offer: only its claim or discard does. A value this world changed after the
   character's last snapshot while the character was away (a paid change settled or recovered then) marks the record, and
   so does every save that wrote newer values and made no snapshot of them, whatever the reason (carried pairs refused or
-  off on this build, no capture of the character, a value that cannot be written, values over the message limit, a kept
-  offer whose records are damaged). The player's next copy is kept, not taken over them, until this world's next snapshot
-  of the character. Without a change nothing is marked.
+  off on this build, kiln.items' storage off, no capture of the character, a process that ended in mid-save, a value that
+  cannot be written, values over the message limit, a kept offer whose records are damaged). The player's next copy is kept,
+  not taken over them, until this world's next snapshot of the character. Without a change nothing is marked.
+  Before a copy is taken, the values on the items it goes to are compared with the last snapshot once more. One that no
+  snapshot of this world holds is never replaced, marked or not (a character that the account had no room for here has no
+  record to mark).
 - **Claim.** A kept value goes only onto an item of the record's type in that character's inventory, under the rules
   of its visit: imports on, not a server-held character, a visit decided and not refused by the progress decision, the
   key still declared Carried by a loaded mod and allowed on that item, and `CarriedItemsImportingEvent` not
@@ -727,7 +735,8 @@ world changed after the character's last snapshot) is kept here, and the player'
   A save that makes no snapshot keeps the decision for the next one that does.
 - **The two fields for it.** In the world's record of the character (`carried-items/`, format 1), a kept offer has
   `snapshot`, the id of the snapshot it is, and the ledger has `settled`, a list of `{ "id", "revision" }` of the
-  offers claimed or discarded here, newest first, at most 64. Both are optional. One that is missing or does not read
+  offers claimed or discarded here, newest first, at most 64 (revision 0: the offered one was the last number there
+  is). Both are optional. One that is missing or does not read
   leaves its offer and the rest of the record as they are, and joins nothing. When the list is full the oldest entry
   goes: that copy is an offer again if it ever comes back, and is never taken silently.
 - **Storage bound.** Kiln retains up to four unresolved offers across an account's characters. At the channel

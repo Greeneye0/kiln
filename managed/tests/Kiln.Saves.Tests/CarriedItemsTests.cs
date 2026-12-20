@@ -338,8 +338,8 @@ public sealed class CarriedItemsTests
         here.Made(last);
         var (x, y) = (Theirs(10, 40), Theirs(11, 7));
         Assert.Equal(CarriedVerdict.Parked, here.Decide(x, Hero, W1).Verdict);
-        Assert.True(here.Settle(x.Id, x.Revision));
-        Assert.True(here.Settle(y.Id, y.Revision));
+        here.Settle(x.Id, x.Revision);
+        here.Settle(y.Id, y.Revision);
         Assert.True(here.Joins);
         here = CarriedLedger.Read(here.Write());  // a save without a snapshot
         Assert.True(here.Joins);
@@ -385,7 +385,7 @@ public sealed class CarriedItemsTests
         var here = new CarriedLedger();
         here.Made(Snap(here, W1, E(CarriedPlace.Main, 1, "1")));
         var offers = Enumerable.Range(0, CarriedLedger.MaxSettled + 1).Select(i => Theirs(10 + i, 5 + (ulong)i)).ToArray();
-        foreach (var o in offers) Assert.True(here.Settle(o.Id, o.Revision));
+        foreach (var o in offers) here.Settle(o.Id, o.Revision);
         Assert.Equal(CarriedLedger.MaxSettled, here.Write()["settled"]!.AsArray().Count);
         foreach (var ledger in new[] { here, CarriedLedger.Read(here.Write()) })
         {
@@ -404,22 +404,33 @@ public sealed class CarriedItemsTests
             Assert.False(ledger.Had(offers[0].Id));  // so it is kept as another world's
         }
         // settled again: once in the list, the newest
-        Assert.True(here.Settle(offers[5].Id, offers[5].Revision));
+        here.Settle(offers[5].Id, offers[5].Revision);
         Assert.Equal(offers[5].Id, here.Write()["settled"]![0]!["id"]!.GetValue<string>());
         Assert.Equal(CarriedLedger.MaxSettled, here.Write()["settled"]!.AsArray().Count);
     }
 
     [Fact]
-    public void CarriedRoundEightARevisionWithoutASuccessorIsNotJoined()
+    public void CarriedRoundNineASettledOfferJoinsWhateverItsRevisionIs()
     {
         var here = new CarriedLedger();
         here.Made(Snap(here, W1, E(CarriedPlace.Main, 1, "1")));
-        Assert.False(here.Settle(Theirs(1).Id, ulong.MaxValue - 1));
-        Assert.False(here.Joins);
-        Assert.Null(here.Write()["settled"]);
-        Assert.True(here.Settle(Theirs(2).Id, ulong.MaxValue - 2));
-        var next = Snap(here, W1, E(CarriedPlace.Main, 1, "2"));
-        Assert.True(CarriedCodec.Decode(next.Wire, Hero, out var why, out _) is not null, why);
+        for (ulong below = 1; below <= 3; below++)
+        {
+            var theirs = Theirs((int)below, ulong.MaxValue - below);
+            here.Settle(theirs.Id, theirs.Revision);
+            here = CarriedLedger.Read(here.Write());
+            Assert.True(here.Joins);
+            for (var i = 0; i < 4; i++)
+            {
+                var next = CarriedCodec.Decode(Snap(here, W1, E(CarriedPlace.Main, 1, $"{below}{i}")).Wire, Hero, out var why, out _);
+                Assert.True(next is not null, why);
+                var there = new CarriedLedger();
+                there.Take(theirs);
+                Assert.True(there.Decide(next, Hero, W1).Takes);
+                here.Made(next);
+            }
+            Assert.Equal(CarriedVerdict.Stale, here.Decide(theirs, Hero, W1).Verdict);
+        }
     }
 
     // What does not read in the list joins nothing. The ledger, its last snapshot and the rest of the list stay.

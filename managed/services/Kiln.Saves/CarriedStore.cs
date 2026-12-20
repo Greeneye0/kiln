@@ -120,10 +120,14 @@ internal sealed class CarriedStore(WorldStore owner)
         public bool HoldsDelivery => ParkedUnstaged || ParkedIn != 0;
 
         /// <summary>Why this world's carried values of the character are past its last snapshot: a paid change settled or
-        /// recovered while the character was not in game, or a save wrote newer ones and could make no snapshot
+        /// recovered while the character was not in game, or a staging wrote newer ones without a snapshot
         /// (<see cref="MovedOn"/>). The next copy the player brings is not taken over them (kept as a dispute). Cleared by
         /// the next snapshot, which holds the change.</summary>
         public string? ChangedHere;
+
+        /// <summary>The generation whose earlier staging set <see cref="ChangedHere"/>, until kiln.log says so (0: nothing to
+        /// say). The captures-done staging of the same save usually clears the mark.</summary>
+        public uint ChangedIn;
     }
 
     private readonly Dictionary<CharacterKey, Record> _records = [];
@@ -268,11 +272,19 @@ internal sealed class CarriedStore(WorldStore owner)
         _captured[character] = (generation, map, why);
     }
 
-    /// <summary>The captures-done staging of <paramref name="generation"/>: each captured character's carried values, read
-    /// now from the same settled InstanceStore state the staging writes, become that character's snapshot in this
-    /// generation. Tick thread, inside WorldStore.Stage before the bundles are serialized.</summary>
-    internal void Stage(uint generation, Dictionary<InstanceSlot, string> frozen)
+    /// <summary>A staging of <paramref name="generation"/>. The captures-done one: each captured character's carried values,
+    /// read now from the same settled InstanceStore state the staging writes, become that character's snapshot in this
+    /// generation. Every other one makes no snapshot, and can still be the generation's last: kiln.items' storage went off,
+    /// the batch was refused, the disk was full or the process ended before the captures-done one. So each of them says
+    /// itself which values it writes are past the character's last snapshot. Tick thread, inside WorldStore.Stage before the
+    /// bundles are serialized.</summary>
+    internal void Stage(uint generation, Dictionary<InstanceSlot, string> frozen, bool capturesDone)
     {
+        if (!capturesDone)
+        {
+            foreach (var v in CarriedSync.DecidedVisits().ToArray()) MovedOn(v, frozen, generation, last: false);
+            return;
+        }
         // offers kept since the last staging are in this one: they are on disk once this generation is published
         foreach (var r in _records.Values)
             if (r.HoldsDelivery)
@@ -305,7 +317,7 @@ internal sealed class CarriedStore(WorldStore owner)
         foreach (var older in _captured.Where(c => c.Value.Generation < generation).Select(c => c.Key).ToArray()) _captured.Remove(older);
         // this staging writes the items of every visit, also of one it made no snapshot of, for whatever reason
         foreach (var v in CarriedSync.DecidedVisits().ToArray())
-            if (!made.Contains(v.Key)) MovedOn(v, frozen, $"generation {generation}");
+            if (!made.Contains(v.Key)) MovedOn(v, frozen, generation, last: true);
     }
 
     /// <summary>True: the character's last snapshot holds the values of this staging (a new one, or they are the same).</summary>
@@ -351,7 +363,7 @@ internal sealed class CarriedStore(WorldStore owner)
         if (changed || r.Degraded is not null || r.ChangedHere is not null)
         {
             r.Degraded = null;
-            r.ChangedHere = null;  // the new snapshot holds this world's own changes
+            (r.ChangedHere, r.ChangedIn) = (null, 0);  // the new snapshot holds this world's own changes
             Write(character, r);
         }
         if (!_pending.TryGetValue(generation, out var pending)) _pending[generation] = pending = [];
@@ -372,17 +384,33 @@ internal sealed class CarriedStore(WorldStore owner)
         SavesRuntime.Log(LogLevel.Warn, $"carried: {Failure}; its last good snapshot stays, the next save tries again");
     }
 
-    /// <summary>A save wrote the items of <paramref name="visit"/>'s character and made no snapshot. When their carried values
-    /// are not the last snapshot's any more, a copy that continues from that snapshot does not hold them: the record says so
-    /// (<see cref="Record.ChangedHere"/>). With the same values nothing is marked, and such a copy is taken as before.</summary>
-    private void MovedOn(CarriedSync.Visit visit, Dictionary<InstanceSlot, string> frozen, string save)
+    /// <summary>A staging writes the items of <paramref name="visit"/>'s character and makes no snapshot. When their carried
+    /// values are not the last snapshot's any more, a copy that continues from that snapshot does not hold them: the record
+    /// says so (<see cref="Record.ChangedHere"/>). With the same values nothing is marked, and such a copy is taken as before.
+    /// kiln.log is told once no snapshot of this save can follow (<paramref name="last"/>, or the next save).</summary>
+    private void MovedOn(CarriedSync.Visit visit, Dictionary<InstanceSlot, string> frozen, uint generation, bool last)
     {
         var r = RecordOf(visit.Key);
-        if (r.Unreadable is not null || r.ChangedHere is not null ||
-            owner.Instances.CarriedSince(visit, r.Last, frozen) is not { } change) return;
-        var why = visit.Join is null ? $": no carried pairs of the join ({visit.JoinWhy})" : "";
-        r.ChangedHere = $"the save of {save} could make no snapshot of them{why}; {change}";
-        Write(visit.Key, r);
+        if (r.Unreadable is not null) return;
+        if (r.ChangedHere is null)
+        {
+            string? change;
+            try
+            {
+                change = owner.Instances.CarriedSince(visit, r.Last, frozen);
+            }
+            catch (Exception e) when (e is FormatException or InvalidDataException or InvalidOperationException or JsonException or ArgumentException)
+            {
+                change = $"they could not be compared with it ({e.Message})";  // never at the cost of the world's save
+            }
+            if (change is null) return;
+            var why = visit.Join is null ? $": no carried pairs of the join ({visit.JoinWhy})" : "";
+            r.ChangedHere = $"the save of generation {generation} could make no snapshot of them{why}; {change}";
+            r.ChangedIn = generation;
+            Write(visit.Key, r);
+        }
+        if (r.ChangedIn == 0 || (!last && r.ChangedIn == generation)) return;
+        r.ChangedIn = 0;
         SavesRuntime.Log(LogLevel.Warn, $"carried: character {visit.Key}: {r.ChangedHere}: its values here are past its last snapshot until the next one");
     }
 
@@ -484,7 +512,7 @@ internal sealed class CarriedStore(WorldStore owner)
         if (ServerCharacters.Enabled || character.IsNone || character.IsAccountOnly) return;
         var r = RecordOf(character);
         if (r.Unreadable is not null) return;
-        r.ChangedHere = why;
+        (r.ChangedHere, r.ChangedIn) = (why, 0);
         Write(character, r);
         SavesRuntime.Log(LogLevel.Info, $"carried: character {character}: {why}: its values here are past its last snapshot until the next one");
     }
@@ -609,9 +637,10 @@ internal sealed class CarriedStore(WorldStore owner)
     /// made.</summary>
     private void Settle(CharacterKey character, Record r, CarriedParked offer)
     {
-        var settled = offer.Snapshot is { } id && !r.Parked.Exists(p => p.Snapshot == id) && r.Ledger.Settle(id, offer.Revision);
+        var settled = offer.Snapshot is { } id && !r.Parked.Exists(p => p.Snapshot == id) ? id : null;
+        if (settled is not null) r.Ledger.Settle(settled, offer.Revision);
         Write(character, r);
-        if (settled) CarriedSync.Settled(character, offer.Snapshot!);
+        if (settled is not null) CarriedSync.Settled(character, settled);
     }
 
     /// <summary>What the claim or discard of (a part of) <paramref name="offer"/> means in the world it came from, for the

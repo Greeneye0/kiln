@@ -44,34 +44,65 @@ internal sealed partial class InstanceStore
     /// waits for its item, or was set aside, is still here: it was not removed. A kept offer's values are not this world's.</summary>
     internal string? CarriedSince(CarriedSync.Visit visit, CarriedSnapshot? last, Dictionary<InstanceSlot, string> frozen)
     {
-        var owed = (last?.Entries ?? []).GroupBy(e => (e.Item, e.Mod, e.Key, Json: Canonical(e.Json))).ToDictionary(g => g.Key, g => g.Count());
+        var owed = new Owed(last);
         foreach (var live in _live.Values.Concat(_pending.Select(p => p.Item)))
         {
             if (live.Holder.Character != visit.Key || live.Holder.Visit != visit.Stamp || live.Place.FlatSlot >= PlayerStorageStore.BandBase) continue;
             foreach (var (mod, key, slot) in CarriedSlots(live.Values))
-                if (!frozen.TryGetValue(slot, out var text) || !Take(live.Fields.Item.Value, mod, key, text))
+                if (!frozen.TryGetValue(slot, out var text) || !owed.Take(live.Fields.Item.Value, mod, key, text))
                     return $"{mod}:{key} on item {live.Fields.Item.Value} is not as that snapshot has it";
         }
         foreach (var r in (EntryOfCharacter(visit.Key, create: false)?.Records ?? []).Where(r => !IsKeptOffer(r)))
             foreach (var (mod, key, slot) in CarriedSlots(r.Values))
-                if ((frozen.GetValueOrDefault(slot) ?? slot.Json) is { } text) Take(r.Fields.Item.Value, mod, key, text);
-        return owed.FirstOrDefault(o => o.Value > 0) is { Value: > 0 } gone ? $"{gone.Key.Mod}:{gone.Key.Key} on item {gone.Key.Item} is gone here" : null;
+                if ((frozen.GetValueOrDefault(slot) ?? slot.Json) is { } text) owed.Take(r.Fields.Item.Value, mod, key, text);
+        return owed.Gone;
+    }
 
-        bool Take(uint item, string mod, string key, string text)
+    /// <summary>A value on the items of <paramref name="character"/>'s <paramref name="join"/> that <paramref name="last"/> does
+    /// not hold (null: none). Taking a copy replaces the values of exactly these items, so this is the last check before that:
+    /// it needs no mark of a save (no record was kept while the account had no room for the character). An item that is not
+    /// there says nothing: the player can have dropped it since the join.</summary>
+    internal string? CarriedPast(CarriedMap join, CharacterKey character, CarriedSnapshot? last)
+    {
+        var owed = new Owed(last);
+        foreach (var pair in join.Pairs)
+        {
+            if (pair.Entity == 0 || pair.Ambiguous || _live.GetValueOrDefault(pair.Entity) is not { } live ||
+                live.Holder.Character != character || live.Place.FlatSlot >= PlayerStorageStore.BandBase) continue;
+            foreach (var (mod, key, slot) in CarriedSlots(live.Values))
+                if (Serialize(slot, KeyOf(mod, key) is { } info ? _owner.JsonFor(info.Mod) : null, mod, key, live.RecordId) is not { } text ||
+                    !owed.Take(live.Fields.Item.Value, mod, key, text))
+                    return $"no snapshot of this world holds {mod}:{key} as it is on item {live.Fields.Item.Value} here";
+        }
+        return null;
+    }
+
+    private static IEnumerable<(string Mod, string Key, InstanceSlot Slot)> CarriedSlots(InstanceValues values) =>
+        values.ByMod.SelectMany(m => m.Value.Where(k => k.Value is { Carried: true, Session: false }).Select(k => (m.Key, k.Key, k.Value)));
+
+    /// <summary>The values of a snapshot that were not found here yet, wherever they lie in the inventory.</summary>
+    private sealed class Owed(CarriedSnapshot? snapshot)
+    {
+        private readonly Dictionary<(uint Item, string Mod, string Key, string Json), int> _values =
+            (snapshot?.Entries ?? []).GroupBy(e => (e.Item, e.Mod, e.Key, Json: Canonical(e.Json))).ToDictionary(g => g.Key, g => g.Count());
+
+        public string? Gone => _values.FirstOrDefault(o => o.Value > 0) is { Value: > 0 } gone
+            ? $"{gone.Key.Mod}:{gone.Key.Key} on item {gone.Key.Item} is gone here" : null;
+
+        public bool Take(uint item, string mod, string key, string text)
         {
             var value = (item, mod, key, Canonical(text));
-            if (!owed.TryGetValue(value, out var n) || n == 0) return false;
-            owed[value] = n - 1;
+            if (!_values.TryGetValue(value, out var n) || n == 0) return false;
+            _values[value] = n - 1;
             return true;
         }
+
         // This also runs after a value failed to read (CarriedStore.Degrade): it never stops the world's save.
-        static string Canonical(string text)
+        private static string Canonical(string text)
         {
             try { return JsonNode.Parse(text)?.ToJsonString() ?? "null"; }
             catch (JsonException) { return text; }
         }
-        static IEnumerable<(string Mod, string Key, InstanceSlot Slot)> CarriedSlots(InstanceValues values) =>
-            values.ByMod.SelectMany(m => m.Value.Where(k => k.Value is { Carried: true, Session: false }).Select(k => (m.Key, k.Key, k.Value)));
     }
 
     /// <summary>Whether the store's join pass has run over <paramref name="character"/>'s records for its entity
