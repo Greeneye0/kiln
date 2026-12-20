@@ -134,10 +134,10 @@ if (CharacterEditor.Available && CharacterEditor.CurrentLook is { } cur)
   - When the **barber** applies on a hosted world, Kiln lays the staged overlay over the character's look on the server
     tick and writes it as `Appearance.Set` does, with Source `Barber` (a handler that refuses barber changes refuses it
     too). Only the fields the draft sets change: the character's mod hairstyle, colours, custom body parts and size
-    that the draft doesn't name stay, and a mod preset replaces the stored looks and parts but keeps the size. If the
-    player subsequently clicked a vanilla option for that same field before clicking Apply, the player's newer vanilla
-    pick wins. On a server this client only joined, the barber applies the vanilla fields alone: the non-vanilla ones
-    are dropped.
+    that the draft doesn't name stay. Drafting a mod preset, even the same one again, replaces the stored looks and
+    body parts and keeps the size. A later vanilla pick that changes a field in the draft bytes wins for that
+    field. On a joined server, only the vanilla draft fields apply. The editor's 3D preview omits custom body
+    parts, including those supplied by a preset.
 
 ## Not proven yet
 

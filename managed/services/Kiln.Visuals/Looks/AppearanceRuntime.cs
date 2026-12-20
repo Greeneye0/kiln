@@ -789,7 +789,7 @@ internal static class AppearanceRuntime
 
     /// <summary>A barber draft's look: <paramref name="held"/> (the overlay Kiln holds, over <paramref name="heldGame"/>)
     /// without each field the barber picked anew in the game's bytes (as <see cref="Barber"/>: a new preset also drops the
-    /// custom parts), then each field <paramref name="draft"/> sets: a preset other than the held one replaces the held
+    /// custom parts), then each field <paramref name="draft"/> sets: even the same preset replaces the held
     /// looks and parts (the size stays, as in a profile; a draft from WithPreset carries the preset's own parts), parts
     /// merge slot by slot, a size replaces the held one. All of it
     /// over <paramref name="finalGame"/>, the draft's game bytes.</summary>
@@ -812,7 +812,9 @@ internal static class AppearanceRuntime
         if (finalGame.EyeBrows != heldGame.EyeBrows) o.EyeBrows = 0;
         if (finalGame.Eyes != heldGame.Eyes) o.Eyes = 0;
 
-        if (draft.Preset != 0 && draft.Preset != o.Preset)
+        // The editor starts from game bytes alone. A staged preset is an explicit pick even when its id
+        // hasn't changed. In particular, an omitted slot must go back to the base instead of being merged.
+        if (draft.Preset != 0)
         {
             o = new LookOverlayValue { Preset = draft.Preset, Shape = o.Shape };
         }
@@ -1091,17 +1093,21 @@ internal static class AppearanceRuntime
             Join(p, bytes!, game);
             return;
         }
-        if (s.Key.IsNone && _host.KeyOf(p) is { IsNone: false } key)
+        var firstKey = s.Key.IsNone;
+        if (firstKey && _host.KeyOf(p) is { IsNone: false } key)
         {
             s.Key = key;   // the character became known after the look did
             reload = true;
+            lock (Gate) Reload.Remove(key);
         }
-        if (!bytes.AsSpan().SequenceEqual(s.Bytes))
+        if (reload)
         {
-            Barber(p, s, bytes!, game);
-            return;
+            // A simultaneous barber edit must use the imported layer, including its preset and part ids.
+            var before = s.Bytes;
+            Arrived(p, s, firstKey);
+            if (!before.AsSpan().SequenceEqual(s.Bytes)) return; // a join handler wrote newer game bytes
         }
-        if (reload) Arrived(p, s);
+        if (!bytes.AsSpan().SequenceEqual(s.Bytes)) Barber(p, s, bytes!, game);
     }
 
     private static void Join(EntityId p, byte[] bytes, CharacterLook game)
@@ -1119,7 +1125,8 @@ internal static class AppearanceRuntime
         // A mod's content in the game's bytes (a Kiln client's creator and barber list mods' hairstyles and beards; older Kiln
         // kept a barber's pick there): its unlock rule first (a refused one becomes the base the bytes keep for it), then the
         // split (the overlay takes it, the bytes its base), so players without Kiln never get a mod's id.
-        var wanted = JoinUnlocked(p, game, overlay, look);
+        var allowed = JoinUnlocked(p, game, overlay, look);
+        var wanted = allowed;
         // a mod's preset the bytes hold and the layer doesn't (picked in a Kiln client's creator) gives its own parts, as
         // WithPreset does, unless the layer has parts of its own; a refused one is already the base
         if (overlay is not { Preset: not 0 } && overlay?.Parts is not { Count: > 0 } && wanted.Preset == game.Preset
@@ -1128,8 +1135,8 @@ internal static class AppearanceRuntime
         var write = wanted != look || HoldsModContent(game);
         if (RaiseChanging(p, LookChangeSource.Join, null, wanted, null) is { } ev)
         {
-            // canceling a join keeps the look the character came with (a mod's content in it still moves to the overlay)
-            if (ev.Canceled) wanted = look;
+            // Drop edits on cancel without reinstating a pick its unlock rule already refused.
+            if (ev.Canceled) wanted = allowed;
             else if (ev.Look != wanted)
             {
                 wanted = ev.Look;
@@ -1162,14 +1169,28 @@ internal static class AppearanceRuntime
 
     /// <summary>The player's carried overlay arrived (or changed) after the look: a Join change from the overlay Kiln held to
     /// the carried one. Cancel keeps the overlay it had (and puts it back in the carried data); an edit is written.</summary>
-    private static void Arrived(EntityId p, Seen s)
+    private static void Arrived(EntityId p, Seen s, bool firstKey)
     {
         var stored = _host.LoadOverlay(s.Key);
         if (stored is { IsEmpty: true }) stored = null;
-        if (stored is null ? s.Overlay is null : stored.SameAs(s.Overlay)) return;
+        // The first split may already have replaced a mod id in the bytes with its base before a
+        // character key existed to save the layer under. Preserve that pick just as Join would have
+        // done with the key available. An existing preset (including an explicit clear of all its
+        // parts) or existing part list wins. Subsequent imports remain authoritative replacements.
+        var carried = stored;
+        if (firstKey && s.Overlay is { Preset: not 0 } pending && stored is not { Preset: not 0 })
+        {
+            stored = stored is null ? pending.Copy() : Split(stored.Over(pending.Over(s.Game)), s.Game).Overlay;
+        }
+        var save = !ReferenceEquals(carried, stored);
+        if (stored is null ? s.Overlay is null : stored.SameAs(s.Overlay))
+        {
+            if (save) _host.SaveOverlay(s.Key, stored);
+            return;
+        }
         var old = s.Overlay is { } o ? o.Over(s.Game) : s.Game;
         var look = stored is { } n ? n.Over(s.Game) : s.Game;
-        if (RaiseChanging(p, LookChangeSource.Join, old, look, null) is { } ev)
+        if (RaiseChanging(p, LookChangeSource.Join, old, look, s.Bytes) is { } ev)
         {
             if (ev.Canceled)
             {
@@ -1178,7 +1199,7 @@ internal static class AppearanceRuntime
             }
             if (ev.Look != look)
             {
-                lock (Gate) s.Overlay = stored;   // the carried copy as it is now: the write saves what differs from it
+                lock (Gate) s.Overlay = carried;   // compare against the actual carried copy
                 if (Write(p, s.Key, s.Bytes, s.Game, ev.Look, out var edited))
                 {
                     Changed(p, LookChangeSource.Join, old, edited);
@@ -1189,6 +1210,7 @@ internal static class AppearanceRuntime
         lock (Gate)
         {
             s.Overlay = stored;
+            if (save) _host.SaveOverlay(s.Key, stored);
             DrawLocked(p, s);
         }
         Changed(p, LookChangeSource.Join, old, look);
@@ -1225,7 +1247,9 @@ internal static class AppearanceRuntime
         // first (a refused pick goes back to what the character had), then the split (the overlay takes it, the bytes its base).
         var (wanted, splitOver) = Unlocked(p, old, s.Game, look, game);
         var refused = wanted != look;
-        var write = refused || HoldsModContent(game);
+        var needsSplit = refused || HoldsModContent(game);
+        var write = needsSplit;
+        var undoFailed = false;
         // while handlers decide, Of and GameLook read the look before the change (s.Bytes and the overlay Kiln holds)
         if (RaiseChanging(p, LookChangeSource.Barber, old, wanted, s.Bytes) is { } ev)
         {
@@ -1235,6 +1259,7 @@ internal static class AppearanceRuntime
                 if (WriteSetup(p, s.Bytes)) return;
                 _host.Log(LogLevel.Warn, $"player {p.Value}: a canceled look change couldn't be undone");
                 write = false;
+                undoFailed = true;
             }
             else if (ev.Look != wanted)
             {
@@ -1257,6 +1282,13 @@ internal static class AppearanceRuntime
                 return;
             }
             if (refused) _host.Log(LogLevel.Warn, $"player {p.Value}: a refused barber pick couldn't be put back (the look can't be written)");
+        }
+        if (undoFailed || needsSplit)
+        {
+            // The game bytes could not be restored or split. They are observable, but persisting
+            // the rejected preset's parts here would also overwrite the player's carried choices.
+            overlay = s.Overlay;
+            look = overlay?.Over(game) ?? game;
         }
         lock (Gate)
         {
@@ -1282,7 +1314,7 @@ internal static class AppearanceRuntime
         CharacterLook look, CharacterLook game)
     {
         // a preset put back takes its parts back too: the character keeps the body it had
-        if (look.Preset != old.Preset && Refuses(ModLooks.Preset(look.Preset.Value)?.Unlock))
+        if (game.Preset != oldGame.Preset && Refuses(ModLooks.Preset(look.Preset.Value)?.Unlock))
             (look, game) = (look with { Preset = old.Preset, Parts = old.Parts }, game with { Preset = oldGame.Preset });
         if (look.Hair != old.Hair && Refuses(ModLooks.Style(look.Hair.Value)?.Unlock))
             (look, game) = (look with { Hair = old.Hair }, game with { Hair = oldGame.Hair });

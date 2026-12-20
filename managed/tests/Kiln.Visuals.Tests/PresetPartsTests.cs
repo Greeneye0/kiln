@@ -24,6 +24,7 @@ public sealed class PresetPartsTests : IDisposable
         public readonly List<(uint Entity, VisualSlot Slot, LookPartDraw Draw)> PartDraws = [];
         public readonly List<BodyShape?> Shapes = [];
         public readonly List<string> Logs = [];
+        public bool RejectWrites;
 
         public IReadOnlyList<EntityId> Players => PlayerList;
         public bool Exists(EntityId entity) => Setups.ContainsKey(entity.Value);
@@ -31,7 +32,7 @@ public sealed class PresetPartsTests : IDisposable
 
         public Task<bool>? WriteSetup(EntityId entity, byte[] setup)
         {
-            if (!Setups.ContainsKey(entity.Value) || setup.Length != CharacterLook.ComponentSize) return null;
+            if (RejectWrites || !Setups.ContainsKey(entity.Value) || setup.Length != CharacterLook.ComponentSize) return null;
             Setups[entity.Value] = (byte[])setup.Clone();
             return Task.FromResult(true);
         }
@@ -399,6 +400,78 @@ public sealed class PresetPartsTests : IDisposable
 
     // ---- joining: a mod's preset made in a Kiln client's creator ----
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_failed_barber_undo_does_not_persist_parts_the_player_was_refused(bool cancel)
+    {
+        RegisterRaces();
+        Spawn(Game(0).Look);
+        var previous = Game(0).Look.WithPart(BodyPartSlot.Head, new(Horns));
+        Assert.True(Appearance.Set(P, previous));
+        if (cancel) _handler = e => e.Cancel();
+        _host.RejectWrites = true;
+        _host.Setups[P.Value] = Component(previous.WithPreset(new(cancel ? Tiefling : Locked)));
+        AppearanceRuntime.Pump(1);
+        SameParts(previous.Parts, _host.Store[Key]);
+        SameParts(previous.Parts, Appearance.Of(P)!.Parts);
+    }
+
+    [Fact]
+    public void Canceling_a_join_edit_does_not_reinstate_a_refused_preset()
+    {
+        RegisterRaces();
+        _handler = e => e.Cancel();
+        Spawn(Game(1).Look.WithPreset(new(Locked)));
+        Assert.Equal(Game(0).Id, Appearance.Of(P)!.Preset);
+        Assert.Empty(Appearance.Of(P)!.Parts);
+        Vanilla(_host.GameLook(P.Value));
+    }
+
+    [Fact]
+    public void A_key_found_after_splitting_the_join_still_saves_the_preset_and_its_parts()
+    {
+        RegisterRaces();
+        _host.Setups[P.Value] = Component(Game(1).Look.WithPreset(new(Tiefling)));
+        _host.PlayerList.Add(P);
+        AppearanceRuntime.Pump(1);
+        Vanilla(_host.GameLook(P.Value));
+        SameParts(TieflingParts, Appearance.Of(P)!.Parts);
+
+        _host.Keys[P.Value] = Key;
+        AppearanceRuntime.Pump(1);
+        SameParts(TieflingParts, Appearance.Of(P)!.Parts);
+        SameParts(TieflingParts, _host.Store[Key]);
+        Assert.Equal(Tiefling, _host.Store[Key].Preset);
+    }
+
+    [Fact]
+    public void A_late_join_layer_and_concurrent_barber_edit_keep_the_carried_parts()
+    {
+        RegisterRaces();
+        var original = Game(0).Look;
+        Spawn(original);
+        var carried = original.WithPreset(new(Tiefling)).WithoutPart(BodyPartSlot.Head)
+            .WithPart(BodyPartSlot.Feet, new(0xf1234567));
+        _host.Store[Key] = AppearanceRuntime.Split(carried, original).Overlay;
+        AppearanceRuntime.OnImported(Key);
+        var skin = CharacterCatalog.SkinColors.First(c => !c.IsMod && c.Id != original.Skin).Id;
+        _host.Setups[P.Value] = Component(original with { Skin = skin });
+        AppearanceRuntime.Pump(1);
+        Assert.Equal(carried with { Skin = skin }, Appearance.Of(P));
+        SameParts(carried.Parts, _host.Store[Key]);
+    }
+
+    [Fact]
+    public void An_existing_layer_with_an_explicit_empty_part_list_does_not_regain_preset_parts_on_join()
+    {
+        RegisterRaces();
+        _host.Store[Key] = JsonSerializer.Deserialize<LookOverlayValue>($"{{\"Preset\":{Tiefling}}}")!;
+        Spawn(Game(0).Look);
+        Assert.Empty(Appearance.Of(P)!.Parts);
+        Assert.Equal(Tiefling, Appearance.Of(P)!.Preset.Value);
+    }
+
     [Fact]
     public void A_character_made_with_a_mod_preset_joins_with_its_parts_unless_its_layer_has_its_own()
     {
@@ -437,6 +510,22 @@ public sealed class PresetPartsTests : IDisposable
     }
 
     // ---- server character profiles ----
+
+    [Fact]
+    public void A_qualified_profile_key_cannot_be_claimed_by_another_mods_display_name()
+    {
+        ModLooks.Register(ModPresetOf(0x7e5e7088, "other", TieflingParts) with { Name = "races:plain" });
+        CharacterCatalog.RegisterPart(new(Horns), BodyPartSlot.Head, "races:other", "missing:horns", "races");
+        RegisterRaces();
+        var profile = new AppearanceNames(Preset: "races:plain");
+        Assert.Equal(Plain, ProfileLooks.Resolve(profile, null).Preset.Value);
+        Assert.Throws<InvalidDataException>(() => ProfileLooks.Resolve(profile with
+        {
+            Parts = new Dictionary<string, string> { ["head"] = "missing:horns" },
+        }, null));
+        ModLooks.Register(ModPresetOf(0x7e5e7089, "other2", TieflingParts) with { Name = "gone:default" });
+        Assert.Throws<InvalidDataException>(() => ProfileLooks.Resolve(new AppearanceNames(Preset: "gone:default"), null));
+    }
 
     [Fact]
     public void A_profile_preset_gives_its_parts_then_its_named_parts_win_and_later_edits_keep_them()
@@ -487,6 +576,34 @@ public sealed class PresetPartsTests : IDisposable
     }
 
     // ---- the character editor's barber draft (host) ----
+
+    [Fact]
+    public void Reapplying_the_same_preset_in_a_barber_draft_replaces_even_removed_and_omitted_slots()
+    {
+        RegisterRaces();
+        Spawn(Game(0).Look);
+        var desired = Game(0).Look.WithPreset(new(Tiefling));
+        Assert.True(Appearance.Set(P, desired.WithPart(BodyPartSlot.Feet, new(ModFeet))));
+        var actualDraft = desired.WithoutPart(BodyPartSlot.Head);
+        var (game, draft) = AppearanceRuntime.Split(actualDraft, Game(0).Look);
+        Assert.True(AppearanceRuntime.ApplyBarberDraft(P, draft, game));
+        Assert.Equal(actualDraft, Appearance.Of(P));
+        SameParts(actualDraft.Parts, _host.Store[Key]);
+    }
+
+    [Fact]
+    public void A_locked_preset_already_granted_by_a_mod_does_not_let_the_barber_reset_its_parts()
+    {
+        RegisterRaces();
+        Spawn(Game(0).Look);
+        var held = Game(0).Look.WithPreset(new(Locked)).WithoutParts().WithPart(BodyPartSlot.Head, new(Horns));
+        Assert.True(Appearance.Set(P, held));
+        _host.Setups[P.Value] = Component(held);
+        AppearanceRuntime.Pump(1);
+        Assert.Equal(held, Appearance.Of(P));
+        SameParts(held.Parts, _host.Store[Key]);
+        Vanilla(_host.GameLook(P.Value));
+    }
 
     [Fact]
     public void An_editor_draft_of_a_preset_hands_its_parts_to_the_host_and_keeps_the_size()

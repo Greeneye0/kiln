@@ -832,6 +832,7 @@ public static class CharacterCatalog
         if (string.IsNullOrWhiteSpace(cleanName)) cleanName = $"Item {LookApi.Hex(id.Value)}";
         var info = new BodyPartInfo(id, part, number: 0, isMod: true, blockKey: cleanKey, debugName: "", displayName: cleanName);
         var owner = modId ?? "";
+        List<string>? displaced = null;
         lock (ModPartsGate)
         {
             for (var i = ModParts.Count - 1; i >= 0; i--)
@@ -839,22 +840,30 @@ public static class CharacterCatalog
                 if (ModParts[i].Info.Id == id ||
                     (cleanKey is not null && string.Equals(ModParts[i].Info.BlockKey, cleanKey, StringComparison.OrdinalIgnoreCase)))
                 {
+                    if (ModParts[i].Info.BlockKey is { } old && old != cleanKey) (displaced ??= []).Add(old);
                     ModParts.RemoveAt(i);
                 }
             }
             ModParts.Add(new ModPartEntry(info, owner));
             RebuildModPartsIndexLocked();
         }
+        if (displaced is not null)
+            foreach (var key in displaced) ModLooks.PartChanged(key, null);
+        ModLooks.PartChanged(cleanKey, info);
     }
 
     internal static void UnregisterModParts(string? modId)
     {
         if (string.IsNullOrEmpty(modId)) return;
+        List<ModPartEntry> removed;
         lock (ModPartsGate)
         {
-            var removed = ModParts.RemoveAll(e => string.Equals(e.ModId, modId, StringComparison.OrdinalIgnoreCase));
-            if (removed > 0) RebuildModPartsIndexLocked();
+            removed = ModParts.FindAll(e => string.Equals(e.ModId, modId, StringComparison.OrdinalIgnoreCase));
+            if (removed.Count == 0) return;
+            ModParts.RemoveAll(e => string.Equals(e.ModId, modId, StringComparison.OrdinalIgnoreCase));
+            RebuildModPartsIndexLocked();
         }
+        foreach (var e in removed) ModLooks.PartChanged(e.Info.BlockKey, null);
     }
 
     private static void RebuildModPartsIndexLocked()

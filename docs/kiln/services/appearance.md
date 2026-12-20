@@ -49,7 +49,7 @@ var hero = CharacterCatalog.FindPreset("Preset 07")!;
 Appearance.Set(player.Entity, Appearance.Of(player.Entity)!.WithPreset(hero.Id));
 ```
 
-`WithPreset` applies a preset the way the creator's preset tile does: its body type, voice, hairstyle, beard and colours.
+`WithPreset` applies the preset's body type, voice, hairstyle, beard, colours and body parts.
 `Appearance.Set` raises `CharacterLookChangingEvent` first, writes the look, then raises `CharacterLookChangedEvent`. It
 returns false when the entity has no character setup, when the bytes can't be written (tracked writes off on this build,
 or kiln.visuals' write of `CharacterSetup` not taken), or when a handler canceled. A preset of `CharacterPresetRef.None`
@@ -75,10 +75,10 @@ What goes where (owner picks D1 and D2 of 2026-12-18):
   as a tint of its slot, a hair or beard colour on the hair or beard. A mod's preset is kept and returned by `Of`; what it
   looks like are its fields. A body type other than female or male is kept, but nothing draws it yet.
 - **A player's layer** travels with the character (`CharacterData.Carried` of Kiln's owner `kiln-looks`, key `look`). A
-  villager's lasts for the session. Changing preset at the barber or via `WithPreset` puts the preset's own body parts
-  (`CharacterPresetInfo.Parts`: a mod preset's `Parts`; the game's presets give none) in place of the custom ones in
-  `Parts`, and keeps the body shape; changing other fields at the barber keeps them. A barber pick of a mod preset its
-  unlock rule refuses goes back with the body parts the character had.
+  villager's lasts for the session. Applying a preset with `WithPreset` replaces the character's custom parts with
+  `CharacterPresetInfo.Parts` and keeps the body shape. The game's presets have no overrides. A new preset in the
+  barber's game bytes also replaces the parts. Changing another field keeps them. If the unlock rule refuses a
+  preset in those bytes, Kiln restores the previous preset and parts.
 
 `Barber.Wear` and `BodyParts.Wear` / `BodyParts.Clear` (Kiln.Blocks) go through `Appearance` too: a mod's hair, beard or
 body part block goes into the layer, and a game hairstyle or beard goes into the bytes. `CharacterCatalog.AllParts`,
@@ -233,18 +233,23 @@ travels with the character's carried data, which a modified game can edit like t
 ([server-characters.md](server-characters.md)). Previews are PNGs in the mod's folder for pickers, shown where the mod's
 files are; a missing or broken one is left out with an error, and the block stays.
 
-A preset's `Parts` are found when the block compiles, in any order of the mod's files: the ids are the parts' own
-(`CharacterPresetInfo.Parts`, `ModPreset`), so another mod's part is the same item wherever it is named. A part that
-names nothing of its slot (an unknown name, another slot's part, a colour or hairstyle, a mod that isn't loaded) is left
-out with the mod's error and the slot draws the base preset's; the preset still loads. Applying the preset
-(`WithPreset`, `CharacterPresetInfo.Look`, `Appearance.Set`, a server profile's `preset`, a Kiln client's barber pick,
-the character editor) gives its parts in place of the character's custom parts, and each part picked after it wins. A
-character made with a mod's preset in a Kiln client's creator gets the preset's parts when it joins, unless its layer
-already has parts or a preset of its own. The parts go to Kiln's layer; the bytes keep the base preset's.
+For example, `"parts": { "head": "races:horns", "hands": "VC_Body_Hands_01", "feet": "none" }`
+selects a mod's head, the game's hands and hidden feet. Each omitted slot uses the base preset.
+Use `mod:name` to identify a block unambiguously. A part can register before or after the preset. A missing
+part or one for the wrong slot leaves that slot at its base and produces a block diagnostic. The preset still loads.
+When a provider loads or reloads, a fresh catalog lookup gives the parts available for the next application.
 
-A block removed from a mod leaves the layer's id in place: nothing draws it until the mod is back, and the bytes show its
-base. A preset's parts in a character's layer stay too. Body shape is not part of a preset yet: applying one keeps the
-character's size.
+Use `WithPreset` or `CharacterPresetInfo.Look` to apply the preset. Applying it again resets the parts again.
+`WithPart` then overrides a slot and `WithoutPart` returns it to the base. `Appearance.Set` stores the resulting
+look as supplied. Setting the `Preset` id alone does not apply the preset. The game's bytes keep the base preset.
+The layer keeps the chosen item ids even if a mod disappears. Missing items fall back to the game mesh.
+Hidden slots and available items still apply. Loading a saved layer preserves those choices, including an empty
+list of overrides. A preset leaves the character's size unchanged.
+
+[CharacterEditor](character-editor.md) stages these parts with the draft. The creator saves them in the new
+character's sidecar. A hosted barber applies them on the host. On a joined server, only the vanilla draft fields
+apply. If a character instead arrives with a known mod preset id in the game bytes, Kiln supplies its parts
+on join unless the layer already has a preset or parts, or its unlock rule refuses the pick.
 
 ## Server characters
 

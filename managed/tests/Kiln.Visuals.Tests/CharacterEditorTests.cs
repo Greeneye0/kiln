@@ -298,6 +298,30 @@ public sealed unsafe class CharacterEditorTests : IDisposable
     }
 
     [Fact]
+    public void CreatorDraft_QueuedFinishAndNextDraft_KeepEachCharactersPartsSeparate()
+    {
+        var second = Guid.Parse("11111111-2222-3333-4444-555555555555");
+        var game = BaseLook();
+        _host.EnqueueOpened(CharacterEditorNative.ModeCreator, NewCharGuid, "Aldric", game);
+        CharacterEditorRuntime.Pump();
+        CharacterEditor.SetDraft(game.WithPart(BodyPartSlot.Head, new(0xf1234567)));
+        _host.EnqueueClosed(CharacterEditorNative.ModeCreator, true, NewCharGuid, "Aldric");
+        _host.EnqueueOpened(CharacterEditorNative.ModeCreator, second, "Brenna", game);
+        var next = CharacterEditor.CurrentLook!;
+        CharacterEditor.SetDraft(next.WithPart(BodyPartSlot.Feet, LookItemRef.None));
+        CharacterEditorRuntime.Pump();
+        _host.EnqueueClosed(CharacterEditorNative.ModeCreator, true, second, "Brenna");
+        CharacterEditorRuntime.Pump();
+
+        Assert.Empty(next.Parts);
+        var firstLayer = Assert.Single(_host.SavedOverlays, x => x.Id == NewCharGuid).Overlay;
+        Assert.Equal(0xf1234567u, firstLayer.Parts!["Head"]);
+        var nextLayer = Assert.Single(_host.SavedOverlays, x => x.Id == second).Overlay;
+        Assert.Equal(0u, nextLayer.Parts!["Feet"]);
+        Assert.Single(nextLayer.Parts);
+    }
+
+    [Fact]
     public void CreatorSetDraft_ForNextCharacter_BeforeLastFinishIsPumped_GoesToTheNextCharacterOnly()
     {
         var secondGuid = Guid.Parse("11111111-2222-3333-4444-555555555555");

@@ -113,6 +113,9 @@ public sealed class LookUnlock
 internal sealed record ModColor(string Mod, string Block, uint Id, string Name, CharacterColorKind Kind, Color Color, Color Tips,
     CharacterColorRef Base, LookUnlock Unlock);
 
+// Keep the exact block key for future picks. The Blocks report follows the binding on the registration thread.
+internal sealed record PresetPartBinding(string Key, Action<BodyPartInfo?> Report);
+
 /// <summary>A mod's preset (CharacterPresetBlock): <paramref name="Look"/> is the look it gives (its own fields over its Base
 /// preset's, no parts), <paramref name="Parts"/> its own body parts, resolved when the block compiled (a mod's part or the
 /// game's; <see cref="LookItemRef.None"/> hides the slot; a slot left out is the base preset's). Never Hair or Beard.</summary>
@@ -120,7 +123,16 @@ internal sealed record ModPreset(string Mod, string Block, uint Id, string Name,
     CharacterLook Look, IReadOnlyDictionary<BodyPartSlot, LookItemRef> Parts, string? Preview, JsonElement? Data, LookUnlock Unlock)
 {
     // the registry's own copy, made with the entry: the catalog reads it later, whatever becomes of the dictionary given
-    public IReadOnlyDictionary<BodyPartSlot, LookItemRef> Parts { get; } = Snapshot(Parts);
+    public IReadOnlyDictionary<BodyPartSlot, LookItemRef> Parts { get; private init; } = Snapshot(Parts);
+    internal IReadOnlyDictionary<BodyPartSlot, PresetPartBinding>? Bindings { get; init; }
+
+    internal ModPreset Bind(BodyPartSlot slot, BodyPartInfo? part)
+    {
+        var copy = new Dictionary<BodyPartSlot, LookItemRef>(Parts);
+        if (part?.Part == slot) copy[slot] = part.Id;
+        else copy.Remove(slot);
+        return this with { Parts = copy.AsReadOnly() };
+    }
 
     private static IReadOnlyDictionary<BodyPartSlot, LookItemRef> Snapshot(IReadOnlyDictionary<BodyPartSlot, LookItemRef>? parts)
     {
@@ -156,6 +168,32 @@ internal static class ModLooks
     internal static void Register(ModColor c) => Put(ColorById, ColorOrder, c.Id, c, c.Mod);
     internal static void Register(ModPreset p) => Put(PresetById, PresetOrder, p.Id, p, p.Mod);
     internal static void Register(ModStyle s) => Put(StyleById, StyleOrder, s.Item, s, s.Mod);
+
+    // Body parts may register after the preset, disappear, or come back in another slot. Replace
+    // the registry snapshot only. An already applied look keeps its ids, including unavailable ones.
+    internal static void PartChanged(string? key, BodyPartInfo? part)
+    {
+        if (key is null) return;
+        List<PresetPartBinding>? changed = null;
+        lock (Gate)
+        {
+            foreach (var id in PresetOrder)
+            {
+                var preset = PresetById[id];
+                if (preset.Bindings is not { } bindings) continue;
+                foreach (var (slot, binding) in bindings)
+                {
+                    if (binding.Key != key) continue;
+                    preset = preset.Bind(slot, part);
+                    PresetById[id] = preset;
+                    (changed ??= []).Add(binding);
+                }
+            }
+            if (changed is not null) Interlocked.Increment(ref _version);
+        }
+        if (changed is not null)
+            foreach (var binding in changed) binding.Report(part);
+    }
 
     private static void Put<T>(Dictionary<uint, T> map, List<uint> order, uint id, T value, string mod)
     {

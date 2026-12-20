@@ -150,6 +150,143 @@ public sealed class CharacterPresetPartsTests : IDisposable
     }
 
     [Fact]
+    public void A_dotted_name_that_also_names_a_handle_requires_an_explicit_key()
+    {
+        var other = TheBlocks.ModFor(Other, () => 1);
+        other.ManifestClients = "kiln";
+        var foreign = Compiler.Define(other, "horns", Part("Horns", BodyPartSlot.Head, "VC_Body_Head_01_old"));
+        var mod = Mod();
+        var local = Compiler.Define(mod, foreign.GameName, Part("Local horns", BodyPartSlot.Head, "VC_Body_Head_01_old"));
+        var source = new CharacterPresetBlock
+        {
+            Name = "Satyr", Base = "Preset 07",
+            Parts = new Dictionary<BodyPart, ItemRef> { [BodyPart.Head] = foreign },
+        };
+        var ambiguous = Compiler.Define(mod, "ambiguous", source);
+        Assert.Empty(CharacterLook.FromPreset(new(ambiguous.Id)).Parts);
+        Assert.Contains(mod.Errors, e => e.Contains("ambiguous item", StringComparison.Ordinal));
+        foreach (var part in new[] { local, foreign })
+        {
+            var preset = Compiler.Define(mod, part == local ? "local" : "foreign", source with
+            {
+                Parts = new Dictionary<BodyPart, ItemRef> { [BodyPart.Head] = part.ToString() },
+            });
+            Assert.Equal(new LookItemRef(part.Id), CharacterLook.FromPreset(new(preset.Id)).Part(BodyPartSlot.Head));
+        }
+    }
+
+    [Fact]
+    public void A_preset_applied_after_its_part_provider_reloads_uses_only_the_current_slot_and_id()
+    {
+        var other = TheBlocks.ModFor(Other, () => 1);
+        other.ManifestClients = "kiln";
+        var original = Compiler.Define(other, "horns", Part("Horns", BodyPartSlot.Head, "VC_Body_Head_01_old"));
+        var mod = Mod();
+        var preset = Compiler.Define(mod, "satyr", new CharacterPresetBlock
+        {
+            Name = "Satyr", Base = "Preset 07",
+            Parts = new Dictionary<BodyPart, ItemRef> { [BodyPart.Head] = original, [BodyPart.Feet] = "none" },
+        });
+        var saved = CharacterLook.FromPreset(new(preset.Id));
+        Assert.Equal(new LookItemRef(original.Id), saved.Part(BodyPartSlot.Head));
+        other.Reset();
+        Assert.Null(CharacterLook.FromPreset(new(preset.Id)).Part(BodyPartSlot.Head));
+        Assert.Equal(new LookItemRef(original.Id), saved.Part(BodyPartSlot.Head));
+        other.ManifestClients = "kiln";
+        Compiler.Define(other, "horns", Part("Wrong", BodyPartSlot.Feet, "VC_Body_Feet_01"));
+        Assert.Null(CharacterLook.FromPreset(new(preset.Id)).Part(BodyPartSlot.Head));
+        other.Reset();
+        other.ManifestClients = "kiln";
+        var replacement = Compiler.Define(other, "horns",
+            Part("Replaced", BodyPartSlot.Head, "VC_Body_Head_01_old") with { Was = "crown" });
+        Assert.NotEqual(original.Id, replacement.Id);
+        var applied = CharacterLook.FromPreset(new(preset.Id));
+        Assert.Equal(new LookItemRef(replacement.Id), applied.Part(BodyPartSlot.Head));
+        Assert.Equal(LookItemRef.None, applied.Part(BodyPartSlot.Feet));
+    }
+
+    [Fact]
+    public void A_qualified_local_name_and_a_broken_later_part_do_not_depend_on_file_order()
+    {
+        Directory.CreateDirectory(Path.Combine(_dir, "blocks"));
+        File.WriteAllText(Path.Combine(_dir, "blocks", "races.json"), """
+            {
+              "format": 1,
+              "characterPresets": {
+                "satyr": { "name": "Satyr", "base": "Preset 08", "parts": { "head": "preset-parts:horns", "feet": "broken", "hands": "none" } }
+              },
+              "bodyParts": {
+                "horns": { "name": "Horns", "part": "head", "look": { "like": "VC_Body_Head_01_old" } },
+                "broken": { "name": "Broken", "part": "badSlot", "look": { "like": "VC_Body_Feet_01" } }
+              }
+            }
+            """);
+        var mod = Mod();
+        Assert.Equal(2, BlockJson.LoadMod(mod, _dir));
+        var parts = CharacterCatalog.FindPreset("preset-parts:satyr")!.Parts;
+        Assert.Equal(new LookItemRef(mod.Handles["horns"].Id), parts[BodyPartSlot.Head]);
+        Assert.Equal(LookItemRef.None, parts[BodyPartSlot.Hands]);
+        Assert.False(parts.ContainsKey(BodyPartSlot.Feet));
+        Assert.Contains(mod.Errors, e => e.Contains("parts.feet", StringComparison.Ordinal));
+        Assert.DoesNotContain(mod.Errors, e => e.Contains("parts.head", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void A_preset_may_name_a_part_defined_later_in_code_or_a_dependency()
+    {
+        var mod = Mod();
+        var preset = Compiler.Define(mod, "satyr", new CharacterPresetBlock
+        {
+            Name = "Satyr", Base = "Preset 07",
+            Parts = new Dictionary<BodyPart, ItemRef> { [BodyPart.Head] = "horns", [BodyPart.Feet] = $"{Other}:hooves" },
+        });
+        Assert.Empty(CharacterLook.FromPreset(new(preset.Id)).Parts);
+        var horns = Compiler.Define(mod, "horns", Part("Horns", BodyPartSlot.Head, "VC_Body_Head_01_old"));
+        var other = TheBlocks.ModFor(Other, () => 1);
+        other.ManifestClients = "kiln";
+        var feet = Compiler.Define(other, "hooves", Part("Hooves", BodyPartSlot.Feet, "VC_Body_Feet_01"));
+        var look = CharacterLook.FromPreset(new(preset.Id));
+        Assert.Equal(new LookItemRef(horns.Id), look.Part(BodyPartSlot.Head));
+        Assert.Equal(new LookItemRef(feet.Id), look.Part(BodyPartSlot.Feet));
+        Assert.Empty(mod.Errors);
+        Assert.Equal($"0x{feet.Id:x8}", (string?)mod.Lowered["satyr"]["characterPreset"]!["partItems"]!["Feet"]);
+    }
+
+    [Theory]
+    [InlineData("\"0\":\"none\"")]
+    [InlineData("\"neck, chest\":\"none\"")]
+    [InlineData("\"feet\":\"none\",\"Feet\":\"VC_Body_Feet_01\"")]
+    public void Invalid_or_duplicate_json_slot_names_cannot_become_an_override(string parts)
+    {
+        Assert.Throws<System.Text.Json.JsonException>(() => BlockJson.Parse<CharacterPresetBlock>(
+            "{\"name\":\"Bad\",\"base\":\"Preset 07\",\"parts\":{" + parts + "}}"));
+    }
+
+    [Fact]
+    public void Part_names_round_trip_and_a_game_display_name_with_a_colon_is_not_a_mod_key()
+    {
+        var mod = Mod();
+        var game = CharacterCatalog.FindPart(BodyPartSlot.Chest, "VC_Body_Chest_Male_04_elder")!;
+        var source = new CharacterPresetBlock
+        {
+            Name = "Elder", Base = "Preset 08",
+            Parts = new Dictionary<BodyPart, ItemRef>
+            {
+                [BodyPart.Chest] = game.DisplayName, [BodyPart.UpperLegs] = "none", [BodyPart.Head] = "0x6c1c0af2",
+            },
+        };
+        var json = System.Text.Json.JsonSerializer.Serialize(source, BlockJson.SharedOptions);
+        var decoded = BlockJson.Parse<CharacterPresetBlock>(json);
+        Assert.Equal(source.Parts, decoded.Parts);
+        var preset = Compiler.Define(mod, "elder", decoded);
+        Assert.Empty(mod.Errors);
+        var look = CharacterLook.FromPreset(new(preset.Id));
+        Assert.Equal(game.Id, look.Part(BodyPartSlot.Chest));
+        Assert.Equal(LookItemRef.None, look.Part(BodyPartSlot.UpperLegs));
+        Assert.Equal(new LookItemRef(0x6c1c0af2), look.Part(BodyPartSlot.Head));
+    }
+
+    [Fact]
     public void A_data_file_preset_may_name_parts_defined_later_in_its_files()
     {
         Directory.CreateDirectory(Path.Combine(_dir, "blocks"));

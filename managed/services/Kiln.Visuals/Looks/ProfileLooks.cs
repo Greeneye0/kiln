@@ -115,7 +115,14 @@ internal sealed class ProfileLooks : IServerCharacterLooks
     internal static CharacterLook Resolve(AppearanceNames n, byte[]? current)
     {
         var look = Start(current);
-        if (n.Preset is { } preset) look = look.WithPreset((CharacterCatalog.FindPreset(preset) ?? throw Unknown("preset", preset, CharacterCatalog.Presets.Select(p => (p.IsMod, p.IsMod ? $"{p.Mod}:{p.Block}" : p.DisplayName)))).Id);
+        if (n.Preset is { } preset)
+        {
+            var pick = IsBlockKey(preset)
+                ? CharacterCatalog.Presets.FirstOrDefault(p => p.IsMod && string.Equals($"{p.Mod}:{p.Block}", preset, StringComparison.OrdinalIgnoreCase))
+                : CharacterCatalog.FindPreset(preset);
+            if (pick is null) throw Unknown("preset", preset, CharacterCatalog.Presets.Select(p => (p.IsMod, p.IsMod ? $"{p.Mod}:{p.Block}" : p.DisplayName)));
+            look = look.WithPreset(pick.Id);
+        }
         if (n.Body is { } body)
         {
             look = look with
@@ -144,14 +151,24 @@ internal sealed class ProfileLooks : IServerCharacterLooks
                     throw new InvalidDataException($"Name the {(slot == BodyPartSlot.Hair ? "hairstyle with \"hair\"" : "beard with \"beard\"")}, not in \"parts\".");
                 if (!seen.Add(slot))
                     throw new InvalidDataException($"Duplicate body part slot '{slot}'.");
-                var item = partName.Equals("none", StringComparison.OrdinalIgnoreCase)
-                    ? LookItemRef.None
-                    : (CharacterCatalog.FindPartByName(slot, partName, allowHex: false) ?? throw UnknownPart(slot, partName)).Id;
+                var item = LookItemRef.None;
+                if (!partName.Equals("none", StringComparison.OrdinalIgnoreCase))
+                {
+                    var part = CharacterCatalog.FindPartByName(slot, partName, allowHex: false);
+                    if (part is null || (IsBlockKey(partName) && !string.Equals(part.BlockKey, partName, StringComparison.OrdinalIgnoreCase)))
+                        throw UnknownPart(slot, partName);
+                    item = part.Id;
+                }
                 look = look.WithPart(slot, item);
             }
         }
         return look;
     }
+
+    // A qualified key must still refer to its provider when that mod is missing or its slot
+    // changes. Display names such as "Chest: Male Elder" are still names.
+    private static bool IsBlockKey(string name) =>
+        name.IndexOf(':') is > 0 && !name.Any(char.IsWhiteSpace);
 
     // "None" (any case) is bald or no beard. Accepts game styles and registered mod Hair/Beard parts.
     private static LookItemRef Style(LookItemKind kind, BodyPartSlot slot, string what, string name) =>
