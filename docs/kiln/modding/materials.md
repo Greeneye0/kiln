@@ -116,7 +116,7 @@ The cook refuses by name what can't work: an image that isn't a PNG, a size that
 ```json
 { "materials": { "veil": { "kind": "transparent", "tint": "#80c0ff", "shader": "shaders/veil.spv", "shaderConstants": [0.4, 2] } } }
 ```
-A transparent material is a record of the game's grid effect, the one effect its model draws send to the transparent pass (`GridRfx_Transparent_GpuCulling2_Instanced`: blended, no depth write, both faces). Kiln writes it with no flags and no textures, so it costs no streamed texture and no slot of the 693 above. It takes `tint`, `shader`, `shaderConstants`, `was` and `comment`. Every other field is an error, as is `replaces`: the game's models carry meshes for the effect they have.
+A transparent material is a record of the game's grid effect, the one effect its model draws send to the transparent pass (`GridRfx_Transparent_GpuCulling2_Instanced`: blended, no depth write, both faces). Kiln writes it with no flags and no textures, so it costs no streamed texture and no slot of the 625 above. It takes `tint`, `shader`, `shaderConstants`, `was` and `comment`. Every other field is an error, as is `replaces`: the game's models carry meshes for the effect they have.
 
 On a model, modelcook gives every primitive with a transparent material a position-only mesh (format P, half floats, local metres), which is all that pass reads. The model must be rigid: a skinned step, cloth or morph targets refuse it. One model can mix transparent and ordinary materials, in every LOD. A particle can't take a transparent material.
 
@@ -166,10 +166,10 @@ The data pass currently starts only when some loaded mod has a `blocks/` folder 
 ## Limits
 | What | Room | Over it |
 |---|---|---|
-| Materials | 4,096 alive at once, and the game has 3,403: 693 for all mods | The whole mod is refused, by name |
-| Streamed textures | 16,384 slots, and the game uses 13,930: 2,453 for all mods. A texture shared by materials counts once | The whole mod is refused, by name |
+| Materials | 4,096 alive at once, and the game has 3,471: 625 for all mods | The whole mod is refused, by name |
+| Streamed textures | 16,384 slots, and the game uses 14,169: 2,214 for all mods. A texture shared by materials counts once | The whole mod is refused, by name |
 
-In the log: `vfx: built 4 Kiln material(s): materials 3403+4 of 4096, streamed textures 13930+12 of 16383`, and `vfx: <mod>: over the game's limits, ...` for a refusal. Without the refusal the textures would stop the game at boot. A game update that changes a material's layout turns new materials off with a line naming the type, and models that name one don't draw until Kiln is updated.
+In the log: `vfx: built 4 Kiln material(s): materials 3471+4 of 4096, streamed textures 14169+12 of 16383`, and `vfx: <mod>: over the game's limits, ...` for a refusal. Without the refusal the textures would stop the game at boot. A game update that changes a material's layout turns new materials off with a line naming the type, and models that name one don't draw until Kiln is updated.
 
 **Walls, floors and terrain aren't materials like these.** They are slots in tables of their own, drawn by other shaders (`docs/re/building.md`). A `MaterialBlock` draws on models: items, props, creatures.
 

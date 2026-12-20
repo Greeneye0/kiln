@@ -9,8 +9,8 @@ namespace Kiln;
 
 internal static partial class Compiler
 {
-    /// <summary>The room for new materials when the game's own count isn't known: the 4,096 it can hold less the 3,403 it has. The builder reads the real one.</summary>
-    internal const int MaterialRoom = 4096 - 3403;
+    /// <summary>The room for new materials when the game's own count isn't known: the 4,096 it can hold less the 3,471 it has (client 27410447). The builder reads the real one.</summary>
+    internal const int MaterialRoom = 4096 - 3471;
 
     internal static JsonObject MaterialDefinition(MaterialBlock m) => (JsonObject)JsonSerializer.SerializeToNode(m, VfxWrite)!;
 

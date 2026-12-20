@@ -59,8 +59,9 @@ constexpr ContentHash kGameSpriteModule{25472, 2458470088u, 2128813632u, 3226514
 struct GameCounts {
     uint32_t vfx = 1575, meshes = 638, curves = 8, sounds = 6;
     uint64_t mesh_bytes = 17567564;  // svn 1287369: the sum of every VfxMeshResource blob, all loaded at init
-    uint32_t materials = 3403;            // RenderMaterialResources on the Pbr effect: the directory's count less kOtherEffectMaterials
-    uint32_t streamed_textures = 13930;   // svn 1287369: distinct textures of the 8 resource types the renderer lists at boot (docs/re/vfx.md 5)
+    // Client 27410447 / kfc 1326332 (tools/vfxcook/tests/test_material.py WithTheGame counts both; svn 1287369 had 3,403 and 13,930).
+    uint32_t materials = 3471;            // RenderMaterialResources on the Pbr effect: the directory's 3,526 less kOtherEffectMaterials
+    uint32_t streamed_textures = 14169;   // distinct textures of the 8 resource types the renderer lists at boot (docs/re/vfx.md 5)
     // RenderMaterialResources on the Grid effect in the archive: none (client 27410447 / kfc 1326332). The game makes Grid records by code at run time
     // (the building grid) from the same pool, so what is left of it while a world runs is not known here (Budget::grid_room_known).
     uint32_t grid_materials = 0;
@@ -73,7 +74,7 @@ struct Capacity {
     uint32_t streamed_textures = 16383;   // 16,384 slots less slot 0. "too many streamed textures" is fatal at boot (0xb2fb0)
     uint32_t grid_materials = 128;        // the Grid effect's pool (renderer init, client 27410447 0x104dd8). Over it a model with one doesn't draw (state 4)
 };
-constexpr uint32_t kOtherEffectMaterials = 55;  // svn 1287369: TerraformingCursor 48, SkyTexture 7
+constexpr uint32_t kOtherEffectMaterials = 55;  // TerraformingCursor 48, SkyTexture 7 (svn 1287369 and kfc 1326332)
 struct BudgetNeed {
     uint32_t vfx = 0;
     std::set<Guid> meshes;

@@ -208,8 +208,8 @@ All of these abort the game when hit. Each has a check that runs first, and a fa
 | "out of vfx mesh memory" | 17,825,792 B; the game uses 17,567,564. About 240 KB is left after a 16 KB margin | Budget. Kiln's quad takes 140 B |
 | "too many vfx sounds" | 16; the game uses 6, so 10 | Budget |
 | "too many vfx curves" | 16; the game uses 8, so 8 | Budget. Blocks use none: curves live in the parameter data |
-| "too many streamed textures" | 16,384 slots, one reserved; the game uses 13,930, so 2,453 | Budget: the whole mod is refused, by name. A texture two materials share counts once |
-| A Pbr material with no slot: its model silently doesn't draw | 4,096 alive at once; the game has 3,403, so 693 are always safe | Budget |
+| "too many streamed textures" | 16,384 slots, one reserved; the game uses 14,169, so 2,214 | Budget: the whole mod is refused, by name. A texture two materials share counts once |
+| A Pbr material with no slot: its model silently doesn't draw | 4,096 alive at once; the game has 3,471, so 625 are always safe | Budget |
 | "corrupted streamed texture parameters" | a material from after boot, with a texture the renderer didn't list | A definition from code waits for the next start |
 | "error loading streamed texture mip tail" | a tail blob not served | Blobs are served before what names them. If serving fails, nothing is registered |
 | "SmallDynamicArray is out of elements" | more than 8 images in one feedback list | A block makes at most 4 |

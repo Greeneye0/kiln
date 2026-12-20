@@ -41,7 +41,7 @@ come after it and draw the fallback.
 3. **Read** the three tables through kiln.assets. A dedicated server has none: there kiln.surfaces does nothing.
 4. **Cook** every live material (`material_at`) and every tweak with a surface (`tweak_at`). PNGs are read from the mod's folder; chains are cached in
    `kiln/data/surfaces/cache` by pixels and format, so a second start encodes nothing. A game material a layer names is found by `game_material_id`.
-5. **Budget.** New textures count against the game's 16,384 streamed textures, by content, after what the game (13,930) and kiln.vfx's materials use.
+5. **Budget.** New textures count against the game's 16,384 streamed textures, by content, after what the game (14,169) and kiln.vfx's materials use.
    A surface over it is refused by name and its material falls back.
 6. **Serve** the blobs, each read back, then the three tables as overrides. All or nothing: a refusal takes back what was served.
 7. **Icons.** A new material whose block names no `icon` gets one: a block of its surface (side and top albedo, the sides shaded), 256 × 256, drawn on the CPU

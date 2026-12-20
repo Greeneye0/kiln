@@ -505,8 +505,8 @@ class Mistakes(Base):
 class Budget(Base):
     def test_the_room_is_what_the_game_leaves(self):
         b = json.loads(run("budget").stdout)
-        self.assertEqual(b["materials"], {"game": 3403, "capacity": 4096, "room": 693})
-        self.assertEqual(b["streamedTextures"], {"game": 13930, "capacity": 16383, "room": 2453})
+        self.assertEqual(b["materials"], {"game": 3471, "capacity": 4096, "room": 625})
+        self.assertEqual(b["streamedTextures"], {"game": 14169, "capacity": 16383, "room": 2214})
 
     def test_the_last_material_fits_and_the_next_does_not(self):
         one = {"a": {"tint": "#112233"}}
@@ -647,7 +647,7 @@ class WithTheGame(Base):
                 out.write(struct.pack("<I", len(raw)))
                 out.write(raw)
         got = json.loads(run("material-roundtrip", f).stdout)
-        self.assertEqual(got, {"records": 3458, "identical": 3458, "different": []})
+        self.assertEqual(got, {"records": 3526, "identical": 3526, "different": []})
 
     def problems(self, kfc):
         bad = {}
@@ -687,6 +687,21 @@ class WithTheGame(Base):
     def test_the_layouts_match_this_build(self):
         d = json.loads(run("fingerprint", "--exe", GAME / "enshrouded.exe").stdout)
         self.assertTrue(d["materialLayoutsOk"], d.get("materialDifference"))
+        self.assertTrue(d["surfaceLayoutsOk"], d.get("surfaceDifference"))
+
+    def test_a_transparent_record_decodes_with_the_games_reflection(self):
+        c = cook(MatMod(self.tmp, "m", {"veil": {"kind": "transparent", "tint": "#ffffff", "shader": "g.spv"}}, files={"g.spv": SPV}), tmp=self.tmp)
+        raw = c.resource(guid_of("m", "veil"), MATERIAL)
+        v = self.dec.decode(self.th, raw)
+        self.assertEqual(self.enc.encode(self.th, v), raw)
+        self.assertEqual((v["effectId"], v["flags"], v["images"], v["textureFeedbacks"]), ("Grid", [], [], []))
+        grid = self.types.get("keen::GridRfxRenderMaterial")
+        self.assertEqual((v["dataTypeSignature"]["value"], grid["size"]), (grid["layout"], 40))
+        block = self.dec.decode(grid["hash"], checks.block_bytes(v))
+        self.assertAlmostEqual(block["axisSize"], 0.5, places=4)
+        self.assertAlmostEqual(block["lineSize"], 0.9, places=4)
+        four = lambda c: [c[k] for k in ("x", "y", "z", "w")] if isinstance(c, dict) else list(c)
+        self.assertEqual((four(block["color0"]), four(block["color1"])), ([0.5] * 4, [0.75] * 4))
 
     def test_the_budget_counts_match_this_build(self):
         # Distinct textures of the 8 types the renderer lists at boot. GameCounts holds this: it can't be read at boot without decompressing resources.
