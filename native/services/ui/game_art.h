@@ -137,6 +137,7 @@ inline void apply_variant(Variant v, uint8_t* rgba, size_t pixels) {
 // A path a caller may ask for: dotted identifiers ([A-Za-z0-9_] segments), at most 255 bytes, optionally ending in a
 // variant ("#grey"). Kiln appends ".image" and ".border.*" itself.
 inline bool valid_path(std::string_view full) {
+    if (full.size() > 255 + std::string_view("#grey").size()) return false;
     std::string_view p;
     const Variant v = variant_of(full, &p);
     if (p.size() != full.size() && v == Variant::none) return false;  // an unknown variant

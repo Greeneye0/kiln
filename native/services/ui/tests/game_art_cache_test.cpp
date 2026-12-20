@@ -18,6 +18,7 @@
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
@@ -37,6 +38,7 @@
 
 namespace {
 std::atomic<uint64_t> g_clock{1'000'000};
+std::atomic<bool> g_throw_log{false};
 std::mutex g_log_mu;
 std::vector<std::string> g_logs;
 const bool g_verbose = std::getenv("KILN_TEST_VERBOSE") != nullptr;
@@ -78,6 +80,7 @@ const KilnApi* g_api = nullptr;
 KilnOwner g_owner = 7;
 std::atomic<bool> g_overlay_failed{false};
 void logf(int, const char* fmt, ...) {
+    if (g_throw_log) throw std::bad_alloc();  // the core copies each message into its queue
     char buf[1024];
     va_list ap;
     va_start(ap, fmt);
@@ -342,6 +345,71 @@ void drain() {
     check(settle("zz.barrier" + std::to_string(++n)).state == KILN_UI_ART_MISSING, "worker reached the barrier");
 }
 
+void logging_oom() {
+    settle("kiln.a");
+    {
+        std::lock_guard lk(fake::mu);
+        fake::throw_next = true;
+    }
+    g_throw_log = true;
+    check(settle("kiln.oom").state == KILN_UI_ART_FAILED, "a load and its warning can both run out of memory");
+    g_throw_log = false;
+    g_clock += 5000;
+    check(until("kiln.oom", KILN_UI_ART_READY).image != 0, "the worker survived and retried the picture");
+}
+
+void retirement_during_lookup() {
+    const auto held = settle("kiln.fresh");
+    uint8_t cue[16];
+    check(wait_for([&] { return kui::sound_guid(KILN_UI_SOUND_HOVER, cue); }), "cached a sound before retirement");
+    ask("kiln.a");
+    drain();
+    fake::pause_state = true;
+    KilnUiArt late{};
+    late.size = sizeof late;
+    std::thread reader([&] { kui::art_lookup("kiln.a", 6, &late); });
+    check(wait_for([] { return fake::reading_state.load(); }), "paused an unclaimed ready picture before publication");
+    {
+        auto& gone = kui::gone_owners();
+        std::lock_guard lk(gone.mu);
+        gone.owners.insert(kui::g_owner);
+    }
+    fake::pause_state = false;
+    fake::pause_state.notify_all();
+    reader.join();
+    check(!late.image && late.state != KILN_UI_ART_READY, "a lookup racing retirement cannot publish an image");
+    KilnUiArt cached{};
+    cached.size = sizeof cached;
+    check(kui::art_lookup("kiln.fresh", 10, &cached) != KILN_OK && !cached.image, "retired owner stops serving cached pictures");
+    check(!kui::sound_guid(KILN_UI_SOUND_HOVER, cue), "retired owner stops serving cached sounds");
+    check(wait_for([] { return fake::live_count() == 1; }), "retirement releases unclaimed uploads");
+    check(held.image && !fake::was_freed(held.image), "retirement does not reclaim published handles");
+}
+
+void pending_churn() {
+    for (size_t i = 0; i < kShare - 1; ++i)
+        check(settle("share." + std::to_string(i)).image != 0, "all but one slot retained");
+    {
+        std::lock_guard lk(fake::mu);
+        fake::upload_state = kui::img::kWaiting;
+        fake::defer_destroy = true;
+    }
+    // Two widgets competing for the last upload slot, faster than the renderer can upload it.
+    const auto loads = fake::load_count();
+    for (int frame = 0; frame < 12; ++frame) {
+        ask("kiln.a");
+        ask("kiln.fresh");
+        drain();
+        g_clock += 16;
+    }
+    check(fake::load_count() <= loads + 2, "competing paths do not retire and redecode each other every frame");
+    {
+        std::lock_guard lk(fake::mu);
+        fake::live.rbegin()->second.state = kui::img::kReady;
+    }
+    check(ask("kiln.a").image || ask("kiln.fresh").image, "one of the competing widgets can claim a drawable picture");
+}
+
 void upload_race_and_backoff() {
     {
         std::lock_guard lk(fake::mu);
@@ -397,6 +465,8 @@ void upload_race_and_backoff() {
 }
 
 void malformed() {
+    const auto longest = std::string(255, 'a') + "#grey";
+    check(kui::art::valid_path(longest) && !kui::art::valid_path("a" + longest), "255-byte field plus variant is the maximum");
     const size_t tex = g_tex_calls.load();
     g_bad_mip = true;
     check(settle("kiln.mip").state == KILN_UI_ART_FAILED, "oversized mip is refused");
@@ -446,6 +516,10 @@ void aliases_and_variants() {
     check(kui::art_border(g_a.image, b) && b[0] == 0.25f, "art_border: kiln.a's border");
     check(kui::art_border(other.image, b) && b[0] == 0.125f, "art_border: kiln.other_border's border");
     check(fake::load_count() == 3, "three pictures for four paths");
+    const auto edge = settle("kiln.edge");
+    const auto close = settle("kiln.close_edge");
+    check(edge.image && edge.image != close.image && close.image, "adjacent floats on the last edge do not alias");
+    check(settle("kiln.zero_edge").image == edge.image, "negative and positive zero name the same border");
 }
 
 // Paths past the ones remembered are still looked up; the remembered ones stay bounded; a forgotten path keeps its picture.
@@ -496,9 +570,16 @@ void temporary_failures() {
         drain();
         check(g_tex_calls == calls + 1, "the delay doubles up to five minutes and retries once when due");
     }
+    check(settle("kiln.late#grey").state == KILN_UI_ART_FAILED, "the missing variant also waits");
     put_texture(2);
-    g_clock += kLater;
-    check(until("kiln.late", KILN_UI_ART_READY).state == KILN_UI_ART_READY, "a texture readable later loads when asked again");
+    const auto recovered = settle("kiln.late_alias");
+    const size_t reads = g_tex_calls.load();
+    const auto again = ask("kiln.late");
+    check(recovered.image && again.image == recovered.image, "a recovered alias ends even a five-minute wait for the same picture");
+    check(!ask("kiln.late#grey").image && g_tex_calls == reads, "the variant stays separate and no retry decoded pixels");
+    g_clock += 5000;
+    const auto variant = until("kiln.late#grey", KILN_UI_ART_READY);
+    check(variant.image && variant.image != recovered.image, "a texture readable later loads when asked again after the wait");
 
     // the overlay's image budget is full
     fake::budget = fake::live_count();
@@ -668,8 +749,12 @@ int main(int argc, char** argv) {
     add_art("kiln.a", 1, {0.25f, 0.25f, 0.25f, 0.25f});
     add_art("kiln.alias", 1, {0.25f, 0.25f, 0.25f, 0.25f});
     add_art("kiln.other_border", 1, {0.125f, 0.125f, 0.125f, 0.125f});
+    add_art("kiln.edge", 1, {0.0f, 0.25f, 0.25f, 0.25f});
+    add_art("kiln.close_edge", 1, {0.0f, 0.25f, 0.25f, std::nextafter(0.25f, 1.0f)});
+    add_art("kiln.zero_edge", 1, {-0.0f, 0.25f, 0.25f, 0.25f});
     add_art("kiln.fresh", 7);
     add_art("kiln.late", 2, {}, false);
+    add_art("kiln.late_alias", 2, {}, false);
     add_art("kiln.budget", 3);
     add_art("kiln.oom", 4);
     add_art("kiln.nodesc", 5);
@@ -706,6 +791,9 @@ int main(int argc, char** argv) {
         std::printf("game_art_cache_test: %s\n", argv[1]);
         if (mode == "cancel" || mode == "retire") cancellation(mode == "retire");
         else if (mode == "bundle") temporary_bundle_failure();
+        else if (mode == "publish") retirement_during_lookup();
+        else if (mode == "churn") pending_churn();
+        else if (mode == "oom") logging_oom();
         else check(false, "unknown test mode");
     } else {
         for (const Case& c : cases) {

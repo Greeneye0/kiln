@@ -22,4 +22,7 @@ rc=0
 "$out/game_art_cache_test" bundle || rc=1
 "$out/game_art_cache_test" cancel || rc=1
 "$out/game_art_cache_test" retire || rc=1
+"$out/game_art_cache_test" publish || rc=1
+"$out/game_art_cache_test" churn || rc=1
+"$out/game_art_cache_test" oom || rc=1
 exit "$rc"
