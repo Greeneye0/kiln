@@ -3232,4 +3232,119 @@ public sealed class CarriedDeliveryTests : IDisposable
         Assert.Empty(link.Of<CarriedUpdate>());
         Assert.Equal(other.Id, Copy()!.Id);
     }
+
+    // ------------------------------------------------------------------------ long stays and many visits (review 7) ----
+
+    /// <summary>A visit with <paramref name="saves"/> saves, each with another value (the game saves about every 30 s, and
+    /// an inventory in play changes between any two). Returns the last value.</summary>
+    private int Stay(EntityId player, ref uint revision, int from, int saves)
+    {
+        var sword = _h.World.At(player, 3);
+        for (var i = 0; i < saves; i++)
+        {
+            SetTravels(sword, from + i);
+            Save(player, ++revision);
+        }
+        Assert.Contains($"\"Count\":{from + saves - 1}", Assert.Single(Copy()!.Entries).Json);
+        return from + saves - 1;
+    }
+
+    private EntityId Visit(string root, string id, uint? load, CarriedVerdict verdict)
+    {
+        var e = Join(Enter(root, id, load));
+        Step((e, new TestLink(e)));
+        var v = CarriedSync.VisitOf(e)!;
+        Assert.True(v.Verdict == verdict, $"{id}: {v.Verdict}: {v.Reason}");
+        Assert.True(v.Participates, $"{id}: {v.Reason}");
+        return e;
+    }
+
+    [Fact]
+    public void CarriedRoundSevenALongStayElsewhereStillComesBack()
+    {
+        FirstVisit();
+        uint a = 1, b = 0;
+        var onB = Visit(_rootB, "world-b", null, CarriedVerdict.Accept);
+        var last = Stay(onB, ref b, 100, 40);  // about 20 minutes of play
+        var onA = Visit(_h.Root, "world-a", a, CarriedVerdict.Accept);
+        Assert.Equal(last, Travels(_h.World.At(onA, 3)));
+        last = Stay(onA, ref a, 200, 40);
+        onB = Visit(_rootB, "world-b", b, CarriedVerdict.Accept);
+        Assert.Equal(last, Travels(_h.World.At(onB, 3)));
+        Assert.Empty(RecordHere().Parked);
+    }
+
+    [Fact]
+    public void CarriedRoundSevenAWorldOnlyLookedAtTakesTheCharacterAgainAfterALongStay()
+    {
+        FirstVisit();
+        uint b = 0;
+        var last = Stay(Visit(_rootB, "world-b", null, CarriedVerdict.Accept), ref b, 100, 3);
+        // C takes the copy and changes nothing: its last is B's snapshot, and the player comes back to B with it
+        var onC = Visit(_rootC, "world-c", null, CarriedVerdict.Accept);
+        var looked = Copy()!.Id;
+        Save(onC, 1);
+        Assert.Equal(looked, Copy()!.Id);
+        last = Stay(Visit(_rootB, "world-b", b, CarriedVerdict.Same), ref b, 200, 40);
+        onC = Visit(_rootC, "world-c", 1, CarriedVerdict.Accept);
+        Assert.Equal(last, Travels(_h.World.At(onC, 3)));
+        Assert.Empty(RecordHere().Parked);
+    }
+
+    [Fact]
+    public void CarriedRoundSevenManyVisitsElsewhereStillComeBack()
+    {
+        FirstVisit();
+        uint b = 0;
+        var last = Stay(Visit(_rootB, "world-b", null, CarriedVerdict.Accept), ref b, 100, 2);
+        for (var i = 1; i <= 20; i++) last = Stay(Visit(_rootB, "world-b", b, CarriedVerdict.Same), ref b, 100 + 10 * i, 2);
+        var onA = Visit(_h.Root, "world-a", 1, CarriedVerdict.Accept);
+        Assert.Equal(last, Travels(_h.World.At(onA, 3)));
+        Assert.Empty(RecordHere().Parked);
+    }
+
+    [Fact]
+    public void CarriedRoundSevenALostLastUpdateStillLeadsToTheWorldThatTookTheCopyBeforeIt()
+    {
+        FirstVisit();
+        uint b = 0;
+        var onB = Visit(_rootB, "world-b", null, CarriedVerdict.Accept);
+        Stay(onB, ref b, 100, 3);
+        var had = Copy()!.Id;
+        var link = (TestLink)CarriedSync.VisitOf(onB)!.Link!;
+        link.DropUpdates = true;
+        SetTravels(_h.World.At(onB, 3), 150);
+        Save(onB, ++b);
+        Assert.Equal(had, Copy()!.Id);
+        Save(Visit(_rootC, "world-c", null, CarriedVerdict.Accept), 1);  // C takes the copy B sent before
+        var last = Stay(Visit(_rootB, "world-b", b, CarriedVerdict.Stale), ref b, 200, 40);
+        var onC = Visit(_rootC, "world-c", 1, CarriedVerdict.Accept);
+        Assert.Equal(last, Travels(_h.World.At(onC, 3)));
+    }
+
+    [Fact]
+    public void CarriedRoundSevenARestartAndALostCopyDoNotForgetTheWorldBefore()
+    {
+        var s1 = FirstVisit().S1;
+        uint b = 0;
+        Save(Visit(_rootB, "world-b", null, CarriedVerdict.Accept), ++b);
+        Assert.Equal(s1.Id, Copy()!.Id);  // nothing changed: B's last is the copy it took
+        CarriedCompanion.ResetForTests();
+        File.Delete(CarriedCompanion.PathOf(Hero.Id));
+        File.Delete(CarriedCompanion.PathOf(Hero.Id) + ".prev");
+        var last = Stay(Visit(_rootB, "world-b", b, CarriedVerdict.Missing), ref b, 100, 40);
+        var onA = Visit(_h.Root, "world-a", 1, CarriedVerdict.Accept);
+        Assert.Equal(last, Travels(_h.World.At(onA, 3)));
+    }
+
+    // A world restored from a backup a few minutes old takes the copy it sent since, as before.
+    [Fact]
+    public void CarriedRoundSevenAWorldRestoredFromABackupTakesItsOwnLaterCopy()
+    {
+        FirstVisit();
+        uint b = 0;
+        var last = Stay(Visit(_rootB, "world-b", null, CarriedVerdict.Accept), ref b, 100, 50);
+        var restored = Visit(_rootB, "world-b", b - 20, CarriedVerdict.Accept);
+        Assert.Equal(last, Travels(_h.World.At(restored, 3)));
+    }
 }

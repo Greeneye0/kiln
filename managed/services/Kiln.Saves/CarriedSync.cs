@@ -548,6 +548,7 @@ internal static class CarriedSync
         {
             case CarriedVerdict.Same:
                 v.AckedId = snapshot.Id;  // the player's copy is this world's last already
+                record.Ledger.Began(snapshot.Id);
                 Decide(v, CarriedVerdict.Same, d.Reason, participates: true, revision: snapshot.Revision);
                 return;
             case CarriedVerdict.Accept when record.ChangedHere is { } changed:
@@ -566,6 +567,7 @@ internal static class CarriedSync
             {
                 // This world's own snapshot came back: its last update never arrived, or the character played where Kiln is not.
                 // This can happen at any visit. The values here are that one's or later: delivery goes on, kept or not.
+                record.Ledger.Began(snapshot.Id);
                 var nk = Keep(v, bytes, snapshot.Entries, snapshot.Revision, d.Reason, own: true);
                 Decide(v, d.Verdict, nk is null ? d.Reason : $"{d.Reason}; {nk}", participates: true);
                 return;

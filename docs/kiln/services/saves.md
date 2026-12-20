@@ -592,11 +592,16 @@ recover against the server's own items without marking the personal ledger.
   ambiguous and get nothing. Kiln reads the player's physical inventory independently of extra storage and waits
   for it to initialize. It checks the stamped item and its holder again after import handlers return.
 - **The snapshot** a world sends with the character: schema 1, the character, the world and save generation that
-  made it, a revision, the ids it descends from (up to 32), the inventory witness of the captured record, and the
+  made it, a revision, the ids it descends from, the inventory witness of the captured record, and the
   values sorted by place, each with the record's item id and hash. Its id is the SHA-256 of its canonical JSON. It is
   limited to 16 MiB (kiln.net's largest message) both on receipt and in the canonical form the world saves.
   Each value can take up to 64 KiB and names can have up to 200 characters. Kiln refuses the entire snapshot
   if it exceeds a limit, is damaged or unsorted, or belongs to another character. It preserves unknown schemas.
+- **The ids it descends from** let a world recognise its own last snapshot behind a newer one. Kiln names up to 256,
+  the most important first: the 160 that came with the copy this world took last (each move to another world puts one in
+  front), then the last 64 of this world's own snapshots that a visit began with, then its latest 32 saves. Playing on
+  one world, however long or often, never pushes out the worlds before it. Kiln reads up to 4096 and carries the first
+  ones on, so a later version can name more.
 - **The visit rules.** No snapshot is never an empty snapshot. The same snapshot is nothing to do (the live values
   stay: they can be newer). A first visit takes one made with the inventory the join read. A world takes a newer
   snapshot only when it descends from the last one it took or made (A to B and back, or A to B to C and back). An

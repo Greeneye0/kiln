@@ -158,7 +158,13 @@ internal sealed class CarriedStore(WorldStore owner)
             // A legacy world has no bundle. A bundle without its record has lost the
             // lineage needed to admit an offer. Preserve all its original keys.
             var json = bundle.Keys.GetValueOrDefault(Key)?.Json;
-            try { Read(json ?? throw new FormatException("missing carried record"), character, r); }
+            try
+            {
+                Read(json ?? throw new FormatException("missing carried record"), character, r);
+                // The ledger does not say whether its last snapshot was made here. One taken from another world is what
+                // that world knows as its last: this world's saves must not push it out.
+                if (r.Last is { } last && !string.Equals(last.World, owner.WorldId, StringComparison.OrdinalIgnoreCase)) r.Ledger.Take(last);
+            }
             catch (Exception e) when (e is FormatException or JsonException or InvalidOperationException or ArgumentException)
             {
                 r = new Record { Unreadable = json ?? "" };
@@ -325,7 +331,7 @@ internal sealed class CarriedStore(WorldStore owner)
         var changed = !ReferenceEquals(snapshot, r.Last);
         if (changed)
         {
-            r.Ledger.Take(snapshot);
+            r.Ledger.Made(snapshot);
             r.Last = snapshot;
         }
         if (changed || r.Degraded is not null || r.ChangedHere is not null)

@@ -225,14 +225,101 @@ public sealed class CarriedItemsTests
     {
         var a = new CarriedLedger();
         CarriedSnapshot? s = null;
-        for (var i = 0; i < CarriedLedger.MaxKnown + 10; i++)
+        for (var i = 0; i < CarriedLedger.MaxNamed + 10; i++)
         {
             s = Snap(a, W1, E(CarriedPlace.Main, 1, $"{{\"Count\":{i}}}"));
             a.Take(s);
         }
         Assert.Equal(CarriedLedger.MaxKnown, a.Known.Count);
-        Assert.Equal(CarriedCodec.MaxAncestry, s!.Ancestry.Count);
+        Assert.Equal(CarriedLedger.MaxNamed, s!.Ancestry.Count);
         Assert.NotNull(CarriedCodec.Decode(CarriedCodec.Encode(s), Hero, out _, out _));
+    }
+
+    /// <summary>One world as a character lives in it: visits with saves, and a restart between any two visits.</summary>
+    private sealed class Life(string world)
+    {
+        private CarriedLedger _ledger = new();
+        private int _saves;
+
+        public CarriedSnapshot? Last { get; private set; }
+
+        public CarriedDecision Visit(CarriedSnapshot? copy, int saves, bool restart = true)
+        {
+            if (restart) _ledger = CarriedLedger.Read(_ledger.Write());
+            var d = _ledger.Decide(copy, Hero, W1);
+            if (d.Takes) _ledger.Take(Last = copy!);
+            else if (copy is not null && _ledger.Had(copy.Id)) _ledger.Began(copy.Id);
+            for (var i = 0; i < saves; i++)
+            {
+                Last = _ledger.Next(Hero, world, 1, W1, [E(CarriedPlace.Main, 1, $"{++_saves}")]);
+                _ledger.Made(Last);
+            }
+            return d;
+        }
+    }
+
+    [Fact]
+    public void CarriedRoundSevenTheWorldsBeforeALongLifeElsewhereAreNotForgotten()
+    {
+        Life a = new("a"), b = new("b"), c = new("c"), looked = new("looked");
+        a.Visit(null, 50);
+        c.Visit(a.Last, 50);
+        Assert.True(b.Visit(c.Last, 2000).Takes);  // hours of play in one visit
+        for (var i = 0; i < 400; i++) Assert.Equal(CarriedVerdict.Same, b.Visit(b.Last, 40, restart: i % 3 != 0).Verdict);  // more visits than ids
+        Assert.True(looked.Visit(b.Last, 0).Takes);  // takes the copy, changes nothing
+        for (var i = 0; i < CarriedLedger.MaxBegan; i++) Assert.Equal(CarriedVerdict.Same, b.Visit(b.Last, 40).Verdict);
+        Assert.Equal(CarriedLedger.MaxNamed, b.Last!.Ancestry.Count);
+        Assert.Equal([c.Last!.Id, c.Last.Ancestry[0]], b.Last.Ancestry.Take(2));
+        Assert.Equal(b.Last.Wire, CarriedCodec.Decode(b.Last.Wire, Hero, out _, out _)?.Wire);
+        Assert.True(looked.Visit(b.Last, 0).Takes);
+        var fromB = b.Last;
+        Assert.True(c.Visit(fromB, 3).Takes);
+        Assert.True(a.Visit(c.Last, 3).Takes);
+        // and the worlds in use stay known however often the character moves between them
+        for (var i = 0; i < 2 * CarriedLedger.MaxNamed; i++)
+        {
+            Assert.True(b.Visit(a.Last, 40).Takes);
+            Assert.True(a.Visit(b.Last, 40, restart: i % 2 == 0).Takes);
+            if (i % 60 == 59) Assert.True(c.Visit(a.Last, 0).Takes);
+        }
+    }
+
+    [Fact]
+    public void CarriedRoundSevenAWorldRestoredFromABackupKnowsItsLatestSaves()
+    {
+        var here = new CarriedLedger();
+        here.Take(Snap(new CarriedLedger(), W1, E(CarriedPlace.Main, 1, "0")));
+        var old = new List<CarriedLedger>();
+        CarriedSnapshot? last = null;
+        for (var i = 1; i <= 500; i++)
+        {
+            last = here.Next(Hero, "world-a", 1, W1, [E(CarriedPlace.Main, 1, $"{i}")]);
+            here.Made(last);
+            old.Insert(0, CarriedLedger.Read(here.Write()));
+        }
+        for (var back = 1; back <= CarriedLedger.MaxMade; back++) Assert.True(old[back].Decide(last, Hero, W1).Takes, $"{back} saves back");
+        Assert.Equal(CarriedVerdict.Parked, old[100].Decide(last, Hero, W1).Verdict);  // not known, and nothing is guessed
+    }
+
+    [Fact]
+    public void CarriedRoundSevenASnapshotOfALaterKilnThatNamesMoreIsTaken()
+    {
+        var ids = Enumerable.Range(0, CarriedCodec.MaxAncestry).Select(i => i.ToString("x64")).ToArray();
+        var later = new CarriedSnapshot(Hero, "world-b", 3, 5000, ids, W1, [E(CarriedPlace.Main, 1, "1")]);
+        var read = CarriedCodec.Decode(CarriedCodec.Encode(later), Hero, out var why, out _);
+        Assert.True(read is not null, why);
+        Assert.Equal(ids, read.Ancestry);  // all of it: its id is the hash of what was written
+        // a world whose last is the last one named still sees that the snapshot descends from it
+        var a = CarriedLedger.Read(new JsonObject { ["last"] = ids[^1], ["revision"] = 7UL, ["ancestry"] = new JsonArray(), ["known"] = new JsonArray() });
+        Assert.True(a.Decide(read, Hero, W1).Takes);
+        a.Take(read);
+        a = CarriedLedger.Read(a.Write());
+        Assert.Equal(ids, a.LastAncestry);  // the world's record keeps the snapshot and its ids alike
+        // and the world's own next snapshot names as many as this version does, the first ones first
+        var next = Snap(a, W1, E(CarriedPlace.Main, 1, "2"));
+        Assert.Equal(CarriedLedger.MaxNamed, next.Ancestry.Count);
+        Assert.Equal(ids.Take(CarriedLedger.MaxTaken), next.Ancestry.Take(CarriedLedger.MaxTaken));
+        Assert.Contains(read.Id, next.Ancestry);
     }
 
     // ---------------------------------------------------------------------------------------------- pairing ----

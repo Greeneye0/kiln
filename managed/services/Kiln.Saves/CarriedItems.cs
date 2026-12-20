@@ -45,7 +45,7 @@ internal sealed record CarriedEntry(CarriedPlace Place, uint Index, uint Item, u
 
 /// <summary>A complete snapshot of one character's carried values, made by the world the character was saved on. Its id is
 /// the SHA-256 of its canonical form: equal snapshots, equal ids. <see cref="Ancestry"/> names the snapshots it descends
-/// from, newest first, so a world can tell a descendant from a rollback across several hops (A, B, C, back to A).</summary>
+/// from, so a world can tell a descendant from a rollback across several hops (A, B, C, back to A).</summary>
 internal sealed class CarriedSnapshot
 {
     public const int Schema = 1;
@@ -76,7 +76,8 @@ internal sealed class CarriedSnapshot
     /// <summary>One more than the snapshot it descends from (1: the first).</summary>
     public ulong Revision { get; }
 
-    /// <summary>The ids of the snapshots it descends from, newest first (at most <see cref="CarriedCodec.MaxAncestry"/>).</summary>
+    /// <summary>The ids of the snapshots it descends from, the most important first (<see cref="CarriedLedger.Next"/>): a
+    /// world that names fewer in its own next snapshot keeps the first ones.</summary>
     public IReadOnlyList<string> Ancestry { get; }
 
     /// <summary>The inventory witness of the character record the world captured (kiln.items' W): a join of that same record
@@ -106,7 +107,11 @@ internal static class CarriedCodec
     /// the only way a snapshot reaches another world. The byte budget also bounds how many values a snapshot can hold.</summary>
     public const int MaxBytes = 16 * 1024 * 1024;
 
-    public const int MaxAncestry = 32, MaxName = 200;
+    /// <summary>The most ancestors a snapshot is read with. This Kiln names far fewer (<see cref="CarriedLedger.MaxNamed"/>):
+    /// a later one may name more, and the worlds of this version still take its snapshots.</summary>
+    public const int MaxAncestry = 4096;
+
+    public const int MaxName = 200;
     // The converter reads one list shared by main and backpack, plus 16 worn optionals.
     private const int Worn = 16, Listed = (int)StorageNative.CarriedMaxPairs - Worn;
 
@@ -131,7 +136,7 @@ internal static class CarriedCodec
 
     private static string Hex(ulong v) => v.ToString("x16", CultureInfo.InvariantCulture);
 
-    // The canonical body, in the order and forms of the JsonObject tree this codec wrote before (0.2.0-dev.33.19 to
+    // The canonical body, in the order and forms of the JsonObject tree this codec wrote before (through
     // af6189c386), without building that tree. Each value is still parsed with the default options (depth 64) and
     // written from its parsed element, so its text becomes canonical as before. A disposed JsonDocument returns its
     // buffers to the pool, where JsonNode.Parse kept a new copy of every value until the snapshot was written.
@@ -419,6 +424,20 @@ internal sealed class CarriedLedger
 {
     public const int MaxKnown = 64;
 
+    /// <summary>How many ancestors the next snapshot names: first <see cref="MaxTaken"/> of the snapshot this world took last
+    /// and that one's ancestors, then the last <see cref="MaxBegan"/> own snapshots a visit here began with, then the last
+    /// <see cref="MaxMade"/> made here.</summary>
+    public const int MaxNamed = MaxTaken + MaxBegan + MaxMade, MaxTaken = 160, MaxBegan = 64, MaxMade = 32;
+
+    // What the next snapshot descends from. The game saves about every 30 s and nearly every save of an inventory in play is
+    // a new snapshot, so one list of the latest saves forgets the world the character came from within minutes. Another
+    // world's last is a copy that a visit began with. Each move between worlds puts one id in front, and no number of saves
+    // or visits here moves the first MaxTaken down. A world that took a copy and changed nothing has an own snapshot of this
+    // world as its last: those a visit here began with come next. The saves in between matter only to this world restored
+    // from a backup: the latest are enough.
+    private IReadOnlyList<string> _taken = [];
+    private readonly List<string> _began = [], _made = [];
+
     public string? LastId { get; private set; }
 
     public ulong LastRevision { get; private set; }
@@ -431,8 +450,34 @@ internal sealed class CarriedLedger
     /// <summary>Whether this world took or made the snapshot itself: the values here are that one's or later.</summary>
     public bool Had(string id) => id == LastId || Known.Contains(id);
 
-    /// <summary>Records <paramref name="s"/> as this world's last: taken from a visit, or made at a save and staged.</summary>
+    /// <summary>Records <paramref name="s"/>, taken from a visit, as this world's last.</summary>
     public void Take(CarriedSnapshot s)
+    {
+        Last(s);
+        _taken = [s.Id, .. s.Ancestry];
+        _began.Clear();
+        _made.Clear();
+    }
+
+    /// <summary>Records <paramref name="s"/>, made at a save of this world and staged (<see cref="Next"/>), as its last.</summary>
+    public void Made(CarriedSnapshot s)
+    {
+        Last(s);
+        Front(_made, s.Id, MaxMade);
+    }
+
+    /// <summary>A visit began with a snapshot this world <see cref="Had"/>: the character may have been where that one is the
+    /// last now, so the next snapshots name it.</summary>
+    public void Began(string id) => Front(_began, id, MaxBegan);
+
+    private static void Front(List<string> ids, string id, int most)
+    {
+        ids.Remove(id);
+        ids.Insert(0, id);
+        if (ids.Count > most) ids.RemoveRange(most, ids.Count - most);
+    }
+
+    private void Last(CarriedSnapshot s)
     {
         if (LastId is { } last && last != s.Id)
         {
@@ -451,15 +496,20 @@ internal sealed class CarriedLedger
     {
         // Decode needs a representable successor. Keep the last readable generation on exhaustion.
         if (LastRevision >= ulong.MaxValue - 1) throw new InvalidDataException("no representable next carried snapshot");
-        var ancestry = LastId is null ? [] : new[] { LastId }.Concat(LastAncestry);
+        // This world's saves come last: after a restart all of these are _taken, and what is cut there must be the oldest saves,
+        // not the visits. No id twice: Decode refuses that.
+        var made = _made.Except(_began).ToList();
+        var ancestry = _taken.Take(MaxTaken).Concat(_began).Concat(_taken.Skip(MaxTaken)).Except(made).Take(MaxNamed - made.Count).Concat(made);
         return new CarriedSnapshot(character, world, generation, LastRevision + 1, ancestry, witness, entries);
     }
 
     /// <summary>A copy, so a staging can advance it while the world's in-memory ledger stays as it was.</summary>
     public CarriedLedger Clone()
     {
-        var c = new CarriedLedger { LastId = LastId, LastRevision = LastRevision, LastAncestry = LastAncestry.ToArray() };
+        var c = new CarriedLedger { LastId = LastId, LastRevision = LastRevision, LastAncestry = LastAncestry.ToArray(), _taken = _taken };
         c.Known.AddRange(Known);
+        c._began.AddRange(_began);
+        c._made.AddRange(_made);
         return c;
     }
 
@@ -491,6 +541,8 @@ internal sealed class CarriedLedger
         if (l.LastId is null && (ancestry.Count != 0 || known.Count != 0)) throw new FormatException("a ledger with history and no snapshot");
         l.LastAncestry = ancestry.Select(Id).ToArray();
         l.Known.AddRange(known.Select(Id));
+        l._taken = l.LastAncestry;  // in the order Next wrote it: what came first stays first
+        if (l.LastId is { } own) l._made.Add(own);
         return l;
     }
 
