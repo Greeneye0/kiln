@@ -84,6 +84,7 @@ public sealed class RoutineTravelTests : IDisposable
         RoutineTravelDriver.Place = (owner, npc, name, at, why) =>
         {
             Assert.Equal(7ul, owner);
+            if (RoutineTravelDriver.Flags() == 0) return RoutineNative.Unavailable;  // travel_ready gates clears too
             _places.Add((npc, name, at, why));
             return RoutineNative.Ok;
         };
@@ -632,6 +633,65 @@ public sealed class RoutineTravelTests : IDisposable
         RoutineTravelDriver.Clock = () => null;
         Step();
         Assert.Equal([(1u, "mill", (WorldPosition?)null, RoutineNative.WhyNone), (1u, "mill", SpotA, RoutineNative.WhyNone)], _places);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_station_losing_travel_cannot_supply_the_next_walks_point_or_busy_reason(bool explicitPoint)
+    {
+        Assign(new RoutineBlock
+        {
+            Windows = [new(720, 900, Mill), new(900, 1080, new GoToTask("mill", 2, 1))],
+        }, 1, 2);
+        if (explicitPoint)
+            foreach (var id in new uint[] { 1, 2 })
+                RoutineTravelDriver.Placed(_mod, new Villager(new EntityId(1000 + id), id), "mill", SpotB);
+        RoutineTravelDriver.Define(_mod, "mill", new RoutineStation
+        {
+            Spots = [SpotA], Work = _ => System.Threading.Tasks.Task.FromResult(RoutineJobOutcome.Done),
+        });
+        Step();
+        Assert.Equal(SpotA, _places.Last(p => p.Npc == 1).At);
+        Assert.Equal(RoutineNative.WhyStationBusy, _places.Last(p => p.Npc == 2).Why);
+        RoutineTravelDriver.Flags = () => 0;
+        Step(100);
+        RoutineTravelDriver.Flags = () => RoutineNative.TravelGoTo | RoutineNative.TravelJob;
+        Step();
+        foreach (var id in new uint[] { 1, 2 })
+        {
+            var point = _places.Last(p => p.Npc == id);
+            Assert.Equal(explicitPoint ? SpotB : (WorldPosition?)null, point.At);
+            Assert.Equal(RoutineNative.WhyNone, point.Why);
+        }
+        _places.Clear();
+        Step();
+        Assert.Empty(_places);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_pending_station_clear_survives_undefine_only_in_its_own_world(bool changeWorld)
+    {
+        Assign(Mills(), 1);
+        RoutineTravelDriver.Define(_mod, "mill", new RoutineStation
+        {
+            Spots = [SpotA], Work = _ => System.Threading.Tasks.Task.FromResult(RoutineJobOutcome.Done),
+        });
+        Step();
+        Assert.Equal(SpotA, Assert.Single(_places).At);
+        _places.Clear();
+        RoutineTravelDriver.Flags = () => 0;
+        Assert.True(RoutineTravelDriver.Undefine(Mod, "mill"));
+        Step();
+        Assert.Empty(_places);
+        if (changeWorld) RoutineTravelDriver.Session = () => 2;
+        RoutineTravelDriver.Flags = () => RoutineNative.TravelGoTo | RoutineNative.TravelJob;
+        Step();
+        Step();
+        if (changeWorld) Assert.Empty(_places);
+        else Assert.Equal((1u, "mill", (WorldPosition?)null, RoutineNative.WhyNone), Assert.Single(_places));
     }
 
     [Fact]

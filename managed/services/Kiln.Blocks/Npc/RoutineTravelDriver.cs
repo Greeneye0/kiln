@@ -102,7 +102,8 @@ internal static unsafe class RoutineTravelDriver
     private static readonly HashSet<Guid> Live = [];  // jobs of this session whose effect began
     private static readonly Dictionary<uint, ulong> Last = new();  // high water per worker, scoped to this world
     private static readonly Dictionary<uint, (Station Station, long Order)> Since = new();  // when each villager began to want his station
-    private static readonly Dictionary<(string Mod, uint Npc, string Name), ulong> Waiting = new();  // StationBusy sent, by owner
+    // A station shadows the mod's place until its StationBusy or seat has actually been withdrawn.
+    private static readonly Dictionary<(string Mod, uint Npc, string Name), (ulong Owner, bool Restore)> Waiting = new();
     private static readonly Dictionary<(string Mod, uint Npc, string Name), Follower> Follows = new();
     private static readonly Dictionary<(string Mod, uint Npc, string Name), WorldPosition> Points = new();  // SetPlace's
     private static readonly Dictionary<uint, Villager> Known = new();
@@ -138,7 +139,7 @@ internal static unsafe class RoutineTravelDriver
     public static int Send(ulong owner, uint npcId, string name, WorldPosition? at)
     {
         if (Workers.TryGetValue(npcId, out var w) && w.Station.Mod.Owner == owner && w.Station.Name == name ||
-            Waiting.Any(x => x.Value == owner && x.Key.Npc == npcId && x.Key.Name == name)) return RoutineNative.Ok;
+            Waiting.Any(x => x.Value.Owner == owner && x.Key.Npc == npcId && x.Key.Name == name)) return RoutineNative.Ok;
         return Place(owner, npcId, name, at, RoutineNative.WhyNone);
     }
 
@@ -219,12 +220,12 @@ internal static unsafe class RoutineTravelDriver
     public static bool Undefine(string mod, string name)
     {
         if (!Stations.Remove((mod, name), out var s)) return false;
-        foreach (var w in Workers.Values.Where(w => w.Station == s).ToList()) Release(w, clearPlace: true);
-        foreach (var (key, owner) in Waiting.Where(x => x.Key.Mod == mod && x.Key.Name == name).ToList())
+        foreach (var (key, wait) in Waiting.Where(x => x.Key.Mod == mod && x.Key.Name == name).ToList())
         {
             Waiting.Remove(key);
-            RestorePlace(owner, key.Mod, key.Npc, key.Name);
+            RestorePlace(wait.Owner, key.Mod, key.Npc, key.Name);
         }
+        foreach (var w in Workers.Values.Where(w => w.Station == s).ToList()) Release(w, clearPlace: true);
         foreach (var npc in Since.Where(x => x.Value.Station == s).Select(x => x.Key).ToList()) Since.Remove(npc);
         return true;
     }
@@ -249,7 +250,7 @@ internal static unsafe class RoutineTravelDriver
         ReportRows();
         if (!Testing && (!(Client.IsDedicatedServer || Client.IsHosting) || Lifecycle.Phase is ServerPhase.Stopping or ServerPhase.Idle)) return;
         CheckSession();
-        if (Stations.Count == 0 && Effects.Count == 0 && Widened.Count == 0 && Points.Count == 0 && Follows.Count == 0) return;
+        if (Stations.Count == 0 && Waiting.Count == 0 && Effects.Count == 0 && Widened.Count == 0 && Points.Count == 0 && Follows.Count == 0) return;
         Known.Clear();
         _scanned = false;
         Read.Clear();
@@ -276,7 +277,7 @@ internal static unsafe class RoutineTravelDriver
         foreach (var j in Effects.ToList())
             if (j.Effect is { IsCompleted: true } && Effects.Remove(j)) Finish(j);
         int minute = clock is { } at ? (int)Math.Floor(at.Minute) % RoutinePlan.MinutesPerDay : -1;
-        Seat(plans, (flags & RoutineNative.TravelJob) != 0 ? minute : -1);
+        Seat(plans, minute, flags);
         if (minute >= 0) Work(passed);
         // A station callback can move or destroy another villager's target.
         if (flags != 0)
@@ -347,10 +348,10 @@ internal static unsafe class RoutineTravelDriver
         return w.Task == RoutineKind.Job && Stations.TryGetValue((mod, w.Place), out var s) ? s : null;
     }
 
-    private static void Seat(Dictionary<uint, (SavedRoutine Row, RoutinePlan Plan)> plans, int minute)
+    private static void Seat(Dictionary<uint, (SavedRoutine Row, RoutinePlan Plan)> plans, int minute, uint flags)
     {
         var want = new Dictionary<uint, Station>();
-        if (minute >= 0 && Stations.Count > 0)
+        if (minute >= 0 && (flags & RoutineNative.TravelJob) != 0 && Stations.Count > 0)
             foreach (var (npc, (row, plan)) in plans)
             {
                 if (row.ManualSuspended || VillagerOf(npc) == null) continue;  // a manual command holds him: his spot goes to those at work
@@ -360,19 +361,21 @@ internal static unsafe class RoutineTravelDriver
                     station = StationAt(plan, mod, (minute + 1) % RoutinePlan.MinutesPerDay);
                 if (station != null && station.Mod.Alive) want[npc] = station;
             }
+        // Retry an interrupted withdrawal before assigning a new seat, even if the station is gone.
+        foreach (var ((mod, npc, name), wait) in Waiting.ToList())
+            if (wait.Restore ? flags != 0 : !want.TryGetValue(npc, out var s) || s.Mod.Info.Id != mod || s.Name != name)
+            {
+                Waiting.Remove((mod, npc, name));
+                RestorePlace(wait.Owner, mod, npc, name);
+            }
         foreach (var w in Workers.Values.ToList())
             if (!want.TryGetValue(w.NpcId, out var s) || s != w.Station) Release(w, clearPlace: true);
         foreach (var npc in Since.Keys.ToList())
             if (!want.TryGetValue(npc, out var station) || Since[npc].Station != station) Since.Remove(npc);
-        // one who waited and no longer wants that station: his place goes
-        foreach (var ((mod, npc, name), owner) in Waiting.ToList())
-            if (!want.TryGetValue(npc, out var s) || s.Mod.Info.Id != mod || s.Name != name)
-            {
-                Waiting.Remove((mod, npc, name));
-                RestorePlace(owner, mod, npc, name);
-            }
         foreach (var (npc, s) in want.OrderBy(x => Since.TryGetValue(x.Key, out var t) ? t.Order : long.MaxValue).ThenBy(x => x.Key))
         {
+            var key = (s.Mod.Info.Id, npc, s.Name);
+            if (Waiting.TryGetValue(key, out var wait) && wait.Restore) continue;
             if (!Since.ContainsKey(npc)) Since[npc] = (s, ++_since);
             if (Effects.Any(j => j.NpcId == npc) && !Workers.ContainsKey(npc))
             {
@@ -391,7 +394,6 @@ internal static unsafe class RoutineTravelDriver
                 }
                 s.Seats[spot] = npc;
                 Workers[npc] = w = new Worker(npc, s, spot);
-                var key = (s.Mod.Info.Id, npc, s.Name);
                 if (Waiting.Remove(key)) w.Sent = RoutineNative.WhyStationBusy;
                 else if (Points.ContainsKey(key) || Follows.ContainsKey(key))
                     Place(s.Mod.Owner, npc, s.Name, null, RoutineNative.WhyNone);  // retire an identical manual job aim
@@ -405,7 +407,8 @@ internal static unsafe class RoutineTravelDriver
     {
         var key = (s.Mod.Info.Id, npc, s.Name);
         if (Waiting.ContainsKey(key)) return;
-        if (Place(s.Mod.Owner, npc, s.Name, null, RoutineNative.WhyStationBusy) == RoutineNative.Ok) Waiting[key] = s.Mod.Owner;
+        var rc = Place(s.Mod.Owner, npc, s.Name, null, RoutineNative.WhyStationBusy);
+        if (rc is RoutineNative.Ok or RoutineNative.Unavailable) Waiting[key] = (s.Mod.Owner, rc == RoutineNative.Unavailable);
     }
 
     // Reserves the next job's stock and room: the spot becomes his place, or his place says why he waits.
@@ -457,12 +460,20 @@ internal static unsafe class RoutineTravelDriver
     private static void RestorePlace(ulong owner, string mod, uint npc, string name)
     {
         var key = (mod, npc, name);
+        // Retire even an identical aim so a replacement station cannot inherit an unreserved Working invocation.
+        // set_place refuses clears too while travel is unavailable. Retain only the key, never the seat or stock.
+        if (Place(owner, npc, name, null, RoutineNative.WhyNone) == RoutineNative.Unavailable)
+        {
+            Waiting[key] = (owner, true);
+            return;
+        }
         if (Follows.TryGetValue(key, out var f))
         {
             f.Told = false;
             Track(f, Plans(Book()));
         }
-        else Place(owner, npc, name, Points.TryGetValue(key, out var p) ? p : null, RoutineNative.WhyNone);
+        else if (Points.TryGetValue(key, out var p) && Place(owner, npc, name, p, RoutineNative.WhyNone) == RoutineNative.Unavailable)
+            Waiting[key] = (owner, true);
     }
 
     // He leaves the station: his spot frees, a job at work ends without its effect (one whose effect began finishes on its
@@ -477,11 +488,6 @@ internal static unsafe class RoutineTravelDriver
         if (clearPlace)
         {
             var s = w.Station;
-            // A shadowed point may be identical to the seat. Retire the old aim before restoring it so
-            // a replacement station cannot inherit a Working invocation with no reservation.
-            var key = (s.Mod.Info.Id, w.NpcId, s.Name);
-            if (Points.ContainsKey(key) || Follows.ContainsKey(key))
-                Place(s.Mod.Owner, w.NpcId, s.Name, null, RoutineNative.WhyNone);
             RestorePlace(s.Mod.Owner, s.Mod.Info.Id, w.NpcId, s.Name);
         }
     }
@@ -545,7 +551,7 @@ internal static unsafe class RoutineTravelDriver
     {
         if (!Workers.TryGetValue(w.NpcId, out var current) || current != w) return;
         Since[w.NpcId] = (w.Station, ++_since);
-        if (Waiting.Keys.Any(k => k.Mod == w.Station.Mod.Info.Id && k.Name == w.Station.Name))
+        if (Waiting.Any(x => !x.Value.Restore && x.Key.Mod == w.Station.Mod.Info.Id && x.Key.Name == w.Station.Name))
         {
             Release(w, clearPlace: false);
             SendBusy(w.Station, w.NpcId);
