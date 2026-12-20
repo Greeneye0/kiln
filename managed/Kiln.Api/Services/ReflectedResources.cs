@@ -563,6 +563,20 @@ internal static unsafe class ResourceStore
         return new ReadOnlySpan<byte>(data, (int)length);
     }
 
+    /// <summary>Where the bytes the game gets for the resource lie now. Only to read through a read that can't fault (ResourceCopy).</summary>
+    internal static bool TryLocate(ResourceId id, out nint address)
+    {
+        address = 0;
+        var r = Reads(ResourceDataEnd);
+        if (r == null || r->ResourceData == null) return false;
+        var k = MakeKey(id);
+        void* data = null;
+        nuint size = 0;
+        if (r->ResourceData(&k, &data, &size) != Ok || data == null) return false;
+        address = (nint)data;
+        return true;
+    }
+
     /// <summary>Whether kiln.assets has texture_rgba (0.2.0-dev.29.15 and later).</summary>
     public static bool HasTextureRgba
     {
