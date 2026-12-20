@@ -378,16 +378,13 @@
 }
 :root[data-look="new"] .k-d6-load .k-mod-detail[data-scrolled] .k-mod-detail-head::before { opacity: 1; }
 /* the × (in the head) moves 10px down with it, into the lifted bar, its focus ring clear of the pane's top edge. The
-   list keeps Hearth Dusk's .k-btn fades (newLook.css) so its hover and press look as before; reduced motion drops only
-   the move */
+   list keeps Hearth Dusk's .k-btn fades (newLook.css) so its hover and press look as before; with reduced motion ui.css
+   drops every transition, the move included */
 :root[data-look="new"] .k-d6-load .k-mod-detail-close {
   transition: filter 0.16s ease, transform 0.14s var(--k-out), border-color 0.16s ease, background 0.16s ease, color 0.16s ease,
     top 160ms var(--k-out);
 }
 :root[data-look="new"] .k-d6-load .k-mod-detail[data-scrolled] .k-mod-detail-close { top: 0; }
-@media (prefers-reduced-motion: reduce) {
-  :root[data-look="new"] .k-d6-load .k-mod-detail-close { transition: filter 0.16s ease, transform 0.14s var(--k-out), border-color 0.16s ease, background 0.16s ease, color 0.16s ease; }
-}
 :is(.k-app, .deck):is([data-render="flat"], [data-render="software"]) .k-mod-detail-head::before { box-shadow: 0 1px 0 var(--k-line); }
 
 /* ---------------------------------------------------------------- tactile switches (IconSwitch, ui/motion.ts switchFx) */

@@ -158,18 +158,17 @@ const motion = (close: Locator) => close.evaluate((el) => ({
   sliding: el.getAnimations().some((a) => (a as CSSTransition).transitionProperty === "top"),
 }));
 
-test("Hearth Dusk: the × keeps the buttons' hover fades, and slides into the bar only without reduced motion", async ({ page }) => {
+test("Hearth Dusk: the × keeps the buttons' hover fades, and does not slide into the bar with reduced motion", async ({ page }) => {
   await page.setViewportSize({ width: 1024, height: 640 });
   const pane = await openLongMod(page, "new");
   const close = page.getByTestId("mod-details-close");
-  const fades = ["background", "color", "border-color", "transform"];
+  // its own move is added to Hearth Dusk's button fades (newLook.css .k-btn), never in place of them
   const normal = await motion(close);
-  expect(normal.props).toEqual(expect.arrayContaining([...fades, "top"]));
+  expect(normal.props).toEqual(expect.arrayContaining(["background", "color", "border-color", "transform", "top"]));
 
+  // reduced motion: ui.css drops every transition (the buttons' fades too, as before), so nothing slides
   await page.emulateMedia({ reducedMotion: "reduce" });
-  const reduced = await motion(close);
-  expect(reduced.props, "reduced motion keeps the hover fades").toEqual(expect.arrayContaining(fades));
-  expect(reduced.props, "reduced motion: no slide").not.toContain("top");
+  expect((await motion(close)).props, "reduced motion: no slide").not.toContain("top");
   await pane.evaluate((el) => { el.scrollTop = 400; });
   await expect(pane).toHaveAttribute("data-scrolled", "");
   expect((await motion(close)).sliding, "reduced motion: the × does not slide into the bar").toBe(false);
