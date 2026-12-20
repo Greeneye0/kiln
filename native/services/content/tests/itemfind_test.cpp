@@ -214,8 +214,25 @@ KilnClientGameInputApi game_input = [] {
     return a;
 }();
 
+// kiln.assets: the PNG icons it serves, by the first byte of their GUID
+bool assets_available = false;
+std::vector<uint8_t> served;
+int32_t KILN_CALL icon_state(const uint8_t guid[16]) {
+    return std::find(served.begin(), served.end(), guid[0]) != served.end() ? KILN_ICON_SERVED : KILN_ICON_PENDING;
+}
+KilnResult KILN_CALL icon_register_file(KilnOwner, const uint8_t[16], KilnStr) { return KILN_OK; }
+KilnAssetsApi assets = [] {
+    KilnAssetsApi a{};
+    a.header.size = sizeof a;
+    a.header.version = 1;
+    a.icon_register_file = &icon_register_file;
+    a.icon_state = &icon_state;
+    return a;
+}();
+
 const void* KILN_CALL service(KilnStr name, uint32_t version) {
     const std::string n(name.ptr, name.len);
+    if (n == KILN_ASSETS_SERVICE) return assets_available ? &assets : nullptr;
     if (n == KILN_CLIENT_GAME_INPUT_SERVICE) return input_available && version <= KILN_CLIENT_GAME_INPUT_VERSION ? &game_input : nullptr;
     if (n == KILN_GATE_FUNCTIONS_SERVICE) return &gf_api;
     return nullptr;
@@ -1096,6 +1113,64 @@ void case_uitex_key_restore() {
           "uiTextureGet before leaves non-aliased vanilla keys unchanged");
 }
 
+// The texture key the game's lookup gets for an item's, after Kiln's handler: the first byte of its GUID.
+uint8_t drawn_as(uint8_t item) {
+    alignas(32) uint8_t key[32];
+    std::memset(key, 0, sizeof key);
+    std::memset(key, item, 16);
+    KilnCallFrame frame{};
+    frame.gpr[0] = 0x1234;
+    frame.gpr[1] = reinterpret_cast<uint64_t>(key);
+    KilnGameFuncCall call{};
+    call.size = sizeof call;
+    call.func_id = kiln::gate::functions::content::uiTextureGet::kStableId;
+    call.frame = &frame;
+    {
+        kiln::gate::functions::content::uiTextureGet::BeforeEvent ev(&call);
+        kc::on_uitex_before(ev);
+        ev.flush_();
+    }
+    const auto* got = reinterpret_cast<const uint8_t*>(frame.gpr[1]);
+    for (int i = 1; i < 16; ++i)
+        if (got[i] != got[0]) return 0xFF;  // not one whole GUID
+    return got[0];
+}
+
+// An item whose icon is another new item's: the game stops on a key its UI cache lacks, and a new item's own key is in it only while
+// its PNG is served. So the lookup ends at a served PNG or at a game item.
+void case_uitex_alias_chain() {
+    fake::assets_available = true;
+    boot();
+    enum : uint8_t { kGame = 0x01, kRoot = 0x02, kHelm = 0x11, kCape = 0x12, kHood = 0x13, kA = 0x21, kB = 0x22, kSelf = 0x31, kLong = 0x40 };
+    const auto alias = [](uint8_t from, uint8_t to, uint8_t last) {
+        uint8_t f[16], t[16], l[16];
+        std::memset(f, from, 16), std::memset(t, to, 16), std::memset(l, last, 16);
+        kc::set_alias(f, t, l);
+    };
+    alias(kHelm, kGame, kRoot);  // a PNG of its own, the game item's icon until it is served
+    alias(kCape, kHelm, kRoot);  // "icon": "item:<helm>"
+    alias(kHood, kCape, kRoot);  // and one more
+    check(drawn_as(kHelm) == kGame, "a PNG that isn't served: the item's other icon");
+    check(drawn_as(kCape) == kGame, "the icon of an item whose PNG isn't served (a player without its mod): that item's other icon, never its key");
+    check(drawn_as(kHood) == kGame, "two items on: the same");
+    fake::served = {kHelm};
+    check(drawn_as(kHelm) == kHelm, "served: its own");
+    check(drawn_as(kCape) == kHelm && drawn_as(kHood) == kHelm, "and the items that take its icon show the PNG");
+    fake::served = {kHelm, kHood};
+    check(drawn_as(kHood) == kHood && drawn_as(kCape) == kHelm, "each item's own PNG comes first");
+    fake::served.clear();
+    check(drawn_as(kCape) == kGame, "taken off again: back to the game's");
+
+    alias(kA, kB, kRoot);
+    alias(kB, kA, kRoot);
+    alias(kSelf, kSelf, kRoot);
+    check(drawn_as(kA) == kRoot && drawn_as(kB) == kRoot && drawn_as(kSelf) == kRoot, "icons that lead round in a loop: the game item under them");
+    for (uint8_t i = 0; i < 40; ++i) alias(static_cast<uint8_t>(kLong + i), static_cast<uint8_t>(kLong + i + 1), kRoot);
+    alias(kLong + 40, kGame, kRoot);
+    check(drawn_as(kLong) == kRoot, "more items than are followed: the game item under the first");
+    check(drawn_as(kLong + 30) == kGame, "a long way that ends: its end");
+}
+
 void case_cancelled_after_ignored() {
     boot();
     fake::server_world = 0;
@@ -1158,6 +1233,7 @@ int main(int argc, char** argv) {
         {"answering off (no-unknown-items)", &case_answering_off},
         {"answering off (hook refused)", &case_answering_refused},
         {"uiTextureGet key restore and 32B alignment", &case_uitex_key_restore},
+        {"uiTextureGet follows icons of new items to a key the game has", &case_uitex_alias_chain},
         {"cancelled itemRegistryFind after ignored", &case_cancelled_after_ignored},
         {"Kiln's own probes go downstream", &case_own_probes_downstream},
     };

@@ -347,8 +347,13 @@ const Field kModelField = [] {
     f.ref = true;
     return f;
 }();
-void kitbash(const Schema&, const std::string& key, const nlohmann::ordered_json&, const ItemFind&, const std::vector<uintptr_t>& items,
+void kitbash(const Schema&, const std::string& key, const nlohmann::ordered_json& value, const ItemFind& find, const std::vector<uintptr_t>& items,
              KitbashOut* out, uintptr_t) {
+    if (key == "icon") {  // "item:<name>": the icon texture is looked up under that item's GUID
+        const uintptr_t of = find(value.get<std::string>().substr(5));
+        out->icon = of && rd(of + 4, out->icon_guid, 16);
+        return;
+    }
     if (key != "model") return;
     const bool used = std::any_of(items.begin(), items.end(), [](uintptr_t i) {
         return std::memcmp(reinterpret_cast<const uint8_t*>(i) + fake::kModel, fake::model_guid, 16) == 0;
@@ -970,6 +975,55 @@ void case_null_item_worlds() {
     check(kc::nc_definitions_json().find(kc::kNullItemGuid) == std::string::npos, "the definitions the managed side reads do not have the null item");
 }
 
+// The key the game's UI gets an item's icon texture by, after Kiln's handler on that lookup: the first byte of its GUID.
+uint8_t drawn_as(uint8_t item) {
+    alignas(32) uint8_t key[32] = {};
+    std::memset(key, item, 16);
+    KilnCallFrame frame{};
+    frame.gpr[1] = reinterpret_cast<uint64_t>(key);
+    KilnGameFuncCall call{};
+    call.size = sizeof call;
+    call.frame = &frame;
+    kc::gf::content::uiTextureGet::BeforeEvent ev(&call);
+    kc::on_uitex_before(ev);
+    ev.flush_();
+    const auto* got = reinterpret_cast<const uint8_t*>(frame.gpr[1]);
+    return std::all_of(got, got + 16, [&](uint8_t b) { return b == got[0]; }) ? got[0] : 0xFF;
+}
+
+// Items with the icon of a mod's item that has no picture of its own. The game has no UI texture under that item's GUID, and it stops on a key
+// it doesn't have (docs/re/content.md): what is looked up has to be the game item's.
+void case_borrowed_icon() {
+    boot();
+    worlds(false, true);
+    const auto item = [](const char* byte, const char* name, const std::string& more) {
+        std::string g, rep;
+        for (const int n : {4, 2, 2, 2, 6}) {
+            if (!g.empty()) g += '-';
+            for (int i = 0; i < n; ++i) g += byte;
+        }
+        const std::string def = R"({"guid":")" + g + R"(","name":")" + name + R"(",)" + more + "}";
+        check(kc::nc_define(7, KILN_CONTENT_ITEMS, def, false, "test", &rep) == KILN_OK, std::string(name) + " is defined " + rep);
+    };
+    const std::string game = std::string(R"("base":")") + fake::kBase + "\"";
+    item("a1", "Mod_Helm", game);
+    item("a2", "Mod_Helm_Gold", R"("base":"Mod_Helm")");
+    item("a3", "Mod_Hood", game + R"(,"icon":"item:Mod_Helm")");
+    item("a4", "Mod_Hood_Gold", game + R"(,"icon":"item:Mod_Hood")");
+    kc::sync_world(KILN_WORLD_CLIENT, fake::client_world);
+    check(fake::client_reg.get(kc::fnv1a(std::string(16, '\xa4').data(), 16)) != 0, "all are in the client world's registry");
+    const auto shows = [](uint8_t id, const char* what) {
+        const uint8_t key = drawn_as(id);
+        char b[160];
+        std::snprintf(b, sizeof b, "%s: the game looks up 0x%02x (the game item's is 0x5b)", what, key);
+        check(key == 0x5B, b);
+    };
+    shows(0xa1, "a mod's item without a picture");
+    shows(0xa2, "an item based on it");
+    shows(0xa3, "an item with its icon");
+    shows(0xa4, "an item with the icon of that one");
+}
+
 }  // namespace
 
 int main() {
@@ -993,6 +1047,7 @@ int main() {
         {"the shown-item root follows a rolled-back clone", &case_shown_root_rollback},
         {"a refused clone cannot change a foreign item's shown identity", &case_shown_root_collision},
         {"the null item in both worlds, in no list", &case_null_item_worlds},
+        {"the icon of a mod's item without a picture", &case_borrowed_icon},
     };
     std::string failed;
     for (const auto& [name, fn] : cases) {
