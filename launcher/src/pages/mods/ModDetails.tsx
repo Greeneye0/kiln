@@ -173,16 +173,17 @@ export function ModDetails({
       data-testid="mod-details"
       data-mod-key={row.key}>
       {newLook && <i ref={top} className="k-mod-detail-top" aria-hidden />}
-      <IconButton
-        className="k-mod-detail-close"
-        size="s"
-        variant="ghost"
-        icon={<X />}
-        label={t("common.close")}
-        data-testid="mod-details-close"
-        onClick={onClose}
-      />
       <div className="k-mod-detail-head">
+        {/* in the head, so it stays with the head when the head sticks on Hearth Dusk, above its backdrop (moddetails-close) */}
+        <IconButton
+          className="k-mod-detail-close"
+          size="s"
+          variant="ghost"
+          icon={<X />}
+          label={t("common.close")}
+          data-testid="mod-details-close"
+          onClick={onClose}
+        />
         {newLook && actions?.toggle ? (
           // the lit medallion, as on the row; decorative here (33.12): "Turn on/off" below is the one switch a keyboard
           // and a screen reader meet, never two toggles for one action

@@ -128,6 +128,9 @@ test("Hearth Dusk: the × keeps a visible keyboard ring on the lifted bar", asyn
   await page.keyboard.press("Tab");
   await page.keyboard.press("Shift+Tab");
   await expect(close).toBeFocused();
+  // reaching it did not scroll the panel back up to find it: it was on the lifted bar all along
+  expect(await pane.evaluate((el) => el.scrollTop)).toBeGreaterThan(300);
+  await expect(pane).toHaveAttribute("data-scrolled", "");
   const ring = await close.evaluate((el) => {
     const s = getComputedStyle(el);
     return { style: s.outlineStyle, width: parseFloat(s.outlineWidth), offset: parseFloat(s.outlineOffset) || 0,
