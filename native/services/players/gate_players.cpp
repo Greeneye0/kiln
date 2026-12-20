@@ -424,13 +424,16 @@ void layer_node(const std::shared_ptr<Layer>& l, uint32_t node, bool add, bool c
     if (changed && (l->nodes[node] += add ? 1 : -1) == 0) l->nodes.erase(node);
     layer_tidy_locked(l);
 }
-void layer_knowledge(const std::shared_ptr<Layer>& l, uint32_t id, const KnowledgeAnswer& a) {
+// A grant kiln.knowledge only queued (its fallback) has no values: the entry was not set when the list asked for it, so it is
+// this mod's, and its removal takes it back or says why it cannot
+void layer_knowledge(const std::shared_ptr<Layer>& l, uint32_t id, bool grant, const KnowledgeAnswer& a) {
     if (!l) return;
     std::lock_guard lock(S->mu);
     --l->flying;
-    if (a.applied && a.before != a.after) {
-        auto it = l->knowledge.try_emplace(id, Layer::Value{a.before, a.after}).first;
-        it->second.left = a.after;
+    const uint32_t left = grant && !a.after ? 1 : a.after;
+    if (a.applied && a.before != left) {
+        auto it = l->knowledge.try_emplace(id, Layer::Value{a.before, left}).first;
+        it->second.left = left;
         if (it->second.before == it->second.left) l->knowledge.erase(it);
     }
     layer_tidy_locked(l);
@@ -919,7 +922,7 @@ void settle_knowledge() {
     }
     for (auto& [poll, a] : finished) {
         const std::shared_ptr<Group>& g = poll.group;
-        layer_knowledge(poll.layer, poll.item, a);
+        layer_knowledge(poll.layer, poll.item, poll.grant, a);
         if (a.applied) ++g->done;
         else if (g->refused.empty()) g->refused = "gate:refused: " + (a.why.empty() ? std::string("kiln.knowledge refused it") : a.why);
         if (a.applied && g->action >= 0) g->note = a.why;

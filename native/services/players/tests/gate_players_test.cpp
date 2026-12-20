@@ -424,19 +424,22 @@ struct Fixture {
         game.players[1] = p;
         game.cr = &cr;
         std::string why;
-        check(gp::start(&table, &kActions, svc, game.backend(), &why), "the binder registers playerState (" + why + ")");
+        const bool started = gp::start(&table, &kActions, svc, game.backend(), &why);
+        check(started, "the binder registers playerState (" + why + ")");
         // the schema ships the fields unproven until the lab: the test proves the binder's mapping
         for (const char* n : {"level", "experience", "nodes", "knowledge", "rules.flight", "rules.buildCost", "addExperience", "unlock",
                               "grantKnowledge", "respec", "giveSkillPoints", "lock", "revokeKnowledge"})
             if (lab_mapped) g->set_mapping(gp::field(n), KILN_REGISTRY_MAPPED, ks(""));
     }
     // A ticket's result as the tests see it. The Gate keeps a final result for two public reads (Gate::result), and these
-    // checks read it more often (once in the condition, again for the message), so a final answer is kept here after the first
+    // checks read it more often (once in the condition, again for the message, in the compiler's own order), so a final answer
+    // is kept here after the first
     std::map<uint64_t, KilnGateResult> finals;
     KilnGateResult out(uint64_t t) {
         if (const auto it = finals.find(t); it != finals.end()) return it->second;
         const KilnGateResult r = res(*g, t);
-        if (r.outcome == KILN_GATE_APPLIED || r.outcome == KILN_GATE_CLAMPED || r.outcome == KILN_GATE_REFUSED || r.outcome == KILN_GATE_DROPPED)
+        if (r.outcome == KILN_GATE_APPLIED || r.outcome == KILN_GATE_CLAMPED || r.outcome == KILN_GATE_REFUSED || r.outcome == KILN_GATE_DROPPED ||
+            r.outcome == KILN_GATE_UNCERTAIN)
             finals[t] = r;
         return r;
     }
@@ -634,10 +637,7 @@ void test_rules_and_actions() {
     const uint64_t ta = f.act(m, ref("addExperience"), R"({"amount":40})");
     f.tick();
     check(res(*f.g, ta).outcome == KILN_GATE_APPLIED && f.game.players[1].experience == 50, "addExperience: APPLIED when the game ran it (10 + 40)");
-    char buf[256] = {};
-    size_t len = 0;
-    check(f.store->receipt_json(ta, buf, sizeof buf, &len) == KILN_OK && has(std::string(buf, len), "\"experience\":50"),
-          "its receipt says what the game did: " + std::string(buf, len));
+    check(has(f.receipt(ta), "\"experience\":50"), "its receipt says what the game did: " + f.receipt(ta));
     const uint64_t t0 = f.act(m, ref("addExperience"), R"({"amount":0})");
     f.turn();
     check(res(*f.g, t0).outcome == KILN_GATE_REFUSED, "an argument out of range: refused (gate:range)");
@@ -796,8 +796,8 @@ void test_claim_entity_ref() {
     uint64_t t = 0;
     f.g->write(a, &w, &t);
     f.turn();
-    check(res(*f.g, t).outcome == KILN_GATE_APPLIED && f.cr.get(1).health == 350,
-          std::string("a write by handle through the same key applies there too (350, ") + res(*f.g, t).reason + ")");
+    check(f.out(t).outcome == KILN_GATE_APPLIED && f.cr.get(1).health == 350,
+          std::string("a write by handle through the same key applies there too (350, ") + f.out(t).reason + ")");
     // the player left; another connection plays slot 0 now (entity 1, generation 1 again) with another character
     static const uint8_t kId2[16] = {0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x1a, 0x1b, 0x1c, 0x1d, 0x1e, 0x1f};
     Player p2;
@@ -1423,6 +1423,15 @@ void test_notes_and_partial_lists() {
     f.game.know_fallback = false;
     check(f.out(t3).outcome == KILN_GATE_APPLIED && has(f.receipt(t3), "\"status\":\"unconfirmed\"") && has(why_of(f, t3), "not measured"),
           "a grant kiln.knowledge only queued: unconfirmed: " + f.receipt(t3) + " " + why_of(f, t3));
+    const KilnOwner q = f.mod("q");
+    f.game.know_fallback = true;
+    f.put(q, ref("knowledge"), KilnContentValue{}, R"({"add":[703]})");
+    f.tick();
+    f.game.know_fallback = false;
+    check(has(f.json_of(ref("knowledge")), "703"), "a list's grant that was only queued reached the game");
+    f.core.revoke(q);
+    f.tick(), f.tick();
+    check(!has(f.json_of(ref("knowledge")), "703"), "it is its mod's: the removal takes it back: " + f.json_of(ref("knowledge")));
     f.game.points_left = 2;
     const uint64_t t4 = f.act(m, ref("giveSkillPoints"), R"({"points":5})");
     const uint64_t t5 = f.act(m, ref("unlock"), R"({"node":21,"force":true})");
