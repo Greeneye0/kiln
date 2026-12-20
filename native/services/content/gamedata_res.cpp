@@ -160,12 +160,20 @@ void GRegistry::rename(uint32_t id, const std::string& name) {
     const uint32_t i = it->second;
     GEntry& e = entries[i];
     if (e.name == name) return;
-    if (auto n = by_name.find(e.name); n != by_name.end() && n->second == i) by_name.erase(n);
-    if (auto n = by_lower.find(lower(e.name)); n != by_lower.end() && n->second == i) by_lower.erase(n);
+    const std::string was = e.name, was_lower = lower(was);
+    bool held = false, held_lower = false;
+    if (auto n = by_name.find(was); n != by_name.end() && n->second == i) by_name.erase(n), held = true;
+    if (auto n = by_lower.find(was_lower); n != by_lower.end() && n->second == i) by_lower.erase(n), held_lower = true;
     e.name = name;
     if (!name.empty()) {
         by_name.emplace(name, i);
         by_lower.emplace(lower(name), i);
+    }
+    // The name it gave up goes to the next entry that has it, as add gave it (a clone listed under the name inside an override of it).
+    for (uint32_t k = 0; k < entries.size() && (held || held_lower); ++k) {
+        if (k == i) continue;
+        if (held && entries[k].name == was) by_name.emplace(was, k), held = false;
+        if (held_lower && lower(entries[k].name) == was_lower) by_lower.emplace(was_lower, k), held_lower = false;
     }
 }
 

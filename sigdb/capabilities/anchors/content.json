@@ -65,7 +65,7 @@
     "native/services/content/gamedata_clones.cpp:3391-3401": {"text": "void clones_boot() {", "offset": 1},
     "native/services/content/gamedata_clones.cpp:3396-3401": "g_templates = g_api->",
     "native/services/content/gamedata_clones.cpp:3402": "g_can_get_buff = gf::",
-    "native/services/content/gamedata_res.cpp:326-338": "// The loader keeps its",
+    "native/services/content/gamedata_res.cpp:334-346": "// The loader keeps its",
     "native/services/content/gamedata_span_arena.cpp:101-186": "bool verify_original_code",
     "native/services/content/gamedata_span_arena.cpp:370": "if (hooks->detour_typed_checked(owner, dtor_addr",
     "native/services/content/gamedata_span_arena.cpp:378": "if (hooks->detour_typed_checked(owner, reg_addr",

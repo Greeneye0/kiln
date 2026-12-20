@@ -301,7 +301,7 @@ struct GRegistry {
     std::unordered_map<std::string, uint32_t> by_name, by_lower;
     void clear();
     void add(GEntry e);
-    void rename(uint32_t id, const std::string& name);  // the index follows; a name another entry has stays that entry's (as in add)
+    void rename(uint32_t id, const std::string& name);  // the index follows; a name another entry has stays that entry's (as in add), and one it gives up goes to the next entry that has it
     const GEntry* get(uint32_t id) const;
     const GEntry* lookup(const std::string& key) const;          // name, ci name, 0x id, GUID ("guid#k" for subs)
     std::vector<const GEntry*> select(const std::string& sel) const;  // + globs; a GUID selects every sub of it

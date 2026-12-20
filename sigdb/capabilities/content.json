@@ -1172,7 +1172,7 @@
         "GameData.Balance"
       ],
       "evidence": [
-        "native/services/content/gamedata_res.cpp:326-338"
+        "native/services/content/gamedata_res.cpp:334-346"
       ],
       "confidence": "checked",
       "note": "reads the BalancingRegistry singleton's resident table pointer; writes to the balancing table go through registry.balance.* and mods.boot.resource_patches"
