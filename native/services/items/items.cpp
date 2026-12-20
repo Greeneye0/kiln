@@ -1778,8 +1778,11 @@ KilnResult KILN_CALL t_read(KilnEntity entity, KilnItemsInventory* info, KilnIte
     if (!world) return KILN_ERR_UNAVAILABLE;
     ReadOut ro{};
     ro.info.size = sizeof ro.info;
-    ro.slots = slots;
-    ro.capacity = capacity;
+    // The walk can discover a missing or foreign page after filling a valid prefix. Keep that prefix
+    // private until the whole tree passes, including for read_marked and short buffers.
+    KilnItemsSlot staged[KILN_ITEMS_MAX_INVENTORIES * kSlotsPerPage];
+    ro.slots = staged;
+    ro.capacity = std::min<uint32_t>(capacity, std::size(staged));
     unsigned long code = 0;
     if (!read_inventory(world, g_registry.load(), entity, &ro, &code)) {
         LOGE("reading entity %u's inventory faulted (0x%08lx)", entity, code);
@@ -1792,6 +1795,7 @@ KilnResult KILN_CALL t_read(KilnEntity entity, KilnItemsInventory* info, KilnIte
         const auto page = ro.info.inventories[i];
         if (storage_contains(page) && storage_root(page) != entity) return KILN_ERR_UNAVAILABLE;
     }
+    if (ro.written) std::memcpy(slots, staged, ro.written * sizeof *slots);
     if (info) *info = ro.info;
     if (out_count) *out_count = ro.written;
     return ro.written < ro.info.slot_total ? KILN_ERR_BUFFER_TOO_SMALL : KILN_OK;

@@ -47,7 +47,7 @@ int main() {
         std::memcpy(s.data() + i * 4, &id, 4);
         s[0x40 + i] = category;
     };
-    KilnItemsSlot slots[KILN_ITEMS_MAX_INVENTORIES * 8]{};
+    KilnItemsSlot slots[KILN_ITEMS_MAX_INVENTORIES * kSlotsPerPage]{};
     KilnItemsInventory info{}; info.size = sizeof info;
     uint32_t n = 99;
     const auto read = [&] { n = 99; return t_read(1, &info, slots, std::size(slots), &n); };
@@ -76,11 +76,15 @@ int main() {
     // Two real pages with the same item, both under link 1. The repeated Virtual link is not another copy.
     link(2, 1, 102);
     CHECK(t_read(1, &info, nullptr, 0, &n) == KILN_ERR_UNAVAILABLE && n == 0);
+    slots[0].item = 123;
     CHECK(t_read_marked(1, &info, slots, marks, 8, &n) == KILN_ERR_UNAVAILABLE && n == 0 && !marks[7]);
+    CHECK(slots[0].item == 123);
     pages[102][0] = 17; pages[102][4] = 5;
     CHECK(t_read(1, &info, nullptr, 0, &n) == KILN_ERR_BUFFER_TOO_SMALL && n == 0 && info.slot_total == 24);
+    slots[17].item = 456;
     CHECK(t_read_marked(1, &info, slots, marks, 17, &n) == KILN_ERR_BUFFER_TOO_SMALL && n == 17 &&
           info.slot_total == 24 && info.used_slots == 2 && marks[16] == 7 && slots[16].count == 5);
+    CHECK(!slots[0].item && slots[17].item == 456);
     CHECK(t_read_marked(1, &info, slots, marks, 24, &n) == KILN_OK && n == 24 && marks[23] == 7 &&
           slots[8].link == 1 && slots[16].link == 1 && slots[8].slot != slots[16].slot &&
           slots[8].item == slots[16].item && slots[8].count + slots[16].count == 8);
@@ -92,9 +96,22 @@ int main() {
     guards.contains = [](uint32_t e) { return e == 102; };
     guards.root = [](uint32_t e) -> uint32_t { return e == 102 ? 1202 : 0; };
     storage_guards.store(&guards);
+    std::memset(slots, 0, sizeof slots);
+    slots[0].item = 123;
+    CHECK(t_read(1, &info, nullptr, 0, &n) == KILN_ERR_UNAVAILABLE && !n);
     CHECK(t_read_marked(1, &info, slots, marks, 8, &n) == KILN_ERR_UNAVAILABLE && !n && !marks[7]);
+    CHECK(slots[0].item == 123);
+    CHECK(t_read_marked(1, &info, slots, marks, 24, &n) == KILN_ERR_UNAVAILABLE && !n &&
+          !marks[0] && !marks[16] && !marks[23]);
+    CHECK(slots[0].item == 123 && !slots[8].item && !slots[16].item);
     link(1202, 0, 102);
     CHECK(t_read(1202, &info, slots, 8, &n) == KILN_OK && n == 8 && slots[0].count == 5);
+    // A normal multi-page container with preview and indestructible-while-full flags remains readable.
+    link(1210, 0, 101, 4); link(1210, 1, 103, 4);
+    setups[1210][kSetupFlags] = 0x0c;
+    pages[103][0] = 17; pages[103][4] = 8;
+    CHECK(t_read(1210, &info, slots, 16, &n) == KILN_OK && n == 16 && info.setup_flags == 0x0c &&
+          info.used_slots == 2 && slots[0].count + slots[8].count == 11);
     storage_guards.store(nullptr);
     for (auto e : {1u, 2u, 101u, 102u}) {
         shortened = e;
