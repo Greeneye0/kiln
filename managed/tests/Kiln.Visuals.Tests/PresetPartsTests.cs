@@ -2358,6 +2358,99 @@ public sealed class PresetPartsTests : IDisposable
         finally { CharacterEditorRuntime.ResetForTests(); }
     }
 
+    // After the decision a mod puts on its style. The style's base lands with that write or with a later one. Then the mod
+    // picks a game hairstyle whose write fails, so the style is gone and the landed base shows (model seed 1124427). The
+    // late game update doesn't bring back the draft's hairstyle: newer writes replaced it, whichever one carried the base.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_base_that_landed_after_the_decision_stays_when_the_late_game_update_arrives(bool styleWriteFails)
+    {
+        RegisterRaces();
+        var original = Game(1).Look;
+        Spawn(original);
+        var editor = OpenHostedBarber(original);
+        try
+        {
+            var pick = original.WithPreset(new(Tiefling)) with { Skin = CharacterCatalog.SkinColors.First(c => !c.IsMod && c.Id != original.Skin).Id };
+            CharacterEditor.SetDraft(pick);
+            var game = CharacterLook.DecodeComponent(editor.DraftSetup);
+            editor.EnqueueClosed(CharacterEditorNative.ModeBarber, true, Guid.Empty, "");
+            _host.FailSubmittedWrite = true;
+            AppearanceRuntime.Pump(1);
+            _host.FailSubmittedWrite = false;
+
+            var hairs = CharacterCatalog.HairStyles.Where(h => !h.IsMod && !h.Id.IsNone && h.Id != original.Hair && h.Id != game.Hair)
+                .Select(h => h.Id).Distinct().Take(2).ToArray();
+            ModLooks.Register(new ModStyle("races", "braid", ModLooksTests.Braid, LookItemKind.Hair, hairs[0].Value, [], null, LookUnlock.Always));
+            _host.FailSubmittedWrite = styleWriteFails;
+            Assert.True(AppearanceRuntime.WearStyle(P, ModLooksTests.Braid, beard: false));
+            _host.FailSubmittedWrite = false;
+            var beard = CharacterCatalog.Beards.First(b => !b.IsMod && !b.Id.IsNone && b.Id != original.Beard && b.Id != game.Beard).Id;
+            Assert.True(AppearanceRuntime.WearPart(P, BodyPartSlot.Beard, beard, "BodyParts.Wear"));
+            AppearanceRuntime.Pump(1);
+            Assert.Equal(hairs[0], Appearance.GameLook(P)!.Hair);
+            _host.FailSubmittedWrite = true;
+            Assert.True(AppearanceRuntime.WearStyle(P, hairs[1].Value, beard: false));
+            _host.FailSubmittedWrite = false;
+            AppearanceRuntime.Pump(1);
+            Assert.Equal(hairs[0], Appearance.Of(P)!.Hair);
+
+            _host.Setups[P.Value] = (byte[])editor.DraftSetup.Clone();
+            AppearanceRuntime.Pump(1);
+            Assert.Equal(pick with { Hair = hairs[0], Beard = beard }, Appearance.Of(P));
+            Assert.Equal(game with { Hair = hairs[0], Beard = beard }, Appearance.GameLook(P));
+            Assert.Single(_changing, e => e.Source == LookChangeSource.Barber);
+        }
+        finally { CharacterEditorRuntime.ResetForTests(); }
+    }
+
+    // Model seeds 2106409, 2121857 and 2128278: when the game's first step arrives late, Kiln's own write of it
+    // carries the base under a style the mod wore after the decision. Once that write lands, the rest of the
+    // update must not bring back the draft's hairstyle, even after a failed edit takes the style off.
+    [Fact]
+    public void A_base_the_first_steps_write_landed_stays_when_the_rest_of_the_update_arrives()
+    {
+        RegisterRaces();
+        var original = Game(1).Look;
+        Spawn(original);
+        var editor = OpenHostedBarber(original);
+        try
+        {
+            var pick = original.WithPreset(new(Tiefling)) with { Skin = CharacterCatalog.SkinColors.First(c => !c.IsMod && c.Id != original.Skin).Id };
+            CharacterEditor.SetDraft(pick);
+            var game = CharacterLook.DecodeComponent(editor.DraftSetup);
+            editor.EnqueueClosed(CharacterEditorNative.ModeBarber, true, Guid.Empty, "");
+            _host.FailSubmittedWrite = true;
+            AppearanceRuntime.Pump(1);
+
+            var hairs = CharacterCatalog.HairStyles.Where(h => !h.IsMod && !h.Id.IsNone && h.Id != original.Hair && h.Id != game.Hair)
+                .Select(h => h.Id).Distinct().Take(2).ToArray();
+            ModLooks.Register(new ModStyle("races", "braid", ModLooksTests.Braid, LookItemKind.Hair, hairs[0].Value, [], null, LookUnlock.Always));
+            Assert.True(AppearanceRuntime.WearStyle(P, ModLooksTests.Braid, beard: false));
+            _host.FailSubmittedWrite = false;
+            AppearanceRuntime.Pump(1);
+            Assert.Equal(original.Hair, Appearance.GameLook(P)!.Hair);
+
+            _host.Setups[P.Value] = Component(FirstBarberStep(original, game));
+            AppearanceRuntime.Pump(1);
+            AppearanceRuntime.Pump(1);
+            Assert.Equal(hairs[0], Appearance.GameLook(P)!.Hair);
+            _host.FailSubmittedWrite = true;
+            Assert.True(AppearanceRuntime.WearStyle(P, hairs[1].Value, beard: false));
+            _host.FailSubmittedWrite = false;
+            AppearanceRuntime.Pump(1);
+            Assert.Equal(hairs[0], Appearance.Of(P)!.Hair);
+
+            _host.Setups[P.Value] = (byte[])editor.DraftSetup.Clone();
+            AppearanceRuntime.Pump(1);
+            Assert.Equal(pick with { Hair = hairs[0] }, Appearance.Of(P));
+            Assert.Equal(game with { Hair = hairs[0] }, Appearance.GameLook(P));
+            Assert.Single(_changing, e => e.Source == LookChangeSource.Barber);
+        }
+        finally { CharacterEditorRuntime.ResetForTests(); }
+    }
+
     // A hosted preset decision whose own write failed after the game's first four fields.
     // Braid is a mod style over Hair, a game style that neither setup uses.
     private (CharacterLook Pick, CharacterLook First, CharacterLook Game, LookItemRef Hair)

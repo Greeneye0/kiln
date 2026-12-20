@@ -477,6 +477,13 @@ internal static class AppearanceRuntime
             new(Opening, Game, Seen.ApplyEdits(Accepted!, before, after, game),
                 Target: Target is null ? null : Seen.ApplyEdits(Seen.ApplyEdits(Target, input ?? game, game, game), before, after, game));
 
+        // A write also holds the base under each style or colour its look keeps worn,
+        // changed or not. Once that setup lands, the game's late update must not bring
+        // back the draft's own field there, even if a later edit takes the style off.
+        internal DraftUpdate Holding(CharacterLook look, CharacterLook setup) =>
+            new(Opening, Game, Seen.ApplyEdits(Accepted!, setup, look, setup),
+                Target: Target is null ? null : Seen.ApplyEdits(Target, setup, look, setup));
+
         // A successful server write or a matching first step does not mean the
         // game consumed Apply. Keep recognizing retries even if the result matched
         // at the time. A later server selection must survive them too.
@@ -1255,7 +1262,7 @@ internal static class AppearanceRuntime
                         var edits = look.WithoutParts() with { Shape = current.Shape } != current.WithoutParts();
                         if (submitted is not null)
                             submitted.EditedDraft = edits && !slotEdit ? priorDraft with { Target = newGame } :
-                                submitted.DraftFrom(priorDraft).EditSlots(current, look, newGame, CharacterLook.DecodeComponent(bytes));
+                                submitted.DraftFrom(priorDraft).EditSlots(current, look, newGame, CharacterLook.DecodeComponent(bytes)).Holding(look, newGame);
                         else if (edits)
                         {
                             // The layer already changed, regardless of which older
@@ -1711,8 +1718,15 @@ internal static class AppearanceRuntime
                     var previous = s.Overlay?.Over(s.Game) ?? s.Game;
                     var arrived = game == draft.Game ? draft.Accepted : FirstDraftStep(s.Game, draft.Accepted);
                     var pick = draft.Pending ?? s.Overlay?.Over(arrived) ?? arrived;
-                    if (Write(p, s.Key, bytes, arrived, pick, out var applied, out _, incoming: arrived) && draft.Pending is not null)
+                    SetupWrite? prior;
+                    lock (Gate) prior = Writing.GetValueOrDefault(p.Value);
+                    if (Write(p, s.Key, bytes, arrived, pick, out var applied, out var written, incoming: arrived) && draft.Pending is not null)
                         notice = (previous, applied);
+                    // Like a mod's write, this one holds the bases under the layer's styles.
+                    // The rest of the update must not replace them once it lands.
+                    lock (Gate)
+                        if (firstStep && Writing.GetValueOrDefault(p.Value) is { } completing && completing != prior)
+                            completing.EditedDraft = (draft with { Pending = null }).Holding(pick, written);
                 }
                 // The styles can still arrive after the preset. Never apply
                 // the pending layer or raise its change notice a second time.

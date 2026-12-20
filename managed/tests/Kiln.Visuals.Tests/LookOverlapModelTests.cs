@@ -15,8 +15,8 @@ namespace VisualsTests;
 [Collection("VisualsRuntime")]
 public sealed class LookOverlapModelTests : IDisposable
 {
-    // About a second. After a change to the writes or the barber's draft, try 100,000 once (10 s).
-    private const int Seeds = 6000;
+    // About a second. After a change to the writes or the barber's draft, try 100,000 once (10 s), and new seeds from FirstSeed.
+    private const int Seeds = 6000, FirstSeed = 0;
 
     private enum Outcome { Ok, Refuse, FailNow, QueueOk, QueueFail }
     private enum Field { Body, Voice, Preset, Proportions, Hair, Beard, HairColor, BeardColor, Skin, EyeBrows, Eyes }
@@ -599,7 +599,9 @@ public sealed class LookOverlapModelTests : IDisposable
                 Approve(want);
                 foreach (var f in All) _valid.Add(Choose(f, _t.Vanilla(Get(want, f))));
             }
-            else Arrive();
+            // Kiln reads the setup's bytes. An update that changes none of them, with no write of Kiln's still out,
+            // can't be seen, so it brings nothing (seed 2001414: a landed write of Kiln's already had those bytes).
+            else if (changes || _host.Pending.Count > 0) Arrive();
             // Kiln completes the update with the bases of what the layer shows.
             if (_host.Writes.Count > count) Hold(_host.Writes[^1], basis, _layer.Keys, _host.Writes[^1].Look);
         }
@@ -609,7 +611,7 @@ public sealed class LookOverlapModelTests : IDisposable
     public void The_newest_choice_that_holds_is_the_one_the_player_sees()
     {
         var failures = new List<string>();
-        for (var seed = 0; seed < Seeds; seed++)
+        for (var seed = FirstSeed; seed < FirstSeed + Seeds; seed++)
         {
             var log = new StringBuilder($"seed {seed}");
             try { new Sequence(this, seed, log).Run(); }
