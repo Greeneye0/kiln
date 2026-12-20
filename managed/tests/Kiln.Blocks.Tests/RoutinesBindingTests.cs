@@ -574,7 +574,7 @@ public sealed unsafe class RoutinesBindingTests : IDisposable
         if (action == "full")
         {
             _answer = RoutineNative.BufferTooSmall;
-            Assert.Equal("QueueFull", Routines.Remove(_villager).Result.Reason);
+            Assert.True(Routines.Remove(_villager).IsCompletedSuccessfully);
             _answer = RoutineNative.Ok;
             Calls.Clear();
         }

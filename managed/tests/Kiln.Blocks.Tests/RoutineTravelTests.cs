@@ -451,14 +451,21 @@ public sealed class RoutineTravelTests : IDisposable
         Assert.Single(_settles);
     }
 
-    [Fact]
-    public void A_clock_change_by_one_callback_cannot_dispatch_the_next_on_the_old_clock()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_callback_changing_the_clock_or_losing_travel_stops_the_next_worker(bool loseTravel)
     {
         Assign(Mills(), 1, 2);
         RoutineTravelDriver.Define(_mod, "mill", new RoutineStation
         {
             Spots = [SpotA, SpotB],
-            Work = _ => { ++_counter; return System.Threading.Tasks.Task.FromResult(RoutineJobOutcome.Done); },
+            Work = _ =>
+            {
+                if (loseTravel) RoutineTravelDriver.Flags = () => 0;
+                else ++_counter;
+                return System.Threading.Tasks.Task.FromResult(RoutineJobOutcome.Done);
+            },
         });
         Step();
         foreach (var npc in new uint[] { 1, 2 })
@@ -468,6 +475,7 @@ public sealed class RoutineTravelTests : IDisposable
         }
         Step(30);
         Assert.Single(_settles);
+        RoutineTravelDriver.Flags = () => RoutineNative.TravelJob;
         Step(120);
         Assert.Single(_settles);
         Step(30);
