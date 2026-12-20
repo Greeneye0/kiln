@@ -90,7 +90,7 @@
         {
           "symbol": "content/DefaultInventoryAcquire",
           "mode": "observe",
-          "at": "native/services/content/content.cpp:1514"
+          "at": "native/services/content/content.cpp:1519"
         }
       ],
       "writes": [
@@ -99,16 +99,16 @@
           "via": [
             "content/DefaultInventoryAcquire"
           ],
-          "at": "native/services/content/content.cpp:700-711"
+          "at": "native/services/content/content.cpp:705-716"
         }
       ],
       "api": [
         "Content.Drops"
       ],
       "evidence": [
-        "native/services/content/content.cpp:713-737",
-        "native/services/content/content.cpp:1493",
-        "native/services/content/content.cpp:1512-1518"
+        "native/services/content/content.cpp:718-742",
+        "native/services/content/content.cpp:1498",
+        "native/services/content/content.cpp:1517-1523"
       ],
       "confidence": "checked",
       "note": "the detour itself only records the table the game acquired (calls on unchanged); the drop-table writes happen in store_flush after it"
@@ -219,7 +219,7 @@
         "ContentEntry.Set"
       ],
       "evidence": [
-        "native/services/content/content.cpp:1471-1475",
+        "native/services/content/content.cpp:1476-1480",
         "native/services/content/store.cpp:1266-1278"
       ],
       "confidence": "checked",
@@ -261,7 +261,7 @@
         "Content.LevelGuard"
       ],
       "evidence": [
-        "native/services/content/content.cpp:1501-1511",
+        "native/services/content/content.cpp:1506-1516",
         "native/services/content/store.cpp:1433-1448"
       ],
       "confidence": "checked",
@@ -394,7 +394,7 @@
         "Content.Loot"
       ],
       "evidence": [
-        "native/services/content/content.cpp:1484-1492",
+        "native/services/content/content.cpp:1489-1497",
         "native/services/content/store.cpp:1266-1278"
       ],
       "confidence": "guess",
@@ -803,7 +803,7 @@
         "Content.Recipes"
       ],
       "evidence": [
-        "native/services/content/content.cpp:1476-1483",
+        "native/services/content/content.cpp:1481-1488",
         "native/services/content/store.cpp:1280-1353"
       ],
       "confidence": "guess",
@@ -854,7 +854,7 @@
         "Content.Reflection"
       ],
       "evidence": [
-        "native/services/content/content.cpp:1463-1470"
+        "native/services/content/content.cpp:1468-1475"
       ],
       "confidence": "checked",
       "note": "the game's own type reflection (TypeByHash and the type/field/enum records) read to name fields; every kiln.content write uses offsets found by name through it"
@@ -1004,7 +1004,7 @@
             "content/clamp.max_stack"
           ],
           "literals": [
-            "native/services/content/content.cpp:1497 clamp.max_stack must be 0x14",
+            "native/services/content/content.cpp:1502 clamp.max_stack must be 0x14",
             "native/services/content/store.cpp:1420 opcode bytes 0x76 / 0xEB"
           ],
           "at": "native/services/content/store.cpp:1420"
@@ -1014,7 +1014,7 @@
         "Content.StackGuard"
       ],
       "evidence": [
-        "native/services/content/content.cpp:1494-1500",
+        "native/services/content/content.cpp:1499-1505",
         "native/services/content/store.cpp:1414-1429"
       ],
       "confidence": "checked"
@@ -1547,7 +1547,7 @@
       ],
       "evidence": [
         "native/core/abi/services/kiln_content.h:69",
-        "native/services/content/content.cpp:1462-1526",
+        "native/services/content/content.cpp:1467-1531",
         "native/services/content/store.cpp:1266-1278"
       ],
       "confidence": "checked",
