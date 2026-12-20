@@ -2111,6 +2111,36 @@ mod tests {
         std::fs::remove_file(copy).unwrap();
     }
 
+    /// A cancel takes back what the cook wrote, as a failure does, and leaves what the author saved meanwhile. The tool is
+    /// stopped after it noted a write and before it made it: that file holds what it held, and is not named.
+    #[cfg(unix)]
+    #[test]
+    fn a_cancelled_cook_takes_back_only_what_it_wrote_too() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = crate::library::TempDir::new(&std::env::temp_dir(), "cook-cancel").unwrap();
+        let (game, folder) = cooked_mod(d.path());
+        std::fs::create_dir_all(folder.join("blocks")).unwrap();
+        std::fs::write(folder.join("blocks/a.materials.json"), b"old").unwrap();
+        let noted_then_written = sh_writes("old", "new", "blocks/a.materials.json");
+        let (noted, write) = noted_then_written.split_once('\n').unwrap();
+        let script = format!("{}printf fixed > assets/cook.json\n{noted}\ntouch ../stop\nsleep 60\n{write}",
+            sh_writes("{ \"shipped\": true }", "cooked", "assets/assets.json"));
+        let interpreter = d.path().join("tool");
+        std::fs::write(&interpreter, format!("#!/bin/sh\ncd '{}' || exit 2\n{script}", folder.display())).unwrap();
+        std::fs::set_permissions(&interpreter, std::fs::Permissions::from_mode(0o700)).unwrap();
+        // the launcher's limits: the tool runs in a group of its own, and the stop ends all of it
+        let opts = CookOptions { game: Some(game.clone()), force: true, clean: true, limits: Limits::LAUNCHER, ..CookOptions::default() };
+        let (mut said, started) = (Vec::new(), Instant::now());
+        let report = cook_folder_watched(&fake_tools(&d.path().join("t"), interpreter.to_str().unwrap()), &folder, &opts,
+            &mut |_, l| said.push(l.to_string()), &|| folder.join("../stop").exists()).unwrap();
+        assert!(!report.ok && started.elapsed() < Duration::from_secs(30) && said.iter().any(|l| l.contains("canceled")), "{said:?}");
+        let now = |f: &str| std::fs::read_to_string(folder.join(f)).unwrap();
+        assert_eq!([now("assets/assets.json"), now("assets/cook.json"), now("blocks/a.materials.json")], ["{ \"shipped\": true }", "fixed", "old"], "{said:?}");
+        let named = said.iter().find(|l| l.contains("changed while this cook ran")).expect("named");
+        assert!(named.contains("assets/cook.json") && !named.contains("assets.json") && !named.contains("a.materials.json"), "{named}");
+        assert_eq!(check_receipts(&game, &folder), (1, true), "the last good cook's files are back");
+    }
+
     /// The cook tools of this repository keep and note what they replace as [`SetAside::undo`] reads it: the steps the sound
     /// blocks wrote into the author's recipe go when that recipe's cook fails. Skipped without a python3.
     #[cfg(unix)]
