@@ -4,11 +4,12 @@
 extern alias rulesapi;
 using System.Text.Json.Nodes;
 using Kiln.Registry;
+using Kiln.TestKit;
 using RulesApi = rulesapi::Kiln.Rules;
 using Xunit;
 #pragma warning disable KILNX031
 
-namespace Kiln.RulesTests;
+namespace Kiln.Rules.Tests;
 
 [Collection("declared registries")]
 public sealed class PlayerRulesRegistryTests : IDisposable
@@ -18,14 +19,14 @@ public sealed class PlayerRulesRegistryTests : IDisposable
         public string Given = "";
         public JsonObject Entries = [];
         public bool EchoEntries;
-        public bool RefuseEntries;
+        public string? Refusal;
         public int Publications;
         public (int Rc, string Text) Declare(ulong owner, string schema) => (0, "{}");
         (int Rc, string Text) DeclaredNative.IBackend.Entries(ulong owner, string registry, string entries)
         {
             Publications++;
             Given = entries;
-            if (RefuseEntries) return (1, """{"error":"binder entries refused"}""");
+            if (Refusal is not null) return (1, new JsonObject { ["error"] = Refusal }.ToJsonString());
             if (EchoEntries) Entries = JsonNode.Parse(entries)!.AsObject();
             return (0, """{"ok":true}""");
         }
@@ -125,6 +126,75 @@ public sealed class PlayerRulesRegistryTests : IDisposable
     }
 
     [Fact]
+    public void ResolvedToolSettingsReachEffectiveRulesWithinServerLimits()
+    {
+        File.WriteAllText(Path.Combine(_dir, "diggers.json"),
+            """{"digRadius":2,"rakeRadius":0.25,"overgrowthRadius":4,"decayRadius":1.5,"mineAnyMaterial":false}""");
+        _fake.EchoEntries = true;
+        var original = RulesApi.Preset("diggers")!;
+        var entry = _fake.Entries["server:diggers"]!;
+        Assert.Equal(2, entry["digRadius"]!.GetValue<double>());
+        Assert.Equal(0.25, entry["rakeRadius"]!.GetValue<double>());
+        Assert.Equal(4, entry["overgrowthRadius"]!.GetValue<double>());
+        Assert.Equal(1.5, entry["decayRadius"]!.GetValue<double>());
+        Assert.False(entry["mineAnyMaterial"]!.GetValue<bool>());
+
+        entry["digRadius"] = 3;
+        entry["rakeRadius"] = 1.5;
+        entry["overgrowthRadius"] = 0.5;
+        entry["decayRadius"] = 4;
+        entry["mineAnyMaterial"] = true;
+        DeclaredWatchers.Dispatch("kiln:playerRules", ((DeclaredNative.IBackend)_fake).Resolved("kiln:playerRules").Text);
+        var resolved = RulesApi.Preset("diggers")!;
+        Assert.Equal(original with { DigRadius = 3, RakeRadius = 1.5, OvergrowthRadius = 0.5, DecayRadius = 4, MineAnyMaterial = true }, resolved);
+        var limits = new RulesPolicy { MaxToolRadius = 2, AllowMineAnyMaterial = false }.Limits;
+        var effective = RulesMath.Combine(new EntityId(5), [(null, resolved)], limits);
+        var native = RulesNative.Of(RulesCrafting.Supported(effective, RulesNative.HookToolRadius | RulesNative.HookMineAny).Native);
+        Assert.Equal((2f, 1.5f, 0.5f, 2f), (native.DigRadius, native.RakeRadius, native.OvergrowthRadius, native.DecayRadius));
+        Assert.Equal(0u, native.Flags & RulesNative.MineAny);
+        Assert.Contains("toolRadius", effective.Denied);
+        Assert.Contains("mineAnyMaterial", effective.Denied);
+    }
+
+    [Fact]
+    public void ARefusedPresetWarnsOncePerFailureAndSkipsEditsForAllPresets() =>
+        CreativePauseTests.InIsolation(typeof(RefusalScenario), "diggers");
+
+    // KilnHarness installs its backend for the lifetime of the assembly, including its tick-thread policy.
+    private static class RefusalScenario
+    {
+        public static void Run(string name)
+        {
+            using var kiln = new KilnHarness();
+            using var presets = new PlayerRulesRegistryTests();
+            presets.CheckRefusal(kiln, name);
+        }
+    }
+
+    private void CheckRefusal(KilnHarness kiln, string name)
+    {
+        var file = Path.Combine(_dir, name + ".json");
+        File.WriteAllText(file, """{"digRadius":2}""");
+        File.WriteAllText(Path.Combine(_dir, "builders.json"), """{"buildCost":1}""");
+        var reason = $"server:{name}: kiln:playerRules has no field \"digRadius\"";
+        _fake.Refusal = reason;
+        _fake.Entries["server:builders"] = new JsonObject { ["buildCost"] = 0.5 };
+        Assert.Equal(2, RulesApi.Preset(name)!.DigRadius);
+        Assert.Equal(1, RulesApi.Preset("builders")!.BuildCost);
+        Assert.Equal(2, _fake.Publications);
+        var warning = Assert.Single(kiln.FindLogs(reason));
+        Assert.Equal(LogLevel.Warn, warning.Level);
+        Assert.Contains("all presets", warning.Text);
+
+        _fake.Refusal = null;
+        Assert.Equal(0.5, RulesApi.Preset("builders")!.BuildCost);
+        File.WriteAllText(file, """{"digRadius":3}""");
+        _fake.Refusal = reason;
+        Assert.Equal(1, RulesApi.Preset("builders")!.BuildCost);
+        Assert.Equal(2, kiln.FindLogs(reason).Count);
+    }
+
+    [Fact]
     public void APresetReadsTheFreshFileAndRetriesARefusedPublication()
     {
         const string name = "builders-reload";
@@ -134,12 +204,12 @@ public sealed class PlayerRulesRegistryTests : IDisposable
         Assert.Equal(1.0, RulesApi.Preset(name)!.BuildCost);
 
         File.WriteAllText(file, """{"buildCost":101}""");
-        _fake.RefuseEntries = true;
+        _fake.Refusal = "binder entries refused";
         Assert.Equal(101.0, RulesApi.Preset(name)!.BuildCost);
         Assert.Equal(101.0, RulesApi.Preset(name)!.BuildCost);
         Assert.Equal(3, _fake.Publications);
 
-        _fake.RefuseEntries = false;
+        _fake.Refusal = null;
         Assert.Equal(101.0, RulesApi.Preset(name)!.BuildCost);
         Assert.Equal(101.0, RulesApi.Preset(name)!.BuildCost);
         Assert.Equal(4, _fake.Publications);

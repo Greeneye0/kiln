@@ -476,6 +476,33 @@ fn registry_clients_knows_declared_registries() {
     std::fs::remove_dir_all(root).unwrap();
 }
 
+// An unknown field suppresses KL213 for the whole pack. Require a positive suggestion for each tool and a mixed pack.
+#[test]
+fn registry_clients_knows_player_rules_tool_fields() {
+    use serde_json::json;
+    let root = std::env::temp_dir().join(format!("kiln-lint-player-tools-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(root.join("content")).unwrap();
+    std::fs::write(root.join("kiln.mod.json"), r#"{"id":"pack","name":"P","version":"1.0.0","apiVersion":"0.2","side":"both","clients":"mod","license":"MIT"}"#).unwrap();
+    let edit = |field: &str, op: serde_json::Value| json!({
+        "registry": "kiln:playerRules", "select": {"id": "server:diggers"}, "field": field, "op": op
+    });
+    let check = |edits: serde_json::Value, want: &str| {
+        let doc = json!({"format": 1, "registry": {"alter": edits}});
+        std::fs::write(root.join("content/a.json"), doc.to_string()).unwrap();
+        let r = lint_paths(std::slice::from_ref(&root), &LintOptions { no_catalog: true, ..Default::default() });
+        let advice: Vec<_> = r.diagnostics.iter().filter(|d| d.code == "KL213").collect();
+        assert_eq!(advice.len(), 1, "{doc}: {:?}", r.diagnostics);
+        assert!(advice[0].message.contains(&format!("\"clients\": \"{want}\"")), "{doc}: {advice:?}");
+    };
+    for field in ["digRadius", "rakeRadius", "overgrowthRadius", "decayRadius"] {
+        check(json!([edit(field, json!({"mul": 2}))]), "none");
+    }
+    check(json!([edit("mineAnyMaterial", json!(true))]), "none");
+    check(json!([edit("digRadius", json!(2)), edit("flyAnywhere", json!(true))]), "kiln");
+    std::fs::remove_dir_all(root).unwrap();
+}
+
 /// Every registry schema Kiln ships is in KL213's field table (a registry left out gives its packs no guidance at all).
 #[test]
 fn registry_clients_knows_every_shipped_registry() {
