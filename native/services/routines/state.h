@@ -106,6 +106,7 @@ public:
     // KILN_ERR_INVALID_ARGUMENT: another owner's routine, or an unknown why.
     KilnResult settle_job(KilnOwner owner, uint32_t npc_id, uint64_t invocation, uint32_t why);
     size_t places() const { return places_.size(); }
+    bool travelling() const;
     // whether goTo and job tasks serve (travel_flags); off: a plan with one is KILN_ERR_UNAVAILABLE at assign and restore
     void set_travel(bool on) { travel_ = on; }
 
@@ -157,7 +158,7 @@ private:
         float seen[3] = {};
         bool has_seen = false;
         KilnEntity entity = 0;
-        uint32_t landed = 0;  // a teleport into this place must not turn into arrival on the next decision
+        int32_t landed = -1;  // window of a teleport landing, until villager or place moves out of range
     };
 
     KilnResult enqueue(Op op, KilnOwner owner, uint32_t npc_id, std::shared_ptr<const Plan> plan, KilnRoutineDone done, void* user,

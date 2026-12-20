@@ -653,7 +653,9 @@ void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {
     if (!g_book.queued() && !g_book.assigned() && !g_book.holding() && g_engine.empty()) return;  // nobody uses routines: nothing to do
     // Look for villagers again when one that has a plan was not found (at most once a second), and now and then anyway:
     // a second entity with the NpcId of an assigned villager shows only in a scan.
-    if (!g_scanned || (g_missing && tick->step - g_scanned >= 25) || tick->step - g_scanned >= 250) scan(tick->step);
+    // A second live actor with the same roster id must not get a travel decision or count as a worker.
+    if (!g_scanned || g_book.queued() || g_book.travelling() || (g_missing && tick->step - g_scanned >= 25) ||
+        tick->step - g_scanned >= 250) scan(tick->step);
     g_missing = false;
     g_book.pre(tick->step, &where, &g_saved_of, g_travel_off.empty() ? &g_locate : nullptr);
     if (!g_off.empty()) g_engine.clear();  // the layout failed while this step's list was made

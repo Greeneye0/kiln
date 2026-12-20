@@ -2998,6 +2998,8 @@ void test_travel_teleports_unloads_and_moving_places() {
     t.s.fixes[7] = fix_at(100, 20, 100, 6);
     t.s.tick();
     CHECK_STR(t.since(), "Started>Suspended:Teleported");
+    const auto jitter = place_at(100.2f, 20, 100);
+    CHECK_EQ(t.s.book.set_place(1, 7, "market", &jitter), KILN_OK);  // still at the landing
     t.s.pre();
     t.v.state() = native::DecideTask;
     t.s.world.update(t.v);
@@ -3036,6 +3038,17 @@ void test_travel_teleports_unloads_and_moving_places() {
     l.s.where.erase(7);
     l.s.tick();
     CHECK_STR(l.since(), "Started>Suspended:Unloaded");
+    // A followed target can move every step even at arrival. Use the new point and the server fix.
+    Traveller near(go_to("market"));
+    CHECK(near.s.book.travelling());
+    CHECK_EQ(near.s.book.set_place(1, 7, "market", &jitter), KILN_OK);
+    near.s.fixes[7] = fix_at(100, 20, 100);
+    near.s.tick();
+    CHECK_STR(near.since(), "Started>Completed:null");
+    uint64_t ticket = 0;
+    CHECK_EQ(near.s.book.remove(1, 7, &done, nullptr, &ticket), KILN_OK);
+    near.s.tick();
+    CHECK(near.s.book.tailing(7) && !near.s.book.travelling());
     // the place moves while he walks: the walk aims again at his next update; a walk that ended before Pre saw the move
     // is not refused (it walked to the old point), it aims again
     Traveller m(go_to("market"));

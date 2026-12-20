@@ -212,6 +212,14 @@ void Book::drop_places(const std::string& mod) {
 
 // Since 1.0: the places of a villager's travel windows for this step, from his routine's mod's places; `at` from where the
 // server has him (fix), when it could be read.
+bool Book::travelling() const {
+    for (const auto& [npc, a] : assignments_)
+        if (!a.suspended)
+            for (const auto& w : a.plan->windows)
+                if (travels(w.task)) return true;
+    return false;
+}
+
 std::vector<Place> Book::places_for(uint32_t npc_id, const Assignment& a, const Fix* fix) const {
     std::vector<Place> out;
     const auto& windows = a.plan->windows;
@@ -232,7 +240,7 @@ std::vector<Place> Book::places_for(uint32_t npc_id, const Assignment& a, const 
             p.refusal = Reason::Unloaded;
             continue;
         }
-        if (a.landed && p.serial == a.landed && at_place(fix->pos, e->second.pos, w.radius_mm, w.height_mm)) {
+        if (a.landed == static_cast<int32_t>(i)) {
             p.refusal = Reason::Teleported;
             continue;
         }
@@ -259,6 +267,12 @@ void Book::judge(uint32_t npc_id, Assignment& a, const Fix* fix) {
     rt.teleports = readable ? fix->teleports : -1;
     a.entity = readable ? fix->entity : 0;
     if (readable) std::memcpy(a.seen, fix->pos, sizeof a.seen);
+    if (readable && a.landed >= 0) {
+        const auto& blocked = a.plan->windows[static_cast<size_t>(a.landed)];
+        const auto p = places_.find(PlaceKey{a.plan->mod, npc_id, blocked.place});
+        if (replaced || (p != places_.end() && p->second.set &&
+            !at_place(fix->pos, p->second.pos, blocked.radius_mm, blocked.height_mm))) a.landed = -1;
+    }
     if (!active) return;
     if (!readable || !seen || replaced) {
         rt.stop_walk = rt.walking && !replaced;
@@ -273,7 +287,7 @@ void Book::judge(uint32_t npc_id, Assignment& a, const Fix* fix) {
         const bool home = fix->has_home && distance(fix->home, previous) > distance(fix->home, fix->pos) &&
                           at_place(fix->pos, fix->home, w.radius_mm, w.height_mm);
         if (e != places_.end() && e->second.set && at_place(fix->pos, e->second.pos, w.radius_mm, w.height_mm))
-            a.landed = e->second.serial;
+            a.landed = rt.window;
         rt.stop_walk = rt.walking;
         if (home) {
             rt.push(TaskState::Refused, Reason::HomeReturn);
@@ -293,17 +307,19 @@ void Book::judge(uint32_t npc_id, Assignment& a, const Fix* fix) {
     }
     const auto& place = e->second;
     const bool there = at_place(fix->pos, place.pos, w.radius_mm, w.height_mm);
-    if (!there && a.landed == place.serial) a.landed = 0;
     if (rt.state == TaskState::Working) {
         if (!there || place.serial != rt.aim_serial) rt.push(TaskState::Suspended, Reason::LeftPlace);
         return;
     }
-    if (place.serial != rt.aim_serial) return;  // wait for the worker to take the new aim
+    // A following target can move every step. A goTo within reach of the current point still needs fresh support.
+    if (place.serial != rt.aim_serial && (!there || rt.task != Kind::GoTo)) return;
     const auto walk = static_cast<Walk>(rt.walk);
     if (there && walk != Walk::Dropped && walk != Walk::Failed) {
         const auto support = fix->surface ? fix->surface(a.owner, fix->pos, place.pos) : Surface::Unknown;
         if (support == Surface::Unknown) return;  // budget or unloaded segment
         if (support == Surface::Clear) {
+            rt.aim_serial = place.serial;
+            std::memcpy(rt.aim, place.pos, sizeof rt.aim);
             rt.push(rt.task == Kind::Job ? TaskState::Working : TaskState::Completed, Reason::None);
             rt.walk = static_cast<uint8_t>(Walk::None);
             rt.stop_walk = rt.walking;
@@ -467,6 +483,13 @@ uint64_t Book::drop(uint32_t npc_id, std::string_view reason) {
     a.revision = ++revision_;
     const uint64_t revision = a.revision;
     assignment_event(before, snapshot(npc_id, a, "Removed"), reason, false);
+    // Just like Release, let the game take him home without adopting a distant station as his new home.
+    // A hold (or its tail) already owns that protection. Retire the runtime with the published list in either case.
+    if (reason == "Removed" && travels(a.runtime->task) && !a.suspended && !held(npc_id) && !tailing(npc_id) &&
+        (hold_flags_taken() & KILN_ROUTINES_HOLD_KEEP_HOME) && tails_.size() < KILN_ROUTINES_MAX_HOLDS) {
+        a.runtime->tail_done = false;
+        tails_.emplace(npc_id, Tail{a.owner, std::move(a.runtime)});
+    } else retired_holds_.push_back(std::move(a.runtime));
     assignments_.erase(it);
     return revision;
 }
@@ -532,6 +555,7 @@ void Book::pre(uint64_t step, const Resolver& where, const Resolver* saved, cons
                 }
                 Assignment& a = it->second;
                 a.plan = std::move(c.plan);
+                a.landed = -1;
                 a.revision = ++revision_;
                 a.present = where && where(c.npc_id) != 0;
                 assignment_event(before, snapshot(c.npc_id, a), before.empty() ? "Assigned" : "Replaced", false);
