@@ -7,6 +7,7 @@ What they pin, on every reviewed build (servers 27054986, 27094742, 27235125, 27
 27093864, 27234833, 27410447; the client composes the server file unchanged):
 - the two placement programs' collect setups, loop heads and the cursor transform selector resolve at the reviewed
   addresses, each unscoped pattern matches once in the whole image, and every capture has the reviewed value;
+- no branch in the function lands inside the bytes the hook displaces at either head (14 bytes, whole instructions);
 - the hook's registers: r15 is the program's ProgramContext (set from rcx once in the prologue, never written again
   in the function), rbp its frame (set once), and at the block head rsi is the material the three paths right before it
   chose (no other jump reaches the head); the prop head is reached by fall-through only;
@@ -280,6 +281,26 @@ class DecisionsBuildOnEveryBuild(unittest.TestCase):
                     self.assertEqual(sources, jumps)
                     if prog == "block":  # mov rsi, [rax+8]; jmp; mov rsi, r14; jmp; mov rsi, rbx: every path sets rsi
                         self.assertEqual(bytes.fromhex("488B7008EB08498BF6EB03488BF3"), img.img[head - 14:head])
+
+    def test_no_branch_lands_in_the_bytes_the_hook_displaces(self):
+        # the Gate writes a 5-byte jmp rel32 (near trampoline) or a 14-byte absolute jump (far) over whole instructions
+        # at the head (safetyhook relocates what it moves, relative branches included); a branch from the function into
+        # those bytes after the patch would run half an instruction
+        for d, (_sha, _bc, bh, _pc, ph, _sel) in BUILDS.items():
+            img = self.runs[d][0]
+            for prog, head in (("block", bh), ("prop", ph)):
+                with self.subTest(build=d, program=prog):
+                    begin, end = self.function_of(d, head)
+                    span = 0
+                    for i in self.code(img, head, end):
+                        if span >= 14:
+                            break
+                        span += i.size
+                    inside = [f"{i.address:#x} {i.mnemonic} {i.op_str}" for i in self.code(img, begin, end)
+                              if (i.group(self.x86.X86_GRP_JUMP) or i.group(self.x86.X86_GRP_CALL)) and i.operands
+                              and i.operands[0].type == self.x86.X86_OP_IMM and head < i.operands[0].imm < head + span]
+                    self.assertEqual([], inside)
+                    self.assertFalse(any(head < b < head + span for b, _e, _u in self.pdata[d]))
 
     def test_each_loop_reads_its_count_again_after_the_head(self):
         for d, (_sha, _bc, bh, _pc, ph, _sel) in BUILDS.items():
