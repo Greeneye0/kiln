@@ -34,7 +34,7 @@ public sealed class NativeTamingTests : IDisposable
         public readonly List<(Guid Template, WorldPosition At)> Spawned = new();
         public readonly List<(EntityId, Guid)> Played = new();
         public WorldPosition At = new(10, 5, 20);
-        public float YawDeg;
+        public float? YawDeg = 0;
         public bool PlayOk = true;
 
         public byte[]? ReadBytes(EntityId e, string component) => Parts.TryGetValue((e, component), out var b) ? (byte[])b.Clone() : null;
@@ -52,20 +52,34 @@ public sealed class NativeTamingTests : IDisposable
         public WorldPosition? Position(EntityId e) => Alive.Contains(e) ? At : null;
         public float? Yaw(EntityId e) => YawDeg;
 
-        // NativeTaming.PlaceBait's seams: the ground below a point, the spawn with the engine's refusal, the pickup refusal
+        // NativeTaming.PlaceBait's seams: the ground below a point, the spawn with the engine's refusal, spawn publication and stamped cleanup
         public double? GroundY = 4.6;
         public string GroundWhy = "Unloaded: no voxel data there";
         public readonly List<(WorldPosition From, double MaxDown)> GroundAsked = new();
         public string? SpawnWhy;
-        public string? ProtectWhy;
-        public bool ProtectFailsAfterCheck;
-        public readonly List<FakeProtection> Protections = new();
-
-        public sealed class FakeProtection(EntityId bait) : IDisposable
+        public bool Ready = true;
+        public bool NoSerial;
+        public readonly Dictionary<EntityId, uint> Generations = new();
+        public readonly List<EntityRef> Published = new();
+        public Action<EntityRef>? OnPublish;
+        public bool RejectDestroy;
+        public bool FailLookup;
+        public bool BaitReady(Guid template, out string? why)
         {
-            public readonly EntityId Bait = bait;
-            public int Disposed;
-            public void Dispose() => Disposed++;
+            why = Ready ? null : "no FoodBait";
+            return Ready;
+        }
+
+        public BaitIdentity Identity(EntityId entity)
+        {
+            if (FailLookup) throw new InvalidOperationException("identity offline");
+            return Alive.Contains(entity) ? new(entity, 1, Generations.GetValueOrDefault(entity)) : default;
+        }
+
+        public void PublishBait(EntityRef bait, Guid template, WorldPosition at)
+        {
+            Published.Add(bait);
+            OnPublish?.Invoke(bait);
         }
 
         public WorldPosition? GroundBelow(WorldPosition from, double maxDown, out string? why)
@@ -85,27 +99,13 @@ public sealed class NativeTamingTests : IDisposable
             Spawned.Add((template, at));
             var e = new EntityId(9000u + (uint)Spawned.Count);
             Alive.Add(e);
-            Serials[e] = 100u + (ulong)Spawned.Count;
+            Templates[e] = template;
+            Serials[e] = NoSerial ? 0 : 100u + (ulong)Spawned.Count;
             return new EntityRef(e, Serials[e]);
         }
 
         public bool BaitAlive(EntityRef bait) => Alive.Contains(bait.Id) && Serials.TryGetValue(bait.Id, out var s) && s == bait.Serial;
-        public bool DestroyBait(EntityRef bait) => BaitAlive(bait) && Destroy(bait.Id);
-
-        public bool CanProtect(out string? why)
-        {
-            why = ProtectWhy;
-            return ProtectWhy is null;
-        }
-
-        public IDisposable? ProtectBait(EntityId bait, out string? why)
-        {
-            why = ProtectFailsAfterCheck ? "ObjectsFull: no room for another protected object" : null;
-            if (ProtectFailsAfterCheck) return null;
-            var p = new FakeProtection(bait);
-            Protections.Add(p);
-            return p;
-        }
+        public bool DestroyBait(EntityRef bait) => !RejectDestroy && BaitAlive(bait) && Destroy(bait.Id);
 
         public bool PlaySequence(EntityId e, Guid sequence)
         {
@@ -300,9 +300,7 @@ public sealed class NativeTamingTests : IDisposable
 
     // ---- review of dev.32 TAME ----------------------------------------------------------------------------------------
 
-    // PlaceBait's placement has not passed a server lab on this build (docs/re/taming.md 6 and 11), and an unqualified bait
-    // could be picked up as a free bait item. Until a lab proves it, it refuses loudly (its own row, taming.native_bait, off
-    // by policy) and spawns nothing; NativeBaitTests covers the placement itself.
+    // Until a server lab proves the animal response (docs/re/taming.md 6 and 11), production must refuse before spawning.
     [Fact]
     public void An_unproven_bait_placement_refuses_loudly_and_spawns_nothing()
     {

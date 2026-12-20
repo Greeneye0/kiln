@@ -1,35 +1,19 @@
 // SPDX-License-Identifier: MIT
-// NativeTaming.PlaceBait's placements (docs/re/taming.md 11). The game's bait sensor takes the nearest entity of the
-// animal's favourite bait template that carries the FoodBait marker in its template, is within its sensor range, in its
-// view beyond a short distance and in its line of sight; it does not ask how the entity was made, so a bait Kiln spawns
-// from that template is the same bait the player's item use throws. Kiln places one on the ground in front of the animal
-// (or at the mod's spot), refuses every player its pickup (it is no player's item: a free bait otherwise), and answers with
-// it only once the game's own state names that exact entity (DynamicWildlife.foodBaitEntityId). Every other ending takes
-// Kiln's bait back and answers none; nothing of the game's is written, nothing is forced, no sensing is made up.
-// Whether the animal reaches the bait and eats it stays the game's.
+using System.Buffers.Binary;
+
 namespace Kiln;
 
-/// <summary>The baits Kiln placed for animals, from the spawn until the game ate them or Kiln took them back.</summary>
+// A NoTrack spawn's SpawnTime can repeat within a step. Also check the engine's actual generation and world.
+internal readonly record struct BaitIdentity(EntityId Id, ulong Session, uint Generation);
+
+/// <summary>Only pending placements belong to Kiln. A player may pick one up, and any animal may choose it.</summary>
 internal static class NativeBaitRuntime
 {
-    /// <summary>Metres above the ground's surface: a body spawned into the ground can stick in it or fall through.</summary>
     internal const double Lift = 0.05;
-    /// <summary>The ground is looked for from this high above the spot in front of the animal (a slope up) ...</summary>
     internal const double Above = 1.5;
-    /// <summary>... down to this far below the animal's height (a slope down; deeper is a ledge, and no place for it).</summary>
-    internal const double Below = 4.0;
-    /// <summary>How long the animal's sensor has to name a placed bait: the game senses no new bait for 10 s after the
-    /// animal's last one, reacts 0.5 s after it sensed one, and Kiln looks every 5 steps.</summary>
-    /// <remarks>Kiln's own waiting budget, not the game's: no game memory is read or bound by it. It only outlasts those
-    /// game times (taming.md 11); were a build to lengthen them, a placement would end NotSensed early (the bait taken
-    /// back, none answered), never misread anything.</remarks>
-    // kiln-game-value: not a game value: Kiln's own wait for the animal's sensor (outlasts the game's 10 s + 0.5 s)
+    // kiln-game-value: not a game value: Kiln's pending observation window, allowing for the 10 s neediness delay and staggered sensor.
     internal const double SenseSeconds = 15;
-    /// <summary>How long a named bait may lie with no animal after it (its path failed, it fled, it forgot it) before Kiln
-    /// takes it back: nothing of Kiln's is left lying, unpickable, for the session.</summary>
-    internal const double AbandonSeconds = 30;
 
-    // seams (tests): who places (ModContext.CurrentMod), the world's session, where a line goes
     internal static Func<object?> Owner = () => ModContext.CurrentMod;
     internal static Func<ulong> Epoch = () => (ulong)Lifecycle.ServerSession;
     internal static Action<object?, string> Say = SayDefault;
@@ -37,205 +21,245 @@ internal static class NativeBaitRuntime
     private sealed class Placement
     {
         public required object? Owner;
-        public required EntityId Creature;
+        public required BaitIdentity Creature;
+        public required BaitIdentity Body;
         public required EntityRef Bait;
-        public required IDisposable Guard;
+        public required Guid Favourite;
         public required ulong Epoch;
+        public required long Binding;
         public required double PlacedAt;
         public readonly TaskCompletionSource<EntityId> Done = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        public bool Named;
-        public double NamedAt;
-        public bool Retired;
+        public bool Cleaning;
+        public bool Warned;
     }
 
     private static readonly object Gate = new();
-    private static readonly List<Placement> Placements = new();
-    private static readonly HashSet<ModContext> WatchedMods = new();
-
-    /// <summary>How many of Kiln's baits are out now (placed and not yet eaten, gone or taken back).</summary>
-    internal static int Count
-    {
-        get { lock (Gate) return Placements.Count; }
-    }
-
+    private static readonly HashSet<Placement> Pending = [];
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ModContext, object> WatchedMods = new();
     private static INativeTamingWorld World => NativeTamingRuntime.World;
+    internal static int Count { get { lock (Gate) return Pending.Count; } }
 
-    /// <summary>Places the bait for <paramref name="s"/> (PlaceBait checked the caller, the animal and the distance).</summary>
-    internal static Task<EntityId> Place(NativeTamingState s, WorldPosition? at, double distance)
+    private static bool Active(object? owner) => owner is not null &&
+        (owner is not ModContext mod || mod is { Alive: true, Unloading: false } && mod.Info.Side != ModSide.Client);
+
+    internal static Task<EntityId> Place(object? owner, NativeTamingState s, WorldPosition? at, double distance)
     {
-        var owner = Owner();
         var creature = s.Creature;
-        lock (Gate)
-            if (Placements.Any(p => p.Creature == creature && !p.Named))
-                return Refuse(owner, "Pending", $"{creature} has a bait Kiln placed that it has not chosen yet; one at a time");
-        // the game's sensor looks only while the animal has no bait (docs/re/taming.md 11)
+        if (owner is null || !Active(owner)) return Refuse(owner, "Unloaded", "no live server mod");
         if (!s.Bait.IsNone || s.Phase is NativeTamingPhase.PursuingBait or NativeTamingPhase.EatingBait)
-            return Refuse(owner, "HasBait", $"{creature} is after or eating a bait already ({s.Bait}); it senses no other until that is done");
-        if (s.Required > 0 && s.Progress >= s.Required)
-            return Refuse(owner, "Complete", $"{creature} has its {s.Required} steps already");
-        if (World.Position(creature) is not { } from)
-            return Refuse(owner, "CreatureGone", $"{creature} has no position");
+            return Refuse(owner, "HasBait", $"{creature} already chose {s.Bait}");
+        if (s.Required <= s.Progress) return Refuse(owner, "Complete", $"{creature} has no remaining steps");
 
-        WorldPosition where;
-        if (at is { } given) where = given;   // the mod's spot is the mod's: no ground snap, no nudge
-        else
+        var epoch = Epoch();
+        var binding = Capabilities.CurrentBinding.Epoch;
+        Placement? p = null;
+        try
         {
-            if (NativeTamingRuntime.Before(creature, distance) is not { } front)
-                return Refuse(owner, "CreatureGone", $"{creature} has no position");
-            var probe = front with { Y = front.Y + Above };
-            if (World.GroundBelow(probe, Above + Below, out var noGround) is not { } ground)
-                return Refuse(owner, "NoGround", $"no ground {distance:0.#} m in front of {creature}: {noGround}");
-            where = ground with { Y = ground.Y + Lift };
+            if (!World.BaitReady(s.BaitTemplate, out var why))
+                return Refuse(owner, "Unavailable", why ?? "bait support is off");
+            var target = World.Identity(creature);
+            if (target.Id != creature || target.Session == 0 || World.Position(creature) is not { } from)
+                return Refuse(owner, "CreatureGone", $"cannot identify or locate {creature}");
+
+            var range = s.SensorRangeMeters;
+            if (!(range > 0) || !double.IsFinite(range))
+                return Refuse(owner, "OutOfRange", $"no valid bait sensor range for {creature}");
+            WorldPosition where;
+            if (at is { } given) where = given;
+            else
+            {
+                if (distance > range) return Refuse(owner, "OutOfRange", $"{distance} m exceeds {range} m");
+                var facing = distance == 0 ? 0 : World.Yaw(creature);
+                if (facing is not { } yaw || !float.IsFinite(yaw))
+                    return Refuse(owner, "CreatureGone", $"cannot read the facing of {creature}");
+                var radians = yaw * Math.PI / 180;
+                var probe = new WorldPosition(from.X + Math.Sin(radians) * distance, from.Y + Above,
+                    from.Z + Math.Cos(radians) * distance);
+                var down = Math.Min(Queries.MaxRayLength, Above + range + Lift);
+                if (World.GroundBelow(probe, down, out var miss) is not { } ground ||
+                    !(ground.Y < probe.Y && ground.Y >= probe.Y - down))
+                    return Refuse(owner, "NoGround", miss ?? "no ground under the spot");
+                where = probe with { Y = ground.Y + Lift };
+            }
+
+            double dx = from.X - where.X, dy = from.Y - where.Y, dz = from.Z - where.Z;
+            if (!(Math.Sqrt(dx * dx + dy * dy + dz * dz) <= range))
+                return Refuse(owner, "OutOfRange", $"outside {creature}'s bait sensor ({range} m)");
+
+            var now = World.Now;
+            var bait = World.SpawnBait(s.BaitTemplate, where, out var refused);
+            if (bait.IsNone) return Refuse(owner, "SpawnRefused", refused ?? "the game refused the spawn");
+            BaitIdentity body;
+            try
+            {
+                body = World.Identity(bait.Id);
+                if (body.Id != bait.Id || body.Session != target.Session)
+                    return Refuse(owner, "BaitGone", $"no matching live body for {bait}");
+            }
+            catch
+            {
+                // No notification or tick has intervened. A failed initial generation read cannot be
+                // retried safely after a callback or another step, even if the SpawnTime matches.
+                if (epoch == Epoch() && binding == Capabilities.CurrentBinding.Epoch &&
+                    (!bait.HasSerial || !World.DestroyBait(bait)))
+                    Say(owner, $"Failed to roll back unverified transient bait {bait}");
+                throw;
+            }
+            p = new Placement
+            {
+                Owner = owner, Creature = target, Body = body, Bait = bait, Favourite = s.BaitTemplate,
+                Epoch = epoch, Binding = binding, PlacedAt = now,
+            };
+            lock (Gate)
+            {
+                Pending.Add(p);
+                if (owner is ModContext mod && WatchedMods.TryAdd(mod, new object())) mod.Retiring += () => Retire(mod);
+            }
+            World.PublishBait(bait, s.BaitTemplate, where);
+            // The handler may unload, change worlds, destroy or replace either entity. Never credit a callback.
+            if (!bait.HasSerial) Cancel(p, "Failed", "no spawn serial");
+            else Inspect(p, published: true);
+            return p.Done.Task;
         }
-
-        var range = s.SensorRangeMeters;
-        var far = Distance(from, where);
-        if (!(far <= range))
-            return Refuse(owner, "OutOfRange", $"{Show(where)} is {far:0.##} m from {creature}, beyond its bait sensor's {range:0.##} m");
-        if (!World.CanProtect(out var noGuard))
-            return Refuse(owner, "NoPickupGuard", $"a bait Kiln places must refuse every player its pickup, and it cannot here: {noGuard}");
-
-        var bait = World.SpawnBait(s.BaitTemplate, where, out var refused);
-        if (bait.IsNone)
-            return Refuse(owner, "SpawnRefused", $"its bait {s.BaitTemplate} could not be spawned at {Show(where)}: {refused}");
-        // refused from the step it exists; when that fails it goes again in this step, before any game program saw it
-        var guard = World.ProtectBait(bait.Id, out var unguarded);
-        if (guard is null)
+        catch (Exception e)
         {
-            var gone = TryDestroy(bait);
-            return Refuse(owner, "NoPickupGuard", $"the pickup of bait {bait} could not be refused ({unguarded}); " +
-                (gone is null ? "taken back" : "and taking it back failed: " + gone));
+            if (p is null) return Refuse(owner, "Failed", e.Message);
+            Cancel(p, "Failed", e.Message);
+            return p.Done.Task;
         }
-
-        var p = new Placement
-        {
-            Owner = owner, Creature = creature, Bait = bait, Guard = guard, Epoch = Epoch(), PlacedAt = World.Now,
-        };
-        lock (Gate) Placements.Add(p);
-        if (owner is ModContext mod)
-        {
-            bool watch;
-            lock (Gate) watch = WatchedMods.Add(mod);
-            if (watch) mod.Retiring += () => Retire(mod);
-        }
-        return p.Done.Task;
     }
 
-    /// <summary>One look at every bait out (the taming tick calls it every step; it works every 5th, as the watch).</summary>
     internal static void Tick(ulong step)
     {
         if (step % 5 != 0) return;
         Placement[] all;
         lock (Gate)
         {
-            if (Placements.Count == 0) return;
-            all = Placements.ToArray();
+            if (Pending.Count == 0) return;
+            all = Pending.ToArray();
         }
-        var epoch = Epoch();
-        var now = World.Now;
         foreach (var p in all)
         {
-            try { Look(p, epoch, now); }
-            catch (Exception x) when (x is KilnUnavailableException or InvalidOperationException or ArgumentException or NotSupportedException)
+            try { Inspect(p, published: false); }
+            catch (Exception e) { Cancel(p, "Failed", e.Message); }
+        }
+    }
+
+    private static bool SameWorld(Placement p) => p.Epoch == Epoch() && p.Binding == Capabilities.CurrentBinding.Epoch;
+    private static bool Ours(Placement p)
+    {
+        if (World.Identity(p.Bait.Id) != p.Body || (p.Bait.HasSerial && !World.BaitAlive(p.Bait))) return false;
+        var template = World.TemplateOf(p.Bait.Id) ?? throw new InvalidOperationException("cannot inspect live bait");
+        return template == p.Favourite;
+    }
+
+    private static void Inspect(Placement p, bool published)
+    {
+        if (p.Done.Task.IsCompleted) { Cleanup(p); return; }
+        if (!SameWorld(p)) { Cancel(p, "WorldEnded", "the world changed"); return; }
+        if (!Active(p.Owner)) { Cancel(p, "Unloaded", "the placing mod unloaded"); return; }
+        if (!NativeTamingRuntime.Available() || !NativeTamingRuntime.BaitProven(p.Owner) ||
+            NativeTamingRuntime.DynamicLayout().Why is not null || !World.BaitReady(p.Favourite, out _))
+        {
+            Cancel(p, "Unavailable", "placement support ended");
+            return;
+        }
+        if (!Ours(p)) { Cancel(p, "BaitGone", "the placed bait is gone or changed"); return; }
+        if (World.Identity(p.Creature.Id) != p.Creature ||
+            NativeTamingRuntime.Read(p.Creature.Id, placement: true) is not { } s)
+        {
+            Cancel(p, "CreatureGone", "the animal is gone or changed");
+            return;
+        }
+        if (!s.Tameable || s.Progress >= s.Required || s.Phase is NativeTamingPhase.Tamed or NativeTamingPhase.Dead ||
+            s.BaitTemplate != p.Favourite)
+            Cancel(p, "NoLongerWild", "the animal no longer takes this bait");
+        else if (World.Now - p.PlacedAt >= SenseSeconds)
+            Cancel(p, "NotSensed", "the observation window ended");
+        else if (!s.Bait.IsNone && s.Bait != p.Bait.Id)
+            Cancel(p, "OtherBait", $"the animal chose {s.Bait}");
+        else if (!published && s.Bait == p.Bait.Id)
+        {
+            lock (Gate)
             {
-                End(p, destroy: true, "Failed", $"Kiln could not look at bait {p.Bait} for {p.Creature} ({x.Message}); taken back");
+                if (Active(p.Owner) && p.Done.TrySetResult(p.Bait.Id)) Pending.Remove(p);
             }
         }
     }
 
-    private static void Look(Placement p, ulong epoch, double now)
+    // A pending request can lose to a different animal, or the game may select it just before a timeout
+    // or unload. Never take it away in those cases. Scan only on removal, never on a normal tick.
+    private static bool Adopted(EntityId bait)
     {
-        // another world: its ids name nothing here, and the old world took its entities with it
-        if (p.Epoch != epoch)
+        foreach (var animal in World.Find("DynamicWildlife"))
         {
-            End(p, destroy: false, "WorldEnded", $"the world bait {p.Bait} was placed in ended");
-            return;
+            var d = World.ReadBytes(animal, "DynamicWildlife");
+            if (d is null || d.Length != NativeTamingRuntime.DynamicSize)
+            {
+                if (World.Exists(animal)) throw new InvalidOperationException($"cannot check bait selection for {animal}");
+                continue;
+            }
+            if (BinaryPrimitives.ReadUInt32LittleEndian(d.AsSpan(NativeTamingRuntime.Bait)) == bait.Value &&
+                d[NativeTamingRuntime.State] != NativeTamingRuntime.StateDead && !World.Has(animal, "IsTame")) return true;
         }
-        if (p.Retired)
-        {
-            End(p, destroy: true, "Unloaded", $"the mod that placed bait {p.Bait} for {p.Creature} unloaded; taken back");
-            return;
-        }
-        if (!World.BaitAlive(p.Bait))
-        {
-            // before it was named: someone else's doing (a mod's destroy). After: the game ate it, or it went
-            if (!p.Named) End(p, destroy: false, "BaitGone", $"bait {p.Bait} was gone before {p.Creature} chose it");
-            else End(p, destroy: false, null, null);
-            return;
-        }
-        var s = NativeTamingRuntime.Read(p.Creature);
-        var names = s is not null && s.Bait == p.Bait.Id;
-        if (p.Named)
-        {
-            if (names) p.NamedAt = now;
-            else if (now - p.NamedAt >= AbandonSeconds)
-                End(p, destroy: true, "Abandoned", $"{p.Creature} left bait {p.Bait} for {AbandonSeconds:0} s; taken back");
-            return;
-        }
-        if (names)
-        {
-            // the game's own sensor chose exactly this entity: placed. The guard stays until the bait is gone
-            p.Named = true;
-            p.NamedAt = now;
-            p.Done.TrySetResult(p.Bait.Id);
-            return;
-        }
-        if (s is null) End(p, destroy: true, "CreatureGone", $"{p.Creature} is gone; bait {p.Bait} taken back");
-        else if (s.Phase is NativeTamingPhase.Tamed or NativeTamingPhase.Dead)
-            End(p, destroy: true, "NoLongerWild", $"{p.Creature} is {s.Phase} now; bait {p.Bait} taken back");
-        else if (!s.Bait.IsNone)
-            End(p, destroy: true, "OtherBait", $"{p.Creature} chose another bait ({s.Bait}); bait {p.Bait} taken back");
-        else if (now - p.PlacedAt >= SenseSeconds)
-            End(p, destroy: true, "NotSensed", $"{p.Creature} did not choose bait {p.Bait} within {SenseSeconds:0} s; taken back");
+        return false;
     }
 
-    /// <summary>A mod unloads: its baits go back (one it is still waiting for answers none). Another mod's stay.</summary>
     internal static void Retire(object owner)
     {
         Placement[] mine;
         lock (Gate)
         {
-            mine = Placements.Where(p => ReferenceEquals(p.Owner, owner)).ToArray();
-            if (owner is ModContext m) WatchedMods.Remove(m);
-        }
-        // the host unloads on the tick thread; off it the next look takes them back (they stay refused until then)
-        var now = Backend.Current.IsTickThread;
-        foreach (var p in mine)
-        {
-            if (now) End(p, destroy: true, "Unloaded", $"the mod that placed bait {p.Bait} for {p.Creature} unloaded; taken back");
-            else
+            mine = Pending.Where(p => ReferenceEquals(p.Owner, owner)).ToArray();
+            if (owner is ModContext mod) WatchedMods.Remove(mod);
+            foreach (var p in mine)
             {
-                p.Retired = true;
                 p.Done.TrySetResult(EntityId.None);
+                p.Owner = null; // A delayed cleanup must not retain the retiring mod's load context.
             }
         }
+        foreach (var p in mine)
+        {
+            if (Backend.Current.IsTickThread) Cleanup(p);
+            Say(owner, $"Unloaded bait {p.Bait} for {p.Creature.Id}");
+        }
     }
 
-    private static void End(Placement p, bool destroy, string? word, string? why)
+    private static void Cancel(Placement p, string word, string why)
+    {
+        var first = p.Done.TrySetResult(EntityId.None);
+        Cleanup(p);
+        if (first) Say(p.Owner, $"{word}: bait {p.Bait} for {p.Creature.Id}: {why}");
+    }
+
+    private static void Cleanup(Placement p)
     {
         lock (Gate)
-            if (!Placements.Remove(p)) return;
-        string? failed = destroy ? TryDestroy(p.Bait) : null;
-        // after the destroy: no step in which a player could pick it up
-        try { p.Guard.Dispose(); }
-        catch (Exception x) when (x is InvalidOperationException or KilnUnavailableException) { failed ??= "its pickup guard: " + x.Message; }
-        p.Done.TrySetResult(EntityId.None);   // a named bait's task has its answer already
-        if (word is null && failed is not null) (word, why, failed) = ("Failed", $"bait {p.Bait} is gone, and dropping its guard failed: {failed}", null);
-        // PlaceBait's own words, for the mod's log (its result is the entity or none): not TamingResult's refusals
-        if (word is not null) Say(p.Owner, $"{word}: {why}" + (failed is null ? "" : $" (taking it back failed: {failed})"));
-    }
-
-    private static string? TryDestroy(EntityRef bait)
-    {
+        {
+            if (!Pending.Contains(p) || p.Cleaning || !p.Done.Task.IsCompletedSuccessfully || !p.Done.Task.Result.IsNone) return;
+            p.Cleaning = true;
+        }
         try
         {
-            World.DestroyBait(bait);   // false: it was gone already, nothing to take back
-            return null;
+            if (SameWorld(p) && Ours(p) && !Adopted(p.Bait.Id))
+            {
+                // Even a failed serial capture can be cleaned up with the exact native generation.
+                if (p.Bait.HasSerial) World.DestroyBait(p.Bait);
+                else World.Destroy(p.Bait.Id);
+                if (SameWorld(p) && Ours(p)) throw new InvalidOperationException("the bait is still present");
+            }
+            lock (Gate) Pending.Remove(p);
         }
-        catch (Exception x) when (x is KilnUnavailableException or InvalidOperationException or ArgumentException or NotSupportedException)
+        catch (Exception e)
         {
-            return x.Message;
+            // A failed removal is not a new observation. Keep the exact stamp and retry on the tick.
+            if (!p.Warned)
+            {
+                p.Warned = true;
+                Say(p.Owner, $"Cleanup pending for bait {p.Bait}: {e.Message}");
+            }
         }
+        finally { lock (Gate) p.Cleaning = false; }
     }
 
     private static Task<EntityId> Refuse(object? owner, string word, string why)
@@ -244,28 +268,19 @@ internal static class NativeBaitRuntime
         return Task.FromResult(EntityId.None);
     }
 
-    private static double Distance(WorldPosition a, WorldPosition b)
-    {
-        double dx = a.X - b.X, dy = a.Y - b.Y, dz = a.Z - b.Z;
-        return Math.Sqrt(dx * dx + dy * dy + dz * dz);
-    }
-
-    private static string Show(WorldPosition p) => FormattableString.Invariant($"({p.X:0.##}, {p.Y:0.##}, {p.Z:0.##})");
-
-    // the mod's own log (it asked) and Kiln's
     private static void SayDefault(object? owner, string line)
     {
         var mod = owner as ModContext;
-        mod?.Log.Warn("NativeTaming.PlaceBait: " + line);
+        if (mod is { Alive: true }) mod.Log.Warn("NativeTaming.PlaceBait: " + line);
         Backend.Current.Log(0, LogLevel.Info, $"Kiln.Taming: NativeTaming.PlaceBait ({mod?.Info.Id ?? "kiln"}): {line}");
     }
 
-    /// <summary>Forgets every bait (tests, the service's reset): nothing is destroyed, no task is answered.</summary>
     internal static void Reset()
     {
         lock (Gate)
         {
-            Placements.Clear();
+            foreach (var p in Pending) p.Done.TrySetResult(EntityId.None);
+            Pending.Clear();
             WatchedMods.Clear();
         }
         Owner = () => ModContext.CurrentMod;
@@ -275,31 +290,31 @@ internal static class NativeBaitRuntime
     }
 }
 
-/// <summary>PlaceBait's lab switch: on a lab server (<c>labbot.join</c>, kiln.labbot's own rule) with the file
-/// <c>kiln/control/taming-bait.lab</c> only, so a lab can run the exact production code while <c>taming.native_bait</c>
-/// stays off (policy) everywhere else. The file alone never turns it on.</summary>
+/// <summary>Only the dedicated lab driver can initiate proof while the production policy row stays unavailable.</summary>
 internal static class NativeBaitLab
 {
     internal const string FileName = "taming-bait.lab";
-    internal const string LabRow = "labbot.join";
-
-    internal static Func<bool> LabServer = () => Capabilities.Is(LabRow);
-    internal static Func<bool> SwitchFile = () => File.Exists(Path.Combine(KilnPaths.Control, FileName));
+    private static bool OnLab() => Lifecycle.IsServerRunning && !Game.IsHost && Capabilities.Is("labbot.join") &&
+        Capabilities.Get(NativeTaming.BaitCapability) is { State: CapabilityState.Unavailable, Reason: CapabilityReason.Policy };
+    private static bool FilePresent() => File.Exists(Path.Combine(KilnPaths.Control, FileName));
+    internal static Func<bool> LabServer = OnLab;
+    internal static Func<bool> SwitchFile = FilePresent;
     private static int _said;
 
-    internal static bool Enabled()
+    internal static bool Enabled(object? owner)
     {
-        if (!LabServer() || !SwitchFile()) return false;
+        if (owner is not ModContext { Alive: true, Unloading: false, Owner: not 0,
+            Info: { Id: "taming-flow-test", Side: ModSide.Server } } || !LabServer() || !SwitchFile()) return false;
         if (Interlocked.Exchange(ref _said, 1) == 0)
-            Backend.Current.Log(0, LogLevel.Warn, $"Kiln.Taming: NativeTaming.PlaceBait runs on this lab server only ({LabRow} and " +
-                $"kiln/control/{FileName}); {NativeTaming.BaitCapability} stays off (policy) for everyone else");
+            Backend.Current.Log(0, LogLevel.Warn, $"Kiln.Taming: NativeTaming.PlaceBait runs on this lab server only (labbot.join and " +
+                $"kiln/control/{FileName}), {NativeTaming.BaitCapability} stays off (policy)");
         return true;
     }
 
     internal static void Reset()
     {
-        LabServer = () => Capabilities.Is(LabRow);
-        SwitchFile = () => File.Exists(Path.Combine(KilnPaths.Control, FileName));
+        LabServer = OnLab;
+        SwitchFile = FilePresent;
         _said = 0;
     }
 }

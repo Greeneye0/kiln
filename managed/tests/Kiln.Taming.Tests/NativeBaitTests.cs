@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // NativeTaming.PlaceBait offline (v1-bait; docs/re/taming.md 11): a bait counts as placed only when the animal's own sensor
-// names that exact entity (DynamicWildlife.foodBaitEntityId); every other ending takes Kiln's bait back and answers none.
+// names that exact entity (DynamicWildlife.foodBaitEntityId); picked-up and adopted baits are left alone.
 // The made-up world is NativeTamingTests.FakeWorld. What the game does is the lab (mods/tests/taming-flow-test, "tf bait*").
 using Kiln;
 using Xunit;
@@ -37,7 +37,7 @@ public sealed class NativeBaitTests : IDisposable
         NativeTamingTests.InstallLayouts();
         NativeTamingRuntime.World = _w;
         NativeTamingRuntime.Available = () => true;
-        NativeTamingRuntime.BaitProven = () => true;
+        NativeTamingRuntime.BaitProven = _ => true;
         NativeTamingRuntime.Sink = _ => { };
         NativeTamingRuntime.Listening = () => false;   // the bait watch runs whether anyone listens to the events or not
         NativeBaitRuntime.Owner = () => _caller;
@@ -82,8 +82,6 @@ public sealed class NativeBaitTests : IDisposable
         Assert.Equal(4.6 + NativeBaitRuntime.Lift, at.Y, 3);      // on the ground below the spot, not at the animal's height
         var (from, down) = Assert.Single(_w.GroundAsked);
         Assert.True(from.Y > 5 && down > from.Y - 5);              // asked from above the animal's height, through it
-        var guard = Assert.Single(_w.Protections);
-        Assert.Equal(Placed(_w), guard.Bait);                      // its pickup is refused from the step it exists
         Assert.False(t.IsCompleted);                                // placed is not sensed
 
         Wait(3);
@@ -93,7 +91,6 @@ public sealed class NativeBaitTests : IDisposable
         Assert.True(t.IsCompletedSuccessfully);
         Assert.Equal(Placed(_w), t.Result);
         Assert.Empty(_w.Destroyed);
-        Assert.Equal(0, guard.Disposed);
     }
 
     [Fact]
@@ -114,34 +111,21 @@ public sealed class NativeBaitTests : IDisposable
     }
 
     [Fact]
-    public void With_no_ground_no_pickup_refusal_or_a_refused_spawn_nothing_is_left()
+    public void Missing_ground_or_template_and_spawn_refusals_leave_nothing()
     {
         _w.GroundY = null;
         Assert.True(NativeTaming.PlaceBait(Dog).Result.IsNone);
         Assert.Contains(_said, s => s.Contains("NoGround"));
         _w.GroundY = 4.6;
 
-        _w.ProtectWhy = "gameplay.objects is off";
+        _w.Ready = false;
         Assert.True(NativeTaming.PlaceBait(Dog).Result.IsNone);
-        Assert.Contains(_said, s => s.Contains("NoPickupGuard"));
-        _w.ProtectWhy = null;
-        Assert.Empty(_w.Spawned);                                   // neither spawned anything
+        _w.Ready = true;
+        Assert.Empty(_w.Spawned);
 
         _w.SpawnWhy = "the engine refused";
         Assert.True(NativeTaming.PlaceBait(Dog).Result.IsNone);
-        Assert.Empty(_w.Protections);
         Assert.Contains(_said, s => s.Contains("SpawnRefused"));
-    }
-
-    [Fact]
-    public void A_guard_that_fails_after_the_spawn_takes_the_bait_back_in_the_same_step()
-    {
-        _w.ProtectFailsAfterCheck = true;
-        var t = NativeTaming.PlaceBait(Dog);
-        Assert.True(t.IsCompletedSuccessfully);
-        Assert.True(t.Result.IsNone);
-        Assert.Equal([Placed(_w)], _w.Destroyed);                   // before any game program saw it
-        Assert.DoesNotContain(Placed(_w), _w.Alive);
     }
 
     [Fact]
@@ -153,7 +137,6 @@ public sealed class NativeBaitTests : IDisposable
         Wait(2);
         Assert.True(t.Result.IsNone);
         Assert.Equal([Placed(_w)], _w.Destroyed);
-        Assert.Equal(1, _w.Protections[0].Disposed);
         Assert.Contains(_said, s => s.Contains("NotSensed"));
     }
 
@@ -198,7 +181,6 @@ public sealed class NativeBaitTests : IDisposable
         Step();
         Assert.True(t.Result.IsNone);
         Assert.Empty(_w.Destroyed);
-        Assert.Equal(1, _w.Protections[0].Disposed);
         Assert.Contains(_said, s => s.Contains("BaitGone"));
     }
 
@@ -215,14 +197,21 @@ public sealed class NativeBaitTests : IDisposable
     }
 
     [Fact]
-    public void One_bait_at_a_time_and_only_for_an_animal_the_game_would_let_sense_one()
+    public void The_game_chooses_between_competing_requests_for_the_same_animal()
     {
         var first = NativeTaming.PlaceBait(Dog);
-        Assert.True(NativeTaming.PlaceBait(Dog).Result.IsNone);    // repeat while one waits: nothing more
-        Assert.Single(_w.Spawned);
-        Assert.Contains(_said, s => s.Contains("Pending"));
-        Assert.False(first.IsCompleted);
+        var second = NativeTaming.PlaceBait(Dog, distance: 1);
+        Assert.Equal(2, _w.Published.Count);
+        _w.Set(Dog, Pursue, Placed(_w, 1).Value);
+        Step();
+        Assert.True(first.Result.IsNone);
+        Assert.Equal(Placed(_w, 1), second.Result);
+        Assert.Equal([Placed(_w)], _w.Destroyed);
+    }
 
+    [Fact]
+    public void Only_a_wild_animal_with_steps_and_no_current_bait_can_sense_one()
+    {
         var busy = new EntityId(2045);
         _w.AddDog(busy);
         _w.Alive.Add(new EntityId(778));
@@ -235,7 +224,7 @@ public sealed class NativeBaitTests : IDisposable
         _w.Set(done, Roaming, progress: 2);                         // it has its steps: the game's sensor stops
         Assert.True(NativeTaming.PlaceBait(done).Result.IsNone);
         Assert.Contains(_said, s => s.Contains("Complete"));
-        Assert.Single(_w.Spawned);
+        Assert.Empty(_w.Spawned);
 
         var tame = new EntityId(2047);
         _w.AddDog(tame);
@@ -245,10 +234,10 @@ public sealed class NativeBaitTests : IDisposable
         _w.AddDog(dead);
         _w.Set(dead, Dead);
         Assert.Throws<ArgumentException>(() => { _ = NativeTaming.PlaceBait(dead); });
-        Assert.Throws<ArgumentOutOfRangeException>(() => { _ = NativeTaming.PlaceBait(Dog, distance: 9); });
+        Assert.Throws<ArgumentOutOfRangeException>(() => { _ = NativeTaming.PlaceBait(Dog, distance: -1); });
         _w.AddDog(new EntityId(7), tameable: false);
         Assert.Throws<ArgumentException>(() => { _ = NativeTaming.PlaceBait(new EntityId(7)); });
-        Assert.Single(_w.Spawned);
+        Assert.Empty(_w.Spawned);
     }
 
     [Fact]
@@ -264,28 +253,24 @@ public sealed class NativeBaitTests : IDisposable
         _w.Set(Dog, Roaming);
         Step();
         Assert.Empty(_w.Destroyed);                                 // nothing of Kiln's touched it
-        Assert.Equal(1, _w.Protections[0].Disposed);                // the guard went with it
         Assert.Equal(0, NativeBaitRuntime.Count);
     }
 
     [Fact]
-    public void A_named_bait_the_animal_leaves_is_taken_back_later()
+    public void A_competing_animal_can_adopt_the_bait_without_crediting_our_animal()
     {
         var t = NativeTaming.PlaceBait(Dog);
-        _w.Set(Dog, Pursue, bait: Placed(_w).Value);
-        Step();
-        Assert.Equal(Placed(_w), t.Result);
-        _w.Set(Dog, Roaming);                                       // the path failed and it forgot the bait
-        Wait(NativeBaitRuntime.AbandonSeconds - 1);
+        var other = new EntityId(2044);
+        _w.AddDog(other);
+        _w.Set(other, Eat, Placed(_w).Value);
+        Step(16);
+        Assert.True(t.IsCompletedSuccessfully && t.Result.IsNone);
         Assert.Empty(_w.Destroyed);
-        Wait(2);
-        Assert.Equal([Placed(_w)], _w.Destroyed);                   // no Kiln bait is left lying, unpickable, for the session
-        Assert.Equal(1, _w.Protections[0].Disposed);
-        Assert.Contains(_said, s => s.Contains("Abandoned"));
+        Assert.Equal(0, NativeBaitRuntime.Count);
     }
 
     [Fact]
-    public void An_unloading_mod_takes_its_own_baits_back_and_no_other()
+    public void An_unloading_mod_takes_only_its_own_pending_bait_back()
     {
         var waiting = NativeTaming.PlaceBait(Dog);
         var dog2 = new EntityId(2049);
@@ -301,7 +286,8 @@ public sealed class NativeBaitTests : IDisposable
 
         NativeBaitRuntime.Retire(_modA);
         Assert.True(waiting.Result.IsNone);
-        Assert.Equal([Placed(_w), Placed(_w, 1)], _w.Destroyed.OrderBy(e => e.Value).ToList());
+        Assert.Equal([Placed(_w)], _w.Destroyed);
+        Assert.Contains(Placed(_w, 1), _w.Alive);
         Assert.False(others.IsCompleted);
         Assert.Equal(1, NativeBaitRuntime.Count);
     }
@@ -314,7 +300,6 @@ public sealed class NativeBaitTests : IDisposable
         Step();
         Assert.True(t.Result.IsNone);
         Assert.Empty(_w.Destroyed);                                 // its ids name nothing in the new world
-        Assert.Equal(1, _w.Protections[0].Disposed);
         Assert.Equal(0, NativeBaitRuntime.Count);
     }
 
@@ -322,17 +307,271 @@ public sealed class NativeBaitTests : IDisposable
     public void The_lab_switch_needs_both_a_lab_server_and_its_file()
     {
         NativeTamingRuntime.Reset();
+        var mod = new ModContext(new ModInfo("taming-flow-test", "lab", "1", "."), null!, ".") { Owner = 123 };
         var lab = false;
         var file = false;
         NativeBaitLab.LabServer = () => lab;
         NativeBaitLab.SwitchFile = () => file;
-        Assert.False(NativeTamingRuntime.BaitProven());
+        Assert.False(NativeTamingRuntime.BaitProven(mod));
         file = true;
-        Assert.False(NativeTamingRuntime.BaitProven());             // the file alone never turns it on
+        Assert.False(NativeTamingRuntime.BaitProven(mod));             // the file alone never turns it on
         lab = true;
         file = false;
-        Assert.False(NativeTamingRuntime.BaitProven());             // a lab server alone neither
+        Assert.False(NativeTamingRuntime.BaitProven(mod));             // a lab server alone neither
         file = true;
-        Assert.True(NativeTamingRuntime.BaitProven());
+        Assert.True(NativeTamingRuntime.BaitProven(mod));
+        Assert.False(NativeTamingRuntime.BaitProven(null));
+        Assert.False(NativeTamingRuntime.BaitProven(new ModContext(mod.Info with { Id = "other" }, null!, ".") { Owner = 123 }));
+        mod.BeginUnload();
+        Assert.False(NativeTamingRuntime.BaitProven(mod));
+    }
+
+    [Theory]
+    [InlineData(Dead, 0, 0.5)]
+    [InlineData(Idle, 2, 0.5)]
+    [InlineData(Pursue, 0, 16)]
+    public void A_stale_bait_field_never_wins_after_death_completion_or_timeout(byte state, byte progress, double delay)
+    {
+        var pending = NativeTaming.PlaceBait(Dog);
+        _w.Set(Dog, state, Placed(_w).Value, progress);
+        Step(delay);
+        Assert.True(pending.IsCompletedSuccessfully && pending.Result.IsNone);
+        if (state == Dead) Assert.Equal([Placed(_w)], _w.Destroyed);
+        else Assert.Empty(_w.Destroyed); // a living animal already named the bait
+    }
+
+    [Fact]
+    public void A_private_favourite_must_not_come_from_a_shared_template_cache()
+    {
+        NativeTaming.Read(Dog);
+        var second = new EntityId(2058);
+        _w.AddDog(second, template: _w.Templates[Dog]);
+        var other = Guid.NewGuid();
+        _w.Fields[second]["Wildlife.tamingSetup.favoriteFood"] = other.ToString();
+        _ = NativeTaming.PlaceBait(second);
+        Assert.Equal(other, Assert.Single(_w.Spawned).Template);
+    }
+
+    [Fact]
+    public void Pickup_before_selection_is_allowed_and_no_credit_or_second_destroy_follows()
+    {
+        var pending = NativeTaming.PlaceBait(Dog);
+        _w.Alive.Remove(Placed(_w));
+        _w.Set(Dog, Idle, Placed(_w).Value);
+        Step();
+        Assert.True(pending.IsCompletedSuccessfully && pending.Result.IsNone);
+        Assert.Empty(_w.Destroyed);
+    }
+
+    [Fact]
+    public void Failed_removal_is_retried_and_never_becomes_a_late_success()
+    {
+        var pending = NativeTaming.PlaceBait(Dog);
+        _w.DestroyThrows = new InvalidOperationException("busy");
+        Step(16);
+        Assert.True(pending.IsCompletedSuccessfully && pending.Result.IsNone);
+        Assert.Equal(1, NativeBaitRuntime.Count);
+        _w.DestroyThrows = null;
+        Step();
+        Assert.Equal([Placed(_w)], _w.Destroyed);
+        Assert.Equal(0, NativeBaitRuntime.Count);
+    }
+
+    [Fact]
+    public void Retirement_between_worlds_never_touches_a_reused_id()
+    {
+        var pending = NativeTaming.PlaceBait(Dog);
+        ++_epoch;
+        NativeBaitRuntime.Retire(_modA);
+        Assert.True(pending.IsCompletedSuccessfully && pending.Result.IsNone);
+        Assert.Empty(_w.Destroyed);
+    }
+
+    [Fact]
+    public void Sensor_range_is_live_and_the_unused_distance_never_overrides_a_given_spot()
+    {
+        _w.Fields[Dog]["Wildlife.tamingSetup.foodBaitSensorRange"] = "10";
+        _ = NativeTaming.PlaceBait(Dog, distance: 9);
+        Assert.Equal(19, Assert.Single(_w.Spawned).At.X, 4);
+        var spot = new WorldPosition(19.5, 5, 20);
+        _ = NativeTaming.PlaceBait(Dog, spot, double.NaN);
+        Assert.Equal(spot, _w.Spawned[1].At);
+        Assert.True(NativeTaming.PlaceBait(Dog, distance: 11).Result.IsNone);
+        Assert.Throws<ArgumentOutOfRangeException>(() => { _ = NativeTaming.PlaceBait(Dog, distance: double.NaN); });
+        Assert.Throws<ArgumentOutOfRangeException>(() => { _ = NativeTaming.PlaceBait(Dog, spot with { Y = double.PositiveInfinity }); });
+        _w.YawDeg = null;
+        Assert.True(NativeTaming.PlaceBait(Dog).Result.IsNone);
+        Assert.Equal(2, _w.Published.Count);
+    }
+
+    [Theory]
+    [InlineData("bait")]
+    [InlineData("animal")]
+    [InlineData("unload")]
+    [InlineData("world")]
+    [InlineData("throw")]
+    [InlineData("pickup")]
+    [InlineData("template")]
+    [InlineData("favourite")]
+    [InlineData("marker")]
+    public void Publish_once_then_recheck_both_generations_even_when_spawn_times_are_identical(string change)
+    {
+        var pendingDuringPublish = 0;
+        _w.OnPublish = b =>
+        {
+            pendingDuringPublish = NativeBaitRuntime.Count;
+            switch (change)
+            {
+                case "marker": _w.Ready = false; break;
+                case "bait": _w.Generations[b.Id] = 2; break; // serial intentionally unchanged
+                case "animal": _w.Generations[Dog] = 2; break;
+                case "world": ++_epoch; break;
+                case "unload": NativeBaitRuntime.Retire(_modA); break;
+                case "throw": throw new Exception("handler failed");
+                case "pickup": _w.Alive.Remove(b.Id); break;
+                case "template": _w.Templates[b.Id] = Guid.NewGuid(); break;
+                case "favourite": _w.Fields[Dog]["Wildlife.tamingSetup.favoriteFood"] = Guid.NewGuid().ToString(); break;
+            }
+        };
+        var t = NativeTaming.PlaceBait(Dog);
+        Assert.True(t.IsCompletedSuccessfully && t.Result.IsNone);
+        Assert.Equal(1, pendingDuringPublish);
+        Assert.Equal(Placed(_w), Assert.Single(_w.Published).Id);
+        Assert.Equal(0, NativeBaitRuntime.Count);
+        if (change is "bait" or "world" or "pickup" or "template") Assert.Empty(_w.Destroyed);
+        else Assert.Equal([Placed(_w)], _w.Destroyed);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void The_real_spawn_notice_has_the_placing_mod_as_origin_and_can_retire_it_or_replace_the_body(bool retire)
+    {
+        var mod = HostAccess.CreateContext(new ModInfo("taming-flow-test", "lab", "1", "."), 123, ".");
+        var before = ModContext.CurrentMod;
+        var notices = new List<EntitySpawnedEvent>();
+        using var subscription = Events.On<EntitySpawnedEvent>(e =>
+        {
+            notices.Add(e);
+            if (retire) mod.Retire();
+            else _w.Generations[e.Entity] = 2;
+        });
+        var spot = new WorldPosition(13, 5, 20);
+        _w.OnPublish = b => new GameNativeTamingWorld().PublishBait(b, DogBait, spot);
+        NativeBaitRuntime.Owner = () => ModContext.CurrentMod;
+        ModContext.CurrentMod = mod;
+        try
+        {
+            var t = NativeTaming.PlaceBait(Dog, spot);
+            Assert.True(t.IsCompletedSuccessfully && t.Result.IsNone);
+            var e = Assert.Single(notices);
+            Assert.Equal(mod.Info.Id, e.Origin);
+            Assert.Equal(Placed(_w), e.Entity);
+            Assert.Equal(DogBait, e.Template);
+            Assert.Equal(spot, e.Position);
+            Assert.Equal(retire ? 1 : 0, _w.Destroyed.Count);
+            Assert.Equal(0, NativeBaitRuntime.Count);
+            Assert.Same(mod, ModContext.CurrentMod);
+        }
+        finally
+        {
+            ModContext.CurrentMod = before;
+            mod.Retire();
+        }
+    }
+
+    [Fact]
+    public void Unknown_identity_during_cleanup_never_downgrades_to_a_bare_id()
+    {
+        var t = NativeTaming.PlaceBait(Dog);
+        _w.FailLookup = true;
+        Step();
+        Assert.True(t.IsCompletedSuccessfully && t.Result.IsNone);
+        Assert.Empty(_w.Destroyed);
+        Assert.Equal(1, NativeBaitRuntime.Count);
+        _w.FailLookup = false;
+        _w.Generations[Placed(_w)] = 2;
+        Step();
+        Assert.Empty(_w.Destroyed);
+        Assert.Equal(0, NativeBaitRuntime.Count);
+    }
+
+    [Fact]
+    public void Unavailable_support_and_false_destroy_do_not_lose_the_pending_identity()
+    {
+        var t = NativeTaming.PlaceBait(Dog);
+        NativeTamingRuntime.Available = () => false;
+        _w.RejectDestroy = true;
+        Step();
+        Assert.True(t.IsCompletedSuccessfully && t.Result.IsNone);
+        Assert.Equal(1, NativeBaitRuntime.Count);
+        _w.RejectDestroy = false;
+        _w.Set(Dog, Pursue, Placed(_w).Value);
+        Step();
+        Assert.Empty(_w.Destroyed);
+        Assert.Equal(0, NativeBaitRuntime.Count);
+    }
+
+    [Fact]
+    public void Reset_settles_outstanding_calls_and_cannot_destroy_in_the_next_world()
+    {
+        var t = NativeTaming.PlaceBait(Dog);
+        NativeTamingRuntime.Reset();
+        Assert.True(t.IsCompletedSuccessfully && t.Result.IsNone);
+        Assert.Empty(_w.Destroyed);
+        Assert.Equal(0, NativeBaitRuntime.Count);
+    }
+
+    [Fact]
+    public void An_unreadable_live_competitor_prevents_cleanup_until_its_claim_is_known()
+    {
+        var other = new EntityId(2055);
+        _w.AddDog(other);
+        var t = NativeTaming.PlaceBait(Dog);
+        _w.Parts[(other, "DynamicWildlife")] = new byte[1];
+        Step(16);
+        Assert.True(t.IsCompletedSuccessfully && t.Result.IsNone);
+        Assert.Equal(1, NativeBaitRuntime.Count);
+        Assert.Empty(_w.Destroyed);
+        _w.Parts[(other, "DynamicWildlife")] = new byte[NativeTamingRuntime.DynamicSize];
+        _w.Set(other, Eat, Placed(_w).Value);
+        Step();
+        Assert.Empty(_w.Destroyed);
+        Assert.Equal(0, NativeBaitRuntime.Count);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_missing_serial_cannot_succeed_or_let_cleanup_destroy_a_replacement(bool replace)
+    {
+        _w.NoSerial = true;
+        _w.OnPublish = b => { if (replace) _w.Generations[b.Id] = 2; };
+        var t = NativeTaming.PlaceBait(Dog);
+        Assert.True(t.IsCompletedSuccessfully && t.Result.IsNone);
+        Assert.Single(_w.Published);
+        Assert.Equal(replace ? 0 : 1, _w.Destroyed.Count);
+        Assert.Equal(0, NativeBaitRuntime.Count);
+    }
+
+    [Fact]
+    public void A_successful_bait_has_no_observation_deadline_or_unload_cleanup()
+    {
+        var t = NativeTaming.PlaceBait(Dog, distance: 8.25);
+        _w.Set(Dog, Pursue, Placed(_w).Value);
+        Step();
+        Assert.True(t.IsCompletedSuccessfully && t.Result == Placed(_w));
+        _w.Set(Dog, Idle);
+        Wait(45);
+        NativeBaitRuntime.Retire(_modA);
+        Assert.Empty(_w.Destroyed);
+    }
+
+    [Fact]
+    public void A_ground_hit_over_four_metres_below_the_dog_can_still_be_in_its_sensor()
+    {
+        _w.GroundY = -1;
+        _ = NativeTaming.PlaceBait(Dog, distance: 1);
+        Assert.Equal(-1 + NativeBaitRuntime.Lift, Assert.Single(_w.Spawned).At.Y, 3);
     }
 }
