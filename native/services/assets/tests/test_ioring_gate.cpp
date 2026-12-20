@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <cwchar>
 #include <iostream>
 #include <string>
 #include <vector>
@@ -53,6 +54,26 @@ std::atomic<uint32_t> g_ioring_refused{0};
 bool g_hidden = true;  // the start's decision (assets.cpp's ioring_hidden)
 bool ioring_hidden() { return g_hidden; }
 #include "ioring_gate.inc"
+
+// Run the production probe against Windows exports, including the case where Wine has ring stubs.
+using HRESULT = int32_t;
+bool FAILED(HRESULT hr) { return hr < 0; }
+const wchar_t* command_line = L"game";
+bool wine = false, has_ring = true;
+int query_calls = 0;
+HRESULT query_result = 0;
+HRESULT query_caps(void*) { ++query_calls; return query_result; }
+const wchar_t* GetCommandLineW() { return command_line; }
+HMODULE GetModuleHandleW(const wchar_t* name) { return const_cast<wchar_t*>(name); }
+FARPROC GetProcAddress(HMODULE m, LPCSTR name) {
+    if (std::wcscmp(static_cast<const wchar_t*>(m), L"ntdll.dll") == 0)
+        return wine && !std::strcmp(name, "wine_get_version") ? &found : nullptr;
+    if (!has_ring) return nullptr;
+    if (!std::strcmp(name, "QueryIoRingCapabilities"))
+        return reinterpret_cast<FARPROC>(reinterpret_cast<void*>(&query_caps));
+    return !std::strcmp(name, "CreateIoRing") ? &found : nullptr;
+}
+#include "ring_here.inc"
 }  // namespace ka
 
 static int failures = 0;
@@ -148,6 +169,24 @@ int main() {
                   ka::ioring_setting(nullptr, "not json").mode == IoRingMode::Auto &&
                   ka::ioring_setting(nullptr, R"({"assets": 1})").mode == IoRingMode::Auto,
               "ioring.setting: an unknown value is ignored (and named); unreadable kiln.json is the default");
+    }
+
+    {
+        std::string why;
+        ka::wine = true;
+        check(!ka::ring_here(&why) && ka::query_calls == 0 && why.find("Wine/Proton") != std::string::npos,
+              "ioring.probe: Wine/Proton never calls ring exports, even when present");
+        ka::wine = false;
+        ka::command_line = L"game --disable-ioring";
+        check(!ka::ring_here(&why) && ka::query_calls == 0, "ioring.probe: launch option wins");
+        ka::command_line = L"game";
+        ka::has_ring = false;
+        check(!ka::ring_here(&why) && ka::query_calls == 0, "ioring.probe: older Windows without ring exports");
+        ka::has_ring = true;
+        ka::query_result = -1;
+        check(!ka::ring_here(&why) && ka::query_calls == 1, "ioring.probe: capability query failed");
+        ka::query_result = 0;
+        check(ka::ring_here(&why) && ka::query_calls == 2, "ioring.probe: native ring available");
     }
 
     // ---- the decision ----

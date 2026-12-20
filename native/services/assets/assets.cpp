@@ -1347,6 +1347,11 @@ bool ring_here(std::string* why) {
         *why = "the game was started with --disable-ioring";
         return false;
     }
+    // Wine may export Windows API stubs. Keep Proton on the queue Kiln serves without calling a ring stub.
+    if (HMODULE nt = GetModuleHandleW(L"ntdll.dll"); nt && GetProcAddress(nt, "wine_get_version")) {
+        *why = "Wine/Proton uses the game's fallback queue";
+        return false;
+    }
     using QueryFn = HRESULT(WINAPI*)(void*);
     QueryFn query = nullptr;
     for (const wchar_t* dll : {L"kernelbase.dll", L"kernel32.dll"})
@@ -1355,7 +1360,7 @@ bool ring_here(std::string* why) {
             if (query) break;
         }
     if (!query) {
-        *why = "Windows has no I/O ring here (Windows 10, Wine or Proton)";
+        *why = "Windows has no I/O ring here";
         return false;
     }
     alignas(8) uint8_t caps[64] = {};  // IORING_CAPABILITIES is 16 bytes

@@ -136,7 +136,7 @@ bool ioring_gate_on();  // the game's I/O ring lookups are refused, so it reads 
 // true = Kiln serves files this start, so the game's I/O ring is hidden and Kiln's container joins its queue.
 bool ioring_hidden();
 int ioring_decided();  // -1 not yet, 0 ring visible (stock or disk), 1 hidden
-// This start's Kiln container is the disk one (assets.disk_container; ioring_gate.h IoRingMode::Disk): the game keeps its
+// This start's Kiln container is the disk one (assets.disk_container; ioring_gate.h ioring_wants_disk): the game keeps its
 // I/O ring and reads Kiln's blobs from the file itself. Decided with ioring_hidden (call that first).
 bool ioring_disk();
 const std::string& ioring_disk_path();  // the disk container's path (UTF-8), "" when none

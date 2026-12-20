@@ -130,14 +130,14 @@
       "api": [
         "Assets.AddBlob",
         "Assets.OverrideBlob",
-        "kiln.json assets.ioRing \"disk\" / KILN_IORING=disk"
+        "kiln.json assets.ioRing \"auto\" (default) or \"disk\" / KILN_IORING=auto|disk"
       ],
       "evidence": [
         "native/services/assets/container_disk_win.cpp:177-208",
         "native/services/assets/container_disk_win.cpp:117-174",
         "native/services/assets/store.cpp:1108-1127",
         "native/services/assets/store.cpp:507-524",
-        "native/services/assets/assets.cpp:1384-1411",
+        "native/services/assets/assets.cpp:1389-1416",
         "native/services/assets/hooks.cpp:472-556"
       ],
       "confidence": "checked",
@@ -440,12 +440,12 @@
           "literals": [
             "native/services/assets/assets.h:100 DataSpan (see assets.resources)"
           ],
-          "at": "native/services/assets/assets.cpp:1668"
+          "at": "native/services/assets/assets.cpp:1673"
         }
       ],
       "evidence": [
         "native/core/abi/services/kiln_assets.h:58",
-        "native/services/assets/assets.cpp:1617-1665"
+        "native/services/assets/assets.cpp:1622-1670"
       ],
       "confidence": "checked",
       "note": "the table is published also when the hooks are off (safe idle or a failed install); each op then answers unavailable."
@@ -497,7 +497,7 @@
       "game": false,
       "evidence": [
         "native/services/assets/kiln_assets_internal.h:32-44",
-        "native/services/assets/assets.cpp:1668"
+        "native/services/assets/assets.cpp:1673"
       ],
       "confidence": "checked",
       "note": "one function: the asset registry's generation counter (Kiln state, no game memory)."

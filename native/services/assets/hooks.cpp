@@ -478,7 +478,7 @@ void on_io_create_override(gf::assets::asyncIoCreate::OverrideEvent& ev) {
     // on the I/O ring where Windows has one. Kiln's container stays out (g_container_index 0xFFFF): no content map lists a
     // blob of Kiln's, so the game never asks for one.
     const bool hidden = ioring_hidden();
-    // The disk container (assets.disk_container, kiln.json "ioRing": "disk"): the game keeps its ring and opens Kiln's own
+    // The disk container (assets.disk_container, "auto" or "disk"): the game keeps its ring and opens Kiln's own
     // file, which holds every blob the content map lists (store.cpp writes and reads each back first). hk_CreateFileW lets
     // the game's open share writing for that path only, so Kiln keeps adding blobs registered later.
     const std::string& disk_utf8 = ioring_disk_path();
