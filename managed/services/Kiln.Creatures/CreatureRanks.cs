@@ -31,6 +31,8 @@ public static class CreatureRanks
 
     private static readonly object Gate = new();
     private static Entry[] _elite = [], _not = [];
+    // bumped whenever a mod's pattern comes or goes: the ranks cached per template are read again
+    private static int _version;
 
     // a word that starts with Elite after an underscore or at the start; a template that is not a creature of the enemies' side
     private static readonly Regex ByName = new("(^|_)Elite", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
@@ -73,6 +75,66 @@ public static class CreatureRanks
     /// <summary>How many patterns mods have added (tests).</summary>
     internal static int Added => Volatile.Read(ref _elite).Length + Volatile.Read(ref _not).Length;
 
+    // ---- the rank of a live creature, from any thread (since 0.2.0-dev.33.23: the elite and boss values of Kiln.Blocks'
+    // max-health shares, read inside a program's synchronous native on the thread that runs the game's Impact programs)
+
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, (int Version, CreatureRank Rank)> RankByTemplate = new();
+    private static readonly Creatures.OwnerKey ReadOwner = Creatures.OwnerKey.Named("kiln.creatures:ranks");
+
+    /// <summary>Tests: an entity's template, read from the game (kiln.world's verified-copy reads by default); null when it cannot be
+    /// told (no such entity, no template, or the reads are off on this build).</summary>
+    internal static Func<EntityId, Guid?> TemplateOfEntity { get; set; } = ReadTemplate;
+
+    /// <summary>Tests: a template by GUID (the creature catalog by default).</summary>
+    internal static Func<Guid, CreatureTemplate?> TemplateById { get; set; } = Creatures.Known;
+
+    /// <summary>What <paramref name="entity"/> is, from its template: <see cref="CreatureRank.Boss"/> when the template has the game's
+    /// <c>Boss</c> component, <see cref="CreatureRank.Elite"/> when <see cref="IsElite"/> says so, else ordinary (a player too). Null
+    /// when it cannot be told: no such entity, a template the creature catalog does not know (a prop, a dummy), or kiln.world's
+    /// reads are off on this build. Any thread; it never throws.</summary>
+    internal static CreatureRank? RankOfEntity(EntityId entity)
+    {
+        if (entity.IsNone) return null;
+        if (entity.IsPlayer) return CreatureRank.Ordinary;
+        try
+        {
+            return TemplateOfEntity(entity) is { } g ? RankOfTemplate(g) : null;
+        }
+        catch (Exception e) when (e is InvalidOperationException or ArgumentException or KilnUnavailableException or RegexMatchTimeoutException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>The rank of a template (cached per template until a mod's pattern changes); null for one the creature catalog does
+    /// not know (yet: one a mod made since it was read; asked again next time).</summary>
+    internal static CreatureRank? RankOfTemplate(Guid template)
+    {
+        var version = Volatile.Read(ref _version);
+        if (RankByTemplate.TryGetValue(template, out var known) && known.Version == version) return known.Rank;
+        if (TemplateById(template) is not { } t) return null;
+        var rank = t.IsBoss ? CreatureRank.Boss : IsElite(t) ? CreatureRank.Elite : CreatureRank.Ordinary;
+        RankByTemplate[template] = (version, rank);
+        return rank;
+    }
+
+    /// <summary>Tests: forgets the ranks cached per template.</summary>
+    internal static void ForgetRanks() => RankByTemplate.Clear();
+
+    private static Guid? ReadTemplate(EntityId entity)
+    {
+        for (var attempt = 0; attempt < 3; attempt++)
+        {
+            var opened = WorldConcurrent.OpenForService(ReadOwner.Native, entity);
+            if (opened.Status is ReadStatus.Unreadable or ReadStatus.Changed) continue;
+            if (!opened.IsOk) return null;
+            var t = WorldConcurrent.TemplateForService(ReadOwner.Native, opened.Value);
+            if (t.Status is ReadStatus.Unreadable or ReadStatus.Stale or ReadStatus.Changed) continue;
+            return t.IsOk ? t.Value : null;
+        }
+        return null;
+    }
+
     private static bool Matches(Entry[] list, string name)
     {
         foreach (var e in list)
@@ -100,6 +162,7 @@ public static class CreatureRanks
         {
             if (elite) _elite = [.. _elite, e];
             else _not = [.. _not, e];
+            _version++;
         }
         if (mod is not null)
         {
@@ -115,6 +178,7 @@ public static class CreatureRanks
         {
             if (elite) _elite = [.. _elite.Where(x => x != e)];
             else _not = [.. _not.Where(x => x != e)];
+            _version++;
         }
         if (e.Mod is { } mod && e.OnRetire is { } retire) mod.Retiring -= retire;
     }
@@ -126,6 +190,7 @@ public static class CreatureRanks
         {
             _elite = [];
             _not = [];
+            _version++;
         }
     }
 
@@ -134,4 +199,15 @@ public static class CreatureRanks
         private Action? _remove = remove;
         public void Dispose() => Interlocked.Exchange(ref _remove, null)?.Invoke();
     }
+}
+
+/// <summary>What a creature is for the elite and boss values of a hit (Kiln.Blocks' max-health shares): <see cref="CreatureRanks.RankOfEntity"/>.</summary>
+internal enum CreatureRank : byte
+{
+    /// <summary>Neither an elite nor a boss (a player too).</summary>
+    Ordinary = 0,
+    /// <summary>An elite (<see cref="CreatureRanks.IsElite"/>).</summary>
+    Elite = 1,
+    /// <summary>A boss: the template has the game's <c>Boss</c> component.</summary>
+    Boss = 2,
 }

@@ -69,4 +69,44 @@ public sealed class CreatureRanksTests
         Assert.Throws<ArgumentException>(() => CreatureRanks.AddElite(" "));
         Assert.Throws<ArgumentException>(() => CreatureRanks.AddNotElite(new string('a', 201)));
     }
+    // ---- the rank of a live creature (0.2.0-dev.33.23: Kiln.Blocks' max-health shares, read on the thread that runs the programs)
+
+    [Fact]
+    public void A_creatures_rank_comes_from_its_templates_Boss_component_and_name()
+    {
+        var boss = T("Enemy_Probe_Rank_Fell_Thing", flags: CreatureFlags.Catalog | CreatureFlags.Boss);
+        var elite = T("Enemy_Probe_Rank_Elite_Melee");
+        var plain = T("Enemy_Probe_Rank_Melee");
+        var bossElite = T("Enemy_Probe_Rank_Elite_Boss", flags: CreatureFlags.Catalog | CreatureFlags.Boss);
+        var catalog = new[] { boss, elite, plain, bossElite }.ToDictionary(t => t.Id);
+        var templates = new Dictionary<uint, Guid> { [5001] = boss.Id, [5002] = elite.Id, [5003] = plain.Id, [5004] = bossElite.Id, [5005] = Guid.NewGuid() };
+        var (ofEntity, byId) = (CreatureRanks.TemplateOfEntity, CreatureRanks.TemplateById);
+        CreatureRanks.TemplateOfEntity = e => templates.TryGetValue(e.Value, out var g) ? g : null;
+        CreatureRanks.TemplateById = g => catalog.GetValueOrDefault(g);
+        CreatureRanks.ForgetRanks();
+        try
+        {
+            Assert.Equal(CreatureRank.Boss, CreatureRanks.RankOfEntity(new EntityId(5001)));
+            Assert.Equal(CreatureRank.Elite, CreatureRanks.RankOfEntity(new EntityId(5002)));
+            Assert.Equal(CreatureRank.Ordinary, CreatureRanks.RankOfEntity(new EntityId(5003)));
+            Assert.Equal(CreatureRank.Boss, CreatureRanks.RankOfEntity(new EntityId(5004)));   // a boss named elite: its Boss component wins
+            Assert.Equal(CreatureRank.Ordinary, CreatureRanks.RankOfEntity(new EntityId(7)));  // a player
+            // not known: no such entity, a template the catalog does not have, no entity at all
+            Assert.Null(CreatureRanks.RankOfEntity(new EntityId(5005)));
+            Assert.Null(CreatureRanks.RankOfEntity(new EntityId(5999)));
+            Assert.Null(CreatureRanks.RankOfEntity(default));
+            // a mod's correction reaches ranks already read
+            using (CreatureRanks.AddNotElite("Enemy_Probe_Rank_Elite_Melee"))
+                Assert.Equal(CreatureRank.Ordinary, CreatureRanks.RankOfEntity(new EntityId(5002)));
+            Assert.Equal(CreatureRank.Elite, CreatureRanks.RankOfEntity(new EntityId(5002)));
+            // a read that fails is "not known", never an exception on the programs' thread
+            CreatureRanks.TemplateOfEntity = _ => throw new KilnUnavailableException("world.concurrent", "off on this build");
+            Assert.Null(CreatureRanks.RankOfEntity(new EntityId(5001)));
+        }
+        finally
+        {
+            (CreatureRanks.TemplateOfEntity, CreatureRanks.TemplateById) = (ofEntity, byId);
+            CreatureRanks.ForgetRanks();
+        }
+    }
 }
