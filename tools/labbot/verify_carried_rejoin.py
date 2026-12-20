@@ -7,6 +7,7 @@ Supply --server-dir, --port, --out, --commit, --archive-sha256, --patch-sha256 a
 --judge DIR replays the captured evidence offline. Exit 0 means all checks passed, 1 a contradiction,
 2 missing prerequisites or incomplete evidence. No raw log, account, GUID or free-form peer reply is copied.
 """
+from collections import Counter
 import argparse
 import hashlib
 import json
@@ -241,21 +242,22 @@ def layout(snap, proven=True):
     the player's InventorySetup link it hangs on, a page behind a Virtual link the outer index (kiln.items engine.cpp
     walk). A worn backpack's own inventory is one of its pages, so the page whose entity is the item that
     SelectedCell(Backpack) names fixes the backpack's link, and every Generic page at that link is the backpack's. Every
-    other Generic page is a top-level Generic link of its own, a main page. Read order is link order, the order in
-    which the game's savers number the cells of each range (instances.cpp walk_tree), so a page's rank in its list is
-    its saved page. A rejoin may relink the pages (other link numbers, Equipment before Generic): only these ranks
-    compare across visits. Distinct pages may share the backpack's outer link; a repeated page entity, or pages sharing
-    any other link (behind another Virtual link: neither a top-level main page nor the worn backpack's), leave the main
-    and backpack boundary ambiguous and fail. `proven`: A1 (page_layout) showed this rule on the pages equipping the
-    backpack added, so a later read without that page contradicts it rather than leaving the rule unknown."""
+    other Generic page in this fixture is a top-level main page. The main walk counts top-level Generic links
+    (instances.cpp walk_tree). Character capture walks the backpack's own setup separately (docs/re/player-storage.md).
+    Each range therefore starts at rank zero. Compare those ranks across visits even if the root links change.
+    Only the backpack's Generic pages may share a link in this fixture. A1 (page_layout) independently checks
+    which pages equipping it added. With `proven` set, a later read missing its own page contradicts that check."""
     invs, slots = snap["inventories"], snap["slots"]
     need(invs and len(slots) == 8 * len(invs), "missing live inventory page or cell")
     check(len({p["inv"] for p in invs}) == len(invs), "duplicate inventory page")
     links = []
     for i in range(len(invs)):
         cells = slots[8 * i:8 * i + 8]
-        check(all(s["link"] == cells[0]["link"] for s in cells), "invalid physical slot")
+        check(all(type(s["link"]) is int and 0 <= s["link"] < 16 and s["link"] == cells[0]["link"]
+                  for s in cells), "invalid physical slot")
         links.append(cells[0]["link"])
+    # engine.cpp walk expands a Virtual group in place. Sorting a contradictory read would hide a page swap.
+    check(links == sorted(links), "pages out of root link order")
     bag = None
     worn = snap["selected"].get("Backpack")
     if worn is not None:
@@ -266,7 +268,9 @@ def layout(snap, proven=True):
         bag = links[own[0]]
     generic = [i for i, p in enumerate(invs) if p["category"] == "Generic"]
     main = [i for i in generic if links[i] != bag]
-    check(all(links.count(links[i]) == 1 for i in main), "main pages share a link")
+    for i in range(1, len(links)):
+        if links[i] == links[i - 1]:
+            check(links[i] == bag and i in generic and i - 1 in generic, "shared link outside the backpack pages")
     return main, [i for i in generic if links[i] == bag]
 
 
@@ -702,10 +706,16 @@ class Judge:
         (a, ar), (b, br), (c, cr), (d, dr) = [inventory(row, shape) for _, row in (first, second, after, third)]
         check(contents(a) == contents(b) and contents(c) == contents(d) and ar == br == cr == dr,
               "rebuilt contents or references differ")
-        # Within one visit the game keeps every page at its link, before and after the backpack is worn. Only a rejoin
-        # may relink them, and across visits only the saved places above compare.
+
+        # Only equipping the backpack adds pages here. Keep the count of even empty equipment and currency
+        # pages across visits, and the exact layout within each visit while the backpack state is unchanged.
+        def other_pages(row):
+            return Counter(p["category"] for p in row["inventories"] if p["category"] != "Generic")
+
+        others = other_pages(start[1])
         fixed = {}
         for _, row in self.snaps.values():
+            check(other_pages(row) == others, "different non-Generic inventory pages")
             check(fixed.setdefault((row["bot"], "Backpack" in row["selected"]), page_set(row)) == page_set(row),
                   "pages changed within a visit")
 

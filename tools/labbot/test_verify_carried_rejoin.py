@@ -16,7 +16,7 @@ import verify_carried_rejoin as v
 
 BUILD = dict(commit="a" * 40, stamp="b" * 64, patch="c" * 64, archive="d" * 64)
 # Test fixture positions (logical pages of 8): two generic pages, one equipment page, then the worn backpack's two pages
-# at one virtual link, the first its own inventory. Page 5 is a Currency page, read only on a relaid rejoin.
+# at one virtual link, the first its own inventory. Relayout includes currency and a second equipment page throughout.
 SLOTS = {"backpack": 16, "helmet": 17, "Ring0": 18, "Ring1": 19, "bow": 0,
          "sword1": 3, "sword2": 11, "craft": 24, "logs": 1, "arrows": 12}
 TYPES = dict(backpack=60, helmet=50, ring=40, bow=30, sword=20, craft=10, logs=99, arrows=98)
@@ -146,8 +146,12 @@ class FakeLab:
         worn = "Backpack" in self.selected
         if self.relaid():
             main = [(1, "Generic", 2), (0, "Generic", 3)] if self.permute else [(0, "Generic", 2), (1, "Generic", 3)]
-            return [(2, "Equipment", 0)] + main + [(p, "Generic", 4) for p in (3, 4) if worn] + [(5, "Currency", 5)]
-        return [(0, "Generic", 0), (1, "Generic", 1), (2, "Equipment", 2)] + [(p, "Generic", 3) for p in (3, 4) if worn]
+            return ([(2, "Equipment", 0), (6, "Equipment", 1)] + main +
+                    [(p, "Generic", 4) for p in (3, 4) if worn] + [(5, "Currency", 5)])
+        base = [(0, "Generic", 0), (1, "Generic", 1), (2, "Equipment", 2)]
+        if self.relayout:
+            base.extend([(5, "Currency", 3), (6, "Equipment", 4)])
+        return base + [(p, "Generic", len(base)) for p in (3, 4) if worn]
 
     def page_inv(self, page):
         if page == 3 and self.own_page and "Backpack" in self.selected:
@@ -382,8 +386,12 @@ class JudgeTests(unittest.TestCase):
                 self.code(1)
 
     def test_absent_final_capture(self):
-        self.get(kind="capture", seq=2)["left"] = False
-        self.code(2)
+        # Keep the complete same-witness capture between leave and kept. Proximity alone proves no logout.
+        for seq in (2, 4, 5):
+            with self.subTest(seq=seq):
+                self.setUp()
+                self.get(kind="capture", seq=seq)["left"] = False
+                self.code(2)
 
     def test_no_unchecked_seed_or_terminal_maps(self):
         for case in ("seed", "terminal", "partial", "layout", "early-fresh", "late-join"):
@@ -660,12 +668,64 @@ class RelinkedRejoinTests(unittest.TestCase):
 
     def test_relinked_pages_and_swapped_equipment_cells_pass(self):
         first, second = self.get(label="s1-live"), self.get(label="j2-live")
-        self.assertEqual((generic_links(first), generic_links(second)), ([0, 1, 3, 3], [2, 3, 4, 4]))
+        self.assertEqual((generic_links(first), generic_links(second)), ([0, 1, 5, 5], [2, 3, 4, 4]))
         self.assertEqual([p["category"] for p in second["inventories"]][0], "Equipment")
         cell = lambda snap, where: int(snap["selected"][where], 16) >> 32
         self.assertEqual([cell(s, w) for s in (first, second) for w in ("Backpack", "ArmourHead")], [0, 1, 1, 0])
         self.assertEqual(self.lab.taken, 3)
         self.code(0)
+
+    def test_page_rank_requires_consistent_root_link_order(self):
+        # A3 has only one read. No same-visit comparison can catch a self-contradictory page order here.
+        for case in ("reversed main", "split group", "mixed group", "outside setup", "null", "duplicate equipment"):
+            with self.subTest(case=case):
+                self.setUp()
+                snap = self.get(label="j3-live")
+                pages, cells = snap["inventories"], snap["slots"]
+                if case == "split group":  # Currency appears between two children of the same Virtual link.
+                    pages[-2], pages[-1] = pages[-1], pages[-2]
+                    cells[-16:] = cells[-8:] + cells[-16:-8]
+                else:
+                    changes = {"reversed main": {2: 3, 3: 2}, "mixed group": {5: 4}, "outside setup": {5: 16},
+                               "null": {2: None}, "duplicate equipment": {1: 0}}[case]
+                    for cell in cells:
+                        cell["link"] = changes.get(cell["link"], cell["link"])
+                self.code(1)
+
+    def test_missing_or_extra_empty_page_on_last_rejoin(self):
+        for case in ("backpack", "currency", "extra"):
+            with self.subTest(case=case):
+                self.setUp()
+                snap = self.get(label="j3-live")
+                pages, cells = snap["inventories"], snap["slots"]
+                if case == "extra":
+                    pages.append(dict(inv=999, category="Currency"))
+                    cells.extend(dict(inv=999, slot=format(999 | j << 32, "x"), index=j, empty=True,
+                                      link=6, category="Currency") for j in range(8))
+                else:
+                    i = len(pages) - (2 if case == "backpack" else 1)
+                    self.assertTrue(all(s["empty"] for s in cells[8 * i:8 * i + 8]))
+                    del pages[i]
+                    del cells[8 * i:8 * i + 8]
+                self.code(1)
+
+    def test_backpack_before_main_keeps_independent_ranks(self):
+        snap = self.get(label="j3-live")
+        pages, cells = snap["inventories"], snap["slots"]
+        # A third layout. Both children of link zero precede main, with Equipment and Currency in between.
+        order = [4, 5, 0, 6, 2, 1, 3]
+        snap["inventories"] = [pages[i] for i in order]
+        snap["slots"] = [dict(s, link=link) for i, link in zip(order, [0, 0, 1, 2, 3, 4, 5])
+                         for s in cells[8 * i:8 * i + 8]]
+        self.code(0)
+
+    def test_swapped_equal_swords_after_relink_do_not_pass(self):
+        snap = self.get(label="j2-live")
+        main, _ = v.layout(snap)
+        a, b = [8 * i + 3 for i in main]
+        self.assertEqual(snap["slots"][a]["item"], snap["slots"][b]["item"])
+        exchange(snap, a, b)
+        self.code(1)
 
     def test_genuine_page_permutation_fails(self):
         # The driver stops at A2: the rebuilt main pages hold each other's contents.
