@@ -1916,6 +1916,158 @@ public sealed class PresetPartsTests : IDisposable
         return editor;
     }
 
+    [Fact]
+    public void A_late_preset_update_cannot_undo_a_new_selection_from_the_change_notice()
+    {
+        RegisterRaces();
+        var original = Game(1).Look;
+        Spawn(original);
+        var editor = OpenHostedBarber(original);
+        try
+        {
+            CharacterEditor.SetDraft(original.WithPreset(new(Tiefling)));
+            var game = CharacterLook.DecodeComponent(editor.DraftSetup);
+            var first = FirstBarberStep(original, game);
+            var newer = first.WithPart(BodyPartSlot.Feet, new(ModFeet));
+            var edits = new List<bool>();
+            using var sub = Events.On<CharacterLookChangedEvent>(e =>
+            {
+                if (e.Source == LookChangeSource.Barber) edits.Add(Appearance.Set(P, newer));
+            });
+            _host.RejectWrites = true;
+            editor.EnqueueClosed(CharacterEditorNative.ModeBarber, true, Guid.Empty, "");
+            AppearanceRuntime.Pump(1);
+            Assert.Empty(edits);
+            _host.Setups[P.Value] = Component(first);
+            AppearanceRuntime.Pump(1);
+            Assert.True(Assert.Single(edits));
+            Assert.Equal(newer, Appearance.Of(P));
+            _host.RejectWrites = false;
+            _host.Setups[P.Value] = Component(game);
+            AppearanceRuntime.Pump(1);
+            Assert.Equal(newer, Appearance.Of(P));
+            Assert.Equal(first, Appearance.GameLook(P));
+            SameParts(newer.Parts, _host.Store[Key]);
+            Assert.Single(_changing, e => e.Source == LookChangeSource.Barber);
+        }
+        finally { CharacterEditorRuntime.ResetForTests(); }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_late_preset_update_keeps_a_subsequent_slot_edit_on_the_same_preset(bool partial)
+    {
+        RegisterRaces();
+        var original = Game(1).Look;
+        Spawn(original);
+        var editor = OpenHostedBarber(original);
+        try
+        {
+            var pick = original.WithPreset(new(Tiefling));
+            CharacterEditor.SetDraft(pick);
+            var game = CharacterLook.DecodeComponent(editor.DraftSetup);
+            editor.EnqueueClosed(CharacterEditorNative.ModeBarber, true, Guid.Empty, "");
+            _host.FailSubmittedWrite = true;
+            AppearanceRuntime.Pump(1);
+            Assert.Equal(pick.Preset, Appearance.Of(P)!.Preset);
+            Assert.True(AppearanceRuntime.WearPart(P, BodyPartSlot.Feet, new(ModFeet), "BodyParts.Wear"));
+            _host.FailSubmittedWrite = false;
+            if (partial)
+            {
+                _host.Setups[P.Value] = Component(FirstBarberStep(original, game));
+                AppearanceRuntime.Pump(1);
+            }
+            _host.Setups[P.Value] = Component(game);
+            AppearanceRuntime.Pump(1);
+            var expected = pick.WithPart(BodyPartSlot.Feet, new(ModFeet));
+            Assert.Equal(expected, Appearance.Of(P));
+            SameParts(expected.Parts, _host.Store[Key]);
+            Assert.Single(_changing, e => e.Source == LookChangeSource.Barber);
+        }
+        finally { CharacterEditorRuntime.ResetForTests(); }
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void A_late_preset_update_cannot_replace_a_newer_server_preset_after_a_failed_write(bool submitted, bool partial)
+    {
+        RegisterRaces();
+        var original = Game(1).Look;
+        Spawn(original);
+        var editor = OpenHostedBarber(original);
+        try
+        {
+            CharacterEditor.SetDraft(original.WithPreset(new(Tiefling)));
+            var game = CharacterLook.DecodeComponent(editor.DraftSetup);
+            editor.EnqueueClosed(CharacterEditorNative.ModeBarber, true, Guid.Empty, "");
+            _host.RejectWrites = !submitted;
+            _host.FailSubmittedWrite = submitted;
+            AppearanceRuntime.Pump(1);
+            _host.RejectWrites = _host.FailSubmittedWrite = false;
+            Assert.Equal(original, Appearance.GameLook(P));
+
+            // The server deliberately replaces the selection. Its vanilla bytes
+            // already match, so this write changes only the stored overlay.
+            var newer = original.WithPart(BodyPartSlot.Feet, new(ModFeet));
+            Assert.True(Appearance.Set(P, newer));
+            Assert.Equal(newer, Appearance.Of(P));
+            if (partial)
+            {
+                _host.Setups[P.Value] = Component(FirstBarberStep(original, game));
+                AppearanceRuntime.Pump(1);
+                Assert.Equal(newer, Appearance.Of(P));
+            }
+            _host.Setups[P.Value] = Component(game);
+            AppearanceRuntime.Pump(1);
+            Assert.Equal(newer, Appearance.Of(P));
+            Assert.Equal(original, Appearance.GameLook(P));
+            SameParts(newer.Parts, _host.Store[Key]);
+            Assert.Single(_changing, e => e.Source == LookChangeSource.Barber);
+        }
+        finally { CharacterEditorRuntime.ResetForTests(); }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_late_preset_update_keeps_a_handler_edit_already_applied_by_the_first_step(bool submitted)
+    {
+        RegisterRaces();
+        var original = Game(1).Look;
+        Spawn(original);
+        var editor = OpenHostedBarber(original);
+        try
+        {
+            var pick = original.WithPreset(new(Tiefling));
+            CharacterEditor.SetDraft(pick);
+            var game = CharacterLook.DecodeComponent(editor.DraftSetup);
+            var first = FirstBarberStep(original, game);
+            Assert.NotEqual(game, first);
+            var accepted = first with { Preset = pick.Preset, Parts = pick.Parts };
+            _handler = e => { if (e.Source == LookChangeSource.Barber) e.Look = accepted; };
+            editor.EnqueueClosed(CharacterEditorNative.ModeBarber, true, Guid.Empty, "");
+            _host.RejectWrites = !submitted;
+            _host.FailSubmittedWrite = submitted;
+            AppearanceRuntime.Pump(1);
+            _host.RejectWrites = _host.FailSubmittedWrite = false;
+            _handler = null;
+            _host.Setups[P.Value] = Component(first);
+            AppearanceRuntime.Pump(1);
+            Assert.Equal(accepted, Appearance.Of(P));
+            _host.Setups[P.Value] = Component(game);
+            AppearanceRuntime.Pump(1);
+            Assert.Equal(accepted, Appearance.Of(P));
+            Assert.Equal(first, Appearance.GameLook(P));
+            SameParts(accepted.Parts, _host.Store[Key]);
+            Assert.Single(_changing, e => e.Source == LookChangeSource.Barber);
+        }
+        finally { CharacterEditorRuntime.ResetForTests(); }
+    }
+
     [Theory]
     [InlineData(false, false)]
     [InlineData(false, true)]

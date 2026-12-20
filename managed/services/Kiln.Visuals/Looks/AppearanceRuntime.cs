@@ -458,7 +458,10 @@ internal static class AppearanceRuntime
     // Accepted is the allowed game input if our write fails. Without it Seen.Game
     // already owns the result (cancellation, replacement or successful write).
     // Only a refusal before submission leaves the overlay itself pending.
-    private sealed record DraftUpdate(long Opening, CharacterLook Game, CharacterLook? Accepted = null, CharacterLook? Pending = null)
+    // Target is the game setup the handler chose. A delayed first step can
+    // satisfy that edit even when the original tracked write failed.
+    private sealed record DraftUpdate(long Opening, CharacterLook Game, CharacterLook? Accepted = null,
+        CharacterLook? Pending = null, CharacterLook? Target = null)
     {
         // When the server has written a different result, an echo of the
         // original game selection still belongs to this decision.
@@ -1092,9 +1095,12 @@ internal static class AppearanceRuntime
             held.LateDraft = new(opening, submitted);
         if (held is not null && awaitingGame && held.LateDraft is null)
         {
+            // Only an actual match can establish that a failed write's target
+            // landed. Until then the allowed input remains the fallback.
+            var target = !saved ? Split(look, game).Game : effective == look ? held.Game : null;
             lock (Gate)
                 held.LateDraft = saved && effective == look && !Writing.ContainsKey(entity.Value)
-                    ? new(opening, submitted) : new(opening, submitted, accepted, saved ? null : look);
+                    ? new(opening, submitted) : new(opening, submitted, accepted, saved ? null : look, target);
         }
         if (!saved) return false;
         Changed(entity, source, old, effective);
@@ -1147,8 +1153,12 @@ internal static class AppearanceRuntime
                 // If the accepted look already matches the component there is no
                 // write completion to retire a previous undo. Pending bytes can still fail.
                 else if (!Writing.ContainsKey(entity.Value)) s.Correction = null;
-                // A newer write takes precedence over a pick that never landed.
-                if (s.LateDraft is { Pending: not null } obsolete) s.LateDraft = obsolete.Completed(newGame);
+                // A newer preset supersedes a delayed pick even if its layer was
+                // saved before the game write failed. A slot edit on that same
+                // preset still needs the arriving base.
+                if (s.LateDraft is { Accepted: not null } priorDraft &&
+                    (priorDraft.Pending is not null || previous != look.Preset))
+                    s.LateDraft = priorDraft.Completed(newGame);
                 s.Bytes = newBytes;
                 s.Game = newGame;
                 s.Overlay = overlay.IsEmpty ? null : overlay;
@@ -1578,6 +1588,7 @@ internal static class AppearanceRuntime
             if (matches) CharacterEditorRuntime.Pump();
             if (matches && draft.Opening == CharacterEditorRuntime.BarberOpening)
             {
+                (CharacterLook Previous, CharacterLook Applied)? notice = null;
                 if (draft.Accepted is null) UndoBarber(p, s, bytes, game);
                 else
                 {
@@ -1587,12 +1598,16 @@ internal static class AppearanceRuntime
                     var arrived = game == draft.Game ? draft.Accepted : FirstDraftStep(s.Game, draft.Accepted);
                     var pick = draft.Pending ?? s.Overlay?.Over(arrived) ?? arrived;
                     if (Write(p, s.Key, bytes, arrived, pick, out var applied, incoming: arrived) && draft.Pending is not null)
-                        Changed(p, LookChangeSource.Barber, previous, applied);
+                        notice = (previous, applied);
                 }
                 // The styles can still arrive after the preset. Never apply
                 // the pending layer or raise its change notice a second time.
                 if (firstStep)
-                    s.LateDraft = game == draft.Game ? draft.Completed(s.Game) : draft with { Pending = null };
+                    s.LateDraft = game == draft.Game || game == draft.Target
+                        ? draft.Completed(s.Game) : draft with { Pending = null };
+                // A Changed handler can itself select another preset. Finish
+                // updating this decision before handing control back to mods.
+                if (notice is { } n) Changed(p, LookChangeSource.Barber, n.Previous, n.Applied);
                 return;
             }
         }
