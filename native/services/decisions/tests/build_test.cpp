@@ -36,7 +36,8 @@ static Facts facts_of(uint32_t kind, uint32_t item, uint32_t material, double x,
     }
     const float q[4] = {0.0f, 0.0f, 0.0f, qw};
     std::memcpy(f.transform + 0x18, q, sizeof q);
-    f.transform[0x30] = 0x5a;  // the bytes after the rotation are compared too
+    const float scale[3] = {1.0f, 1.0f, 1.0f};
+    std::memcpy(f.transform + 0x28, scale, sizeof scale);
     return f;
 }
 
@@ -386,7 +387,8 @@ static void test_changed_facts_drop() {
         {"material", [](Facts& f) { f.material = 78; }},
         {"position", [](Facts& f) { f.transform[0] ^= 1; }},
         {"rotation", [](Facts& f) { f.transform[0x18] ^= 1; }},
-        {"tail", [](Facts& f) { f.transform[0x37] ^= 1; }},
+        {"scale", [](Facts& f) { f.transform[0x28] ^= 1; }},
+        {"the scale's last byte", [](Facts& f) { f.transform[0x33] ^= 1; }},
     };
     for (const Case& c : cases) {
         Broker b;
@@ -414,6 +416,31 @@ static void test_changed_facts_drop() {
     CHECK(answer(b, r[0], true, 11) == KILN_DECISION_ALLOWED);
     p.f = facts_of(build::kEditBlock, 501, 77, 10.5, 20.25, -3.0);
     CHECK(step_to(p, b, h, 11, {}) == 0 && p.seen() == std::vector<uintptr_t>{A});
+    // the transform's last 4 bytes are padding the game copies along and never sets: they are no change
+    CHECK(step_to(p, b, h, 12, {B}) == 1);
+    r = drain_requests(b, 12);
+    CHECK(r.size() == 1 && answer(b, r[0], true, 13) == KILN_DECISION_ALLOWED);
+    for (size_t i = 0x34; i < build::kTransformBytes; ++i) p.f.transform[i] ^= 0xa5;
+    CHECK(step_to(p, b, h, 13, {}) == 0 && p.seen() == std::vector<uintptr_t>{B} && h.stats.changed.load() == 0);
+}
+
+// A prop event while the cursor holds no item: the game's own lookup of it fails and it goes on without a word, so there
+// is no placement to ask about. It stays in the array, also behind a held attempt.
+static void test_empty_cursor_is_no_attempt() {
+    Broker b;
+    build::Holds h;
+    Ports p;
+    b.attach(9);
+    b.set_finisher(KILN_DECISION_BUILD_PIECE, finish_with, &p);
+    p.rows[7] = row_of(7, 3);
+    p.f = facts_of(build::kEditProp, 0, 0, 10.5, 20.25, -3.0);
+    CHECK(step_to(p, b, h, 10, {OTHER, A}, build::kEditProp) == 0 && (p.seen() == std::vector<uintptr_t>{OTHER, A}) &&
+          b.counters().filed == 0 && h.size() == 0 && h.stats.unread.load() == 0);
+    p.f = facts_of(build::kEditProp, 501, 0, 10.5, 20.25, -3.0);
+    CHECK(step_to(p, b, h, 11, {B}, build::kEditProp) == 1 && p.count == 0);
+    p.f = facts_of(build::kEditProp, 0, 0, 10.5, 20.25, -3.0);
+    CHECK(step_to(p, b, h, 12, {C}, build::kEditProp) == 0 && p.seen() == std::vector<uintptr_t>{C} && h.size() == 1 &&
+          b.counters().filed == 1);
 }
 
 static void test_players_and_programs_apart() {
@@ -669,7 +696,8 @@ static void test_busy_ports_mid_visit() {
 }
 
 // A fake kiln.types with the structs layout_of checks, as the reflection of every supported build has them (sigdb/types:
-// ServerCursor.currentBuildingItemInstance at 40, ItemInstanceInfo.itemId at 8, a u32 ItemId; ItemInfo.itemId at 0).
+// ServerCursor.currentBuildingItemInstance at 40, ItemInstanceInfo.itemId at 8, a u32 ItemId; ItemInfo.itemId at 0;
+// WorldTransform's three fields, then 4 bytes of padding).
 namespace fake_types {
 struct Field { const char* name; const char* type; uint64_t offset; };
 struct Type { const char* qname; uint8_t kind; uint32_t size; std::vector<Field> fields; };
@@ -679,6 +707,11 @@ inline std::vector<Type> g_types = {
     {"keen::ItemId", KILN_TYPE_U32, 4, {}},
     {"keen::uint64", KILN_TYPE_U64, 8, {}},
     {"keen::ItemInfo", KILN_TYPE_STRUCT, 2088, {{"itemId", "keen::ItemId", 0}}},
+    {"keen::WorldTransform", KILN_TYPE_STRUCT, 56,
+     {{"position", "keen::WorldPosition", 0}, {"orientation", "keen::Quaternion", 24}, {"scale", "keen::float3", 40}}},
+    {"keen::WorldPosition", KILN_TYPE_STRUCT, 24, {}},
+    {"keen::Quaternion", KILN_TYPE_STRUCT, 16, {}},
+    {"keen::float3", KILN_TYPE_STRUCT, 12, {}},
 };
 inline const KilnType* find(std::string_view q) {
     for (const Type& t : g_types)
@@ -776,6 +809,24 @@ static void test_layout() {
     why.clear();
     CHECK(!build::layout_of(fake_types::types(), captures_of_supported_builds(), &L, &why) && why.find("ItemInfo") != std::string::npos);
     fake_types::g_types[4].fields[0].name = "itemId";
+    // a build whose cursor transform has another shape: the position, rotation and compared bytes would be wrong, refused
+    struct Moved {
+        size_t field;
+        uint64_t offset;
+    };
+    for (const Moved& m : {Moved{0, 8}, Moved{1, 32}, Moved{2, 44}}) {
+        auto& f = fake_types::g_types[5].fields[m.field];
+        const uint64_t was = f.offset;
+        f.offset = m.offset;
+        why.clear();
+        CHECK(!build::layout_of(fake_types::types(), captures_of_supported_builds(), &L, &why) && why.find("WorldTransform") != std::string::npos);
+        f.offset = was;
+    }
+    fake_types::g_types[5].size = 64;
+    why.clear();
+    CHECK(!build::layout_of(fake_types::types(), captures_of_supported_builds(), &L, &why) && why.find("WorldTransform") != std::string::npos);
+    fake_types::g_types[5].size = 56;
+    CHECK(build::layout_of(fake_types::types(), captures_of_supported_builds(), &L, &why));
 }
 
 // The loop's own attempt test on event bytes: type, the relative mode offset at +4, the mode byte at rel + 0x64.
@@ -811,6 +862,7 @@ int main() {
     test_releases_hand_back();
     test_world_and_life();
     test_changed_facts_drop();
+    test_empty_cursor_is_no_attempt();
     test_players_and_programs_apart();
     test_fail_open();
     test_array_room_and_expiry();

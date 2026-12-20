@@ -25,7 +25,7 @@
 //              order it was captured, exactly once; the stock loop then does everything the game does for a
 //              placement (cursor checks, undo, cost and item counts, zones, protected objects, the placement and its
 //              feedback). A canceled attempt, or a released one whose facts changed, is dropped: nothing ran, nothing
-//              was paid. The transform is compared, never written back.
+//              was paid. The transform is compared field by field, never written back.
 // Order. Each (program, player) queue is FIFO. While it is not empty, every later placement event of that player is
 // queued behind it (with a request of its own when it can be filed, else as a pass-through that no one is asked
 // about), so attempts never overtake each other. An empty queue and nobody listening: the event stays where it is.
@@ -55,20 +55,21 @@ namespace kiln::decisions::build {
 // KilnBuildRequestV1.edit_kind: which program captured the attempt (the values of Kiln.Gameplay's BuildKind).
 inline constexpr uint32_t kEditBlock = 1;  // player_building_blueprints: a block or blueprint piece (BuildKind.PlaceBlock)
 inline constexpr uint32_t kEditProp = 2;   // player_building_place_prop: a prop (BuildKind.PlaceProp)
-inline constexpr uint32_t kTransformBytes = 0x38;  // the program's cursor transform (S 0x3a2a0's copy)
+inline constexpr uint32_t kTransformBytes = 0x38;  // the program's cursor transform, a keen::WorldTransform
+inline constexpr uint32_t kTransformFields = 0x34;  // its position, orientation and scale; the 4 bytes after are padding
 inline constexpr uint64_t kHandBackSteps = 2;      // windows a released attempt waits for its loop to come back
 inline constexpr size_t kQueueLimit = 32;          // attempts per (program, player) queue
 
 // One attempt as the loop head sees it: the piece, its material, the cursor transform the program will use. known is
 // false when the binding could not read them (the transform call refused): such an attempt is never held, and a held
-// one is never handed back against them.
+// one is never handed back against them. The transform's padding is no fact: the game copies it along and never sets it.
 struct Facts {
     uint32_t edit_kind = 0, item = 0, material = 0;
     uint8_t transform[kTransformBytes] = {};
     bool known = true;
     bool same(const Facts& o) const {
         return known && o.known && edit_kind == o.edit_kind && item == o.item && material == o.material &&
-               std::memcmp(transform, o.transform, sizeof transform) == 0;
+               std::memcmp(transform, o.transform, kTransformFields) == 0;
     }
 };
 
@@ -100,8 +101,9 @@ struct Layout {
 
 // Checks the captures against what the hook relies on and against the build's reflection (kiln.types): the array is
 // the collect's {data, count, capacity} triple, the slots are the row iterator's (below the frame base, 8-aligned),
-// the cursor's item id is where ServerCursor and ItemInstanceInfo put it, and the material's where ItemInfo does. False
-// with the reason otherwise.
+// the cursor's item id is where ServerCursor and ItemInstanceInfo put it, the material's where ItemInfo does, and the
+// cursor transform's three fields are where position_of, rotation_of and Facts::same read them. False with the reason
+// otherwise.
 inline bool layout_of(const KilnTypesApi* t, const Captures& c, Layout* out, std::string* why) {
     auto no = [&](const char* w) {
         if (why) *why = w;
@@ -155,6 +157,15 @@ inline bool layout_of(const KilnTypesApi* t, const Captures& c, Layout* out, std
     if (!kiln::game_enum::field(t, "keen::ItemInfo", "itemId", &mat, &mat_n) || mat_n != 4 || mat > 0x1000)
         return no("keen::ItemInfo has no u32 itemId on this build's reflection: the block material could not be read");
     L.material_item = static_cast<uint32_t>(mat);
+    auto at_is = [t](const char* name, uint64_t offset, uint32_t size) {
+        uint64_t o = 0;
+        uint32_t n = 0;
+        return kiln::game_enum::field(t, "keen::WorldTransform", name, &o, &n) && o == offset && n == size;
+    };
+    if (kiln::game_enum::type_size(t, "keen::WorldTransform") != kTransformBytes || !at_is("position", 0, 24) ||
+        !at_is("orientation", 0x18, 16) || !at_is("scale", 0x28, kTransformFields - 0x28))
+        return no("keen::WorldTransform is not position, orientation and scale where the hook reads the cursor transform on this "
+                  "build's reflection");
     *out = L;
     return true;
 }
@@ -389,6 +400,10 @@ public:
             if (!facts_now().known) {
                 stats.unread.fetch_add(1, std::memory_order_relaxed);
                 kept_.push_back(ev);  // what the attempt is could not be read: the game runs it now, as without Kiln
+                continue;
+            }
+            if (facts_now().item == 0) {
+                kept_.push_back(ev);  // an empty cursor: the prop loop's item lookup fails and it skips the event in silence
                 continue;
             }
             Held h;

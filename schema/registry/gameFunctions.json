@@ -8202,7 +8202,7 @@
         }
       ],
       "returns": "opaquePtr",
-      "notes": "Captured by rel32 from both programs' calls (events/BuildCursorTransform). kiln.decisions calls it at each loop head with the row's actor and PlayerInput and a 0x100-byte out buffer, and compares the 0x38 bytes a held attempt had with the ones of the visit that would hand it back."
+      "notes": "Captured by rel32 from both programs' calls (events/BuildCursorTransform). kiln.decisions calls it at each loop head with the row's actor and PlayerInput and a 0x100-byte out buffer, and compares the position, orientation and scale a held attempt had (the first 0x34 of the 0x38 bytes; the rest is padding) with the ones of the visit that would hand it back."
     },
     {
       "id": "gameplay.terraformImpact",
