@@ -636,7 +636,9 @@ def check_aliases(reg):
             errs.append(f"{where}: of ({of}) is a list, a map or inside a list: an alias names a scalar field or a struct of them")
         elif under and "." in of:
             errs.append(f"{where}: a struct alias names a struct at the registry's root, not {of}")
-        if vtuple(a["since"]) > vtuple(reg.version):
+        if not _freeze().semver(a["since"]):
+            errs.append(f"{where}: since must be <major>.<minor>.<patch>")
+        elif vtuple(a["since"]) > vtuple(reg.version):
             errs.append(f"{where}: since {a['since']} is after the schema's version {reg.version}")
     seen = set()
     for p, _ in alias_rows(reg):
@@ -1294,6 +1296,9 @@ def contract_change(old, new):
             add.append("readOnly true -> false (now writable)")
         elif k == "ops" and a == "none" and old.get("readOnly") is True and new.get("readOnly") is False:
             add.append(f"ops none -> {b}")
+        elif k == "ops" and a == "set" and b == "number" and new.get("kind") in (*NUMBERS, "map"):
+            # ir.cpp value_ops still takes an absolute set. Number also admits relative edits.
+            add.append("ops set -> number")
         else:
             brk.append(f"{k} {a!r} -> {b!r}")
     return add, brk
@@ -1331,15 +1336,14 @@ def transition(model, lock):
     the freeze step, registry contracts, actions, declared registries, the lock's own integrity)."""
     refuse, pending = list(model.errors), []
     fmt = lock.get("format", 1)
-    if fmt not in (1, 2):
+    if type(fmt) is not int or fmt not in (1, 2):
         refuse.append(f"ids.lock.json: format {fmt!r} is not one this registrygen.py reads (1, or 2 from the registry freeze)")
         return refuse, pending
     fz = _freeze()
     v2 = fmt == 2
-    if v2:
-        refuse += fz.integrity_errors(lock, model)
-        if refuse:
-            return refuse, pending  # contract comparison needs valid schema and history shapes
+    malformed = fz.integrity_errors(lock, model)
+    if malformed or (v2 and refuse):
+        return refuse + malformed, pending  # preserve format 1's independent signature diagnostics
     regs = lock.get("registries", {})
     for name in sorted(lock.get("retiredRegistries", {})):
         if name in model.registries:
@@ -1495,7 +1499,7 @@ def update_lock(root, fmt=None):
             lr["kind"] = "assets"  # the Gate's asset registry (kiln.assets' binder; no regmap rows, not the stage's)
         elif reg.function:
             lr["kind"] = "function"  # the Gate's function registry (kiln.gate.functions; no regmap rows)
-        elif v2:
+        else:
             lr.pop("kind", None)
         fields, retired = lr.setdefault("fields", {}), lr.setdefault("retired", {})
         history = lr.setdefault("history", [{"version": lr.get("version", reg.version)}])
@@ -1527,9 +1531,9 @@ def update_lock(root, fmt=None):
             lr["version"] = reg.version
     if v2:
         _freeze().record(m, lock)
-        errors = _freeze().integrity_errors(lock)
-        if errors:
-            raise LockError("ids.lock.json is not changed:\n  " + "\n  ".join(errors))
+    errors = _freeze().integrity_errors(lock)
+    if errors:
+        raise LockError("ids.lock.json is not changed:\n  " + "\n  ".join(errors))
     write_lock(root, lock)
     return read_lock(root)
 

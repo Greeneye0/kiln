@@ -42,6 +42,7 @@ A lock rewritten by hand or from scratch does not get around it: the baseline is
 """
 import copy
 import json
+import math
 import os
 import re
 import subprocess
@@ -317,6 +318,8 @@ def _extra_change(k, a, b, old):
         sa, sb = set(a or []), set(b or [])
         if sa <= sb:
             return f"holds + {_words(sorted(sb - sa))}", None
+    elif k == "default" and a is None and b is None:
+        return None, "explicit null default removed" if k in old else "explicit null default added"
     elif k == "cadence" and not old.get("holds"):
         return f"cadence {b} (new holds)", None
     elif k == "replicates" and (a or "none") == "none":
@@ -347,14 +350,15 @@ def field_change(old, new):
             n.pop("addsKeys")
         # Format 1 treats a missing shared timing as a legacy omission. Here the old schema or the
         # converted lock already supplied that timing. Resolving an unknown is a recordable addition.
-        if "joinedClient" not in o and "joinedClient" in n and n["joinedClient"] != "localOnly":
+        if "joinedClient" not in o and "joinedClient" in n and not (
+                n["joinedClient"] == "localOnly" and n.get("side") == "client"):
             add.append(f"joinedClient unknown -> {n['joinedClient']}")
     a, b = rg.contract_change(o, n)
     add += a
     brk += b
     for k in (FUNCTION_EXTRAS if function else FIELD_EXTRAS + tuple(x for x in DECLARED_EXTRAS if x not in FIELD_EXTRAS)):
         x, y = old.get(k), new.get(k)
-        if x == y:
+        if x == y and (k in old) == (k in new):
             continue
         a, b = _extra_change(k, x, y, old)
         if a:
@@ -573,15 +577,32 @@ def load_declared(root):
         if name != "kiln:" + p.stem:
             errors.append(f"{src}: \"registry\" is {name!r}, the file's name says 'kiln:{p.stem}'")
             continue
-        errors += check_declared(d, name)
-        dreg = Declared(name, src, d)
-        fields = d.get("fields")
-        if isinstance(fields, dict) and fields:
-            walk_declared(dreg, fields, "", d.get("applies"), "", False, errors)
-        else:
-            errors.append(f"{name}: fields must be a non-empty object")
-        out[name] = dreg
+        out[name] = parse_declared(d, name, src, errors)
     return out, errors
+
+
+def parse_declared(d, name, src, errors):
+    issues = check_declared(d, name)
+    dreg = Declared(name, src, d)
+    fields = d.get("fields")
+    if isinstance(fields, dict) and fields:
+        walk_declared(dreg, fields, "", d.get("applies"), "", False, issues)
+        if not issues:
+            issues += rg.check_lengths({name: dreg})
+            for row in dreg.rows:
+                if "default" in row.spec and not _declared_value(row.spec, row.spec["default"]):
+                    issues.append(f"{row.qualified}: default does not match the field's type or range")
+            for key, entry in d.get("entries", {}).items():
+                if not _declared_values(fields, entry, d.get("traits", {})):
+                    issues.append(f"{name}: entry {key!r} does not match the declared fields or traits")
+    else:
+        issues.append(f"{name}: fields must be a non-empty object")
+    errors.extend(issues)
+    return dreg
+
+
+def _declared_type_name(s):
+    return isinstance(s, str) and len(s) <= 64 and rg.TYPE_NAME.fullmatch(s)
 
 
 def check_declared(d, name):
@@ -592,23 +613,26 @@ def check_declared(d, name):
     for k in d:
         if k not in DECLARED_TOP:
             errs.append(f"{name}: unknown key \"{k}\" (declared.cpp reads {', '.join(sorted(DECLARED_TOP))})")
-    if d.get("registrySchema") != 1:
+    if type(d.get("registrySchema")) is not int or d["registrySchema"] != 1:
         errs.append(f"{name}: registrySchema must be 1")
+    if not rg.NAME.fullmatch(name[5:]) or len(name[5:]) > 64:
+        errs.append(f"{name}: a declared Kiln name is lower camel case, up to 64 letters and digits")
     if d.get("declaredBy") != "kiln":
         errs.append(f"{name}: declaredBy is kiln (schema/registry/kiln holds Kiln's own declared registries)")
-    if not semver(d.get("version")):
+    if not isinstance(d.get("version"), str) or not re.fullmatch(r"[0-9]{1,9}(?:\.[0-9]{1,9}){2}", d["version"]):
         errs.append(f"{name}: version must be <major>.<minor>.<patch>")
     if d.get("stability") not in STABILITY:
         errs.append(f"{name}: stability is experimental or stable")
     if d.get("stability") == "experimental" and not re.match(r"^KILNX[0-9]{3}$", str(d.get("experimentalId", ""))):
         errs.append(f"{name}: an experimental registry needs its experimentalId (KILNX0nn)")
-    if "typeName" in d and not rg.TYPE_NAME.match(str(d["typeName"])):
+    if "typeName" in d and not _declared_type_name(d["typeName"]):
         errs.append(f"{name}: typeName must be a C# type name")
     if "applies" in d and d["applies"] not in rg.APPLIES:
         errs.append(f"{name}: applies is one of {', '.join(rg.APPLIES)}")
     e = d.get("entry")
     if "entry" in d and (not isinstance(e, dict) or set(e) - {"add", "remove", "removeDoc"}
-                         or not isinstance(e.get("add", True), bool) or e.get("remove", False) not in (False, "hidden")):
+                         or not isinstance(e.get("add", True), bool)
+                         or (e.get("remove", False) is not False and e.get("remove") != "hidden")):
         errs.append(f"{name}: a declared entry allows add true/false and remove false or hidden")
     if d.get("raw", "refused") != "refused":
         errs.append(f"{name}: raw is refused for a declared registry")
@@ -617,6 +641,14 @@ def check_declared(d, name):
     for k in ("ids", "traits", "entries"):
         if k in d and not isinstance(d[k], dict):
             errs.append(f"{name}: {k} is an object")
+    if isinstance(d.get("traits"), dict):
+        for key, doc in d["traits"].items():
+            if not rg.NAME.fullmatch(key) or len(key) > 64 or not isinstance(doc, str):
+                errs.append(f"{name}: trait {key!r} needs a Kiln name and text")
+    if isinstance(d.get("entries"), dict):
+        for key, values in d["entries"].items():
+            if len(key) > 256 or "~" in key or not rg.KILN_ID.fullmatch(key) or not isinstance(values, dict):
+                errs.append(f"{name}: entry {key!r} needs a lower-case Kiln id and an object of values")
     if "editsPerCall" in d and (type(d["editsPerCall"]) is not int or
                                 not rg.DEFAULT_EDITS_PER_CALL <= d["editsPerCall"] <= rg.MAX_EDITS_PER_CALL):
         errs.append(f"{name}: editsPerCall is a whole number from {rg.DEFAULT_EDITS_PER_CALL} to {rg.MAX_EDITS_PER_CALL}")
@@ -625,13 +657,78 @@ def check_declared(d, name):
     return errs
 
 
+def _declared_values(fields, values, traits=None):
+    """Static entries and struct elements accept both nested and dotted field names."""
+    if not isinstance(values, dict):
+        return False
+    for path, value in values.items():
+        if path == "_traits" and traits is not None:
+            if not isinstance(value, list) or any(not isinstance(t, str) or not rg.NAME.fullmatch(t)
+                                                  or len(t) > 64 or (traits and t not in traits) for t in value):
+                return False
+            continue
+        spec = {"type": "struct", "fields": fields}
+        for key in path.split("."):
+            if spec.get("type") != "struct" or key not in spec["fields"]:
+                return False
+            spec = spec["fields"][key]
+        if not _declared_value(spec, value):
+            return False
+    return True
+
+
+def _declared_value(spec, value):
+    """Defaults and entry values use the types and bounds of registry/ir.cpp value_of."""
+    kind = spec.get("type")
+    if kind in rg.NUMBERS:
+        if type(value) not in (int, float) or (isinstance(value, float) and not math.isfinite(value)):
+            return False
+        if kind == "int" and (int(value) != value or not -(2 ** 63) <= value < 2 ** 63):
+            return False
+        return spec["min"] <= value <= spec["max"]
+    if kind == "bool":
+        return type(value) is bool
+    if kind in ("enum", "flags"):
+        names = {s.lower() for s in spec["values"]}
+        values = [value] if kind == "enum" else value
+        return (isinstance(values, list) and all(isinstance(v, str) and v.lower() in names for v in values)
+                and len({v.lower() for v in values}) == len(values))
+    if kind == "ref":
+        return (value is None and spec.get("optional", False)) or (isinstance(value, str) and ":" in value)
+    if kind == "list":
+        return (isinstance(value, list) and len(value) <= spec.get("maxItems", 4096)
+                and len(value) == spec.get("fixedLength", len(value))
+                and all(_declared_value(spec["of"], v) for v in value))
+    return kind == "struct" and _declared_values(spec["fields"], value)
+
+
+def _declared_list(q, spec, of, ops, ro, errors):
+    # declared.cpp Walk::fields, including the loader's existing 4096-value limit.
+    fixed = "fixedLength" in spec or "lengthField" in spec
+    for key in ("fixedLength", "maxItems"):
+        if key in spec and (type(spec[key]) is not int or not 1 <= spec[key] <= 4096):
+            errors.append(f"{q}: {key} is a whole number from 1 to 4096")
+    if "lengthField" in spec and ("fixedLength" in spec or not isinstance(spec["lengthField"], str)
+                                  or not spec["lengthField"]):
+        errors.append(f"{q}: lengthField names a field and cannot accompany fixedLength")
+    if "lengthOffset" in spec and ("lengthField" not in spec or type(spec["lengthOffset"]) is not int
+                                   or not -(2 ** 63) <= spec["lengthOffset"] < 2 ** 63):
+        errors.append(f"{q}: lengthOffset is a signed whole number beside lengthField")
+    if not ro and (ops == "indexed") != fixed:
+        errors.append(f"{q}: ops indexed requires a fixed length, and a writable fixed list requires indexed")
+    if of["type"] == "flags" or (of["type"] == "struct" and ops == "indexed"):
+        errors.append(f"{q}: unsupported list element for {ops}: {of['type']}")
+    if of["type"] != "struct" and set(of) & {"ops", "default", "applies"}:
+        errors.append(f"{q}[]: ops, default and applies belong on the list")
+
+
 def walk_declared(dreg, fields, prefix, applies, list_path, read_only, errors):
     """The rows of a declared registry, as declared.cpp's Walk reads them (applies and readOnly inherit; every value and list
     says joinedClient, declared_gen's rule for Kiln's own)."""
     for key, spec in fields.items():
         path = prefix + key
         q = f"{dreg.name}.{path}"
-        if not rg.NAME.match(key):
+        if not rg.NAME.fullmatch(key) or len(key) > 64:
             errors.append(f"{q}: {key!r} is not a Kiln name (lower camel case, letters and digits)")
             continue
         if not isinstance(spec, dict):
@@ -654,6 +751,14 @@ def walk_declared(dreg, fields, prefix, applies, list_path, read_only, errors):
             errors.append(f"{q}: side is one of both, server, client")
         if "readOnly" in spec and not isinstance(spec["readOnly"], bool):
             errors.append(f"{q}: readOnly is true or false")
+        if "typeName" in spec and not _declared_type_name(spec["typeName"]):
+            errors.append(f"{q}: typeName must be a C# type name")
+        if "optional" in spec and (t != "ref" or type(spec["optional"]) is not bool):
+            errors.append(f"{q}: optional is a boolean on a ref")
+        if t != "list" and set(spec) & {"lengthOffset", "fixedLength", "lengthField"}:
+            errors.append(f"{q}: length keys belong on a list")
+        if list_path and "default" in spec:
+            errors.append(f"{q}: a list element has no default")
         ro = bool(spec.get("readOnly", read_only))
         if t == "struct":
             for k in ("ops", "default"):
@@ -681,8 +786,9 @@ def walk_declared(dreg, fields, prefix, applies, list_path, read_only, errors):
             ops = rg.check_ops(q, spec, "list", ro, errors)
             if of["type"] != "struct":
                 rg.check_scalar(q + "[]", of, errors, _AnyRegistry())
-            rg.check_range(q, {"maxItems": spec.get("maxItems")}, errors, "maxItems")
-            dreg.rows.append(rg.Row(dreg.name, path, "list", a, ops, ro, dict(spec), element=of["type"]))
+            _declared_list(q, spec, of, ops, ro, errors)
+            enum = of.get("typeName", "") if of["type"] == "enum" else ""
+            dreg.rows.append(rg.Row(dreg.name, path, "list", a, ops, ro, dict(spec), element=of["type"], enum_type=enum))
             if of["type"] == "struct":
                 sub = of.get("fields")
                 if isinstance(sub, dict) and sub:
@@ -692,7 +798,8 @@ def walk_declared(dreg, fields, prefix, applies, list_path, read_only, errors):
             continue
         ops = rg.check_ops(q, spec, t, ro, errors)
         rg.check_scalar(q, spec, errors, _AnyRegistry())
-        dreg.rows.append(rg.Row(dreg.name, path, t, a, ops, ro, dict(spec), list_path=list_path))
+        enum = spec.get("typeName", "") if t in ("enum", "flags") else ""
+        dreg.rows.append(rg.Row(dreg.name, path, t, a, ops, ro, dict(spec), list_path=list_path, enum_type=enum))
 
 
 def declared_transition(model, lock, v2):
@@ -848,7 +955,7 @@ def lock_document(lock, regs):
             "retiredRegistries": lock.get("retiredRegistries", {}), "declared": declared}
 
 
-def _entry_integrity(name, e, ids, pending=None):
+def _entry_integrity(name, e, ids, pending=None, *, v2=True):
     errs = []
     if not isinstance(e, dict):
         return [f"{name}: a lock entry is an object"]
@@ -861,6 +968,8 @@ def _entry_integrity(name, e, ids, pending=None):
     for h in history:
         if set(h) - HISTORY_KEYS:
             errs.append(f"{name}: a history entry takes {', '.join(sorted(HISTORY_KEYS))} only ({h})")
+        if any(type(h[k]) is not bool for k in ("breaking", "freeze") if k in h):
+            errs.append(f"{name}: breaking and freeze flags are booleans")
     vs = [h["version"] for h in history]
     if any(rg.vtuple(a) >= rg.vtuple(b) for a, b in zip(vs, vs[1:])):
         errs.append(f"{name}: the history {vs} is not in ascending order")
@@ -871,14 +980,14 @@ def _entry_integrity(name, e, ids, pending=None):
     if history[0].get("breaking") or history[0].get("freeze"):
         errs.append(f"{name}: the history's first version is no step")
     for a, b in zip(history, history[1:]):
-        fz, br = is_freeze_step(a["version"], b["version"]), rg.is_breaking_step(a["version"], b["version"])
+        fz, br = v2 and is_freeze_step(a["version"], b["version"]), rg.is_breaking_step(a["version"], b["version"])
         if bool(b.get("freeze")) != fz or (fz and b["version"] != FREEZE_TO):
             errs.append(f"{name}: {a['version']} -> {b['version']}: freeze marks the step 0.x -> {FREEZE_TO}, and only it")
         if bool(b.get("breaking")) != (br and not fz):
             errs.append(f"{name}: {a['version']} -> {b['version']}: breaking marks a breaking step (0.<minor> or <major>), "
                         f"and only it")
     stab, frozen = e.get("stability"), e.get("frozen")
-    if stab not in STABILITY:
+    if v2 and stab not in STABILITY:
         errs.append(f"{name}: stability is experimental or stable")
     if stab == "stable":
         if frozen not in vs:
@@ -889,17 +998,14 @@ def _entry_integrity(name, e, ids, pending=None):
                 errs.append(f"{name}: frozen {frozen} is later than the first stable major version")
             if any(h.get("breaking") for h in later):
                 errs.append(f"{name}: a breaking step after it went stable at {frozen}")
-            for p, r in (e.get("retired") or {}).items():
-                if isinstance(r, dict) and semver(r.get("retiredIn")) and rg.vtuple(r["retiredIn"]) > rg.vtuple(frozen):
-                    errs.append(f"{name}.{p}: retired in {r['retiredIn']}, after it went stable at {frozen}")
     elif frozen is not None:
         errs.append(f"{name}: frozen is a stable registry's")
-    if stab != "stable" and (any(h.get("freeze") for h in history) or major(ver) >= 1):
+    if v2 and stab != "stable" and (any(h.get("freeze") for h in history) or major(ver) >= 1):
         errs.append(f"{name}: a registry past the freeze step (1.x) is stable")
     breaking = {h["version"] for h in history if h.get("breaking")}
     # retire writes the tombstone before lock records the next history step. Accept it only while the
     # schema is actually taking that experimental step. Published locks have no pending transitions.
-    if pending and pending.doc.get("stability") == "experimental" and major(pending.version) == 0 \
+    if pending and pending.doc.get("stability") == "experimental" and (not v2 or major(pending.version) == 0) \
             and rg.is_breaking_step(ver, pending.version):
         breaking.add(pending.version)
     seen = {}
@@ -929,20 +1035,25 @@ def _entry_integrity(name, e, ids, pending=None):
                 r = f.get("retiredIn")
                 if not semver(r) or r not in breaking:
                     errs.append(f"{name}.{p}: retiredIn {r!r} is not a breaking step of the history")
+                elif frozen in vs and rg.vtuple(r) > rg.vtuple(frozen):
+                    errs.append(f"{name}.{p}: retired in {r}, after it went stable at {frozen}")
+                elif ids and rg.vtuple(f.get("since")) >= rg.vtuple(r):
+                    errs.append(f"{name}.{p}: retiredIn {r} must be after since {f.get('since')}")
     return errs
 
 
 def integrity_errors(lock, model=None):
-    """What a format-2 lock must hold on its own (a hand edit breaks it): ids whole, unique and never shared, each history in
+    """What both locks must hold on their own: ids whole, unique and never shared, each history in
     order and marked right (breaking steps, the one freeze step), stability with its frozen version, no breaking step or
     retired field after it, no id in a declared registry."""
     errs = []
+    v2 = lock.get("format", 1) == FORMAT
     regs = lock.get("registries")
     if not isinstance(regs, dict):
         return ["ids.lock.json: registries is an object"]
     seen = {}
     for part in ("registries", "retiredRegistries"):
-        block = lock.get(part) or {}
+        block = lock.get(part, {})
         if not isinstance(block, dict):
             errs.append(f"ids.lock.json: {part} is an object")
             continue
@@ -955,11 +1066,19 @@ def integrity_errors(lock, model=None):
             else:
                 seen[rid] = name
     for name, lr in regs.items():
-        errs += _entry_integrity(name, lr, True, model.registries.get(name) if model else None)
+        reg = model.registries.get(name) if model else None
+        errs += _entry_integrity(name, lr, True, reg, v2=v2)
+        if not v2:
+            if isinstance(lr, dict) and reg and lr.get("version") == reg.version and \
+                    lr.get("kind", "definitions") != reg.doc.get("kind", "definitions"):
+                errs.append(f"{name}: registry kind must agree with the schema")
+            continue
         if isinstance(lr, dict) and not isinstance(lr.get("contract"), dict):
             errs.append(f"{name}: format 2 records every registry's contract (registrygen.py lock --format 2 writes it)")
         elif isinstance(lr, dict) and lr.get("kind", "definitions") != lr["contract"].get("kind"):
             errs.append(f"{name}: registry kind must agree with the recorded contract")
+    if not v2:
+        return errs
     declared = lock.get("declared", {})
     if not isinstance(declared, dict):
         return errs + ["ids.lock.json: declared is an object"]
@@ -985,6 +1104,8 @@ class Baseline:
     declared: dict
     migrations: dict
     _regs: dict = dc_field(default_factory=dict)
+    _declared: dict = dc_field(default_factory=dict)
+    tagged_head: "Baseline | None" = None
 
     @property
     def v2(self):
@@ -997,9 +1118,17 @@ class Baseline:
             reg = None
             if isinstance(doc, dict):
                 reg = rg.Registry(name, f"{name}.json", doc)
-                if not reg.function:
+                if reg.function:
+                    reg.rows = [rg.Row(name, e["id"], "function", "now", "none", False, e) for e in doc["entries"]]
+                else:
                     known = set(self.schemas) | set(rg.LATER_REGISTRIES)
-                    rg.walk(reg, doc.get("fields") or {}, "", "now" if reg.instance else None, None, False, [], known)
+                    check = rg.check_instance if reg.instance else rg.check_assets if reg.assets else rg.check_registry
+                    errors = check(doc, name)
+                    rg.walk(reg, doc.get("fields") or {}, "", "now" if reg.instance else None, None, False, errors, known)
+                    if not (reg.instance or reg.assets):
+                        errors += rg.check_aliases(reg)
+                    if errors:
+                        raise rg.LockError(f"baseline {self.label}: {errors[0]}")
             self._regs[name] = reg
         return self._regs[name]
 
@@ -1010,18 +1139,21 @@ class Baseline:
         return (self.schemas.get(name) or {}).get("stability", "experimental")
 
 
-def release_tag(root):
-    """Like release.sh's previous_release, skip candidate tags and beta builds. Never fetch in a check."""
+def release_tags(root):
+    """Always search the parent. Uncommitted edits on a release tag also have to preserve HEAD."""
+    def describe(*args):
+        r = subprocess.run(["git", "-C", str(root), "describe", "--tags", "--abbrev=0", "--match", "v[0-9]*",
+                            "--exclude", "v*-beta.*", *args], capture_output=True, text=True, timeout=30)
+        return r.stdout.strip() if r.returncode == 0 else None
+
     try:
-        # For uncommitted registry edits made on a published tag, HEAD itself is the predecessor.
+        previous = describe("HEAD^")
         dirty = subprocess.run(["git", "-C", str(root), "diff", "--quiet", "--no-ext-diff", "HEAD", "--", rg.SCHEMA_DIR],
                                capture_output=True, timeout=30)
-        result = subprocess.run(["git", "-C", str(root), "describe", "--tags", "--abbrev=0", "--match", "v[0-9]*",
-                                 "--exclude", "v*-beta.*", "HEAD" if dirty.returncode == 1 else "HEAD^"],
-                                capture_output=True, text=True, timeout=30)
+        head = describe("--exact-match", "HEAD") if dirty.returncode == 1 else None
     except (OSError, subprocess.TimeoutExpired):
-        return None
-    return result.stdout.strip() if result.returncode == 0 else None
+        return None, None
+    return previous, head
 
 
 def stable_api(root):
@@ -1051,9 +1183,16 @@ def checked_baseline(model, lock, ref=None, directory=None, *, ci=False):
         if ref and directory:
             raise rg.LockError("choose one registry baseline, a git ref or an exported directory")
         if ref is None and not directory:
-            ref = release_tag(root)
-            if ref:
-                return baseline_from_git(root, ref)
+            previous, head = release_tags(root)
+            if previous or head:
+                base = baseline_from_git(root, previous or head)
+                if required and not previous and all(base.lock.get(k) == lock.get(k)
+                                                     for k in ("format", "registries", "retiredRegistries", "declared")):
+                    raise rg.LockError("missing registry baseline: the only tag is HEAD with the candidate's own lock")
+                if previous and head:
+                    # A dirty guide or a reformatted lock must not mask changes committed in the candidate tag.
+                    base.tagged_head = baseline_from_git(root, head)
+                return base
         if not required and not ref and not directory:
             return None  # unchanged policy for offline 0.x jobs on the legacy lock
     if directory:
@@ -1066,13 +1205,48 @@ def checked_baseline(model, lock, ref=None, directory=None, *, ci=False):
     return baseline_from_git(root, ref, previous=required or ci)
 
 
+def _check_baseline_contract(base, reg, lr):
+    """A partial lock alongside a complete schema must not erase published promises."""
+    name = reg.name
+    fields = lr["fields"]
+    if (not fields or len(reg.rows) != len(fields) or set(fields) != {r.path for r in reg.rows}
+            or lr["version"] != reg.version):
+        raise rg.LockError(f"baseline {base.label}: {name} fields or version disagree with {rg.LOCK}")
+    if isinstance(reg, Declared):
+        expected = {r.path: declared_field_contract(r) for r in reg.rows}
+        if fields != expected or lr["contract"] != declared_contract(reg) or lr["stability"] != reg.stability:
+            raise rg.LockError(f"baseline {base.label}: {name} declared contract disagrees with {rg.LOCK}")
+        return
+    if reg.doc.get("stability") not in STABILITY or lr.get("kind", "definitions") != reg.doc.get("kind", "definitions"):
+        raise rg.LockError(f"baseline {base.label}: invalid kind or stability for {name}")
+    if base.v2 and (lr["stability"] != reg.doc["stability"] or lr["contract"] != registry_contract(reg)
+                    or any(actions_change(lr.get("actions", {}), action_contracts(reg)))):
+        raise rg.LockError(f"baseline {base.label}: {name} contract or actions disagree with {rg.LOCK}")
+    for row in reg.rows:
+        expected = field_contract(row, reg) if base.v2 else rg.contract(row)
+        recorded = fields[row.path]
+        if not base.v2 and "joinedClient" not in recorded and "side" not in recorded:
+            # The old writer omitted timings on default-side fields, including localOnly assets.
+            expected.pop("joinedClient", None)
+        if not base.v2 and reg.function and not any(k in recorded for k in rg.FUNCTION_SIGNATURE_KEYS):
+            for k in rg.FUNCTION_SIGNATURE_KEYS:  # pre-0.1.8 signatures are in the schema only
+                expected.pop(k)
+        if base.v2:
+            keys = FUNCTION_KEYS if reg.function else FIELD_KEYS
+        else:
+            keys = rg.FUNCTION_CONTRACT_KEYS if reg.function else rg.CONTRACT_KEYS
+        if expected != {k: v for k, v in recorded.items() if k in keys}:
+            raise rg.LockError(f"baseline {base.label}: {row.qualified} contract disagrees with {rg.LOCK}")
+
+
 def baseline_from_files(label, files):
     """Read published schemas and the migrations named by their lock. A partial export cannot prove compatibility."""
     if rg.LOCK not in files:
         raise rg.LockError(f"baseline {label}: no {rg.LOCK}")
     try:
         lock = json.loads(files[rg.LOCK])
-        if not isinstance(lock, dict) or lock.get("format") not in (1, 2) or not isinstance(lock.get("registries"), dict) \
+        if not isinstance(lock, dict) or type(lock.get("format")) is not int or lock["format"] not in (1, 2) \
+                or not isinstance(lock.get("registries"), dict) \
                 or not lock["registries"]:
             raise rg.LockError(f"baseline {label}: expected a nonempty format 1 or 2 {rg.LOCK}")
         schemas, declared, migrations = {}, {}, {}
@@ -1087,25 +1261,25 @@ def baseline_from_files(label, files):
         if set(schemas) != set(lock["registries"]):
             raise rg.LockError(f"baseline {label}: schemas disagree with {rg.LOCK}: "
                                f"{sorted(set(schemas) ^ set(lock['registries']))}")
-        if lock["format"] == 2:
-            errors = integrity_errors(lock)
-            if errors:
-                raise rg.LockError(f"baseline {label}: {errors[0]}")
-            if set(declared) != set(lock.get("declared", {})):
-                raise rg.LockError(f"baseline {label}: declared schemas disagree with {rg.LOCK}")
+        errors = integrity_errors(lock)
+        if errors:
+            raise rg.LockError(f"baseline {label}: {errors[0]}")
+        if lock["format"] == 2 and set(declared) != set(lock.get("declared", {})):
+            raise rg.LockError(f"baseline {label}: declared schemas disagree with {rg.LOCK}")
         base = Baseline(label, lock, schemas, declared, migrations)
         for name, doc in {**schemas, **declared}.items():
             if not isinstance(doc, dict) or doc.get("registry") != name or not semver(doc.get("version")):
                 raise rg.LockError(f"baseline {label}: invalid schema for {name}")
             if name in declared:
-                if not isinstance(doc.get("fields"), dict) or not doc["fields"]:
-                    raise rg.LockError(f"baseline {label}: missing declared fields for {name}")
+                d = parse_declared(doc, name, name, errors)
+                if errors:
+                    raise rg.LockError(f"baseline {label}: {errors[0]}")
+                base._declared[name] = d
+                if base.v2:
+                    _check_baseline_contract(base, d, lock["declared"][name])
                 continue
             lr = lock["registries"][name]
-            reg = base.registry(name)
-            paths = {e["id"] for e in doc["entries"]} if reg.function else {r.path for r in reg.rows}
-            if not paths or set(lr["fields"]) != paths or lr.get("version") != reg.version:
-                raise rg.LockError(f"baseline {label}: {name} fields or version disagree with {rg.LOCK}")
+            _check_baseline_contract(base, base.registry(name), lr)
             hist = lr["history"]
             for a, b in zip(hist, hist[1:]):
                 if b.get("breaking"):
@@ -1168,29 +1342,6 @@ def baseline_from_git(root, ref, *, previous=False):
     return baseline_from_files(f"{ref} ({sha[:10]})", files)
 
 
-def _base_field_contract(base, name, path, recorded):
-    """A published field's contract: the baseline lock's record, with format 2's extras from the baseline schema when the
-    baseline lock is format 1 (its schema and lock agreed, CI checked that when it shipped)."""
-    function = recorded.get("kind") == "function"
-    keys = FUNCTION_KEYS if function else FIELD_KEYS
-    c = {k: v for k, v in recorded.items() if k in keys}
-    if base.v2:
-        return c
-    reg = base.registry(name)
-    if reg is None:
-        return c
-    if function:
-        entry = next((e for e in (reg.doc.get("entries") or []) if isinstance(e, dict) and e.get("id") == path), None)
-        if entry is not None:
-            c.update(function_extras(entry))
-        return c
-    row = next((r for r in reg.rows if r.path == path), None)
-    if row is not None:
-        full = field_contract(row, reg)
-        c.update((k, full[k]) for k in FIELD_EXTRAS + ("joinedClient",) if k in full)
-    return c
-
-
 def _versions(history):
     return [h.get("version") for h in history]
 
@@ -1199,6 +1350,9 @@ def _freeze_errors(name, old_stable, old, current, label):
     if old_stable:
         if old.get("frozen") and current.get("frozen") != old["frozen"]:
             return [f"{name}: frozen at {old['frozen']} in {label}, {current.get('frozen')} now"]
+        frozen = current.get("frozen")
+        if not old.get("frozen") and frozen and (major(frozen) != 0 or rg.vtuple(frozen) < rg.vtuple(old["version"])):
+            return [f"{name}: stable at {old['version']} in {label}, frozen must record the 0.x conversion version"]
     elif current.get("stability") == "stable" and (current.get("frozen") != FREEZE_TO or
             not any(h.get("freeze") and h.get("version") == FREEZE_TO for h in current.get("history", []))):
         return [f"{name}: experimental in {label}, stable now without the freeze step to {FREEZE_TO}"]
@@ -1209,6 +1363,8 @@ def baseline_errors(model, lock, base):
     """What the tree (its schemas, `model`, and its lock) does to the published baseline `base`."""
     errs = []
     label = base.label
+    if base.tagged_head is not None:
+        errs += [f"also checked {base.tagged_head.label}: {e}" for e in baseline_errors(model, lock, base.tagged_head)]
     if base.v2 and lock.get("format") != FORMAT:
         errs.append(f"ids.lock.json: cannot downgrade the published format {FORMAT} lock")
     for rel, old in base.migrations.items():
@@ -1242,6 +1398,20 @@ def baseline_errors(model, lock, base):
     return errs
 
 
+def _publication_errors(name, old_version, old_fields, old_retired, current, label):
+    """New names and new tombstones must postdate the previous release, even after multiple steps."""
+    errs = []
+    for part in ("fields", "retired"):
+        for path, f in current.get(part, {}).items():
+            if path in old_retired:
+                continue
+            if part == "retired" and rg.vtuple(f.get("retiredIn")) <= rg.vtuple(old_version):
+                errs.append(f"{name}.{path}: retiredIn {f.get('retiredIn')} predates its retirement since {label}")
+            if path not in old_fields and "since" in f and rg.vtuple(f["since"]) <= rg.vtuple(old_version):
+                errs.append(f"{name}.{path}: since {f['since']} but absent at {old_version} in {label}")
+    return errs
+
+
 def _compare_registry(name, olr, clr, reg, base):
     errs, label = [], base.label
     o_hist = olr.get("history") or [{"version": olr.get("version")}]
@@ -1269,8 +1439,13 @@ def _compare_registry(name, olr, clr, reg, base):
                     f"or not")
     broke = took_break and not o_stable
     o_fields, o_retired = olr.get("fields") or {}, olr.get("retired") or {}
+    errs += _publication_errors(name, o_ver, o_fields, o_retired, clr, label)
     c_fields, c_retired = clr.get("fields") or {}, clr.get("retired") or {}
     rows = {r.path: r for r in reg.rows} if reg is not None else {}
+    # The export has already been checked against its schemas. Use those same rows for details
+    # missing from format 1, including inherited joinedClient and pre-0.1.8 function signatures.
+    oreg = base.registry(name)
+    prior = {r.path: field_contract(r, oreg) for r in oreg.rows} if not base.v2 else o_fields
     changed = set(rows) != set(o_fields)
     used = {f.get("id"): p for p, f in list(o_fields.items()) + list(o_retired.items())}
     for path, of in sorted(o_fields.items()):
@@ -1283,7 +1458,7 @@ def _compare_registry(name, olr, clr, reg, base):
                 errs.append(f"{q}: since {of.get('since')} in {label}, {cf.get('since')} now")
             row = rows.get(path)
             if row is not None:
-                add, brk = field_change(_base_field_contract(base, name, path, of), field_contract(row, reg))
+                add, brk = field_change(prior[path], field_contract(row, reg))
                 changed |= bool(add or brk)
                 if brk and not broke:
                     errs.append(f"{q}: {'; '.join(brk)} since {label}: " +
@@ -1309,12 +1484,15 @@ def _compare_registry(name, olr, clr, reg, base):
             errs.append(f"{name}.{path}: takes field id {cf.get('id')}, published in {label} for {name}.{used[cf.get('id')]}: "
                         f"ids are never reused")
     if reg is not None:
-        oreg = base.registry(name)
-        old_contract = olr.get("contract") if base.v2 else (registry_contract(oreg) if oreg is not None else None)
-        old_actions = olr.get("actions") if base.v2 else (action_contracts(oreg) if oreg is not None else None)
+        old_contract = olr.get("contract") if base.v2 else registry_contract(oreg)
+        old_actions = olr.get("actions") if base.v2 else action_contracts(oreg)
         checks = []
         if isinstance(old_contract, dict):
-            checks.append(registry_change(old_contract, registry_contract(reg), set(o_fields) | set(o_retired)))
+            contract = registry_contract(reg)
+            checks.append(registry_change(old_contract, contract, set(o_fields) | set(o_retired)))
+            for alias, since in contract.get("aliasSince", {}).items():
+                if alias not in old_contract.get("aliases", {}) and rg.vtuple(since) <= rg.vtuple(o_ver):
+                    errs.append(f"{name}.{alias}: alias since {since} but absent at {o_ver} in {label}")
         if isinstance(old_actions, dict) and (old_actions or reg.instance):
             checks.append(actions_change(old_actions, action_contracts(reg)))
         for add, brk in checks:
@@ -1347,9 +1525,7 @@ def _compare_declared(model, lock, base):
             o_ver, o_stab = old.get("version", "0.0.0"), old.get("stability", "experimental")
             o_fields, o_retired, o_contract = old.get("fields") or {}, old.get("retired") or {}, old.get("contract") or {}
         else:
-            odreg = Declared(name, name, odoc)
-            if isinstance(odoc.get("fields"), dict):
-                walk_declared(odreg, odoc["fields"], "", odoc.get("applies"), "", False, [])
+            odreg = base._declared[name]
             o_ver, o_stab = odoc.get("version", "0.0.0"), odoc.get("stability", "experimental")
             o_fields = {r.path: declared_field_contract(r) for r in odreg.rows}
             o_retired, o_contract = {}, declared_contract(odreg)
@@ -1359,7 +1535,8 @@ def _compare_declared(model, lock, base):
             errs.append(f"{name}: stable in {label}: a stable registry stays stable")
         cl = cur_lock.get(name)
         if cl is not None:
-            errs += _freeze_errors(name, o_stab == "stable", old or {}, cl, label)
+            errs += _freeze_errors(name, o_stab == "stable", old or odoc, cl, label)
+            errs += _publication_errors(name, o_ver, o_fields, o_retired, cl, label)
         if cl is not None and old is not None:
             oh, ch = old.get("history") or [], cl.get("history") or []
             if ch[:len(oh)] != oh:
@@ -1368,7 +1545,10 @@ def _compare_declared(model, lock, base):
         if cl is not None:
             steps = [h for h in (cl.get("history") or []) if rg.vtuple(h.get("version", "0.0.0")) > rg.vtuple(o_ver)]
             lv = cl.get("version", o_ver)
-            took_break = any(h.get("breaking") for h in steps) or \
+            # Before conversion there was no declared history. Its initial version may already be
+            # on a new experimental line relative to the format-1 release.
+            converted_break = old is None and major(cl["since"]) == 0 and rg.is_breaking_step(o_ver, cl["since"])
+            took_break = converted_break or any(h.get("breaking") for h in steps) or \
                 (rg.is_breaking_step(lv, d.version) and not is_freeze_step(lv, d.version))
         else:
             took_break = rg.is_breaking_step(o_ver, d.version) and not is_freeze_step(o_ver, d.version)

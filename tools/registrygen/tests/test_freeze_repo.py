@@ -245,9 +245,13 @@ class RepoFreeze(unittest.TestCase):
         self.assertEqual(fz.baseline_errors(self.model, self.lock1, base), [])
         upgraded = self.upgraded()
         self.assertEqual(fz.baseline_errors(rg.load(self.c.root), upgraded, base), [], "the upgrade is no change of contract")
+        converted = fz.baseline_from_dir(self.c.root)
         self.freeze_all()
         rg.update_lock(self.c.root)
         self.assertEqual(fz.baseline_errors(rg.load(self.c.root), self.c.lock(), base), [], "nor is the freeze step")
+        self.assertEqual(fz.baseline_errors(rg.load(self.c.root), self.c.lock(), converted), [])
+        frozen = fz.baseline_from_dir(self.c.root)
+        self.assertEqual(fz.baseline_errors(rg.load(self.c.root), self.c.lock(), frozen), [])
 
     def test_a_partial_legacy_export_cannot_hide_a_declared_registry(self):
         # Format 1 did not mention the declared schemas. Simulate an incomplete export even after conversion.
