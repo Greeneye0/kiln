@@ -1253,8 +1253,8 @@ took water without the fix (never asleep there) held the same water with it: tot
 the return and after the pour, and the largest gap in one pit (6.75 cells) was before the reset, where the fix writes
 nothing. With the game's own 1,800 s the same: 128 emptied, every chunk flowing again 2.3 s after the reset, 174 of 174
 pits taking water, and the 49 pits that were wet and took water without the fix within 0.02% of it (the largest gap in
-one pit 1.1 cells). The step, and so the write, ran on the server's tick thread. (Those runs emptied the set unpaced;
-the paced fix on the 33.23 base: LAB33.)
+one pit 1.1 cells). The step, and so the write, ran on the server's tick thread. (Those runs used the fix before its
+once-a-second pacing, which emptied the set every step it was over 100; the paced fix has not been run in a lab yet.)
 
 **At 100% [lab] [read].** With the heap at its end, the game's own allocations that did not fit came back empty
 (6 of the game's calls, up to 213 KiB each, some while the meter still read under 0.9; the run's count of 8 hand-backs
