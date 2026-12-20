@@ -392,6 +392,18 @@ std::vector<Listed> listed_backups(const fs::path& root) {
 
 // Made by run_idle or run_world: the copy before a world was loaded without the mod content it was saved with.
 bool missing_content_kind(const json& manifest) { return manifest.contains("missingContent") && manifest["missingContent"].is_object(); }
+bool made_for_a_loss(const json& manifest);
+
+// The backups that keep a world's file for a copy about to be made, newest first (copied_before: then it is "done"). Only
+// copies of this kind: a new-version backup goes with the newest `keep` of its own (prune), so after as many game versions
+// nothing would be left of what the mod took, though kiln.log named that backup as its copy. For a loss, only a copy made for a
+// loss: prune_missing keeps the world's first of those for good, and one Kiln could not judge (or the copy once after an
+// update) only while it is among the newest ten, which would leave the loss without its first copy.
+std::vector<Listed> keeping_copies(const fs::path& root, bool loss) {
+    std::vector<Listed> all = listed_backups(root);
+    std::erase_if(all, [&](const Listed& b) { return !missing_content_kind(b.manifest) || (loss && !made_for_a_loss(b.manifest)); });
+    return all;
+}
 
 void remove_backup(const Listed& b, std::string* failed) {
     std::error_code ec;
@@ -834,7 +846,7 @@ Result run_idle_inner(const Env& env, const std::string& without_mods, const std
     }
     const std::string what = std::to_string(worlds.size()) + (worlds.size() == 1 ? " world was" : " worlds were") +
                              (sure ? " last saved with things from mods in it (" : " last saved with things from mods in it, or may have been (") + names + ")";
-    const std::vector<Listed> backups = listed_backups(env.root);
+    const std::vector<Listed> backups = keeping_copies(env.root, /*loss=*/true);  // a start without mods is a loss
     bool covered = true;
     for (const World& w : worlds) {
         const fs::path dir = copied_before(backups, w.file);
@@ -969,7 +981,7 @@ Result run_world_inner(const Env& env, const WorldCopy& w) {
     if (lock.state() == FolderLock::State::Busy)
         return fail("the launcher is restoring a backup of these saves (it holds " + native8(env.root / ".lock") + ")");
     Result r;
-    if (const fs::path before = copied_before(listed_backups(env.root), at.file); !before.empty()) {
+    if (const fs::path before = copied_before(keeping_copies(env.root, /*loss=*/!w.missing.empty()), at.file); !before.empty()) {
         r.outcome = Outcome::Done;
         r.folder = before;
         say(env, Level::Info, name + " is already copied as the game loaded it in " + native8(before));

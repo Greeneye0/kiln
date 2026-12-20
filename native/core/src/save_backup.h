@@ -95,7 +95,7 @@ Result run(const Env& env);
 // run its mods), which every launcher since 0.2.0-dev.32.9 lists as a copy before a start without mods. `why`: the same in
 // words, for kiln.log. A save by a Kiln before 0.2.0-dev.33.23 counts as one with mod content: placed things were not noted
 // then. Outcomes as run()'s, without a marker file: Nothing when no world was last saved with mod content, Done when each
-// such world is already in a backup of the folder as it is now. Never throws.
+// such world is already in a copy made for a loss as it is now (not a new-version backup: `keep` prunes those). Never throws.
 Result run_idle(const Env& env, const std::string& without_mods, const std::string& why);
 
 // One loaded world, at the managed side's word. The file, and then the copy of it, must be the save the game loaded (the header
@@ -115,7 +115,8 @@ struct WorldCopy {
 };
 Result run_world(const Env& env, const WorldCopy& w);
 inline constexpr size_t kKeepPerWorld = 10;  // copies of a world these two keep, newest first (kiln-manage's KEEP), besides its
-                                              // first copy and its first made for a loss, which always stay
+                                              // first copy, its first made for a loss and its first marked unknown, which
+                                              // always stay
 
 // The folders of a dedicated server in `game` (kiln-manage server_backup_dirs): its savegame folder (enshrouded_server.json
 // "saveDirectory", relative to `game`, else <game>/savegame; label savegame, recursive) and Kiln's world records under

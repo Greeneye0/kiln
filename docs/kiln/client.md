@@ -131,7 +131,8 @@ started the game: the Kiln Launcher, Steam's Play button, or a server's own star
 - **The first start after an update to 0.2.0-dev.33.23:** older versions of Kiln didn't record placed things. So Kiln copies each
   world that an older version last saved, once, even if nothing is missing.
 - **How often:** once for each state of the world. Starting again without the mod makes no second copy while the world file is
-  still the same, and once the world was saved without the mod there is nothing left to copy.
+  still the same, and once the world was saved without the mod there is nothing left to copy. A new-version backup above
+  doesn't stand in for this copy, even one made at the same start: those go with the newest 3.
 - **How many:** for each world its first copy, the first one made because something was missing from it, the first one made
   because Kiln could not read or compare its record of the world, and the newest 10. Such a world is copied only if its last
   save had something from a mod in it.

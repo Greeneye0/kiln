@@ -19,11 +19,12 @@
 // and (0.2.0-dev.33.23) the copies before a world is loaded without the mod content it was saved with:
 //   - run_idle (a start without Kiln's mods): the worlds whose last save Kiln made with mod content in it, Kiln's records of
 //     them and the characters; not a world without mod content, not one the game saved without Kiln since, not the game's
-//     rolling copies; once per state of those worlds, also when another backup of the folder has it; a record that cannot
+//     rolling copies; once per state of those worlds (a new-version backup that has them does not count); a record that cannot
 //     be read counts as mod content, as does one of an older Kiln that did not note placed things; the second such start after the loss leaves the copy from before it alone;
 //   - run_world (one loaded world, for Kiln.Content): that world only, only the save the game loaded, before and after; one
 //     the game's save overtook or a full disk cut short is thrown away, with the reason;
-//   - the new-version copies' "keep" never removes one of these, and these keep their own newest ten per world;
+//   - the new-version copies' "keep" never removes one of these, and these keep their own newest ten per world; a loss is
+//     "done" only in a copy made for a loss, kept like the first of its kind;
 //   - nothing in the save folders changes.
 //   native/core/tests/test-save-backup.sh
 #include <algorithm>
@@ -720,13 +721,14 @@ static void test_idle_start_edges() {
     fs::remove_all(g.data / "worlds" / kWorldA / "blobs");
     CHECK(run_idle(g.env, "safe-idle", "x").outcome == Outcome::Made);
 
-    // a new-version copy of this very start has the world already (the first start of an unknown version, answered with No)
+    // a new-version copy of this very start has the world already (the first start of an unknown version, answered with No):
+    // it goes with the newest `keep` of its kind, so the start without mods has its own copy (test_a_loss_has_a_copy_of_its_own)
     Modded n = modded_fixture("idle-new-build", &log);
     const Result first = run(n.env);
     CHECK(first.outcome == Outcome::Made);
     r = run_idle(n.env, "unverified", "x");
-    CHECK(r.outcome == Outcome::Done && r.folder == first.folder);
-    CHECK(backups_in(n.env.root).size() == 1);
+    CHECK(r.outcome == Outcome::Made && r.folder != first.folder);
+    CHECK(backups_in(n.env.root).size() == 2);
 
     // off, too big, no room, a restore running, a failure: nothing is left, the player is told, the next start tries again
     Modded b = modded_fixture("idle-bounds", &log);
@@ -1134,6 +1136,70 @@ static void test_a_world_kiln_could_not_judge_is_copied_only_with_things_from_mo
     CHECK_MSG(run_world(m.env, b).outcome == Outcome::Made, log.all());
 }
 
+// A loss is "done" only in a copy that keeps it as a copy made for a loss would be kept. Not in a new-version backup: those go
+// with the newest `keep` of their kind, and the first start of a game version Kiln does not know is when mods most often go
+// missing (its backup, made at that very start, has every world as it was loaded). Nor in a copy Kiln could not judge, which
+// goes with the newest ten: the world would have no first copy of the loss. Each time the copy that names the loss is made,
+// and it is there when nothing else has what the mod took.
+static void test_a_loss_has_a_copy_of_its_own() {
+    reset_hooks();
+    Log log;
+    const std::string chests = world_bytes(kWorldA, 40, 1000, "chests of A");
+    const auto held = [&](const fs::path& root) {
+        for (const fs::path& b : backups_in(root))
+            if (read(b / "steam-111" / "world0.ksd") == chests) return true;
+        return false;
+    };
+    // the first start of a game version: its backup, then the world loaded without a mod (Kiln.Content) or a start without
+    // mods (the player said No to the version); the save then drops the things, and three more game versions come
+    for (const bool idle : {false, true}) {
+        Modded m = modded_fixture(idle ? "loss-at-new-version-idle" : "loss-at-new-version", &log);
+        CHECK(run(m.env).outcome == Outcome::Made);
+        Result r;
+        if (idle) {
+            r = run_idle(m.env, "unverified", "x");
+        } else {
+            WorldCopy a;
+            a.world = kWorldA, a.revision = 40, a.unix_s = 1000, a.file = m.remote / "world0.ksd", a.missing = {"chestmod:big_chest"};
+            r = run_world(m.env, a);
+        }
+        CHECK_MSG(r.outcome == Outcome::Made, std::string(idle ? "idle: " : "loaded: ") + outcome_name(r.outcome) + "\n" + log.all());
+        put(m.remote / "world0.ksd", world_bytes(kWorldA, 41, 1100, "A without its chests"));
+        for (const std::string& exe : {kSha2, kSha3, kSha4}) {
+            g_now += 86400;
+            m.env.exe_sha256 = exe;
+            CHECK(run(m.env).outcome == Outcome::Made);
+        }
+        CHECK_MSG(held(m.env.root), std::string(idle ? "idle: " : "loaded: ") + "no backup has A as it was loaded with the chests");
+    }
+    // a start Kiln could not judge copied the world (not its first such copy), the game was closed without a save, and the next
+    // start misses a mod: the loss has its own copy, and it outlives the newest ten
+    Modded m = modded_fixture("loss-after-unknown", &log);
+    const auto ask = [&](uint32_t rev, const std::string& rest, bool unknown, bool loss) {
+        WorldCopy a;
+        a.world = kWorldA, a.revision = rev, a.file = m.remote / "world0.ksd", a.unknown = unknown;
+        if (loss) a.missing = {"chestmod:big_chest"};
+        put(a.file, world_bytes(kWorldA, rev, 0, rest));
+        record(m.data / "worlds", kWorldA, rev, 0, kItems, nullptr);
+        g_now += 3600;
+        return run_world(m.env, a);
+    };
+    CHECK(ask(60, "A", false, false).outcome == Outcome::Made);  // the copy once after the update
+    CHECK(ask(61, "A", true, false).outcome == Outcome::Made);   // the first copy Kiln could not judge
+    const Result unknown = ask(62, "A with the chest", true, false);
+    CHECK(unknown.outcome == Outcome::Made);
+    const Result loss = ask(62, "A with the chest", false, true);  // the same save, not saved since: the mod is missing now
+    CHECK_MSG(loss.outcome == Outcome::Made && loss.folder != unknown.folder, std::string(outcome_name(loss.outcome)) + "\n" + log.all());
+    for (uint32_t i = 0; i < 12; ++i) CHECK(ask(63 + i, "A", true, false).outcome == Outcome::Made);
+    bool kept = false;
+    for (const fs::path& b : backups_in(m.env.root)) kept = kept || read(b / "steam-111" / "world0.ksd") == world_bytes(kWorldA, 62, 0, "A with the chest");
+    CHECK_MSG(kept, "no backup has A with the chest");
+    CHECK(!fs::exists(unknown.folder));  // the unknown copy of that save went with the newest ten
+    // asked again for that save as a loss: the copy made for it
+    const Result again = ask(62, "A with the chest", false, true);
+    CHECK(again.outcome == Outcome::Done && again.folder == loss.folder);
+}
+
 int main() {
     g_free_bytes_hook = &fake_free;
     g_now_hook = &fake_now;
@@ -1163,6 +1229,7 @@ int main() {
     test_a_copy_kiln_could_not_judge_counts_as_a_loss();
     test_the_first_unknown_and_the_first_loss_both_stay();
     test_a_world_kiln_could_not_judge_is_copied_only_with_things_from_mods();
+    test_a_loss_has_a_copy_of_its_own();
 
     std::printf("save_backup_test: %d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;
