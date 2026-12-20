@@ -168,7 +168,10 @@ public sealed unsafe class LocalJournalWatch : IDisposable
 [Experimental("KILNX002", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx002")]
 public static unsafe class LocalJournal
 {
-    /// <summary>Most queries one watch holds.</summary>
+    /// <summary>4096: once the most queries one watch could hold. It is no longer a limit: a watch takes any number of
+    /// queries and a mod any number of watches. It is still the most times Kiln asks the game's journal in one client
+    /// step, all watches together (they take turns), so a watch with more queries is read over several steps; its
+    /// states still come whole, all from one read of one knowledge version.</summary>
     public const int MaxQueries = 4096;
 
     /// <summary>True when kiln.knowledge has these reads (0.2.0-dev.33.17 or later). Whether this process and game build
@@ -180,12 +183,16 @@ public static unsafe class LocalJournal
     /// <summary>Starts reading <paramref name="queries"/> from the client's journal. Every state starts
     /// <see cref="LocalJournalState.Unknown"/>; the first read runs in the next client step while in a world, and again
     /// whenever the client's knowledge changes. <paramref name="mode"/>: the game's journal pages read
-    /// <see cref="KnowledgeMode.Shared"/>, its player quests <see cref="KnowledgeMode.Personal"/>. A mod holds up to 64
-    /// watches of up to <see cref="MaxQueries"/> queries each. Throws <see cref="ArgumentException"/> for no queries, too
-    /// many, an id of 0 or a type / comparison none of the enums' names; <see cref="InvalidOperationException"/> when the
-    /// mod holds 64 watches (or all mods 65536 queries) or is unloading; <see cref="KilnUnavailableException"/> when
-    /// kiln.knowledge is missing, older than 0.2.0-dev.33.17, or its reads faulted. The watch belongs to the calling mod
-    /// also when called from the mod's own thread or task, so it ends when that mod unloads.</summary>
+    /// <see cref="KnowledgeMode.Shared"/>, its player quests <see cref="KnowledgeMode.Personal"/>. A watch holds any
+    /// number of queries and a mod any number of watches (each keeps a copy of its queries until disposed); the game is
+    /// asked at most <see cref="MaxQueries"/> times a client step, all watches taking turns, so a bigger watch takes a few
+    /// steps for each read and still reads whole. Throws <see cref="ArgumentException"/> for no queries, an id of 0 or a
+    /// type / comparison none of the enums' names (or, from an older kiln.knowledge, more than <see cref="MaxQueries"/>
+    /// queries); <see cref="InvalidOperationException"/> when the mod is unloading, kiln.knowledge has no memory for the
+    /// copy, or an older kiln.knowledge refuses (64 watches per mod, 65536 queries for all mods);
+    /// <see cref="KilnUnavailableException"/> when kiln.knowledge is missing, older than 0.2.0-dev.33.17, or its reads
+    /// faulted. The watch belongs to the calling mod also when called from the mod's own thread or task, so it ends when
+    /// that mod unloads.</summary>
     [AnyThread]
     [MethodImpl(MethodImplOptions.NoInlining)]
     public static LocalJournalWatch Watch(IEnumerable<KnowledgeQuery> queries, KnowledgeMode mode = KnowledgeMode.Shared,
@@ -194,8 +201,8 @@ public static unsafe class LocalJournal
         var caller = Assembly.GetCallingAssembly();
         ArgumentNullException.ThrowIfNull(queries);
         var list = queries.ToArray();
-        if (list.Length == 0 || list.Length > MaxQueries)
-            throw new ArgumentException($"LocalJournal.Watch: {list.Length} queries (1 to {MaxQueries})", nameof(queries));
+        if (list.Length == 0)
+            throw new ArgumentException("LocalJournal.Watch: 0 queries (give at least 1)", nameof(queries));
         if (mode > KnowledgeMode.Personal)
             throw new ArgumentException($"LocalJournal.Watch: mode {(uint)mode} is none of KnowledgeMode's names", nameof(mode));
         for (var i = 0; i < list.Length; i++)
@@ -226,9 +233,13 @@ public static unsafe class LocalJournal
         {
             KnowledgeNative.Ok => new LocalJournalWatch(id, name, list, mode),
             KnowledgeNative.InvalidArgument => throw new ArgumentException($"LocalJournal.Watch: kiln.knowledge refused " +
-                                                                           $"the queries of {name}", nameof(queries)),
-            KnowledgeNative.BufferTooSmall => throw new InvalidOperationException($"LocalJournal.Watch: {name}: this mod " +
-                "holds 64 watches, or all mods hold 65536 queries; dispose watches it no longer needs"),
+                $"the queries of {name}" + (list.Length > MaxQueries
+                    ? $" (an older kiln.knowledge takes at most {MaxQueries} queries a watch)" : ""), nameof(queries)),
+            // only an older kiln.knowledge refuses for counts
+            KnowledgeNative.BufferTooSmall => throw new InvalidOperationException($"LocalJournal.Watch: {name}: an older " +
+                "kiln.knowledge holds at most 64 watches per mod and 65536 queries for all mods; dispose watches no longer needed"),
+            KnowledgeNative.Internal => throw new InvalidOperationException($"LocalJournal.Watch: {name}: kiln.knowledge " +
+                $"could not copy its {list.Length} queries (out of memory)"),
             KnowledgeNative.Revoked => throw new InvalidOperationException($"LocalJournal.Watch: {name}: the mod is unloading"),
             _ => throw ServiceCaps.Unavailable(QuestsCaps.Service,
                 $"LocalJournal.Watch: {name}: the client's journal reads are off ({KnowledgeNative.Code(rc)}): the game's " +

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // The joined client's journal (0.2.0-dev.33.17, kiln#329): LocalJournal / LocalJournalWatch over kiln_knowledge.h
-// local_watch / local_read / local_unwatch, against a synthetic table.
+// local_watch / local_read / local_unwatch, against a synthetic table. Capacity: no refusal of its own past the former
+// limits (MaxQueries keeps its value), and an older kiln.knowledge's refusals still explain themselves.
 #pragma warning disable KILNX002
 using System.Reflection;
 using System.Runtime.CompilerServices;
@@ -12,10 +13,11 @@ namespace Kiln.QuestTests;
 [Collection("Flame service")]   // KnowledgeNative's table is static
 public sealed unsafe class LocalJournalTests
 {
-    // what the synthetic kiln.knowledge holds: one watch at most
+    // what the synthetic kiln.knowledge holds: any number of watches (ids from 41); the last one's queries and states
     private static KnowledgeNative.Query[] _queries = [];
-    private static uint _mode, _status = 3, _why, _version = 7;
-    private static ulong _revision = 1, _watching;
+    private static uint _mode, _status = 3, _why, _version = 7, _lastCount;
+    private static ulong _revision = 1, _nextId = 40;
+    private static readonly HashSet<ulong> _live = [];
     private static int _watchRc, _unwatches;
     private static byte[] _states = [];
 
@@ -23,19 +25,20 @@ public sealed unsafe class LocalJournalTests
     private static int Watch(ulong owner, KnowledgeNative.Query* q, uint count, uint mode, ulong* id)
     {
         *id = 0;
+        _lastCount = count;
         if (_watchRc != KnowledgeNative.Ok) return _watchRc;
         _queries = new ReadOnlySpan<KnowledgeNative.Query>(q, (int)count).ToArray();
         _mode = mode;
         _states = new byte[count];
-        _watching = 41;
-        *id = 41;
+        *id = ++_nextId;
+        _live.Add(*id);
         return KnowledgeNative.Ok;
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int Read(ulong id, byte* states, uint cap, KnowledgeNative.LocalInfo* info)
     {
-        if (id != _watching || id == 0) return KnowledgeNative.NotFound;
+        if (id == 0 || !_live.Contains(id)) return KnowledgeNative.NotFound;
         if (info->Size < 40) return KnowledgeNative.InvalidArgument;
         var n = Math.Min(cap, (uint)_states.Length);
         for (var i = 0; i < n; i++) states[i] = _states[i];
@@ -50,9 +53,8 @@ public sealed unsafe class LocalJournalTests
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int Unwatch(ulong id)
     {
-        if (id != _watching) return KnowledgeNative.NotFound;
+        if (!_live.Remove(id)) return KnowledgeNative.NotFound;
         _unwatches++;
-        _watching = 0;
         return KnowledgeNative.Ok;
     }
 
@@ -79,7 +81,8 @@ public sealed unsafe class LocalJournalTests
 
     private static void Reset(int watchRc = KnowledgeNative.Ok, uint status = 3, uint why = 0)
     {
-        (_watchRc, _status, _why, _revision, _version, _unwatches, _watching) = (watchRc, status, why, 1, 7, 0, 0);
+        (_watchRc, _status, _why, _revision, _version, _unwatches, _nextId, _lastCount) = (watchRc, status, why, 1, 7, 0, 40, 0);
+        _live.Clear();
     }
 
     private static readonly uint Full = (uint)sizeof(KnowledgeNative.LocalTable);
@@ -183,7 +186,7 @@ public sealed unsafe class LocalJournalTests
             Assert.Equal(0ul, w.Revision);
             // a watch its mod's unload ended natively reads the same
             var v = LocalJournal.Watch(Lore);
-            _watching = 0;
+            _live.Clear();
             Assert.Contains("ended", v.Read().Reason);
             v.Dispose();
             return 0;
@@ -204,10 +207,12 @@ public sealed unsafe class LocalJournalTests
             Assert.Throws<ArgumentException>(() => LocalJournal.Watch([new KnowledgeQuery(5, KnowledgeQueryType.SimpleBool,
                 (KnowledgeCompare)7, 1)]));
             Assert.Throws<ArgumentException>(() => LocalJournal.Watch(Lore, (KnowledgeMode)3));
+            // a bad query past the former 4096 is still found before the game is asked
             Assert.Throws<ArgumentException>(() => LocalJournal.Watch(Enumerable.Repeat(KnowledgeQuery.IsSet(1),
-                LocalJournal.MaxQueries + 1)));
+                LocalJournal.MaxQueries + 1).Append(new KnowledgeQuery(0, KnowledgeQueryType.SimpleBool, KnowledgeCompare.Equals, 1))));
             Assert.Throws<ArgumentNullException>(() => LocalJournal.Watch(null!));
-            Assert.Equal(0ul, _watching);
+            Assert.Empty(_live);
+            Assert.Equal(0u, _lastCount);
             return 0;
         });
     }
@@ -229,5 +234,72 @@ public sealed unsafe class LocalJournalTests
         Assert.False(With(336, () => LocalJournal.Available));
         e = With(336, () => Record.Exception(() => LocalJournal.Watch(Lore)));
         Assert.Contains("0.2.0-dev.33.17", Assert.IsType<KilnUnavailableException>(e).Message);
+    }
+
+    [Fact]
+    public void MaxQueries_keeps_its_value_and_no_longer_limits_a_watch()
+    {
+        Assert.Equal(4096, LocalJournal.MaxQueries);  // the former most a watch held; still the reads per client step
+        Reset();
+        With(Full, () =>
+        {
+            var many = Enumerable.Range(1, LocalJournal.MaxQueries + 1).Select(i => KnowledgeQuery.IsSet((uint)i)).ToArray();
+            using var w = LocalJournal.Watch(many);
+            Assert.Equal(LocalJournal.MaxQueries + 1, _queries.Length);
+            Assert.Equal((uint)(LocalJournal.MaxQueries + 1), _queries[^1].Id);
+            Assert.Equal(LocalJournal.MaxQueries + 1, w.Queries.Count);
+            Assert.Equal($"Journal watch ({LocalJournal.MaxQueries + 1} queries)", w.DisplayName);
+            _states[^1] = 2;
+            var r = w.Read();
+            Assert.Equal(LocalJournal.MaxQueries + 1, r.States.Count);
+            Assert.Equal(LocalJournalState.Met, r[LocalJournal.MaxQueries]);
+            Assert.Equal(1, r.MetCount);
+            // past the former 65536 for all mods together, in one watch
+            using var big = LocalJournal.Watch(Enumerable.Repeat(KnowledgeQuery.IsSet(1), 65537), displayName: "Big");
+            Assert.Equal(65537u, _lastCount);
+            Assert.Equal(65537, big.Read().States.Count);
+            return 0;
+        });
+    }
+
+    [Fact]
+    public void A_mod_may_hold_more_than_64_watches()
+    {
+        Reset();
+        With(Full, () =>
+        {
+            var watches = Enumerable.Range(0, 100).Select(i => LocalJournal.Watch(Lore, displayName: $"Watch {i}")).ToList();
+            Assert.Equal(100, watches.Select(w => w.Revision).Count());
+            Assert.All(watches, w => Assert.Equal(LocalJournalStatus.Ready, w.Status));
+            Assert.Equal(100, _live.Count);
+            foreach (var w in watches) w.Dispose();
+            Assert.Equal(100, _unwatches);
+            Assert.Empty(_live);
+            return 0;
+        });
+    }
+
+    [Fact]
+    public void Refusals_of_an_older_kiln_knowledge_or_no_memory_still_explain_themselves()
+    {
+        // an older kiln.knowledge refused a 65th watch or a 65537th query in all
+        Reset(watchRc: KnowledgeNative.BufferTooSmall);
+        var e = With(Full, () => Record.Exception(() => LocalJournal.Watch(Lore)));
+        var m = Assert.IsType<InvalidOperationException>(e).Message;
+        Assert.Contains("older kiln.knowledge", m);
+        Assert.Contains("64 watches", m);
+        // and a watch past 4096 queries: the queries reach it, its refusal says why
+        Reset(watchRc: KnowledgeNative.InvalidArgument);
+        e = With(Full, () => Record.Exception(() => LocalJournal.Watch(Enumerable.Repeat(KnowledgeQuery.IsSet(1),
+            LocalJournal.MaxQueries + 1))));
+        m = Assert.IsType<ArgumentException>(e).Message;
+        Assert.Equal((uint)LocalJournal.MaxQueries + 1, _lastCount);
+        Assert.Contains("older kiln.knowledge", m);
+        Assert.Contains("4096", m);
+        // kiln.knowledge could not copy the queries (out of memory): not mistaken for an earlier fault
+        Reset(watchRc: KnowledgeNative.Internal);
+        e = With(Full, () => Record.Exception(() => LocalJournal.Watch(Lore)));
+        Assert.Contains("out of memory", Assert.IsType<InvalidOperationException>(e).Message);
+        Assert.Empty(_live);
     }
 }

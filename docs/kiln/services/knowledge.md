@@ -194,7 +194,7 @@ lore.Dispose();                           // or leave it: it ends when the mod u
 
 | Member | Threads | Notes |
 |---|---|---|
-| `LocalJournal.Watch(queries, mode, displayName)` | any | 1 to 4096 `KnowledgeQuery`s (`Id` not 0, `Type` and `Compare` among their names), up to 64 watches per mod. The reads run in the client world's step: the first one in the next step while in a world, then again whenever the client's knowledge changes (its version). `mode`: the game's journal pages read `Shared`, its player quests `Personal`. Bad queries throw `ArgumentException`; too many watches or an unloading mod `InvalidOperationException`; a missing kiln.knowledge (older than 0.2.0-dev.33.17) or a fault earlier in the session `KilnUnavailableException` |
+| `LocalJournal.Watch(queries, mode, displayName)` | any | 1 or more `KnowledgeQuery`s (`Id` not 0, `Type` and `Compare` among their names); a mod may hold any number of watches. The reads run in the client world's step: the first one in the next step while in a world, then again whenever the client's knowledge changes (its version). `mode`: the game's journal pages read `Shared`, its player quests `Personal`. Bad queries throw `ArgumentException`; an unloading mod or no memory for the copy `InvalidOperationException`; a missing kiln.knowledge (older than 0.2.0-dev.33.17) or a fault earlier in the session `KilnUnavailableException`. An older kiln.knowledge still refuses more than 4096 queries a watch (`ArgumentException`), and a mod's 65th watch or a query past 65536 for all mods (`InvalidOperationException`) |
 | `LocalJournal.Available` | any | kiln.knowledge has these reads; whether this process can answer shows in a watch's `Status` |
 | `watch.Revision`, `watch.Status` | any | cheap: no copy. `Revision` moves whenever a state changes and when the states go back to `Unknown` (the world stopped or changed) |
 | `watch.Read()` | any | `LocalJournalReading {Status, Reason, Revision, KnowledgeVersion, States, Queries, MetCount, IsMet(i)}`; all states from one read, never half old and half new |
@@ -211,8 +211,12 @@ does not know, a named query the client cannot evaluate). `LocalJournalStatus`:
 
 Leaving a world turns every watch `NoWorld` at once (the world's stop), and the next world is read afresh, also when
 the game puts it at the same place in memory. Cost: a pass asks the game's journal code once per query, in the client's
-frame, only when the client's knowledge changed. Kiln asks at most 4096 times a frame, watches taking turns: one watch is
-read in one frame, several large ones over a few frames.
+frame, only when the client's knowledge changed. Kiln asks at most 4096 times a frame (`LocalJournal.MaxQueries`, once
+the most a watch held), all watches together. They take turns: the watch that waited longest goes first, so none waits
+for ever. A watch of up to 4096 queries is read in one frame. A bigger one is read over a few frames and still published
+whole, from one knowledge version, with the last whole read readable meanwhile. If the client's knowledge changes before
+it is done, it starts again from its first query. Each watch keeps a copy of its queries (and, past 4096, a second state
+per query for the read in progress) until it is disposed or its mod unloads.
 
 It works the same on a hosting client: there it reads the host's own client copy, not the server world. How the
 client's code was found, and the static proof on every client build: [docs/re/quests.md](../../re/quests.md) "The

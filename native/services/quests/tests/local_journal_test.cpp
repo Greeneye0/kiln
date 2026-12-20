@@ -1,14 +1,37 @@
 // SPDX-License-Identifier: MIT
 // kiln.knowledge's joined-client journal book (local_journal_core.h, 0.2.0-dev.33.17, kiln#329) on the host: watches,
-// whole-pass publishing, revisions, world changes, faults, owner unloads, limits and the step budget; with ASan/UBSan
-// and with TSan (readers on other threads while the client step publishes).
+// whole-pass publishing, revisions, world changes, faults, owner unloads and the step budget; with ASan/UBSan and with
+// TSan (readers on other threads while the client step publishes). Capacity: the former refusals (a 4097th query in a
+// watch, a 65th watch of one mod, a 65537th query in all) are gone; a watch bigger than one step's budget is read over
+// several steps and still published whole from one knowledge version, every step asks the game at most kBudget times,
+// and watches take turns so none waits for ever. A test name argument runs only those tests (the .sh runs them all).
 #include <atomic>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
+#include <functional>
+#include <new>
+#include <string>
 #include <thread>
 #include <vector>
 
 #include "local_journal_core.h"
+
+// Every allocation of the process, counted (memory held must come back), and one that can be made to fail: the book
+// sits behind the C ABI (local_watch, the client step), so a std::bad_alloc must never leave it.
+std::atomic<long> g_news{0}, g_deletes{0};
+std::atomic<long> g_fail_in{-1};  // >= 0: that many allocations go through, the next one throws (once)
+void* operator new(std::size_t n) {
+    if (g_fail_in.load(std::memory_order_relaxed) >= 0 && g_fail_in.fetch_sub(1) == 0) throw std::bad_alloc();
+    g_news.fetch_add(1, std::memory_order_relaxed);
+    if (void* p = std::malloc(n ? n : 1)) return p;
+    throw std::bad_alloc();
+}
+void operator delete(void* p) noexcept {
+    if (p) g_deletes.fetch_add(1, std::memory_order_relaxed);
+    std::free(p);
+}
+void operator delete(void* p, std::size_t) noexcept { operator delete(p); }
 
 using namespace kiln::knowledge;
 
@@ -24,6 +47,8 @@ static std::atomic<int> g_checks{0};
 
 namespace {
 
+long live() { return g_news.load() - g_deletes.load(); }
+
 KilnKnowledgeQuery q(uint32_t id, uint8_t type = KILN_KNOW_Q_BOOL, uint8_t cmp = KILN_KNOW_CMP_EQUALS) {
     KilnKnowledgeQuery x{};
     x.id = id;
@@ -33,20 +58,31 @@ KilnKnowledgeQuery q(uint32_t id, uint8_t type = KILN_KNOW_Q_BOOL, uint8_t cmp =
     return x;
 }
 
+// n queries with ids 1 .. 0x8000 over and over (all answerable by the fake game)
+std::vector<KilnKnowledgeQuery> many(uint32_t n) {
+    std::vector<KilnKnowledgeQuery> v;
+    v.reserve(n);
+    for (uint32_t i = 0; i < n; ++i) v.push_back(q(1 + i % 0x8000));
+    return v;
+}
+
 // The fake game: a set of "met" ids per knowledge version; ids above 0x9000 the game cannot answer.
 struct Game {
     std::atomic<uint32_t> calls{0};
     uint32_t met_below = 0;   // ids < met_below are met
     bool fault = false;
+    uint32_t fault_at = 0;    // not 0: the call with this number faults
     local::Book* book = nullptr;
     uint64_t remove_on_call = 0;  // a watch the evaluator removes while the pass runs
     bool stop_on_call = false;    // the client world's STOPPING arrives (another thread) while the pass runs
+    uint32_t on_call_at = 0;      // not 0: on_call runs (once) inside the call with this number
+    std::function<void()> on_call;
 };
 uint8_t eval(uintptr_t knowledge, const KilnKnowledgeQuery& query, uint32_t mode, void* user) {
     auto* g = static_cast<Game*>(user);
-    g->calls.fetch_add(1);
+    const uint32_t n = g->calls.fetch_add(1) + 1;
     if (knowledge != 0x5000 || mode > KILN_KNOW_MODE_PERSONAL) return 9;  // nonsense: read as UNKNOWN
-    if (g->fault) return local::kFault;
+    if (g->fault || (g->fault_at && n == g->fault_at)) return local::kFault;
     if (g->remove_on_call) {
         g->book->remove(g->remove_on_call);
         g->remove_on_call = 0;
@@ -54,6 +90,11 @@ uint8_t eval(uintptr_t knowledge, const KilnKnowledgeQuery& query, uint32_t mode
     if (g->stop_on_call) {
         g->book->world_stopped();
         g->stop_on_call = false;
+    }
+    if (g->on_call_at && n == g->on_call_at && g->on_call) {
+        auto f = std::move(g->on_call);
+        g->on_call = nullptr;
+        f();
     }
     if (query.id > 0x9000) return KILN_KNOW_LOCAL_UNKNOWN;
     return query.id < g->met_below ? KILN_KNOW_LOCAL_MET : KILN_KNOW_LOCAL_UNMET;
@@ -69,15 +110,41 @@ local::Frame in_world(uint32_t version, uintptr_t world = 0x4000, uint32_t sessi
     return f;
 }
 
+// The info and (when asked) every state of one read: both from the same local_read call.
 KilnKnowledgeLocalInfo info_of(const local::Book& b, uint64_t id, std::vector<uint8_t>* states = nullptr,
                                KilnResult* rc = nullptr) {
     KilnKnowledgeLocalInfo info{};
     info.size = sizeof info;
-    std::vector<uint8_t> tmp(8192, 0xee);
-    const KilnResult r = b.read(id, tmp.data(), static_cast<uint32_t>(tmp.size()), &info);
+    KilnResult r = b.read(id, nullptr, 0, &info);
+    if (r == KILN_OK && states) {
+        std::vector<uint8_t> tmp(info.count, 0xee);
+        r = b.read(id, tmp.data(), info.count, &info);
+        states->assign(tmp.begin(), tmp.begin() + (r == KILN_OK ? info.count : 0));
+    } else if (states) {
+        states->clear();
+    }
     if (rc) *rc = r;
-    if (states) states->assign(tmp.begin(), tmp.begin() + (r == KILN_OK ? info.count : 0));
     return info;
+}
+
+std::vector<uint8_t> all(size_t n, uint8_t s) { return std::vector<uint8_t>(n, s); }
+
+// One client step that asks the game at most kBudget times (the per-step protection); the calls it made.
+uint32_t step(local::Book& b, Game& g, const local::Frame& f) {
+    const uint32_t before = g.calls;
+    b.step(f, &eval, &g);
+    const uint32_t made = g.calls - before;
+    CHECK(made <= local::kBudget);
+    return made;
+}
+
+// Steps until the watch has `want` full passes (0: never within max); every step within the budget.
+uint32_t steps_to_pass(local::Book& b, uint64_t id, Game& g, const local::Frame& f, uint32_t want, uint32_t max = 64) {
+    for (uint32_t s = 1; s <= max; ++s) {
+        step(b, g, f);
+        if (info_of(b, id).passes >= want) return s;
+    }
+    return 0;
 }
 
 void arguments() {
@@ -94,9 +161,12 @@ void arguments() {
     CHECK(b.add(1, bad_type, 1, 0, &id) == KILN_ERR_INVALID_ARGUMENT);
     const KilnKnowledgeQuery bad_cmp[1] = {q(5, KILN_KNOW_Q_BOOL, 3)};
     CHECK(b.add(1, bad_cmp, 1, 0, &id) == KILN_ERR_INVALID_ARGUMENT);
-    std::vector<KilnKnowledgeQuery> many(local::kMaxQueries + 1, q(0x10));
-    CHECK(b.add(1, many.data(), static_cast<uint32_t>(many.size()), 0, &id) == KILN_ERR_INVALID_ARGUMENT);
-    CHECK(b.add(1, many.data(), local::kMaxQueries, 0, &id) == KILN_OK && id != 0);
+    // a bad query anywhere in a long list (past the former 4096) is still refused, and nothing is held
+    std::vector<KilnKnowledgeQuery> late = many(local::kMaxQueries + 2);
+    late.back() = q(0);
+    CHECK(b.add(1, late.data(), static_cast<uint32_t>(late.size()), 0, &id) == KILN_ERR_INVALID_ARGUMENT && id == 0);
+    std::vector<KilnKnowledgeQuery> lots(local::kMaxQueries + 1, q(0x10));
+    CHECK(b.add(1, lots.data(), static_cast<uint32_t>(lots.size()), 0, &id) == KILN_OK && id != 0);
     // the extern kind and every mode are accepted
     const KilnKnowledgeQuery ext[1] = {q(0x77, KILN_KNOW_Q_EXTERN, KILN_KNOW_CMP_GREATER)};
     uint64_t id2 = 0;
@@ -111,7 +181,7 @@ void arguments() {
     CHECK(b.read(999, nullptr, 0, &info) == KILN_ERR_NOT_FOUND);
     uint8_t two[2] = {0xee, 0xee};
     CHECK(b.read(id, two, 2, &info) == KILN_ERR_BUFFER_TOO_SMALL && two[0] == KILN_KNOW_LOCAL_UNKNOWN &&
-          two[1] == KILN_KNOW_LOCAL_UNKNOWN && info.count == local::kMaxQueries);
+          two[1] == KILN_KNOW_LOCAL_UNKNOWN && info.count == local::kMaxQueries + 1);
     CHECK(b.remove(id) == KILN_OK && b.remove(id) == KILN_ERR_NOT_FOUND);
     std::puts("PASS arguments");
 }
@@ -216,37 +286,92 @@ void faults_and_off() {
     std::puts("PASS faults and off");
 }
 
-void owners_and_limits() {
+// The former 4096-per-watch refusal: a 4097th query is accepted, and a watch far past one step's budget (65537 queries)
+// is read over several steps, every one within the budget, and published once, whole.
+void limit_per_watch() {
     local::Book b;
     Game g;
+    g.met_below = 0x10000;
+    std::vector<KilnKnowledgeQuery> qs = many(local::kMaxQueries + 1);
+    uint64_t id = 0;
+    CHECK(b.add(1, qs.data(), static_cast<uint32_t>(qs.size()), 0, &id) == KILN_OK && id != 0);
+    std::vector<uint8_t> st;
+    auto info = info_of(b, id, &st);
+    CHECK(info.count == local::kMaxQueries + 1 && info.status == KILN_KNOW_LOCAL_NO_WORLD &&
+          st == all(local::kMaxQueries + 1, KILN_KNOW_LOCAL_UNKNOWN));
+    CHECK(steps_to_pass(b, id, g, in_world(1), 1) == 2);  // kBudget, then 1
+    info = info_of(b, id, &st);
+    CHECK(info.status == KILN_KNOW_LOCAL_READY && info.passes == 1 && info.revision == 1 && info.knowledge_version == 1);
+    CHECK(st == all(local::kMaxQueries + 1, KILN_KNOW_LOCAL_MET) && g.calls == local::kMaxQueries + 1);
+    std::vector<KilnKnowledgeQuery> big = many(local::kMaxQueriesTotal + 1);
+    uint64_t id2 = 0;
+    CHECK(b.add(1, big.data(), static_cast<uint32_t>(big.size()), 0, &id2) == KILN_OK);
+    const uint32_t before = g.calls;
+    CHECK(steps_to_pass(b, id2, g, in_world(1), 1) == (local::kMaxQueriesTotal + 1 + local::kBudget - 1) / local::kBudget);
+    info = info_of(b, id2, &st);
+    CHECK(info.status == KILN_KNOW_LOCAL_READY && info.passes == 1 && info.revision == 1 &&
+          st == all(local::kMaxQueriesTotal + 1, KILN_KNOW_LOCAL_MET));
+    CHECK(g.calls - before == local::kMaxQueriesTotal + 1);  // each query once: the first watch was up to date
+    CHECK(info_of(b, id).passes == 1);
+    std::puts("PASS limit per watch");
+}
+
+// The former 64-watches-per-owner refusal: a 65th (and 100th) watch is accepted; unloading ends them all and the owner
+// cannot come back.
+void limit_per_owner() {
+    local::Book b;
+    Game g;
+    g.met_below = 2;
     const KilnKnowledgeQuery qs[1] = {q(1)};
     std::vector<uint64_t> ids;
-    for (uint32_t i = 0; i < local::kMaxWatchesPerOwner; ++i) {
+    for (uint32_t i = 0; i < local::kMaxWatchesPerOwner + 36; ++i) {
         uint64_t id = 0;
-        CHECK(b.add(5, qs, 1, 0, &id) == KILN_OK);
+        CHECK(b.add(5, qs, 1, 0, &id) == KILN_OK && id != 0);
         ids.push_back(id);
     }
-    uint64_t extra = 0;
-    CHECK(b.add(5, qs, 1, 0, &extra) == KILN_ERR_BUFFER_TOO_SMALL && extra == 0);
     uint64_t other = 0;
     CHECK(b.add(6, qs, 1, 0, &other) == KILN_OK);
-    CHECK(b.drop_owner(5) == local::kMaxWatchesPerOwner && b.drop_owner(5) == 0);
+    CHECK(step(b, g, in_world(1)) == local::kMaxWatchesPerOwner + 37);  // all in one step: they fit the budget
+    for (uint64_t id : ids) CHECK(info_of(b, id).status == KILN_KNOW_LOCAL_READY);
+    CHECK(b.drop_owner(5) == local::kMaxWatchesPerOwner + 36 && b.drop_owner(5) == 0);
     KilnResult rc = KILN_OK;
     info_of(b, ids[0], nullptr, &rc);
     CHECK(rc == KILN_ERR_NOT_FOUND);
+    info_of(b, ids.back(), nullptr, &rc);
+    CHECK(rc == KILN_ERR_NOT_FOUND);
     info_of(b, other, nullptr, &rc);
     CHECK(rc == KILN_OK);
-    CHECK(b.add(5, qs, 1, 0, &extra) == KILN_ERR_REVOKED);  // owners are never reused
-    // the book's total
+    uint64_t extra = 0;
+    CHECK(b.add(5, qs, 1, 0, &extra) == KILN_ERR_REVOKED && extra == 0);  // owners are never reused
+    std::puts("PASS limit per owner");
+}
+
+// The former 65536-queries-in-all refusal: a 65537th query is accepted, and every watch is read, the step budget
+// holding every step.
+void limit_total() {
     local::Book t;
-    std::vector<KilnKnowledgeQuery> big(local::kMaxQueries, q(1));
+    Game g;
+    g.met_below = 0x10000;
+    std::vector<KilnKnowledgeQuery> big = many(local::kMaxQueries);
+    std::vector<uint64_t> ids;
     for (uint32_t i = 0; i < local::kMaxQueriesTotal / local::kMaxQueries; ++i) {
         uint64_t id = 0;
         CHECK(t.add(100 + i, big.data(), local::kMaxQueries, 0, &id) == KILN_OK);
+        ids.push_back(id);
     }
-    CHECK(t.add(200, qs, 1, 0, &extra) == KILN_ERR_BUFFER_TOO_SMALL);
-    CHECK(t.drop_owner(100) == 1 && t.add(200, qs, 1, 0, &extra) == KILN_OK);
-    std::puts("PASS owners and limits");
+    const KilnKnowledgeQuery qs[1] = {q(1)};
+    uint64_t extra = 0;
+    CHECK(t.add(200, qs, 1, 0, &extra) == KILN_OK && extra != 0);
+    ids.push_back(extra);
+    uint32_t steps = 0;
+    for (; steps < 40 && g.calls < local::kMaxQueriesTotal + 1; ++steps) CHECK(step(t, g, in_world(1)) > 0);
+    CHECK(g.calls == local::kMaxQueriesTotal + 1 && steps == local::kMaxQueriesTotal / local::kBudget + 1);
+    for (uint64_t id : ids) {
+        const auto info = info_of(t, id);
+        CHECK(info.status == KILN_KNOW_LOCAL_READY && info.passes == 1 && info.revision == 1);
+    }
+    CHECK(step(t, g, in_world(1)) == 0);  // all up to date
+    std::puts("PASS limit total");
 }
 
 void budget_and_removal() {
@@ -275,6 +400,476 @@ void budget_and_removal() {
     info_of(r, gone, nullptr, &rc);
     CHECK(rc == KILN_ERR_NOT_FOUND && info_of(r, kept).passes == 1);
     std::puts("PASS budget and removal");
+}
+
+// A watch bigger than a step is read over several steps; a reader sees the last whole pass (or UNKNOWN before the
+// first) until the new one is complete; unchanged answers make a pass but no revision.
+void big_watch_whole() {
+    local::Book b;
+    Game g;
+    const uint32_t n = 2 * local::kBudget + 5;
+    std::vector<KilnKnowledgeQuery> qs = many(n);
+    uint64_t id = 0;
+    CHECK(b.add(1, qs.data(), n, 0, &id) == KILN_OK);
+    g.met_below = 0x10000;
+    std::vector<uint8_t> st;
+    CHECK(step(b, g, in_world(1)) == local::kBudget);
+    auto info = info_of(b, id, &st);
+    CHECK(info.status == KILN_KNOW_LOCAL_READING && info.passes == 0 && info.revision == 0 && st == all(n, KILN_KNOW_LOCAL_UNKNOWN));
+    CHECK(step(b, g, in_world(1)) == local::kBudget);
+    info = info_of(b, id, &st);
+    CHECK(info.status == KILN_KNOW_LOCAL_READING && info.passes == 0 && info.revision == 0 && st == all(n, KILN_KNOW_LOCAL_UNKNOWN));
+    CHECK(step(b, g, in_world(1)) == 5);
+    info = info_of(b, id, &st);
+    CHECK(info.status == KILN_KNOW_LOCAL_READY && info.passes == 1 && info.revision == 1 && info.knowledge_version == 1 &&
+          st == all(n, KILN_KNOW_LOCAL_MET));
+    CHECK(step(b, g, in_world(1)) == 0);  // up to date
+    // a new version with the same answers: the old pass stays readable while the new one runs, then a pass, no revision
+    CHECK(step(b, g, in_world(2)) == local::kBudget);
+    info = info_of(b, id, &st);
+    CHECK(info.status == KILN_KNOW_LOCAL_READY && info.passes == 1 && info.knowledge_version == 1 && st == all(n, KILN_KNOW_LOCAL_MET));
+    CHECK(steps_to_pass(b, id, g, in_world(2), 2) == 2);
+    info = info_of(b, id, &st);
+    CHECK(info.passes == 2 && info.revision == 1 && info.knowledge_version == 2 && st == all(n, KILN_KNOW_LOCAL_MET));
+    // new answers: all of the old pass until the new one is whole, then all of the new one
+    g.met_below = 0;
+    for (int i = 0; i < 2; ++i) {
+        step(b, g, in_world(3));
+        info = info_of(b, id, &st);
+        CHECK(info.revision == 1 && info.knowledge_version == 2 && st == all(n, KILN_KNOW_LOCAL_MET));
+    }
+    step(b, g, in_world(3));
+    info = info_of(b, id, &st);
+    CHECK(info.passes == 3 && info.revision == 2 && info.knowledge_version == 3 && st == all(n, KILN_KNOW_LOCAL_UNMET));
+    CHECK(g.calls == 3 * n);
+    std::puts("PASS big watch whole");
+}
+
+// The knowledge version moves while a big watch is being read: what was read for the old version is dropped and the
+// pass starts again, so a published pass never mixes versions; while the version moves every step the watch keeps its
+// last whole pass; a version back at the published one needs no pass.
+void version_mid_watch() {
+    local::Book b;
+    Game g;
+    const uint32_t n = 2 * local::kBudget + 5;
+    std::vector<KilnKnowledgeQuery> qs = many(n);
+    uint64_t id = 0;
+    CHECK(b.add(1, qs.data(), n, 0, &id) == KILN_OK);
+    g.met_below = 0x10000;  // version 1: all met
+    CHECK(step(b, g, in_world(1)) == local::kBudget);
+    g.met_below = 0;  // version 2: none met
+    CHECK(steps_to_pass(b, id, g, in_world(2), 1) == 3);
+    std::vector<uint8_t> st;
+    auto info = info_of(b, id, &st);
+    CHECK(info.status == KILN_KNOW_LOCAL_READY && info.knowledge_version == 2 && info.revision == 1 &&
+          st == all(n, KILN_KNOW_LOCAL_UNMET));  // nothing of version 1's first slice
+    CHECK(g.calls == local::kBudget + n);
+    // the version moves every step: no torn pass, the last whole one stays
+    for (uint32_t v = 3; v < 13; ++v) {
+        g.met_below = (v & 1) ? 0x10000 : 0;
+        step(b, g, in_world(v));
+        info = info_of(b, id, &st);
+        CHECK(info.status == KILN_KNOW_LOCAL_READY && info.passes == 1 && info.knowledge_version == 2 &&
+              st == all(n, KILN_KNOW_LOCAL_UNMET));
+    }
+    // it holds still: read in full at the version it holds at
+    g.met_below = 0x10000;
+    CHECK(steps_to_pass(b, id, g, in_world(13), 2) == 3);
+    info = info_of(b, id, &st);
+    CHECK(info.knowledge_version == 13 && info.revision == 2 && st == all(n, KILN_KNOW_LOCAL_MET));
+    // half way into version 14, back to 13 (what is published): nothing to read
+    CHECK(step(b, g, in_world(14)) == local::kBudget);
+    CHECK(step(b, g, in_world(13)) == 0);
+    info = info_of(b, id);
+    CHECK(info.knowledge_version == 13 && info.passes == 2);
+    // a watch that never had a whole pass stays READING with UNKNOWN states while the version moves
+    local::Book c;
+    Game h;
+    CHECK(c.add(1, qs.data(), n, 0, &id) == KILN_OK);
+    for (uint32_t v = 1; v < 9; ++v) {
+        h.met_below = (v & 1) ? 0x10000 : 0;
+        step(c, h, in_world(v));
+        info = info_of(c, id, &st);
+        CHECK(info.status == KILN_KNOW_LOCAL_READING && info.passes == 0 && info.revision == 0 && st == all(n, KILN_KNOW_LOCAL_UNKNOWN));
+    }
+    std::puts("PASS version mid watch");
+}
+
+// Mixed sizes and orders: a watch bigger than the budget never holds up the others and is never held up by them; the
+// work done is exactly one evaluation per query and pass.
+void fair_turns() {
+    for (int order = 0; order < 3; ++order) {
+        local::Book b;
+        Game g;
+        g.met_below = 0x10000;
+        const uint32_t n = 3 * local::kBudget;
+        std::vector<KilnKnowledgeQuery> big = many(n);
+        std::vector<KilnKnowledgeQuery> small = many(10);
+        uint64_t l = 0, s1 = 0, s2 = 0;
+        auto add_big = [&] { CHECK(b.add(1, big.data(), n, 0, &l) == KILN_OK); };
+        auto add_small = [&](uint64_t* id) { CHECK(b.add(2, small.data(), 10, 0, id) == KILN_OK); };
+        if (order == 0) { add_big(); add_small(&s1); add_small(&s2); }
+        if (order == 1) { add_small(&s1); add_big(); add_small(&s2); }
+        if (order == 2) { add_small(&s1); add_small(&s2); add_big(); }
+        uint32_t s_ready = 0, l_ready = 0;
+        for (uint32_t s = 1; s <= 8; ++s) {
+            CHECK(step(b, g, in_world(1)) > 0 || (s_ready && l_ready));
+            if (!s_ready && info_of(b, s1).passes == 1 && info_of(b, s2).passes == 1) s_ready = s;
+            if (!l_ready && info_of(b, l).passes == 1) l_ready = s;
+        }
+        CHECK(s_ready && s_ready <= 2);
+        CHECK(l_ready && l_ready <= 4);  // 3 steps' budget plus what the small ones took
+        CHECK(g.calls == n + 20);
+        std::vector<uint8_t> st;
+        CHECK(info_of(b, l, &st).revision == 1 && st == all(n, KILN_KNOW_LOCAL_MET));
+    }
+    // two big watches both finish
+    local::Book b;
+    Game g;
+    g.met_below = 0x10000;
+    std::vector<KilnKnowledgeQuery> big = many(2 * local::kBudget + 1);
+    uint64_t a = 0, c = 0;
+    CHECK(b.add(1, big.data(), 2 * local::kBudget + 1, 0, &a) == KILN_OK &&
+          b.add(1, big.data(), 2 * local::kBudget + 1, 0, &c) == KILN_OK);
+    for (int s = 0; s < 6; ++s) step(b, g, in_world(1));
+    CHECK(info_of(b, a).passes == 1 && info_of(b, c).passes == 1 && g.calls == 2 * (2 * local::kBudget + 1));
+    std::puts("PASS fair turns");
+}
+
+// A mod that ends and starts a big watch every step (its list changes each frame) cannot keep another watch from being
+// read: the watch that waited longest goes first.
+void no_starvation() {
+    local::Book b;
+    Game g;
+    g.met_below = 0x10000;
+    std::vector<KilnKnowledgeQuery> small = many(10);
+    std::vector<KilnKnowledgeQuery> big = many(local::kBudget);  // the old most a watch could hold
+    uint64_t o = 0, m = 0;
+    CHECK(b.add(1, small.data(), 10, 0, &o) == KILN_OK);
+    CHECK(b.add(2, big.data(), local::kBudget, 0, &m) == KILN_OK);
+    for (uint32_t v = 1; v <= 8; ++v) {
+        CHECK(b.remove(m) == KILN_OK && b.add(2, big.data(), local::kBudget, 0, &m) == KILN_OK);
+        step(b, g, in_world(v));
+    }
+    auto info = info_of(b, o);
+    CHECK(info.status == KILN_KNOW_LOCAL_READY && info.knowledge_version >= 7);
+    // the same with a watch past the budget
+    std::vector<KilnKnowledgeQuery> bigger = many(local::kBudget + 100);
+    for (uint32_t v = 9; v <= 16; ++v) {
+        CHECK(b.remove(m) == KILN_OK && b.add(2, bigger.data(), local::kBudget + 100, 0, &m) == KILN_OK);
+        step(b, g, in_world(v));
+    }
+    info = info_of(b, o);
+    CHECK(info.status == KILN_KNOW_LOCAL_READY && info.knowledge_version >= 15);
+    std::puts("PASS no starvation");
+}
+
+// More watches waiting than a step can serve, one of them passed over: the step still fills its budget in turn order
+// (the watches past the first kBudget are put in order only then), and the passed-over one goes first next step.
+void many_watches() {
+    local::Book b;
+    Game g;
+    g.met_below = 0x10000;
+    const KilnKnowledgeQuery one[1] = {q(1)};
+    std::vector<KilnKnowledgeQuery> full = many(local::kBudget);
+    std::vector<uint64_t> ids;
+    uint64_t id = 0;
+    CHECK(b.add(1, one, 1, 0, &id) == KILN_OK);
+    ids.push_back(id);
+    CHECK(b.add(1, full.data(), local::kBudget, 0, &id) == KILN_OK);  // does not fit after the first: passed over
+    ids.push_back(id);
+    for (uint32_t i = 0; i < local::kBudget + 102; ++i) {
+        CHECK(b.add(2, one, 1, 0, &id) == KILN_OK);
+        ids.push_back(id);
+    }
+    CHECK(step(b, g, in_world(1)) == local::kBudget);
+    // served: the first, then the 1-query watches in id order until the budget is spent (one past the first kBudget)
+    CHECK(info_of(b, ids[0]).passes == 1 && info_of(b, ids[1]).passes == 0);
+    CHECK(info_of(b, ids[local::kBudget]).passes == 1 && info_of(b, ids[local::kBudget + 1]).passes == 0);
+    CHECK(step(b, g, in_world(1)) == local::kBudget);  // the passed-over watch, whole
+    CHECK(info_of(b, ids[1]).passes == 1 && info_of(b, ids[local::kBudget + 1]).passes == 0);
+    CHECK(step(b, g, in_world(1)) == 103);  // the rest: 4198 one-query watches less the 4095 of the first step
+    for (uint64_t x : ids) CHECK(info_of(b, x).status == KILN_KNOW_LOCAL_READY);
+    CHECK(step(b, g, in_world(1)) == 0);
+    std::puts("PASS many watches");
+}
+
+// The game's evaluator runs outside the book's lock: whatever it (or another thread at that moment) calls on the book
+// works, and a client step entered again from inside a step does nothing.
+void reentrancy() {
+    local::Book b;
+    Game g;
+    g.book = &b;
+    g.met_below = 0x10000;
+    const KilnKnowledgeQuery qs[3] = {q(1), q(2), q(3)};
+    uint64_t a = 0, c = 0, added = 0;
+    CHECK(b.add(1, qs, 3, 0, &a) == KILN_OK && b.add(1, qs, 3, 0, &c) == KILN_OK);
+    uint32_t nested = 99;
+    g.on_call_at = 2;
+    g.on_call = [&] {
+        const uint32_t before = g.calls;
+        b.step(in_world(1), &eval, &g);
+        nested = g.calls - before;
+    };
+    CHECK(step(b, g, in_world(1)) == 6 && nested == 0);
+    CHECK(info_of(b, a).passes == 1 && info_of(b, c).passes == 1 && info_of(b, a).revision == 1);
+    // read, add and remove from inside
+    KilnResult read_rc = KILN_ERR_INTERNAL, add_rc = KILN_ERR_INTERNAL, remove_rc = KILN_ERR_INTERNAL;
+    g.on_call_at = g.calls + 1;
+    g.on_call = [&] {
+        info_of(b, a, nullptr, &read_rc);
+        add_rc = b.add(1, qs, 3, 0, &added);
+        remove_rc = b.remove(c);
+    };
+    step(b, g, in_world(2));
+    CHECK(read_rc == KILN_OK && add_rc == KILN_OK && remove_rc == KILN_OK);
+    KilnResult rc = KILN_OK;
+    info_of(b, c, nullptr, &rc);
+    CHECK(rc == KILN_ERR_NOT_FOUND && info_of(b, a).passes == 2);
+    step(b, g, in_world(2));
+    CHECK(info_of(b, added).status == KILN_KNOW_LOCAL_READY);
+    // inside a big watch's slice
+    const uint32_t n = 2 * local::kBudget + 1;
+    std::vector<KilnKnowledgeQuery> big = many(n);
+    uint64_t l = 0;
+    CHECK(b.add(1, big.data(), n, 0, &l) == KILN_OK);
+    nested = 99;
+    g.on_call_at = g.calls + 10;
+    g.on_call = [&] {
+        const uint32_t before = g.calls;
+        b.step(in_world(2), &eval, &g);
+        nested = g.calls - before;
+    };
+    CHECK(steps_to_pass(b, l, g, in_world(2), 1) == 3 && nested == 0);
+    std::vector<uint8_t> st;
+    CHECK(info_of(b, l, &st).revision == 1 && st == all(n, KILN_KNOW_LOCAL_MET));
+    std::puts("PASS reentrancy");
+}
+
+// Removal and unload between and during a big watch's slices: nothing is published for it afterwards, its memory goes,
+// the others carry on, and an unloaded owner cannot add again.
+void removal_and_unload() {
+    const long base = live();
+    {
+        local::Book b;
+        Game g;
+        g.book = &b;
+        g.met_below = 0x10000;
+        const uint32_t n = 2 * local::kBudget + 5;
+        std::vector<KilnKnowledgeQuery> qs = many(n);
+        const KilnKnowledgeQuery one[1] = {q(1)};
+        uint64_t keep = 0;
+        CHECK(b.add(9, one, 1, 0, &keep) == KILN_OK);
+        CHECK(step(b, g, in_world(1)) == 1);
+        const long before = live();
+        uint64_t l = 0;
+        CHECK(b.add(7, qs.data(), n, 0, &l) == KILN_OK);
+        CHECK(step(b, g, in_world(1)) == local::kBudget);  // the first slice of l: its pass is in flight
+        CHECK(b.remove(l) == KILN_OK);
+        CHECK(live() == before);  // the watch and its pass in flight are freed
+        CHECK(step(b, g, in_world(1)) == 0);
+        // removed while a slice is being read
+        CHECK(b.add(7, qs.data(), n, 0, &l) == KILN_OK);
+        step(b, g, in_world(1));
+        g.remove_on_call = l;
+        step(b, g, in_world(1));
+        KilnResult rc = KILN_OK;
+        info_of(b, l, nullptr, &rc);
+        CHECK(rc == KILN_ERR_NOT_FOUND && step(b, g, in_world(1)) == 0 && live() == before);
+        // its owner unloads while a slice is being read
+        CHECK(b.add(8, qs.data(), n, 0, &l) == KILN_OK);
+        step(b, g, in_world(1));
+        g.on_call_at = g.calls + 7;
+        g.on_call = [&] { CHECK(b.drop_owner(8) == 1); };
+        step(b, g, in_world(1));
+        info_of(b, l, nullptr, &rc);
+        uint64_t again = 0;
+        CHECK(rc == KILN_ERR_NOT_FOUND && step(b, g, in_world(1)) == 0 && b.add(8, one, 1, 0, &again) == KILN_ERR_REVOKED);
+        CHECK(info_of(b, keep).status == KILN_KNOW_LOCAL_READY && info_of(b, keep).passes == 1);
+        CHECK(b.remove(keep) == KILN_OK && b.idle());
+    }
+    CHECK(live() == base);
+    std::puts("PASS removal and unload");
+}
+
+// A fault in the middle of a big watch's pass: the book is off for the process, nothing of the half-read pass shows,
+// nothing calls the game again.
+void fault_mid_pass() {
+    local::Book b;
+    Game g;
+    g.met_below = 0x10000;
+    const uint32_t n = 3 * local::kBudget;
+    std::vector<KilnKnowledgeQuery> qs = many(n);
+    uint64_t id = 0;
+    CHECK(b.add(1, qs.data(), n, 0, &id) == KILN_OK);
+    CHECK(steps_to_pass(b, id, g, in_world(1), 1) == 3);
+    g.met_below = 0;
+    step(b, g, in_world(2));
+    g.fault_at = g.calls + 100;
+    step(b, g, in_world(2));
+    std::vector<uint8_t> st;
+    auto info = info_of(b, id, &st);
+    CHECK(b.faulted() && info.status == KILN_KNOW_LOCAL_OFF && info.why == KILN_KNOW_LOCAL_WHY_FAULTED);
+    CHECK(info.passes == 0 && info.revision == 2 && st == all(n, KILN_KNOW_LOCAL_UNKNOWN));
+    CHECK(g.calls == g.fault_at);
+    g.fault_at = 0;
+    CHECK(step(b, g, in_world(3)) == 0 && info_of(b, id).revision == 2);
+    uint64_t id2 = 0;
+    CHECK(b.add(1, qs.data(), n, 0, &id2) == KILN_ERR_UNAVAILABLE && id2 == 0);
+    std::puts("PASS fault mid pass");
+}
+
+// The client world stops (or another one starts) half way through a big watch: what was read in the old world is never
+// published in the new one, even at the same address and version number.
+void shutdown_mid_pass() {
+    local::Book b;
+    Game g;
+    g.book = &b;
+    const uint32_t n = 2 * local::kBudget + 5;
+    std::vector<KilnKnowledgeQuery> qs = many(n);
+    uint64_t id = 0;
+    CHECK(b.add(1, qs.data(), n, 0, &id) == KILN_OK);
+    g.met_below = 0x10000;  // world A: all met
+    step(b, g, in_world(5, 0x4000, 1));
+    b.world_stopped();
+    std::vector<uint8_t> st;
+    auto info = info_of(b, id, &st);
+    CHECK(info.status == KILN_KNOW_LOCAL_NO_WORLD && info.passes == 0 && info.revision == 0 && st == all(n, KILN_KNOW_LOCAL_UNKNOWN));
+    g.met_below = 0;  // world B at the same place, same version number: none met
+    uint32_t before = g.calls;
+    CHECK(steps_to_pass(b, id, g, in_world(5, 0x4000, 2), 1) == 3);
+    info = info_of(b, id, &st);
+    CHECK(info.revision == 1 && st == all(n, KILN_KNOW_LOCAL_UNMET) && g.calls - before == n);
+    // a new session without a STOPPING (an older core) in the middle of a pass
+    g.met_below = 0x10000;
+    step(b, g, in_world(6, 0x4000, 2));
+    g.met_below = 0;
+    before = g.calls;
+    CHECK(steps_to_pass(b, id, g, in_world(6, 0x4000, 3), 1) == 3);
+    info = info_of(b, id, &st);
+    CHECK(st == all(n, KILN_KNOW_LOCAL_UNMET) && info.knowledge_version == 6 && g.calls - before == n);
+    // STOPPING arrives while a slice is being read: it publishes nothing
+    g.met_below = 0x10000;
+    step(b, g, in_world(7, 0x4000, 3));
+    g.stop_on_call = true;
+    step(b, g, in_world(7, 0x4000, 3));
+    info = info_of(b, id, &st);
+    CHECK(info.status == KILN_KNOW_LOCAL_NO_WORLD && info.passes == 0 && st == all(n, KILN_KNOW_LOCAL_UNKNOWN));
+    // the build is found unusable (set_off) while a slice is being read: nothing more is published
+    local::Book c;
+    Game h;
+    h.book = &c;
+    h.met_below = 0x10000;
+    CHECK(c.add(1, qs.data(), n, 0, &id) == KILN_OK);
+    step(c, h, in_world(1));
+    step(c, h, in_world(1));
+    h.on_call_at = h.calls + 3;
+    h.on_call = [&] { c.set_off(KILN_KNOW_LOCAL_WHY_NO_LAYOUT); };
+    step(c, h, in_world(1));
+    info = info_of(c, id, &st);
+    CHECK(info.status == KILN_KNOW_LOCAL_OFF && info.passes == 0 && st == all(n, KILN_KNOW_LOCAL_UNKNOWN));
+    CHECK(step(c, h, in_world(1)) == 0);
+    std::puts("PASS shutdown mid pass");
+}
+
+// An allocation that fails in add or in a step never leaves the book (behind the C ABI): add answers INTERNAL and holds
+// nothing, a step publishes nothing, and the next step carries on.
+void allocation_failure() {
+    const long base = live();
+    {
+        local::Book b;
+        Game g;
+        g.met_below = 0x10000;
+        const uint32_t n = 2 * local::kBudget + 1;
+        std::vector<KilnKnowledgeQuery> qs = many(n);
+        for (uint32_t size : {3u, n}) {
+            uint32_t refused = 0;
+            for (long k = 0; k < 12; ++k) {
+                const long before = live();
+                uint64_t id = 9;
+                KilnResult rc = KILN_OK;
+                bool threw = false;
+                g_fail_in = k;
+                try {
+                    rc = b.add(1, qs.data(), size, 0, &id);
+                } catch (...) {
+                    threw = true;
+                }
+                g_fail_in = -1;
+                CHECK(!threw);
+                if (rc == KILN_OK) {
+                    CHECK(id != 0 && b.remove(id) == KILN_OK);
+                } else {
+                    CHECK(rc == KILN_ERR_INTERNAL && id == 0);
+                    ++refused;
+                }
+                CHECK(live() == before);
+            }
+            CHECK(refused > 0);
+        }
+        uint64_t id = 0, small = 0;
+        const KilnKnowledgeQuery three[3] = {q(1), q(2), q(3)};
+        CHECK(b.add(1, three, 3, 0, &small) == KILN_OK);
+        for (long k = 0; k < 4; ++k) {  // a small watch alone (all a step of 0.2.0-dev.33.19 could hold)
+            bool threw = false;
+            g_fail_in = k;
+            try {
+                b.step(in_world(1), &eval, &g);
+            } catch (...) {
+                threw = true;
+            }
+            g_fail_in = -1;
+            CHECK(!threw);
+        }
+        CHECK(b.add(1, qs.data(), n, 0, &id) == KILN_OK);
+        for (long k = 0; k < 8; ++k) {
+            bool threw = false;
+            g_fail_in = k;
+            try {
+                b.step(in_world(1), &eval, &g);
+            } catch (...) {
+                threw = true;
+            }
+            g_fail_in = -1;
+            CHECK(!threw);
+        }
+        CHECK(steps_to_pass(b, id, g, in_world(1), 1) > 0 && steps_to_pass(b, small, g, in_world(1), 1) > 0);
+        std::vector<uint8_t> st;
+        CHECK(info_of(b, id, &st).revision == 1 && st == all(n, KILN_KNOW_LOCAL_MET));
+    }
+    CHECK(live() == base);
+    std::puts("PASS allocation failure");
+}
+
+// Memory: a pass in flight does not grow with the steps or the passes, and everything comes back when the watch goes.
+void memory() {
+    const long base = live();
+    {
+        local::Book b;
+        Game g;
+        g.met_below = 0x10000;
+        const uint32_t n = 4 * local::kBudget + 3;
+        std::vector<KilnKnowledgeQuery> qs = many(n);
+        const long before = live();
+        uint64_t id = 0;
+        CHECK(b.add(1, qs.data(), n, 0, &id) == KILN_OK);
+        step(b, g, in_world(1));
+        const long first = live();
+        for (int i = 0; i < 3; ++i) {
+            step(b, g, in_world(1));
+            CHECK(live() == first);
+        }
+        CHECK(steps_to_pass(b, id, g, in_world(1), 1) > 0 && live() <= first);
+        const long ready = live();
+        for (uint32_t v = 2; v < 12; ++v) {
+            g.met_below = (v & 1) ? 0x10000 : 0;
+            CHECK(steps_to_pass(b, id, g, in_world(v), v) > 0);
+        }
+        CHECK(live() == ready && info_of(b, id).revision == 11);
+        CHECK(b.remove(id) == KILN_OK && live() == before);
+    }
+    CHECK(live() == base);
+    std::puts("PASS memory");
 }
 
 // The client world's lifecycle (review of 0.2.0-dev.33.17): a new world at the old address and version number is read
@@ -383,17 +978,91 @@ void threads() {
     std::puts("PASS threads");
 }
 
+// The same with a watch read over several steps: a read's info and states are one publication (the states match the
+// version the info names), never part of a pass, and revisions never go back.
+void threads_big() {
+    local::Book b;
+    const uint32_t n = 2 * local::kBudget + 1;
+    std::vector<KilnKnowledgeQuery> qs = many(n);
+    uint64_t id = 0;
+    CHECK(b.add(1, qs.data(), n, 0, &id) == KILN_OK);
+    std::atomic<bool> stop{false};
+    std::atomic<uint32_t> reads{0};
+    auto reader = [&] {
+        uint64_t last = 0;
+        std::vector<uint8_t> st;
+        while (!stop.load()) {
+            const auto info = info_of(b, id, &st);
+            CHECK(info.revision >= last && info.count == n && st.size() == n);
+            last = info.revision;
+            if (info.status == KILN_KNOW_LOCAL_READY) {
+                const uint8_t want = (info.knowledge_version & 1) ? KILN_KNOW_LOCAL_MET : KILN_KNOW_LOCAL_UNMET;
+                for (uint8_t s : st) CHECK(s == want);
+            } else {
+                for (uint8_t s : st) CHECK(s == KILN_KNOW_LOCAL_UNKNOWN);
+            }
+            reads.fetch_add(1);
+        }
+    };
+    std::thread r1(reader), r2(reader);
+    std::thread owner([&] {
+        const KilnKnowledgeQuery one[1] = {q(1)};
+        while (!stop.load()) {
+            uint64_t x = 0;
+            if (b.add(9, one, 1, 0, &x) == KILN_OK) b.remove(x);
+        }
+    });
+    Game g;
+    for (uint32_t v = 1; v <= 60; ++v) {
+        g.met_below = (v & 1) ? 0x10000 : 0;
+        CHECK(steps_to_pass(b, id, g, in_world(v), v, 12) > 0);
+    }
+    while (reads.load() < 200) std::this_thread::yield();
+    stop = true;
+    r1.join();
+    r2.join();
+    owner.join();
+    CHECK(info_of(b, id).revision == 60);
+    std::puts("PASS threads big");
+}
+
+struct Test {
+    const char* name;
+    void (*run)();
+};
+const Test kTests[] = {
+    {"arguments", arguments},
+    {"passes_and_revisions", passes_and_revisions},
+    {"faults_and_off", faults_and_off},
+    {"limit_per_watch", limit_per_watch},
+    {"limit_per_owner", limit_per_owner},
+    {"limit_total", limit_total},
+    {"budget_and_removal", budget_and_removal},
+    {"big_watch_whole", big_watch_whole},
+    {"version_mid_watch", version_mid_watch},
+    {"fair_turns", fair_turns},
+    {"many_watches", many_watches},
+    {"no_starvation", no_starvation},
+    {"reentrancy", reentrancy},
+    {"removal_and_unload", removal_and_unload},
+    {"fault_mid_pass", fault_mid_pass},
+    {"shutdown_mid_pass", shutdown_mid_pass},
+    {"allocation_failure", allocation_failure},
+    {"memory", memory},
+    {"lifecycle_and_turns", lifecycle_and_turns},
+    {"threads", threads},
+    {"threads_big", threads_big},
+};
+
 }  // namespace
 
-int main() {
+int main(int argc, char** argv) {
     static_assert(sizeof(KilnKnowledgeLocalInfo) == 40, "KilnKnowledgeLocalInfo is 40 bytes");
-    arguments();
-    passes_and_revisions();
-    faults_and_off();
-    owners_and_limits();
-    budget_and_removal();
-    lifecycle_and_turns();
-    threads();
+    for (const Test& t : kTests) {
+        bool run = argc < 2;
+        for (int i = 1; i < argc; ++i) run |= std::strcmp(argv[i], t.name) == 0;
+        if (run) t.run();
+    }
     std::printf("local_journal_test: %d checks passed\n", g_checks.load());
     return 0;
 }
