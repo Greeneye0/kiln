@@ -236,7 +236,7 @@
         "ParticleBlock.FallbackTexture"
       ],
       "evidence": [
-        "native/services/vfx/cook/pack.cpp:355-378",
+        "native/services/vfx/cook/pack.cpp:360-383",
         "native/services/vfx/model_particle.cpp:98",
         "native/services/vfx/model_particle.cpp:230-239",
         "native/services/vfx/tests/test_model_particle.cpp:1",
@@ -358,7 +358,7 @@
       "writes": [
         {
           "what": "the game's Grid fragment shader (GridRfx_Transparent_GpuCulling2_Instanced, matched by its interface and shape, never by name or hash) handed to the driver with Kiln's surface module grafted in: every game instruction kept, the colour's uses take OpSelect(hit, hook colour, the game's colour), so any record that is not one of the start's hooked materials draws exactly as before",
-          "at": "native/services/vfx/cook/spvlink.cpp:2638"
+          "at": "native/services/vfx/cook/spvlink.cpp:2676"
         },
         {
           "what": "kiln.ui's vkCreateShaderModule/vkCreateGraphicsPipelines layer: the grafted module, with the game's own module again on a driver refusal and the 4-layer safety (structural match, refusal record surface-patch.off, crash marker surface-patch.trying, kiln.json ui.surfacePatch / KILN_SURFACE_PATCH)",
