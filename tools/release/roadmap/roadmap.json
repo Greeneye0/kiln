@@ -8209,6 +8209,13 @@
           "gamePending": true
         },
         {
+          "title": "Player animation states from code",
+          "text": "Mods can define player animation states in their OnBoot code, not only in a file. The limits on the number and size of poses and sequences are gone, and a state whose clip couldn't be loaded now says so.",
+          "area": "api",
+          "kind": "improved",
+          "gamePending": true
+        },
+        {
           "title": "Watch as much of the journal as you like",
           "text": "Mods can read the player's journal with any number of watches and queries. Each result comes from one state of the journal.",
           "area": "api",
