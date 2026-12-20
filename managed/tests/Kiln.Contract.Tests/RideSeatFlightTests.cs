@@ -1524,6 +1524,7 @@ public sealed unsafe class RideSeatFlightAdmissionTests : FakeTableTest
         Assert.Equal(1, _releaseBodyCalls);
 #pragma warning restore KILNX001
     }
+
     [Fact]
     public void BoardAdmitsTheExactInGamePlayerOnGroundSeatsAndEndsWhenTheRecordChanges()
     {
@@ -1583,9 +1584,29 @@ public sealed unsafe class RideSeatFlightAdmissionTests : FakeTableTest
         Assert.Equal(RideReason.ProtectionUnavailable, RideSeats.Board(point, rider).Reason);
         Backend.Features.Add("attachments.slot");
 
-        // A joined player without the seat's mod (no Ready peer listing it) is ineligible, as before.
+        // On both frames a joined player needs the exact ready peer and matching mod.
+        // The authorized peer still cannot board from 50 m away.
         _hosting = false;
-        Assert.Equal(RideReason.Ineligible, RideSeats.Board(root, rider).Reason);
+        _session.Peer = 77;
+        var peer = new NetPeer(77) { Player = rider };
+        Swap(typeof(NetEngine), "_serverSnapshot", new[] { peer });
+        foreach (var seat in new[] { root, point })
+        {
+            peer.State = NetPeerState.Connecting;
+            peer.Mods = [new(Mod.Info.Id, Mod.Info.Version, ModSide.Both)];
+            Assert.Equal(RideReason.Ineligible, RideSeats.Board(seat, rider).Reason);
+            peer.State = NetPeerState.Ready;
+            peer.Mods = [];
+            Assert.Equal(RideReason.Ineligible, RideSeats.Board(seat, rider).Reason);
+            peer.Mods = [new(Mod.Info.Id, "wrong-version", ModSide.Both)];
+            Assert.Equal(RideReason.Ineligible, RideSeats.Board(seat, rider).Reason);
+            peer.Mods = [new(Mod.Info.Id, Mod.Info.Version, ModSide.Both)];
+            _session.Peer = 78;
+            Assert.Equal(RideReason.Ineligible, RideSeats.Board(seat, rider).Reason);
+            _session.Peer = 77;
+            Assert.Equal(RideReason.OutOfRange, RideSeats.Board(seat, rider).Reason);
+        }
+        _session.Peer = 0;
         _hosting = true;
 
 #pragma warning disable KILNX001

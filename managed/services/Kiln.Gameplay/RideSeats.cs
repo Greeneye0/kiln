@@ -137,7 +137,7 @@ public static class RideSeats
         return IdentitySources.Stamp(EntitySourceOrder.Players, value);
     }
 
-// The admitted rider of a live input session, as kiln.world admits it (attachment_rider.h): a kiln.labbot bot that
+    // The admitted rider of a live input session, as kiln.world admits it (attachment_rider.h): a kiln.labbot bot that
     // matches exactly is a lab rider; a slot a live bot holds is never a player; otherwise the game's own in-game record
     // with this connection and join is a player rider. An outage of either roster refuses. kiln.world still decides
     // (its lab source also needs the lab marker; player carry can be off): this only refuses early and pins the identity.
@@ -211,7 +211,8 @@ public static class RideSeats
     /// ended the mod's rides when its unload began.</summary>
     public static RideSnapshot Inspect(RideSessionId id) => Seats.Inspect(id, Caller(cleanup: true).Owner);
 
-    /// <summary>Requests a voluntary exit. If protection cannot prepare a destination, the rider may stay attached.
+    /// <summary>Requests a voluntary exit. Ground seats release the rider in place with fall protection for
+    /// the drop (up to five seconds). No landing site is required. An attachment watch can veto the request.
     /// From the mod's <see cref="Mod.OnUnload"/> this reports the forced exit Kiln began when the unload started.</summary>
     public static RideSnapshot End(RideSessionId id) => Seats.End(id, Caller(cleanup: true).Owner);
 

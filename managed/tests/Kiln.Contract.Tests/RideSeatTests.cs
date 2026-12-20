@@ -869,7 +869,7 @@ public sealed class RideSeatTests
     }
 
     [Fact]
-    public void VoluntaryEndReportsProtectionUnavailableWhenLookaheadFailsAndClosesImmediatelyOnTargetLoss()
+    public void VoluntaryEndReportsAnUnavailableGuardAndClosesImmediatelyOnTargetLoss()
     {
         var seats = new RideSeatCoordinator();
         var binding = new Binding();
@@ -878,7 +878,7 @@ public sealed class RideSeatTests
         binding.Attachment!.Status = AttachmentStatus.Active;
         Step(seats);
 
-        // Voluntary dismount refused by native recovery lookahead (no safe ground nearby) stays Active with ProtectionUnavailable.
+        // A guard refusal reports ProtectionUnavailable until native teardown is observed.
         binding.Attachment.VoluntaryEndRefusal = AttachmentReason.GuardUnavailable;
         var refused = seats.End(ride.Id, 5);
         Assert.Equal(RideStatus.Active, refused.Status);

@@ -35,7 +35,8 @@ public sealed class OfferLifecycleTests : ContractTest
         public bool Exists(uint entity) => entity == Target.Value;
         public bool Has(uint entity, uint hash) => Exists(entity) && Components.ContainsKey(hash);
         public bool IsPlayer(uint entity) => false;
-        public WorldPosition? Position(uint entity) => default(WorldPosition);
+        internal WorldPosition? HostPosition = default(WorldPosition);
+        public WorldPosition? Position(uint entity) => entity == Target.Value ? HostPosition : default(WorldPosition);
         public EntityRef Reference(uint entity) => new(new EntityId(entity), 0);
         public (uint Sequence, uint Verb)? ReadRuntime(uint entity) =>
             Components.TryGetValue(Offers.InteractionOfferRuntime, out var bytes)
@@ -124,6 +125,28 @@ public sealed class OfferLifecycleTests : ContractTest
         Advance();
         Assert.Empty(_world.Components);
         Assert.False(Offers.Wanted);
+    }
+
+    [Fact]
+    public void Sit_rechecks_the_current_distance_after_each_ride()
+    {
+        var accepts = 0;
+        Offers.Add(Target, null, OfferVerbs.Sit, _ => accepts++, new OfferOptions { RangeMeters = 10 });
+        Advance();
+        for (var i = 0; i < 3; i++)
+        {
+            var entry = Offers.CurrentOffer(Target.Value);
+            Assert.NotNull(entry);
+            _world.HostPosition = null;
+            Assert.True(Offers.RejectRequest(7, entry));
+            _world.HostPosition = new(10.01, 0, 0);
+            Assert.True(Offers.RejectRequest(7, entry));
+            _world.HostPosition = new(0, 0, 4.4);
+            Assert.False(Offers.RejectRequest(7, entry));
+            Offers.OnAccepted(7, Target.Value);
+            Advance();
+        }
+        Assert.Equal(3, accepts);
     }
 
     [Fact]
