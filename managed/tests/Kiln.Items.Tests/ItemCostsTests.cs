@@ -323,8 +323,8 @@ public sealed unsafe class ItemCostsTests : IDisposable
         Assert.Equal(0ul, Assert.Single(_table.Submitted).CharacterSession);
     }
 
-    // kiln.item_costs lets a settled receipt go unread after 10 minutes (a world paused right after the step that settled it):
-    // its ticket is unknown from then on, so the cost ends as not known, once, and never waits for ever
+    // kiln.item_costs lets a settled receipt go when nobody read it for 10 minutes: its ticket is unknown from then on, so the
+    // cost ends as not known, once, and never waits for ever
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -366,6 +366,31 @@ public sealed unsafe class ItemCostsTests : IDisposable
         _table.PeekRc = 0;
         ItemCosts.Runtime.Pump();
         Assert.Equal((CostState.Committed, 2), (task.Result.State, task.Result.Taken));
+    }
+
+    // a handler that makes the game save at once (a save stages inside the request, and the staging pumps too) settles the
+    // costs after its own: the outer pump must not take their acknowledged tickets for lost ones
+    [Fact]
+    public void A_cost_settled_by_a_save_a_handler_made_keeps_its_receipt()
+    {
+        var (first, second) = (Guid.NewGuid(), Guid.NewGuid());
+        var a = ItemCosts.Take(Stack(), 1, first);
+        var b = ItemCosts.Take(Stack(), 2, second);
+        _table.Settle(100, ItemCostsNative.Committed, taken: 1);
+        _table.Settle(101, ItemCostsNative.Committed, taken: 2);
+        string? saved = null;
+        ItemCosts.Runtime.Sink = ev =>
+        {
+            _events.Add(ev);
+            if (saved is null && ev is ItemCostSettledEvent) saved = ItemCosts.Durable.Stage(settled: false) ?? "";
+        };
+        ItemCosts.Runtime.Pump();
+        Assert.Equal((CostState.Committed, 1, CostState.Committed, 2), (a.Result.State, a.Result.Taken, b.Result.State, b.Result.Taken));
+        Assert.Same(b.Result, ItemCosts.Take(Stack(), 2, second).Result);  // asked again: the receipt it ended with
+        Assert.DoesNotContain("uncertain", ItemCosts.Durable.Stage(settled: false));
+        ItemCosts.Runtime.Pump();
+        Assert.Equal([first, second], _events.OfType<ItemCostSettledEvent>().Select(e => e.Receipt.RequestId));  // each told once
+        Assert.Equal(2, _table.Submitted.Count);
     }
 
     [Fact]

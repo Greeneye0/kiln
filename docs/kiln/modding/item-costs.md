@@ -57,7 +57,7 @@ A server mod of one command. The player pays three twigs from one stack; if the 
   (`Taming.Choices` does that) and sends back which one.
 - **One request id, one debit.** Every call carries a `Guid`: the same id for a network retry (it returns the same task or receipt
   and never pays twice), a new id for each new intended payment. The same id with another cost is `RequestConflict`.
-- **An `Uncertain` receipt** (a fault inside the game's change) is never submitted again or refunded: whether it was paid is not known.
+- **An `Uncertain` receipt** (a fault inside the game's change, or a receipt that was gone before Kiln read it) is never submitted again or refunded: whether it was paid is not known.
   Decide in your mod what the player is owed.
 - **A refund reaches only an owner in the game, in the world the cost was paid in** (`StaleSession`, `WrongWorld` otherwise). Kiln
   keeps no refund for a later session.

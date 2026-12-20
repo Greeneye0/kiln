@@ -201,11 +201,26 @@ void table() {
           "switched off: queued costs end NOT_RUN with the reason");
 
     // expiry and owners
-    w.expire(7 + kExpireMs - 1);
+    w.expire(9);  // the Pre that finds them settled
+    w.expire(9 + kExpireMs - 1);
     check(w.held() == 3, "settled receipts are kept while not acknowledged");
     w.expire(9 + kExpireMs);
     check(w.held() == 0, "after 10 minutes nobody acknowledged them: let go");
     check(w.submit(1, take(1, 5, 21), 999, &x) == KILN_ITEM_COSTS_REQUEST_CLOSED, "an expired receipt's request id stays closed");
+    // a world paused (or a PC asleep) for longer than that right after the step that settled a cost: the next Pre is its
+    // owner's first chance to read the receipt
+    Table slept;
+    slept.submit(1, take(1, 5, 41), 1, &x);
+    slept.settle(committed(slept.take(1)[0], 1), 100);
+    const uint64_t woke = 100 + 6 * kExpireMs;
+    slept.expire(woke);
+    check(slept.peek(1, x, &r) == KILN_OK && r.state == KILN_COST_COMMITTED && r.quantity_taken == 1,
+          "a pause right after the step that settled a cost: its receipt is still there at the next Pre");
+    slept.expire(woke + kExpireMs - 1);
+    check(slept.held() == 1, "and for 10 minutes from then");
+    slept.expire(woke + kExpireMs);
+    check(slept.held() == 0 && slept.submit(1, take(1, 5, 41), 1, &x) == KILN_ITEM_COSTS_REQUEST_CLOSED,
+          "then it goes as any other, its request id closed");
     Table o;
     o.submit(5, take(1, 5, 31), 1, &x);
     o.submit(5, take(1, 5, 32), 1, &y);
