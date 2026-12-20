@@ -300,6 +300,8 @@ class Transparent(Base):
         for block, want, files in (
             ({"kind": "transparent", "shader": "g.png"}, "materials.x.shader: expected the path of a compiled .spv", None),
             ({"kind": "transparent", "shader": 3}, "materials.x.shader: expected the path of a compiled .spv", None),
+            ({"kind": "transparent", "shader": "g.spv", "tint": "##369"}, "materials.x.tint: expected a colour", None),
+            ({"kind": "transparent", "shader": "g.spv", "was": ""}, "materials.x.was: expected the block's old name", None),
             ({"kind": "transparent", "shader": "g.spv", "albedo": "a.png"}, "materials.x.albedo: a transparent material draws with its own shader", {"g.spv": SPV}),
             ({"kind": "transparent", "shader": "g.spv", "roughness": 0.5}, "materials.x.roughness: a transparent material draws with its own shader", {"g.spv": SPV}),
             ({"kind": "transparent", "shader": "g.spv", "replaces": "c0ffee00-0000-0000-0000-000000000000"}, "materials.x.replaces: a transparent material can't replace",

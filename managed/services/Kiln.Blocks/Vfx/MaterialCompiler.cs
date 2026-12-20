@@ -30,9 +30,9 @@ internal static partial class Compiler
         low.Json["definition"] = definition.DeepClone();
 
         var handle = new MaterialBlockHandle(mod, name, guid, m, VfxBlockStatus.NotHere);
-        // from a data file: the bytes the boot build read, so an unchanged block is known to be the same one
+        // Grid matches parsed fields at boot, so code and data use one serialized definition. Pbr carry keys still use the original JSON.
         ctx.Mod.VfxRaw.Remove(name, out var raw);
-        handle.Status = BuildMaterial(ctx, low, handle, raw ?? definition.ToJsonString());
+        handle.Status = BuildMaterial(ctx, low, handle, m.Kind == MaterialKind.Transparent || raw == null ? definition.ToJsonString() : raw);
         if (m.Replaces != null && handle.Status == VfxBlockStatus.Registered) Reskins.Registered(mod);
         return handle;
     }
@@ -130,8 +130,9 @@ internal static partial class Compiler
         }
         void Colour(string field, string? c)
         {
-            var t = c?.TrimStart('#');
-            if (c != null && (t!.Length is not (3 or 6) || !t.All(char.IsAsciiHexDigit))) Fail(field, $"\"{c}\" is not a colour: #rrggbb");
+            if (c == null) return;
+            var t = c.StartsWith('#') ? c[1..] : c;
+            if (t.Length is not (3 or 6) || !t.All(char.IsAsciiHexDigit)) Fail(field, $"\"{c}\" is not a colour: #rrggbb");
         }
         void Png(string field, string? file)
         {
@@ -195,6 +196,7 @@ internal static partial class Compiler
             if (set) fail(field, Other);
         if (m.Replaces != null)
             fail("replaces", "a transparent material can't replace one of the game's: it draws on another effect, and the game's models carry meshes for the one they have");
+        if (m.Was == "") fail("was", "expected the block's old name");
         colour("tint", m.Tint);
         if (m.Shader == null) fail("shader", "a transparent material needs one: the path of its compiled surface hook (.spv) in your mod");
         else if (m.Shader.Length < 5 || !m.Shader.EndsWith(".spv", StringComparison.OrdinalIgnoreCase)) fail("shader", $"expected the path of a compiled .spv in your mod, got \"{m.Shader}\"");

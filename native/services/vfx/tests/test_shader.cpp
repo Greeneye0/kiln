@@ -138,10 +138,43 @@ int main(int argc, char** argv) {
     };
     opt.skip_shaders = true;
     tinted("\"shaders\": false");
+    // A code definition can have different JSON spelling from the boot file. Only a material change needs another tag.
+    {
+        CookOptions replay = opt;
+        replay.first_surface_tag = 12;
+        ModInput pane = glass;
+        pane.documents.front().second = R"({"materials":{"pane":{"kind":"transparent","tint":"#369","shader":"shaders/hooks.spv","shaderConstants":[1.0],"comment":"boot"}}})";
+        const auto boot = cook_mods({pane}, replay);
+        require(boot.errors.empty() && boot.materials.size() == 1 && boot.materials[0].tag == 12, "boot Grid tag");
+        replay.first_surface_tag = 13;
+        replay.known_surface_tag = [&](const std::string& mod, const std::string& name, uint64_t definition) {
+            const auto& m = boot.materials[0];
+            return m.mod == mod && m.name == name && m.definition == definition ? m.tag : 0u;
+        };
+        auto tag = [&](const std::string& block) {
+            pane.documents.front().second = R"({"materials":{"pane":)" + block + "}}";
+            const auto r = cook_mods({pane}, replay);
+            require(r.errors.empty() && r.materials.size() == 1, "replayed Grid definition");
+            return r.materials[0].tag;
+        };
+        require(tag(R"({"shader":"shaders/hooks.spv","shaderConstants":[1],"tint":"#336699","kind":"transparent"})") == 12, "same surface keeps its boot tag");
+        require(tag(R"({"shader":"shaders/hooks.spv","shaderConstants":[2],"tint":"#336699","kind":"transparent"})") == 13, "changed constants need a new tag");
+        require(tag(R"({"shader":"shaders/other.spv","shaderConstants":[1],"tint":"#336699","kind":"transparent"})") == 13, "changed shader needs a new tag");
+        require(tag(R"({"shader":"shaders/hooks.spv","shaderConstants":[1],"tint":"#336698","kind":"transparent"})") == 13, "changed tint needs a new tag");
+    }
     opt.skip_shaders = false;
     opt.skip_shader_mods.insert(glass.id);
     tinted("skipShaderMods");
     opt.skip_shader_mods.clear();
     tinted("materials.pane.shader: shaders/hooks.spv: ");  // switches on: the particle hook fails the surface hook's checks
+    // Both shader kinds must go through the bounded module reader before allocating the file.
+    std::filesystem::resize_file(out / "shaders/hooks.spv", kMaxModModuleBytes + 1);
+    bool read_as_texture = false;
+    opt.read_file = [&](const std::string&, Bytes*, std::string*) {
+        read_as_texture = true;
+        return false;
+    };
+    tinted("module exceeds the size limit");
+    require(!read_as_texture, "a surface hook never uses the unbounded texture reader");
     std::puts("shader safety: link, determinism, stamps, no manifest opt-in, kill switches and fallback passed");
 }

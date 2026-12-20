@@ -209,7 +209,12 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
                             diag.errors.push_back(where + (b.def.replaces ? ": another block of this mod replaces the same game material" : ": \"was\" names the id of another block"));
                             continue;
                         }
-                        b.definition_text = it.value().dump();
+                        // Compare a surface defined from code with the parsed values at boot. JSON field order, a comment
+                        // or equivalent numeric/colour spelling must not make a served tag pending. Pbr carry keys use the file.
+                        const auto& m = b.def;
+                        b.definition_text = is_surface(m)
+                            ? ojson::array({m.kind, m.name, m.id_name, m.shader, m.tint[0], m.tint[1], m.tint[2], m.shader_constants}).dump()
+                            : it.value().dump();
                         b.definition = fnv64(b.definition_text);
                         material_blocks.push_back(std::move(b));
                     }
@@ -614,7 +619,7 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
                 if (opt.skip_shaders) hook_why = "mods' own shaders are off (kiln/config/vfx.json \"shaders\": false)";
                 else if (opt.skip_shader_mods.count(mod.id)) hook_why = "this mod's shaders are off (kiln/config/vfx.json \"skipShaderMods\")";
                 else if (!safe_rel(b.def.shader)) hook_why = "must be relative, inside the mod's folder (not read)";
-                else if (!read(mod.dir + "/" + b.def.shader, &code, &why)) hook_why = "can't read it (" + why + ")";
+                else if (!read_mod_module(mod.dir + "/" + b.def.shader, &code, &why)) hook_why = "can't read it (" + why + ")";
                 else if (!spirv(code)) hook_why = "not SPIR-V (a compiled surface hook)";
                 else hook_why = check_surface_hook(code.data(), code.size(), &hook_info);
                 if (!hook_why.empty()) {

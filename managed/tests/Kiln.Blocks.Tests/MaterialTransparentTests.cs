@@ -63,6 +63,8 @@ public sealed class MaterialTransparentTests
         { Glass with { Emissive = "#ffffff" }, "emissive", "draws with its own shader" },
         { Glass with { Replaces = "39745562-5d58-4749-bc64-582e5630324a" }, "replaces", "can't replace" },
         { Glass with { Tint = "blue" }, "tint", "is not a colour" },
+        { Glass with { Tint = "##369" }, "tint", "is not a colour" },
+        { Glass with { Was = "" }, "was", "expected the block's old name" },
         { Glass with { ShaderConstants = new float[17] }, "shaderConstants", "17 numbers" },
         { Glass with { ShaderConstants = [float.NaN] }, "shaderConstants[0]", "finite" },
         { Glass with { ShaderConstants = [0, float.PositiveInfinity] }, "shaderConstants[1]", "finite" },
