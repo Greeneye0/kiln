@@ -30,6 +30,21 @@ class Guard(unittest.TestCase):
                 self.assertEqual(result.returncode, 1)
                 self.assertIn('BETA CHANNEL NOT MOVED', result.stdout)
 
+    def test_a_rerun_reads_no_file_as_no_manifest_and_an_empty_one_as_unknown(self):
+        import tempfile
+        import subprocess
+        import sys
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / 'empty.json').write_text('')
+            (root / 'old.json').write_text('{"version": "0.2.0-dev.33.21"}')
+            run = lambda fd, gh: subprocess.run([sys.executable, '-I', str(Path(__file__).parent / 'lib/beta_guard.py'), '0.2.0-dev.33.22',
+                                                 str(root / fd), str(root / gh), '--again', 'dev'], capture_output=True, text=True)
+            self.assertEqual(run('none.json', 'none.json').returncode, 0)
+            self.assertEqual(run('old.json', 'none.json').returncode, 0)
+            self.assertEqual(run('empty.json', 'old.json').returncode, 2)
+            self.assertEqual(run('old.json', 'empty.json').returncode, 2)
+
     def test_a_rerun_never_takes_a_channel_back(self):
         target = '0.2.0-dev.33.22'
         for live, code in [((target, target), 0), (('0.2.0-dev.33.21', target), 0), ((target, '0.2.0-dev.33.21'), 0),
@@ -41,6 +56,7 @@ class Guard(unittest.TestCase):
                 self.assertIn(f'the {channel} channel', why.lower())
         # a test build: the same version's next number is newer, the release itself too
         self.assertEqual(guard.again('0.2.0-dev.34+beta.2', ['0.2.0-dev.34+beta.3', ''], 'beta')[0], 1)
+        self.assertEqual(guard.again('0.2.0-dev.34+beta.2', ['0.2.0-dev.34', ''], 'beta')[0], 1)
         self.assertEqual(guard.again('0.2.0-dev.34+beta.2', ['0.2.0-dev.34+beta.2', '0.2.0-dev.34+beta.1'], 'beta')[0], 0)
 
 

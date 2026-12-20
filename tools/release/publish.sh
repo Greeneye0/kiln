@@ -174,10 +174,11 @@ for f in "$dir"/updates/frostdev.io/*/latest.json; do
 done
 # A release that is published already: the run that published it stopped, or somebody runs an old folder again. Each
 # channel still moves to it, unless one of its two manifests names a newer build by now.
-live_manifest() { # url file: 0 read, or not there at all (an empty file); 1 no answer, so nobody knows what is there
+live_manifest() { # url file: 0 read, or not there at all (no file); 1 no answer, so nobody knows what is there
   local code
   code=$(curl -LsS --connect-timeout 15 --max-time 60 -o "$2" -w '%{http_code}' "$1") || code=000
-  case $code in 200) ;; 404) : >"$2" ;; *) return 1 ;; esac
+  # an empty answer is a manifest that cannot be read (beta_guard: nobody knows), never "not there"
+  case $code in 200) ;; 404) rm -f "$2" ;; *) return 1 ;; esac
 }
 if ((published)); then
   still=()

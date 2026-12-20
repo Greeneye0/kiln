@@ -62,7 +62,8 @@ def main():
     p.add_argument('--again', metavar='CHANNEL')
     a = p.parse_args()
     if a.again:
-        code, reason = again(a.target, ['' if Path(f).stat().st_size == 0 else read_manifest(f) for f in (a.frostdev, a.github)], a.again)
+        # no file: the host has no manifest there (a 404); an empty or broken one is one nobody can read
+        code, reason = again(a.target, ['' if not Path(f).exists() else read_manifest(f) for f in (a.frostdev, a.github)], a.again)
         print(reason)
         return code
     move, reason = decide(a.target, [read_manifest(a.frostdev), read_manifest(a.github)], force=a.force)

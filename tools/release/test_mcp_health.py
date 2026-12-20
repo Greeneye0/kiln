@@ -614,13 +614,14 @@ exit 0
 echo "curl $*" >> '{self.cmd_log}'
 url="${{@: -1}}"
 # what a run after a stop asks: the manifest into a file, its status on stdout (STUB_LIVE_<channel>: the version that is
-# there, "none" for no manifest, "down" for no answer)
+# there, "none" for no manifest, "empty" for an empty answer, "down" for no answer)
 if [[ " $* " == *" -w "* ]]; then
   while (($#)); do [[ $1 == -o ]] && out=$2; shift; done
   case "$url" in */dev/*|*/updates-dev/*) live=${{STUB_LIVE_DEV:-}} ;; */beta/*|*/updates-beta/*) live=${{STUB_LIVE_BETA:-}} ;; esac
   case "$live" in
     down) exit 28 ;;
     none) printf 404; echo "not found" >"$out" ;;
+    empty) printf 200; : >"$out" ;;
     "") cat "$STUB_RELEASE_DIR/updates/github/latest.json" >"$out"; printf 200 ;;
     *) printf '{{"version": "%s"}}' "$live" >"$out"; printf 200 ;;
   esac
@@ -879,11 +880,13 @@ esac
                 self.assertIn("gh release upload updates-beta ", log)
                 if not moves:
                     self.assertIn("The dev channel stays: it offers 0.2.0-dev.34.1 by now, newer than 0.2.0-dev.34.", r.stderr)
-        # nobody can tell what is offered now: nothing changes
-        r = self.run_publish(d, health_url=srv.url, extra_args=("--yes",), stubs={**again, "STUB_LIVE_DEV": "down"})
-        self.assertNotEqual(r.returncode, 0, r.stdout)
-        self.assertIn("run this again", r.stderr)
-        self.assertNotIn("rsync", self.cmd_log.read_text())
+        # nobody can tell what is offered now (no answer, or an empty one): nothing changes
+        for unknown in ("down", "empty"):
+            with self.subTest(live=unknown):
+                r = self.run_publish(d, health_url=srv.url, extra_args=("--yes",), stubs={**again, "STUB_LIVE_DEV": unknown})
+                self.assertNotEqual(r.returncode, 0, r.stdout)
+                self.assertIn("run this again", r.stderr)
+                self.assertNotIn("rsync", self.cmd_log.read_text())
         # a test build that is published already: the same rule for the beta channel
         b = self.make_release_dir("0.2.0-dev.35", beta=2, with_sdk=False)
         for live, moves in (("0.2.0-dev.35+beta.1", True), ("0.2.0-dev.35+beta.3", False)):
