@@ -1921,6 +1921,262 @@ public sealed class PresetPartsTests : IDisposable
     [InlineData(true, false)]
     [InlineData(false, true)]
     [InlineData(true, true)]
+    public void Copying_a_tile_before_adding_a_part_to_a_worn_preset_keeps_the_unlock(bool beard, bool grant)
+    {
+        RegisterRaces();
+        var original = Game(0).Look;
+        Spawn(original);
+        var preset = original.WithPreset(new(Tiefling));
+        Assert.True(Appearance.Set(P, preset));
+        const uint locked = 0x7e5e7901;
+        var slot = beard ? BodyPartSlot.Beard : BodyPartSlot.Hair;
+        var kind = beard ? LookItemKind.Beard : LookItemKind.Hair;
+        ModLooks.Register(new ModStyle("races", "locked", locked, kind, original.Part(slot)!.Value.Value, [], null, LookUnlock.ModOnly));
+        var editor = OpenHostedBarber(original);
+        try
+        {
+            // The barber opens on the game base. The part is added on the second edit.
+            editor.DraftSetup = Component(original.WithPart(slot, new(locked)));
+            var copied = CharacterEditor.CurrentLook! with { NewProportions = !original.NewProportions };
+            var given = beard ? copied with { Beard = new(locked) } : copied with { Hair = new(locked) };
+            Assert.Equal(copied, given);
+            Assert.Equal(copied.GetHashCode(), given.GetHashCode());
+            CharacterEditor.SetDraft(grant ? given : copied);
+            var edited = CharacterEditor.CurrentLook!.WithPart(BodyPartSlot.Feet, new(ModFeet));
+            CharacterEditor.SetDraft(edited);
+            var submitted = CharacterLook.DecodeComponent(editor.DraftSetup);
+            Vanilla(submitted);
+            _host.Setups[P.Value] = Component(submitted);
+            editor.EnqueueClosed(CharacterEditorNative.ModeBarber, true, Guid.Empty, "");
+            AppearanceRuntime.Pump(1);
+            var expected = preset.WithPart(BodyPartSlot.Feet, new(ModFeet)) with { NewProportions = copied.NewProportions };
+            if (grant) expected = expected.WithPart(slot, new(locked));
+            Assert.Equal(expected.Part(slot), Appearance.Of(P)!.Part(slot));
+            Assert.Equal(expected, Assert.Single(_changing, e => e.Source == LookChangeSource.Barber).Look);
+            Assert.Equal(expected, Appearance.Of(P));
+            SameParts(expected.Parts, _host.Store[Key]);
+            Assert.Equal(grant ? locked : 0u, beard ? _host.Store[Key].Beard : _host.Store[Key].Hair);
+        }
+        finally { CharacterEditorRuntime.ResetForTests(); }
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void A_grant_over_a_tracked_slot_edit_keeps_the_other_approved_preset_fields(bool overlap, bool slotApi)
+    {
+        RegisterRaces();
+        var original = Game(1).Look;
+        Spawn(original);
+        var editor = OpenHostedBarber(original);
+        try
+        {
+            var skin = CharacterCatalog.SkinColors.First(c => !c.IsMod && c.Id != original.Skin).Id;
+            var pick = original.WithPreset(new(Tiefling)) with { Skin = skin };
+            CharacterEditor.SetDraft(pick);
+            var game = CharacterLook.DecodeComponent(editor.DraftSetup);
+            var first = FirstBarberStep(original, game);
+            _host.Setups[P.Value] = Component(first);
+            _host.FailSubmittedWrite = true;
+            editor.EnqueueClosed(CharacterEditorNative.ModeBarber, true, Guid.Empty, "");
+            AppearanceRuntime.Pump(1);
+            _host.FailSubmittedWrite = false;
+
+            var hair = CharacterCatalog.HairStyles.First(h => !h.IsMod && !h.Id.IsNone && h.Id != first.Hair && h.Id != game.Hair).Id;
+            ModLooks.Register(new ModStyle("races", "braid", ModLooksTests.Braid, LookItemKind.Hair, hair.Value, [], null, LookUnlock.ModOnly));
+            var write = _host.HeldWrite = new();
+            Assert.True(AppearanceRuntime.WearStyle(P, hair.Value, beard: false));
+            _host.HeldWrite = null;
+            void Complete()
+            {
+                _host.Setups[P.Value] = Component(first with { Hair = hair });
+                write.SetResult(true);
+                AppearanceRuntime.Pump(1);
+            }
+            if (!overlap) Complete();
+            // This changes only the overlay and succeeds without a new setup write.
+            _host.RejectWrites = true;
+            Assert.True(slotApi ? AppearanceRuntime.WearStyle(P, ModLooksTests.Braid, beard: false)
+                : Appearance.Set(P, Appearance.Of(P)! with { Hair = new(ModLooksTests.Braid) }));
+            _host.RejectWrites = false;
+            if (overlap) Complete();
+            Assert.Equal(first with { Hair = hair }, Appearance.GameLook(P));
+            _host.Setups[P.Value] = Component(game);
+            AppearanceRuntime.Pump(1);
+            Assert.Equal(game with { Hair = hair }, Appearance.GameLook(P));
+            Assert.Equal(pick with { Hair = new(ModLooksTests.Braid) }, Appearance.Of(P));
+            SameParts(pick.Parts, _host.Store[Key]);
+            Assert.Single(_changing, e => e.Source == LookChangeSource.Barber);
+        }
+        finally { CharacterEditorRuntime.ResetForTests(); }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Revealing_the_game_hair_after_provider_unload_survives_overlapping_beard_writes(bool firstSucceeds)
+    {
+        var original = Game(1).Look;
+        var preset = ModPresetOf(Tiefling, "tiefling", TieflingParts);
+        var skin = CharacterCatalog.SkinColors.First(c => !c.IsMod && c.Id != original.Skin).Id;
+        ModLooks.Register(new ModStyle("styles", "braid", ModLooksTests.Braid, LookItemKind.Hair, preset.Look.Hair.Value, [], null, LookUnlock.Always));
+        ModLooks.Register(preset with { Look = preset.Look with { Hair = new(ModLooksTests.Braid), Skin = skin } });
+        Spawn(original);
+        var editor = OpenHostedBarber(original);
+        try
+        {
+            var pick = original.WithPreset(new(Tiefling));
+            CharacterEditor.SetDraft(pick);
+            var game = CharacterLook.DecodeComponent(editor.DraftSetup);
+            var first = FirstBarberStep(original, game);
+            Assert.NotEqual(first.Hair, game.Hair);
+            _host.Setups[P.Value] = Component(first);
+            _host.FailSubmittedWrite = true;
+            editor.EnqueueClosed(CharacterEditorNative.ModeBarber, true, Guid.Empty, "");
+            AppearanceRuntime.Pump(1);
+            _host.FailSubmittedWrite = false;
+
+            // The missing style stays in the layer, with the current game hair underneath.
+            ModLooks.Forget("styles");
+            Assert.Equal(pick.Hair, Appearance.Of(P)!.Hair);
+            var beards = CharacterCatalog.Beards.Where(b => !b.IsMod && !b.Id.IsNone && b.Id != first.Beard && b.Id != game.Beard)
+                .Select(b => b.Id).Distinct().Take(2).ToArray();
+            var earlier = _host.HeldWrite = new();
+            Assert.True(AppearanceRuntime.WearStyle(P, beards[0].Value, true));
+            var later = _host.HeldWrite = new();
+            Assert.True(AppearanceRuntime.WearStyle(P, beards[1].Value, true));
+            _host.HeldWrite = null;
+            // This changes only the overlay and succeeds without a new setup write.
+            _host.RejectWrites = true;
+            Assert.True(AppearanceRuntime.WearStyle(P, first.Hair.Value, false));
+            _host.RejectWrites = false;
+            Assert.Equal(0u, _host.Store[Key].Hair);
+            later.SetResult(false);
+            Assert.Equal(first with { Beard = beards[0] }, Appearance.GameLook(P));
+            if (firstSucceeds) _host.Setups[P.Value] = Component(first with { Beard = beards[0] });
+            earlier.SetResult(firstSucceeds);
+            AppearanceRuntime.Pump(1);
+            _host.Setups[P.Value] = Component(game);
+            AppearanceRuntime.Pump(1);
+            var expected = game with { Hair = first.Hair, Beard = firstSucceeds ? beards[0] : game.Beard };
+            Assert.Equal(expected, Appearance.GameLook(P));
+            Assert.Equal(expected with { Preset = pick.Preset, Parts = pick.Parts }, Appearance.Of(P));
+            SameParts(pick.Parts, _host.Store[Key]);
+            Assert.Single(_changing, e => e.Source == LookChangeSource.Barber);
+        }
+        finally { CharacterEditorRuntime.ResetForTests(); }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_layer_edit_over_a_failed_style_write_keeps_the_whole_look_that_landed_before_it(bool reveal)
+    {
+        var original = Game(1).Look;
+        var (pick, first, game, hair) = PendingPresetStyles(original);
+        try
+        {
+            LookItemRef braid = new(ModLooksTests.Braid);
+            var chosen = Appearance.Of(P)! with { Skin = OtherSkin(original, pick) };
+            var whole = _host.HeldWrite = new();
+            Assert.True(Appearance.Set(P, chosen));
+            var style = _host.HeldWrite = new();
+            Assert.True(AppearanceRuntime.WearStyle(P, (reveal ? braid : hair).Value, beard: false));
+            _host.HeldWrite = null;
+            // The style's write already holds this base, so only the overlay changes.
+            _host.RejectWrites = true;
+            Assert.True(AppearanceRuntime.WearStyle(P, (reveal ? hair : braid).Value, beard: false));
+            _host.RejectWrites = false;
+
+            _host.Setups[P.Value] = Component(first with { Skin = chosen.Skin });
+            whole.SetResult(true);
+            style.SetResult(false);
+            AppearanceRuntime.Pump(1);
+            _host.Setups[P.Value] = Component(game);
+            AppearanceRuntime.Pump(1);
+            Assert.Equal(reveal ? chosen : chosen with { Hair = braid }, Appearance.Of(P));
+            Assert.Equal(chosen.Skin, Appearance.GameLook(P)!.Skin);
+            Vanilla(Appearance.GameLook(P)!);
+            SameParts(pick.Parts, _host.Store[Key]);
+            Assert.Single(_changing, e => e.Source == LookChangeSource.Barber);
+        }
+        finally { CharacterEditorRuntime.ResetForTests(); }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Writing_a_worn_styles_base_again_keeps_the_whole_look_that_landed_before_it(bool part)
+    {
+        var original = Game(1).Look;
+        var (pick, first, game, hair) = PendingPresetStyles(original);
+        try
+        {
+            LookItemRef braid = new(ModLooksTests.Braid);
+            var chosen = Appearance.Of(P)! with { Skin = OtherSkin(original, pick) };
+            var whole = _host.HeldWrite = new();
+            Assert.True(Appearance.Set(P, chosen));
+            _host.HeldWrite = null;
+            // The style goes into the overlay, but the write of its base fails at once.
+            _host.FailSubmittedWrite = true;
+            Assert.True(AppearanceRuntime.WearStyle(P, braid.Value, beard: false));
+            _host.FailSubmittedWrite = false;
+            var again = _host.HeldWrite = new();
+            Assert.True(part ? AppearanceRuntime.WearPart(P, BodyPartSlot.Feet, new(ModFeet), "BodyParts.Wear")
+                : AppearanceRuntime.WearStyle(P, braid.Value, beard: false));
+            _host.HeldWrite = null;
+
+            var landed = first with { Skin = chosen.Skin, Hair = hair };
+            _host.Setups[P.Value] = Component(landed);
+            whole.SetResult(true);
+            again.SetResult(true);
+            AppearanceRuntime.Pump(1);
+            Assert.Equal(landed, Appearance.GameLook(P));
+            _host.Setups[P.Value] = Component(game);
+            AppearanceRuntime.Pump(1);
+            var expected = chosen with { Hair = braid };
+            if (part) expected = expected.WithPart(BodyPartSlot.Feet, new(ModFeet));
+            Assert.Equal(expected, Appearance.Of(P));
+            Assert.Equal(landed, Appearance.GameLook(P));
+            SameParts(expected.Parts, _host.Store[Key]);
+            Assert.Single(_changing, e => e.Source == LookChangeSource.Barber);
+        }
+        finally { CharacterEditorRuntime.ResetForTests(); }
+    }
+
+    // A hosted preset decision whose own write failed after the game's first four fields.
+    // Braid is a mod style over Hair, a game style that neither setup uses.
+    private (CharacterLook Pick, CharacterLook First, CharacterLook Game, LookItemRef Hair)
+        PendingPresetStyles(CharacterLook original)
+    {
+        RegisterRaces();
+        Spawn(original);
+        var editor = OpenHostedBarber(original);
+        var skin = CharacterCatalog.SkinColors.First(c => !c.IsMod && c.Id != original.Skin).Id;
+        var pick = original.WithPreset(new(Tiefling)) with { Skin = skin };
+        CharacterEditor.SetDraft(pick);
+        var game = CharacterLook.DecodeComponent(editor.DraftSetup);
+        var first = FirstBarberStep(original, game);
+        _host.Setups[P.Value] = Component(first);
+        _host.FailSubmittedWrite = true;
+        editor.EnqueueClosed(CharacterEditorNative.ModeBarber, true, Guid.Empty, "");
+        AppearanceRuntime.Pump(1);
+        _host.FailSubmittedWrite = false;
+        var hair = CharacterCatalog.HairStyles.First(h => !h.IsMod && !h.Id.IsNone && h.Id != first.Hair && h.Id != game.Hair).Id;
+        ModLooks.Register(new ModStyle("races", "braid", ModLooksTests.Braid, LookItemKind.Hair, hair.Value, [], null, LookUnlock.ModOnly));
+        return (pick, first, game, hair);
+    }
+
+    private static CharacterColorRef OtherSkin(CharacterLook original, CharacterLook pick) =>
+        CharacterCatalog.SkinColors.First(c => !c.IsMod && c.Id != original.Skin && c.Id != pick.Skin).Id;
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
     public void A_dropped_style_write_cannot_turn_an_earlier_preset_write_into_a_barber_pick(bool hosted, bool firstSucceeds)
     {
         RegisterRaces();

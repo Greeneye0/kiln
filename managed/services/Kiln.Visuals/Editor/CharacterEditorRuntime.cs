@@ -1006,7 +1006,9 @@ internal static unsafe class CharacterEditorRuntime
 
         var currentGame = DecodeSetup(st.DraftSetup);
         var (gameLook, overlay) = AppearanceRuntime.Split(look, currentGame);
-        if (st.Mode == CharacterEditorNative.ModeBarber && _host.IsHosting && overlay.HasPresetOrParts)
+        // A picker may edit a colour or proportions before it adds the first
+        // part. Keep the tile's source through those intermediate copies.
+        if (st.Mode == CharacterEditorNative.ModeBarber && _host.IsHosting)
         {
             overlay.BarberHair = look.BarberHair;
             overlay.BarberBeard = look.BarberBeard;
@@ -1183,7 +1185,13 @@ internal static unsafe class CharacterEditorRuntime
                         _openedDraft.Character == Guid.Empty && (_openedDraft.Slot == ev.Slot || _openedDraft.Slot == ushort.MaxValue))
                         closing = _openedDraft;
                     if (Staged.Remove(closing, out var draft) && applied && !staleBarber)
+                    {
                         effectiveOverlay = ResolveEffectiveOverlay(draft, gameLook);
+                        // Only preset and part drafts pass the copied tile to the
+                        // server's preset decision. Keep the style-only handoff intact.
+                        if (effectiveOverlay is not null && !draft.Overlay.HasPresetOrParts)
+                            effectiveOverlay.BarberHair = effectiveOverlay.BarberBeard = false;
+                    }
                     // A newer applied vanilla choice also supersedes a waiting draft.
                     if (mode == CharacterEditorMode.Barber && applied && !staleBarber && _host.IsHosting)
                         _pendingBarberDraft = effectiveOverlay is { IsEmpty: false }

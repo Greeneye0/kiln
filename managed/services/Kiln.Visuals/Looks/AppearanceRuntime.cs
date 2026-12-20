@@ -467,9 +467,11 @@ internal static class AppearanceRuntime
     private sealed record DraftUpdate(long Opening, CharacterLook Game, CharacterLook? Accepted = null,
         CharacterLook? Pending = null, CharacterLook? Target = null)
     {
-        internal DraftUpdate EditSlots(CharacterLook before, CharacterLook after, CharacterLook game) =>
+        // A write can also replace the base under a style that stays worn. Input
+        // is the setup it read, so a chosen setup still matches once it lands.
+        internal DraftUpdate EditSlots(CharacterLook before, CharacterLook after, CharacterLook game, CharacterLook? input = null) =>
             new(Opening, Game, Seen.ApplyEdits(Accepted!, before, after, game),
-                Target: Target is null ? null : Seen.ApplyEdits(Target, before, after, game));
+                Target: Target is null ? null : Seen.ApplyEdits(Seen.ApplyEdits(Target, input ?? game, game, game), before, after, game));
 
         // A successful server write or a matching first step does not mean the
         // game consumed Apply. Keep recognizing retries even if the result matched
@@ -716,10 +718,10 @@ internal static class AppearanceRuntime
         return _host.ReadSetup(entity);
     }
 
-    /// <summary>Submits a write of the whole component. False when it can't be written.</summary>
-    private static bool WriteSetup(EntityId entity, byte[] before, byte[] bytes)
+    /// <summary>The submission for this component write, or null on immediate refusal.</summary>
+    private static SetupWrite? WriteSetup(EntityId entity, byte[] before, byte[] bytes)
     {
-        if (_host.WriteSetup(entity, bytes) is not { } done) return false;
+        if (_host.WriteSetup(entity, bytes) is not { } done) return null;
         lock (Gate)
         {
             // Only observed players run PumpRead and compare against barber
@@ -728,9 +730,10 @@ internal static class AppearanceRuntime
             // Even with edits every tick, retain history only back to the last success.
             for (var w = previous; w is not null; w = w.Previous)
                 if (w.Succeeded) { w.Previous = null; break; }
-            Writing[entity.Value] = new SetupWrite(before, (byte[])bytes.Clone(), done, previous);
+            var submitted = new SetupWrite(before, (byte[])bytes.Clone(), done, previous);
+            Writing[entity.Value] = submitted;
+            return submitted;
         }
-        return true;
     }
 
     // ---- reading ----
@@ -1182,6 +1185,7 @@ internal static class AppearanceRuntime
         target = newGame;
         var newBytes = (byte[])bytes.Clone();
         newGame.EncodeComponent(newBytes);
+        SetupWrite? submitted = null;
         (CharacterLook Raw, CharacterLook Restore)? correction = null;
         if (!newBytes.AsSpan().SequenceEqual(bytes))
         {
@@ -1194,7 +1198,8 @@ internal static class AppearanceRuntime
                 var fallback = incoming == look ? newGame : Split(incoming, game).Game;
                 correction = (raw, fallback);
             }
-            if (!WriteSetup(entity, bytes, newBytes))
+            submitted = WriteSetup(entity, bytes, newBytes);
+            if (submitted is null)
             {
                 if (correction is not { } failed)
                 {
@@ -1233,13 +1238,23 @@ internal static class AppearanceRuntime
                         // A tracked edit takes precedence when the write succeeds.
                         // An overlay edit already succeeded. Keep the fields it
                         // changed while the rest of the approved setup arrives.
-                        if (look.WithoutParts() != current.WithoutParts())
+                        var edits = look.WithoutParts() != current.WithoutParts();
+                        if (submitted is not null)
+                            submitted.EditedDraft = edits && !slotEdit ? priorDraft with { Target = newGame } :
+                                (submitted.EditedDraft ?? priorDraft).EditSlots(current, look, newGame, CharacterLook.DecodeComponent(bytes));
+                        else if (edits)
                         {
-                            if (!Writing.TryGetValue(entity.Value, out var write))
-                                s.LateDraft = priorDraft.EditSlots(current, look, newGame);
-                            else if (slotEdit)
-                                write.EditedDraft = (write.EditedDraft ?? priorDraft).EditSlots(current, look, newGame);
-                            else write.EditedDraft = priorDraft with { Target = newGame };
+                            // The layer already changed, regardless of which older
+                            // setup lands. Carry just those edits through each outcome.
+                            s.LateDraft = priorDraft.EditSlots(current, look, newGame);
+                            for (var w = Writing.GetValueOrDefault(entity.Value); w is not null; w = w.Previous)
+                                if (w.EditedDraft is { } edited && ReferenceEquals(edited.Game, priorDraft.Game))
+                                {
+                                    // A later write can hold the base of this edit. Without it the
+                                    // older setup keeps its own field, or it would look unfinished.
+                                    var holds = Seen.ApplyEdits(look, CharacterLook.DecodeComponent(w.Bytes), newGame, current);
+                                    w.EditedDraft = edited.EditSlots(current, holds, newGame);
+                                }
                         }
                     }
                 }
@@ -1653,7 +1668,7 @@ internal static class AppearanceRuntime
         s.Correction = (game, s.Game);
         var restore = (byte[])s.Bytes.Clone();
         s.Game.EncodeComponent(restore);
-        if (WriteSetup(p, bytes, restore))
+        if (WriteSetup(p, bytes, restore) is not null)
         {
             s.Bytes = restore;
             return;
