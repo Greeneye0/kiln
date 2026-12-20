@@ -251,11 +251,11 @@ Played over the states: always, or on an overlay.
 
 ## animatedModel
 
-A held model with moving parts: a skinned model of the mod's and the graph that plays its clip, held in the class's hand with the look's vfx on it (then clients "mod"). Each is a GUID or the name of its model or graph step of assets/cook.json.
+A model that moves: a skinned model of the mod's and the graph that moves it (then clients "mod"). On an item for the hand: held in the class's hand with the look's vfx on it. On a container or a door: a lid that opens or a door that swings when the game opens it; its graph step has furniture. Other placed things refuse it. Each is a GUID or the name of its model or graph step of assets/cook.json.
 
 | Key | Type | Required | Notes |
 |---|---|---|---|
-| `graph` | string |  | The graph that plays its clip: a GUID or its graph step's name. min length 1 |
+| `graph` | string |  | The graph that moves it: a GUID or its graph step's name. min length 1 |
 | `leftGraph` | string |  | Daggers only: the left hand's graph. Default: graph. min length 1 |
 | `leftModel` | string |  | Daggers only: the left hand's model. Default: model. min length 1 |
 | `model` | string |  | The skinned model: a GUID or its model step's name. min length 1 |

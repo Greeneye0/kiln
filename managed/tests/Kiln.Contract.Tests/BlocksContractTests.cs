@@ -11,7 +11,7 @@ public sealed class BlocksContractTests : ContractTest
     public void The_rows_are_reported_again_under_a_new_registry_binding()
     {
         StartRows(typeof(Blocks).Assembly);
-        foreach (var row in (string[])["blocks.weapon_moves", "blocks.animated_held", "blocks.affixes", "blocks.affixes.effects"])
+        foreach (var row in (string[])["blocks.weapon_moves", "blocks.animated_held", "blocks.animated_furniture", "blocks.affixes", "blocks.affixes.effects"])
             Assert.NotEqual(CapabilityReason.Unknown, Capabilities.Get(row).Reason);
     }
 

@@ -1,0 +1,160 @@
+{
+ "states": {
+  "shut": {
+   "id": "0x09ae7ae8",
+   "guid": "48775f5b-13ed-442a-9c6e-cec65ae16342",
+   "engine": null
+  },
+  "front": {
+   "id": "0x9c4d139b",
+   "guid": "bcf39dc8-d81e-450a-a77d-3b626d4106c4",
+   "engine": null
+  },
+  "back": {
+   "id": "0x6300768f",
+   "guid": "03deda2f-3d10-4127-96bb-12d438533e4f",
+   "engine": null
+  }
+ },
+ "entry": "shut",
+ "nested": false,
+ "nodes": 35,
+ "floatInputs": [],
+ "overlays": {},
+ "slots": {
+  "FootL": 1,
+  "FootR": 2
+ },
+ "jointCount": 3,
+ "slotJoints": {
+  "FootL": "HingeL",
+  "FootR": "HingeR"
+ },
+ "warnings": [],
+ "furniture": {
+  "format": 1,
+  "kind": "door",
+  "shut": "48775f5b-13ed-442a-9c6e-cec65ae16342",
+  "ways": {
+   "front": "bcf39dc8-d81e-450a-a77d-3b626d4106c4",
+   "back": "03deda2f-3d10-4127-96bb-12d438533e4f"
+  },
+  "clips": {
+   "closed": "gate-shut",
+   "front": {
+    "open": "gate-push",
+    "opened": "gate-pushed",
+    "close": "gate-pullBack"
+   },
+   "back": {
+    "open": "gate-pull",
+    "opened": "gate-pulled",
+    "close": "gate-pushBack"
+   }
+  },
+  "leaf": {
+   "FootL": {
+    "joint": "HingeL",
+    "index": 1,
+    "position": [
+     -1.75,
+     1.75,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ]
+   },
+   "FootR": {
+    "joint": "HingeR",
+    "index": 2,
+    "position": [
+     1.75,
+     1.75,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ]
+   }
+  },
+  "resources": [
+   {
+    "role": "graph",
+    "type": "keen::anim_graph::runtime_graph::AnimationGraphResource2_0",
+    "guid": "ab80a393-6b12-540a-8011-10bf27fea8ae",
+    "sha256": "15186f331212116b806c7906608b91632d3619b258643a0c70d792ca6e86ea0c"
+   },
+   {
+    "role": "skeleton",
+    "type": "keen::ModelHierarchyResource",
+    "guid": "92abf7f3-2073-5775-a876-b85d75655f2f",
+    "sha256": "48ca60261ecc00413350c052b18fe9c13ea47e2d4375afdce04b5250b8cfe36e"
+   },
+   {
+    "role": "clip gate-shut",
+    "type": "keen::JointAnimation",
+    "guid": "605c0494-8870-5ffd-9d51-c6dc8a8330c9",
+    "sha256": "7bb45ffa2882ae0f1cf635de8c2927d12df64b970bcabaea2f1d6cf7d20611a6"
+   },
+   {
+    "role": "clip gate-push",
+    "type": "keen::JointAnimation",
+    "guid": "8e92e5c7-9fb7-520a-a2ce-8cd2c19f9bda",
+    "sha256": "56d25301f633de590e6d284fe176426ee1740e34e4fbec87c61f796fceb905a7"
+   },
+   {
+    "role": "clip gate-pushed",
+    "type": "keen::JointAnimation",
+    "guid": "b100cd79-a76c-5a3c-857a-974714a70892",
+    "sha256": "f7abc3a9621ec0f39a87d29e0548ced5c29a7e98b039cf03ef8f1237c7314f95"
+   },
+   {
+    "role": "clip gate-pullBack",
+    "type": "keen::JointAnimation",
+    "guid": "b02c8cfb-d091-5c3d-803d-64d149b6112a",
+    "sha256": "9ad9cea85ed619ed936ccdc2e7c0ea2ff9c484508d507e6571af683f6842dbcf"
+   },
+   {
+    "role": "clip gate-pull",
+    "type": "keen::JointAnimation",
+    "guid": "3daea735-4ec9-5cf9-bd27-74a71219594a",
+    "sha256": "3a3d3c6af3d1eb439c3cd90877d389ede8f95d7ae526f56fa0ae5ec0664d4be4"
+   },
+   {
+    "role": "clip gate-pulled",
+    "type": "keen::JointAnimation",
+    "guid": "30820243-c648-543f-966d-395ff60f1541",
+    "sha256": "09a637c60453bc28f474822b31d5a34ca69e9c1c0a7ece474728a08d42d6c361"
+   },
+   {
+    "role": "clip gate-pushBack",
+    "type": "keen::JointAnimation",
+    "guid": "97a02b72-29ce-5076-b8e3-59e7877bc337",
+    "sha256": "6e027d1f1bdc9e969071dc656ae12b3b968fd3cf442913ef666293edd5defd4b"
+   }
+  ],
+  "source": "2436c6bab1b49a1293d456992cae527dcf27262a3c6eb4a6c28f71b5f3ce278b"
+ },
+ "format": 1,
+ "tool": "animcook",
+ "guid": "ab80a393-6b12-540a-8011-10bf27fea8ae",
+ "skeleton": "92abf7f3-2073-5775-a876-b85d75655f2f",
+ "mod": "furniture-fixture"
+}

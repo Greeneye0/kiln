@@ -1,0 +1,138 @@
+{
+ "states": {
+  "shut": {
+   "id": "0x09ae7ae8",
+   "guid": "48775f5b-13ed-442a-9c6e-cec65ae16342",
+   "engine": null
+  },
+  "front": {
+   "id": "0x9c4d139b",
+   "guid": "bcf39dc8-d81e-450a-a77d-3b626d4106c4",
+   "engine": null
+  },
+  "back": {
+   "id": "0x6300768f",
+   "guid": "03deda2f-3d10-4127-96bb-12d438533e4f",
+   "engine": null
+  }
+ },
+ "entry": "shut",
+ "nested": false,
+ "nodes": 35,
+ "floatInputs": [],
+ "overlays": {},
+ "slots": {
+  "Chest": 1
+ },
+ "jointCount": 3,
+ "slotJoints": {
+  "Chest": "Hinge"
+ },
+ "warnings": [],
+ "furniture": {
+  "format": 1,
+  "kind": "door",
+  "shut": "48775f5b-13ed-442a-9c6e-cec65ae16342",
+  "ways": {
+   "front": "bcf39dc8-d81e-450a-a77d-3b626d4106c4",
+   "back": "03deda2f-3d10-4127-96bb-12d438533e4f"
+  },
+  "clips": {
+   "closed": "door-shut",
+   "front": {
+    "open": "door-push",
+    "opened": "door-pushed",
+    "close": "door-pullBack"
+   },
+   "back": {
+    "open": "door-pull",
+    "opened": "door-pulled",
+    "close": "door-pushBack"
+   }
+  },
+  "leaf": {
+   "Chest": {
+    "joint": "Hinge",
+    "index": 1,
+    "position": [
+     -0.75,
+     1.516,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ]
+   }
+  },
+  "resources": [
+   {
+    "role": "graph",
+    "type": "keen::anim_graph::runtime_graph::AnimationGraphResource2_0",
+    "guid": "b5d9fad9-a623-5ae7-9f06-41eb3e6e8101",
+    "sha256": "edb6fff580e6a9ccb61a008a398c56ba6d3bf52876b940e8264ecaf6dbaf121c"
+   },
+   {
+    "role": "skeleton",
+    "type": "keen::ModelHierarchyResource",
+    "guid": "355ef984-1765-5449-b51c-3584cee4bc8f",
+    "sha256": "b9d46631a59d312e5b54526fd71ac7d450830e0fe9cbcdcca89be9de8c48d167"
+   },
+   {
+    "role": "clip door-shut",
+    "type": "keen::JointAnimation",
+    "guid": "55953449-461d-5672-9d1e-30cc83051c7f",
+    "sha256": "d3b2204220484c4b31a83eb82e3e268aca012226b5f9be895564b0aae072ac09"
+   },
+   {
+    "role": "clip door-push",
+    "type": "keen::JointAnimation",
+    "guid": "49af8727-d8da-5981-992e-cbe40e96ba6b",
+    "sha256": "90ffb95872895303457c0f436aa9ba2fb4d07af62853c1a0348f6dcad257a161"
+   },
+   {
+    "role": "clip door-pushed",
+    "type": "keen::JointAnimation",
+    "guid": "3dd146ad-bc42-5c2f-abd2-e7bf6a29339b",
+    "sha256": "a41da9663ca1820969d95790411276ae20ae4812053d51ee2f4bb4051a49a33d"
+   },
+   {
+    "role": "clip door-pullBack",
+    "type": "keen::JointAnimation",
+    "guid": "a872267d-83a0-52c3-8a85-f3133d17075c",
+    "sha256": "6b6525b55746691dc4513aaeedde8989fb84e239a0ffa359343b9c0c08a31b0f"
+   },
+   {
+    "role": "clip door-pull",
+    "type": "keen::JointAnimation",
+    "guid": "2f1aacf6-d213-5107-8147-a5c5391606e6",
+    "sha256": "d9e8b30a1fa8b68b35bd1c080074a4d9fffcb7fe0889eab28e3a6ec74afc9e08"
+   },
+   {
+    "role": "clip door-pulled",
+    "type": "keen::JointAnimation",
+    "guid": "f946790a-ad6d-5dc5-a6a3-445a56aeecf3",
+    "sha256": "dfe511c9a719b08a3ab1147697ae2b61939ecf2ebff8ff9d070f6f209507bb48"
+   },
+   {
+    "role": "clip door-pushBack",
+    "type": "keen::JointAnimation",
+    "guid": "8fb82758-4860-5ec4-a535-b2d8d04aed56",
+    "sha256": "37ed16710ccfd5eb978c6703cc94ce1cb25e1ee75e84317c2549ea067669b1b0"
+   }
+  ],
+  "source": "c3f115ea7555dbdbfec4f7ab21ef51f7295db441a01332ef0f84b353427a51f7"
+ },
+ "format": 1,
+ "tool": "animcook",
+ "guid": "b5d9fad9-a623-5ae7-9f06-41eb3e6e8101",
+ "skeleton": "355ef984-1765-5449-b51c-3584cee4bc8f",
+ "mod": "furniture-fixture"
+}

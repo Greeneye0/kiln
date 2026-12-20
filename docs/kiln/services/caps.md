@@ -224,6 +224,7 @@ confirmed is listed in each release's notes under "Not yet tried in a real game"
 | `anim.villager_states` | native, static (since 0.2.0-dev.31.33) | kiln.playeranim, decided when the resource service comes up, before the mods load | the villager graph holds the player's combat machines (villager combat; available and untouched in a start without villager combat bodies, unavailable with the reason when the merge cannot be proven) ([villager-moves.md](villager-moves.md)) |
 | `blocks.weapon_moves` | managed, static | Kiln.Blocks, once, when the first item block compiles | a weapon's moves, a wand's and a staff cast's animation and `hitAt`: needs kiln.gamedata |
 | `blocks.animated_held` | managed, static | Kiln.Blocks, with the row above | a look's animated held model: needs kiln.gamedata and kiln.assets |
+| `blocks.animated_furniture` | managed, static (since 1.0.0) | Kiln.Blocks, with the rows above | a chest's lid and a door with a model and an animation of a mod's own: needs kiln.gamedata and kiln.assets ([world-blocks.md](../modding/world-blocks.md#a-lid-and-a-door-of-your-own)) |
 
 ## Rows added in dev.27 (rules, time and items)
 | Row | Kind | Reported by | What it says |

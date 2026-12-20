@@ -1,0 +1,53 @@
+{
+ "format": 1,
+ "tool": "animcook",
+ "guid": "d0e366db-7951-56ec-8dbf-589bc7adbaee",
+ "source": "chest.glb",
+ "hierarchyHash": "0xe5cca61a620144a5",
+ "joints": [
+  {
+   "index": 0,
+   "name": "Root",
+   "parent": null,
+   "nameHash": "0x1dbd3ee7",
+   "translation": [
+    -0.0,
+    0.0,
+    0.0
+   ],
+   "rotation": [
+    0.0,
+    -0.0,
+    -0.0,
+    1.0
+   ],
+   "scale": [
+    1.0,
+    1.0,
+    1.0
+   ]
+  },
+  {
+   "index": 1,
+   "name": "Lid",
+   "parent": 0,
+   "nameHash": "0x99ba9200",
+   "translation": [
+    -0.0,
+    0.6,
+    -0.35
+   ],
+   "rotation": [
+    0.0,
+    -0.0,
+    -0.0,
+    1.0
+   ],
+   "scale": [
+    1.0,
+    1.0,
+    1.0
+   ]
+  }
+ ]
+}

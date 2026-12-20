@@ -50,6 +50,9 @@ internal static partial class Compiler
             BlockHandle<PropBlock> or BlockHandle<ContainerBlock> or BlockHandle<DoorBlock> or BlockHandle<BedBlock> or BlockHandle<SeatBlock> => $"{placed.Mod}.{placed.Name}.prop",
             _ => "item:" + starter,
         });
+        // a look that moves: its pair waits for content, and the template stays the complete starter until then
+        var motion = b is ContainerBlock or DoorBlock ? AnimatedFurniture(ctx, b, look, p, name) : null;
+        p.Moves = motion != null;
         var kind = new JsonObject { ["kind"] = b.GetType().Name.Replace("Block", "").ToLowerInvariant(), ["starter"] = starter };
         switch (b)
         {
@@ -80,7 +83,7 @@ internal static partial class Compiler
                     var (template, block, mod2) = (p.Guid, ctx.Block, ctx.Mod);
                     low.AfterCommit(() => ContainerRuntime.Register(mod2, template, block, plan));
                 }
-                if (c.Lid is { } lid) ApplyLid(p, ctx, lid, kind);
+                if (c.Lid is { } lid) ApplyLid(p, ctx, lid, kind, motion);
                 break;
             case DoorBlock door:
                 ApplyDoor(p, low, ctx, door, kind);
@@ -103,6 +106,7 @@ internal static partial class Compiler
         low.Json["furniture"] = kind;
         PlacedParts(p, b, starterIsLook: look?.Like != null);
         CommitPlaced(ctx, low, p, b, name, key);
+        if (motion != null) CommitMotion(ctx, low, motion, kind);
         return b switch
         {
             ContainerBlock c => new BlockHandle<ContainerBlock>(mod, name, d.Guid, d.Game, c),
@@ -167,9 +171,20 @@ internal static partial class Compiler
     }
 
     // The lid is the game's toggle animation (ToggleAnimation: two states of the entity's animation graph), which the container's use flips. A client sight; the template says it.
-    private static void ApplyLid(Placed p, BlockContext ctx, LidBlock lid, JsonObject kind)
+    private static void ApplyLid(Placed p, BlockContext ctx, LidBlock lid, JsonObject kind, FurnitureMotion? motion)
     {
         var json = new JsonObject { ["moves"] = lid.Moves };
+        if (motion != null)
+        {
+            if (!lid.Moves) throw new BlockError(ctx.Block, "lid.moves", "visual.animated brings a lid that moves: leave one of the two out");
+            if (lid.Graph is { } other && other != motion.Graph.Guid) throw new BlockError(ctx.Block, "lid.graph", "visual.animated.graph is the lid's graph: leave lid.graph out, or name the same one");
+            foreach (var (field, state, own) in new[] { ("openState", lid.OpenState, LidBlock.Open), ("shutState", lid.ShutState, LidBlock.Shut) })
+                if (state is { } s && s != own) throw new BlockError(ctx.Block, $"lid.{field}", $"the graph of visual.animated has the states of the game's own lids: leave lid.{field} out");
+            // the graph goes on the template with its model, not before (FurnitureMotion)
+            json["graph"] = motion.Graph.Guid.ToString();
+            kind["lid"] = json;
+            return;
+        }
         if (!lid.Moves)
         {
             if (lid.Graph != null || lid.OpenState != null || lid.ShutState != null)
@@ -199,9 +214,42 @@ internal static partial class Compiler
         kind["lid"] = json;
     }
 
+    // A model and an animation of the mod's own (or of the block this one looks like): checked here as far as the block says it; the rest is read when the block is
+    // committed and when content is ready (FurnitureMotion).
+    private static FurnitureMotion? AnimatedFurniture(BlockContext ctx, PropBlock b, VisualBlock? look, Placed p, string name)
+    {
+        const string Path = "visual.animated";
+        ((Guid Guid, string Name) Model, (Guid Guid, string Name) Graph, string Owner) pair;
+        if (look?.Animated is { } a)
+        {
+            var owner = PartOwner(b.Visual?.Name, ctx.Mod.Id);
+            var (model, graph, _, _) = AnimatedParts(ctx, a, Path, twoHands: false, owner);
+            pair = ((model, a.Model!), (graph, a.Graph!), owner);
+        }
+        else if (FurnitureMotion.Of(p.Starter) is { } like && like.Door == b is DoorBlock) pair = (like.Model, like.Graph, like.Owner);
+        else return null;
+        ctx.Need(ClientsLevel.Mod, look?.Animated != null ? Path : "visual.like", "a model of the mod's own has to be on every player's game: nothing can send it");
+        foreach (var field in MachineLocalPaths)
+            if (b.TweakPlaced.ContainsKey(field)) throw new BlockError(ctx.Block, "tweakPlaced", $"visual.animated sets {field}: a tweak of it would split the model from its graph");
+        return new(ctx.Mod.Id, name, p.Template, p.Guid, p.Item.Starter, b is DoorBlock, pair.Model, pair.Graph, pair.Owner);
+    }
+
+    private static void CommitMotion(BlockContext ctx, Lowered low, FurnitureMotion motion, JsonObject kind)
+    {
+        kind["animated"] = new JsonObject { ["model"] = motion.Model.Guid.ToString(), ["graph"] = motion.Graph.Guid.ToString(), ["machineLocal"] = !motion.Door };
+        var mod = ctx.Mod;
+        low.AfterCommit(() =>
+        {
+            // a lid is only seen: each machine keeps the pair it cooked, as a held model's. A door's leaf is solid, so the server's pair goes to the players' games.
+            if (!motion.Door)
+                foreach (var field in MachineLocalPaths) ContentSync.MarkMachineLocal("templates", motion.Guid, field);
+            FurnitureMotion.Add(mod, motion);
+        });
+    }
+
     // The game's door has two ways to swing, DirectionalInteraction's front and back: each plays its own state of the door's graph, the one on the side the player is. The game's doors
     // that swing one way only play the same state from both. Sides is Kiln's: a player on the other side is declined, as every check of Kiln's declines.
-    private static readonly Guid DoorSwingBack = new("03deda2f-3d10-4127-96bb-12d438533e4f");
+    internal static readonly Guid DoorSwingBack = new("03deda2f-3d10-4127-96bb-12d438533e4f");
 
     private static void ApplyDoor(Placed p, Lowered low, BlockContext ctx, DoorBlock door, JsonObject kind)
     {

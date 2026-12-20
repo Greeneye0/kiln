@@ -1,0 +1,75 @@
+{
+ "format": 1,
+ "tool": "animcook",
+ "guid": "355ef984-1765-5449-b51c-3584cee4bc8f",
+ "source": "door.glb",
+ "hierarchyHash": "0x15a5744ca4a8dfe0",
+ "joints": [
+  {
+   "index": 0,
+   "name": "Root",
+   "parent": null,
+   "nameHash": "0x1dbd3ee7",
+   "translation": [
+    -0.0,
+    0.0,
+    0.0
+   ],
+   "rotation": [
+    0.0,
+    -0.0,
+    -0.0,
+    1.0
+   ],
+   "scale": [
+    1.0,
+    1.0,
+    1.0
+   ]
+  },
+  {
+   "index": 1,
+   "name": "Hinge",
+   "parent": 0,
+   "nameHash": "0xd2c2a906",
+   "translation": [
+    -0.75,
+    1.516,
+    0.0
+   ],
+   "rotation": [
+    0.0,
+    -0.0,
+    -0.0,
+    1.0
+   ],
+   "scale": [
+    1.0,
+    1.0,
+    1.0
+   ]
+  },
+  {
+   "index": 2,
+   "name": "Handle",
+   "parent": 1,
+   "nameHash": "0xf37f68fd",
+   "translation": [
+    1.5,
+    -0.3,
+    0.1
+   ],
+   "rotation": [
+    0.0,
+    -0.0,
+    -0.0,
+    1.0
+   ],
+   "scale": [
+    1.0,
+    1.0,
+    1.0
+   ]
+  }
+ ]
+}

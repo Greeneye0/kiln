@@ -127,3 +127,4 @@ static Kiln.RoutineStation.operator !=(Kiln.RoutineStation? left, Kiln.RoutineSt
 static Kiln.RoutineStation.operator ==(Kiln.RoutineStation? left, Kiln.RoutineStation? right) -> bool
 static Kiln.RoutineStock.operator !=(Kiln.RoutineStock left, Kiln.RoutineStock right) -> bool
 static Kiln.RoutineStock.operator ==(Kiln.RoutineStock left, Kiln.RoutineStock right) -> bool
+Kiln.AnimatedModel.DisplayName.get -> string!

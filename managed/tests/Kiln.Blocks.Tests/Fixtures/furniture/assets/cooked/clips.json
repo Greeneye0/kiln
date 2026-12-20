@@ -1,0 +1,205 @@
+{
+ "format": 1,
+ "tool": "animcook",
+ "mod": "furniture-fixture",
+ "clips": {
+  "chest-shut": {
+   "guid": "280f265f-6a5e-59b3-bc0b-905ae2505b30",
+   "duration": 0.1,
+   "loop": false,
+   "rootMotion": false,
+   "rootRotation": false,
+   "events": false,
+   "skeleton": "d0e366db-7951-56ec-8dbf-589bc7adbaee",
+   "frames": 6,
+   "bytes": 128
+  },
+  "chest-lift": {
+   "guid": "7a9bd63e-4987-568e-8d37-27b41d56a77f",
+   "duration": 1.0,
+   "loop": false,
+   "rootMotion": false,
+   "rootRotation": false,
+   "events": false,
+   "skeleton": "d0e366db-7951-56ec-8dbf-589bc7adbaee",
+   "frames": 60,
+   "bytes": 192
+  },
+  "chest-lifted": {
+   "guid": "ecc94fc8-a581-5163-a9b6-28e918010158",
+   "duration": 0.1,
+   "loop": false,
+   "rootMotion": false,
+   "rootRotation": false,
+   "events": false,
+   "skeleton": "d0e366db-7951-56ec-8dbf-589bc7adbaee",
+   "frames": 6,
+   "bytes": 128
+  },
+  "chest-lower": {
+   "guid": "b58ca3bb-881d-56d4-a412-e5592e87bff4",
+   "duration": 0.5,
+   "loop": false,
+   "rootMotion": false,
+   "rootRotation": false,
+   "events": false,
+   "skeleton": "d0e366db-7951-56ec-8dbf-589bc7adbaee",
+   "frames": 30,
+   "bytes": 208
+  },
+  "door-shut": {
+   "guid": "55953449-461d-5672-9d1e-30cc83051c7f",
+   "duration": 0.1,
+   "loop": false,
+   "rootMotion": false,
+   "rootRotation": false,
+   "events": false,
+   "skeleton": "355ef984-1765-5449-b51c-3584cee4bc8f",
+   "frames": 6,
+   "bytes": 128
+  },
+  "door-push": {
+   "guid": "49af8727-d8da-5981-992e-cbe40e96ba6b",
+   "duration": 1.3,
+   "loop": false,
+   "rootMotion": false,
+   "rootRotation": false,
+   "events": false,
+   "skeleton": "355ef984-1765-5449-b51c-3584cee4bc8f",
+   "frames": 78,
+   "bytes": 256
+  },
+  "door-pushed": {
+   "guid": "3dd146ad-bc42-5c2f-abd2-e7bf6a29339b",
+   "duration": 0.1,
+   "loop": false,
+   "rootMotion": false,
+   "rootRotation": false,
+   "events": false,
+   "skeleton": "355ef984-1765-5449-b51c-3584cee4bc8f",
+   "frames": 6,
+   "bytes": 128
+  },
+  "door-pullBack": {
+   "guid": "a872267d-83a0-52c3-8a85-f3133d17075c",
+   "duration": 1.3,
+   "loop": false,
+   "rootMotion": false,
+   "rootRotation": false,
+   "events": false,
+   "skeleton": "355ef984-1765-5449-b51c-3584cee4bc8f",
+   "frames": 78,
+   "bytes": 256
+  },
+  "door-pull": {
+   "guid": "2f1aacf6-d213-5107-8147-a5c5391606e6",
+   "duration": 1.3,
+   "loop": false,
+   "rootMotion": false,
+   "rootRotation": false,
+   "events": false,
+   "skeleton": "355ef984-1765-5449-b51c-3584cee4bc8f",
+   "frames": 78,
+   "bytes": 256
+  },
+  "door-pulled": {
+   "guid": "f946790a-ad6d-5dc5-a6a3-445a56aeecf3",
+   "duration": 0.1,
+   "loop": false,
+   "rootMotion": false,
+   "rootRotation": false,
+   "events": false,
+   "skeleton": "355ef984-1765-5449-b51c-3584cee4bc8f",
+   "frames": 6,
+   "bytes": 128
+  },
+  "door-pushBack": {
+   "guid": "8fb82758-4860-5ec4-a535-b2d8d04aed56",
+   "duration": 1.3,
+   "loop": false,
+   "rootMotion": false,
+   "rootRotation": false,
+   "events": false,
+   "skeleton": "355ef984-1765-5449-b51c-3584cee4bc8f",
+   "frames": 78,
+   "bytes": 256
+  },
+  "gate-shut": {
+   "guid": "605c0494-8870-5ffd-9d51-c6dc8a8330c9",
+   "duration": 0.1,
+   "loop": false,
+   "rootMotion": false,
+   "rootRotation": false,
+   "events": false,
+   "skeleton": "92abf7f3-2073-5775-a876-b85d75655f2f",
+   "frames": 6,
+   "bytes": 128
+  },
+  "gate-push": {
+   "guid": "8e92e5c7-9fb7-520a-a2ce-8cd2c19f9bda",
+   "duration": 1.3,
+   "loop": false,
+   "rootMotion": false,
+   "rootRotation": false,
+   "events": false,
+   "skeleton": "92abf7f3-2073-5775-a876-b85d75655f2f",
+   "frames": 78,
+   "bytes": 352
+  },
+  "gate-pushed": {
+   "guid": "b100cd79-a76c-5a3c-857a-974714a70892",
+   "duration": 0.1,
+   "loop": false,
+   "rootMotion": false,
+   "rootRotation": false,
+   "events": false,
+   "skeleton": "92abf7f3-2073-5775-a876-b85d75655f2f",
+   "frames": 6,
+   "bytes": 144
+  },
+  "gate-pullBack": {
+   "guid": "b02c8cfb-d091-5c3d-803d-64d149b6112a",
+   "duration": 1.3,
+   "loop": false,
+   "rootMotion": false,
+   "rootRotation": false,
+   "events": false,
+   "skeleton": "92abf7f3-2073-5775-a876-b85d75655f2f",
+   "frames": 78,
+   "bytes": 352
+  },
+  "gate-pull": {
+   "guid": "3daea735-4ec9-5cf9-bd27-74a71219594a",
+   "duration": 1.3,
+   "loop": false,
+   "rootMotion": false,
+   "rootRotation": false,
+   "events": false,
+   "skeleton": "92abf7f3-2073-5775-a876-b85d75655f2f",
+   "frames": 78,
+   "bytes": 352
+  },
+  "gate-pulled": {
+   "guid": "30820243-c648-543f-966d-395ff60f1541",
+   "duration": 0.1,
+   "loop": false,
+   "rootMotion": false,
+   "rootRotation": false,
+   "events": false,
+   "skeleton": "92abf7f3-2073-5775-a876-b85d75655f2f",
+   "frames": 6,
+   "bytes": 144
+  },
+  "gate-pushBack": {
+   "guid": "97a02b72-29ce-5076-b8e3-59e7877bc337",
+   "duration": 1.3,
+   "loop": false,
+   "rootMotion": false,
+   "rootRotation": false,
+   "events": false,
+   "skeleton": "92abf7f3-2073-5775-a876-b85d75655f2f",
+   "frames": 78,
+   "bytes": 352
+  }
+ }
+}

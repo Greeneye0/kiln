@@ -84,17 +84,18 @@ internal static partial class Compiler
     private static bool CookName(string s) => s.Length is > 0 and <= 128 && s.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-' or '.');
 
     /// <summary>A model's or a graph's GUID: written, or derived from its cook step's name as the cook derives it.</summary>
-    private static Guid CookedGuid(BlockContext ctx, string written, string kind, string path)
+    private static Guid CookedGuid(BlockContext ctx, string written, string kind, string path, string? owner = null)
     {
         if (Guid.TryParse(written, out var g))
             return g != Guid.Empty ? g : throw new BlockError(ctx.Block, path, $"the empty GUID is no {kind}");
         if (!CookName(written))
             throw new BlockError(ctx.Block, path, $"\"{written}\" is neither a GUID nor the name of a {kind} step of assets/cook.json (letters, digits, '_', '-', '.')");
-        return BlockIds.Derive(ctx.Mod.Id, kind, written);
+        return BlockIds.Derive(owner ?? ctx.Mod.Id, kind, written);
     }
 
-    /// <summary>The parts of an animated look, checked: the right hand's model and graph, and the left hand's for a pair.</summary>
-    private static (Guid Model, Guid Graph, Guid LeftModel, Guid LeftGraph) AnimatedParts(BlockContext ctx, AnimatedModel a, string path, bool twoHands)
+    /// <summary>The parts of an animated look, checked: the right hand's model and graph, and the left hand's for a pair. <paramref name="owner"/>: the mod whose
+    /// cook steps the names are of, when it is not this block's.</summary>
+    private static (Guid Model, Guid Graph, Guid LeftModel, Guid LeftGraph) AnimatedParts(BlockContext ctx, AnimatedModel a, string path, bool twoHands, string? owner = null)
     {
         if (a.Model == null && a.Graph == null) throw new BlockError(ctx.Block, path, "an animated model needs its model and its graph");
         if (a.Model == null) throw new BlockError(ctx.Block, $"{path}.model", "a graph needs the skinned model it moves: give model");
@@ -103,8 +104,8 @@ internal static partial class Compiler
             throw new BlockError(ctx.Block, a.LeftModel != null ? $"{path}.leftModel" : $"{path}.leftGraph", "only daggers are held in both hands: leftModel and leftGraph are a pair's");
         if (a.LeftGraph != null && a.LeftModel == null) throw new BlockError(ctx.Block, $"{path}.leftModel", "a left graph needs the left model it moves: give leftModel");
         if (a.LeftModel != null && a.LeftGraph == null) throw new BlockError(ctx.Block, $"{path}.leftGraph", "a left model needs the graph that plays its clip: give leftGraph");
-        var model = CookedGuid(ctx, a.Model, "model", $"{path}.model");
-        var graph = CookedGuid(ctx, a.Graph, "graph", $"{path}.graph");
+        var model = CookedGuid(ctx, a.Model, "model", $"{path}.model", owner);
+        var graph = CookedGuid(ctx, a.Graph, "graph", $"{path}.graph", owner);
         var lm = a.LeftModel != null ? CookedGuid(ctx, a.LeftModel, "model", $"{path}.leftModel") : model;
         var lg = a.LeftGraph != null ? CookedGuid(ctx, a.LeftGraph, "graph", $"{path}.leftGraph") : graph;
         return (model, graph, lm, lg);

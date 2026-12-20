@@ -1,0 +1,153 @@
+{
+  "format": 1,
+  "tool": "animcook",
+  "steps": [
+    {
+      "op": "skeleton",
+      "name": "chestRig",
+      "gltf": "chest.glb"
+    },
+    {
+      "op": "clips",
+      "skeleton": "chestRig",
+      "gltf": "chest.glb",
+      "clips": {
+        "chest-shut": {
+          "animation": "Shut"
+        },
+        "chest-lift": {
+          "animation": "Lift"
+        },
+        "chest-lifted": {
+          "animation": "Lifted"
+        },
+        "chest-lower": {
+          "animation": "Lower"
+        }
+      }
+    },
+    {
+      "op": "graph",
+      "name": "chestLid",
+      "skeleton": "chestRig",
+      "furniture": {
+        "kind": "lid",
+        "closed": "chest-shut",
+        "lid": {
+          "open": "chest-lift",
+          "opened": "chest-lifted",
+          "close": "chest-lower"
+        }
+      }
+    },
+    {
+      "op": "skeleton",
+      "name": "doorRig",
+      "gltf": "door.glb"
+    },
+    {
+      "op": "clips",
+      "skeleton": "doorRig",
+      "gltf": "door.glb",
+      "clips": {
+        "door-shut": {
+          "animation": "Shut"
+        },
+        "door-push": {
+          "animation": "Push"
+        },
+        "door-pushed": {
+          "animation": "Pushed"
+        },
+        "door-pullBack": {
+          "animation": "PullBack"
+        },
+        "door-pull": {
+          "animation": "Pull"
+        },
+        "door-pulled": {
+          "animation": "Pulled"
+        },
+        "door-pushBack": {
+          "animation": "PushBack"
+        }
+      }
+    },
+    {
+      "op": "graph",
+      "name": "doorSwing",
+      "skeleton": "doorRig",
+      "furniture": {
+        "kind": "door",
+        "closed": "door-shut",
+        "leaf": "Hinge",
+        "front": {
+          "open": "door-push",
+          "opened": "door-pushed",
+          "close": "door-pullBack"
+        },
+        "back": {
+          "open": "door-pull",
+          "opened": "door-pulled",
+          "close": "door-pushBack"
+        }
+      }
+    },
+    {
+      "op": "skeleton",
+      "name": "gateRig",
+      "gltf": "gate.glb"
+    },
+    {
+      "op": "clips",
+      "skeleton": "gateRig",
+      "gltf": "gate.glb",
+      "clips": {
+        "gate-shut": {
+          "animation": "Shut"
+        },
+        "gate-push": {
+          "animation": "Push"
+        },
+        "gate-pushed": {
+          "animation": "Pushed"
+        },
+        "gate-pullBack": {
+          "animation": "PullBack"
+        },
+        "gate-pull": {
+          "animation": "Pull"
+        },
+        "gate-pulled": {
+          "animation": "Pulled"
+        },
+        "gate-pushBack": {
+          "animation": "PushBack"
+        }
+      }
+    },
+    {
+      "op": "graph",
+      "name": "gateSwing",
+      "skeleton": "gateRig",
+      "furniture": {
+        "kind": "door",
+        "closed": "gate-shut",
+        "leaf": {
+          "FootL": "HingeL",
+          "FootR": "HingeR"
+        },
+        "front": {
+          "open": "gate-push",
+          "opened": "gate-pushed",
+          "close": "gate-pullBack"
+        },
+        "back": {
+          "open": "gate-pull",
+          "opened": "gate-pulled",
+          "close": "gate-pushBack"
+        }
+      }
+    }
+  ]
+}

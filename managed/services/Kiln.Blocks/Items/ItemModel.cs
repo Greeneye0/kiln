@@ -46,14 +46,17 @@ public sealed record VisualBlock : IBlock
     /// the crafting toggle. Choose one of this effect, <see cref="PropBlock.Light"/> or <see cref="RunningBlock.Vfx"/>. A VFX of what happens goes on that: an on-hit, a status, an effect.</summary>
     [ClientsModWhen(VfxRef.OwnName)]
     public VfxRef? Vfx { get; init; }
-    /// <summary>A model with moving parts for the hand: a skinned model of the mod's own and the graph that plays its clip. The item holds it in the hand its
-    /// class is held in, with <see cref="Vfx"/> on it; <see cref="Model"/> is set on the item as for any look and stands in where the moving model is not cooked; the icon and the dropped model are
-    /// <see cref="Icon"/> and <see cref="Dropped"/>, as for any look. Then <c>clients: mod</c>.</summary>
-    [RequiresCapability("blocks.animated_held")]
+    /// <summary>A model with moving parts: a skinned model of the mod's own and the graph that moves it. Then <c>clients: mod</c>.
+    /// <para>On an item for the hand (capability <c>blocks.animated_held</c>): the item holds it in the hand its class is held in, with <see cref="Vfx"/> on it;
+    /// <see cref="Model"/> is set on the item as for any look and stands in where the moving model is not cooked; the icon and the dropped model are
+    /// <see cref="Icon"/> and <see cref="Dropped"/>, as for any look.</para>
+    /// <para>On a <see cref="ContainerBlock"/> or a <see cref="DoorBlock"/> (capability <c>blocks.animated_furniture</c>): its lid opens or it swings, when the game
+    /// opens it. The graph is a <c>graph</c> step with <c>furniture</c>; <see cref="Model"/> is only the picture of the item and the ghost while it is placed. Where
+    /// the model and the graph do not go together it looks and moves as the game's chest or door it starts from, and the log says why. Other placed things refuse it.</para></summary>
     public AnimatedModel? Animated { get; init; }
 }
 
-/// <summary>A held model that moves: the skinned model and the graph, each a GUID or the name of the <c>model</c> or <c>graph</c> step of <c>assets/cook.json</c> that makes
+/// <summary>A model that moves, for the hand, a chest or a door: the skinned model and the graph, each a GUID or the name of the <c>model</c> or <c>graph</c> step of <c>assets/cook.json</c> that makes
 /// it (the cook derives the GUID from the mod and that name). Daggers are held in both hands: <see cref="LeftModel"/> and <see cref="LeftGraph"/> are the left one's.</summary>
 public sealed record AnimatedModel
 {
@@ -65,6 +68,8 @@ public sealed record AnimatedModel
     public string? LeftModel { get; init; }
     /// <summary>Daggers only: the left hand's graph. Null: <see cref="Graph"/>.</summary>
     public string? LeftGraph { get; init; }
+    /// <summary>Its name for people, never null or empty: <see cref="Model"/> as written, else "Animated model".</summary>
+    public string DisplayName => string.IsNullOrWhiteSpace(Model) ? "Animated model" : Model;
 }
 
 /// <summary>What an item does to what its wearer hits. A list of effects works wherever this is asked for: <c>OnHit = [burst]</c>.</summary>

@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: MIT
 // The capability rows of item blocks' features (docs/kiln/services/caps.md): blocks.weapon_moves (a weapon's moves, a wand's and a staff cast's animation and
-// hitAt) needs kiln.gamedata's sequence clones and item data; blocks.animated_held (a look's animated held model) needs kiln.gamedata's template clones and
-// kiln.assets. Reported once, when the first item block compiles: a row a managed service registers exists only from its first use, so a manifest's
+// hitAt) needs kiln.gamedata's sequence clones and item data; blocks.animated_held (a look's animated held model) and blocks.animated_furniture (a chest's lid and a
+// door with a model and an animation of the mod's own) need kiln.gamedata's template clones and kiln.assets. Reported once, when the first item block compiles: a row a managed service registers exists only from its first use, so a manifest's
 // features cannot require it. The state is decided from what this process has; it does not change while it runs.
 namespace Kiln;
 
 internal static class BlockCapabilities
 {
-    internal const string WeaponMoves = "blocks.weapon_moves", AnimatedHeld = "blocks.animated_held", MoveFollowUps = "blocks.move_followups";
+    internal const string WeaponMoves = "blocks.weapon_moves", AnimatedHeld = "blocks.animated_held", AnimatedFurniture = "blocks.animated_furniture", MoveFollowUps = "blocks.move_followups";
 
     /// <summary>A row: its state, reason and text.</summary>
     internal readonly record struct Row(CapabilityState State, CapabilityReason Reason, string? Text);
@@ -51,12 +51,20 @@ internal static class BlockCapabilities
         _ => new Row(CapabilityState.Unavailable, CapabilityReason.ServiceMissing, "kiln.assets is not loaded: it says whether the moving model and its graph are cooked here"),
     };
 
+    /// <summary>The row of chests and doors that move with a model of the mod's, from whether kiln.gamedata and kiln.assets are here. Pure.</summary>
+    internal static Row FurnitureRow(bool gamedata, bool assets) => (gamedata, assets) switch
+    {
+        (true, true) => new Row(CapabilityState.Available, CapabilityReason.None, null),
+        (false, _) => new Row(CapabilityState.Unavailable, CapabilityReason.ServiceMissing, "kiln.gamedata is not loaded: a chest or a door of the mod's own is a template clone with rules"),
+        _ => new Row(CapabilityState.Unavailable, CapabilityReason.ServiceMissing, "kiln.assets is not loaded: it serves the model, its skeleton, its graph and its clips"),
+    };
+
     /// <summary>Where the rows go: the capability table (tests set it).</summary>
     internal static Action<string, Row> Report = (name, row) => Capabilities.Report(name, row.State, row.Reason, row.Text);
 
     private static long _reported = -1;  // the registry binding they were reported under
 
-    /// <summary>Reports both rows, once per registry binding (again after a reset, as a test kit's next harness has).</summary>
+    /// <summary>Reports the rows, once per registry binding (again after a reset, as a test kit's next harness has).</summary>
     internal static void Ensure()
     {
         var epoch = Capabilities.CurrentBinding.Epoch;
@@ -67,6 +75,7 @@ internal static class BlockCapabilities
             Report(WeaponMoves, MovesRow(gamedata));
             Report(MoveFollowUps, FollowUpsRow(gamedata));
             Report(AnimatedHeld, HeldRow(gamedata, Assets.Available));
+            Report(AnimatedFurniture, FurnitureRow(gamedata, Assets.Available));
             ReportRoutines();
         }
         catch (Exception e) when (e is InvalidOperationException or ArgumentException or NotSupportedException or DllNotFoundException or EntryPointNotFoundException)

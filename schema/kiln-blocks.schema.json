@@ -1121,10 +1121,10 @@
     },
     "animatedModel": {
       "type": "object",
-      "description": "A held model with moving parts: a skinned model of the mod's and the graph that plays its clip, held in the class's hand with the look's vfx on it (then clients \"mod\"). Each is a GUID or the name of its model or graph step of assets/cook.json.",
+      "description": "A model that moves: a skinned model of the mod's and the graph that moves it (then clients \"mod\"). On an item for the hand: held in the class's hand with the look's vfx on it. On a container or a door: a lid that opens or a door that swings when the game opens it; its graph step has furniture. Other placed things refuse it. Each is a GUID or the name of its model or graph step of assets/cook.json.",
       "properties": {
         "model": { "type": "string", "minLength": 1, "description": "The skinned model: a GUID or its model step's name." },
-        "graph": { "type": "string", "minLength": 1, "description": "The graph that plays its clip: a GUID or its graph step's name." },
+        "graph": { "type": "string", "minLength": 1, "description": "The graph that moves it: a GUID or its graph step's name." },
         "leftModel": { "type": "string", "minLength": 1, "description": "Daggers only: the left hand's model. Default: model." },
         "leftGraph": { "type": "string", "minLength": 1, "description": "Daggers only: the left hand's graph. Default: graph." }
       },

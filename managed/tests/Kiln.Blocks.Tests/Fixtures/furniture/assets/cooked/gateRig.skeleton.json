@@ -1,0 +1,75 @@
+{
+ "format": 1,
+ "tool": "animcook",
+ "guid": "92abf7f3-2073-5775-a876-b85d75655f2f",
+ "source": "gate.glb",
+ "hierarchyHash": "0x29a9016ca1d8e176",
+ "joints": [
+  {
+   "index": 0,
+   "name": "Root",
+   "parent": null,
+   "nameHash": "0x1dbd3ee7",
+   "translation": [
+    -0.0,
+    0.0,
+    0.0
+   ],
+   "rotation": [
+    0.0,
+    -0.0,
+    -0.0,
+    1.0
+   ],
+   "scale": [
+    1.0,
+    1.0,
+    1.0
+   ]
+  },
+  {
+   "index": 1,
+   "name": "HingeL",
+   "parent": 0,
+   "nameHash": "0x12707f7e",
+   "translation": [
+    -1.75,
+    1.75,
+    0.0
+   ],
+   "rotation": [
+    0.0,
+    -0.0,
+    -0.0,
+    1.0
+   ],
+   "scale": [
+    1.0,
+    1.0,
+    1.0
+   ]
+  },
+  {
+   "index": 2,
+   "name": "HingeR",
+   "parent": 0,
+   "nameHash": "0x1c708f3c",
+   "translation": [
+    1.75,
+    1.75,
+    0.0
+   ],
+   "rotation": [
+    0.0,
+    -0.0,
+    -0.0,
+    1.0
+   ],
+   "scale": [
+    1.0,
+    1.0,
+    1.0
+   ]
+  }
+ ]
+}

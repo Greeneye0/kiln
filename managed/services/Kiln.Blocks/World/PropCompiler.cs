@@ -48,6 +48,8 @@ internal static partial class Compiler
         public string? ModelFile;
         /// <summary>Component arrays its template needs longer than the starter's: path -> how many elements. kiln.gamedata makes them (growArrays).</summary>
         public readonly Dictionary<string, int> Grow = new();
+        /// <summary>Its model comes with an animation (FurnitureMotion), which puts both on the template: the look's own model is the item's only.</summary>
+        public bool Moves;
         /// <summary>It provides a crafting prop that has no place in this game's table yet (a block of code, the first start): nothing is made until it has.</summary>
         public bool Waiting;
     }
@@ -55,7 +57,7 @@ internal static partial class Compiler
     /// <summary>What every placed thing says, on its item and its template.</summary>
     private static void PlacedParts(Placed p, PropBlock b, bool starterIsLook, StationKind? stationKind = null)
     {
-        if (b.Visual != null && p.Item.Ctx.Part(b.Visual, "visual").Animated != null)
+        if (b is not (ContainerBlock or DoorBlock) && b.Visual != null && p.Item.Ctx.Part(b.Visual, "visual").Animated != null)
             throw new BlockError(p.Item.Ctx.Block, "visual.animated", $"{b.Name}: an animated model is for what is held (a weapon, a wand, a tool); a placed thing shows its model as it stands");
         if ((b.Collider != null || b.Colliders != null) && b.GetType() != typeof(PropBlock))
             throw new BlockError(p.Item.Ctx.Block, b.Collider != null ? "collider" : "colliders", "a station or a piece of furniture keeps the collision of the game's it starts from: a box of yours is for a prop with a model of yours");
@@ -210,7 +212,7 @@ internal static partial class Compiler
                         lock (ctx.Mod.Warnings) ctx.Mod.Warnings.Add($"block {ctx.Block}, visual.model: {model} is not cooked, so it shows the look it starts from. Run kiln cook: a model in blocks/*.json is found by itself, one in code needs a model step in assets/cook.json");
                 }
                 var guid = WornModelGuid(ctx.Mod.Id, model).ToString();
-                p.Fields["ModelResource.model"] = guid;
+                if (!p.Moves) p.Fields["ModelResource.model"] = guid;
                 if (station) RemoveStationAnimation(p);
                 d.Refs["iconModel"] = guid;
                 d.Refs["equipment.cursorModel"] = guid;
@@ -226,7 +228,7 @@ internal static partial class Compiler
             else if (Guid.TryParse(model, out _))
             {
                 ctx.Need(ClientsLevel.Mod, "visual.model", "a model of the mod's own has to be on every player's game: nothing can send it (an item's look, \"item:<name>\", asks no more than kiln)");
-                p.Fields["ModelResource.model"] = model;
+                if (!p.Moves) p.Fields["ModelResource.model"] = model;
                 if (station) RemoveStationAnimation(p);
                 d.Refs["iconModel"] = model;
                 d.Refs["equipment.cursorModel"] = model;
@@ -245,7 +247,7 @@ internal static partial class Compiler
                 RemoveStationAnimation(p);
                 d.Refs["equipment.cursorSkinnedModel"] = "none";
             }
-            ctx.Low!.TemplateRules(p.Template, new JsonObject { ["ModelResource.model"] = shows });
+            if (!p.Moves) ctx.Low!.TemplateRules(p.Template, new JsonObject { ["ModelResource.model"] = shows });
         }
         if (v.Icon is { } icon)
         {

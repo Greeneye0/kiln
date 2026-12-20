@@ -3,13 +3,19 @@
 """Writes small test furniture as glTF 2.0, no game data: a chest with a lid, a door with one leaf and a gate with two.
 
     python3 tools/animcook/samples/make_furniture.py chest|door|gate OUT.glb [--gltf]          (--gltf: .gltf with an embedded buffer)
+    python3 tools/animcook/samples/make_furniture.py mod DIR                                    (a mod's folder with all three and their recipe)
 
 Boxes on a few joints, facing +Z, y up, metres. The door is the size of the game's own wooden one and its Hinge is where that one's leaf hangs:
 (0.75, 1.516, 0) with no rotation, the leaf towards -X. Animations: Shut, then for the chest Lift, Lifted, Lower, and for the door and the gate
 Push, Pushed, PullBack (to the front) and Pull, Pulled, PushBack (to the back).
+
+managed/tests/Kiln.Blocks.Tests/Fixtures/furniture is the folder "mod" writes, cooked by animcook (without the glTF files and the cook report): what Kiln.Blocks
+reads of a cook is tested on a real one.
 """
+import json
 import struct
 import sys
+from pathlib import Path
 
 import make_golem as M
 
@@ -81,5 +87,36 @@ def write(path, kind, as_gltf=False):
     M.save(path, *build(kind), as_gltf)
 
 
+WAYS = {"front": ("push", "pushed", "pullBack"), "back": ("pull", "pulled", "pushBack")}
+LIDS = {"shut": "Shut", "lift": "Lift", "lifted": "Lifted", "lower": "Lower"}
+SWINGS = {"shut": "Shut", "push": "Push", "pushed": "Pushed", "pullBack": "PullBack", "pull": "Pull", "pulled": "Pulled", "pushBack": "PushBack"}
+
+
+def recipe():
+    """The cook steps of the three: rigs chestRig, doorRig, gateRig and graphs chestLid, doorSwing, gateSwing."""
+    steps = []
+    for kind, leaf in (("chest", None), ("door", "Hinge"), ("gate", {"FootL": "HingeL", "FootR": "HingeR"})):
+        rig, at = f"{kind}Rig", lambda c, kind=kind: f"{kind}-{c}"
+        way = lambda c, at=at: {"open": at(c[0]), "opened": at(c[1]), "close": at(c[2])}  # noqa: E731
+        f = {"kind": "lid", "closed": at("shut"), "lid": way(("lift", "lifted", "lower"))} if leaf is None else \
+            {"kind": "door", "closed": at("shut"), "leaf": leaf, **{w: way(c) for w, c in WAYS.items()}}
+        steps += [{"op": "skeleton", "name": rig, "gltf": f"{kind}.glb"},
+                  {"op": "clips", "skeleton": rig, "gltf": f"{kind}.glb", "clips": {at(c): {"animation": a} for c, a in (LIDS if leaf is None else SWINGS).items()}},
+                  {"op": "graph", "name": "chestLid" if leaf is None else f"{kind}Swing", "skeleton": rig, "furniture": f}]
+    return {"format": 1, "tool": "animcook", "steps": steps}
+
+
+def write_mod(folder, mod="furniture-fixture"):
+    root = Path(folder)
+    (root / "assets").mkdir(parents=True, exist_ok=True)
+    (root / "kiln.mod.json").write_text(json.dumps({"id": mod, "version": "1.0.0", "side": "both", "clients": "mod"}, indent=2) + "\n")
+    (root / "assets/cook.json").write_text(json.dumps(recipe(), indent=2) + "\n")
+    for kind in KINDS:
+        write(root / f"assets/{kind}.glb", kind)
+
+
 if __name__ == "__main__":
-    write(sys.argv[2], sys.argv[1], "--gltf" in sys.argv)
+    if sys.argv[1] == "mod":
+        write_mod(sys.argv[2])
+    else:
+        write(sys.argv[2], sys.argv[1], "--gltf" in sys.argv)

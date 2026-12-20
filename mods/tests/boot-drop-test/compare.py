@@ -15,8 +15,8 @@ RUN_RECORDS = re.compile(r"^\./(content-test/phase\.json|skills-test/first-boot-
 NUMBERS = re.compile(r"\b\d+(\.\d+)? ?(ms|s)\b|0x[0-9a-f]{8,}|\"service\":\"[0-9A-F]{16}\"")  # the last: an address in assets' status
 # --known (a drop start against one without the mod): what differs by design and is named, not compared. A drop start is a boot profile
 # and the absent start is not (mods.boot.phase, mods.boot.resource_patches, boot.json); mods.json lists the dropped mod as refused; the
-# dropped mod's OnBoot compiled an item block in the boot phase, and Kiln.Blocks reports its two rows at the first item compile.
-KNOWN_ROWS = {"mods.boot.phase", "mods.boot.resource_patches", "blocks.animated_held", "blocks.weapon_moves"}
+# dropped mod's OnBoot compiled an item block in the boot phase, and Kiln.Blocks reports these rows at the first item compile.
+KNOWN_ROWS = {"mods.boot.phase", "mods.boot.resource_patches", "blocks.animated_furniture", "blocks.animated_held", "blocks.weapon_moves"}
 KNOWN_FILES = {"boot.json", "mods.json"}
 STAMP = re.compile(r"^\[\w [\d:.]+\] ")
 

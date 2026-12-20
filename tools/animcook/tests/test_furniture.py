@@ -200,6 +200,24 @@ class Sidecar(Base):
         self.assertEqual([], self.cook("door", DOOR, where=self.root / "good").side["warnings"])
 
 
+class Fixture(Base):
+    """What Kiln.Blocks' tests read (managed/tests/Kiln.Blocks.Tests/Fixtures/furniture) is what this cook writes today. Not compared byte for byte: the
+    last bit of a sampled rotation may differ between machines, which is why a server and its players compare the source hash."""
+
+    def test_the_committed_cook_is_todays(self):
+        kept = ROOT.parents[1] / "managed/tests/Kiln.Blocks.Tests/Fixtures/furniture"
+        make_furniture.write_mod(self.root)
+        self.assertTrue(R.Run(self.root / "assets/cook.json", TYPES).run(update_manifest=True)["ok"])
+        for rel in ("kiln.mod.json", "assets/cook.json"):
+            self.assertEqual((self.root / rel).read_text(), (kept / rel).read_text().replace("\r\n", "\n"), rel)
+        for name in ("chestLid", "doorSwing", "gateSwing"):
+            mine, theirs = (json.loads((d / f"assets/cooked/{name}.graph.json").read_text()) for d in (self.root, kept))
+            for side in (mine, theirs):
+                for part in side["furniture"]["resources"]:
+                    del part["sha256"]
+            self.assertEqual(mine, theirs, name)
+
+
 class Refused(Base):
     def test_missing_parts_are_named(self):
         def without(spec, *path):

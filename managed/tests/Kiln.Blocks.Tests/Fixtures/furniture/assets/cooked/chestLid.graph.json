@@ -1,0 +1,84 @@
+{
+ "states": {
+  "shut": {
+   "id": "0x09ae7ae8",
+   "guid": "48775f5b-13ed-442a-9c6e-cec65ae16342",
+   "engine": null
+  },
+  "lid": {
+   "id": "0x9c4d139b",
+   "guid": "bcf39dc8-d81e-450a-a77d-3b626d4106c4",
+   "engine": null
+  }
+ },
+ "entry": "shut",
+ "nested": false,
+ "nodes": 20,
+ "floatInputs": [],
+ "overlays": {},
+ "slots": {},
+ "jointCount": 2,
+ "slotJoints": {},
+ "warnings": [],
+ "furniture": {
+  "format": 1,
+  "kind": "lid",
+  "shut": "48775f5b-13ed-442a-9c6e-cec65ae16342",
+  "ways": {
+   "lid": "bcf39dc8-d81e-450a-a77d-3b626d4106c4"
+  },
+  "clips": {
+   "closed": "chest-shut",
+   "lid": {
+    "open": "chest-lift",
+    "opened": "chest-lifted",
+    "close": "chest-lower"
+   }
+  },
+  "leaf": {},
+  "resources": [
+   {
+    "role": "graph",
+    "type": "keen::anim_graph::runtime_graph::AnimationGraphResource2_0",
+    "guid": "a2ee96e5-f012-554b-baf2-5885cc0e1567",
+    "sha256": "2d269a99b005a598ea260cdc9d41bc8e7c272c57f3aec4888d22c62fc857867d"
+   },
+   {
+    "role": "skeleton",
+    "type": "keen::ModelHierarchyResource",
+    "guid": "d0e366db-7951-56ec-8dbf-589bc7adbaee",
+    "sha256": "e06ce79f5a8c8a9fae8873245ffca68bbbb2c015d0ce51da72c71276c5234012"
+   },
+   {
+    "role": "clip chest-shut",
+    "type": "keen::JointAnimation",
+    "guid": "280f265f-6a5e-59b3-bc0b-905ae2505b30",
+    "sha256": "c60f6b0d669349ea66a102fa5f7873be7c42b5561d80df31460702b32c0b59ed"
+   },
+   {
+    "role": "clip chest-lift",
+    "type": "keen::JointAnimation",
+    "guid": "7a9bd63e-4987-568e-8d37-27b41d56a77f",
+    "sha256": "e18f88978dc01728d45a55380b613d5c61729fc1a5cf1995cb2d6c173e5ae515"
+   },
+   {
+    "role": "clip chest-lifted",
+    "type": "keen::JointAnimation",
+    "guid": "ecc94fc8-a581-5163-a9b6-28e918010158",
+    "sha256": "f73e596bdf7cdc02279a668827af884442ccdd65c21baea29148992810eef2cd"
+   },
+   {
+    "role": "clip chest-lower",
+    "type": "keen::JointAnimation",
+    "guid": "b58ca3bb-881d-56d4-a412-e5592e87bff4",
+    "sha256": "29091a05f74858295699dfc6b6e25799431bd964341405a2856798f77c747b95"
+   }
+  ],
+  "source": "33114146c0561685efdef5e7b22a12dab2b1f302911858b2748b0c278360a3cb"
+ },
+ "format": 1,
+ "tool": "animcook",
+ "guid": "a2ee96e5-f012-554b-baf2-5885cc0e1567",
+ "skeleton": "d0e366db-7951-56ec-8dbf-589bc7adbaee",
+ "mod": "furniture-fixture"
+}
