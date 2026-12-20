@@ -275,12 +275,14 @@ internal sealed class ClientBinding
         _pending = new PendingRemote { Request = forwarded, Header = h, ReceivedAt = now };
     }
 
-    // a request needs the client's negotiated part rows: Path -> pose, Profile -> profile, Lens -> fov, Shake -> shake
+    // a request needs the client's negotiated part rows: Path -> pose, Profile -> profile, Lens -> fov, Shake -> shake,
+    // and AimToo -> aim
     private bool CapsAllow(CameraWireRequest r) =>
         (!r.Has(CameraWireAbi.PartPath) || (_allowedCaps & CameraWireAbi.CapLocalPose) != 0) &&
         (!r.Has(CameraWireAbi.PartProfile) || (_allowedCaps & CameraWireAbi.CapLocalProfile) != 0) &&
         (!r.Has(CameraWireAbi.PartLens) || (_allowedCaps & CameraWireAbi.CapLocalFov) != 0) &&
-        (!r.Has(CameraWireAbi.PartShake) || (_allowedCaps & CameraWireAbi.CapLocalShake) != 0);
+        (!r.Has(CameraWireAbi.PartShake) || (_allowedCaps & CameraWireAbi.CapLocalShake) != 0) &&
+        (r.InputPolicy != CameraWireAbi.AimToo || (_allowedCaps & CameraWireAbi.CapLocalAim) != 0);
 
     /// <summary>The native endpoint's outcome for a forwarded request (S8, on CLIENT Pre when kiln.camera's done runs).
     /// An outcome for a serial that is no longer pending (cancelled, timed out, replaced) is ignored.</summary>

@@ -4,7 +4,8 @@
  * Three endpoints, each with its own lease domain:
  *  - SERVER_MODE: the server locks a player's stock camera mode for a time. It reaches vanilla clients. Server world.
  *  - LOCAL_VISUAL: a render-only camera for the local player of this client (a path, a follow profile, a lens, a
- *    shake). The player's input camera and aim are never moved. Client world.
+ *    shake). With VISUAL_ONLY the player's input camera and aim are never moved; with AIM_TOO the pose a frame showed
+ *    goes on to the local player's input camera as well (camera.local_aim). Client world.
  *  - REMOTE_VISUAL: the same visual request, sent by the server to a player whose client runs Kiln, through the
  *    transport bridge (bind_transport). Server world.
  *
@@ -45,8 +46,11 @@ typedef uint64_t KilnCameraLease; /* 0 = none. Never reused in a process */
 enum { KILN_CAMERA_SERVER_MODE = 1, KILN_CAMERA_LOCAL_VISUAL = 2, KILN_CAMERA_REMOTE_VISUAL = 3 };
 /* KilnCameraRequest.parts. MODE stands alone; PATH and PROFILE exclude each other; LENS and SHAKE combine freely. */
 enum { KILN_CAMERA_MODE = 1, KILN_CAMERA_PATH = 2, KILN_CAMERA_PROFILE = 4, KILN_CAMERA_SHAKE = 8, KILN_CAMERA_LENS = 16 };
-/* KilnCameraRequest.input_policy. MODE needs STOCK_MODE, a visual part VISUAL_ONLY; AIM_TOO is reserved and refused
- * (KILN_CAMERA_REASON_INPUT_POLICY). */
+/* KilnCameraRequest.input_policy. MODE needs STOCK_MODE (AIM_TOO there is refused KILN_CAMERA_REASON_INPUT_POLICY: the
+ * stock mode moves the game's own aim already). A visual request takes VISUAL_ONLY (the input camera stays the game's)
+ * or AIM_TOO (since 1.0: the position and rotation a confirmed frame showed become the local player's input camera,
+ * the aim the game sends its server, until the lease ends; needs KILN_CAMERA_CAP_LOCAL_AIM, on a remote player's
+ * client too). APPLIED for AIM_TOO means a frame showed the pose and the input path took it for the next input. */
 enum { KILN_CAMERA_VISUAL_ONLY = 0, KILN_CAMERA_STOCK_MODE = 1, KILN_CAMERA_AIM_TOO = 2 };
 /* KilnCameraRequest.lens_source */
 enum { KILN_CAMERA_LENS_NONE = 0, KILN_CAMERA_LENS_CONSTANT = 1, KILN_CAMERA_LENS_KEYS = 2 };
@@ -125,6 +129,7 @@ enum { KILN_CAMERA_MAY_HAVE_APPLIED = 1, KILN_CAMERA_ALREADY_ENDED = 2 };
 #define KILN_CAMERA_CAP_RENDERED_SNAPSHOT (UINT64_C(1) << 5)
 #define KILN_CAMERA_CAP_REMOTE            (UINT64_C(1) << 6)
 #define KILN_CAMERA_CAP_RESOURCE_PROFILE  (UINT64_C(1) << 7) /* reserved: never set by v1 */
+#define KILN_CAMERA_CAP_LOCAL_AIM         (UINT64_C(1) << 8) /* AIM_TOO: the shown pose to the input camera (since 1.0) */
 
 #define KILN_CAMERA_MAX_KEYS 256u
 #define KILN_CAMERA_MAX_DURATION_MS 120000u

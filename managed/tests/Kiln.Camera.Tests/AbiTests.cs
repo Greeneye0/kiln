@@ -80,6 +80,7 @@ public sealed unsafe class AbiTests
         Assert.Equal(h["CAP_RENDERED_SNAPSHOT"], (long)CameraCapability.RenderedSnapshot);
         Assert.Equal(h["CAP_REMOTE"], (long)CameraCapability.Remote);
         Assert.Equal(h["CAP_RESOURCE_PROFILE"], (long)CameraCapability.ResourceProfile);
+        Assert.Equal(h["CAP_LOCAL_AIM"], (long)CameraCapability.LocalAim);
         Assert.Equal((h["SERVER_MODE"], h["LOCAL_VISUAL"], h["REMOTE_VISUAL"]), ((long)CameraEndpoint.ServerMode, (long)CameraEndpoint.Local, (long)CameraEndpoint.Remote));
         Assert.Equal((h["VISUAL_ONLY"], h["STOCK_MODE"], h["AIM_TOO"]), ((long)CameraInputPolicy.VisualOnly, (long)CameraInputPolicy.StockMode, (long)CameraInputPolicy.AimToo));
         Assert.Equal((h["FREE_ORBIT"], h["FOLLOW_HEADING"], h["FIXED_WORLD"]),

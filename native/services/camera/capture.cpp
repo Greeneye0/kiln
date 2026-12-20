@@ -172,14 +172,21 @@ void Frames::expect(uint64_t selection, const Expected& e) {
     put_pending(sel_pending_);
 }
 
-void Frames::push_outcome(uint64_t gen, uint64_t frame, bool matched) {
+void Frames::push_outcome(const Outcome& o) {
     const uint64_t n = outcome_count_.load(std::memory_order_relaxed);
     OutcomeSlot& s = outcomes_[n % kOutcomes];
     s.seq.store(2 * n + 1, std::memory_order_relaxed);  // being written
     std::atomic_thread_fence(std::memory_order_release);
-    s.gen.store(gen, std::memory_order_relaxed);
-    s.frame.store(frame, std::memory_order_relaxed);
-    s.matched.store(matched ? 1 : 0, std::memory_order_relaxed);
+    s.gen.store(o.gen, std::memory_order_relaxed);
+    s.frame.store(o.frame, std::memory_order_relaxed);
+    s.matched.store((o.matched ? 1u : 0u) | (o.pose ? 2u : 0u), std::memory_order_relaxed);
+    for (int i = 0; i < 3; ++i) s.position[i].store(static_cast<uint64_t>(o.position[i]), std::memory_order_relaxed);
+    for (int i = 0; i < 2; ++i) {
+        uint64_t w = 0;
+        std::memcpy(&w, &o.rotation[2 * i], sizeof w);
+        s.rotation[i].store(w, std::memory_order_relaxed);
+    }
+    s.captured.store(static_cast<uint64_t>(o.captured_ns), std::memory_order_relaxed);
     s.seq.store(2 * n + 2, std::memory_order_release);
     outcome_count_.store(n + 1, std::memory_order_release);
 }
@@ -195,7 +202,15 @@ bool Frames::next_outcome(uint64_t* cursor, Outcome* out) const {
         Outcome o;
         o.gen = s.gen.load(std::memory_order_relaxed);
         o.frame = s.frame.load(std::memory_order_relaxed);
-        o.matched = s.matched.load(std::memory_order_relaxed) != 0;
+        const uint64_t flags = s.matched.load(std::memory_order_relaxed);
+        o.matched = (flags & 1) != 0;
+        o.pose = (flags & 2) != 0;
+        for (int i = 0; i < 3; ++i) o.position[i] = static_cast<int64_t>(s.position[i].load(std::memory_order_relaxed));
+        for (int i = 0; i < 2; ++i) {
+            const uint64_t w = s.rotation[i].load(std::memory_order_relaxed);
+            std::memcpy(&o.rotation[2 * i], &w, sizeof w);
+        }
+        o.captured_ns = static_cast<int64_t>(s.captured.load(std::memory_order_relaxed));
         std::atomic_thread_fence(std::memory_order_acquire);
         if (s.seq.load(std::memory_order_relaxed) != seq) continue;
         *out = o;
@@ -242,7 +257,17 @@ void Frames::capture(const Renderer& r) {
             for (int i = 0; i < 4; ++i) same = same && std::fabs(pose.rotation[i] - e.rotation[i]) <= 1e-5f;
         }
         if (same && (e.wrote & kWroteFov)) same = std::fabs(lens[3] - e.fov) <= 1e-5f;
-        push_outcome(e.gen, frame, same);
+        Outcome o;
+        o.gen = e.gen;
+        o.frame = frame;
+        o.matched = same;
+        o.pose = same && (e.wrote & kWrotePose);
+        if (o.pose) {  // the pose this frame showed, as the frame holds it
+            for (int i = 0; i < 3; ++i) o.position[i] = pose.position[i];
+            for (int i = 0; i < 4; ++i) o.rotation[i] = pose.rotation[i];
+            o.captured_ns = clock_->now_ns();
+        }
+        push_outcome(o);
     }
     if (!read) {
         if (fault) faulted_.store(true, std::memory_order_release);  // and no snapshot of this world any more

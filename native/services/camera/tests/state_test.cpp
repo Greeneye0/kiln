@@ -284,7 +284,7 @@ void test_validation() {
         r.input_policy = KILN_CAMERA_VISUAL_ONLY;
         CHECK(!valid(r));
         r.input_policy = KILN_CAMERA_AIM_TOO;
-        CHECK(valid(r));  // reserved: accepted here, refused INPUT_POLICY by the core
+        CHECK(valid(r));  // well formed: the core refuses AimToo on a mode lock (INPUT_POLICY: use StockMode)
         r = mode_request(1);
         r.camera_id = 46;
         CHECK(!valid(r));
@@ -582,8 +582,8 @@ void test_refusals_through_done() {
     auto wrong2 = lens_request();
     wrong2.endpoint = KILN_CAMERA_SERVER_MODE, wrong2.player_entity = 1;
     CHECK(t.apply(kOwnerA, wrong2, &lease, kA) == KILN_OK);
-    // the reserved policy
-    auto aim = lens_request();
+    // AimToo on a mode lock (the stock mode moves the game's own aim: StockMode)
+    auto aim = mode_request(1);
     aim.input_policy = KILN_CAMERA_AIM_TOO;
     CHECK(t.apply(kOwnerA, aim, &lease, kA) == KILN_OK);
     // the backend's own refusals: before staging and at staging
@@ -597,8 +597,8 @@ void test_refusals_through_done() {
     t.core.pre(kServer);
     CHECK((g_log == std::vector<std::string>{
                        "done A lease=1 ok=0 reason=5 rev=0 flags=0 scope=0",
-                       "done A lease=3 ok=0 reason=6 rev=0 flags=0 scope=0",
                        "done A lease=2 ok=0 reason=5 rev=0 flags=0 scope=0",
+                       "done A lease=3 ok=0 reason=6 rev=0 flags=0 scope=0",
                        "done A lease=4 ok=0 reason=8 rev=0 flags=0 scope=0",
                        "done A lease=5 ok=0 reason=10 rev=0 flags=0 scope=0",
                    }));
@@ -618,6 +618,74 @@ void test_refusals_through_done() {
 }
 
 // ---- one owner, two owners, priorities --------------------------------------------------------------------------------
+
+// AimToo (1.0): a visual request whose shown pose goes on to the local player's input. The core asks for camera.local_aim
+// besides the parts' rows, leaves the input path to the backend's admit and commit, and refuses AimToo only on a mode lock.
+std::string g_last_text;
+void KILN_CALL on_done_text(const KilnCameraResult* r, void* user) {
+    on_done(r, user);
+    g_last_text = str(r->reason);
+}
+
+void test_aim_too() {
+    static KilnCameraKey keys[2] = {key(0, 1), key(1000, 2)};
+    auto path_request = [] {
+        KilnCameraRequest r{};
+        r.size = sizeof r;
+        r.parts = KILN_CAMERA_PATH;
+        r.endpoint = KILN_CAMERA_LOCAL_VISUAL;
+        r.duration_ms = 1000;
+        r.keys = keys;
+        r.key_count = 2;
+        return r;
+    };
+    Rig t;
+    t.watch();
+    KilnCameraLease lease = 0;
+    auto aim = lens_request();
+    aim.input_policy = KILN_CAMERA_AIM_TOO;
+    auto path_aim = path_request();
+    path_aim.input_policy = KILN_CAMERA_AIM_TOO;
+    CHECK(required_caps(aim) == (KILN_CAMERA_CAP_LOCAL_FOV | KILN_CAMERA_CAP_LOCAL_AIM));
+    CHECK(required_caps(path_aim) == (KILN_CAMERA_CAP_LOCAL_POSE | KILN_CAMERA_CAP_LOCAL_AIM));
+    CHECK(required_caps(lens_request()) == KILN_CAMERA_CAP_LOCAL_FOV);  // VisualOnly never needs it
+    // without camera.local_aim: the immediate answer, nothing staged, no lease
+    CHECK(t.apply(kOwnerA, path_aim, &lease, kA) == KILN_ERR_UNAVAILABLE);
+    CHECK(t.local.calls.empty() && t.core.live_leases() == 0);
+    // with it: admitted by the backend and staged like any visual request; APPLIED only when the backend commits
+    t.local.bits |= KILN_CAMERA_CAP_LOCAL_AIM;
+    CHECK(t.apply(kOwnerA, path_aim, &lease, kA) == KILN_OK && lease == 1);
+    CHECK(t.local.calls == std::vector<std::string>{"stage 1/1"});
+    t.core.pre(kClient);
+    CHECK(g_log.empty());  // accepted is not applied
+    CHECK(t.core.committed(lease, 1, 9));
+    t.core.pre(kClient);
+    CHECK((g_log == std::vector<std::string>{"done A lease=1 ok=1 reason=0 rev=1 flags=0 scope=2", "event sub applied lease=1 rev=1 end=0 gen=1"}));
+    // an update to AimToo needs the row again; back to VisualOnly it does not
+    g_log.clear();
+    t.local.bits &= ~KILN_CAMERA_CAP_LOCAL_AIM;
+    CHECK(t.update(kOwnerA, lease, path_aim, kA) == KILN_ERR_UNAVAILABLE);
+    CHECK(t.local.calls.size() == 1 && t.core.active_revision(lease) == 1);
+    CHECK(t.update(kOwnerA, lease, path_request(), kA) == KILN_OK);
+    CHECK(t.local.calls.back() == "stage 1/2");
+    // the backend's own refusal (the input path could not go in) comes through done
+    t.local.bits |= KILN_CAMERA_CAP_LOCAL_AIM;
+    t.local.admit_reason = KILN_CAMERA_REASON_CLIENT_CAPABILITY;
+    KilnCameraLease other = 0;
+    CHECK(t.apply(kOwnerB, aim, &other, kB) == KILN_OK && other == 2);
+    t.local.admit_reason = 0;
+    t.core.pre(kClient);
+    CHECK(g_log.back() == "done B lease=2 ok=0 reason=25 rev=0 flags=0 scope=0");
+    // a mode lock with AimToo: INPUT_POLICY, with words that say what to use
+    KilnCameraLease mode = 0;
+    auto mode_aim = mode_request(5);
+    mode_aim.input_policy = KILN_CAMERA_AIM_TOO;
+    CHECK(t.core.apply(kOwnerB, &mode_aim, &mode, &on_done_text, kB, kOnServer | kOnClient) == KILN_OK && mode == 3);
+    CHECK(t.mode.calls.empty());
+    t.core.pre(kServer);
+    CHECK(g_log.back() == "done B lease=3 ok=0 reason=6 rev=0 flags=0 scope=0");
+    CHECK(g_last_text.find("StockMode") != std::string::npos);
+}
 
 void test_already_owned_and_busy() {
     Rig t;
@@ -1157,6 +1225,7 @@ int main() {
     test_immediate_returns();
     test_apply_done_then_changed();
     test_refusals_through_done();
+    test_aim_too();
     test_already_owned_and_busy();
     test_supersede_old_ended_before_new_applied();
     test_update_and_stale_revisions();

@@ -37,6 +37,9 @@ public enum CameraCapability : ulong
     Remote = 1 << 6,
     /// <summary><c>camera.resource_profile</c>: reserved; never set.</summary>
     ResourceProfile = 1 << 7,
+    /// <summary><c>camera.local_aim</c>: <see cref="CameraInputPolicy.AimToo"/>, the pose a frame showed carried to
+    /// the player's input camera (the aim the game sends its server).</summary>
+    LocalAim = 1 << 8,
 }
 
 /// <summary>What a request may touch besides the picture.</summary>
@@ -46,7 +49,13 @@ public enum CameraInputPolicy
     VisualOnly = 0,
     /// <summary>A stock mode lock: the game's own camera mode changes, and with it what the game derives from it.</summary>
     StockMode = 1,
-    /// <summary>Reserved: refused with <see cref="CameraReason.InputPolicyUnsupported"/>.</summary>
+    /// <summary>
+    /// What is drawn and the aim: the position and rotation a frame showed become the player's input camera, the aim
+    /// the game sends its server (and, on a joined client, its own prediction), until the lease ends; the game's own
+    /// input camera comes back after. Visual parts only (needs <see cref="CameraCapability.LocalAim"/>, on a remote
+    /// player's client too); a lens alone moves no aim. Applied means a frame showed the pose and the input took it
+    /// for the next input; what the server then does with that input (its checks, its reach) stays the server's.
+    /// </summary>
     AimToo = 2,
 }
 
@@ -150,7 +159,8 @@ public enum CameraReason
     ForeignOwner = 4,
     /// <summary>The request does not fit the endpoint (a mode lock through <see cref="Camera.SetLocal"/>, another player's lease).</summary>
     WrongEndpoint = 5,
-    /// <summary>The input policy is not supported: <see cref="CameraInputPolicy.AimToo"/> is reserved.</summary>
+    /// <summary>The input policy does not fit the request: <see cref="CameraInputPolicy.AimToo"/> on a stock mode lock
+    /// (the stock mode moves the game's own aim already: use <see cref="CameraInputPolicy.StockMode"/>).</summary>
     InputPolicyUnsupported = 6,
     /// <summary>The player's client does not run Kiln with <c>kiln.camera</c>: only a stock mode lock reaches it.</summary>
     RequiresKilnClient = 7,

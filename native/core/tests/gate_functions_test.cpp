@@ -3150,6 +3150,48 @@ void test_generated_on_disabled() {
 
 }  // namespace
 
+// ---- The local input observation's observers (kiln.internal.client.aim) ----------------------------------------------
+// client.inputWriter#inputObserved has two observers: kiln.rules' read-only camera check (rules.cpp,
+// "rules/client.CameraInput", priority 0), which compares the game's own input camera with the camera object, and
+// kiln.client's link (services/client.cpp kInputObservedPriority, -1), whose last consumer writes the input camera for
+// kiln.camera's AimToo. The check must run first, whichever subscribed first (kiln.rules at its start, kiln.client at
+// the first building, game input or aim use): a tap's observers run by priority, highest first.
+void test_input_observed_order() {
+    namespace gf = kiln::gate::functions;
+    using Tap = gf::client::inputWriter::tap_inputObserved;
+    MockHost host;
+    host.side = KILN_SIDE_CLIENT;
+    host.symbols["client/InputWriter"] = host.image_base + 0x3af340;
+    host.symbols["client/InputObserved"] = host.image_base + 0x3af55f;
+    GameFunctionsCore core(host.make_env(true));
+    const KilnGateFunctionsApi* api = core.table();
+    check(api && Tap::is_resolved(api), "input order: client.inputWriter#inputObserved resolves");
+    if (!api) return;
+    static std::string log;
+    for (int round = 0; round < 2; ++round) {
+        log.clear();
+        gf::Subscription client, rules;
+        auto sub_client = [&] {
+            client = Tap::observe(api, 0, [](const Tap::Event&) { log += "client;"; }, -1, 0, "kiln.client/InputObserved");
+        };
+        auto sub_rules = [&] {
+            rules = Tap::observe(api, 7, [](const Tap::Event&) { log += "rules;"; }, 0, 0, "rules/client.CameraInput");
+        };
+        if (round == 0) {
+            sub_client();
+            sub_rules();
+        } else {
+            sub_rules();
+            sub_client();
+        }
+        check(client && rules, "input order: both observers subscribed");
+        KilnRegisters regs{};
+        check(api->trigger_tap_for_test(gf::client::inputWriter::kStableId, Tap::kTapIndex, &regs, 0) == KILN_OK, "input order: tap triggered");
+        check(log == "rules;client;", round == 0 ? "input order: the camera check reads first though kiln.client subscribed first"
+                                                 : "input order: the camera check reads first when it subscribed first");
+    }
+}
+
 // ---- Test 16 (gfz-order): the multiplexer link's catalog order and its owner aliases --------------------------------
 // Before gameFunctions, Kiln's services installed kiln.hooks links under their own owner names and pinned their order:
 // kiln.gameplay's hooks before kiln.set/kiln.shroudforge/kiln.npcai and after kiln.creatures/kiln.build/kiln.rules,
@@ -4982,6 +5024,7 @@ int main() {
     test_unsubscribe_while_in_flight();
     test_fault_disables_owner_pairs();
     test_link_order_and_aliases();
+    test_input_observed_order();
     test_cancel_reach_and_unwinding();
     test_on_disabled();
     test_state_and_tap_state();

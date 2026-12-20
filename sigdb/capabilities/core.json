@@ -22,7 +22,7 @@
         {
           "symbol": "client/InputObserved",
           "mode": "steer",
-          "at": "native/core/src/services/client.cpp:224"
+          "at": "native/core/src/services/client.cpp:232"
         }
       ],
       "writes": [
@@ -114,8 +114,8 @@
       ],
       "evidence": [
         "native/core/src/services/caps.cpp:509-533",
-        "native/core/src/services/client.cpp:115-144",
-        "native/core/src/services/client.cpp:175-244",
+        "native/core/src/services/client.cpp:118-147",
+        "native/core/src/services/client.cpp:183-252",
         "native/core/src/services/client_input.cpp:41-58",
         "native/core/src/services/client_building_input.cpp:169-235",
         "native/core/src/services/client_building_input.cpp:321-382"
@@ -321,7 +321,7 @@
         {
           "symbol": "client/InputObserved",
           "mode": "steer",
-          "at": "native/core/src/services/client.cpp:224"
+          "at": "native/core/src/services/client.cpp:232"
         }
       ],
       "writes": [
@@ -354,7 +354,7 @@
         "BuildingInput.Dismantle"
       ],
       "evidence": [
-        "native/core/src/services/client.cpp:128-144",
+        "native/core/src/services/client.cpp:131-147",
         "native/core/src/services/client_building_input.cpp:173-180",
         "native/core/src/services/client_building_input.cpp:368-380"
       ],
@@ -385,7 +385,7 @@
         {
           "symbol": "client/InputObserved",
           "mode": "steer",
-          "at": "native/core/src/services/client.cpp:224"
+          "at": "native/core/src/services/client.cpp:232"
         }
       ],
       "writes": [
@@ -508,7 +508,7 @@
         {
           "symbol": "client/InputObserved",
           "mode": "steer",
-          "at": "native/core/src/services/client.cpp:224"
+          "at": "native/core/src/services/client.cpp:232"
         },
         {
           "symbol": "client/InputMessageCopy",
@@ -604,7 +604,7 @@
         {
           "symbol": "client/InputObserved",
           "mode": "steer",
-          "at": "native/core/src/services/client.cpp:224"
+          "at": "native/core/src/services/client.cpp:232"
         }
       ],
       "writes": [
@@ -668,7 +668,7 @@
         "native/core/src/services/client_game_input.cpp:897-926",
         "native/core/src/services/client_game_input.cpp:1034",
         "native/core/src/services/client_game_input.cpp:1112-1118",
-        "native/core/src/services/client.cpp:224"
+        "native/core/src/services/client.cpp:232"
       ],
       "confidence": "checked",
       "note": "installed by kiln.client.game_input; the 13 PlayerInputType bits are read by name from kiln.types and digitalInput is bounded by the reflected ClientPlayerInput size at the first use (since a4bfe820, client 27054636); also needs kiln.items (held item kind). Reads the bow's NetworkRangedWeapon through GetComponent with client/nrw.* (a read: state, type, charge, start, item); the held item's kind comes from kiln.items (a name containing \"Bow\"), the gates from kiln.ui's screen. client/WorldTimeOf and client/input.entity, client/input.slot are capture-only"
@@ -696,7 +696,7 @@
         {
           "symbol": "client/InputObserved",
           "mode": "steer",
-          "at": "native/core/src/services/client.cpp:224"
+          "at": "native/core/src/services/client.cpp:232"
         },
         {
           "symbol": "client/InputMessageCopy",
@@ -790,7 +790,7 @@
         {
           "symbol": "client/InputObserved",
           "mode": "steer",
-          "at": "native/core/src/services/client.cpp:224"
+          "at": "native/core/src/services/client.cpp:232"
         }
       ],
       "writes": [
@@ -848,7 +848,7 @@
         {
           "symbol": "client/InputObserved",
           "mode": "steer",
-          "at": "native/core/src/services/client.cpp:224"
+          "at": "native/core/src/services/client.cpp:232"
         }
       ],
       "writes": [
@@ -902,7 +902,7 @@
         {
           "symbol": "client/InputObserved",
           "mode": "steer",
-          "at": "native/core/src/services/client.cpp:224"
+          "at": "native/core/src/services/client.cpp:232"
         }
       ],
       "writes": [
@@ -959,9 +959,9 @@
         "BuildingInput.Dismantle"
       ],
       "evidence": [
-        "native/core/src/services/client.cpp:112-127",
-        "native/core/src/services/client.cpp:180",
-        "native/core/src/services/client.cpp:224",
+        "native/core/src/services/client.cpp:115-130",
+        "native/core/src/services/client.cpp:188",
+        "native/core/src/services/client.cpp:232",
         "native/core/src/services/client_building_input.cpp:184-235",
         "native/core/src/services/client_building_input.cpp:321-368"
       ],
@@ -985,9 +985,9 @@
         "Client.HasLocalPlayer"
       ],
       "evidence": [
-        "native/core/src/services/client.cpp:62",
-        "native/core/src/services/client.cpp:70",
-        "native/core/src/services/client.cpp:427"
+        "native/core/src/services/client.cpp:64",
+        "native/core/src/services/client.cpp:72",
+        "native/core/src/services/client.cpp:517"
       ],
       "confidence": "checked",
       "note": "the client world's LocalPlayerData singleton read at client.local_player.entity (guarded copy) at each client Pre; IsLocalPlayer is capture-only. Also gates client.input_observation (client.cpp:171), whose writes are that row's"
@@ -1230,7 +1230,7 @@
       "evidence": [
         "sigdb/symbols/server.d/hooks.json:355",
         "native/core/src/services/hooks.cpp:794-795",
-        "native/services/camera/camera.cpp:379"
+        "native/services/camera/camera.cpp:380"
       ],
       "confidence": "checked",
       "note": "a feature without symbols: kiln.hooks' subscribe_owner_retiring (reg::add_owner_retiring). Touches no game memory; kiln.camera and items.storage turn their own writes off without it (their rows)"
@@ -1495,7 +1495,7 @@
           "literals": [
             "native/core/src/services/client_building_input.cpp:25-31 keen::WorldTransform 56-byte layout"
           ],
-          "at": "native/core/src/services/client.cpp:396-407",
+          "at": "native/core/src/services/client.cpp:486-497",
           "enums": [
             "keen::ecs::PlayerInputType.MainhandAction",
             "keen::ecs::PlayerInputType.MainhandAction_Tap",
@@ -1520,7 +1520,7 @@
         "Kiln.Client"
       ],
       "evidence": [
-        "native/core/src/services/client.cpp:396-443",
+        "native/core/src/services/client.cpp:486-537",
         "native/core/src/services/client_building_input.cpp:184-235"
       ],
       "confidence": "checked",
@@ -1616,7 +1616,7 @@
         {
           "symbol": "client/InputObserved",
           "mode": "steer",
-          "at": "native/core/src/services/client.cpp:224"
+          "at": "native/core/src/services/client.cpp:232"
         },
         {
           "symbol": "client/InputMessageCopy",
@@ -1662,7 +1662,7 @@
         {
           "symbol": "client/InputObserved",
           "mode": "steer",
-          "at": "native/core/src/services/client.cpp:224"
+          "at": "native/core/src/services/client.cpp:232"
         }
       ],
       "writes": [
@@ -1888,6 +1888,66 @@
       "confidence": "checked",
       "note": "this boot's bootId for Kiln.Host to stamp into state/mods.json; Kiln bookkeeping, no game access"
     },
+    "kiln.internal.client.aim": {
+      "kind": "service",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.client",
+      "class": 4,
+      "inputs": {
+        "features": [
+          "render.camera"
+        ],
+        "capabilities": [
+          "kiln.client",
+          "client.input_observation",
+          "client.local_player"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "client/InputObserved",
+          "mode": "steer",
+          "at": "native/core/src/services/client.cpp:232"
+        }
+      ],
+      "writes": [
+        {
+          "what": "the local player's ClientPlayerInput camera position and rotation, set to the pose a Kiln service published (kiln.camera's AimToo) as the last step of kiln.client's one input visit: after the game, skill and building consumers, and after kiln.rules' camera check read the game's camera (this link's priority is -1). The game's own value goes back when the pose ends, unless something else wrote it since; a pose of another session or past its time is dropped",
+          "via": [
+            "client/InputObserved",
+            "client/InputWriter"
+          ],
+          "constants": [
+            "render/client.cpi.camera",
+            "render/client.cpi.position_z",
+            "render/client.cpi.rotation"
+          ],
+          "literals": [
+            "native/core/src/services/client_aim.h:31 the copy's sizes: keen::WorldPosition int64[3] = 24 bytes, the rotation quaternion float[4] = 16 bytes (the offsets are sigdb's render.camera constants)"
+          ],
+          "at": "native/core/src/services/client_aim.cpp:91-139"
+        }
+      ],
+      "api": [
+        "KilnClientAimInternalApi.ready",
+        "KilnClientAimInternalApi.bind",
+        "KilnClientAimInternalApi.publish",
+        "KilnClientAimInternalApi.clear",
+        "KilnClientAimInternalApi.stats"
+      ],
+      "evidence": [
+        "native/core/src/client_aim_internal.h:30",
+        "native/core/src/services/client.cpp:377-393",
+        "native/core/src/services/client.cpp:396-401",
+        "native/core/src/services/client.cpp:440-447",
+        "native/core/src/api.cpp:310-313",
+        "native/core/src/api.cpp:364-367"
+      ],
+      "confidence": "guess",
+      "note": "Private table for kiln.camera (camera.local_aim): the services' view only, never a plugin's or the managed host's, and nobody may publish the name. ready() needs the client side, kiln.client's input observation and render.camera's input camera layout; bind() puts the aim step into the one input visit. The core publishes no row for kiln.internal.* names. guess: no game client has shown the server's Player.Aim follow a carried pose"
+    },
     "kiln.internal.gate": {
       "kind": "service",
       "sides": [
@@ -2063,7 +2123,7 @@
       "evidence": [
         "native/core/src/tasks_host.h:37-61",
         "native/core/src/services/tasks.cpp:236-264",
-        "native/core/src/api.cpp:388"
+        "native/core/src/api.cpp:401"
       ],
       "confidence": "checked",
       "note": "the managed host's lease/hop table over the same pool (tick hops, menu frame); no game memory of its own"
@@ -2096,8 +2156,8 @@
       "evidence": [
         "native/core/src/tickstats_internal.h:18-24",
         "native/core/src/tickstats_internal.h:47",
-        "native/core/src/api.cpp:301-304",
-        "native/core/src/api.cpp:438",
+        "native/core/src/api.cpp:302-305",
+        "native/core/src/api.cpp:451",
         "native/core/src/tick.cpp:326-331"
       ],
       "confidence": "checked",

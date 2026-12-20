@@ -1,1 +1,2 @@
 #nullable enable
+Kiln.CameraCapability.LocalAim = 256 -> Kiln.CameraCapability

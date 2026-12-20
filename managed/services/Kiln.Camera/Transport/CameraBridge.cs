@@ -40,7 +40,8 @@ internal static partial class CameraBridge
     /// require camera.remote or a network handshake. Guest negotiation waits in ServerBinding for its 2 s deadline.
     /// A ready guest's missing part is ClientCapability, whereas a known vanilla guest is RequiresKilnClient even
     /// when its part mask is empty. No path silently substitutes a stock Mode for requested visuals.</remarks>
-    internal static CameraBridgeDecision DecideRoute(uint parts, bool playerConnected, bool hostSelf, CameraBridgePeer peer, ulong recipientCaps)
+    internal static CameraBridgeDecision DecideRoute(uint parts, bool playerConnected, bool hostSelf, CameraBridgePeer peer, ulong recipientCaps,
+        byte inputPolicy = CameraWireAbi.VisualOnly)
     {
         const uint visual = CameraWireAbi.PartPath | CameraWireAbi.PartProfile | CameraWireAbi.PartLens | CameraWireAbi.PartShake;
         if (parts == 0 || (parts & ~visual) != 0 || (parts & (CameraWireAbi.PartPath | CameraWireAbi.PartProfile)) == (CameraWireAbi.PartPath | CameraWireAbi.PartProfile))
@@ -51,6 +52,7 @@ internal static partial class CameraBridge
         if ((parts & CameraWireAbi.PartProfile) != 0) required |= CameraWireAbi.CapLocalProfile;
         if ((parts & CameraWireAbi.PartLens) != 0) required |= CameraWireAbi.CapLocalFov;
         if ((parts & CameraWireAbi.PartShake) != 0) required |= CameraWireAbi.CapLocalShake;
+        if (inputPolicy == CameraWireAbi.AimToo) required |= CameraWireAbi.CapLocalAim;  // the recipient carries the shown pose to its input
 
         CameraBridgeDecision Refused(ushort reason) => new(CameraBridgeRoute.Refused, reason, required);
         if (!playerConnected) return Refused(CameraReasons.PeerUnavailable);
@@ -194,7 +196,7 @@ internal sealed class CameraBridgeHost
                 if (!hostSelf) _byPlayer.TryGetValue(player, out peer);
                 var connected = hostSelf || peer is not null;
                 var decision = CameraBridge.DecideRoute(request!.Parts, connected, hostSelf, connected && peer is not null ? PeerOf(peer) : CameraBridgePeer.Unavailable,
-                    peer?.Binding.ClientCaps ?? 0);
+                    peer?.Binding.ClientCaps ?? 0, request.InputPolicy);
                 switch (decision.Route)
                 {
                     case CameraBridgeRoute.HostSelf:

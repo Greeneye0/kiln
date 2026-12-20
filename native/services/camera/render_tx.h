@@ -4,7 +4,15 @@
 // One commit point. Everything a visual request changes is written in the renderer's camera selection
 // (camera/RenderFovSelected, snapshot.h): the selected pose's 52 value bytes and/or the low float of xmm6 (the field of
 // view the game is about to store), nothing else. The player's input camera, the game's camera object, the local
-// player's camera transform and every component stay as they are, so aim and input never move.
+// player's camera transform and every component stay as they are, so aim and input never move (VisualOnly).
+//
+// AimToo (KILN_CAMERA_AIM_TOO): the same render write, and the pose a frame confirmed showing goes on to the local
+// player's input camera through AimSink (production: kiln.internal.client.aim, kiln.client's one local input
+// observation). The render path never touches the input: step() hands the sink the newest confirmed pose of the active
+// AimToo plan while it is fresh (kSnapshotValidNs after its capture), and clears it when that plan stops being drawn
+// (end, expiry, the release done, a supersede, an update to VisualOnly, a fault, a capability lost, a world change).
+// Such a plan is reported APPLIED only once a frame confirmed its pose and the sink took it: the next input carries
+// it. What the server does with that input stays the server's (its own checks, its own reach).
 //
 // A request is a Plan: an immutable copy of one revision (the request, its keys, its timing) plus a few atomics that
 // the render path sets for the client Pre to report (its first frame, a refusal, an end, the release done). The client
@@ -59,6 +67,19 @@ public:
     virtual uint32_t local_player() = 0;  // 0: none. Any thread
 };
 
+// Where AimToo's confirmed pose goes (production: kiln.internal.client.aim; the host tests: a fake that plays the input).
+// Called with the backend's own lock held, never on the render path.
+class AimSink {
+public:
+    virtual ~AimSink() = default;
+    // The input path is in (installs it at the first call). False with *why (a static string) when it cannot be.
+    virtual bool bind(const char** why) = 0;
+    // The pose the next input of the local player in `session` carries until valid_until_ns. False: refused.
+    virtual bool publish(uint32_t session, uint64_t gen, const int64_t position[3], const float rotation[4], int64_t valid_until_ns) = 0;
+    // That generation's pose ends (the input is the game's own again).
+    virtual void clear(uint64_t gen) = 0;
+};
+
 // One revision of one lease, as the render path sees it.
 struct Plan {
     uint64_t gen = 0;  // unique in the process, rising
@@ -74,6 +95,8 @@ struct Plan {
     std::shared_ptr<std::atomic<bool>> alive;  // the core's: false once the lease or its owner is gone
 
     bool pose() const { return (request.req.parts & (KILN_CAMERA_PATH | KILN_CAMERA_PROFILE | KILN_CAMERA_SHAKE)) != 0; }
+    // AimToo with a pose to carry (a lens alone moves no aim: the game's own pose is what is shown)
+    bool aims() const { return request.req.input_policy == KILN_CAMERA_AIM_TOO && pose(); }
     bool lens() const { return (request.req.parts & KILN_CAMERA_LENS) != 0; }
     // A profile's target: its follow entity, or the local player for 0. 0 when the plan has no profile.
     uint32_t follow() const {
@@ -92,6 +115,8 @@ struct Plan {
     std::atomic<bool> stop{false};             // write nothing for it from now on (bypasses the mailbox)
     std::atomic<int64_t> release_ns{0};        // End: blend out from this time
 
+    // The lease and its owner are still there (owner_retiring clears alive at once; the lease goes at the next Pre).
+    bool live() const { return !alive || alive->load(std::memory_order_acquire); }
     bool usable(uint32_t live_epoch) const {
         return live_epoch && epoch == live_epoch && !stop.load(std::memory_order_acquire) &&
                (!alive || alive->load(std::memory_order_acquire)) && !refusal.load(std::memory_order_acquire) &&
@@ -158,10 +183,13 @@ public:
         refresh_ = fn;
         refresh_user_ = user;
     }
+    // AimToo's input path (nullptr: none; then KILN_CAMERA_CAP_LOCAL_AIM is never served). Setup only.
+    void set_aim(AimSink* sink) { aim_ = sink; }
 
     // ---- tests and the log ----
     struct Counters {
         uint64_t frames = 0, wrote_pose = 0, wrote_fov = 0, faults = 0;
+        uint64_t aim_published = 0, aim_cleared = 0;  // AimToo poses handed to the input path, and their ends
     };
     Counters counters() const;
     uint32_t plans_held() const;  // plans the client side still keeps (live, staged, waiting to be freed)
@@ -208,6 +236,10 @@ private:
     void publish_mail();
     void retire(std::shared_ptr<Plan>& p);
     void flush(std::vector<Report>& reports);
+    bool aim_fresh(const Plan& p, int64_t now) const;  // the newest confirmed pose is p's and within its window
+    bool aim_publish(const Plan& p);                    // hands it to the sink; true: taken
+    bool aim_settle(int64_t now, std::vector<Report>& reports);  // the active plan's pose to the input, or its end; true: ended it
+    void aim_clear();
 
     Core* core_;
     Frames* frames_;
@@ -227,6 +259,12 @@ private:
     uint64_t outcome_cursor_ = 0;
     uint64_t reported_caps_ = 0;
     uint32_t epoch_ = 0;
+    // AimToo (client side): the newest pose a frame confirmed for a plan, and the generation the sink carries (0: none)
+    AimSink* aim_ = nullptr;
+    Frames::Outcome aim_pose_{};
+    uint64_t aim_sent_frame_ = 0;  // the frame of the pose last handed over
+    uint64_t aim_gen_ = 0;
+    uint64_t c_aim_published_ = 0, c_aim_cleared_ = 0;
 
     // the mailbox
     std::mutex mail_m_;

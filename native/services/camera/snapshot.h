@@ -166,10 +166,15 @@ public:
     // The selection hook, after select() gave `selection`: what it wrote, for this frame's capture to check.
     void expect(uint64_t selection, const Expected& e);
     // A frame's verdict on a plan: the final camera is what was written (position exact in 32.32, rotation and field
-    // of view within 1e-5), or not (something after kiln.camera changed it).
+    // of view within 1e-5), or not (something after kiln.camera changed it). A matched frame whose pose was written
+    // also carries the pose it showed, as the frame holds it, and when the capture read it (AimToo's input camera).
     struct Outcome {
         uint64_t gen = 0, frame = 0;
         bool matched = false;
+        bool pose = false;             // matched, and the selection wrote the pose: position and rotation below
+        int64_t position[3] = {0, 0, 0};  // the frame's pose (32.32)
+        float rotation[4] = {0, 0, 0, 1};
+        int64_t captured_ns = 0;
     };
     static constexpr uint32_t kOutcomes = 32;
     // The client Pre: the next verdict after *cursor, oldest first (false: none). A reader more than kOutcomes behind
@@ -197,9 +202,10 @@ private:
     };
     static_assert(sizeof(Expected) == 56 && sizeof(Pending) % 8 == 0, "copied as whole words");
     struct OutcomeSlot {
-        std::atomic<uint64_t> seq{0}, gen{0}, frame{0}, matched{0};
+        std::atomic<uint64_t> seq{0}, gen{0}, frame{0}, matched{0};  // matched: bit 0 matched, bit 1 the pose below
+        std::atomic<uint64_t> position[3]{}, rotation[2]{}, captured{0};
     };
-    void push_outcome(uint64_t gen, uint64_t frame, bool matched);  // the capture hook only
+    void push_outcome(const Outcome& o);  // the capture hook only
     void put_pending(const Pending& p);
     bool get_pending(Pending* out) const;
     // The live client world's renderer: its world field equals the live world's number.

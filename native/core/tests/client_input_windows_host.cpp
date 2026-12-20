@@ -29,7 +29,7 @@ void check(bool ok, const char* text) {
     std::printf("%s %s\n", ok ? "PASS" : "FAIL", text);
     ok ? ++passed : ++failed;
 }
-constexpr bi::Layout kLayout{760, 936, 500, 160, 0, 1, 2, 3, 4, 5, 7, 40, 872};
+constexpr bi::Layout kLayout{760, 936, 500, 160, 0, 1, 2, 3, 4, 5, 7, 40, 872, 0};
 constexpr KilnOwner kOwner = 5;
 constexpr KilnEntity kPlayer = 77;
 constexpr uint32_t kSession = 3;
@@ -173,6 +173,52 @@ int main() {
         ci::visit(reinterpret_cast<uintptr_t>(input), reinterpret_cast<uintptr_t>(rec), kPlayer, site);
         check(cancelled == 1 && state(id) == KILN_BUILDING_INPUT_CANCELLED && digital(rec) == 8,
               "visit: a cancelled press is still released at the next step");
+    }
+
+    // The visit's order (a regression): the game input consumer first (it reads the game's own record), the skill
+    // consumer, building input (observe()), and the aim consumer (kiln.internal.client.aim) last, each for the selected
+    // player only. The aim consumer sees building input's press; the game input consumer sees the record untouched.
+    {
+        static char order[8];
+        static int n = 0;
+        static uint64_t game_saw = ~0ull, aim_saw = 0;
+        const ci::Site site{8, 0x6c0};
+        uint8_t* input = page(PAGE_READWRITE);
+        uint8_t* world = page(PAGE_READWRITE);
+        uint8_t* rec = page(PAGE_READWRITE);
+        check(input && world && rec, "order: pages");
+        const uintptr_t wp = reinterpret_cast<uintptr_t>(world);
+        std::memcpy(input + 8, &wp, sizeof wp);
+        const uint32_t step = 90;
+        std::memcpy(world + 0x6c0, &step, 4);
+        bi::reset_for_tests();
+        bi::bind(&kLayout);
+        ci::publish(kPlayer, kSession);
+        id = submit(KILN_BUILDING_ACTION_PLACE);
+        ci::set_consumer(+[](uintptr_t r, uintptr_t, uintptr_t, KilnEntity, uint32_t, uint32_t) {
+            if (n < 7) order[n++] = 'g';
+            std::memcpy(&game_saw, reinterpret_cast<const uint8_t*>(r) + kLayout.digital, 8);
+        });
+        ci::set_skill_consumer(+[](uintptr_t, uintptr_t, uintptr_t, KilnEntity, uint32_t, uint32_t) {
+            if (n < 7) order[n++] = 's';
+        });
+        ci::set_aim_consumer(+[](uintptr_t r, uintptr_t, uintptr_t, KilnEntity e, uint32_t session, uint32_t) {
+            if (n < 7) order[n++] = e == kPlayer && session == kSession ? 'a' : 'x';
+            std::memcpy(&aim_saw, reinterpret_cast<const uint8_t*>(r) + kLayout.digital, 8);
+        });
+        ci::visit(reinterpret_cast<uintptr_t>(input), reinterpret_cast<uintptr_t>(rec), kPlayer, site);
+        check(std::strcmp(order, "gsa") == 0 && game_saw == 0 && aim_saw == 3 && state(id) == KILN_BUILDING_INPUT_PRESSED,
+              "order: game input, skill input, building input, then aim (the aim consumer sees building's press, the game "
+              "input consumer the writer's own record)");
+        n = 0;
+        std::memset(order, 0, sizeof order);
+        ci::visit(reinterpret_cast<uintptr_t>(input), reinterpret_cast<uintptr_t>(rec), kPlayer + 1, site);
+        check(n == 0, "order: another entity's visit reaches none of the consumers");
+        ci::set_consumer(nullptr);
+        ci::set_skill_consumer(nullptr);
+        ci::set_aim_consumer(nullptr);
+        ci::visit(reinterpret_cast<uintptr_t>(input), reinterpret_cast<uintptr_t>(rec), kPlayer, site);
+        check(n == 0, "order: no consumer given, none called");
     }
 
     // The lazy producer on Windows threads: a stand-in game thread observes the input only once the installer has

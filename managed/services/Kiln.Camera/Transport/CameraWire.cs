@@ -48,9 +48,11 @@ internal static class CameraWireAbi
     public const byte TransitionNone = 0, TransitionBlink = 1, TransitionLerp = 2;
     public const byte TimingPreserve = 0, TimingRestart = 1;
     public const byte MaxCameraId = 45;          // CameraId 0..45
-    // capability bits the remote end can negotiate (the local part rows)
+    // capability bits the remote end can negotiate (the local part rows; CapLocalAim: AimToo, camera.local_aim). A peer
+    // that does not know a bit never offers or allows it: the hello is masked by the server, the welcome by the client.
     public const ulong CapLocalPose = 1ul << 1, CapLocalFov = 1ul << 2, CapLocalProfile = 1ul << 3, CapLocalShake = 1ul << 4;
-    public const ulong RemoteParts = CapLocalPose | CapLocalFov | CapLocalProfile | CapLocalShake;
+    public const ulong CapLocalAim = 1ul << 8;
+    public const ulong RemoteParts = CapLocalPose | CapLocalFov | CapLocalProfile | CapLocalShake | CapLocalAim;
     // results
     public const byte CommitNone = 0, CommitServerState = 1, CommitClientFrame = 2;
     public const uint FlagMayHaveApplied = 1, FlagAlreadyEnded = 2;

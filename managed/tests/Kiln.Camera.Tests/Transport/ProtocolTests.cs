@@ -599,6 +599,28 @@ public sealed class ProtocolTests
     }
 
     [Fact]
+    public void AimToo_needs_the_clients_aim_bit_and_crosses_the_wire_with_it()
+    {
+        var bare = new Rig(clientCaps: CameraWireAbi.CapLocalFov);   // a client without camera.local_aim
+        bare.Bind();
+        bare.Submit(TransportOp.Apply, lease: 1000, request: Requests.Lens() with { InputPolicy = CameraWireAbi.AimToo });
+        bare.Tick();
+        Assert.Equal((false, CameraReasons.ClientCapability), (Last(bare).Ok, Last(bare).Reason));
+        Assert.Empty(bare.Endpoint.Started);
+        bare.Submit(TransportOp.Apply, lease: 2000, request: Requests.Lens());   // VisualOnly asks nothing of it
+        bare.Tick();
+        Assert.True(Last(bare).Ok);
+
+        var aim = new Rig(clientCaps: CameraWireAbi.CapLocalFov | CameraWireAbi.CapLocalAim);
+        aim.Bind();
+        Assert.Equal(CameraWireAbi.CapLocalFov | CameraWireAbi.CapLocalAim, aim.Server.ClientCaps);   // negotiated, not masked away
+        aim.Submit(TransportOp.Apply, lease: 1000, request: Requests.Lens() with { InputPolicy = CameraWireAbi.AimToo });
+        aim.Tick();
+        Assert.True(Last(aim).Ok);
+        Assert.Single(aim.Endpoint.Started);
+    }
+
+    [Fact]
     public void Closing_ends_everything_on_both_ends()
     {
         var rig = Bound(r => r.Endpoint.Auto = false);

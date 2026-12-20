@@ -8,6 +8,7 @@ pub type KilnCameraChanged = Option<unsafe extern "C" fn(*const KilnCameraChange
 pub const KILN_CAMERA_AIM_TOO: i32 = 2;
 pub const KILN_CAMERA_ALREADY_ENDED: i32 = 2;
 pub const KILN_CAMERA_APPLIED: i32 = 1;
+pub const KILN_CAMERA_CAP_LOCAL_AIM: u64 = 256;
 pub const KILN_CAMERA_CAP_LOCAL_FOV: u64 = 4;
 pub const KILN_CAMERA_CAP_LOCAL_POSE: u64 = 2;
 pub const KILN_CAMERA_CAP_LOCAL_PROFILE: u64 = 8;

@@ -15,6 +15,7 @@
 // first submit (client_building_input.h, the lazy producer), never at the start: a game without a mod that builds never
 // has it. A held client gate row (native/core/gates) would still keep it out entirely.
 #include <atomic>
+#include <chrono>
 #include <mutex>
 #include <string>
 
@@ -27,6 +28,7 @@
 #include "../sigdb.h"
 #include "../tick.h"
 #include "../worldinfo.h"
+#include "client_aim.h"
 #include "client_building_input.h"
 #include "client_gate_build.h"
 #include "client_input.h"
@@ -82,6 +84,7 @@ void KILN_CALL on_world(const KilnWorldEvent* ev, void*) {
         g_lpd_world = g_lpd = 0;  // main thread: the client world is destroyed there
         client_input::publish(0, 0);
         building_input::session_ended(ev->session);
+        client_aim::session_ended();  // the records went with the world: nothing is written back
     }
 }
 
@@ -165,6 +168,11 @@ building_input::Layout g_layout_ready{};  // the build's layout, read at the sta
 std::mutex g_link_mu;
 client_input::Link g_link = client_input::Link::Again;  // Again: not installed (yet); under g_link_mu
 bool g_link_tried = false;
+// The link's priority on the tap: -1, below kiln.rules' read-only camera check (priority 0 on the same tap, rules.cpp
+// "rules/client.CameraInput"). The Gate runs a tap's observers by priority, highest first (then subscription order), so
+// the check always reads the game's own input camera, before the aim consumer (kiln.internal.client.aim) writes it,
+// whichever of the two subscribed first. Nothing else observes this tap.
+constexpr int32_t kInputObservedPriority = -1;
 
 // Once (observation_ready(), from whichever service starts first): whether the build has the observation point and the
 // local player can be known. Reads sigdb itself, so it does not depend on the order the services start in.
@@ -230,7 +238,7 @@ Link ensure_link(const char** why) {
                       static_cast<KilnEntity>(reinterpret_cast<uintptr_t>(ev.worldCtx) & 0xffffffffu),
                       g_site);
               },
-              0, 0, "kiln.client/InputObserved")
+              kInputObservedPriority, 0, "kiln.client/InputObserved")
         : gf::Subscription{};
     const KilnResult rc = sub.status();
     if (rc == static_cast<KilnResult>(KILN_HOOKS_ERR_UNCHECKED)) {
@@ -356,6 +364,88 @@ KilnResult KILN_CALL c_building_input_cancel(KilnOwner owner, uint32_t request_i
     return building_input::cancel(env_for(owner), owner, request_id, cancelled);
 }
 
+// ---- kiln.internal.client.aim (client_aim_internal.h): the input camera at the same observation ----
+// The input camera's layout in ClientPlayerInput: sigdb render.camera's constants (the feature kiln.render's camera copy
+// reads; its pattern pins the writer's own camera stores), checked to be the camera's shape: position (3 x int64, z at
+// +16), then rotation (+24). Read once, at the first ready() or bind(); nothing is hooked by reading it.
+constexpr const char* kAimLayoutFeature = "render.camera";
+client_aim::Layout g_aim_layout{};
+const char* g_aim_why = "kiln.client has not started";
+std::once_flag g_aim_once;
+std::atomic<bool> g_aim_bound{false};
+
+void ready_aim() {
+    const char* why = nullptr;
+    int64_t cam = -1, z = -1, rot = -1;
+    if (image().side != KILN_SIDE_CLIENT) {
+        g_aim_why = "only a game client has a local player's input";
+    } else if (!client_input::observation_ready(&why)) {
+        g_aim_why = why;
+    } else if (!sigdb::feature(kAimLayoutFeature) || !sigdb::constant("render/client.cpi.camera", &cam) ||
+               !sigdb::constant("render/client.cpi.position_z", &z) || !sigdb::constant("render/client.cpi.rotation", &rot)) {
+        g_aim_why = "sigdb render.camera (the input camera's place in ClientPlayerInput) is not resolved on this game build";
+    } else if (cam < 1 || cam > 0x7fff0000 || z != cam + 16 || rot != cam + 24) {
+        g_aim_why = "a render.camera constant is outside the input camera's shape (position, then rotation)";
+    } else {
+        g_aim_layout = {static_cast<uint32_t>(cam), static_cast<uint32_t>(rot)};
+        g_aim_why = nullptr;
+    }
+}
+
+// The aim consumer (client_input::set_aim_consumer): last in the visit, the selected player only, main thread.
+void aim_visit(uintptr_t record, uintptr_t, uintptr_t, KilnEntity, uint32_t session, uint32_t) {
+    // MSVC's steady_clock is QueryPerformanceCounter: the clock kiln.camera stamps valid_until_ns with.
+    const int64_t now = std::chrono::duration_cast<std::chrono::nanoseconds>(
+                            std::chrono::steady_clock::now().time_since_epoch()).count();
+    client_aim::visit(record, session, now, g_aim_layout, client_input::guarded_memory());
+}
+
+uint32_t KILN_CALL aim_ready(const char** why) {
+    std::call_once(g_aim_once, &ready_aim);
+    if (!g_aim_why) return 1;
+    if (why) *why = g_aim_why;
+    return 0;
+}
+
+KilnResult KILN_CALL aim_bind(const char** why) {
+    if (!aim_ready(why)) return KILN_ERR_UNAVAILABLE;
+    if (g_aim_bound.load(std::memory_order_acquire)) return KILN_OK;
+    const char* link_why = nullptr;
+    switch (client_input::ensure_link(&link_why)) {
+        case client_input::Link::Bound:
+            break;
+        case client_input::Link::Again:
+            if (why) *why = link_why && *link_why ? link_why : "hooking the local input observation point was refused: "
+                                                                "threads that could not be checked (kiln.log says which)";
+            return KILN_ERR_UNAVAILABLE;
+        case client_input::Link::Failed:
+            if (why) *why = link_why && *link_why ? link_why : "hooking the local input observation point failed";
+            return KILN_ERR_UNAVAILABLE;
+    }
+    client_input::set_aim_consumer(&aim_visit);
+    if (!g_aim_bound.exchange(true, std::memory_order_acq_rel))
+        KLOG_I("client: the input camera (aim) is carried at the local input observation point (+0x%llx; position +%u, "
+               "rotation +%u), last after game, skill and building input",
+               static_cast<unsigned long long>(g_observation - image().base), g_aim_layout.position, g_aim_layout.rotation);
+    return KILN_OK;
+}
+
+KilnResult KILN_CALL aim_publish(const KilnClientAimPose* pose) {
+    if (!pose) return KILN_ERR_INVALID_ARGUMENT;
+    return client_aim::publish(*pose, g_aim_bound.load(std::memory_order_acquire));
+}
+void KILN_CALL aim_clear(uint64_t generation) { client_aim::clear(generation); }
+void KILN_CALL aim_stats(KilnClientAimStats* out) { client_aim::stats(out); }
+
+const KilnClientAimInternalApi kAimTable = {
+    {sizeof(KilnClientAimInternalApi), KILN_CLIENT_AIM_INTERNAL_VERSION},
+    &aim_ready,
+    &aim_bind,
+    &aim_publish,
+    &aim_clear,
+    &aim_stats,
+};
+
 client_state::Last g_last_state;  // the highest generation and counters a good read gave (client_state.h)
 
 // tick::session refuses after a tick fault and leaves s empty, where side 0 would read as KILN_SIDE_SERVER. The answer
@@ -438,6 +528,10 @@ bool init() {
 }
 
 }  // namespace
+
+namespace client_aim {
+const KilnClientAimInternalApi* internal_table() { return &kAimTable; }
+}  // namespace client_aim
 }  // namespace kiln
 
 KILN_SERVICE(client, KILN_CLIENT_SERVICE, KILN_CLIENT_VERSION, &kiln::kTable, &kiln::init);

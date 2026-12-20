@@ -21,10 +21,12 @@ internal static unsafe class CameraCaps
     public const string RenderedSnapshot = "camera.rendered_snapshot";
     public const string Remote = "camera.remote";
     public const string ResourceProfile = "camera.resource_profile";
+    /// <summary>AimToo: not a part of its own (camera.local stays the parts' aggregate); the pose rows plus the input path.</summary>
+    public const string LocalAim = "camera.local_aim";
 
     private const string Table = CameraNative.Service;
     private static readonly string[] LocalParts = [LocalPose, LocalFov, LocalProfile, LocalShake];
-    private static readonly string[] NativeRows = [Service, ServerMode, LocalPose, LocalFov, LocalProfile, LocalShake, RenderedSnapshot, Remote, ResourceProfile];
+    private static readonly string[] NativeRows = [Service, ServerMode, LocalPose, LocalFov, LocalProfile, LocalShake, RenderedSnapshot, Remote, ResourceProfile, LocalAim];
 
     internal static readonly ServiceCapRows Rows = new(Table, Report, everySteps: 25, refreshOnlyWithService: true);
 
@@ -89,16 +91,18 @@ internal static unsafe class CameraCaps
         return ServiceCaps.Unavailable(candidates.FirstOrDefault(r => !Capabilities.Is(r)) ?? Service, "kiln.camera answered that it is unavailable");
     }
 
-    /// <summary>The rows a request of these parts needs on its endpoint (chapter 03, 4.4: per part, not per entry point).</summary>
-    public static IEnumerable<string> RowsOf(CameraEndpoint endpoint, uint parts)
+    /// <summary>The rows a request of these parts needs on its endpoint (chapter 03, 4.4: per part, not per entry point),
+    /// and for a local AimToo request <c>camera.local_aim</c> (the input path; a remote player's is its client's aim bit).</summary>
+    public static IEnumerable<string> RowsOf(CameraEndpoint endpoint, uint parts, uint inputPolicy = 0)
     {
         if (endpoint == CameraEndpoint.ServerMode) return [ServerMode];
         if (endpoint == CameraEndpoint.Remote) return [Remote];
-        var rows = new List<string>(4);
+        var rows = new List<string>(5);
         if ((parts & CameraNative.PartPath) != 0) rows.Add(LocalPose);
         if ((parts & CameraNative.PartProfile) != 0) rows.Add(LocalProfile);
         if ((parts & CameraNative.PartLens) != 0) rows.Add(LocalFov);
         if ((parts & CameraNative.PartShake) != 0) rows.Add(LocalShake);
+        if (inputPolicy == (uint)CameraInputPolicy.AimToo && (parts & CameraNative.PartMode) == 0) rows.Add(LocalAim);
         return rows;
     }
 }

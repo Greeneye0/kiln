@@ -96,14 +96,15 @@ public sealed class HarnessCamera
     public int StopWorld() => CameraFake.StopWorld(State);
 
     /// <summary>Makes <paramref name="player"/>'s client a Kiln client that offers <paramref name="parts"/> (<c>CameraCapability</c>'s
-    /// local part bits: 2 pose, 4 lens, 8 profile, 16 shake; the default is all four) to a server's visual requests
-    /// (<c>camera.remote</c>). 0 makes it a vanilla client again.</summary>
+    /// local part bits: 2 pose, 4 lens, 8 profile, 16 shake, the default being those four; and 256 aim, which
+    /// <c>CameraInputPolicy.AimToo</c> needs) to a server's visual requests (<c>camera.remote</c>). 0 makes it a vanilla
+    /// client again.</summary>
     /// <exception cref="ArgumentException"><paramref name="player"/> is none, or <paramref name="parts"/> has a bit that is
     /// not a local part.</exception>
     public void KilnClient(EntityId player, ulong parts = 30)
     {
         if (player.IsNone) throw new ArgumentException("a player is required", nameof(player));
-        if ((parts & ~CameraAbi.LocalParts) != 0) throw new ArgumentException("only the local part bits 2, 4, 8 and 16", nameof(parts));
+        if ((parts & ~CameraAbi.LocalParts) != 0) throw new ArgumentException("only the local part bits 2, 4, 8, 16 and 256", nameof(parts));
         lock (State.Lock)
         {
             if (parts == 0) State.KilnClients.Remove(player.Value);

@@ -45,6 +45,10 @@ uint32_t scope_of(uint32_t endpoint) { return endpoint == KILN_CAMERA_SERVER_MOD
 
 }  // namespace
 
+// A stock mode lock is the game's own camera mode: the game moves its camera and aim with it already (StockMode).
+// AimToo carries a visual request's shown pose to the input; a mode lock has no Kiln pose to carry.
+constexpr const char* kModeAimToo = "a stock mode lock already moves the game's own camera and aim: use StockMode";
+
 bool validate(const KilnCameraRequest* r, Stored* out) {
     if (!r || !out || r->size < sizeof(KilnCameraRequest)) return false;
     KilnCameraRequest q;
@@ -146,6 +150,7 @@ uint64_t required_caps(const KilnCameraRequest& r) {
     if (r.parts & KILN_CAMERA_PROFILE) need |= KILN_CAMERA_CAP_LOCAL_PROFILE;
     if (r.parts & KILN_CAMERA_LENS) need |= KILN_CAMERA_CAP_LOCAL_FOV;
     if (r.parts & KILN_CAMERA_SHAKE) need |= KILN_CAMERA_CAP_LOCAL_SHAKE;
+    if (r.input_policy == KILN_CAMERA_AIM_TOO) need |= KILN_CAMERA_CAP_LOCAL_AIM;  // the shown pose goes on to the input
     return need;
 }
 
@@ -574,7 +579,7 @@ KilnResult Core::apply(KilnOwner owner, const KilnCameraRequest* request, KilnCa
     uint32_t reason = KILN_CAMERA_REASON_NONE;
     const char* text = nullptr;
     if (!fits) reason = KILN_CAMERA_REASON_WRONG_ENDPOINT;
-    else if (r.input_policy == KILN_CAMERA_AIM_TOO) reason = KILN_CAMERA_REASON_INPUT_POLICY;
+    else if (r.input_policy == KILN_CAMERA_AIM_TOO && is_mode(r.parts)) reason = KILN_CAMERA_REASON_INPUT_POLICY, text = kModeAimToo;
     else if (const KilnResult rc = b->admit(*stored, &reason, &text); rc != KILN_OK) return rc;
 
     const uint64_t key = slot_key(r.endpoint, r.player_entity);
@@ -673,7 +678,7 @@ KilnResult Core::update(KilnOwner owner, KilnCameraLease id, uint32_t timing, co
     if (!reason) {
         r.player_entity = lease->player;
         Slot& slot = slots_[slot_key(lease->endpoint, lease->player)];
-        if (r.input_policy == KILN_CAMERA_AIM_TOO) reason = KILN_CAMERA_REASON_INPUT_POLICY;
+        if (r.input_policy == KILN_CAMERA_AIM_TOO && is_mode(r.parts)) reason = KILN_CAMERA_REASON_INPUT_POLICY, text = kModeAimToo;
         else if (lease->state == Lease::Ending) reason = KILN_CAMERA_REASON_UNKNOWN_LEASE, text = "the lease is ending";
         else if (lease->state == Lease::Staged || slot.inflight) reason = KILN_CAMERA_REASON_BUSY;
         else if (const KilnResult rc = b->admit(*stored, &reason, &text); rc != KILN_OK) return rc;

@@ -62,7 +62,7 @@ internal static class CameraRequests
             return new CameraBuilt(r, []);
         }
 
-        if (request.InputPolicy == CameraInputPolicy.StockMode) throw Bad("InputPolicy.StockMode is for a Mode lock; a visual part is VisualOnly");
+        if (request.InputPolicy == CameraInputPolicy.StockMode) throw Bad("InputPolicy.StockMode is for a Mode lock; a visual part is VisualOnly or AimToo");
         if (request.Path is not null && request.Profile is not null) throw Bad("Path and Profile exclude each other");
 
         CameraNative.Key[] keys = [];

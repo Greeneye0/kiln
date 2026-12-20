@@ -41,6 +41,7 @@
 #include "owners_internal.h"
 #include "mod_values_host.h"
 #include "gate_internal.h"  // KILN_GATE_INTERNAL_SERVICE: the core's own in-core table (services/gate_service.cpp)
+#include "client_aim_internal.h"  // KILN_CLIENT_AIM_INTERNAL_SERVICE: kiln.client's input camera (services/client.cpp)
 #include "services/game_functions_host.h"
 
 // kiln.caps, the capability registry (services/caps.cpp)
@@ -306,6 +307,10 @@ const void* lookup_service(KilnStr name, uint32_t min_version, bool services) {
     // name. Opt-in lazy WaitWorldJobs / Post demand gating for server-world Post subscribers.
     if (sv(name) == KILN_TICK_POST_INTERNAL_SERVICE)
         return min_version <= KILN_TICK_POST_INTERNAL_VERSION ? tick::tick_post_internal_table() : nullptr;
+    // kiln.internal.client.aim (client_aim_internal.h): the core's own, for Kiln's services only (kiln.camera's AimToo);
+    // nobody publishes the name. The local player's input camera at kiln.client's one input observation.
+    if (sv(name) == KILN_CLIENT_AIM_INTERNAL_SERVICE)
+        return min_version <= KILN_CLIENT_AIM_INTERNAL_VERSION ? client_aim::internal_table() : nullptr;
 
     // kiln.profile works in safe idle too: early native mods and the managed host read it to find their mods/configs.
     if (sv(name) == KILN_PROFILE_SERVICE) return min_version <= KILN_PROFILE_VERSION ? profile::table() : nullptr;
@@ -353,13 +358,13 @@ bool managed_host_name(std::string_view name) {
 KilnResult register_published(KilnOwner owner, KilnStr name, const void* table, bool services) {
     if (!table || !name.ptr || name.len == 0) return KILN_ERR_INVALID_ARGUMENT;
     // The managed host's tables (the task lease table, the mod-values backend, the tick-stats note), kiln.launch,
-    // kiln.internal.launch, kiln.internal.hooks, kiln.internal.owners, kiln.internal.tickstats and kiln.internal.gate
-    // (the Gate's binder table, an in-core service: services/gate_service.cpp) are the core's own: nobody publishes
-    // those names, not even a Kiln service.
+    // kiln.internal.launch, kiln.internal.hooks, kiln.internal.owners, kiln.internal.tickstats, kiln.internal.tick.post,
+    // kiln.internal.client.aim and kiln.internal.gate (the Gate's binder table, an in-core service:
+    // services/gate_service.cpp) are the core's own: nobody publishes those names, not even a Kiln service.
     if (managed_host_name(sv(name)) || sv(name) == KILN_LAUNCH_SERVICE || sv(name) == KILN_LAUNCH_INTERNAL_SERVICE ||
         sv(name) == KILN_HOOKS_INTERNAL_SERVICE || sv(name) == KILN_OWNERS_INTERNAL_SERVICE ||
         sv(name) == KILN_GATE_INTERNAL_SERVICE || sv(name) == KILN_TICKSTATS_INTERNAL_SERVICE ||
-        sv(name) == KILN_TICK_POST_INTERNAL_SERVICE) {
+        sv(name) == KILN_TICK_POST_INTERNAL_SERVICE || sv(name) == KILN_CLIENT_AIM_INTERNAL_SERVICE) {
         KLOG_W("service %.*s: reserved for the core, refused for %s", static_cast<int>(name.len), name.ptr,
                reg::owner_name(owner).c_str());
         return KILN_ERR_INVALID_ARGUMENT;

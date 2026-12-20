@@ -38,6 +38,7 @@ extern "C" int __wrap_pthread_mutex_lock(pthread_mutex_t* lock) {
 #include "../src/boot_internal.h"     // KILN_BOOT_INTERNAL_SERVICE (Kiln-internal)
 #include "../src/tickstats_internal.h"  // kiln.internal.tickstats and kiln.internal.tickstats.host (Kiln-internal)
 #include "../src/tick_post_internal.h"  // kiln.internal.tick.post (Kiln-internal)
+#include "../src/client_aim_internal.h"  // kiln.internal.client.aim (Kiln-internal)
 
 namespace {
 int checks = 0, failures = 0;
@@ -118,6 +119,12 @@ const KilnTickStatsHostApi* tickstats_host_table() { return &host_own; }
 const KilnTickPostInternalApi post_own{{sizeof(KilnTickPostInternalApi), KILN_TICK_POST_INTERNAL_VERSION}, nullptr};
 const KilnTickPostInternalApi* tick_post_internal_table() { return &post_own; }
 }  // namespace tick
+namespace client_aim {
+// stands for services/client.cpp's kiln.internal.client.aim table
+const KilnClientAimInternalApi aim_own{{sizeof(KilnClientAimInternalApi), KILN_CLIENT_AIM_INTERNAL_VERSION}, nullptr,
+                                       nullptr, nullptr, nullptr, nullptr};
+const KilnClientAimInternalApi* internal_table() { return &aim_own; }
+}  // namespace client_aim
 namespace caps {
 const void* table() { return nullptr; }
 int published = 0;
@@ -537,6 +544,19 @@ void tickstats_views() {
     check(api_register_service_services(10, post_gate, &spoof) == KILN_ERR_INVALID_ARGUMENT && last_log == "warn" &&
               api_register_service(2, post_gate, &spoof) == KILN_ERR_INVALID_ARGUMENT,
           "nobody publishes kiln.internal.tick.post, not even a Kiln service owner");
+    // kiln.internal.client.aim (client_aim_internal.h): kiln.camera's AimToo reaches the local player's input camera
+    // through the services' view only; a plugin, a managed mod or the managed host never does, and nobody publishes it.
+    const KilnStr aim{KILN_CLIENT_AIM_INTERNAL_SERVICE, std::strlen(KILN_CLIENT_AIM_INTERNAL_SERVICE)};
+    check(std::string_view(KILN_CLIENT_AIM_INTERNAL_SERVICE) == "kiln.internal.client.aim" && internal_name(sv(aim)) &&
+              api_service_services(aim, 1) == &client_aim::aim_own && api_service_services(aim, 2) == nullptr,
+          "the services' view resolves kiln.internal.client.aim v1 (and rejects higher versions)");
+    check(api_service(aim, 1) == nullptr && api_service_managed_host(aim, 1) == nullptr,
+          "the plugins' and managed host's views never resolve kiln.internal.client.aim");
+    last_log.clear();
+    check(api_register_service_services(10, aim, &spoof) == KILN_ERR_INVALID_ARGUMENT && last_log == "warn" &&
+              api_register_service(2, aim, &spoof) == KILN_ERR_INVALID_ARGUMENT &&
+              api_service_services(aim, 1) == &client_aim::aim_own,
+          "nobody publishes or shadows kiln.internal.client.aim, not even a Kiln service owner");
     alive.erase(10);
 }
 

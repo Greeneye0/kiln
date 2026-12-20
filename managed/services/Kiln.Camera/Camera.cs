@@ -80,13 +80,16 @@ public static unsafe class Camera
         return Apply(api, request, request.Mode is not null ? CameraEndpoint.ServerMode : CameraEndpoint.Remote, RequirePlayer(player, api));
     }
 
-    /// <summary>A render-only camera for this client's own player: a path, a follow profile, a lens, a shake. Call it
-    /// on the client world's thread (<c>Client.Tick</c>, <c>Client.Post</c>). A mode lock is not a local request: it is
-    /// answered <see cref="CameraReason.WrongEndpoint"/> (use <see cref="SetMode"/> on the server).</summary>
+    /// <summary>A camera for this client's own player: a path, a follow profile, a lens, a shake. Render-only with
+    /// <see cref="CameraInputPolicy.VisualOnly"/>; with <see cref="CameraInputPolicy.AimToo"/> the pose a frame showed
+    /// also goes on to the player's next inputs (see <see cref="CameraInputPolicy.AimToo"/>). Call it on the client
+    /// world's thread (<c>Client.Tick</c>, <c>Client.Post</c>). A mode lock is not a local request: it is answered
+    /// <see cref="CameraReason.WrongEndpoint"/> (use <see cref="SetMode"/> on the server).</summary>
     /// <exception cref="ArgumentException">The request is malformed.</exception>
     /// <exception cref="InvalidOperationException">Not on the client world's thread, or called outside mod code.</exception>
-    /// <exception cref="KilnUnavailableException">A part's row is off: <c>camera.local_pose</c> (path),
-    /// <c>camera.local_profile</c>, <c>camera.local_fov</c> (lens), <c>camera.local_shake</c>.</exception>
+    /// <exception cref="KilnUnavailableException">A row the request needs is off: <c>camera.local_pose</c> (path),
+    /// <c>camera.local_profile</c>, <c>camera.local_fov</c> (lens), <c>camera.local_shake</c>, and for AimToo
+    /// <c>camera.local_aim</c>.</exception>
     [ClientOnly, TickThreadOnly, RequiresCapability("camera.local")]
     public static Task<CameraResult> SetLocal(CameraOverride request)
     {
@@ -129,7 +132,7 @@ public static unsafe class Camera
             req.Keys = built.Keys.Length == 0 ? null : keys;
             rc = CameraNative.T->Update(owner, lease.Value, (uint)timing, &req, &OnDone, (void*)key);
         }
-        return Finish(rc, key, pending, api, lease.Endpoint, lease.Player, built.Parts);
+        return Finish(rc, key, pending, api, lease.Endpoint, lease.Player, built.Parts, built.Request.InputPolicy);
     }
 
     /// <summary>Ends a lease of the calling mod. Works while a capability is off. A request of the lease that still
@@ -148,7 +151,7 @@ public static unsafe class Camera
         CameraCaps.Require(CameraCaps.Service);
         var (key, pending) = Register();
         var rc = CameraNative.T->End(owner, lease.Value, &OnDone, (void*)key);
-        return Finish(rc, key, pending, api, lease.Endpoint, lease.Player, 0);
+        return Finish(rc, key, pending, api, lease.Endpoint, lease.Player, 0, 0);
     }
 
     /// <summary>What the camera service can do for <paramref name="endpoint"/>. A bit says the capability exists, not
@@ -223,7 +226,7 @@ public static unsafe class Camera
     {
         var owner = RequireOwner(api);
         var built = CameraRequests.Build(request, endpoint, player, api);
-        foreach (var row in CameraCaps.RowsOf(endpoint, built.Parts)) CameraCaps.Require(row);
+        foreach (var row in CameraCaps.RowsOf(endpoint, built.Parts, built.Request.InputPolicy)) CameraCaps.Require(row);
         CameraCaps.Require(CameraCaps.Service);
         var (key, pending) = Register();
         var req = Prepared(built);
@@ -234,7 +237,7 @@ public static unsafe class Camera
             req.Keys = built.Keys.Length == 0 ? null : keys;
             rc = CameraNative.T->Apply(owner, &req, &lease, &OnDone, (void*)key);
         }
-        return Finish(rc, key, pending, api, endpoint, player, built.Parts);
+        return Finish(rc, key, pending, api, endpoint, player, built.Parts, built.Request.InputPolicy);
     }
 
     private static CameraNative.Request Prepared(in CameraBuilt built)
@@ -258,7 +261,7 @@ public static unsafe class Camera
     }
 
     // The service's immediate answer. KILN_OK: the task waits for `done`. Everything else: no callback will come.
-    private static Task<CameraResult> Finish(int rc, nint key, Pending pending, string api, CameraEndpoint endpoint, EntityId player, uint parts)
+    private static Task<CameraResult> Finish(int rc, nint key, Pending pending, string api, CameraEndpoint endpoint, EntityId player, uint parts, uint inputPolicy)
     {
         if (rc == CameraNative.Ok) return pending.Tcs.Task;
         Waiting.TryRemove(key, out _);
@@ -274,7 +277,7 @@ public static unsafe class Camera
             {
                 // name a row that is off now: one of the request's parts, or for an end every row of the lease's endpoint;
                 // when none reads off (the service turned it away for a reason no row shows), the service row
-                throw CameraCaps.OffOneOf(CameraCaps.RowsOf(endpoint, parts != 0 ? parts : CameraNative.PartPath | CameraNative.PartProfile | CameraNative.PartLens | CameraNative.PartShake));
+                throw CameraCaps.OffOneOf(CameraCaps.RowsOf(endpoint, parts != 0 ? parts : CameraNative.PartPath | CameraNative.PartProfile | CameraNative.PartLens | CameraNative.PartShake, inputPolicy));
             }
             case CameraNative.NotFound:
                 // no world, or no such player in it: no step would ever bring an answer

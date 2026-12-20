@@ -14,7 +14,7 @@
     "duration": { "$ref": "#/$defs/time", "default": 0, "description": "Zero or absent is the C# record's ten-second default; a nonzero duration is 1 to 120000 ms." },
     "priority": { "type": "integer", "minimum": -1000, "maximum": 1000, "default": 0 },
     "blend": { "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/blend" }] },
-    "inputPolicy": { "enum": ["VisualOnly", "StockMode", "AimToo"], "default": "VisualOnly", "description": "AimToo is reserved: a valid request with that policy is refused, never silently remapped." }
+    "inputPolicy": { "enum": ["VisualOnly", "StockMode", "AimToo"], "default": "VisualOnly", "description": "VisualOnly: the picture only. AimToo: also the player's input camera follows the pose a frame showed (visual parts only; a client needs camera.local_aim). StockMode: a Mode lock, which may not take AimToo. Never silently remapped." }
   },
   "anyOf": [
     { "required": ["mode"], "properties": { "mode": { "type": "object" } } },

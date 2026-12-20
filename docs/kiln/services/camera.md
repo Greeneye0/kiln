@@ -188,13 +188,57 @@ protection and the entire edit on the server before any write. A visible surface
 On a game client, `Camera.SetLocal(request)` (the client world's thread) sets a render-only camera for this client's
 own player: a keyed `Path` (`camera.local_pose`) or a follow `Profile` (`camera.local_profile`) or neither, plus a
 `Lens` (`camera.local_fov`) and/or a `Shake` (`camera.local_shake`); a lens alone needs only `camera.local_fov`. Kiln writes it in one place, the renderer's camera selection: the selected pose's position and
-rotation (its scale stays the game's) and/or the field of view the game is about to store. The player's input camera,
-aim, the game's camera object and every component stay as they are, so movement, aim and `Render.Camera` do not
-change. A request is `Ok` (`ClientFrame`) only after a frame showed it; the native completion names that frame,
+rotation (its scale stays the game's) and/or the field of view the game is about to store. With the default
+`InputPolicy.VisualOnly` the player's input camera, aim, the game's camera object and every component stay as they are,
+so movement, aim and `Render.Camera` do not change; `AimToo` (below) also moves the input camera. A request is `Ok`
+(`ClientFrame`) only after a frame showed it; the native completion names that frame,
 and the managed result identifies its lease and confirmed revision. When something
 after Kiln changes the frame (another camera writer), the request ends with `FrameFault` and `MayHaveApplied`; with
 no confirming frame within 1 s it is `NoCameraFrame` (`MayHaveApplied` when one may have been drawn). There is no
 collision: an authored camera can clip terrain and buildings.
+
+### AimToo: the shown camera as the player's aim
+
+`InputPolicy = CameraInputPolicy.AimToo` on a visual request (`SetLocal`, or `Set` for a player whose client offers
+`LocalAim`) does what `VisualOnly` does, and also hands the pose a frame showed to the local player's input camera: the
+camera the client puts in each input it sends the server, which the game aims with and which `Player.Aim` reads
+(`players.aim`). Before Kiln 1.0, `AimToo` was refused `InputPolicyUnsupported`. It needs `camera.local_aim` on the
+client: `camera.local_pose`'s hooks plus kiln.client's input path (its input observation, the local player and the
+input camera's place in `ClientPlayerInput`, sigdb `render.camera`).
+
+- **What is carried.** The position and rotation the frame showed, as the capture read them. The input camera's
+  distance, field of view, aspect and clip planes stay the game's, and so does everything else in the input:
+  movement, buttons, the player's configured controls, tool and interaction checks, reach, and every server-side
+  validation. A part that moves the pose is carried (a `Path`, a `Profile`, a `Shake`, also the shaken pose). A `Lens`
+  alone moves no pose, so nothing is carried and the request applies as a `VisualOnly` one would.
+- **When it is `Ok`.** At the client Pre after a frame showed the lease, kiln.camera hands that frame's pose to
+  kiln.client. Only if kiln.client takes it is the request `Ok` (`ClientFrame`). Otherwise it is `ClientCapability`
+  with `MayHaveApplied` (the frame showed it). `Ok` means the next input the player sends carries that pose. It does
+  not mean the server has used it: read `Player.Aim` on the server to see what arrived.
+- **Order in the input.** kiln.client writes the pose once per input, after the game filled the input's camera, after
+  Kiln's other input consumers (game inputs, skills, building placement) and after kiln.rules' camera check has read the
+  game's own camera. Nothing hooks the game a second time: it is the last step of kiln.client's one input visit.
+- **One frame behind.** The game writes the input before the client Pre in which the frame's pose is handed over, so an
+  input carries the previous frame's pose.
+- **Freshness.** A pose is carried for at most 250 ms after its frame (the camera snapshot's window). When frames stop
+  (a loading screen, a stalled renderer) the input falls back to the game's own camera within 250 ms; the lease keeps
+  its claim and the next frame's pose is carried again. In a menu the game writes no input (it sends the last one again).
+- **Teardown.** The next input is the game's own again when the lease ends, expires, is released (after its blend out;
+  during the blend the blended pose is carried), is superseded, is updated to `VisualOnly`, a write faults,
+  `camera.local_aim` goes off, or the client world stops. kiln.client puts the game's own position and rotation back
+  into the input it changed, unless something else has written them since; then it leaves them alone.
+- **The owner goes.** When the owning mod unloads, the view stops at once. The pose already handed over is released at
+  the next client Pre. The game writes its input before that Pre, so at most one more input carries that pose, and never
+  past its 250 ms. No newer pose is handed over after the retirement, not even from a frame drawn just before it. A
+  request still staged is never applied. A mod loaded again is a new owner, and each lease revision has its own
+  generation: ending an old lease never clears a newer lease's pose.
+- **A new session.** When the client world stops, kiln.client forgets the pose and the input it wrote, and a pose
+  published for one session is never written into another session's input.
+- **Not verified in a game yet.** The native and managed host suites check what is written, its order, freshness and
+  teardown on fakes of the input record. No game client has yet shown that the server's `Player.Aim`, the crosshair,
+  hit tests or the client's own prediction follow the carried pose, or that the game does not feed its own camera back
+  through the input it sent. A remote `AimToo` is a server-requested aim of a player's client; the client's player still
+  moves with their own controls.
 
 Times run on the process's monotonic clock (pausing the simulation does not pause them). T0 is the first frame that
 showed the lease; it ends at T0 + `Duration` and the next frame is the game's own. Path keys: positions in straight
@@ -277,7 +321,8 @@ still join; at most 16384 bytes a message) and turns the row on. Per player:
 host's own player: the host's local rows). A mount or cutscene that requires a part checks it there first.
 No arbitrary pose, lens, follow profile, or shake is ever sent to a vanilla peer; a vanilla player only gets stock mode
 locks (`SetMode`).
-The input camera and aim are not a visual-control API. The reserved resource-profile bit is unavailable in v1.
+A server's `AimToo` request also needs the player's client to offer `LocalAim` (its `camera.local_aim` row), else
+`ClientCapability`. The reserved resource-profile bit is unavailable in v1.
 `camera.service` means the table exists; `camera.server` and `camera.local` are managed aggregates, not substitutes
 for checking every requested part. See [capability rows](caps.md).
 
@@ -290,7 +335,7 @@ has both. `Update` and `End` follow the lease's stored world, even if both world
 |---|---|---|
 | `SetMode`, `Set` with Mode | SERVER Pre / tick thread | `camera.server_mode` |
 | `Set` with visuals | SERVER Pre / tick thread | `camera.remote`; the player's client must offer the parts (else `ClientCapability`) |
-| `SetLocal` | CLIENT Pre / client-world thread | Each requested `camera.local_*` part; Mode refuses `WrongEndpoint` |
+| `SetLocal` | CLIENT Pre / client-world thread | Each requested `camera.local_*` part, and `camera.local_aim` for `AimToo`; Mode refuses `WrongEndpoint` |
 | `Update` | Stored owning world / tick thread | `camera.service` and the replacement's part rows |
 | `End` | Stored owning world / tick thread | `camera.service`; cleanup is allowed after a part turns off |
 | `GetCapabilities` | Any thread | `camera.service`; bits mean feature availability, not a live frame/player |
@@ -315,8 +360,9 @@ refusal: nothing changes on that client, and a refused `Update` keeps the lease 
 does not tell the two versions apart.
 A path has 1–256 keys, first at 0, strictly increasing whole-millisecond times no later than its duration. Every key
 has a lens or none does; keyed lenses cannot combine with a standalone lens. Blends are nonnegative whole
-milliseconds with In + Out ≤ Duration. Collision is explicitly `None` in v1; rotational shake, splines, looping and
-`AimToo` are not implemented (`AimToo` refuses `InputPolicyUnsupported`).
+milliseconds with In + Out ≤ Duration. Collision is explicitly `None` in v1; rotational shake, splines and looping are
+not implemented. `AimToo` is for visual parts only: on a mode lock it is refused `InputPolicyUnsupported` (a stock
+mode already moves the game's own camera and aim: use `StockMode`).
 
 `request.ToJson()` / `CameraOverride.FromJson(...)` use camelCase properties, exact enum names, integer milliseconds, `[x,y,z]`
 positions/vectors and `[x,y,z,w]` rotations. The same authored shape is described by

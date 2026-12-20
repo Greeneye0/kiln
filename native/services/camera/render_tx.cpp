@@ -31,7 +31,8 @@ void fill_invalid_poses(SampleSet& fresh, const SampleBoard& board, uint32_t epo
     }
 }
 
-constexpr uint64_t kLocalBits = KILN_CAMERA_CAP_LOCAL_POSE | KILN_CAMERA_CAP_LOCAL_FOV | KILN_CAMERA_CAP_LOCAL_PROFILE | KILN_CAMERA_CAP_LOCAL_SHAKE;
+constexpr uint64_t kLocalBits = KILN_CAMERA_CAP_LOCAL_POSE | KILN_CAMERA_CAP_LOCAL_FOV | KILN_CAMERA_CAP_LOCAL_PROFILE | KILN_CAMERA_CAP_LOCAL_SHAKE |
+                                 KILN_CAMERA_CAP_LOCAL_AIM;
 constexpr uint32_t kGraveyardMax = 64;
 
 }  // namespace
@@ -42,6 +43,7 @@ uint64_t LocalBackend::caps() const {
     // a faulted write, or a faulted capture (nothing could confirm a write any more): no visual write in this world
     if (write_fault_.load(std::memory_order_acquire) || frames_->faulted()) return 0;
     uint64_t bits = serving_.load(std::memory_order_acquire) & kLocalBits;
+    if (!aim_) bits &= ~static_cast<uint64_t>(KILN_CAMERA_CAP_LOCAL_AIM);  // no input path to carry it
     const uint32_t fe = sample_fault_epoch_.load(std::memory_order_acquire);
     if (fe && fe == frames_->epoch()) bits &= ~KILN_CAMERA_CAP_LOCAL_PROFILE;
     return bits;
@@ -56,6 +58,14 @@ KilnResult LocalBackend::admit(Stored& request, uint32_t* reason, const char** t
     } else if (request.req.player_entity != me) {
         *reason = KILN_CAMERA_REASON_WRONG_ENDPOINT;
         *text = "a local camera is for this client's own player";
+    }
+    if (!*reason && request.req.input_policy == KILN_CAMERA_AIM_TOO) {
+        // the input path goes in now, before anything is drawn (kiln.client's one input observation, installed once)
+        const char* why = nullptr;
+        if (!aim_ || !aim_->bind(&why)) {
+            *reason = KILN_CAMERA_REASON_CLIENT_CAPABILITY;
+            *text = why && *why ? why : "this client cannot carry the camera to the player's input";
+        }
     }
     return KILN_OK;
 }
@@ -120,6 +130,7 @@ bool LocalBackend::release(KilnCameraLease lease, uint64_t) {
     if (!out || !active_->first_ns.load(std::memory_order_acquire) || write_fault_.load(std::memory_order_acquire) || frames_->faulted() ||
         active_->end_reason.load(std::memory_order_acquire) || active_->refusal.load(std::memory_order_acquire)) {
         active_->stop.store(true, std::memory_order_release);  // the next frame is the game's own
+        if (aim_gen_ == active_->gen) aim_clear();             // and so is the next input
         retire(active_);
         publish_mail();
         return true;
@@ -134,6 +145,7 @@ void LocalBackend::drop(KilnCameraLease lease) {
     for (std::shared_ptr<Plan>* p : {&active_, &staged_})
         if (*p && (*p)->lease == lease) {
             (*p)->stop.store(true, std::memory_order_release);  // at once: no blend that could keep dead state
+            if (aim_gen_ == (*p)->gen) aim_clear();             // the input too
             retire(*p);
             changed = true;
         }
@@ -179,12 +191,30 @@ bool LocalBackend::step() {
                 }
             if (epoch) write_fault_.store(false, std::memory_order_release);
             epoch_ = epoch;
+            aim_pose_ = {};  // a pose of another world is never carried (kiln.client forgot it at the world's stop too)
         }
 
         // what the frames showed
         Frames::Outcome o;
         while (frames_->next_outcome(&outcome_cursor_, &o)) {
+            // AimToo: the newest pose a frame confirmed for one of our plans
+            if (o.pose && ((staged_ && o.gen == staged_->gen) || (active_ && o.gen == active_->gen)) && o.frame > aim_pose_.frame)
+                aim_pose_ = o;
             if (staged_ && o.gen == staged_->gen) {
+                if (o.matched && staged_->aims()) {
+                    // AimToo is APPLIED once the input carries what a frame showed: a confirmed pose inside its window
+                    // (else a later frame's; the frame deadline still runs) that the input path took. A retired owner's
+                    // plan hands nothing over (the core drops its lease at this Pre).
+                    if (!o.pose || !staged_->live() || !aim_fresh(*staged_, now)) continue;
+                    if (!aim_publish(*staged_)) {
+                        reports.push_back({Report::Rejected, staged_->lease, staged_->revision, KILN_CAMERA_REASON_CLIENT_CAPABILITY, 0, KILN_CAMERA_MAY_HAVE_APPLIED,
+                                           o.frame, "the player's input did not take the camera that was shown"});
+                        staged_->stop.store(true, std::memory_order_release);
+                        retire(staged_);
+                        mail = true;
+                        continue;
+                    }
+                }
                 if (o.matched) {
                     reports.push_back({Report::Committed, staged_->lease, staged_->revision, 0, 0, 0, o.frame, ""});
                     if (active_) {
@@ -293,6 +323,9 @@ bool LocalBackend::step() {
             }
         }
 
+        // AimToo: the active plan's newest confirmed pose to the input, or the input back to the game
+        if (aim_settle(now, reports)) mail = true;
+
         if (mail) publish_mail();
         // plans the render path has moved past
         const uint64_t adopted = adopted_gen_.load(std::memory_order_acquire);
@@ -322,6 +355,48 @@ void LocalBackend::flush(std::vector<Report>& reports) {
     }
 }
 
+// ---- AimToo (client side, the backend's lock held) -----------------------------------------------------------------------------
+
+bool LocalBackend::aim_fresh(const Plan& p, int64_t now) const {
+    return aim_pose_.pose && aim_pose_.gen == p.gen && now - aim_pose_.captured_ns < kSnapshotValidNs;
+}
+
+bool LocalBackend::aim_publish(const Plan& p) {
+    if (!aim_) return false;
+    if (aim_gen_ == p.gen && aim_sent_frame_ == aim_pose_.frame) return true;  // handed over already
+    if (!aim_->publish(p.epoch, p.gen, aim_pose_.position, aim_pose_.rotation, aim_pose_.captured_ns + kSnapshotValidNs)) return false;
+    aim_gen_ = p.gen;
+    aim_sent_frame_ = aim_pose_.frame;
+    ++c_aim_published_;
+    return true;
+}
+
+bool LocalBackend::aim_settle(int64_t now, std::vector<Report>& reports) {
+    // a retired owner's plan (alive cleared at owner_retiring) gives the input back at this Pre, before the core drops it
+    const bool aims = active_ && active_->aims() && !active_->stop.load(std::memory_order_acquire) && active_->live();
+    if (aims && aim_fresh(*active_, now) && !aim_publish(*active_)) {
+        // the input path refused a pose of a plan it carried: the lease ends, the view with it
+        reports.push_back({Report::Ended, active_->lease, active_->revision, KILN_CAMERA_END_CAPABILITY_LOST, KILN_CAMERA_REASON_CLIENT_CAPABILITY, 0,
+                           frames_->published(), "the player's input did not take the camera that was shown"});
+        active_->stop.store(true, std::memory_order_release);
+        retire(active_);
+        aim_clear();
+        return true;
+    }
+    // no AimToo plan drawn any more (ended, released, superseded, VisualOnly now): the input is the game's own again.
+    // A pose past its window is not carried either (kiln.client drops it), but the plan keeps its claim on the input.
+    if (!aims || aim_gen_ != active_->gen) aim_clear();
+    return false;
+}
+
+void LocalBackend::aim_clear() {
+    if (!aim_gen_) return;
+    if (aim_) aim_->clear(aim_gen_);
+    aim_gen_ = 0;
+    aim_sent_frame_ = 0;
+    ++c_aim_cleared_;
+}
+
 uint32_t LocalBackend::targets(uint32_t* out, uint32_t max) const {
     std::lock_guard<std::mutex> lock(m_);
     uint32_t n = 0;
@@ -336,7 +411,8 @@ uint32_t LocalBackend::targets(uint32_t* out, uint32_t max) const {
 }
 
 LocalBackend::Counters LocalBackend::counters() const {
-    return Counters{c_frames_.load(), c_pose_.load(), c_fov_.load(), c_faults_.load()};
+    std::lock_guard<std::mutex> lock(m_);
+    return Counters{c_frames_.load(), c_pose_.load(), c_fov_.load(), c_faults_.load(), c_aim_published_, c_aim_cleared_};
 }
 
 uint32_t LocalBackend::plans_held() const {

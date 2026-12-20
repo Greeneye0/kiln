@@ -8,7 +8,7 @@
 //
 // Rows (docs/kiln/services/caps.md): camera.service (this table), and one per capability bit: camera.server_mode,
 // camera.local_pose, camera.local_fov, camera.local_profile, camera.local_shake, camera.rendered_snapshot,
-// camera.remote, camera.resource_profile (reserved). Every write row needs kiln.hooks' owner-retiring observer
+// camera.remote, camera.resource_profile (reserved), camera.local_aim (AimToo: the shown pose to the input camera). Every write row needs kiln.hooks' owner-retiring observer
 // (hooks.owner_cleanup): without it a lease could call into a mod that is gone, so nothing is admitted. camera.remote
 // is on while Kiln.Camera's transport bridge is bound (bridge.h): it binds once it owns the channel kiln.camera.
 //
@@ -358,6 +358,7 @@ void report_rows() {
     write_row("camera.local_fov", local, KILN_CAMERA_CAP_LOCAL_FOV, true);
     write_row("camera.local_profile", local, KILN_CAMERA_CAP_LOCAL_PROFILE, true);
     write_row("camera.local_shake", local, KILN_CAMERA_CAP_LOCAL_SHAKE, true);
+    write_row("camera.local_aim", local, KILN_CAMERA_CAP_LOCAL_AIM, true);
     if (!(remote & KILN_CAMERA_CAP_REMOTE) && writes) row("camera.remote", false, KILN_CAP_REASON_SERVICE_MISSING, kNoBridge);
     else write_row("camera.remote", remote, KILN_CAMERA_CAP_REMOTE, false);
     if (local & KILN_CAMERA_CAP_RENDERED_SNAPSHOT) row("camera.rendered_snapshot", true, 0, "");
