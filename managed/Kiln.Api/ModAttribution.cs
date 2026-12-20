@@ -211,7 +211,8 @@ internal static class ModAttribution
         {
             if (ModContext.OwnerOfAssembly(caller) is { } direct) return direct;
             var kind = KindOf(caller);
-            if (kind == AssemblyKind.Framework && NearestModAboveFramework() is { } above) return above;
+            if (kind == AssemblyKind.Framework && NearestCallerAboveFramework() is { } above &&
+                ModContext.OwnerOfAssembly(above) is { } owner) return owner;
             if (FlowedMod is { } flowed) return flowed;
             if (kind == AssemblyKind.Kiln) return null;  // Kiln's own call (rumble for a game event, say): nothing to attribute, no failure
         }
@@ -219,12 +220,24 @@ internal static class ModAttribution
         return null;
     }
 
+    /// <summary>For an API that requires the calling mod's own frame. A constructor can leave a callback
+    /// and fail before Bind. Its assembly must never inherit a later author's flow. Only Kiln's own
+    /// context (including the in-process harness) can stand in for an author through the flow.</summary>
+    internal static ModContext? BoundCaller(Assembly caller)
+    {
+        if (!caller.IsCollectible && KindOf(caller) == AssemblyKind.Framework)
+        {
+            if (NearestCallerAboveFramework(stopAtCollectible: true) is not { } above) return null;
+            caller = above;
+        }
+        return AssemblyLoadContext.GetLoadContext(caller) == KilnContext ? FlowedMod : ModContext.OwnerOfAssembly(caller);
+    }
+
     // ---- the walk ----
 
-    /// <summary>From the API's frame up: leaves Kiln's own frames, then the framework's, and answers the mod of the first frame
-    /// after them, or null when that frame (or the stack's end) is not a mod's. A mod frame lost to a tail call leaves the
-    /// framework's frames that the thread started from or the mod's own caller above it.</summary>
-    private static ModContext? NearestModAboveFramework()
+    /// <summary>From the API's frame up, skip Kiln's own frames and then the framework's. For a bound
+    /// caller, even a mod assembly named System.* or Microsoft.* must end the walk.</summary>
+    private static Assembly? NearestCallerAboveFramework(bool stopAtCollectible = false)
     {
         StackFrame[] frames;
         try { frames = new StackTrace(skipFrames: 1, fNeedFileInfo: false).GetFrames(); }
@@ -235,14 +248,14 @@ internal static class ModAttribution
         {
             var assembly = frames[i].GetMethod()?.DeclaringType?.Assembly;
             if (assembly is null) continue;
-            var framework = KindOf(assembly) == AssemblyKind.Framework;
+            var framework = !(stopAtCollectible && assembly.IsCollectible) && KindOf(assembly) == AssemblyKind.Framework;
             if (!passedKiln)
             {
                 if (framework) passedKiln = true;  // the API's callers start here
                 continue;
             }
             if (framework) continue;
-            return ModContext.OwnerOfAssembly(assembly);
+            return assembly;
         }
         return null;
     }

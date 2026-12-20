@@ -312,9 +312,9 @@ This is about the player's **animation graph**. The game's own player states (gl
 
 The player is animated by one graph of the game's: a set of state machines in which each state plays a clip, and the game
 moves to a state when a sequence (an attack, a guard, a cast) asks for it. A weapon of your own that swings, guards or casts in
-its own way needs states of its own in that graph. You don't edit the graph: you list your states in
-`assets/player-states.json`, each one placed **like** a state of the game's, and Kiln adds the states of every enabled mod to
-the game's graph when the game starts.
+its own way needs states of its own in that graph. List them in `assets/player-states.json` or call
+`PlayerAnimStates.Define` in your mod's `OnBoot`. Each state is placed **like** a state of the game's.
+Kiln adds the states of every enabled mod to the game's graph when the game starts.
 
 ### The file
 
@@ -445,21 +445,20 @@ merges the states of several mods into the game's graph as the game does at boot
 
 When the game or the server starts, Kiln reads the player's graph once, adds the states of every enabled mod, and serves the
 result for the whole run, on the server and on every player's game: the same mods with the same cooked clip resources give
-the same graph, byte for byte. With no
-player states in any mod (none in a `player-states.json` and no `OnBoot` pose), the player merge is skipped and the game's
-graph is the game's own. Kiln can still read game animation data for other work: the type layouts for animation playback
-when the game's resources come up, and, in a start with villager combat bodies, the game's own player graph for the
-villager merge. A state that cannot load is left out with its reason, and the others load; `PlayerAnimStates.Find` gives
+the same graph, byte for byte. If no mod supplies states in `player-states.json` or declares states or poses in
+`OnBoot`, Kiln skips the player merge and keeps the game's graph. Kiln can still read type layouts for animation playback
+when the game's resources come up. If the start includes villager combat bodies, the villager merge also reads the
+game's own player graph. Kiln leaves out any state it cannot load and loads the rest. `PlayerAnimStates.Find` gives
 the reason. A merge that cannot be proven on the installed game (a game update changed the format) serves nothing: the
 game's graph stays. A state already refused for its own reason keeps it; only the remaining states are reported
 unavailable.
 
-What kiln.log says, one of these per start (when only `OnBoot` poses define states, the second line comes first and the
+What kiln.log says, one of these per start (when only `OnBoot` states or poses define states, the second line comes first and the
 merge's own line follows it), and a warning line with the reason for each refused state:
 
 ```
 playeranim: 3 state(s) of 1 mod(s) merged into the player's graph: 3 machine(s), 437260 -> 438620 bytes, 67 ms (types 4.7, clip facts 0.1, merge 62.4, put 0.1), hash b92020749983197c
-playeranim: no mod defines a player state in a player-states.json: the game's graph is untouched unless a mod defines a pose in OnBoot
+playeranim: no mod defines a player state in a player-states.json: the game's graph is untouched unless a mod defines a player state or pose in OnBoot
 playeranim: no player state could be merged (1 refused): the game's graph is untouched
 playeranim: off: <reason>: the game's graph is untouched, 3 state(s) unavailable
 ```
@@ -519,14 +518,17 @@ A copied client folder also holds the models; a server skips them by their type.
 
 `Kiln.PlayerAnim`, the static class `PlayerAnimStates` (both sides, any thread):
 - `Find(mod, name)`: your state as a `PlayerAnimStateInfo`, with its GUID, id, kind, machine, `Status` (`Live`, `Refused`,
-  `Pending`, `Unavailable`) and `Reason`;
+  `Unavailable`) and `Reason`;
 - `FindGameStates(name)`: the game's states of that name, with their machine, kind and the ids that enter them;
 - `GuidOf(mod, name)`: a state's GUID, by the rule alone;
 - `Graph` and `GraphHash`: which graph this side serves;
 - the capability is `anim.player_states`: `Capabilities.Is("anim.player_states")` says whether player states work on
   this game build, `Capabilities.Why` says why not, and a mod that cannot do without them can name it under `features` in
   its `kiln.mod.json` (it is then not loaded where they are off, with the reason in kiln.log);
-- `Define(PlayerAnimState)` still returns `Refused`. Put ordinary states in the file.
+- `Define(PlayerAnimState)` in your mod's `OnBoot` (`"boot": true`): the same definition as an entry of the file, checked
+  at once and staged for this start's merge (`Pending`); `Find` after the merge says whether it is live, or why not. A
+  state of the same name in the file wins. Outside your `OnBoot` it returns `Refused` and keeps nothing
+  ([player animation](../services/playeranim.md#a-state-from-onboot)).
 
 For a [looping player pose](../services/playeranim.md#looping-player-poses), you can instead call
 `PlayerAnimStates.DefinePose(boot, name, clip)` during `OnBoot` with `"boot": true`. The server and clients
@@ -538,7 +540,7 @@ need the same mod and boot graph. Check the served state with `Find` after boot.
 
 - **You cannot override the player graph: Kiln refuses it.** The key is GUID `21319e83-5087-4fff-8795-22997843649e`,
   type `keen::anim_graph::runtime_graph::AnimationGraphResource2_0`, part 0. Only kiln.playeranim serves it: it merges
-  every mod's `assets/player-states.json` into the game's graph once at boot and pins the result for the session.
+  every mod's `assets/player-states.json` and `OnBoot` states into the game's graph once at boot and pins the result for the session.
   `Assets.Override` and `Assets.Register` with that key throw `ArgumentException` and put nothing. A `resource` entry
   for it in `assets.json` (or through `Assets.LoadManifest`) is refused at boot, and kiln.log names the key and your
   mod's folder: `assets: <mod folder>: resource <file>: refused: 21319e83-5087-4fff-8795-22997843649e:keen::anim_graph::runtime_graph::AnimationGraphResource2_0:0
@@ -546,8 +548,8 @@ need the same mod and boot graph. Check the served state with `Find` after boot.
   comes back not `Ok`, and `Assets.RemoveResource` leaves the graph as it is. This holds for every mod, with player
   states or without, and also when kiln.playeranim is off or has nothing to merge (the game's own graph stays then).
   The reason: replacing the graph after boot would make the graph hash Kiln reports wrong, and replacing it while a
-  player exists can end the server. Define states in `assets/player-states.json` instead.
-- **No hot reload.** A change (to the file, to the set of enabled mods) applies from the next start of the game
+  player exists can end the server. Define states in `assets/player-states.json` or in `OnBoot` instead.
+- **No hot reload.** A change (to the file, to a state defined in `OnBoot`, to the set of enabled mods) applies from the next start of the game
   or server: a player graph served while a player's graph runs ends the server, so the graph, and every clip a served state
   plays, stays as it was at boot. A mod with player states that is unloaded or reloaded while the game runs keeps its states
   and their clips in the game, and kiln.log says so (`playeranim: mod <id> was reloaded: its player states stay as they were

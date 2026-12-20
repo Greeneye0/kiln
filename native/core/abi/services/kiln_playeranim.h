@@ -122,9 +122,12 @@ typedef struct KilnPlayerAnimApi {
 
     /* ---- definitions from code, status ---- */
 
-    /* A transient OnBoot declaration: {"mod","generation","name","pose"} or
-     * {"mod","generation","name","state","duration"}. The mod's generation must commit before resources are
-     * served. Duration is in 60 Hz ticks. KILN_ERR_UNAVAILABLE after the resource-ready callback. */
+    /* A transient OnBoot declaration: {"mod","generation","name","playerState"} (a player-states.json entry, checked
+     * at once), {"mod","generation","name","pose"} or {"mod","generation","name","state","duration"}. kiln.boot must
+     * have the mod in its OnBoot at that generation, and the generation must commit before resources are served.
+     * Duration is in 60 Hz ticks. The report is {"status":"pending"} or {"status":"refused","reason"}; *out_len is
+     * its length, and a report buffer too small for it is KILN_ERR_BUFFER_TOO_SMALL with nothing staged (a null
+     * report stages without one). KILN_ERR_UNAVAILABLE without a generation and after the resource-ready callback. */
     KilnResult(KILN_CALL* define_json)(KilnStr json, char* report, size_t capacity, size_t* out_len);
 
     /* Reserved, currently returns KILN_ERR_UNAVAILABLE. */

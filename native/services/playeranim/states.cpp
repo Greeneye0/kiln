@@ -161,7 +161,7 @@ struct StopIter {
     size_t pos;
 };
 
-constexpr int kMaxDepth = 512;  // CPython raises RecursionError somewhere deeper; a fault here would end the game
+constexpr int kMaxDepth = kMaxJsonDepth;
 
 class Parser {
 public:

@@ -44,6 +44,7 @@ using nlohmann::json;
 namespace {
 std::vector<std::string> t_log;
 std::map<KilnOwner, std::string> t_owners;
+std::set<KilnOwner> t_host_owners;
 std::vector<KilnOwner> t_revoked;
 KilnOwner t_next_owner = 100;
 kiln::Config t_config;
@@ -124,8 +125,10 @@ KilnOwner owner_create(std::string_view id) {
 }
 void owner_revoke(KilnOwner owner) {
     t_owners.erase(owner);
+    t_host_owners.erase(owner);
     t_revoked.push_back(owner);
 }
+bool owner_managed_host(KilnOwner owner) { return t_host_owners.contains(owner); }
 std::string owner_name(KilnOwner owner) {
     const auto it = t_owners.find(owner);
     return it == t_owners.end() ? "(revoked)" : it->second;
@@ -586,11 +589,24 @@ void staging_cases() {
     deferred_with({"a", "b"});
     uint64_t gen = 0;
     const KilnOwner a = 31, b = 32;
+    const auto* authors = kiln::boot_svc::author_table();
+    CHECK(authors->header.size == sizeof(*authors) && authors->header.version == 1 && !authors->open(ks("a"), 1));
     CHECK(B.begin_owner(0, ks("a"), 1, &gen) == KILN_ERR_INVALID_ARGUMENT);
     CHECK(B.begin_owner(a, ks("Bad"), 1, &gen) == KILN_ERR_INVALID_ARGUMENT);
     CHECK(B.begin_owner(a, ks("a"), 0, &gen) == KILN_ERR_INVALID_ARGUMENT);
     CHECK(B.begin_owner(a, ks("a"), 8, &gen) == KILN_ERR_INVALID_ARGUMENT);
     CHECK(B.begin_owner(a, ks("a"), 1, &gen) == KILN_OK && gen == 1);
+    t_owners[a] = "boot-author:a";
+    CHECK(!authors->open(ks("a"), gen));  // a label alone does not make a host owner
+    t_host_owners.insert(a);
+    t_owners[a] = "boot-author:b";
+    CHECK(!authors->open(ks("a"), gen));  // a host owner for a different mod
+    t_owners[a] = "boot-author:a";
+    CHECK(authors->open(ks("a"), gen) && !authors->open(ks("b"), gen) && !authors->open(ks("a"), gen + 1));
+    bool by_worker = true;
+    std::thread worker([&] { by_worker = authors->open(ks("a"), gen); });
+    worker.join();
+    CHECK(!by_worker);
     CHECK(B.begin_owner(a, ks("b"), 1, &gen) == KILN_ERR_INVALID_ARGUMENT);   // the same author twice
     CHECK(B.begin_owner(b, ks("a"), 1, &gen) == KILN_ERR_INVALID_ARGUMENT);   // the same id twice
     CHECK(shown("mods.boot.phase") && shown("mods.boot.phase")->state == KILN_CAP_AVAILABLE);
@@ -648,6 +664,8 @@ void staging_cases() {
     // a closed frame: PhaseClosed, REVOKED for reads
     CHECK(B.finish_owner(a, 1, 3) == KILN_ERR_INVALID_ARGUMENT);
     CHECK(B.finish_owner(a, 1, KILN_BOOT_FINISH_ACCEPT) == KILN_OK);
+    CHECK(B.owner_state(ks("a"), &s) == KILN_OK && s.state == KILN_BOOT_STATE_STAGED && !authors->open(ks("a"), gen));
+    kiln::reg::owner_revoke(a);
     CHECK(B.finish_owner(a, 1, KILN_BOOT_FINISH_ACCEPT) == KILN_ERR_INVALID_ARGUMENT);
     CHECK(B.stage(a, 1, ks("items"), ks("late"), ks(doc), &r) == KILN_OK && r.ok == 0 &&
           std::string(r.reason).rfind("PhaseClosed:", 0) == 0);

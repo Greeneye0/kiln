@@ -39,6 +39,7 @@
 #include "services/kiln_boot.h"
 #include "services/kiln_caps.h"
 #include "boot_archive_view.h"
+#include "boot_author_internal.h"
 #include "kiln_manifest_json.hpp"
 #include "boot_gamedata.h"
 #include "service.h"
@@ -165,6 +166,7 @@ boot_view::BaseView& base_view() {
 }
 bool g_decided = false;
 bool g_deferred = false;
+std::thread::id g_boot_thread;         // decide(), the same thread that runs Kiln.Host before the entry point
 bool g_bound = false;                  // registration is over (bound() or commit())
 std::string g_why;                     // decide()'s sentence: why deferred mode is on or off
 std::vector<std::string> g_boot_mods;  // what the manifest scan found ("id" or "id (required)")
@@ -1036,6 +1038,28 @@ KilnResult KILN_CALL b_owner_state(KilnStr mod_id, KilnBootOwnerStateV1* out) {
     return KILN_OK;
 }
 
+// The private check shares the author records with stage(). Nothing calls out while holding the boot lock.
+bool KILN_CALL b_author_open(KilnStr mod_id, uint64_t generation) {
+    if (!mod_id.ptr || !id_ok(sv(mod_id)) || generation != kGeneration) return false;
+    try {
+        const std::string id(sv(mod_id));
+        KilnOwner author;
+        {
+            std::lock_guard lk(g_mutex);
+            if (!g_deferred || !g_bound || g_status != KILN_BOOT_STATUS_COLLECTING || g_boot_thread != std::this_thread::get_id())
+                return false;
+            const auto it = g_owners.find(id);
+            if (it == g_owners.end() || !it->second.open) return false;
+            author = it->second.author;
+        }
+        // Begin/finish are serialized on this thread. Check the live owner outside the boot lock, as in
+        // mod_values.cpp. Only BootPhase.RunOne creates a host owner with this name for the transient instance.
+        return reg::owner_managed_host(author) && reg::owner_name(author) == "boot-author:" + id;
+    } catch (...) {
+        return false;
+    }
+}
+
 KilnResult KILN_CALL b_issues(uint64_t generation, KilnBootIssueV1* out, uint32_t capacity, uint32_t stride,
                               uint32_t* required) {
     if (!required || stride < sizeof(KilnBootIssueV1)) return KILN_ERR_INVALID_ARGUMENT;
@@ -1221,6 +1245,11 @@ const KilnBootApiV1 kTable = {
 
 const KilnBootApiV1* table() { return &kTable; }
 
+const AuthorApi* author_table() {
+    static const AuthorApi api{{sizeof(AuthorApi), author_version}, &b_author_open};
+    return &api;
+}
+
 // The row mods.boot.game_data: available with a snapshot of exactly this game build (docs/kiln/modding/
 // boot-gamedata.md), which is looked for here, once; otherwise unavailable with what to run and the test that failed.
 // One read of at most 64 KiB of the game's .kfc, index.json and eight file checks: no index is loaded before a mod asks.
@@ -1300,6 +1329,7 @@ void decide(bool hooks, const std::string& safe_idle) {
         std::lock_guard lk(g_mutex);
         g_decided = true;
         g_deferred = deferred;
+        g_boot_thread = std::this_thread::get_id();
         g_why = why;
         g_boot_mods = names;
         g_scanned = mods;

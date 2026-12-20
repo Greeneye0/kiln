@@ -21,14 +21,14 @@ enum: Waiting, Playing, Completed, Interrupted, Released, Unavailable
 - `Ok { get; } -> bool` — The request belongs to the calling mod and was accepted.
 - `Reason { get; init; } -> string?` — The reason for refusal, or null if the request was accepted.
 
-## PlayerAnimDefineResult `0.2.1` — The answer to `PlayerAnimStates.Define`.
+## PlayerAnimDefineResult `0.2.1` — The answer to `PlayerAnimStates.Define` and `PlayerAnimStates.DefinePose`.
 - `PlayerAnimDefineResult(string Mod, string Name, Guid Guid, uint Id, PlayerAnimStateStatus Status, string? Reason)`
 - `Guid { get; init; } -> Guid` — The state's GUID (`PlayerAnimStates.GuidOf`).
 - `Id { get; init; } -> uint` — The state's id in the graph (`PlayerAnimStates.IdOf`).
 - `Mod { get; init; } -> string` — The defining mod's id.
 - `Name { get; init; } -> string` — The state's name.
 - `Ok { get; } -> bool` — True only for `PlayerAnimStateStatus.Live`.
-- `Reason { get; init; } -> string?` — Null when live; "kept for the next start" when pending; the service's reason when refused.
+- `Reason { get; init; } -> string?` — Null when live; "staged for this boot's graph merge" when pending; the reason when refused.
 - `Status { get; init; } -> PlayerAnimStateStatus` — Live, Pending or Refused.
 
 ## PlayerAnimGameState `0.2.1` — A state of the game's own player graph.
@@ -60,7 +60,7 @@ enum: Off, Waiting, Untouched, Merged
 - `Mod { get; init; } -> string` — The defining mod's id.
 - `Name { get; init; } -> string` — The state's name.
 - `Reason { get; init; } -> string` — Why it is not live; empty when it is.
-- `Status { get; init; } -> PlayerAnimStateStatus` — Live, Refused, Pending (defined from code, in the graph from the next start) or Unavailable.
+- `Status { get; init; } -> PlayerAnimStateStatus` — Live, Refused or Unavailable.
 
 ## PlayerAnimStateKind `0.2.1` — How a sequence enters a state.
 enum: State, Overlay, Pose `0.2.58`
@@ -68,7 +68,7 @@ enum: State, Overlay, Pose `0.2.58`
 ## PlayerAnimStates `0.2.1` — Mods' states in the player's animation graph (`kiln.playeranim`).
 - `static All { get; } -> IReadOnlyList<PlayerAnimStateInfo>` — Every state mods define, by mod id, then name.
 - `static Available { get; } -> bool` — True when the native service `kiln.playeranim` is here.
-- `static Define(PlayerAnimState state) -> PlayerAnimDefineResult` — Requests a player-state definition from the calling mod's code.
+- `static Define(PlayerAnimState state) -> PlayerAnimDefineResult` — Defines a player state in the calling mod's own `OnBoot`, for this start's boot merge.
 - `static DefinePose(BootContext boot, string name, string clip, float blendIn = 0.15) -> PlayerAnimDefineResult` `0.2.58` — Declares a looping full-body player pose in the calling mod's OnBoot.
 - `static Find(string mod, string name) -> PlayerAnimStateInfo?` — Mod `mod`'s state `name`, from its `assets/player-states.json` or from code, with its status.
 - `static FindGameStates(string name) -> IReadOnlyList<PlayerAnimGameState>` — The game's own states with this name, `State` or `Machine/State`.

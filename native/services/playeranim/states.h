@@ -23,6 +23,10 @@ constexpr int kFormat = 1;
 constexpr const char* kFileName = "player-states.json";
 constexpr size_t kNameMax = 64;  // code points
 constexpr double kBlendMax = 5.0;
+// How deep the reader nests JSON (objects and arrays) before it refuses "too deeply nested": its parser recurses once per level,
+// as do copies, comparisons and dumps of nlohmann::json. CPython raises RecursionError somewhere deeper; a fault here would
+// end the game.
+constexpr int kMaxJsonDepth = 512;
 
 // The file as a whole cannot be read: no state of it loads.
 struct DefinitionError : std::runtime_error {
