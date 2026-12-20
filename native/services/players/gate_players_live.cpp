@@ -10,7 +10,10 @@
 #include <array>
 #include <atomic>
 #include <cstring>
+#include <mutex>
 #include <string>
+#include <unordered_map>
+#include <utility>
 
 #include "gate_players.h"
 #include "../../core/src/entity_stamp.h"
@@ -109,20 +112,33 @@ KilnResult know_list(void*, KilnEntity e, std::vector<uint32_t>* ids) {
         if (buf[i].value) ids->push_back(buf[i].id);
     return KILN_OK;
 }
+// kiln.knowledge's answers to the binder's requests, by request id: its callback (once per request, tick thread, Post of the
+// apply step) puts each here and know_done takes it. Not its result() ring: that keeps the last 256 results of every owner,
+// so a step with more (a long knowledge list write, other mods' grants) dropped answers the binder still waited for and
+// their Gate tickets never finished. A leaf lock; answers of requests nobody polls any more go at the session's end
+std::mutex g_know_mu;
+std::unordered_map<uint64_t, std::pair<KilnResult, std::string>> g_know_answers;
+void KILN_CALL know_answer(const KilnKnowledgeResult* r, void*) {
+    if (!r) return;
+    std::lock_guard l(g_know_mu);
+    g_know_answers[r->request] = {r->status, std::string(r->reason, strnlen(r->reason, sizeof r->reason))};
+}
 KilnResult know_change(void*, KilnEntity e, uint32_t id, uint32_t value, bool revoke, uint64_t* request) {
     const KilnKnowledgeApi* k = knowledge();
     if (!k) return KILN_ERR_UNAVAILABLE;
-    return revoke ? k->revoke(g_owner, e, id, 0, request) : k->grant(g_owner, e, id, value ? value : 1, request);
+    // kiln.knowledge's submit with its callback (grant / revoke are submit without one); the value as the binder asks it
+    KilnKnowledgeRequest rq{sizeof rq, revoke ? static_cast<uint32_t>(KILN_KNOW_OP_REVOKE) : static_cast<uint32_t>(KILN_KNOW_OP_GRANT),
+                            e, id, value, 0, &know_answer, nullptr};
+    return k->submit(g_owner, &rq, request);
 }
 int know_done(void*, uint64_t request, std::string* why) {
-    const KilnKnowledgeApi* k = knowledge();
-    if (!k) return 2;
-    KilnKnowledgeResult r{};
-    r.size = sizeof r;
-    if (k->result(request, &r) != KILN_OK) return 0;  // still waiting
-    if (r.status == KILN_OK) return 1;
-    *why = r.reason;
-    return 2;
+    std::lock_guard l(g_know_mu);
+    auto it = g_know_answers.find(request);
+    if (it == g_know_answers.end()) return 0;  // still waiting
+    const int st = it->second.first == KILN_OK ? 1 : 2;
+    if (st == 2) *why = it->second.second;
+    g_know_answers.erase(it);
+    return st;
 }
 KilnResult rules_get(void*, KilnEntity e, KilnRulesPlayer* out) {
     const KilnRulesApi* r = rules();
@@ -238,7 +254,9 @@ void pre(uint64_t s) {
 }
 
 void session_end() {
-    if (g_started) kiln::gate_players::session_end();
+    if (g_started) kiln::gate_players::session_end();  // drops the binder's knowledge polls: their answers are no one's now
+    std::lock_guard l(g_know_mu);
+    g_know_answers.clear();
 }
 
 }  // namespace kiln::gate_players_live

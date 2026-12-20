@@ -16,6 +16,7 @@
 
 #include "../../core/src/entity_stamp.h"
 #include "../../core/src/gate_schema.g.h"
+#include "../quests/kiln_knowledge.h"  // KILN_KNOW_ALL: a revoke takes the whole entry, as Knowledge.Revoke(id) does
 #include "services/kiln_combat.h"
 
 namespace kiln::gate_players {
@@ -188,6 +189,16 @@ struct Group {
 };
 struct Pend {  // one kiln.progression request of a Group
     std::shared_ptr<Group> group;
+    uint32_t item = 0;   // a list write's node
+    bool add = false;    // its unlock (else its lock)
+    bool layer = false;  // a list write's own op: its owner's layer takes it once the game applied it (not a revert's)
+};
+struct Poll {  // one kiln.knowledge request of a Group, polled until kiln.knowledge finished it
+    uint64_t request = 0;
+    std::shared_ptr<Group> group;
+    uint32_t item = 0;   // a list write's knowledge id
+    bool add = false;    // its grant (else its revoke)
+    bool layer = false;  // as Pend::layer
 };
 struct Layer {  // one owner's own list changes of one (key, field): put back at its removal
     std::set<uint32_t> added, removed;
@@ -207,7 +218,7 @@ struct State {
     std::mutex mu;  // a leaf: accounts, layers, knowledge polls, the dedupe of held writes (never across a Gate call)
     std::map<std::pair<uint64_t, uint64_t>, uint64_t> accounts;
     std::map<LayerKey, Layer> layers;
-    std::vector<std::pair<uint64_t, std::shared_ptr<Group>>> polls;  // knowledge requests
+    std::vector<Poll> polls;  // knowledge requests
     std::map<std::pair<KilnEntity, uint32_t>, std::pair<int64_t, uint64_t>> sent;  // (entity, field) -> (value, step)
     // (entity, field) -> (asked, kept): the last request of a value the game kept another value of (the level cap)
     std::map<std::pair<KilnEntity, uint32_t>, std::pair<int64_t, int64_t>> kept;
@@ -363,11 +374,35 @@ KilnResult KILN_CALL k_read_json(void*, const KilnGateKey* key, uint32_t f, char
     return KILN_OK;
 }
 
+// an owner's own list change the game applied (a request of its list write that went through): its layer, put back at its
+// removal. Only applied ones: a refused or failed unlock / grant is no change of this owner's, so its removal never locks
+// or revokes what the player (or another mod) has since unlocked or learnt themselves
+void layer_note(const Group& g, uint32_t x, bool added) {
+    const LayerKey lk{g.owner, g.key.a, g.key.b, g.field};
+    std::lock_guard lock(S->mu);
+    Layer& l = S->layers[lk];
+    if (added) l.removed.count(x) ? (void)l.removed.erase(x) : (void)l.added.insert(x);
+    else l.added.count(x) ? (void)l.added.erase(x) : (void)l.removed.insert(x);
+    if (l.added.empty() && l.removed.empty()) S->layers.erase(lk);
+}
+// why kiln.knowledge did not take a grant or revoke of id (its submit's answer)
+std::string know_refusal(KilnResult rc, uint32_t id) {
+    switch (rc) {
+        case KILN_ERR_NOT_FOUND: return "gate:range: no knowledge entry " + std::to_string(id) + " for a player";
+        case KILN_ERR_INVALID_ARGUMENT:
+            return "gate:range: kiln.knowledge refused the value for knowledge entry " + std::to_string(id) +
+                   " (a Counter adds 1 or more, a Flags entry takes one of its own flags 0..31)";
+        case KILN_ERR_BUFFER_TOO_SMALL: return "gate:queue_full: kiln.knowledge has 4096 requests waiting";
+        default: return "gate:unmapped: kiln.knowledge cannot change this now";
+    }
+}
+
 // ---- progression requests ----
 void KILN_CALL on_prog(const KilnProgressionResult* r, void* user) {
     std::unique_ptr<Pend> p(static_cast<Pend*>(user));
     if (!S || !p || !p->group) return;
     Group& g = *p->group;
+    if (p->layer && r->status == KILN_OK) layer_note(g, p->item, p->add);
     if (g.action < 0 && (g.field == S->level || g.field == S->experience)) {  // it arrived: a hold may send it again
         const int64_t after = g.field == S->level ? r->after.level : r->after.experience;
         std::lock_guard l(S->mu);
@@ -385,7 +420,10 @@ void KILN_CALL on_prog(const KilnProgressionResult* r, void* user) {
     if (g.action >= 0) {
         json rc = json::object();
         rc["level"] = r->after.level, rc["experience"] = r->after.experience, rc["nodes"] = r->after.nodes,
-        rc["skillPoints"] = r->after.points_available, rc["given"] = g.done;
+        rc["skillPoints"] = r->after.points_available;
+        // giveSkillPoints: the points the game gave (kiln.progression's applied: fewer than asked when no more unowned
+        // skill-point knowledge fits), as the old Progression.GiveSkillPoints' noted receipt says, not the request count
+        rc["given"] = r->op == KILN_PROG_OP_GIVE_POINTS ? r->applied : g.done;
         S->table->complete(S->gate, g.ticket, static_cast<uint32_t>(g.action), g.owner, g.key, step_now(), outcome,
                            outcome == KILN_GATE_APPLIED ? rc.dump() : std::string(), g.refused);
         return;
@@ -407,13 +445,14 @@ void KILN_CALL on_prog(const KilnProgressionResult* r, void* user) {
     }
     S->gate->complete(g.ticket, &res);
 }
-// one progression request of a group; false: refused at once (why)
-bool submit(const std::shared_ptr<Group>& g, uint32_t op, uint32_t value, uint32_t node, uint32_t flags, uint32_t source, std::string* why) {
+// one progression request of a group; false: refused at once (why). layer: a list write's own unlock / lock of node
+bool submit(const std::shared_ptr<Group>& g, uint32_t op, uint32_t value, uint32_t node, uint32_t flags, uint32_t source, std::string* why,
+            bool layer = false) {
     KilnProgressionRequest rq{};
     rq.size = sizeof rq;
     rq.op = op, rq.entity = g->entity, rq.value = value, rq.node = node, rq.flags = flags, rq.source = source;
     rq.callback = &on_prog;
-    auto* p = new Pend{g};
+    auto* p = new Pend{g, node, op == KILN_PROG_OP_UNLOCK, layer};
     rq.user = p;
     uint64_t id = 0;
     const KilnResult rc = S->be.submit ? S->be.submit(S->be.user, rq, &id) : KILN_ERR_UNAVAILABLE;
@@ -450,38 +489,37 @@ void list_write(const KilnGateKey* key, const KilnGateBindWrite* w, KilnEntity e
         for (uint32_t x : l.removed)
             if (!have.count(x)) add.push_back(x);
     } else {
+        // the owner's layer takes each change when the game applied it (on_prog, pump), never at the ask
         std::string why;
         if (!list_op(act::sv(w->json), now, &add, &remove, &why)) return refuse(out, why);
-        std::lock_guard lock(S->mu);
-        Layer& l = S->layers[lk];
-        for (uint32_t x : add) l.removed.count(x) ? (void)l.removed.erase(x) : (void)l.added.insert(x);
-        for (uint32_t x : remove) l.added.count(x) ? (void)l.added.erase(x) : (void)l.removed.insert(x);
-        if (l.added.empty() && l.removed.empty()) S->layers.erase(lk);
     }
     if (add.empty() && remove.empty()) return;  // APPLIED: the list already is what was asked
+    const bool layered = w->bind != KILN_GATE_BIND_REVERT;
     auto g = std::make_shared<Group>();
-    g->ticket = w->bind == KILN_GATE_BIND_REVERT ? 0 : w->ticket, g->field = w->field, g->owner = w->owner, g->key = *key, g->entity = e;
+    g->ticket = layered ? w->ticket : 0, g->field = w->field, g->owner = w->owner, g->key = *key, g->entity = e;
     std::string why;
     if (w->field == S->nodes) {
         // locks first (a respec-like change keeps the tree connected), then unlocks
         for (uint32_t x : remove)
-            if (!submit(g, KILN_PROG_OP_LOCK, 0, x, 0, 0, &why)) break;
+            if (!submit(g, KILN_PROG_OP_LOCK, 0, x, 0, 0, &why, layered)) break;
         if (why.empty())
             for (uint32_t x : add)
-                if (!submit(g, KILN_PROG_OP_UNLOCK, 0, x, 0, 0, &why)) break;
+                if (!submit(g, KILN_PROG_OP_UNLOCK, 0, x, 0, 0, &why, layered)) break;
     } else {
+        // revokes first, then grants; a revoke takes the whole entry (KILN_KNOW_ALL: every flag of a Flags entry, as
+        // Knowledge.Revoke(id) does), a grant is the list's +1 (Knowledge.Grant(id))
         for (int pass = 0; pass < 2 && why.empty(); ++pass)
             for (uint32_t x : pass ? add : remove) {
                 uint64_t req = 0;
-                const KilnResult rc = S->be.knowledge_change ? S->be.knowledge_change(S->be.user, e, x, 1, pass == 0, &req) : KILN_ERR_UNAVAILABLE;
+                const KilnResult rc = S->be.knowledge_change ? S->be.knowledge_change(S->be.user, e, x, pass ? 1u : KILN_KNOW_ALL, pass == 0, &req)
+                                                             : KILN_ERR_UNAVAILABLE;
                 if (rc != KILN_OK) {
-                    why = rc == KILN_ERR_NOT_FOUND ? "gate:range: no knowledge entry " + std::to_string(x) + " for a player"
-                                                   : "gate:unmapped: kiln.knowledge cannot change this now";
+                    why = know_refusal(rc, x);
                     break;
                 }
                 ++g->remaining;
                 std::lock_guard lock(S->mu);
-                S->polls.emplace_back(req, g);
+                S->polls.push_back(Poll{req, g, x, pass == 1, layered});
             }
     }
     if (!why.empty() && g->remaining == 0) return refuse(out, why);
@@ -596,19 +634,20 @@ void a_unlock(void*, act::Call& c) {
 void a_lock(void*, act::Call& c) {
     begin_action(c, KILN_PROG_OP_LOCK, 0, static_cast<uint32_t>(c.args.integer("node")), c.args.flag("force") ? KILN_PROG_FORCE : 0, 0);
 }
+// grantKnowledge: the asked value as it is (left out: 1), as Knowledge.Grant(id, value) passes it (a Counter's amount, a
+// Flags entry's flag, ignored for a Bool); revokeKnowledge takes the whole entry (KILN_KNOW_ALL), as Knowledge.Revoke(id)
 void know_action(act::Call& c, bool revoke) {
     const KilnEntity e = entity_of(&c.key);
     if (!e) return c.refuse(away());
+    const uint32_t id = static_cast<uint32_t>(c.args.integer("id"));
+    const uint32_t value = revoke ? KILN_KNOW_ALL : static_cast<uint32_t>(c.args.integer("value", 1));
     uint64_t req = 0;
-    const KilnResult rc = S->be.knowledge_change
-                              ? S->be.knowledge_change(S->be.user, e, static_cast<uint32_t>(c.args.integer("id")),
-                                                       static_cast<uint32_t>(c.args.integer("value", 1)), revoke, &req)
-                              : KILN_ERR_UNAVAILABLE;
-    if (rc != KILN_OK) return c.refuse(rc == KILN_ERR_NOT_FOUND ? "gate:range: no such knowledge entry for a player" : "gate:unmapped: kiln.knowledge cannot change this now");
+    const KilnResult rc = S->be.knowledge_change ? S->be.knowledge_change(S->be.user, e, id, value, revoke, &req) : KILN_ERR_UNAVAILABLE;
+    if (rc != KILN_OK) return c.refuse(know_refusal(rc, id));
     auto g = std::make_shared<Group>();
     g->ticket = c.w.ticket, g->action = static_cast<int32_t>(c.index), g->owner = c.w.owner, g->key = c.key, g->entity = e, g->remaining = 1;
     std::lock_guard lock(S->mu);
-    S->polls.emplace_back(req, g);
+    S->polls.push_back(Poll{req, g});
     c.pending();
 }
 void a_grant(void*, act::Call& c) { know_action(c, false); }
@@ -734,21 +773,23 @@ uint32_t field(std::string_view name) {
 
 void pump() {
     if (!S || !S->be.knowledge_done) return;
-    std::vector<std::pair<std::shared_ptr<Group>, std::string>> finished;  // group, refusal
+    std::vector<std::pair<Poll, std::string>> finished;  // the poll, its refusal
     {
         std::lock_guard l(S->mu);
         for (auto it = S->polls.begin(); it != S->polls.end();) {
             std::string why;
-            const int st = S->be.knowledge_done(S->be.user, it->first, &why);
+            const int st = S->be.knowledge_done(S->be.user, it->request, &why);
             if (st == 0) {
                 ++it;
                 continue;
             }
-            finished.emplace_back(it->second, st == 1 ? std::string() : "gate:refused: " + (why.empty() ? std::string("kiln.knowledge refused it") : why));
+            finished.emplace_back(std::move(*it), st == 1 ? std::string() : "gate:refused: " + (why.empty() ? std::string("kiln.knowledge refused it") : why));
             it = S->polls.erase(it);
         }
     }
-    for (auto& [g, why] : finished) {
+    for (auto& [poll, why] : finished) {
+        const std::shared_ptr<Group>& g = poll.group;
+        if (why.empty() && poll.layer) layer_note(*g, poll.item, poll.add);
         if (why.empty()) ++g->done;
         else if (g->refused.empty()) g->refused = why;
         if (--g->remaining > 0 || !g->ticket) continue;
@@ -770,7 +811,10 @@ void session_end() {
     std::vector<std::shared_ptr<Group>> drop;
     {
         std::lock_guard l(S->mu);
-        for (auto& [r, g] : S->polls) drop.push_back(g);
+        // one answer per ticket: a list write's several knowledge requests share one group
+        std::set<const Group*> seen;
+        for (auto& p : S->polls)
+            if (seen.insert(p.group.get()).second) drop.push_back(p.group);
         S->polls.clear();
         S->layers.clear();
         S->sent.clear();
@@ -778,6 +822,13 @@ void session_end() {
     }
     for (auto& g : drop) {
         if (!g->ticket) continue;
+        if (g->action >= 0) {
+            // an action (grantKnowledge, revokeKnowledge) answers through its table, as pump() does: its record in
+            // kiln.gate.actions is answered too (it never stays pending there) and the result names the action's field
+            S->table->complete(S->gate, g->ticket, static_cast<uint32_t>(g->action), g->owner, g->key, step_now(), KILN_GATE_DROPPED, {},
+                               "gate:stale_key: the server world's session ended");
+            continue;
+        }
         KilnGateResult res{};
         res.size = sizeof res, res.ticket = g->ticket, res.outcome = KILN_GATE_DROPPED, res.field = S->first + g->field;
         std::snprintf(res.reason, sizeof res.reason, "gate:stale_key: the server world's session ended");

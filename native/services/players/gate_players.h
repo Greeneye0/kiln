@@ -70,9 +70,12 @@ struct Backend {
     // a kiln.progression request of the binder's own (no front-end note); rq.callback / rq.user are the binder's
     KilnResult (*submit)(void* user, const KilnProgressionRequest& rq, uint64_t* id) = nullptr;
     KilnResult (*knowledge)(void* user, KilnEntity e, std::vector<uint32_t>* ids) = nullptr;
-    // grant (revoke false) or revoke one knowledge id under the binder's owner; *request: to poll
+    // grant (revoke false) or revoke one knowledge id under the binder's owner; *request: to poll. value is kiln.knowledge's
+    // own as it is (grant: a Counter's amount, a Flags entry's flag, ignored for a Bool; revoke: a flag, or KILN_KNOW_ALL
+    // for the whole entry, which the binder's revokes ask)
     KilnResult (*knowledge_change)(void* user, KilnEntity e, uint32_t id, uint32_t value, bool revoke, uint64_t* request) = nullptr;
-    // a knowledge request's state: 0 waiting, 1 done, 2 refused (why)
+    // a knowledge request's state: 0 waiting, 1 done, 2 refused (why). Every request the binder made is answered once
+    // (the live backend keeps kiln.knowledge's callback answers by request: its result() ring holds the last 256 only)
     int (*knowledge_done)(void* user, uint64_t request, std::string* why) = nullptr;
     KilnResult (*rules_get)(void* user, KilnEntity e, KilnRulesPlayer* out) = nullptr;
     KilnResult (*rules_set)(void* user, KilnEntity e, const KilnRulesPlayer& r) = nullptr;

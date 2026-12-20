@@ -8,11 +8,13 @@
 #include "../../../core/src/entity_stamp.h"
 #include "../../../core/src/services/gate_actions_store.h"
 #include "../gate_players.h"
+#include "../../quests/kiln_knowledge.h"
 #include "services/kiln_registry.h"
 #include "services/kiln_combat.h"
 
 #include <algorithm>
 #include <deque>
+#include <map>
 #include <set>
 
 using namespace gt;
@@ -29,6 +31,7 @@ struct Player {
     uint64_t stamp = 0;  // the session's Kiln identity stamp (Kiln.Players StampOf; 0: none)
     int64_t level = 5, experience = 10, needed = 100;
     std::set<uint32_t> nodes, knowledge;
+    std::map<uint32_t, uint32_t> flag_bits;  // a Flags entry's set flags (in `knowledge` while any is set)
     KilnRulesPlayer rules{};
 };
 struct Game {
@@ -43,12 +46,21 @@ struct Game {
         uint32_t knowledge;
         bool revoke;
         int state = 0;
+        uint32_t value = 0;  // kiln.knowledge's value as the binder passed it (grant: amount / flag; revoke: flag or ALL)
+        std::string why;     // state 2: kiln.knowledge's reason
     };
     std::vector<KReq> kreqs;
     uint64_t next = 1, step = 1;
     int submits = 0, rules_sets = 0;
     uint32_t level_cap = 1000;  // the game's player level cap (SET_LEVEL keeps the level within it)
     uint32_t refuse_node = 0;  // an unlock the game refuses
+    uint32_t points_left = 1000;  // unowned skill-point knowledge the game still has (GIVE_POINTS gives at most this many)
+    int32_t points_given = 0;     // skill points the game gave
+    bool progression_off = false;  // kiln.progression's changes are off on this build (submit: UNAVAILABLE)
+    bool knowledge_off = false;    // kiln.knowledge cannot change a player's knowledge now (submit: UNAVAILABLE)
+    std::set<uint32_t> know_counters;  // Counter entries: kiln.knowledge refuses a grant of 0 (INVALID_ARGUMENT)
+    std::set<uint32_t> know_refused;   // entries the game's apply refuses (the request finishes refused)
+    std::set<uint32_t> know_flag_ids;  // Flags entries: a grant sets flag `value`, a revoke clears flag `value` or all (ALL)
     Creatures* cr = nullptr;   // the creatures kiln.combat writes (the character's entity)
 
     static Game* of(void* u) { return static_cast<Game*>(u); }
@@ -74,8 +86,8 @@ struct Game {
             out->level = static_cast<uint32_t>(it->second.level);
             out->experience = static_cast<uint32_t>(it->second.experience);
             out->experience_needed = static_cast<uint32_t>(it->second.needed);
-            out->points_total = static_cast<uint32_t>(it->second.level - 1);
-            out->points_available = static_cast<int32_t>(it->second.level - 1) - static_cast<int32_t>(it->second.nodes.size());
+            out->points_total = static_cast<uint32_t>(it->second.level - 1 + of(u)->points_given);
+            out->points_available = static_cast<int32_t>(out->points_total) - static_cast<int32_t>(it->second.nodes.size());
             out->nodes = static_cast<uint32_t>(it->second.nodes.size());
             return KILN_OK;
         };
@@ -86,6 +98,7 @@ struct Game {
             return KILN_OK;
         };
         b.submit = [](void* u, const KilnProgressionRequest& rq, uint64_t* id) -> KilnResult {
+            if (of(u)->progression_off) return KILN_ERR_UNAVAILABLE;  // kiln.progression: "changes are off"
             if (!of(u)->players.count(rq.entity)) return KILN_ERR_NOT_FOUND;
             of(u)->queue.push_back(Req{rq});
             ++of(u)->submits;
@@ -98,15 +111,24 @@ struct Game {
             ids->assign(it->second.knowledge.begin(), it->second.knowledge.end());
             return KILN_OK;
         };
-        b.knowledge_change = [](void* u, KilnEntity e, uint32_t id, uint32_t, bool revoke, uint64_t* req) -> KilnResult {
+        // kiln.knowledge's submit checks (t_submit): no such player object NOT_FOUND; a Counter grant of 0 or a flag the
+        // entry does not have (above 31) INVALID_ARGUMENT
+        b.knowledge_change = [](void* u, KilnEntity e, uint32_t id, uint32_t value, bool revoke, uint64_t* req) -> KilnResult {
+            if (of(u)->knowledge_off) return KILN_ERR_UNAVAILABLE;  // kiln.knowledge: no world / map not loaded / changes off
             if (id >= 900000) return KILN_ERR_NOT_FOUND;
+            if (!revoke && value == 0 && of(u)->know_counters.count(id)) return KILN_ERR_INVALID_ARGUMENT;
+            if (of(u)->know_flag_ids.count(id) && value != KILN_KNOW_ALL && value > 31) return KILN_ERR_INVALID_ARGUMENT;
             *req = of(u)->next++;
-            of(u)->kreqs.push_back(KReq{*req, e, id, revoke});
+            KReq k{*req, e, id, revoke, 0, value, {}};
+            of(u)->kreqs.push_back(k);
             return KILN_OK;
         };
-        b.knowledge_done = [](void* u, uint64_t req, std::string*) -> int {
+        b.knowledge_done = [](void* u, uint64_t req, std::string* why) -> int {
             for (auto& k : of(u)->kreqs)
-                if (k.id == req) return k.state;
+                if (k.id == req) {
+                    if (k.state == 2) *why = k.why;
+                    return k.state;
+                }
             return 2;
         };
         b.rules_get = [](void* u, KilnEntity e, KilnRulesPlayer* out) -> KilnResult {
@@ -160,13 +182,21 @@ struct Game {
         auto q = std::move(queue);
         queue.clear();
         for (auto& r : q) {
-            Player& p = players[r.rq.entity];
             KilnProgressionResult res{};
             res.size = sizeof res;
             res.op = r.rq.op;
             res.entity = r.rq.entity;
             res.status = KILN_OK;
+            auto it = players.find(r.rq.entity);
+            if (it == players.end()) {  // kiln.progression's Pre: a request whose player left is finished NOT_FOUND
+                res.status = KILN_ERR_NOT_FOUND;
+                std::snprintf(res.reason, sizeof res.reason, "the player left before the change");
+                if (r.rq.callback) r.rq.callback(&res, r.rq.user);
+                continue;
+            }
+            Player& p = it->second;
             res.before.level = static_cast<uint32_t>(p.level);
+            res.before.nodes = static_cast<uint32_t>(p.nodes.size());
             switch (r.rq.op) {
                 case KILN_PROG_OP_SET_LEVEL: p.level = std::min(r.rq.value, level_cap), p.experience = 0; break;
                 case KILN_PROG_OP_SET_EXPERIENCE: p.experience = r.rq.value; break;
@@ -175,26 +205,76 @@ struct Game {
                     if (r.rq.node == refuse_node) {
                         res.status = KILN_ERR_INVALID_ARGUMENT;
                         std::snprintf(res.reason, sizeof res.reason, "not linked");
+                    } else if (p.nodes.count(r.rq.node)) {  // apply_skill: "already unlocked"
+                        res.status = KILN_ERR_INVALID_ARGUMENT;
+                        std::snprintf(res.reason, sizeof res.reason, "already unlocked");
                     } else {
                         p.nodes.insert(r.rq.node);
+                        res.applied = 1;
                     }
                     break;
-                case KILN_PROG_OP_LOCK: p.nodes.erase(r.rq.node); break;
-                case KILN_PROG_OP_RESPEC: p.nodes.clear(); break;
-                case KILN_PROG_OP_GIVE_POINTS: res.applied = r.rq.value; break;
+                case KILN_PROG_OP_LOCK:
+                    if (!p.nodes.erase(r.rq.node)) {  // apply_skill: "not unlocked"
+                        res.status = KILN_ERR_INVALID_ARGUMENT;
+                        std::snprintf(res.reason, sizeof res.reason, "not unlocked");
+                    } else {
+                        res.applied = 1;
+                    }
+                    break;
+                case KILN_PROG_OP_RESPEC: res.applied = static_cast<uint32_t>(p.nodes.size()), p.nodes.clear(); break;
+                case KILN_PROG_OP_GIVE_POINTS: {  // apply_points: as many as the game has unowned rewards for
+                    const uint32_t n = std::min(r.rq.value, points_left);
+                    points_left -= n, points_given += static_cast<int32_t>(n), res.applied = n;
+                    if (n == 0) {
+                        res.status = KILN_ERR_UNAVAILABLE;
+                        std::snprintf(res.reason, sizeof res.reason, "no unowned skill-point reward fits the remaining amount");
+                    } else if (n < r.rq.value) {
+                        std::snprintf(res.reason, sizeof res.reason, "only %u of %u: no unowned skill-point reward fits the remaining amount", n,
+                                      r.rq.value);
+                    }
+                    break;
+                }
             }
             res.after.level = static_cast<uint32_t>(p.level);
             res.after.experience = static_cast<uint32_t>(p.experience);
             res.after.nodes = static_cast<uint32_t>(p.nodes.size());
+            res.after.points_available = static_cast<int32_t>(p.level - 1) + points_given - static_cast<int32_t>(p.nodes.size());
             if (r.rq.callback) r.rq.callback(&res, r.rq.user);
         }
         for (auto& k : kreqs)
             if (k.state == 0) {
-                Player& p = players[k.e];
-                k.revoke ? (void)p.knowledge.erase(k.knowledge) : (void)p.knowledge.insert(k.knowledge);
+                auto it = players.find(k.e);
+                if (it == players.end()) {  // kiln.knowledge: the player's block is gone
+                    k.state = 2, k.why = "player " + std::to_string(k.e) + " left";
+                    continue;
+                }
+                if (know_refused.count(k.knowledge)) {
+                    k.state = 2, k.why = "the game's apply refused it";
+                    continue;
+                }
+                Player& p = it->second;
+                if (know_flag_ids.count(k.knowledge)) {
+                    uint32_t& bits = p.flag_bits[k.knowledge];
+                    if (!k.revoke) bits |= 1u << k.value;
+                    else bits = k.value == KILN_KNOW_ALL ? 0 : bits & ~(1u << k.value);
+                    bits ? (void)p.knowledge.insert(k.knowledge) : (void)p.knowledge.erase(k.knowledge);
+                } else {
+                    k.revoke ? (void)p.knowledge.erase(k.knowledge) : (void)p.knowledge.insert(k.knowledge);
+                }
                 k.state = 1;
             }
         ++step;
+    }
+    // kiln.progression's session_end: every request still queued finishes NOT_FOUND "the world closed" (before the binder's)
+    void close() {
+        auto q = std::move(queue);
+        queue.clear();
+        for (auto& r : q) {
+            KilnProgressionResult res{};
+            res.size = sizeof res, res.op = r.rq.op, res.entity = r.rq.entity, res.status = KILN_ERR_NOT_FOUND;
+            std::snprintf(res.reason, sizeof res.reason, "the world closed");
+            if (r.rq.callback) r.rq.callback(&res, r.rq.user);
+        }
     }
 };
 
@@ -253,7 +333,8 @@ struct Fixture {
     Creatures cr;  // creatureState (G7's lane): the target of the creature aliases
     KilnOwner svc = 0, combat = 0;
     uint64_t step = 0;
-    explicit Fixture(bool creatures = true) {
+    // lab_mapped false: the fields and actions keep the schema's own state (unproven: the Gate refuses their writes and calls)
+    explicit Fixture(bool creatures = true, bool lab_mapped = true) {
         core.world_thread[0] = core.world_thread[1] = core.world_thread[2] = std::this_thread::get_id();
         g = std::make_unique<Gate>(core.env(), kiln::gate::Config());
         core.gate = g.get();
@@ -299,7 +380,22 @@ struct Fixture {
         // the schema ships the fields unproven until the lab: the test proves the binder's mapping
         for (const char* n : {"level", "experience", "nodes", "knowledge", "rules.flight", "rules.buildCost", "addExperience", "unlock",
                               "grantKnowledge", "respec", "giveSkillPoints", "lock", "revokeKnowledge"})
-            g->set_mapping(gp::field(n), KILN_REGISTRY_MAPPED, ks(""));
+            if (lab_mapped) g->set_mapping(gp::field(n), KILN_REGISTRY_MAPPED, ks(""));
+    }
+    // A ticket's result as the tests see it. The Gate keeps a final result for two public reads (Gate::result), and these
+    // checks read it more often (once in the condition, again for the message), so a final answer is kept here after the first
+    std::map<uint64_t, KilnGateResult> finals;
+    KilnGateResult out(uint64_t t) {
+        if (const auto it = finals.find(t); it != finals.end()) return it->second;
+        const KilnGateResult r = res(*g, t);
+        if (r.outcome == KILN_GATE_APPLIED || r.outcome == KILN_GATE_CLAMPED || r.outcome == KILN_GATE_REFUSED || r.outcome == KILN_GATE_DROPPED)
+            finals[t] = r;
+        return r;
+    }
+    std::string receipt(uint64_t t) {
+        char buf[512] = {};
+        size_t len = 0;
+        return store->receipt_json(t, buf, sizeof buf, &len) == KILN_OK ? std::string(buf, len) : "<none>";
     }
     ~Fixture() { gp::stop(); }
     void turn() { g->turn(KILN_WORLD_SERVER, ++step); }
@@ -723,6 +819,355 @@ void test_hold_over_cap() {
     f.g->release(m, hh, 0);
 }
 
+// ---- v1-gate-players: the six unproven actions and the two list fields, through the Gate and the binder ----
+
+// the action store's count row of (playerState.<action>, who) as it is now
+bool count_row(const std::string& recs, const char* action, const char* who, int calls, int noted, int refused, int pending) {
+    return has(recs, std::string("{\"action\":\"playerState.") + action + "\",\"who\":\"" + who + "\",\"calls\":" + std::to_string(calls) +
+                         ",\"noted\":" + std::to_string(noted) + ",\"refused\":" + std::to_string(refused) +
+                         ",\"pending\":" + std::to_string(pending) + ",");
+}
+size_t count_of(const std::string& hay, const std::string& needle) {
+    size_t n = 0;
+    for (size_t at = hay.find(needle); at != std::string::npos; at = hay.find(needle, at + 1)) ++n;
+    return n;
+}
+// a separate read of an int field of the character (playerState's own read, not the action's answer)
+int64_t read_int(Fixture& f, const char* field) {
+    KilnGateField fd{};
+    fd.size = sizeof fd;
+    KilnGateKey key{};
+    const std::string r = ref(field);
+    if (f.g->resolve(ks(r), &fd, &key) != KILN_OK) return INT64_MIN;
+    KilnContentValue v{};
+    return f.g->read(f.svc, fd.id, &key, &v) == KILN_OK ? v.i : INT64_MIN;
+}
+std::string why_of(Fixture& f, uint64_t t) { return f.out(t).reason; }
+
+// Each action a true success: PENDING at the Gate's turn with one request to the game's own service and nothing applied yet,
+// APPLIED when the game's step ran it, its receipt what the game did, the effect seen by a separate read, one record per
+// request under the asking mod (never noted again as an old API call)
+void test_actions_true_success() {
+    Fixture f;
+    const KilnOwner m = f.mod("m");
+    f.game.players[1].level = 10, f.game.players[1].nodes = {5};
+    const int64_t points0 = read_int(f, "skillPoints"), total0 = read_int(f, "skillPointsTotal");
+    check(points0 == 8 && total0 == 9, "the character's points before: 8 of 9 (" + std::to_string(points0) + ")");
+
+    int sub = f.game.submits;
+    const uint64_t tg = f.act(m, ref("giveSkillPoints"), R"({"points":3})");
+    f.turn();
+    check(f.out(tg).outcome == KILN_GATE_PENDING && f.game.submits == sub + 1 && f.game.points_given == 0,
+          "giveSkillPoints: PENDING at the turn, one kiln.progression request, nothing given yet");
+    f.game.run();
+    check(f.out(tg).outcome == KILN_GATE_APPLIED && f.game.points_given == 3 && has(f.receipt(tg), "\"given\":3"),
+          "giveSkillPoints: APPLIED when the game ran it, receipt given 3: " + f.receipt(tg));
+    check(read_int(f, "skillPoints") == points0 + 3 && read_int(f, "skillPointsTotal") == total0 + 3,
+          "a separate read: 3 more skill points (" + std::to_string(read_int(f, "skillPoints")) + ")");
+
+    sub = f.game.submits;
+    const uint64_t tu = f.act(m, ref("unlock"), R"({"node":21})");
+    f.turn();
+    check(f.out(tu).outcome == KILN_GATE_PENDING && f.game.submits == sub + 1 && f.json_of(ref("nodes")) == "[5]",
+          "unlock: PENDING, one request, the node not unlocked yet");
+    f.game.run();
+    check(f.out(tu).outcome == KILN_GATE_APPLIED && has(f.receipt(tu), "\"nodes\":2") && f.json_of(ref("nodes")) == "[5,21]",
+          "unlock: APPLIED, receipt nodes 2, nodes read [5,21]: " + f.receipt(tu));
+
+    const uint64_t tl = f.act(m, ref("lock"), R"({"node":21})");
+    f.tick();
+    check(f.out(tl).outcome == KILN_GATE_APPLIED && has(f.receipt(tl), "\"nodes\":1") && f.json_of(ref("nodes")) == "[5]",
+          "lock: APPLIED, receipt nodes 1, nodes read [5]: " + f.receipt(tl));
+
+    const uint64_t tr = f.act(m, ref("respec"), "{}");
+    f.tick();
+    check(f.out(tr).outcome == KILN_GATE_APPLIED && has(f.receipt(tr), "\"nodes\":0") && f.json_of(ref("nodes")) == "[]" &&
+              read_int(f, "skillPoints") == read_int(f, "skillPointsTotal"),
+          "respec: APPLIED, receipt nodes 0, nothing unlocked, every point back: " + f.receipt(tr));
+
+    const size_t kq = f.game.kreqs.size();
+    const uint64_t tk = f.act(m, ref("grantKnowledge"), R"({"id":700})");
+    f.turn();
+    f.game.run();
+    check(f.out(tk).outcome == KILN_GATE_PENDING && f.game.kreqs.size() == kq + 1,
+          "grantKnowledge: one kiln.knowledge request, PENDING until the binder saw it finish");
+    gp::pump();
+    check(f.out(tk).outcome == KILN_GATE_APPLIED && has(f.receipt(tk), "\"status\":\"done\"") && f.json_of(ref("knowledge")) == "[700]" &&
+              !f.game.kreqs.back().revoke && f.game.kreqs.back().value == 1,
+          "grantKnowledge: APPLIED, receipt done, knowledge read [700] (value 1 when left out)");
+
+    const uint64_t tv = f.act(m, ref("revokeKnowledge"), R"({"id":700})");
+    f.tick();
+    check(f.out(tv).outcome == KILN_GATE_APPLIED && f.json_of(ref("knowledge")) == "[]" && f.game.kreqs.back().revoke,
+          "revokeKnowledge: APPLIED, knowledge read []");
+
+    const std::string recs = f.records();
+    for (const char* a : {"giveSkillPoints", "unlock", "lock", "respec", "grantKnowledge", "revokeKnowledge"})
+        check(count_row(recs, a, "m", 1, 0, 0, 0), std::string("one record of ") + a + " under m, answered, none noted again");
+}
+
+// Failures: the game's own refusals reach the ticket with their reason and change nothing; arguments the schema refuses never
+// reach the game; kiln.knowledge's submit refusals name their cause; a partial skill-point give says what the game gave
+void test_actions_refused() {
+    Fixture f;
+    const KilnOwner m = f.mod("m");
+    f.game.players[1].level = 10, f.game.players[1].nodes = {5};
+    f.game.refuse_node = 99;
+    const uint64_t tu = f.act(m, ref("unlock"), R"({"node":99})");
+    f.tick();
+    check(f.out(tu).outcome == KILN_GATE_REFUSED && has(why_of(f, tu), "gate:refused: not linked") && f.json_of(ref("nodes")) == "[5]" &&
+              f.receipt(tu) == "<none>",
+          "unlock the game refuses: REFUSED with its reason, nodes unchanged, no receipt (" + why_of(f, tu) + ")");
+    const uint64_t tl = f.act(m, ref("lock"), R"({"node":42})");
+    f.tick();
+    check(f.out(tl).outcome == KILN_GATE_REFUSED && has(why_of(f, tl), "not unlocked") && f.json_of(ref("nodes")) == "[5]",
+          "lock of a node the character does not have: REFUSED (" + why_of(f, tl) + ")");
+
+    // the game had 2 of the 5 points asked: APPLIED with what it gave (the receipt said 1, the request count, before)
+    const int64_t points0 = read_int(f, "skillPoints");
+    f.game.points_left = 2;
+    const uint64_t tp = f.act(m, ref("giveSkillPoints"), R"({"points":5})");
+    f.tick();
+    check(f.out(tp).outcome == KILN_GATE_APPLIED && has(f.receipt(tp), "\"given\":2") && read_int(f, "skillPoints") == points0 + 2,
+          "giveSkillPoints 5 with 2 left: APPLIED, receipt given 2, 2 more points read: " + f.receipt(tp));
+    const uint64_t tn = f.act(m, ref("giveSkillPoints"), R"({"points":1})");
+    f.tick();
+    check(f.out(tn).outcome == KILN_GATE_REFUSED && has(why_of(f, tn), "no unowned skill-point reward") && f.game.points_given == 2,
+          "giveSkillPoints with none left: REFUSED, nothing given (" + why_of(f, tn) + ")");
+
+    const int sub = f.game.submits;
+    const size_t kq = f.game.kreqs.size();
+    const std::pair<const char*, const char*> bad[] = {{"giveSkillPoints", R"({"points":0})"}, {"giveSkillPoints", R"({"points":1001})"},
+                                                       {"unlock", R"({"node":0})"},           {"lock", "{}"},
+                                                       {"respec", R"({"node":1})"},           {"grantKnowledge", R"({"value":1})"},
+                                                       {"revokeKnowledge", R"({"id":1,"value":1})"}};
+    for (const auto& [a, args] : bad) {
+        const uint64_t t = f.act(m, ref(a), args);
+        f.turn();
+        check(f.out(t).outcome == KILN_GATE_REFUSED && has(why_of(f, t), "gate:range"),
+              std::string(a) + " " + args + ": refused by the schema (" + why_of(f, t) + ")");
+    }
+    check(f.game.submits == sub && f.game.kreqs.size() == kq, "refused arguments never reached the game");
+
+    f.game.know_counters = {710};
+    const uint64_t k1 = f.act(m, ref("grantKnowledge"), R"({"id":900001})");
+    const uint64_t k2 = f.act(m, ref("grantKnowledge"), R"({"id":710,"value":0})");
+    f.turn();
+    check(f.out(k1).outcome == KILN_GATE_REFUSED && has(why_of(f, k1), "gate:range: no knowledge entry 900001"),
+          "grantKnowledge of no such entry: gate:range (" + why_of(f, k1) + ")");
+    check(f.out(k2).outcome == KILN_GATE_REFUSED && has(why_of(f, k2), "gate:range: kiln.knowledge refused the value"),
+          "grantKnowledge 0 of a Counter: kiln.knowledge's INVALID_ARGUMENT is gate:range, not gate:unmapped (" + why_of(f, k2) + ")");
+    f.game.knowledge_off = true;
+    const uint64_t k3 = f.act(m, ref("grantKnowledge"), R"({"id":711})");
+    f.turn();
+    f.game.knowledge_off = false;
+    check(f.out(k3).outcome == KILN_GATE_REFUSED && has(why_of(f, k3), "gate:unmapped"), "kiln.knowledge unavailable: gate:unmapped");
+    f.game.progression_off = true;
+    const uint64_t k4 = f.act(m, ref("respec"), "{}");
+    f.turn();
+    f.game.progression_off = false;
+    check(f.out(k4).outcome == KILN_GATE_REFUSED && has(why_of(f, k4), "gate:unmapped"), "kiln.progression's changes off: gate:unmapped");
+    check(f.game.kreqs.size() == kq && f.game.submits == sub, "submit refusals sent nothing");
+
+    f.game.know_refused = {720};
+    const uint64_t k5 = f.act(m, ref("grantKnowledge"), R"({"id":720})");
+    f.tick();
+    check(f.out(k5).outcome == KILN_GATE_REFUSED && has(why_of(f, k5), "gate:refused: the game's apply refused it") &&
+              f.json_of(ref("knowledge")) == "[]",
+          "grantKnowledge the game's apply refuses: REFUSED with its reason, nothing known (" + why_of(f, k5) + ")");
+    check(!has(f.records(), "\"pending\":1"), "no record stays pending");
+}
+
+// grantKnowledge passes its value as asked (left out: 1), as Knowledge.Grant(id, value) does (a Flags entry's flag 0 is flag
+// 0; the live backend made an explicit 0 into 1 before). revokeKnowledge and a knowledge list's remove take the whole entry
+// (KILN_KNOW_ALL), as Knowledge.Revoke(id) does (the live backend revoked flag 0 only before: a Flags entry stayed known)
+void test_knowledge_values() {
+    Fixture f;
+    const KilnOwner m = f.mod("m");
+    f.game.know_flag_ids = {730};
+    const uint64_t t0 = f.act(m, ref("grantKnowledge"), R"({"id":730,"value":0})");
+    f.tick();
+    check(f.out(t0).outcome == KILN_GATE_APPLIED && f.game.kreqs.back().value == 0 && f.game.players[1].flag_bits[730] == 1u,
+          "grantKnowledge value 0 of a Flags entry: kiln.knowledge gets 0 (flag 0)");
+    const uint64_t t3 = f.act(m, ref("grantKnowledge"), R"({"id":730,"value":3})");
+    f.tick();
+    check(f.out(t3).outcome == KILN_GATE_APPLIED && f.game.players[1].flag_bits[730] == 9u && f.json_of(ref("knowledge")) == "[730]",
+          "and value 3: flag 3 too");
+    const uint64_t tr = f.act(m, ref("revokeKnowledge"), R"({"id":730})");
+    f.tick();
+    check(f.out(tr).outcome == KILN_GATE_APPLIED && f.game.kreqs.back().value == KILN_KNOW_ALL && f.game.players[1].flag_bits[730] == 0u &&
+              f.json_of(ref("knowledge")) == "[]",
+          "revokeKnowledge: the whole entry (KILN_KNOW_ALL), no flag left, not known");
+    f.game.players[1].flag_bits[730] = 6u;
+    f.game.players[1].knowledge.insert(730);
+    const uint64_t tl = f.put(m, ref("knowledge"), KilnContentValue{}, R"({"remove":[730]})");
+    f.tick();
+    check(f.out(tl).outcome == KILN_GATE_APPLIED && f.game.kreqs.back().revoke && f.game.kreqs.back().value == KILN_KNOW_ALL &&
+              f.json_of(ref("knowledge")) == "[]",
+          "a knowledge list's remove: the whole entry too");
+    const uint64_t ta = f.put(m, ref("knowledge"), KilnContentValue{}, R"({"add":[731]})");
+    f.tick();
+    check(f.out(ta).outcome == KILN_GATE_APPLIED && !f.game.kreqs.back().revoke && f.game.kreqs.back().value == 1 &&
+              f.json_of(ref("knowledge")) == "[731]",
+          "a knowledge list's add: a grant of 1 (Knowledge.Grant(id))");
+}
+
+// An owner's list layer holds only what the game applied for it. A refused unlock or grant was its layer before, so the
+// owner's removal later locked or revoked the same id after the player had unlocked or learnt it themselves
+void test_list_layer_only_applied() {
+    Fixture f;
+    const KilnOwner a = f.mod("a"), b = f.mod("b");
+    f.game.players[1].nodes = {5};
+    f.game.refuse_node = 99;
+    const uint64_t t = f.put(a, ref("nodes"), KilnContentValue{}, R"({"add":[99]})");
+    f.game.know_refused = {800};
+    const uint64_t tk = f.put(a, ref("knowledge"), KilnContentValue{}, R"({"add":[800]})");
+    f.tick();
+    check(f.out(t).outcome == KILN_GATE_REFUSED && f.out(tk).outcome == KILN_GATE_REFUSED, "a's unlock of 99 and grant of 800: refused by the game");
+    f.game.refuse_node = 0, f.game.know_refused.clear();
+    f.game.players[1].nodes.insert(99);        // the player unlocks 99 themselves later
+    f.game.players[1].knowledge.insert(800);   // and learns 800
+    const uint64_t tb = f.put(b, ref("nodes"), KilnContentValue{}, "[11,99]");  // lock the player's 5, unlock 11
+    f.tick();
+    check(f.out(tb).outcome == KILN_GATE_APPLIED && f.json_of(ref("nodes")) == "[11,99]", "b's list [11,99]: 5 locked, 11 unlocked");
+    f.core.revoke(a);
+    f.tick();
+    f.tick();
+    f.tick();
+    check(f.json_of(ref("nodes")) == "[11,99]" && f.json_of(ref("knowledge")) == "[800]",
+          "a's removal takes nothing: none of its changes applied (99 and 800 stay the player's): " + f.json_of(ref("nodes")) + " " +
+              f.json_of(ref("knowledge")));
+    f.core.revoke(b);
+    f.tick();
+    f.tick();
+    f.tick();
+    check(f.json_of(ref("nodes")) == "[5,99]", "b's removal puts back both its applied changes (11 locked, 5 unlocked): " + f.json_of(ref("nodes")));
+}
+
+// Stale and teardown: a character that leaves before the game's step gets nothing applied (its requests finish refused with
+// the services' reasons) and its key re-targets after a rejoin; the session's end answers every ticket once (kiln.progression
+// its own, the binder its knowledge polls), the actions' records too, and forgets the session's layers
+void test_stale_and_teardown() {
+    {
+        Fixture f;
+        const KilnOwner m = f.mod("m");
+        const Player was = f.game.players[1];
+        const uint64_t tu = f.act(m, ref("unlock"), R"({"node":21})");
+        const uint64_t tg = f.act(m, ref("grantKnowledge"), R"({"id":700})");
+        f.turn();
+        check(f.out(tu).outcome == KILN_GATE_PENDING && f.out(tg).outcome == KILN_GATE_PENDING, "unlock and grantKnowledge PENDING");
+        f.game.players.erase(1);  // the character leaves before the game's step
+        f.game.run();
+        gp::pump();
+        check(f.out(tu).outcome == KILN_GATE_REFUSED && has(why_of(f, tu), "the player left before the change") && f.receipt(tu) == "<none>",
+              "a request whose character left: REFUSED (" + why_of(f, tu) + ")");
+        check(f.out(tg).outcome == KILN_GATE_REFUSED && has(why_of(f, tg), "player 1 left"), "and its knowledge request (" + why_of(f, tg) + ")");
+        f.game.players[4] = was;  // it rejoins on entity 4
+        check(f.game.players[4].nodes.empty() && f.game.players[4].knowledge.empty(), "nothing of the stale requests applied anywhere");
+        const uint64_t t2 = f.act(m, ref("unlock"), R"({"node":21})");
+        f.tick();
+        check(f.out(t2).outcome == KILN_GATE_APPLIED && f.game.players[4].nodes == std::set<uint32_t>{21},
+              "after the rejoin the same key's unlock applies on entity 4");
+        check(!has(f.records(), "\"pending\":1"), "no record stays pending");
+    }
+    {
+        Fixture f;
+        const KilnOwner m = f.mod("m");
+        const uint64_t tu = f.act(m, ref("unlock"), R"({"node":21})");
+        const uint64_t tg = f.act(m, ref("grantKnowledge"), R"({"id":700})");
+        const uint64_t tn = f.put(m, ref("nodes"), KilnContentValue{}, R"({"add":[22]})");
+        const uint64_t tk = f.put(m, ref("knowledge"), KilnContentValue{}, R"({"add":[701,702]})");
+        f.turn();
+        check(f.out(tu).outcome == KILN_GATE_PENDING && f.out(tg).outcome == KILN_GATE_PENDING && f.out(tn).outcome == KILN_GATE_PENDING &&
+                  f.out(tk).outcome == KILN_GATE_PENDING,
+              "four requests in flight");
+        f.game.close();     // kiln.progression's session_end (players.cpp runs it before the binder's)
+        gp::session_end();
+        check(f.out(tu).outcome == KILN_GATE_REFUSED && has(why_of(f, tu), "the world closed") && f.out(tn).outcome == KILN_GATE_REFUSED,
+              "kiln.progression's requests: REFUSED, the world closed (" + why_of(f, tu) + ")");
+        check(f.out(tg).outcome == KILN_GATE_DROPPED && has(why_of(f, tg), "gate:stale_key") && f.out(tk).outcome == KILN_GATE_DROPPED,
+              "the knowledge requests: DROPPED gate:stale_key (" + why_of(f, tg) + ")");
+        const std::string recs = f.records(), rep = report(*f.g);
+        check(count_row(recs, "grantKnowledge", "m", 1, 0, 1, 0) && count_row(recs, "unlock", "m", 1, 0, 1, 0) && !has(recs, "\"pending\":1"),
+              "the actions' records are answered (grantKnowledge's stayed pending in kiln.gate.actions before)");
+        for (auto& k : f.game.kreqs) k.state = 1;  // the game's answers arrive after the session ended
+        f.game.run();
+        gp::pump();
+        check(f.records() == recs && report(*f.g) == rep, "nothing answers them again later: no record or Gate count changes");
+        const int sub = f.game.submits;
+        const size_t kq = f.game.kreqs.size();
+        f.core.revoke(m);
+        f.tick();
+        f.tick();
+        check(f.game.submits == sub && f.game.kreqs.size() == kq, "the session's layers are forgotten: m's removal sends nothing");
+    }
+}
+
+// The schema's own state (unproven until a lab proves it): the Gate refuses the six actions and both list writes with the
+// schema's reason before the binder, so nothing reaches the game, while reads still answer. The old APIs stay independent:
+// each is one noted record under its mod (GiveSkillPoints' receipt the points the game gave), the binder's own never
+void test_unproven_and_old_apis() {
+    Fixture f(true, false);
+    const KilnOwner m = f.mod("m"), old = f.mod("old");
+    f.game.players[1].nodes = {5};
+    f.game.players[1].knowledge = {700};
+    const std::pair<const char*, const char*> calls[] = {{"giveSkillPoints", R"({"points":1})"}, {"respec", "{}"},
+                                                         {"unlock", R"({"node":21})"},          {"lock", R"({"node":5})"},
+                                                         {"grantKnowledge", R"({"id":701})"},   {"revokeKnowledge", R"({"id":700})"}};
+    for (const auto& [a, args] : calls) {
+        const uint64_t t = f.act(m, ref(a), args);
+        f.turn();
+        check(f.out(t).outcome == KILN_GATE_REFUSED && has(why_of(f, t), "gate:unproven: no lab proof of this action"),
+              std::string(a) + " while unproven: refused with the schema's reason (" + why_of(f, t) + ")");
+    }
+    for (const char* field : {"nodes", "knowledge"}) {
+        const uint64_t t = f.put(m, ref(field), KilnContentValue{}, R"({"add":[702]})");
+        f.turn();
+        check(f.out(t).outcome == KILN_GATE_REFUSED && has(why_of(f, t), "gate:unproven: no lab proof of this field"),
+              std::string(field) + " write while unproven: refused (" + why_of(f, t) + ")");
+    }
+    check(f.game.submits == 0 && f.game.kreqs.empty(), "nothing reached the game");
+    check(f.json_of(ref("nodes")) == "[5]" && f.json_of(ref("knowledge")) == "[700]", "reads answer while unproven");
+
+    KilnProgressionRequest rq{};
+    rq.size = sizeof rq, rq.op = KILN_PROG_OP_GIVE_POINTS, rq.entity = 1, rq.value = 5;
+    KilnProgressionResult pr{};
+    pr.size = sizeof pr, pr.status = KILN_OK, pr.applied = 2, pr.after.nodes = 1;
+    gp::progression_done(old, rq, pr);
+    rq.op = KILN_PROG_OP_RESPEC, rq.value = 0;
+    gp::progression_done(old, rq, pr);
+    gp::progression_done(f.svc, rq, pr);  // the binder's own request: never noted
+    gp::knowledge_done(old, 1, 700, 1, false, true, "");
+    gp::knowledge_done(old, 1, 701, 0, true, false, "not known");
+    gp::knowledge_done(f.svc, 1, 702, 1, false, true, "");  // the binder's own: never noted
+    const std::string recs = f.records();
+    check(count_row(recs, "giveSkillPoints", "old", 1, 1, 0, 0) && has(recs, "\"given\":2"),
+          "an old Progression.GiveSkillPoints: one noted record under its mod, given what the game gave");
+    check(count_row(recs, "respec", "old", 1, 1, 0, 0), "an old Progression.Respec: one noted record under its mod");
+    check(count_row(recs, "grantKnowledge", "old", 1, 1, 0, 0) && count_row(recs, "revokeKnowledge", "old", 1, 1, 1, 0),
+          "old Knowledge.Grant / Revoke: noted under their mod (a refused one counted refused)");
+    check(count_of(recs, "{\"action\":\"playerState.respec\",\"who\":\"old\"") == 1 &&
+              count_of(recs, "{\"action\":\"playerState.grantKnowledge\",\"who\":\"old\"") == 1 && !has(recs, "kiln-players"),
+          "the binder's own requests are never noted: " + recs.substr(0, 400));
+}
+
+// A process without the server world (a client): playerState is the server's; a mod's action is a request for the server
+// (gate:server_owned here, without a request channel), never run against this process's game
+void test_wrong_side() {
+    Fixture f;
+    const KilnOwner m = f.mod("m");
+    f.core.side = KILN_SIDE_CLIENT;
+    f.core.worlds[KILN_WORLD_SERVER] = false;
+    const uint64_t t = f.act(m, ref("unlock"), R"({"node":21})");
+    const uint64_t tk = f.put(m, ref("knowledge"), KilnContentValue{}, R"({"add":[700]})");
+    f.turn();
+    check(t && f.out(t).outcome == KILN_GATE_REFUSED && has(why_of(f, t), "gate:server_owned"),
+          "an action on the client: gate:server_owned (" + why_of(f, t) + ")");
+    check(tk && f.out(tk).outcome == KILN_GATE_REFUSED && has(why_of(f, tk), "gate:server_owned"),
+          "a list write on the client: gate:server_owned (" + why_of(f, tk) + ")");
+    check(f.game.submits == 0 && f.game.kreqs.empty(), "nothing ran against the game");
+}
+
 }  // namespace
 
 int main() {
@@ -736,5 +1181,12 @@ int main() {
     test_claim_entity_ref();
     test_completion_kept_value();
     test_hold_over_cap();
+    test_actions_true_success();
+    test_actions_refused();
+    test_knowledge_values();
+    test_list_layer_only_applied();
+    test_stale_and_teardown();
+    test_unproven_and_old_apis();
+    test_wrong_side();
     return finish("gate_players_test");
 }
