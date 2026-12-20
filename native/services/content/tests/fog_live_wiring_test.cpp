@@ -950,6 +950,32 @@ void prepared_height_refusal() {
           "only the first author has an unsupported operation");
     check(is(last("height.density"), 2, 1) && is(last("weather.snow"), 1.25, 1) && is(last("weather.rain"), 1.75, 1),
           "both weather edits and the second author's height multiplier survive");
+
+    // A refused replacement with no other edits must roll back, leaving the old layer replaceable.
+    auto invalid = registry::json::parse(ir({{"height.density", R"({"mul":2,"base":"game"})"}}));
+    invalid["mod"] = "stack";
+    const auto old = handles.at(1);
+    check(registry_live_prepare({{113, "stack", KILN_REGISTRY_LIVE_WORLD_LOAD, invalid.dump()}},
+                                {{113, old}}, registry_live_epoch(), &ticket, &stale) == KILN_OK && !stale &&
+          registry_live_install_turn(ticket, 0, &replies, &handles, &stale) == KILN_OK && !stale &&
+          replies.at(0).outcome == RegistryLiveOutcome::Refused && replies.at(1).outcome == RegistryLiveOutcome::Refused &&
+          is(last("height.density"), 2, 1), "a failed height binding keeps the prior WorldLoad layer");
+
+    for (bool supported : {true, false}) {
+        start();
+        g.in->generations["stack"] = 1;
+        auto first = registry::json::parse(one);
+        first["edits"][0]["exclusive"] = true;
+        if (supported) first["edits"][0]["op"].erase("base");
+        check(registry_live_prepare({{77, "change", KILN_REGISTRY_LIVE_WORLD_LOAD, first.dump()},
+                                     {113, "stack", KILN_REGISTRY_LIVE_WORLD_LOAD, two.dump()}},
+                                    {}, registry_live_epoch(), &ticket, &stale) == KILN_OK && !stale &&
+              registry_live_install_turn(ticket, 0, &replies, &handles, &stale) == KILN_OK && !stale, "exclusive WorldLoad turn");
+        check(replies.at(0).refused == !supported && replies.at(1).refused == supported &&
+              is(last("height.density"), supported ? 1 : 2, 1) && is(last("weather.snow"), 1.25, 1) &&
+              is(last("weather.rain"), 1.75, 1), supported ? "a valid exclusive height still wins" :
+              "a refused exclusive height cannot block the following author");
+    }
 }
 
 // World end and the next world: world 0 is handed over (every owned value goes back); a process change comes back with the

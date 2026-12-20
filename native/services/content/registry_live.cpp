@@ -5271,12 +5271,17 @@ bool fog_live_rows(const registry::Result& r, std::string_view prefix = {}) {
             if (registry::is_live_registry_row(row) && row.source.starts_with(prefix)) return true;
     return false;
 }
-FogFields fog_fields() {
+const ChainRow* unsupported_height_step(const std::string& name, const registry::FieldOutcome& field) {
+    if (fog_height_field(name)) for (const auto& row : field.chain)
+        if (registry::is_live_registry_row(row) && row.op.base_game) return &row;
+    return nullptr;
+}
+FogFields fog_fields(bool unsupported_only = false) {
     FogFields out;
     const auto& fields = g.in->result.fields;
     for (auto it = fields.lower_bound({"fog", "game:fog", ""}); it != fields.end() && it->first.registry == "fog"; ++it) {
         const auto& [ref, fo] = *it;
-        if (!registry::is_raw_field(ref.field)) out[ref.field] = &fo;
+        if (!registry::is_raw_field(ref.field) && (!unsupported_only || unsupported_height_step(ref.field, fo))) out[ref.field] = &fo;
     }
     return out;
 }
@@ -5288,9 +5293,7 @@ void fog_refuse(const std::map<std::string, std::string>& refused, const FogFiel
         // Height compilation rejects a game-base step itself. WorldLoad can carry several authors in one
         // turn, so exclude that exact edit before retrying the other rows. A field-wide failure still
         // belongs to the latest submission, even when it runs below an already accepted stack layer.
-        const ChainRow* last = nullptr;
-        if (fog_height_field(name)) for (const auto& row : chain)
-            if (registry::is_live_registry_row(row) && row.op.base_game) { last = &row; break; }
+        const ChainRow* last = unsupported_height_step(name, *fo->second);
         uint64_t order = 0;
         if (!last) for (const auto& [handle, change] : g.changes) {
             if (change.order <= order) continue;
@@ -5303,9 +5306,7 @@ void fog_refuse(const std::map<std::string, std::string>& refused, const FogFiel
         if (last) refuse_rows({"fog", "game:fog", name}, last->mod, last->source, last->stage, last->n, "live fog: " + why);
     }
 }
-void fog_check() {
-    if (!g_fog_live || !g.in) return;
-    const FogFields fields = fog_fields();
+void fog_check(const FogFields& fields) {
     if (fields.empty()) return;
     std::map<std::string, std::string> refused;
     g_fog_live->check(fields, &refused);
@@ -5440,13 +5441,13 @@ bool reject_unwritten_changes(const std::set<uint64_t>& candidates, const std::s
 // review4 NS6: an entry-point change whose binding or evaluation refused some entries (an inexact whole-number cost, an entry
 // missing in this world, a config the entry lacks) leaves those entries out for this world and applies the rest. True: an
 // entry was newly left out (the caller recomposes and binds again). A row without an entry falls back to the whole change.
-bool exclude_refused_entries() {
+bool exclude_refused_entries(const std::vector<registry::Refusal>& refused) {
     bool any = false;
     for (auto& [handle, change] : g.changes) {
         if (!change.order || inactive_now(change) || !per_entry(change)) continue;
         const std::string prefix = "live:" + std::to_string(handle) + ":";
         std::vector<const registry::Refusal*> rows;
-        for (const auto& r : g.refused)
+        for (const auto& r : refused)
             if (r.source.rfind(prefix, 0) == 0) rows.push_back(&r);
         if (rows.empty() || std::any_of(rows.begin(), rows.end(), [](const auto* r) { return r->id.empty(); })) continue;
         if (change.except_world != g.world) change.world_except.clear(), change.world_rows.clear(), change.except_world = g.world;
@@ -5494,9 +5495,9 @@ ApplyOutcome apply_changes(const std::set<uint64_t>& candidates, bool keep_refus
         }
         StoreFoldCacheScope fold_cache;
         prepare_bindings();
-        fog_check();  // Kiln 1.0 live fog: what the renderer's snapshot cannot carry is refused before any write
+        if (g_fog_live) fog_check(fog_fields());  // validate the renderer's snapshot before any write
         if (refuse_removals(failed_drop_exclusions(false))) continue;
-        if (exclude_refused_entries()) { compose_changes(); continue; }
+        if (exclude_refused_entries(g.refused)) { compose_changes(); continue; }
         if (reject_unbound_changes(candidates, &rejected)) { compose_changes(); continue; }
         // fail before writing any part of a candidate
         for (uint64_t candidate : candidates)
@@ -7041,6 +7042,7 @@ struct TurnItem {
     KilnOwner owner = 0;
     uint64_t handle = 0;
 };
+void fog_before_admission();
 void turn(const std::vector<TurnItem>& commit, const std::vector<TurnItem>& replaced, std::vector<RegistryLiveReply>* replies) {
     replies->assign(commit.size() + replaced.size(), RegistryLiveReply{});
     struct Candidate {
@@ -7091,6 +7093,8 @@ void turn(const std::vector<TurnItem>& commit, const std::vector<TurnItem>& repl
         compose_changes();
         std::vector<Admit*> admits;
         for (Candidate& c : cs) admits.push_back(&c.admit);
+        if (g_fog_live && std::any_of(cs.begin(), cs.end(), [](const Candidate& c) { return c.admit.entries; }))
+            fog_before_admission();
         admit(admits, [] () -> const registry::Result& { return g.in->result; }, [] { compose_changes(); },
               [](Admit& a) { g.changes.erase(a.handle); }, &early);
         std::erase_if(cs, [](const Candidate& c) { return !c.admit.go; });
@@ -7341,6 +7345,22 @@ struct PlanningScope {
     explicit PlanningScope(LiveState::Planning* out) { g.planning = out; }
     ~PlanningScope() { g.planning = nullptr; }
 };
+// admit permanently drops conflicting edits. First let the renderer reject unsupported height
+// steps so their claims and values cannot suppress another author's valid edits. Keep the ordinary
+// per-world refusal rows and rollback rules. Only the final composition can install a render link.
+void fog_before_admission() {
+    for (;;) {
+        const auto fields = fog_fields(/*unsupported_only=*/true);
+        if (fields.empty()) return;
+        LiveState::Planning trial;
+        {
+            PlanningScope scope(&trial);
+            fog_check(fields);
+        }
+        if (trial.refused.empty() || !exclude_refused_entries(trial.refused)) return;
+        compose_changes();
+    }
+}
 // Binds the plan's composition (prepare_bindings' put_all, into the plan) and evaluates every layer it puts over the value below
 // the registry's band (its fold), the store's lock held a slice at a time. False: the live state moved meanwhile.
 bool plan_bind(Plan& p) {
