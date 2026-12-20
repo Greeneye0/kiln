@@ -270,7 +270,7 @@ class Transparent(Base):
         (p.parent.parent / "blocks/z.json").write_text(json.dumps({"materials": {"veil": self.VEIL}}))
         report = self.run_recipe(p)
         self.assertFalse(recipe.needs_cook(p))
-        for version in (None, 2, 3):
+        for version in (None, 2, 3, 4):
             old = {k: v for k, v in report.items() if k != "materialSelectionVersion"}
             if version is not None:
                 old["materialSelectionVersion"] = version
@@ -681,6 +681,112 @@ class AgainstTheBuilder(Base):
         model = self.model_of(p, "s")
         self.assertEqual({(m["material"], m["renderEffectId"]) for m in model["materials"]}, {(block_guid("pane"), "Grid")})
         self.assertFalse(recipe.needs_cook(p))
+
+    def test_a_mixed_mesh_uses_the_first_admitted_ordinary_definition(self):
+        step = dict(ByName.STEP, material="steel", materialMap={"blade": "veil"}, lods=["src/frost_sword.gltf"], pixelSizes=[0, 0.02])
+        p = self.mod("mixed-claims", [step], {"steel": {"roughness": 2}, "veil": Transparent.VEIL})
+        root = p.parent.parent
+        (root / "blocks/z.json").write_text('{"materials":{"steel":{"kind":"cloth","was":"grip"}}}')
+        report = self.cook(root, expected=1)
+        built = {m["guid"]: m.get("effect", "Pbr") for m in report["materials"]}
+        self.assertEqual(built, {block_guid("grip"): "Pbr", block_guid("veil"): "Grid"})
+        self.run_recipe(p)
+        model = self.model_of(p, "s")
+        self.assertEqual({m["material"]: m["renderEffectId"] for m in model["materials"]}, built)
+        self.assertIn("DoubleSided", next(m["materialFlags"] for m in model["materials"] if m["renderEffectId"] == "Pbr"))
+        self.assertEqual(sorted(m["vertexStride"] for m in model["meshes"]), [8, 8, 24, 24])
+        self.assertFalse(recipe.needs_cook(p))
+
+    def test_a_grid_without_an_admitted_definition_cannot_produce_a_mesh(self):
+        for i, bad in enumerate(({"kind": "transparent"}, dict(Transparent.VEIL, roughness=0.5), dict(Transparent.VEIL, shaderConstants=[1e31]))):
+            with self.subTest(block=bad):
+                p = self.mod(f"no-grid-{i}", [dict(ByName.STEP, material="veil")], {"veil": bad})
+                report = self.cook(p.parent.parent, expected=1)
+                self.assertEqual([], report["materials"])
+                with self.assertRaisesRegex(steps.StepError, "veil"):
+                    self.run_recipe(p)
+                self.assertFalse((p.parent / "cooked/s.bin").exists())
+
+    def test_an_ordinary_block_beside_a_grid_cooks_as_it_does_without_one(self):
+        # Boot refuses the first one's roughness and the second one's id: the author's errors, not the cook's, with or without a Grid in the mod.
+        for grid in (False, True):
+            for name, blocks in (("rough", {"steel": {"roughness": 2}}), ("alias", {"old": {}, "steel": {"was": "old"}})):
+                with self.subTest(grid=grid, name=name):
+                    p = self.mod(f"plain-{name}-{grid}", [dict(ByName.STEP, material="steel")], blocks | ({"veil": Transparent.VEIL} if grid else {}))
+                    self.run_recipe(p)
+                    self.assertEqual({(m["material"], m["renderEffectId"]) for m in self.model_of(p, "s")["materials"]},
+                                     {(block_guid("old" if name == "alias" else "steel"), "Pbr")})
+
+    def test_a_refused_ordinary_block_whose_id_a_transparent_block_asks_for_does_not_cook(self):
+        # Boot serves neither (no shader, a roughness of 2), so a mesh of either would name a material that isn't there.
+        p = self.mod("contested", [dict(ByName.STEP, material="steel")], {"steel": {"roughness": 2}, "veil": {"kind": "transparent", "was": "steel"}})
+        self.assertEqual([], self.cook(p.parent.parent, expected=1)["materials"])
+        with self.assertRaisesRegex(steps.StepError, "steel"):
+            self.run_recipe(p)
+
+    def test_a_replacement_boot_refuses_does_not_fall_back_to_another_refused_definition(self):
+        # Random mods whose mesh once named a material boot doesn't serve, kept as they were generated (v1-glass review 10). GONE is no material of the game.
+        GONE = "11111111-0000-4000-8000-000000000002"
+        for i, (name, files) in enumerate((
+            ("steel", {"m.json": {"steel": {"roughness": 2}, "veil": Transparent.VEIL}, "z.json": {"steel": {"replaces": GONE}}}),
+            ("veil", {"c.json": {"veil": {"replaces": GONE}, "pane": {"kind": "transparent", "shader": "a.spv", "was": "grip"}, "steel": {}},
+                      "a.json": {"veil": {"kind": "Transparent", "shader": "a.spv", "was": "veil"}, "steel": {"was": ""}}}),
+            ("pane", {"a.json": {"pane": {"replaces": GAME_MATERIAL, "roughness": 2}, "steel": {"kind": "metal", "was": "pane"}},
+                      "B.JsOn": {"veil": {}, "steel": {"kind": "transparent", "shader": "a.spv"}, "pane": {"kind": "cutout", "was": "veil"},
+                                 "grip": {"kind": "cloth", "replaces": GAME_MATERIAL}}}),
+            ("grip", {"c.json": {"pane": {"kind": "metal", "replaces": GAME_MATERIAL}, "grip": {"replaces": GAME_MATERIAL, "roughness": 2}},
+                      "a.json": {"veil": {"kind": "transparent", "shader": "a.spv", "replaces": GAME_MATERIAL}, "pane": {"kind": "cutout", "nonsense": 1},
+                                 "grip": {"kind": "metal", "was": ""}}}),
+            ("steel", {"a.json": {"grip": {}, "steel": {"kind": "cloth", "was": "grip"}, "pane": {"kind": "transparent", "shader": "a.spv", "was": ""}},
+                       "c.json": {"grip": {"kind": "cloth"}, "steel": {"kind": "cloth", "replaces": GONE}, "pane": {"kind": "transparent", "shader": "a.spv"}},
+                       "B.JsOn": {"pane": {"kind": "transparent", "shader": "a.spv", "replaces": GAME_MATERIAL}}}),
+        )):
+            with self.subTest(i=i, name=name):
+                p = self.mod(f"no-target-{i}", [dict(ByName.STEP, material=name)])
+                root = p.parent.parent
+                (root / "blocks").mkdir()
+                for file, materials in files.items():
+                    (root / "blocks" / file).write_text(json.dumps({"materials": materials}))
+                self.assertNotIn(name, [m["name"] for m in self.cook(root, expected=1, kfc=self.kfc.path)["materials"]])
+                with self.assertRaisesRegex(steps.StepError, name):
+                    self.run_recipe(p)
+
+    def test_a_dropped_definition_of_another_name_does_not_refuse_the_served_grid(self):
+        p = self.mod("served", [dict(ByName.STEP, material="veil")], {"steel": {"roughness": 2}, "veil": dict(Transparent.VEIL, was="steel")})
+        root = p.parent.parent
+        (root / "blocks/z.json").write_text('{"materials":{"steel":{"kind":"metal"}}}')
+        self.assertEqual([(block_guid("steel"), "Grid")], [(m["guid"], m["effect"]) for m in self.cook(root, expected=1)["materials"]])
+        self.run_recipe(p)
+        self.assertEqual({(m["material"], m["renderEffectId"]) for m in self.model_of(p, "s")["materials"]}, {(block_guid("steel"), "Grid")})
+
+    def test_a_blocks_file_with_a_byte_order_mark(self):
+        p = self.mod("bom", [dict(ByName.STEP, material="veil")], {"veil": Transparent.VEIL})
+        blocks = p.parent.parent / "blocks/m.json"
+        blocks.write_bytes(b"\xef\xbb\xbf" + blocks.read_bytes())
+        self.assertEqual([block_guid("veil")], [m["guid"] for m in self.cook(p.parent.parent)["materials"]])
+        self.run_recipe(p)
+        self.assertEqual(self.model_of(p, "s")["materials"][0]["material"], block_guid("veil"))
+
+    def test_quoted_commas_in_grid_identity_are_literal(self):
+        old = "pane,] }"
+        p = self.mod("quoted", [dict(ByName.STEP, material="veil")], {"veil": dict(Transparent.VEIL, was=old)})
+        report = self.cook(p.parent.parent)
+        self.assertEqual(report["materials"][0]["guid"], block_guid(old))
+        self.run_recipe(p)
+        self.assertEqual(self.model_of(p, "s")["materials"][0]["material"], block_guid(old))
+
+    def test_repeated_nested_fields_use_boot_order(self):
+        for i, (fields, expect_grid) in enumerate((('"width":false,"width":0.1', False), ('"color":null', True))):
+            with self.subTest(fields=fields):
+                p = self.mod(f"nested-{i}", [dict(ByName.STEP, material="veil")],
+                             block_text='{"materials":{"veil":{"kind":"metal","dissolve":{' + fields + '}}}}')
+                root = p.parent.parent
+                (root / "blocks/z.json").write_text(json.dumps({"materials": {"veil": dict(Transparent.VEIL, was="pane")}}))
+                report = self.cook(root, expected=int(expect_grid))
+                built = [(m["guid"], m.get("effect", "Pbr")) for m in report["materials"]]
+                self.assertEqual(built, [(block_guid("pane"), "Grid")] if expect_grid else [(block_guid("veil"), "Pbr")])
+                self.run_recipe(p)
+                self.assertEqual({(m["material"], m["renderEffectId"]) for m in self.model_of(p, "s")["materials"]}, set(built))
 
     def test_repeated_sections_and_fields_select_the_same_grid_for_mesh_and_particles(self):
         for i, document in enumerate((

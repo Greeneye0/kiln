@@ -83,7 +83,7 @@ from . import cookpaths as CP, features as FT, material as MB, physics as PH, st
 
 OPS = ("model", "visual", "worn")
 TOOL = "modelcook"
-MATERIAL_SELECTION_VERSION = 4  # Older mixed models could name a mod id for a game replacement.
+MATERIAL_SELECTION_VERSION = 5  # Older mixed models could retain an unadmitted material id.
 HIERARCHY = "keen::ModelHierarchyResource"
 KNOWN_TOOLS = ("modelcook", "soundcook", "animcook")
 

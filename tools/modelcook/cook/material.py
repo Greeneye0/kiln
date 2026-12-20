@@ -9,7 +9,6 @@ import json
 import re
 import struct
 import uuid
-from collections import Counter
 from pathlib import Path
 
 from . import gltf
@@ -74,10 +73,11 @@ def flags_of(block):
 
 def _relaxed(text):
     """blocks/*.json may hold // and /* */ comments and a comma before } or ], as kiln.vfx's parser takes them."""
-    out, i, n = [], 0, len(text)
+    out, i, n, comma = [], 0, len(text), None
     while i < n:
         c = text[i]
         if c == '"':
+            comma = None
             j = i + 1
             while j < n and text[j] != '"':
                 j += 2 if text[j] == "\\" else 1
@@ -88,11 +88,18 @@ def _relaxed(text):
                 i += 1
         elif text.startswith("/*", i):
             end = text.find("*/", i + 2)
+            out.append(" ")
             i = n if end < 0 else end + 2
         else:
+            # As in kvb::parse_relaxed, only a comma outside a string can
+            # trail a member. Quoted text (including a Was id) stays intact.
+            if c in "}]" and comma is not None:
+                out[comma] = " "
+            if not c.isspace():
+                comma = len(out) if c == "," else None
             out.append(c)
             i += 1
-    return re.sub(r",(\s*[}\]])", r"\1", "".join(out))
+    return "".join(out)
 
 
 def mod_id(doc, mod_dir):
@@ -183,60 +190,68 @@ def _material_candidate(b):
 
 def read_blocks(mod_dir, gltf_blocks=None, *, resolve_replacement=None):
     """Every material block of a mod: {name: (block, file)}. The first parsed definition wins at boot."""
-    definitions, blocks, duplicates, grid_ids = [], {}, set(), set()
+    definitions, blocks, repeated, grid_ids = [], {}, set(), set()
     gltf_blocks = gltf_blocks or {}
     for f in block_files(mod_dir, gltf_blocks):
         materials = gltf_blocks.get(f)
         version = 1
         if materials is None:
             try:
-                doc = json.loads(_relaxed(f.read_text()))
+                doc = json.loads(_relaxed(f.read_text(encoding="utf-8-sig")))  # as kiln.vfx and Kiln.Blocks read it, on every system
             except ValueError as e:
                 raise MaterialError(f"{f}: {e}") from e
             materials = doc.get("materials") or {}
             version = doc.get("format", 1)
         for name, block in materials.items():
-            if name in blocks:
-                duplicates.add(name)
-            # A duplicate ordinary name can change which id it takes from a
-            # differently named Grid. A malformed "was" cannot claim an id.
             old = block.get("was") if isinstance(block, dict) else None
-            key = old if isinstance(old, str) and old else name
+            key = old if isinstance(old, str) and old else name  # a malformed "was" asks for no id
             if isinstance(block, dict) and block.get("kind") == "transparent":
                 grid_ids.add(key)
+            if name in blocks:
+                repeated.add(name)
             definitions.append((name, block, f, version, key))
             blocks.setdefault(name, (block, f))
 
     if not grid_ids:
         return blocks
-    # Replay the claims which can affect a Grid pairing. A replacement in a
-    # mixed model uses an original game key even when its name is unique.
-    claims = Counter(key for _, _, _, _, key in definitions)
-    conflicts = {name for name, block, _, _, key in definitions
-                 if (key in grid_ids and name in duplicates)
-                 or (isinstance(block, dict) and "replaces" in block and block.get("kind") != "transparent")}
-    for name in conflicts:
-        del blocks[name]
-    claimed, chosen = set(), set()
+    # A mixed mesh needs the id of every served material, also of an ordinary one that never
+    # competes with a Grid. Admit the definitions in boot order, then look at what is left.
+    first, blocks = blocks, {}
+    claimed, conflicts, contested = {}, {}, set()
     for name, block, f, version, key in definitions:
-        if name in chosen:
+        if name in blocks:
             continue
+        replaces = isinstance(block, dict) and "replaces" in block
+        contests = replaces or key in grid_ids
         if type(version) is not int or version != 1 or not re.fullmatch(r"[a-zA-Z0-9_.-]+", name) or not _material_candidate(block):
-            # entry rejects two live aliases. A rejected declaration never
-            # claimed the old name, so it cannot displace the valid one.
-            if key in grid_ids and claims[key] > 1 and name not in duplicates:
-                blocks.pop(name, None)
+            if isinstance(block, dict) and block.get("kind") == "transparent" and block.get("replaces") is not None:
+                conflicts[name] = (block, f)
+            if contests:
+                contested.add(name)
             continue
-        identity = ("game", block["replaces"].lower()) if "replaces" in block else ("mod", key)
+        identity = ("game", block["replaces"].lower()) if replaces else ("mod", key)
         if identity in claimed:
+            # A name with another definition may be served under that one: only a single one is an alias.
+            if replaces or name in repeated:
+                if contests:
+                    contested.add(name)
+            elif "Grid" in (claimed[identity], effect_of(block)):
+                conflicts[name] = (block, f)
             continue
         # Only a client resolving the actual mesh has the original game's material keys.
-        if "replaces" in block and resolve_replacement and not resolve_replacement(name, block["replaces"]):
+        if replaces and resolve_replacement and not resolve_replacement(name, block["replaces"]):
+            contested.add(name)
             continue
-        claimed.add(identity)
-        chosen.add(name)
-        if name in conflicts:
-            blocks[name] = (block, f)
+        claimed[identity] = effect_of(block)
+        blocks[name] = (block, f)
+    # entry says why an incompatible replacement or either side of a live Grid alias can't be used.
+    for name, conflict in conflicts.items():
+        blocks.setdefault(name, conflict)
+    # An ordinary block boot refuses is the author's error there, as in a mod with no Grid: it doesn't stop the cook, unless it
+    # would replace a game material or a transparent block asks for its id too. A refused transparent block has no resource at all.
+    for name, (block, f) in first.items():
+        if name not in contested and not (isinstance(block, dict) and block.get("kind") == "transparent"):
+            blocks.setdefault(name, (block, f))
     return blocks
 
 
