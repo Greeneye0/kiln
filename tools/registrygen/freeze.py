@@ -10,7 +10,7 @@ history, retired names, field contracts) as it is and adds:
   registries.<r>.stability   experimental or stable. A registry recorded stable never goes back.
   registries.<r>.frozen      the registry version at which the lock first recorded it stable (1.0.0 for the freeze step).
   registries.<r>.contract    the registry's own contract: kind, C# names (entry type, struct and list element types, enum
-                             types, csName properties), side, key and world kind (the Gate's kinds), the id forms
+                             types, csName properties, typed action builders), side, key and world kind, the id forms
                              (ids.game, ids.mod, ids.rule), entry operations (add, remove, texts), raw, editsPerCall, traits,
                              aliases and their publication versions.
   registries.<r>.actions     an instance registry's actions: each argument's type, required, range and values in their order,
@@ -266,7 +266,21 @@ def csharp_names(reg):
         for r in reg.rows:
             if r.enum_type:
                 enums[r.path] = r.enum_type
-    return {"types": types, "enums": enums, "properties": props}
+    names = {"types": types, "enums": enums, "properties": props}
+    if kind == "instance":
+        # Keep the separate typed builder bound to its wire action. Swapping two methods
+        # of the same signature is invisible to an API inventory. The key-only request
+        # still has no required wire arguments, even when the typed method needs inputs.
+        for action, spec in (reg.doc.get("actions") or {}).items():
+            if isinstance(spec, dict) and spec.get("csBuilder"):
+                # render_gate_cs_builder puts required parameters first, preserving order in each group.
+                args = {n: {"required": bool(arg.get("required", True) or arg.get("csRequired"))}
+                        for n, arg in (spec.get("arguments") or {}).items()}
+                names.setdefault("builders", {})[action] = {
+                    "name": spec["csBuilder"],
+                    "arguments": dict(sorted(args.items(), key=lambda pair: not pair[1]["required"])),
+                }
+    return names
 
 
 def registry_contract(reg):
@@ -469,6 +483,15 @@ def registry_change(old, new, published=None):
             for sub in sorted(set(a) | set(b)):
                 if sub == "properties":
                     _property_change(a.get(sub) or {}, b.get(sub) or {}, published, add, brk)
+                elif sub == "builders":
+                    before, after = a.get(sub) or {}, b.get(sub) or {}
+                    shared = before.keys() & after.keys()
+                    _map_change("C# builder", {n: before[n].get("name") for n in shared},
+                                {n: after[n].get("name") for n in shared}, add, brk)
+                    # Apply the same optional and positional argument rules to the separate C# call.
+                    more, breaks = actions_change(before, after)
+                    add.extend(f"C# builder {s}" for s in more)
+                    brk.extend(f"C# builder {s}" for s in breaks)
                 else:
                     _map_change(NAME_WORDS.get(sub, f"C# {sub}"), a.get(sub) or {}, b.get(sub) or {}, add, brk)
         elif k == "entry" and isinstance(a, dict) and isinstance(b, dict):
@@ -615,11 +638,24 @@ def load_declared(root, definitions):
     return out, errors
 
 
-def _too_deep(value, depth=1):
+def _declared_json_error(value, depth=1):
+    """Match declared::parse_text before walking the schema. Native JSON numbers must fit a finite double."""
     if not isinstance(value, (dict, list)):
-        return False
+        if isinstance(value, (int, float)):
+            try:
+                if math.isfinite(value):
+                    return None
+            except OverflowError:  # Python accepts integer literals larger than a double.
+                pass
+            return "a declaration needs finite JSON numbers"
+        return None
+    if depth > MAX_DECLARED_DEPTH:
+        return f"a declaration nests at most {MAX_DECLARED_DEPTH} levels"
     children = value.values() if isinstance(value, dict) else value
-    return depth > MAX_DECLARED_DEPTH or any(_too_deep(v, depth + 1) for v in children)
+    for child in children:
+        if error := _declared_json_error(child, depth + 1):
+            return error
+    return None
 
 
 def _value_count(value, *, nested=False):
@@ -636,8 +672,8 @@ def parse_declared(d, name, src, errors, targets, *, text):
     if len(text.encode()) > MAX_DECLARED_BYTES:
         errors.append(f"{name}: a declaration is at most 1 MiB")
         return dreg
-    if _too_deep(d):
-        errors.append(f"{name}: a declaration nests at most {MAX_DECLARED_DEPTH} levels")
+    if error := _declared_json_error(d):
+        errors.append(f"{name}: {error}")
         return dreg
     issues = check_declared(d, name)
     fields = d.get("fields")
@@ -793,7 +829,7 @@ def _declared_value(spec, value):
     """Defaults and entry values use the types and bounds of registry/ir.cpp value_of."""
     kind = spec.get("type")
     if kind in rg.NUMBERS:
-        if type(value) not in (int, float) or (isinstance(value, float) and not math.isfinite(value)):
+        if type(value) not in (int, float):  # parse_declared already checked every number is finite
             return False
         if kind == "int" and (int(value) != value or not -(2 ** 63) <= value < 2 ** 63):
             return False
@@ -878,6 +914,9 @@ def walk_declared(dreg, fields, prefix, applies, list_path, read_only, errors, t
         if list_path and "default" in spec:
             errors.append(f"{q}: a list element has no default")
         ro = bool(spec.get("readOnly", read_only))
+        # Walk::ops distinguishes an omitted read-only operation from an explicit JSON null.
+        if ro and t != "struct" and "ops" in spec and spec["ops"] is None:
+            errors.append(f"{q}: a read-only field omits ops or sets it to none")
         if t == "struct":
             for k in ("ops", "default"):
                 if k in spec:

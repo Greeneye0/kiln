@@ -653,6 +653,48 @@ class FreezeStep(Base):
         self.assertRefused(t, "version bump")  # an addition is a change: it needs a version
         self.assertRefused(t, "creatureState's actions")  # and the refusal names what changed
 
+    def test_separate_csharp_builders_keep_their_action_and_required_inputs(self):
+        # A swap of two same-signature builders preserves the API inventory but sends the wrong request.
+        # Exercise the lock independently of the generator's validation of the new builder syntax.
+        fz = rg._freeze()
+        reg = rg.Registry("creatureState", "creatureState.json", copy.deepcopy(CREATURE))
+        actions = reg.doc["actions"]
+        for action in actions.values():
+            action["arguments"] = {}
+        key_only = fz.registry_contract(reg)
+        old_wire = fz.action_contracts(reg)
+        for key, method in (("damage", "Strike"), ("heal", "Restore")):
+            actions[key].update(csBuilder=method, arguments={
+                "amount": {"type": "int", "required": False, "csRequired": True},
+                "reason": {"type": "string", "required": False}})
+        published = fz.registry_contract(reg)
+        wire = fz.action_contracts(reg)
+        self.assertFalse(fz.actions_change(old_wire, wire)[1])
+        self.assertFalse(fz.registry_change(key_only, published)[1])
+        self.assertFalse(wire["damage"]["arguments"]["amount"]["required"])
+        for case, change in {
+            "swap": lambda a: (a["damage"].update(csBuilder="Restore"), a["heal"].update(csBuilder="Strike")),
+            "rename": lambda a: a["damage"].update(csBuilder="Hit"),
+            "remove": lambda a: (a["damage"].pop("csBuilder"), a["damage"]["arguments"]["amount"].pop("csRequired")),
+            "tighten": lambda a: a["damage"]["arguments"]["reason"].update(csRequired=True),
+        }.items():
+            with self.subTest(case=case):
+                changed = copy.deepcopy(reg)
+                change(changed.doc["actions"])
+                self.assertEqual(fz.action_contracts(changed), wire)
+                self.assertTrue(any("damage" in e for e in fz.registry_change(published, fz.registry_contract(changed))[1]))
+        actions["damage"]["arguments"]["source"] = {"type": "key", "required": False}
+        self.assertFalse(fz.registry_change(published, fz.registry_contract(reg))[1])
+        self.assertFalse(fz.actions_change(wire, fz.action_contracts(reg))[1])
+        # As with wire arguments, loosening a requirement is additive if callers keep their positions.
+        args = actions["damage"]["arguments"]
+        args.pop("source")
+        args["reason"]["csRequired"] = True
+        both = fz.registry_contract(reg)
+        self.assertFalse(fz.registry_change(both, published)[1])
+        args["amount"].pop("csRequired")
+        self.assertTrue(fz.registry_change(both, fz.registry_contract(reg))[1])  # reason now precedes amount
+
     def test_instance_field_capabilities(self):
         additive = {
             "hold added": lambda s: s["fields"]["health"].__setitem__("holds", ["pin", "min", "max"]),
@@ -717,6 +759,43 @@ class FreezeStep(Base):
 # ---------------------------------------------------------------- Kiln's own declared registries
 
 class Declared(Base):
+    def test_native_declared_reader_distinguishes_null_ops_from_absent(self):
+        d = copy.deepcopy(DECLARED)
+        fields = d["fields"]
+        fields["parts"]["readOnly"] = True
+        fields["items"]["readOnly"] = True
+        for row in (fields["items"], fields["parts"]["fields"]["n"]):
+            row.pop("ops")
+        t = self.tree(declared=d)
+        rg.update_lock(t.root)
+        for row in (fields["items"], fields["parts"]["fields"]["n"]):
+            row["ops"] = None
+            t.declare(d)
+            with self.subTest(kind=row["type"]):
+                self.assertRefused(t, "ops")
+                with self.assertRaisesRegex(rg.LockError, "ops"):
+                    rg._freeze().baseline_from_dir(t.root)
+            row["ops"] = "none"
+            t.declare(d)
+            self.assertEqual(t.errs(), [])
+
+    def test_declared_numbers_must_survive_native_json_parsing(self):
+        d = copy.deepcopy(DECLARED)
+        d["fields"]["speed"].pop("default")
+        d["fields"]["items"]["of"] = {"type": "float", "min": 0, "max": 1e308}
+        t = self.tree(declared=d)
+        rg.update_lock(t.root)
+        for value in (float("nan"), float("inf"), 10**400):
+            for field in ("speed", "items"):
+                with self.subTest(value=value, field=field):
+                    changed = copy.deepcopy(d)
+                    spec = changed["fields"][field]
+                    spec.get("of", spec)["max"] = value
+                    t.declare(changed)
+                    self.assertRefused(t, "finite")
+                    with self.assertRaisesRegex(rg.LockError, "finite"):
+                        rg._freeze().baseline_from_dir(t.root)
+
     def test_loader_limits_and_metadata_for_kiln_declarations(self):
         d = copy.deepcopy(DECLARED)
         d["doc"] = "é" * 2048
