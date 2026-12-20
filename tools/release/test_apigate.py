@@ -12,8 +12,10 @@ Every case builds a throwaway git repository under TMPDIR (tags are made only th
 import contextlib
 import importlib.util
 import io
+import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import tempfile
@@ -45,6 +47,37 @@ def mods(version):
 def const(version):
     """The record line that carries the API version (Kiln.Api's PublicAPI files)."""
     return f'const Kiln.Mods.ApiVersion = "{version}" -> string!'
+
+
+# The final 0.x mod API (the 0.x bridge's cutoff) in its three places, as their own readers parse them (kiln-manage's
+# tests/parity.rs and Kiln.Host.Tests' ApiRequirementTests): path, the declaration, its text, unset, a value's form.
+FINAL = (("managed/Kiln.Host/ApiRequirement.cs", r'public const string\? FinalZeroApi = (?:null|"[^"]*");',
+          "public const string? FinalZeroApi = {};", "null", '"{}"'),
+         ("crates/kiln-manage/src/semver.rs", r'pub const FINAL_ZERO_API: Option<&str> = (?:None|Some\("[^"]*"\));',
+          "pub const FINAL_ZERO_API: Option<&str> = {};", "None", 'Some("{}")'),
+         ("schema/fixtures/semver/api-requirement.json", r'"finalZeroApi": (?:null|"[^"]*")', '"finalZeroApi": {}',
+          "null", '"{}"'))
+FINAL_PATHS = tuple(f[0] for f in FINAL)
+
+
+def with_final(path, text, value):
+    """text (one of the three places) with the final 0.x API set to value (None: unset)."""
+    for p, rx, line, unset, form in FINAL:
+        if p == path:
+            out, n = re.subn(rx, lambda m: line.format(unset if value is None else form.format(value)), text)
+            assert n == 1, f"{path}: {n} declarations"
+            return out
+    raise KeyError(path)
+
+
+def final_of(root, path):
+    """The final 0.x API a place holds (None: unset), read as its reader reads it."""
+    text = (root / path).read_text(encoding="utf-8")
+    if path.endswith(".json"):
+        return json.loads(text)["finalZeroApi"]
+    m = re.search(r'public const string\? FinalZeroApi = (?:null|"([^"]*)");' if path.endswith(".cs") else
+                  r'pub const FINAL_ZERO_API: Option<&str> = (?:None|Some\("([^"]*)"\));', text)
+    return m.group(1)
 
 
 class Repo:
@@ -537,15 +570,18 @@ class BumpApi(Base):
 
     @staticmethod
     def real(rel):
-        """The real file as it is, its API version set to 0.2.0 (the value these tests start from, whatever the tree's)."""
+        """The real file as it is, its API version set to 0.2.0 (the value these tests start from, whatever the tree's),
+        and the final 0.x API unset in its three places (as before the move to 1.0)."""
         text = (REPO / rel).read_text(encoding="utf-8")
+        if rel in FINAL_PATHS:
+            return with_final(rel, text, None)
         for rx, value in ((ag.CONST_RE, "0.2.0"), (ag.PROPS_RE, "0.2"), (ag.PROFILE_RE, "0.2.0")):
             text = rx.sub(lambda m, v=value: m.group(1) + v + m.group(3), text, count=1)
         return text
 
     def setUp(self):
         super().setUp()
-        for rel in self.THREE:  # copies of the real files: the edits must fit them as they are
+        for rel in self.THREE + FINAL_PATHS:  # copies of the real files: the edits must fit them as they are
             (self.r.root / rel).parent.mkdir(parents=True, exist_ok=True)
             (self.r.root / rel).write_bytes(self.real(rel).encode("utf-8"))
         self.r.put({"docs/kiln/modding/manifest.md": "Today's API: `Kiln.Mods.ApiVersion` = 0.2.0.\nSET 0.2.0-dev\n",
@@ -685,6 +721,126 @@ class BumpApi(Base):
             code, out = run(self.r, *args)
             self.assertEqual(1, code, f"made experimental {args}: {out}")
             self.assertIn("made experimental ([KILNX038])", out)
+
+    # ---- the final 0.x API (the 0.x bridge's cutoff): recorded by the move out of 0.x, kept by every later bump
+
+    def finals(self):
+        return tuple(final_of(self.r.root, p) for p in FINAL_PATHS)
+
+    def set_finals(self, *values):
+        """Write the three places with these values (one value: all three)."""
+        for p, v in zip(FINAL_PATHS, values * 3 if len(values) == 1 else values):
+            self.r.put({p: with_final(p, self.r.read(p), v)})
+
+    def snapshot(self):
+        return {p: (self.r.root / p).read_bytes() for p in self.THREE + FINAL_PATHS if (self.r.root / p).exists()}
+
+    def test_the_move_to_1_0_records_the_final_0x_api_in_its_three_places(self):
+        self.assertEqual(0, run(self.r, "bump-api", "0.2.69")[0])
+        before = {p: self.r.read(p) for p in FINAL_PATHS}
+        self.assertEqual((None, None, None), self.finals(), "0.x bumps leave it unset")
+        code, out = run(self.r, "bump-api", "--major")
+        self.assertEqual(0, code, out)
+        self.assertEqual(("1.0.0", "1.0", "1.0.0"), self.state())
+        self.assertEqual(("0.2.69",) * 3, self.finals())
+        self.assertIn("0.2.69", out)
+        for p in FINAL_PATHS:  # only the declaration changed
+            diff = [(a, b) for a, b in zip(before[p].splitlines(), self.r.read(p).splitlines()) if a != b]
+            self.assertEqual(1, len(diff), p)
+            self.assertEqual(len(before[p].splitlines()), len(self.r.read(p).splitlines()), p)
+
+    def test_the_move_to_1_0_refuses_a_missing_or_unsound_place_and_writes_nothing(self):
+        cases = [(f"{p} missing", {p: None}) for p in FINAL_PATHS]
+        cs, rs, js = (self.r.read(p) for p in FINAL_PATHS)
+        cases += [
+            ("two declarations", {FINAL_PATHS[0]: cs + "\n    public const string? FinalZeroApi = null;\n"}),
+            ("not JSON", {FINAL_PATHS[2]: js.replace('"finalZeroApi": null,', '"finalZeroApi": null,,')}),
+            ("disagree", {FINAL_PATHS[1]: with_final(FINAL_PATHS[1], rs, "0.1.0")}),
+            ("another value recorded", {p: with_final(p, self.r.read(p), "0.1.9") for p in FINAL_PATHS}),
+            ("not a 0.x release", {p: with_final(p, self.r.read(p), "1.0.0") for p in FINAL_PATHS}),
+        ]
+        for name, change in cases:
+            with self.subTest(name):
+                self.r.put({p: self.real(p) for p in FINAL_PATHS})
+                self.r.put(change)
+                before = self.snapshot()
+                code, out = run(self.r, "bump-api", "--major")
+                self.assertEqual(1, code, out)
+                self.assertIn("final 0.x", out)
+                self.assertEqual(before, self.snapshot(), "nothing written")
+        # recorded already with this very stamp: the move keeps it
+        self.r.put({p: self.real(p) for p in FINAL_PATHS})
+        self.set_finals("0.2.0")
+        self.assertEqual(0, run(self.r, "bump-api", "--major")[0])
+        self.assertEqual(("0.2.0",) * 3, self.finals())
+
+    def test_0x_bumps_and_checkouts_without_the_places_work_as_before(self):
+        self.assertEqual(0, run(self.r, "bump-api")[0])
+        self.assertEqual((None, None, None), self.finals())
+        self.r.put({p: None for p in FINAL_PATHS})  # a checkout from before the 0.x bridge
+        self.assertEqual(0, run(self.r, "bump-api")[0])
+        self.assertEqual(("0.4.0", "0.4", "0.4.0"), self.state())
+
+    def test_a_later_1x_bump_keeps_the_final_0x_api(self):
+        self.r.commit(self.project(API, ["Kiln.A", const("0.2.0")]), tag="v0.2")
+        self.assertEqual(0, run(self.r, "bump-api", "--major")[0])
+        self.r.commit({}, tag="v1.0")
+        self.assertEqual(0, run(self.r, "bump-api")[0])
+        self.assertEqual(("0.2.0",) * 3, self.finals())
+        for name, values in (("lost", (None,)), ("one changed", ("0.2.0", "0.1.0", "0.2.0")),
+                             ("one corrupt", ("0.2", "0.2.0", "0.2.0")), ("all three changed", ("0.1.0",))):
+            with self.subTest(name):
+                self.r.git("checkout", "-q", "--", ".")
+                self.set_finals(*values)
+                before = self.snapshot()
+                code, out = run(self.r, "bump-api")
+                self.assertEqual(1, code, out)
+                self.assertIn("final 0.x", out)
+                self.assertEqual(before, self.snapshot(), "nothing written")
+        # all three changed and committed: bump-api's baseline is HEAD, so the release gate holds it against the last
+        # release (removed, version-rule and record refuse; tools/release/release.sh runs the first two)
+        self.r.git("checkout", "-q", "--", ".")
+        self.set_finals("0.1.0")
+        self.r.commit({})
+        self.assertEqual(0, run(self.r, "bump-api")[0])
+        self.r.commit({})
+        for args in (("removed", "v1.0"), ("version-rule", "v1.0")):
+            code, out = run(self.r, *args)
+            self.assertEqual(1, code, f"{args}: {out}")
+            self.assertIn("final 0.x API changed from 0.2.0", out)
+        # a new major later keeps it too
+        self.set_finals("0.2.0")
+        self.r.commit({})
+        self.assertEqual(0, run(self.r, "bump-api", "--major")[0])
+        self.assertEqual(("0.2.0",) * 3, self.finals())
+
+    def test_the_gate_holds_the_final_0x_api_at_and_after_the_move(self):
+        self.r.commit(self.project(API, ["Kiln.A", const("0.2.0")]), tag="v0.2")
+        self.r.put({f"{API}/{ag.UNSHIPPED}": api("Kiln.B")})
+        self.assertEqual(0, run(self.r, "bump-api", "--major")[0])
+        self.r.commit({})
+        for args in (("removed", "v0.2"), ("record",), ("version-rule", "v0.2")):
+            code, out = run(self.r, *args)
+            self.assertEqual(0, code, f"{args}: {out}")
+        # 1.0 without the record (Mods.cs raised by hand, or the places reverted): refused
+        self.set_finals(None)
+        self.r.commit({})
+        for args in (("removed", "v0.2"), ("record",), ("version-rule", "v0.2"), ("promote",)):
+            code, out = run(self.r, *args)
+            self.assertEqual(1, code, f"{args}: {out}")
+            self.assertIn("final 0.x API is not recorded", out)
+        # below the last 0.x release's API: mods built for it would no longer load
+        self.set_finals("0.1.0")
+        self.r.commit({})
+        code, out = run(self.r, "version-rule", "v0.2")
+        self.assertEqual(1, code, out)
+        self.assertIn("below", out)
+        # one place missing at 1.x
+        self.set_finals("0.2.0")
+        self.r.commit({FINAL_PATHS[2]: None})
+        code, out = run(self.r, "record")
+        self.assertEqual(1, code, out)
+        self.assertIn(FINAL_PATHS[2], out)
 
     def test_refuses_when_the_three_places_disagree(self):
         p = self.r.root / self.THREE[2]

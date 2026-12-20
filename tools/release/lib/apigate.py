@@ -48,7 +48,10 @@ history ledger, so the move from the last 0.x release to 1.0.0 is held to it too
   - the API version carrier may change only to Mods.cs's version, upward, and the record names that version once;
   - `removed`: a project compared still builds the assembly it built (its .csproj, <AssemblyName>);
   - the API version may not go down from a shipped 1.0.0 or later (OLD's, or the ledger's) and must be X.Y.Z then;
-    `version-rule` also needs a readable X.Y.Z at OLD. An unreadable version (Mods.cs there, no X.Y.Z) applies the rule.
+    `version-rule` also needs a readable X.Y.Z at OLD. An unreadable version (Mods.cs there, no X.Y.Z) applies the rule;
+  - the final 0.x mod API (the 0.x bridge's cutoff, FINAL_ZERO: Kiln.Host ApiRequirement.cs, kiln-manage semver.rs,
+    schema/fixtures/semver/api-requirement.json) is recorded and the same in its three places, the same as at an OLD of
+    1.0.0 or later, and not below the API of a 0.x OLD (a tree with none of the three predates the bridge).
 Still allowed under it: graduation (`*REMOVED*[KILNX...]<line>` with `<line>`), removing a line that is experimental at
 OLD (lab, outside the promise; that includes lines made experimental by a 0.x release), a forward with a target that
 records the plain line, a new assembly before its first release. 0.x trees (both sides below 1.0.0, or no Mods.cs at all)
@@ -87,12 +90,16 @@ when the ledger does not match the tags and the working tree's record (every dif
 --major is given. It writes managed/Kiln.Api/Mods.cs (the const's text), managed/Kiln.Sdk/Sdk/Kiln.Version.props
 (KilnModApiVersion: major.minor, or the full version when the patch is not 0) and crates/kiln-manage/src/profile.rs
 (KILN_API), after checking that the three agree, and the const's exact record line in Kiln.Api's PublicAPI files.
-It prints the doc lines that name the old version.
+It prints the doc lines that name the old version. Leaving 0.x (0.x to 1.x or later) also records the stamp it leaves as
+the final 0.x mod API in the three FINAL_ZERO places (each there with one declaration, unset or naming it, in agreement);
+a later bump needs it recorded, sound and as at HEAD (past the move). A 0.x bump does not read them. All of it is checked
+before anything is written.
 
 Exit codes: 0 fine, 1 refused (the reasons are printed), 2 usage or a revision/file that cannot be read, 3 promote
 skipped by --if-same-as.
 """
 import argparse
+import json
 import os
 import re
 import subprocess
@@ -128,6 +135,19 @@ REFUSAL = "a shipped line may not be removed (the mod API is additive): allowed 
           "(forwarded, contained in ...) line"
 STABLE_REFUSAL = "a shipped line may not be removed (from API 1.0.0 on the API only grows): keep it, mark it " \
                  "[Obsolete]; allowed only next to its (forwarded, contained in ...) line, with a target that records it"
+# The final 0.x mod API: the cutoff of the 0.x bridge (a bare 0.x apiVersion up to it loads on a stable 1.x API; Kiln.Host
+# ApiRequirement, kiln-manage semver.rs). Unset while the API is 0.x, recorded once by bump-api when the API leaves 0.x (the
+# stamp it leaves), the same in three places, and never changed after: (path, its one declaration, group 2 the value
+# token, group 3 the value, the token when unset, a value's token).
+FINAL_ZERO = (
+    ("managed/Kiln.Host/ApiRequirement.cs",
+     re.compile(r'(public const string\? FinalZeroApi = )(null|"([^"\\\n]*)")(;)'), "null", '"{}"'),
+    ("crates/kiln-manage/src/semver.rs",
+     re.compile(r'(pub const FINAL_ZERO_API: Option<&str> = )(None|Some\("([^"\\\n]*)"\))(;)'), "None", 'Some("{}")'),
+    ("schema/fixtures/semver/api-requirement.json",
+     re.compile(r'("finalZeroApi"\s*:\s*)(null|"([^"\\\n]*)")()'), "null", '"{}"'),
+)
+FINAL_ZERO_PATHS = ", ".join(f[0] for f in FINAL_ZERO)
 
 
 class Fail(Exception):
@@ -318,6 +338,68 @@ def carrier(version):
     return f'const Kiln.Mods.ApiVersion = "{version}" -> string!'
 
 
+class Texts:
+    """Files by path, read like a tree (read(path) -> text or None): bump-api's texts before they are written."""
+
+    def __init__(self, texts):
+        self.texts = texts
+
+    def read(self, path):
+        return self.texts.get(path)
+
+
+def final_zero(t):
+    """The final 0.x mod API in t's three places (FINAL_ZERO): (state, value, problems). state "absent" (none of the
+    files: a tree from before the 0.x bridge), "unset" (all three unset), "set" (all three name value, a 0.x X.Y.Z), or
+    None with the problems: a place missing (when another is there), not exactly one declaration, not JSON or not the
+    top-level key, the three disagree, or a value that is not a 0.x release X.Y.Z."""
+    found, missing, problems = {}, [], []
+    for path, rx, _, _ in FINAL_ZERO:
+        text = t.read(path)
+        if text is None:
+            missing.append(path)
+            continue
+        ms = list(rx.finditer(text))
+        if len(ms) != 1:
+            problems.append(f"{path}: {len(ms)} declarations of the final 0.x API, not one ({rx.pattern})")
+            continue
+        value = ms[0].group(3)
+        if path.endswith(".json"):
+            try:
+                doc = json.loads(text.lstrip("\ufeff"))
+            except ValueError as e:
+                problems.append(f"{path}: not JSON ({e})")
+                continue
+            if not isinstance(doc, dict) or "finalZeroApi" not in doc or doc["finalZeroApi"] != value:
+                problems.append(f"{path}: its top-level \"finalZeroApi\" is not the declaration found")
+                continue
+        found[path] = value
+    if len(missing) == len(FINAL_ZERO):
+        return "absent", None, []
+    problems += [f"{p}: missing (the final 0.x API is kept in all of {FINAL_ZERO_PATHS})" for p in missing]
+    if not problems and len(set(found.values())) > 1:
+        problems.append("the three places of the final 0.x API disagree: "
+                        + "; ".join(f"{p} {'unset' if v is None else v}" for p, v in found.items()))
+    if problems:
+        return None, None, problems
+    value = next(iter(found.values()))
+    if value is None:
+        return "unset", None, []
+    v = parse_version(value)
+    if v is None or v[0] != 0:
+        return None, None, [f"the recorded final 0.x API {value!r} is not a 0.x release X.Y.Z ({FINAL_ZERO_PATHS})"]
+    return "set", value, []
+
+
+def with_final_zero(texts, value):
+    """{path: text} of the three places with value recorded (final_zero read them as sound)."""
+    out = {}
+    for path, rx, _, form in FINAL_ZERO:
+        m = rx.search(texts[path])
+        out[path] = texts[path][:m.start(2)] + form.format(value) + texts[path][m.end(2):]
+    return out
+
+
 def rule_for(new, old=None):
     """The Rule for a check of the record at new (against old: removed, version-rule; promote --if-same-as REV). The 1.0
     rule applies when the mod API version at new is 1.0.0 or later, or a shipped one is (old's, or a release in new's
@@ -327,6 +409,7 @@ def rule_for(new, old=None):
     has_new, text_new, v_new = api_state(new)
     problems, notes, shipped = [], [], []
     stable = bool(v_new and v_new >= FREEZE)
+    text_old = v_old = None
     if old is not None:
         has_old, text_old, v_old = api_state(old)
         if v_old:
@@ -355,6 +438,25 @@ def rule_for(new, old=None):
             problems.append(f"the API version line of {project(MODS_CS)}'s record ({'; '.join(found)}) is not the one "
                             f"for {MODS_CS}'s {text_new}: from API 1.0.0 on the record names the real API version once "
                             "(bump-api writes both)")
+    if stable:
+        # the final 0.x API (FINAL_ZERO): recorded on the move out of 0.x, sound in its three places, kept after it, and
+        # not below the last 0.x release's API; a tree with none of the places is from before the 0.x bridge
+        state, value, why = final_zero(new)
+        was = None
+        if v_old and v_old >= FREEZE:
+            o_state, o_value, _ = final_zero(old)
+            was = o_value if o_state == "set" else None
+        if why:
+            problems += [f"the final 0.x API at {new.label}: {w}" for w in why]
+        elif was and value != was:
+            problems.append(f"the final 0.x API changed from {was} (at {old.label}) to {value or state or '?'} at "
+                            f"{new.label}: recorded once, on the move out of 0.x, it stays ({FINAL_ZERO_PATHS})")
+        elif state == "unset":
+            problems.append(f"the final 0.x API is not recorded at {new.label} (mod API {text_new or '?'}): bump-api "
+                            f"records it when the API leaves 0.x, in {FINAL_ZERO_PATHS}")
+        elif state == "set" and v_old and v_old < FREEZE and parse_version(value) < v_old:
+            problems.append(f"the final 0.x API {value} at {new.label} is below the API of {old.label} ({text_old}): "
+                            "mods built for that API would no longer load on 1.x")
     if stable:
         notes.insert(0, f"the 1.0 rule applies (mod API {text_new or '?'} at {new.label}"
                         + (f"; shipped: {version_text(floor)} {where}" if floor else "") + "): a stable line stays stable")
@@ -824,6 +926,61 @@ def doc_lines(repo, old):
     return out
 
 
+def final_zero_bump(a, cur, new):
+    """bump-api's part for the final 0.x API (FINAL_ZERO), checked before anything is written: {path: new text} to write
+    (empty: nothing to change), or an exit code. A 0.x bump does not look at it (checkouts from before the 0.x bridge
+    bump as before). Leaving 0.x (cur 0.x, new 1.x or later) records the stamp it leaves, cur, in all three places: each
+    must be there with one declaration, unset (or naming cur already) and in agreement. A later bump (cur 1.x or later)
+    needs it recorded and sound, and the same as at HEAD when HEAD is past the move (bump-api's baseline; the release gate
+    holds it against the last release)."""
+    if cur[0] == 0 and new[0] == 0:
+        return {}
+    stamp = version_text(cur)
+    texts = {}
+    for path, *_ in FINAL_ZERO:
+        p = os.path.join(a.repo, path)
+        if os.path.isfile(p):
+            with open(p, encoding="utf-8", newline="") as f:
+                texts[path] = f.read()
+    state, value, why = final_zero(Texts(texts))
+    if state == "absent":
+        why = [f"none of {FINAL_ZERO_PATHS} is here"]
+
+    def refuse(lines):
+        print(f"api-gate: bump-api refused, nothing written: the final 0.x API (the 0.x bridge's cutoff) "
+              + ("cannot be recorded on the move out of 0.x:" if cur[0] == 0 else f"is not kept at API {stamp}:"),
+              file=sys.stderr)
+        for l in lines:
+            print(f"  {l}", file=sys.stderr)
+        return 1
+
+    if why:
+        return refuse(why)
+    if cur[0] == 0:
+        if state == "set" and value != stamp:
+            return refuse([f"it already names {value}, and the API being left is {stamp}"])
+        out = with_final_zero(texts, stamp)
+        if final_zero(Texts(out)) != ("set", stamp, []):  # the writes as the readers will read them
+            return refuse([f"recording {stamp} would not read back as it"])
+        print(f"api-gate: the final 0.x API {stamp} (the last 0.x mod API; a bare 0.x apiVersion up to it loads on "
+              f"API 1.x): {FINAL_ZERO_PATHS}")
+        return {k: t for k, t in out.items() if t != texts[k]}
+    if state != "set":
+        return refuse([f"it is not recorded ({FINAL_ZERO_PATHS} unset): it is recorded when the API leaves 0.x"])
+    try:
+        head = GitTree(a.repo, "HEAD")
+    except Fail:
+        print(f"api-gate: bump-api: no HEAD to compare the final 0.x API {value} with")
+        return {}
+    h_api = parse_version(api_version(head))
+    if h_api is None or h_api[0] >= 1:
+        h_state, h_value, h_why = final_zero(head)
+        if h_why or h_state != "set" or h_value != value:
+            return refuse([f"HEAD has {h_value or h_state or '; '.join(h_why)}, the working tree {value}: recorded once, "
+                           "it stays"])
+    return {}
+
+
 def cmd_bump_api(a):
     paths = {k: os.path.join(a.repo, k) for k in (MODS_CS, VERSION_PROPS, PROFILE_RS)}
     texts = {}
@@ -869,6 +1026,11 @@ def cmd_bump_api(a):
               file=sys.stderr)
         return 1
     old = found[MODS_CS]
+    final = final_zero_bump(a, cur, new)
+    if isinstance(final, int):
+        return final
+    for k, t in final.items():
+        paths[k], texts[k] = os.path.join(a.repo, k), t
     texts[MODS_CS] = CONST_RE.sub(lambda m: m.group(1) + text + m.group(3), texts[MODS_CS])
     texts[VERSION_PROPS] = PROPS_RE.sub(lambda m: m.group(1) + props_form(new) + m.group(3), texts[VERSION_PROPS])
     texts[PROFILE_RS] = PROFILE_RE.sub(lambda m: m.group(1) + text + m.group(3), texts[PROFILE_RS])
