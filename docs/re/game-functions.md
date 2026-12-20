@@ -6,7 +6,7 @@ Internal: the game's symbols, registers and types behind every entry, for Kiln's
 
 Canonical registry of game functions and mid-function taps exposed through kiln.gate.functions. Every cataloged function carries its sigdb symbol, process side, thread expectation, stability tier, allowed entry modes, Win64 parameter signature, and declared mid-function register taps.
 
-- Version: 0.1.43, stable
+- Version: 0.1.44, stable
 - C ABI service: `kiln.gate.functions` (`native/core/abi/services/kiln_gate_functions.h`)
 - C++20 typed bindings: per-area headers `native/core/abi/game_functions/<area>.g.h` or umbrella `native/core/abi/game_functions.g.h` (`namespace kiln::gate::functions`)
 
@@ -663,6 +663,7 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `visuals.bodyShapeBuilder` | Build Collider Shapes | both | jobWorker | internal | observe, before | `visuals.body_colliders` | `body/ShapeBuilder` | - |
 | `visuals.cameraEvaluateProfile` | Evaluate Camera Profile | client | jobWorker | internal | observe, after | `visuals.body_camera` | `body/CameraEvaluateProfile` | - |
 | `visuals.slotAttachment` | Attach To Slot | client | jobWorker | internal | taps only | `visuals.body_attach` | `attach/SlotAttachmentCompute` | slotWorld |
+| `build.waterMaintenance` | Maintain Water Chunks | both | any | internal | before | `build.water_wake_retry` | `build/WaterMaintenance` | - |
 
 ## Signatures and taps
 
@@ -7813,4 +7814,14 @@ The client's slot attachment step, once per attached entity (held items, worn ba
 | Tap | Symbol | Mode | Checked | Capability | Reads | Writes |
 |---|---|---|---|---|---|---|
 | `slotWorld` | `attach/SlotWorldTap` | observe (mutates memory) | yes | `visuals.body_attach` | transform:opaquePtr (r14), stack:opaquePtr (rsp) | - |
+
+### `build.waterMaintenance`
+
+The water simulation's maintenance, once a step where this process runs a world's water: resets queued scenes and wakes sleeping water chunks that asked to flow again (native/services/build/water_wake.cpp).
+
+- Stable id: `0x0036028a`
+- Symbol: `build/WaterMaintenance` (both, any, win64)
+- Stability: internal; capability: `build.water_wake_retry`
+- Parameters: simulation: opaquePtr (rcx)
+- Returns: `void`
 

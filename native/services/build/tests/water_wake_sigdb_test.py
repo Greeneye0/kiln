@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Read-only sigdb check of the water simulation's sleeping chunks (build/WaterMaintenance) across the pinned binaries.
+"""Read-only sigdb qualification of build.water_wake_retry (build/WaterMaintenance) across the pinned binaries.
 
-kiln.build reads these counts in its lab debug channel (water_wake.h; docs/re/world.md "Waking a sleeping chunk, and the
-100-chunk ceiling"). This checks, per exe: the maintenance step and the scene reset request match exactly once, every
-count's offset resolves to the known value, the step is called right before the meter that decides the trim, and the retry
-array really holds 100 entries. 26430253 / 26430625 have no set of failed wakes: the step must not match there.
+kiln.build's Before-hook on the water simulation's maintenance step empties its set of failed wakes when it is over the
+retry array's size (water_wake.h; docs/re/world.md "Waking a sleeping chunk, and the 100-chunk ceiling"), and its lab debug
+channel reads the counts. This checks, per exe: the step and the scene reset request match exactly once, the feature needs
+exactly what the hook uses, every offset resolves to the known value, the set's fields are the ones the game's own insert
+uses, the step is called right before the meter that decides the trim, and the retry array really holds 100 entries.
+26430253 / 26430625 have no set of failed wakes: the step must not match there, so the fix is off.
 
   python3 -I water_wake_sigdb_test.py BINARIES_DIR   (client-<build>/enshrouded.exe, server-<build>/enshrouded_server.exe)
   python3 -I water_wake_sigdb_test.py CLIENT_EXE SERVER_EXE
@@ -26,7 +28,15 @@ from sides import compose
 from sigdb_check import HOLE, Resolver
 
 STEP, RESET = "build/WaterMaintenance", "build/WaterSceneResetRequest"
+FEATURE = "build.water_wake_retry"
+NEEDS = {"symbols": {STEP, "@build/WaterMaintenance.failed", "@build/WaterMaintenance.retry"},
+         "constants": {"build/water.sim_world", "build/water.wake_failed", "build/water.wake_failed_bits",
+                       "build/water.wake_failed_capacity", "build/water.wake_retry_limit"}}
 FIELDS = {
+    "build/water.sim_world": 0x40,
+    "build/water.wake_failed_bits": 0x12D8,
+    "build/water.wake_failed_capacity": 0x12E0,
+    "build/water.wake_retry_limit": 100,
     "build/water.wake_requests": 0x116C,
     "build/water.wake_failed": 0x1308,
     "build/water.active_chunks": 0x1020,
@@ -65,8 +75,11 @@ class WaterWakeSigdbTest(unittest.TestCase):
                 build = _build_of(side, path)
                 tag = f"{side} {build or path.parent.name}"
                 doc = {name: d for name, d, _ in compose(side)}["build.json"]
-                for name, feature in doc["features"].items():  # lab only: no feature may need these
-                    for key in (STEP, RESET, *FIELDS, "build/water.sim_mode"):
+                for kind, names in NEEDS.items():
+                    self.assertEqual(set(doc["features"][FEATURE][kind]), names, f"{tag}: {FEATURE} {kind}")
+                for name, feature in doc["features"].items():  # the rest is lab only: no feature may need it
+                    for key in (RESET, "build/water.wake_requests", "build/water.active_chunks", "build/water.stored_chunks",
+                                "build/water.reload_scenes", "build/water.sim_mode"):
                         self.assertNotIn(key, feature.get("symbols", []) + feature.get("constants", []), f"{tag}: {name}")
                 counts = {sym: [len(image.find(_wild(s["pattern"]))) for s in doc["symbols"][sym]["find"]] for sym in (STEP, RESET)}
                 self.assertEqual(counts[RESET], [1], f"{tag}: {RESET}")
@@ -74,7 +87,8 @@ class WaterWakeSigdbTest(unittest.TestCase):
                 self.assertEqual(fields["build/water.sim_mode"]["value"], MODE, f"{tag}: the mode byte")
                 if build in BEFORE:
                     self.assertEqual(counts[STEP], [0], f"{tag}: {STEP} on a build without failed wakes")
-                    self.assertFalse(fields["build/water.wake_failed"]["ok"], f"{tag}: failed wakes")
+                    for key in ("build/water.wake_failed", "build/water.wake_failed_bits", "build/water.wake_retry_limit"):
+                        self.assertFalse(fields.get(key, {"ok": False})["ok"], f"{tag}: {key}")
                     print(f"{side:6s} {build} has no set of failed wakes, as expected")
                     continue
                 self.assertEqual(counts[STEP], [1], f"{tag}: {STEP}")
@@ -101,6 +115,7 @@ class WaterWakeSigdbTest(unittest.TestCase):
                 rec_path = ROOT / f"sigdb/builds/{side}/{hashlib.sha256(path.read_bytes()).hexdigest()}.json"
                 if rec_path.is_file() and build in RECORDS:
                     rec = json.loads(rec_path.read_text())
+                    self.assertIs(rec["features"][FEATURE], True, f"{tag}: record {FEATURE}")
                     self.assertEqual(int(rec["symbols"][STEP], 16), step, f"{tag}: record {STEP}")
                     for key, expected in (*FIELDS.items(), ("build/water.sim_mode", MODE)):
                         self.assertEqual(int(rec["constants"][key], 16), expected, f"{tag}: record {key}")

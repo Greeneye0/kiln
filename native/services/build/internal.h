@@ -164,6 +164,9 @@ void fog_debug_push(double x, double y, double z, double side, int max_level, in
 void water_store_dynamic_install();  // kiln_plugin_main, after voxel_store_dynamic_install: hook WaterHeapCreate/WaterUsedBudget
 // The lab debug channel's water commands (waterstore, waterwatch, waterballast, waterfill; tick thread); false: not one of them.
 bool water_store_debug(const std::string& cmd, std::istringstream& in);
+// ---- sleeping water the game would never wake again (water_wake.cpp, docs/re/world.md "Waking a sleeping chunk") ----
+void water_wake_install() noexcept;  // kiln_plugin_main: hook WaterMaintenance
+void water_wake_debug();             // the lab debug channel's waterstore (tick thread)
 void terrain_budget_reset();
 bool terrain_budget_reserve(uint32_t read, uint32_t write);
 void terrain_budget_charge(double ms);

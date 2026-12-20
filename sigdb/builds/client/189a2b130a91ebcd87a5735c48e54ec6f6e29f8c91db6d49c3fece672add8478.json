@@ -84,9 +84,9 @@
     }
   },
   "declared": {
-    "symbols": 2499,
-    "constants": 2745,
-    "features": 532
+    "symbols": 2500,
+    "constants": 2748,
+    "features": 533
   },
   "features": {
     "abilities.attributes": true,
@@ -122,6 +122,7 @@
     "build.voxel_store_dynamic": true,
     "build.water_display_dynamic": true,
     "build.water_store_dynamic": true,
+    "build.water_wake_retry": true,
     "build.write": true,
     "build.zones": true,
     "camera.local_fov": true,
@@ -2375,7 +2376,10 @@
     "build/water.stored_chunks": "0x1048",
     "build/water.trim_radius": "0x132c",
     "build/water.wake_failed": "0x1308",
+    "build/water.wake_failed_bits": "0x12d8",
+    "build/water.wake_failed_capacity": "0x12e0",
     "build/water.wake_requests": "0x116c",
+    "build/water.wake_retry_limit": "0x64",
     "build/world.global_task": "0x1a34",
     "build/world.initialized": "0x14",
     "build/world.levels": "0x40",
@@ -5384,6 +5388,7 @@
         "@build/WaterMaintenance.active": "static",
         "@build/WaterMaintenance.failed": "static",
         "@build/WaterMaintenance.reload": "static",
+        "@build/WaterMaintenance.retry": "static",
         "@build/WaterMaintenance.wakes": "static",
         "@build/WaterTrim.stored": "static",
         "@build/WaterUsedBudget.fields": "static",
@@ -5490,7 +5495,10 @@
         "build/water.stored_chunks": "static",
         "build/water.trim_radius": "static",
         "build/water.wake_failed": "static",
+        "build/water.wake_failed_bits": "static",
+        "build/water.wake_failed_capacity": "static",
         "build/water.wake_requests": "static",
+        "build/water.wake_retry_limit": "static",
         "build/world.global_task": "static",
         "build/world.initialized": "static",
         "build/world.levels": "static",
@@ -5515,6 +5523,7 @@
         "build.voxel_store_dynamic": "static",
         "build.water_display_dynamic": "static",
         "build.water_store_dynamic": "static",
+        "build.water_wake_retry": "static",
         "build.write": "static",
         "build.zones": "static"
       }

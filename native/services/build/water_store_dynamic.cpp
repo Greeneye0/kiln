@@ -684,6 +684,7 @@ void debug_store() {
              static_cast<unsigned long long>(g_ballast.heap == heap_id(slot, alloc) ? g_ballast.bytes >> 10 : 0));
         say_wakes("water chunks", water_wake::read_counts(sim, g_wake, &seh_copy));
     }
+    water_wake_debug();
 }
 
 // Ballast: blocks taken from the water heap through its own vtable (AllowNull, so a full heap answers null instead of

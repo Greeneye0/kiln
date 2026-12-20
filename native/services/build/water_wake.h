@@ -1,16 +1,19 @@
 // SPDX-License-Identifier: MIT
-// gate: binder worldState (the water simulation's sleeping chunks: lab-only counts for kiln.build's debug channel)
+// gate: binder worldState (the water simulation's sleeping chunks: its set of failed wakes, and lab-only counts)
 // The game's water simulation lets a chunk flow ("active") or sleep ("stored"). A sleeping chunk that must flow again gets
 // a wake request; the maintenance step (build/WaterMaintenance, once a step) wakes at most 6 of them. A chunk whose wake
 // fails goes into a set of failed wakes, which the step copies into a fixed 100-entry array to retry. With more than 100 in
 // the set the copy is refused: none is retried again before the world closes (docs/re/world.md "Waking a sleeping chunk, and
-// the 100-chunk ceiling"). This header reads the counts behind that for the lab debug channel (waterstore, waterwatch).
+// the 100-chunk ceiling"). This header empties that set in time (release_failed, for water_wake.cpp) and reads the counts
+// behind it for the lab debug channel (waterstore, waterwatch).
 // Header-only and free of Windows and game dependencies: the host tests run it.
 #pragma once
 
 #include <algorithm>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
+#include <iterator>
 
 namespace kb::water_wake {
 
@@ -55,6 +58,71 @@ Counts read_counts(const void* sim, const Offsets& o, Copy&& copy) noexcept {
     u32(o.failed, c.failed);
     u32(o.reload, c.reload);
     return c;
+}
+
+// ---- the fix: the set of failed wakes is emptied before it blocks itself ----
+// The set is one of the game's hash sets of chunk numbers: a bit per place (bits), the places (capacity, a power of two,
+// always more than twice the count), the numbers, the count. Emptying it is what the game does itself when it resets a
+// world (S:0x8967c0 on 27410843): the bits to 0, the count to 0; the numbers stay where they are, unread. Every chunk in
+// it still has its wake request in the other map, so the same step's normal pass tries those wakes again.
+struct FailedSet {
+    int64_t sim_world = -1;  // the world: [sim + sim_world]
+    int64_t count = -1;      // u32 in the world: how many failed wakes
+    int64_t bits = -1;       // u64*: one bit a place
+    int64_t capacity = -1;   // u64: places
+    int64_t limit = -1;      // the retry array's size: at or under it the game retries every one itself
+    bool valid() const noexcept {
+        auto field = [](int64_t at, int64_t align) { return at > 0 && at < 0x100000 && at % align == 0; };
+        return field(sim_world, 8) && field(count, 4) && field(bits, 8) && field(capacity, 8) && limit > 0 && limit < 0x10000;
+    }
+};
+
+enum class Release : uint8_t {
+    NotNeeded,   // at or under the limit (or no world): nothing written
+    Emptied,
+    Unexpected,  // the memory does not look like that set: nothing written
+    Unreadable,  // a read or write failed
+};
+struct Released {
+    Release what = Release::NotNeeded;
+    uint32_t count = 0;  // the failed wakes the set held
+};
+
+inline constexpr uint64_t kMaxPlaces = 1ull << 26;  // far above a whole map's chunks: a bound on what is read
+
+// Call it before the maintenance step, on the thread that runs it (nothing else in the game touches the set then).
+// copy(dst, src, bytes) -> false where the memory cannot be read or written. Over the limit only: the set is checked
+// first (its size, and as many bits set as it counts), so a layout this build does not have is never written.
+template <class Copy>
+Released release_failed(void* sim, const FailedSet& f, Copy&& copy) noexcept {
+    if (!sim || !f.valid()) return {};
+    uintptr_t world = 0;
+    if (!copy(&world, static_cast<const uint8_t*>(sim) + f.sim_world, sizeof world)) return {Release::Unreadable, 0};
+    if (!world) return {};
+    auto at = [world](int64_t field) noexcept { return reinterpret_cast<void*>(world + static_cast<uintptr_t>(field)); };
+    uint32_t count = 0;
+    if (!copy(&count, at(f.count), sizeof count)) return {Release::Unreadable, 0};
+    if (count <= static_cast<uint64_t>(f.limit)) return {Release::NotNeeded, count};
+    uint64_t bits = 0, places = 0;
+    if (!copy(&bits, at(f.bits), sizeof bits) || !copy(&places, at(f.capacity), sizeof places)) return {Release::Unreadable, count};
+    if (!bits || bits % alignof(uint64_t) || !std::has_single_bit(places) || places < 64 || places > kMaxPlaces || count > places / 2)
+        return {Release::Unexpected, count};
+    constexpr uint64_t kWords = 64;
+    uint64_t buf[kWords];
+    const uint64_t words = places / 64;
+    uint64_t set = 0;
+    for (uint64_t i = 0; i < words; i += kWords) {
+        const uint64_t n = std::min(kWords, words - i);
+        if (!copy(buf, reinterpret_cast<const void*>(bits + i * 8), n * 8)) return {Release::Unreadable, count};
+        for (uint64_t k = 0; k < n; ++k) set += static_cast<uint64_t>(std::popcount(buf[k]));
+    }
+    if (set != count) return {Release::Unexpected, count};
+    std::fill(std::begin(buf), std::end(buf), 0ull);
+    for (uint64_t i = 0; i < words; i += kWords)
+        if (!copy(reinterpret_cast<void*>(bits + i * 8), buf, std::min(kWords, words - i) * 8)) return {Release::Unreadable, count};
+    const uint32_t none = 0;
+    if (!copy(at(f.count), &none, sizeof none)) return {Release::Unreadable, count};
+    return {Release::Emptied, count};
 }
 
 // What a waterwatch saw, one sample a server step.
