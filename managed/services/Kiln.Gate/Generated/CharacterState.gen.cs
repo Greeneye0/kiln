@@ -19,9 +19,9 @@ public static class CharacterState
     public static readonly global::Kiln.GateField<int> SkillPoints = new("playerState", "skillPoints");
     /// <summary>Skill points from the level and from skill-point knowledge. (read-only)</summary>
     public static readonly global::Kiln.GateField<int> SkillPointsTotal = new("playerState", "skillPointsTotal");
-    /// <summary>The unlocked skill nodes (SkillNodeId; a node with levels is listed once, whatever its level). A write is a list op: a list (unlock what is missing, lock what is not in it), {"add": [ids]} or {"remove": [ids]}; each id is one unlock or lock through the game's own skill functions, of one level for a node with levels (a node that is listed is not raised by it: the unlock action does that). A mod removed takes its own unlocks back. The game saves the nodes and knowledge themselves; a mod's own list changes are its layer for this session (a mod removed while the server runs takes them back; after a restart they are the character's). (read and written as JSON)</summary>
+    /// <summary>The unlocked skill nodes (SkillNodeId; a node with levels is listed once, whatever its level). A write is a list op: a list (unlock what is missing, lock what is not in it), {"add": [ids]} or {"remove": [ids]}; each id is one unlock or lock through the game's own skill functions, of one level for a node with levels (a node that is listed is not raised by it: the unlock action does that). A mod removed takes back what its list changed and leaves what the character bought or another mod's list holds; a change the game will not put back (a node another one hangs on) stays, and the Gate's report says why (kept). The game saves the nodes and knowledge themselves; a mod's own list changes are its layer for this session (a mod removed while the server runs takes them back; after a restart they are the character's). (read and written as JSON)</summary>
     public static readonly global::Kiln.GateField<string> Nodes = new("playerState", "nodes");
-    /// <summary>The knowledge entries the character knows (GameKnowledgeId). A write is {"add": [ids]} (grant through the game's knowledge path) or {"remove": [ids]} (revoke). A mod removed takes its own grants back. The game saves the nodes and knowledge themselves; a mod's own list changes are its layer for this session (a mod removed while the server runs takes them back; after a restart they are the character's). (read and written as JSON)</summary>
+    /// <summary>The knowledge entries the character knows (GameKnowledgeId). A write is {"add": [ids]} (grant through the game's knowledge path) or {"remove": [ids]} (revoke). A mod removed takes back what its list changed and leaves what the character earned or another mod's list holds; on a build where the game's own grants cannot be seen the list stays, and the Gate's report says why (kept). The game saves the nodes and knowledge themselves; a mod's own list changes are its layer for this session (a mod removed while the server runs takes them back; after a restart they are the character's). (read and written as JSON)</summary>
     public static readonly global::Kiln.GateField<string> Knowledge = new("playerState", "knowledge");
     /// <summary>The <c>rules</c> fields.</summary>
     public static class Rules
@@ -87,7 +87,7 @@ public static class CharacterState
         /// <summary>The character's oxygen: creatureState.attributes.oxygen of the entity it plays is this value (one stack, kept by character). (holds pin, min, max, range (step))</summary>
         public static readonly global::Kiln.GateField<double> Oxygen = new("playerState", "attributes.oxygen");
     }
-    /// <summary>Grants experience the way the game's quest rewards do: the game counts it in its next step and levels up. The game finishes it in a later step (its result is pending first).</summary>
+    /// <summary>Grants experience the way the game's quest rewards do: the game counts it in its next step and levels up. The receipt has only the values read after the change: none of them when the character left first. The game finishes it in a later step (its result is pending first).</summary>
     public static global::Kiln.GateAction AddExperience(global::Kiln.GateKey key, long amount, long? source = null)
     {
         var a = new global::Kiln.GateArgs();
@@ -95,20 +95,20 @@ public static class CharacterState
         if (source != null) a.Set("source", source.Value);
         return global::Kiln.GateActions.Of(Name, key, "addExperience", a);
     }
-    /// <summary>Gives skill points as the game's own skill-point knowledge (+1 each, as many as the game has). The game finishes it in a later step (its result is pending first).</summary>
+    /// <summary>Gives skill points as the game's own skill-point knowledge (+1 each, as many as the game has). The receipt's given is how many the game gave. When the character or the world was gone before anyone saw them given, the answer is UNCERTAIN: they wait in the game's queue. The game finishes it in a later step (its result is pending first).</summary>
     public static global::Kiln.GateAction GiveSkillPoints(global::Kiln.GateKey key, long points)
     {
         var a = new global::Kiln.GateArgs();
         a.Set("points", points);
         return global::Kiln.GateActions.Of(Name, key, "giveSkillPoints", a);
     }
-    /// <summary>Every skill node back, free, as the game's own reset at login. The game finishes it in a later step (its result is pending first).</summary>
+    /// <summary>Every skill node back, free, as the game's own reset at login. The receipt has only the values read after the change: none of them when the character left first. The game finishes it in a later step (its result is pending first).</summary>
     public static global::Kiln.GateAction Respec(global::Kiln.GateKey key)
     {
         var a = new global::Kiln.GateArgs();
         return global::Kiln.GateActions.Of(Name, key, "respec", a);
     }
-    /// <summary>Unlocks a skill node (or one more level of a node with levels) through the game's own unlock, with its link and cost checks. The game finishes it in a later step (its result is pending first).</summary>
+    /// <summary>Unlocks a skill node (or one more level of a node with levels) through the game's own unlock, with its link and cost checks. The receipt has only the values read after the change: none of them when the character left first. The game finishes it in a later step (its result is pending first).</summary>
     public static global::Kiln.GateAction Unlock(global::Kiln.GateKey key, long node, bool? force = null)
     {
         var a = new global::Kiln.GateArgs();
@@ -116,7 +116,7 @@ public static class CharacterState
         if (force != null) a.Set("force", force.Value);
         return global::Kiln.GateActions.Of(Name, key, "unlock", a);
     }
-    /// <summary>Locks a skill node (or one level of it). The game finishes it in a later step (its result is pending first).</summary>
+    /// <summary>Locks a skill node (or one level of it). The receipt has only the values read after the change: none of them when the character left first. The game finishes it in a later step (its result is pending first).</summary>
     public static global::Kiln.GateAction Lock(global::Kiln.GateKey key, long node, bool? force = null)
     {
         var a = new global::Kiln.GateArgs();
