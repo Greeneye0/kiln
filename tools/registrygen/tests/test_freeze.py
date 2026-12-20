@@ -717,6 +717,57 @@ class FreezeStep(Base):
 # ---------------------------------------------------------------- Kiln's own declared registries
 
 class Declared(Base):
+    def test_loader_limits_and_metadata_for_kiln_declarations(self):
+        d = copy.deepcopy(DECLARED)
+        d["doc"] = "é" * 2048
+        d["fields"]["mode"]["values"] = ["a" * 64]
+        self.assertEqual(self.tree(declared=d).model().errors, [])
+        for case, change in {
+            "empty": lambda x: x.update(doc=""),
+            "utf8": lambda x: x.update(doc=d["doc"] + "x"),
+            "game name": lambda x: x.update(doc="keen::Example"),
+            "offset": lambda x: x.update(doc="offset +0X6"),
+            "field doc": lambda x: x["fields"]["speed"].update(doc=False),
+            "timing": lambda x: x["fields"]["parts"].update(joinedClient="bogus"),
+            "long enum": lambda x: x["fields"]["mode"].update(values=["a" * 65]),
+            "newline": lambda x: x["fields"]["mode"].update(values=["a\n"]),
+            "rows": lambda x: x["fields"].update({f"f{i}": d["fields"]["speed"] for i in range(509)}),
+        }.items():
+            with self.subTest(case=case):
+                self.assertTrue(self.tree(declared=bump(d, "0.1.1", change)).model().errors)
+
+    def test_declaration_size_and_depth_are_loader_limits(self):
+        d = copy.deepcopy(DECLARED)
+        for _ in range(14):
+            d["fields"] = {"group": {"type": "struct", "fields": d["fields"]}}
+        # A scalar under 14 struct wrappers is at level 31. The original parts.n is at 33.
+        self.assertTrue(any("levels" in e for e in self.tree(declared=d).model().errors))
+        d["fields"] = d["fields"]["group"]["fields"]
+        self.assertEqual(self.tree(declared=d).model().errors, [])
+        d["ids"]["rule"] = "a" * (1 << 20)
+        self.assertTrue(any("1 MiB" in e for e in self.tree(declared=d).model().errors))
+
+    def test_declared_value_limit_counts_defaults_after_entry_overrides(self):
+        d = copy.deepcopy(DECLARED)
+        d["fields"]["speed"].pop("default")
+        d["fields"]["items"].update(maxItems=4096, default=["game:a"] * 4096)
+        d["entries"] = {f"a:{i}": {} for i in range(256)}
+        self.assertTrue(any("values" in e for e in self.tree(declared=d).model().errors))
+        d["entries"]["a:1"]["items"] = []  # replaces the default list in just that entry
+        self.assertEqual(self.tree(declared=d).model().errors, [])
+
+    def test_list_elements_match_native_value_of(self):
+        d = copy.deepcopy(DECLARED)
+        items = d["fields"]["items"]
+        items["of"]["optional"] = True
+        items["default"] = [None]  # optional is on FieldSpec, never the list's scalar element
+        self.assertTrue(self.tree(declared=d).model().errors)
+        items.update(of={"type": "struct", "fields": {"parts": d["fields"]["parts"]}},
+                     default=[{"parts": {"n": 2}}, {"parts.n": 3}])
+        self.assertEqual(self.tree(declared=d).model().errors, [])
+        items["default"][0]["parts.n"] = 3
+        self.assertTrue(self.tree(declared=d).model().errors)
+
     def test_declared_lengths_use_effective_defaults_and_entry_values(self):
         d = copy.deepcopy(DECLARED)
         d["fields"]["parts"]["fields"]["n"].update(readOnly=True, ops="none", default=1)
@@ -737,12 +788,13 @@ class Declared(Base):
 
     def test_declared_references_must_resolve_in_kilns_schemas(self):
         for target in ("missingGameRegistry", "kiln:missingDeclaration", "kiln::wrong", "Invalid:demo",
-                       "x" * 65 + ":demo", "game:demo", "kiln.api:demo", "permissions:demo"):
+                       "x" * 65 + ":demo", "game:demo", "kiln.api:demo", "permissions:demo",
+                       "templates", "inputCategories"):
             with self.subTest(target=target):
                 d = copy.deepcopy(DECLARED)
                 d["fields"]["items"]["of"]["registry"] = target
                 self.assertTrue(any(target in e for e in self.tree(declared=d).model().errors))
-        for target in ("kiln:demo", "busy-hands:workshops", "templates"):
+        for target in ("kiln:demo", "busy-hands:workshops", "things"):
             with self.subTest(target=target):
                 d["fields"]["items"]["of"]["registry"] = target
                 self.assertEqual(self.tree(declared=d).model().errors, [])
@@ -874,7 +926,7 @@ class Declared(Base):
         self.assertAccepted(t)
         for name, change in {"default": lambda d: d["fields"]["speed"].__setitem__("default", 2),
                              "narrower": lambda d: d["fields"]["speed"].__setitem__("max", 5),
-                             "ref": lambda d: d["fields"]["items"]["of"].__setitem__("registry", "templates"),
+                             "ref": lambda d: d["fields"]["items"]["of"].__setitem__("registry", "kiln:demo"),
                              "gone": lambda d: d["fields"].pop("mode")}.items():
             with self.subTest(change=name):
                 t.declare(bump(stable(DECLARED), "1.2.0", lambda d: d["fields"]["speed"].__setitem__("max", 20) or change(d)))
@@ -998,6 +1050,81 @@ class Integrity(Base):
 # ---------------------------------------------------------------- the published baseline
 
 class Baseline(Base):
+    def test_export_checks_a_functions_explicit_id_against_the_lock(self):
+        from test_function_kind import SAMPLE
+        t = self.tree()
+        schema = copy.deepcopy(SAMPLE)
+        t.write(schema, "gameFunctions")
+        for fmt in (1, 2):
+            with self.subTest(fmt=fmt):
+                lock = rg.update_lock(t.root, fmt=fmt)
+                row = t.model().registries["gameFunctions"].rows[0]
+                entry = schema["entries"][0]
+                entry["stableId"] = rg.field_id(lock, row)
+                t.write(schema, "gameFunctions")
+                rg._freeze().baseline_from_dir(t.root)
+                entry["stableId"] += 1
+                t.write(schema, "gameFunctions")
+                self.assertTrue(any("stableId" in e for e in t.refusals()))
+                try:
+                    with self.assertRaisesRegex(rg.LockError, "stableId"):
+                        rg._freeze().baseline_from_dir(t.root)
+                finally:
+                    entry["stableId"] -= 1
+                    t.write(schema, "gameFunctions")
+
+    def test_implicit_and_explicit_zero_offsets_allow_list_growth(self):
+        schema = copy.deepcopy(DECLARED)
+        schema["fields"]["parts"]["fields"]["n"].update(readOnly=True, ops="none")
+        schema["fields"]["items"].update(ops="indexed", lengthField="parts.n")
+        t = self.frozen(declared=schema)
+        for version, explicit in (("1.1.0", True), ("1.2.0", False)):
+            with self.subTest(version=version):
+                base = t.snapshot()
+                self.addCleanup(shutil.rmtree, base, True)
+                items = schema["fields"]["items"]
+                items["maxItems"] += 1
+                if explicit:
+                    items["lengthOffset"] = 0
+                else:
+                    items.pop("lengthOffset", None)
+                t.declare(stable(schema, version))
+                self.assertAccepted(t)
+                self.assertEqual(self.compare(t, base), [])
+        items["lengthOffset"] = 1
+        t.declare(stable(schema, "1.3.0"))
+        self.assertRefused(t, "lengthOffset")
+
+    def test_export_runs_the_same_registry_validators(self):
+        from test_function_kind import SAMPLE
+        t = self.tree(instance=CREATURE)
+        t.write(SAMPLE, "gameFunctions")
+        rg.update_lock(t.root)
+        for fmt in (1, 2):
+            rg.update_lock(t.root, fmt=fmt)
+            rg._freeze().baseline_from_dir(t.root)
+            for schema, change in ((SAMPLE, lambda d: d.pop("doc")),
+                                   (CREATURE, lambda d: d["fields"]["health"].update(state="invalid"))):
+                with self.subTest(fmt=fmt, kind=schema["kind"]):
+                    bad = copy.deepcopy(schema)
+                    change(bad)
+                    t.write(bad, schema["registry"])
+                    try:
+                        self.assertTrue(t.model().errors)
+                        with self.assertRaisesRegex(rg.LockError, schema["registry"]):
+                            rg._freeze().baseline_from_dir(t.root)
+                    finally:
+                        t.write(schema, schema["registry"])
+
+    def test_declared_lock_is_readable_by_the_next_release(self):
+        t = self.frozen(declared=DECLARED)
+        lock = t.lock()
+        lock["declared"]["kiln:demo"]["fields"]["mode"]["since"] = "0.0.1"
+        t.put_lock(lock)
+        self.assertTrue(any("kiln:demo.mode" in e for e in t.errs()))
+        self.assertAccepted(t)
+        rg._freeze().baseline_from_dir(t.root)
+
     def test_an_older_declared_minor_cannot_turn_a_patch_into_a_break(self):
         t, base = self.published()
         narrowed = bump(DECLARED, "0.1.1", lambda d: d["fields"]["speed"].update(max=8))
@@ -1380,6 +1507,42 @@ class Baseline(Base):
 
 
 class ReleaseBaseline(Base):
+    @unittest.skipUnless(shutil.which("git"), "git is not installed")
+    def test_release_discovery_uses_the_latest_reachable_release(self):
+        t = self.frozen()
+        self.prepare(t)
+        def git(*args):
+            subprocess.run(["git", "-C", str(t.root), "-c", "user.name=t", "-c", "user.email=t@example.invalid",
+                            *args], check=True, capture_output=True)
+        git("init", "-q")
+        git("add", "--", "schema")
+        git("commit", "-qm", "published", "--only", "--", "schema")
+        git("tag", "v1.0.0-dev.10")
+        lock = t.lock()
+        lock["registries"]["things"]["fields"]["size"]["id"] = 42
+        t.put_lock(lock)
+        self.prepare(t)
+        git("commit", "-qm", "preview", "--only", "--", rg.LOCK)
+        git("tag", "v1.0.0-rc.1")
+        git("commit", "--allow-empty", "-qm", "candidate")
+        # Neither an arbitrary v* tag nor a nearer, lower release may hide the change.
+        for tag in (None, "v1.0.0-dev.9"):
+            with self.subTest(nearer=tag):
+                if tag:
+                    git("tag", tag, "HEAD^")
+                log = self.check(t, "--release-baseline")
+                self.assertIn("v1.0.0-dev.10", log)
+                self.assertIn("field id", log)
+
+    def test_a_published_api_floor_also_requires_the_freeze(self):
+        t = self.tree()
+        rg.update_lock(t.root)
+        self.prepare(t)
+        ledger = t.root / "managed/api-history.tsv"
+        ledger.parent.mkdir(parents=True, exist_ok=True)
+        ledger.write_text("kind\tproject\tentry\trelease\tmod_api\nmanaged\tKiln.Api\tThing\t1.0.0\t1.0.0\n")
+        self.assertIn("format 2", self.check(t, "--release-baseline"))
+
     def prepare(self, t):
         (t.root / rg.SCHEMA_DIR / "things.guide.md").write_text(
             "\n\n".join(f"## {h}\n\nText." for h in rg.GUIDE_SECTIONS) + "\n")

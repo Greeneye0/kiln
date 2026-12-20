@@ -95,11 +95,9 @@ class RepoFreeze(unittest.TestCase):
 
     def test_all_published_registries_load(self):
         self.assertEqual(sorted(self.model.declared), sorted(self.c.declared()))
-        published = {"clearance", "gemSockets", "itemCosts", "lootTables", "modValues", "movementProfiles",
-                     "playerRules", "rarityRolls", "stationMenus", "toolFamilies"}
-        self.assertLessEqual({"kiln:" + name for name in published}, set(self.model.declared))
+        self.assertLessEqual(fz.LEGACY_DECLARED, set(self.model.declared))
         names = set(self.model.registries)
-        self.assertGreaterEqual(len(names), 54)
+        self.assertLessEqual(fz.LEGACY_NATIVE, names)
         self.assertFalse(names & set(self.model.declared), "a declared registry is no generated registry")
         self.assertEqual(len(names) + len(self.model.declared), len(self.c.schemas()) + len(self.c.declared()))
 
@@ -370,6 +368,8 @@ class RepoFreeze(unittest.TestCase):
             self.skipTest("supply KILN_REGISTRY_BASELINE or KILN_REGISTRY_BASELINE_DIR to compare a release")
         base = fz.checked_baseline(self.model, self.lock1, ci=True)
         self.assertIsNotNone(base)
+        self.assertLessEqual(fz.LEGACY_NATIVE, set(base.schemas))
+        self.assertLessEqual(fz.LEGACY_DECLARED, set(base.declared))
         self.assertEqual(fz.baseline_errors(self.model, self.lock1, base), [], f"the tree against {base.label}")
         upgraded = self.upgraded()
         self.assertEqual(fz.baseline_errors(rg.load(self.c.root), upgraded, base), [])

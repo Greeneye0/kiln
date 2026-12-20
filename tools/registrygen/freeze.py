@@ -47,12 +47,17 @@ import json
 import math
 import os
 import re
+import shutil
 import subprocess
+import sys
 from dataclasses import dataclass, field as dc_field
 from pathlib import Path, PurePosixPath
 
 import declared_gen
 import registrygen as rg
+
+# Only baseline checks import the release library. Loading schemas and writing locks stay independent.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "release/lib"))
 
 FORMAT = 2
 DECLARED_DIR = declared_gen.SRC
@@ -103,6 +108,13 @@ DECLARED_FIELD = {"type", "doc", "applies", "ops", "readOnly", "min", "max", "un
                   "maxItems", "side", "since", "typeName", "optional", "fixedLength", "lengthField", "lengthOffset",
                   "joinedClient", "default"}
 DECLARED_TYPES = ("int", "float", "bool", "enum", "flags", "ref", "time", "struct", "list")
+# The loader rejects the entire declaration if one of these is exceeded (registry/declared.h).
+MAX_DECLARED_BYTES = 1 << 20
+MAX_DECLARED_DEPTH = 32
+MAX_DECLARED_FIELDS = 512
+MAX_DECLARED_ENTRIES = 65536
+MAX_DECLARED_VALUES = 1 << 20
+MAX_DOC_BYTES = 4096
 
 
 def major(v):
@@ -128,7 +140,9 @@ class _DeclaredTargets:
     """The stage knows definitions and declarations, including ones loaded after the referring file."""
 
     def __init__(self, definitions, declared):
-        self.known = set(definitions) | set(declared) | set(rg.LATER_REGISTRIES)
+        # declared_service.cpp supplies generated_schema(), not model.cpp's extra
+        # entry sources. A ref to a future table must wait for its definition.
+        self.known = set(definitions) | set(declared)
 
     def __contains__(self, name):
         if not isinstance(name, str):
@@ -595,32 +609,65 @@ def load_declared(root, definitions):
     except (OSError, ValueError, TypeError, AttributeError) as e:
         return {}, [f"{DECLARED_DIR}: invalid declared schema ({e})"]
     targets = _DeclaredTargets(definitions, (d["registry"] for _, _, d in files))
-    for stem, _, d in files:
+    for stem, text, d in files:
         name = d["registry"]
-        out[name] = parse_declared(d, name, f"kiln/{stem}.json", errors, targets)
+        out[name] = parse_declared(d, name, f"kiln/{stem}.json", errors, targets, text=text)
     return out, errors
 
 
-def parse_declared(d, name, src, errors, targets):
-    issues = check_declared(d, name)
+def _too_deep(value, depth=1):
+    if not isinstance(value, (dict, list)):
+        return False
+    children = value.values() if isinstance(value, dict) else value
+    return depth > MAX_DECLARED_DEPTH or any(_too_deep(v, depth + 1) for v in children)
+
+
+def _value_count(value, *, nested=False):
+    """declared.cpp values_of counts the list, its elements and each leaf of a flattened struct element."""
+    if isinstance(value, list):
+        return 1 + sum(_value_count(v) for v in value)
+    if isinstance(value, dict):
+        return (0 if nested else 1) + sum(_value_count(v, nested=True) for v in value.values())
+    return 1
+
+
+def parse_declared(d, name, src, errors, targets, *, text):
     dreg = Declared(name, src, d)
+    if len(text.encode()) > MAX_DECLARED_BYTES:
+        errors.append(f"{name}: a declaration is at most 1 MiB")
+        return dreg
+    if _too_deep(d):
+        errors.append(f"{name}: a declaration nests at most {MAX_DECLARED_DEPTH} levels")
+        return dreg
+    issues = check_declared(d, name)
     fields = d.get("fields")
     if isinstance(fields, dict) and fields:
         walk_declared(dreg, fields, "", d.get("applies"), "", False, issues, targets)
+        if len(dreg.rows) > MAX_DECLARED_FIELDS:
+            issues.append(f"{name}: at most {MAX_DECLARED_FIELDS} declared fields")
         if not issues:
             issues += rg.check_lengths({name: dreg})
             for row in dreg.rows:
                 if "default" in row.spec and not _declared_value(row.spec, row.spec["default"]):
                     issues.append(f"{row.qualified}: default does not match the field's type or range")
             defaults = {r.path: r.spec["default"] for r in dreg.rows if "default" in r.spec}
+            sizes = {k: _value_count(v) for k, v in defaults.items()}
+            default_count = sum(sizes.values())
+            if default_count > MAX_DECLARED_VALUES:
+                issues.append(f"{name}: at most {MAX_DECLARED_VALUES} values in defaults")
             if not issues:
                 issues += _declared_lengths(dreg, defaults)
+            held = 0
             for key, entry in d.get("entries", {}).items():
-                values = defaults.copy()
+                values = {}
                 if not _declared_values(fields, entry, d.get("traits", {}), values):
                     issues.append(f"{name}: entry {key!r} does not match the declared fields or traits")
                 elif not issues:
-                    issues += _declared_lengths(dreg, values, key)
+                    issues += _declared_lengths(dreg, defaults | values, key)
+                    held += default_count + sum(_value_count(v) - sizes.get(k, 0) for k, v in values.items())
+                    if held > MAX_DECLARED_VALUES:
+                        issues.append(f"{name}: at most {MAX_DECLARED_VALUES} values in entries including defaults")
+                        break
     else:
         issues.append(f"{name}: fields must be a non-empty object")
     errors.extend(issues)
@@ -629,6 +676,13 @@ def parse_declared(d, name, src, errors, targets):
 
 def _declared_type_name(s):
     return isinstance(s, str) and len(s) <= 64 and rg.TYPE_NAME.fullmatch(s)
+
+
+def _declared_text(q, text, errors, *, required=False, bounded=True):
+    if not isinstance(text, str) or (required and not text) or (bounded and len(text.encode()) > MAX_DOC_BYTES):
+        errors.append(f"{q}: expected text of {int(required)} to {MAX_DOC_BYTES} bytes" if bounded else f"{q}: expected text")
+    elif rg.GAME_WORDS.search(text):
+        errors.append(f"{q}: Kiln names only in declared registry text")
 
 
 def check_declared(d, name):
@@ -649,8 +703,10 @@ def check_declared(d, name):
         errs.append(f"{name}: version must be <major>.<minor>.<patch>")
     if d.get("stability") not in STABILITY:
         errs.append(f"{name}: stability is experimental or stable")
-    if d.get("stability") == "experimental" and not re.match(r"^KILNX[0-9]{3}$", str(d.get("experimentalId", ""))):
+    if (d.get("stability") == "experimental" or "experimentalId" in d) and \
+            not re.fullmatch(r"KILNX[0-9]{3}", str(d.get("experimentalId", ""))):
         errs.append(f"{name}: an experimental registry needs its experimentalId (KILNX0nn)")
+    _declared_text(name + ".doc", d.get("doc"), errs, required=True)
     if "typeName" in d and not _declared_type_name(d["typeName"]):
         errs.append(f"{name}: typeName must be a C# type name")
     if "applies" in d and d["applies"] not in rg.APPLIES:
@@ -667,11 +723,18 @@ def check_declared(d, name):
     for k in ("ids", "traits", "entries"):
         if k in d and not isinstance(d[k], dict):
             errs.append(f"{name}: {k} is an object")
+    for k in ("ids", "traits"):
+        if isinstance(d.get(k), dict):
+            for key, text in d[k].items():
+                if isinstance(text, str):
+                    _declared_text(f"{name}.{k}.{key}", text, errs, bounded=False)
     if isinstance(d.get("traits"), dict):
         for key, doc in d["traits"].items():
             if not rg.NAME.fullmatch(key) or len(key) > 64 or not isinstance(doc, str):
                 errs.append(f"{name}: trait {key!r} needs a Kiln name and text")
     if isinstance(d.get("entries"), dict):
+        if len(d["entries"]) > MAX_DECLARED_ENTRIES:
+            errs.append(f"{name}: at most {MAX_DECLARED_ENTRIES} entries")
         for key, values in d["entries"].items():
             if len(key) > 256 or "~" in key or not rg.KILN_ID.fullmatch(key) or not isinstance(values, dict):
                 errs.append(f"{name}: entry {key!r} needs a lower-case Kiln id and an object of values")
@@ -695,11 +758,13 @@ def _declared_lengths(dreg, values, entry=None):
     return errors
 
 
-def _declared_values(fields, values, traits=None, effective=None, prefix=""):
+def _declared_values(fields, values, traits=None, effective=None, prefix="", element_keys=None):
     """Static entries and struct elements accept both nested and dotted field names."""
     if not isinstance(values, dict):
         return False
-    for path, value in values.items():
+    # parse_entries iterates the native JSON object's sorted keys. In a list element
+    # ir.cpp dotted_element also rejects a leaf given both nested and dotted.
+    for path, value in sorted(values.items()):
         if path == "_traits" and traits is not None:
             if not isinstance(value, list) or any(not isinstance(t, str) or not rg.NAME.fullmatch(t)
                                                   or len(t) > 64 or (traits and t not in traits) for t in value):
@@ -711,12 +776,16 @@ def _declared_values(fields, values, traits=None, effective=None, prefix=""):
                 return False
             spec = spec["fields"][key]
         if spec["type"] == "struct":
-            if not _declared_values(spec["fields"], value, None, effective, prefix + path + "."):
+            if not _declared_values(spec["fields"], value, None, effective, prefix + path + ".", element_keys):
                 return False
         elif not _declared_value(spec, value):
             return False
         elif effective is not None:
             effective[prefix + path] = value
+        elif element_keys is not None:
+            if prefix + path in element_keys:
+                return False
+            element_keys.add(prefix + path)
     return True
 
 
@@ -741,8 +810,9 @@ def _declared_value(spec, value):
     if kind == "list":
         return (isinstance(value, list) and len(value) <= spec.get("maxItems", 4096)
                 and len(value) == spec.get("fixedLength", len(value))
-                and all(_declared_value(spec["of"], v) for v in value))
-    return kind == "struct" and _declared_values(spec["fields"], value)
+                # ir.cpp element_value uses the list's FieldSpec. Only scalar ref fields can be optional.
+                and all(v is not None and _declared_value(spec["of"], v) for v in value))
+    return kind == "struct" and _declared_values(spec["fields"], value, element_keys=set())
 
 
 def _declared_list(q, spec, of, ops, ro, errors):
@@ -794,8 +864,11 @@ def walk_declared(dreg, fields, prefix, applies, list_path, read_only, errors, t
             errors.append(f"{q}: side is one of both, server, client")
         if "readOnly" in spec and not isinstance(spec["readOnly"], bool):
             errors.append(f"{q}: readOnly is true or false")
-        if "unit" in spec and not isinstance(spec["unit"], str):
-            errors.append(f"{q}: unit is text")
+        for k in ("doc", "unit", "since"):
+            if k in spec:
+                _declared_text(f"{q}.{k}", spec[k], errors)
+        if "joinedClient" in spec and spec["joinedClient"] not in rg.JOINED_CLIENT:
+            errors.append(f"{q}: joinedClient is one of {', '.join(rg.JOINED_CLIENT)}")
         if "typeName" in spec and not _declared_type_name(spec["typeName"]):
             errors.append(f"{q}: typeName must be a C# type name")
         if "optional" in spec and (t != "ref" or type(spec["optional"]) is not bool):
@@ -815,11 +888,8 @@ def walk_declared(dreg, fields, prefix, applies, list_path, read_only, errors, t
             else:
                 errors.append(f"{q}: fields must be a non-empty object")
             continue
-        jc = spec.get("joinedClient")
-        if jc is None:
+        if "joinedClient" not in spec:
             errors.append(f"{q}: joinedClient is missing (when a joined client consumes it: every field of Kiln's own)")
-        elif jc not in rg.JOINED_CLIENT:
-            errors.append(f"{q}: joinedClient is one of {', '.join(rg.JOINED_CLIENT)}")
         if t == "list":
             if list_path:
                 errors.append(f"{q}: a list inside a list's elements is not supported")
@@ -830,7 +900,7 @@ def walk_declared(dreg, fields, prefix, applies, list_path, read_only, errors, t
                 continue
             ops = rg.check_ops(q, spec, "list", ro, errors)
             if of["type"] != "struct":
-                rg.check_scalar(q + "[]", of, errors, targets)
+                rg.check_scalar(q + "[]", of, errors, targets, declared=True)
             _declared_list(q, spec, of, ops, ro, errors)
             enum = of.get("typeName", "") if of["type"] == "enum" else ""
             dreg.rows.append(rg.Row(dreg.name, path, "list", a, ops, ro, dict(spec), element=of["type"], enum_type=enum))
@@ -842,7 +912,7 @@ def walk_declared(dreg, fields, prefix, applies, list_path, read_only, errors, t
                     errors.append(f"{q}[]: fields must be a non-empty object")
             continue
         ops = rg.check_ops(q, spec, t, ro, errors)
-        rg.check_scalar(q, spec, errors, targets)
+        rg.check_scalar(q, spec, errors, targets, declared=True)
         enum = spec.get("typeName", "") if t in ("enum", "flags") else ""
         dreg.rows.append(rg.Row(dreg.name, path, t, a, ops, ro, dict(spec), list_path=list_path, enum_type=enum))
 
@@ -900,7 +970,11 @@ def declared_transition(model, lock, v2):
                 changed = True
                 own.append(f"{q}: not in ids.lock.json (run tools/registrygen/registrygen.py lock)")
             else:
-                judge(q, *field_change(fields[r.path], declared_field_contract(r)))
+                current = declared_field_contract(r)
+                add, brk = field_change(fields[r.path], current)
+                judge(q, add, brk)
+                if not (add or brk) and fields[r.path] != current:
+                    own.append(f"{q}: refresh the field contract in ids.lock.json (run tools/registrygen/registrygen.py lock)")
         judge(name, *registry_change(ld.get("contract") or {}, declared_contract(d)))
         now = {r.path for r in d.rows}
         for path in sorted(fields):
@@ -1170,17 +1244,10 @@ class Baseline:
             reg = None
             if isinstance(doc, dict):
                 reg = rg.Registry(name, f"{name}.json", doc)
-                if reg.function:
-                    reg.rows = [rg.Row(name, e["id"], "function", "now", "none", False, e) for e in doc["entries"]]
-                else:
-                    known = set(self.schemas) | set(rg.LATER_REGISTRIES)
-                    check = rg.check_instance if reg.instance else rg.check_assets if reg.assets else rg.check_registry
-                    errors = check(doc, name)
-                    rg.walk(reg, doc.get("fields") or {}, "", "now" if reg.instance else None, None, False, errors, known)
-                    if not (reg.instance or reg.assets):
-                        errors += rg.check_aliases(reg)
-                    if errors:
-                        raise rg.LockError(f"baseline {self.label}: {errors[0]}")
+                errors = rg.check_schema(reg, set(self.schemas) | set(rg.LATER_REGISTRIES))
+                errors += rg.check_lengths({name: reg})
+                if errors:
+                    raise rg.LockError(f"baseline {self.label}: {errors[0]}")
             self._regs[name] = reg
         return self._regs[name]
 
@@ -1192,20 +1259,38 @@ class Baseline:
 
 
 def release_tags(root):
-    """Always search the parent. Uncommitted edits on a release tag also have to preserve HEAD."""
-    def describe(*args):
-        r = subprocess.run(["git", "-C", str(root), "describe", "--tags", "--abbrev=0", "--match", "v[0-9]*",
-                            "--exclude", "v*-beta.*", *args], capture_output=True, text=True, timeout=30)
-        return r.stdout.strip() if r.returncode == 0 else None
-
+    """CI has a checkout but no proposed release version. Use API history's release names and order
+    over strict ancestors. Release preflight supplies its own verified export and never comes here."""
+    if not (Path(root) / ".git").exists():
+        return None, None  # an export can be inside a different repository
+    import apihistory
     try:
-        previous = describe("HEAD^")
+        tags = apihistory.release_tags(str(root))
+        if not tags:
+            return None, None
+        heads = apihistory.release_tags(str(root), points_at="HEAD")
+        ancestors = set(apihistory.git(str(root), "tag", "--merged", "HEAD", "-l", "v*").split())
+        ancestors.difference_update(tag for tag, _ in heads)
+        previous = next((tag for tag, _ in reversed(tags) if tag in ancestors), None)
+        if not heads:
+            return previous, None
         dirty = subprocess.run(["git", "-C", str(root), "diff", "--quiet", "--no-ext-diff", "HEAD", "--", rg.SCHEMA_DIR],
                                capture_output=True, timeout=30)
-        head = describe("--exact-match", "HEAD") if dirty.returncode == 1 else None
-    except (OSError, subprocess.TimeoutExpired):
+        head = heads[-1][0] if dirty.returncode == 1 else None
+    except (OSError, subprocess.TimeoutExpired, apihistory.HistoryError):
         return None, None
     return previous, head
+
+
+class _ExportedApi:
+    """Give the API gate the files in an offline export, without asking Git about an enclosing checkout."""
+    def __init__(self, tree):
+        self.root = Path(tree.repo)
+        self.label = tree.repo
+        self.read = tree.read
+
+    def files(self):
+        return [p.relative_to(self.root).as_posix() for p in (self.root / "managed").rglob("*") if p.is_file()]
 
 
 def stable_api(root):
@@ -1213,11 +1298,11 @@ def stable_api(root):
     version = Path(root) / "VERSION"
     if version.is_file() and major(version.read_text(encoding="utf-8").strip().split("-")[0]) >= 1:
         return True
-    mods = Path(root) / "managed/Kiln.Api/Mods.cs"
-    if not mods.is_file():
-        return False
-    return any(major(v) >= 1 for v in re.findall(r'^\s*public\s+const\s+string\s+ApiVersion\s*=\s*"([^"]+)"\s*;',
-                                                  mods.read_text(encoding="utf-8"), re.M))
+    import apigate
+    tree = apigate.WorkTree(str(root))
+    if not (Path(root) / ".git").exists() or not shutil.which("git"):
+        tree = _ExportedApi(tree)
+    return apigate.rule_for(tree).stable
 
 
 def checked_baseline(model, lock, ref=None, directory=None, *, ci=False):
@@ -1237,13 +1322,13 @@ def checked_baseline(model, lock, ref=None, directory=None, *, ci=False):
         if ref is None and not directory:
             previous, head = release_tags(root)
             if previous or head:
-                base = baseline_from_git(root, previous or head)
+                base = baseline_from_git(root, f"refs/tags/{previous or head}")
                 # Compare dirty edits with HEAD for diagnostics, but never let a second edit
                 # make the candidate tag the sole evidence for the changes committed in it.
                 base.missing_predecessor = required and not previous
                 if previous and head:
                     # A dirty guide or a reformatted lock must not mask changes committed in the candidate tag.
-                    base.tagged_head = baseline_from_git(root, head)
+                    base.tagged_head = baseline_from_git(root, f"refs/tags/{head}")
                 return base
         if not required and not ref and not directory:
             return None  # unchanged policy for offline 0.x jobs on the legacy lock
@@ -1291,6 +1376,8 @@ def _check_baseline_contract(base, reg, lr):
                     or any(actions_change(lr.get("actions", {}), action_contracts(reg)))):
         raise rg.LockError(f"baseline {base.label}: {name} contract or actions disagree with {rg.LOCK}")
     for row in reg.rows:
+        if error := rg.stable_id_error(base.lock, row):
+            raise rg.LockError(f"baseline {base.label}: {error}")
         expected = field_contract(row, reg) if base.v2 else rg.contract(row)
         recorded = fields[row.path]
         if base.v2:
@@ -1334,7 +1421,7 @@ def baseline_from_files(label, files):
             if not isinstance(doc, dict) or doc.get("registry") != name or not semver(doc.get("version")):
                 raise rg.LockError(f"baseline {label}: invalid schema for {name}")
             if name in declared:
-                d = parse_declared(doc, name, name, errors, targets)
+                d = parse_declared(doc, name, name, errors, targets, text=files[f"{DECLARED_DIR}/{name[5:]}.json"])
                 if errors:
                     raise rg.LockError(f"baseline {label}: {errors[0]}")
                 base._declared[name] = d
@@ -1374,35 +1461,28 @@ def baseline_from_dir(root):
 
 def baseline_from_git(root, ref, *, previous=False):
     """The baseline at a git commit (a release tag): git ls-tree + cat-file, nothing checked out."""
-    def git(*args, data=None):
-        try:
-            return subprocess.run(["git", "-C", str(root), *args], input=data, capture_output=True, timeout=120)
-        except (OSError, subprocess.TimeoutExpired) as e:
-            raise rg.LockError(f"baseline {ref}: git failed ({e})")
-    r = git("rev-parse", "--verify", "--quiet", "--end-of-options", f"{ref}^{{commit}}")
-    if r.returncode != 0:
-        raise rg.LockError(f"baseline {ref}: not a commit of this repository (fetch the release tags, or give the release's "
-                           f"tree with --baseline-dir)")
-    sha = r.stdout.decode().strip()
-    if previous and (git("rev-parse", "--verify", "HEAD").stdout.strip() == r.stdout.strip() or "-beta." in ref):
-        raise rg.LockError(f"baseline {ref}: use a previous release, excluding HEAD and beta tags")
-    ls = git("ls-tree", "-r", "--name-only", sha, "--", rg.SCHEMA_DIR)
-    if ls.returncode != 0:
-        raise rg.LockError(f"baseline {ref}: git ls-tree failed ({ls.stderr.decode(errors='replace').strip()})")
-    paths = [p for p in ls.stdout.decode().splitlines()
-             if p.endswith(".json") and str(PurePosixPath(p).parent) in (rg.SCHEMA_DIR, DECLARED_DIR, rg.MIGRATIONS_DIR)]
-    out = git("cat-file", "--batch", data="".join(f"{sha}:{p}\n" for p in paths).encode())
-    if out.returncode != 0:
-        raise rg.LockError(f"baseline {ref}: git cat-file failed")
-    files, buf, at = {}, out.stdout, 0
-    for p in paths:
-        nl = buf.index(b"\n", at)
-        head = buf[at:nl].decode().split()
-        if len(head) != 3 or head[1] != "blob":
-            raise rg.LockError(f"baseline {ref}: {p} is not readable from git ({' '.join(head)})")
-        size = int(head[2])
-        files[p] = buf[nl + 1:nl + 1 + size].decode("utf-8")
-        at = nl + 1 + size + 1
+    import apihistory
+    import release_guard
+    try:
+        sha = release_guard.commit_of(root, ref)
+        if not sha:
+            raise rg.LockError(f"baseline {ref}: not a commit of this repository (fetch the release tags, or give the "
+                               "release's tree with --baseline-dir)")
+        if previous and (sha == release_guard.commit_of(root, "HEAD") or "-beta." in ref):
+            raise rg.LockError(f"baseline {ref}: use a previous release, excluding HEAD and beta tags")
+        listing = apihistory.git(str(root), "ls-tree", "-r", "-z", sha, "--", rg.SCHEMA_DIR, binary=True)
+        paths = {}
+        for item in listing.split(b"\0"):
+            if item:
+                meta, path = item.split(b"\t", 1)
+                p = PurePosixPath(path.decode())
+                if p.suffix == ".json" and str(p.parent) in (rg.SCHEMA_DIR, DECLARED_DIR, rg.MIGRATIONS_DIR):
+                    paths[str(p)] = meta.split()[2].decode()
+        blobs = apihistory.Blobs(str(root))
+        blobs.prefetch(paths.values())
+        files = {path: blobs.get(blob) for path, blob in paths.items()}
+    except (OSError, apihistory.HistoryError, ValueError) as e:
+        raise rg.LockError(f"baseline {ref}: git failed ({e})") from e
     return baseline_from_files(f"{ref} ({sha[:10]})", files)
 
 
