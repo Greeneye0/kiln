@@ -72,7 +72,7 @@ bool rm_has_not_read(const std::string& dir, const std::string& side, const std:
     return it != rm.not_read.end() && std::find(it->second.exes.begin(), it->second.exes.end(), exe) != it->second.exes.end();
 }
 
-void registry_caps(const std::string& dir) {
+void registry_caps(const std::string& dir, const std::string& repo) {
     struct Row {
         uint32_t state, reason;
         std::string detail;
@@ -80,7 +80,7 @@ void registry_caps(const std::string& dir) {
     using Rows = std::map<std::string, Row>;
     constexpr std::string_view name_chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._/-";
     auto run = [&](const std::string& side, const std::string& exe,
-                   const std::function<void(map::RegMap&)>& adjust = {}) {
+                   const std::function<void(map::RegMap&)>& adjust = {}, const std::string* from = nullptr) {
         Rows rows;
         stage::Env e;
         e.side = side;
@@ -88,7 +88,7 @@ void registry_caps(const std::string& dir) {
         unsigned loads = 0;
         e.regmap = [&](map::RegMap* rm, std::vector<std::string>* errs) {
             ++loads;
-            const bool ok = map::load_dir(dir, side, exe, rm, errs);
+            const bool ok = map::load_dir(from ? *from : dir, side, exe, rm, errs);
             if (adjust) adjust(*rm);
             return ok;
         };
@@ -248,6 +248,49 @@ void registry_caps(const std::string& dir) {
     };
     expect(run("server", kExe, all_movement(true)), "registry.movement", KILN_CAP_REASON_NOT_APPLICABLE, "never read on this build");
     expect(run("server", kExe, all_movement(false)), "registry.movement", KILN_CAP_REASON_SYMBOL_MISSING, "never read on this build");
+
+    // The repository's own regmap/ on game build 1326332 (server 27410843, client 27410447): what a mod is told of each field
+    // an edit is refused for. The text names the field and this side's own reason, fits kiln.caps whole, and no refused row reads
+    // as applied.
+    const std::pair<const char*, const char*> builds[] = {{"server", "8fbc801bcbe6645cf0a37f8f98a7d9352e475506bb7118640f55e9037814a427"},
+                                                          {"client", "189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478"}};
+    for (const auto& [side, exe] : builds) {
+        const bool on_server = std::string_view(side) == "server";
+        const Rows rows = run(side, exe, {}, &repo);
+        auto refused = [&](const std::string& q, uint32_t reason, const char* says) {
+            const Row& row = rows.at("registry." + q);
+            std::printf("%s registry.%s (%u): %s\n", side, q.c_str(), row.reason, row.detail.c_str());
+            check(row.state == KILN_CAP_UNAVAILABLE && row.reason == reason, std::string(side) + " " + q + ": its state and reason: " + row.detail);
+            check(row.detail.find("; " + q + ": ") != std::string::npos && row.detail.find(says) != std::string::npos,
+                  std::string(side) + " " + q + ": names the field and why: " + row.detail);
+            check(row.detail.find("edits stay refused") != std::string::npos, std::string(side) + " " + q + ": says edits stay refused: " + row.detail);
+            check(row.detail.size() < KILN_CAP_TEXT_MAX, std::string(side) + " " + q + ": fits kiln.caps whole");
+            check(row.detail.find("docs/re/") == std::string::npos && row.detail.find("0x") == std::string::npos,
+                  std::string(side) + " " + q + ": no private evidence: " + row.detail);
+        };
+        constexpr uint32_t kNotRead = KILN_CAP_REASON_NOT_APPLICABLE, kMissing = KILN_CAP_REASON_SYMBOL_MISSING;
+        refused("items.fuel.burnTime", kNotRead, "no game code reads an item's burn time");
+        for (const char* field : {"downhillAcceleration", "downhillFactor", "lateralAcceleration", "maxUphillSpeed", "uphillAcceleration"})
+            refused(std::string("movement.slide.") + field, kNotRead, "no game code reads");
+        refused("movement.slope.steepFloor", kMissing, "the game does read this angle");
+        refused("perks.damage.healing", on_server ? kNotRead : kMissing, on_server ? "never reads this one from a perk" : "tooltip reads this share");
+        for (const char* field : {"wood", "stone", "metal", "explosion"})
+            refused(std::string("perks.damage.") + field, on_server ? kNotRead : kMissing, on_server ? "never reads this one from a perk" : "Still missing");
+        refused("difficultyPresets.fishingDifficulty", kMissing, "each player's own setting");
+        for (const char* field : {"durability", "worldRefreshTime"}) {
+            if (!on_server) refused(std::string("difficultyUi.") + field, kNotRead, "never this one");
+            else expect(rows, (std::string("registry.difficultyUi.") + field).c_str(), KILN_CAP_REASON_WRONG_SIDE, "client only");
+        }
+        for (const char* field : {"stamina", "fuel", "fuelCharges", "specialAbility"}) {
+            const Row& row = rows.at(std::string("registry.abilities.costs.") + field);
+            check(row.state == KILN_CAP_UNAVAILABLE && row.reason == kMissing && row.detail.find("no lab round trip") != std::string::npos,
+                  std::string(side) + " abilities.costs." + field + ": not shown to work: " + row.detail);
+        }
+        for (const char* name : {"registry.movement.slope.sliding", "registry.perks.damage.fire"}) {
+            expect(rows, name, KILN_CAP_REASON_NONE, "mapped and verified; applies: ");
+            check(rows.at(name).detail.find("refused") == std::string::npos, std::string(name) + " applies: " + rows.at(name).detail);
+        }
+    }
 
     // 0.2.0-dev.33.3 F: registry.<registry>.game_texts, one row per registry whose entries take texts, as kiln.content answers
     {
@@ -5246,6 +5289,7 @@ void review_declared_after_the_stage(const std::string& dir) {
 
 int main(int argc, char** argv) {
     const std::string dir = argc > 1 ? argv[1] : "regmap";
+    const std::string repo = argc > 2 ? argv[2] : "regmap";  // the repository's own folder: the committed rows and reasons
     int failed = 0;
     const std::pair<const char*, std::function<void()>> groups[] = {
         {"the_file_names_its_entries", [&] { the_file_names_its_entries(dir); }},
@@ -5264,7 +5308,7 @@ int main(int argc, char** argv) {
         {"plan_cache_serves_gamestart_callbacks", [&] { plan_cache_serves_gamestart_callbacks(dir); }}, {"plan_cache_keys_the_load_order_for_callbacks", [&] { plan_cache_keys_the_load_order_for_callbacks(dir); }}, {"one_start", [&] { one_start(dir); }}, {"host_order_and_code", [&] { host_order_and_code(dir); }}, {"id_table_without_content", [&] { id_table_without_content(dir); }}, {"balance_reward_family_stage", [&] { balance_reward_family_stage(dir); }}, {"reward_family_join_and_refusal", [&] { reward_family_join_and_refusal(dir); }}, {"bridge_write", [] { bridge_write(); }}, {"bridge_resize", [] { bridge_resize(); }}, {"bridge_has_component", [&] { bridge_has_component(dir); }}, {"bridge_template_scalar", [&] { bridge_template_scalar(dir); }}, {"bridge_difficulty_presets", [&] { bridge_difficulty_presets(dir); }}, {"old_component_writes", [&] { old_component_writes(dir); }}, {"limits_go_to_the_hooks", [&] { limits_go_to_the_hooks(dir); }}, {"limits_hook_lines_are_reported", [&] { limits_hook_lines_are_reported(dir); }},
         {"stock_text_stage", [&] { stock_text_stage(dir); }},
         {"stock_perk_buff_stage", [&] { stock_perk_buff_stage(dir); }},
-        {"registry_caps", [&] { registry_caps(dir); }}, {"other_mapping_report", [&] { other_mapping_report(dir); }},
+        {"registry_caps", [&] { registry_caps(dir, repo); }}, {"other_mapping_report", [&] { other_mapping_report(dir); }},
         {"plans_link_the_last_good_plan", [&] { plans_link_the_last_good_plan(dir); }},
         {"rollback_starts_on_the_previous_plan", [&] { rollback_starts_on_the_previous_plan(dir); }},
         {"rollback_refused_whole", [&] { rollback_refused_whole(dir); }},

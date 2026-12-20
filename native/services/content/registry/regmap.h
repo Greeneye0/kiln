@@ -225,6 +225,10 @@ struct RegMap {
     // mapped, unmapped or changed row, an unverified or other-common record, and a field the evidence does not name for
     // this exe keep their own reason. *evidence gets the row's evidence text.
     bool not_read_here(const std::string& registry, const std::string& field, std::string* evidence) const;
+    // Why this build's verified record keeps a field off, in the words mapping() puts in an edit's refusal (Kiln words, for mod
+    // authors): the record's own reason for an unproven, unmapped or changed row, else the common row's while the record has the
+    // row ok. Empty for a field that applies, a row no reason is recorded for, and a build without a verified record.
+    std::string row_reason(const std::string& registry, const std::string& field) const;
 };
 
 // One regmap/common/<registry>.json. Rows that are malformed are left out and named in *errs.

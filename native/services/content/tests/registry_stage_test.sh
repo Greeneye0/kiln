@@ -15,4 +15,4 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -Wno-unused-function -Wno-missing-field-init
     -fsanitize=address,undefined -I"$here/host" -I"$here/../../../core/abi" -I"$here/../../../third_party" \
     "$here/registry_stage_test.cpp" "$here/registry_model_fakes.cpp" "$r/stage.cpp" "$r/declared.cpp" "$r/plan_cache.cpp" "$r/archive_journal.cpp" "$r/replay.cpp" "$r/boot_bridge.cpp" "$r/model.cpp" "$r/regmap.cpp" \
     "$r/ir.cpp" "$r/compose.cpp" "$r/saves.cpp" "$r/report.cpp" "$r/formulas.cpp" "$here/../gear.cpp" -Wl,--gc-sections -o "$out/registry-stage-test"
-"$out/registry-stage-test" "$regmap"
+"$out/registry-stage-test" "$regmap" "$here/../../../../regmap"

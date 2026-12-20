@@ -173,7 +173,7 @@ game's member and type names go in `evidence` only. regmap_check.py refuses a re
   "verified": true, "proof": "regmap_check.py --exe: every row resolved and type-checked against the exe's reflection",
   "layouts": { "keen::ItemInfo": "0x07009d37" },          // the reflection's layout hash of each root type
   "rows": { "items.maxStack": "ok" },                      // ok | changed | unproven | unmapped
-  "reasons": { "recipes.station": "a recipe's station is a stations id, ..." },   // unproven rows only, in Kiln words
+  "reasons": { "recipes.station": "a recipe's station is a stations id, ..." },   // unproven or unmapped rows, in Kiln words
   "kinds": { "items.manaCost": { "sint32": "proven (138 entries on this build)", "float": "none on this build",
                                  "notInWorld": "3 entries not in the lab's world (no edit reaches them on this build)" } },
   "regmapDigest": "<sha256>",                              // the regmap/common it was proven on (rows enabled only on it)
@@ -237,7 +237,7 @@ Kiln update is needed), `unproven` (nothing is wrong that kilnctl can see, but t
 example no round-trip sample in its generation; the reason says what is missing), `unmapped` (no mapping on this build).
 Only `ok` is applied. An edit of an `unproven` row is refused "Unproven: <field> is not proven for game build <b>
 (<reason>); this edit was not applied" (the reason from `reasons`, else "no lab evidence on this build"); a `changed` or
-`unmapped` one "Unmapped: ... (a Kiln update is needed)". kiln.content reads `unproven` and `reasons` since dev.31; an
+`unmapped` one "Unmapped: ... (a Kiln update is needed)", or with the row's own text from `reasons`. kiln.content reads `unproven` and `reasons` since dev.31; an
 older reader refuses a whole record with any other state than ok, changed or unmapped (every field of that build stays off).
 
 A field is applied only on a build whose record is `verified` and lists its row `ok`; everything else is refused per
@@ -520,10 +520,15 @@ Some fields are mapped onto a game member that no game code reads (`movement.sli
 A row applies on one exe only when all of these hold (kiln.content's `RegMap::not_read_here`): the row names that exe's SHA-256;
 the exe's record is verified on the deployed `regmap/common`; the common row and the record's row are both `unproven`. A mapped,
 unmapped or changed row, an unverified build, another side and an exe the row does not name keep their own reason. Rows are exact
-`<registry>.<field>` names. For example, a hit reads eight `perks.damage` shares, and a client tooltip also reads healing.
-Each share needs its own evidence. A registry reports `not-applicable` only when every field on that side qualifies. Evidence for a new
+`<registry>.<field>` names. For example, a hit reads eight `perks.damage` shares and a server never reads the other five, but the
+client's tooltip reads all thirteen: the five are listed for the server's exe only. Each share needs its own evidence. A registry reports `not-applicable` only when every field on that side qualifies. Evidence for a new
 build comes from the RE notes or `tools/registrygen/notread_scan.py <exe>` (a static scan; it never runs the exe), compared with the
-build the notes were made on.
+build the notes were made on. The scan alone is not proof: a row needs the trace of every reader, and a member of the same struct
+that the same trace does find read (the control).
+
+A field that is off for another reason says so in the build's own record: `reasons` takes a text for an `unproven` or an `unmapped`
+row, and the refusal and the capability row give it instead of the general one (an `unmapped` row without a text says that a Kiln
+update is needed). Change a reason there, never in `common/`, whose text is part of `regmapDigest`.
 
 ## views.json: the advanced views' alias table
 

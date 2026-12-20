@@ -577,6 +577,21 @@ bool RegMap::not_read_here(const std::string& registry, const std::string& field
     return true;
 }
 
+std::string RegMap::row_reason(const std::string& registry, const std::string& field) const {
+    if (!verified()) return {};
+    const std::string q = registry + "." + field;
+    const auto b = build.rows.find(q);
+    if (b == build.rows.end()) return {};
+    if (b->second != BuildRow::Ok) {
+        const auto r = build.reasons.find(q);
+        return r == build.reasons.end() ? std::string() : r->second;
+    }
+    const auto reg = registries.find(registry);
+    if (reg == registries.end()) return {};
+    const auto row = reg->second.rows.find(field);
+    return row != reg->second.rows.end() && row->second.state == RowState::Unproven ? row->second.reason : std::string();
+}
+
 int record_rank(const BuildRecord& r, const std::string& common_digest, bool from_pack) {
     if (!r.verified) return 0;
     if (!from_pack && r.marked_locally && r.proven_by != "carry") return 3;
@@ -680,7 +695,10 @@ Mapping RegMap::mapping(const std::string& registry, const std::string& field, s
         return Mapping::Unproven;
     }
     if (b == build.rows.end() || b->second != BuildRow::Ok) {
-        *reason = "Unmapped: " + q + " is not mapped for " + build_name + " yet (a Kiln update is needed)" + kNotApplied;
+        // a record may say why this build has no place for the field (the game moved or dropped it): no Kiln update can map that
+        const std::string why = row_reason(registry, field);
+        *reason = "Unmapped: " + q + " is not mapped for " + build_name + (why.empty() ? std::string(" yet (a Kiln update is needed)") : " (" + why + ")") +
+                  kNotApplied;
         return Mapping::Unmapped;
     }
     if (row->state == RowState::Unproven) {

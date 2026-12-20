@@ -2,48 +2,102 @@
   "notRead": 1,
   "_comment": "Since 0.2.0-dev.33.3: fields a game build provably never reads, by exe (regmap/README.md \"notread.json\"). Exact rows only; outside common/ and its digest. A row explains a refusal (capability reason not-applicable); it never enables an edit.",
   "rows": {
+    "difficultyUi.durability": {
+      "exes": [
+        "189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478"
+      ],
+      "evidence": "docs/re/world-settings.md, \"Game build 1326332\" (client 27410447): each of the other 27 step lists has one isAvailable test and one steps read in the menu (the control); this one has neither, no instruction forms its offset and nothing copies the settings block"
+    },
+    "difficultyUi.worldRefreshTime": {
+      "exes": [
+        "189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478"
+      ],
+      "evidence": "docs/re/world-settings.md, \"Game build 1326332\" (client 27410447): each of the other 27 step lists has one isAvailable test and one steps read in the menu (the control); this one has neither, no instruction forms its offset and nothing copies the settings block"
+    },
     "items.fuel.burnTime": {
       "exes": [
         "f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2",
         "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77",
-        "41bef0566eefafc2c40e44d40d3c95249c718958f11a4677980a063e9fa35ea3"
+        "41bef0566eefafc2c40e44d40d3c95249c718958f11a4677980a063e9fa35ea3",
+        "8fbc801bcbe6645cf0a37f8f98a7d9352e475506bb7118640f55e9037814a427",
+        "189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478"
       ],
-      "evidence": "docs/re/content.md section 11 (server 26430253, client 26430625): no qword read of ItemInfo.fuelSetup.burnTime (+0x6e8) in either exe, only isSet (S 0x7c95b, C 0x26a17b); server 27235125: tools/registrygen/notread_scan.py finds the same eight +0x6e8 qword loads as on 26430253, one to one, the one isSet test (0x7d87f) and the same reflected burnTime (+0x6e8) and isSet (+0x6f4) offsets"
+      "evidence": "docs/re/content.md section 11 (server 26430253, client 26430625): no qword read of ItemInfo.fuelSetup.burnTime (+0x6e8) in either exe, only isSet (S 0x7c95b, C 0x26a17b); server 27235125: tools/registrygen/notread_scan.py finds the same eight +0x6e8 qword loads as on 26430253, one to one, the one isSet test (0x7d87f) and the same reflected burnTime (+0x6e8) and isSet (+0x6f4) offsets; server 27410843 and client 27410447, each on its own (section 11, \"Game build 1326332\"): no access of either exe at +0x6e8..+0x6ef is on an ItemInfo, and following the item from every item lookup (S 240, C 483) reaches only isSet (control: S 0x7d8cf, C 0x26c67f)"
     },
     "movement.slide.downhillAcceleration": {
       "exes": [
         "f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2",
-        "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77"
+        "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77",
+        "8fbc801bcbe6645cf0a37f8f98a7d9352e475506bb7118640f55e9037814a427",
+        "189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478"
       ],
-      "evidence": "docs/re/players.md, the movement registry (server 26430253, client 26430625): no reader of Locomotion.slideConfig (+0x58..+0x68) in either exe; the sliding mover (S 0x1d3260 / C 0x4339a0) accelerates with fixed numbers"
+      "evidence": "docs/re/players.md, the movement registry (server 26430253, client 26430625): no reader of Locomotion.slideConfig (+0x58..+0x68) in either exe; the sliding mover (S 0x1d3260 / C 0x4339a0) accelerates with fixed numbers; server 27410843 and client 27410447, each on its own (the same section, \"Game build 1326332\"): the eight programs that take Locomotion, its only users, were followed from their iterator slot; they read its other members (the control) and never +0x58..+0x6b"
     },
     "movement.slide.downhillFactor": {
       "exes": [
         "f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2",
-        "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77"
+        "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77",
+        "8fbc801bcbe6645cf0a37f8f98a7d9352e475506bb7118640f55e9037814a427",
+        "189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478"
       ],
-      "evidence": "docs/re/players.md, the movement registry (server 26430253, client 26430625): no reader of Locomotion.slideConfig (+0x58..+0x68) in either exe; the sliding mover (S 0x1d3260 / C 0x4339a0) accelerates with fixed numbers"
+      "evidence": "docs/re/players.md, the movement registry (server 26430253, client 26430625): no reader of Locomotion.slideConfig (+0x58..+0x68) in either exe; the sliding mover (S 0x1d3260 / C 0x4339a0) accelerates with fixed numbers; server 27410843 and client 27410447, each on its own (the same section, \"Game build 1326332\"): the eight programs that take Locomotion, its only users, were followed from their iterator slot; they read its other members (the control) and never +0x58..+0x6b"
     },
     "movement.slide.lateralAcceleration": {
       "exes": [
         "f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2",
-        "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77"
+        "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77",
+        "8fbc801bcbe6645cf0a37f8f98a7d9352e475506bb7118640f55e9037814a427",
+        "189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478"
       ],
-      "evidence": "docs/re/players.md, the movement registry (server 26430253, client 26430625): no reader of Locomotion.slideConfig (+0x58..+0x68) in either exe; the sliding mover (S 0x1d3260 / C 0x4339a0) accelerates with fixed numbers"
+      "evidence": "docs/re/players.md, the movement registry (server 26430253, client 26430625): no reader of Locomotion.slideConfig (+0x58..+0x68) in either exe; the sliding mover (S 0x1d3260 / C 0x4339a0) accelerates with fixed numbers; server 27410843 and client 27410447, each on its own (the same section, \"Game build 1326332\"): the eight programs that take Locomotion, its only users, were followed from their iterator slot; they read its other members (the control) and never +0x58..+0x6b"
     },
     "movement.slide.maxUphillSpeed": {
       "exes": [
         "f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2",
-        "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77"
+        "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77",
+        "8fbc801bcbe6645cf0a37f8f98a7d9352e475506bb7118640f55e9037814a427",
+        "189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478"
       ],
-      "evidence": "docs/re/players.md, the movement registry (server 26430253, client 26430625): no reader of Locomotion.slideConfig (+0x58..+0x68) in either exe; the sliding mover (S 0x1d3260 / C 0x4339a0) accelerates with fixed numbers"
+      "evidence": "docs/re/players.md, the movement registry (server 26430253, client 26430625): no reader of Locomotion.slideConfig (+0x58..+0x68) in either exe; the sliding mover (S 0x1d3260 / C 0x4339a0) accelerates with fixed numbers; server 27410843 and client 27410447, each on its own (the same section, \"Game build 1326332\"): the eight programs that take Locomotion, its only users, were followed from their iterator slot; they read its other members (the control) and never +0x58..+0x6b"
     },
     "movement.slide.uphillAcceleration": {
       "exes": [
         "f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2",
-        "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77"
+        "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77",
+        "8fbc801bcbe6645cf0a37f8f98a7d9352e475506bb7118640f55e9037814a427",
+        "189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478"
       ],
-      "evidence": "docs/re/players.md, the movement registry (server 26430253, client 26430625): no reader of Locomotion.slideConfig (+0x58..+0x68) in either exe; the sliding mover (S 0x1d3260 / C 0x4339a0) accelerates with fixed numbers"
+      "evidence": "docs/re/players.md, the movement registry (server 26430253, client 26430625): no reader of Locomotion.slideConfig (+0x58..+0x68) in either exe; the sliding mover (S 0x1d3260 / C 0x4339a0) accelerates with fixed numbers; server 27410843 and client 27410447, each on its own (the same section, \"Game build 1326332\"): the eight programs that take Locomotion, its only users, were followed from their iterator slot; they read its other members (the control) and never +0x58..+0x6b"
+    },
+    "perks.damage.explosion": {
+      "exes": [
+        "8fbc801bcbe6645cf0a37f8f98a7d9352e475506bb7118640f55e9037814a427"
+      ],
+      "evidence": "docs/re/creatures.md section 16, \"Game build 1326332\" (server 27410843 only: the client's tooltip reads all thirteen shares): the four perk lookups, the only ones, reach +0x5c..+0x74, +0x7c and isSet +0x90 of the damage block (the control) and never +0x78 or +0x80..+0x8f"
+    },
+    "perks.damage.healing": {
+      "exes": [
+        "8fbc801bcbe6645cf0a37f8f98a7d9352e475506bb7118640f55e9037814a427"
+      ],
+      "evidence": "docs/re/creatures.md section 16, \"Game build 1326332\" (server 27410843 only: the client's tooltip reads all thirteen shares): the four perk lookups, the only ones, reach +0x5c..+0x74, +0x7c and isSet +0x90 of the damage block (the control) and never +0x78 or +0x80..+0x8f"
+    },
+    "perks.damage.metal": {
+      "exes": [
+        "8fbc801bcbe6645cf0a37f8f98a7d9352e475506bb7118640f55e9037814a427"
+      ],
+      "evidence": "docs/re/creatures.md section 16, \"Game build 1326332\" (server 27410843 only: the client's tooltip reads all thirteen shares): the four perk lookups, the only ones, reach +0x5c..+0x74, +0x7c and isSet +0x90 of the damage block (the control) and never +0x78 or +0x80..+0x8f"
+    },
+    "perks.damage.stone": {
+      "exes": [
+        "8fbc801bcbe6645cf0a37f8f98a7d9352e475506bb7118640f55e9037814a427"
+      ],
+      "evidence": "docs/re/creatures.md section 16, \"Game build 1326332\" (server 27410843 only: the client's tooltip reads all thirteen shares): the four perk lookups, the only ones, reach +0x5c..+0x74, +0x7c and isSet +0x90 of the damage block (the control) and never +0x78 or +0x80..+0x8f"
+    },
+    "perks.damage.wood": {
+      "exes": [
+        "8fbc801bcbe6645cf0a37f8f98a7d9352e475506bb7118640f55e9037814a427"
+      ],
+      "evidence": "docs/re/creatures.md section 16, \"Game build 1326332\" (server 27410843 only: the client's tooltip reads all thirteen shares): the four perk lookups, the only ones, reach +0x5c..+0x74, +0x7c and isSet +0x90 of the damage block (the control) and never +0x78 or +0x80..+0x8f"
     }
   }
 }

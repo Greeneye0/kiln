@@ -1667,6 +1667,10 @@ struct Runner::Impl {
                     if (mapping == map::Mapping::Unproven && rm.side == env.side && rm.exe_sha256 == env.exe_sha256 &&
                         rm.not_read_here(reg.name, f.path, nullptr))
                         coverage = CapCoverage::NotRead;
+                    // the field and the reason an edit of it is refused with (kiln.caps cuts a long text at its end, so last)
+                    if (const std::string why = rm.row_reason(reg.name, f.path); mapping != map::Mapping::Mapped && !why.empty())
+                        detail += std::string("; ") + reg.name + "." + f.path + ": " + why +
+                                  (coverage == CapCoverage::NotRead ? "" : "; edits stay refused");
                     ++here_fields;
                 }
                 if (coverage == CapCoverage::Verified) ++verified_fields;

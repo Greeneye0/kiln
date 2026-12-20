@@ -181,7 +181,12 @@ int main(int argc, char** argv) {
         CHECK(map::load_dir(argv[1], "server", "f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2", &rm, &derrs));
         for (const std::string& e : derrs) CHECK(e.rfind("notread.json", 0) != 0);
         CHECK(rm.not_read.count("items.fuel.burnTime") && rm.not_read.count("movement.slide.maxUphillSpeed"));
-        for (const auto& [q, row] : rm.not_read) CHECK(q.find('*') == std::string::npos && q.rfind("perks.damage", 0) != 0 && !row.evidence.empty());
+        // a perk's damage share is listed for a server exe only: the client's tooltip reads all thirteen
+        const std::string kServer27410843 = "8fbc801bcbe6645cf0a37f8f98a7d9352e475506bb7118640f55e9037814a427";
+        for (const auto& [q, row] : rm.not_read) {
+            CHECK(q.find('*') == std::string::npos && !row.evidence.empty());
+            if (q.rfind("perks.damage", 0) == 0) CHECK(row.exes == std::vector<std::string>({kServer27410843}));
+        }
         // the committed records keep both rows unproven, so the list applies on the server it names (its record is
         // verified on this common) and not on a server it does not name
         std::string ev;
@@ -204,6 +209,68 @@ int main(int argc, char** argv) {
             CHECK(rm.mapping("items", "fuel.burnTime", &ev) == map::Mapping::Unproven);
             rm.build.side = server ? "client" : "server";
             CHECK(!rm.not_read_here("items", "fuel.burnTime", nullptr));
+        }
+        // Game build 1326332 (server 27410843, client 27410447): every field the game data has and an edit is refused for, with
+        // this build's own reason, for each side on its own (docs/re: players.md, content.md section 11, creatures.md section 16,
+        // world-settings.md). Listed as never read only where a trace of every reader shows it.
+        enum class Why { NotRead, Read, Partly, Moved };
+        struct Case { const char *registry, *field; Why server, client; const char *server_says, *client_says; };
+        const Case cases[] = {
+            {"items", "fuel.burnTime", Why::NotRead, Why::NotRead, "no game code reads an item's burn time", "no game code reads an item's burn time"},
+            {"movement", "slide.downhillAcceleration", Why::NotRead, Why::NotRead, "no game code reads", "no game code reads"},
+            {"movement", "slide.downhillFactor", Why::NotRead, Why::NotRead, "no game code reads", "no game code reads"},
+            {"movement", "slide.lateralAcceleration", Why::NotRead, Why::NotRead, "no game code reads", "no game code reads"},
+            {"movement", "slide.maxUphillSpeed", Why::NotRead, Why::NotRead, "no game code reads", "no game code reads"},
+            {"movement", "slide.uphillAcceleration", Why::NotRead, Why::NotRead, "no game code reads", "no game code reads"},
+            {"movement", "slope.steepFloor", Why::Read, Why::Read, "does read this angle", "does read this angle"},
+            {"perks", "damage.healing", Why::NotRead, Why::Partly, "never reads this one from a perk", "tooltip reads this share"},
+            {"perks", "damage.wood", Why::NotRead, Why::Partly, "never reads this one from a perk", "Still missing"},
+            {"perks", "damage.stone", Why::NotRead, Why::Partly, "never reads this one from a perk", "Still missing"},
+            {"perks", "damage.metal", Why::NotRead, Why::Partly, "never reads this one from a perk", "Still missing"},
+            {"perks", "damage.explosion", Why::NotRead, Why::Partly, "never reads this one from a perk", "Still missing"},
+            {"difficultyPresets", "fishingDifficulty", Why::Moved, Why::Moved, "each player's own setting", "each player's own setting"},
+        };
+        for (const std::string side : {"client", "server"}) {
+            const bool server = side == "server";
+            derrs.clear();
+            CHECK(map::load_dir(argv[1], side, server ? kServer27410843 : "189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478", &rm, &derrs) &&
+                  rm.verified() && rm.build.game_build == "1326332");
+            auto refused = [&](const char* registry, const char* field, map::Mapping want, bool not_read, const char* says) {
+                const std::string q = std::string(registry) + "." + field;
+                const map::Mapping got = rm.mapping(registry, field, &ev);
+                const std::string end = "; this edit was not applied";
+                const bool ok = got == want && rm.not_read_here(registry, field, nullptr) == not_read && ev.find(q) != std::string::npos &&
+                                ev.find(says) != std::string::npos && ev.size() > end.size() && ev.compare(ev.size() - end.size(), end.size(), end) == 0 &&
+                                !rm.row_reason(registry, field).empty() && ev.find(rm.row_reason(registry, field)) != std::string::npos;
+                if (!ok) std::printf("  %s: %s: %s\n", side.c_str(), q.c_str(), ev.c_str());
+                CHECK(ok);
+            };
+            for (const Case& c : cases) {
+                const Why w = server ? c.server : c.client;
+                // the server's record has no place for a moved member; the client's follows it as a row it cannot prove
+                refused(c.registry, c.field, w == Why::Moved && server ? map::Mapping::Unmapped : map::Mapping::Unproven, w == Why::NotRead,
+                        server ? c.server_says : c.client_says);
+                if (w == Why::Moved) CHECK(ev.find("Kiln update") == std::string::npos);  // no update can map what the game moved away
+                if (w == Why::Read) CHECK(ev.find("no game code") == std::string::npos);
+            }
+            for (const char* field : {"durability", "worldRefreshTime"}) {
+                if (!server) refused("difficultyUi", field, map::Mapping::Unproven, true, "never this one");
+                else CHECK(!rm.not_read_here("difficultyUi", field, nullptr));  // the menu is the client's
+            }
+            for (const char* field : {"costs[].stamina", "costs[].fuel", "costs[].fuelCharges", "costs[].specialAbility"})
+                refused("abilities", field, map::Mapping::Unproven, false, "no lab round trip");
+            // the siblings the same traces found a reader for apply: nothing recorded against them
+            for (const auto& [registry, field] : {std::pair{"movement", "slope.sliding"}, {"perks", "damage.fire"}, {"perks", "damage.poison"}}) {
+                CHECK(rm.mapping(registry, field, &ev) == map::Mapping::Mapped);
+                CHECK(rm.row_reason(registry, field).empty() && !rm.not_read_here(registry, field, nullptr));
+            }
+            // an unmapped row nobody explained still says a Kiln update is needed; an unverified record explains nothing
+            rm.build.rows["difficultyPresets.fishingDifficulty"] = map::BuildRow::Unmapped;
+            rm.build.reasons.erase("difficultyPresets.fishingDifficulty");
+            CHECK(rm.mapping("difficultyPresets", "fishingDifficulty", &ev) == map::Mapping::Unmapped &&
+                  ev.find("yet (a Kiln update is needed); this edit was not applied") != std::string::npos);
+            rm.build.verified = false;
+            CHECK(rm.row_reason("movement", "slope.steepFloor").empty());
         }
     }
     // ---- source availability is explicit, defaults to both, and rejects unknown sides
