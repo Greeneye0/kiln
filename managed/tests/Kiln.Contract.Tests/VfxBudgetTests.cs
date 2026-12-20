@@ -145,6 +145,16 @@ public sealed unsafe class VfxBudgetTests : FakeTableTest
         return 0;
     }
 
+    // Every test here is another load of the mod "writer": Kiln.Blocks takes the earlier load's blocks out first and has kiln.vfx
+    // release that mod's reskins (Reskins.Unloaded), the one document define_json gets from these tests.
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int FakeDefineJson(ulong owner, GameDataMirror.Str json, byte* report, nuint cap, nuint* len)
+    {
+        var release = (bool?)JsonNode.Parse(Text(json))!["release"] == true;
+        Write(report, cap, len, release ? null : "not a release");
+        return release ? 0 : 1;
+    }
+
     private static readonly VfxBlock Spark = new() { Particles = [new ParticleBlock { Burst = 8, Lifetime = 0.5f }] };
 
     private void ServeTable(bool appended)
@@ -158,6 +168,7 @@ public sealed unsafe class VfxBudgetTests : FakeTableTest
         {
             var t = Alloc<VfxNative.BudgetTable>();
             t->V1.Header = new ServiceHeader { Size = (uint)sizeof(VfxNative.BudgetTable), Version = VfxNative.Version };
+            t->V1.DefineJson = &FakeDefineJson;
             t->ResourceBudget = &FakeBudget;
             t->DefineVfxResult = &FakeDefine;
             t->VfxRegistration = &FakeReceipt;
@@ -167,6 +178,7 @@ public sealed unsafe class VfxBudgetTests : FakeTableTest
         {
             var t = Alloc<VfxNative.Table>();
             t->Header = new ServiceHeader { Size = (uint)sizeof(VfxNative.Table), Version = VfxNative.Version };
+            t->DefineJson = &FakeDefineJson;
             Serve(VfxNative.Name, t, typeof(VfxNative), "_table");
         }
         Swap(typeof(VfxNative), "_looked", 0);
