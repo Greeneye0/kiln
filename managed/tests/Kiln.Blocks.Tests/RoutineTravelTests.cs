@@ -694,8 +694,10 @@ public sealed class RoutineTravelTests : IDisposable
         else Assert.Equal((1u, "mill", (WorldPosition?)null, RoutineNative.WhyNone), Assert.Single(_places));
     }
 
-    [Fact]
-    public void A_completed_effect_retires_from_the_original_book_even_when_the_service_is_temporarily_unavailable()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_completed_effect_retires_from_the_original_book_even_when_the_service_is_temporarily_unavailable(bool loseTravel)
     {
         Assign(Mills(), 1);
         var pending = new TaskCompletionSource<RoutineJobOutcome>();
@@ -706,11 +708,18 @@ public sealed class RoutineTravelTests : IDisposable
         Step(30);
         Assert.Single(_book.Jobs);
         RoutineTravelDriver.Book = () => null;
-        RoutineTravelDriver.Flags = () => 0;
+        if (loseTravel) RoutineTravelDriver.Flags = () => 0;
         pending.SetResult(RoutineJobOutcome.Done);
         Step();
         Assert.Empty(_book.Jobs);
+        if (loseTravel)
+        {
+            Assert.Equal(SpotA, _places.Last().At);  // the native clear was refused
+            RoutineTravelDriver.Flags = () => RoutineNative.TravelGoTo | RoutineNative.TravelJob;
+            Step();  // cleanup cannot depend on the book being readable again
+        }
         Assert.Null(_places.Last().At);
+        Assert.Single(_settles);
     }
 
     [Fact]
