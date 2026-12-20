@@ -1983,6 +1983,75 @@ void test_reload_twice() {
     check(!e.last(KILN_GATE_EFFECT_END_HOLD) && e.owned.timer, "...and it survives that reload's end");
 }
 
+// A row its mod takes again (review 3 of the player Gate): the reloaded instance's write in the grace, a late-loading mod's
+// write or hold over what the save restored for it. The row stays the mod's (gate.md, reload grace), so its later real
+// removal puts back the value before the mod's first write, not the old instance's or the save's own value. A restored row
+// waits for its mod (expire_orphans looks at those every 32 turns): taken again, it waits no more, and another mod's
+// removal is reverted at its grace turn, not at the next 32-turn look
+void test_taken_again() {
+    {
+        Fixture h;
+        KilnGateOwnerInfo info{};
+        info.size = sizeof info;
+        const double game = h.cr.get(4).stamina;
+        const KilnOwner q1 = h.core.make("mod:again");
+        h.put(q1, 1, 4, vf(2.5));
+        h.turn();
+        h.g->mod_reload(ks("again"), KILN_GATE_RELOAD_BEGIN);
+        h.core.revoke(q1);
+        h.turn();
+        const KilnOwner q2 = h.core.make("mod:again");
+        h.g->owner_info(q2, &info);
+        h.g->mod_reload(ks("again"), KILN_GATE_RELOAD_END);
+        h.put(q2, 1, 4, vf(3.5));  // the new instance writes its value again in the grace turn
+        for (int i = 0; i < 3; ++i) h.turn();
+        check(h.cr.get(4).stamina == 3.5, "reloaded, its new instance writes again: the write applies");
+        h.core.revoke(q2);
+        for (int i = 0; i < 3; ++i) h.turn();
+        check(h.cr.get(4).stamina == game, "...and the mod's real removal puts back the value before its first write, not the old instance's");
+    }
+    for (const bool hold : {false, true}) {
+        const std::string how = hold ? " (a hold)" : " (a ONCE)";
+        Fixture f;
+        f.g->world_stopping(KILN_WORLD_SERVER);
+        f.g->world_started(KILN_WORLD_SERVER, 2);
+        for (uint64_t e = 1; e <= 8; ++e) f.cr.spawn(e);
+        kiln::gate::Record r;
+        r.world_kind = 0, r.field = f.cr.field(1), r.key = Creatures::key(1), r.registry = "creatureState", r.field_name = "stamina";
+        r.mod = "late", r.generation = 1, r.hold = hold, r.base = vf(50);
+        if (hold) {
+            r.hold_kind = KILN_GATE_MIN, r.lo = vf(80);  // the field holds the game's own value; the hold raises it at load
+        } else {
+            r.last = vf(80);
+            std::lock_guard l(f.cr.mu);
+            f.cr.ents[1].stamina = 80;  // the save holds the mod's value
+        }
+        std::string why;
+        check(f.g->restore(r, &why) == KILN_OK, "a restored row of a mod not loaded yet" + how);
+        f.turn();
+        const KilnOwner late = f.mod("late");
+        if (hold) f.hold(late, 1, 1, KILN_GATE_MIN, vf(85));
+        else f.put(late, 1, 1, vf(85));
+        f.turn();
+        check(f.cr.get(1).stamina == 85, "...the mod loads and takes it again" + how);
+        // another mod's removal, twice, 9 turns apart: a look every 32 turns would miss at least one of them
+        bool both = true;
+        for (uint64_t k = 0; k < 2; ++k) {
+            const KilnOwner o = f.mod("brief" + std::to_string(k));
+            f.put(o, 1, 3 + k, vf(7));
+            f.turn();
+            f.core.revoke(o);
+            for (int i = 0; i < 4; ++i) f.turn();
+            both = both && f.cr.get(3 + k).stamina == 50;
+            for (int i = 0; i < 4; ++i) f.turn();
+        }
+        check(both, "...then another mod's removal is reverted at its grace turn, not at the next 32-turn look" + how);
+        f.core.revoke(late);
+        for (int i = 0; i < 4; ++i) f.turn();
+        check(f.cr.get(1).stamina == 50, "...and its own removal puts back the saved value before it, not the save's own" + how);
+    }
+}
+
 // bugs-1206: a Greeneye generation replaced by one that never calls the Gate (no hold, no write, no owner_info, no
 // mod_reload). The replacement's owner exists in the core under the same core id ("greeneye:<id>", kiln-greeneye makes it
 // before the old one is revoked); the Gate has never met it. Its ONCE stays; the mod's real removal still reverts it.
@@ -3604,6 +3673,7 @@ int main() {
     test_removal();
     test_reload_grace();
     test_reload_twice();
+    test_taken_again();
     test_quiet_replacement();
     test_txn_unexpected_pending_completion();
     test_txn();
