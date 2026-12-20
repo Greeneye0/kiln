@@ -56,6 +56,11 @@ fi
 # settings menu holds 32 steps per difficultyUi list, the schema's maxItems, on every client build of regmap/client it finds).
 echo "== difficulty_ui_steps_sigdb_test.py"
 python3 -I "$here/difficulty_ui_steps_sigdb_test.py"
+# Static input files only; fog_live_sigdb_test.py never launches or modifies an executable (Kiln 1.0 live fog: the fog update's
+# site, the object's layout paired with the resource's reflection, the dirty bits, and nothing stored to those places after the
+# site, on every archived client build; no match on the servers).
+echo "== fog_live_sigdb_test.py"
+python3 -I "$here/fog_live_sigdb_test.py"
 bash "$here/bootpatch_test.sh"
 bash "$here/baserules_test.sh"
 bash "$here/altar_ui_guard_test.sh"

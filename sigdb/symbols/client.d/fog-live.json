@@ -1,0 +1,213 @@
+{
+  "format": 1,
+  "side": "client",
+  "comment": "Live fog (Kiln 1.0, kiln.content's render back-end of game:fog, native/services/content/registry/fog_render.h). The renderer's fog update (fog/client.FogUpdate; r14 is the fog object for the whole function, r13 the VolumetricFog3Resource) copies the resource into the object only when the resource's generation changed, then on both paths stores the height pair from its blended source and calls on. Kiln's mid link sits on that call (fog/client.FogUpdated): after the update's last store of every field game:fog names, before anything consumes the object's dirty bits (the update's caller hands the object to the material refresh only after this function returns). Every offset comes from the instructions that use it: each resource-to-object copy is captured as a pair (fog/res.* the resource side, fog/live.* the object side), and kiln.content maps a field's resource path (regmap/common/fog.json, offsets from the game's reflection) through the pair that copies it; the height pair's sources are the stores right before the site. Client 27410447 (189a2b13) static analysis only, nothing of it run: native/services/content/tests/fog_live_sigdb_test.py proves the captures, the reflection pairing, the dirty bit of each material, the site's straight-line reach and the registers on every supplied client build.",
+  "symbols": {
+    "fog/client.FogUpdate": {
+      "comment": "The renderer's fog update: its prologue saves r14 and takes the fog object from rcx (mov r14, rcx). Scope of every fog probe below.",
+      "find": [
+        {
+          "pattern": "48 8B C4 55 41 55 48 8D 68 ?? 48 81 EC ?? ?? ?? ?? 4C 8B 41 ?? 48 8D 55 ?? 48 89 58 ?? 48 89 70 ?? 48 89 78 ?? 33 FF 4C 89 60 ?? 44 8B CF 4C 89 70 ?? 4C 8B F1"
+        }
+      ]
+    },
+    "fog/client.FogUpdated": {
+      "comment": "Kiln's mid link: the call after the cached tail's stores (both paths join at fog/client.FogCached: the albedo, the height pair from its blended source fog/live.store1.from/store2.from into fog/live.store1.to/store2.to, and the other height values), offset 125 into the match. rcx and rdx are the call's arguments; the link reads r14 only and changes no register.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "fog/client.FogUpdate",
+            "size": 1792
+          },
+          "pattern": "41 8B 86 ?? ?? ?? ?? 48 8D 4D ?? 49 8B 96 ?? ?? ?? ?? 41 89 86 ?? ?? ?? ?? 41 8B 86 {fog/live.store1.from:d32} 41 89 86 {fog/live.store1.to:d32} 41 8B 86 {fog/live.store2.from:d32} 41 89 86 {fog/live.store2.to:d32} F2 41 0F 10 86 ?? ?? ?? ?? F2 41 0F 11 86 ?? ?? ?? ?? 41 8B 86 ?? ?? ?? ?? 41 89 86 ?? ?? ?? ?? F3 41 0F 10 86 ?? ?? ?? ?? F3 0F 5F C6 F3 0F 5E F8 F3 41 0F 11 BE ?? ?? ?? ?? 41 8B 86 ?? ?? ?? ?? 41 89 86 ?? ?? ?? ?? E8 ?? ?? ?? ?? 0F 28 BC 24 ?? ?? ?? ??",
+          "offset": 125
+        }
+      ],
+      "site": {
+        "comment": "r14: the fog object, set once in the prologue's chained part and never written again before the site.",
+        "reads": {
+          "r14": [
+            "mov r14, rcx"
+          ]
+        }
+      }
+    },
+    "@fog/client.FogGeneration": {
+      "comment": "The resource generation: the update loads the object's copy (fog/live.generation), stores the resource's, and skips the copies to the cached tail (fog/client.FogCached) when they are equal. A new value means the game copied its resource into the object again.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "fog/client.FogUpdate",
+            "size": 1792
+          },
+          "pattern": "41 8B 4E {fog/live.generation:d8} 48 8B 45 ?? 48 C1 E8 20 41 89 46 {fog/live.generation:d8} 3B C8 0F 84 {fog/client.FogCached:rel32}"
+        }
+      ]
+    },
+    "@fog/client.FogMaterialFirst": {
+      "comment": "The first material's dirty bit (bts 0 on fog/live.dirty) and its 16-byte copy from the resource's materials (fog/res.materials) into the object (fog/live.materials).",
+      "find": [
+        {
+          "scope": {
+            "symbol": "fog/client.FogUpdate",
+            "size": 1792
+          },
+          "pattern": "41 8B 86 {fog/live.dirty:d32} 0F BA E8 00 41 89 86 {fog/live.dirty:d32} 41 0F 10 45 {fog/res.materials:d8} 41 0F 11 46 {fog/live.materials:d8}"
+        }
+      ]
+    },
+    "@fog/client.FogMaterialLast": {
+      "comment": "The fifth material's dirty bit (bts 4) and its copy: with the first, the stride on both sides.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "fog/client.FogUpdate",
+            "size": 1792
+          },
+          "pattern": "41 8B 86 {fog/live.dirty:d32} 0F BA E8 04 41 89 86 {fog/live.dirty:d32} 41 0F 10 45 {fog/res.materials_last:d8} 41 0F 11 86 {fog/live.materials_last:d32}"
+        }
+      ]
+    },
+    "@fog/client.FogWeather": {
+      "comment": "The three weather extinctions, each a 4-byte copy (eax, xmm1, xmm2).",
+      "find": [
+        {
+          "scope": {
+            "symbol": "fog/client.FogUpdate",
+            "size": 1792
+          },
+          "pattern": "41 8B 85 {fog/res.rain:d32} F3 41 0F 10 8D {fog/res.snow:d32} F3 41 0F 10 95 {fog/res.blizzard:d32} 41 89 86 {fog/live.rain:d32} F3 41 0F 11 8E {fog/live.snow:d32} F3 41 0F 11 96 {fog/live.blizzard:d32}"
+        }
+      ]
+    },
+    "@fog/client.FogBarriers": {
+      "comment": "The two barrier materials, each copied as 16 bytes then 8; Kiln maps only into the 16-byte parts.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "fog/client.FogUpdate",
+            "size": 1792
+          },
+          "pattern": "41 0F 10 85 {fog/res.barrier_dangerous:d32} 41 0F 11 86 {fog/live.barrier_dangerous:d32} F2 41 0F 10 8D ?? ?? ?? ?? F2 41 0F 11 8E ?? ?? ?? ?? 41 0F 10 85 {fog/res.barrier_deadly:d32} 41 0F 11 86 {fog/live.barrier_deadly:d32}"
+        }
+      ]
+    },
+    "@fog/client.FogHeightCopy": {
+      "comment": "The height material's copy on the changed path (8 bytes, then 4): which object slot holds which height field. The cached tail then overwrites both from the blended source.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "fog/client.FogUpdate",
+            "size": 1792
+          },
+          "pattern": "F2 41 0F 10 85 {fog/res.height:d32} F2 41 0F 11 86 {fog/live.height:d32} 0F 28 C7 41 8B 85 {fog/res.height_density:d32} 41 89 86 {fog/live.height_density:d32}"
+        }
+      ]
+    }
+  },
+  "constants": {
+    "fog/live.generation": {
+      "min_votes": 2
+    },
+    "fog/live.dirty": {
+      "min_votes": 4
+    }
+  },
+  "features": {
+    "render.fog_live": {
+      "symbols": [
+        "fog/client.FogUpdate",
+        "fog/client.FogUpdated",
+        "fog/client.FogCached",
+        "@fog/client.FogGeneration",
+        "@fog/client.FogMaterialFirst",
+        "@fog/client.FogMaterialLast",
+        "@fog/client.FogWeather",
+        "@fog/client.FogBarriers"
+      ],
+      "constants": [
+        "fog/live.generation",
+        "fog/live.dirty",
+        "fog/res.materials",
+        "fog/live.materials",
+        "fog/res.materials_last",
+        "fog/live.materials_last",
+        "fog/res.rain",
+        "fog/res.snow",
+        "fog/res.blizzard",
+        "fog/live.rain",
+        "fog/live.snow",
+        "fog/live.blizzard",
+        "fog/res.barrier_dangerous",
+        "fog/live.barrier_dangerous",
+        "fog/res.barrier_deadly",
+        "fog/live.barrier_deadly"
+      ],
+      "qualification": {
+        "side": "client",
+        "level": "static",
+        "builds": [
+          {
+            "exe_sha256": "189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478",
+            "steam_build": 27410447,
+            "constants": {
+              "fog/live.generation": 80,
+              "fog/live.dirty": 200,
+              "fog/res.materials": 48,
+              "fog/live.materials": 120,
+              "fog/res.materials_last": 112,
+              "fog/live.materials_last": 184,
+              "fog/res.rain": 128,
+              "fog/res.snow": 132,
+              "fog/res.blizzard": 136,
+              "fog/live.rain": 204,
+              "fog/live.snow": 208,
+              "fog/live.blizzard": 212,
+              "fog/res.barrier_dangerous": 224,
+              "fog/live.barrier_dangerous": 296,
+              "fog/res.barrier_deadly": 248,
+              "fog/live.barrier_deadly": 320
+            }
+          }
+        ]
+      }
+    },
+    "render.fog_height": {
+      "symbols": [
+        "fog/client.FogUpdate",
+        "fog/client.FogUpdated",
+        "@fog/client.FogHeightCopy"
+      ],
+      "constants": [
+        "fog/live.store1.from",
+        "fog/live.store1.to",
+        "fog/live.store2.from",
+        "fog/live.store2.to",
+        "fog/res.height",
+        "fog/live.height",
+        "fog/res.height_density",
+        "fog/live.height_density"
+      ],
+      "qualification": {
+        "side": "client",
+        "level": "static",
+        "builds": [
+          {
+            "exe_sha256": "189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478",
+            "steam_build": 27410447,
+            "constants": {
+              "fog/live.store1.from": 1144,
+              "fog/live.store1.to": 216,
+              "fog/live.store2.from": 1148,
+              "fog/live.store2.to": 224,
+              "fog/res.height": 140,
+              "fog/live.height": 216,
+              "fog/res.height_density": 148,
+              "fog/live.height_density": 224
+            }
+          }
+        ]
+      }
+    }
+  }
+}
