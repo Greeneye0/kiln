@@ -5,7 +5,10 @@
 # language, "fr-FR", "de_DE", "fr_CA", a 200-letter value and one with markup. Each answer must carry the language the server
 # reads for the bot's player (Players.LanguageOf) and the status's and spell's names in it. Then it waits for
 # "texts-lab-test: done" (the mod's own reads) and exits 0 when no check failed.
-# tools/run lab gives KILN_LAB_DIR (the lab folder) and KILN_LAB_PORT (its labPort); it runs from the checkout's root.
+# tools/run lab gives KILN_LAB_DIR (the lab folder) and KILN_LAB_PORT (its labPort); it runs from the checkout's root:
+#   tools/run lab <wt> --name texts-lab --build --mod mods/tests/labbot-test --mod mods/tests/texts-lab-test --out <out> \
+#     -- python3 -I mods/tests/texts-lab-test/drive.py
+# Passing: exit 0 and "DRIVER SUMMARY 9 passed, 0 failed" (done + 8 answers), the mod's "SUMMARY 16 passed, 0 failed".
 import os
 import sys
 import time
