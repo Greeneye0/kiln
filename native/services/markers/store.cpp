@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <cstring>
 
+#include "../owner_retire.h"
 #include "text.h"
 
 namespace kmk {
@@ -132,7 +133,8 @@ KilnResult Store::bind(KilnOwner owner, KilnStr ns, uint64_t* generation) {
     if (!owner || !valid_identifier(ns.ptr, ns.len)) return KILN_ERR_INVALID_ARGUMENT;
     const std::string_view name(ns.ptr, ns.len);
     std::lock_guard g(mu_);
-    if (retired_.count(owner)) return KILN_ERR_REVOKED;  // bugs-1206: under the lock retire takes
+    // The observer marks the owner before taking the server lock for cleanup.
+    if (retired_.count(owner) || kiln::retire::gone(owner)) return KILN_ERR_REVOKED;
     if (Binding* b = bound(owner)) {
         if (ledger_[b->ledger].ns != name) return KILN_ERR_INVALID_ARGUMENT;
         if (generation) *generation = b->generation;
@@ -240,7 +242,9 @@ KilnResult Store::set_local(KilnOwner owner, const KilnMarkerSpec* spec, KilnMar
     reset(r);
     if (!spec || spec->size < offsetof(KilnMarkerSpec, text_style)) return bad(r, "spec.size is smaller than KilnMarkerSpec v1");
     if (!sw_.local.load()) return off(r, "markers.local");
-    // Gate supplies the generation it bound. A direct call starts here.
+    // Local calls may run on any thread. The publisher can outlive the
+    // client world, so check both identities again after validation.
+    const uint64_t epoch = epochs_[KILN_WORLD_CLIENT].load();
     if (!publisher_generation) publisher(owner, nullptr, &publisher_generation);
     Record rec;
     std::string_view key;
@@ -263,10 +267,16 @@ KilnResult Store::set_local(KilnOwner owner, const KilnMarkerSpec* spec, KilnMar
 
     std::lock_guard g(mu_);
     Binding* b = bound(owner);
+    if (kiln::retire::gone(owner)) {
+        std::snprintf(r->reason, sizeof r->reason, "the marker publisher is unloading");
+        return KILN_ERR_REVOKED;
+    }
     if (!publisher_generation) return bad(r, "owner %llu is not bound (bind_owner)", static_cast<unsigned long long>(owner));
     if (!b || b->generation != publisher_generation)
         return refuse(r, KILN_MARKER_NOT_READY, "NotReady: the marker publisher was released during set");
-    if (!epochs_[KILN_WORLD_CLIENT].load()) return refuse(r, KILN_MARKER_NOT_READY, "NotReady: there is no client world");
+    if (!epoch) return refuse(r, KILN_MARKER_NOT_READY, "NotReady: there is no client world");
+    if (epochs_[KILN_WORLD_CLIENT].load() != epoch)
+        return refuse(r, KILN_MARKER_NOT_READY, "NotReady: the client world changed during set");
     // The follow lease, resolved to its incarnation with one reference taken (anchors, under their own leaf lock): the
     // record keeps it on commit, every other way out gives it back. Two leases of one incarnation are the same value.
     struct Held {

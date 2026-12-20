@@ -686,12 +686,54 @@ void send_during_retirement() {
     CHECK_EQ(F.markers->send(owner, 100, &s, &r), KILN_ERR_REVOKED);
     CHECK(!r.committed && !r.queued && g_recs.size() == 2 && g_recs[1].owner == owner &&
           g_recs[1].outcome == KILN_GATE_REFUSED && (g_recs[1].flags & KILN_GATE_ACTION_NOTED));
+    // Local writes can run on another thread while the observer waits for
+    // the server lock. No new marker should appear, even before cleanup.
+    const auto before = g_store.local_count();
+    g_recs.clear();
+    g = set(owner, R"({"key":"late","position":[1,2,3],"text":"Late","surfaces":2})");
+    CHECK(g.outcome == KILN_GATE_REFUSED && has(g.reason, "gate:revoked") && g_recs.size() == 1 &&
+          g_recs[0].owner == owner && g_recs[0].ticket == g_ticket && g_recs[0].receipt.empty());
+    CHECK_EQ(F.markers->set_local(owner, &s, &r), KILN_ERR_REVOKED);
+    CHECK(!r.committed && g_recs.size() == 2 && g_recs.back().outcome == KILN_GATE_REFUSED &&
+          (g_recs.back().flags & KILN_GATE_ACTION_NOTED));
+    CHECK_EQ(g_store.local_count(), before);
+    CHECK_EQ(F.markers->bind_owner(owner, KilnStr{"mod.retiring", 12}), KILN_ERR_REVOKED);
     kmk::link_release_owner(owner, true);
     CHECK(!g_store.publisher(owner, nullptr, nullptr));
     kmk::anchors_release_owner(owner);
     CHECK(!received());
     CHECK_EQ(sent_to(100), accepted);
-    kmk_test::end("gate.playerMarkers_send_during_retirement");
+    kmk_test::end("gate.set_and_send_during_retirement");
+}
+
+void set_across_client_worlds() {
+    kmk_test::begin();
+    // A local write can span world teardown without losing its publisher.
+    // Switch worlds during icon validation with the same owner and key.
+    g_switches.map = true;
+    g_store.set_icon_check([](uint32_t id, void*) {
+        KilnWorldEvent stop{sizeof(KilnWorldEvent), KILN_WORLD_STOPPING, KILN_WORLD_CLIENT, 1, 0x1000};
+        F.world(&stop, nullptr);
+        KilnWorldEvent start{sizeof(KilnWorldEvent), KILN_WORLD_STARTED, KILN_WORLD_CLIENT, 2, 0x2000};
+        F.world(&start, nullptr);
+        return kmk::CatalogHolder::check(id, &g_catalog);
+    }, nullptr);
+    auto spec = base_spec("before", "Before");
+    spec.surfaces = KILN_MARKER_MAP;
+    spec.icon_type = 42;  // the catalog published in ordinary_release_and_rebind
+    KilnMarkerResult r{};
+    r.size = sizeof r;
+    g_recs.clear();
+    CHECK_EQ(F.markers->set_local(kAlpha, &spec, &r), KILN_OK);
+    CHECK(!r.committed && r.status == KILN_MARKER_NOT_READY && has(r.reason, "world"));
+    CHECK_EQ(g_store.local_count(), 0u);
+    CHECK(g_recs.size() == 1 && g_recs[0].outcome == KILN_GATE_REFUSED && (g_recs[0].flags & KILN_GATE_ACTION_NOTED));
+    g_store.set_icon_check(&kmk::CatalogHolder::check, &g_catalog);
+    CHECK_EQ(F.markers->set_local(kAlpha, &spec, &r), KILN_OK);
+    CHECK(r.committed && r.affected == 1 && r.status == KILN_MARKER_ACCEPTED);
+    CHECK_EQ(g_store.local_count(), 1u);
+    g_switches.map = false;
+    kmk_test::end("gate.set_across_client_worlds");
 }
 
 void recipient_identity() {
@@ -777,5 +819,6 @@ int main() {
     send_during_retirement();
     ordinary_release_and_rebind();
     recipient_identity();
+    set_across_client_worlds();
     return kmk_test::finish("gate_test");
 }
