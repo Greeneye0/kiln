@@ -107,6 +107,26 @@ inline bool died_layout(const KilnTypesApi* T, int64_t max_rec, int64_t* rec, in
     return true;
 }
 
+// keen::ecs::RevivedPlayerEvent, as the revives program reads it from its events-in queue (engine.cpp walk_revived_queue,
+// since 0.2.0-dev.33.23): the record size, targetEntityId (the revived player) and sourceEntityId (the reviver), both
+// entity ids inside the record. max_rec as died_layout's. False with the reason when one is missing or does not fit.
+inline bool revived_layout(const KilnTypesApi* T, int64_t max_rec, int64_t* rec, int64_t* target, int64_t* source,
+                           std::string* why) {
+    if (!T) return *why = "kiln.types is not available", false;
+    const char* type = "keen::ecs::RevivedPlayerEvent";
+    const int64_t size = kiln::game_enum::type_size(T, type);
+    int64_t t = -1, s = -1;
+    uint32_t tn = 0, sn = 0;
+    if (size <= 0 || !reflected_field(T, type, "targetEntityId", &t, &tn) || !reflected_field(T, type, "sourceEntityId", &s, &sn))
+        return *why = "keen::ecs::RevivedPlayerEvent or its targetEntityId/sourceEntityId is not in kiln.types on this build", false;
+    if (tn != sizeof(uint32_t) || sn != sizeof(uint32_t) || t < 0 || s < 0 || t > size - 4 || s > size - 4)
+        return *why = "keen::ecs::RevivedPlayerEvent's entity ids are not entity ids inside the event", false;
+    if (size > max_rec)
+        return *why = "keen::ecs::RevivedPlayerEvent is larger than a queue block of the revives program holds", false;
+    *rec = size, *target = t, *source = s;
+    return true;
+}
+
 // One name of keen::FactionType: its number when it fits the Faction component's byte, else -1.
 inline int32_t faction_value(const KilnTypesApi* T, const char* name) {
     const int64_t v = kiln::game_enum::value(T, "keen::FactionType", name);

@@ -1,1 +1,3 @@
 #nullable enable
+Kiln.TestKit.HarnessCombat.Revive(Kiln.EntityId player, int health, Kiln.EntityId reviver = default(Kiln.EntityId)) -> void
+Kiln.TestKit.HarnessCombat.GiveUp(Kiln.EntityId player, int health, Kiln.WorldPosition to = default(Kiln.WorldPosition)) -> void

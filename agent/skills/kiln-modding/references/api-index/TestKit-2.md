@@ -153,11 +153,13 @@
 - `SpeedFactor { get; set; } -> float` — The client's production speed factor (the game's FactorySpeed: a craft's time is multiplied by it).
 
 ## TestKit.HarnessCombat `0.2.2` — The fake kiln.combat of a harness (`KilnHarness.Combat`): Kiln.Combat's own code (`Combat.GetHealth`, `SetHealth`, `Heal`, `Damage`, `Kill`, god mode...
+- `GiveUp(EntityId player, int health, WorldPosition to = default(WorldPosition)) -> void` `upcoming` — A downed player gives up and respawns (since 0.2.0-dev.33.23), as the game does: it teleports them to `to` (their...
 - `Health(EntityId entity) -> TestKit.FakeHealth?` — The entity's health; null when it has none.
 - `Hit(EntityId target, int amount, EntityId attacker = default(EntityId), EntityId source = default(EntityId)) -> ulong` — The game deals a hit: `amount` damage (negative: a healing hit) on `target`.
 - `Hits { get; } -> IReadOnlyList<TestKit.FakeHit>` — Every hit, mods' and the game's, in the order they were dealt.
 - `HitWithImpact(EntityId target, int amount, EntityId attacker, EntityId source, uint impactId) -> ulong` `0.2.51` — The game deals a hit with an explicit impact id (for matching gem and ability impacts in tests).
 - `Respawn(EntityId entity, int health) -> void` — A dead player (or creature) is alive again with `health`: `PlayerRespawnEvent` at the next step.
+- `Revive(EntityId player, int health, EntityId reviver = default(EntityId)) -> void` `upcoming` — The game's revive of a dead player, as when a friend has finished holding revive (since 0.2.0-dev.33.23): `health`...
 - `SetHealth(EntityId entity, int current, int max) -> void` — Gives an entity health, as the game's Health component holds it (no event).
 
 ## TestKit.HarnessComponentChanges `0.2.4` — The fake kiln.component_changes of a harness (`KilnHarness.ComponentChanges`): Kiln.World's own consumer of `ComponentChanges.Watch` runs on it.

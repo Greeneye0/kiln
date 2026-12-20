@@ -27,6 +27,75 @@ public sealed class CombatFakeTests
     private static List<string> Lines(KilnHarness kiln, string prefix) => kiln.Lines("tk-fakes", prefix);
 
     [Fact]
+    public void ADownedPlayerIsRevivedHealedOrGivesUpAndTheEventsSaySo()
+    {
+        var (kiln, ada, wolf) = Start();
+        using var _ = kiln;
+        var bo = kiln.Players.Join("Bo", AdaSteam + 1, PlayerPermissions.KickBan, position: new WorldPosition(1, 0, 0));
+        kiln.Step();
+        // a creature's death is no downed player
+        kiln.RunCommand($"tkf-sethp {wolf.Value} 0");
+        kiln.Step();
+        Assert.Empty(Lines(kiln, "downed:"));
+
+        // down, then a friend's revive: revived (kind Revive) with the friend named, no heal or give-up however long it waits
+        Assert.False(kiln.Run(() => global::Kiln.Players.IsDowned(ada.Entity)));
+        kiln.RunCommand($"tkf-sethp {ada.Entity.Value} 0");
+        kiln.Step();
+        Assert.Equal([$"downed: {ada.Entity.Value} killer 0 origin Other"], Lines(kiln, "downed:"));
+        // review 12-20: Players.IsDowned reads the kit's dead state (it read false in the kit, so a mod's test of its
+        // revive spell never got past its own IsDowned check); a creature is never downed
+        Assert.True(kiln.Run(() => global::Kiln.Players.IsDowned(ada.Entity)));
+        Assert.False(kiln.Run(() => global::Kiln.Players.IsDowned(bo.Entity)));
+        Assert.False(kiln.Run(() => global::Kiln.Players.IsDowned(wolf)));
+        Assert.Equal(EntityId.None, kiln.Run(() => global::Kiln.Players.ReviveTargetOf(bo.Entity)));  // the kit has no revive hold
+        kiln.Combat.Revive(ada.Entity, 75, bo.Entity);
+        kiln.Step();
+        Assert.Equal([$"revived: {ada.Entity.Value} by {bo.Entity.Value} with 75/150 kind Revive"], Lines(kiln, "revived:"));
+        Assert.Equal([$"respawned: {ada.Entity.Value} with 75/150"], Lines(kiln, "respawned:"));  // the dead state cleared, as before
+        kiln.Step(PlayerGaveUpEvent.WindowSteps + 2);
+        Assert.Empty(Lines(kiln, "gave up:"));
+        Assert.Single(Lines(kiln, "revived:"));
+        Assert.False(kiln.Run(() => global::Kiln.Players.IsDowned(ada.Entity)));
+
+        // down again, and a mod heals them: they stand up where they lay, a heal once the window has passed
+        kiln.RunCommand($"tkf-sethp {ada.Entity.Value} 0");
+        kiln.Step();
+        Assert.Equal(2, Lines(kiln, "downed:").Count);
+        kiln.RunCommand($"tkf-heal {ada.Entity.Value} 40");
+        kiln.Step(2);
+        Assert.False(kiln.Combat.Health(ada.Entity)!.Dead);
+        Assert.Equal(2, Lines(kiln, "respawned:").Count);
+        Assert.Single(Lines(kiln, "revived:"));  // not yet: a revive or the respawn's teleport may still come
+        kiln.Step(PlayerGaveUpEvent.WindowSteps);
+        Assert.Equal($"revived: {ada.Entity.Value} by 0 with 40/150 kind Heal", Lines(kiln, "revived:")[^1]);
+        Assert.Equal(2, Lines(kiln, "revived:").Count);
+        Assert.Empty(Lines(kiln, "gave up:"));
+
+        // down again, and they give up: the respawn's teleport, then back: a give-up once the window ends (a revive in it
+        // would win), no heal after it
+        kiln.RunCommand($"tkf-sethp {ada.Entity.Value} 0");
+        kiln.Step();
+        kiln.Combat.GiveUp(ada.Entity, 150);
+        kiln.Step();
+        Assert.Empty(Lines(kiln, "gave up:"));
+        kiln.Step(PlayerGaveUpEvent.WindowSteps);
+        Assert.Equal([$"gave up: {ada.Entity.Value} with 150/150"], Lines(kiln, "gave up:"));
+        kiln.Step(PlayerGaveUpEvent.WindowSteps + 2);
+        Assert.Equal(2, Lines(kiln, "revived:").Count);
+
+        // a revive with no reviver names nobody
+        kiln.RunCommand($"tkf-sethp {ada.Entity.Value} 0");
+        kiln.Step();
+        kiln.Combat.Revive(ada.Entity, 30);
+        kiln.Step(PlayerGaveUpEvent.WindowSteps + 2);
+        Assert.Equal($"revived: {ada.Entity.Value} by 0 with 30/150 kind Revive", Lines(kiln, "revived:")[^1]);
+        Assert.Equal(3, Lines(kiln, "revived:").Count);
+        Assert.Single(Lines(kiln, "gave up:"));
+        Assert.Throws<InvalidOperationException>(() => kiln.Combat.GiveUp(ada.Entity, 150));  // not downed
+    }
+
+    [Fact]
     public void AModsDamageAppliesAtTheNextStepAndADeathFollows()
     {
         var (kiln, ada, wolf) = Start();

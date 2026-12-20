@@ -1725,7 +1725,8 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_combat::KilnCombatStatus, falls) == 144);
     assert!(core::mem::offset_of!(crate::services::kiln_combat::KilnCombatStatus, regen) == 145);
     assert!(core::mem::offset_of!(crate::services::kiln_combat::KilnCombatStatus, attr_heals) == 146);
-    assert!(core::mem::offset_of!(crate::services::kiln_combat::KilnCombatStatus, reserved3) == 147);
+    assert!(core::mem::offset_of!(crate::services::kiln_combat::KilnCombatStatus, revives) == 147);
+    assert!(core::mem::offset_of!(crate::services::kiln_combat::KilnCombatStatus, reserved3) == 148);
     assert!(core::mem::offset_of!(crate::services::kiln_combat::KilnCombatStatus, falls_seen) == 152);
     assert!(core::mem::offset_of!(crate::services::kiln_combat::KilnCombatStatus, falls_canceled) == 160);
     assert!(core::mem::offset_of!(crate::services::kiln_combat::KilnCombatStatus, falls_modified) == 168);

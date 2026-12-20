@@ -86,7 +86,10 @@ public static partial class Coverage
             "or a fake player (KilnHarness.Combat.SetHealth); a mod's Damage or Kill and the game's hit (KilnHarness.Combat.Hit) apply " +
             "at the start of the next step, the game's held one step for EntityHurtEvent / EntityHealEvent handlers, who may change or " +
             "cancel it; EntityDamagedEvent, EntityDeathEvent (health below 1, the killing blow's attacker), PlayerRespawnEvent " +
-            "(KilnHarness.Combat.Respawn) at the next step; SetHealth (0 kills without a killer), Heal up to the maximum, god mode; " +
+            "(KilnHarness.Combat.Respawn) at the next step; a player's PlayerDownedEvent with its death, PlayerRevivedEvent " +
+            "(KilnHarness.Combat.Revive: a friend's revive; a heal of a downed player, as in the game: kind Heal) and " +
+            "PlayerGaveUpEvent (KilnHarness.Combat.GiveUp: the respawn's teleport), Players.IsDowned on the fake's dead state; " +
+            "SetHealth (0 kills without a killer), Heal up to the maximum, god mode; " +
             "KilnHarness.Combat.Hits records each hit. Offline: attributes, the hold filter, fall damage, regeneration, attribute heals, " +
             "knockback, loot drops, the game's damage formulas and kill credit",
             [CombatAbi.Service, .. CombatFake.Features, .. CombatFake.OfflineRows]);

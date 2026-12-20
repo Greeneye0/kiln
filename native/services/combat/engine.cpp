@@ -212,17 +212,20 @@ bool copy_bytes(void* dst, const void* src, size_t n) {
 // The events-in queue of a program (what the engine puts in the iterator slot; read the same way by
 // trigger_knowledge_on_kill): u32 count at +evq_count, blocks of 1 << evq_shift bytes at *(+evq_blocks), first block
 // index (1-based, u16) at +evq_first, next index at block+evq_next; records packed from block+8, a record never
-// crossing the block end. EntityDiedEvent: E.died_rec bytes, the dead entity id at + E.died_entity (kiln.types).
-bool walk_died_queue(const uint8_t* q, uint32_t* out, uint32_t cap, uint32_t* count) {
+// crossing the block end. Writes the u32 at each of at[0..fields) of up to cap records to out (fields per record).
+static bool walk_queue_u32s(const uint8_t* q, int64_t rec_size, const int64_t* at, uint32_t fields, uint32_t* out,
+                            uint32_t cap, uint32_t* count) {
     *count = 0;
-    if (!q || E.evq_count < 0 || E.died_rec <= 0 || E.died_entity < 0) return false;
-    const uint32_t rec = static_cast<uint32_t>(E.died_rec), at = static_cast<uint32_t>(E.died_entity);
+    if (!q || E.evq_count < 0 || E.evq_shift < 3 || E.evq_shift > 20 || rec_size <= 0 || fields == 0) return false;
+    const uint64_t block_size = 1ull << E.evq_shift;
+    if (static_cast<uint64_t>(rec_size) > block_size - 8 || rec_size < 4) return false;  // a record inside a block
+    const uint32_t rec = static_cast<uint32_t>(rec_size);
+    for (uint32_t k = 0; k < fields; ++k)
+        if (at[k] < 0 || at[k] > rec_size - 4) return false;  // each id inside the record
     __try {
         const uint32_t n = *reinterpret_cast<const uint32_t*>(q + E.evq_count);
         if (n == 0) return true;
         if (n > 100000) return false;
-        const uint64_t block_size = 1ull << E.evq_shift;
-        if (rec > block_size - 8 || rec < 4 || at > rec - 4) return false;  // a record inside a block, the id inside it
         const uint8_t* base = *reinterpret_cast<uint8_t* const*>(q + E.evq_blocks);
         uint16_t idx = *reinterpret_cast<const uint16_t*>(q + E.evq_first);
         const uint8_t* block = idx ? base + (idx - 1) * block_size : nullptr;
@@ -234,14 +237,35 @@ bool walk_died_queue(const uint8_t* q, uint32_t* out, uint32_t cap, uint32_t* co
                 off = 0;
             }
             if (!block) return false;
-            if (*count < cap) out[*count] = *reinterpret_cast<const uint32_t*>(block + 8 + off + at);
+            if (*count < cap) {
+                for (uint32_t k = 0; k < fields; ++k)
+                    out[*count * fields + k] = *reinterpret_cast<const uint32_t*>(block + 8 + off + at[k]);
+                ++*count;
+            }
             off += rec;
-            if (*count < cap) ++*count;
         }
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
     }
+}
+
+// EntityDiedEvent: E.died_rec bytes, the dead entity id at + E.died_entity (kiln.types).
+bool walk_died_queue(const uint8_t* q, uint32_t* out, uint32_t cap, uint32_t* count) {
+    *count = 0;
+    if (E.died_rec <= 0 || E.died_entity < 0) return false;
+    const int64_t at[1] = {E.died_entity};
+    return walk_queue_u32s(q, E.died_rec, at, 1, out, cap, count);
+}
+
+// RevivedPlayerEvent (since 0.2.0-dev.33.23): E.revived_rec bytes, the revived player at + E.revived_target and the
+// reviver at + E.revived_source (kiln.types).
+bool walk_revived_queue(const uint8_t* q, RevivePair* out, uint32_t cap, uint32_t* count) {
+    *count = 0;
+    if (E.revived_rec <= 0 || E.revived_target < 0 || E.revived_source < 0) return false;
+    static_assert(sizeof(RevivePair) == 2 * sizeof(uint32_t));  // kiln-game-value: not a game value: Kiln's own pair of two ids
+    const int64_t at[2] = {E.revived_target, E.revived_source};
+    return walk_queue_u32s(q, E.revived_rec, at, 2, reinterpret_cast<uint32_t*>(out), cap, count);
 }
 
 }  // namespace kc

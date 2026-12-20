@@ -211,6 +211,11 @@ const KilnWorldApi* g_world_api = nullptr;
 const KilnSpawnApi* g_spawn_api = nullptr;
 KilnHandle g_died_program = 0;
 int32_t g_died_slot = -1;
+// kiln_combat_revives (since 0.2.0-dev.33.23): the game's RevivedPlayerEvents, a program of its own so that a build
+// without them keeps its death events
+KilnHandle g_revived_program = 0;
+int32_t g_revived_slot = -1;
+bool g_revives_ok = false;
 bool g_watch_all = false;  // lab switch (<data>/kiln.combat/watch-all): RESPAWNED for every revived victim
 
 std::atomic<uintptr_t> g_world{0};
@@ -299,6 +304,7 @@ kc::damaged::ActiveLandings g_active_landings;
 std::vector<kc::damaged::DamagedParts> g_damaged_parts;
 std::unordered_map<uint32_t, Kill> g_kills;
 std::vector<uint32_t> g_died;                                           // the game's EntityDiedEvents
+std::vector<kc::RevivePair> g_revived;                                  // the game's RevivedPlayerEvents (player, reviver)
 std::unordered_map<uint32_t, uint64_t> g_dying;                         // may have died (killing blow, set 0) -> step
 std::unordered_map<uint32_t, uint64_t> g_reported;                      // DIED sent -> step (until alive again)
 std::unordered_map<uint32_t, uint64_t> g_watch;                         // dead players -> step they died
@@ -1041,6 +1047,18 @@ void KILN_CALL died_each(KilnProgramCtx*, uint64_t* iter, KilnEntity, void*) {
         if (g_died.size() < 20000) g_died.push_back(ids[i]);
 }
 
+// The game's RevivedPlayerEvents (since 0.2.0-dev.33.23): its revive outcome program (impact_simulation, server tick)
+// sends one when a friend finished holding revive, and Kiln's revive program sends the same. Reported in Pre as REVIVED.
+void KILN_CALL revived_each(KilnProgramCtx*, uint64_t* iter, KilnEntity, void*) {
+    if (g_revived_slot < 0) return;
+    kc::RevivePair pairs[256];
+    uint32_t n = 0;
+    if (!walk_revived_queue(reinterpret_cast<const uint8_t*>(iter[g_revived_slot]), pairs, 256, &n) || n == 0) return;
+    std::lock_guard lock(g_mu);
+    for (uint32_t i = 0; i < n; ++i)
+        if (g_revived.size() < 4096) g_revived.push_back(pairs[i]);
+}
+
 // ============================================================================ falls, regeneration, attribute heals (worker threads)
 
 uint32_t current_entity_of(void* program_ctx) {
@@ -1197,6 +1215,7 @@ void reset_world(const char* why) {
         g_damaged_parts.clear();
         g_kills.clear();
         g_died.clear();
+        g_revived.clear();
         g_dying.clear();
         g_reported.clear();
         g_watch.clear();
@@ -1509,12 +1528,14 @@ void on_pre_impl(const KilnTickInfo* tick) {
     std::vector<KilnCombatEvent> events;
     std::vector<kc::damaged::DamagedParts> damaged_parts;
     std::vector<uint32_t> died;
+    std::vector<kc::RevivePair> revived;
     {
         std::lock_guard lock(g_mu);
         held.swap(g_held_new);
         events.swap(g_damaged);
         damaged_parts.swap(g_damaged_parts);
         died.swap(g_died);
+        revived.swap(g_revived);
         // Prune memory.
         const uint64_t step = tick->step;
         for (auto it = g_kills.begin(); it != g_kills.end();)
@@ -1766,6 +1787,26 @@ void on_pre_impl(const KilnTickInfo* tick) {
                 position_of(e, &ev.position);
                 events.push_back(ev);
             }
+    }
+
+    // REVIVED (since 0.2.0-dev.33.23): the RevivedPlayerEvents of the last step, one event per revived player and step
+    // (two friends finishing in the same step: the first reviver). Only players: the event is the players' revive.
+    if (!revived.empty() && (interest & KILN_COMBAT_MASK(KILN_COMBAT_REVIVED))) {
+        std::vector<uint32_t> seen;
+        for (const kc::RevivePair& r : revived) {
+            if (!is_player_id(r.target) || std::find(seen.begin(), seen.end(), r.target) != seen.end()) continue;
+            seen.push_back(r.target);
+            KilnCombatEvent ev = blank(KILN_COMBAT_REVIVED);
+            ev.id = g_next_id++;
+            ev.target = ev.part = r.target;
+            ev.attacker = ev.source = r.source != r.target ? r.source : 0;
+            ev.is_player = 1;
+            ev.origin = KILN_ORIGIN_OTHER;
+            int32_t cur = 0, max = 0;
+            if (read_health(w, registry(), r.target, &cur, &max)) ev.health_after = cur, ev.health_max = max;
+            position_of(r.target, &ev.position);
+            events.push_back(ev);
+        }
     }
 
     // DROPS: loot containers that appear near a corpse (one scan of the DestroyOnLoot entities every 12 steps while
@@ -3160,6 +3201,7 @@ KilnResult t_status(KilnCombatStatus* out) {
     o->falls = g_falls_ok;
     o->regen = g_regen_ok;
     o->attr_heals = g_attr_ok;
+    o->revives = g_revives_ok;
     o->falls_seen = c_falls.load();
     o->falls_canceled = c_falls_canceled.load();
     o->falls_modified = c_falls_modified.load();
@@ -3787,6 +3829,88 @@ void inline_caps() {
         on?KILN_CAP_REASON_NONE:fault?KILN_CAP_REASON_FAULTED:KILN_CAP_REASON_SYMBOL_MISSING,KilnStr{text.data(),text.size()})==KILN_OK){previous=text;reported=caps;}
 }
 
+// The deaths program (kiln_combat_deaths): EntityDiedEvent through kiln.world, read in Pre (died_each).
+void register_deaths() {
+    if (!g_deaths_ok) return;
+    // the event's own layout, by name (since 0.2.0-dev.32.16), and a record that fits the queue's blocks (evq.block_shift
+    // is 8..16 here): without it no death is read
+    if (std::string why; !died_layout(g_types_api, (int64_t{1} << E.evq_shift) - 8, &E.died_rec, &E.died_entity, &why)) {
+        LOGW("%s: no death events", why.c_str());
+        g_deaths_ok = false;
+        return;
+    }
+    g_world_api = static_cast<const KilnWorldApi*>(
+        g_api->service(KilnStr{KILN_WORLD_SERVICE, std::strlen(KILN_WORLD_SERVICE)}, 1));
+    if (!g_world_api || g_world_api->header.size < sizeof(KilnWorldApi)) {
+        LOGW("kiln.world is not available: no death events");
+        g_deaths_ok = false;
+        return;
+    }
+    static const KilnStr kEvents[] = {{"EntityDiedEvent", 15}};
+    KilnProgramDesc d{};
+    d.size = sizeof d;
+    d.flags = KILN_PROGRAM_SYSTEM | KILN_PROGRAM_HOST_ONLY;
+    d.name = KilnStr{"kiln_combat_deaths", 18};
+    d.each = &died_each;
+    d.events_in = KilnNames{kEvents, 1, 0};
+    KilnHandle h = 0;
+    if (KilnResult rc = g_world_api->register_program(g_owner, &d, &h); rc != KILN_OK) {
+        LOGW("kiln.world refused program kiln_combat_deaths (%d): no death events", rc);
+        g_deaths_ok = false;
+        return;
+    }
+    g_died_program = h;
+    g_died_slot = g_world_api->program_slot(h, KILN_SLOT_EVENT_IN, kEvents[0]);
+    if (g_died_slot < 0) {
+        LOGW("program kiln_combat_deaths: no events-in slot; no death events");
+        g_deaths_ok = false;
+        return;
+    }
+    LOGI("program kiln_combat_deaths registered through kiln.world (EntityDiedEvent in iterator slot %d)", g_died_slot);
+}
+
+// The revives program (since 0.2.0-dev.33.23): the same queue constants as deaths (combat.deaths) and the event's own
+// layout by name; a program of its own, so that anything missing here leaves the death events on. Off: no REVIVED.
+void register_revives() {
+    g_revives_ok = false;
+    if (!feat("combat.deaths") || E.evq_shift < 8 || E.evq_shift > 16 || E.evq_count < 0) {
+        LOGW("revives: the event queue constants (combat.deaths) are not resolved: no revive events");
+        return;
+    }
+    if (std::string why; !revived_layout(g_types_api, (int64_t{1} << E.evq_shift) - 8, &E.revived_rec, &E.revived_target,
+                                         &E.revived_source, &why)) {
+        LOGW("%s: no revive events", why.c_str());
+        return;
+    }
+    if (!g_world_api) g_world_api = static_cast<const KilnWorldApi*>(
+        g_api->service(KilnStr{KILN_WORLD_SERVICE, std::strlen(KILN_WORLD_SERVICE)}, 1));
+    if (!g_world_api || g_world_api->header.size < sizeof(KilnWorldApi)) {
+        g_world_api = nullptr;
+        LOGW("kiln.world is not available: no revive events");
+        return;
+    }
+    static const KilnStr kEvents[] = {{"RevivedPlayerEvent", 18}};
+    KilnProgramDesc d{};
+    d.size = sizeof d;
+    d.flags = KILN_PROGRAM_SYSTEM | KILN_PROGRAM_HOST_ONLY;
+    d.name = KilnStr{"kiln_combat_revives", 19};
+    d.each = &revived_each;
+    d.events_in = KilnNames{kEvents, 1, 0};
+    KilnHandle h = 0;
+    if (KilnResult rc = g_world_api->register_program(g_owner, &d, &h); rc != KILN_OK) {
+        LOGW("kiln.world refused program kiln_combat_revives (%d): no revive events", rc);
+        return;
+    }
+    g_revived_program = h;
+    g_revived_slot = g_world_api->program_slot(h, KILN_SLOT_EVENT_IN, kEvents[0]);
+    if (g_revived_slot < 0) {
+        LOGW("program kiln_combat_revives: no events-in slot; no revive events");
+        return;
+    }
+    g_revives_ok = true;
+    LOGI("program kiln_combat_revives registered through kiln.world (RevivedPlayerEvent in iterator slot %d)", g_revived_slot);
+}
+
 void KILN_CALL on_ready(void*) {
     if (!gf::bound()) gf::bind_from(g_api);
     // The hook captures and the reflected fields (including the fields declared on base classes) must agree
@@ -3850,43 +3974,10 @@ void KILN_CALL on_ready(void*) {
     if (g_assets_api && g_assets_api->header.size < offsetof(KilnAssetsApi, resource_list) + sizeof(void*)) g_assets_api = nullptr;
     LOGI("attributes: kiln.types %s, kiln.assets %s", g_types_api ? "found" : "MISSING", g_assets_api ? "found" : "MISSING");
     g_changes = kiln_component_changes_find(g_api);  // 07 S7: Kiln's own attribute writes are named in component watches
-    if (!g_deaths_ok) return;
-    // the event's own layout, by name (since 0.2.0-dev.32.16), and a record that fits the queue's blocks (evq.block_shift
-    // is 8..16 here): without it no death is read
-    if (std::string why; !died_layout(g_types_api, (int64_t{1} << E.evq_shift) - 8, &E.died_rec, &E.died_entity, &why)) {
-        LOGW("%s: no death events", why.c_str());
-        g_deaths_ok = false;
-        return;
-    }
-    g_world_api = static_cast<const KilnWorldApi*>(
-        g_api->service(KilnStr{KILN_WORLD_SERVICE, std::strlen(KILN_WORLD_SERVICE)}, 1));
-    if (!g_world_api || g_world_api->header.size < sizeof(KilnWorldApi)) {
-        LOGW("kiln.world is not available: no death events");
-        g_deaths_ok = false;
-        return;
-    }
-    static const KilnStr kEvents[] = {{"EntityDiedEvent", 15}};
-    KilnProgramDesc d{};
-    d.size = sizeof d;
-    d.flags = KILN_PROGRAM_SYSTEM | KILN_PROGRAM_HOST_ONLY;
-    d.name = KilnStr{"kiln_combat_deaths", 18};
-    d.each = &died_each;
-    d.events_in = KilnNames{kEvents, 1, 0};
-    KilnHandle h = 0;
-    if (KilnResult rc = g_world_api->register_program(g_owner, &d, &h); rc != KILN_OK) {
-        LOGW("kiln.world refused program kiln_combat_deaths (%d): no death events", rc);
-        g_deaths_ok = false;
-        return;
-    }
-    g_died_program = h;
-    g_died_slot = g_world_api->program_slot(h, KILN_SLOT_EVENT_IN, kEvents[0]);
-    if (g_died_slot < 0) {
-        LOGW("program kiln_combat_deaths: no events-in slot; no death events");
-        g_deaths_ok = false;
-        return;
-    }
-    LOGI("program kiln_combat_deaths registered through kiln.world (EntityDiedEvent in iterator slot %d)", g_died_slot);
+    register_deaths();
+    register_revives();
 }
+
 
 }  // namespace
 

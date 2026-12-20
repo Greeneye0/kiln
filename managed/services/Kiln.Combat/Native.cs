@@ -10,7 +10,7 @@ internal static unsafe class CombatNative
     public const uint Version = 1;
     public const int Ok = 0, ErrInvalidArgument = 1, ErrNotFound = 2, ErrUnavailable = 3, ErrWrongThread = 4, ErrRevoked = 6;
 
-    public const uint Hurt = 1, Heal = 2, Damaged = 3, Died = 4, Respawned = 5, Drops = 6, Knockback = 7, Fall = 8;
+    public const uint Hurt = 1, Heal = 2, Damaged = 3, Died = 4, Respawned = 5, Drops = 6, Knockback = 7, Fall = 8, Revived = 9;
     public const byte HealHit = 0, HealKiln = 1, HealRegeneration = 2, HealAttribute = 3;
     public static uint Mask(uint kind) => 1u << (int)kind;
 
@@ -86,7 +86,7 @@ internal static unsafe class CombatNative
         public uint Invulnerable, Reserved;
         public ulong GameDiedEvents, HitsDeferred, DropsSeen, DropsCanceled, RepeatHits;
         // added later in v1
-        public byte Falls, Regen, AttrHeals, R0, R1, R2, R3, R4;
+        public byte Falls, Regen, AttrHeals, Revives, R1, R2, R3, R4;
         public ulong FallsSeen, FallsCanceled, FallsModified, RegenSeen, RegenCanceled, AttrHealsSeen, AttrHealsCorrected,
             KnockbacksSeen, KnockbacksModified;
     }

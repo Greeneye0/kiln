@@ -82,6 +82,14 @@ public sealed record EffectBlock : IBlock
     /// <summary>Mana, stamina and health given to the target. <c>Restore.Mana(20)</c>.</summary>
     public RestoreBlock? Restores { get; init; }
 
+    /// <summary>Revives the target when it is a downed player: the game's own revive outcome, as when a friend has finished
+    /// holding revive, with no hold (<c>Players.Revive</c>), credited to the caster. <c>Revives = new PlayerReviveBlock { Health =
+    /// 0.5 }</c>, JSON <c>"revives": { "health": 0.5 }</c>. In an <see cref="Area"/> or a zone that affects friends it reaches
+    /// the downed friends in it too (the area's other parts skip them: they have no health). Anyone not downed is left as
+    /// they are. It runs on the server a step after the effect. Since 0.2.0-dev.33.23.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public PlayerReviveBlock? Revives { get; init; }
+
     /// <summary>Spawned at the target, or at the place: a <c>GameTemplates</c> constant or a template's GUID.</summary>
     public TemplateRef? Spawns { get; init; }
 

@@ -8286,6 +8286,13 @@
           "gamePending": true
         },
         {
+          "title": "Revive a downed friend from a mod",
+          "text": "Mods can revive a downed player with part of their health, as when you hold Interact on them but without the wait, for example with a resurrection spell. It works for every player in the world, the host of a world you host too. Mods can also tell when a player goes down, is revived or gives up. Thanks to sailia for the idea, for More Spells.",
+          "area": "api",
+          "kind": "new",
+          "gamePending": true
+        },
+        {
           "title": "Mod spells, buffs, perks and abilities in your language",
           "text": "Mods can give their spells, eternal spells, buffs, perks and abilities a name and description in other languages, as they already could for items. Your game shows them in its language, and in English where a mod has none. A server mod can also answer each player in chat in the language of their game.",
           "area": "api",

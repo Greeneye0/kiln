@@ -887,6 +887,8 @@ internal static partial class KilnApis
         "M:Kiln.Players.Kick(Kiln.PlayerRef,System.String)", // Players.Kick(PlayerRef, string): Game.AssertTickThread
         "M:Kiln.Players.PreferredRespawnAltar", // Players.PreferredRespawnAltar(): Services.RequireTickThread
         "M:Kiln.Players.RespawnPointOf(Kiln.EntityId)", // Players.RespawnPointOf(EntityId): Services.RequireTickThread
+        "M:Kiln.Players.Revive(Kiln.EntityId,System.Single,Kiln.EntityId)", // Players.Revive(EntityId, float, EntityId): Services.RequireTickThread
+        "M:Kiln.Players.ReviveTargetOf(Kiln.EntityId)", // Players.ReviveTargetOf(EntityId): Services.RequireTickThread
         "M:Kiln.Players.SetRespawnAltar(Kiln.EntityId,Kiln.EntityId)", // Players.SetRespawnAltar(EntityId, EntityId): Services.RequireTickThread
         "M:Kiln.ProgramRegistration.Dispose", // ProgramRegistration.Dispose(): Services.RequireTickThread
         "M:Kiln.ProgramWrap.After(Kiln.SliceHandler,System.Nullable{System.Int32})", // ProgramWrap.After(SliceHandler, int?): via ProgramWrap.Add(WrapStage, SliceHandler?, Delegate?, int?)

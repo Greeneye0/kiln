@@ -21,6 +21,11 @@ internal static unsafe class CombatCaps
     /// the max-health functions, the game's Health_Max_Adder was found in its attribute resource and a server world runs.</summary>
     public const string MaxHealth = "combat.max_health";
 
+    /// <summary>Kiln.Combat's row (since 0.2.0-dev.33.23): the game's RevivedPlayerEvents are read
+    /// (<see cref="PlayerRevivedEvent"/>, <see cref="PlayerGaveUpEvent"/>): kiln.combat's revives program is registered
+    /// (the event queue of <c>combat.deaths</c> and the event's own layout from the game's reflection).</summary>
+    public const string Revives = "combat.revives";
+
     /// <summary>The sigdb features kiln.combat serves.</summary>
     public static readonly string[] Features =
         ["combat.actor_states", "combat.attr_heals", "combat.deaths", "combat.falls", "combat.health", "combat.hits", "combat.regen"];
@@ -34,6 +39,7 @@ internal static unsafe class CombatCaps
         ServiceCaps.Static(HoldFilter, CombatNative.V3 != null, CapabilityReason.ServiceOlder,
             "this kiln-combat.dll has no hold filter (update Kiln): filtered handlers still get only their entities' hits, but every hit waits a step",
             Service);
+        ReportRevives(t);
         var attributesReady = global::Kiln.Attributes.Available && WorldReady(t);
         if (t != null && CombatNative.V2 == null)
             ServiceCaps.Report(Attributes, CapabilityState.Unavailable, CapabilityReason.ServiceOlder,
@@ -70,6 +76,24 @@ internal static unsafe class CombatCaps
             ServiceCaps.Session(MaxHealth, v5 != null && probe == CombatNative.ErrInvalidArgument,
                 "the game's attribute resource is read once a server world runs", Service);
     }
+
+    // the revives program is registered at kiln.combat's ready, before any world, and stays (an older kiln-combat.dll's
+    // status has no such byte: 0, which reads as off with that reason)
+    private static void ReportRevives(CombatNative.Table* t)
+    {
+        CombatNative.Status s = default;
+        s.Size = (uint)sizeof(CombatNative.Status);
+        var read = t != null && t->GetStatus != null && t->GetStatus(&s) == CombatNative.Ok;
+        var (state, reason, text) = DecideRevives(t != null, read && s.Revives != 0);
+        ServiceCaps.Report(Revives, state, reason, text);
+    }
+
+    /// <summary>The <c>combat.revives</c> row from kiln.combat being here and its status's revives bit. Pure.</summary>
+    internal static (CapabilityState State, CapabilityReason Reason, string Text) DecideRevives(bool service, bool revives) =>
+        !service ? (CapabilityState.Unavailable, CapabilityReason.ServiceMissing, "kiln.combat is not loaded")
+        : revives ? (CapabilityState.Available, CapabilityReason.None, "")
+        : (CapabilityState.Unavailable, CapabilityReason.SymbolMissing,
+            "kiln.combat reads no RevivedPlayerEvent on this build (an older kiln-combat.dll, no combat.deaths queue, or no event layout in the game's reflection; see kiln.log \"revives\")");
 
     // The attribute calls also need the server world and its registry now (kiln.combat drops both when the world closes,
     // while the ids it resolved stay): its status's health bit is exactly that. Read here, not through Combat.Available:

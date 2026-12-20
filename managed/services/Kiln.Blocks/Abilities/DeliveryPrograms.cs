@@ -149,7 +149,7 @@ internal sealed partial class EffectEmitter
                     aim = (who, next) => e.WithinAim(who, chest, forward, share, null, id, next);
                 }
                 e.InRange(origin, c.Range + 1, c.Affects, id, aim,
-                    (who, _, _) => e.OnTarget(c.Effects, who, $"{path}.effects"));
+                    (who, _, _) => e.OnTarget(c.Effects, who, $"{path}.effects"), reviveFrom: c.Effects, revivePath: $"{path}.effects");
                 break;
             }
             case BeamBlock beam:
@@ -410,7 +410,7 @@ internal sealed partial class EffectEmitter
                 {
                     var forward = ForwardOf(place, "Line");
                     InRange(place, z.Length, z.Affects, site, (who, next) => WithinLine(who, at, forward, z.Width / 2, site, next),
-                        (who, _, _) => OnTarget(effects, who, at2));
+                        (who, _, _) => OnTarget(effects, who, at2), reviveFrom: effects, revivePath: at2);
                     break;
                 }
                 case AreaShape.Line:
@@ -457,10 +457,10 @@ internal sealed partial class EffectEmitter
                 }
                 case AreaShape.Ring:
                     InRange(place, z.Radius, z.Affects, site, (who, next) => Outside(who, at, z.Inner, site, next),
-                        (who, _, _) => OnTarget(effects, who, at2));
+                        (who, _, _) => OnTarget(effects, who, at2), reviveFrom: effects, revivePath: at2);
                     break;
                 default:
-                    InRange(place, z.Radius, z.Affects, site, null, (who, _, _) => OnTarget(effects, who, at2));
+                    InRange(place, z.Radius, z.Affects, site, null, (who, _, _) => OnTarget(effects, who, at2), reviveFrom: effects, revivePath: at2);
                     break;
             }
         }

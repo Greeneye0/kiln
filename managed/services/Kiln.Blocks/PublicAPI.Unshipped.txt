@@ -70,3 +70,17 @@ static Kiln.MaxHealthPart.operator !=(Kiln.MaxHealthPart? left, Kiln.MaxHealthPa
 static Kiln.MaxHealthPart.operator ==(Kiln.MaxHealthPart? left, Kiln.MaxHealthPart? right) -> bool
 Kiln.DamageBlock.MaxHealthShareFor(int maxHealth, Kiln.CreatureRank? rank) -> Kiln.DamageBlock!
 Kiln.DamageBlock.MaxHealthShareFor(Kiln.EntityId target) -> Kiln.DamageBlock!
+Kiln.EffectBlock.Revives.get -> Kiln.PlayerReviveBlock?
+Kiln.EffectBlock.Revives.init -> void
+Kiln.PlayerReviveBlock
+Kiln.PlayerReviveBlock.<Clone>$() -> Kiln.PlayerReviveBlock!
+Kiln.PlayerReviveBlock.DisplayName.get -> string!
+Kiln.PlayerReviveBlock.Equals(Kiln.PlayerReviveBlock? other) -> bool
+Kiln.PlayerReviveBlock.Health.get -> double
+Kiln.PlayerReviveBlock.Health.init -> void
+Kiln.PlayerReviveBlock.PlayerReviveBlock() -> void
+override Kiln.PlayerReviveBlock.Equals(object? obj) -> bool
+override Kiln.PlayerReviveBlock.GetHashCode() -> int
+override Kiln.PlayerReviveBlock.ToString() -> string!
+static Kiln.PlayerReviveBlock.operator !=(Kiln.PlayerReviveBlock? left, Kiln.PlayerReviveBlock? right) -> bool
+static Kiln.PlayerReviveBlock.operator ==(Kiln.PlayerReviveBlock? left, Kiln.PlayerReviveBlock? right) -> bool

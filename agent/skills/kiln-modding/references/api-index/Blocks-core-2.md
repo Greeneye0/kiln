@@ -22,6 +22,10 @@ enum: None, Small, Normal, Big, VeryBig, VerySmall, PullSmall, PullNormal
 ## PlaceAt `0.2.56` — Where an effect's place, a zone or a summon is (`EffectBlock.At`, `ZoneBlock.At`, `SummonBlock.At`).
 enum: Here, Aim
 
+## PlayerReviveBlock `upcoming` — A revive of a downed player (`EffectBlock.Revives`, since 0.2.0-dev.33.23).
+- `DisplayName { get; } -> string` — In words, never null or empty: "Revive at 50% health".
+- `Health { get; init; } -> double` — The share of the player's maximum health they get back: above 0, at most 1 (0.5 = half; to a thousandth).
+
 ## ProjectileBlock — A projectile: it flies, and where it stops `ProjectileBlock.OnImpact` happens.
 - `Count { get; init; } -> int` `0.2.56` — How many fly at each shot, fanned out by `ProjectileBlock.Spread` around the aim: a staff spell's, a wand attack's...
 - `Gravity { get; init; } -> float` — 0 flies straight, 1 falls like a thrown stone.

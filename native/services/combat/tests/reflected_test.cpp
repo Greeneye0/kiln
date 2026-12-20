@@ -106,6 +106,8 @@ void build() {
          {{"WasBlocked", 0}, {"WasParried", 1}, {"WasKillingBlow", 13}, {"WasHealing", 14}, {"ForceInterrupt", 23}}});
     add({"keen::ecs::EntityId", 4, KILN_TYPE_STRUCT, "", {}, {}});
     add({"keen::ecs::EntityDiedEvent", 16, KILN_TYPE_STRUCT, "", {{"deadEntityId", "keen::ecs::EntityId", 8}}, {}});
+    add({"keen::ecs::RevivedPlayerEvent", 8, KILN_TYPE_STRUCT, "",
+         {{"targetEntityId", "keen::ecs::EntityId", 0}, {"sourceEntityId", "keen::ecs::EntityId", 4}}, {}});
     add({"keen::uint32", 4, KILN_TYPE_U32, "", {}, {}});
     add({"keen::ecs::NetworkHealth", 8, KILN_TYPE_STRUCT, "", {{"health", "keen::uint32", 0}, {"healthMax", "keen::uint32", 4}}, {}});
 }
@@ -241,6 +243,42 @@ int main() {
         // the hit transforms and bits are unaffected by any of this
         r = resolve(fake::api());
         CHECK(r.transform_ok && r.dl.ok && all_bits(r.bits));
+    }
+
+    // RevivedPlayerEvent (the revives program's queue records, since 0.2.0-dev.33.23): 8 bytes, targetEntityId +0 and
+    // sourceEntityId +4 on every supported build; missing, moved out of the record or not an entity id: no revive is read
+    // (combat.revives alone; deaths are unaffected)
+    {
+        constexpr int64_t kBlock = 256 - 8;
+        int64_t rec = -1, target = -1, source = -1;
+        std::string why;
+        fake::build();
+        CHECK(revived_layout(fake::api(), kBlock, &rec, &target, &source, &why) && rec == 8 && target == 0 && source == 4);
+        CHECK(!revived_layout(nullptr, kBlock, &rec, &target, &source, &why) && !why.empty());
+        fake::g_types.erase("keen::ecs::RevivedPlayerEvent");
+        CHECK(!revived_layout(fake::api(), kBlock, &rec, &target, &source, &why) &&
+              why.find("RevivedPlayerEvent") != std::string::npos);
+        fake::build();
+        fake::g_types["keen::ecs::RevivedPlayerEvent"].fields[1].offset = 6;  // past the record's end
+        CHECK(!revived_layout(fake::api(), kBlock, &rec, &target, &source, &why));
+        fake::build();
+        fake::g_types["keen::ecs::RevivedPlayerEvent"].fields[0].type = "keen::Quaternion";  // no entity id
+        CHECK(!revived_layout(fake::api(), kBlock, &rec, &target, &source, &why));
+        fake::build();
+        fake::g_types["keen::ecs::RevivedPlayerEvent"].fields.pop_back();  // no source: refused (the reviver is part of it)
+        CHECK(!revived_layout(fake::api(), kBlock, &rec, &target, &source, &why));
+        fake::build();
+        fake::g_types["keen::ecs::RevivedPlayerEvent"].size = 16;  // a bigger record, moved fields: followed
+        fake::g_types["keen::ecs::RevivedPlayerEvent"].fields[0].offset = 8;
+        fake::g_types["keen::ecs::RevivedPlayerEvent"].fields[1].offset = 12;
+        CHECK(revived_layout(fake::api(), kBlock, &rec, &target, &source, &why) && rec == 16 && target == 8 && source == 12);
+        fake::g_types["keen::ecs::RevivedPlayerEvent"].size = kBlock + 8;  // no queue block holds it
+        CHECK(!revived_layout(fake::api(), kBlock, &rec, &target, &source, &why) && why.find("queue block") != std::string::npos);
+        CHECK(!revived_layout(fake::api(), -1, &rec, &target, &source, &why));
+        // EntityDiedEvent is read the same as before
+        fake::build();
+        int64_t drec = -1, dat = -1;
+        CHECK(died_layout(fake::api(), kBlock, &drec, &dat, &why) && drec == 0x10 && dat == 8);
     }
 
     // check_view (reflected_view.h, since 0.2.0-dev.32.16), as combat.cpp checks Kiln's NetworkHealth view for the

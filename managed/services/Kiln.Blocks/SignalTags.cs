@@ -21,6 +21,9 @@ internal static class SignalTags
     internal const uint Cleanse = 0xB1120000;   // kiln-game-value: not a game value: Kiln's own kiln.Signal tag space
     /// <summary>A status's start, and its end with <see cref="StatusControls.EndBit"/> (<see cref="StatusControls"/>): the low 16 bits.</summary>
     internal const uint Status = 0xB1130000;   // kiln-game-value: not a game value: Kiln's own kiln.Signal tag space
+    /// <summary>A revive of a downed player (<c>AbilityRuntime</c>, since 0.2.0-dev.33.23): the low 15 bits are the health share in
+    /// thousandths (1..1000).</summary>
+    internal const uint Revive = 0xB1140000;   // kiln-game-value: not a game value: Kiln's own kiln.Signal tag space
 
     /// <summary>Every space: its prefix and the mask of the bits that name it.</summary>
     internal static readonly (string Name, uint Prefix, uint Mask)[] All =
@@ -32,6 +35,7 @@ internal static class SignalTags
         ("effect action", EffectAction, 0xFFFF0000),
         ("cleanse", Cleanse, 0xFFFF8000),
         ("status", Status, 0xFFFF0000),
+        ("revive", Revive, 0xFFFF8000),
     ];
 
     /// <summary>Whether a tag of one space can be a tag of the other: they agree on every bit both masks name.</summary>

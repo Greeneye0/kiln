@@ -25,6 +25,9 @@
     <!-- item bonuses (lane modattr-equip): the tooltip lines read the table's generation where the world runs (ModAttributeItems) -->
     <InternalsVisibleTo Include="Kiln.Ui" />
     <InternalsVisibleTo Include="Kiln.Ui.Tests" />
+    <!-- downed players (since 0.2.0-dev.33.23): the kit reports the respawn's teleport itself (HarnessCombat.GiveUp), so
+         its Combat tells heals from give-ups without kiln.gameplay's table (Combat.TeleportsReported) -->
+    <InternalsVisibleTo Include="Kiln.TestKit" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../Kiln.Api/Kiln.Api.csproj" Private="false" />

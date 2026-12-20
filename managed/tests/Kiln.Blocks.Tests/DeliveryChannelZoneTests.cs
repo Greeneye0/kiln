@@ -714,6 +714,10 @@ public sealed partial class DeliveryChannelZoneTests
         private static readonly uint ZoneGround = RunNatives.Fnv("kiln.ZoneGround");
         public (uint Who, bool Combat)[] Collisions = [];
         public uint[] Friends = [];
+        /// <summary>Downed players (since 0.2.0-dev.33.23): no health, and the game's Dead state.</summary>
+        public uint[] Downed = [];
+        /// <summary>The revives the program signalled: who, and the health share the tag carries.</summary>
+        public readonly List<(uint Who, float Share)> Revives = [];
         public readonly List<(int Step, uint Who)> Hits = [];
         public readonly List<(int Step, uint Who, int Amount)> Heals = [];
         public readonly List<Vector3> Moves = [];
@@ -905,7 +909,8 @@ public sealed partial class DeliveryChannelZoneTests
                 }
                 case 0x79b5a97b: return Friends.Contains((uint)Get(a[1])) ? 0 : 1; // isEnemy
                 case 0x530b5054: return Get(a[0]) == Get(a[1]) ? 1 : 0; // isSameEntity
-                case 0xa385dcb9: Put(a[0], 1); break; // every candidate has health
+                case 0xa385dcb9: Put(a[0], Downed.Contains((uint)Get(a[2])) ? 0 : 1); break; // every candidate has health; a downed one none
+                case 0x44396293: return Get(a[0]) == 7 && Downed.Contains((uint)Get(a[1])) ? 1 : 0; // isInState(Dead, who)
                 case 0x044e4187: // changeAttributeValue: the heal
                     Hits.Add((_step, (uint)Get(a[3])));
                     Heals.Add((_step, (uint)Get(a[3]), (int)Get(a[5])));
@@ -927,6 +932,8 @@ public sealed partial class DeliveryChannelZoneTests
                 case 0x38b05baf: // kiln.Signal
                     Signals++;
                     if (Value(a[0]).Length == 56) SignalledPlaces.Add(Vec(a[0]));
+                    else if (Value(a[0]).Length == 4 && AbilityRuntime.ReviveShareOf((uint)Get(a[1])) is { } share)
+                        Revives.Add(((uint)Get(a[0]), share));
                     else if (Value(a[0]).Length == 4 && EffectActions.SpecOf((uint)Get(a[1])) is { } action)
                         EntitySignals.Add(((uint)Get(a[0]), action));
                     break;

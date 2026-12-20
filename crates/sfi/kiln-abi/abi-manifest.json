@@ -2538,7 +2538,8 @@
             "regen_seen": 176,
             "repeat_hits": 136,
             "reserved": 100,
-            "reserved3": 147,
+            "reserved3": 148,
+            "revives": 147,
             "size": 0
           },
           "size": 224
@@ -2669,7 +2670,7 @@
           "size": 24
         }
       },
-      "sha256": "5af724cbc1f6822322b45f6d1c61173eba7cee4d63c8c81ec91ebda1e54fde3f"
+      "sha256": "5a91831b52690486795e576656813866a3a3c09ff2af6c17bcf4817d4fafe645"
     },
     "native/core/abi/services/kiln_combat_cast.h": {
       "function_macros": [],
@@ -16697,7 +16698,7 @@
   },
   "outputs": {
     "src/bindings.rs": "2e02272c81ca9711cd2b3e90ce3d23c5f88aa8ec30b7c8adb460fc61b44f316f",
-    "src/layout.rs": "e7de3051743e0a8cff29fbfb186c696b7f80cc5f2e726c1712670eab599acf9a",
+    "src/layout.rs": "0a6a38350c14ee36027d59d469129653c93a5551194d144aa93c6720d729c46a",
     "src/services/kiln_abilities.rs": "309c3821951700adea5884396ee67b1c26a872c5b5ffdd8809332eeafb608cf0",
     "src/services/kiln_action_speed.rs": "e85964d82278505ab6b9debd9f29e553a260cab6157a916b6e337c3105a83d7c",
     "src/services/kiln_assets.rs": "4bdaf9fca201118cf90cf8b8c93d0db7f7e46e855bf2ee08829c28057e3ea426",
@@ -16721,7 +16722,7 @@
     "src/services/kiln_client_crosshair.rs": "09a1563a385122b9a6c5952bc016876c03c4c72a31fe41ef76ccff8702a27dda",
     "src/services/kiln_client_game_input.rs": "e1af8ef53cf4acc6f1e09c443d8a84a38e0bc125f932a6fb2ee963d49ad14781",
     "src/services/kiln_client_skill_input.rs": "125cc4cba2d3500ec8968e9f439eed401ebafd3f65615b89d5b2a4e95c7e96f5",
-    "src/services/kiln_combat.rs": "5bd92cf48eea34c9ea98d62f1c491362095d9ed326b25f7915fe51d44c2440a9",
+    "src/services/kiln_combat.rs": "8bb2f562dd33aea780e843f85ae95c04a12e7e0a692a24ff15d30b6cfe7ddfa0",
     "src/services/kiln_combat_cast.rs": "1fcffda66893fb440ba53e05c9836e98d5647219e090beb91d3493a152ec50f9",
     "src/services/kiln_combat_damage.rs": "0f4363399a36a9f191bfa65ce512cd6c22733182f33ecb5bef505d2f3c1ede66",
     "src/services/kiln_combat_hostility.rs": "d8f6cf1dbe9b38b4d8be20738b07c05dee1f3bd4085f1f047eca4f3acb87fa0b",
