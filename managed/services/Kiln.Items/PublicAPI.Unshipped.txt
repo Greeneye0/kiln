@@ -1,1 +1,2 @@
 #nullable enable
+Kiln.GearState.BuffDuration.get -> double?

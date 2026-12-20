@@ -130,6 +130,7 @@ public sealed unsafe class IndividualConfigTests : IDisposable
         {
             Assert.True(Items.SetBuffDuration(A, 12.5).GetAwaiter().GetResult().Ok);
             Assert.Equal(12.5, _keeper.Of(A)![ConfigNative.BuffDuration]);
+            Assert.Equal(12.5, Items.GearOf(A)!.BuffDuration);  // 33.23: SetBuffDuration reads back in seconds
             Assert.True(Items.SetBonus(A, EquipBonus.ManaRegen, null).GetAwaiter().GetResult().Ok);
             Assert.Null(Items.GearOf(A)!.BonusOverride(EquipBonus.ManaRegen));
             Assert.Equal(.25, Items.GearOf(A)!.BonusOverride(EquipBonus.SprintSpeed));
@@ -137,6 +138,10 @@ public sealed unsafe class IndividualConfigTests : IDisposable
             Assert.False(Items.ConfigWriteAvailable);
             Assert.Equal(GearStatus.Unavailable, Items.SetBuffDuration(A, 5).GetAwaiter().GetResult().Status);
             Assert.Equal(12.5, Items.GearOf(A)!.ConfigOverrides![ConfigNative.BuffDuration]);
+            Assert.Equal(12.5, Items.GearOf(A)!.BuffDuration);
+            var gear = Items.GearOf(A)!;
+            Assert.Null((gear with { ConfigOverrides = new Dictionary<uint, double> { [100] = 2 } }).BuffDuration);  // default
+            Assert.Null((gear with { ConfigOverrides = null }).BuffDuration);  // not read
         }));
     }
 
