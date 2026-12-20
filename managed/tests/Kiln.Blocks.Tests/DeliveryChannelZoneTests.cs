@@ -8,7 +8,7 @@ using Xunit;
 
 namespace Kiln.BlockTests;
 
-public sealed class DeliveryChannelZoneTests
+public sealed partial class DeliveryChannelZoneTests
 {
     private static JsonObject Spell(string json) => Compiler.Lower(ItemCompileGoldenTests.NewMod(), "lance", BlockJson.Parse<SpellBlock>(json)).Low.Json;
 
@@ -691,7 +691,9 @@ public sealed class DeliveryChannelZoneTests
     // ---- the machine ------------------------------------------------------------------------------------------------
 
     // The emitted instructions run as the game's VM would, step by step on a clock; the game natives are stubs. Entities: 1..n stand at
-    // Positions[i - 1], 100 is the program's own (at the origin, facing +Z), 101 the caster (at CasterAt). A Transform is its position, unrotated.
+    // Positions[i - 1], 100 is the program's own (at the origin, facing +Z, turned by OriginTurn), 101 the caster (at CasterAt). A Transform is
+    // its position (three floats at +0) and its rotation (a quaternion at +0x18, as the game's; all zero: none); applyOffset turns the local
+    // offset by it as the game does (a Hamilton quaternion, docs/re/abilities.md).
     private sealed class Vm
     {
         private readonly uint[] _code;
@@ -724,6 +726,18 @@ public sealed class DeliveryChannelZoneTests
         /// <summary>kiln.Summon's calls (op, caster, summon, rule), and its answer to op 0.</summary>
         public readonly List<(uint Op, long Caster, long Summon, uint Rule)> SummonCalls = [];
         public bool Room = true;
+        /// <summary>Since 0.2.0-dev.33.23: the program's own rotation (where the caster aims, up or down too).</summary>
+        public Quaternion OriginTurn = Quaternion.Identity;
+        /// <summary>The rotation of each spawn and each SetTransform, in order.</summary>
+        public readonly List<Quaternion> SpawnTurns = [], MoveTurns = [];
+        /// <summary>kiln.ZoneLine: the real table, the ground under a point (null: none within reach), the ops called, the rays cast. Its
+        /// tick casts between steps, as the service tick does.</summary>
+        public ZoneLineTable Lines = new();
+        public Func<float, float, float?> Ground = (_, _) => null;
+        public bool RefuseGround;
+        public readonly List<uint> LineOps = [];
+        public readonly List<(WorldPosition From, double Down)> Rays = [];
+        public const uint Impact = 77;
 
         public Vm(byte[] blob)
         {
@@ -743,7 +757,37 @@ public sealed class DeliveryChannelZoneTests
             _argc[ZoneGround] = 4;
             _argc[EffectEmitter.AimPointNative] = 4;   // kiln.AimPoint(entity, range, out transform, out position)
             _argc[EffectEmitter.SummonNative] = 4;     // kiln.Summon(op, caster, summon, rule)
+            _argc[EffectEmitter.ZoneLineNative] = 5;   // kiln.ZoneLine(op, n, place, v, seconds)
         }
+
+        private Quaternion Turn(long h)
+        {
+            if (h == 0 || Value(h).Length != 56) return Quaternion.Identity;
+            var b = Value(h);
+            var q = new Quaternion(BitConverter.ToSingle(b, 24), BitConverter.ToSingle(b, 28), BitConverter.ToSingle(b, 32), BitConverter.ToSingle(b, 36));
+            return q == default ? Quaternion.Identity : q;
+        }
+
+        private void PutTurn(long h, Quaternion q)
+        {
+            if (h == 0 || Value(h).Length != 56) return;
+            BitConverter.GetBytes(q.X).CopyTo(Value(h), 24);
+            BitConverter.GetBytes(q.Y).CopyTo(Value(h), 28);
+            BitConverter.GetBytes(q.Z).CopyTo(Value(h), 32);
+            BitConverter.GetBytes(q.W).CopyTo(Value(h), 36);
+        }
+
+        // the fake ground under a point, as Queries.GroundBelow answers: the first surface below `from`, at most `down` metres down; a start
+        // inside the ground is a hit at distance 0
+        private VoxelRayResult Below(WorldPosition at, double down)
+        {
+            Rays.Add((at, down));
+            if (Ground((float)at.X, (float)at.Z) is not { } y) return new VoxelRayResult(true, null, null);
+            if (y >= at.Y) return new VoxelRayResult(true, null, new VoxelRayHit(at, 0, 1, 1));
+            return at.Y - y <= down ? new VoxelRayResult(true, null, new VoxelRayHit(at with { Y = y }, at.Y - y, 1, 1)) : new VoxelRayResult(true, null, null);
+        }
+
+        private long NowMs => _now / 1_000_000;
 
         private byte[] Value(long h) => _values[(int)(h & 0xffff)];
         private long Get(long h) => h == 0 ? 0 : Value(h).Length switch { 1 => Value(h)[0], 8 => BitConverter.ToInt64(Value(h)), _ => BitConverter.ToUInt32(Value(h)) };
@@ -802,7 +846,9 @@ public sealed class DeliveryChannelZoneTests
                         default: throw new InvalidOperationException($"unexpected opcode {op}");
                     }
                 }
-                next: ;
+                next:
+                // between steps, the service tick casts the rays lines asked for
+                Lines.Cast(ZoneLineRuntime.RaysPerStep, Below, NowMs);
             }
         }
 
@@ -813,9 +859,19 @@ public sealed class DeliveryChannelZoneTests
             {
                 case 0x01d09759: Put(a[0], 100); break; // getSelf
                 case 0xbf5ad13b: Put(a[0], 101); break; // getRoot: the caster
-                case 0xa18f5959: PutVec(a[0], Position(Get(a[2]))); PutVec(a[1], Position(Get(a[2]))); break; // getTransform
+                case 0xa18f5959: // getTransform
+                    PutVec(a[0], Position(Get(a[2])));
+                    PutVec(a[1], Position(Get(a[2])));
+                    PutTurn(a[0], Get(a[2]) == 100 ? OriginTurn : Quaternion.Identity);
+                    break;
                 case 0x3e1c0b5d: PutVec(a[0], Position(Get(a[3]))); PutVec(a[1], Position(Get(a[3]))); break; // GetSlotTransform
-                case 0x90cf9818: PutVec(a[0], Vec(a[1]) + Vec(a[2]) + Vec(a[3])); break; // applyOffset, unrotated
+                case 0x90cf9818: // applyOffset: the local offset turned by the transform's rotation
+                {
+                    var turn = Turn(a[1]);
+                    PutVec(a[0], Vec(a[1]) + Vector3.Transform(Vec(a[2]), turn) + Vec(a[3]));
+                    PutTurn(a[0], turn);
+                    break;
+                }
                 case 0x866dfbeb: PutVec(a[3], Vec(a[5]) - Vec(a[4])); break; // fromTransform: the direction
                 case 0xd367cdeb: PutVec(a[0], Vec(a[2]) - Vec(a[3])); break; // sub
                 case 0x53f7fdba: PutVec(a[0], Vec(a[2]) + Vec(a[3])); break; // add
@@ -823,7 +879,7 @@ public sealed class DeliveryChannelZoneTests
                 case 0xa5ff238b: PutVec(a[0], Vec(a[1]) == Vector3.Zero ? Vector3.Zero : Vector3.Normalize(Vec(a[1])) * Float(a[2])); break;
                 case 0xc19163a7: PutFloat(a[0], Float(a[2]) * Float(a[3])); break;
                 case 0x69190348: return Float(a[1]) < Float(a[2]) ? 1 : 0; // less
-                case 0x236b6555: Moves.Add(Vec(a[0])); break; // SetTransform
+                case 0x236b6555: Moves.Add(Vec(a[0])); MoveTurns.Add(Turn(a[0])); break; // SetTransform
                 case 0x19143416: // forEachEntityWithFactionInRange: the next one within range of the origin
                 {
                     var origin = Vec(a[4]);
@@ -860,6 +916,7 @@ public sealed class DeliveryChannelZoneTests
                     var id = 200u + (uint)Spawns.Count;
                     Put(a[0], id);
                     Spawns.Add((_step, id, Vec(a[6]), Get(a[2]) != 0));   // a[2]: addDespawnLink
+                    SpawnTurns.Add(Turn(a[6]));
                     SpawnFactions.Add((byte)Get(a[12]));
                     if (double.IsFinite(CarrierLife)) _ends[id] = _now + (long)Math.Round(CarrierLife * 1e9);
                     break;
@@ -888,6 +945,34 @@ public sealed class DeliveryChannelZoneTests
                 case var h when h == EffectEmitter.SummonNative: // kiln.Summon(op, caster, summon, rule): op 0 answers Room
                     SummonCalls.Add(((uint)Get(a[0]), Get(a[1]), Get(a[2]), (uint)Get(a[3])));
                     return Get(a[0]) == SummonRuntime.OpRoom ? (Room ? 1 : 0) : 1;
+                case var h when h == EffectEmitter.ZoneLineNative: // kiln.ZoneLine(op, n, place, v, seconds): the table's answers, as the native's
+                {
+                    var op = (uint)Get(a[0]);
+                    LineOps.Add(op);
+                    switch (op)
+                    {
+                        case ZoneLineRuntime.OpLevel:
+                            PutTurn(a[2], ZoneLineTable.Level(Turn(a[2])));
+                            return 1;
+                        case ZoneLineRuntime.OpGround:
+                        {
+                            if (RefuseGround) return 0;
+                            var n = (uint)Get(a[1]);
+                            var v = Vec(a[3]);
+                            var p = Vec(a[2]);
+                            var shape = new ZoneLineTable.Shape(v.X, v.Y, v.Z, (int)(n & 0xff), (n & ZoneLineRuntime.AcrossBit) != 0);
+                            return Lines.Ask(Impact, 100, new WorldPosition(p.X, p.Y, p.Z), Turn(a[2]), shape, Float(a[4]), NowMs) ? 1 : 0;
+                        }
+                        case ZoneLineRuntime.OpReady: return Lines.Ready(Impact, 100, NowMs) ? 1 : 0;
+                        case ZoneLineRuntime.OpCopy:
+                            if (!Lines.Offset(Impact, 100, (int)Get(a[1]), out var offset)) return 0;
+                            PutVec(a[3], offset);
+                            return 1;
+                        case ZoneLineRuntime.OpHit: return Lines.Hit(Impact, 100, Vec(a[3])) ? 1 : 0;
+                        case ZoneLineRuntime.OpEnd: Lines.End(Impact, 100); return 1;
+                        default: throw new InvalidOperationException($"kiln.ZoneLine op {op}");
+                    }
+                }
                 default: throw new InvalidOperationException($"unexpected native {hash:x8}");
             }
             return 1;

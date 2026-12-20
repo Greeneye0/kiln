@@ -15,6 +15,7 @@ internal sealed partial class EffectEmitter
 
     private const byte OpMul = 2, OpSub = 1, CmpLess = 1;
     private static readonly byte[] UnitZ = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x80, 0x3f];
+    private static readonly byte[] UnitX = [0, 0, 0x80, 0x3f, 0, 0, 0, 0, 0, 0, 0, 0];
 
     private void Signal(uint tag, int value, string name)
     {
@@ -39,6 +40,18 @@ internal sealed partial class EffectEmitter
         _b.Call("fromTransform", null, null, null, null, forward, transform, ahead);
         _b.Pop();
         return forward;
+    }
+
+    // Unit vector along a transform's own +X (across where it faces): as ForwardOf, one metre to its side. Since 0.2.0-dev.33.23.
+    private int RightOf(int transform, string tag)
+    {
+        var beside = _b.V($"beside{tag}", ImpactType.Transform);
+        _b.Call("applyOffset", null, beside, transform, _b.V("unitX", ImpactType.Float3, UnitX), null, null);
+        _b.Pop();
+        var right = _b.V($"right{tag}", ImpactType.Float3);
+        _b.Call("fromTransform", null, null, null, null, right, transform, beside);
+        _b.Pop();
+        return right;
     }
 
     // Where a body's chest is: on one with no such slot, where it stands.
@@ -318,6 +331,10 @@ internal sealed partial class EffectEmitter
     {
         if (z.Shape != AreaShape.Line) FirstRadius ??= z.Radius;
         var moving = z.FollowsCaster || z.Moves != null;
+        // since 0.2.0-dev.33.23 (kiln.ZoneLine): its heading alone, and a line on the ground under each stretch
+        var level = z.Facing == ZoneFacing.Level || z.FollowsGround;
+        var follows = z.FollowsGround && z.Shape == AreaShape.Line && !moving;
+        if (level) ZoneLineRuntime.Want();
         var self = _b.V("self", ImpactType.Entity);
         // The place as a transform (what the queries take) and as a position (what a shape's test measures from), kept side by side: a move changes both.
         var place = origin;
@@ -328,7 +345,7 @@ internal sealed partial class EffectEmitter
             place = floor.Transform;
             at = floor.Position;
         }
-        else if (moving || z.Ahead != 0 || z.At == PlaceAt.Aim)
+        else if (moving || z.Ahead != 0 || z.At == PlaceAt.Aim || level)
         {
             place = _b.V("zonePlace", ImpactType.Transform);
             at = _b.V("zoneAt", ImpactType.Float3);
@@ -337,18 +354,28 @@ internal sealed partial class EffectEmitter
         {
             if (ground is null)
             {
-                _b.Call("applyOffset", null, place, origin, ahead, null, null);
+                // a level zone is put ahead along the ground, from where the caster faces with nothing up or down (the aim's answer is level already)
+                var basis = origin;
+                if (level)
+                {
+                    basis = _b.V("zoneLevelOrigin", ImpactType.Transform);
+                    _b.Call("applyOffset", null, basis, origin, _b.V("zero3", ImpactType.Float3), null, null);
+                    _b.Pop();
+                    LevelInPlace(basis, "zoneLevel");
+                }
+                _b.Call("applyOffset", null, place, basis, ahead, null, null);
                 _b.Pop();
-                Add(at, _originPosition, AheadOf(origin, z.Ahead, "Zone"));
+                Add(at, _originPosition, AheadOf(basis, z.Ahead, "Zone"));
                 // Ordinary aim keeps the place in front of the caster when there is no aim and no onFail.
                 if (z.At == PlaceAt.Aim) AimInto(place, z.AimRange, $"{path}.aimRange", at, onFail: z.OnFail, failPath: path);
             }
             _b.Call("SetTransform", null, place);
             _b.Pop();
         }
+        var grounded = follows ? AskGround(z, place) : (int?)null;
         // its VFX: one in the middle, or copies along a line or around a ring (since 0.2.0-dev.32.37), each on a carrier that lives as long as the zone,
         // or one play long when it loops (spawned again at the first hit after each play's time)
-        var shows = z.Vfx is { } vfx ? ZoneVfx(z, vfx, moving, path) : null;
+        var shows = z.Vfx is { } vfx ? ZoneVfx(z, vfx, moving, path) with { Ground = follows } : null;
         if (shows != null && !moving) shows.Place(this, place);
         var end = _b.V("end", ImpactType.Time);
         _b.Deadline(end, _b.VTime("seconds", z.Seconds));
@@ -361,6 +388,7 @@ internal sealed partial class EffectEmitter
             // where the caster is now, facing their way
             _b.Call("getTransform", null, place, at, Caster);
             _b.Pop();
+            if (level) LevelInPlace(place, "zoneLevelFollow");
             if (z.Ahead != 0)
             {
                 var step = AheadOf(place, z.Ahead, "Follow");
@@ -378,10 +406,52 @@ internal sealed partial class EffectEmitter
         {
             switch (z.Shape)
             {
-                case AreaShape.Line:
+                case AreaShape.Line when !z.Across && grounded is null:
                 {
                     var forward = ForwardOf(place, "Line");
                     InRange(place, z.Length, z.Affects, site, (who, next) => WithinLine(who, at, forward, z.Width / 2, site, next),
+                        (who, _, _) => OnTarget(effects, who, at2));
+                    break;
+                }
+                case AreaShape.Line:
+                {
+                    // since 0.2.0-dev.33.23: across, centred on its place (from its middle less half its length, to its side); the query reaches
+                    // as far past each end as the test from the start reaches behind it (a quarter of its width), so both ends are alike
+                    var half = z.Width / 2;
+                    int start = at, way;
+                    if (z.Across)
+                    {
+                        way = RightOf(place, "Line");
+                        var back = _b.V("lineHalf", ImpactType.Float3);
+                        _b.Call("SetLength", null, back, way, _b.VFloat("lineHalfLength", z.Length / 2));
+                        _b.Pop();
+                        start = Sub(_b.V("lineStart", ImpactType.Float3), at, back);
+                    }
+                    else way = ForwardOf(place, "Line");
+                    var reach = z.Across ? z.Length / 2 + half / 2 : z.Length;
+                    if (grounded is not null) reach = (z.Across ? z.Length / 2 : z.Length) + half + (z.MaxGroundOffset ?? ZoneBlock.DefaultGroundOffset);
+                    InRange(place, reach, z.Affects, site, (who, next) =>
+                        {
+                            if (grounded is not { } on)
+                            {
+                                WithinLine(who, start, way, half, site, next);
+                                return;
+                            }
+                            // on the ground under each stretch (kiln.ZoneLine), or level where the ground was refused
+                            var flat = _b.NewLabel();
+                            var hit = _b.NewLabel();
+                            _b.Load(on);
+                            _b.IfFalse(flat);
+                            var whoAt = _b.V($"whoAt{site}", ImpactType.Float3);
+                            _b.Call("getTransform", null, null, whoAt, who);
+                            _b.Pop();
+                            ZoneLineCall(ZoneLineRuntime.OpHit, null, null, whoAt, null, $"zoneLineHit{site}");
+                            _b.IfFalse(next);
+                            _b.Goto(hit);
+                            _b.Mark(flat);
+                            WithinLine(who, start, way, half, site, next);
+                            _b.Mark(hit);
+                        },
                         (who, _, _) => OnTarget(effects, who, at2));
                     break;
                 }
@@ -411,7 +481,62 @@ internal sealed partial class EffectEmitter
         if (z.Moves is { } m) Move(m, place, at, (float)(m.Speed * z.TickEvery), id + 50, $"{path}.moves");
         _b.Goto(tick);
         _b.Mark(done);
+        if (grounded is not null)
+        {
+            ZoneLineCall(ZoneLineRuntime.OpEnd, null, null, null, null, "zoneLineEnd");
+            _b.Pop();
+        }
     }
+
+    /// <summary>kiln.ZoneLine's hash (FNV-1a-32 of the name). Since 0.2.0-dev.33.23.</summary>
+    internal static readonly uint ZoneLineNative = RunNatives.Fnv(ZoneLineRuntime.NativeName);
+
+    // kiln.ZoneLine(op, n, place, v, seconds): pushes its answer
+    private void ZoneLineCall(uint op, int? n, int? place, int? v, int? seconds, string site) =>
+        _b.CallNative(ZoneLineRuntime.NativeName, ZoneLineNative, site,
+            [_b.V($"zoneLineOp{op}", ImpactType.Uint32, BitConverter.GetBytes(op)), n, place, v, seconds]);
+
+    // A transform turned to its heading alone (kiln.ZoneLine op level), where it is.
+    private void LevelInPlace(int transform, string site)
+    {
+        ZoneLineCall(ZoneLineRuntime.OpLevel, null, transform, null, null, site);
+        _b.Pop();
+    }
+
+    /// <summary>How many stretches a line has: one per <see cref="ZoneBlock.VfxSpacing"/> metres (its width by default, at least 1 m), at most
+    /// <see cref="MaxZoneVfx"/>; a copy of its VFX at the middle of each. Since 0.2.0-dev.33.23 (as the copies before).</summary>
+    internal static int LineStretches(ZoneBlock z) =>
+        (int)Math.Clamp(Math.Ceiling(z.Length / (double)(z.VfxSpacing ?? Math.Max(z.Width, 1)) - 1e-6), 1, Math.Min(MaxZoneVfx, ZoneLineTable.MaxStretches));
+
+    // A line that follows the ground asks for it where it is put (kiln.ZoneLine op ground), and waits a step or two for the rays, at most
+    // GroundWait. Returns the variable that says the native took it: false (refused), the line stays level and is hit as a level line.
+    private int AskGround(ZoneBlock z, int place)
+    {
+        var grounded = _b.V("zoneGrounded", ImpactType.Bool);
+        var refused = _b.NewLabel();
+        var poll = _b.NewLabel();
+        var ready = _b.NewLabel();
+        var n = (uint)LineStretches(z) | (z.Across ? ZoneLineRuntime.AcrossBit : 0);
+        var shape = _b.V("zoneLineShape", ImpactType.Float3, Float3(z.Length, z.Width / 2, z.MaxGroundOffset ?? ZoneBlock.DefaultGroundOffset));
+        ZoneLineCall(ZoneLineRuntime.OpGround, _b.V("zoneLineStretches", ImpactType.Uint32, BitConverter.GetBytes(n)), place, shape,
+            _b.VFloat("zoneLineSeconds", (float)z.Seconds), "zoneLineGround");
+        _b.IfFalse(refused);
+        _b.Set(grounded, _b.VBool("yes", true));
+        var until = _b.V("zoneGroundUntil", ImpactType.Time);
+        _b.Deadline(until, _b.VTime("zoneGroundWait", GroundWait));
+        _b.Mark(poll);
+        ZoneLineCall(ZoneLineRuntime.OpReady, null, null, null, null, "zoneLineReady");
+        _b.IfTrue(ready);
+        _b.IfPassed(until, ready);
+        _b.Wait(_b.VTime("zoneGroundPoll", 0.001));
+        _b.Goto(poll);
+        _b.Mark(ready);
+        _b.Mark(refused);
+        return grounded;
+    }
+
+    /// <summary>The longest a line waits for its ground before it starts, in seconds: past the native's own <see cref="ZoneLineTable.GiveUpMs"/>.</summary>
+    internal const double GroundWait = 1.25;
 
     /// <summary>Where a cone's VFX shows, in metres along its aim from the hand: <see cref="ConeBlock.VfxAhead"/>, else the middle of
     /// the cone for a VFX that draws at a radius of its own (an area VFX), else the hand (a breath or a spray, made to start there).
@@ -456,8 +581,11 @@ internal sealed partial class EffectEmitter
         {
             case AreaShape.Line:
             {
-                var n = Count(z.Length, z.VfxSpacing ?? Math.Max(z.Width, 1), 1);
-                return Enumerable.Range(0, n).Select(i => new System.Numerics.Vector3(0, 0, (i + 0.5f) * z.Length / n)).ToArray();
+                var n = LineStretches(z);
+                // across its facing (since 0.2.0-dev.33.23): centred on its place, along its +X
+                return z.Across
+                    ? Enumerable.Range(0, n).Select(i => new System.Numerics.Vector3((i + 0.5f) * z.Length / n - z.Length / 2, 0, 0)).ToArray()
+                    : Enumerable.Range(0, n).Select(i => new System.Numerics.Vector3(0, 0, (i + 0.5f) * z.Length / n)).ToArray();
             }
             case AreaShape.Ring when z.VfxSpacing != null || !fills:
             case AreaShape.Circle when z.VfxSpacing != null:
@@ -503,16 +631,27 @@ internal sealed partial class EffectEmitter
     {
         private readonly List<(int At, int Entity)> _copies = [];
 
+        /// <summary>A line that follows the ground: each copy goes up or down to the ground under its stretch (kiln.ZoneLine op copy; nothing
+        /// found, or the ground refused: none). Since 0.2.0-dev.33.23.</summary>
+        public bool Ground { get; init; }
+
         /// <summary>Spawns every copy where the zone is now.</summary>
         public void Place(EffectEmitter e, int place)
         {
             for (var i = 0; i < Offsets.Count; i++)
             {
                 var at = place;
-                if (Offsets[i] != System.Numerics.Vector3.Zero)
+                if (Offsets[i] != System.Numerics.Vector3.Zero || Ground)
                 {
                     at = e._b.V($"zoneVfxAt{i}", ImpactType.Transform);
-                    e._b.Call("applyOffset", null, at, place, e._b.V($"zoneVfxOffset{i}", ImpactType.Float3, Float3(Offsets[i].X, Offsets[i].Y, Offsets[i].Z)), null, null);
+                    int? up = null;
+                    if (Ground)
+                    {
+                        up = e._b.V($"zoneVfxGround{i}", ImpactType.Float3);
+                        e.ZoneLineCall(ZoneLineRuntime.OpCopy, e._b.V($"zoneVfxStretch{i}", ImpactType.Uint32, BitConverter.GetBytes((uint)i)), null, up, null, $"zoneLineCopy{i}");
+                        e._b.Pop();
+                    }
+                    e._b.Call("applyOffset", null, at, place, e._b.V($"zoneVfxOffset{i}", ImpactType.Float3, Float3(Offsets[i].X, Offsets[i].Y, Offsets[i].Z)), up, null);
                     e._b.Pop();
                 }
                 var entity = e.PlaceCarrier(Vfx, null, at, "Delivery", Path, Carrier, i == 0 ? null : $"carrierEntityDelivery{i}");

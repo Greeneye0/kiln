@@ -305,6 +305,10 @@ kiln.abilities states the same contract from the runtime side in docs/kiln/servi
     `ecs.EntityId` player and the exact `float32` range in metres (greater than 0 and at most 200). A result of 1
     writes the floor transform to `WorldTransform point` and its coordinates to `float3 position`. A result of 0
     leaves both outputs unchanged. Check the result before using them.
+  - `kiln.ZoneLine(op, n, place, v, seconds)` (`0xa7da3907`, since 0.2.0-dev.33.23) is what a zone with
+    `"facing": "level"` or `"followsGround": true` calls: op 0 turns a `WorldTransform` to its heading alone, the other
+    ops find and use the ground under a line's stretches
+    ([kiln.abilities](../services/abilities.md#kilnzoneline-since-020-dev3323)). Kiln's blocks call it for you.
 
 ## Packaging (one pipeline: kiln.assets)
 ```

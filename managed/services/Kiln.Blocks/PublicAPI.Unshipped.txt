@@ -9,3 +9,15 @@ Kiln.SpellBlock.Texts.get -> System.Collections.Generic.IReadOnlyDictionary<stri
 Kiln.SpellBlock.Texts.init -> void
 Kiln.StatusBlock.Texts.get -> System.Collections.Generic.IReadOnlyDictionary<string!, Kiln.ItemTexts!>?
 Kiln.StatusBlock.Texts.init -> void
+const Kiln.ZoneBlock.DefaultGroundOffset = 4 -> float
+Kiln.ZoneBlock.Across.get -> bool
+Kiln.ZoneBlock.Across.init -> void
+Kiln.ZoneBlock.Facing.get -> Kiln.ZoneFacing
+Kiln.ZoneBlock.Facing.init -> void
+Kiln.ZoneBlock.FollowsGround.get -> bool
+Kiln.ZoneBlock.FollowsGround.init -> void
+Kiln.ZoneBlock.MaxGroundOffset.get -> float?
+Kiln.ZoneBlock.MaxGroundOffset.init -> void
+Kiln.ZoneFacing
+Kiln.ZoneFacing.Aim = 0 -> Kiln.ZoneFacing
+Kiln.ZoneFacing.Level = 1 -> Kiln.ZoneFacing

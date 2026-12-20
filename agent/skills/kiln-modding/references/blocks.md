@@ -227,6 +227,11 @@ joined-server actions need a client check. Wiki: [UI blocks](https://frostdev.io
   16; `Vfx = ... with { Loop = true, Seconds = 1 }` replays a short VFX every Seconds until the zone ends (zones only; a game VFX
   needs Seconds; elsewhere an error).
   A game VFX with a `duration` parameter follows `VfxRef.Seconds` (by GUID, or by name with tint/size/parameters set).
+  dev.33.23+: `Across = true` (a line's `Length` side to side, centred where it is put: a wall at `At = Aim` + `GroundAim`
+  or `Ahead`), `Facing = ZoneFacing.Level` (heading only: aiming up/down tilts neither zone, `Ahead`, line nor VFX),
+  `FollowsGround = true` (stationary line: each stretch, its VFX copy and its hits, on the ground under it, found once by
+  `kiln.ZoneLine` rays within `MaxGroundOffset` m, default 4; none found keeps the line's height; implies Level).
+  Docs: docs/kiln/modding/blocks.md "Walls: across, level and on the ground".
 - **Cones**: the `Vfx` faces the aim from the hand; `VfxAhead` (m along the aim) moves it out: needed for an area VFX (a storm)
   unless the catalog knows it has a `radius` (then the middle, at the cone's half-width, by default).
 - **Chains**: `Targets = DeliveryTargets.Enemy | Ally | AllyOrSelf | Self | Any` (replaces `Affects`); `Jumps = 0` = one

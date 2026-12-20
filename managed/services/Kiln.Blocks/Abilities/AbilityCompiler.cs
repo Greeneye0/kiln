@@ -196,6 +196,21 @@ internal static partial class Compiler
                     throw new BlockError(ctx.Block, $"{path}.inner", $"{z.Inner}: a ring's inside is more than 0 and less than its radius ({z.Radius})");
                 if (z.Shape != AreaShape.Ring && z.Inner != 0) throw new BlockError(ctx.Block, $"{path}.inner", "inner is a ring's: say shape ring, or leave it out");
                 if (z.FollowsCaster && z.At == PlaceAt.Aim) throw new BlockError(ctx.Block, $"{path}.at", "it goes with the caster (followsCaster): it can't be put at the aim too");
+                // since 0.2.0-dev.33.23: across, a level facing, the ground under a line
+                if (!Enum.IsDefined(z.Facing)) throw new BlockError(ctx.Block, $"{path}.facing", $"{z.Facing} is not a facing: aim or level");
+                if (z.Across && z.Shape != AreaShape.Line) throw new BlockError(ctx.Block, $"{path}.across", "across is a line's: say shape line, or leave it out");
+                if (z.FollowsGround)
+                {
+                    if (z.Shape != AreaShape.Line) throw new BlockError(ctx.Block, $"{path}.followsGround", "only a line follows the ground: say shape line, or leave it out");
+                    if (z.Moves != null || z.FollowsCaster)
+                        throw new BlockError(ctx.Block, $"{path}.followsGround", "only a line that stays where it is put follows the ground (no moves, no followsCaster)");
+                }
+                if (z.MaxGroundOffset is { } reach)
+                {
+                    if (!z.FollowsGround) throw new BlockError(ctx.Block, $"{path}.maxGroundOffset", "maxGroundOffset is followsGround's: set followsGround, or leave it out");
+                    if (!(reach >= ZoneLineTable.MinReach && reach <= ZoneLineTable.MaxReach))
+                        throw new BlockError(ctx.Block, $"{path}.maxGroundOffset", $"{reach} must be from {ZoneLineTable.MinReach} to {ZoneLineTable.MaxReach}: metres above or below the line");
+                }
                 Positive(z.Seconds, "seconds");
                 Positive(z.TickEvery, "tickEvery");
                 if (z.Moves is { } m)

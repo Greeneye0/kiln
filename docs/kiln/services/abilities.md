@@ -1699,6 +1699,47 @@ Kiln's own synchronous native like `kiln.AimPoint`, typed, registered once a blo
 - **op 1** pushes 1 and queues the summon; the tick thread tracks it between steps and makes the room for a cap that
   replaces. The call only reads Kiln's table and queues (job thread): no world access inside the step.
 
+### kiln.ZoneLine (since 0.2.0-dev.33.23)
+`kiln.ZoneLine(op, n, place, v, seconds)` is the native a `ZoneBlock`'s program calls for `Facing = ZoneFacing.Level` and
+for a line that follows the ground (`FollowsGround`; [Walls](../modding/blocks.md#walls-across-level-and-on-the-ground)).
+It is Kiln's own synchronous native like `kiln.AimPoint` (`0xa7da3907`, argc 5), typed, registered on the server's first
+step after a block that needs it is compiled. No mod registers, declares or takes a name whose FNV-1a-32 equals it
+(`spoof.iipg4L` does: refused; lint KL514). Where it is not registered (`abilities.natives.sync` unavailable on that game
+build, or an older kiln-abilities.dll), a program that calls it stops with Error 0x1F, as one that calls `kiln.AimPoint`:
+a zone with `Facing = ZoneFacing.Level` or `FollowsGround` then does not start. The capability row
+`abilities.natives.sync` says why, or for an older kiln-abilities.dll the `kiln.log` line `kiln.abilities: Kiln's native
+kiln.ZoneLine was not registered: ...`.
+
+| Arg | Type | Dir | Meaning |
+|---|---|---|---|
+| `args[0]` op | `uint32` | in | 0 level, 1 ground, 2 ready, 3 copy, 4 hit, 5 end |
+| `args[1]` n | `uint32` | in, optional | op 1: the line's stretches, 1 to 16 (+`0x100`: across its heading, centred on `place`); op 3: a stretch's index |
+| `args[2]` place | `WorldTransform` | in/out, optional | op 0: turned to its heading alone, where it is (position and scale stay); op 1: where the line is put |
+| `args[3]` v | `float3` | in/out, optional | op 1: (length, half its width, how far above or below the ground is looked for: 0.5 to 32); op 3: out, the world offset from the line's height to the ground under stretch n; op 4: in, where one stands |
+| `args[4]` seconds | `float32` | in, optional | op 1: the zone's seconds |
+
+- **op 0 level** pushes 1 and turns `place` to the yaw of where it faces (looking straight down, where its top points;
+  straight up, where its bottom does; no rotation or not a number: none). Any thread, no table.
+- **op 1 ground** pushes 1 and keeps a line for this program instance (its impact id and self), its stretches waiting for
+  their ground; 0 (refused) on a game client, for numbers out of range, or with 256 lines kept already. A second ask of the
+  same instance replaces its line.
+- **op 2 ready** pushes 1 once every stretch has its ground or stopped looking (1 s after the ask), and for a line it does
+  not know.
+- **op 3 copy** pushes 1 and writes the offset (0, ground − line's height, 0); 0 and nothing for a line it does not know.
+- **op 4 hit** pushes 1 when the point is within half the width of the line laid stretch by stretch at each stretch's
+  height (the stretch under it and both beside it, so a step between two is not a gap); 0 for a line it does not know.
+- **op 5 end** pushes 1 and forgets the line. A line also goes 10 s after its zone's seconds, and every line at the
+  world's end.
+- **The rays.** The calls only read and write Kiln's table (job thread). The abilities service's tick (the server's tick
+  thread, between steps) casts `Queries.GroundBelow` for the waiting stretches, oldest line first, at most 16 rays a step
+  for every line together, out of the step's shared 64 ([queries.md](queries.md#the-budget)): from 0.25 m above the line
+  down the reach and 0.25 m. Where that starts inside the ground (the game's ray answers a start in an occupied cell as a
+  hit at distance 0), the stretch climbs: the next ray starts 1 m higher (reach / 8 for a reach over 8.25 m, so at most 8
+  climbing rays) and looks down to where the last one started, until one starts in the air or one has started at the
+  reach. The surface that ray finds is the top of the ground the line runs into, not a roof, a ceiling or an overhang
+  above it. `NotLoaded` is asked again next step, `BudgetExceeded` waits for the next step, other refusals leave the
+  stretch at the line's height.
+
 ## Impact program and native contract (runtime side)
 
 `docs/kiln/modding/impact.md`
