@@ -191,7 +191,7 @@
       "reason": "a Gate request of it has no lab yet: Kiln.Pets runs it and answers (offline tests only)"
     },
     "revive": {
-      "doc": "Revives a downed pet (Pets.Revive; its cost is paid from the owner's first slot that holds the whole of it). A Gate request is pending until the channel ends, then answered once. The receipt's costs are [{\"item\", \"requested\", \"taken\", \"state\"}], state \"committed\" (also on a refusal after the debit) or \"uncertain\" (not known whether it was taken). A direct call is counted per mod, as before.",
+      "doc": "Revives a downed pet (Pets.Revive; its cost is paid from the owner's first slot that holds the whole of it). A Gate request is pending until the channel ends, then answered once. The receipt's costs are [{\"item\", \"requested\", \"taken\", \"state\"}], state \"committed\" (also when the request is refused or dropped after the debit) or \"uncertain\" (not known whether it was taken). A direct call is counted per mod, as before.",
       "arguments": {
         "request": {
           "type": "json",

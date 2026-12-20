@@ -52,7 +52,7 @@ public static class PetState
         if (request != null) a.SetJson("request", request);
         return global::Kiln.GateActions.Of(Name, key, "command", a);
     }
-    /// <summary>Revives a downed pet (Pets.Revive; its cost is paid from the owner's first slot that holds the whole of it). A Gate request is pending until the channel ends, then answered once. The receipt's costs are [{"item", "requested", "taken", "state"}], state "committed" (also on a refusal after the debit) or "uncertain" (not known whether it was taken). A direct call is counted per mod, as before. The game finishes it in a later step (its result is pending first).</summary>
+    /// <summary>Revives a downed pet (Pets.Revive; its cost is paid from the owner's first slot that holds the whole of it). A Gate request is pending until the channel ends, then answered once. The receipt's costs are [{"item", "requested", "taken", "state"}], state "committed" (also when the request is refused or dropped after the debit) or "uncertain" (not known whether it was taken). A direct call is counted per mod, as before. The game finishes it in a later step (its result is pending first).</summary>
     public static global::Kiln.GateAction Revive(global::Kiln.GateKey key, string? request = null)
     {
         var a = new global::Kiln.GateArgs();
