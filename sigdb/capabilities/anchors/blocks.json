@@ -82,8 +82,8 @@
     "managed/services/Kiln.Blocks/World/UpgradeStations.cs:163-180": "/// <summary>The row",
     "managed/services/Kiln.Blocks/World/UpgradeStations.cs:244": "try { task = Items.UpgradeRarity",
     "managed/services/Kiln.Saves/InstanceCapabilities.cs:1-60": "// SPDX-License-Identifier",
-    "managed/services/Kiln.Saves/InstanceStore.cs:189": "internal const string Capability",
-    "managed/services/Kiln.Saves/InstanceSync.cs:658-690": "internal static void ReportCapability",
+    "managed/services/Kiln.Saves/InstanceStore.cs:271": "internal const string Capability",
+    "managed/services/Kiln.Saves/InstanceSync.cs:805-837": "internal static void ReportCapability",
     "managed/services/Kiln.Saves/InstanceSynced.cs:143": "internal const string"
   }
 }
