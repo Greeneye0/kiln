@@ -380,10 +380,13 @@ from the game's custom strings, and checked static-prop removal (`remove_buildin
 inventory/drop refunds and forced contents drops that keep gear level and rarity. Host tests cover the adapters and
 native readers; no game check has run. [Exact differences and service requirements](emf-parity.md#v28-to-v40-emf-063-to-068).
 
-0.2.0-dev.32.23 native-service pass: entity `on_hit_before` and hit rules now run inline through the multicast native combat
-service, without replacing managed combat events. (In the game they stayed refused on every build until 0.2.0-dev.33.20: `combat.before_hit` was off, see [combat.md](services/combat.md#inline-entity-hits-upcoming-mod-api-0247).) Directional door state, queued open/close and persisted locks are also carried through native queries.
+0.2.0-dev.32.23 added support for entity hit rules and `on_hit_before` without replacing managed combat events.
+Kiln missed inherited fields and refused these features in the game until 0.2.0-dev.33.20. The
+[inline entity hit check](services/combat.md#inline-entity-hits-upcoming-mod-api-0247) now includes those fields.
+
+Directional door state, queued open/close and persisted locks are also carried through native queries.
 Door sidecar startup/matching differences keep the three slots partial. Environment **before-hit rules** are still refused; environment observations are carried. See the
-[worker contract and enemy-order damage integration](emf-parity.md#hits-on-kiln-v31). Host tests only.
+[worker contract and enemy-order damage integration](emf-parity.md#hits-on-kiln-v31).
 
 Not yet: nothing is left out in the C table, but a function can still be unavailable on one game build or side (`canvas_set` and
 `canvas_draw` on a dedicated server; `ground_at` is partial: the shroud there is

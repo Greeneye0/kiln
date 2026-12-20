@@ -1459,15 +1459,18 @@
     "combat.before_hit": {
       "kind": "service-row",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.combat",
       "class": 4,
       "inputs": {
         "capabilities": [
-          "combat.hits"
+          "combat.hits",
+          "kiln.types"
         ],
         "symbols": [
+          "GetComponent",
           "GetTemplateComponent"
         ],
         "constants": [
@@ -1483,6 +1486,10 @@
         ],
         "layouts": [
           "keen::ecs::HitCandidate@size",
+          "keen::ecs::HitEvent@size",
+          "keen::ecs::BaseHitEvent@size",
+          "keen::ecs::GameEvent@size",
+          "keen::ecs::Event@size",
           "keen::ecs::HitCandidate.rootSourceId",
           "keen::ecs::HitCandidate.sourceId",
           "keen::ecs::HitCandidate.rootTargetId",
@@ -1501,7 +1508,9 @@
           "keen::ecs::HitCandidate.propagatedFromEntityId",
           "keen::ecs::HitCandidate.candidateType",
           "keen::ecs::HitCandidate.weaponPideId",
+          "keen::ecs::CombatFlags@size",
           "keen::ecs::CombatFlags.handleHits",
+          "keen::ecs::ItemState@size",
           "keen::ecs::ItemState.itemId",
           "keen::ecs::Destructible@size",
           "keen::ecs::Destructible.maxHealth"
@@ -1513,49 +1522,46 @@
       },
       "writes": [
         {
-          "what": "inline entity hit amount, stamina and reaction; whole-hit cancellation before the original",
+          "what": "Change an entity hit's health, stamina or reaction, or cancel the hit before the game applies it",
           "via": [
             "combat/ApplyHit"
           ],
           "at": "native/services/combat/combat.cpp:792",
           "constants": [
-            "combat/hit.health_change",
+            "combat/hit.size",
+            "combat/hit.kind",
             "combat/hit.flags",
-            "combat/hit.size"
-          ]
-        },
-        {
-          "what": "inline entity hit amount, stamina and reaction; whole-hit cancellation before the original",
-          "via": [
-            "combat/ApplyHit"
+            "combat/hit.health_change",
+            "combat/hit.target",
+            "combat/hit.root_target",
+            "combat/hit.source",
+            "combat/hit.root_source",
+            "combat/hit.impact"
           ],
-          "at": "native/services/combat/combat.cpp:792",
-          "constants": [
-            "combat/hit.health_change",
-            "combat/hit.flags",
-            "combat/hit.size"
-          ]
-        },
-        {
-          "what": "inline entity hit amount, stamina and reaction; whole-hit cancellation before the original",
-          "via": [
-            "combat/ApplyHit"
+          "layouts": [
+            "keen::ecs::HitCandidate@size",
+            "keen::ecs::HitCandidate.healthChange",
+            "keen::ecs::HitCandidate.staminaChange",
+            "keen::ecs::HitCandidate.hitReaction",
+            "keen::ecs::HitCandidate.flags"
           ],
-          "at": "native/services/combat/combat.cpp:792",
-          "constants": [
-            "combat/hit.health_change",
-            "combat/hit.flags",
-            "combat/hit.size"
+          "enums": [
+            "keen::ecs::HitEventFlags.WasBlocked",
+            "keen::ecs::HitEventFlags.WasParried"
           ]
         }
       ],
       "evidence": [
-        "native/services/combat/inline_hit_layout.h:1",
+        "native/services/combat/combat.cpp:3794-3804",
+        "native/services/combat/inline_hit_layout.h:59",
+        "native/services/combat/inline_hit_layout.h:110",
+        "native/services/combat/inline_hit_layout.h:170",
+        "native/services/combat/inline_hit_layout.h:218",
         "native/services/combat/tests/inline_hit_test.cpp:1",
         "native/services/combat/tests/inline_hit_dump_test.cpp:1"
       ],
       "confidence": "checked",
-      "note": "Runtime row: the reflected HitCandidate layout (its own fields and its bases' HitEvent and BaseHitEvent: kc::reflected_field) must agree with the qualified hit captures; no environment damage. Off on every build until 0.2.0-dev.33.20 (the lookup read own fields only: \"HitCandidate.rootSourceId is not a reflected in-record field\"). Host tests over every committed type dump (inline_hit_dump_test.cpp); real-game check pending."
+      "note": "Entity hits only. Since 0.2.0-dev.33.20 the check includes inherited fields. It rejects ambiguous or overlapping fields, invalid sizes and offsets, and disagreement with game code. The earlier lookup missed BaseHitEvent.rootSourceId on every build with a full type dump. An EMF rule and callback changed 4 damage to 9 on dedicated server 27410843."
     },
     "combat.environment_damage": {
       "kind": "service-row",
