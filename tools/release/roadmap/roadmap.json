@@ -8276,6 +8276,13 @@
           "text": "Bugs players report are fixed and shipped as soon as each fix is reviewed.",
           "area": "core",
           "kind": "fix"
+        },
+        {
+          "title": "Damage as a share of maximum health",
+          "text": "Spell mods can deal poison, fire or any other kind of damage as a share of an enemy's maximum health, with a limit, and a lower one for bosses. Enemies' resistances apply and you see the game's own damage numbers. More Spells' gas spells are the first to use it. Thanks to sailia for the idea.",
+          "area": "api",
+          "kind": "new",
+          "gamePending": true
         }
       ]
     }
