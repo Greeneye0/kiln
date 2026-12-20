@@ -110,7 +110,7 @@ void OnLook(CharacterLookChangingEvent e)
 and `GameLook` give the look before the change, and `Appearance.Set` or `Barber.Wear` on the same character edits the
 change being decided (no second event; `Set` returns true unless the change is canceled already). Kiln reads each
 player's bytes on the server tick to see joins and barber changes; a write of Kiln's own is not taken for the barber's.
-Both events run on the server tick thread. If a carried layer arrives between ticks, the next `Appearance.Of` or edit can raise its `Join` events before the regular player check.
+Both events run on the server tick thread. An `Appearance.Of` call or edit can process a pending join, carried layer import or barber change before the regular player check. A slot edit then builds on the accepted look.
 
 ## Body shape
 

@@ -334,7 +334,7 @@ internal static unsafe class CharacterEditorRuntime
             // the draft, not a whole look: the service tick lays it over the look the character has (AppearanceRuntime)
             var draft = overlay.Copy();
             lock (Gate)
-                _pendingBarberDraft = (draft, finalGameLook);
+                _pendingBarberDraft = (DraftKey.Barber, draft, finalGameLook);
         }
 
         public void Log(LogLevel level, string text) => Backend.Current.Log(0, level, "character_editor: " + text);
@@ -400,16 +400,20 @@ internal static unsafe class CharacterEditorRuntime
     private static CharacterLook? _cachedLook;
     // FINISHED for one creator can still be queued when the next character reads or edits its draft.
     private sealed record Draft(LookOverlayValue Overlay, CharacterLook Game);
-    private readonly record struct DraftKey(uint Mode, Guid Character, ushort Slot)
+    private readonly record struct DraftKey(uint Mode, Guid Character, ushort Slot, uint Session = 0, EntityId Player = default)
     {
+        // The barber has no creator guid. Even the same local player id can recur in another world.
+        internal static DraftKey Barber => new(CharacterEditorNative.ModeBarber, Guid.Empty, 0,
+            _host.ClientWorldSession, _host.LocalPlayer);
+
         // Native state keeps the identity from OPENED until close. A creator without a guid
         // can still be distinguished from another slot. FINISHED can supply its guid later.
         internal static DraftKey For(uint mode, Guid character, ushort slot) =>
-            new(mode, character, mode == CharacterEditorNative.ModeCreator && character == Guid.Empty ? slot : (ushort)0);
+            mode == CharacterEditorNative.ModeBarber ? Barber : new(mode, character, character == Guid.Empty ? slot : (ushort)0);
     }
     private static readonly Dictionary<DraftKey, Draft> Staged = [];
     private static DraftKey _openedDraft;
-    private static (LookOverlayValue Draft, CharacterLook Game)? _pendingBarberDraft;
+    private static (DraftKey Owner, LookOverlayValue Draft, CharacterLook Game)? _pendingBarberDraft;
 
     // Test seams (matched to VisualsRuntime).
     internal static Func<ulong>? CallerOwnerOverride;
@@ -493,15 +497,15 @@ internal static unsafe class CharacterEditorRuntime
     private static void OnServiceTick(in TickInfo _)
     {
         Pump();
-        (LookOverlayValue Draft, CharacterLook Game)? pending;
+        (DraftKey Owner, LookOverlayValue Draft, CharacterLook Game)? pending;
         lock (Gate)
         {
             pending = _pendingBarberDraft;
             _pendingBarberDraft = null;
         }
-        if (pending is { } draft && _host.IsHosting)
+        if (pending is { } draft && _host.IsHosting && draft.Owner == DraftKey.Barber)
         {
-            var local = _host.LocalPlayer;
+            var local = draft.Owner.Player;
             if (!local.IsNone)
             {
                 try { AppearanceRuntime.ApplyBarberDraft(local, draft.Draft, draft.Game); }
@@ -1105,10 +1109,12 @@ internal static unsafe class CharacterEditorRuntime
                     // Only this session's staged overlay: one staged for the next session (SetDraft ran before this
                     // event was pumped) is neither written into this character nor dropped.
                     var closing = DraftKey.For(ev.Mode, key.Id, ev.Slot);
+                    var staleBarber = mode == CharacterEditorMode.Barber && _openedDraft.Mode == ev.Mode && _openedDraft != closing;
+                    if (staleBarber) closing = _openedDraft;
                     if (mode == CharacterEditorMode.Creation && _openedDraft.Mode == ev.Mode &&
                         _openedDraft.Character == Guid.Empty && (_openedDraft.Slot == ev.Slot || _openedDraft.Slot == ushort.MaxValue))
                         closing = _openedDraft;
-                    if (Staged.Remove(closing, out var draft) && applied)
+                    if (Staged.Remove(closing, out var draft) && applied && !staleBarber)
                         effectiveOverlay = ResolveEffectiveOverlay(draft, gameLook);
                     _openedDraft = default;
                     if (mode == CharacterEditorMode.Creation)

@@ -206,6 +206,47 @@ public sealed class CharacterPresetPartsTests : IDisposable
     }
 
     [Fact]
+    public void A_qualified_part_can_recover_when_a_provider_replaces_a_different_block_kind()
+    {
+        var other = TheBlocks.ModFor(Other, () => 1);
+        other.ManifestClients = "kiln";
+        Compiler.Define(other, "horns", new CharacterColorBlock { Name = "Horns", Kind = CharacterColorKind.Skin, Color = "#b8452c" });
+        var mod = Mod();
+        var preset = Compiler.Define(mod, "satyr", new CharacterPresetBlock
+        {
+            Name = "Satyr", Base = "Preset 07",
+            Parts = new Dictionary<BodyPart, ItemRef> { [BodyPart.Head] = $"{Other}:horns" },
+        });
+        Assert.Empty(CharacterLook.FromPreset(new(preset.Id)).Parts);
+        Assert.Contains(mod.Errors, e => e.Contains("character colour", StringComparison.Ordinal));
+        other.Reset();
+        other.ManifestClients = "kiln";
+        var replacement = Compiler.Define(other, "horns", Part("Horns", BodyPartSlot.Head, "VC_Body_Head_01_old"));
+        Assert.Equal(new LookItemRef(replacement.Id), CharacterLook.FromPreset(new(preset.Id)).Part(BodyPartSlot.Head));
+        Assert.Empty(mod.Errors);
+        Assert.Equal($"0x{replacement.Id:x8}", (string?)mod.Lowered["satyr"]["characterPreset"]!["partItems"]!["Head"]);
+    }
+
+    [Fact]
+    public void A_local_part_named_like_a_game_part_has_the_same_precedence_in_either_order()
+    {
+        const string name = "VC_Body_Head_01_old";
+        var mod = Mod();
+        var source = new CharacterPresetBlock
+        {
+            Name = "Satyr", Base = "Preset 07",
+            Parts = new Dictionary<BodyPart, ItemRef> { [BodyPart.Head] = name },
+        };
+        var before = Compiler.Define(mod, "before", source);
+        Assert.Equal(Game(BodyPartSlot.Head, name), CharacterLook.FromPreset(new(before.Id)).Part(BodyPartSlot.Head));
+        var own = Compiler.Define(mod, name, Part("Horns", BodyPartSlot.Head, "VC_Body_Head_Male_01_young_caucasian"));
+        var after = Compiler.Define(mod, "after", source);
+        Assert.Equal(new LookItemRef(own.Id), CharacterLook.FromPreset(new(after.Id)).Part(BodyPartSlot.Head));
+        Assert.Equal(new LookItemRef(own.Id), CharacterLook.FromPreset(new(before.Id)).Part(BodyPartSlot.Head));
+        Assert.Empty(mod.Errors);
+    }
+
+    [Fact]
     public void A_late_conflicting_name_cannot_silently_choose_a_different_provider()
     {
         var other = TheBlocks.ModFor(Other, () => 1);

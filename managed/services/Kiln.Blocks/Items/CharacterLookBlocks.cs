@@ -358,6 +358,10 @@ internal static partial class Compiler
         var local = name.StartsWith(own, StringComparison.Ordinal) ? name[own.Length..] : name;
         var colon = name.IndexOf(':');
         var qualified = colon > 0 && ValidName(name[(colon + 1)..]);
+        // Keep the authored binding even when the provider currently defines another kind of
+        // block, or an unqualified name resolves to a game part before the local block loads.
+        if (qualified) key = name;
+        else if (ValidName(name)) key = own + name;
         BlockHandle? h;
         try
         {
@@ -368,7 +372,6 @@ internal static partial class Compiler
             {
                 if (h is not null && h != handle)
                 {
-                    if (h is BlockHandle<BodyPartBlock> && handle is BlockHandle<BodyPartBlock>) key = h.ToString();
                     problem = $"ambiguous item \"{name}\": use \"{h}\" or \"{handle}\"";
                     return null;
                 }
@@ -378,7 +381,6 @@ internal static partial class Compiler
         catch (BlockError e)
         {
             // another mod that isn't loaded, or a block of this mod that failed to compile: the slot is left to the base
-            if (qualified) key = name;
             problem = e.Block == ctx.Block ? e.Problem : e.Message;
             return null;
         }
@@ -406,7 +408,6 @@ internal static partial class Compiler
             };
             return null;
         }
-        if (qualified) key = name;
         if (!qualified && CharacterCatalog.FindGamePart(slot, name) is { } game) return (game.Id, game.DebugName.Length > 0 ? game.DebugName : name);
         if (CharacterCatalog.FindGamePart(null, name) is { } other)
         {
@@ -428,7 +429,6 @@ internal static partial class Compiler
             problem = $"\"{name}\" is one of the game's beards: a preset names it in \"beard\"";
             return null;
         }
-        if (ValidName(name)) key = own + name;
         var example = CharacterCatalog.Parts(slot).FirstOrDefault(x => !x.IsMod && x.DebugName.Length > 0)?.DebugName;
         problem = $"no {PartText(slot)} part \"{name}\": a bodyParts block (another mod's as \"mod:name\"), one of the game's " +
                   (example is null ? "" : $"(as \"{example}\", CharacterCatalog.Parts) ") + "or \"none\"";

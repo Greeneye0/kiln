@@ -466,6 +466,47 @@ public sealed unsafe class CharacterEditorTests : IDisposable
     }
 
     [Fact]
+    public void A_queued_barber_finish_cannot_apply_a_draft_to_the_next_hosted_world()
+    {
+        _host.IsHosting = true;
+        _host.LocalPlayer = new EntityId(1);
+        _host.ClientWorldSession = 1;
+        var game = BaseLook();
+        _host.EnqueueOpened(CharacterEditorNative.ModeBarber, Guid.Empty, "", game);
+        CharacterEditorRuntime.Pump();
+        CharacterEditor.SetDraft(game.WithPart(BodyPartSlot.Head, new(0xf1234567)));
+        _host.EnqueueClosed(CharacterEditorNative.ModeBarber, true, Guid.Empty, "");
+        _host.ClientWorldSession = 2;
+        _host.EnqueueOpened(CharacterEditorNative.ModeBarber, Guid.Empty, "", game);
+        var next = CharacterEditor.CurrentLook!;
+        CharacterEditor.SetDraft(game.WithPart(BodyPartSlot.Feet, LookItemRef.None));
+        CharacterEditorRuntime.Pump();
+        Assert.Empty(_host.AppliedBarberOverlays);
+        Assert.Empty(next.Parts);
+        _host.EnqueueClosed(CharacterEditorNative.ModeBarber, true, Guid.Empty, "");
+        CharacterEditorRuntime.Pump();
+        var applied = Assert.Single(_host.AppliedBarberOverlays).Overlay;
+        Assert.True(applied.TryGetPart(BodyPartSlot.Feet, out var feet) && feet == 0);
+        Assert.False(applied.TryGetPart(BodyPartSlot.Head, out _));
+    }
+
+    [Fact]
+    public void A_queued_barber_finish_cannot_apply_a_draft_to_another_local_player()
+    {
+        _host.IsHosting = true;
+        _host.LocalPlayer = new EntityId(1);
+        _host.ClientWorldSession = 1;
+        var game = BaseLook();
+        _host.EnqueueOpened(CharacterEditorNative.ModeBarber, Guid.Empty, "", game);
+        CharacterEditorRuntime.Pump();
+        CharacterEditor.SetDraft(game.WithPart(BodyPartSlot.Head, new(0xf1234567)));
+        _host.EnqueueClosed(CharacterEditorNative.ModeBarber, true, Guid.Empty, "");
+        _host.LocalPlayer = new EntityId(2);
+        CharacterEditorRuntime.Pump();
+        Assert.Empty(_host.AppliedBarberOverlays);
+    }
+
+    [Fact]
     public void BarberDraft_CustomBodyParts_StayWithThePreset_AndGoWhenThePlayerPicksAnotherPreset()
     {
         _host.IsHosting = true;

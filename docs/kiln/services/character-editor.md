@@ -136,7 +136,7 @@ if (CharacterEditor.Available && CharacterEditor.CurrentLook is { } cur)
     too). Only the fields the draft sets change: the character's mod hairstyle, colours, custom body parts and size
     that the draft doesn't name stay. Drafting a mod preset, even the same one again, replaces the stored looks and
     body parts and keeps the size. A later vanilla pick that changes a field in the draft bytes wins for that
-    field. On a joined server, only the vanilla draft fields apply. The editor's 3D preview omits custom body
+    field. A queued draft stays with its local player and world. On a joined server, only the vanilla draft fields apply. The editor's 3D preview omits custom body
     parts, including those supplied by a preset.
 
 ## Not proven yet
