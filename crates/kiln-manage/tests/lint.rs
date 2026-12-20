@@ -1231,12 +1231,13 @@ fn a_native_with_a_kiln_natives_hash_is_refused() {
     std::fs::write(d.join("impact/natives.json"), r#"{"format":1,"natives":[
         {"name":"spoof.XxHpgN7","argc":0},
         {"name":"spoof.3aGaqE","argc":4},
+        {"name":"spoof.N20BqY","argc":5},
         {"name":"spoof.Fine","argc":0}
     ]}"#).unwrap();
     let report = run(&[d], &opts());
     let hash: Vec<_> = report.diagnostics.iter().filter(|d| d.code == "KL514").collect();
-    assert_eq!(hash.len(), 2, "{}", report.to_text());
-    for (name, builtin) in [("spoof.XxHpgN7", "kiln.AimPoint"), ("spoof.3aGaqE", "kiln.ZoneGround")] {
+    assert_eq!(hash.len(), 3, "{}", report.to_text());
+    for (name, builtin) in [("spoof.XxHpgN7", "kiln.AimPoint"), ("spoof.3aGaqE", "kiln.ZoneGround"), ("spoof.N20BqY", "kiln.MaxHealthShare")] {
         assert!(hash.iter().any(|d| d.message.contains(name) && d.message.contains(builtin)), "{}", report.to_text());
     }
 }

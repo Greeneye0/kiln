@@ -397,7 +397,7 @@ class CatalogTests(unittest.TestCase):
     def test_vanilla(self):
         self.assertEqual(sum(n.origin == "vanilla" for n in CAT.natives.values()), 107)
         self.assertEqual({n.name for n in CAT.natives.values() if n.origin == "kiln"},
-                         {"kiln.Log", "kiln.Signal", "kiln.AimPoint", "kiln.ZoneGround", "kiln.Summon"})
+                         {"kiln.Log", "kiln.Signal", "kiln.AimPoint", "kiln.ZoneGround", "kiln.Summon", "kiln.MaxHealthShare"})
         n = CAT.native("applyDamage")
         self.assertEqual((n.argc, n.node, n.hash), (25, "ApplyDamage", 0xB04D0E7A))
         self.assertEqual(CAT.native("changeAttributeValue").node, "ChangeAttribute")

@@ -627,6 +627,13 @@ void kiln_owned_test() {  // owner 12: owner_retire_test revoked 9 and 11
     static_assert(fnv1a("kiln.ZoneGround") == 0x7652785eu && kiln_owned_hash(0x7652785eu));
     assert(t_native_register_sync(0, KilnStr{"kiln.ZoneGround", 15}, 4, fn, nullptr, &hash, &refusal) == KILN_OK && hash == 0x7652785eu);
     assert(g_slots[g_slot_of.at(hash)].owner == 0 && t_native_unregister(hash) == KILN_ERR_INVALID_ARGUMENT);
+    // since 0.2.0-dev.33.23: kiln.MaxHealthShare (Kiln.Blocks' share of maximum health in a hit) is Kiln's too; "spoof.N20BqY" collides
+    static_assert(fnv1a("kiln.MaxHealthShare") == 0x5abbb6ecu && fnv1a("spoof.N20BqY") == 0x5abbb6ecu && kiln_owned_hash(0x5abbb6ecu));
+    refusal = 0;
+    assert(t_native_register_sync(12, KilnStr{"spoof.N20BqY", 12}, 5, fn, nullptr, &hash, &refusal) == KILN_ERR_INVALID_ARGUMENT);
+    assert(refusal == KILN_NATIVE_REFUSED_TAKEN && hash == 0x5abbb6ecu && !g_slot_of.count(hash));
+    assert(t_native_register_sync(0, KilnStr{"kiln.MaxHealthShare", 19}, 5, fn, nullptr, &hash, &refusal) == KILN_OK && hash == 0x5abbb6ecu);
+    assert(g_slots[g_slot_of.at(hash)].owner == 0 && t_native_unregister(hash) == KILN_ERR_INVALID_ARGUMENT);
 }
 int main() {
 #ifdef ROUTE_BENCH

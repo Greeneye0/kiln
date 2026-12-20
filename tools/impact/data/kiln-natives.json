@@ -69,6 +69,22 @@
     {"name": "summon", "types": ["ecs.EntityId"], "dir": "in", "optional": true, "doc": "op 1: the spawned summon (none: the spawn failed)"},
     {"name": "rule", "types": ["uint32"], "dir": "in", "doc": "FNV-1a-32 of the rule's group, \"<mod>:<block>\""}
    ]
+  },
+  {
+   "name": "kiln.MaxHealthShare",
+   "hash": "0x5abbb6ec",
+   "argc": 5,
+   "returns": "1 (always; pop it)",
+   "suspends": false,
+   "sync": true,
+   "doc": "Since 0.2.0-dev.33.23. A block effect's share of the target's maximum health (DamageBlock.maxHealthShare, Kiln.Blocks MaxHealthShares): copies the effect's damage setup into hit and adds the share of maxHealth per kind, bounded by the cap, with an elite's or a boss's own share or cap (the target's rank from its template: the game's Boss component, CreatureRanks.IsElite; not known: the smallest part). The program deals hit with applyDamage right after. Registered by the core (owner 0); typed.",
+   "args": [
+    {"name": "hit", "types": ["impact.DamageSetup"], "dir": "out", "doc": "the damage the hit deals: the effect's, plus the share"},
+    {"name": "damage", "types": ["impact.DamageSetup"], "dir": "in", "doc": "the effect's own damage setup"},
+    {"name": "target", "types": ["ecs.EntityId"], "dir": "in", "doc": "the target (its rank picks the elite's or the boss's part)"},
+    {"name": "maxHealth", "types": ["sint32"], "dir": "in", "doc": "the target's Health_Max (fetchOptionalAttribute; 0: none, nothing is added)"},
+    {"name": "spec", "types": ["uint32"], "dir": "in", "doc": "the share's id, which Kiln.Blocks gave when it compiled the effect"}
+   ]
   }
  ]
 }
