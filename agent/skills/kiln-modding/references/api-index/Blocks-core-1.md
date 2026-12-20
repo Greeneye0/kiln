@@ -373,6 +373,7 @@ enum: Target, Caster
 - `Rarity { get; init; } -> Rarity` — Its rarity.
 - `Recipe { get; init; } -> EternalRecipe?` — How it is crafted.
 - `const RecipeCount = 20 -> int` — How many of the spell the default recipe takes, as the game's eternal recipes do.
+- `Texts { get; init; } -> IReadOnlyDictionary<string, ItemTexts>?` `upcoming` — Texts per language, as the spell's (`SpellBlock.Texts`): `["fr"] = new ItemTexts { Name = "Rayon de givre eternel" }`.
 
 ## EternalValue `0.2.56` — A number an eternal twin changes (`EternalSpell.Cast`, `EternalSpell.Delivery`): its own value (a number, in C# and JSON), or the spell's times a factor...
 - `static implicit operator EternalValue(double value) -> EternalValue` — A value of its own.

@@ -127,6 +127,7 @@ enum: Here, Aim
 - `Perks { get; init; } -> IReadOnlyList<PerkRef>?` `0.2.56` — Its enhancements, as `WeaponBlock.Perks`: a game perk by name or GUID, a `PerkBlock` of this mod, `none`.
 - `Rarity { get; init; } -> Rarity?` `0.2.56` — Its rarity: the colour and how many enhancements it has (one more than the rank).
 - `Recipe { get; init; } -> RecipeBlock?` — How it is crafted.
+- `Texts { get; init; } -> IReadOnlyDictionary<string, ItemTexts>?` `upcoming` — Texts per language, shown on its item in each player's game language...
 - `Tweak { get; init; } -> FieldValues` — Game fields this block does not cover, set on the item it makes: `Tweak = { { GameFields.Items.MaxStackSize, 5 } }`.
 - `Was { get; init; } -> string?` — The name this block had before a rename.
 
@@ -274,6 +275,7 @@ enum: Points, Share, Resist
 - `StunDiminish { get; init; } -> StunDiminish?` `0.2.56` — With `StatusBlock.Controls` = stun: each stun a creature gets within `StunDiminish.Window` seconds of its earlier...
 - `StunImmune { get; init; } -> StunImmunity` `0.2.56` — With `StatusBlock.Controls` = stun: who shrugs it off.
 - `Tags { get; init; } -> IReadOnlyList<BuffTag>?` `0.2.56` — What kind of status it is (`BuffTag`: `"poison"`, `"frost"`, a mod's own): what `BuffTags.Of` answers for it, and...
+- `Texts { get; init; } -> IReadOnlyDictionary<string, ItemTexts>?` `upcoming` — Texts per language, shown in the buff bar in each player's game language...
 - `TickEvery { get; init; } -> double` — Seconds between runs of `StatusBlock.OnTick`.
 - `Tweak { get; init; } -> FieldValues` — Game fields this block does not cover, set on the buff it makes: `Tweak = { { GameFields.Buffs.HideInUi, true } }`.
 - `Vfx { get; init; } -> VfxRef?` — A VFX on whoever has it, for as long as they have it.
