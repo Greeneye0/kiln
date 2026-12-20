@@ -55,16 +55,16 @@ internal static class NpcBodyGate
         return d;
     }
 
-    /// <summary>The first lines that fit <see cref="MaxValueBytes"/> (at most <see cref="MaxNames"/>), joined as PlayerGraphGate joins.
+    /// <summary>The first lines that fit <paramref name="max"/> bytes (at most <see cref="MaxNames"/>), joined as PlayerGraphGate joins.
     /// A line that alone is longer than the budget ends the list there.</summary>
-    internal static string Within(IEnumerable<string> lines)
+    internal static string Within(IEnumerable<string> lines, int max = MaxValueBytes)
     {
         var kept = new List<string>();
         var bytes = 0;
         foreach (var line in lines.Take(MaxNames))
         {
             var add = Encoding.UTF8.GetByteCount(PlayerGraphGate.Join([line])) + (kept.Count > 0 ? 1 : 0);
-            if (bytes + add > MaxValueBytes) break;
+            if (bytes + add > max) break;
             kept.Add(line);
             bytes += add;
         }

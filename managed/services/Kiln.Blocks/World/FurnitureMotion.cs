@@ -8,6 +8,7 @@
 //    on and where those rest. Then both fields go in one rules entry, and the next pass reads back that the game's data took both.
 // A lid is only seen: a dedicated server never runs it, and each machine keeps its own pair. A door's leaf is solid on the server, which moves it with this
 // graph: FurnitureGate.cs compares the two sides. docs/kiln/modding/world-blocks.md, "A lid and a door of your own".
+using System.Globalization;
 using System.Numerics;
 using System.Security.Cryptography;
 using System.Text;
@@ -104,11 +105,12 @@ internal sealed class FurnitureMotion(string mod, string block, string template,
     /// <summary>Whether this process draws: a player's game (tests set it).</summary>
     internal static Func<bool> Draws = () => BlocksBridge.IsClient;
 
-    /// <summary>Reads what the cook made, under the owner's folder.</summary>
+    /// <summary>Reads what the cook made, under the owner's folder. Whatever is in those files, the block stays: a block that failed to load would take the
+    /// template from what players have placed.</summary>
     internal void Read(string directory)
     {
         try { Problem = Check(directory); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or InvalidDataException) { Problem = $"its cooked files could not be read: {e.Message}"; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or InvalidDataException or InvalidOperationException or FormatException or ArgumentException or OverflowException) { Problem = $"its cooked files could not be read: {e.Message}"; }
     }
 
     private string? Check(string directory)
@@ -233,7 +235,7 @@ internal sealed class FurnitureMotion(string mod, string block, string template,
             var (rest, why) = ReadRest(row.Graph, slot);
             if (rest == null) BlocksBridge.Log(LogLevel.Warn, $"blocks: {mod}: block {block}, visual.animated: where {starter} hangs its solid leaf could not be read ({why}), so nothing checked that the joint {leaf.Joint} is there");
             else if (Apart(leaf, rest) is { } apart)
-                return $"the joint {leaf.Joint} {apart}. The door's solid part follows that joint, so it would block beside the door you see. Put the joint at {Where(rest.At)} in the closed pose{(Turned(rest.Turn) ? $", turned {Degrees(rest.Turn):0} degrees as the game's" : " with no rotation")}";
+                return $"the joint {leaf.Joint} {apart}. The door's solid part follows that joint, so it would block beside the door you see. Put the joint at {Where(rest.At)} in the closed pose{(Turned(rest.Turn) ? $", turned {Degrees(rest.Turn):0} degrees as the game's (glTF rotation {Rotation(rest.Turn)})" : " with no rotation")}";
         }
         return null;
     }
@@ -254,6 +256,13 @@ internal sealed class FurnitureMotion(string mod, string block, string template,
     private static bool Turned(Quaternion q) => Degrees(Quaternion.Normalize(q)) > MaxTurn;
     // as the author sees it: the game's x is mirrored
     private static string Where(Vector3 p) => FormattableString.Invariant($"({-p.X + 0f:0.###}, {p.Y:0.###}, {p.Z:0.###})");
+    private static string Rotation(Quaternion q)
+    {
+        // the same turn with x mirrored; of the two quaternions that say it, the one whose w (or at 180 degrees, whose largest part) is positive
+        float[] r = [q.X, -q.Y, -q.Z, q.W];
+        var sign = MathF.Abs(q.W) > 1e-4f ? q.W : r.MaxBy(MathF.Abs);
+        return string.Join(", ", r.Select(v => (MathF.Round(sign < 0 ? -v : v, 3) + 0f).ToString("0.###", CultureInfo.InvariantCulture)));
+    }
 
     private static FurnitureRow? ReadRow(string template)
     {

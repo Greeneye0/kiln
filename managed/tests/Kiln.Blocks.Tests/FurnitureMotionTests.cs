@@ -103,6 +103,26 @@ public sealed class FurnitureMotionTests
         Assert.Equal(["@name", ModelField, GraphField], sent[door.Guid.ToString()]!.AsObject().Select(f => f.Key));
     }
 
+    [Theory]
+    [InlineData(ModelField)]  // there the chest has a rigid model still
+    [InlineData(GraphField)]  // there its lid has a graph of the game's
+    public void A_chest_takes_no_half_of_a_pair_from_a_server_with_another_version_of_the_mod(string sent)
+    {
+        using var w = new FurnitureWorld();
+        var chest = w.Define("chest", FurnitureWorld.Chest()).Motion!;
+        var (id, marks) = (chest.Guid.ToString(), ContentSync.MachineLocal());
+        JsonObject Server() => new() { ["templates"] = new JsonObject { [id] = new JsonObject { ["@name"] = chest.Template, [sent] = Guid.NewGuid().ToString(), ["LifeTime.lifeTime"] = 5 } } };
+        var mine = new JsonObject { ["templates"] = new JsonObject { [id] = new JsonObject { ["@name"] = chest.Template, [ModelField] = "m", [GraphField] = "g" } } };
+        // taken as it comes, the server's one goes over this game's own and the other stays: half a pair
+        var taken = Server();
+        Assert.Equal(0, ContentSync.AddResets(taken, mine, marks));
+        Assert.Equal(["@name", sent, "LifeTime.lifeTime"], taken["templates"]![id]!.AsObject().Select(f => f.Key));
+        var server = Server();
+        Assert.Equal(1, ContentSync.RemoveMachineLocal(server, marks));
+        Assert.Equal(0, ContentSync.AddResets(server, mine, marks));
+        Assert.Equal(["@name", "LifeTime.lifeTime"], server["templates"]![id]!.AsObject().Select(f => f.Key));
+    }
+
     // ---- looks shared between blocks ---------------------------------------------------------------------------------
 
     [Fact]
@@ -115,6 +135,49 @@ public sealed class FurnitureMotionTests
         Assert.Equal((FurnitureWorld.Id("model", "chestBox"), FurnitureWorld.Id("graph", "chestLid")), (motion!.Model.Guid, motion.Graph.Guid));
         w.Ready();
         Assert.True(w.Shows("small", FurnitureWorld.Lid));
+    }
+
+    public static TheoryData<string, string?> Own => new()
+    {
+        { "clients", "its mod does not say \"clients\": \"mod\"" },
+        { "still", "lid.moves is false" },
+        { "graph", "lid.graph names another graph" },
+        { "states", "lid names other states" },
+        { "tweak", $"tweakPlaced sets {GraphField}" },
+        { "model", null },
+    };
+
+    // The other block got its pair in an update of its mod. This one was there before, stands in players' worlds and says what it always said: it stays a block.
+    [Theory]
+    [MemberData(nameof(Own))]
+    public void A_block_that_looks_like_one_and_says_something_of_its_own_keeps_that(string how, string? why)
+    {
+        using var w = new FurnitureWorld();
+        w.Define("chest", FurnitureWorld.Chest());
+        var mine = Guid.NewGuid();
+        var like = new ContainerBlock { Name = "Small", Slots = 4, Visual = new VisualBlock { Like = "chest" } };
+        if (how == "clients") w.Blocks.ManifestClients = "kiln";
+        var (json, motion) = w.Define("small", how switch
+        {
+            "still" => like with { Lid = new LidBlock { Moves = false } },
+            "graph" => like with { Lid = new LidBlock { Graph = mine } },
+            "states" => like with { Lid = new LidBlock { OpenState = mine } },
+            "tweak" => BlockJson.Parse<ContainerBlock>($$"""{ "name": "Small", "slots": 4, "visual": { "like": "chest" }, "tweakPlaced": { "{{GraphField}}": "{{mine}}" } }"""),
+            "model" => like with { Visual = new VisualBlock { Like = "chest", Model = mine.ToString() } },
+            _ => like,
+        });
+        Assert.Null(motion);
+        Assert.False(json["furniture"]!.AsObject().ContainsKey("animated"));
+        var placed = json["templates"]![0]!;
+        Assert.Equal(w.Template("chest"), (string)placed["base"]!);
+        Assert.Equal(how == "model" ? mine.ToString() : null, (string?)placed["fields"]![ModelField]);
+        Assert.Equal(how == "graph" ? mine.ToString() : null, (string?)placed["fields"]![GraphField]);
+        w.Ready();
+        Assert.True(w.Static("small"));
+        Assert.True(w.Shows("chest", FurnitureWorld.Lid));
+        Assert.Empty(w.Blocks.Errors);
+        if (why == null) Assert.Empty(w.Blocks.Warnings);
+        else Assert.Contains($"visual.like: it does not take the model and the animation of furniture-fixture:chest, as {why}", Assert.Single(w.Blocks.Warnings));
     }
 
     [Fact]
@@ -196,6 +259,9 @@ public sealed class FurnitureMotionTests
         { "another skeleton", "the model doorPanel and the graph doorSwing have different skeletons: name the same one in both steps of assets/cook.json" },
         { "older model", "the model doorPanel was cooked for another version of its skeleton: run kiln cook" },
         { "no json", "its cooked files could not be read" },
+        { "odd guid", "its cooked files could not be read" },
+        { "odd joints", "its cooked files could not be read" },
+        { "odd skeleton", "its cooked files could not be read" },
     };
 
     private static void Break(FurnitureWorld w, string how)
@@ -216,6 +282,9 @@ public sealed class FurnitureMotionTests
             case "another skeleton": w.Skinned("doorPanel", "gateRig", 0, 1, 2); break;
             case "older model": w.Skinned("doorPanel", "doorRig", 0, 1, 2, 3); break;
             case "no json": File.WriteAllText(w.Cooked("doorSwing.graph.json"), "{"); break;
+            case "odd guid": w.Edit("doorSwing.graph.json", o => o["guid"] = 5); break;
+            case "odd joints": w.Edit("doorPanel.model.json", o => o["joints"] = new JsonArray("Hinge")); break;
+            case "odd skeleton": w.Edit("doorPanel.model.json", o => o["skeleton"] = new JsonObject()); break;
             default: throw new ArgumentException(how);
         }
     }
@@ -359,10 +428,20 @@ public sealed class FurnitureMotionTests
         var (turned, b) = Resting(l => l with { Turn = Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI / 2) });
         b.Dispose();
         Assert.Contains("the joint Hinge is turned 90 degrees against the game's leaf", turned);
-        Assert.Contains("turned 90 degrees as the game's", turned);
+        Assert.Contains("turned 90 degrees as the game's (glTF rotation 0, -0.707, 0, 0.707)", turned);
         var (sized, c) = Resting(l => l with { Scale = new Vector3(1, 2, 1) });
         c.Dispose();
         Assert.Contains("the joint Hinge has the size 1, 1, 1, and the game's leaf has 1, 2, 1", sized);
+    }
+
+    [Fact]
+    public void Most_of_the_games_double_doors_hang_their_leaves_turned_and_the_message_says_how()
+    {
+        var (gate, w) = OnTemplate(FurnitureWorld.Door(FurnitureWorld.Gate), FurnitureWorld.GameDoor with { Leaves = ["FootL", "FootR"] }, w => w.Rest = (_, slot) =>
+            (FurnitureWorld.GameLeaf(slot) is var l ? l with { At = l.At * new Vector3(-1, 1, 1), Turn = Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI) } : null, ""));
+        w.Dispose();
+        Assert.Contains("the joint HingeL is 3.50 m from where the game's door hangs its leaf: at (1.75, 1.75, 0), not (-1.75, 1.75, 0).", gate);
+        Assert.Contains("Put the joint at (-1.75, 1.75, 0) in the closed pose, turned 180 degrees as the game's (glTF rotation 0, 1, 0, 0)", gate);
     }
 
     [Fact]

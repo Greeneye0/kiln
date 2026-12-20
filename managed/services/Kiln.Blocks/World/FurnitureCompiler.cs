@@ -226,12 +226,36 @@ internal static partial class Compiler
             var (model, graph, _, _) = AnimatedParts(ctx, a, Path, twoHands: false, owner);
             pair = ((model, a.Model!), (graph, a.Graph!), owner);
         }
-        else if (FurnitureMotion.Of(p.Starter) is { } like && like.Door == b is DoorBlock) pair = (like.Model, like.Graph, like.Owner);
+        else if (FurnitureMotion.Of(p.Starter) is { } like && like.Door == b is DoorBlock)
+        {
+            if (!Takes(ctx, b, look!, like)) return null;
+            pair = (like.Model, like.Graph, like.Owner);
+        }
         else return null;
-        ctx.Need(ClientsLevel.Mod, look?.Animated != null ? Path : "visual.like", "a model of the mod's own has to be on every player's game: nothing can send it");
+        ctx.Need(ClientsLevel.Mod, Path, "a model of the mod's own has to be on every player's game: nothing can send it");
         foreach (var field in MachineLocalPaths)
             if (b.TweakPlaced.ContainsKey(field)) throw new BlockError(ctx.Block, "tweakPlaced", $"visual.animated sets {field}: a tweak of it would split the model from its graph");
         return new(ctx.Mod.Id, name, p.Template, p.Guid, p.Item.Starter, b is DoorBlock, pair.Model, pair.Graph, pair.Owner);
+    }
+
+    // Whether a block takes the pair of the one it looks like. That block may be another mod's and may have got its pair in an update, so what this one says
+    // itself always goes first and is never an error: it stays the block it was, and players' worlds have it.
+    private static bool Takes(BlockContext ctx, PropBlock b, VisualBlock look, FurnitureMotion like)
+    {
+        if (look.Model != null) return false;   // it shows that one
+        var lid = b is ContainerBlock c ? c.Lid : null;
+        var why = lid is { Moves: false } ? "lid.moves is false"
+            : lid?.Graph is { } graph && graph != like.Graph.Guid ? "lid.graph names another graph"
+            : (lid?.OpenState ?? LidBlock.Open) != LidBlock.Open || (lid?.ShutState ?? LidBlock.Shut) != LidBlock.Shut ? "lid names other states"
+            : MachineLocalPaths.FirstOrDefault(b.TweakPlaced.ContainsKey) is { } field ? $"tweakPlaced sets {field}"
+            : (ctx.Mod.ManifestClients ??= BlocksBridge.ManifestClients(ctx.Mod.Id)) != "mod" ? "its mod does not say \"clients\": \"mod\", and the model has to be on every player's game"
+            : null;
+        if (why == null) return true;
+        var text = $"block {ctx.Block}, visual.like: it does not take the model and the animation of {like.Mod}:{like.Block}, as {why}. It keeps the look of the game's own it starts from";
+        lock (ctx.Mod.Warnings) ctx.Mod.Warnings.Add(text);
+        ctx.Mod.ReportDirty = true;
+        BlocksBridge.Log(LogLevel.Warn, $"blocks: {ctx.Mod.Id}: {text}");
+        return false;
     }
 
     private static void CommitMotion(BlockContext ctx, Lowered low, FurnitureMotion motion, JsonObject kind)

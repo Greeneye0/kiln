@@ -110,6 +110,40 @@ public sealed class FurnitureGateTests
         Assert.Empty(FurnitureGate.PutBack(server, cut));
     }
 
+    // a mod with many doors, which all look the same
+    private static List<FurnitureMotion> Pack(bool client, int doors, string mod = FurnitureWorld.Mod, AnimatedModel? last = null)
+    {
+        using var w = new FurnitureWorld(client, mod);
+        static AnimatedModel Look(AnimatedModel a) => new() { Model = FurnitureWorld.Id("model", a.Model!).ToString(), Graph = FurnitureWorld.Id("graph", a.Graph!).ToString() };
+        for (var i = 1; i <= doors; i++)
+            if (i == doors && last != null) w.Define($"door-{i:00}", FurnitureWorld.Door(Look(last)), FurnitureWorld.GameDoor with { Leaves = ["FootL", "FootR"] });
+            else w.Define($"door-{i:00}", FurnitureWorld.Door(Look(FurnitureWorld.Swing)));
+        w.Ready();
+        var all = FurnitureMotion.Doors();
+        Assert.Equal(doors, all.Count(m => m.Working));
+        return all;
+    }
+
+    [Fact]
+    public void A_big_pack_that_is_equal_is_let_in_beside_another_mods_door()
+    {
+        const int Many = 60;
+        var server = Pack(client: false, Many);
+        List<FurnitureMotion> player = [.. Pack(client: true, 1, "a-mod"), .. Pack(client: true, Many)];
+        var sent = Sent(player);
+        Assert.Equal("61", sent[FurnitureGate.KeyCount]);
+        Assert.InRange(sent[FurnitureGate.KeyList].Length, 1, FurnitureGate.MaxListBytes);
+        Assert.Null(FurnitureGate.Difference(server, sent));
+        // all of the pack stays as it is; the other mod's door the server does not have, and places none of
+        Assert.Equal(["a-mod.door-01.prop"], FurnitureGate.PutBack(player, Sent(server)).Select(f => f.Name).Distinct());
+        // one door of the pack differs, past the end of the list: the mod is named, and the player's game shows none of what it can't tell
+        List<FurnitureMotion> other = [.. Pack(client: true, 1, "a-mod"), .. Pack(client: true, Many, last: FurnitureWorld.Gate)];
+        Assert.Contains("your game has it from another version of furniture-fixture", FurnitureGate.Difference(server, Sent(other)));
+        Assert.Contains(FurnitureGate.PutBack(other, Sent(server)), f => f.Name == "furniture-fixture.door-60.prop");
+        // and a player with many doors who lacks the server's mod is told that, not that it can't be told
+        Assert.Contains("your game does not have it", FurnitureGate.Difference(Pack(client: false, 1, "a-mod"), Sent(Pack(client: true, Many))));
+    }
+
     // ---- a player's game that was let in all the same -----------------------------------------------------------------
 
     [Fact]

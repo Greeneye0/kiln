@@ -132,7 +132,7 @@ internal sealed class FurnitureWorld : IDisposable
 
     // ---- the game's data --------------------------------------------------------------------------------------------
 
-    /// <summary>Where the game's doors hang their leaves, in the model's space (measured from its own skeletons' rest poses).</summary>
+    /// <summary>Where the game's doors hang their leaves, in the model's space (measured from its own skeletons' rest poses; two leaves: the steel door's).</summary>
     public static FurnitureLeaf GameLeaf(string slot) => new(slot, slot switch { "FootL" => new(-1.75f, 1.75f, 0), "FootR" => new(1.75f, 1.75f, 0), _ => new(-0.75f, 1.516f, 0) }, Quaternion.Identity, Vector3.One);
 
     public static FurnitureRow GameChest => new(ChestParts.ToHashSet(), GameModel, GameGraph, false, new Dictionary<string, Guid> { ["shut"] = LidBlock.Shut, ["lid"] = LidBlock.Open }, []);
