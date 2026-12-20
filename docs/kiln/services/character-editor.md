@@ -137,11 +137,14 @@ if (CharacterEditor.Available && CharacterEditor.CurrentLook is { } cur)
     that the draft doesn't name stay. Drafting a mod preset, even the same one again, replaces the stored looks and
     body parts and keeps the size. A later vanilla pick that changes a field in the draft bytes wins for that
     field. On the host, Kiln checks the local player, connection, character key and world before applying a queued draft.
-    When the finish and the game's changes arrive together, a handler decides the whole draft once.
+    A handler decides a staged preset or part change once, even if the game sends the preset before the
+    styles and colours. Until the editor finishes, `Appearance.Of` keeps the previous look for a matching
+    update and `Appearance.GameLook` exposes the game component. A hairstyle the player picks after
+    `SetDraft` still requires its unlock. A mod can grant a style directly in its draft.
     If the carried layer is unreadable, the draft waits for the next successful read for that player.
     A newer applied choice takes its place. If the game applies a preset after the host decides the draft,
-    Kiln matches the first update to the draft until the next change or barber opening. A matching update
-    keeps the approved parts, even after a failed write, or restores the prior look on cancellation.
+    matching changes keep the approved parts, even after a failed write, or restore the prior look on
+    cancellation. A different change or the next barber opening ends this matching.
     On a joined server, only the vanilla draft fields apply. The editor's 3D preview omits custom body parts,
     including those supplied by a preset.
 

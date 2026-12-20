@@ -512,6 +512,24 @@ internal static unsafe class CharacterEditorRuntime
 
     internal static void OnServiceTick(in TickInfo _) => DispatchBarberDraft(retry: false);
 
+    // The game sends Apply before native queues FINISHED (three frames without
+    // the page). Until then the staged draft still owns its vanilla update.
+    internal static CharacterLook? StagedBarberGame(EntityId player)
+    {
+        lock (Gate)
+        {
+            if ((Staged.Count == 0 && _pendingBarberDraft is null) || !_host.IsHosting || player != _host.LocalPlayer) return null;
+            var owner = DraftKey.Barber;
+            if (_pendingBarberDraft is { } finish && finish.Owner == owner && finish.Draft.Overlay.HasPresetOrParts)
+                return finish.Draft.Game;
+            if (!Staged.TryGetValue(owner, out var draft) || !draft.Overlay.HasPresetOrParts ||
+                _host.ReadState(out var state) != Ok || state.Mode != CharacterEditorNative.ModeBarber) return null;
+            var game = DecodeSetup(state.DraftSetup);
+            // A later vanilla preset discards the staged parts, as at finish.
+            return game.Preset == draft.Game.Preset ? game : null;
+        }
+    }
+
     private static bool DispatchBarberDraft(bool retry)
     {
         Pump();
