@@ -442,7 +442,8 @@ public sealed unsafe class LibraryBlockInstallationTests : ModsFixture
         Assert.Equal(LibraryManifest.LocalPin, camp.Libraries!.BindingPin);
         Assert.False(wick.ApiRange.Satisfies(SemVersion.Parse("0.2.62")));
         Assert.False(wick.ApiRange.Satisfies(LibraryTarget.Fixture.Api));
-        Assert.True(wick.ApiRange.Satisfies(SemVersion.Parse(Mods.RuntimeApiVersion)));
+        // On 0.x the floor's own range covers the running API. On 1.x the 0.2.63 floor is carried to binding 1.
+        Assert.True(LibraryManifest.CarriesBindingFloor(wick, SemVersion.Parse(Mods.RuntimeApiVersion)));
 
         var installed = LibraryInstallation.Installed!;
         var wickCandidate = new ModCandidate { Directory = "wick", Manifest = wick };
@@ -625,8 +626,14 @@ public sealed unsafe class LibraryLocalBlockPackageTests : ModsFixture
                 Assert.NotNull(camp);
                 Assert.DoesNotContain(camp!.Context.Assemblies,
                     a => string.Equals(a.GetName().Name, "Kiln.Blocks", StringComparison.OrdinalIgnoreCase));
-                var resolved = camp.Context.LoadFromAssemblyName(
-                    new AssemblyName("Kiln.Blocks") { Version = liveTarget.BlockService!.GetName().Version });
+                // Ask for the identity the package itself references. On 0.x that is the host's own
+                // version. An unchanged 0.x package on a 1.x host references the legacy 0.2.0.0.
+                var reference = ModCandidate.Read(Path.Combine(ModsDir, "camp-lights-1.0.0.kiln")).LibraryImage!.BlocksVersion!;
+                var hostBlocks = liveTarget.BlockService!.GetName().Version!;
+                Assert.True(reference == hostBlocks ||
+                    (reference == LibraryTarget.LegacyServiceReference && hostBlocks.Major == LibraryManifest.LastBindingMajor),
+                    $"{reference} on {hostBlocks}");
+                var resolved = camp.Context.LoadFromAssemblyName(new AssemblyName("Kiln.Blocks") { Version = reference });
                 Assert.Same(liveTarget.BlockService, resolved);
                 Assert.Same(AssemblyLoadContext.GetLoadContext(typeof(LibraryTarget).Assembly),
                     AssemblyLoadContext.GetLoadContext(resolved));

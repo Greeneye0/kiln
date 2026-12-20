@@ -187,3 +187,83 @@ public sealed class LibraryVersionOneTests
         Assert.Empty(Resolver.Resolve([shop, market, harvester, orchard], future).Order);
     }
 }
+
+// Cutover readiness. These cases run on a Kiln 1.x build (the 1.0 cutover, or a build stamped 1.0.0
+// for qualification) and skip on 0.x. They use the real installed host, API, Kiln.Blocks and
+// Kiln.Hooks assemblies beside this test, not a simulated target.
+public sealed class LibraryVersionOneInstalledTests
+{
+    private static Version RequireOneBuild()
+    {
+        if (SemVersion.Parse(Mods.RuntimeApiVersion).Major != LibraryManifest.LastBindingMajor)
+            Assert.Skip($"Runs on a Kiln {LibraryManifest.LastBindingMajor}.x build; this build has mod API {Mods.RuntimeApiVersion}.");
+        return typeof(LibraryInstallation).Assembly.GetName().Version!;
+    }
+
+    [Fact]
+    public void TheInstalled1xHostQualifiesWithItsOwnVerifiedComponents()
+    {
+        var host = RequireOneBuild();
+        Assert.Equal(LibraryManifest.LastBindingMajor, host.Major);
+        Assert.Equal(host, typeof(Mods).Assembly.GetName().Version);
+        Assert.Equal(LibraryManifest.LocalPin, LibraryInstallation.ReadPin(typeof(LibraryInstallation).Assembly));
+        Assert.Equal(LibraryManifest.LocalPin, LibraryInstallation.ReadPin(typeof(Mods).Assembly));
+        var target = LibraryInstallation.Installed;
+        Assert.NotNull(target);
+        Assert.Equal(Mods.RuntimeApiVersion, target.Api.ToString());
+        Assert.Equal(LibraryManifest.LocalPin, target.BindingPin);
+        Assert.False(target.AllowTestProviders || target.AllowTestMutations || target.AllowTestPeers);
+        var hooks = target.HooksService;
+        Assert.NotNull(hooks);
+        Assert.Equal(host, hooks.GetName().Version);
+        var blocks = LibraryBlocksService.ResolveInstalled();
+        Assert.NotNull(blocks);
+        Assert.Equal(host, blocks.GetName().Version);
+        // A second major in the same pins is never selected.
+        Assert.Null(LibraryInstallation.Match($"{host.Major + 1}.0.0", LibraryManifest.LocalPin, LibraryManifest.LocalPin));
+        Assert.Null(LibraryInstallation.Match(Mods.RuntimeApiVersion + "-rc.1", LibraryManifest.LocalPin, LibraryManifest.LocalPin));
+    }
+
+    [Fact]
+    public void UnchangedLibraryReferencesBindOnlyToTheVerified1xServices()
+    {
+        var host = RequireOneBuild();
+        var target = LibraryInstallation.Installed! with { BlockService = LibraryBlocksService.ResolveInstalled() };
+        foreach (var requested in new[] { LibraryTarget.LegacyServiceReference, host })
+        {
+            Assert.Null(LibraryTarget.BlockRefusal(requested, target));
+            Assert.Null(LibraryTarget.HooksRefusal(requested, target));
+        }
+        foreach (var other in new[] { new Version(0, 2, 0, 1), new Version(0, 3, 0, 0), new Version(0, 1, 0, 0),
+            new Version(host.Major, host.Minor + 1, 0, 0), new Version(host.Major + 1, 0, 0, 0) })
+        {
+            Assert.Contains("Kiln.Blocks", LibraryTarget.BlockRefusal(other, target));
+            Assert.Contains("Kiln.Hooks", LibraryTarget.HooksRefusal(other, target));
+        }
+        // Without the verified services nothing binds, legacy or current.
+        var bare = target with { BlockService = null, HooksService = null };
+        Assert.NotNull(LibraryTarget.BlockRefusal(LibraryTarget.LegacyServiceReference, bare));
+        Assert.NotNull(LibraryTarget.HooksRefusal(LibraryTarget.LegacyServiceReference, bare));
+    }
+
+    [Fact]
+    public void The0263And0264LibrariesResolveOnThe1xHost()
+    {
+        RequireOneBuild();
+        static string Local(string name) => LibraryVectorTests.Fixture(name).Replace("=0.2.63-libraries.1", "0.2.63");
+        var target = LibraryInstallation.Installed!;
+        var env = new ResolveEnvironment(target.Api, target.Api, ManifestSide.Server, _ => true,
+            ResolveEnvironment.NoneLoaded) { Libraries = target };
+        var candidates = new[]
+        {
+            LibraryManifestTests.Candidate(Local("shop")), LibraryManifestTests.Candidate(Local("market")),
+            LibraryManifestTests.Candidate(LibraryVectorTests.Fixture("game-functions/harvester")),
+            LibraryManifestTests.Candidate(LibraryVectorTests.Fixture("game-functions/orchard")),
+        };
+        var result = Resolver.Resolve(candidates, env);
+        Assert.Empty(result.Rejected);
+        Assert.Equal(["harvester", "market", "orchard", "shop"], result.Order.Select(c => c.Id).Order());
+        // The exact fixture prerelease still never runs on the installed host.
+        Assert.Empty(Resolver.Resolve([LibraryManifestTests.Candidate(LibraryVectorTests.Fixture("market"))], env).Order);
+    }
+}

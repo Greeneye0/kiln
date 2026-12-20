@@ -15,7 +15,14 @@ public sealed class LibraryVectorTests
     public void FixturePackagesCannotRunOnAnOlderHostEvenIfItIgnoresUnknownKeys()
     {
         var current = SemVersion.Parse(Mods.RuntimeApiVersion);
-        Assert.True(Manifest.Parse(Fixture("legacy")).ApiRange.Satisfies(current));
+        // A plain 0.x mod: on 0.x its range covers the running API. On 1.x the general 0.x rule admits it
+        // (the resolver asks ApiRequirement); its range alone never reaches 1.x.
+        if (current.Major == 0)
+            Assert.True(Manifest.Parse(Fixture("legacy")).ApiRange.Satisfies(current));
+        else
+            Assert.Equal(["old-pack"], Resolver.Resolve([LibraryManifestTests.Candidate(Fixture("legacy"))],
+                new ResolveEnvironment(current, current, ManifestSide.Server, _ => true, ResolveEnvironment.NoneLoaded))
+                .Order.Select(c => c.Id));
         foreach (var name in new[] { "market", "shop", "loyalty", "travel", "voyager" })
         {
             var manifest = Manifest.Parse(Fixture(name));

@@ -30,7 +30,8 @@ public sealed class LibraryInstallationTests : ModsFixture
         var market = Manifest.Parse(Local("market"));
         Assert.False(market.ApiRange.Satisfies(SemVersion.Parse("0.2.62")));
         Assert.False(market.ApiRange.Satisfies(LibraryTarget.Fixture.Api));
-        Assert.True(market.ApiRange.Satisfies(SemVersion.Parse(Mods.RuntimeApiVersion)));
+        // On 0.x the floor's own range covers the running API. On 1.x the 0.2.63 floor is carried to binding 1.
+        Assert.True(LibraryManifest.CarriesBindingFloor(market, SemVersion.Parse(Mods.RuntimeApiVersion)));
         Assert.True(market.ApiRange.Satisfies(SemVersion.Parse("0.2.64")));
         Assert.Equal("csharp/1/1/0.2.63", market.Libraries!.BindingPin);
         foreach (var other in new[] { "0.2.62", "0.2", "*", ">=0.2.62", "0.2.63 || 0.2.62", "=0.2.63-libraries.2" })
