@@ -56,6 +56,18 @@ public sealed class AbilityTextsTests
     }
 
     [Fact]
+    public void The_keys_page_follows_the_games_language_when_it_changes()
+    {
+        // Ui.Screens.Changed with another LanguageId: its first frame, or the player's setting (whatever Kiln's own ui.language is)
+        var english = GameScreen.None with { LanguageId = 1 };   // en-us
+        var french = english with { LanguageId = 5 };            // fr-fr
+        Assert.Equal("en-us", AbilityRegistry.RelabelFor(GameScreen.None, english));
+        Assert.Equal("fr-fr", AbilityRegistry.RelabelFor(english, french));
+        Assert.Null(AbilityRegistry.RelabelFor(french, french with { Frame = 9, Kind = ScreenKind.Inventory }));   // another screen, the same language
+        Assert.Equal("Gelé jusqu'aux os.", AbilityRegistry.KeyText(Frost(), AbilityRegistry.RelabelFor(english, french)));
+    }
+
+    [Fact]
     public void The_chat_answers_a_cast_in_the_casters_language()
     {
         var ok = new CastResult(true, null, TimeSpan.Zero);

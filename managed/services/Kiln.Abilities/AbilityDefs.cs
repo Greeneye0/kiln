@@ -229,12 +229,17 @@ internal static class AbilityRegistry
         public KeyBinding? Key;
         public HudLine? Hud;
         public IDisposable? Command;
-        public Action? Relabel;           // client: the Keys page's text again in the game's language (KilnLanguage.Changed)
+        public Action<GameScreen, GameScreen>? Relabel;  // client: the Keys page's text again when the game's language changes (Ui.Screens.Changed)
         public long LocalCooldownUntil;  // client: from the server's reply
     }
 
     /// <summary>What the Keys page says of an ability's key, in a game language: its description, else its name.</summary>
     internal static string KeyText(AbilityDefinition d, string? language) => d.DescriptionIn(language) ?? d.NameIn(language);
+
+    /// <summary>The game language to relabel in after a screen change (<see cref="Ui.Screens.Changed"/>): the new screen's, when the game's text
+    /// language changed with it (its first frame, or the player's setting); null when it did not.</summary>
+    internal static string? RelabelFor(GameScreen before, GameScreen now) =>
+        before.LanguageId != now.LanguageId ? GameLanguage.KeyOf(now.LanguageId) : null;
 
     private static readonly ConcurrentDictionary<string, Entry> All = new(StringComparer.OrdinalIgnoreCase);
     private static readonly Dictionary<(uint, string), long> Cooldowns = new();
@@ -263,10 +268,14 @@ internal static class AbilityRegistry
             e.Hud = Hud.Show($"{d.Id}.cooldown", () => HudText(e), HudAnchor.BottomRight);
             if (d.Texts is { Count: > 0 })
             {
-                // the game's language is known once its UI drew a frame, and the player may change it: KilnLanguage.Changed follows it (ui.language "auto")
+                // the game's language is known once its UI drew a frame, and the player may change it: a screen change with another language
+                // says so, whatever Kiln's own ui.language is (KilnLanguage.Changed follows the game's language only while that is "auto")
                 var binding = e.Key;
-                e.Relabel = () => binding.Description = KeyText(d, Game.Language);
-                KilnLanguage.Changed += e.Relabel;
+                e.Relabel = (before, now) =>
+                {
+                    if (RelabelFor(before, now) is { } language) binding.Description = KeyText(d, language);
+                };
+                Ui.Screens.Changed += e.Relabel;
             }
         }
         // the ability's own chat command (server)
@@ -288,7 +297,7 @@ internal static class AbilityRegistry
     public static void Remove(string id)
     {
         if (!All.TryRemove(id, out var e)) return;
-        if (e.Relabel is not null) KilnLanguage.Changed -= e.Relabel;
+        if (e.Relabel is not null) Ui.Screens.Changed -= e.Relabel;
         e.Key?.Dispose();
         e.Hud?.Dispose();
         e.Command?.Dispose();

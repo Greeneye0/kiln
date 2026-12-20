@@ -240,7 +240,7 @@ Placement-helper text never appears in `AnimalInfo.DisplayName`. `Spawn.Inspect`
 | `QuestEntry` (and `DisplayNameIn`) | vanilla: as `JournalQuest`; a Kiln quest: its definition's name (Mod) |
 | `SurvivorInfo` | derived from `DebugName` (its roster read has no name tag: `KnowledgeNpc` and `Survivor` have the game's name) |
 | `ContentEntry` | items and loot: the item's name; recipes: the first result's name, else the recipe's name text; drops: derived |
-| `GameDataEntry` | buffs and perks use a stock override when present, then game text or a clone's mod name. Skill nodes use game text, items use the item's name, and templates, arsenals and sequences use derived names |
+| `GameDataEntry` (and `DisplayNameIn`, since 0.2.0-dev.33.23) | buffs and perks use a stock override when present, then game text or a clone's mod name (in a language: its `texts` of that language, then its `displayName`). Skill nodes use game text, items use the item's name, and templates, arsenals and sequences use derived names |
 | `VoxelMaterial` | `Label` (an item's name), derived from `Name` ("Terrain Stone", "Cell 12") |
 | `StationInfo`, `ClientStationInfo` | the station item's name or the workshop's text, derived from `StationInfo.Template`, "Workshop 1a2b3c4d" |
 | `StationRecipe` | the first output's name or the recipe's text, derived from `Name` |

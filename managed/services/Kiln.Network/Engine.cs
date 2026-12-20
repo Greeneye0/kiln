@@ -1254,13 +1254,22 @@ internal static class NetEngine
     /// past the frame carries as many as fit (the count still says how many there are), or none. The offer to compare boot content
     /// without personal resource patches (<see cref="BootGate.PersonalKey"/> and <see cref="BootGate.SharedKey"/>, EMBER #11) goes whole or
     /// not at all: a HELLO that exceeds its byte or property-count limit with it, after that cut, goes without both keys
-    /// (<paramref name="offerLeftOut"/>), so the server compares kiln.boot. Nothing else is cut here.</summary>
+    /// (<paramref name="offerLeftOut"/>), so the server compares kiln.boot. Before that, the game language (<see cref="PlayerLanguage.Key"/>,
+    /// 0.2.0-dev.33.23; it only chooses texts) is left out, so a HELLO that fit without it goes as it did. Nothing else is cut here.</summary>
     internal static byte[] HelloFrame(Wire.Hello hello, int max, out bool offerLeftOut)
     {
         offerLeftOut = false;
         var frame = FitRegistryFields(hello, max, out var propertyCount);
-        if ((frame.Length <= max && propertyCount <= Wire.MaxProperties) ||
-            !(hello.Properties.ContainsKey(BootGate.PersonalKey) || hello.Properties.ContainsKey(BootGate.SharedKey))) return frame;
+        if (frame.Length <= max && propertyCount <= Wire.MaxProperties) return frame;
+        if (hello.Properties.ContainsKey(PlayerLanguage.Key))
+        {
+            var lean = new Dictionary<string, string>(hello.Properties, StringComparer.Ordinal);
+            lean.Remove(PlayerLanguage.Key);
+            hello = hello with { Properties = lean };
+            frame = FitRegistryFields(hello, max, out propertyCount);
+            if (frame.Length <= max && propertyCount <= Wire.MaxProperties) return frame;
+        }
+        if (!(hello.Properties.ContainsKey(BootGate.PersonalKey) || hello.Properties.ContainsKey(BootGate.SharedKey))) return frame;
         var props = new Dictionary<string, string>(hello.Properties, StringComparer.Ordinal);
         props.Remove(BootGate.PersonalKey);
         props.Remove(BootGate.SharedKey);

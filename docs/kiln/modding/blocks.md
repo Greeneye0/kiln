@@ -615,20 +615,21 @@ Blocks.Define("frostbite", new StatusBlock
 
 | Where | What a language changes |
 |---|---|
-| Spell (`SpellBlock.Texts`) | The spell item's name and tooltip text. |
+| Spell (`SpellBlock.Texts`) | The spell item's name and tooltip text; `Items.DisplayNameIn(item, language)` and `Items.DescriptionIn(item, language)` read them. |
 | Eternal (`EternalSpell.Texts`) | The twin's. With no `description` of its own the twin shows the spell's, per language; its name is "Eternal " and the spell's name in English, so give `eternal.texts.<language>.name` for each language. |
-| Status (`StatusBlock.Texts`) | Its name and text in the buff bar; `BuffId.DisplayName` follows. |
-| Perk (`PerkBlock.Texts`) | Its line in the item's tooltip. |
+| Status (`StatusBlock.Texts`) | Its name and text in the buff bar. Read its name back in a language with its registry entry: `Content.Buffs.Get(handle.Guid)?.DisplayNameIn(language)` (`GameDataEntry.DisplayNameIn`; `DisplayName` in the game's language). `BuffId.DisplayName` and `EntityBuff.DisplayName` name the game's buffs only ([display-names.md](display-names.md)). |
+| Perk (`PerkBlock.Texts`) | Its line in the item's tooltip. Its name in a language: `Content.Perks.Get(handle.Guid)?.DisplayNameIn(language)`. |
 | Ability (`AbilityBlock.Texts`, `AbilityDefinition.Texts`) | Its name on the Keys page, in its cooldown line and in a refused cast's message; the server's reply to `/cast` and to its command in the caster's language ([`Players.LanguageOf`](../services/players.md#a-players-game-language)). `AbilityDefinition.NameIn(language)` and `DescriptionIn(language)` read them from code. |
 
 A language is chosen as for an item: the game's key (`"fr-fr"`, `"pt-br"`), then its primary language (`"fr"`, `"pt"`), then
 `"en"`, then `"*"`, then the block's English text. Keys are the game's (`"fr"`, `"de"`, `"pt-BR"`, `"zh-CN"`; `_` and `-`
 alike, any case) or `"*"`, 2 to 12 letters, digits, `-` or `_`. Only `name` and `description`; a blank one is none.
 
-Refused at load, with the error in the mod's report: a key that is no language, another field (`caption`, `lore`...), and a
-description in a language when the block has no English `description` (no English text to fall back on: the languages
-without one would show the text of the game status, perk or spell it starts from). A perk whose `modifies` write its
-description has one. Older Kiln refuses `texts` on these blocks as an unknown field.
+Refused at load, with the error in the mod's report, and by `kiln lint`: a key that is no language, another field (`caption`,
+`lore`...), and a description in a language when the block has no English `description` (no English text to fall back on:
+the languages without one would show the text of the game status, perk or spell it starts from; lint
+[KL109](lint.md#kl109-schema-rule)). A perk whose `modifies` write its description has one; an eternal without a
+`description` of its own has the spell's. Older Kiln refuses `texts` on these blocks as an unknown field.
 
 ## What players do
 Any of the game's player states and actions ([player-states.md](player-states.md)) can drive effects:

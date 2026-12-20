@@ -149,15 +149,18 @@ of that player's game texts as their Kiln game reported it: a lower-case game ke
 Commands.Register("spells", ctx =>
 {
     var language = Players.LanguageOf(ctx.Source.Player) ?? "en-us";
-    ctx.Reply(TextIn(language, "spells.hint"));   // the mod's lang/<language>.json, English as the fallback
+    ctx.Reply(TextIn(language, "spells.hint"));   // the mod's locales/<language>.json, English as the fallback
 });
 ```
 
 Null when there is no such report: the server's own console (`EntityId.None`), a player whose game has no Kiln or a Kiln
 older than 0.2.0-dev.33.23, a lab bot, and a player before their game's handshake (a few seconds after they connect). A
 game sends `"en-us"` until its interface has drawn a frame and sends its language again within 10 seconds of a change.
-In a world a player's game hosts, the server runs in that game: there `Game.Language` is the host's own language. The
-value is the client's word: use it to choose texts, never to decide what a player may do. Any thread.
+In a world a player's game hosts (single player, a co-op host), the server runs in that game: the host's own player
+(`Game.IsHostPlayer`, once its character is in the world) reads that game's `Game.Language`, current at once; the players
+who joined read what their games reported. The value is the client's word, and only a language key gets through (2 to 12
+letters, digits and `-`; anything else reads as null): use it to choose texts, never to decide what a player may do. Any
+thread.
 
 On the wire it is the handshake property `kiln.language` in the client's HELLO ([network.md](../network.md#join-handshake-and-mod-sync)).
 

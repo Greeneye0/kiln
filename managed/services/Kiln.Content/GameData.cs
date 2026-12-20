@@ -805,6 +805,14 @@ public sealed unsafe partial class GameDataEntry
     /// <summary>Where <see cref="DisplayName"/> comes from. Since 0.2.0-dev.31.35.</summary>
     public DisplayNameSource DisplayNameSource => ContentDisplayNames.Of(this).Source;
 
+    /// <summary>What players call the entry in <paramref name="language"/> (<c>"fr-fr"</c>, <c>"de"</c>; null or empty: the game's text
+    /// language, as <see cref="DisplayName"/>), chosen as <see cref="DisplayName"/> is. A clone's name in that language: its mod's texts of it, of
+    /// its primary language, its <c>displayName</c> (a status or perk block's <c>texts</c> and <c>name</c>, since 0.2.0-dev.33.23), on a
+    /// dedicated server too. A game buff, perk or skill node: the game's text of that language once its table is read (the first call starts
+    /// that), English on a server. Pass <c>Players.LanguageOf(player)</c> to name it in a player's language. Never null or empty.</summary>
+    /// <remarks>Any thread; never waits. Since 0.2.0-dev.33.23.</remarks>
+    public string DisplayNameIn(string? language) => ContentDisplayNames.Of(this, language).Name;
+
     /// <summary>The current value of a leaf.</summary>
     [TickThreadOnly]
     [RequiresCapability("kiln.gamedata")]

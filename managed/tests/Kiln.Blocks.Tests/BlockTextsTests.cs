@@ -118,7 +118,7 @@ public sealed class BlockTextsTests
         var (sent, lowered) = Commit<StatusBlock>("frostbite", $$"""{ "name": "Frostbite", "description": "Frozen to the bone.", "seconds": 4, {{Texts}} }""");
         var (section, def) = Assert.Single(sent.Clones, c => c.Section == "buffs");
         FrenchGermanEnglish(def, "Frostbite", "Frozen to the bone.");
-        Assert.Equal("Engelure", GameDataCloneNames.NameIn(def.ToJsonString(), "fr-fr"));   // the name mods read (BuffId.DisplayName) follows
+        Assert.Equal("Engelure", GameDataCloneNames.NameIn(def.ToJsonString(), "fr-fr"));   // the name mods read (GameDataEntry.DisplayName, DisplayNameIn) follows
         Assert.Equal("Frostbite", GameDataCloneNames.NameIn(def.ToJsonString(), "ja-jp"));
         Assert.True(JsonNode.DeepEquals(def["texts"], lowered["buffs"]![0]!["texts"]));
     }
