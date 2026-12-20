@@ -714,11 +714,13 @@ public static class PlayerReviveKindNames
 
 /// <summary>A downed player is back up where they lay (since 0.2.0-dev.33.23), and <see cref="Kind"/> says how: the game's
 /// revive (a friend held revive), a mod's <c>Players.Revive</c> (both send the game's RevivedPlayerEvent, posted in the
-/// step after the revive ran), or a heal (their health came back above zero with no revive and no respawn; posted
-/// <see cref="PlayerGaveUpEvent.WindowSteps"/> steps after the downed state cleared, when no revive and no respawn
-/// teleport came for them). A <see cref="PlayerRespawnEvent"/> for the same player comes too, as before. Revives are off
-/// where <see cref="CombatStatus.Revives"/> is false (capability <c>combat.revives</c>); heals also need kiln.gameplay's
-/// teleport events (to tell a heal from a respawn) and are not posted without them.</summary>
+/// step after the revive ran; <see cref="PlayerReviveKind.KilnRevive"/> when a <c>Players.Revive</c> started for that
+/// player naming that reviver), or a heal (their health came back above zero with no revive and no respawn; posted
+/// <see cref="PlayerGaveUpEvent.WindowSteps"/> steps after the downed state cleared, when no revive came and the player
+/// neither ran the game's respawn nor was teleported in that window). A <see cref="PlayerRespawnEvent"/> for the same
+/// player comes too, as before. Revives are off where <see cref="CombatStatus.Revives"/> is false (capability
+/// <c>combat.revives</c>); heals also need kiln.gameplay's teleport events (to tell a heal from a respawn) and are not
+/// posted without them.</summary>
 public sealed class PlayerRevivedEvent : KilnEvent, IEntityEvent
 {
     /// <summary>For event filters (<see cref="EventFilter"/>): the player or the reviver.</summary>
@@ -753,14 +755,16 @@ public sealed class PlayerRevivedEvent : KilnEvent, IEntityEvent
 }
 
 /// <summary>A downed player gave up and respawned (since 0.2.0-dev.33.23), at a flame altar or bed: the only way back in
-/// a world of one. Kiln tells it from a revive and a heal by the respawn's teleport: the game teleported the downed player
-/// (kiln.gameplay's <c>TeleportEvent</c>) within <see cref="WindowSteps"/> steps of the downed state clearing, with no
-/// revive. So a mod that teleports a downed player and then heals them gets this event too. Not posted where
+/// a world of one. Kiln tells it from a revive and a heal by the game's respawn: when the downed state cleared, or within
+/// <see cref="WindowSteps"/> steps after, the player ran the game's respawn action (its trigger Respawn, or the sequence
+/// Player_Respawn) or the game teleported them (kiln.gameplay's <c>TeleportEvent</c>, from the moment they went down),
+/// and no revive came. Posted when that window ends, so a revive in it wins. A mod that teleports a downed player and then
+/// heals them gets this event too; a downed player who leaves the game gets neither event. Not posted where
 /// <see cref="CombatStatus.Revives"/> is false or kiln.gameplay's teleport events are not available.</summary>
 public sealed class PlayerGaveUpEvent : KilnEvent, IEntityEvent
 {
-    /// <summary>The steps Kiln waits after a downed player is back for a revive or a respawn teleport, before it calls it
-    /// a heal (<see cref="PlayerReviveKind.Heal"/>).</summary>
+    /// <summary>The steps Kiln waits after a downed player is back for a revive, the game's respawn or its teleport,
+    /// before it calls it a heal (<see cref="PlayerReviveKind.Heal"/>) or a give-up (this event).</summary>
     public const int WindowSteps = 12;
 
     /// <summary>For event filters (<see cref="EventFilter"/>): the player.</summary>

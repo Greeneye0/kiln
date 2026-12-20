@@ -310,7 +310,11 @@ false)`; the fake then answers as the native service does without it. The table 
   (`PlayerRespawnEvent`). Since 0.2.0-dev.33.23 a player's `PlayerDownedEvent` comes with the death, and
   `PlayerRevivedEvent` and `PlayerGaveUpEvent` as in the game: `kiln.Combat.Revive(player, 75, friend)` is a friend's
   revive (kind `Revive`), a heal of a downed player (`Combat.Heal`, `SetHealth`, `Respawn`) stands them up (kind `Heal`,
-  `PlayerGaveUpEvent.WindowSteps` steps later), and `kiln.Combat.GiveUp(player, 150)` is a respawn (`PlayerGaveUpEvent`). `kiln.Combat.Health(e)` and `kiln.Combat.Hits` are the test's view. Not modelled, and
+  `PlayerGaveUpEvent.WindowSteps` steps later), and `kiln.Combat.GiveUp(player, 150)` is a respawn (`PlayerGaveUpEvent`,
+  the same window later: a revive in it wins). `Players.IsDowned` reads the fake's dead state; `Players.Revive` needs
+  kiln.abilities' programs, which the kit has no fake of (`players.revive` offline: it throws
+  `KilnUnavailableException`), so a test stands for its outcome with `kiln.Combat.Revive`, and
+  `Players.ReviveTargetOf` reads nobody. `kiln.Combat.Health(e)` and `kiln.Combat.Hits` are the test's view. Not modelled, and
   offline: the game's attributes (`combat.attributes`), the hold filter, fall damage, regeneration, attribute heals,
   knockback, loot drops, the game's damage formulas, armour and kill credit.
 

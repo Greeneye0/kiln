@@ -82,6 +82,7 @@ public static partial class Abilities
         catch (ArgumentException e)
         {
             _reviveRefused = e.Message;
+            ReviveConnect.Refresh();  // the row says so from now on (a native this build does not resolve, say)
             return $"Kiln's revive program was refused: {e.Message}";
         }
         catch (Exception e) when (e is InvalidOperationException or NotSupportedException)
@@ -100,18 +101,39 @@ public static partial class Abilities
         FindVar(vars, ReviveRevivedVar) is { Size: 1, Index: (int)VarReviveRevived } &&
         FindVar(vars, ReviveDoneVar) is { Size: 1, Index: (int)VarReviveDone };
 
-    /// <summary>The configs Kiln's revive program runs with: the target, the reviver (0: none), the share, and whether to
-    /// copy the reviver's shroud time, body heat and oxygen (a reviver in the world that is not the target). Pure.</summary>
-    internal static ImpactConfigs ReviveConfigs(EntityId player, float share, EntityId reviver, bool reviverInWorld)
+    /// <summary>The refusal kept for the process (null: none), for the row.</summary>
+    internal static string? ReviveRefused => _reviveRefused;
+
+    /// <summary>The configs Kiln's revive program runs with: the target, the reviver the game's event names (a reviver in
+    /// the world that is not the target; 0: none), the share, and whether to copy the reviver's shroud time, body heat and
+    /// oxygen: only from a standing player (<paramref name="reviverStanding"/>: a player in the game who is not downed),
+    /// as the game's own revive copies them from the player holding the button. A creature may have none of them and a
+    /// downed reviver may have none left. Pure.</summary>
+    internal static ImpactConfigs ReviveConfigs(EntityId player, float share, EntityId reviver, bool reviverInWorld, bool reviverStanding)
     {
-        var copy = !reviver.IsNone && reviver != player && reviverInWorld;
+        var named = !reviver.IsNone && reviver != player && reviverInWorld;
+        var copy = named && reviverStanding;
         return new ImpactConfigs
         {
             [ReviveTargetVar] = player,
-            [ReviveReviverVar] = copy ? reviver : EntityId.None,
+            [ReviveReviverVar] = named ? reviver : EntityId.None,
             [ReviveShareVar] = share,
             [ReviveCopyVar] = copy,
         };
+    }
+
+    // a standing player: in the game and not downed (Players.IsDowned is false when the state cannot be read: such a
+    // player counts as standing)
+    private static bool StandingPlayer(EntityId e)
+    {
+        try
+        {
+            return Players.IsPlayer(e) && !Players.IsDowned(e);
+        }
+        catch (Exception x) when (x is InvalidOperationException or NotSupportedException or KilnUnavailableException)
+        {
+            return false;
+        }
     }
 
     /// <summary>Players.Revive's runner (connected in <see cref="ReviveConnect"/>): the program at the player, then its answer.</summary>
@@ -123,8 +145,10 @@ public static partial class Abilities
         if (World.Position(player) is not { } at)
             return Task.FromResult(new PlayerReviveResult(player, false, $"player {player} is not in the world (no position)"));
         if (EnsureReviveProgram() is { } why) return Task.FromResult(new PlayerReviveResult(player, false, why));
-        var configs = ReviveConfigs(player, share, reviver, !reviver.IsNone && World.Position(reviver) is not null);
+        var inWorld = !reviver.IsNone && World.Position(reviver) is not null;
+        var configs = ReviveConfigs(player, share, reviver, inWorld, inWorld && StandingPlayer(reviver));
         var copy = configs[ReviveCopyVar] is true;
+        var named = configs[ReviveReviverVar] is EntityId n ? n : EntityId.None;
         EntityId e;
         try
         {
@@ -139,7 +163,7 @@ public static partial class Abilities
         {
             return Task.FromResult(new PlayerReviveResult(player, false, $"the game refused the revive's impact: {x.Message}"));
         }
-        Combat.NoteKilnRevive(player);  // its RevivedPlayerEvent is Kiln's: PlayerRevivedEvent.Kind KilnRevive
+        Combat.NoteKilnRevive(player, named);  // its RevivedPlayerEvent (this pair) is Kiln's: PlayerRevivedEvent.Kind KilnRevive
         var p = new PendingRevive
         {
             Impact = e, Player = player, Since = _removalStep,
@@ -266,7 +290,7 @@ internal static class ReviveConnect
         try
         {
             var (state, reason, text) = Decide(HarvestCaps.IsJoinedClient(), AbilitiesCaps.BuffsNow(), Players.Available,
-                PlayerStates.Available, World.Available);
+                PlayerStates.Available, World.Available, Abilities.ReviveRefused);
             ServiceCaps.Report(Players.ReviveCapability, state, reason, text);
         }
         catch (Exception e) when (e is ArgumentException or InvalidOperationException or NotSupportedException
@@ -278,11 +302,15 @@ internal static class ReviveConnect
 
     /// <summary>The <c>players.revive</c> row. The revive is an Impact program run at the player (what
     /// <c>abilities.buffs</c> needs: kiln.abilities' natives, programs and instance hooks, kiln.spawn with components), on
-    /// an in-game player (kiln.players) who is downed (kiln.playerstate's Dead), at its position (kiln.world). Pure.</summary>
+    /// an in-game player (kiln.players) who is downed (kiln.playerstate's Dead), at its position (kiln.world). Off once
+    /// kiln.abilities refused the program (<paramref name="refused"/>: why; null: not refused), as the harvest row is.
+    /// Pure.</summary>
     internal static (CapabilityState State, CapabilityReason Reason, string Text) Decide(bool joined,
-        (CapabilityState State, CapabilityReason Reason, string Text) buffs, bool players, bool states, bool world)
+        (CapabilityState State, CapabilityReason Reason, string Text) buffs, bool players, bool states, bool world, string? refused)
     {
         if (joined) return (CapabilityState.Unavailable, CapabilityReason.WrongSide, JoinedText);
+        if (refused is not null)
+            return (CapabilityState.Unavailable, CapabilityReason.Faulted, $"Kiln's revive program was refused: {refused}");
         if (buffs.State == CapabilityState.Unavailable)
             return (CapabilityState.Unavailable, buffs.Reason, buffs.Text.Length > 0 ? buffs.Text : "needs abilities.buffs");
         if (!players) return (CapabilityState.Unavailable, CapabilityReason.ServiceMissing, "kiln.players is not loaded");
