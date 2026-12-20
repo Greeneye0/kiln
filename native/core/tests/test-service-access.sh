@@ -15,6 +15,29 @@ if begin not in api or end not in api:
     sys.exit('api.cpp has no service lookup markers')
 (pathlib.Path(sys.argv[2]) / 'service_access.inc').write_text(api[api.index(begin):api.index(end)])
 PY
+# Every Kiln-internal name Kiln's managed code asks for (service_access_test.cpp managed_names_resolve): the
+# "kiln.internal.*" literals under managed/, tests left out. The kiln.saves relays are not asked of the host: Kiln.Saves
+# and Kiln.Network get them through kiln.saves' gate_table (Kiln.Saves/Native.cs GateTable).
+python3 -I - "$here/../../../managed" "$out" <<'PY'
+import pathlib, re, sys
+root, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+relayed = {'kiln.internal.gate.net', 'kiln.internal.gate.records', 'kiln.internal.saves.io'}
+names = {}
+for f in sorted(root.rglob('*.cs')):
+    rel = f.relative_to(root)
+    if rel.parts[0] == 'tests' or any(p in ('bin', 'obj') for p in rel.parts):
+        continue
+    for no, line in enumerate(f.read_text(encoding='utf-8', errors='replace').splitlines(), 1):
+        if line.lstrip().startswith(('//', '///', '*')):
+            continue
+        for m in re.finditer(r'"(kiln\.internal\.[A-Za-z0-9_.\-]+)"', line):
+            if m.group(1) not in relayed:
+                names.setdefault(m.group(1), f'managed/{rel.as_posix()}:{no}')
+if len(names) < 10:
+    sys.exit(f'test-service-access: only {len(names)} Kiln-internal names under {root}: wrong path?')
+(out / 'managed_internal_names.inc').write_text(''.join(f'{{"{n}", "{w}"}},\n' for n, w in sorted(names.items())))
+print(f'managed Kiln-internal names: {len(names)}')
+PY
 # The production build identity (KILN_VERSION + KILN_BUILD), stamped and without build metadata.
 for variant in stamped unstamped; do
   build='"+20261115.ddb9bd4"'

@@ -273,6 +273,70 @@ void managed_host_view() {
     mod_values::running = true;
 }
 
+// kiln.internal.body_physics (abi/services/kiln_body_physics.h): kiln-visuals publishes it as a Kiln service of this
+// build and Kiln.Visuals (BodyPhysicsNative) resolves it through the managed host view; plugins never see it.
+// bug-body-scale-3319: 0.2.0-dev.33.18 and .19 published it, but the host view did not resolve the name, so every
+// lookup from Kiln.Visuals got null ("native kiln.internal.body_physics is missing" in kiln.log on both sides).
+void body_physics_host_view() {
+    using namespace kiln;
+    g_published.clear();
+    g_service_owners.clear();
+    constexpr char body_name[] = "kiln.internal.body_physics";
+    const KilnStr body{body_name, sizeof body_name - 1};
+    const KilnServiceHeader body_tbl{24, 1};  // KilnBodyPhysicsApi v1: 24 bytes
+    alive.insert(1);
+    alive.insert(2);
+    service_owner_add(1);
+    check(api_service_managed_host(body, 1) == nullptr, "before publish, the host view does not resolve body physics");
+    check(api_register_service(1, body, &body_tbl) == KILN_ERR_INVALID_ARGUMENT &&
+              api_register_service(2, body, &body_tbl) == KILN_ERR_INVALID_ARGUMENT &&
+              api_register_service_services(2, body, &body_tbl) == KILN_ERR_INVALID_ARGUMENT,
+          "a mod or plugin cannot publish kiln.internal.body_physics ahead of kiln-visuals");
+    check(api_register_service_services(1, body, &body_tbl) == KILN_OK, "kiln-visuals publishes kiln.internal.body_physics");
+    check(api_service_managed_host(body, 1) == &body_tbl,
+          "the managed host view resolves kiln.internal.body_physics (Kiln.Visuals' BodyPhysicsNative)");
+    check(api_service_managed_host(body, 2) == nullptr, "...not for a later version");
+    check(api_service_services(body, 1) == &body_tbl && api_service(body, 1) == nullptr,
+          "the services' view resolves it too; the plugins' view never does");
+    alive.erase(1);
+    check(api_service_managed_host(body, 1) == nullptr, "after kiln-visuals unloads, it resolves nowhere");
+    alive.insert(1);
+    g_published.clear();
+    g_service_owners.clear();
+}
+
+// Every Kiln-internal name Kiln's own managed code asks the host for (test-service-access.sh lists the
+// "kiln.internal.*" literals under managed/, outside the tests, leaving out the kiln.saves relays it names) resolves in
+// the managed host view: as one of the core's own tables, or as the table a Kiln service of this build published under
+// it. A name added on the managed side without the host view (bug-body-scale-3319: kiln.internal.body_physics) fails here.
+struct ManagedName {
+    const char* name;
+    const char* where;
+};
+const ManagedName kManagedNames[] = {
+#include "managed_internal_names.inc"
+};
+void managed_names_resolve() {
+    using namespace kiln;
+    g_published.clear();
+    g_service_owners.clear();
+    tasks_svc::running = mod_values::running = g_hooks = true;
+    alive.insert(7);
+    service_owner_add(7);
+    static const KilnServiceHeader tbl{sizeof(KilnServiceHeader), 99};  // any version the managed side asks for
+    check(std::size(kManagedNames) >= 10, "the managed sources name their Kiln-internal tables");
+    for (const ManagedName& m : kManagedNames) {
+        const KilnStr n{m.name, std::strlen(m.name)};
+        bool ok = api_service_managed_host(n, 1) != nullptr;  // the core's own
+        if (!ok) ok = api_register_service_services(7, n, &tbl) == KILN_OK && api_service_managed_host(n, 1) == &tbl;
+        if (!ok) std::fprintf(stderr, "  %s (%s): Kiln's managed code asks for it, the managed host view never resolves it\n",
+                              m.name, m.where);
+        check(ok, "every Kiln-internal name Kiln's managed code asks for resolves in the managed host view");
+    }
+    g_published.clear();
+    g_service_owners.clear();
+}
+
 // kiln.launch (launch.h): the core's own table in every view, hooked or safe idle, and nobody publishes the name.
 void launch_views() {
     using namespace kiln;
@@ -548,6 +612,8 @@ int main() {
     registry_host_view();
     hud_panel_host_view();
     managed_host_view();
+    body_physics_host_view();
+    managed_names_resolve();
     launch_views();
     internal_launch_views();
     internal_hooks_views();
