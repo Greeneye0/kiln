@@ -8145,6 +8145,34 @@
     {
       "version": "0.2.0-dev.33.22",
       "status": "next",
+      "title": "The moved hotbar fix, a clearer pack check and config ownership",
+      "summary": "If you moved the hotbar with Kiln's HUD editor, the inventory and chest screens work again. The pack check now warns when a dedicated server would refuse a pack because it includes kiln-admin, and configs registered from callbacks go to the right mod.",
+      "patch": true,
+      "features": [
+        {
+          "title": "A moved hotbar no longer breaks the inventory",
+          "text": "Moving, resizing or hiding the hotbar in the HUD editor also changed it on the inventory and chest screens, and clicks went to the old place. Those screens now keep the game's own hotbar. The oxygen meter's outline in the editor also follows a moved hotbar.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "The pack check warns about packs with kiln-admin",
+          "text": "Kiln.Admin comes with Kiln, so a local dedicated server refuses a pack that brings its own copy. The pack check now says so before you share the pack. It also no longer reports a false error when that copy is only for game clients.",
+          "area": "tools",
+          "kind": "fix"
+        },
+        {
+          "title": "Configs go to the mod that registers them",
+          "text": "A config registered from one mod's callback while another mod was starting was filed under the other mod, which then couldn't register its own. Kiln now gives the config to the mod whose code called it.",
+          "area": "core",
+          "kind": "fix"
+        }
+      ]
+    },
+    {
+      "version": "0.2.0-dev.33.23",
+      "status": "planned",
       "title": "Fixes as they are reviewed",
       "summary": "The next minor patch: fixes from players' reports and small additions, shipped as each is reviewed.",
       "patch": true,
