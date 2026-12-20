@@ -9,10 +9,17 @@
 #include "kiln_api.h"
 #include "kiln_vfx_surface_internal.h"
 
+namespace kvb {
+struct CookOptions;
+struct CookResult;
+}
+
 namespace kvx::surface {
 
 // With kiln.vfx's table, before the mods load: the row, pending (what it waits for).
 void start(const KilnApi* api, KilnOwner self);
+// A completed boot build. Keep the reason for a missing module with the row that reports it.
+void publish_build(const kvb::CookResult& r, const kvb::CookOptions& opt);
 // The boot build served: its surface module (empty: no transparent material has a hook that passed). off_reason other than
 // KILN_CAP_REASON_NONE: no hook can run this start (a switch, this game build, a failed build); off_why is the row's text then.
 void publish(const std::vector<uint8_t>& module, uint32_t cases, uint32_t hooks, uint32_t off_reason = 0, const std::string& off_why = {});

@@ -5,7 +5,7 @@
 // publishes it here. kiln.ui, when the game creates a fragment shader that may be the Grid pass's, asks for the graft
 // (cook/spvlink.cpp graft_grid_surface): the game's shader with kiln_surface_dispatch in it, which draws a Kiln record with its hook and every
 // other record exactly as before. kiln.ui hands the driver that shader and reports how it went; the row vfx.surface_transparent says it:
-//  - pending (session) until the game made the pipeline: no module yet, no transparent material with a hook this start, or the grafted
+//  - pending (session) until the game made the pipeline: no module yet, no transparent material this start, or the grafted
 //    shader went to the driver and its pipeline isn't made yet;
 //  - available once a pipeline with the grafted shader was made: the hooks run in the game's Grid pass;
 //  - unavailable when kiln.ui leaves the game's shader as it is (switched off, refused by the graft or the driver), with kiln.ui's reason.
@@ -21,6 +21,7 @@
 #include "cook/vfxcook.h"
 #include "core.h"
 #include "services/kiln_caps.h"
+#include "services/kiln_ui.h"
 
 namespace kvx::surface {
 namespace {
@@ -66,7 +67,7 @@ Row row_locked() {
         r.text = g_ui_why + ": transparent materials draw the game's grid in their tints";
         return r;
     }
-    if (g_ui == KILN_VFX_SURFACE_RUNS) {
+    if (g_module && g_ui == KILN_VFX_SURFACE_RUNS) {
         r.state = KILN_CAP_AVAILABLE;
         r.reason = KILN_CAP_REASON_NONE;
         r.text = "kiln.ui runs " + std::to_string(g_cases) + " transparent material(s) with " + std::to_string(g_hooks) +
@@ -74,7 +75,7 @@ Row row_locked() {
         return r;
     }
     if (!g_published) r.text = "kiln.vfx builds the transparent materials' hooks when the mods load";
-    else if (!g_module) r.text = "no transparent material of a mod has a shader that passed its checks this start";
+    else if (!g_module) r.text = "no transparent material was built this start";
     else if (g_ui == KILN_VFX_SURFACE_GRAFTED) r.text = "the game's Grid shader has the hooks; its pipeline isn't made yet";
     else r.text = "the hooks are built; kiln.ui grafts them when the game creates its Grid shader";
     return r;
@@ -88,12 +89,23 @@ void report(const Row& r) {
 }
 
 void refresh() {
-    Row r;
-    {
-        std::lock_guard lk(g_mu);
-        r = row_locked();
+    // kiln.caps can call subscribers, so report unlocked. Serialize snapshots so an in-flight success
+    // cannot overwrite a newer refusal from a second driver thread or a subscriber.
+    static bool reporting = false, again = false;
+    std::unique_lock lk(g_mu);
+    if (reporting) {
+        again = true;
+        return;
     }
-    report(r);
+    do {
+        again = false;
+        const Row r = row_locked();
+        reporting = true;
+        lk.unlock();
+        report(r);
+        lk.lock();
+        reporting = false;
+    } while (again);
 }
 
 void copy_text(const std::string& s, char* out, size_t cap) {
@@ -157,6 +169,7 @@ void KILN_CALL t_report(uint32_t state, uint32_t reason, const char* why) {
             // OFF stays for the session with its first why: some Grid draw (a refused variant, a switch) shows the tinted grid even
             // if another variant runs the hooks
             if (g_ui == KILN_VFX_SURFACE_OFF) return;
+            if (state != KILN_VFX_SURFACE_OFF && !g_module) return;  // a late pipeline after rollback
             if (state == KILN_VFX_SURFACE_GRAFTED && g_ui == KILN_VFX_SURFACE_RUNS) return;  // another copy of a shader that already runs
             if (state == g_ui) return;                                                        // nothing new
             g_ui = state;
@@ -190,15 +203,25 @@ void start(const KilnApi* api, KilnOwner self) {
 
 void publish(const std::vector<uint8_t>& module, uint32_t cases, uint32_t hooks, uint32_t off_reason, const std::string& off_why) {
     try {
-        const bool off = off_reason != KILN_CAP_REASON_NONE;
+        // All services have registered by the boot build. A disabled or absent kiln.ui gets no on_ready or presents.
+        const bool missing = off_reason == KILN_CAP_REASON_NONE && g_api &&
+                             !g_api->service(KilnStr{KILN_UI_SERVICE, sizeof(KILN_UI_SERVICE) - 1}, 1);
+        constexpr char no_ui[] = "kiln.ui is missing or disabled: transparent materials draw the game's grid in their tints";
+        if (missing && !module.empty()) KV_W("vfx: %s", no_ui);
+        const bool off = missing || off_reason != KILN_CAP_REASON_NONE;
         auto made = module.empty() || off ? nullptr : std::make_shared<const std::vector<uint8_t>>(module);
         {
             std::lock_guard lk(g_mu);
             g_module = std::move(made);
             g_cases = g_module ? cases : 0;
             g_hooks = g_module ? hooks : 0;
-            g_off_reason = off ? off_reason : KILN_CAP_REASON_NONE;
-            g_off_why = off ? (off_why.empty() ? std::string("transparent materials' hooks are off this start") : off_why) : std::string();
+            g_off_reason = off_reason;
+            g_off_why = off_why;
+            if (missing) {
+                g_off_reason = KILN_CAP_REASON_SERVICE_MISSING;
+                g_off_why = no_ui;
+            } else if (off && g_off_why.empty())
+                g_off_why = "transparent materials' hooks are off this start";
             g_published = true;
         }
         refresh();
@@ -215,6 +238,35 @@ void publish(const std::vector<uint8_t>& module, uint32_t cases, uint32_t hooks,
     }
 }
 
+void publish_build(const kvb::CookResult& r, const kvb::CookOptions& opt) {
+    if (opt.skip_materials)
+        publish({}, 0, 0, KILN_CAP_REASON_FAULTED,
+                "this game build changed what Kiln's materials are written for: transparent materials are off until Kiln is updated");
+    else if (!opt.skip_surfaces.empty())
+        publish({}, 0, 0, KILN_CAP_REASON_FAULTED, "transparent materials are off: " + opt.skip_surfaces);
+    else if (opt.skip_shaders)
+        publish({}, 0, 0, KILN_CAP_REASON_POLICY,
+                "mods' own shaders are off (kiln/config/vfx.json \"shaders\": false): transparent materials draw the game's grid in their tints");
+    else if (!r.surface_module.empty())
+        publish(r.surface_module, r.surface.cases, r.surface.hooks);
+    else {
+        // Only served Grid records matter. The cook already warned about each missing hook or the failed link.
+        bool skipped = false;
+        for (const auto& m : r.materials) {
+            if (m.effect != kvb::kEffectGrid) continue;
+            if (!opt.skip_shader_mods.count(m.mod))
+                return publish({}, 0, 0, KILN_CAP_REASON_FAULTED,
+                               "no enabled surface hook passed its checks and linked: transparent materials draw the game's grid in their tints");
+            skipped = true;
+        }
+        if (skipped)
+            publish({}, 0, 0, KILN_CAP_REASON_POLICY,
+                    "skipShaderMods covers every transparent material: they draw the game's grid in their tints");
+        else
+            publish({}, 0, 0);
+    }
+}
+
 // Called by build_forget under boot.cpp's lock: the row is not reported from here (kiln.caps may call its subscribers); the next publish does.
 void forget() {
     std::lock_guard lk(g_mu);
@@ -223,6 +275,7 @@ void forget() {
     g_off_reason = KILN_CAP_REASON_NONE;
     g_off_why.clear();
     g_published = false;
+    if (g_ui != KILN_VFX_SURFACE_OFF) g_ui = 0;
 }
 
 void unpublished() {

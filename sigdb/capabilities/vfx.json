@@ -18,7 +18,7 @@
       ],
       "evidence": [
         "native/services/vfx/boot.cpp:925",
-        "native/services/vfx/boot.cpp:1834"
+        "native/services/vfx/boot.cpp:1819"
       ],
       "confidence": "guess",
       "note": "blocks' VFX registered into the game's VFX resources at boot"
@@ -62,7 +62,7 @@
       "evidence": [
         "native/services/vfx/kiln_vfx_surface_internal.h:27",
         "native/services/vfx/vfx.cpp:263",
-        "native/services/vfx/surface.cpp:116"
+        "native/services/vfx/surface.cpp:128"
       ],
       "confidence": "checked",
       "note": "Private table for kiln.ui: the start's surface module grafted into a fragment shader kiln.ui hands it (copies only, no game memory), and kiln.ui's report of how the driver took it, which sets vfx.surface_transparent. The core publishes no row for kiln.internal.* names."
@@ -129,7 +129,7 @@
       },
       "evidence": [
         "native/services/vfx/boot.cpp:924",
-        "native/services/vfx/boot.cpp:1833",
+        "native/services/vfx/boot.cpp:1818",
         "native/services/vfx/game.cpp:510-512"
       ],
       "confidence": "guess",
@@ -362,7 +362,7 @@
         },
         {
           "what": "kiln.ui's vkCreateShaderModule/vkCreateGraphicsPipelines layer: the grafted module, with the game's own module again on a driver refusal and the 4-layer safety (structural match, refusal record surface-patch.off, crash marker surface-patch.trying, kiln.json ui.surfacePatch / KILN_SURFACE_PATCH)",
-          "at": "native/services/ui/surface_shader.cpp:251"
+          "at": "native/services/ui/surface_shader.cpp:256"
         }
       ],
       "api": [
@@ -370,16 +370,18 @@
         "MaterialBlock.ShaderConstants"
       ],
       "evidence": [
-        "native/services/vfx/surface.cpp:28",
-        "native/services/vfx/surface.cpp:151",
-        "native/services/vfx/boot.cpp:1154",
+        "native/services/vfx/surface.cpp:29",
+        "native/services/vfx/surface.cpp:163",
+        "native/services/vfx/boot.cpp:1314",
+        "native/services/vfx/surface.cpp:241",
+        "native/services/vfx/tests/test_surface_state.cpp:1",
         "managed/services/Kiln.Vfx/VfxCapabilities.cs:31",
         "native/services/ui/tests/surface_shader_test.cpp:1",
         "tools/vfxcook/tests/grid_gpu.py:1",
         "tools/vfxcook/tests/test_surface.py:1"
       ],
       "confidence": "guess",
-      "note": "Available once kiln.ui reports that the driver built the Grid pass with the grafted module; pending until the game creates that pass; unavailable (policy) when mods' shaders are switched off or kiln.ui's patch is off, (faulted) on a refusal, a crash marker or a build that failed. A dedicated server has no kiln.vfx: Kiln.Vfx reports the row off there (service-missing), as the budget rows. Proved by host tests and a headless GPU run of the game's own shader (grafted, spirv-val, bit-identical stock records); never yet seen in a game client."
+      "note": "Pending without transparent materials or while a linked module waits for the Grid pipeline. Available when the driver builds it. A Grid variant refusal stays faulted for the session. Switches disabling all hooks give policy, a failed build or no usable enabled hook gives faulted, and a missing UI or VFX service gives service-missing. Dedicated servers report it off through Kiln.Vfx. Host tests and a headless GPU draw used the game's fragment shader with spirv-val and bit-identical stock records. In-game rendering remains unverified."
     }
   }
 }

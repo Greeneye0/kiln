@@ -1149,21 +1149,6 @@ void build_on_ready(const KilnApi* api, KilnOwner self, const kiln::boot::Input*
             g_skip_surfaces = opt.skip_surfaces;
         }
         shader_switches(&opt);
-        // the row vfx.surface_transparent (surface.cpp): why no transparent material's hook runs this start, when a switch or this game build
-        // says so; otherwise the module the cook linked
-        const auto publish_surfaces = [&opt](const std::vector<uint8_t>& module, uint32_t cases, uint32_t hooks) {
-            if (opt.skip_materials)
-                kvx::surface::publish({}, 0, 0, KILN_CAP_REASON_FAULTED,
-                                      "this game build changed what Kiln's materials are written for: transparent materials are off until Kiln is updated");
-            else if (!opt.skip_surfaces.empty())
-                kvx::surface::publish({}, 0, 0, KILN_CAP_REASON_FAULTED, "transparent materials are off: " + opt.skip_surfaces);
-            else if (opt.skip_shaders)
-                kvx::surface::publish({}, 0, 0, KILN_CAP_REASON_POLICY,
-                                      "mods' own shaders are off (kiln/config/vfx.json \"shaders\": false): transparent materials draw the game's grid in "
-                                      "their tints");
-            else
-                kvx::surface::publish(module, cases, hooks);
-        };
         const kvb::ModuleSet modules = modules_for_this_build(api);
         {
             std::lock_guard lk(g_mu);
@@ -1286,7 +1271,7 @@ void build_on_ready(const KilnApi* api, KilnOwner self, const kiln::boot::Input*
         for (const std::string& w : r.warnings) KV_W("vfx: %s", w.c_str());
         for (const std::string& n : r.notes) KV_I("vfx: %s", n.c_str());  // once, here: Kiln.Blocks' define reads only the warnings
         if (r.blocks.empty() && r.materials.empty()) {
-            publish_surfaces({}, 0, 0);  // no transparent material: the row says so
+            kvx::surface::publish_build(r, opt);  // no transparent material: the row says so
             set_status(fingerprint, fingerprint_detail, &r);
             if (r.mods_with_vfx) KV_W("vfx: no Kiln VFX or materials built from %u mod(s) with such blocks", r.mods_with_vfx);
             return;
@@ -1326,7 +1311,7 @@ void build_on_ready(const KilnApi* api, KilnOwner self, const kiln::boot::Input*
                     }
         }
         lb.served = true;
-        publish_surfaces(r.surface_module, r.surface.cases, r.surface.hooks);  // kiln.ui grafts it into the game's Grid shader
+        kvx::surface::publish_build(r, opt);  // kiln.ui grafts it into the game's Grid shader
         for (const kvb::BuiltBlock& b : r.blocks) {
             ledger::BuiltVfx v;
             std::memcpy(v.guid.data(), b.guid.b, 16);
