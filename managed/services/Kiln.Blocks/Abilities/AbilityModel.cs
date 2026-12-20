@@ -120,7 +120,7 @@ public sealed record ZoneBlock : PlacedDelivery
     public float? MaxGroundOffset { get; init; }
     /// <summary>The metres above or below a line that follows the ground it looks for the ground, when <see cref="MaxGroundOffset"/> is not given.
     /// Since 0.2.0-dev.33.23.</summary>
-    public const float DefaultGroundOffset = 4;
+    public const float DefaultGroundOffset = 4;  // kiln-game-value: not a game value: Kiln's own API default reach in metres for a line that follows the ground
     /// <summary>A ring's inside, in metres from its middle: who stands closer than this is not in it. Less than <see cref="Radius"/>. Since 0.2.0-dev.32.37.</summary>
     public float Inner { get; init; }
     /// <summary>Metres between copies of its <see cref="PlacedDelivery.Vfx"/>: a line shows one at the middle of each stretch this long (null: its

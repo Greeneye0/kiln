@@ -341,7 +341,7 @@ internal static class ZoneLineRuntime
         new("float32", Optional: true),                                   // args[4] seconds
     ];
     internal const uint OpLevel = 0, OpGround = 1, OpReady = 2, OpCopy = 3, OpHit = 4, OpEnd = 5;
-    internal const uint AcrossBit = 0x100;
+    internal const uint AcrossBit = 0x100;  // kiln-game-value: not a game value: a flag bit of Kiln's own kiln.ZoneLine op argument
     /// <summary>The most rays every line together casts in one step, out of the step's shared 64.</summary>
     internal const int RaysPerStep = 16;
 
