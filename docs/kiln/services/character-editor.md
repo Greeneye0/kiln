@@ -139,8 +139,9 @@ if (CharacterEditor.Available && CharacterEditor.CurrentLook is { } cur)
     field. On the host, Kiln checks the local player, connection, character key and world before applying a queued draft.
     When the finish and the game's changes arrive together, a handler decides the whole draft once.
     If the carried layer is unreadable, the draft waits for the next successful read for that player.
-    A newer applied choice takes its place. If a handler discards a preset before the game's update arrives,
-    Kiln recognizes the matching vanilla update until the next change or barber opening.
+    A newer applied choice takes its place. If the game applies a preset after the host decides the draft,
+    Kiln matches the first update to the draft until the next change or barber opening. A matching update
+    keeps the approved parts, even after a failed write, or restores the prior look on cancellation.
     On a joined server, only the vanilla draft fields apply. The editor's 3D preview omits custom body parts,
     including those supplied by a preset.
 

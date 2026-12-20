@@ -254,7 +254,7 @@ on join unless the layer already has a preset or parts, or its unlock rule refus
 If the game refuses a write, `Appearance.GameLook` shows the bytes that remain. Kiln keeps the accepted
 preset and its parts for subsequent edits in that session. An unrelated slot edit cannot restore a
 refused preset. If Kiln cannot read the carried layer on join or after an import, `Appearance.Of`
-returns null and edits return false. The next appearance access or import retries the read.
+returns null and edits return false. Kiln retries on the next appearance access, import or visit.
 A profile edit that needs the previous layer also fails if the layer is unreadable.
 Changing one part preserves unknown item ids, unrecognized slot names and other saved fields.
 Kiln draws only the slots it recognizes.

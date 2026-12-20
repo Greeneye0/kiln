@@ -34,7 +34,7 @@ internal interface ICharacterEditorHost
     int PollEvents(Span<CharacterEditorNative.EventStruct> buffer, out int count);
 
     void SaveNewCharacterOverlay(Guid characterId, LookOverlayValue overlay);
-    bool? ApplyBarberOverlay(EntityId player, LookOverlayValue overlay, CharacterLook finalGameLook, bool retry);
+    bool? ApplyBarberOverlay(EntityId player, LookOverlayValue overlay, CharacterLook finalGameLook, bool retry, long opening);
     void Log(LogLevel level, string text);
 }
 
@@ -330,8 +330,8 @@ internal static unsafe class CharacterEditorRuntime
             }
         }
 
-        public bool? ApplyBarberOverlay(EntityId player, LookOverlayValue overlay, CharacterLook finalGameLook, bool retry) =>
-            AppearanceRuntime.ApplyBarberDraft(player, overlay, finalGameLook, retry);
+        public bool? ApplyBarberOverlay(EntityId player, LookOverlayValue overlay, CharacterLook finalGameLook, bool retry, long opening) =>
+            AppearanceRuntime.ApplyBarberDraft(player, overlay, finalGameLook, retry, opening);
 
         public void Log(LogLevel level, string text) => Backend.Current.Log(0, level, "character_editor: " + text);
     }
@@ -419,7 +419,7 @@ internal static unsafe class CharacterEditorRuntime
     private static DraftKey _openedDraft;
     private static long _barberOpening;
     internal static long BarberOpening => Volatile.Read(ref _barberOpening);
-    private static (DraftKey Owner, Draft Draft)? _pendingBarberDraft;
+    private static (DraftKey Owner, Draft Draft, long Opening)? _pendingBarberDraft;
 
     // Test seams (matched to VisualsRuntime).
     internal static Func<ulong>? CallerOwnerOverride;
@@ -515,7 +515,7 @@ internal static unsafe class CharacterEditorRuntime
     private static bool DispatchBarberDraft(bool retry)
     {
         Pump();
-        (DraftKey Owner, Draft Draft)? pending;
+        (DraftKey Owner, Draft Draft, long Opening)? pending;
         lock (Gate)
         {
             pending = _pendingBarberDraft;
@@ -525,7 +525,7 @@ internal static unsafe class CharacterEditorRuntime
         {
             try
             {
-                if (_host.ApplyBarberOverlay(item.Owner.Player, item.Draft.Overlay, item.Draft.Game, retry) is null)
+                if (_host.ApplyBarberOverlay(item.Owner.Player, item.Draft.Overlay, item.Draft.Game, retry, item.Opening) is null)
                 {
                     // No decision yet. Keep this finish with its owner until the layer
                     // can be read. A newer finish or a different occupant takes priority.
@@ -1153,7 +1153,7 @@ internal static unsafe class CharacterEditorRuntime
                     // A newer applied vanilla choice also supersedes a waiting draft.
                     if (mode == CharacterEditorMode.Barber && applied && !staleBarber && _host.IsHosting)
                         _pendingBarberDraft = effectiveOverlay is { IsEmpty: false }
-                            ? (closing, new Draft(effectiveOverlay, gameLook)) : null;
+                            ? (closing, new Draft(effectiveOverlay, gameLook), BarberOpening) : null;
                     _openedDraft = default;
                     if (mode == CharacterEditorMode.Creation)
                         ForgetVisualsLocalPreviewsLocked();
