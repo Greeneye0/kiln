@@ -58,6 +58,8 @@
     <EmbeddedResource Include="Gems/programs/*.bin" LogicalName="Kiln.Gems.%(Filename).bin" />
     <!-- Harvesting.Hit's program (since 0.2.0-dev.32.17), assembled from Harvest/programs/harvest_hit.kimp the same way -->
     <EmbeddedResource Include="Harvest/programs/*.bin" LogicalName="Kiln.Harvest.%(Filename).bin" />
+    <!-- Combat.Damage with a damage kind (since 0.2.0-dev.33.23), assembled from TypedHits/programs/typed_hit.kimp the same way -->
+    <EmbeddedResource Include="TypedHits/programs/*.bin" LogicalName="Kiln.TypedHits.%(Filename).bin" />
     <!-- Explosions.Explode's exact-radius program (since 0.2.0-dev.32.37), from Explosions/programs/explosion_area.kimp -->
     <EmbeddedResource Include="Explosions/programs/*.bin" LogicalName="Kiln.Explosions.%(Filename).bin" />
     <!-- buff tags (0.2.0-dev.32.37): made by tools/bufftags/bufftags.py from the game's buff data -->

@@ -489,12 +489,14 @@ public static unsafe partial class Combat
     private static void Retire(ModContext mod)
     {
         List<Pending> drop;
+        List<TypedPending> typed;
         HashSet<uint>? held;
         lock (Gate)
         {
             WatchedMods.Remove(mod);
             drop = PendingHits.Where(p => ReferenceEquals(p.Mod, mod)).ToList();
             PendingHits.RemoveAll(p => ReferenceEquals(p.Mod, mod));
+            typed = TakeTyped(mod);
             GodHolds.Remove(mod, out held);
         }
         var t = CombatNative.T;
@@ -513,6 +515,7 @@ public static unsafe partial class Combat
                         Changed(new EntityId(e), "Invulnerable", 1, 0, mod.Info.Id);
         }
         foreach (var p in drop) p.Source.TrySetCanceled();
+        foreach (var p in typed) p.Source.TrySetCanceled();
     }
 
     private static uint Interest()
@@ -520,7 +523,9 @@ public static unsafe partial class Combat
         uint m = 0;
         if (Events.HasSubscribers<EntityHurtEvent>()) m |= CombatNative.Mask(CombatNative.Hurt);
         if (Events.HasSubscribers<EntityHealEvent>()) m |= CombatNative.Mask(CombatNative.Heal);
-        if (Events.HasSubscribers<EntityDamagedEvent>() || Volatile.Read(ref _gemDamagedInterest)) m |= CombatNative.Mask(CombatNative.Damaged);
+        // (a typed hit waits for its damaged event: Combat.Damage with a kind, TypedHits.cs)
+        if (Events.HasSubscribers<EntityDamagedEvent>() || Volatile.Read(ref _gemDamagedInterest) || Volatile.Read(ref _typedCount) > 0)
+            m |= CombatNative.Mask(CombatNative.Damaged);
         if (Events.HasSubscribers<EntityDeathEvent>() || Volatile.Read(ref _gemDiedInterest)) m |= CombatNative.Mask(CombatNative.Died);
         if (Events.HasSubscribers<PlayerRespawnEvent>()) m |= CombatNative.Mask(CombatNative.Respawned);
         if (Events.HasSubscribers<EntityDropsEvent>()) m |= CombatNative.Mask(CombatNative.Drops);
@@ -644,8 +649,10 @@ public static unsafe partial class Combat
                 }
                 if (candidates is not null) gemPre(candidates);
             }
+            if (Volatile.Read(ref _typedCount) > 0) MatchTyped(events, count);
             for (uint i = 0; i < count; ++i) Dispatch(ref events[i]);
             CompleteHits();
+            if (Volatile.Read(ref _typedCount) > 0) ExpireTyped();
             HitWatch.Refresh();
             var interest = Interest();
             // kiln#244: EntityDropsEvent before a container's first open (DropsOpenGuard), while it has handlers
