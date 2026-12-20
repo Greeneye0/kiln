@@ -4,8 +4,13 @@
 // second time unless the copy comes from a pack the player installed and names the same, known authors (0.2.0-dev.32.37:
 // the banner says which of other authors, nobody named, or a stranger's pack). The profile is not changed: "Use
 // <version>" does that.
+// The open dialog is kept here and drawn by CrucibleUpdateHost (main.tsx, so the desktop and the Deck UI both have it),
+// not by the notice that opened it: once the install is in the Library the next check finds no update, the notice goes,
+// and the dialog went with it before the player could choose "Use <version>".
 import { ExternalLink } from "lucide-react";
 import { useEffect, useState } from "react";
+import { useLocation } from "react-router-dom";
+import { create } from "zustand";
 import * as api from "../api/commands";
 import type { LibraryRef } from "../api/commands";
 import * as up from "../api/updates";
@@ -14,7 +19,33 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Badge, Banner, Button, KeyValue, Modal, errorText, fmtBytes, toast, waitTask } from "../ui";
 import { useT } from "../i18n";
 
-export function CrucibleUpdateModal({ status, onClose, onUse }: { status: ModUpdateStatus; onClose: () => void; onUse?: (ref: LibraryRef) => void }) {
+type Use = (ref: LibraryRef) => void;
+/** `owner`: the notice that opened the dialog; only that one may refresh `onUse` (one mod can show two notices, and the
+ *  other may have no profile to switch). */
+const useOpenUpdate = create<{ open: { owner: string; status: ModUpdateStatus; onUse?: Use } | null }>(() => ({ open: null }));
+const closeUpdate = () => useOpenUpdate.setState({ open: null });
+
+/** Opens the dialog for `status` as it is now; a later check does not change or close it. */
+export const openCrucibleUpdate = (owner: string, status: ModUpdateStatus, onUse?: Use) => useOpenUpdate.setState({ open: { owner, status, onUse } });
+
+/** The notice's current "use this version", for the dialog it opened: the row's data changes while the dialog is open
+ *  (the Library gets the new version). After the notice is gone the last one stays. */
+export function useCrucibleUse(owner: string, onUse?: Use) {
+  useEffect(() => {
+    const { open } = useOpenUpdate.getState();
+    if (open && open.owner === owner && open.onUse !== onUse) useOpenUpdate.setState({ open: { ...open, onUse } });
+  }, [owner, onUse]);
+}
+
+/** The one open dialog. It closes when the player goes to another page. */
+export function CrucibleUpdateHost() {
+  const open = useOpenUpdate((s) => s.open);
+  const { pathname } = useLocation();
+  useEffect(() => closeUpdate, [pathname]);
+  return open ? <CrucibleUpdateModal status={open.status} onClose={closeUpdate} onUse={open.onUse} /> : null;
+}
+
+function CrucibleUpdateModal({ status, onClose, onUse }: { status: ModUpdateStatus; onClose: () => void; onUse?: (ref: LibraryRef) => void }) {
   const t = useT();
   const qc = useQueryClient();
   const c = up.crucibleOf(status);
