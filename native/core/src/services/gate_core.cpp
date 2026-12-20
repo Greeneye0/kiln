@@ -3689,6 +3689,23 @@ struct Gate::Impl {
         if (W.orphans) --W.orphans;
         if (deadline == kInfTurn && W.waiting) --W.waiting;
     }
+    // a cell's orphan rows in the counts (W.tmx held): a rolled-back transaction swaps a cell for its copy from before the
+    // transaction, so the rows the swap takes out leave the counts and the rows it puts back join them. Holds are the same
+    // records in both (the cell keeps pointers) and a transaction writes ONCE rows only
+    static void uncount_orphans(World& W, const Cell& c) {
+        for (const OwnerRow& r : c.rows)
+            if (r.orphan) {
+                if (W.orphans) --W.orphans;
+                if (r.deadline == kInfTurn && W.waiting) --W.waiting;
+            }
+    }
+    static void count_orphans(World& W, const Cell& c) {
+        for (const OwnerRow& r : c.rows)
+            if (r.orphan) {
+                ++W.orphans;
+                if (r.deadline == kInfTurn) ++W.waiting;
+            }
+    }
 
     void remove_hold_rec(World& W, Cell& c, HoldRec* h, bool forget, const char* why = "gate:no_hold: replaced") {
         if (h->orphan) take_orphan(W, h->orphan, h->deadline);
@@ -4599,10 +4616,14 @@ struct Gate::Impl {
                             track_lag(W, it->second, sn.cell.lag_step);
                             W.journal_bytes -= std::min(W.journal_bytes, journal_cost(it->second));
                             if (it->second.journal && W.journal_cells) --W.journal_cells;
+                            // a write that took an orphan row of its mod again (take_orphan) is undone with the cell: the
+                            // row is an orphan again, so the counts are the restored cell's again
+                            uncount_orphans(W, it->second);
                         }
                         if (sn.existed) {
                             W.journal_bytes += journal_cost(sn.cell);
                             if (sn.cell.journal) ++W.journal_cells;
+                            count_orphans(W, sn.cell);
                             W.cells[sn.ck] = std::move(sn.cell);
                         } else if (it != W.cells.end()) {
                             W.cells.erase(it);
