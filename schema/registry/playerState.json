@@ -69,7 +69,7 @@
       },
       "ops": "list",
       "replicates": "game",
-      "doc": "The unlocked skill nodes (SkillNodeId, a node with levels once per level). A write is a list op: a list (unlock what is missing, lock what is not in it), {\"add\": [ids]} or {\"remove\": [ids]}; each id is one unlock or lock through the game's own skill functions. A mod removed takes its own unlocks back. The game saves the nodes and knowledge themselves; a mod's own list changes are its layer for this session (a mod removed while the server runs takes them back; after a restart they are the character's).",
+      "doc": "The unlocked skill nodes (SkillNodeId; a node with levels is listed once, whatever its level). A write is a list op: a list (unlock what is missing, lock what is not in it), {\"add\": [ids]} or {\"remove\": [ids]}; each id is one unlock or lock through the game's own skill functions, of one level for a node with levels (a node that is listed is not raised by it: the unlock action does that). A mod removed takes its own unlocks back. The game saves the nodes and knowledge themselves; a mod's own list changes are its layer for this session (a mod removed while the server runs takes them back; after a restart they are the character's).",
       "state": "unproven",
       "reason": "no lab proof of this field on this game build yet",
       "save": "session",
