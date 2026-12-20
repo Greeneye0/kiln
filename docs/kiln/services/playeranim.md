@@ -19,7 +19,8 @@ modder's guide is [modding/animations.md](../modding/animations.md), "Player sta
 
 ## When
 - `on_ready`: read `assets/player-states.json` and `kiln.mod.json` of every enabled mod folder. Open the window for
-  C# pose declarations from `OnBoot`. The graph is `untouched` when no enabled mod declares a state.
+  C# state and pose declarations from `OnBoot` (`PlayerAnimStates.Define`, `DefinePose`); the merge closes it. The graph
+  is `untouched` when no enabled mod declares a state.
 - When the game's resource service comes up (kiln.assets' `when_resources_ready`, on the game's thread, before its
   first read): read the player's graph and the clips' facts through kiln.assets, the type layouts from the game's
   reflection table (kiln.types), merge, and put the result once, pinned for the process.
@@ -39,11 +40,36 @@ modder's guide is [modding/animations.md](../modding/animations.md), "Player sta
 ```csharp
 string hash = PlayerAnimStates.GraphHash;                         // 16 hex digits; zeros for the game's own graph
 PlayerAnimGraphState g = PlayerAnimStates.Graph;                  // Off, Waiting, Untouched, Merged
-PlayerAnimStateInfo? s = PlayerAnimStates.Find("my-mod", "cinder-slash-1");   // status Live, Refused, Pending, Unavailable
+PlayerAnimStateInfo? s = PlayerAnimStates.Find("my-mod", "cinder-slash-1");   // status Live, Refused or Unavailable
 IReadOnlyList<PlayerAnimGameState> game = PlayerAnimStates.FindGameStates("Attack_Sword_Shield_01");
 ```
 The lookups work on any thread. `Available` says whether the service is here. Declare ordinary states in
-`assets/player-states.json`. A full-body pose can also be declared with `DefinePose` from `OnBoot`.
+`assets/player-states.json`, or in the mod's `OnBoot` with `Define` (below). A full-body pose can also be declared with
+`DefinePose` from `OnBoot`.
+
+## A state from OnBoot
+`PlayerAnimStates.Define` takes the same definition as one entry of `assets/player-states.json`, in the defining mod's
+own `OnBoot` (`"boot": true`; like the file, the mod needs `"side": "both"` and `"clients": "mod"`):
+
+```csharp
+public override void OnBoot(BootContext boot)
+{
+    var lunge = PlayerAnimStates.Define(new("lunge", "lunge", "SM_Main/Parry_FullBody") { BlendIn = 0.25f, Speed = 1.5f });
+    if (lunge.Status == PlayerAnimStateStatus.Refused) Log.Warn($"player state {lunge.Name}: {lunge.Reason}");
+}
+```
+- The file's reader checks it at once. A wrong definition answers `Refused` with the reader's reason and keeps nothing.
+- Otherwise it answers `Pending` ("staged for this boot's graph merge"), never `Live`: the merge takes it with the files'
+  states when the game's resources come up, if the mod's boot generation commits. `Find` after the merge says whether it
+  is live or why it was refused (a neighbour the graph lacks, a clip the game does not serve, no room in the machine).
+- A name is declared once per start: the same definition again is the same declaration, another is refused. A state of
+  the same name in the mod's `player-states.json` wins (`playeranim: <mod>/<name>: OnBoot state shadowed by
+  player-states.json`).
+- Outside the mod's own open `OnBoot` (another mod's, after it returned, in `OnLoad` or a tick, or with `mods.boot`
+  off) it answers `Refused` and nothing reaches the service. After the merge the service refuses it: the game reads the
+  player's graph once per process.
+- There is no count limit when staging; the graph's room (34 ways in per machine, nested machines for full-body
+  machines) is the merge's, state by state, with the reason.
 
 ## kiln.log
 ```

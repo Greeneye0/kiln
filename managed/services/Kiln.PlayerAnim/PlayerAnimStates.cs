@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Kiln.PlayerAnim: the managed face of kiln.playeranim (native/core/abi/services/kiln_playeranim.h). Mods' states in the
-// player's animation graph, merged from every enabled mod's assets/player-states.json at boot. The record a state is
-// written as, the lookup (game states, mod states, the served graph's state and hash) and a definition from code.
+// player's animation graph, merged from every enabled mod's assets/player-states.json and the states mods define in their
+// OnBoot, once, at boot. The record a state is written as, the lookup (game states, mod states, the served graph's state and
+// hash) and a definition from code.
 // Both sides, any thread. Capability: anim.player_states.
 using System.Buffers;
 using System.Security.Cryptography;
@@ -49,9 +50,9 @@ public enum PlayerAnimStateStatus
     Live = 0,
     /// <summary>Not merged; the reason says why. The mod's other states are not affected.</summary>
     Refused = 1,
-    /// <summary>Defined from code after the boot merge: kept for the next start, not in the graph now. The game reads
-    /// the player's graph once per process, so a state defined or changed while the game runs takes effect only after
-    /// a restart, on every side that has the mod.</summary>
+    /// <summary>Defined from code in the mod's OnBoot and staged for this start's boot merge: not in the graph until that
+    /// merge has run. The game reads the player's graph once per process, so a definition after the merge is refused
+    /// and a state changed in code takes effect at the next start, on every side that has the mod.</summary>
     Pending = 2,
     /// <summary>The merge is off on this game build; the reason is the service's.</summary>
     Unavailable = 3,
@@ -86,7 +87,8 @@ public sealed record PlayerAnimGameState(string Machine, string Name, PlayerAnim
 /// <param name="Guid"><see cref="PlayerAnimStates.GuidOf"/>(Mod, Name): what a sequence event names.</param>
 /// <param name="Id"><see cref="PlayerAnimStates.IdOf"/>(Guid): what the graph compares.</param>
 /// <param name="Kind">How a sequence enters it (follows from the neighbour's machine).</param>
-/// <param name="Status">Live, Refused, Pending (defined from code, in the graph from the next start) or Unavailable.</param>
+/// <param name="Status">Live, Refused or Unavailable. (Pending is what <see cref="PlayerAnimStates.Define"/> and
+/// <see cref="PlayerAnimStates.DefinePose"/> answer before the merge; the lookup does not report it.)</param>
 /// <param name="Like">The game state it is like, as written.</param>
 /// <param name="Machine">The debug name of the machine it is in; empty when it was not placed.</param>
 /// <param name="Reason">Why it is not live; empty when it is.</param>
@@ -94,16 +96,17 @@ public sealed record PlayerAnimGameState(string Machine, string Name, PlayerAnim
 public sealed record PlayerAnimStateInfo(string Mod, string Name, Guid Guid, uint Id, PlayerAnimStateKind Kind,
     PlayerAnimStateStatus Status, string Like, string Machine, string Reason);
 
-/// <summary>The answer to <see cref="PlayerAnimStates.Define"/>. <see cref="Ok"/> is true only when the state is
-/// <see cref="PlayerAnimStateStatus.Live"/>: the boot merge already has exactly this definition. <see cref="PlayerAnimStateStatus.Pending"/>
-/// means the definition is kept for the next start and is not in the game now; a sequence that names the state does
-/// nothing until the game (server and every client) has restarted with it.</summary>
+/// <summary>The answer to <see cref="PlayerAnimStates.Define"/> and <see cref="PlayerAnimStates.DefinePose"/>.
+/// <see cref="Ok"/> is true only when the state is <see cref="PlayerAnimStateStatus.Live"/>.
+/// <see cref="PlayerAnimStateStatus.Pending"/> means the definition is staged in the mod's OnBoot for this start's boot
+/// merge and is not in the graph yet: whether the merge takes it is <see cref="PlayerAnimStates.Find"/>'s answer after
+/// the merge (live, or refused with its reason).</summary>
 /// <param name="Mod">The defining mod's id.</param>
 /// <param name="Name">The state's name.</param>
 /// <param name="Guid">The state's GUID (<see cref="PlayerAnimStates.GuidOf"/>).</param>
 /// <param name="Id">The state's id in the graph (<see cref="PlayerAnimStates.IdOf"/>).</param>
 /// <param name="Status">Live, Pending or Refused.</param>
-/// <param name="Reason">Null when live; "kept for the next start" when pending; the service's reason when refused.</param>
+/// <param name="Reason">Null when live; "staged for this boot's graph merge" when pending; the reason when refused.</param>
 [AnyThread]
 public sealed record PlayerAnimDefineResult(string Mod, string Name, Guid Guid, uint Id, PlayerAnimStateStatus Status, string? Reason)
     : IKilnResult
@@ -113,8 +116,8 @@ public sealed record PlayerAnimDefineResult(string Mod, string Name, Guid Guid, 
 }
 
 /// <summary>Mods' states in the player's animation graph (<c>kiln.playeranim</c>). Kiln merges every enabled mod's
-/// <c>assets/player-states.json</c> into the player's graph once, at boot, on the server and on each client with the
-/// same mods, and serves the result for the whole process; the join handshake refuses a client whose graph differs.
+/// <c>assets/player-states.json</c> and the states mods define in their OnBoot (<see cref="Define"/>) into the player's
+/// graph once, at boot, on the server and on each client with the same mods, and serves the result for the whole process; the join handshake refuses a client whose graph differs.
 /// Both sides, any thread. Without the service (an older native side) <see cref="Available"/> is false, the graph is
 /// <see cref="PlayerAnimGraphState.Off"/> and the lookups answer empty; asking never throws.
 /// Capability: <c>anim.player_states</c>. Guide: <c>docs/kiln/services/playeranim.md</c>.</summary>
@@ -129,9 +132,12 @@ public static unsafe partial class PlayerAnimStates
     /// <summary>What <see cref="GraphHash"/> is for the game's own graph, and on a side without the service.</summary>
     internal const string NoHash = "0000000000000000";
 
-    internal const string KeptForNextStart = "kept for the next start";
-    internal const string NoDefineInBuild =
-        "definitions from code are not available in this build; write the state in assets/player-states.json";
+    internal const string StagedForMerge = "staged for this boot's graph merge";
+    internal const string OnlyInOnBoot =
+        "definitions from code are not available outside the mod's OnBoot: call PlayerAnimStates.Define in OnBoot " +
+        "(\"boot\": true in kiln.mod.json), or write the state in assets/player-states.json";
+    internal const string NoLongerTakes =
+        "the service no longer takes definitions for this start: the player's graph is merged once, when the game's resources come up";
 
     private static readonly Guid Namespace = new("6f6d2a44-53c1-5c52-9d51-0a3c6e1f2b77");
 
@@ -355,12 +361,20 @@ public static unsafe partial class PlayerAnimStates
         return h;
     }
 
-    /// <summary>Requests a player-state definition from the calling mod's code. Definitions from code are not implemented
-    /// in this build: when the merge is available, this returns <see cref="PlayerAnimStateStatus.Refused"/> with a reason.
-    /// Nothing is kept for the next start, and this never changes the running graph. Write the definition in
-    /// <c>assets/player-states.json</c> instead: the boot merge reads that file. The game reads the player's graph once per
-    /// process; replacing it while a player's graph is live can end the game.</summary>
-    /// <remarks>Call it from the mod's own code (<c>OnLoad</c>, a tick handler): that is how the defining mod is found.</remarks>
+    /// <summary>Defines a player state in the calling mod's own <c>OnBoot</c>, for this start's boot merge. The definition
+    /// is one entry of <c>assets/player-states.json</c> as the file writes it. It is checked at once, as the file's reader
+    /// checks it, and staged for the boot merge, which merges it with the files' states when the game's resources come up
+    /// if the mod's boot generation commits. The answer is then <see cref="PlayerAnimStateStatus.Pending"/>, never
+    /// <see cref="PlayerAnimStateStatus.Live"/>: <see cref="Find"/> after the merge says whether the state is live, or why it
+    /// is refused (a neighbour the graph lacks, a clip the game does not serve, no room in the machine). A wrong definition,
+    /// a name this mod already declared in this OnBoot with another definition, or a call once the merge ran answers
+    /// <see cref="PlayerAnimStateStatus.Refused"/> with the reason. A state of the same name in the mod's
+    /// <c>player-states.json</c> wins. Outside the mod's own open OnBoot (OnLoad, a tick) the answer is Refused and nothing
+    /// reaches the service: the game reads the player's graph once per process, and replacing it while a player's graph
+    /// is live can end the game.</summary>
+    /// <remarks>Call it from the mod's <c>OnBoot</c> (<c>"boot": true</c> in kiln.mod.json): that frame is how the defining
+    /// mod and its boot generation are found. Like the file, the mod must be on the server and every player's game
+    /// (<c>"side": "both"</c>, <c>"clients": "mod"</c>) for the merge to take the state.</remarks>
     /// <exception cref="ArgumentNullException"><paramref name="state"/> or one of its texts is null.</exception>
     /// <exception cref="ArgumentException">The name is empty, longer than 64 characters or has a <c>/</c>; the clip or
     /// <c>like</c> is empty; <see cref="PlayerAnimState.BlendIn"/> is outside 0 to 5 or <see cref="PlayerAnimState.Speed"/> is
@@ -377,31 +391,30 @@ public static unsafe partial class PlayerAnimStates
         if (t == null) throw new KilnUnavailableException(Capability, "the kiln.playeranim service is not loaded on this side");
         if (Graph == PlayerAnimGraphState.Off) throw new KilnUnavailableException(Capability, Capabilities.Why(Capability));
         var mod = ModContext.CurrentMod?.Info
-            ?? throw new InvalidOperationException("PlayerAnimStates.Define must be called from a mod's code (OnLoad or a tick handler)");
+            ?? throw new InvalidOperationException("PlayerAnimStates.Define must be called from a mod's code (its OnBoot)");
         var guid = GuidOf(mod.Id, state.Name);
         var id = IdOf(guid);
         PlayerAnimDefineResult Result(PlayerAnimStateStatus status, string? reason) => new(mod.Id, state.Name, guid, id, status, reason);
 
-        var json = DefinitionJson(mod.Id, mod.Directory, state);
-        var (rc, report) = CallDefine(t, json);
-        if (rc == PlayerAnimNative.Unavailable) return Result(PlayerAnimStateStatus.Refused, NoDefineInBuild);
-        var (status, reason) = ReportEntry(report, state.Name);
-        if (rc != PlayerAnimNative.Ok)
-            return Result(PlayerAnimStateStatus.Refused, string.IsNullOrEmpty(reason) ? $"the service refused the definition (error {rc})" : reason);
-        switch (status)
-        {
-            case "refused":
-                return Result(PlayerAnimStateStatus.Refused, string.IsNullOrEmpty(reason) ? "refused by the service" : reason);
-            case "unavailable":
-                throw new KilnUnavailableException(Capability, string.IsNullOrEmpty(reason) ? "the merge is off on this game build" : reason);
-            case "live":
-                // Live only when the served graph has it: never claim a state the running game cannot play.
-                if (Graph == PlayerAnimGraphState.Merged && Find(mod.Id, state.Name) is { Status: PlayerAnimStateStatus.Live })
-                    return Result(PlayerAnimStateStatus.Live, null);
-                return Result(PlayerAnimStateStatus.Pending, KeptForNextStart);
-            default:
-                return Result(PlayerAnimStateStatus.Pending, KeptForNextStart);
-        }
+        // Only the calling mod's own open OnBoot frame (Kiln.Host's boot authoring) has a boot generation to stage for.
+        var boot = BootFrame.Current;
+        if (boot == null) return Result(PlayerAnimStateStatus.Refused, OnlyInOnBoot);
+        if (boot.ModId != mod.Id)
+            return Result(PlayerAnimStateStatus.Refused,
+                $"a definition from code is taken only in the defining mod's own OnBoot: this thread is in {boot.ModId}'s OnBoot, not {mod.Id}'s");
+        if (!boot.Open) return Result(PlayerAnimStateStatus.Refused, "this mod's OnBoot frame is closed: define the state before OnBoot returns");
+        if (!boot.BootOn)
+            return Result(PlayerAnimStateStatus.Refused,
+                "mods.boot is off: no boot generation takes definitions from code; write the state in assets/player-states.json");
+
+        // The service's rc decides: OK staged it (pending until the merge), anything else refused it. The report only
+        // carries the reason, so a missing or malformed report never turns into an accepted or live state.
+        var (rc, report) = CallDefine(t, BootDefinitionJson(mod.Id, boot.Generation, state));
+        if (rc == PlayerAnimNative.Ok) return Result(PlayerAnimStateStatus.Pending, StagedForMerge);
+        var (_, reason) = ReportEntry(report, state.Name);
+        if (string.IsNullOrEmpty(reason))
+            reason = rc == PlayerAnimNative.Unavailable ? NoLongerTakes : $"the service refused the definition (error {rc})";
+        return Result(PlayerAnimStateStatus.Refused, reason);
     }
 
     internal static void Validate(PlayerAnimState state)
@@ -420,25 +433,23 @@ public static unsafe partial class PlayerAnimStates
             throw new ArgumentOutOfRangeException(nameof(state), s, $"player state {state.Name}: speed must be above 0");
     }
 
-    /// <summary>The table's define_json input: {"format": 1, "mod", "dir", "states": {name: {...}}}, the state as in the file.</summary>
-    internal static byte[] DefinitionJson(string mod, string dir, PlayerAnimState state)
+    /// <summary>The table's define_json input from OnBoot: {"mod", "generation", "name", "playerState": {...}}, the state as
+    /// player-states.json writes it (unset properties left out: the neighbour's).</summary>
+    internal static byte[] BootDefinitionJson(string mod, ulong generation, PlayerAnimState state)
     {
-        dir = ModFiles.ContentDirectory(dir);
         var buffer = new ArrayBufferWriter<byte>();
         using (var w = new Utf8JsonWriter(buffer))
         {
             w.WriteStartObject();
-            w.WriteNumber("format", 1);
             w.WriteString("mod", mod);
-            w.WriteString("dir", dir);
-            w.WriteStartObject("states");
-            w.WriteStartObject(state.Name);
+            w.WriteNumber("generation", generation);
+            w.WriteString("name", state.Name);
+            w.WriteStartObject("playerState");
             w.WriteString("clip", state.Clip);
             w.WriteString("like", state.Like);
             if (state.BlendIn is { } b) w.WriteNumber("blendIn", b);
             if (state.Loop is { } l) w.WriteBoolean("loop", l);
             if (state.Speed is { } s) w.WriteNumber("speed", s);
-            w.WriteEndObject();
             w.WriteEndObject();
             w.WriteEndObject();
         }

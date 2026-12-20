@@ -26,6 +26,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -773,22 +774,25 @@ void merge_boot_poses() {
         const auto& [mod, name] = key;
         const auto manifest = manifests.find(mod);
         if (manifest == manifests.end() || !boot_committed(mod, definition.first)) continue;
+        // PlayerAnimStates.DefinePose stages {"kind": "pose", ...}; PlayerAnimStates.Define a state, which has no "kind".
+        const bool pose = definition.second.contains("kind");
+        const char* what = pose ? "pose" : "state";
         // Preserve the file's definition if the mod declares the same state in two places.
         bool in_file = false;
         for (const ModStates& input : g_mods)
             if (input.mod == mod && std::any_of(input.states.begin(), input.states.end(),
                 [&](const State& state) { return state.name == name; })) in_file = true;
         if (in_file) {
-            PA_W("playeranim: %s/%s: OnBoot pose shadowed by player-states.json", mod.c_str(), name.c_str());
+            PA_W("playeranim: %s/%s: OnBoot %s shadowed by player-states.json", mod.c_str(), name.c_str(), what);
             continue;
         }
         const auto& [folder, fields] = manifest->second;
         const ojson doc = {{"format", 1}, {"states", {{name, definition.second}}}};
         ModStates loaded;
         try {
-            loaded = load_bytes(doc.dump(), mod, fields.side, fields.clients, "OnBoot player pose");
+            loaded = load_bytes(doc.dump(), mod, fields.side, fields.clients, pose ? "OnBoot player pose" : "OnBoot player state");
         } catch (const DefinitionError& e) {
-            PA_W("playeranim: %s/%s: OnBoot pose rejected: %s", mod.c_str(), name.c_str(), e.what());
+            PA_W("playeranim: %s/%s: OnBoot %s rejected: %s", mod.c_str(), name.c_str(), what, e.what());
             continue;
         }
         for (State& st : loaded.states) st.from_boot = true;
@@ -1055,46 +1059,144 @@ KilnResult KILN_CALL t_state_at(uint32_t index, KilnPaState* out) {
     return KILN_OK;
 }
 
-// A boot declaration is copied now; it is used only if its author's generation commits. Runtime graph definitions
-// retain the existing refusal. An OnBoot declaration never writes to the running graph or registers a live resource.
-KilnResult KILN_CALL t_define(KilnStr json, char*, size_t, size_t* out_len) {
-    if (out_len) *out_len = 0;
-    if (!json.ptr || !json.len || json.len > 4096) return KILN_ERR_INVALID_ARGUMENT;
-    std::lock_guard lock(g_mu);
-    if (g_started || !g_assets || !g_cfg.enabled) return KILN_ERR_UNAVAILABLE;
-    const auto doc = ojson::parse(json.ptr, json.ptr + json.len, nullptr, false);
-    if (!doc.is_object() || !doc.contains("generation")) return KILN_ERR_UNAVAILABLE;
+// What define_json decided before anything is kept. `keep` stages the declaration; it runs only once the answer is given.
+struct StageAnswer {
+    KilnResult rc = KILN_OK;
+    std::string reason;          // why it is refused; empty when staged or when it is the same declaration again
+    std::function<void()> keep;  // null when there is nothing new to keep
+};
+
+StageAnswer refuse_define(KilnResult rc, std::string why) { return {rc, std::move(why), {}}; }
+
+const char* boot_state_text(uint32_t state) {
+    switch (state) {
+    case KILN_BOOT_STATE_NOT_PARTICIPATING: return "has no OnBoot in this start";
+    case KILN_BOOT_STATE_STAGED: return "is in its OnBoot";
+    case KILN_BOOT_STATE_COMMITTED: return "has finished its OnBoot";
+    default: return "is out of this start's boot generation";
+    }
+}
+
+// A boot declaration is checked and copied now; it is used only if its author's generation commits. The author must be in
+// its own OnBoot at that generation (kiln.boot's owner state), so a stale or foreign generation never takes a name. Runtime
+// graph definitions keep the existing refusal. An OnBoot declaration never writes to the running graph or registers a live
+// resource. No count limit: the merge refuses a state the graph has no room for (kMaxGlobal), each with its reason.
+StageAnswer decide_define(KilnStr json) {
+    if (!json.ptr || !json.len) return refuse_define(KILN_ERR_INVALID_ARGUMENT, "define_json takes one JSON object");
+    if (g_started)
+        return refuse_define(KILN_ERR_UNAVAILABLE, "the player's graph is already merged for this process: a definition from code is "
+                                                   "taken only in its mod's OnBoot, before the game's resources come up");
+    if (!g_cfg.enabled) return refuse_define(KILN_ERR_UNAVAILABLE, "the player graph merge is off by kiln/config/playeranim.json");
+    if (!g_assets) return refuse_define(KILN_ERR_UNAVAILABLE, "kiln.assets is not loaded: this side cannot serve a merged player graph");
+    // The parser itself is iterative; copies, comparisons and dumps of the result recurse. Deeper than the file's reader goes
+    // (it refuses "too deeply nested" past kMaxJsonDepth), a value is dropped while parsing and the definition refused.
+    bool too_deep = false;
+    const auto doc = ojson::parse(
+        json.ptr, json.ptr + json.len,
+        [&](int depth, ojson::parse_event_t, ojson&) {
+            if (depth <= kMaxJsonDepth) return true;
+            too_deep = true;
+            return false;
+        },
+        false);
+    if (too_deep)
+        return refuse_define(KILN_ERR_INVALID_ARGUMENT, "a definition nested deeper than " + std::to_string(kMaxJsonDepth) + " levels");
+    if (!doc.is_object()) return refuse_define(KILN_ERR_INVALID_ARGUMENT, "define_json takes one JSON object");
+    if (!doc.contains("generation"))
+        return refuse_define(KILN_ERR_UNAVAILABLE, "a definition from code is taken only in its mod's OnBoot, with the boot generation: "
+                                                   "call it from OnBoot (\"boot\": true in kiln.mod.json) or write the state in "
+                                                   "assets/player-states.json");
     try {
         const auto mod = doc.at("mod").get<std::string>();
         const auto name = doc.at("name").get<std::string>();
-        if (!doc.at("generation").is_number_unsigned()) return KILN_ERR_INVALID_ARGUMENT;
+        if (mod.empty() || mod.size() > 64 || mod.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789-_.") != std::string::npos)
+            return refuse_define(KILN_ERR_INVALID_ARGUMENT, "\"mod\": a Kiln mod id (1 to 64 of a-z, 0-9, '-', '_' and '.')");
+        const std::string prefix = "mod " + mod + ", state " + name + ": ";
+        if (name.empty() || name.size() > 256 || name.find('/') != std::string::npos || name.find('\0') != std::string::npos)
+            return refuse_define(KILN_ERR_INVALID_ARGUMENT, prefix + "a state name has 1 to 64 characters and no '/'");
+        if (!doc.at("generation").is_number_unsigned() || !doc.at("generation").get<uint64_t>())
+            return refuse_define(KILN_ERR_INVALID_ARGUMENT, prefix + "\"generation\": the OnBoot generation, a whole number above 0");
         const auto generation = doc.at("generation").get<uint64_t>();
-        if (mod.empty() || mod.size() > 64 || mod.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789-_.") != std::string::npos ||
-            name.empty() || name.size() > 256 || name.find('/') != std::string::npos || name.find('\0') != std::string::npos || !generation)
-            return KILN_ERR_INVALID_ARGUMENT;
+
+        // kiln.boot: the author is in its OnBoot (staged, not yet committed) at this generation.
+        const auto* boot = g_api ? static_cast<const KilnBootApiV1*>(g_api->service({KILN_BOOT_SERVICE, sizeof(KILN_BOOT_SERVICE) - 1}, KILN_BOOT_VERSION))
+                                 : nullptr;
+        KilnBootOwnerStateV1 owner{};
+        owner.size = sizeof owner;
+        if (!boot || boot->header.size < offsetof(KilnBootApiV1, owner_state) + sizeof(boot->owner_state) || !boot->owner_state ||
+            boot->owner_state({mod.data(), mod.size()}, &owner) != KILN_OK)
+            return refuse_define(KILN_ERR_UNAVAILABLE, prefix + "kiln.boot cannot say whether mod " + mod + " is in its OnBoot on this core");
+        if (owner.state != KILN_BOOT_STATE_STAGED || owner.generation != generation)
+            return refuse_define(KILN_ERR_INVALID_ARGUMENT, prefix + "generation " + std::to_string(generation) + " is not mod " + mod +
+                                                                "'s OnBoot: kiln.boot has generation " + std::to_string(owner.generation) +
+                                                                " and the mod " + boot_state_text(owner.state));
+
         const auto key = std::pair{mod, name};
-        if (const auto pose = doc.find("pose"); pose != doc.end()) {
-            if (!pose->is_object() || pose->value("kind", "") != "pose") return KILN_ERR_INVALID_ARGUMENT;
+        const auto staged_once = [&](const ojson& definition) -> StageAnswer {
             const auto it = g_boot_poses.find(key);
-            if (it != g_boot_poses.end())
-                return it->second.first == generation && it->second.second == *pose ? KILN_OK : KILN_ERR_INVALID_ARGUMENT;
-            if (g_boot_poses.size() >= 512) return KILN_ERR_BUFFER_TOO_SMALL;
-            g_boot_poses.emplace(key, std::pair{generation, *pose});
-            return KILN_OK;
+            if (it == g_boot_poses.end()) return {KILN_OK, {}, [key, generation, definition] { g_boot_poses.emplace(key, std::pair{generation, definition}); }};
+            if (it->second.first == generation && it->second.second == definition) return {};
+            return refuse_define(KILN_ERR_INVALID_ARGUMENT, prefix + "already declared in this start's OnBoot with another definition");
+        };
+        if (const auto state = doc.find("playerState"); state != doc.end()) {
+            // PlayerAnimStates.Define: the state as player-states.json writes it, checked now by the file's reader.
+            if (state->is_object() && state->contains("kind"))
+                return refuse_define(KILN_ERR_INVALID_ARGUMENT, prefix + "\"kind\" is not a player state's key: a pose is declared with "
+                                                                         "PlayerAnimStates.DefinePose");
+            const ojson file = {{"format", kFormat}, {"states", {{name, *state}}}};
+            ModStates loaded;
+            try {
+                loaded = load_bytes(file.dump(-1, ' ', false, ojson::error_handler_t::replace), mod, std::string("both"), std::string("mod"),
+                                    "OnBoot player state");
+            } catch (const DefinitionError& e) {
+                return refuse_define(KILN_ERR_INVALID_ARGUMENT, e.what());
+            }
+            if (loaded.states.size() != 1) return refuse_define(KILN_ERR_INVALID_ARGUMENT, prefix + "not one player state");
+            if (const State& st = loaded.states[0]; st.status && *st.status == "refused")
+                return refuse_define(KILN_ERR_INVALID_ARGUMENT, st.reason ? *st.reason : prefix + "refused by the reader");
+            return staged_once(*state);
         }
-        if (!doc.at("duration").is_number_unsigned()) return KILN_ERR_INVALID_ARGUMENT;
-        const auto duration = doc.at("duration").get<uint64_t>();
-        Guid state;
-        if (duration < 6 || duration > 216'000 || !Guid::parse(doc.at("state").get<std::string>(), &state) || state.zero())
-            return KILN_ERR_INVALID_ARGUMENT;
+        if (const auto pose = doc.find("pose"); pose != doc.end()) {
+            if (!pose->is_object() || pose->value("kind", "") != "pose")
+                return refuse_define(KILN_ERR_INVALID_ARGUMENT, prefix + "\"pose\": an object with \"kind\": \"pose\"");
+            return staged_once(*pose);
+        }
+        if (!doc.contains("state") && !doc.contains("duration"))
+            return refuse_define(KILN_ERR_INVALID_ARGUMENT, prefix + "define_json takes \"playerState\", \"pose\", or \"state\" and \"duration\"");
+        const auto& ticks = doc.at("duration");
+        Guid target;
+        if (!ticks.is_number_unsigned() || ticks.get<uint64_t>() < 6 || ticks.get<uint64_t>() > 216'000 ||
+            !Guid::parse(doc.at("state").get<std::string>(), &target) || target.zero())
+            return refuse_define(KILN_ERR_INVALID_ARGUMENT, prefix + "\"state\": a GUID and \"duration\": 6 to 216000 ticks of 60 Hz");
+        const auto duration = static_cast<uint32_t>(ticks.get<uint64_t>());
         const auto it = g_actor_sequences.find(key);
-        if (it != g_actor_sequences.end())
-            return it->second.generation == generation && it->second.duration == duration && it->second.state == state
-                ? KILN_OK : KILN_ERR_INVALID_ARGUMENT;
-        if (g_actor_sequences.size() >= 512) return KILN_ERR_BUFFER_TOO_SMALL;
-        g_actor_sequences.emplace(key, ActorSequenceDefinition{generation, state, static_cast<uint32_t>(duration)});
-        return KILN_OK;
+        if (it == g_actor_sequences.end())
+            return {KILN_OK, {}, [key, generation, target, duration] { g_actor_sequences.emplace(key, ActorSequenceDefinition{generation, target, duration}); }};
+        if (it->second.generation == generation && it->second.duration == duration && it->second.state == target) return {};
+        return refuse_define(KILN_ERR_INVALID_ARGUMENT, prefix + "already declared in this start's OnBoot with another definition");
     } catch (const ojson::exception&) {
+        return refuse_define(KILN_ERR_INVALID_ARGUMENT, "a definition has \"mod\", \"name\" and \"generation\", then \"playerState\", \"pose\", "
+                                                        "or \"state\" and \"duration\"");
+    }
+}
+
+// The answer is {"status": "pending"} once staged (or already the same declaration), else {"status": "refused", "reason"}.
+// *out_len is its length. The declaration is kept only when the whole answer fits `report` (or no report is asked for):
+// KILN_ERR_BUFFER_TOO_SMALL stages nothing, so the caller's retry with *out_len bytes stages it once.
+KilnResult KILN_CALL t_define(KilnStr json, char* report, size_t capacity, size_t* out_len) {
+    if (out_len) *out_len = 0;
+    try {
+        std::lock_guard lock(g_mu);
+        StageAnswer answer = decide_define(json);
+        const ojson reply = answer.rc == KILN_OK ? ojson{{"status", "pending"}} : ojson{{"status", "refused"}, {"reason", answer.reason}};
+        const std::string text = reply.dump(-1, ' ', false, ojson::error_handler_t::replace);
+        if (out_len) *out_len = text.size();
+        if (report && capacity < text.size()) return KILN_ERR_BUFFER_TOO_SMALL;
+        if (answer.rc == KILN_OK && answer.keep) answer.keep();
+        if (report) std::memcpy(report, text.data(), text.size());
+        return answer.rc;
+    } catch (const std::exception& e) {
+        PA_W("playeranim: define_json failed: %s", e.what());
         return KILN_ERR_INVALID_ARGUMENT;
     }
 }
@@ -1244,9 +1346,9 @@ void KILN_CALL on_ready(void*) {
         // the log line keeps "no mod defines a player state" (docs/kiln/modding/animations.md, mods/tests/player-anim-test)
         const std::string why = files == 0 ? std::string("no mod defines a player state in a player-states.json")
                                            : std::to_string(files) + " player-states.json file(s), no state in them";
-        g_row_text = why + ": the game's player graph is served unless a mod defines a pose in OnBoot";
+        g_row_text = why + ": the game's player graph is served unless a mod defines a player state or pose in OnBoot";
         report_row();
-        PA_I("playeranim: %s: the game's graph is untouched unless a mod defines a pose in OnBoot", why.c_str());
+        PA_I("playeranim: %s: the game's graph is untouched unless a mod defines a player state or pose in OnBoot", why.c_str());
         write_status();
         // the villager graph's merge still waits for the resource service (bodies are decided after this, in the boot generation)
         const auto* assets = g_assets;

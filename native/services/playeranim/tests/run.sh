@@ -50,11 +50,12 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-r
   -o "$out/test_villager"
 "$out/test_villager" "$out/villager-cases"
 
-# The service lifecycle with an assets table that calls ready synchronously (a lock regression fails within the timeout), and the
-# villager merge's lifecycle on the synthetic graphs.
+# The service lifecycle with an assets table that calls ready synchronously (a lock regression fails within the timeout), the
+# villager merge's lifecycle on the synthetic graphs, and PlayerAnimStates.Define's OnBoot states through the boot merge of the
+# synthetic player graph (gen_cases.py's synth4.bin).
 g++ -std=c++20 -O1 -g -Wall -Wextra "${inc[@]}" -I"$here/platform" -I"$here/../../../core/abi" \
   "$here/test_service.cpp" "$here/../playback.cpp" "${src[@]:1}" -o "$out/test_service"
-timeout 20 "$out/test_service" "$out/service-fixtures" "$out/villager-cases" "$here/../../../../tools/animcook/types/anim-types.json"
+timeout 20 "$out/test_service" "$out/service-fixtures" "$out/villager-cases" "$here/../../../../tools/animcook/types/anim-types.json" "$out/cases"
 
 # Corrupt reflected typedef chains fail closed, including through the merge. Never let a regression hang the runner.
 g++ -std=c++20 -O1 -g -Wall -Wextra "${inc[@]}" "$here/test_typedef.cpp" "${src[@]:1}" -o "$out/test_typedef"

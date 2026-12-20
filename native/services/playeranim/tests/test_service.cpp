@@ -19,7 +19,9 @@ std::string root;
 int callbacks = 0;
 KilnAssetsApi assets{};
 KilnBootApiV1 boot_api{};
-std::map<std::string, uint64_t> boot_committed_mods;
+std::map<std::string, uint64_t> boot_committed_mods;  // committed authors and their generation
+// kiln.boot's other owners: (generation, state), e.g. KILN_BOOT_STATE_STAGED while the mod's OnBoot runs, or excluded
+std::map<std::string, std::pair<uint64_t, uint32_t>> boot_owner_states;
 KilnApi api{};
 KilnResult path(int32_t kind, char* out, size_t cap, size_t* n) {
     const std::string s = root + (kind == KILN_PATH_MODS ? "/mods" : "/state");
@@ -28,12 +30,19 @@ KilnResult path(int32_t kind, char* out, size_t cap, size_t* n) {
     std::memcpy(out, s.c_str(), s.size() + 1);
     return KILN_OK;
 }
+// As kiln.boot answers (boot_service.cpp b_owner_state): an id that takes no part is KILN_OK, NOT_PARTICIPATING.
 KilnResult KILN_CALL boot_owner_state(KilnStr mod, KilnBootOwnerStateV1* out) {
     if (!mod.ptr || !out || out->size < sizeof(KilnBootOwnerStateV1)) return KILN_ERR_INVALID_ARGUMENT;
-    const auto it = boot_committed_mods.find(std::string(mod.ptr, mod.len));
-    if (it == boot_committed_mods.end()) return KILN_ERR_NOT_FOUND;
-    out->generation = it->second;
-    out->state = 2;  // BootModState.Committed
+    const std::string id(mod.ptr, mod.len);
+    out->generation = 0;
+    out->state = KILN_BOOT_STATE_NOT_PARTICIPATING;
+    if (const auto it = boot_committed_mods.find(id); it != boot_committed_mods.end()) {
+        out->generation = it->second;
+        out->state = KILN_BOOT_STATE_COMMITTED;
+    } else if (const auto other = boot_owner_states.find(id); other != boot_owner_states.end()) {
+        out->generation = other->second.first;
+        out->state = other->second.second;
+    }
     return KILN_OK;
 }
 const void* service(KilnStr name, uint32_t) {
@@ -84,6 +93,13 @@ Bytes villager_bin, player_bin, merged_bin, put_bytes;
 int reads = 0, puts = 0;
 uint32_t put_flags = 0;
 KilnResult put_rc = KILN_OK;
+// The player merge's fixture (boot_state_graph_tests): a JointAnimation the game serves under every clip GUID but those in
+// `unserved`, and the merged player graph kiln.assets was given.
+Bytes clip_bin, player_put;
+uint32_t clip_type = 0;
+std::set<std::string> unserved;
+int player_puts = 0;
+KilnResult player_put_rc = KILN_OK;
 std::string guid_of(const KilnAssetKey* k) {
     Guid g;
     std::memcpy(g.b.data(), k->guid, 16);
@@ -92,6 +108,7 @@ std::string guid_of(const KilnAssetKey* k) {
 KilnResult res_read(const KilnAssetKey* k, void* buf, size_t cap, size_t* n) {
     ++reads;
     const Bytes* b = guid_of(k) == kVillagerGraph ? &villager_bin : guid_of(k) == kPlayerGraph ? &player_bin : nullptr;
+    if (!b && clip_type && k->type == clip_type && !clip_bin.empty() && !unserved.contains(guid_of(k))) b = &clip_bin;
     if (!b) return KILN_ERR_NOT_FOUND;
     *n = b->size();
     if (!buf || cap < b->size()) return KILN_ERR_BUFFER_TOO_SMALL;
@@ -99,6 +116,12 @@ KilnResult res_read(const KilnAssetKey* k, void* buf, size_t cap, size_t* n) {
     return KILN_OK;
 }
 KilnResult res_put(KilnOwner, const KilnAssetKey* k, const void* data, size_t len, uint32_t flags) {
+    if (guid_of(k) == kPlayerGraph) {
+        ++player_puts;
+        if (flags != (KILN_ASSET_PUT_OVERRIDE | KILN_ASSET_PUT_PIN)) return KILN_ERR_INVALID_ARGUMENT;
+        if (player_put_rc == KILN_OK) player_put.assign(static_cast<const uint8_t*>(data), static_cast<const uint8_t*>(data) + len);
+        return player_put_rc;
+    }
     ++puts;
     if (guid_of(k) != kVillagerGraph) return KILN_ERR_INVALID_ARGUMENT;
     put_flags = flags;
@@ -822,9 +845,542 @@ bool playback_tests() {
 
     return all;
 }
+
+// ---- PlayerAnimStates.Define in OnBoot: define_json's playerState form ----
+
+struct DefineAnswer {
+    KilnResult rc;
+    std::string status, reason;
+    size_t len = 0;
+};
+DefineAnswer define_json(const ojson& doc, size_t capacity = 4096) {
+    const std::string text = doc.dump();
+    std::string report(capacity, '\0');
+    DefineAnswer a{};
+    a.rc = t_define({text.data(), text.size()}, capacity ? report.data() : nullptr, capacity, &a.len);
+    if (a.len && a.len < capacity) {
+        const auto j = ojson::parse(report.substr(0, a.len), nullptr, false);
+        if (j.is_object()) {
+            a.status = j.value("status", "");
+            a.reason = j.value("reason", "");
+        }
+    }
+    return a;
+}
+// What Kiln.PlayerAnim's PlayerAnimStates.Define sends from the mod's OnBoot (PlayerAnimStates.BootDefinitionJson).
+ojson boot_state(const ojson& definition, const ojson& generation = 7, const std::string& mod = "b", const std::string& name = "lunge") {
+    return ojson{{"mod", mod}, {"generation", generation}, {"name", name}, {"playerState", definition}};
+}
+const ojson kLunge = {{"clip", "x"}, {"like", "SM_Main/Parry_FullBody"}, {"blendIn", 0.25}, {"loop", false}, {"speed", 1.5}};
+
+// Staging: the author's generation is required and must be its OnBoot's (kiln.boot), the file's reader checks the definition
+// at once, a name is declared once per start, and the window closes with the resource-ready callback. Nothing here touches a
+// graph.
+bool boot_state_staging_tests() {
+    bool all = true;
+    auto say = [&](bool ok, const char* what) {
+        std::cout << (ok ? "PASS" : "FAIL") << " " << what << std::endl;
+        all = all && ok;
+    };
+    g_boot_poses.clear();
+    g_actor_sequences.clear();
+    g_started = false;
+    g_assets = &assets;
+    g_cfg = Config{};
+    g_api = &api;
+    boot_api.header.size = sizeof boot_api;
+    boot_api.owner_state = &boot_owner_state;
+    boot_committed_mods.clear();
+    // b and c are in their OnBoot at generation 7, as kiln.boot's begin_owner leaves them.
+    boot_owner_states = {{"b", {7, KILN_BOOT_STATE_STAGED}}, {"c", {7, KILN_BOOT_STATE_STAGED}}};
+    const auto staged = [](const char* mod, const std::string& name) { return g_boot_poses.find({mod, name}); };
+
+    // The refusal this work started from: the runtime form PlayerAnimStates.Define sent until now (no generation).
+    const ojson runtime = {{"format", 1}, {"mod", "b"}, {"dir", root + "/mods/b"}, {"states", {{"lunge", kLunge}}}};
+    say(define_json(runtime).rc == KILN_ERR_UNAVAILABLE && g_boot_poses.empty(),
+        "define_json: the old runtime form (no generation) is still refused and stages nothing");
+    ojson missing = boot_state(kLunge);
+    missing.erase("generation");
+    DefineAnswer a = define_json(missing);
+    say(a.rc == KILN_ERR_UNAVAILABLE && a.status == "refused" && a.reason.find("OnBoot") != std::string::npos && g_boot_poses.empty(),
+        "define_json: a state without its author's generation is refused with the reason");
+    say(define_json(boot_state(kLunge, 0)).rc == KILN_ERR_INVALID_ARGUMENT && define_json(boot_state(kLunge, -1)).rc == KILN_ERR_INVALID_ARGUMENT &&
+            define_json(boot_state(kLunge, 1.5)).rc == KILN_ERR_INVALID_ARGUMENT && define_json(boot_state(kLunge, "7")).rc == KILN_ERR_INVALID_ARGUMENT &&
+            g_boot_poses.empty(),
+        "define_json: a state's generation is a nonzero unsigned integer");
+
+    a = define_json(boot_state(kLunge));
+    say(a.rc == KILN_OK && a.status == "pending" && a.reason.empty() && g_boot_poses.size() == 1 && staged("b", "lunge") != g_boot_poses.end() &&
+            staged("b", "lunge")->second.first == 7 && staged("b", "lunge")->second.second == kLunge,
+        "define_json: a state from OnBoot is staged for its author's generation, pending, as the file writes it");
+    say(define_json(boot_state(kLunge)).rc == KILN_OK && g_boot_poses.size() == 1, "define_json: the same state again is the same declaration");
+    ojson faster = kLunge;
+    faster["speed"] = 2.0;
+    a = define_json(boot_state(faster));
+    say(a.rc == KILN_ERR_INVALID_ARGUMENT && a.status == "refused" && a.reason.find("already declared") != std::string::npos &&
+            staged("b", "lunge")->second.second == kLunge,
+        "define_json: another definition under a staged name is refused and the first stays");
+    a = define_json(boot_state(kLunge, 8));
+    say(a.rc == KILN_ERR_INVALID_ARGUMENT && a.reason.find("generation 8 is not mod b's OnBoot") != std::string::npos &&
+            staged("b", "lunge")->second.first == 7,
+        "define_json: a stale generation cannot replace the staged declaration");
+    const ojson pose = {{"mod", "b"}, {"generation", 7}, {"name", "lunge"},
+                        {"pose", {{"clip", "p"}, {"like", "SM_Main/Parry_FullBody"}, {"kind", "pose"}, {"blendIn", 0.15}}}};
+    const std::string pose_text = pose.dump();
+    say(t_define({pose_text.data(), pose_text.size()}, nullptr, 0, nullptr) == KILN_ERR_INVALID_ARGUMENT && !staged("b", "lunge")->second.second.contains("kind"),
+        "define_json: DefinePose cannot take a staged state's name");
+    ojson saddle = pose;
+    saddle["name"] = "saddle";
+    const std::string saddle_text = saddle.dump();
+    const bool pose_ok = t_define({saddle_text.data(), saddle_text.size()}, nullptr, 0, nullptr) == KILN_OK;
+    a = define_json(boot_state(kLunge, 7, "b", "saddle"));
+    say(pose_ok && a.rc == KILN_ERR_INVALID_ARGUMENT && a.reason.find("already declared") != std::string::npos &&
+            staged("b", "saddle")->second.second.value("kind", "") == "pose",
+        "define_json: a state cannot take a staged pose's name (DefinePose, no report buffer, still stages)");
+    a = define_json(boot_state(kLunge, 7, "c", "lunge"));
+    say(a.rc == KILN_OK && g_boot_poses.size() == 3, "define_json: another mod's state of the same name is its own");
+
+    // Refused declarations take no name: a stale generation and a wrong definition leave "fresh" free for the valid one.
+    const DefineAnswer stale = define_json(boot_state(kLunge, 6, "b", "fresh"));
+    ojson broken = kLunge;
+    broken["speed"] = 0;
+    const DefineAnswer wrong_first = define_json(boot_state(broken, 7, "b", "fresh"));
+    a = define_json(boot_state(kLunge, 7, "b", "fresh"));
+    say(stale.rc == KILN_ERR_INVALID_ARGUMENT && wrong_first.rc == KILN_ERR_INVALID_ARGUMENT && a.rc == KILN_OK && staged("b", "fresh") != g_boot_poses.end() &&
+            staged("b", "fresh")->second.first == 7 && staged("b", "fresh")->second.second == kLunge,
+        "define_json: a refused stale generation or wrong definition does not poison the name for the valid one");
+    // Only an author in its own OnBoot: kiln.boot's owner state decides, by the mod id the definition names.
+    boot_committed_mods["d"] = 7;
+    boot_owner_states["e"] = {7, KILN_BOOT_STATE_EXCLUDED_CALLBACK};
+    const DefineAnswer committed = define_json(boot_state(kLunge, 7, "d")), excluded = define_json(boot_state(kLunge, 7, "e")),
+                       absent = define_json(boot_state(kLunge, 7, "f"));
+    boot_api.owner_state = nullptr;
+    const DefineAnswer older_core = define_json(boot_state(kLunge, 7, "b", "older"));
+    boot_api.owner_state = &boot_owner_state;
+    say(committed.rc == KILN_ERR_INVALID_ARGUMENT && committed.reason.find("has finished its OnBoot") != std::string::npos &&
+            excluded.rc == KILN_ERR_INVALID_ARGUMENT && excluded.reason.find("out of this start's boot generation") != std::string::npos &&
+            absent.rc == KILN_ERR_INVALID_ARGUMENT && absent.reason.find("has no OnBoot") != std::string::npos &&
+            older_core.rc == KILN_ERR_UNAVAILABLE && older_core.reason.find("kiln.boot cannot say") != std::string::npos &&
+            staged("d", "lunge") == g_boot_poses.end() && staged("e", "lunge") == g_boot_poses.end() && staged("f", "lunge") == g_boot_poses.end() &&
+            staged("b", "older") == g_boot_poses.end(),
+        "define_json: a committed, excluded or absent author, or a core whose kiln.boot cannot say, stages nothing, with the reason");
+    boot_committed_mods.erase("d");
+    boot_owner_states.erase("e");
+
+    // A wrong definition is refused at once, in the words of the file's reader, and stages nothing.
+    const size_t before = g_boot_poses.size();
+    const std::vector<std::pair<ojson, const char*>> wrong = {
+        {{{"clip", "c"}, {"like", "a/b/c"}}, "State or Machine/State"},
+        {{{"clip", "c"}, {"like", "Parry_FullBody"}, {"blendIn", 9}}, "blendIn"},
+        {{{"clip", "c"}, {"like", "Parry_FullBody"}, {"speed", 0}}, "speed"},
+        {{{"clip", "c"}, {"like", "Parry_FullBody"}, {"loop", "yes"}}, "loop"},
+        {{{"clip", ""}, {"like", "Parry_FullBody"}}, "clip"},
+        {{{"clip", "c"}}, "like"},
+        {{{"clip", "c"}, {"like", "Parry_FullBody"}, {"mood", 1}}, "unknown keys"},
+        {{{"clip", "c"}, {"like", "Parry_FullBody"}, {"kind", "pose"}}, "DefinePose"},
+        {"not an object", "an object"},
+    };
+    bool refused = true;
+    for (const auto& [definition, word] : wrong) {
+        a = define_json(boot_state(definition, 7, "b", "wrong"));
+        const bool ok = a.rc == KILN_ERR_INVALID_ARGUMENT && a.status == "refused" && a.reason.find(word) != std::string::npos;
+        if (!ok) std::cout << "  wrong definition " << definition.dump() << ": rc " << a.rc << ", " << a.reason << std::endl;
+        refused = refused && ok;
+    }
+    a = define_json(boot_state(kLunge, 7, "b", std::string(65, 'n')));
+    refused = refused && a.rc == KILN_ERR_INVALID_ARGUMENT && a.reason.find("1 to 64") != std::string::npos;
+    refused = refused && define_json(boot_state(kLunge, 7, "b", "x/y")).rc == KILN_ERR_INVALID_ARGUMENT &&
+              define_json(boot_state(kLunge, 7, "B!", "z")).rc == KILN_ERR_INVALID_ARGUMENT;
+    say(refused && g_boot_poses.size() == before, "define_json: a wrong state is refused at once with the reader's reason and stages nothing");
+
+    // The report buffer: a short one stages nothing and gives the answer's length; the retry with that length stages once.
+    char tiny[4] = {'?', '?', '?', '?'};
+    size_t len = 0;
+    const std::string quick = boot_state(kLunge, 7, "b", "quick").dump();
+    const size_t count = g_boot_poses.size();
+    const bool short_first = t_define({quick.data(), quick.size()}, tiny, sizeof tiny, &len) == KILN_ERR_BUFFER_TOO_SMALL && len > sizeof tiny &&
+                             tiny[0] == '?' && staged("b", "quick") == g_boot_poses.end() && g_boot_poses.size() == count;
+    std::string exact(len, '\0');
+    size_t len2 = 0;
+    const bool retried = t_define({quick.data(), quick.size()}, exact.data(), exact.size(), &len2) == KILN_OK && len2 == len &&
+                         exact == R"({"status":"pending"})" && staged("b", "quick") != g_boot_poses.end() && g_boot_poses.size() == count + 1;
+    const bool short_again = t_define({quick.data(), quick.size()}, tiny, sizeof tiny, &len) == KILN_ERR_BUFFER_TOO_SMALL && g_boot_poses.size() == count + 1;
+    // A refusal answers the same way: the short call says how long the reason is, the retry gives it.
+    const std::string bad = boot_state(broken, 7, "b", "bad").dump();
+    const bool short_refusal = t_define({bad.data(), bad.size()}, tiny, sizeof tiny, &len) == KILN_ERR_BUFFER_TOO_SMALL && len > sizeof tiny;
+    std::string reason_buf(len, '\0');
+    const bool refusal_retry = t_define({bad.data(), bad.size()}, reason_buf.data(), reason_buf.size(), &len2) == KILN_ERR_INVALID_ARGUMENT &&
+                               len2 == len && ojson::parse(reason_buf, nullptr, false).value("status", "") == "refused" &&
+                               g_boot_poses.size() == count + 1;
+    say(short_first && retried && short_again && short_refusal && refusal_retry,
+        "define_json: a short report buffer stages nothing and gives the length; the retry with it stages once");
+
+    // No count limit at staging: 600 states of one mod, then another mod's state, all stage (the merge decides the graph's room).
+    boot_owner_states["many"] = {7, KILN_BOOT_STATE_STAGED};
+    bool many = true;
+    for (int i = 0; i < 600; ++i) many = many && define_json(boot_state(kLunge, 7, "many", "s" + std::to_string(i))).rc == KILN_OK;
+    a = define_json(boot_state(kLunge, 7, "c", "after-many"));
+    say(many && a.rc == KILN_OK && staged("c", "after-many") != g_boot_poses.end() && g_boot_poses.size() == count + 1 + 601,
+        "define_json: a 513th and a 601st OnBoot state stage, and one mod's many states do not crowd out another mod's");
+    // The same for define_json's actor sequences (ActorAnimations' OnBoot form): no staging count limit either.
+    bool sequences = true;
+    for (int i = 0; i < 600; ++i) {
+        const std::string seq = ojson{{"mod", "many"}, {"name", "q" + std::to_string(i)}, {"generation", 7}, {"duration", 60},
+                                      {"state", "55555555-5555-5555-5555-555555555555"}}.dump();
+        sequences = sequences && t_define({seq.data(), seq.size()}, nullptr, 0, nullptr) == KILN_OK;
+    }
+    const std::string other_seq = ojson{{"mod", "c"}, {"name", "q"}, {"generation", 7}, {"duration", 60}, {"state", "55555555-5555-5555-5555-555555555555"}}.dump();
+    say(sequences && t_define({other_seq.data(), other_seq.size()}, nullptr, 0, nullptr) == KILN_OK && g_actor_sequences.size() == 601,
+        "define_json: a 513th actor sequence stages, and another mod's after 600 of one mod");
+    for (auto it = g_boot_poses.begin(); it != g_boot_poses.end();) it = it->first.first == "many" ? g_boot_poses.erase(it) : std::next(it);
+    g_boot_poses.erase({"c", "after-many"});
+    g_actor_sequences.clear();
+    boot_owner_states.erase("many");
+
+    // Input size: a definition past the old 4096-byte buffer (a long escaped clip reference) stages; nesting deeper than the
+    // file's reader goes (kMaxJsonDepth) is refused before anything copies, compares or prints it.
+    std::string long_clip;
+    for (int i = 0; i < 1200; ++i) long_clip += "\xc3\xa9";  // U+00E9
+    ojson long_def = kLunge;
+    long_def["clip"] = long_clip;
+    const std::string long_text = boot_state(long_def, 7, "b", "long").dump(-1, ' ', true);  // \u00e9 escapes: 6 bytes each
+    size_t long_len = 0;
+    std::string long_report(64, '\0');
+    const bool long_ok = long_text.size() > 4096 &&
+                         t_define({long_text.data(), long_text.size()}, long_report.data(), long_report.size(), &long_len) == KILN_OK &&
+                         staged("b", "long") != g_boot_poses.end() && staged("b", "long")->second.second.at("clip") == long_clip;
+    auto nested = [](int depth) {
+        std::string deep = R"({"mod":"b","generation":7,"name":"deep","playerState":{"clip":"x","like":"Parry_FullBody","deep":)";
+        for (int i = 0; i < depth; ++i) deep += "[";
+        for (int i = 0; i < depth; ++i) deep += "]";
+        return deep + "}}";
+    };
+    const std::string too_deep = nested(100'000), inside = nested(400);
+    std::string deep_report(256, '\0');
+    size_t deep_len = 0;
+    const KilnResult deep_rc = t_define({too_deep.data(), too_deep.size()}, deep_report.data(), deep_report.size(), &deep_len);
+    const bool deep_ok = deep_rc == KILN_ERR_INVALID_ARGUMENT && deep_report.substr(0, deep_len).find("deeper than 512") != std::string::npos;
+    a = define_json(ojson::parse(inside));
+    say(long_ok && deep_ok && a.rc == KILN_ERR_INVALID_ARGUMENT && a.reason.find("unknown keys deep") != std::string::npos &&
+            staged("b", "deep") == g_boot_poses.end(),
+        "define_json: no 4096-byte input limit; nesting past the reader's 512 levels is refused, within it the reader answers");
+    g_boot_poses.erase({"b", "long"});
+
+    // The window: closed once the game's resources came up (the merge ran), and when the merge is switched off.
+    g_started = true;
+    a = define_json(boot_state(kLunge, 7, "b", "late"));
+    say(a.rc == KILN_ERR_UNAVAILABLE && a.reason.find("already merged") != std::string::npos && staged("b", "late") == g_boot_poses.end(),
+        "define_json: after the resource-ready callback a state is refused: the graph is already merged");
+    g_started = false;
+    g_cfg.enabled = false;
+    a = define_json(boot_state(kLunge, 7, "b", "late"));
+    say(a.rc == KILN_ERR_UNAVAILABLE && a.reason.find("off") != std::string::npos && staged("b", "late") == g_boot_poses.end(),
+        "define_json: a merge switched off refuses a state with the reason");
+    g_cfg = Config{};
+    g_assets = nullptr;
+    a = define_json(boot_state(kLunge, 7, "b", "late"));
+    say(a.rc == KILN_ERR_UNAVAILABLE && a.reason.find("kiln.assets") != std::string::npos && staged("b", "late") == g_boot_poses.end(),
+        "define_json: without kiln.assets a state is refused with the reason");
+    g_assets = &assets;
+    g_boot_poses.clear();
+    boot_owner_states.clear();
+    return all;
+}
+
+// A JointAnimation of the synthetic player's skeleton (test_playergraph.py's HIER and JOINTS), 30 fps, 47 frames, looping.
+Bytes joint_animation(const TypeDb& db) {
+    const Type* t = db.get(kJointAnim);
+    if (!t) return {};
+    Bytes b(t->size, 0);
+    const std::map<std::string, uint64_t> v = {{"hierarchyHash", 0x1122334455667788ull}, {"fps", 30}, {"frameCount", 47}, {"jointCount", 102}, {"flags", 1}};
+    for (const Field* f : db.all_fields(t)) {
+        const auto it = v.find(f->name);
+        const Type* ft = db.resolve(f->t);
+        if (it == v.end() || !ft || f->offset + ft->size > b.size() || ft->size > 8) continue;
+        std::memcpy(b.data() + f->offset, &it->second, ft->size);
+    }
+    return b;
+}
+
+void(KILN_CALL* deferred_ready)(void*) = nullptr;
+KilnResult defer_ready(void(KILN_CALL* fn)(void*), void*) {
+    deferred_ready = fn;
+    return KILN_OK;
+}
+
+// One start of the player merge on the host: on_ready reads the mod folders, then `on_boot` stands for the boot authors' OnBoot
+// (define_json while the window is open and kiln.boot has them staged) and kiln.boot's commit, then the game's resource service comes up: the boot merge
+// reads the synthetic player graph through kiln.assets, merges and puts it.
+void player_start(const std::function<void()>& on_boot) {
+    g_mods.clear(); g_states.clear(); g_kept.clear(); g_errors.clear(); g_folders.clear(); g_dir_of.clear(); g_changes.clear(); g_watched.clear();
+    g_boot_poses.clear(); g_actor_sequences.clear(); boot_committed_mods.clear();
+    // The boot authors of this start, in their OnBoot at generation 7 (kiln.boot's begin_owner); on_boot commits them.
+    boot_owner_states = {{"b", {7, KILN_BOOT_STATE_STAGED}}, {"c", {7, KILN_BOOT_STATE_STAGED}}, {"ghost", {7, KILN_BOOT_STATE_STAGED}},
+                         {"many", {7, KILN_BOOT_STATE_STAGED}}};
+    g_started = false;
+    g_state.store(KILN_PA_OFF);
+    g_vstate.store(KILN_PA_WAITING);
+    g_report = ojson::object();
+    g_off_reason.clear();
+    g_hash = kZeroHash;
+    g_game_raw.clear();
+    g_game.reset();
+    g_game_why.clear();
+    g_cfg = Config{};
+    g_caps = nullptr;
+    refs.clear();
+    player_put.clear();
+    player_puts = 0;
+    deferred_ready = nullptr;
+    assets.when_resources_ready = defer_ready;
+    on_ready(nullptr);
+    on_boot();
+    if (deferred_ready) deferred_ready(nullptr);
+}
+
+void write_mod(const std::string& id, const char* states_json) {
+    const std::string dir = root + "/mods/" + id;
+    fs::create_directories(dir + "/assets");
+    std::ofstream(dir + "/kiln.mod.json") << R"({"id":")" << id << R"(","side":"both","clients":"mod"})";
+    if (states_json) std::ofstream(dir + "/assets/player-states.json") << states_json;
+    else fs::remove(dir + "/assets/player-states.json");
+}
+
+// The graph fixture: a state from OnBoot reaches the actual merge of the synthetic player graph (tools/animcook's
+// test_playergraph.Synth, written by gen_cases.py) on the bundled layouts, and the graph it puts is the one the same state in
+// player-states.json gives. This is the merged graph's bytes; no game reads it and no animation plays here.
+bool boot_state_graph_tests(const std::string& cases, const std::string& types_json) {
+    bool all = true;
+    auto say = [&](bool ok, const char* what) {
+        std::cout << (ok ? "PASS" : "FAIL") << " " << what << std::endl;
+        all = all && ok;
+    };
+    auto db = std::make_unique<TypeDb>();
+    std::string why;
+    const Bytes types_text = slurp(types_json);
+    player_bin = slurp(cases + "/synth4.bin");
+    if (player_bin.empty() || !TypeDb::from_json(std::string(types_text.begin(), types_text.end()), db.get(), &why) || !db->get(kJointAnim)) {
+        std::cout << "FAIL boot state graph fixtures: " << why << std::endl;
+        return false;
+    }
+    g_db = std::move(db);
+    clip_bin = joint_animation(*g_db);
+    clip_type = g_db->get(kJointAnim)->hash;
+    unserved.clear();
+    player_put_rc = KILN_OK;
+    assets.header.size = sizeof assets;
+    assets.resource_read = res_read;
+    assets.resource_put = res_put;
+    assets.ref_declare = ref_declare;
+    api.service = service;
+    g_api = &api;
+    boot_api.header.size = sizeof boot_api;
+    boot_api.owner_state = &boot_owner_state;
+    fs::remove_all(root + "/mods");
+    const std::string lunge_file = ojson{{"format", 1}, {"states", {{"lunge", kLunge}}}}.dump();
+    auto lookup = [](const char* mod, const char* name) {
+        KilnPaState s{};
+        s.size = sizeof s;
+        if (t_mod_state(KilnStr{mod, std::strlen(mod)}, KilnStr{name, std::strlen(name)}, &s) != KILN_OK) s.status = 99;
+        return s;
+    };
+    auto reason = [](const KilnPaState& s) { return std::string(s.reason.ptr ? std::string_view(s.reason.ptr, s.reason.len) : std::string_view()); };
+    const uint32_t lunge_id = fnv_guid_text(derive("b", "state", "lunge"));
+
+    // A: the state in player-states.json (the path the Python reference checks byte for byte).
+    write_mod("b", lunge_file.c_str());
+    player_start([] {});
+    const Bytes from_file = player_put;
+    const std::string file_hash = g_hash;
+    say(g_state == KILN_PA_MERGED && player_puts == 1 && !from_file.empty() && lookup("b", "lunge").status == KILN_PA_LIVE,
+        "graph fixture: the file's state is merged into the synthetic player graph");
+
+    // B: the same state from b's OnBoot, b having no player-states.json: the same graph, byte for byte.
+    write_mod("b", nullptr);
+    DefineAnswer staged{};
+    player_start([&] {
+        staged = define_json(boot_state(kLunge, 7));
+        boot_committed_mods["b"] = 7;
+    });
+    KilnPaState s = lookup("b", "lunge");
+    say(staged.rc == KILN_OK && staged.status == "pending" && g_state == KILN_PA_MERGED && player_puts == 1 && player_put == from_file && g_hash == file_hash,
+        "graph fixture: a state from OnBoot puts the very graph its player-states.json twin puts");
+    say(s.status == KILN_PA_LIVE && s.kind == KILN_PA_KIND_STATE && s.id == lunge_id && std::string_view(s.machine.ptr, s.machine.len) == "SM_Main" &&
+            std::string_view(s.like.ptr, s.like.len) == "SM_Main/Parry_FullBody" && s.reason.len == 0,
+        "graph fixture: the lookup has the OnBoot state live in SM_Main with its id");
+    bool entered = false;
+    try {
+        const GameStates merged(*g_db, player_put);
+        const auto found = merged.find("b.lunge");
+        entered = found.size() == 1 && found[0]->machine == "SM_Main" && found[0]->kind == "state" &&
+                  std::find(found[0]->ids.begin(), found[0]->ids.end(), lunge_id) != found[0]->ids.end();
+    } catch (const std::exception& e) {
+        std::cout << "  merged graph does not decode: " << e.what() << std::endl;
+    }
+    say(entered, "graph fixture: the put graph enters b.lunge on the state's id (FNV of GuidOf(b, lunge))");
+    bool code_ref = false;
+    for (const std::string& r : refs) {
+        const auto j = ojson::parse(r, nullptr, false);
+        code_ref = code_ref || (j.is_object() && j.value("id", "") == "b:animation/lunge" && j.value("source", "") == "code" && j.value("state", "") == "registered");
+    }
+    const auto status = ojson::parse(std::ifstream(root + "/state/playeranim/status.json"), nullptr, false);
+    bool in_status = false;
+    if (status.is_object() && status.contains("states"))
+        for (const auto& e : status["states"]) in_status = in_status || (e.value("name", "") == "lunge" && e.value("status", "") == "live");
+    say(code_ref && in_status && g_watched.contains("b"),
+        "graph fixture: the OnBoot state is a code asset reference, live in status.json, and its author's unload is watched");
+    DefineAnswer late = define_json(boot_state(kLunge, 7, "b", "late"));
+    say(late.rc == KILN_ERR_UNAVAILABLE && late.reason.find("already merged") != std::string::npos && lookup("b", "late").status == 99,
+        "graph fixture: a definition after the merge (a reload's OnLoad) is refused and the graph keeps what it had");
+
+    // The definition's properties reach the graph: another speed is another graph.
+    ojson slower = kLunge;
+    slower["speed"] = 0.5;
+    player_start([&] {
+        define_json(boot_state(slower, 7));
+        boot_committed_mods["b"] = 7;
+    });
+    say(g_state == KILN_PA_MERGED && !player_put.empty() && player_put != from_file && g_hash != file_hash,
+        "graph fixture: the OnBoot definition's speed is in the graph it puts");
+
+    // Not committed: an author whose generation is another (stale) or absent (its OnBoot failed): nothing is merged.
+    for (const int committed : {8, 0}) {
+        player_start([&] {
+            define_json(boot_state(kLunge, 7));
+            if (committed) boot_committed_mods["b"] = static_cast<uint64_t>(committed);
+        });
+        say(g_state == KILN_PA_UNTOUCHED && player_puts == 0 && lookup("b", "lunge").status == 99,
+            committed ? "graph fixture: a state of a stale generation is never merged" : "graph fixture: a state of an author that did not commit is never merged");
+    }
+    // An author with no mod folder of this start (a mod id no manifest names) is never merged.
+    player_start([&] {
+        define_json(boot_state(kLunge, 7, "ghost"));
+        boot_committed_mods["ghost"] = 7;
+    });
+    say(g_state == KILN_PA_UNTOUCHED && player_puts == 0 && lookup("ghost", "lunge").status == 99,
+        "graph fixture: a committed author without a mod folder of this start is never merged");
+
+    // The file wins a name both define: the graph is the file's.
+    write_mod("b", lunge_file.c_str());
+    logged.clear();
+    player_start([&] {
+        ojson other = kLunge;
+        other["clip"] = "other";
+        define_json(boot_state(other, 7));
+        boot_committed_mods["b"] = 7;
+    });
+    say(player_put == from_file && lookup("b", "lunge").status == KILN_PA_LIVE && logged.find("b/lunge: OnBoot state shadowed by player-states.json") != std::string::npos,
+        "graph fixture: player-states.json wins a name OnBoot also defines, and kiln.log says so");
+    write_mod("b", nullptr);
+
+    // One wrong state is refused with the merge's reason; the author's other state and another mod's same name stay live.
+    write_mod("c", nullptr);
+    player_start([&] {
+        define_json(boot_state(kLunge, 7));
+        define_json(boot_state({{"clip", "x"}, {"like", "NoSuchState"}}, 7, "b", "nowhere"));
+        define_json(boot_state(kLunge, 7, "c"));
+        boot_committed_mods["b"] = 7;
+        boot_committed_mods["c"] = 7;
+    });
+    const KilnPaState nowhere = lookup("b", "nowhere"), b_lunge = lookup("b", "lunge"), c_lunge = lookup("c", "lunge");
+    say(g_state == KILN_PA_MERGED && b_lunge.status == KILN_PA_LIVE && c_lunge.status == KILN_PA_LIVE && b_lunge.id != c_lunge.id &&
+            nowhere.status == KILN_PA_REFUSED && reason(nowhere).find("NoSuchState") != std::string::npos,
+        "graph fixture: a wrong OnBoot state is refused with its reason; the others and another mod's same name are live");
+    // A clip the game does not serve is refused at the merge, not at staging.
+    Guid missing_clip;
+    Guid::parse("99999999-9999-4999-8999-999999999999", &missing_clip);
+    unserved.insert(missing_clip.text());
+    player_start([&] {
+        define_json(boot_state(kLunge, 7));
+        define_json(boot_state({{"clip", missing_clip.text()}, {"like", "Parry_FullBody"}}, 7, "b", "unserved"));
+        boot_committed_mods["b"] = 7;
+    });
+    const KilnPaState no_clip = lookup("b", "unserved");
+    say(no_clip.status == KILN_PA_REFUSED && reason(no_clip).find("is not served") != std::string::npos && lookup("b", "lunge").status == KILN_PA_LIVE,
+        "graph fixture: an OnBoot state whose clip is not served is refused with the reason");
+    unserved.clear();
+    fs::remove_all(root + "/mods/c");
+
+    // A refused stale generation and a refused wrong definition of b's "lunge" leave the name to b's valid definition.
+    player_start([&] {
+        define_json(boot_state(kLunge, 6));
+        ojson broken = kLunge;
+        broken["speed"] = 0;
+        define_json(boot_state(broken, 7));
+        define_json(boot_state(kLunge, 7));
+        boot_committed_mods["b"] = 7;
+    });
+    say(g_state == KILN_PA_MERGED && player_put == from_file && lookup("b", "lunge").status == KILN_PA_LIVE,
+        "graph fixture: refused stale and wrong declarations do not poison the valid one: the graph is its file twin's");
+
+    // Past 512 OnBoot states: staging takes them all. The graph's room (kMaxGlobal global transitions per machine, nested
+    // machines of kMaxGlobal states for a full-body machine; an overlay machine does not nest) is the merge's to decide, state
+    // by state with its reason, in mod and name order. The synthetic SM_Staff_Overlay has 4 of 34: room for 30.
+    write_mod("many", nullptr);
+    std::vector<DefineAnswer> many_answers;
+    const ojson overlay = {{"clip", "x"}, {"like", "SM_Staff_Overlay/Staff_A"}};
+    player_start([&] {
+        define_json(boot_state(kLunge, 7));
+        for (int i = 0; i < 520; ++i) many_answers.push_back(define_json(boot_state(kLunge, 7, "many", "s" + std::to_string(i))));
+        for (int i = 0; i < 40; ++i) many_answers.push_back(define_json(boot_state(overlay, 7, "many", "o" + std::to_string(100 + i))));
+        boot_committed_mods["b"] = 7;
+        boot_committed_mods["many"] = 7;
+    });
+    size_t many_live = 0, many_room = 0, many_other = 0;
+    for (int i = 0; i < 520; ++i) {
+        const std::string name = "s" + std::to_string(i);
+        const KilnPaState st = lookup("many", name.c_str());
+        if (st.status == KILN_PA_LIVE) {
+            ++many_live;
+        } else if (st.status == KILN_PA_REFUSED && reason(st).find("machine SM_Main") != std::string::npos) {
+            ++many_room;
+        } else if (++many_other == 1) {
+            std::cout << "  many/" << name << ": status " << st.status << ", " << reason(st) << std::endl;
+        }
+    }
+    size_t ov_live = 0, ov_room = 0;
+    for (int i = 0; i < 40; ++i) {
+        const std::string name = "o" + std::to_string(100 + i);
+        const KilnPaState st = lookup("many", name.c_str());
+        if (st.status == KILN_PA_LIVE) ++ov_live;
+        else if (st.status == KILN_PA_REFUSED && reason(st).find("machine SM_Staff_Overlay has room for 30 new states") != std::string::npos) ++ov_room;
+        else if (++many_other == 1) std::cout << "  many/" << name << ": status " << st.status << ", " << reason(st) << std::endl;
+    }
+    const bool all_pending = many_answers.size() == 560 && std::all_of(many_answers.begin(), many_answers.end(), [](const DefineAnswer& x) {
+        return x.rc == KILN_OK && x.status == "pending";
+    });
+    std::cout << "  mod many's OnBoot states: SM_Main " << many_live << " live, " << many_room << " refused for the machine's room; SM_Staff_Overlay "
+              << ov_live << " live, " << ov_room << " refused for the machine's room" << std::endl;
+    say(all_pending && g_state == KILN_PA_MERGED && lookup("b", "lunge").status == KILN_PA_LIVE && many_other == 0 && many_live + many_room == 520 &&
+            ov_live == 30 && ov_room == 10,
+        "graph fixture: 561 OnBoot states all stage; the merge alone decides the graph's room, state by state, with its reason");
+    fs::remove_all(root + "/mods/many");
+
+    // kiln.assets refuses the merged graph: the state is unavailable with the reason, the game's graph stays.
+    player_put_rc = KILN_ERR_UNAVAILABLE;
+    player_start([&] {
+        define_json(boot_state(kLunge, 7));
+        boot_committed_mods["b"] = 7;
+    });
+    s = lookup("b", "lunge");
+    say(g_state == KILN_PA_OFF && player_puts == 1 && s.status == KILN_PA_UNAVAILABLE && reason(s).find("refused the merged graph") != std::string::npos,
+        "graph fixture: a refused put makes the OnBoot state unavailable with the reason");
+    player_put_rc = KILN_OK;
+
+    fs::remove_all(root + "/mods");
+    assets.when_resources_ready = ready;
+    clip_bin.clear();
+    clip_type = 0;
+    player_bin.clear();
+    g_db.reset();
+    g_boot_poses.clear();
+    boot_committed_mods.clear();
+    boot_owner_states.clear();
+    return all;
+}
 }
 int main(int argc, char** argv) {
-    if (argc != 2 && argc != 4) return 2;
+    if (argc != 2 && argc != 4 && argc != 5) return 2;
     root = argv[1];
     fs::remove_all(root);
     fs::create_directories(root + "/mods/a/assets");
@@ -850,6 +1406,10 @@ int main(int argc, char** argv) {
     const bool incomplete = !build_types(&why, &code) && code == KILN_CAP_REASON_SERVICE_MISSING;
     g_types = nullptr;
     std::cout << (incomplete ? "PASS" : "FAIL") << " boot layout loading refuses an incomplete type table" << std::endl;
+    // kiln.boot: mod a is in its OnBoot at generation 1 (define_json takes an author's declaration only then).
+    boot_api.header.size = sizeof boot_api;
+    boot_api.owner_state = &boot_owner_state;
+    boot_owner_states["a"] = {1, KILN_BOOT_STATE_STAGED};
     auto define = [](ojson generation, ojson duration) {
         const auto json = ojson{{"mod", "a"}, {"name", "idle"}, {"generation", generation}, {"duration", duration},
                                 {"state", "55555555-5555-5555-5555-555555555555"}}.dump();
@@ -1032,7 +1592,7 @@ int main(int argc, char** argv) {
     on_ready(nullptr);
     // the documented line (docs/kiln/modding/animations.md) that mods/tests/player-anim-test looks for
     const bool no_file_line = logged.find("playeranim: no mod defines a player state in a player-states.json: the game's graph is "
-                                          "untouched unless a mod defines a pose in OnBoot\n") != std::string::npos;
+                                          "untouched unless a mod defines a player state or pose in OnBoot\n") != std::string::npos;
     std::cout << (no_file_line ? "PASS" : "FAIL") << " no player-states.json logs the documented line" << std::endl;
     g_mods_last = read_mods_state(R"({"pid":42,"mods":[{"id":"kiln-warhorse","state":"loaded"}]})", 42);
     const fs::path mods_file = root + "/state/mods.json";
@@ -1042,7 +1602,12 @@ int main(int argc, char** argv) {
     if (watch_tick) watch_tick(nullptr, nullptr);
     const bool watched = g_changes.size() == 1 && g_changes[0].starts_with("mod kiln-warhorse is gone");
     std::cout << (watched ? "PASS" : "FAIL") << " OnBoot-only pose author unload is reported" << std::endl;
+    // PlayerAnimStates.Define in OnBoot: staging, then (with the synthetic graph of gen_cases.py) the actual merge.
+    const bool boot_staging = boot_state_staging_tests();
+    bool boot_graph = true;
+    if (argc == 5) boot_graph = boot_state_graph_tests(argv[4], argv[3]);
+    else std::cout << "SKIP OnBoot state graph fixture: no gen_cases.py cases directory given" << std::endl;
     fs::remove_all(root);
     return persisted && missing && no_file_line && watched && incomplete && closed && numbers && ok && ref && malformed && sentinel && manifest &&
-           villager && playback_ok && mixed && revoked && origins && multi_pose ? 0 : 1;
+           villager && playback_ok && mixed && revoked && origins && multi_pose && boot_staging && boot_graph ? 0 : 1;
 }
