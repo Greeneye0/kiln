@@ -16,6 +16,12 @@ internal sealed unsafe partial class GameVillagerCombat
         }
     }
 
+    public void Leash(EntityId v, double leash)
+    {
+        if (VillagerFights.Limits(leash)) Leash(Ref(v), leash);
+        else Ref(v).ResetField(CreaturesNative.Leash, 0);
+    }
+
     public bool Ignore(EntityId v, EntityId enemy, bool on)
     {
         var rc = LeashMarks.Set(v, enemy, on);

@@ -2007,7 +2007,7 @@
         "sight": { "type": "number", "description": "Metres.", "minimum": 0, "maximum": 1000 },
         "sightAngle": { "type": "number", "description": "Half its view, degrees.", "minimum": 0, "maximum": 180 },
         "aggro": { "type": "number", "description": "Metres.", "minimum": 0, "maximum": 1000 },
-        "leash": { "type": "number", "description": "How far from its home it chases a target, metres; a target farther out is left alone. 0: no limit. Not set: as its spawner has it.", "minimum": 0, "maximum": 1000 },
+        "leash": { "type": "number", "description": "How far from its home it chases a target, metres; a target farther out is left alone. 0: no limit. Not set: as its spawner has it. A villager with combat: from his post in a Hold (the shorter of this and the order's leash) or an alarmed Watch, from the player on an Escort; an Attack has none.", "minimum": 0, "maximum": 1000 },
         "faction": { "type": "string" },
         "moves": { "type": "boolean" },
         "fights": { "type": "boolean" },

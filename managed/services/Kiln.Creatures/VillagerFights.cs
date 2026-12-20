@@ -77,6 +77,8 @@ internal interface IVillagerCombatGame
     /// <paramref name="radius"/> m are his. <paramref name="leash"/> (since 1.0): the game's own chase leash, so he attacks no target
     /// farther than that from the post; infinite: none is set. One the game does not take is logged, the order stands.</summary>
     void Post(EntityId villager, WorldPosition post, double radius, double leash);
+    /// <summary>Since 1.0: the game's own chase leash alone, as <see cref="Post"/> sets it; infinite: none.</summary>
+    void Leash(EntityId villager, double leash) { }
     /// <summary>Since 1.0 (VillagerFights.Leash.cs): he ignores <paramref name="enemy"/> from the next step on, over whatever a mod
     /// set for the two, which stays as it is under it (on), or that is over (off). He alone. False: it could not be set here.</summary>
     bool Ignore(EntityId villager, EntityId enemy, bool on) => false;
@@ -455,12 +457,12 @@ internal sealed partial class VillagerFights
                 _game.Escort(e, x.Player, x.Distance, x.CatchUp);
                 break;
             case VillagerFightOrder.Hold x:
-                _game.Post(e, x.Post, x.Radius, x.Leash);
+                _game.Post(e, x.Post, x.Radius, LeashOf(f));
                 ForgetReturn(f);
                 MaybeReturnToPost(f, x.Post, _game.NowMs);
                 break;
             case VillagerFightOrder.Watch x:
-                _game.Post(e, x.Post, x.AlertRadius, double.PositiveInfinity);  // a Watch has no leash
+                _game.Post(e, x.Post, x.AlertRadius, LeashOf(f));  // a Watch has none but his own
                 ForgetReturn(f);
                 MaybeReturnToPost(f, x.Post, _game.NowMs);
                 break;
@@ -717,7 +719,11 @@ internal sealed partial class VillagerFights
     {
         var s = _game.Session;
         if (s == _session) return;
-        if (_session != -1) _all.Clear();
+        if (_session != -1)
+        {
+            _all.Clear();
+            _own.Clear();
+        }
         _session = s;
     }
 
@@ -780,8 +786,12 @@ internal sealed partial class VillagerFights
                 End(f, VillagerCombatChange.PlayerLeft);
                 return;
             case VillagerFightOrder.Hold x when f.Mode == VillagerCombatMode.Fighting:
-                KeepLeash(f, x, now);
+                KeepLeash(f, x.Post, now);
                 MaybeReturnToPost(f, x.Post, now, at);
+                return;
+            case VillagerFightOrder.Escort x when f.Mode == VillagerCombatMode.Fighting:
+                if (_own.Count > 0 && _game.TryGetPosition(x.Player, out var with)) KeepLeash(f, with, now);
+                else IgnoreNone(f);
                 return;
             case VillagerFightOrder.Attack x when !_game.Alive(x.Target):
                 End(f, VillagerCombatChange.TargetGone);
@@ -816,7 +826,10 @@ internal sealed partial class VillagerFights
                     }
                 }
                 if (f.Mode == VillagerCombatMode.Fighting)
+                {
+                    KeepLeash(f, x.Post, now);
                     MaybeReturnToPost(f, x.Post, now, at);
+                }
                 return;
         }
     }
@@ -909,7 +922,7 @@ internal sealed partial class VillagerFights
     internal IReadOnlyList<string>? OrderHolds(EntityId e)
     {
         Sync();
-        return _all.TryGetValue(e, out var f) ? GameVillagerCombat.Holds(f.Order, f.Options, f.Mode == VillagerCombatMode.Fighting) : null;
+        return _all.TryGetValue(e, out var f) ? GameVillagerCombat.Holds(f.Order, f.Options, f.Mode == VillagerCombatMode.Fighting, LeashOf(f)) : null;
     }
 
     /// <summary>His order's arsenal set again (VillagerArsenals bound or unbound his own attacks and rules): false without a fight

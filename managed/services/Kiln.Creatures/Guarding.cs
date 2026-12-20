@@ -429,6 +429,7 @@ internal static unsafe class Guarding
             else if (o.Options.Assist && e.Attacker.Equals(o.Target)) foe = e.Target;
             else continue;
             if (foe.Equals(o.Guard) || foe.Equals(o.Target) || IsGuardOf(foe, o.Target)) continue;
+            if (VillagerCombat.Fights.Ignores(o.Guard, foe)) continue;  // a threat would make him pick an enemy beyond his leash
             try
             {
                 Send(CreaturesNative.CmdAttack, o.Guard, foe, o.Options.Threat);

@@ -107,6 +107,7 @@ public sealed partial class VillagerFightTests
         // a Hold's leash (VillagerFightTests.Leash.cs): the marks as kiln.npcai has them, one guard's answer about one enemy
         public readonly HashSet<(EntityId Guard, EntityId Enemy)> Marks = [];
         public bool MarksHere = true;
+        public void Leash(EntityId v, double leash) => Calls.Add($"leash {v} {leash}");
         public bool Ignore(EntityId v, EntityId enemy, bool on)
         {
             if (!MarksHere) return false;

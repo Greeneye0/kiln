@@ -110,7 +110,9 @@ Before 1.0 the number was checked and then limited nothing, so he followed any f
 - **It is his again when it comes back:** at once within 80 % of the leash, or after it has stayed inside the leash for
   10 seconds. An enemy that walks to and fro across the edge therefore does not turn him round each time.
 - **On his way to a far post** the leash counts from the post as well: he passes by enemies that stand beyond it.
-- `Leash` is at least `Radius` and has no upper limit. `Watch`, `Escort` and `Attack` have no leash.
+- `Leash` is at least `Radius` and has no upper limit. `Watch`, `Escort` and `Attack` have none of their own. A villager whose
+  NPC block sets [`ai.leash`](../modding/npc-blocks.md#with-combat) has that one besides: in every `Hold` (the shorter of the two
+  counts), in a `Watch`'s fight from its post, and in an `Escort` from the player.
 - **What a mod set for the two stays.** He ignores the enemy through a mark of Kiln's on top of `Factions.RelatePair`, for this
   guard and this enemy alone. The mod's own value is kept under it, can be set or cleared meanwhile, and counts again
   afterwards. The mark goes with the order (another order, `Stand`, a downing, the mod's unload), with either of the two,

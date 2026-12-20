@@ -73,19 +73,9 @@ internal static partial class NpcCompiler
             if ((on & EnemyFeatures.Combat) != 0)
                 throw new BlockError(ctx.Block, "ai.enable", "Combat: both his brains would move him at once. A mod's order turns it on for him and rests the other (VillagerCombat.Fight)");
             fleeRules = AiLowering.Rules(ai, name);
-            // AIs.Heavy supplies 40 as a preset. The boot body already has that arrival radius.
-            // Writing it here would claim a chase limit and could override an actual return-home setting.
-            if (ai.Leash is { } leash)
-            {
-                const string problem = "a villager has no EnemySettings chase leash. homeZoneSetup.radius sets only where his walk home ends";
-                if (ai.Key != AIs.Heavy.Key || leash != brainAi.Leash)
-                    throw new BlockError(ctx.Block, "ai.leash", problem);
-                low.AfterCommit(() => BlocksBridge.Log(LogLevel.Warn,
-                    $"blocks: {mod}: npc {name}: ai.leash: {problem}. The heavy preset's {leash} m is already the body's arrival radius"));
-            }
             if (ai.Moves == false) off |= EnemyFeatures.Move | EnemyFeatures.Roaming | EnemyFeatures.Patrol | EnemyFeatures.Run;
             on &= ~off;
-            foreach (var (k, v) in AiValues(ai with { Leash = null })) values[k] = v;
+            foreach (var (k, v) in AiValues(ai)) values[k] = v;
             pickTarget = NpcRuntime.Callback(NpcRuntime.Targets, ai.PickTarget, ai.PickTargetName, source, out targetContext);
             if (pickTarget == null && ai.PickTargetName != null)
                 throw new BlockError(ctx.Block, "ai.pickTarget", "the target picker was unloaded");
@@ -212,11 +202,12 @@ internal static partial class NpcCompiler
             ["rules"] = new JsonArray(ownRules.Select(r => (JsonNode)new JsonObject { ["name"] = r.Name, ["on"] = r.When.ToString(), ["every"] = r.Every, ["cooldown"] = r.Cooldown,
                 ["when"] = new JsonArray(r.If.Select(x => (JsonNode)Shown(x.Json)).ToArray()), ["do"] = new JsonArray(r.Do.Select(x => (JsonNode)Shown(x.Json)).ToArray()) }).ToArray()),
             ["phases"] = new JsonArray((bh?.Phases ?? []).Select(x => (JsonNode)x).ToArray()),
-            ["ownArsenal"] = own != null,
+            ["ownArsenal"] = own != null, ["leash"] = ai?.Leash is > 0 ? ai.Leash : null,
         };
         return new VillagerMind
         {
             Mod = mod, Name = name, Key = key, Clone = cloneGuid, Info = info, Ai = ai, Values = values, Enable = on, Disable = off, Faction = ai?.Faction,
+            Leash = ai?.Leash is > 0 ? ai.Leash : null,  // not a value of his brain: it counts from where his order has him (VillagerFights.Leash.cs)
             PickTarget = pickTarget, PickAttack = pickAttack, PickEvery = pickEvery, Attacks = attacks, Motions = motions, Own = own,
             Definition = live, TargetContext = targetContext, AttackContext = attackContext, FilterContext = filterContext,
             Owners = new[] { live, brainContext, targetContext, attackContext, filterContext }.OfType<ModContext>().Distinct().ToArray(),

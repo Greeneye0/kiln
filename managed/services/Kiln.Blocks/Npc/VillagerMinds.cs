@@ -53,6 +53,8 @@ internal sealed class VillagerMind
     /// <summary>His enemy brain's values by path (<c>Enemy01BehaviorState</c> unless a path names another component).</summary>
     public required IReadOnlyDictionary<string, string> Values;
     public EnemyFeatures Enable, Disable;
+    /// <summary>How far from his post, or from the player he escorts, he goes after an enemy (VillagerFights.OwnLeash); null: as his order says.</summary>
+    public double? Leash;
     public Faction? Faction;
     public Func<NpcView, EntityId>? PickTarget;
     public Func<NpcView, string?>? PickAttack;
@@ -114,6 +116,8 @@ internal interface IVillagerMindGame
     /// <summary>These values on his enemy brain, and with <paramref name="features"/> his mind's feature switches.</summary>
     void Apply(VillagerMind m, EntityId e, IReadOnlyDictionary<string, string> values, bool features);
     void SetFaction(VillagerMind m, EntityId e, Faction? faction);
+    /// <summary>The leash of his own in every fight from now on (VillagerFights.OwnLeash); null: none any more.</summary>
+    void SetLeash(VillagerMind m, EntityId e, double? metres);
     void PreferTarget(VillagerMind m, EntityId e, EntityId target, double seconds);
     void ReleaseTarget(VillagerMind m, EntityId e);
     /// <summary>Everything the mind's owner holds on him.</summary>
@@ -167,7 +171,7 @@ internal static partial class VillagerMinds
         public ulong Incarnation, PickedLife;
         public EntityId PickedTarget;
         public object? Generation, PickedFor, Obsolete;
-        public bool Applied, HeldOn, Tracked, Driven, Preferred, Owned;
+        public bool Applied, HeldOn, Tracked, Driven, Preferred, Owned, Leashed;
         public Civil? Civil;  // a civilian's brain (VillagerMinds.Civilian.cs)
         public long NextPick, PickedUntil, LastStart = long.MinValue;
         public string? Picked;
@@ -336,6 +340,11 @@ internal static partial class VillagerMinds
             l.Applied = true;
             Look(l, v);
         }
+        if (m.Leash != null && !l.Leashed)
+        {
+            l.Leashed = true;
+            Game.SetLeash(m, v, m.Leash);
+        }
         if (!Current(l, v)) return;
         var fight = Game.Fight(v);
         // Binding his own sets his order's arsenal again: never an order of the body this entity id had before.
@@ -444,6 +453,7 @@ internal static partial class VillagerMinds
         if (l.Tracked) Game.Untrack(l.Mind, v, l.Session == Game.Session);
         if (l.Driven) Game.StopBrain(l.Mind, v);
         EndCivilian(l);
+        if (l.Leashed) Game.SetLeash(l.Mind, v, null);  // whoever has the id now: only what this mind gave it
         if (l.Owned && RunsAway(l))
             Leaving.Add(new Live { Mind = l.Mind, Villager = v, Session = l.Session, Incarnation = l.Incarnation, Owned = true });
         else if (l.Owned) Game.DropOwn(l.Mind, v, SameBody(l, v));  // his order's arsenal without them first, then they go
@@ -467,7 +477,7 @@ internal static partial class VillagerMinds
         l.Villager = default;
         l.Generation = null;
         l.Incarnation = 0;
-        l.Applied = l.HeldOn = l.Driven = l.Preferred = l.Tracked = l.Owned = false;
+        l.Applied = l.HeldOn = l.Driven = l.Preferred = l.Tracked = l.Owned = l.Leashed = false;
         l.HeldDone.Clear();
         l.Civil = null;
         l.LastStart = long.MinValue;  // a cooldown is his body's: a new body starts without one
@@ -678,6 +688,8 @@ internal sealed partial class GameVillagerMinds : IVillagerMindGame
         try { return Creatures.Of(e).Inspect() is { State: EnemyState.Flee or EnemyState.WaitAfterFlee }; }
         catch (Exception x) when (x is InvalidOperationException or NotSupportedException or KeyNotFoundException or KilnUnavailableException) { return false; }
     }
+
+    public void SetLeash(VillagerMind m, EntityId e, double? metres) => VillagerCombat.Fights.OwnLeash(e, m, metres);
 
     public void SetFaction(VillagerMind m, EntityId e, Faction? faction)
     {

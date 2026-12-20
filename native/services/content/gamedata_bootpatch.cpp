@@ -1059,7 +1059,7 @@ KilnResult KILN_CALL prepare_boot(void*, const KilnBootPrepareInputV1* in, KilnB
                 std::string no_settings;
                 const bool settings = !types || body_settings(&no_settings);  // no types here: checked when it is applied, as every patch
                 if (!settings)
-                    LOGW("boot: villager combat: the bodies get no chase leash (%s): an ai.leash of a fighting villager is refused, all else is as usual",
+                    LOGW("boot: villager combat: the bodies get no chase leash (%s): a fighting villager's leash is Kiln's alone, all else is as usual",
                          no_settings.c_str());
                 if (!villagercombat::expand(bodies, &expanded, &r, settings)) return kiln::boot::refuse(out, issue, r.mod, villagercombat::kKind, r.name, r.why);
                 std::map<std::string, const villagercombat::Expanded*> originals;

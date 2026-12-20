@@ -274,6 +274,110 @@ public sealed partial class VillagerFightTests
         Assert.DoesNotContain("EnemySettings.maxTargetDistanceToHomeZone", GameVillagerCombat.Holds(Guard, new VillagerFightOptions(), fighting: false));
     }
 
+    // ---- his own leash (NpcBlock.AI's, VillagerFights.OwnLeash) ----
+
+    [Fact]
+    public void HisOwnLeashCountsInAHoldWhereItIsTheShorter()
+    {
+        var (g, f, mod) = Setup();
+        var mind = new object();
+        f.OwnLeash(Gunther, mind, 20);  // before any order
+        Assert.True(f.Fight(V(Gunther), Guard, new VillagerFightOptions(), mod).Ok);
+        Assert.Contains($"post {Home} 15 20", g.Calls);
+        Assert.Contains("EnemySettings.maxTargetDistanceToHomeZone", f.OrderHolds(Gunther)!);
+        g.Positions[Vukah] = East(21);
+        g.Targets[Gunther] = Vukah;
+        Next(g, f);
+        Assert.Equal([(Gunther, Vukah)], g.Marks);
+        Assert.True(f.Ignores(Gunther, Vukah));
+        // another one's word does not take it off, his mind's does: the order's 30 m again, and inside that the enemy is his again
+        f.OwnLeash(Gunther, new object(), null);
+        Assert.DoesNotContain(g.Calls, c => c.StartsWith("leash ", StringComparison.Ordinal));
+        f.OwnLeash(Gunther, mind, null);
+        Assert.Equal($"leash {Gunther} 30", g.Calls[^1]);
+        Next(g, f);
+        Assert.Empty(g.Marks);
+        Assert.False(f.Ignores(Gunther, Vukah));
+        f.OwnLeash(Gunther, mind, 50);  // the longer of the two changes nothing
+        Assert.Equal($"leash {Gunther} 30", g.Calls[^1]);
+    }
+
+    [Fact]
+    public void HisOwnLeashHoldsHimInAWatchAndGoesWithIt()
+    {
+        var (g, f, mod) = Setup();
+        var mind = new object();
+        g.Foes.Add((Wolf, East(5)));
+        Assert.True(f.Fight(V(Gunther), new VillagerFightOrder.Watch(Home), new VillagerFightOptions(), mod).Ok);
+        f.OwnLeash(Gunther, mind, 40);
+        Assert.DoesNotContain(g.Calls, c => c.StartsWith("leash ", StringComparison.Ordinal));  // a civilian now: at his alarm
+        Next(g, f, VillagerFights.WatchMs);
+        Assert.Contains($"post {Home} 25 40", g.Calls);
+        g.Positions[Vukah] = East(41);
+        g.Targets[Gunther] = Vukah;
+        Next(g, f);
+        Assert.Equal([(Gunther, Vukah)], g.Marks);
+        f.OwnLeash(Gunther, mind, null);   // no limit any more
+        Assert.Equal($"leash {Gunther} {double.PositiveInfinity}", g.Calls[^1]);
+        Next(g, f);
+        Assert.Empty(g.Marks);
+        g.Targets[Gunther] = Vukah;
+        Next(g, f);
+        Assert.Empty(g.Marks);
+    }
+
+    [Fact]
+    public void InAnEscortItCountsFromThePlayerWhereverTheyAre()
+    {
+        var (g, f, mod) = Setup();
+        var mind = new object();
+        g.Positions[Player] = East(100);
+        Assert.True(f.Fight(V(Gunther), new VillagerFightOrder.Escort(Player), new VillagerFightOptions(), mod).Ok);
+        f.OwnLeash(Gunther, mind, 25);
+        Assert.DoesNotContain(g.Calls, c => c.StartsWith("leash ", StringComparison.Ordinal));  // the game has none for an escort
+        g.Positions[Vukah] = East(120);
+        g.Targets[Gunther] = Vukah;
+        Next(g, f);
+        Assert.Empty(g.Marks);             // 20 m from the player, 120 from his home
+        g.Positions[Player] = East(90);    // the player walks on
+        Next(g, f);
+        Assert.Equal([(Gunther, Vukah)], g.Marks);
+        g.Positions[Player] = East(110);   // and back
+        Next(g, f);
+        Assert.Empty(g.Marks);
+        g.Positions[Player] = East(90);
+        g.Targets[Gunther] = Vukah;
+        Next(g, f);
+        Assert.NotEmpty(g.Marks);
+        f.OwnLeash(Gunther, mind, null);
+        Next(g, f);
+        Assert.Empty(g.Marks);
+        Assert.DoesNotContain("EnemySettings.maxTargetDistanceToHomeZone", f.OrderHolds(Gunther)!);
+    }
+
+    [Fact]
+    public void AnAttackOrderGoesAsFarAsItsEnemyDoes()
+    {
+        var (g, f, mod) = Setup();
+        f.OwnLeash(Gunther, new object(), 10);
+        g.Positions[Vukah] = East(80);
+        Assert.True(f.Fight(V(Gunther), new VillagerFightOrder.Attack(Vukah), new VillagerFightOptions(), mod).Ok);
+        g.Targets[Gunther] = Vukah;
+        for (var i = 0; i < 8; i++) Next(g, f);
+        Assert.Empty(g.Marks);
+        Assert.Equal(Vukah, g.Targets[Gunther]);
+    }
+
+    [Fact]
+    public void HisOwnLeashIsForThisWorldOnly()
+    {
+        var (g, f, mod) = Setup();
+        f.OwnLeash(Gunther, new object(), 20);
+        g.World++;  // the next world: the id is somebody else's
+        Assert.True(f.Fight(V(Gunther), Guard, new VillagerFightOptions(), mod).Ok);
+        Assert.Contains($"post {Home} 15 30", g.Calls);
+    }
+
     [Theory]
     [InlineData(14.9)]
     [InlineData(0)]

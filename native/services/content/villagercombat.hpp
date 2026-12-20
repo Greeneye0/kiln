@@ -102,18 +102,19 @@ inline constexpr const char* kOwnSkeleton[] = {
 // VillagerFightStyle's members, as Kiln.Blocks writes them (camelCase).
 inline constexpr const char* kStyles[] = {"unarmed", "swordAndShield", "greatsword", "hammer", "dualDaggers"};
 
-// A brain: the template its enemy brain and combat components are copied from (an AIs.* premade's), and its leash.
+// A brain: the template its enemy brain and combat components are copied from (an AIs.* premade's). heavy is the Vukah's: what
+// AIs.Heavy changes on it (its 40 m leash) is an NPC block's to ask for (ai), on him alone. Before 1.0 the heavy body had those
+// 40 m as its homeZoneSetup.radius, which is only where a walk home ends, and which every post of an order sets itself.
 struct Brain {
     const char* key;
     const char* source;       // template GUID
     const char* source_name;  // for messages
-    double leash;             // homeZoneSetup.radius; 0: the source's own
 };
 inline constexpr Brain kBrains[] = {
-    {"companion", "10f892be-2374-4d31-ae27-85e0a36f3853", "Player_Companion_Skeleton_Melee_GemOfNecromancy", 0},
-    {"vukah", "d5d05217-52dc-467a-9192-26b4f661d8d9", "Enemy_Vukah_Melee", 0},
-    {"scavenger", "53bf33ac-f81a-4874-9f0c-7c23daf4e24e", "Enemy_Scavenger_Melee01", 0},
-    {"heavy", "d5d05217-52dc-467a-9192-26b4f661d8d9", "Enemy_Vukah_Melee", 40},
+    {"companion", "10f892be-2374-4d31-ae27-85e0a36f3853", "Player_Companion_Skeleton_Melee_GemOfNecromancy"},
+    {"vukah", "d5d05217-52dc-467a-9192-26b4f661d8d9", "Enemy_Vukah_Melee"},
+    {"scavenger", "53bf33ac-f81a-4874-9f0c-7c23daf4e24e", "Enemy_Scavenger_Melee01"},
+    {"heavy", "d5d05217-52dc-467a-9192-26b4f661d8d9", "Enemy_Vukah_Melee"},
 };
 // Copied whole from the brain's template: the enemy brain, what a hit needs (Health, CombatFlags, susceptibility, the
 // damage attributes) and how health and level come about (Level, EnemyScaling), with their network copies; the client's
@@ -274,7 +275,7 @@ inline std::string key_of(const Body& b, const Villager& v) {
 }
 
 // The resource patch that gives one villager template its combat body. settings: the running build has EnemySettings as the
-// chase leash needs it (else the body is the same without one, and kiln.creatures refuses a leash).
+// chase leash needs it (else the body is the same without one, and kiln.creatures refuses the game's leash on him).
 inline nlohmann::json patch(const Body& b, const Villager& v, bool settings = true) {
     const Brain* brain = find_brain(b.brain);
     if (!brain) brain = &kBrains[0];
@@ -291,7 +292,6 @@ inline nlohmann::json patch(const Body& b, const Villager& v, bool settings = tr
         {"Enemy01BehaviorState.flankingSetup.isEnabled", false},
         {"ClientLocomotion.runSpeed", 4.5},
     };
-    if (brain->leash > 0) set["Enemy01BehaviorState.homeZoneSetup.radius"] = brain->leash;
     nlohmann::json flags = nlohmann::json::array();
     for (const char* f : kMergeFlags) flags.push_back(f);
     nlohmann::json p = {{"resource", v.guid},

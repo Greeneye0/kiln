@@ -393,7 +393,9 @@ public sealed partial record AIBlock : INpcBlock, IPremade
     /// <summary>How far from its home it chases a target, in metres (the game's <c>EnemySettings.maxTargetDistanceToHomeZone</c>). It leaves a
     /// target farther out alone: it moves about near its home until the target comes back within the leash or is lost. 0: no limit. Not set:
     /// what its spawner gives it, which is no limit for most of the game's creatures. Home is where it spawned, or
-    /// <see cref="CreatureRef.Home"/>. Where its walk home ends is another setting, <c>Tune["homeZoneSetup.radius"]</c>.</summary>
+    /// <see cref="CreatureRef.Home"/>. Where its walk home ends is another setting, <c>Tune["homeZoneSetup.radius"]</c>. A villager with
+    /// <c>combat</c> has it in his orders' fights: from the post of a <c>Hold</c> (the shorter of this and the order's own leash) or an alarmed
+    /// <c>Watch</c>, from the player on an <c>Escort</c>; an <c>Attack</c> has none.</summary>
     public double? Leash { get; init; }
     /// <summary>Its side: who it fights. Equal factions are friends, as are the players' side.</summary>
     public Faction? Faction { get; init; }

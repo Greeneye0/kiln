@@ -189,7 +189,7 @@ How it notices and chases: a game creature's tuning to start from, and what to c
 | `hearing` | number |  | Share of the game's noise ranges. min 0 max 10 |
 | `hears` | boolean |  | False: it does not react to noise. |
 | `helpRadius` | number |  | Metres. min 0 max 200 |
-| `leash` | number |  | How far from its home it chases a target, metres; a target farther out is left alone. 0: no limit. Not set: as its spawner has it. min 0 max 1000 |
+| `leash` | number |  | How far from its home it chases a target, metres; a target farther out is left alone. 0: no limit. Not set: as its spawner has it. A villager with combat: from his post in a Hold (the shorter of this and the order's leash) or an alarmed Watch, from the player on an Escort; an Attack has none. min 0 max 1000 |
 | `like` | `"vukah"` \| `"scavenger"` \| `"heavy"` \| `"still"` \| `"companion"` |  |  |
 | `moves` | boolean |  |  |
 | `nightSight` | number |  | Share of its sight at night. min 0 max 4 |

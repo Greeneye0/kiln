@@ -5,7 +5,7 @@
   "anchors": {
     "managed/services/Kiln.Creatures/VillagerCombat.cs:154-169": "/// var r = VillagerCombat",
     "managed/services/Kiln.Creatures/VillagerCombat.cs:163": "internal const string",
-    "managed/services/Kiln.Creatures/VillagerFights.cs:846-868": "private void MaybeReturnToPost",
+    "managed/services/Kiln.Creatures/VillagerFights.cs:859-881": "private void MaybeReturnToPost",
     "managed/services/Kiln.Creatures/VillagerHolds.cs:109-111": "/// <summary>The capability",
     "managed/services/Kiln.Creatures/VillagerHomes.cs:45-47": "/// <summary>The capability",
     "managed/services/Kiln.Creatures/VillagerWalkDriver.cs:37": "Creatures.Check(t->NpcGoTo",

@@ -198,19 +198,21 @@ public sealed class NpcVillagerMindTests : IDisposable
     }
 
     [Fact]
-    public void The_heavy_preset_keeps_the_boot_radius_without_promising_a_chase_leash()
+    public void His_leash_is_how_far_he_goes_after_an_enemy_and_no_value_of_his_brain()
     {
-        // The heavy body's arrival radius comes from villagercombat.hpp.
         var heavy = new NpcCombat { Brain = "heavy" };
-        Assert.Null(Mind(Lower(Tobin(AIs.Heavy with { Sight = 20 }, combat: heavy)))["values"]!["homeZoneSetup.radius"]);
-        Assert.Equal("ai.leash", Refused(Tobin(new AIBlock { Leash = 40 }, combat: heavy)).Field);
-        Lower(BlockJson.Parse<NpcBlock>("""{"name":"Tobin","body":"fisher","combat":{"brain":"heavy"},"ai":{"like":"heavy","sight":20}}"""));
-        // The user can still set the arrival radius explicitly with Tune.
-        var e = Refused(Tobin(AIs.Heavy with { Leash = 12 }, combat: heavy));
-        Assert.Equal("ai.leash", e.Field);
-        Assert.Contains("homeZoneSetup.radius", e.Problem, StringComparison.Ordinal);
-        Assert.Contains("chase leash", e.Problem, StringComparison.Ordinal);
-        Assert.Equal("ai.leash", Refused(BlockJson.Parse<NpcBlock>("""{"name":"Tobin","body":"fisher","combat":{},"ai":{"leash":12}}""")).Field);
+        double? Leash(NpcBlock n)
+        {
+            var mind = Mind(Lower(n));
+            Assert.DoesNotContain(mind["values"]!.AsObject(), x => x.Key.Contains("homeZoneSetup", StringComparison.Ordinal) || x.Key.Contains("EnemySettings", StringComparison.Ordinal));
+            return (double?)mind["leash"];
+        }
+        Assert.Equal(40, Leash(Tobin(AIs.Heavy with { Sight = 20 }, combat: heavy)));
+        Assert.Equal(40, Leash(BlockJson.Parse<NpcBlock>("""{"name":"Tobin","body":"fisher","combat":{"brain":"heavy"},"ai":{"like":"heavy","sight":20}}""")));
+        Assert.Equal(12, Leash(BlockJson.Parse<NpcBlock>("""{"name":"Tobin","body":"fisher","combat":{},"ai":{"leash":12}}""")));
+        Assert.Null(Leash(Tobin(AIs.Heavy with { Leash = 0 }, combat: heavy)));   // 0: no limit of his own
+        Assert.Null(Leash(Tobin(new AIBlock { Sight = 20 }, combat: heavy)));     // his body has none
+        Assert.Equal("ai.leash", Refused(Tobin(new AIBlock { Leash = -1 })).Field);
         // tune names the field itself, and is taken
         var tuned = Mind(Lower(Tobin(new AIBlock { Tune = new Dictionary<string, string> { ["homeZoneSetup.radius"] = "3" } })));
         Assert.Equal("3", (string?)tuned["values"]!["homeZoneSetup.radius"]);
@@ -245,7 +247,6 @@ public sealed class NpcVillagerMindTests : IDisposable
     [InlineData("enableCombat", "ai.enable")]
     [InlineData("sight", "ai.sight")]
     [InlineData("bothOnAndOff", "ai.enable")]
-    [InlineData("leash", "ai.leash")]
     public void Ai_fields_a_villager_cannot_honor_are_refused_by_field(string which, string field)
     {
         var ai = which switch
@@ -255,7 +256,6 @@ public sealed class NpcVillagerMindTests : IDisposable
             "enableCombat" => new AIBlock { Enable = EnemyFeatures.Combat },
             "sight" => new AIBlock { Sight = double.NaN },
             "bothOnAndOff" => new AIBlock { Enable = EnemyFeatures.Prowl, Disable = EnemyFeatures.Prowl },
-            "leash" => new AIBlock { Leash = 30 },
             _ => throw new ArgumentOutOfRangeException(nameof(which)),
         };
         Assert.Equal(field, Refused(Tobin(ai)).Field);
@@ -657,6 +657,26 @@ public sealed partial class VillagerMindRuntimeTests : IDisposable
             Steps(1);
             Assert.Equal([call], _game.Calls);
         }
+    }
+
+    [Fact]
+    public void His_leash_goes_on_once_and_off_with_his_mind()
+    {
+        var m = Here(Mind("tobin", new AIBlock { Leash = 25 }), Him);
+        Steps(60);
+        Assert.Equal(["track 40", "leash 40 25"], _game.Calls);
+        _game.Calls.Clear();
+        _game.Gone.Add(Him);           // his id may be another's: only this mind's own leash goes
+        _game.Villagers.Clear();
+        Steps(1);
+        Assert.Contains("leash 40 ", _game.Calls);
+        _game.Gone.Clear();
+        _game.Villagers[m.Clone] = Him;
+        Steps(2);
+        _game.Calls.Clear();
+        VillagerMinds.Register(m.Mod, m.Key, null);
+        Steps(1);
+        Assert.Contains("leash 40 ", _game.Calls);
     }
 
     [Fact]
@@ -1362,6 +1382,7 @@ public sealed partial class VillagerMindRuntimeTests : IDisposable
             Calls.Add($"apply {e.Value} {string.Join(",", values.Select(x => $"{x.Key}={x.Value}"))}" + (features ? $" +{m.Enable} -{m.Disable}" : ""));
         public readonly HashSet<EntityId> Flights = [];
         public bool Flees(EntityId e) => Flights.Contains(e);
+        public void SetLeash(VillagerMind m, EntityId e, double? metres) => Calls.Add($"leash {e.Value} {metres}");
         public void SetFaction(VillagerMind m, EntityId e, Faction? faction) => Calls.Add($"faction {e.Value} {faction?.ToString() ?? "-"}");
         public void PreferTarget(VillagerMind m, EntityId e, EntityId target, double seconds) =>
             Calls.Add($"target {e.Value} {target.Value} {seconds.ToString(System.Globalization.CultureInfo.InvariantCulture)}");

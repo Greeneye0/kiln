@@ -28,7 +28,7 @@ internal sealed unsafe partial class GameVillagerCombat : IVillagerCombatGame
     /// what <see cref="Values"/> and <see cref="Range"/> wrote (kept until Stand) and, while he fights
     /// (<paramref name="fighting"/>), what <see cref="Escort"/> or <see cref="Post"/> wrote (<see cref="StopOrders"/> drops
     /// those when he calms down or goes down). Bare paths of Enemy01BehaviorState, or a component's qualified one.</summary>
-    internal static IReadOnlyList<string> Holds(VillagerFightOrder order, VillagerFightOptions options, bool fighting)
+    internal static IReadOnlyList<string> Holds(VillagerFightOrder order, VillagerFightOptions options, bool fighting, double? leash = null)
     {
         var held = new List<string> { ArsenalPath };
         if (options.HealthFactor != 1) held.Add(HealthScale);
@@ -43,7 +43,7 @@ internal sealed unsafe partial class GameVillagerCombat : IVillagerCombatGame
             case VillagerFightOrder.Hold or VillagerFightOrder.Watch:
                 held.Add(HomeRadius);
                 held.Add(Aggro);
-                if (order is VillagerFightOrder.Hold { Leash: var leash } && VillagerFights.Limits(leash)) held.Add(LeashPath);
+                if (VillagerFights.Limits(leash ?? (order as VillagerFightOrder.Hold)?.Leash ?? double.PositiveInfinity)) held.Add(LeashPath);
                 break;
         }
         return held;

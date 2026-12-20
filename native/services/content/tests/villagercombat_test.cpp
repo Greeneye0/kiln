@@ -126,12 +126,12 @@ void patching() {
     check(set["Enemy01BehaviorState.dodgingSetup.isEnabled"] == false && set["Enemy01BehaviorState.flankingSetup.isEnabled"] == false,
           "no dodges or flanks (their sequences are the skeleton's)");
     check(set["ClientLocomotion.runSpeed"] == 4.5, "runSpeed matches combat enemies (above 2.3 m/s villager walk, below 7.5 m/s run)");
-    check(!set.contains("Enemy01BehaviorState.homeZoneSetup.radius"), "the companion keeps its leash");
-    // heavy: the Vukah's brain with a 40 m leash
+    check(!set.contains("Enemy01BehaviorState.homeZoneSetup.radius"), "where his walk home ends is his posts' to say");
+    // heavy: the Vukah's brain; the 40 m of AIs.Heavy are an NPC block's leash, nothing of the body
     b = parsed({{"villagers", {kGunther}}, {"brain", "heavy"}});
     const json h = patch(b, *b.villagers[0]);
     check(h["copyComponents"]["Enemy01BehaviorState"] == kVukah, "heavy is the Vukah's brain");
-    check(h["set"]["Enemy01BehaviorState.homeZoneSetup.radius"] == 40, "with a 40 m leash");
+    check(h["set"] == set, "and nothing more is set on it");
     check(h["copyComponents"]["HitReactionBehavior"] == kPlayerGuid, "the player's hit reactions whatever the brain");
     check(key_of(b, *b.villagers[0]) == std::string(kPrefix) + "sidekicks/townsfolk_male_villager_01_gunthergaleforth", "the patch's key");
     // a build whose types have no such component: the same body without it

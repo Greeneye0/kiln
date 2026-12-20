@@ -491,6 +491,12 @@ The server applies these settings once it finds the live villager and its combat
 | `behaviour.Attacks`, `behaviour.Rules`, `behaviour.Phases` | Go on the arsenal his fight order gives him. The server writes an arsenal of his own that starts from his fight style's moves (or their reach variant for a range band) and adds his attacks and rules after them: one per base arsenal, written the first time an order of his needs it. Shared styles and other villagers are unchanged. The game's selection picks his attacks as it picks his style's moves: within `Range` and `MinRange`, after `Cooldown` since his last attack, by `Chance` and `Style`. His rules run only while the enemy brain runs, that is while he fights. `setPhase` and phase conditions use the behaviour's phases. Effects and casts run as on a creature. If the game's arsenal writer refuses his additions, the server warns once and he fights with his style's moves alone; the order stands. A new definition or a new body sets his order's arsenal again before the old one goes. |
 | `behaviour.PickAttack` | The game's brain asks for a move through [Choosing each attack](../services/villager-combat.md#choosing-each-attack). The picker is asked as the mod that supplied it, so when that mod also gave the order it chooses first. It answers only under the fight order the mind has taken up: an ask from before a new or reissued order, or before the mind's next look at it, leaves the choice to the game. The picker can name one of the behaviour's attacks; Kiln checks its `Range`, `MinRange`, `Cooldown` and `Chance`, not its `Style` (the game's selection's). A missing target, unknown distance, failed check or null answer leaves the choice open. For the picker, `Cooldown` counts from the last of his picked attacks that actually started (a refused cost or guard starts none); the game's own moves in between are not counted. A custom brain can call `NpcControl.Attack` directly, which bypasses the picker and these checks. |
 
+**How far he goes after an enemy.** `ai.leash` is a limit of his own, in metres. On a `Hold` or an alarmed `Watch` it counts from
+the post, and on an `Escort` from the player, wherever the player is. A `Hold` has a leash too
+([The leash](../services/villager-combat.md#the-leash)): the shorter of the two counts. An `Attack` order names its one enemy
+and has no leash. An enemy that leaves the leash is let go and is his again when it comes back, as that page says. `0` is no
+limit of his own. `"like": "heavy"` brings 40 m. To set where his walk home ends, use `tune` with `homeZoneSetup.radius`.
+
 `behaviour.pickEvery` takes precedence over `ai.pickEvery` for both pickers. The default is 0.25 seconds.
 The attack picker can reuse an answer during that interval for the same order and target. A changed order,
 target or body invalidates the answer. A callback runs as the mod that supplied it. If that mod unloads,
@@ -502,9 +508,6 @@ The compiler reports unsupported settings at their fields.
 - Combat orders control when the villager fights. `ai.fights = false` and Combat in `ai.disable` are rejected because the
   game reads the order's switch first, so they would change nothing. Combat in `ai.enable` is rejected because his villager
   brain and his enemy brain write the same movement and animation: only an order hands him from one to the other.
-- A combat body has no chase leash. The heavy preset carries a legacy 40 m value. Kiln warns and leaves the
-  body's arrival radius alone. Other `ai.leash` settings are rejected. To set the distance where the walk home
-  ends, use `tune` with `homeZoneSetup.radius`.
 - An arsenal starts from one other, and his starts from his fight style's moves, so `behaviour.template` is rejected.
   For one attack of a creature, give an attack that creature's `sequence`.
 - The game keeps 32 attacks and 32 rules for each creature. The style's moves take up to 4 of the attacks, so a behaviour
