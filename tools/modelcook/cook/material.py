@@ -11,6 +11,8 @@ import struct
 import uuid
 from pathlib import Path
 
+from kfc import modjson as J
+
 from . import gltf
 
 NAMESPACE = uuid.UUID("6f6d2a44-53c1-5c52-9d51-0a3c6e1f2b77")  # Kiln.Blocks' BlockIds
@@ -71,37 +73,6 @@ def flags_of(block):
     return out
 
 
-def _relaxed(text):
-    """blocks/*.json may hold // and /* */ comments and a comma before } or ], as kiln.vfx's parser takes them."""
-    out, i, n, comma = [], 0, len(text), None
-    while i < n:
-        c = text[i]
-        if c == '"':
-            comma = None
-            j = i + 1
-            while j < n and text[j] != '"':
-                j += 2 if text[j] == "\\" else 1
-            out.append(text[i:j + 1])
-            i = j + 1
-        elif text.startswith("//", i):
-            while i < n and text[i] != "\n":
-                i += 1
-        elif text.startswith("/*", i):
-            end = text.find("*/", i + 2)
-            out.append(" ")
-            i = n if end < 0 else end + 2
-        else:
-            # As in kvb::parse_relaxed, only a comma outside a string can
-            # trail a member. Quoted text (including a Was id) stays intact.
-            if c in "}]" and comma is not None:
-                out[comma] = " "
-            if not c.isspace():
-                comma = len(out) if c == "," else None
-            out.append(c)
-            i += 1
-    return "".join(out)
-
-
 def mod_id(doc, mod_dir):
     """What a block's id follows from: the recipe's "mod", or the mod's manifest."""
     if doc.get("mod"):
@@ -109,16 +80,14 @@ def mod_id(doc, mod_dir):
     manifest = Path(mod_dir) / "kiln.mod.json"
     if not manifest.exists():
         raise MaterialError(f"no \"mod\" in the recipe and no {manifest}: a block's id needs the mod's id")
-    return json.loads(_relaxed(manifest.read_text()))["id"]
+    return J.read(manifest)["id"]
 
 
 def block_files(mod_dir, gltf_files=()):
     """Match kiln.vfx read_mod: authored data first, then the SDK bake, sorted within each folder."""
     root = Path(mod_dir) / "blocks"
     for folder, planned in ((root, gltf_files), (root / "generated", ())):
-        # Kiln.Blocks takes any case of the extension and orders names by UTF-16 code unit.
-        files = {f for f in folder.glob("*") if f.name.lower().endswith(".json") and f.is_file()}
-        yield from sorted(files.union(planned), key=lambda f: f.name.encode("utf-16-be", "surrogatepass"))
+        yield from J.files(folder, planned)
 
 
 def _material_candidate(b):
@@ -197,7 +166,7 @@ def read_blocks(mod_dir, gltf_blocks=None, *, resolve_replacement=None):
         version = 1
         if materials is None:
             try:
-                doc = json.loads(_relaxed(f.read_text(encoding="utf-8-sig")))  # as kiln.vfx and Kiln.Blocks read it, on every system
+                doc = J.read(f, finite=True)
             except ValueError as e:
                 raise MaterialError(f"{f}: {e}") from e
             materials = doc.get("materials") or {}

@@ -275,6 +275,18 @@ class FromBlocks(unittest.TestCase):
         self.assertEqual(got["models/f.glb"]["attach"], "Head")
         self.assertEqual(got["models/f.glb"]["materials"], {"*": "steel"})
 
+    def test_files_the_game_reads_are_read_here_too(self):
+        """Kiln.Blocks takes a byte order mark (Windows editors write one) and any case of the extension: a look in such a file must not go uncooked."""
+        for name, mark in (("a.json", b"\xef\xbb\xbf"), ("A.JSON", b"")):
+            with self.subTest(name=name, mark=mark), tempfile.TemporaryDirectory() as td:
+                root = Path(td)
+                (root / "models").mkdir()
+                (root / "blocks").mkdir()
+                (root / "models" / "a.glb").write_bytes(b"")
+                (root / "blocks" / name).write_bytes(mark + b'{ "wornLooks": { "l": { "model": "models/a.glb" } } }')
+                (root / "blocks" / "list.json").write_text("[]")
+                self.assertEqual([st["model"] for st in W.steps_from_blocks(root)], ["models/a.glb"])
+
     def test_a_guid_follows_from_the_path(self):
         self.assertEqual(str(uuid.uuid5(uuid.UUID("6f6d2a44-53c1-5c52-9d51-0a3c6e1f2b77"), "cosmetic-sample:model:models/frost-hood")), "c965271f-57f6-5e8e-b8aa-cf274ec1426e")
 

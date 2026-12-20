@@ -11,7 +11,7 @@ import unittest
 import uuid
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path[:0] = [str(Path(__file__).resolve().parents[1]), str(Path(__file__).resolve().parents[2] / "kfc")]
 from sndcook import blocks as SB  # noqa: E402
 
 
@@ -63,6 +63,30 @@ class Blocks(unittest.TestCase):
             _, _, doc, _ = SB.write(d)
             self.assertEqual(doc["steps"], [own])
             self.assertNotIn("blockSounds", doc)
+
+    def test_a_comma_before_a_bracket_in_quotes_stays(self):
+        with tempfile.TemporaryDirectory() as t:
+            d = mod(t, {"hum": {"clips": ["audio/low,] hum.wav"]}})
+            (d / "audio/low,] hum.wav").write_bytes(b"RIFF")
+            self.assertEqual(SB.write(d)[2]["steps"][0]["src"], "../audio/low,] hum.wav")
+
+    def test_files_the_game_reads_are_read_here_too(self):
+        """Kiln.Blocks takes a byte order mark (Windows editors write one) and any case of the extension. A file skipped here loses its steps."""
+        for name, mark in (("s.json", b"\xef\xbb\xbf"), ("S.JSON", b"")):
+            with self.subTest(name=name, mark=mark), tempfile.TemporaryDirectory() as t:
+                d = mod(t, {"hum": {"clips": ["audio/a.wav"]}})
+                SB.write(d)
+                text = (d / "blocks/s.json").read_bytes()
+                (d / "blocks/s.json").unlink()
+                (d / "blocks" / name).write_bytes(mark + text)
+                changed, _, doc, names = SB.write(d)
+                self.assertEqual((changed, names, [s["name"] for s in doc["steps"]]), (False, ["hum"], ["hum.1", "hum"]))
+
+    def test_the_namespace_follows_a_manifest_with_a_byte_order_mark(self):
+        with tempfile.TemporaryDirectory() as t:
+            d = mod(t, {"hum": {"clips": ["audio/a.wav"]}})
+            (d / "kiln.mod.json").write_bytes(b"\xef\xbb\xbf" + (d / "kiln.mod.json").read_bytes())
+            self.assertEqual(SB.write(d)[2]["guidNamespace"], SB.derived_namespace("my-mod"))
 
     def test_errors(self):
         with tempfile.TemporaryDirectory() as t:

@@ -10,11 +10,10 @@ maps a glTF material to a game material's GUID or a MaterialBlock's name, and "*
 A model's GUID follows from <mod>:model:<its path without the extension>, and Kiln.Blocks works out the same from the look (Items/CosmeticCompiler.cs). A second body is another file, so it has
 another GUID: an item's `equipment.visualModels` names it.
 """
-import json
 import os
 from pathlib import Path
 
-from . import material as MB
+from kfc import modjson as J
 
 LOOK_KEYS = ("attach", "lods", "pixelSizes", "materials")
 
@@ -59,11 +58,13 @@ def _in_mod(mod_dir, f):
 def steps_from_blocks(mod_dir):
     """The worn steps of every look in a mod's blocks/*.json, each file once, in file and name order. Files that aren't in the mod's folder are left out."""
     out, seen = [], set()
-    for f in sorted((Path(mod_dir) / "blocks").glob("*.json")):
+    for f in J.files(Path(mod_dir) / "blocks"):
         try:
-            doc = json.loads(MB._relaxed(f.read_text()))
+            doc = J.read(f)
         except ValueError:
             continue  # the block loader and kiln lint say what is wrong with it
+        if not isinstance(doc, dict):
+            continue
         looks = list((doc.get("wornLooks") or {}).values())
         for section in ("cosmetics", "armor", "hair", "beards", "bodyParts"):
             looks += [c["look"] for c in (doc.get(section) or {}).values() if isinstance(c, dict) and isinstance(c.get("look"), dict)]

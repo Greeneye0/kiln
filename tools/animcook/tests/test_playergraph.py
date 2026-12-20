@@ -401,7 +401,8 @@ class Definitions(unittest.TestCase):
         text = json.dumps({"format": 1, "states": {"a": {"clip": "x", "like": "Block_FullBody"}, "b": {"clip": "x", "like": "Parry_FullBody"}}})
         for man, ok in [('{"id": "m", "side": "server", "clients": "mod"}', False), ('{"id": "m", "side": "both"}', False),
                         ('{"id": "m", "side": "both", "clients": "kiln"}', False), ('{"id": "m", "clients": "mod"}', False),
-                        ('{"id": "m", "side": "client", "clients": "mod"}', False), ('{"id": "m", "side": "both", "clients": "mod"}', True)]:
+                        ('{"id": "m", "side": "client", "clients": "mod"}', False), ('{"id": "m", "side": "both", "clients": "mod"}', True),
+                        ('\ufeff{"id": "m", /* as the loader */ "side": "both", // reads it\n "clients": "mod", }', True)]:
             with self.subTest(manifest=man):
                 m = PS.load(self.folder(man, text))
                 for s in m.states:

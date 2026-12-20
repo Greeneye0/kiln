@@ -1,0 +1,58 @@
+# SPDX-License-Identifier: MIT
+"""A mod's hand-written JSON (kfc/modjson.py), which the sound, animation and model cooks share. No game files.
+
+    python3 -m unittest discover -s tools/kfc/tests -p 'test_modjson.py' -v
+"""
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from kfc import modjson as J  # noqa: E402
+
+
+class ModJson(unittest.TestCase):
+    def test_what_the_game_reads(self):
+        for text, value in (
+            ('{"a": 1, // one, ] }\n "b": [1, 2, ], /* , } */ }', {"a": 1, "b": [1, 2]}),
+            ('{"a": "x,] }", "b": "c // d", "e": "/* f */", "g": "\\",}"}', {"a": "x,] }", "b": "c // d", "e": "/* f */", "g": '",}'}),
+            ('{"a": 1 , /* a comment between */ // and another\n }', {"a": 1}),
+            ('{"a": 1, "b": 2, "a": 3}', {"a": 3, "b": 2}),
+            ('[1/**/,2]// the end', [1, 2]),
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(J.loads(text), value)
+
+    def test_what_the_game_refuses(self):
+        for text in ('{"a": 1} /* open', '{"a": 1,, }', '{"a" 1}', "{'a': 1}", '{"a": 1}}', "", '{"a": 1/* */2}'):
+            with self.subTest(text=text), self.assertRaises(ValueError):
+                J.loads(text)
+        for text in ('{"a": NaN}', '{"a": -Infinity}', '{"a": 1e400}', '{"a": 1' + "0" * 320 + "}"):
+            with self.subTest(text=text), self.assertRaises(ValueError):
+                J.loads(text, finite=True)
+            self.assertIn("a", J.loads(text))
+
+    def test_a_file_is_utf8_with_or_without_a_mark(self):
+        with tempfile.TemporaryDirectory() as t:
+            f = Path(t) / "a.json"
+            for mark in (b"", b"\xef\xbb\xbf"):
+                f.write_bytes(mark + '{"name": "Glöckchen"}'.encode())
+                self.assertEqual(J.read(f), {"name": "Glöckchen"})
+            f.write_bytes(b'{"name": "Gl\xf6ckchen"}')
+            with self.assertRaises(ValueError):
+                J.read(f)
+
+    def test_the_files_of_a_folder(self):
+        with tempfile.TemporaryDirectory() as t:
+            d = Path(t)
+            for name in ("b.json", "A.JsOn", "a.json", "\ue000.json", "\U00010000.json", "a.json.bak", "notes.txt"):
+                (d / name).write_text("{}")
+            (d / "folder.json").mkdir()
+            self.assertEqual([f.name for f in J.files(d, [d / "aa.json"])], ["A.JsOn", "a.json", "aa.json", "b.json", "\U00010000.json", "\ue000.json"])
+            self.assertEqual(J.files(d / "none"), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -19,6 +19,8 @@ import re
 import uuid
 from pathlib import Path
 
+from kfc import modjson as J
+
 from . import cookpaths as CP
 
 BLOCK_NS = uuid.UUID("6f6d2a44-53c1-5c52-9d51-0a3c6e1f2b77")  # Kiln.Blocks' BlockIds
@@ -30,16 +32,9 @@ class BlocksError(Exception):
     pass
 
 
-def _relaxed(text):
-    """JSON with // comments and trailing commas, as the block loader reads it."""
-    text = re.sub(r"(?m)^\s*//.*$", "", text)
-    text = re.sub(r'("(?:\\.|[^"\\])*")|//[^\n]*|/\*.*?\*/', lambda m: m.group(1) or "", text, flags=re.S)
-    return re.sub(r",(\s*[}\]])", r"\1", text)
-
-
 def mod_id(mod_dir):
     try:
-        return json.loads(_relaxed((Path(mod_dir) / "kiln.mod.json").read_text()))["id"]
+        return J.read(Path(mod_dir) / "kiln.mod.json")["id"]
     except (OSError, ValueError, KeyError):
         return Path(mod_dir).name
 
@@ -52,9 +47,9 @@ def derived_namespace(mod):
 def read_blocks(mod_dir):
     """{block name: block} of every blocks/*.json "sounds" section, in file order."""
     out = {}
-    for f in sorted((Path(mod_dir) / "blocks").glob("*.json")):
+    for f in J.files(Path(mod_dir) / "blocks"):
         try:
-            doc = json.loads(_relaxed(f.read_text()))
+            doc = J.read(f)
         except ValueError:
             continue  # the block loader and kiln lint say what is wrong with it
         if not isinstance(doc, dict) or not isinstance(doc.get("sounds"), dict):
