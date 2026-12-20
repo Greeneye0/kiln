@@ -1,16 +1,18 @@
 # Decisions: refusing what the game is about to do (since 0.2.0-dev.29)
 
-A mod can refuse three things the game is about to do, and is told how each one ended:
+A mod can refuse four things the game is about to do, and is told how each one ended:
 
 | Event | Library | What it holds | Cancel does | Capability |
 |---|---|---|---|---|
 | `EntityDyingEvent` | Kiln.Combat | an entity whose health reached 0, before the game's death program marks it dead | keeps it alive at `SurvivalHealth` (1 by default, clamped to its maximum) | `events.death` (on since 0.2.0-dev.29; not yet confirmed in a real game: `07-events.decision-rollback`) |
 | `ItemPickingUpEvent` | Kiln.Gameplay | a walk-over pickup (an item the game gives a player standing on it; not an interaction pickup, which is `LootEvent`) | the item stays on the ground, the receiver gets nothing, later attempts are refused without asking until the exposure changes | `events.pickup` (on since 0.2.0-dev.29; not yet confirmed in a real game: `07-events.decision-rollback`) |
 | `PlayerEquippingEvent` | Kiln.Items | a player's equipment input (`changeEquipmentAction`: one slot; `swapEquipmentSetAction`: a collection swap) | the game skips the input as it skips an old one; nothing in the inventory changes | `events.equip` |
+| `PiecePlacingEvent` | Kiln.Gameplay | a player's attempt to place a block, blueprint piece or prop with the build tool, before the game's placement program pays for it, records it for undo or changes the world | the attempt is dropped: nothing is placed or paid, no placement feedback | `events.build.pieces` (not yet confirmed in a real game) |
 
 Every decision ends in one `DecisionCompletedEvent` (Kiln.Api) with the same `DecisionId` as its event, as long as
 its outcome reaches the dispatcher: the service keeps at most 8192 unread outcomes, and one that finds that outbox full
-is lost and counted (`outcome gap` in kiln.log) instead of posted. While the outbox is full no death or pickup is held.
+is lost and counted (`outcome gap` in kiln.log) instead of posted. While the outbox is full no death, pickup or piece
+placement is held.
 
 ```csharp
 Events.On<EntityDyingEvent>(e => { e.SurvivalHealth = 1; e.Cancel(); }, EventFilter.ForEntity(player));
@@ -32,14 +34,17 @@ the next Pre on the tick thread. So:
   that has not come by the window of capture + 3 lets the game go on (`TimeoutReleased`).
 - **Equipment inputs** wait one step: kiln.playerstate holds the input before the game's programs run, and the event
   is posted in the next Pre, answered there, and the game runs (or skips) the input in that step.
+- **Piece placements** wait at least one step: the attempt is taken out of the placement program's event list in the
+  step the player makes it, the event is posted in the next Pre, and an allowed attempt goes back to the game at the
+  player's next visit of the same program ([Player piece placement](#player-piece-placement)).
 - **Which ones are held:** those a handler's `EventFilter.ForEntity` names; a handler without a filter (also one for
   a base class such as `KilnEvent`) holds every one of its kind. Nothing is held while nobody listens.
-- **Nothing is hooked until a mod listens.** The death and pickup hooks go in at the first `Events.On` for their event
+- **Nothing is hooked until a mod listens.** The death, pickup and piece placement hooks go in at the first `Events.On` for their event
   (or, for death, the first native guard) at the safe installation point below, and stay for the process. A failure
   already known at subscription time throws `KilnUnavailableException` naming the row. While nothing is
   listened for or held, kiln.decisions gets no step window, and the step does not wait for the world's jobs on its
   account.
-- **Pending installation.** Subscribing to a death or pickup decision during simulation records the request and
+- **Pending installation.** Subscribing to a death, pickup or piece placement decision during simulation records the request and
   registers the listener without blocking. Its row reads `pending` until installation in the server world's Pre
   (or installation at once while no world runs). No decisions are captured before the hook is in. Both hooks use a
   checked installer: if any thread cannot be checked, or is paused inside the bytes being replaced, installation is
@@ -107,6 +112,44 @@ and `AppliedHealth`.
   and a new decision. The game scales the amount it gives by the server's `resourceDropStackAmountFactor`.
 - Interaction pickups (the interact key) are not held here: cancel `LootEvent` for those.
 
+## Player piece placement
+
+`PiecePlacingEvent` (Kiln.Gameplay, kind 32): a player places a block or blueprint piece, or a prop. The game's two
+placement programs collect, per player and step, the events the player's action sequence fired, then loop over them;
+kiln.decisions sits at the head of that loop, after the collection and before the first event is looked at.
+
+- **Held before anything happens.** An attempt of a player some handler listens for leaves the program's list: in that
+  step the game pays nothing, records nothing for undo, and changes nothing in the world. The event carries the
+  player, `Kind` (`BuildKind.PlaceBlock` or `PlaceProp`), the piece's `Item`, the block's `Material` (`ItemId.None` for
+  a prop), and the `Position` and `Rotation` the player aims at.
+- **Cancel** drops the attempt: nothing is placed or paid, and the player gets no placement feedback.
+- **Allow** (no handler canceled) hands the attempt back to the game once, at the player's next visit of the same
+  program, ahead of that step's own events. The game then runs everything it always runs for a placement: its cursor
+  and placement checks, the cost and the player's item counts, protection zones and protected objects, the undo entry
+  and its feedback. `Allowed` means the attempt was released, not that a piece was placed: the game's result follows as
+  `BuildEvent`, and a refused one gets the game's usual feedback.
+- **No answer, no listener, a fault.** An attempt nobody answers by the deadline (`TimeoutReleased`), one whose
+  listener goes away (`CapabilityReleased`), and every open attempt when the service shuts down are released the same
+  way: the game decides them as without Kiln.
+- **Dropped, not placed.** A released attempt goes back only if the player is the same life and still holds the same
+  piece and material, aimed at the same spot with the same rotation (the cursor transform the program would use,
+  compared byte for byte). Otherwise it is dropped (counted `changed` in kiln.log): nothing ran, nothing was paid, and
+  the player can place again. An attempt of a player who left or is another life ends `StaleEntity`. A released attempt
+  the program does not come back to within two steps (the build tool put away) is dropped. A dropped attempt is never
+  reported as placed.
+- **Order.** Each player's attempts in each program are handed back in the order the player made them. While one is
+  held, that player's later attempts in the same program wait behind it, each with its own decision; one that cannot
+  be filed (a full queue) waits behind the others without a decision of its own and goes back with them. At most 32
+  attempts wait per player and program; more are not held.
+- **Fail open.** Not the server world, nobody listening for that player, no identity for the player in this step, a
+  full decision queue, a busy lock, or facts Kiln cannot read: the attempt stays in the list and the game runs it in
+  that step, as without Kiln.
+- **Not held:** dismantling, picking up props, terraforming (`events.build.terraform` is reserved), and the
+  programs of a hosting client's own client and prediction worlds (only the server world's attempts are held).
+- **Game builds.** `events.build.pieces` is a sigdb feature: the two loop heads, their event lists and the cursor
+  transform the program uses, checked on every supported game build. It does not resolve on the oldest supported
+  build (server 26430253, client 26430625), where the row is unavailable.
+
 ## Equipment
 
 - One verdict per input: the same input posts `PlayerClientActionEvent` (Kiln.Players) first, with the same id in its
@@ -138,7 +181,7 @@ and `AppliedHealth`.
 | `events.pickup` | as `events.death` (also not yet confirmed in a real game: `07-events.decision-rollback`) |
 | `events.equip` | kiln.playerstate cannot hold an equipment input alone (an older kiln-players.dll, no hold point on the build), or kiln.decisions is not here |
 | `decisions.native_guards` | the death hook cannot be prepared (unresolved, faulted), or the service stopped |
-| `events.build.pieces` | always in 0.2.0-dev.29: player build pieces are not cancelable yet |
+| `events.build.pieces` | the feature `events.build.pieces` does not resolve on the game build (server 26430253 / client 26430625), the placement loops' locals or the cursor's item id do not check against the build's reflection, the world layout constants are unknown, or its taps could not go in at the first subscription; not yet confirmed in a real game |
 | `events.build.terraform` | Managed cancellation of terraforming is unavailable (`reserved`). `Gameplay.Protect` still enforces zone rules. |
 | `events.component_net` | named component watches (below): off when kiln.decisions is off, the game's `GetComponent` or `WaitWorldJobs` does not resolve on the build (a sigdb feature of each executable), kiln.world is missing, or one of the service's window calls faulted (`faulted`, for the process). On since 0.2.0-dev.29; on a game client only while it hosts the world; never run in a game client or with a connected player (`07-watch.hosted`) |
 | `events.component_writes.exact` | A feed of every component write is unavailable (`reserved`). Component watches report net changes. |
@@ -278,8 +321,8 @@ if that fills while outcomes cannot be read, further requests stay native and fa
 recover identities it never received, and older
 managed layers lack this local recovery. Normal outbox-loss limits above still apply.
 
-`events.death`, `events.pickup`, `events.equip`, `decisions.native_guards` and `kiln.decisions` become unavailable with
-the fault reason. Shutdown is logged once and persists across world restarts. Equipment inputs then retain only the
+`events.death`, `events.pickup`, `events.build.pieces`, `events.equip`, `decisions.native_guards` and `kiln.decisions`
+become unavailable with the fault reason. Shutdown is logged once and persists across world restarts. Equipment inputs then retain only the
 generic `PlayerClientActionEvent` vote.
 
 ## Limits
@@ -338,9 +381,11 @@ player session), is not held in that step.
 ## Tests
 
 - Offline (`managed/tests/Kiln.Decisions.Tests`, the test kit's `kiln.decisions` fake, [modding/unit-tests.md](../modding/unit-tests.md)):
-  the dispatcher, the three producers, the one-verdict rule of equipment inputs.
-- Host tests: `native/services/decisions/tests/run.sh` (wire layout, broker, death and pickup rules),
+  the dispatcher, the producers, the one-verdict rule of equipment inputs.
+- Host tests: `native/services/decisions/tests/run.sh` (wire layout, broker, death, pickup and piece placement rules),
   `native/services/players/tests/run.sh` (the selective hold), `native/core/tests/test-window-clock.sh`.
+- Game builds: `tools/sigport/tests/test_decisions_build.py` (the placement loops' sigdb definitions on every
+  supported build, from read-only copies of the executables).
 - Lab: `mods/tests/decisions-api-test`, plain and with `kiln/control/systems.parallel`; component watches:
   `mods/tests/component-watch-test` (WATCH-NET-ORIGIN, WATCH-LINKS, WATCH-BUDGET, WATCH-COST), the same way.
 - Component watches, host and offline: `native/services/decisions/tests/watch_test.cpp` (the rules),
