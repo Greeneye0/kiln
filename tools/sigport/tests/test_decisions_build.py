@@ -234,6 +234,47 @@ class DecisionsBuildOnEveryBuild(unittest.TestCase):
                 self.assertEqual({(0, 16), (0x10, 16), (0x20, 16), (0x30, 8), "returns rcx"}, written)
                 self.assertEqual(TRANSFORM, max(disp + n for disp, n in (w for w in written if isinstance(w, tuple))))
 
+    def test_an_empty_cursor_places_nothing_in_either_program(self):
+        # Item id 0 has no item: the lookup both programs share answers null for it, the block program then leaves the row
+        # before its head and the prop loop goes on to the next event. build_core.h leaves such an event to the game
+        # without asking a mod: were there a build that places one, that would be a way around a cancel.
+        item = f"ecx, dword ptr [rcx + {VALUES['events/build.cursor_item']:#x}]"
+        for d, (_sha, bc, bh, pc, ph, _sel) in BUILDS.items():
+            img = self.runs[d][0]
+            lookups = set()
+            for prog, collect, head in (("block", bc, bh), ("prop", pc, ph)):
+                with self.subTest(build=d, program=prog):
+                    _begin, end = self.function_of(d, head)
+                    code = self.code(img, collect, end)
+                    reads = [k for k, i in enumerate(code[:-1]) if i.mnemonic == "mov" and i.op_str == item and code[k + 1].mnemonic == "call"]
+                    self.assertEqual(1, len(reads), "the program reads its cursor's item in more than one place")
+                    call, keep, test, leave = code[reads[0] + 1:reads[0] + 5]
+                    at = call.address
+                    self.assertEqual(["call", "mov", "test", "je"], [i.mnemonic for i in (call, keep, test, leave)])
+                    self.assertEqual("rax, rax", test.op_str)
+                    self.assertTrue(keep.op_str.endswith(", rax"), keep.op_str)
+                    lookups.add(call.operands[0].imm)
+                    to = leave.operands[0].imm
+                    if prog == "block":  # before the head, and past the whole loop: the head is never reached
+                        self.assertTrue(collect < at < head)
+                        back = max(i.address for i in code if i.mnemonic == "jb" and head < i.operands[0].imm < head + 0x40)
+                        self.assertTrue(to > back, hex(to))
+                    else:  # in the loop: on to the next event (inc index; cmp index, count; jb)
+                        self.assertTrue(at > head)
+                        self.assertEqual(["inc", "cmp", "jb"], [i.mnemonic for i in self.code(img, to, end)[:3]])
+            with self.subTest(build=d, lookup=sorted(map(hex, lookups))):
+                self.assertEqual(1, len(lookups))
+                body = []
+                for i in self.cs.disasm(img.img[min(lookups):min(lookups) + 0x40], min(lookups)):
+                    body.append(i)
+                    if i.mnemonic == "ret" and len([x for x in body if x.mnemonic == "ret"]) == 2:
+                        break
+                zero = next(k for k, i in enumerate(body) if i.mnemonic == "test")
+                self.assertEqual(("ecx, ecx", "je"), (body[zero].op_str, body[zero + 1].mnemonic))
+                self.assertFalse(any(self.writes(i, {"ecx", "rcx"}) or i.mnemonic == "call" for i in body[:zero]))
+                null = [i for i in body if i.address >= body[zero + 1].operands[0].imm]
+                self.assertEqual(["xor eax, eax", "add", "ret"], [f"{null[0].mnemonic} {null[0].op_str}", *(i.mnemonic for i in null[1:])])
+
     def test_the_hook_registers_and_slots_hold_at_each_head(self):
         for d, (_sha, bc, bh, pc, ph, _sel) in BUILDS.items():
             img, _symbols, constants, _f = self.runs[d]
