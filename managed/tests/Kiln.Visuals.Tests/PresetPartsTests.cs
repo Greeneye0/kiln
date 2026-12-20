@@ -1627,6 +1627,113 @@ public sealed class PresetPartsTests : IDisposable
     }
 
     [Theory]
+    [InlineData(false, null)]
+    [InlineData(true, null)]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void A_server_replacement_using_the_arriving_game_base_survives_a_later_skin_change(bool hosted, bool? submitted)
+    {
+        RegisterRaces();
+        var original = Game(1).Look;
+        Spawn(original);
+        var (game, draft) = AppearanceRuntime.Split(original.WithPreset(new(Plain)), original);
+        var replacement = game.WithPreset(new(Tiefling)).WithoutPart(BodyPartSlot.Head);
+        var skin = CharacterCatalog.SkinColors.First(c => !c.IsMod && c.Id != game.Skin).Id;
+        _handler = e => e.Look = submitted.HasValue ? replacement with { Skin = skin } : replacement;
+        _host.Setups[P.Value] = Component(game);
+        _host.RejectWrites = submitted is false;
+        _host.FailSubmittedWrite = submitted is true;
+        if (hosted) Assert.True(AppearanceRuntime.ApplyBarberDraft(P, draft, game));
+        else AppearanceRuntime.Pump(1);
+        _handler = null;
+        _host.RejectWrites = _host.FailSubmittedWrite = false;
+        AppearanceRuntime.Pump(1);
+        Assert.Equal(replacement, Appearance.Of(P));
+        _host.Setups[P.Value] = Component(game with { Skin = skin });
+        Assert.Equal(replacement with { Skin = skin }, Appearance.Of(P));
+        SameParts(replacement.Parts, _host.Store[Key]);
+        Assert.Equal(game.Preset, Appearance.GameLook(P)!.Preset);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_mod_can_accept_the_game_base_left_by_a_failed_undo(bool submitted)
+    {
+        RegisterRaces();
+        var game = Game(0).Look;
+        Spawn(Game(1).Look);
+        _host.Setups[P.Value] = Component(game);
+        _handler = e => e.Cancel();
+        _host.RejectWrites = !submitted;
+        _host.FailSubmittedWrite = submitted;
+        AppearanceRuntime.Pump(1);
+        _handler = null;
+        _host.RejectWrites = _host.FailSubmittedWrite = false;
+        var approved = game.WithPreset(new(Tiefling));
+        Assert.True(Appearance.Set(P, approved));
+        var skin = CharacterCatalog.SkinColors.First(c => !c.IsMod && c.Id != game.Skin).Id;
+        _host.Setups[P.Value] = Component(game with { Skin = skin });
+        Assert.Equal(approved with { Skin = skin }, Appearance.Of(P));
+        SameParts(approved.Parts, _host.Store[Key]);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_late_game_update_completes_the_server_replacement_with_the_same_base(bool submitted)
+    {
+        RegisterRaces();
+        var original = Game(1).Look;
+        Spawn(original);
+        var (game, draft) = AppearanceRuntime.Split(original.WithPreset(new(Plain)), original);
+        var replacement = game.WithPreset(new(Tiefling)).WithoutPart(BodyPartSlot.Head);
+        _handler = e => e.Look = replacement;
+        _host.RejectWrites = !submitted;
+        _host.FailSubmittedWrite = submitted;
+        AppearanceRuntime.ApplyBarberDraft(P, draft, game);
+        _handler = null;
+        _host.RejectWrites = _host.FailSubmittedWrite = false;
+        AppearanceRuntime.Pump(1);
+        _host.Setups[P.Value] = Component(game);
+        Assert.Equal(replacement, Appearance.Of(P));
+        Assert.Equal(game, Appearance.GameLook(P));
+        SameParts(replacement.Parts, _host.Store[Key]);
+        Assert.Single(_changing, e => e.Source == LookChangeSource.Barber);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_hosted_preset_already_in_the_component_keeps_its_parts_when_a_handler_skin_write_fails(bool submitted)
+    {
+        RegisterRaces();
+        var original = Game(1).Look;
+        Spawn(original);
+        var pick = original.WithPreset(new(Tiefling)).WithoutPart(BodyPartSlot.Head);
+        var (game, draft) = AppearanceRuntime.Split(pick, original);
+        var skin = CharacterCatalog.SkinColors.First(c => !c.IsMod && c.Id != game.Skin).Id;
+        _handler = e =>
+        {
+            if (e.Source == LookChangeSource.Barber && e.Look.Preset.Value == Tiefling)
+                e.Look = e.Look.WithPart(BodyPartSlot.Feet, new(ModFeet)) with { Skin = skin };
+        };
+        _host.Setups[P.Value] = Component(game);
+        _host.RejectWrites = !submitted;
+        _host.FailSubmittedWrite = submitted;
+        AppearanceRuntime.ApplyBarberDraft(P, draft, game);
+        _host.RejectWrites = _host.FailSubmittedWrite = false;
+        AppearanceRuntime.Pump(1);
+        var expected = pick.WithPart(BodyPartSlot.Feet, new(ModFeet));
+        Assert.Equal(game, Appearance.GameLook(P));
+        Assert.Equal(expected, Appearance.Of(P));
+        SameParts(expected.Parts, _host.Store[Key]);
+        Assert.Single(_changing, e => e.Source == LookChangeSource.Barber);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void A_late_game_update_keeps_an_approved_barber_presets_parts_after_a_failed_write(bool submitted)

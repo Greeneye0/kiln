@@ -984,6 +984,7 @@ internal static class AppearanceRuntime
         var overlay = OverlayOf(entity, key, ref game);
         Seen? held = null;
         var submitted = look;
+        CharacterLook? incoming = null;
         if (draft is not null)
         {
             // The vanilla half may already be in the component. Decide the complete draft
@@ -991,23 +992,29 @@ internal static class AppearanceRuntime
             lock (Gate) SeenPlayers.TryGetValue(entity.Value, out held);
             if (held is not null) held.LateDraft = null;
             look = BarberDraftLook(overlay, held?.Game ?? game, draft, held?.Accepted(look) ?? look);
+            // A failed handler edit must not drop the parts of a pick already in the component.
+            if (submitted == game && HasPresetOrParts(draft)) incoming = game;
         }
         var before = held?.Game ?? game;
         var old = overlay?.Over(before) ?? before;
 
         if (RaiseChanging(entity, source, old, look, held?.Bytes) is { } ev)
         {
+            // Two mod presets can use the same game base. The server's choice still
+            // needs that update, even when it replaced the draft's overlay.
+            var replacedBase = held is not null && !ev.Canceled && ev.Look.Preset != look.Preset &&
+                Split(ev.Look, before).Game.Preset != submitted.Preset;
+            if (replacedBase) incoming = null;
             // A finish may precede the game's own write. Only its exact vanilla
             // half can still belong to this decision, up to the next opening.
-            if (held is not null && submitted.Preset != game.Preset &&
-                (ev.Canceled || ev.Look.Preset != look.Preset))
+            if (held is not null && submitted.Preset != game.Preset && (ev.Canceled || replacedBase))
                 held.LateDraft = new(opening, submitted);
             if (ev.Canceled)
             {
                 if (held is not null && !bytes.AsSpan().SequenceEqual(held.Bytes)) RestoreDraft(entity, held, bytes!, game);
                 return false;
             }
-            if (held is not null && ev.Look.Preset != look.Preset &&
+            if (held is not null && replacedBase &&
                 game.Preset != held.Game.Preset && game.Preset != ev.Look.Preset)
             {
                 // The handler replaced the draft, but its vanilla base has already
@@ -1018,7 +1025,7 @@ internal static class AppearanceRuntime
             }
             look = ev.Look;
         }
-        var saved = Write(entity, key, bytes!, game, look, out var effective);
+        var saved = Write(entity, key, bytes!, game, look, out var effective, incoming);
         if (held is not null && held.LateDraft is null && submitted.Preset != game.Preset)
             held.LateDraft = new(opening, submitted, look, saved);
         if (!saved) return false;
@@ -1069,6 +1076,9 @@ internal static class AppearanceRuntime
                 // Keep the game base independent of the overlay. An import can
                 // legitimately clear the whole overlay after a failed split.
                 if (correction is { } fix) s.Correction = fix.Raw != fix.Restore ? fix : null;
+                // If the accepted look already matches the component there is no
+                // write completion to retire a previous undo. Pending bytes can still fail.
+                else if (!Writing.ContainsKey(entity.Value)) s.Correction = null;
                 // A newer write takes precedence over a pick that never landed.
                 if (s.LateDraft is { Pick: not null, Saved: false }) s.LateDraft = null;
                 s.Bytes = newBytes;
@@ -1541,10 +1551,11 @@ internal static class AppearanceRuntime
         // A mod's content the barber put in the game's bytes (Kiln clients list mods' hairstyles and beards): its unlock rule
         // first (a refused pick goes back to what the character had), then the split (the overlay takes it, the bytes its base).
         var (wanted, splitOver) = Unlocked(p, old, s.Game, look, game);
-        var incoming = wanted;
         var refused = wanted != look;
         if (splitOver.Preset != game.Preset) s.RestorePreset(raw, splitOver.Preset);
         var needsSplit = refused || raw != game || HoldsModContent(game);
+        // Refusing a style or colour leaves an accepted preset and its parts intact.
+        var incoming = needsSplit && splitOver.Preset == game.Preset && wanted.Preset == look.Preset ? wanted : null;
         var write = needsSplit;
         var undoFailed = false;
         // while handlers decide, Of and GameLook read the look before the change (s.Bytes and the overlay Kiln holds)
@@ -1561,10 +1572,15 @@ internal static class AppearanceRuntime
             {
                 // A handler may replace a pick instead of canceling the whole change.
                 // If the write fails the discarded id still isn't a mod grant.
-                if (ev.Look.Preset != wanted.Preset && raw.Preset != s.Game.Preset)
+                if (ev.Look.Preset != wanted.Preset)
                 {
-                    s.RestorePreset(raw, s.Game.Preset);
-                    splitOver = splitOver with { Preset = s.Game.Preset };
+                    var changedBase = raw.Preset != s.Game.Preset;
+                    incoming = changedBase && Split(ev.Look, s.Game).Game.Preset == raw.Preset ? wanted : null;
+                    if (changedBase && incoming is null)
+                    {
+                        s.RestorePreset(raw, s.Game.Preset);
+                        splitOver = splitOver with { Preset = s.Game.Preset };
+                    }
                 }
                 wanted = ev.Look;
                 write = true;
@@ -1579,9 +1595,7 @@ internal static class AppearanceRuntime
                 s.Bytes = bytes;
                 s.Game = game;
             }
-            // Refusing a style or colour leaves an accepted preset and its parts intact.
-            var acceptedPreset = needsSplit && splitOver.Preset == game.Preset && wanted.Preset == look.Preset;
-            if (Write(p, s.Key, bytes, splitOver, wanted, out var edited, acceptedPreset ? incoming : null))
+            if (Write(p, s.Key, bytes, splitOver, wanted, out var edited, incoming))
             {
                 Changed(p, LookChangeSource.Barber, old, edited);
                 return;
