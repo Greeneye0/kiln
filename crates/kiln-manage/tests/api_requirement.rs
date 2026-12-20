@@ -82,12 +82,27 @@ fn a_mod_built_for_the_last_zero_api_resolves_on_a_simulated_api_1_0_launcher() 
 
 #[test]
 fn a_library_binding_stays_the_bindings_decision_on_a_simulated_api_1_0_launcher() {
+    use kiln_manage::community_libraries::Target;
+    use kiln_manage::resolver::resolve_with_target;
     // the carry admits the bare 0.x floor; the binding (community_libraries::Target::refusal) still needs verified evidence
-    let market = candidate(include_str!("../../../mods/samples/Community/Local/Market/kiln.mod.json"));
+    let local = include_str!("../../../mods/samples/Community/Local/Market/kiln.mod.json");
+    let market = candidate(local);
     let m = market.manifest.as_ref().unwrap();
     let requirement = semver::ApiRequirement::parse(&m.api_version).unwrap();
     assert!(requirement.admits_here(&v("1.0.0")) && !requirement.range.satisfies(&v("1.0.0")), "{}", m.api_version);
-    let r = on("1.0.0", &[market]);
+    let r = on("1.0.0", std::slice::from_ref(&market));
     assert!(r.order.is_empty());
     assert!(r.rejected[0].reason.starts_with("Unavailable: "), "{:?}", r.rejected);
+
+    // With a matching target both must resolve. An exact fixture pin and a bounded
+    // API declaration still cannot turn into a qualified local binding.
+    let target = Target { api: "1.0.0".into(), format: 1, binding: 1 };
+    let env = Environment { kiln: "1.0.0".into(), api: target.api.clone(), side: RunSide::Server, unavailable_features: vec![], loaded: vec![], hosting: false };
+    let shop = candidate(include_str!("../../../mods/samples/Community/Local/Shop/kiln.mod.json"));
+    let r = resolve_with_target(&[shop, market], &env, Some(&target)).unwrap();
+    assert_eq!(r.order, ["market", "shop"], "{:?}", r.rejected);
+    assert!(parse_kiln(&local.replace("0.2.63", ">=0.2.63 <1")).is_err());
+    let fixture = candidate(include_str!("../../../schema/fixtures/libraries/market.json"));
+    let r = resolve_with_target(&[fixture], &env, Some(&target)).unwrap();
+    assert!(why(&r, "market").starts_with("needs Kiln API =0.2.63-libraries.1"));
 }

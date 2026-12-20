@@ -90,6 +90,28 @@ public sealed class ApiRequirementTests
     }
 
     [Fact]
+    public void A_qualified_library_target_cannot_override_the_manifest_or_the_build_stamp()
+    {
+        var original = LibraryVectorTests.Fixture("market");
+        var local = original.Replace("=0.2.63-libraries.1", "0.2.63");
+        var env = new ResolveEnvironment(One, One, ManifestSide.Server, _ => true, ResolveEnvironment.NoneLoaded)
+        {
+            Libraries = LibraryInstallation.Match("1.0.0", LibraryManifest.LocalPin, LibraryManifest.LocalPin),
+        };
+        var consumer = Mod("consumer", "0.2",
+            ""","dependencies":{"market":"^2.3"},"kilnBuild":{"version":"0.2.0-dev.33.19","api":"0.2.60"}""");
+        var resolved = Resolver.Resolve([consumer, LibraryManifestTests.Candidate(local)], env);
+        Assert.Equal(["market", "consumer"], resolved.Order.Select(c => c.Id));
+        var m = resolved.Order[1].Manifest!;
+        Assert.Equal("0.2", m.ApiVersion);
+        Assert.Equal(new Version(0, 2, 60), ModApiBuiltFor.Of(m));
+        Assert.Equal(1, GateGeneration.Of(m));
+        Assert.Throws<InvalidDataException>(() => Manifest.Parse(local.Replace("0.2.63", ">=0.2.63 <1")));
+        var fixture = Resolver.Resolve([LibraryManifestTests.Candidate(original)], env);
+        Assert.StartsWith("needs Kiln API =0.2.63-libraries.1", Why(fixture, "market"));
+    }
+
+    [Fact]
     public void The_carry_never_reaches_past_the_manifests_own_range_for_library_bindings_or_the_gate()
     {
         // a library binding stays the binding's decision (LibraryTarget.Refusal): without a verified target it is refused
