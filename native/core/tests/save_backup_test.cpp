@@ -797,6 +797,14 @@ static void test_one_loaded_world() {
     std::set<std::string> got = copied(r.folder);
     CHECK_MSG(got.count("steam-111/world1.ksd") == 1 && got.count("kiln-terrain/" + std::string(kWorldB) + "/mod.json") == 1, join(got));
     for (const std::string& f : got) CHECK_MSG(f == "steam-111/world1.ksd" || (f.rfind("kiln-", 0) == 0 && f.find(kWorldB) != std::string::npos), f);
+    // Kiln's data folder of the world comes whole (its saved generations: every mod's world data, carried records)
+    size_t sidecar = 0;
+    for (const auto& e : fs::recursive_directory_iterator(m.data / "worlds" / kWorldB))
+        if (e.is_regular_file()) {
+            ++sidecar;
+            CHECK_MSG(got.count("kiln-worlds/" + fs::relative(e.path(), m.data / "worlds").generic_string()) == 1, join(got));
+        }
+    CHECK(sidecar >= 2);
     CHECK(client_sources(m.c) == before);
     // asked again for the same save: the copy that is there
     g_now += 5;
