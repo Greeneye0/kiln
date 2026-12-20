@@ -4,7 +4,8 @@
 // "revive-test: done" to kiln.log:
 //  - the rows players.revive and combat.revives, and CombatStatus.Revives;
 //  - a revive of a player who is standing answers "not downed";
-//  - Ash goes down (Combat.Kill): Players.IsDowned, PlayerDownedEvent;
+//  - Ash goes down (Combat.Kill): Players.IsDowned, PlayerDownedEvent; Birch, who holds no revive, revives nobody
+//    (Players.ReviveTargetOf: a lab bot cannot hold Interact, so only the empty answer is checked);
 //  - Birch revives Ash from code (Players.Revive(ash, 0.5, birch)): the result, Ash's health half its maximum, the dead state
 //    gone, PlayerRevivedEvent (kind KilnRevive) naming Birch, no PlayerGaveUpEvent;
 //  - Ash down again: Birch casts the block spell "resurrection" (around, friends, revives 0.6): Ash's health 60%;
@@ -12,7 +13,8 @@
 //  - a revive and a health write (Combat.SetHealth) in the same step: whichever the game takes first, Ash is up once, with
 //    one PlayerRevivedEvent (KilnRevive or Heal) and no give-up; the log says which came first;
 //  - a heal (Combat.Heal, a quarter of the maximum) of a downed Ash: up where they lay, PlayerRevivedEvent kind Heal
-//    after PlayerGaveUpEvent.WindowSteps, no give-up (owner 12-20: any heal stands a downed player up);
+//    after PlayerGaveUpEvent.WindowSteps, no give-up (owner 12-20: any heal stands a downed player up); the log says
+//    which action Ash runs when back (a heal must not read as the game's respawn action);
 //  - a give-up: a lab bot cannot press the game's Respawn, so the stand-in is what Kiln reads of one, a teleport of the
 //    downed Ash (Teleport.To, kiln.gameplay's TeleportEvent) then a health write: PlayerGaveUpEvent, no heal.
 using System.Diagnostics;
@@ -120,6 +122,11 @@ public sealed class ReviveTestMod : Mod
 
     private static bool Near(int hp, int max, double share) => Math.Abs(hp - max * share) <= 1;
 
+    // the player's current action as Kiln.Combat reads it to tell the game's respawn (trigger Respawn, Player_Respawn)
+    private static string Action(EntityId p) => PlayerStates.Read(p) is { } s
+        ? $"sequence '{s.Action?.SequenceName}' trigger Respawn {s.Check(PlayerStateId.ActionRespawn)}"
+        : "not read";
+
     private async Task Scenarios(EntityId ash, EntityId birch)
     {
         // 0. the rows
@@ -138,6 +145,8 @@ public sealed class ReviveTestMod : Mod
         if (!await Down(ash, "code revive")) return;
         await Steps(3);
         Check(Seen($"downed {ash.Value} ").Count == 1, $"PlayerDownedEvent for ash: {string.Join(" | ", Seen("downed"))}");
+        var held = Players.ReviveTargetOf(birch);
+        Check(held.IsNone, $"birch holds no revive: Players.ReviveTargetOf(birch) = {held} (birch {PlayerStates.Check(birch, PlayerStateId.ReviveReviving)} reviving)");
         var r = await Players.Revive(ash, 0.5f, birch);
         Info($"Players.Revive(ash, 0.5, birch): {r}");
         Check(r.Ok, $"the revive ran: {r}");
@@ -199,6 +208,7 @@ public sealed class ReviveTestMod : Mod
         var healed = Combat.Heal(ash, max / 4);
         Info($"Combat.Heal(ash, {max / 4}) = {healed}; hp {Hp(ash)}");
         for (var i = 0; i < 30 && Players.IsDowned(ash); i++) await Steps(1);
+        Info($"ash's action when back from a heal: {Action(ash)}");
         var h6 = Combat.TryGetHealth(ash, out var hh6) ? hh6 : default;
         Check(!Players.IsDowned(ash) && h6.Current >= 1, $"the heal stood ash up: {h6} downed {Players.IsDowned(ash)}; at {World.Position(ash)} (lay at {lay})");
         await Steps(2);

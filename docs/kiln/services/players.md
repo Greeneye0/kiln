@@ -84,9 +84,9 @@ respawn is there.
 **Any heal stands a downed player up on the spot.** The game's death program clears the Dead state at its next run
 once the player's Health is above 0, whatever raised it: `Combat.Heal` or `Combat.SetHealth`, a block's `heals` effect,
 the game's own heals. They get up where they lay, with that health. `Players.Revive` is the game's full revive outcome
-on top of that: Health as a share of the maximum, the reviver's shroud time, body heat and oxygen copied to the player
-(as the game's revive does), the reviver named, and the game's own RevivedPlayerEvent, so the game and other mods see a
-revive, not a heal.
+on top of that: Health as a share of the maximum, a standing reviver's shroud time, body heat and oxygen copied to the
+player (as the game's revive does), the reviver named, and the game's own RevivedPlayerEvent, so the game and other
+mods see a revive, not a heal.
 
 ```csharp
 if (Players.IsDowned(target))                       // the game's Dead state (PlayerStateId.Dead)
@@ -101,15 +101,18 @@ if (Players.IsDowned(target))                       // the game's Dead state (Pl
     // e.Kind: Revive (a friend held revive), KilnRevive (Players.Revive), Heal (any heal); e.Reviver for the first two
 }
 [Subscribe] void Home(PlayerGaveUpEvent e) { }      // gave up: respawned at their altar or bed
+
+var downed = Players.ReviveTargetOf(friend);        // the downed player `friend` holds revive on now; None: nobody
 ```
 
 | Member | What it does |
 |---|---|
 | `Players.IsDowned(player)` | True while the game marks the player Dead. False for anyone else and when it cannot be read |
-| `Players.Revive(player, healthShare, reviver = None)` | The game's own revive outcome, as when a friend has finished holding revive, with no hold: Health = `healthShare` x maximum (at least 1) through the game's attribute system; with a `reviver` in the world the player also takes the reviver's shroud time, body heat and oxygen, as the game's revive does. The game then clears the downed state; `PlayerRevivedEvent` (kind `KilnRevive`) follows. Server, tick thread; capability `players.revive`. The result (`PlayerReviveResult`: `Ok`, `Reason`, `Health`, `HealthMax`) comes about two steps later |
+| `Players.Revive(player, healthShare, reviver = None)` | The game's own revive outcome, as when a friend has finished holding revive, with no hold: Health = `healthShare` x maximum (at least 1) through the game's attribute system. A `reviver` in the world is named in the game's revive event; when it is a standing player (in the game, not downed) the player also takes its shroud time, body heat and oxygen, as the game's revive takes them from the player holding revive (a creature, or a downed player, may have none to give). The game then clears the downed state; `PlayerRevivedEvent` (kind `KilnRevive`) follows. Server, tick thread; capability `players.revive`, off with the reason when this build refused Kiln's revive program. The result (`PlayerReviveResult`: `Ok`, `Reason`, `Health`, `HealthMax`) comes about two steps later |
+| `Players.ReviveTargetOf(reviver)` | The downed player `reviver` is holding revive on now; `None` when nobody (not holding revive, not a player, or it cannot be read). The game's revive state of the reviver (`Reviving`) and its interaction target, the one the game's revive program revives when the hold ends. Server, tick thread |
 | `PlayerReviveResult.Reason` | Not downed (they respawned, were healed, or another revive came first), not a player in the game, the server world closed, or Kiln's program could not run |
 | `PlayerRevivedEvent.Kind` | How they got up: `Revive` (the game's revive, a friend's hold), `KilnRevive` (`Players.Revive`, also a `revives` block effect), `Heal` (any heal). `DisplayName()` names it for players. `Reviver` is the friend or the reviver a mod named (None for a heal) |
-| `PlayerGaveUpEvent` | They respawned: Kiln saw the game teleport the downed player (the respawn's move to their altar or bed) with no revive |
+| `PlayerGaveUpEvent` | They respawned: Kiln saw the game's respawn (the player's respawn action, or its teleport to their altar or bed) with no revive |
 
 It runs on the server, so it works for every player in the world, the host of a hosted world too. `healthShare` is
 more than 0 and at most 1 (`ArgumentOutOfRangeException` otherwise). Kiln sets no other limit: who may revive whom,
@@ -118,25 +121,31 @@ player its area or zone reaches ([blocks.md](../modding/blocks.md)).
 
 **Reading it back.** `Players.IsDowned` is the state `Revive` needs and ends; the result and `PlayerRevivedEvent` (its
 `Kind`, `Reviver`, `Health` and `HealthMax`) say what a revive did; `Combat.TryGetHealth` reads the health after it. A
-friend's revive in progress: the game keeps each side's revive state, so `PlayerStates.Is(p,
-PlayerStateId.ReviveReviving)` (the one holding revive) and `PlayerStates.Is(p, PlayerStateId.ReviveGettingRevived)`
-(the downed one), and the attributes `ReviveTime` and `ReviveTimeLeft`, read who is reviving and who is being revived.
-Which downed player a reviver holds is the reviver's locked interaction target in the game, which Kiln does not read
-yet; after the fact, `PlayerRevivedEvent.Reviver` names who revived whom.
+friend's revive in progress: `Players.ReviveTargetOf(friend)` is the downed player the friend holds revive on (the
+reviver's interaction target in the game, while its revive state is `Reviving`). The game keeps each side's revive
+state, so `PlayerStates.Is(p, PlayerStateId.ReviveReviving)` (the one holding revive) and `PlayerStates.Is(p,
+PlayerStateId.ReviveGettingRevived)` (the downed one), and the attributes `ReviveTime` and `ReviveTimeLeft`, say how far
+it is; after the fact, `PlayerRevivedEvent.Reviver` names who revived whom.
 
-**How Kiln tells them apart.** A revive sends the game's RevivedPlayerEvent (`Revive`; `KilnRevive` when it came from
-`Players.Revive`); a respawn teleports the player (kiln.gameplay's `TeleportEvent`): `PlayerGaveUpEvent`. A player back
-up with neither within `PlayerGaveUpEvent.WindowSteps` steps was healed: `PlayerRevivedEvent` of kind `Heal`, that many
-steps after their `PlayerRespawnEvent`. So a mod that teleports a downed player and then heals them reads as a give-up.
-Heals and give-ups need kiln.gameplay's teleport events; without them only revives are posted.
+**How Kiln tells them apart.** A revive sends the game's RevivedPlayerEvent (`Revive`; `KilnRevive` when a
+`Players.Revive` started for that player with that reviver). A respawn is the game's respawn action (its trigger
+`Respawn`, the sequence `Player_Respawn`, 1.75 s), which teleports the player to their altar or bed (kiln.gameplay's
+`TeleportEvent`). Kiln decides `PlayerGaveUpEvent.WindowSteps` steps after the player's `PlayerRespawnEvent` (the downed
+state cleared): a revive in that time is a revive (posted when it comes); else the respawn action seen when they were
+back or in that time, or a teleport from the moment they went down, is a give-up (`PlayerGaveUpEvent`); else it was a
+heal (`PlayerRevivedEvent` of kind `Heal`). The limits: a respawn whose action Kiln cannot read (it reads the sequence
+from kiln.playerstate) and whose teleport comes after the window reads as a heal; a mod that teleports a downed player
+and then heals them reads as a give-up; a downed player who leaves the game gets neither. Heals and give-ups need
+kiln.gameplay's teleport events; without them only revives are posted.
 
 In a unit test, `KilnHarness.Combat.Revive(player, health, reviver)` plays a friend's revive, `Combat.Heal` or
-`KilnHarness.Combat.Respawn` a heal, and `KilnHarness.Combat.GiveUp(player, health)` a respawn (the kit has no player
-state, so `IsDowned` is false there).
+`KilnHarness.Combat.Respawn` a heal, and `KilnHarness.Combat.GiveUp(player, health)` a respawn. `IsDowned` reads the
+kit's dead state; `Players.Revive` is offline in the kit (it needs kiln.abilities' programs), and `ReviveTargetOf` reads
+nobody.
 
 How it works: Kiln runs an Impact program at the player (`managed/services/Kiln.Abilities/Revive/programs/revive_player.kimp`)
 with the same natives as the game's revive program after its hold: still Dead and Health below 1, then Health =
-HealthMax x share (`setAttribute`), the reviver's attributes copied, `SendRevivedPlayerEvent(target, reviver)`. It runs in
+HealthMax x share (`setAttribute`), a standing reviver's attributes copied, `SendRevivedPlayerEvent(target, reviver)`. It runs in
 the game's `impact_simulation` program on the server step, as the game's revive does; a respawn, a heal or another
 revive that came first makes it stand down ("not downed"). Details and the race with a give-up: `docs/re/combat.md`
 "Revive". The pets' revive (the Gate's pet work) is a different thing: this is players only.

@@ -318,8 +318,11 @@ outcome is the attribute writes.
 **Kiln's revive** (`managed/services/Kiln.Abilities/Revive/programs/revive_player.kimp`, GUID `6b696c6e-7265-7669-8000-000000000001`)
 is the same outcome with no hold and no Interaction lock: run with `Abilities.RunProgram` at the target, configs Target,
 Reviver, Share (in place of Revive_Healing) and CopyReviver; `isInState(Dead, Target)`, Health < 1, then the same
-`fetchAttribute`/`mul`/`setAttribute` (at least 1 health), the copies when a reviver is in the world, and
-`SendRevivedPlayerEvent(Target, Reviver)`. It reports Done/Revived in two bool variables Kiln reads from the instance.
+`fetchAttribute`/`mul`/`setAttribute` (at least 1 health), the copies when the reviver is a standing player (in the
+game, not downed: review 12-20; the game copies from the player holding the button, and a creature or a downed player
+may have none of the three, or none left), and `SendRevivedPlayerEvent(Target, Reviver)` with any reviver in the world.
+The three copies share one variable (`$Copy::value`), so a `fetchAttribute` that found no such attribute would carry the
+previous value on: a standing player has all three. It reports Done/Revived in two bool variables Kiln reads from the instance.
 The natives it calls (`isInState`, `fetchAttribute`, `mul`, `setAttribute`, `SendRevivedPlayerEvent`) are in the
 native tables of servers 26430253, 27054986, 27094742, 27235125, 27410843 and clients 26430625, 27054636, 27063612,
 27093864, 27234833, 27410447 with the same argument counts (checked statically; no binaries here for server 26404334
@@ -332,7 +335,15 @@ which write the Health component through `add_health_noted` with no dead check).
 with that health; nothing else happens (no attribute copies, no RevivedPlayerEvent). The game's revive and Kiln's are
 that plus the reviver's copies and the event.
 
-**The race with a give-up.** The respawn (the Respawn input and its action sequence) was not pinned to a function. What
+**The respawn** is an action sequence of the player (decoded game data, review 12-20: holster-hk
+`out/re-anim/data/sequences.json`): `Player_Respawn`, ActorSequenceResource `04a0b842-e6a6-4b33-8853-ed5e65353196`,
+1.75 s, entered from the death idle (`Die_Idle`/`Death_Loop`), with `TeleportToTargetEvent`, `SetStateEvent`,
+`ClearStateEvent`, `SpawnEntityEvent` and `RequestUiCover` among its events and no health or attribute event; the
+player's input `Respawn` (`PlayerInputType.Respawn`) and the action trigger `ActionSequenceTrigger.Respawn` exist in the
+reflection (`PlayerStateId.InputRespawn`, `ActionRespawn`). Other sequences around it: `Player_Death` (2.667 s),
+`Player_Spawn_Being_Revived` (1.417 s), `Player_Spawn_Fast`, and the reviver's `Interaction_Revive_OtherPlayer` (15 s,
+`SpawnImpact`). So the teleport can come up to 1.75 s (about 42 steps) after the sequence started, later than the
+health write that clears Dead. The function that writes the health was not pinned. **The race with a give-up.** What
 is certain: every way back ends in the same place (Health >= 1, then `death` clears the Dead bit), and a respawn
 teleports the player to their altar or bed (a `Teleport` component, docs/re/gameplay.md section 7). Kiln's program checks
 Dead and Health < 1 at the step it runs, inside `impact_simulation`, so a respawn or a heal that set health first makes
@@ -343,12 +354,26 @@ not known statically (the lab cannot press Respawn with a bot).
 **Events.** kiln.combat reads `RevivedPlayerEvent` with its own SYSTEM program `kiln_combat_revives` (events_in, the same
 queue layout as `EntityDiedEvent` above; the record's size and offsets from reflection) and reports `KILN_COMBAT_REVIVED`
 in Pre. Kiln.Combat tells the ways back apart (`PlayerReviveWatch`): REVIVED is a revive (`PlayerRevivedEvent`, kind
-`KilnRevive` when Kiln.Abilities started a `Players.Revive` of that player in the 24 calls before, else `Revive`); a
-teleport of the downed player (kiln.gameplay's `TeleportEvent`, observed at Monitor) before the dead state clears or
-within 12 listener calls after is a give-up (`PlayerGaveUpEvent`); a clear with neither within 12 calls is a heal
-(`PlayerRevivedEvent` kind `Heal`). The reports reach Pre from different places in the step, so they may come in any
-order. Not known statically: how long after the respawn's health write its teleport comes; a teleport later than 12
-calls after the clear would read as a heal (lab: a bot cannot press Respawn).
+`KilnRevive` when Kiln.Abilities started a `Players.Revive` of that player naming that reviver in the 24 calls before,
+else `Revive`), posted at once. Otherwise Kiln decides 12 listener calls after the clear: the player's respawn action
+(kiln.playerstate's current action: trigger Respawn, or sequence `Player_Respawn`) at the clear or in those calls, or a
+teleport of the downed player (kiln.gameplay's `TeleportEvent`, observed at Monitor) from the moment they went down, is
+a give-up (`PlayerGaveUpEvent`); neither is a heal (`PlayerRevivedEvent` kind `Heal`). A revive in those calls wins.
+The reports reach Pre from different places in the step, so they may come in any order. A downed player who is not back
+is kept however long they stay down, and forgotten once they are not in the game (looked at every 24 calls). Not known
+statically: whether the respawn's sequence is the actor's current action when the clear is reported (the sequence
+name comes from kiln.playerstate's sequence-name read; the trigger from the reflected `triggerContext.triggerType`); a
+respawn read by neither, whose teleport comes after the window, would read as a heal (lab: a bot cannot press Respawn).
+
+**Who is reviving whom** (`Players.ReviveTargetOf`, review 12-20) [static]: `getLockedTarget` (native hash `0x1f5adf94`)
+reads the caller's `SelectedTargets.targets[type].targetEntityId`: `imul rcx, rax, 0x88; mov eax, [rcx+rdx+0x64]`
+(TargetInfo stride 136, `targetEntityId` +100; servers 26404334 (exe `c5c9fe50…`) and 26430253 at `0x187615`, 27410843 at `0x18a685`;
+`SelectedTargets` 0x888, docs/re/npc-internals.md). `keen::ecs::TargetType.Interaction` = 2 of 16 entries. The game's
+`network_revive_data` program reads the same `SelectedTargets` entry to set both players' revive state
+(`NetworkPlayerAttributes.revivieData`: state, duration, time left; no partner entity). Kiln reads it back: the reviver in
+state `Reviving` and its interaction target a downed player; the layout from the build's reflection, resolved once.
+Whether the game's friend test (`isFriend` = faction only, two players are always friends, docs/re/admin-protect.md)
+finds downed players in a range query is the lab's step 3.
 
 ## God mode
 Hits: dropped in the applyHitToEntity detour (live `blocked 1`, also for a held game hit). Other losses (fall damage
