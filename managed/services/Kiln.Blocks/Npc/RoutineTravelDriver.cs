@@ -349,7 +349,10 @@ internal static unsafe class RoutineTravelDriver
                 }
                 s.Seats[spot] = npc;
                 Workers[npc] = w = new Worker(npc, s, spot);
-                if (Waiting.Remove((s.Mod.Info.Id, npc, s.Name))) w.Sent = RoutineNative.WhyStationBusy;
+                var key = (s.Mod.Info.Id, npc, s.Name);
+                if (Waiting.Remove(key)) w.Sent = RoutineNative.WhyStationBusy;
+                else if (Points.ContainsKey(key) || Follows.ContainsKey(key))
+                    Place(s.Mod.Owner, npc, s.Name, null, RoutineNative.WhyNone);  // retire an identical manual job aim
             }
             if (w.Job?.Effect == null) Ready(w);
         }

@@ -38,10 +38,10 @@ public static unsafe partial class Routines
 
     /// <summary>Sets the place <paramref name="name"/> of <paramref name="npc"/> to follow an entity: a player, a creature,
     /// another villager. Since 1.0.</summary>
-    /// <remarks>Kiln captures an <see cref="EntityRef"/> and checks the target each step. At a distance, horizontal
+    /// <remarks>Kiln captures an <see cref="EntityRef"/> and the server generation and session. At a distance, horizontal
     /// movement up to half the smallest applicable radius is batched. Near arrival or when height changes, the point
-    /// updates immediately. A missing target or changed spawn stamp gives <c>TargetGone</c>. Set the place again for
-    /// a new spawn. A source without a serial can establish existence only.</remarks>
+    /// updates immediately. An unreadable target or changed identity gives <c>TargetGone</c>. Set the place again
+    /// for a new spawn or if the initial capture failed.</remarks>
     /// <param name="npc">The villager.</param>
     /// <param name="name">The place's name, a local name.</param>
     /// <param name="target">The entity the place follows.</param>

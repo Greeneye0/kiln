@@ -432,6 +432,7 @@ public sealed class RoutineTravelTests : IDisposable
             Spots = [SpotA], Work = _ => System.Threading.Tasks.Task.FromResult(RoutineJobOutcome.Done),
         });
         Step();
+        Assert.Equal([(1u, "mill", (WorldPosition?)null, RoutineNative.WhyNone), (1u, "mill", SpotA, RoutineNative.WhyNone)], _places);
         _places.Clear();
         RoutineTravelDriver.Clock = () => null;
         Step();
