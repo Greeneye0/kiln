@@ -217,11 +217,20 @@ class Compiler(G.Compiler):
                     self.warnings.append(text)
 
 
-def _plain(v):
-    """A recipe value without what does not change a cook: comments, which tool a step names, and where its glTF lies."""
+def _canonical(v):
+    return json.dumps(v, sort_keys=True, separators=(",", ":"))
+
+
+def _bare(v, names=False):
+    """A recipe value without its comments. `names`: its keys are names the author chose, and a clip may be called "comment"."""
     if isinstance(v, dict):
-        return {k: _plain(x) for k, x in v.items() if k not in ("comment", "tool", "gltf")}
-    return [_plain(x) for x in v] if isinstance(v, list) else v
+        return {k: _bare(x, k == "clips" and not names) for k, x in v.items() if names or k != "comment"}
+    return [_bare(x) for x in v] if isinstance(v, list) else v
+
+
+def _step(st):
+    """A step without what does not change a cook: its comments, which tool it names, and where its glTF lies."""
+    return {k: v for k, v in _bare(st).items() if k not in ("tool", "gltf")}
 
 
 def _inputs(v, inputs):
@@ -235,18 +244,20 @@ def _inputs(v, inputs):
 
 
 def _files(path):
-    """SHA-256 of a glTF and of the buffers it reads, in the glTF's order."""
-    return [hashlib.sha256(b).hexdigest() for b in (path.read_bytes(), *_load(path)[1])]
+    """SHA-256 of what a glTF says and of the buffers it reads, in the glTF's order. What it says and not its bytes: a .gltf is text, and a
+    checkout or an editor on another machine may have given it other line ends."""
+    doc, buffers = _load(path)
+    return [hashlib.sha256(b).hexdigest() for b in (_canonical(doc).encode(), *buffers)]
 
 
 def source_hash(mod, step, steps, inputs, base):
-    """A hash of what the author wrote for this graph: its step, the steps of its skeleton and clips, and the bytes of their glTF files.
-    A client and a server each cook on their own machine, where the last bit of a sampled rotation may differ. What they cooked from does
-    not, and no path, time or tool is in it (as an authored NPC body's closure)."""
+    """A hash of what the author wrote for this graph: its step, the steps of its skeleton and clips, and what their glTF files hold.
+    A client and a server each cook on their own machine, where the last bit of a sampled rotation may differ and the files of a folder may
+    come in another order. What they cooked from does not differ, and no path, time, order or tool is in it (as an authored NPC body's closure)."""
     used = [st for st in steps if st.get("op") in ("skeleton", "clips") and step["skeleton"] in (st.get("name"), st.get("skeleton"))]
-    doc = {"mod": mod, "graph": _plain(step), "steps": [_plain(st) for st in used], "inputs": _plain(_inputs([step, *used], inputs)),
-           "files": [_files(base / st["gltf"]) if "gltf" in st else [] for st in used]}
-    return hashlib.sha256(json.dumps(doc, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()).hexdigest()
+    doc = {"mod": mod, "graph": _step(step), "inputs": _bare(_inputs([step, *used], inputs), names=True),
+           "steps": sorted(_canonical({"step": _step(st), "files": _files(base / st["gltf"]) if "gltf" in st else []}) for st in used)}
+    return hashlib.sha256(_canonical(doc).encode()).hexdigest()
 
 
 def metadata(comp, skeleton, resources, source):

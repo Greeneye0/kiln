@@ -193,6 +193,30 @@ class Sidecar(Base):
             seen.add(c.side["furniture"]["source"])
         self.assertEqual(4, len(seen))
 
+    def test_the_source_hash_is_not_of_line_ends_or_of_the_order_of_steps(self):
+        def source(folder, newline, turn=lambda steps: steps):
+            root = self.root / folder / "assets"
+            root.mkdir(parents=True)
+            (root.parent / "kiln.mod.json").write_text('{"id": "furniture-test"}')
+            make_furniture.write(root / "door.gltf", "door", as_gltf=True)
+            text = json.dumps(json.loads((root / "door.gltf").read_text()), indent=1)
+            (root / "door.gltf").write_bytes(text.replace("\n", newline).encode())
+            clips = [{"op": "clips", "skeleton": "rig", "gltf": "door.gltf", "clips": {k: {"animation": a}}} for k, a in CLIPS["door"].items()]
+            steps = [{"op": "skeleton", "name": "rig", "gltf": "door.gltf"}, *turn(clips), {"op": "graph", "name": "swing", "skeleton": "rig", "furniture": DOOR}]
+            (root / "cook.json").write_bytes(json.dumps({"format": 1, "tool": "animcook", "steps": steps}, indent=1).replace("\n", newline).encode())
+            self.assertTrue(R.Run(root / "cook.json", TYPES).run(update_manifest=True)["ok"])
+            return Cooked(root.parent).side["furniture"]["source"]
+        unix = source("unix", "\n")
+        self.assertEqual(unix, source("windows", "\r\n"))
+        self.assertEqual(unix, source("another order", "\n", lambda steps: steps[::-1]))
+
+    def test_every_clip_counts_whatever_its_name(self):
+        def source(folder, animation):
+            clips = dict({k: {"animation": a} for k, a in CLIPS["door"].items() if k != "push"}, comment={"animation": animation, "comment": folder})
+            return self.cook("door", dict(DOOR, front=dict(DOOR["front"], open="comment")), where=self.root / folder, clips=clips).side["furniture"]["source"]
+        self.assertEqual(source("a", "Push"), source("b", "Push"))
+        self.assertNotEqual(source("c", "Push"), source("d", "Pull"))
+
     def test_poses_that_do_not_meet_are_told(self):
         clips = dict({k: {"animation": a} for k, a in CLIPS["door"].items()}, pushed={"animation": "Pulled"})
         c = self.cook("door", DOOR, clips=clips)
@@ -216,6 +240,25 @@ class Fixture(Base):
                 for part in side["furniture"]["resources"]:
                     del part["sha256"]
             self.assertEqual(mine, theirs, name)
+
+
+class Docs(Base):
+    def test_the_recipe_of_the_guide_cooks_as_written(self):
+        text = (ROOT.parents[1] / "docs/kiln/modding/world-blocks.md").read_text(encoding="utf-8").partition("### A lid and a door of your own")[2]
+        doc = json.loads(text.partition("```json\n")[2].partition("```")[0])
+        (self.root / "assets").mkdir()
+        (self.root / "kiln.mod.json").write_text('{"id": "furniture-test"}')
+        make_furniture.write(self.root / "assets/door.glb", "door")
+        (self.root / "assets/cook.json").write_text(json.dumps(doc))
+        self.assertTrue(R.Run(self.root / "assets/cook.json", TYPES).run(update_manifest=True)["ok"])
+        side = json.loads((self.root / "assets/cooked/doorSwing.graph.json").read_text())
+        self.assertEqual([], side["warnings"])
+        # the place the guide names for the game's wooden door, in glTF's axes
+        self.assertIn("**(0.75, 1.516, 0)**", text)
+        self.assertEqual([-0.75, 1.516, 0.0], side["furniture"]["leaf"]["Chest"]["position"])
+        lid = json.loads("{" + text.partition("A chest's graph step is shorter: `")[2].partition("`")[0] + "}")["furniture"]
+        clips = {"box-shut": {"animation": "Shut"}, "box-lift": {"animation": "Lift"}, "box-up": {"animation": "Lifted"}, "box-drop": {"animation": "Lower"}}
+        self.assertEqual("lid", self.cook("chest", lid, where=self.root / "chest", clips=clips).side["furniture"]["kind"])
 
 
 class Refused(Base):

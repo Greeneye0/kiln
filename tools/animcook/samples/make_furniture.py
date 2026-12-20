@@ -6,8 +6,9 @@
     python3 tools/animcook/samples/make_furniture.py mod DIR                                    (a mod's folder with all three and their recipe)
 
 Boxes on a few joints, facing +Z, y up, metres. The door is the size of the game's own wooden one and its Hinge is where that one's leaf hangs:
-(0.75, 1.516, 0) with no rotation, the leaf towards -X. Animations: Shut, then for the chest Lift, Lifted, Lower, and for the door and the gate
-Push, Pushed, PullBack (to the front) and Pull, Pulled, PushBack (to the back).
+(0.75, 1.516, 0) with no rotation, the leaf towards -X. The gate's hinges are where
+Prop_Door_Large_Steel_Crafted hangs its leaves: start from that one (visual.like). Animations: Shut, then for the chest Lift, Lifted, Lower, and for the
+door and the gate Push, Pushed, PullBack (to the front) and Pull, Pulled, PushBack (to the back).
 
 managed/tests/Kiln.Blocks.Tests/Fixtures/furniture is the folder "mod" writes, cooked by animcook (without the glTF files and the cook report): what Kiln.Blocks
 reads of a cook is tested on a real one.
