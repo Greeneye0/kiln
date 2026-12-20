@@ -115,6 +115,7 @@ Cast on a key, a chat command, an item, or from code. It pays its costs, keeps i
 | `playersOnly` | boolean |  | Keys and commands for players only (default). |
 | `range` | number |  | Metres, for aim (default 20). |
 | `specialCost` | integer |  | Special-ability charge. min 0 |
+| `texts` | [texts](#texts) |  | Its name and description per language (fr, de, pt-BR, ...): the Keys page, its cooldown and a refused cast in each player's game language, the server's replies to a cast in the caster's; a language without a text shows name and description (English). A description in a language needs description too. Since 0.2.0-dev.33.23. |
 | `was` | [name](#name) |  |  |
 
 ## action
@@ -960,6 +961,7 @@ The spell's eternal twin, <name>-eternal: never used up, an item of its own (rol
 | `perks` | [perks](#perks) |  | Default: the starter's. |
 | `rarity` | [rarity](#rarity) |  | Default legendary, as the game's eternals; a lower one leaves rarity upgrades for players to make. |
 | `recipe` | object |  | Default: 20 of the spell at its recipe's station (none when the spell has no recipe). In needs and extra the spell's own block name is the spell's item. |
+| `texts` | [texts](#texts) |  | Its name and description per language (fr, de, pt-BR, ...), shown in each player's game language. A language without its own name shows name (English); with no description of its own, a language without its own description shows the spell's in that language. Since 0.2.0-dev.33.23. |
 
 ## eternalValue
 
@@ -1130,6 +1132,12 @@ The game's tracking of one of the mod's items or recipes. One of of and identity
 | `of` | string |  | An item block of this mod (pickup: the item; craft: its own recipe), or a recipe block (craft). The recipe says trackCrafted. min length 1 |
 | `scope` | `"player"` \| `"world"` \| `"both"` |  | Whose knowledge. Default: both for an item, player for a recipe (always player). |
 | `trigger` | `"pickup"` \| `"craft"` | yes | pickup: an item found (the world's and each player's knowledge); craft: a recipe crafted once (each player's). |
+
+## languageKey
+
+A language a text is for: the game's language keys (fr, de, pt-BR, zh-CN, ...), their primary language (pt for pt-BR), or * for every language.
+
+Type: string
 
 ## level
 
@@ -1347,6 +1355,7 @@ An enhancement on an item, in its perks: it runs while the item is worn or in ha
 | `onHit` | [hits](#hits) |  | What every hit they land does to what was hit. |
 | `onHitTaken` | [hits](#hits) |  | What every hit they take does to whoever dealt it. |
 | `onKill` | [hits](#hits) |  | What a hit that kills does to what it killed. |
+| `texts` | [texts](#texts) |  | Its name and description per language (fr, de, pt-BR, ...), shown in its tooltip in each player's game language; a language without a text shows name and description (English). A description in a language needs description (or the stats it changes) too. Since 0.2.0-dev.33.23. |
 | `tweak` | [tweak](#tweak) |  |  |
 | `value` | string |  | The number the tooltip shows in front of the name: "5%", "12", "2.5", "8s". Default: no number (since 0.2.0-dev.32.37 Kiln guesses none from modifies or a chance; kiln lint KL342). Pattern `^\s*-?[0-9]+(\.[0-9]+)?\s*(%\|s)?\s*$`. |
 | `was` | [name](#name) |  |  |
@@ -1963,6 +1972,7 @@ A sound of the mod's own: one or more clips (each play picks one), how loud and 
 | `perks` | [perks](#perks) |  | Enhancement slots, as a weapon's: the game spawns the unlocked ones while the spell is the equipped one. |
 | `rarity` | [rarity](#rarity) |  | Default: the starter's (a plain spell is common). Above common it needs that many perks (one more than the rank), as a weapon's. |
 | `recipe` | [recipe](#recipe) |  |  |
+| `texts` | [texts](#texts) |  | Its name and description per language (fr, de, pt-BR, ...), shown on its item in each player's game language; a language without a text shows name and description (English). A description in a language needs description too. Since 0.2.0-dev.33.23. |
 | `tweak` | [tweak](#tweak) |  |  |
 | `was` | [name](#name) |  |  |
 
@@ -2060,6 +2070,7 @@ A buff or debuff, shown in the game's buff bar. It lasts its seconds, or while a
 | `stunDiminish` | object |  | With controls: stun, diminishing returns: each stun within window seconds of a creature's earlier ones lasts factor times the one before. Since 0.2.0-dev.32.37. |
 | `stunImmune` | `"none"` \| `"boss"` \| `"elite"` |  | With controls: stun, who shrugs it off: bosses, or elites and bosses; the status ends as it starts on them. Since 0.2.0-dev.32.37. |
 | `tags` | array of [buffTag](#bufftag) |  | What kind of status it is (since 0.2.0-dev.32.37): what cleanses and Abilities.RemoveBuffsTagged take off. |
+| `texts` | [texts](#texts) |  | Its name and description per language (fr, de, pt-BR, ...), shown in the buff bar in each player's game language; a language without a text shows name and description (English). A description in a language needs description too. Since 0.2.0-dev.33.23. |
 | `tickEvery` | number |  | Seconds between onTick (default 1). |
 | `tweak` | [tweak](#tweak) |  |  |
 | `vfx` | [vfx](#vfx) |  |  |

@@ -155,6 +155,10 @@ numbers. `Eternal` makes the twin `<name>-eternal` from one definition:
   `"<mod>:<name>"`) is the spell's item: `"eternal": { "recipe": { "needs": { "ember": 20, "Material_T1_Twigs": 4 } } }`. (The spell's
   own `recipe` can't need the spell: lint [KL315](lint.md#kl315-recipe-self-reference).) A block that is wrong is refused alone, with
   its error in the mod's report; the mod's other blocks load.
+- `Texts` (since 0.2.0-dev.33.23): the twin's name and description in other languages, as the spell's `texts`
+  ([Texts in other languages](blocks.md#texts-in-other-languages)). Without a `description` of its own the twin shows the spell's
+  description in each language the spell gives one. Its English name, "Eternal " and the spell's name, is not made per language:
+  `"eternal": { "texts": { "fr": { "name": "Boule de feu éternelle" } } }`.
 
 ## Eternal overrides
 

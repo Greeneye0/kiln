@@ -96,6 +96,12 @@ ch.SendTo(player, msg); ch.SendTo(peer, msg); ch.SendToAll(msg, except: peer); c
    client re-sends HELLO.
 5. Vanilla clients: see "Clients without Kiln" below.
 
+The client's HELLO also carries `kiln.language` (since 0.2.0-dev.33.23): the language of its game texts, a lower-case key such
+as `de-de` (`Game.Language`). A client sends the HELLO again when that changes, at its next ping (10 s), and the server's
+Ready path replaces the peer's properties. The server reads it as `Players.LanguageOf(player)`
+([players.md](services/players.md#a-players-game-language)) and passes on only a language key (anything else reads as null).
+Older clients send no such property (null); older servers keep it in `NetPeer.Properties` and ignore it.
+
 ## Boot content at the join
 Since 0.2.0-dev.29. `Mod.OnBoot` runs once per process, before the connection ([modding/onboot.md](modding/onboot.md)).
 A setting it reads, such as the value of a resource patch ([modding/resource-patches.md](modding/resource-patches.md)),

@@ -134,9 +134,32 @@ Players.JoinedOrPresent += p => Greet(p);   // Ada and Bob, in game at a hot rel
 | `Players.PositionOf(EntityId)` | tick thread: live; other threads: last step's | null if not a player in game |
 | `Players.Joined`, `Players.Left` (`Action<Player>`) | subscribe on the tick thread from your mod's code | raised on the tick thread at the start of the step after the change, inside your mod's tick: an exception counts as a fault of your mod. Dropped when your mod unloads. No `Joined` for players already in game when you subscribe (use `JoinedOrPresent`) |
 | `Players.JoinedOrPresent` (`Action<Player>`, since 0.2.0-dev.31.33) | as `Joined` | every player in game, once: first those already there when you subscribe (a hot reload, a late start, a hosted world its player reached first), at the start of the next step, then each join. A join the pass covered is not raised again; a player who leaves and comes back is. Each handler gets its own pass. The pass is the opt-in: `Joined`, `Left`, `PlayerJoinedEvent` and Kiln's other events (base visits too) never replay |
+| `Players.LanguageOf(EntityId)` (since 0.2.0-dev.33.23) | any | the game language the player's Kiln game reported (`"de-de"`), or null: [below](#a-players-game-language) |
 | `Players.Diagnostics.Status`, `RawSlot`, `ProbePosition`, `ReplayLog` | see XML docs | for tests and dashboards |
 
 Unavailable service: `All`, `Find`, ... and subscribing throw `NotSupportedException`; check `Players.Available`.
+
+## A player's game language
+
+Since 0.2.0-dev.33.23 (mod API 0.2.71; More Spells, sailia). `Players.LanguageOf(player)` is, on the server, the language
+of that player's game texts as their Kiln game reported it: a lower-case game key such as `"de-de"`, `"fr-fr"`, `"pt-br"`
+(the client's `Game.Language`). Answer each player in their language with it:
+
+```csharp
+Commands.Register("spells", ctx =>
+{
+    var language = Players.LanguageOf(ctx.Source.Player) ?? "en-us";
+    ctx.Reply(TextIn(language, "spells.hint"));   // the mod's lang/<language>.json, English as the fallback
+});
+```
+
+Null when there is no such report: the server's own console (`EntityId.None`), a player whose game has no Kiln or a Kiln
+older than 0.2.0-dev.33.23, a lab bot, and a player before their game's handshake (a few seconds after they connect). A
+game sends `"en-us"` until its interface has drawn a frame and sends its language again within 10 seconds of a change.
+In a world a player's game hosts, the server runs in that game: there `Game.Language` is the host's own language. The
+value is the client's word: use it to choose texts, never to decide what a player may do. Any thread.
+
+On the wire it is the handshake property `kiln.language` in the client's HELLO ([network.md](../network.md#join-handshake-and-mod-sync)).
 
 ## Identity: `PlayerRef` from a player
 Kiln.Players supplies the players for the identity types of [modding/contract.md](../modding/contract.md)
