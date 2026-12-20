@@ -235,22 +235,74 @@ class KilnLog:
             time.sleep(.25)
 
 
-def pages(snap):
-    return [i["inv"] for i in snap["inventories"] if i["category"] == "Generic"]
+def layout(snap, proven=True):
+    """This read's own main and backpack pages (indices into its inventories, each list in read order), from this
+    read's Items.Read and SelectedCell alone: no other read, no carried map. Items.Read gives every page the index of
+    the player's InventorySetup link it hangs on, a page behind a Virtual link the outer index (kiln.items engine.cpp
+    walk). A worn backpack's own inventory is one of its pages, so the page whose entity is the item that
+    SelectedCell(Backpack) names fixes the backpack's link, and every Generic page at that link is the backpack's. Every
+    other Generic page is a top-level Generic link of its own, a main page. Read order is link order, the order in
+    which the game's savers number the cells of each range (instances.cpp walk_tree), so a page's rank in its list is
+    its saved page. A rejoin may relink the pages (other link numbers, Equipment before Generic): only these ranks
+    compare across visits. Distinct pages may share the backpack's outer link; a repeated page entity, or pages sharing
+    any other link (behind another Virtual link: neither a top-level main page nor the worn backpack's), leave the main
+    and backpack boundary ambiguous and fail. `proven`: A1 (page_layout) showed this rule on the pages equipping the
+    backpack added, so a later read without that page contradicts it rather than leaving the rule unknown."""
+    invs, slots = snap["inventories"], snap["slots"]
+    need(invs and len(slots) == 8 * len(invs), "missing live inventory page or cell")
+    check(len({p["inv"] for p in invs}) == len(invs), "duplicate inventory page")
+    links = []
+    for i in range(len(invs)):
+        cells = slots[8 * i:8 * i + 8]
+        check(all(s["link"] == cells[0]["link"] for s in cells), "invalid physical slot")
+        links.append(cells[0]["link"])
+    bag = None
+    worn = snap["selected"].get("Backpack")
+    if worn is not None:
+        cell = [s for s in slots if s["slot"] == worn and not s["empty"]]
+        check(len(cell) == 1 and cell[0]["entity"], "selected backpack cell missing")
+        own = [i for i, p in enumerate(invs) if p["inv"] == cell[0]["entity"] and p["category"] == "Generic"]
+        (check if proven else need)(len(own) == 1, "no page of the worn backpack's own inventory")
+        bag = links[own[0]]
+    generic = [i for i, p in enumerate(invs) if p["category"] == "Generic"]
+    main = [i for i in generic if links[i] != bag]
+    check(all(links.count(links[i]) == 1 for i in main), "main pages share a link")
+    return main, [i for i in generic if links[i] == bag]
+
+
+def page_ids(snap, which):
+    return [snap["inventories"][i]["inv"] for i in which]
+
+
+def page_set(snap):
+    """A read's pages exactly as Items.Read gave them: entity, category and link, in read order."""
+    return [(p["inv"], p["category"], snap["slots"][8 * i]["link"]) for i, p in enumerate(snap["inventories"])]
 
 
 def page_layout(start, equipped):
-    main, all_pages = pages(start), pages(equipped)
-    need(main and len(all_pages) > len(main), "no new backpack pages")
-    check(all_pages[:len(main)] == main, "main pages changed on equipping backpack")
-    links = [s["link"] for s in equipped["slots"] if s["category"] == "Generic" and s["index"] == 0]
-    inventory(equipped, len(main), links)
-    check(not set(links[:len(main)]).intersection(links[len(main):]), "backpack shares a main link")
-    return len(main), links
+    """A1 counts the character's pages and checks the per-read rule against an independent difference: with no backpack
+    worn every Generic page is main; equipping it keeps those pages and adds exactly the backpack's, the pages the rule
+    finds at the worn backpack's own link. -> (main pages, backpack pages), the shape every later read must have."""
+    need("Backpack" not in start["selected"], "a backpack was worn before the scenario equipped one")
+    main, _ = layout(start, proven=False)
+    kept, bag = layout(equipped, proven=False)
+    need(main and bag, "no new backpack pages")
+    before, after = ([p["inv"] for p in snap["inventories"]] for snap in (start, equipped))
+    check(page_ids(equipped, kept) == page_ids(start, main), "main pages changed on equipping backpack")
+    check(set(before) <= set(after) and page_ids(equipped, bag) == [p for p in after if p not in before],
+          "backpack pages are not the pages equipping it added")
+    shape = len(main), len(bag)
+    inventory(equipped, shape)
+    return shape
+
+
+def backpack_cells(snap):
+    """The cells of this read's backpack pages, in read order."""
+    return [s for i in layout(snap)[1] for s in snap["slots"][8 * i:8 * i + 8]]
 
 
 def prepare(port, build):
-    return dict(version=4, port=port, build=build, visits={}, marks={}, roles={}, actions=[])
+    return dict(version=5, port=port, build=build, visits={}, marks={}, roles={}, actions=[])
 
 
 class Scenario:
@@ -356,7 +408,7 @@ class Scenario:
         start = self.snap("a1-start")
         self.give("backpack", where="Backpack")
         equipped = self.snap("a1-backpack")
-        main, links = page_layout(start, equipped)
+        shape = page_layout(start, equipped)
         for role, where in (("ring", "Ring0"), ("ring", "Ring1"), ("helmet", "ArmourHead"), ("bow", "RangedWeapon")):
             self.give(role, where=where)
         self.give("arrows", 20, "Arrow")
@@ -364,7 +416,7 @@ class Scenario:
         self.give("sword")
         craft = self.give("craft")
         before = self.snap("before-move")
-        bag = [s for s in before["slots"] if s["category"] == "Generic" and s["link"] in links[main:]]
+        bag = backpack_cells(before)
         if not any(s["slot"] == craft for s in bag):
             free = [s["slot"] for s in bag if s["empty"]]
             need(free, "no empty backpack cell")
@@ -375,10 +427,10 @@ class Scenario:
         self.leave("A1")
         self.join("A2")
         second = self.snap("j2-live")
-        # Match a physical page/index from the independent snapshots. No carried map participates.
+        # Match a saved page and cell, each read classifying its own pages. No carried map participates.
         original = self.plan["roles"]["sword"][0]
-        a, _ = inventory(first, main, links)
-        b, _ = inventory(second, main, links)
+        a, _ = inventory(first, shape)
+        b, _ = inventory(second, shape)
         pos = next(k for k, s in a.items() if s["slot"] == original)
         check(pos[0] == "main" and contents(a) == contents(b), "rebuilt inventory differs before take")
         self.act("take " + b[pos]["slot"])
@@ -396,18 +448,18 @@ class Scenario:
         self.join("B2")
 
 
-# Derive the saved coordinates solely from Items.Read and SelectedCell. A backpack can have
-# multiple pages at one Virtual link. Owned indices omit the four reference fields in EquipmentSlot.
-def inventory(snap, main, links):
+# Derive the saved coordinates solely from Items.Read and SelectedCell of this read. A backpack can have multiple
+# pages at one Virtual link. A list item's place is (main or extra, 8 x its page's rank in that range + index); a worn
+# one's is its owned ordinal from the named selection, never its physical Equipment cell, which a rejoin may reorder.
+# Owned indices omit the four reference fields in EquipmentSlot. `shape`: the main and backpack page counts A1 found.
+def inventory(snap, shape):
     slots, invs = snap["slots"], snap["inventories"]
-    need(invs and len(slots) == 8 * len(invs), "missing live inventory page or cell")
-    check(len({p["inv"] for p in invs}) == len(invs), "duplicate inventory page")
+    main, extra = layout(snap)
+    check((len(main), len(extra)) == tuple(shape), "different inventory page layout")
+    rank = {page: ("main", k) for k, page in enumerate(main)} | {page: ("extra", k) for k, page in enumerate(extra)}
     filled, entities, at, positions = {}, set(), {}, {}
-    actual_links = []
     for i, page in enumerate(invs):
         cells = slots[i * 8:i * 8 + 8]
-        if page["category"] == "Generic":
-            actual_links.append(cells[0]["link"])
         for index, s in enumerate(cells):
             check(0 < page["inv"] <= 0xffffffff and s["inv"] == page["inv"] and s["index"] == index
                   and s["slot"] == format(page["inv"] | index << 32, "x") and s["link"] == cells[0]["link"]
@@ -426,11 +478,10 @@ def inventory(snap, main, links):
             else:
                 check(s["ref"] is None, "plain stack has an instance")
             if s["category"] == "Generic":
-                page_no = len(actual_links) - 1
-                pos = ("main", 8 * page_no + index) if page_no < main else ("extra", 8 * (page_no - main) + index)
+                place, k = rank[i]
+                pos = place, 8 * k + index
                 at[pos] = s
                 positions[s["slot"]] = pos
-    check(actual_links == links, "different inventory page layout")
     refs = {}
     for where, cell in snap["selected"].items():
         check(cell in filled, "selected cell missing")
@@ -632,7 +683,7 @@ class Judge:
         p = self.p
         if p.get("failure") == "mismatch":
             raise Mismatch("live observations disagree")
-        need(p["version"] == 4 and not p.get("failure") and not p.get("cleanup_failed"), "unfinished scenario")
+        need(p["version"] == 5 and not p.get("failure") and not p.get("cleanup_failed"), "unfinished scenario")
         need(all(valid_hash(p["build"][k], 40 if k == "commit" else 64) for k in ("commit", "patch", "archive", "stamp")),
              "missing build identity")
         preflight(self.rows[:2], p["port"])
@@ -645,17 +696,23 @@ class Judge:
         check(self.joins["A1"][0] < start[0] < equipped[0] < first[0] < p["visits"]["A1"]["leaving"]
               and second[0] < after[0] < p["visits"]["A2"]["leaving"] and third[0] < p["visits"]["A3"]["leaving"],
               "snapshot order")
-        main, links = page_layout(start[1], equipped[1])
-        seed, _ = inventory(start[1], main, links[:main])
+        shape = page_layout(start[1], equipped[1])
+        seed, _ = inventory(start[1], (shape[0], 0))
         verify_pairs(self.joins["A1"][1], seed)
-        (a, ar), (b, br), (c, cr), (d, dr) = [inventory(row, main, links) for _, row in (first, second, after, third)]
+        (a, ar), (b, br), (c, cr), (d, dr) = [inventory(row, shape) for _, row in (first, second, after, third)]
         check(contents(a) == contents(b) and contents(c) == contents(d) and ar == br == cr == dr,
               "rebuilt contents or references differ")
+        # Within one visit the game keeps every page at its link, before and after the backpack is worn. Only a rejoin
+        # may relink them, and across visits only the saved places above compare.
+        fixed = {}
+        for _, row in self.snaps.values():
+            check(fixed.setdefault((row["bot"], "Backpack" in row["selected"]), page_set(row)) == page_set(row),
+                  "pages changed within a visit")
 
         def given(role, idx=0):
             i, snap = self.snaps[f"given-{role}-{idx}"]
             check(start[0] < i < first[0], "give outside setup")
-            inventory(snap, main, links[:main] if role == "backpack" and len(pages(snap)) == main else links)
+            inventory(snap, shape if role != "backpack" or "Backpack" in snap["selected"] else (shape[0], 0))
             slot = p["roles"][role][idx]
             s = only([s for s in snap["slots"] if s["slot"] == slot and not s["empty"]], "given item")
             check(s["count"] == {"logs": 37, "arrows": 20}.get(role, 1), "wrong give count")
@@ -689,15 +746,14 @@ class Judge:
         ci, craft = given("craft")
         mi, before = self.snaps["before-move"]
         li, _ = given("logs")
-        prior, _ = inventory(before, main, links)
+        prior, _ = inventory(before, shape)
         origin = only([k for k, s in prior.items() if s["slot"] == craft["slot"]], "backpack source")
         target = locate("craft")
         check(ci < mi < li and craft["entity"] and matches(prior[origin], craft) and target[0] == "extra" and
               not a[locate("logs")]["entity"], "missing backpack item or plain stack")
         if origin[0] != "extra":
             dest = a[target]["slot"]
-            free = [s["slot"] for s in before["slots"] if s["category"] == "Generic" and
-                    s["link"] in links[main:] and s["empty"]]
+            free = [s["slot"] for s in backpack_cells(before) if s["empty"]]
             ai, move = self.action(save, f"move {craft['slot']} {dest}", "A1")
             check(origin[0] == "main" and free and free[0] == dest and mi < p["actions"][save]["start"] <= ai < li and
                   move["done"] == 1 and move["to"] == dest and move["serial"] == craft["ref"]["serial"] and

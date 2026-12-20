@@ -15,7 +15,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import verify_carried_rejoin as v
 
 BUILD = dict(commit="a" * 40, stamp="b" * 64, patch="c" * 64, archive="d" * 64)
-# Test fixture positions: two generic pages, one equipment page, then two pages at one virtual link.
+# Test fixture positions (logical pages of 8): two generic pages, one equipment page, then the worn backpack's two pages
+# at one virtual link, the first its own inventory. Page 5 is a Currency page, read only on a relaid rejoin.
 SLOTS = {"backpack": 16, "helmet": 17, "Ring0": 18, "Ring1": 19, "bow": 0,
          "sword1": 3, "sword2": 11, "craft": 24, "logs": 1, "arrows": 12}
 TYPES = dict(backpack=60, helmet=50, ring=40, bow=30, sword=20, craft=10, logs=99, arrows=98)
@@ -28,10 +29,16 @@ class PeerError(Exception):
 class FakeLab:
     LabBotError = PeerError
 
-    def __init__(self, path, swap=False, auto=False, in_bag=False, periodic=False):
+    def __init__(self, path, swap=False, auto=False, in_bag=False, periodic=False, relayout=False, permute=False,
+                 own_page=True):
         self.path, self.swap = path, swap
         self.auto, self.in_bag = auto, in_bag
         self.periodic = periodic
+        # relayout: every saved rejoin after A1 reads as trial 1's A2 did (other links, Equipment and Currency moved
+        # relative to Generic, helmet and backpack in each other's Equipment cell, the same named selections).
+        # permute: those rejoins also rebuild the two main pages in each other's place. own_page: False makes the
+        # backpack's pages other entities than the backpack item, so no page names the worn backpack.
+        self.relayout, self.permute, self.own_page = relayout, permute, own_page
         self.id = self.revision = self.ordinal = 0
         self.active = False
         self.taken = None
@@ -131,8 +138,28 @@ class FakeLab:
         self.fill(pos, TYPES[role], len(self.slots) + 1)
         return dict(done=count)
 
+    def relaid(self):
+        return self.relayout and self.id >= 4
+
+    def pages(self):
+        """Read (link) order: (logical page, category, InventorySetup link; a Virtual link's pages share its index)."""
+        worn = "Backpack" in self.selected
+        if self.relaid():
+            main = [(1, "Generic", 2), (0, "Generic", 3)] if self.permute else [(0, "Generic", 2), (1, "Generic", 3)]
+            return [(2, "Equipment", 0)] + main + [(p, "Generic", 4) for p in (3, 4) if worn] + [(5, "Currency", 5)]
+        return [(0, "Generic", 0), (1, "Generic", 1), (2, "Equipment", 2)] + [(p, "Generic", 3) for p in (3, 4) if worn]
+
+    def page_inv(self, page):
+        if page == 3 and self.own_page and "Backpack" in self.selected:
+            return self.slots[self.selected["Backpack"]]["entity"]  # the worn backpack's own inventory, as in the game
+        return self.id * 10 + page
+
+    def index(self, page, j):
+        """The logical cell of physical cell j (an involution): a relaid Equipment page swaps backpack and helmet."""
+        return {0: 1, 1: 0}.get(j, j) if page == 2 and self.relaid() else j
+
     def cell(self, pos):
-        return format((self.id * 10 + pos // 8) | (pos % 8 << 32), "x")
+        return format(self.page_inv(pos // 8) | (self.index(pos // 8, pos % 8) << 32), "x")
 
     def inventory(self):
         return [dict(slot=self.cell(i), **s) for i, s in self.slots.items()]
@@ -141,12 +168,11 @@ class FakeLab:
         _, op, *args, token = line.split()
         o = dict(event=op, bot=self.id)
         if op == "snap":
-            cats = ["Generic", "Generic", "Equipment"]
-            if "Backpack" in self.selected:
-                cats += ["Generic", "Generic"]
-            pages = [dict(inv=self.id * 10 + i, category=c) for i, c in enumerate(cats)]
-            cells = [dict(slot=self.cell(i), index=i % 8, link=min(3, i // 8), empty=i not in self.slots,
-                          **pages[i // 8], **self.slots.get(i, {})) for i in range(8 * len(pages))]
+            read = self.pages()
+            pages = [dict(inv=self.page_inv(p), category=c) for p, c, _ in read]
+            cells = [dict(slot=format(page["inv"] | j << 32, "x"), index=j, link=link, empty=pos not in self.slots,
+                          **page, **self.slots.get(pos, {}))
+                     for page, (p, _, link) in zip(pages, read) for j in range(8) for pos in [8 * p + self.index(p, j)]]
             self.emit(dict(**o, slots=cells, inventories=pages, label=token, entity=16,
                            selected={k: self.cell(pos) for k, pos in self.selected.items()}))
             if self.periodic and token in ("s1-live", "j2-live"):
@@ -204,8 +230,32 @@ def fixture(path, swap=False, **options):
     log, plan = v.KilnLog(path), v.prepare(321, BUILD)
     with patch.object(v, "digest", return_value=v.CHARACTER), patch.object(v.time, "sleep"), \
             patch.object(v.time, "monotonic", side_effect=range(0, 100000, 10)):
-        v.Scenario(lab, log, plan, lab).run()
+        scenario = v.Scenario(lab, log, plan, lab)
+        try:  # the driver's own outcomes as live() records them; anything else is a fixture error
+            scenario.run()
+        except v.Mismatch:
+            plan["failure"] = "mismatch"
+        except v.Missing:
+            plan["failure"] = "Missing"
+        finally:
+            scenario.cleanup()
     return lab, log.rows, plan
+
+
+def generic_links(snap):
+    return [s["link"] for s in snap["slots"][::8] if s["category"] == "Generic"]
+
+
+def exchange(snap, a, b):
+    """Two cells of a read swap what they hold. Each keeps its slot, page and link; each selection follows its item."""
+    keys = ("empty", "item", "count", "entity", "equipped", "gear", "ref")
+    ca, cb = snap["slots"][a], snap["slots"][b]
+    held = {k: ca.pop(k) for k in keys if k in ca}, {k: cb.pop(k) for k in keys if k in cb}
+    ca.update(held[1])
+    cb.update(held[0])
+    for where, cell in snap["selected"].items():
+        if cell in (ca["slot"], cb["slot"]):
+            snap["selected"][where] = cb["slot"] if cell == ca["slot"] else ca["slot"]
 
 
 class JudgeTests(unittest.TestCase):
@@ -365,6 +415,23 @@ class JudgeTests(unittest.TestCase):
     def test_missing_live_cell(self):
         self.get(label="j3-live")["slots"].pop(3)
         self.code(2)
+
+    def test_a1_proves_the_backpack_page_rule(self):
+        # The rule's pages must be the pages equipping the backpack added: a second page off the backpack's link is not.
+        for cell in self.get(label="a1-backpack")["slots"][32:40]:
+            cell["link"] = 5
+        self.code(1)
+        # No page that is the worn backpack's own inventory: A1 cannot classify, so the run stops there inconclusive.
+        with tempfile.TemporaryDirectory() as d:
+            _, self.r, self.p = fixture(Path(d) / "kiln.log", own_page=False)
+        self.assertEqual((self.p["failure"], list(self.p["visits"])), ("Missing", ["N1", "A0", "A1"]))
+        self.code(2)
+
+    def test_pages_relinked_within_a_visit(self):
+        # Only a rejoin may relink. A visit keeps each page at its link, even when every read still classifies.
+        for cell in self.get(label="before-move")["slots"]:
+            cell["link"] += 1
+        self.code(1)
 
     def test_slot_ref_and_selection(self):
         for mutation in ("serial", "entity", "slot", "link", "selected", "duplicate", "ring", "equip", "take"):
@@ -570,6 +637,135 @@ class JudgeTests(unittest.TestCase):
                 with self.assertRaises(v.Missing):
                     v.instrumented(root, *pins)
                 path.write_bytes(name.encode())
+
+
+class RelinkedRejoinTests(unittest.TestCase):
+    """Trial 1's A2 read in shape: every saved rejoin relinks the pages. Each read classifies its own pages, and the
+    saved places, selections, twins, stamps, plain stacks and maps must still agree."""
+
+    @classmethod
+    def setUpClass(cls):
+        with tempfile.TemporaryDirectory() as d:
+            cls.lab, cls.rows, cls.plan = fixture(Path(d) / "kiln.log", relayout=True)
+
+    def setUp(self):
+        self.r, self.p = copy.deepcopy((self.rows, self.plan))
+
+    def get(self, **attrs):
+        return next(row for row in self.r if all(row.get(k) == v for k, v in attrs.items()))
+
+    def code(self, expected):
+        status, checks = v.judge(self.r, self.p)
+        self.assertEqual(status, expected, checks)
+
+    def test_relinked_pages_and_swapped_equipment_cells_pass(self):
+        first, second = self.get(label="s1-live"), self.get(label="j2-live")
+        self.assertEqual((generic_links(first), generic_links(second)), ([0, 1, 3, 3], [2, 3, 4, 4]))
+        self.assertEqual([p["category"] for p in second["inventories"]][0], "Equipment")
+        cell = lambda snap, where: int(snap["selected"][where], 16) >> 32
+        self.assertEqual([cell(s, w) for s in (first, second) for w in ("Backpack", "ArmourHead")], [0, 1, 1, 0])
+        self.assertEqual(self.lab.taken, 3)
+        self.code(0)
+
+    def test_genuine_page_permutation_fails(self):
+        # The driver stops at A2: the rebuilt main pages hold each other's contents.
+        with tempfile.TemporaryDirectory() as d:
+            _, self.r, self.p = fixture(Path(d) / "kiln.log", relayout=True, permute=True)
+        self.assertEqual((self.p["failure"], list(self.p["visits"])[-1]), ("mismatch", "A2"))
+        self.code(1)
+        # The judge alone: A3's main pages rebuilt in each other's place.
+        self.setUp()
+        snap = self.get(label="j3-live")
+        main, _ = v.layout(snap)
+        for j in range(8):
+            exchange(snap, 8 * main[0] + j, 8 * main[1] + j)
+        self.code(1)
+
+    def test_misplaced_item_fails(self):
+        for label in ("j2-live", "j3-live"):
+            with self.subTest(label=label):
+                self.setUp()
+                snap = self.get(label=label)
+                main, extra = v.layout(snap)
+                exchange(snap, 8 * extra[0], 8 * main[1] + 7)  # the backpack sword in an empty main cell
+                self.code(1)
+
+    def test_missing_or_duplicate_links_fail(self):
+        for case in ("missing", "duplicate", "shared", "cell"):
+            with self.subTest(case=case):
+                self.setUp()
+                snap = self.get(label="j2-live")
+                main, extra = v.layout(snap)
+                if case == "missing":  # no page of the worn backpack after the rejoin
+                    snap["slots"] = [s for i, s in enumerate(snap["slots"]) if i // 8 not in extra]
+                    snap["inventories"] = [p for i, p in enumerate(snap["inventories"]) if i not in extra]
+                    self.assertIn(snap["selected"]["Backpack"], [s["slot"] for s in snap["slots"] if not s["empty"]])
+                for cell in snap["slots"][8 * main[1]:8 * main[1] + 8] if case in ("duplicate", "shared") else []:
+                    cell["link"] = snap["slots"][8 * (extra[0] if case == "duplicate" else main[0])]["link"]
+                if case == "cell":
+                    snap["slots"][8 * main[1] + 5]["link"] += 1
+                self.code(1)
+
+    def test_stale_selections_fail(self):
+        for case in ("swapped", "ranged", "backpack", "empty"):
+            with self.subTest(case=case):
+                self.setUp()
+                snap, old = self.get(label="j2-live"), self.get(label="s1-live")
+                chosen = snap["selected"]
+                if case == "swapped":  # the selections stayed on the cells the helmet and backpack left
+                    chosen["Backpack"], chosen["ArmourHead"] = chosen["ArmourHead"], chosen["Backpack"]
+                elif case == "empty":
+                    chosen["Backpack"] = next(s["slot"] for s in snap["slots"] if s["empty"])
+                else:  # still the cell of the visit before
+                    where = "RangedWeapon" if case == "ranged" else "Backpack"
+                    self.assertNotEqual(chosen[where], old["selected"][where])
+                    chosen[where] = old["selected"][where]
+                self.code(1)
+
+    def test_shared_outer_link_is_the_backpack_alone(self):
+        # Two distinct pages behind the backpack's Virtual link share its outer link: they are its pages, in read order.
+        for label in ("a1-backpack", "j2-live", "j3-live"):
+            snap = self.get(label=label)
+            main, extra = v.layout(snap)
+            self.assertEqual((len(main), len(extra)), (2, 2))
+            self.assertEqual(len({snap["slots"][8 * i]["link"] for i in extra}), 1)
+            self.assertEqual(len({snap["inventories"][i]["inv"] for i in extra}), 2)
+        # A repeated page entity, a shared link that is not the backpack's, or the backpack's pages rebuilt in each
+        # other's place is never a pass, the first two also before A1 proved the rule.
+        for case in ("a1-backpack", "j2-live", "a1-start", "order"):
+            with self.subTest(case=case):
+                self.setUp()
+                snap = self.get(label="j3-live" if case == "order" else case)
+                main, extra = v.layout(snap)
+                if case == "a1-start":
+                    for cell in snap["slots"][8 * main[1]:8 * main[1] + 8]:
+                        cell["link"] = snap["slots"][8 * main[0]]["link"]
+                elif case == "order":
+                    for j in range(8):
+                        exchange(snap, 8 * extra[0] + j, 8 * extra[1] + j)
+                else:
+                    inv = snap["inventories"][extra[0]]["inv"]
+                    snap["inventories"][extra[1]]["inv"] = inv
+                    for j, cell in enumerate(snap["slots"][8 * extra[1]:8 * extra[1] + 8]):
+                        cell.update(inv=inv, slot=format(inv | j << 32, "x"))
+                self.code(1)
+
+    def test_comparisons_still_bind_after_relinking(self):
+        for case in ("join", "plain", "take", "rings", "move"):
+            with self.subTest(case=case):
+                self.setUp()
+                if case == "join":
+                    self.get(kind="join", join=4)["pairs"][4]["entity"] += 1
+                elif case == "plain":
+                    self.get(kind="capture", seq=5)["pairs"][5]["record"] = "f" * 16
+                elif case == "take":
+                    self.get(event="take")["serial"] += 1
+                elif case == "rings":
+                    chosen = self.get(label="j2-live")["selected"]
+                    chosen["Ring0"], chosen["Ring1"] = chosen["Ring1"], chosen["Ring0"]
+                else:
+                    self.get(event="move")["to"] = self.get(label="j2-live")["slots"][8 * 3 + 1]["slot"]
+                self.code(1)
 
 
 if __name__ == "__main__":
