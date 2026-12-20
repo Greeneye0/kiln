@@ -6,13 +6,26 @@
 // kiln.assets decodes (texture_rgba, the path the game's item icons take) into a kiln.ui image (image_load_rgba); a
 // sound field's container GUID (keen::SoundContainerReference) for kiln.audio. Nothing of the game's is kept on disk or
 // shipped; a field this build lacks is MISSING and the UI draws its flat fallback.
+//
+// The cache refuses no path. Paths: the kMaxPaths asked most recently are remembered; past them a new path makes Kiln
+// forget the settled one asked longest ago, which is looked up again when asked (its picture stays, so it answers the same
+// handle). Pictures (one per texture, variant and border, shared by the fields that name it): a picture whose handle an
+// answer handed out is kept for the session (KilnUiArt.image: "Kiln owns it for the session"); one no caller was handed
+// makes room for a new one when the share is full; an upload that got no descriptor set (never drawable) is freed and
+// tried again. While the share is full of handed-out pictures a new one is FAILED for now and tried again when asked
+// later: freeing a handed-out picture would need kiln.ui's image registry to keep its handle while its texture goes.
+// Failures: MISSING (no such field) and FAILED for a texture kiln.assets can never decode stay; the rest (the share or
+// the overlay's images full, a texture not readable yet, out of memory, no descriptor set) are FAILED for now and read
+// again when asked after a wait that doubles. Images are freed only outside g_mu (style.cpp's image_free takes kiln.ui's
+// image lock), and only ones no answer gave as READY.
 #include <windows.h>
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cstdio>
 #include <cstring>
-#include <deque>
+#include <list>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -33,24 +46,41 @@ namespace {
 constexpr int kDataTries = 4;          // the bundle not listed yet: asked again 5 s later, 4 times in all (as style.cpp)
 constexpr uint64_t kRetryMs = 5000;
 constexpr uint32_t kMaxSide = 2048;    // the chrome is at most 1024 a side; a bigger texture is decoded at a smaller mip
-// Paths remembered (Kiln's ~130 and what mods ask for by art_path): past it a new path answers MISSING. Images the theme
-// holds for the session (never freed; the overlay's 960 are shared with item icons and mods' images: Kiln's own art and
-// pad glyphs take ~120): past it a new picture is FAILED. Both logged once.
+// Paths remembered (Kiln's ~130, the pad glyphs and what mods ask for by art_path): past it a new path makes Kiln forget
+// the settled path asked longest ago (logged once). A bound on memory, never a refusal.
 constexpr size_t kMaxPaths = 4096;
+// Pictures held at once: the theme's share of the overlay's 960 images (shared with item icons and mods' images; Kiln's
+// own art and pad glyphs take ~120). Full of handed-out pictures, a new one is FAILED for now (logged once).
 constexpr size_t kMaxImages = 384;
+// A temporary failure is read again when asked kAgainMs after it, the wait doubling with each failure in a row up to
+// kAgainMaxMs
+constexpr uint64_t kAgainMs = 5000;
+constexpr uint64_t kAgainMaxMs = 5 * 60 * 1000;
 constexpr uint32_t kMaxLogged = 8;     // per-field log lines (missing, failed) before they stop
 // A sound's entry is '~' + its path: never a valid art path, so a mod's art_path of a sound field cannot take its place
 constexpr char kSoundMark = '~';
 
 enum Kind : uint8_t { kArt, kSound };
 
-struct Entry {
-    Kind kind = kArt;
+// What a path answers
+struct Answer {
     uint32_t state = KILN_UI_ART_LOADING;  // KILN_UI_ART_*
     KilnHandle image = 0;
     uint32_t w = 0, h = 0;
     float border[4] = {0, 0, 0, 0};
     uint8_t guid[16] = {};
+};
+
+// Paths in an order: g_entries' keys (an unordered_map's nodes never move)
+using Order = std::list<const std::string*>;
+
+struct Entry {
+    Kind kind = kArt;
+    Answer a;
+    uint64_t again_at = 0;  // a temporary FAILED: asked at or after this, it is read again (0: none)
+    uint8_t fails = 0;      // temporary failures in a row (the wait doubles)
+    bool queued = false;    // in g_queue (being read: never forgotten), else settled in g_lru
+    Order::iterator at;     // its place there
 };
 
 // Paths looked up without making a string (a widget asks every frame)
@@ -60,7 +90,8 @@ struct PathHash {
 };
 std::mutex g_mu;
 std::unordered_map<std::string, Entry, PathHash, std::equal_to<>> g_entries;
-std::deque<std::string> g_queue;
+Order g_queue;                  // to read, oldest first (under g_mu)
+Order g_lru;                    // settled, asked longest ago first: the first forgotten (under g_mu)
 bool g_worker = false;          // a worker runs (under g_mu)
 int g_data = 0;                 // 0 not asked, 1 reading, 2 read, 3 not available (under g_mu)
 int g_tries = 0;
@@ -68,15 +99,19 @@ uint64_t g_retry_at = 0;
 std::string g_note;
 std::atomic<uint32_t> g_logged_missing{0}, g_logged_failed{0};
 bool g_paths_full_said = false, g_images_full_said = false;  // under g_mu
-// Images by texture, variant and nine-slice border: fields that share a picture (the pad families' d-pad and sticks) load
-// it once; fields that share one with different borders (menu.tabHighlight, testParameters.testNineSliceTexture) get one
-// image per border, so an image has exactly one border (nine_slice's default, art_border)
-struct Loaded {
-    KilnHandle image;
-    uint32_t w, h;
+uint64_t g_budget_again_at = 0;  // the overlay refused an image: no new picture is decoded before this (under g_mu)
+// Pictures by texture, variant and nine-slice border: fields that share a picture (the pad families' d-pad and sticks)
+// load it once; fields that share one with different borders (menu.tabHighlight, testParameters.testNineSliceTexture) get
+// one image per border, so an image has exactly one border (nine_slice's default, art_border)
+struct Picture {
+    std::string key;                 // its texture key (g_by_texture)
+    uint32_t w = 0, h = 0;
+    std::array<float, 4> border{};   // all 0 for a plain texture
+    bool given = false;              // an answer handed its handle out: kept for the session
+    bool drew = false;               // answered READY: never freed
 };
-std::unordered_map<std::string, Loaded> g_by_texture;  // under g_mu
-std::unordered_map<KilnHandle, std::array<float, 4>> g_border_of;  // an image's border, none for a plain texture (g_mu)
+std::unordered_map<std::string, KilnHandle> g_by_texture;  // texture key -> image (under g_mu)
+std::unordered_map<KilnHandle, Picture> g_pictures;        // image -> picture (under g_mu)
 
 // the worker's copy of the bundle and its reflection (worker only once read)
 std::vector<uint8_t> g_bundle;
@@ -91,6 +126,52 @@ const KilnTypesApi* types() {
     if (!tp || tp->header.size < offsetof(KilnTypesApi, type_field) + sizeof(void*) || !tp->type_by_name || !tp->type_info || !tp->type_field)
         return nullptr;
     return tp;
+}
+
+// The wait before a temporary failure is read again: kAgainMs, doubling with each failure in a row.
+uint64_t again_wait(uint32_t fails) {
+    const uint32_t n = fails ? std::min<uint32_t>(fails - 1, 16) : 0;
+    return std::min<uint64_t>(kAgainMaxMs, kAgainMs << n);
+}
+
+// A temporary FAILED answer (keeps what the field told: its border and texture)
+void fail_for_now(Entry& en, uint64_t now) {
+    en.a.state = KILN_UI_ART_FAILED;
+    en.a.image = 0;
+    en.a.w = en.a.h = 0;
+    en.fails = static_cast<uint8_t>(std::min<uint32_t>(en.fails + 1u, 255u));
+    en.again_at = now + again_wait(en.fails);
+}
+
+// Every path still to read is settled MISSING (the configuration is not available): under g_mu.
+void give_up_locked() {
+    for (const std::string* k : g_queue) {
+        Entry& en = g_entries.find(*k)->second;
+        if (en.a.state == KILN_UI_ART_LOADING) en.a.state = KILN_UI_ART_MISSING;
+        en.queued = false;
+    }
+    g_lru.splice(g_lru.end(), g_queue);
+}
+
+// A picture leaves the cache (under g_mu; the caller frees its image after unlocking). The settled paths that answer it are
+// forgotten (asked again, looked up again), or with `now` set FAILED for now; paths being read never answer a picture.
+void drop_picture_locked(KilnHandle image, uint64_t now) {
+    const auto pic = g_pictures.find(image);
+    if (pic == g_pictures.end()) return;
+    g_by_texture.erase(pic->second.key);
+    g_pictures.erase(pic);
+    for (auto it = g_entries.begin(); it != g_entries.end();) {
+        Entry& en = it->second;
+        if (en.queued || en.a.image != image) {
+            ++it;
+        } else if (now) {
+            fail_for_now(en, now);
+            ++it;
+        } else {
+            g_lru.erase(en.at);
+            it = g_entries.erase(it);
+        }
+    }
 }
 
 // Reads the bundle: 2 read, 0 not listed yet (ask again), 3 not available; `why` when not read.
@@ -171,21 +252,31 @@ bool field(const std::string& path, size_t bytes, void* out) {
     return true;
 }
 
-// Resolves one entry (worker, outside the lock). For art: the texture's pixels into a kiln.ui image.
-Entry resolve(const std::string& asked, Kind kind) {
-    Entry e;
-    e.kind = kind;
+// A path's answer from the configuration; `again`: a temporary failure (read again later).
+struct Resolved {
+    Answer a;
+    bool again = false;
+};
+
+// Whether a texture_rgba failure may pass (asked again later): NOT_FOUND also answers before the game has opened its
+// content index; an unsupported texture (INVALID_ARGUMENT) and resources off on this build (UNAVAILABLE) stay.
+bool passes(KilnResult r) { return r != KILN_ERR_INVALID_ARGUMENT && r != KILN_ERR_UNAVAILABLE; }
+
+// Resolves one path (worker, outside the lock). For art: the texture's pixels into a kiln.ui image.
+Resolved resolve(const std::string& asked, Kind kind) {
+    Resolved r;
+    Answer& e = r.a;
     if (kind == kSound) {  // '~' + the field's path
         const std::string path = asked.size() > 1 && asked[0] == kSoundMark ? asked.substr(1) : asked;
         e.state = field(path, 16, e.guid) && !art::empty_guid(e.guid) ? KILN_UI_ART_READY : KILN_UI_ART_MISSING;
-        return e;
+        return r;
     }
     std::string_view field_part;
     const art::Variant variant = art::variant_of(asked, &field_part);
     const std::string path(field_part);
     if (!field(path + ".image", 16, e.guid) || art::empty_guid(e.guid)) {
         e.state = KILN_UI_ART_MISSING;
-        return e;
+        return r;
     }
     float b[4] = {0, 0, 0, 0};
     if (field(path + ".border.left", 4, &b[0]) && field(path + ".border.top", 4, &b[1]) && field(path + ".border.right", 4, &b[2]) &&
@@ -194,7 +285,7 @@ Entry resolve(const std::string& asked, Kind kind) {
     const auto* a = assets();
     if (!a || a->header.size < offsetof(KilnAssetsApi, texture_rgba) + sizeof(void*) || !a->texture_rgba) {
         e.state = KILN_UI_ART_FAILED;
-        return e;
+        return r;
     }
     std::string texture_key = art::guid_text(e.guid) + (variant == art::Variant::grey ? "#grey" : "");
     if (e.border[0] != 0 || e.border[1] != 0 || e.border[2] != 0 || e.border[3] != 0) {
@@ -202,69 +293,115 @@ Entry resolve(const std::string& asked, Kind kind) {
         std::snprintf(bk, sizeof bk, "|%a,%a,%a,%a", e.border[0], e.border[1], e.border[2], e.border[3]);
         texture_key += bk;
     }
+    auto for_now = [&r]() -> Resolved& {
+        r.a.state = KILN_UI_ART_FAILED;
+        r.again = true;
+        return r;
+    };
+    KilnHandle room = 0;  // a picture no caller was handed, freed to make room
     {
         std::lock_guard lk(g_mu);
         auto it = g_by_texture.find(texture_key);
         if (it != g_by_texture.end()) {
-            e.image = it->second.image, e.w = it->second.w, e.h = it->second.h;
+            const Picture& p = g_pictures.at(it->second);
+            e.image = it->second, e.w = p.w, e.h = p.h;
             e.state = KILN_UI_ART_READY;
-            return e;
+            return r;
         }
-        if (g_by_texture.size() >= kMaxImages) {
-            if (!g_images_full_said) {
-                g_images_full_said = true;
-                logf(KILN_LOG_WARN, "ui: kiln.ui.theme holds %zu of the game's UI pictures, its share of the overlay's images: "
-                                    "%s and later new ones are not loaded (art_path asks for too many)", kMaxImages, path.c_str());
+        if (now_ms() < g_budget_again_at) return for_now();  // the overlay refused an image a moment ago
+        if (g_pictures.size() >= kMaxImages) {
+            for (const auto& [h, p] : g_pictures)
+                if (!p.given) {
+                    room = h;
+                    break;
+                }
+            if (!room) {
+                if (!g_images_full_said) {
+                    g_images_full_said = true;
+                    logf(KILN_LOG_WARN, "ui: kiln.ui.theme holds %zu of the game's UI pictures, its share of the overlay's images, each "
+                                        "kept for the session once handed out: %s and later new ones are FAILED for now and tried "
+                                        "again when asked later (art_path asks for many pictures)", kMaxImages, path.c_str());
+                }
+                return for_now();
             }
-            e.state = KILN_UI_ART_FAILED;
-            return e;
+            drop_picture_locked(room, 0);
         }
     }
+    if (room) image_free(room);  // nobody holds it: no draw can name it
     KilnAssetKey key{};
     std::memcpy(key.guid, e.guid, 16);
     key.type = KILN_ASSET_TYPE_UI_TEXTURE;
     uint32_t w = 0, h = 0;
     const KilnResult probe = a->texture_rgba(&key, 0, nullptr, 0, &w, &h);
     if ((probe != KILN_OK && probe != KILN_ERR_BUFFER_TOO_SMALL) || !w || !h) {
+        const bool again = probe != KILN_OK && probe != KILN_ERR_BUFFER_TOO_SMALL && passes(probe);
         const uint32_t n = g_logged_failed.fetch_add(1);
         if (n < kMaxLogged)
-            logf(KILN_LOG_WARN, "ui: the game's UI art %s (%s) could not be read (%d)%s", path.c_str(), art::guid_text(e.guid).c_str(),
-                 static_cast<int>(probe), n + 1 == kMaxLogged ? "; later ones are not logged (kiln.ui.theme status counts them)" : "");
+            logf(KILN_LOG_WARN, "ui: the game's UI art %s (%s) could not be read (%d)%s%s", path.c_str(), art::guid_text(e.guid).c_str(),
+                 static_cast<int>(probe), again ? "; tried again when asked later" : "",
+                 n + 1 == kMaxLogged ? "; later ones are not logged (kiln.ui.theme status counts them)" : "");
+        if (again) return for_now();
         e.state = KILN_UI_ART_FAILED;
-        return e;
+        return r;
     }
     uint32_t min_side = 0;
     if (w > kMaxSide || h > kMaxSide) {  // a smaller level of a big texture
         min_side = kMaxSide;
-        if (a->texture_rgba(&key, min_side, nullptr, 0, &w, &h) != KILN_ERR_BUFFER_TOO_SMALL || !w || !h) {
+        const KilnResult level = a->texture_rgba(&key, min_side, nullptr, 0, &w, &h);
+        if (level != KILN_ERR_BUFFER_TOO_SMALL || !w || !h) {
+            if (level != KILN_OK && level != KILN_ERR_BUFFER_TOO_SMALL && passes(level)) return for_now();
             e.state = KILN_UI_ART_FAILED;
-            return e;
+            return r;
         }
     }
-    std::vector<uint8_t> rgba(static_cast<size_t>(w) * h * 4);
-    if (a->texture_rgba(&key, min_side, rgba.data(), rgba.size(), &w, &h) != KILN_OK) {
+    std::vector<uint8_t> rgba(static_cast<size_t>(w) * h * 4);  // out of memory: work() makes it FAILED for now
+    const KilnResult read = a->texture_rgba(&key, min_side, rgba.data(), rgba.size(), &w, &h);
+    if (read != KILN_OK) {
+        if (passes(read)) return for_now();
         e.state = KILN_UI_ART_FAILED;
-        return e;
+        return r;
     }
     art::apply_variant(variant, rgba.data(), static_cast<size_t>(w) * h);
-    e.image = image_load_rgba(g_owner, rgba.data(), w, h);
+    const KilnHandle image = image_load_rgba(g_owner, rgba.data(), w, h);
+    if (!image) {  // the overlay's images are full (style.cpp image_room_locked): none decoded for a while
+        {
+            std::lock_guard lk(g_mu);
+            g_budget_again_at = now_ms() + kAgainMs;
+        }
+        if (g_logged_failed.fetch_add(1) < kMaxLogged)
+            logf(KILN_LOG_WARN, "ui: the game's UI art %s was not taken as an overlay image (the image budget): tried again when "
+                                "asked later", path.c_str());
+        return for_now();
+    }
+    try {
+        std::lock_guard lk(g_mu);
+        Picture p;
+        p.key = texture_key;
+        p.w = w, p.h = h;
+        p.border = {e.border[0], e.border[1], e.border[2], e.border[3]};
+        g_pictures.emplace(image, std::move(p));
+        try {
+            g_by_texture[texture_key] = image;
+        } catch (...) {
+            g_pictures.erase(image);
+            throw;
+        }
+    } catch (...) {  // out of memory keeping it: nobody was handed it
+        image_free(image);
+        throw;
+    }
+    e.image = image;
     e.w = w;
     e.h = h;
-    e.state = e.image ? KILN_UI_ART_READY : KILN_UI_ART_FAILED;
-    if (e.image) {
-        std::lock_guard lk(g_mu);
-        g_by_texture[texture_key] = {e.image, w, h};
-        g_border_of[e.image] = {e.border[0], e.border[1], e.border[2], e.border[3]};
-    } else if (g_logged_failed.fetch_add(1) < kMaxLogged) {
-        logf(KILN_LOG_WARN, "ui: the game's UI art %s was not taken as an overlay image (the image budget)", path.c_str());
-    }
-    return e;
+    e.state = KILN_UI_ART_READY;
+    return r;
 }
 
 void work_loop();
 
 // The worker (a detached thread: an exception leaving it would end the game). A failed allocation reading the
-// configuration makes it not available for the session; one while reading a picture makes that field FAILED.
+// configuration is asked again like a bundle not listed yet (kDataTries in all), then it is not available for the
+// session; one while reading a picture makes that field FAILED for now (read again when asked later).
 void work() {
     for (;;) {
         try {
@@ -273,23 +410,28 @@ void work() {
         } catch (...) {
             std::lock_guard lk(g_mu);
             if (g_bundle.empty()) {
-                g_data = 3;
                 g_note = "out of memory reading it";
-                for (auto& [p, en] : g_entries)
-                    if (en.state == KILN_UI_ART_LOADING) en.state = KILN_UI_ART_MISSING;
-                g_queue.clear();
+                if (g_tries < kDataTries) {
+                    g_data = 0;
+                    g_retry_at = now_ms() + kRetryMs;
+                    g_worker = false;
+                    return;
+                }
+                g_data = 3;
+                give_up_locked();
                 logf(KILN_LOG_WARN, "ui: the game's UI configuration could not be read (out of memory): Kiln's game-look UI draws "
                                     "flat and silent");
                 g_worker = false;
                 return;
             }
             if (g_logged_failed.fetch_add(1) < kMaxLogged)
-                logf(KILN_LOG_WARN, "ui: the game's UI art %s could not be read (out of memory): its flat fallback is drawn",
-                     g_queue.empty() ? "?" : g_queue.front().c_str());
+                logf(KILN_LOG_WARN, "ui: the game's UI art %s could not be read (out of memory): its flat fallback is drawn until "
+                                    "it is asked again later", g_queue.empty() ? "?" : g_queue.front()->c_str());
             if (!g_queue.empty()) {
-                auto it = g_entries.find(g_queue.front());
-                if (it != g_entries.end() && it->second.state == KILN_UI_ART_LOADING) it->second.state = KILN_UI_ART_FAILED;
-                g_queue.pop_front();
+                Entry& en = g_entries.find(*g_queue.front())->second;
+                fail_for_now(en, now_ms());
+                g_lru.splice(g_lru.end(), g_queue, en.at);
+                en.queued = false;
             }
         }
     }
@@ -309,9 +451,8 @@ void work_loop() {
                 g_worker = false;
                 return;
             }
-            path = g_queue.front();
-            auto it = g_entries.find(path);
-            kind = it != g_entries.end() ? it->second.kind : kArt;
+            path = *g_queue.front();  // only the worker takes paths off the queue: it stays at the front until answered
+            kind = g_entries.find(path)->second.kind;
         }
         if (g_bundle.empty()) {
             std::string why;
@@ -335,19 +476,28 @@ void work_loop() {
             } else {
                 g_data = 3;
                 g_note = why;
-                for (auto& [p, en] : g_entries)
-                    if (en.state == KILN_UI_ART_LOADING) en.state = KILN_UI_ART_MISSING;
-                g_queue.clear();
+                give_up_locked();
                 logf(KILN_LOG_WARN, "ui: the game's UI configuration is not available (%s): Kiln's game-look UI draws flat and "
                                     "silent", why.c_str());
                 g_worker = false;
                 return;
             }
         }
-        Entry e = resolve(path, kind);
+        Resolved r = resolve(path, kind);
         std::lock_guard lk(g_mu);
-        if (!g_queue.empty() && g_queue.front() == path) g_queue.pop_front();
-        g_entries[path] = e;
+        Entry& en = g_entries.find(path)->second;  // queued: never forgotten while it waited
+        if (r.a.state == KILN_UI_ART_READY && kind == kArt && !g_pictures.count(r.a.image)) r.again = true;  // dropped meanwhile
+        const uint64_t now = now_ms();
+        en.a = r.a;
+        if (r.again) {
+            fail_for_now(en, now);
+        } else {
+            en.fails = 0;
+            en.again_at = 0;
+        }
+        g_lru.splice(g_lru.end(), g_queue, en.at);  // answered: settled, the last to be forgotten
+        en.queued = false;
+        const Answer& e = en.a;
         if (e.state == KILN_UI_ART_MISSING) {
             const uint32_t n = g_logged_missing.fetch_add(1);
             if (n < kMaxLogged)
@@ -358,32 +508,48 @@ void work_loop() {
     }
 }
 
-// The entry of a path asked before, else none (no allocation: a widget asks every frame). Under g_mu.
-Entry* find_locked(std::string_view key) {
-    auto it = g_entries.find(key);
-    return it == g_entries.end() ? nullptr : &it->second;
-}
-
-// Asks for a path (under g_mu): queues it and makes sure a worker runs. A path asked before costs no allocation. Past
-// kMaxPaths a new path is not kept: `scratch` (MISSING) answers for it.
-Entry& ask_locked(std::string_view key, Kind kind, Entry& scratch) {
-    Entry* found = find_locked(key);
-    if (!found) {
+// Asks for a path (under g_mu): queues a new one, or one whose temporary failure has waited long enough, and makes sure a
+// worker runs. A path asked before costs no allocation (a widget asks every frame). Past kMaxPaths the settled path asked
+// longest ago is forgotten. Null when every remembered path is still being read: nothing is kept now (the caller answers
+// LOADING; a later ask keeps it once the worker has answered some).
+Entry* ask_locked(std::string_view key, Kind kind) {
+    const auto it = g_entries.find(key);
+    Entry* found = it == g_entries.end() ? nullptr : &it->second;
+    if (found && !found->queued) {
+        if (found->again_at && g_data != 3 && now_ms() >= found->again_at) {
+            found->again_at = 0;  // read again; it answers FAILED until the worker has
+            g_queue.splice(g_queue.end(), g_lru, found->at);
+            found->queued = true;
+        } else {
+            g_lru.splice(g_lru.end(), g_lru, found->at);  // asked now: the last to be forgotten
+        }
+    } else if (!found) {
         if (g_entries.size() >= kMaxPaths) {
+            if (g_lru.empty()) return nullptr;
+            const auto victim = g_entries.find(*g_lru.front());
+            g_lru.pop_front();
+            g_entries.erase(victim);  // its picture stays: asked again, it answers the same one
             if (!g_paths_full_said) {
                 g_paths_full_said = true;
-                logf(KILN_LOG_WARN, "ui: kiln.ui.theme was asked for %zu different fields of the game's UI configuration: %.*s and "
-                                    "later new ones are not looked up (missing)", kMaxPaths, static_cast<int>(key.size()), key.data());
+                logf(KILN_LOG_INFO, "ui: kiln.ui.theme remembers the %zu fields of the game's UI configuration asked most recently: "
+                                    "one asked before them is looked up again when asked (its picture stays)", kMaxPaths);
             }
-            scratch = Entry{};
-            scratch.kind = kind;
-            scratch.state = KILN_UI_ART_MISSING;
-            return scratch;
         }
-        found = &g_entries.emplace(std::string(key), Entry{}).first->second;
+        const auto made = g_entries.emplace(std::string(key), Entry{}).first;
+        found = &made->second;
         found->kind = kind;
-        if (g_data == 3) found->state = KILN_UI_ART_MISSING;
-        else g_queue.emplace_back(key);
+        try {
+            if (g_data == 3) {
+                found->a.state = KILN_UI_ART_MISSING;
+                found->at = g_lru.insert(g_lru.end(), &made->first);
+            } else {
+                found->at = g_queue.insert(g_queue.end(), &made->first);
+                found->queued = true;
+            }
+        } catch (...) {  // out of memory placing it: not kept
+            g_entries.erase(made);
+            throw;
+        }
     }
     if (!g_worker && !g_queue.empty() && g_data != 3 && now_ms() >= g_retry_at && g_api) {
         try {
@@ -392,7 +558,26 @@ Entry& ask_locked(std::string_view key, Kind kind, Entry& scratch) {
         } catch (...) {  // no thread now (the process is out of them): a later ask tries again
         }
     }
-    return *found;
+    return found;
+}
+
+// An image whose upload got no descriptor set (image state failed: never drawn): unless an answer gave it as READY, it
+// leaves the cache, its paths FAILED for now, and is freed; the overlay's images are not asked for a while.
+void upload_failed(KilnHandle image) {
+    bool drop = false;
+    try {
+        std::lock_guard lk(g_mu);
+        const auto pic = g_pictures.find(image);
+        if (pic != g_pictures.end() && !pic->second.drew) {
+            const uint64_t now = now_ms();
+            drop_picture_locked(image, now);
+            g_budget_again_at = std::max(g_budget_again_at, now + kAgainMs);
+            drop = true;
+        }
+    } catch (...) {
+        return;
+    }
+    if (drop) image_free(image);  // outside g_mu
 }
 
 // A sound's key: '~' + its path, made once.
@@ -414,21 +599,38 @@ KilnResult art_lookup(const char* path, size_t len, KilnUiArt* out) {
     const uint32_t size = out->size;
     std::memset(out, 0, sizeof(KilnUiArt));
     out->size = size;
-    Entry e;
+    Answer e;
+    bool drew = true;
     try {
         std::lock_guard lk(g_mu);
-        Entry scratch;
-        e = ask_locked(p, kArt, scratch);
-    } catch (...) {  // out of memory keeping the path: drawn flat this time
-        e.state = KILN_UI_ART_MISSING;
+        if (const Entry* en = ask_locked(p, kArt)) {
+            e = en->a;
+            if (e.state == KILN_UI_ART_READY) {  // its handle goes out now: the picture is kept for the session
+                Picture& pic = g_pictures.at(e.image);
+                pic.given = true;
+                drew = pic.drew;
+            }
+        }  // else LOADING: every remembered path is still being read; asked again, it is kept
+    } catch (...) {  // out of memory keeping the path: drawn flat this time, asked again next time
+        e = Answer{};
+        e.state = KILN_UI_ART_FAILED;
     }
     out->state = e.state;
     if (e.state == KILN_UI_ART_READY) {
         const int32_t st = image_state(e.image);
         out->state = st == img::kReady ? KILN_UI_ART_READY : st == img::kWaiting ? KILN_UI_ART_LOADING : KILN_UI_ART_FAILED;
-        out->image = e.image;
-        out->width = e.w;
-        out->height = e.h;
+        if (out->state != KILN_UI_ART_FAILED) {
+            out->image = e.image;
+            out->width = e.w;
+            out->height = e.h;
+        }
+        if (st == img::kReady && !drew) {  // answered READY: never freed
+            std::lock_guard lk(g_mu);
+            const auto pic = g_pictures.find(e.image);
+            if (pic != g_pictures.end()) pic->second.drew = true;
+        } else if (st == img::kFailed) {
+            upload_failed(e.image);
+        }
     }
     std::memcpy(out->border, e.border, sizeof e.border);
     std::memcpy(out->guid, e.guid, 16);
@@ -438,9 +640,9 @@ KilnResult art_lookup(const char* path, size_t len, KilnUiArt* out) {
 bool art_border(KilnHandle image, float border[4]) {
     if (!image) return false;
     std::lock_guard lk(g_mu);
-    const auto it = g_border_of.find(image);  // one border per image (resolve's texture key holds it)
-    if (it == g_border_of.end()) return false;
-    const auto& b = it->second;
+    const auto it = g_pictures.find(image);  // one border per image (resolve's texture key holds it)
+    if (it == g_pictures.end()) return false;
+    const auto& b = it->second.border;
     if (b[0] == 0 && b[1] == 0 && b[2] == 0 && b[3] == 0) return false;
     std::memcpy(border, b.data(), sizeof(float) * 4);
     return true;
@@ -448,11 +650,12 @@ bool art_border(KilnHandle image, float border[4]) {
 
 bool sound_guid(uint32_t sound, uint8_t guid[16]) {
     if (sound >= KILN_UI_SOUND_COUNT) return false;
-    Entry e;
+    Answer e;
     try {
         std::lock_guard lk(g_mu);
-        Entry scratch;
-        e = ask_locked(sound_key(sound), kSound, scratch);
+        const Entry* en = ask_locked(sound_key(sound), kSound);
+        if (!en) return false;
+        e = en->a;
     } catch (...) {
         return false;
     }
@@ -464,9 +667,8 @@ bool sound_guid(uint32_t sound, uint8_t guid[16]) {
 void art_preload() {
     try {
         std::lock_guard lk(g_mu);
-        Entry scratch;
-        for (uint32_t s = 0; s < KILN_UI_SOUND_COUNT; ++s) ask_locked(sound_key(s), kSound, scratch);
-        for (const char* p : art::kArtPaths) ask_locked(p, kArt, scratch);
+        for (uint32_t s = 0; s < KILN_UI_SOUND_COUNT; ++s) ask_locked(sound_key(s), kSound);
+        for (const char* p : art::kArtPaths) ask_locked(p, kArt);
     } catch (...) {  // out of memory: the first frames ask again
     }
 }
@@ -474,8 +676,9 @@ void art_preload() {
 void art_status(KilnUiThemeStatus* out) {
     std::lock_guard lk(g_mu);
     out->data_state = static_cast<uint32_t>(g_data == 0 && g_tries ? 1 : g_data);
-    for (const auto& [p, e] : g_entries) {
-        if (e.kind == kSound) {
+    for (const auto& [p, en] : g_entries) {
+        const Answer& e = en.a;
+        if (en.kind == kSound) {
             if (e.state == KILN_UI_ART_READY) ++out->sounds_found;
         } else if (e.state == KILN_UI_ART_READY) {
             ++out->art_ready;

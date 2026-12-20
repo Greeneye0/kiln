@@ -319,6 +319,9 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -I"$here/../../
 # sound cooldowns (theme_tokens.h, ui_scale.h, nine_slice.h, game_art.h)
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -I"$here/../../../core/abi" "$here/theme_test.cpp" -o "$out/theme_test"
 "$out/theme_test"
+# kiln.ui.theme's art cache (game_art.cpp) over the harness's fake game and a fake image registry: paths past the ones
+# remembered, aliases and variants, temporary and permanent failures, the pictures' share, handed-out handles kept
+bash "$here/game_art_cache_test.sh"
 # the display's scale and a live Windows display-scale change: the rule, simulated WM_DPICHANGED / WM_DISPLAYCHANGE /
 # monitor moves, the window thread's notes taken at the render thread's frame start (display_scale.h)
 g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined "$here/display_scale_test.cpp" -o "$out/display_scale_test"

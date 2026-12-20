@@ -1,0 +1,493 @@
+// SPDX-License-Identifier: MIT
+// kiln.ui.theme's art cache (game_art.cpp) without the game, a GPU or Wine: the real reader and its worker over the render
+// harness's fake game (render_harness/fake_game.h: a synthetic keen::FbUiBundle reflection, kiln.assets' texture_rgba over
+// its resources), a fake kiln.ui image registry that records every load and free and can refuse, throw or fail an
+// upload, and a clock the test moves. game_art_cache_test.sh builds and runs it. What it proves:
+//  - no count refuses a path: past the paths Kiln remembers, a new path is still looked up (the one asked longest ago is
+//    forgotten and looked up again when asked), and the paths remembered stay bounded;
+//  - forgetting a path keeps its picture: asked again it answers the same handle; aliases (two fields, one texture and
+//    border) share a picture, a variant (#grey) and another border have their own, and the borders stay with them;
+//  - a handle Kiln answered READY is never freed (KilnUiArt.image: "Kiln owns it for the session"), even at the share;
+//  - a picture no caller was handed makes room for a new one at the share; a full share is a temporary FAILED;
+//  - temporary failures (a texture not readable yet, the overlay's image budget, out of memory, an upload without a
+//    descriptor set) answer FAILED and are tried again when asked after a wait, with no work while they wait; permanent
+//    ones (no such field, an unsupported format) stay and cost no work when asked again;
+//  - game_art frees an image only outside its lock (the fake's image_free takes it: a deadlock trips the watchdog), and
+//    only one no caller holds as READY; a freed handle is never answered again.
+#include <algorithm>
+#include <array>
+#include <atomic>
+#include <chrono>
+#include <cstdarg>
+#include <cstdio>
+#include <cstdlib>
+#include <map>
+#include <mutex>
+#include <new>
+#include <set>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include "fake_game.h"
+#include "game_art.h"
+#include "image_budget.h"
+#include "theme.h"
+#include "ui.h"
+
+namespace {
+std::atomic<uint64_t> g_clock{1'000'000};
+std::mutex g_log_mu;
+std::vector<std::string> g_logs;
+const bool g_verbose = std::getenv("KILN_TEST_VERBOSE") != nullptr;
+}  // namespace
+
+// ---- a fake kiln.ui image registry (style.cpp's image_load_rgba / image_state / image_free in the game) ----
+namespace fake {
+std::mutex mu;
+struct Img {
+    uint32_t w, h;
+    int32_t state;
+};
+std::map<KilnHandle, Img> live;
+std::vector<KilnHandle> freed;
+size_t loads = 0;
+size_t budget = 960;                    // the overlay's images: a load past it is refused (0), as image_room_locked does
+int32_t upload_state = kui::img::kReady;  // what a new image becomes: kReady, or kFailed (no descriptor set)
+bool throw_next = false;                // the next load throws std::bad_alloc (image_load_rgba allocates)
+KilnHandle next = 5000;                 // never reused, as next_handle()
+size_t live_count() {
+    std::lock_guard lk(mu);
+    return live.size();
+}
+size_t load_count() {
+    std::lock_guard lk(mu);
+    return loads;
+}
+bool was_freed(KilnHandle h) {
+    std::lock_guard lk(mu);
+    return std::find(freed.begin(), freed.end(), h) != freed.end();
+}
+}  // namespace fake
+
+namespace kui {
+const KilnApi* g_api = nullptr;
+KilnOwner g_owner = 7;
+void logf(int, const char* fmt, ...) {
+    char buf[1024];
+    va_list ap;
+    va_start(ap, fmt);
+    std::vsnprintf(buf, sizeof buf, fmt, ap);
+    va_end(ap);
+    if (g_verbose) std::fprintf(stderr, "[kiln.ui] %s\n", buf);
+    std::lock_guard lk(g_log_mu);
+    g_logs.emplace_back(buf);
+}
+uint64_t now_ms() { return g_clock.load(); }
+KilnHandle image_load_rgba(KilnOwner, const uint8_t* rgba, uint32_t w, uint32_t h) {
+    std::lock_guard lk(fake::mu);
+    if (fake::throw_next) {
+        fake::throw_next = false;
+        throw std::bad_alloc();
+    }
+    if (!rgba || !w || !h || fake::live.size() >= fake::budget) return 0;
+    const KilnHandle handle = fake::next++;
+    fake::live[handle] = {w, h, fake::upload_state};
+    ++fake::loads;
+    return handle;
+}
+int32_t image_state(KilnHandle h) {
+    std::lock_guard lk(fake::mu);
+    const auto it = fake::live.find(h);
+    return it == fake::live.end() ? img::kUnknown : it->second.state;
+}
+void image_free(KilnHandle h) {
+    // game_art must not hold its own lock here (style.cpp's image_free takes kiln.ui's image lock, and a caller drawing
+    // under that lock may ask for art): art_status takes game_art's lock, so a free under it never returns
+    KilnUiThemeStatus st{};
+    st.size = sizeof st;
+    art_status(&st);
+    std::lock_guard lk(fake::mu);
+    fake::live.erase(h);
+    fake::freed.push_back(h);
+}
+}  // namespace kui
+
+namespace {
+using namespace harness;
+
+int g_failures = 0;
+void check(bool ok, const char* what) {
+    if (ok) return;
+    ++g_failures;
+    std::fprintf(stderr, "FAIL: %s\n", what);
+}
+
+// ---- the fake KilnApi, its kiln.types and kiln.assets counting the work game_art asks of them ----
+KilnTypesApi g_types{};
+KilnAssetsApi g_assets{};
+KilnApi g_kapi{};
+std::atomic<size_t> g_field_calls{0}, g_tex_calls{0};
+KilnResult KILN_CALL count_field(const KilnType* t, uint32_t i, KilnTypeField* out) {
+    ++g_field_calls;
+    return ty_field(t, i, out);
+}
+KilnResult KILN_CALL count_tex(const KilnAssetKey* k, uint32_t min_side, uint8_t* rgba, size_t cap, uint32_t* w, uint32_t* h) {
+    ++g_tex_calls;
+    return a_tex(k, min_side, rgba, cap, w, h);
+}
+const void* KILN_CALL k_service(KilnStr name, uint32_t) {
+    const std::string_view n(name.ptr, name.len);
+    if (n == KILN_ASSETS_SERVICE) return &g_assets;
+    if (n == KILN_TYPES_SERVICE) return &g_types;
+    return nullptr;
+}
+void install_api() {
+    g_types.header = {sizeof(KilnTypesApi), KILN_TYPES_VERSION};
+    g_types.type_by_name = &ty_by_name;
+    g_types.type_info = &ty_info;
+    g_types.type_field = &count_field;
+    g_assets.header = {sizeof(KilnAssetsApi), KILN_ASSETS_VERSION};
+    g_assets.resource_list = &a_list;
+    g_assets.resource_read = &a_read;
+    g_assets.blob_read = &a_blob;
+    g_assets.texture_rgba = &count_tex;
+    g_kapi.size = sizeof g_kapi;
+    g_kapi.abi_version = KILN_ABI_VERSION;
+    g_kapi.service = &k_service;
+    kui::g_api = &g_kapi;
+}
+
+// ---- the synthetic configuration (load_placeholders' types; tiny 2x2 textures) ----
+FType *g_bundle, *g_ref, *g_sref, *g_nine, *g_plain;
+std::vector<uint8_t> g_bytes(64, 0);
+uint64_t g_at = 64;
+
+void guid_of(uint32_t tex, uint8_t g[16]) {
+    for (int i = 0; i < 4; ++i) {
+        const uint32_t h = fnv1a(("tex" + std::to_string(tex) + "/" + std::to_string(i)).c_str());
+        std::memcpy(g + i * 4, &h, 4);
+    }
+}
+// kiln.assets gets texture `tex` (2x2 RGBA8 pixels of its own colour; `format` another keen::PixelFormat)
+void put_texture(uint32_t tex, uint8_t format = 37) {
+    uint8_t guid[16];
+    guid_of(tex, guid);
+    Art a;
+    a.w = a.h = 2;
+    a.rgba.assign(16, static_cast<uint8_t>(tex * 7 + 1));
+    put_resource_texture(guid, a);
+    G().textures[hex16(guid)][0x31] = format;
+}
+// A texture field at `path` whose texture is `tex`, with `border` (all 0: a plain UiTexture); `resource`: kiln.assets has
+// the texture now (else put_texture later)
+void add_art(const std::string& path, uint32_t tex, std::array<float, 4> border = {}, bool resource = true, uint8_t format = 37) {
+    const bool sliced = border[0] > 0 || border[1] > 0 || border[2] > 0 || border[3] > 0;
+    put_path(path, sliced ? g_nine : g_plain, g_at);
+    g_bytes.resize(g_at + 32, 0);
+    uint8_t guid[16];
+    guid_of(tex, guid);
+    std::memcpy(g_bytes.data() + g_at, guid, 16);
+    std::memcpy(g_bytes.data() + g_at + 16, border.data(), 16);
+    if (resource && !G().textures.count(hex16(guid))) put_texture(tex, format);
+    g_at += 32;
+}
+void add_sound(const std::string& path) {
+    put_path(path, g_sref, g_at);
+    g_bytes.resize(g_at + 16, 0);
+    for (int i = 0; i < 4; ++i) {
+        const uint32_t h = fnv1a((path + "#" + std::to_string(i)).c_str());
+        std::memcpy(g_bytes.data() + g_at + i * 4, &h, 4);
+    }
+    g_at += 16;
+}
+void begin_config() {
+    Game& g = G();
+    g.source = "game_art_cache_test";
+    g_bundle = g.type("keen::FbUiBundle");
+    g_bundle->kind = KILN_TYPE_STRUCT;
+    g_bundle->hash = kBundleType;
+    g_ref = g.type("keen::UiImageReference");
+    g_ref->size = 16, g_ref->kind = KILN_TYPE_TYPEDEF;
+    g_sref = g.type("keen::SoundContainerReference");
+    g_sref->size = 16, g_sref->kind = KILN_TYPE_TYPEDEF;
+    FType* f32 = g.type("keen::float32");
+    f32->size = 4, f32->kind = KILN_TYPE_F32;
+    FType* border = g.type("keen::UiBorder");
+    border->size = 16;
+    border->fields = {{"left", f32, 0}, {"top", f32, 4}, {"right", f32, 8}, {"bottom", f32, 12}};
+    g_nine = g.type("keen::UiNineSliceTexture");
+    g_nine->size = 32;
+    g_nine->fields = {{"image", g_ref, 0}, {"border", border, 16}};
+    g_plain = g.type("keen::UiTexture");
+    g_plain->size = 16;
+    g_plain->fields = {{"image", g_ref, 0}};
+}
+void end_config() {
+    G().bundle = g_bytes;
+    g_bundle->size = static_cast<uint32_t>(g_bytes.size());
+}
+
+// ---- asking, as a widget does each frame ----
+std::set<KilnHandle> g_ready;  // every handle an answer gave as READY: Kiln's for the session
+KilnUiArt ask(const std::string& p) {
+    KilnUiArt a{};
+    a.size = sizeof a;
+    if (kui::art_lookup(p.data(), p.size(), &a) != KILN_OK) {
+        std::fprintf(stderr, "art_lookup(%s) refused the path\n", p.c_str());
+        ++g_failures;
+    }
+    if (a.state == KILN_UI_ART_READY) g_ready.insert(a.image);
+    return a;
+}
+// Asks `p` until it answers `want` (at most 5 s of real time; the fake clock does not move); the last answer.
+KilnUiArt until(const std::string& p, uint32_t want) {
+    KilnUiArt a{};
+    const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    do {
+        a = ask(p);
+        if (a.state == want) return a;
+        std::this_thread::sleep_for(std::chrono::microseconds(200));
+    } while (std::chrono::steady_clock::now() < end);
+    std::fprintf(stderr, "  %s: state %u, wanted %u\n", p.c_str(), a.state, want);
+    return a;
+}
+// Asks `p` until it is not LOADING (the worker answered it).
+KilnUiArt settle(const std::string& p) {
+    KilnUiArt a{};
+    const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    do {
+        a = ask(p);
+        if (a.state != KILN_UI_ART_LOADING) return a;
+        std::this_thread::sleep_for(std::chrono::microseconds(200));
+    } while (std::chrono::steady_clock::now() < end);
+    std::fprintf(stderr, "  %s: still loading\n", p.c_str());
+    return a;
+}
+// Waits (without asking anything) until `pred` holds, at most 5 s.
+template <class P>
+bool wait_for(P pred) {
+    const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (!pred()) {
+        if (std::chrono::steady_clock::now() >= end) return false;
+        std::this_thread::sleep_for(std::chrono::microseconds(200));
+    }
+    return true;
+}
+KilnUiThemeStatus status() {
+    KilnUiThemeStatus st{};
+    st.size = sizeof st;
+    kui::art_status(&st);
+    return st;
+}
+constexpr uint64_t kLater = 60ull * 60 * 1000;  // past any wait game_art keeps before trying a failure again
+constexpr size_t kPaths = 4096;                 // the paths game_art remembers (game_art.cpp kMaxPaths)
+constexpr size_t kShare = 384;                  // the pictures it holds at once (game_art.cpp kMaxImages)
+
+// ---- the cases, in one process (game_art's state is the session's): the order matters ----
+
+// Two fields of one texture and border share a picture; a variant and another border have their own; borders stay.
+KilnUiArt g_a;
+void aliases_and_variants() {
+    g_a = until("kiln.a", KILN_UI_ART_READY);
+    const KilnUiArt alias = until("kiln.alias", KILN_UI_ART_READY);
+    const KilnUiArt grey = until("kiln.a#grey", KILN_UI_ART_READY);
+    const KilnUiArt other = until("kiln.other_border", KILN_UI_ART_READY);
+    check(g_a.state == KILN_UI_ART_READY && g_a.image, "kiln.a loads");
+    check(alias.image == g_a.image, "an alias (same texture and border) answers the same picture");
+    check(grey.image && grey.image != g_a.image, "a #grey variant is a picture of its own");
+    check(other.image && other.image != g_a.image, "the same texture with another border is a picture of its own");
+    float b[4] = {};
+    check(kui::art_border(g_a.image, b) && b[0] == 0.25f, "art_border: kiln.a's border");
+    check(kui::art_border(other.image, b) && b[0] == 0.125f, "art_border: kiln.other_border's border");
+    check(fake::load_count() == 3, "three pictures for four paths");
+}
+
+// Paths past the ones remembered are still looked up; the remembered ones stay bounded; a forgotten path keeps its picture.
+void paths_past_the_remembered_ones() {
+    const size_t loads = fake::load_count();
+    const size_t n = kPaths + 300;
+    for (size_t first = 0; first < n; first += 256) {
+        const size_t last = std::min(n, first + 256);
+        for (size_t i = first; i < last; ++i) ask("zz.gone" + std::to_string(i));
+        for (size_t i = first; i < last; ++i) settle("zz.gone" + std::to_string(i));
+    }
+    const KilnUiArt fresh = until("kiln.fresh", KILN_UI_ART_READY);
+    check(fresh.state == KILN_UI_ART_READY, "a new path past 4096 others is still looked up (not MISSING for good)");
+    const KilnUiThemeStatus st = status();
+    check(st.art_ready + st.art_missing <= kPaths, "the paths remembered stay bounded");
+    const KilnUiArt again = until("kiln.a", KILN_UI_ART_READY);
+    check(again.image == g_a.image, "a path asked again after many others answers its same picture");
+    check(until("kiln.alias", KILN_UI_ART_READY).image == g_a.image, "its alias too");
+    check(fake::load_count() == loads + 1, "no picture loaded again (only kiln.fresh's is new)");
+    check(kui::image_state(g_a.image) == kui::img::kReady && !fake::was_freed(g_a.image), "kiln.a's picture was never freed");
+    uint8_t cue[16];
+    check(wait_for([&] { return kui::sound_guid(KILN_UI_SOUND_HOVER, cue); }), "a sound still answers after the paths moved");
+    // a permanent miss costs nothing when asked again, now or much later
+    check(settle("zz.never").state == KILN_UI_ART_MISSING, "a field this build lacks is MISSING");
+    const size_t fields = g_field_calls.load();
+    for (int i = 0; i < 100; ++i) ask("zz.never");
+    g_clock += kLater;
+    for (int i = 0; i < 100; ++i) check(ask("zz.never").state == KILN_UI_ART_MISSING, "a miss stays MISSING");
+    check(g_field_calls.load() == fields, "a miss is not looked up again");
+}
+
+// A texture not readable yet, the overlay's budget, out of memory and an upload without a descriptor set: FAILED for now,
+// tried again when asked after a wait; an unsupported format is FAILED for good.
+void temporary_failures() {
+    // not readable yet (kiln.assets: no such resource, or before the game opened its content index)
+    check(settle("kiln.late").state == KILN_UI_ART_FAILED, "a texture not readable answers FAILED");
+    const size_t tex = g_tex_calls.load();
+    for (int i = 0; i < 50; ++i) ask("kiln.late");
+    check(g_tex_calls.load() == tex, "no new read while it waits");
+    put_texture(2);
+    g_clock += kLater;
+    check(until("kiln.late", KILN_UI_ART_READY).state == KILN_UI_ART_READY, "a texture readable later loads when asked again");
+
+    // the overlay's image budget is full
+    fake::budget = fake::live_count();
+    check(settle("kiln.budget").state == KILN_UI_ART_FAILED, "a full overlay answers FAILED");
+    fake::budget = 960;
+    g_clock += kLater;
+    check(until("kiln.budget", KILN_UI_ART_READY).state == KILN_UI_ART_READY, "it loads once the overlay has room");
+
+    // out of memory making the image
+    {
+        std::lock_guard lk(fake::mu);
+        fake::throw_next = true;
+    }
+    check(settle("kiln.oom").state == KILN_UI_ART_FAILED, "out of memory answers FAILED");
+    g_clock += kLater;
+    check(until("kiln.oom", KILN_UI_ART_READY).state == KILN_UI_ART_READY, "it loads when asked again");
+
+    // uploaded without a descriptor set (image state failed: "never drawn; free it")
+    {
+        std::lock_guard lk(fake::mu);
+        fake::upload_state = kui::img::kFailed;
+    }
+    const size_t before = fake::load_count();
+    const KilnUiArt failed = settle("kiln.nodesc");
+    check(failed.state == KILN_UI_ART_FAILED, "an upload without a descriptor set answers FAILED");
+    check(fake::load_count() == before + 1, "it was loaded once");
+    KilnHandle dead = 0;
+    {
+        std::lock_guard lk(fake::mu);
+        for (const auto& [h, im] : fake::live)
+            if (im.state == kui::img::kFailed) dead = h;
+        if (!dead && !fake::freed.empty()) dead = fake::freed.back();
+    }
+    check(dead && fake::was_freed(dead), "its image is freed (it never drew)");
+    check(!g_ready.count(dead), "it was never answered READY");
+    {
+        std::lock_guard lk(fake::mu);
+        fake::upload_state = kui::img::kReady;
+    }
+    g_clock += kLater;
+    const KilnUiArt retried = until("kiln.nodesc", KILN_UI_ART_READY);
+    check(retried.state == KILN_UI_ART_READY && retried.image != dead, "loaded again, with a new handle");
+
+    // an unsupported pixel format: FAILED for good, never read again
+    check(settle("kiln.bc2").state == KILN_UI_ART_FAILED, "an unsupported format answers FAILED");
+    const size_t tex2 = g_tex_calls.load();
+    g_clock += kLater;
+    for (int i = 0; i < 20; ++i) check(ask("kiln.bc2").state == KILN_UI_ART_FAILED, "it stays FAILED");
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    check(g_tex_calls.load() == tex2, "an unsupported format is not read again");
+}
+
+// The share: handed-out pictures stay; one nobody was handed makes room; a full share is FAILED for now.
+void the_share() {
+    // asked once and never again: loaded, but no answer handed its handle out
+    const size_t live0 = fake::live_count();
+    ask("kiln.unhanded");
+    check(wait_for([&] { return fake::live_count() == live0 + 1; }), "kiln.unhanded loads on the worker");
+    KilnHandle unhanded = 0;
+    {
+        std::lock_guard lk(fake::mu);
+        unhanded = fake::live.rbegin()->first;
+    }
+    for (int i = 0; fake::live_count() < kShare && i < 400; ++i)
+        if (until("share." + std::to_string(i), KILN_UI_ART_READY).state != KILN_UI_ART_READY) {
+            check(false, "a share picture loads");
+            break;
+        }
+    check(fake::live_count() == kShare, "the share is full");
+    const KilnUiArt after = until("kiln.after_share", KILN_UI_ART_READY);
+    check(after.state == KILN_UI_ART_READY, "a new picture at a full share takes the place of one nobody was handed");
+    check(fake::was_freed(unhanded), "the picture nobody was handed is freed");
+    check(fake::live_count() == kShare, "the share stays bounded");
+    const KilnUiArt full = settle("kiln.after_share2");
+    check(full.state == KILN_UI_ART_FAILED, "past the share with every picture handed out: FAILED for now");
+    g_clock += kLater;
+    check(settle("kiln.after_share2").state == KILN_UI_ART_FAILED, "and still FAILED while nothing makes room");
+    check(fake::live_count() == kShare, "nothing handed out was freed to make room");
+    // the forgotten path never answers the freed handle
+    const KilnUiArt back = settle("kiln.unhanded");
+    check(back.image != unhanded, "a freed handle is never answered again");
+    float b[4];
+    check(!kui::art_border(unhanded, b), "a freed picture has no border record");
+}
+
+void handed_out_handles_stay() {
+    size_t freed_ready = 0;
+    for (KilnHandle h : g_ready)
+        if (fake::was_freed(h)) ++freed_ready;
+    check(freed_ready == 0, "no handle answered READY was ever freed");
+    size_t gone = 0;
+    for (KilnHandle h : g_ready)
+        if (kui::image_state(h) != kui::img::kReady) ++gone;
+    check(gone == 0, "every handle answered READY still draws");
+}
+
+}  // namespace
+
+int main() {
+    std::atomic<bool> done{false};
+    std::thread([&done] {
+        for (int i = 0; i < 1800 && !done.load(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        if (!done.load()) {
+            std::fprintf(stderr, "game_art_cache_test: timed out (a deadlock: an image freed under game_art's lock?)\n");
+            std::_Exit(3);
+        }
+    }).detach();
+
+    install_api();
+    begin_config();
+    add_art("kiln.a", 1, {0.25f, 0.25f, 0.25f, 0.25f});
+    add_art("kiln.alias", 1, {0.25f, 0.25f, 0.25f, 0.25f});
+    add_art("kiln.other_border", 1, {0.125f, 0.125f, 0.125f, 0.125f});
+    add_art("kiln.fresh", 7);
+    add_art("kiln.late", 2, {}, false);
+    add_art("kiln.budget", 3);
+    add_art("kiln.oom", 4);
+    add_art("kiln.nodesc", 5);
+    add_art("kiln.bc2", 6, {}, true, 135);  // BC2: kiln.assets refuses it (INVALID_ARGUMENT)
+    add_art("kiln.unhanded", 600);
+    add_art("kiln.after_share", 601);
+    add_art("kiln.after_share2", 602);
+    for (int i = 0; i < 400; ++i) add_art("share." + std::to_string(i), 100 + i);
+    for (const char* s : kui::art::kSoundPaths) add_sound(s);
+    end_config();
+
+    struct Case {
+        const char* name;
+        void (*fn)();
+    };
+    const Case cases[] = {
+        {"aliases and variants share or keep their pictures", &aliases_and_variants},
+        {"temporary failures are tried again, permanent ones are not", &temporary_failures},
+        {"paths past the remembered ones are still looked up", &paths_past_the_remembered_ones},
+        {"the share keeps handed-out pictures and reuses the rest", &the_share},
+        {"handed-out handles stay for the session", &handed_out_handles_stay},
+    };
+    for (const Case& c : cases) {
+        const int before = g_failures;
+        c.fn();
+        std::printf("%s  %s\n", g_failures == before ? "ok  " : "FAIL", c.name);
+    }
+    done = true;
+    std::printf("game_art_cache_test: %s (%d failed checks)\n", g_failures ? "FAILED" : "passed", g_failures);
+    std::fflush(stdout);
+    std::fflush(stderr);
+    std::_Exit(g_failures ? 1 : 0);  // game_art's worker is detached: no static destructors under it
+}
