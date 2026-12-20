@@ -33,7 +33,14 @@ An accepted `Attach` returns a handle immediately. Wait for `AttachmentHandle.Cu
 
 Watches can veto a planned end or attach. On reparenting they see `BeforeEnd` followed by `BeforeAttach`, and Kiln revalidates the proposal after those calls. A refused replacement leaves the current relation in place. The old relation's `FinalEnd` precedes the new handle's `Attached` notice. Actor death, despawn, disconnection, mod unload, and server-world change can force teardown. Final notices are delivered on the server tick. Teardown checks the exact child before removing the owned engine component.
 
-Player children use Kiln's core rider safety and recovery provider for all attachment calls. A player child must be an admitted rider: the exact in-game player of its slot (player carry, on by default since 0.2.0-dev.33.21; a server's `kiln.json` `"riding": {"playerCarry": false}` turns it off) or, on Kiln's test labs, the exact lab bot. Without admission or qualified protection and recovery, they return `GuardUnavailable`; `Capabilities.Why("attachments.player")` says why no rider can be admitted now. A player relation can defer a requested end while recovery prepares a destination. The generic reparent operation currently applies to prop and creature children.
+Since 0.2.0-dev.33.21 a player can be the child of a root or point attachment. Kiln checks the exact
+in-game record and provides fall protection and recovery even for direct attachment calls. A server
+owner can disable player carry with `"riding": {"playerCarry": false}` in `kiln/kiln.json` and a restart.
+An unqualified rider gets `GuardUnavailable`. Check `Capabilities.Why("attachments.player")` for
+server-wide availability. A voluntary end needs no landing spot. A forced end can set the rider down
+nearby. See [getting off a ground mount](ride-seats.md#getting-off-a-ground-mount).
+
+The generic reparent operation currently applies to prop and creature children.
 
 ## Server animation slots
 

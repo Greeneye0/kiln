@@ -185,11 +185,13 @@ set `"ioRing": "off"` and restart to force loading from memory. With `"on"` the 
 file and mod content can be missing. Dedicated servers, Windows 10, Wine/Proton and games started with
 `--disable-ioring` use memory regardless. Kiln reads this top-level setting once, at the first ring lookup or
 when the game sets up its content queue. A valid `KILN_IORING` value (`auto`, `off`, `on` or `disk`) takes precedence.
-`"riding": {"playerCarry": false}` (0.2.0-dev.33.21): players can no longer ride mods' seats on this machine's server
-world (the dedicated server, or a hosted or local world in the host's game); on by default. Kiln reads it when the game
-starts, a side section's `"riding"` replaces the top-level one on that side, and a wrong type keeps the default with one
-kiln.log warning. Mods see `attachments.player` unavailable with reason `policy`
-([services/ride-seats.md](services/ride-seats.md)).
+
+Since 0.2.0-dev.33.21, [player riding](services/ride-seats.md) is on by default. To turn it off, add
+`"riding": {"playerCarry": false}` to `kiln/kiln.json` on the machine running the world and restart.
+A valid `playerCarry` in the `server` section (dedicated) or `client` section (hosted or solo) overrides
+the top-level value. Kiln logs a warning and ignores a value of the wrong type. With riding disabled,
+`attachments.player` reports `policy` on the server.
+
 `"ui": {"chatHistory": true}`: Up/Down history in the game's chat field ([chat-history.md](chat-history.md)); off by
 default, read by kiln.ui at start (top level only), shown in the launcher's Settings.
 `"ui": {"chatCompletion": false}`: Tab completion of Kiln commands in the game's chat off

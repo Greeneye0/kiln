@@ -6,7 +6,9 @@ Use the creature-control lease for movement and an attachment handle for a relat
 
 Check `world.entity_incarnation` and the capability for the operation in the current world. Kiln tracks when a body appears and retires so that an old command cannot reach a new body with the same numeric ID. Capture a fresh key after a respawn or world change. `OwnedEntityRecords.Restore` also needs a build that can keep temporary bodies out of the world save. Since 0.2.0-dev.33.20 this includes client builds 27234833 and 27410447 when hosting or playing alone. Keep the record if you see `OwnedTransientSpawnUnavailable` or `OwnedLifetimeUnverified`. [Attachments](../services/attachments.md) · [Creature control](../services/creature-control.md) · [Owned body restoration](../services/character-data.md#restoring-the-body)
 
-Player carry has a separate safety check. It is on by default since 0.2.0-dev.33.21 (players ride ground seats with fall protection and recovery; ridden flight stays lab-only), and a server owner can turn it off in `kiln.json` (`"riding": {"playerCarry": false}`). Check `Capabilities.Is("attachments.player")` before offering a seat: a server can support driving a creature and attaching a prop while refusing to board a player. Handle that refusal before starting the rider's pose or camera. The examples below report measurements from earlier disposable servers.
+Since 0.2.0-dev.33.21, ground seats can carry players by default. Flying seats still require a lab bot.
+Server owners can turn player carry off with `"riding": {"playerCarry": false}` in `kiln/kiln.json` and a restart.
+Check `Capabilities.Is("attachments.player")` before offering a seat. Wait for `Active` before starting a pose or camera.
 
 ## Drive an unseated actor
 
@@ -99,7 +101,7 @@ if (!pending.Ok) Log.Warn($"Badge attachment declined ({pending.Reason})");
 2. For a ground root seat, use `RideSeats.Board` from the offer callback. It reserves the seat and checks the exact player's eligibility, range and current body. It owns the ride's ground lease, input, action hold and attachment, and requires qualified rider protection and recovery before carrying the player. A stand-alone mover can skip boarding and own a ground lease directly.
 3. Keep the returned `RideSessionId`. `Boarding` is an admission. Read `RideSeats.Inspect` until it is `Active` before starting the presentation you own. An attachment for a cosmetic prop has its own handle and teardown.
 4. For a creature with authored speed gaits, call `creature.StartGaits(rideId)` once the seat is active. This uses the seat's current ground authority and stops when the seat leaves active control. The method returns null when the block declares no speed gaits. For a separate scripted ground lease, feed fresh samples yourself and use `creature.StartGaits(lease)`. Reacquire after a reconnect or handoff. Each login and body spawn has its own identity.
-5. For a root ride, ask `RideSeats.End` and read the result. A deferred or vetoed exit can leave the session active while the rider still needs protection. End the pose or view you own and remove or restore the offer when the ride ends. Disconnection, owner unload and body loss can force the coordinator to recover the rider. Observe the current session before clearing your state.
+5. Call `RideSeats.End` once and inspect the result. A ground seat needs no landing spot. A watch can veto the request. When the ride ends, clear the pose and view and restore or remove the offer. The mount can resume its usual AI. See [getting off](../services/ride-seats.md#getting-off-a-ground-mount).
 
 ## Units in the pack
 

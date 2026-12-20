@@ -1,20 +1,18 @@
 # Ride seats
 
-**Players can ride (since 0.2.0-dev.33.21).** Player carry is on by default: a real player (joined, or the host of a
-hosted or local world) boards a ground root or point seat with fall protection and bounded recovery. A server owner can
-turn it off in that server's `kiln.json`:
+Since **0.2.0-dev.33.21**, players can ride ground mounts on dedicated servers and in hosted or solo worlds.
+A mod supplies the mount and seat. Player carry is on by default. To turn it off, add this setting to
+`kiln/kiln.json` on the machine running the world and restart the server or game.
 
 ```json
 { "riding": { "playerCarry": false } }
 ```
 
-The capability row `attachments.player` says whether a new rider can be admitted now, and why not
-(`Capabilities.Why("attachments.player")`): player carry off on this server, fall protection or the recovery provider
-missing, the teleport guard still installing (pending), or a recovery fault (held only until every rider is off, then
-riding re-opens by itself). While it is not available `Board`
-refuses with `RideReason.ProtectionUnavailable` before it touches the seat or the creature: leave the player on foot.
-Direct attachment checks the same admission, protection and recovery requirements. Ridden flight stays lab-only (see
-[flying seats](#flying-seats)).
+Check `Capabilities.Is("attachments.player")` before offering a seat. If the check fails,
+`Capabilities.Why("attachments.player")` explains whether the server disabled riding, a required service
+is unavailable, the teleport guard is starting or recovery has paused new rides. `RideSeats.Board` returns
+`RideReason.ProtectionUnavailable` before reserving the seat. Check `attachments.root` separately and
+`attachments.slot` for point seats. [Flying seats](#flying-seats) still require a lab bot.
 
 `RideSeats` coordinates one driver on a creature. Capture the body with
 `Attachments.Capture` for the current world and pass the resulting key to `RideSeat` with a local offset and
@@ -24,23 +22,23 @@ usually from the owning mod's verified offer callback.
 The four-argument `RideSeat` constructor selects a ground root seat (`Flight = null`). A named point can be made explicit with
 `Target = AttachmentTarget.Point(serverSlot)` and `InheritScale = false`. [Resolve the server slot by name](../modding/controlled-creatures.md#attach-a-cosmetic-prop-to-a-joint)
 from the cooked point that matches the live body and use `point.OffsetMetres(parentScale)` for the offset. A point seat
-takes the same admitted riders as a root seat and also needs `attachments.slot` and an initialized slot; it runs the
+takes the same admitted riders as a root seat and also needs `attachments.slot` and an initialized slot. It runs the
 same protection and recovery checks. Losing the rider's record, the slot or protection ends the ride. Live rider
 prediction and rendering at an animated point are not yet checked in a game client.
 Use the attachment service directly for a cosmetic prop or creature on a qualified server point.
 
-### Who may ride
+## Who may ride
 
-Kiln admits a rider once, at boarding, from one of two sources, and binds the seat, the fall protection and the
-recovery to that exact identity:
+The host can use the locally loaded mod. A joined player needs a ready Kiln connection with the same
+mod ID and version. This applies to root and point seats. Pass the player from the server's accepted
+offer to `RideSeats.Board`. Kiln checks the current distance against `BoardingRange` while boarding.
 
-- **A player**: the game's own in-game player record for the rider's slot, with the same connection, machine and join
-  as the rider's live input session and attachment key. A reconnect, another player in the slot, or a changed record
-  ends the ride (forced exit, protected). A roster outage revokes carry authority without moving anyone.
-- **A lab bot** (Kiln's test labs only): the exact kiln.labbot bot on a lab server marked for mortal admission. A slot a
-  live lab bot holds is never admitted as a player.
+The server binds the ride to the in-game player record, connection, machine and join step. If the
+player dies, leaves or is replaced, the ride ends. A respawn or reconnect inherits neither protection
+nor a pending move. If the roster is temporarily unavailable, Kiln stops driving and cannot move the rider.
 
-Kiln never falls through from one source to the other on an outage: if a roster cannot be read, the board is refused.
+On marked test servers, Kiln can also admit an exact lab bot through the bot roster. Without that marker
+the native service uses the normal player record even for a bot.
 
 ## Flying seats
 
@@ -58,8 +56,8 @@ Set `RideSeat.Flight` to a `RideFlight` value to bind a confirmed protected seat
 - Flight mode is fixed at boarding. Active rides never switch between hover and momentum; attempting to re-board the
   same body with a different flight configuration returns `RideReason.SeatBusy`.
 
-**Ridden flight is lab-only until S4 real-character restart recovery is verified.** Player carry does not open it:
-hosted, joined and real players receive `RideReason.ProtectionUnavailable` before reserving the seat or acquiring a
+**Flying seats still require a lab bot.** Until recovery after a restart has been checked with a real character,
+players receive `RideReason.ProtectionUnavailable` before reserving the seat or acquiring a
 creature lease. A positive flying seat requires a matching synthetic lab session pinned to its exact bot identity
 (connection, peer, slot, bot ID, and join/in-game steps) and player session stamp, qualified rider protection and recovery, `creature_control`,
 `creature_control.flight`, `creature_control.flight.landing` (see [controlled landing](creature-control.md#controlled-landing);
@@ -93,27 +91,37 @@ force-end the attachment into core bounded mandatory recovery.
 
 An accepted board first returns `Boarding` with a session ID. Keep the ID and read `RideSeats.Inspect` on later
 steps. The seat and player are reserved while Kiln waits for the creature broker's winning lease. It checks the
-connection, body generation, range and current peer eligibility again before attaching and driving. A joined
-peer's Kiln handshake must show the owning mod and version. A hosted player uses its locally loaded mod. The
-dedicated bot fixture uses its synthetic producer and exact lab connection. Every check also asks again whether the
-rider is still the exact admitted one (its player record, or its lab bot).
+connection, body generation and peer eligibility on each step and checks range until boarding finishes.
 
 The player action hold covers movement and glider deployment. Boarding awaits confirmed installation of the hold
 for the exact rider. An unconfirmed hold and lease are released if boarding times out or the rider disconnects.
 Losing a confirmed hold during attachment or driving forces exit. Native attachment acquires the core's mortal
-protection and recovery before it installs carry. A failed or vetoed board unwinds the acquired resources. A
-build with no qualified terminal recovery destination refuses mortal attachment. `Active` begins only after the
+protection and recovery before it installs carry. A failed or vetoed board unwinds the acquired resources. `Active` begins only after the
 attachment is verified and the ground or flight controller accepts the first step. Stale input stops ground movement
 or lets native flight input expire. The broker checks the winning transition again when the native drive program
 consumes a command.
 
-`RideSeats.End` asks for voluntary exit: the rider gets off where it is, with no ground check, and keeps fall
-protection for the drop (see `docs/re/rider-recovery.md`); the player can board again right away. A veto or an aborted
-controlled landing (flight) can leave that session active. Preemption, disconnect, owner unload and forced operator exit
-seal drive authority and turn over to the native recovery path: the rider is set down at the best nearby spot Kiln
-finds within 5 seconds, or else released where it is, like a normal dismount, with fall protection for the drop.
-Nothing holds the rider or anyone's next ride. Kiln keeps the action hold while it can still observe a pending native attachment. Core
-recovery owns fall protection beyond removal of the attachment.
+### Getting off a ground mount
+
+Call `RideSeats.End` once. Kiln starts detaching the rider in place on the first request, even over water or
+a stone floor. It never searches for ground or moves the rider on a voluntary exit. The normal
+[attachment watch](attachments.md) can still veto a mod's request. Inspect the returned status.
+`Exiting` means removal is in progress. Kiln releases the action hold when removal is confirmed.
+
+If the mount dies or disappears, an admin ends the ride, the mod unloads or another lease takes over,
+Kiln has up to five seconds to set the rider down nearby. Without a suitable spot it releases the rider
+in place. A later forced end cannot turn a voluntary dismount into a teleport.
+
+Fall protection covers the ride and the drop. After dismount or release in place it ends when Kiln sees
+the rider standing, when the game reports ground contact for a quarter second, or after five seconds,
+whichever comes first. A longer fall can still hurt. Ordinary damage still applies. When the lease ends
+the creature can resume its usual behavior, including attacking. A mod that wants a friendly mount
+must manage that behavior.
+
+Once the seat closes, the rider can board again immediately. Boarding cancels any pending placement
+and keeps the same rider protected. A recovery fault pauses new rides only while someone is still mounted.
+Kiln logs the pause and automatically lifts it when the last rider is off. A missing service must still
+return before riding works. See [rider recovery](../../re/rider-recovery.md) for the native checks.
 
 Operators with the existing `kiln.command.rides` Admin permission can use `rides list`, then
 `rides end <world/body/generation/sequence>`. A new server process chooses a fresh starting sequence.
