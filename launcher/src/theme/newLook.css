@@ -2016,11 +2016,15 @@
 .k-d6-load .k-mod-detail-actions .k-btn { gap: 7px; font-size: 14px; }
 .k-d6-load .k-mod-detail-actions svg { width: 16px; height: 16px; }
 .k-d6-load .k-mod-detail-actions { gap: 8px; }
-.k-d6-load .k-mod-detail-close { top: 16px; right: 14px; }
+/* the × sits in the head (the head sticks once the pane scrolls, newLook-motion.css): 16px from the pane's top and 14px
+   from its right edge, as before, measured from the head (26px down, inside the pane's clamp(14px, 5cqw, 22px) side
+   padding); above the head's backdrop and its words. The head keeps the ×'s width + 8px clear on its right. */
+:root[data-look="new"] .k-d6-load .k-mod-detail-close { top: -10px; right: calc(14px - clamp(14px, 5cqw, 22px)); z-index: 1; }
+:root[data-look="new"] .k-d6-load .k-mod-detail-head { padding-right: calc(54px - clamp(14px, 5cqw, 22px)); }
 .k-d6-load .k-mod-detail-row { gap: 5px; }
 .k-d6-load .k-mod-detail-head .k-mod-switch { flex: none; }
 @container loadout (max-width: 670px) {
-  :root[data-look="new"] .k-d6-load .k-mod-detail-head { padding-right: 14px; gap: 10px; }
+  :root[data-look="new"] .k-d6-load .k-mod-detail-head { gap: 10px; }
   :root[data-look="new"] .k-d6-load .k-mod-detail-title { font-size: 21px; }
 }
 /* Inspector Update Strip — Gold Outline Action (NEVER a second ember fill) */
