@@ -35,6 +35,7 @@ Registrar::Registrar(Service*) {}
 
 namespace {
 kiln::gate::Gate* g_real = nullptr;
+gt::Core* g_core_env = nullptr;
 KilnResult KILN_CALL t_result(uint64_t t, KilnGateResult* out) { return g_real->result(t, out); }
 std::barrier<>* handoff = nullptr;
 KilnResult KILN_CALL t_owner_info(KilnOwner o, KilnGateOwnerInfo* out) {
@@ -49,6 +50,17 @@ KilnResult KILN_CALL t_resolve(KilnStr r, KilnGateField* f, KilnGateKey* k) { re
 KilnGateApi g_api{};
 KilnGateInternalApi g_internal{};
 }  // namespace
+
+namespace kiln::reg {
+uint64_t version() { return 1; }
+bool owner_alive(KilnOwner owner) {
+    std::lock_guard lock(g_core_env->mu);
+    return g_core_env->ids.contains(owner);
+}
+}  // namespace kiln::reg
+namespace kiln::worldinfo {
+uintptr_t world(uint32_t kind) { return g_core_env->worlds[kind]; }
+}  // namespace kiln::worldinfo
 
 // gate_host.h over the real Gate (what gate_service.cpp does in kiln-core)
 namespace kiln::gate {
@@ -113,6 +125,7 @@ struct World {
         g = std::make_unique<kiln::gate::Gate>(core.env());
         core.gate = g.get();
         g_real = g.get();
+        g_core_env = &core;
         svc = core.make("service:kiln-combat");
         cr.build();
         cr.descs[0].lock_id = 1;
@@ -128,6 +141,102 @@ struct World {
     }
     void turn() { g->turn(KILN_WORLD_SERVER, ++step); }
 };
+
+std::vector<uint64_t> take_tickets(const KilnGateNetApi* net) {
+    char buf[8192];
+    size_t len = 0;
+    if (net->take_requests(buf, sizeof buf, &len) != KILN_OK) return std::vector<uint64_t>{0};
+    std::vector<uint64_t> tickets;
+    for (const auto& row : nlohmann::json::parse(buf, buf + len))
+        tickets.push_back(nlohmann::json::parse(row.get<std::string>()).at("ticket").get<uint64_t>());
+    return tickets;
+}
+
+// The registry removes an owner before dispatching its observers. The server thread
+// publishes a new world before its STARTED callbacks. The client can run Pre in either gap.
+void request_boundaries() {
+    World c(KILN_SIDE_CLIENT);
+    auto& gate = *c.g;
+    const auto* net = kiln::gate_net::table();
+    const auto client = KILN_WORLD_CLIENT, server = KILN_WORLD_SERVER;
+    gate.world_started(client, 1);
+    net->client_channel(1);
+    const auto retired = c.core.make("mod:author");
+    auto w = wr(c.cr.field(6), Creatures::key(1), vi(0), KILN_GATE_OP_SET, KILN_GATE_ACTION);
+    w.json = ks("{}");
+    auto ask = [&](KilnOwner mod) {
+        uint64_t t = 0;
+        return gate.request(mod, &w, &t) == KILN_OK ? t : 0;
+    };
+    const auto sent = ask(retired);
+    check(take_tickets(net) == std::vector{sent}, "boundary: the old owner's first request was handed off");
+    const auto old = ask(retired);
+    size_t needed = 0;
+    net->take_requests(nullptr, 0, &needed);
+    c.core.ids.erase(retired);
+    const auto author = c.core.make("mod:author");
+    const auto fresh = ask(author);
+    check(take_tickets(net) == std::vector{fresh} && res(gate, old).outcome == KILN_GATE_DROPPED,
+          "boundary: sizing retry excludes a retired owner even before its Gate observer");
+    gate.owner_revoked(retired);
+    net->request_result(fresh, KILN_GATE_APPLIED, ks(""));
+
+    // This request is still resolving its key when the client starts hosting.
+    struct Resolving : Creatures { std::barrier<> pause{2}; } target;
+    target.registry = "resolving";
+    target.build();
+    target.kind.resolve_key = [](void* u, KilnStr, KilnGateKey* key) -> KilnResult {
+        auto& pause = static_cast<Resolving*>(static_cast<Creatures*>(u))->pause;
+        pause.arrive_and_wait();
+        pause.arrive_and_wait();
+        *key = Creatures::key(1);
+        return KILN_OK;
+    };
+    gate.register_kind(c.svc, &target.kind, &target.kind_id, &target.first);
+    target.spawn(1);
+    const auto queued = ask(author);
+    uint64_t crossing = 0;
+    std::thread writer([&] {
+        auto text = w;
+        text.field = 0;
+        text.ref = ks("resolving[e:1.1].heal");
+        gate.write(author, &text, &crossing);
+    });
+    target.pause.arrive_and_wait();
+    c.core.worlds[server] = true;
+    check(take_tickets(net).empty() && res(gate, queued).outcome == KILN_GATE_DROPPED,
+          "boundary: the published local server closes the remote route before its STARTED observer");
+    gate.world_started(server, 1);
+    target.pause.arrive_and_wait();
+    writer.join();
+    const auto hosted = ask(author);
+    gate.turn(server, 1);
+    check(crossing && res(gate, crossing).outcome == KILN_GATE_DROPPED && target.calls.empty() &&
+              res(gate, hosted).outcome == KILN_GATE_APPLIED && c.cr.calls.size() == 1,
+          "boundary: a joined request cannot become a local action while resolving its key");
+    // The real result still belongs to the original owner, field and wire ref,
+    // even if both the mod and the binder have been replaced before delivery.
+    gate.turn(client, 1);
+    std::vector<std::string> heard;
+    KilnHandle sub = 0, other = 0;
+    auto record = [](const KilnGateResult*, KilnStr ref, void* u) {
+        static_cast<std::vector<std::string>*>(u)->emplace_back(ref.ptr, ref.len);
+    };
+    gate.subscribe(author, 1u << KILN_GATE_APPLIED, record, &heard, &sub);
+    gate.subscribe(author, KILN_GATE_NOTICE_ALL_OWNERS | (1u << KILN_GATE_APPLIED), record, &heard, &other);
+    c.core.revoke(c.svc);
+    Creatures replacement;
+    replacement.add(gate, c.core.make("service:kiln-combat"));
+    gate.world_started(client, 2);
+    check(net->request_result(sent, KILN_GATE_APPLIED, ks("")) == KILN_OK && res(gate, sent).field == w.field &&
+              res(gate, sent).outcome == KILN_GATE_APPLIED, "boundary: the real reply keeps the retired field handle");
+    gate.turn(client, 2);
+    check(heard == std::vector<std::string>{"creatureState[e:1.1].heal"},
+          "boundary: only the all-owner observer gets the original ref after owner and binder replacement");
+    gate.unsubscribe(sub);
+    gate.unsubscribe(other);
+    net->client_channel(0);
+}
 
 // Joined clients hand off to the real network service. Successful take_requests is the
 // local point of no return. A size query or a call that did not fit leaves the work unsent.
@@ -147,15 +256,7 @@ void request_lifetimes() {
         const auto rc = explicit_request ? gate.request(owner, &w, &t) : gate.write(owner, &w, &t);
         return rc == KILN_OK ? t : 0;
     };
-    auto drain = [&] {
-        std::vector<uint64_t> tickets;
-        std::string buf(8192, '\0');
-        size_t len = 0;
-        if (net->take_requests(buf.data(), buf.size(), &len) != KILN_OK) return std::vector<uint64_t>{0};
-        for (const auto& row : nlohmann::json::parse(buf.substr(0, len)))
-            tickets.push_back(nlohmann::json::parse(row.get<std::string>()).at("ticket").get<uint64_t>());
-        return tickets;
-    };
+    auto drain = [&] { return take_tickets(net); };
     auto outcome = [&](uint64_t t, uint32_t expected) {
         const auto r = res(gate, t);
         return t && r.outcome == expected && r.ticket == t && (r.flags & KILN_GATE_RESULT_REQUEST) && r.field == w.field;
@@ -198,8 +299,6 @@ void request_lifetimes() {
     gate.turn(client, 2);
     check(notices.size() == 5 && notices[a] == 1 && notices[b] == 1 && notices[sent] == 1 &&
           notices[fresh] == 1 && notices[unsent] == 1, "outbox: one notice apiece for both drops, reply, disconnect and refusal");
-    gate.unsubscribe(sub);
-
     const auto stopping = submit(author, true);
     gate.world_stopping(client);
     check(outcome(stopping, KILN_GATE_DROPPED) && outcome(submit(other), KILN_GATE_REFUSED),
@@ -208,7 +307,13 @@ void request_lifetimes() {
     uint64_t late = 0;
     check(gate.request(other, &scalar, &late) == KILN_OK && res(gate, late).outcome == KILN_GATE_REFUSED,
           "outbox: a scalar request cannot enter the next session during STOPPING");
+    const auto refused = submit(other);
+    check(outcome(refused, KILN_GATE_REFUSED) && outcome(refused, KILN_GATE_REFUSED),
+          "boundary: a stopped request is refused with its original ticket");
     gate.world_started(client, 3);
+    gate.turn(client, 3);
+    check(notices[refused] == 1, "boundary: a stopped request keeps its notice after both reads");
+    gate.unsubscribe(sub);
     check(drain().empty(), "outbox: a restart cannot deliver pre-stop requests");
 
     // Pause after the sink looked up the owner but before it takes the outbox lock.
@@ -702,7 +807,9 @@ int main() {
         net->client_channel(0);
     }
     request_lifetimes();
+    request_boundaries();
     kiln::gate_net::set_core(nullptr);
     g_real = nullptr;
+    g_core_env = nullptr;
     return finish("gate_g1b_core_test");
 }

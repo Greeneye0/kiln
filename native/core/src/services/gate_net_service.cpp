@@ -8,6 +8,8 @@
 #include <map>
 #include <mutex>
 
+#include "../registry.h"
+#include "../worldinfo.h"
 #include "gate_net_core.h"
 #include "nlohmann/json.hpp"
 #include "service.h"
@@ -108,16 +110,18 @@ KilnResult KILN_CALL t_take_requests(char* buf, size_t cap, size_t* len) {
     NetCore& target = core();
     std::unique_lock queue(g_outbox_mutex);
     auto list = g_outbox.take();
-    std::vector<uint64_t> invalid;
-    // Only reservation changes can race the encoder. A stop or owner retirement
-    // during encoding removes at least one row on retry. A short buffer keeps
-    // the remaining rows reserved and in order.
+    std::vector<uint64_t> invalid, retired, hosted;
+    // A short buffer keeps valid rows reserved and in order. Rebuild the
+    // encoded batch when any of its reservations goes away before handoff.
     std::unique_lock pending(client_requests.mutex);
     auto& unsent = client_requests.unsent;
     auto withdrawn = [&](const Request& r) { return !unsent.contains(r.ticket); };
     std::erase_if(list, withdrawn);
     std::string text;
-    do {
+    bool retry = false;
+    for (;;) {
+        std::map<KilnOwner, bool> live;
+        for (const auto& r : list) live.emplace(unsent.at(r.ticket), false);
         pending.unlock();
         json a = json::array();
         std::erase_if(list, [&](const Request& r) {
@@ -130,10 +134,31 @@ KilnResult KILN_CALL t_take_requests(char* buf, size_t cap, size_t* len) {
             }
         });
         text = a.dump();
+        // Registry erasure precedes the retiring callbacks. Check each exact
+        // owner outside the reservation lock, after encoding. A revoke bumps
+        // the registry revision under its lock before erasing the owner.
+        const auto revision = reg::version();
+        for (auto& [owner, alive] : live) alive = reg::owner_alive(owner);
         pending.lock();
-    } while (std::erase_if(list, withdrawn));
+        // A local server can start on another thread. Its world is published
+        // before Gate's STARTED callback, even on its very first step.
+        const bool hosting = worldinfo::server_world() != 0;
+        std::erase_if(list, [&](const Request& r) {
+            auto it = unsent.find(r.ticket);
+            if (it == unsent.end()) return true;
+            if (!hosting && live.at(it->second)) return false;
+            (hosting ? hosted : retired).push_back(r.ticket);
+            unsent.erase(it);
+            return true;
+        });
+        // Never spin on unrelated registry edits on the client thread.
+        // As with a short buffer, leave the valid FIFO for the next pass.
+        retry = !list.empty() && revision != reg::version();
+        if (retry || list.size() == a.size()) break;
+    }
     std::erase_if(invalid, [&](uint64_t t) { return !unsent.erase(t); });
-    const KilnResult rc = copy_out(text, buf, cap, len);
+    *len = 0;
+    const KilnResult rc = retry ? KILN_ERR_UNAVAILABLE : copy_out(text, buf, cap, len);
     if (rc != KILN_OK)
         for (Request& r : list) g_outbox.push(std::move(r));
     else
@@ -144,6 +169,10 @@ KilnResult KILN_CALL t_take_requests(char* buf, size_t cap, size_t* len) {
     pending.unlock();
     queue.unlock();
     lock.unlock();
+    for (uint64_t ticket : retired)
+        target.complete(ticket, KILN_GATE_DROPPED, "gate:revoked: its owner was revoked");
+    for (uint64_t ticket : hosted)
+        target.complete(ticket, KILN_GATE_DROPPED, "gate:stale_key: this client started hosting");
     for (uint64_t ticket : invalid)
         target.complete(ticket, KILN_GATE_REFUSED, "gate:request: the request contains text that is not UTF-8");
     return rc;

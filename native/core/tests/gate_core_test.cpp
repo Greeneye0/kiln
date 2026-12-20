@@ -1238,6 +1238,123 @@ void test_replacement_carry_and_completion() {
     }
 }
 
+void test_turnover_controls() {
+    Fixture f;
+    auto& gate = *f.g;
+    const auto owner = f.mod("owner");
+    gate.world_started(0, 1);
+    KilnHandle sub = 0;
+    std::map<uint64_t, unsigned> seen;
+    gate.subscribe(owner, (1u << KILN_GATE_APPLIED) | (1u << KILN_GATE_DROPPED),
+        [](const KilnGateResult* r, KilnStr, void* p) { ++(*static_cast<decltype(seen)*>(p))[r->ticket]; }, &seen, &sub);
+    f.cr.pending = true;
+    const auto late = f.put(owner, 0, 1, vi(130));
+    f.turn();
+    f.cr.pending = false;
+    auto action = wr(f.cr.field(6), Creatures::key(1), vi(0), KILN_GATE_OP_SET, KILN_GATE_ACTION);
+    uint64_t queued = 0;
+    gate.apply_request(owner, action, "client via owner", &queued);
+    gate.world_started(0, 2);
+    KilnGateResult done{};
+    done.size = sizeof done;
+    done.outcome = KILN_GATE_APPLIED;
+    done.after = vi(130);
+    check(gate.complete(late, &done) == KILN_OK && gate.complete(late, &done) == KILN_ERR_NOT_FOUND,
+          "boundary: only the old binder can finish its pending result once");
+    for (int read = 0; read < 2; ++read)
+        check(res(gate, late).outcome == KILN_GATE_APPLIED && res(gate, queued).outcome == KILN_GATE_DROPPED,
+              "boundary: read the old completion and the accepted action's drop");
+    f.turn();
+    f.turn();
+    check(seen[queued] == 1 && seen[late] == 1, "boundary: stop and late completion notices survive both reads");
+    gate.unsubscribe(sub);
+
+    // A set_removal resolving an alias in the old world must not change a new row.
+    Creatures alias;
+    alias.registry = "alias";
+    alias.add(gate, f.svc);
+    struct Pause { std::promise<void> entered, resume; } p;
+    auto map = [](void* u, const KilnGateKey*, char* buf, size_t cap, size_t* len) -> KilnResult {
+        auto& paused = *static_cast<Pause*>(u);
+        paused.entered.set_value();
+        paused.resume.get_future().wait();
+        *len = static_cast<size_t>(std::snprintf(buf, cap, "e:2.1"));
+        return KILN_OK;
+    };
+    check(gate.register_alias(f.svc, alias.first, ks("creatureState.health"), map, &p) == KILN_OK,
+          "boundary: register a removal alias");
+    const auto key = Creatures::key(2);
+    KilnResult rc = KILN_ERR_INTERNAL;
+    std::thread writer([&] { rc = gate.set_removal(owner, alias.first, &key, KILN_GATE_REMOVAL_KEEP); });
+    p.entered.get_future().wait();
+    gate.world_started(0, 3);
+    f.put(owner, 0, 2, vi(200));
+    f.turn();
+    p.resume.set_value();
+    writer.join();
+    f.turn();
+    f.core.revoke(owner);
+    f.turn();
+    f.turn();
+    check(rc == KILN_ERR_NOT_FOUND, "boundary: an old removal alias loses admission");
+    check(f.cr.get(2).health == 100,
+          "boundary: late KEEP cannot prevent normal removal of the next world's ONCE");
+}
+
+void test_action_retirement() {
+    Fixture f;
+    auto& gate = *f.g;
+    struct Retiring : Creatures { Core* core = nullptr; unsigned dispatched = 0; } target;
+    target.core = &f.core;
+    target.registry = "retiring";
+    target.build();
+    target.kind.action = [](void* u, const KilnGateKey*, const KilnGateBindWrite* w, KilnGateResult* r) -> KilnResult {
+        auto& binder = *static_cast<Retiring*>(static_cast<Creatures*>(u));
+        if (++binder.dispatched == 1) binder.core->revoke(w->owner);
+        r->outcome = KILN_GATE_PENDING;
+        return KILN_OK;
+    };
+    gate.register_kind(f.svc, &target.kind, &target.kind_id, &target.first);
+    target.spawn(1);
+    gate.world_started(0, 1);
+    const auto mod = f.mod("retire");
+    auto w = wr(target.field(6), Creatures::key(1), vi(0), KILN_GATE_OP_SET, KILN_GATE_ACTION);
+    uint64_t first = 0, second = 0, third = 0;
+    gate.write(mod, &w, &first);
+    gate.apply_request(mod, w, "client via retire", &second);
+    gate.apply_request(mod, w, "client via retire", &third);
+    const auto monitor = f.mod("monitor");
+    KilnHandle sub = 0;
+    struct Drops { Gate& gate; uint64_t second, third; std::vector<uint64_t> seen; } drops{gate, second, third, {}};
+    gate.subscribe(monitor, KILN_GATE_NOTICE_ALL_OWNERS | (1u << KILN_GATE_DROPPED),
+        [](const KilnGateResult* r, KilnStr, void* u) {
+            auto& d = *static_cast<Drops*>(u);
+            d.seen.push_back(r->ticket);
+            if (r->ticket == d.second) {
+                res(d.gate, d.third);
+                res(d.gate, d.third);
+            }
+        }, &drops, &sub);
+    f.turn();
+    gate.unsubscribe(sub);
+    check(res(gate, first).outcome == KILN_GATE_PENDING && res(gate, second).outcome == KILN_GATE_DROPPED &&
+              target.dispatched == 1, "boundary: a retired acceptor cannot act again later in the same turn");
+    check(drops.seen == std::vector{second, third}, "boundary: a callback polling the next drop cannot erase its notice");
+    gate.world_started(0, 2);
+    f.core.revoke(f.svc);
+    std::string heard;
+    gate.subscribe(monitor, KILN_GATE_NOTICE_ALL_OWNERS | (1u << KILN_GATE_APPLIED),
+        [](const KilnGateResult*, KilnStr ref, void* u) { static_cast<std::string*>(u)->append(ref.ptr, ref.len); }, &heard, &sub);
+    KilnGateResult done{};
+    done.size = sizeof done;
+    done.outcome = KILN_GATE_APPLIED;
+    check(gate.complete(first, &done) == KILN_OK && res(gate, first).field == w.field &&
+              res(gate, first).outcome == KILN_GATE_APPLIED, "boundary: a dispatched action keeps its one pending answer");
+    f.turn();
+    check(heard == "retiring[e:1.1].heal", "boundary: a late action notice retains its original binder's ref");
+    gate.unsubscribe(sub);
+}
+
 void test_action_crossing_start() {
     // new_ticket samples the clock after the target and world checks, before push.
     struct Clock : Core {
@@ -3104,6 +3221,8 @@ int main() {
     test_owned_effect_world_end();
     test_replacement_without_stop();
     test_replacement_carry_and_completion();
+    test_turnover_controls();
+    test_action_retirement();
     test_action_crossing_start();
     test_request_session();
     test_review_int3a_kept_bound_rises();
