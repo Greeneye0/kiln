@@ -1089,3 +1089,10 @@ release unless the row says so.
 |---|---|---|---|---|
 | `client.movement_input` | sigdb feature (`client.d/client-movement.json`), client only; resolved on clients 27054636, 27063612, 27093864, 27234833 and 27410447 (not 26430625) | core (sigdb) | static analysis only | where the local input sample stores the movement stick (`ClientPlayerInputData.movementStick`), what `client.game_input_stick` builds on ([client-game-input.md](client-game-input.md#plays-since-020-dev3318)) |
 | `client.game_input_stick` | core, static (it follows kiln.client.game_input's producer) | core, from kiln.client.game_input's producer; checked again at every registry call | not yet observed in a running client | a play's direction (`KILN_GAME_STEP_STICK`, `GameInputPlayer.Press(action, direction)` and `Hold(action, direction)`; since 0.2.0-dev.33.18): the movement stick written while the step keeps its action down. Available where `client.game_input` is and `client.movement_input` resolved: "proven on this build; it is checked against the reflection at the first use", then "checked and written by plays". Unavailable: `wrong-side`, `policy` and `service-missing` as `client.game_input`; `symbol-missing` (the text names it) without `client.movement_input`, or when the field disagrees with the game's reflection at the first use (only a step with a direction is refused, `Unsupported`); `faulted` when the input sites' install failed for good |
+
+## Existing rows documented in Kiln 1.0
+
+| Row | Kind | Reported by | Unconfirmed | What it says |
+|---|---|---|---|---|
+| `tools.callbacks` | service row | kiln.tools | - | Registering a callback through `register_action` is unavailable (`reserved`). [Declarative tool actions](tool-actions.md) have their own `tools.actions` rows. |
+| `eml.archive.codec` | service row | kiln-eml | - | The [archive table](eml-archive.md) leaves `value_decode`, `value_encode` and `loaded_field` empty. This group is unavailable (`reserved`). Archive reads and attributes have separate rows. |

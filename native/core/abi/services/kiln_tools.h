@@ -148,7 +148,7 @@ typedef struct KilnToolsApi {
     /* Any thread. Set out->size first. */
     KilnResult(KILN_CALL* status)(KilnToolsStatus* out);
     /* Reserved ABI slot. Always KILN_ERR_UNAVAILABLE, *out=0: declarative tool actions only in this release.
-     * No callback is retained or invoked, on any thread. tools.callbacks reports POLICY with that reason. */
+     * No callback is retained or invoked, on any thread. tools.callbacks reports RESERVED since Kiln 1.0. */
     KilnResult(KILN_CALL* register_action)(KilnOwner owner, const KilnToolActionDef* definition, KilnHandle* out);
     /* Reserved ABI slot. No arbitrary handler registrations exist in this release; KILN_ERR_NOT_FOUND. */
     KilnResult(KILN_CALL* unregister_action)(KilnOwner owner, KilnHandle handle);
