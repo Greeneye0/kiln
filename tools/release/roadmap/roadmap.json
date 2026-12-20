@@ -8134,6 +8134,12 @@
           "text": "Servers with custom tool presets now apply data pack and mod changes to all player presets within the server's limits, and kiln.log says why if a server's presets are refused.",
           "area": "servers",
           "kind": "fix"
+        },
+        {
+          "title": "Mods can change or cancel hits again",
+          "text": "Kiln's before-hit hook works again on the current game build: mods can change or cancel hits on players, creatures and objects, enabling EMF's on_hit_before, hit rules and damage bonuses for enemy orders.",
+          "area": "api",
+          "kind": "fix"
         }
       ]
     },
