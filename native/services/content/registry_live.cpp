@@ -5263,10 +5263,7 @@ std::string binding_refusal(uint64_t handle) {
     const auto refusal = std::find_if(g.refused.begin(), g.refused.end(), [&](const auto& row) { return row.source.rfind(prefix, 0) == 0; });
     return refusal == g.refused.end() ? std::string() : refusal->reason;
 }
-// Kiln 1.0 live fog (fog_live.h): game:fog's composition as the renderer's snapshot. fog_check runs at binding, before any
-// write: a field the snapshot cannot carry is refused there (on its latest live row), so its change fails whole as an unbound
-// one does. fog_written hands the written composition over after the flush (and world 0 at a world's end: every owned value
-// goes back). Without the route (host tests) neither does anything.
+// fog_check binds game:fog before any write. fog_written publishes the composition after the flush.
 bool fog_live_rows(const registry::Result& r, std::string_view prefix = {}) {
     if (!g_fog_live) return false;
     for (auto it = r.fields.lower_bound({"fog", "game:fog", ""}); it != r.fields.end() && it->first.registry == "fog"; ++it)
@@ -5274,44 +5271,45 @@ bool fog_live_rows(const registry::Result& r, std::string_view prefix = {}) {
             if (registry::is_live_registry_row(row) && row.source.starts_with(prefix)) return true;
     return false;
 }
-FogFields fog_fields(std::map<std::string, registry::FieldRef>* refs) {
+FogFields fog_fields() {
     FogFields out;
     const auto& fields = g.in->result.fields;
     for (auto it = fields.lower_bound({"fog", "game:fog", ""}); it != fields.end() && it->first.registry == "fog"; ++it) {
         const auto& [ref, fo] = *it;
-        if (!registry::is_raw_field(ref.field)) out[ref.field] = &fo, refs->emplace(ref.field, ref);
+        if (!registry::is_raw_field(ref.field)) out[ref.field] = &fo;
     }
     return out;
 }
-void fog_refuse(const std::map<std::string, std::string>& refused, const std::map<std::string, registry::FieldRef>& refs) {
+void fog_refuse(const std::map<std::string, std::string>& refused, const FogFields& fields) {
     for (const auto& [name, why] : refused) {
-        const auto r = refs.find(name);
-        const auto fo = r == refs.end() ? g.in->result.fields.end() : g.in->result.fields.find(r->second);
-        if (fo == g.in->result.fields.end()) continue;
-        // A new legacy operation can fail below an already accepted stack layer.
-        // Charge the latest submission on this field, regardless of evaluation order.
+        const auto fo = fields.find(name);
+        if (fo == fields.end()) continue;
+        const auto& chain = fo->second->chain;
+        // Height compilation rejects a game-base step itself. WorldLoad can carry several authors in one
+        // turn, so exclude that exact edit before retrying the other rows. A field-wide failure still
+        // belongs to the latest submission, even when it runs below an already accepted stack layer.
         const ChainRow* last = nullptr;
+        if (fog_height_field(name)) for (const auto& row : chain)
+            if (registry::is_live_registry_row(row) && row.op.base_game) { last = &row; break; }
         uint64_t order = 0;
-        for (const auto& [handle, change] : g.changes) {
+        if (!last) for (const auto& [handle, change] : g.changes) {
             if (change.order <= order) continue;
             const auto prefix = "live:" + std::to_string(handle) + ":";
-            const auto& chain = fo->second.chain;
             auto row = std::find_if(chain.rbegin(), chain.rend(), [&](const ChainRow& c) {
                 return registry::is_live_registry_row(c) && c.source.starts_with(prefix);
             });
             if (row != chain.rend()) last = &*row, order = change.order;
         }
-        if (last) refuse_rows(r->second, last->mod, last->source, last->stage, last->n, "live fog: " + why);
+        if (last) refuse_rows({"fog", "game:fog", name}, last->mod, last->source, last->stage, last->n, "live fog: " + why);
     }
 }
 void fog_check() {
     if (!g_fog_live || !g.in) return;
-    std::map<std::string, registry::FieldRef> refs;
-    const FogFields fields = fog_fields(&refs);
+    const FogFields fields = fog_fields();
     if (fields.empty()) return;
     std::map<std::string, std::string> refused;
     g_fog_live->check(fields, &refused);
-    fog_refuse(refused, refs);
+    fog_refuse(refused, fields);
 }
 void fog_gate_pump();
 void fog_gate_reset();
@@ -5361,18 +5359,14 @@ void fog_disarm() {
 void fog_written() {
     if (!g_fog_live || !g.in || !g_fog_session) return;
     g_fog_refresh = false;
-    std::map<std::string, registry::FieldRef> refs;
-    const FogFields fields = fog_fields(&refs);
+    const FogFields fields = fog_fields();
     std::map<std::string, std::string> refused;
     g_fog_live->publish(fields, g.world, &refused);  // an unchanged composition publishes nothing
     if (!fields.empty() && g_fog_live->updates) g_fog_after = g_fog_live->updates();
-    fog_refuse(refused, refs);
+    fog_refuse(refused, fields);
 }
-// Whether a change's rows (its "live:<handle>:" prefix) are in a fog field the route carries: its reply is PendingResource
-// until the renderer's next fog update reads the snapshot (kiln.log's "live fog: snapshot" line; never claimed Applied).
-bool fog_pending(const std::string& prefix) {
-    return g.in && fog_live_rows(g.in->result, prefix);
-}
+// Only the submitting change's own render rows make its reply PendingResource.
+bool fog_pending(const std::string& prefix) { return g.in && fog_live_rows(g.in->result, prefix); }
 constexpr const char* kFogPending = "game:fog's values reach the renderer at its next fog update (live fog)";
 void prepare_bindings() {
     g.refused.clear(); g.refused_keys.clear();
@@ -5706,9 +5700,7 @@ void recompose(const std::vector<RegistrySection>& sections) {
             g.refused.push_back(r);
         }
     registry::Result next = registry::compose(*g.in->schema, g.in->base, g.in->old, mods, g.in->result);
-    // restart fields are the boot back-end's as written at the start: a reload changes them only at the next start. Each one
-    // whose value the reloaded sections change is a row of registry.json with the stable token (before,
-    // only kiln.log said so), named for the changed section's last edit of it, so the next reload of that section replaces it.
+    // Compare fog against the boot writer, even under live layers. Name the changed section so its next reload replaces the refusal.
     auto restart_writer = [&](const registry::FieldOutcome* fo) -> const registry::ChainRow* {
         if (!fo) return nullptr;
         for (auto row = fo->chain.rbegin(); row != fo->chain.rend(); ++row)
@@ -5722,13 +5714,16 @@ void recompose(const std::vector<RegistrySection>& sections) {
             const FieldSpec* sp = rs ? rs->field(fr.field) : nullptr;
             if (sp && sp->applies == registry::Applies::Restart) restart_refs.insert(fr);
         }
+    bool new_fog = false;
     for (const registry::FieldRef& fr : restart_refs) {
         const auto now = next.fields.find(fr);
-        const auto old = g.in->result.fields.find(fr);
+        const auto& prior = fr.registry == "fog" ? g.in->boot_fields : g.in->result.fields;
+        const auto old = prior.find(fr);
         const registry::FieldOutcome* now_fo = now == next.fields.end() ? nullptr : &now->second;
-        const registry::FieldOutcome* old_fo = old == g.in->result.fields.end() ? nullptr : &old->second;
+        const registry::FieldOutcome* old_fo = old == prior.end() ? nullptr : &old->second;
         if (now_fo && old_fo && now_fo->result == old_fo->result) continue;
         if (!now_fo && !old_fo) continue;
+        if (fr.registry == "fog" && !old_fo) new_fog = true;
         LOGI("registry: %s changes at the next start (a restart field)", fr.text().c_str());
         const registry::ChainRow* by = restart_writer(now_fo);
         if (!by) by = restart_writer(old_fo);  // the reloaded section no longer edits it: named for the edit it had
@@ -5753,6 +5748,11 @@ void recompose(const std::vector<RegistrySection>& sections) {
         return sp && sp->applies == registry::Applies::Restart;
     });
     for (const auto& [fr, fo] : g.in->boot_fields) next.fields[fr] = fo;
+    // Entry rebuilds replay mods and overlay boot_fields. A newly edited fog field has no boot row to overlay.
+    if (new_fog) for (auto& m : mods) for (auto& batch : m.batches) if (is_data(batch.source))
+        std::erase_if(batch.edits, [](const auto& e) {
+            return e.registry == "fog" && e.raw.empty() && !g.in->boot_fields.contains({"fog", "game:fog", e.field});
+        });
     g.in->mods = std::move(mods);
     g.in->pre_refused = std::move(kept);
     ++g.epoch;

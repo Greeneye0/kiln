@@ -219,6 +219,7 @@ void start(const std::vector<registry::ModInput>& mods = {}) {
     in.base = base;
     in.mods = mods;
     in.result = registry::compose(sc, in.base, {}, mods);
+    in.boot_fields = in.result.fields;
     for (const char* f : kFields) in.decoded.insert(std::string("fog.") + f);
     registry_live_install(std::move(in));
     fog_client_event(KILN_WORLD_STARTED, 1);
@@ -438,6 +439,53 @@ void startup_label() {
           is(last("cloud.density"), 0.75, 1), "only the live multiplier is a render row");
     RegistryLiveReply reply;
     check(registry_live_revert(77, h, &reply) == KILN_OK && boot_only(), "a revert leaves the startup row alone");
+}
+
+// A reloaded pack changes what will be written at the next start. Live layers
+// can match or mask that value and must not affect the restart comparison.
+void pack_reload() {
+    g_fog_live = &kFake, g_off.clear(), g_check_refuse.clear();
+    auto boot = gamestart("packmod", "cloud.density", 0.5);
+    boot.batches.front().source = "content/fog.json";
+    start({boot});
+    RegistrySection section;
+    section.mod = boot.id, section.source = boot.batches.front().source, section.rel = boot.id + "/" + section.source;
+    auto reload = [&](double value, bool rain) {
+        section.batches = gamestart(boot.id, "cloud.density", value).batches;
+        auto& batch = section.batches.front();
+        batch.source = section.source;
+        if (rain) {
+            batch.edits.push_back(gamestart(boot.id, "weather.rain", 0.25).batches.front().edits.front());
+            batch.edits.back().n = 1;
+        }
+        ++section.hash;
+        const auto schema = registry_live_schema();
+        {
+            std::lock_guard lock(store_mutex());
+            registry_live_apply({section}, schema.get());
+        }
+        registry_live_publish();
+        std::set<std::string> restart;
+        const auto result = registry_live_result().value();
+        for (const auto& row : result.refused)
+            if (row.mod == boot.id && row.reason.starts_with("RestartRequired: ")) restart.insert(row.field);
+        return restart;
+    };
+    check(reload(0.5, false).empty(), "the initial pack matches the boot values");
+    uint64_t h = 0;
+    check(change({{"cloud.density", R"({"mul":1.5})"}, {"weather.rain", R"({"mul":2})"}}, &h).outcome ==
+          RegistryLiveOutcome::PendingResource, "live multipliers over the boot value and game base");
+    check(reload(0.75, true) == std::set<std::string>{"cloud.density", "weather.rain"},
+          "a pack change matching the live result still needs a restart");
+    check(reload(0.5, false).empty(), "returning the pack to its startup values clears the restart notice");
+    // Rebuilding after an unrelated entry fails replays the kept pack inputs.
+    g.entry_failures[{"items", "packmod:absent"}] = "entry unavailable in this world";
+    reload(0.75, true);
+    check(is(last("cloud.density"), 0.75, 1) && is(last("weather.rain"), 2, 1),
+          "a rebuild cannot slip a new pack field underneath a live edit");
+    RegistryLiveReply reply;
+    check(registry_live_revert(77, h, &reply) == KILN_OK && is(last("cloud.density"), 0.5, 0) &&
+          !g.in->result.fields.contains({"fog", "game:fog", "weather.rain"}), "revert exposes only the actual startup rows");
 }
 
 void hosted_reauthor() {
@@ -873,6 +921,37 @@ void generation_order() {
     check(registry_live_revert(113, top, &r) == KILN_OK && read("height.density") == -1, "removing the stack reveals both legacy rows");
 }
 
+// A per-entry WorldLoad refusal belongs to the unrenderable operation, even with later writers on the same field.
+void prepared_height_refusal() {
+    static const auto hooks = [] {
+        auto h = kFake;
+        h.check = [](const FogFields& fields, std::map<std::string, std::string>* refused) {
+            for (const auto& [name, fo] : fields) if (fog_height_field(name))
+                for (const auto& row : fo->chain) if (row.op.base_game) (*refused)[name] = "unsupported height base";
+        };
+        return h;
+    }();
+    g_fog_live = &hooks, g_off.clear(), g_check_refuse.clear();
+    start();
+    g.in->generations["stack"] = 1;
+    auto one = ir({{"height.density", R"({"mul":2,"base":"game"})"}, {"weather.snow", "1.25"}});
+    auto two = registry::json::parse(ir({{"height.density", R"({"mul":4})"}, {"weather.rain", "1.75"}}));
+    two["mod"] = "stack";
+    std::vector<RegistryLiveReply> replies;
+    std::vector<uint64_t> handles;
+    uint64_t ticket = 0;
+    uint32_t stale = 0;
+    check(registry_live_prepare({{77, "change", KILN_REGISTRY_LIVE_WORLD_LOAD, one},
+                                 {113, "stack", KILN_REGISTRY_LIVE_WORLD_LOAD, two.dump()}},
+                                {}, registry_live_epoch(), &ticket, &stale) == KILN_OK && !stale, "prepare both authors");
+    check(registry_live_install_turn(ticket, 0, &replies, &handles, &stale) == KILN_OK && !stale, "install both authors");
+    check(replies.size() == 2 && replies[0].outcome == RegistryLiveOutcome::PendingResource &&
+          replies[1].outcome == RegistryLiveOutcome::PendingResource && replies[0].refused == 1 && !replies[1].refused,
+          "only the first author has an unsupported operation");
+    check(is(last("height.density"), 2, 1) && is(last("weather.snow"), 1.25, 1) && is(last("weather.rain"), 1.75, 1),
+          "both weather edits and the second author's height multiplier survive");
+}
+
 // World end and the next world: world 0 is handed over (every owned value goes back); a process change comes back with the
 // next world, a world change does not.
 void world_end() {
@@ -919,6 +998,7 @@ int main() {
                                                          {"refused_at_binding", &refused_at_binding}, {"mixed_owners", &mixed_owners},
                                                          {"world_load", &world_load}, {"selector_order", &selector_order}, {"client_draft", &client_draft},
                                                          {"startup_label", &startup_label}, {"hosted_reauthor", &hosted_reauthor},
+                                                         {"pack_reload", &pack_reload}, {"prepared_height_refusal", &prepared_height_refusal},
                                                          {"retired_on_restart", &retired_on_restart}, {"render_report", &render_report},
                                                          {"before_world", &before_world}, {"prepared", &prepared}, {"gate_pending", &gate_pending},
                                                          {"gate_mixed_owners", &gate_mixed_owners}, {"generation_order", &generation_order},
