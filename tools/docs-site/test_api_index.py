@@ -785,13 +785,16 @@ class ReleaseScript(unittest.TestCase):
         has the release's rows, and the closing commit holds the plain form)."""
         text = (HERE.parent / "release" / "release.sh").read_text(encoding="utf-8")
         # the step's header lost its "0. " in f282353a (release: resumable builds): either form
-        step0 = re.split(r"\n# -+ (?:0\. )?the agent API index\n", text, maxsplit=1)[1]
+        before, step0 = re.split(r"\n# -+ (?:0\. )?the agent API index\n", text, maxsplit=1)
         step0 = re.split(r"\n# -+ 1\. export\n", step0, maxsplit=1)[0]
         calls = [l for l in step0.split("\n") if "api_index.py" in l and "python3" in l]
         self.assertEqual(len(calls), 2, calls)
         for c in calls:
             self.assertIn('--release-api "$api_release"', c)
-        self.assertRegex(step0, r'api_release=\$\("\$here/api-gate\.sh" api-version "\$commit"\)')
+        # Preflight pins the requested revision once. The index and the export must use that same commit.
+        self.assertIn('full=$(git -C "$repo" rev-parse --verify "$commit^{commit}")', before)
+        self.assertIn('git -C "$repo" archive --format=tar "$full"', before)
+        self.assertIn('api_release=$("$here/api-gate.sh" api-version "$full")', step0)
         after = text.split('step "API record: Unshipped.txt lines into Shipped.txt"')[1]
         post = [l for l in after.split("\n") if "api_index.py" in l and "python3" in l][0]
         self.assertNotIn("--release-api", post)
