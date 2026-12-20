@@ -6,7 +6,7 @@
 //  - Admission (image_budget.h): images holding or waiting for a texture, plus freed or parking ones whose texture the
 //    backend has not destroyed yet, stay under the budget (kMaxImages: the descriptor pool's share for Kiln's images). A
 //    parked image holds no texture and no slot.
-//  - Uploads: pixels wait in arrival order; a frame creates at most kUploadsPerFrame textures (image_budget.h).
+//  - Uploads: pixels wait in arrival order. Deferred uploads and device recreation share kUploadsPerFrame with new ones.
 //  - What other threads see: the backend changes a texture's status and id while it records a frame (on the render
 //    thread, under vk.cpp's lock; also when the device goes). Only frame_begin, the same thread before the frame, reads
 //    them. It publishes each image's state, and every other call (image_state from any thread, the draws) reads only that.
@@ -16,7 +16,7 @@
 //    owner is told. A refill must have the same size and digest. An upload without a descriptor set can be parked too.
 //  - Per-frame work follows the images holding textures, the uploads waiting and the freed ones dying: never the parked
 //    records, however many a session keeps.
-//  - No call here throws or allocates under the lock except the map insertion of a new image (caught: refused).
+//  - Under the lock only map insertion and the render thread's texture creation and registration can allocate.
 #pragma once
 #include <cstddef>
 #include <cstdint>
@@ -38,10 +38,11 @@ enum class Kind : uint8_t {
     texture,  // kiln.render's render texture record: draws its newest capture, no texture of its own, admitted
 };
 // A texture's backend status (Gpu::state; read only by frame_begin)
-enum class TexState : uint8_t { pending, ready, no_set, destroyed };
+enum class TexState : uint8_t { pending, want_create, ready, no_set, destroyed };
 
 // Gpu: using Tex; Tex* create(const std::vector<uint8_t>& rgba, int w, int h) (registered, to be uploaded);
-// TexState state(const Tex*); void retire(Tex*) (destroy once no frame uses it; idempotent); void release(Tex*) (after
+// TexState state(const Tex*); void allow_create(Tex*, bool) (offer a pending creation to this frame's backend pass);
+// void retire(Tex*) (destroy once no frame uses it; idempotent); void release(Tex*) (after
 // destroyed: unregister and delete). All called under the registry's lock, by frame_begin only.
 template <class Gpu>
 class Registry {
@@ -304,6 +305,7 @@ public:
             if (d->last_draw <= progress.completed) gpu_.retire(d->tex);
             link = &d->dead_next;
         }
+        size_t remaining = img::kUploadsPerFrame;
         for (Image* i = tx_.head; i;) {
             Image* next = i->tx_next;
             if (i->retire) {
@@ -326,6 +328,13 @@ public:
                 }
             } else {
                 const TexState s = gpu_.state(i->tex);
+                // A skipped recording pass or a full upload ring leaves previous
+                // requests pending. Device teardown can put every live image
+                // back in that state. Offer the oldest ones first, then new work.
+                if (s == TexState::want_create) {
+                    gpu_.allow_create(i->tex, remaining != 0);
+                    if (remaining) --remaining;
+                }
                 if (s == TexState::no_set && !i->failed) {
                     i->failed = true;
                     n.no_set = true;
@@ -334,7 +343,7 @@ public:
             }
             i = next;
         }
-        for (Image* i = up_.head; i && n.uploads < img::kUploadsPerFrame;) {
+        for (Image* i = up_.head; i && n.uploads < remaining;) {
             Image* next = i->up_next;
             if (!i->tex) {  // else its old texture is still being destroyed
                 Tex* t = nullptr;

@@ -26,16 +26,26 @@ struct ImGuiTextures {
     }
     TexState state(const Tex* t) const {
         switch (t->Status) {
+            case ImTextureStatus_WantCreate: return TexState::want_create;
             case ImTextureStatus_OK: return t->TexID == ImTextureID_Invalid ? TexState::no_set : TexState::ready;
             case ImTextureStatus_Destroyed: return TexState::destroyed;
             default: return TexState::pending;
         }
+    }
+    // Only our UserTextures registration holds a reference. WantCreate has no
+    // backend objects. Keep the pixels here while leaving a deferred request
+    // out of the texture list ImGui builds at EndFrame.
+    void allow_create(Tex* t, bool allow) const {
+        if (allow && !t->RefCount) ImGui::RegisterUserTexture(t);
+        if (!allow && t->RefCount) ImGui::UnregisterUserTexture(t);
     }
     // ImTextureDataUpdateNewFrame treats an unplanned Destroyed as device loss and asks
     // for another upload, even with no pixels. Mark this retirement as intentional,
     // including a deferred upload or a device reset that already cleared the descriptor.
     void retire(Tex* t) const {
         if (t->Status == ImTextureStatus_WantDestroy || t->Status == ImTextureStatus_Destroyed) return;
+        // ImGui's NewFrame also finishes a cancelled, never uploaded request.
+        if (!t->RefCount) ImGui::RegisterUserTexture(t);
         t->WantDestroyNextFrame = true;
         t->DestroyPixels();
         t->SetStatus(ImTextureStatus_WantDestroy);

@@ -141,6 +141,52 @@ bool texture_of(KilnHandle h, std::vector<uint8_t>* px) {
 }
 kui::imgreg::Residency residency(KilnHandle h) { return kui::image_peek(h).residency; }
 
+// Count the requests ImGui actually hands to the backend, including those
+// left by a skipped recording pass and a device change. A frame can finish
+// building its draw list before the swapchain fence wait times out.
+void upload_backlog() {
+    constexpr size_t limit = kui::img::kUploadsPerFrame;
+    std::vector<KilnHandle> hs;
+    auto add = [&](size_t n) {
+        while (hs.size() < n) {
+            const auto px = pixels(4, 4, static_cast<uint8_t>(hs.size()));
+            hs.push_back(kui::image_load_rgba_reloadable(kui::g_owner, px.data(), 4, 4, &on_wake));
+        }
+    };
+    auto pump = [](bool record) {
+        kui::style_frame_begin();
+        ImGui::NewFrame();
+        kui::style_frame_end();
+        ImGui::Render();
+        size_t requests = 0;
+        for (auto* t : *ImGui::GetDrawData()->Textures)
+            if (t->Status == ImTextureStatus_WantCreate && GImGui->UserTextures.contains(t)) ++requests;
+        if (record) update_textures(ImGui::GetDrawData());
+        return requests;
+    };
+    add(2 * limit + 1);
+    expect(pump(false) == limit, "first batch waits for recording");
+    expect(pump(true) == limit, "skipped backend pass shares the next frame's upload budget");
+    for (int i = 0; i < 3; ++i) pump(true);
+    expect(kui::image_state(hs.back()) == kui::img::kReady, "the backlog drains");
+    lose_device();
+    add(3 * limit);
+    expect(pump(true) == limit, "recreation and new images share one upload budget");
+    expect(kui::image_state(hs[2 * limit]) == kui::img::kWaiting, "deferred recreation cannot draw");
+    kui::image_free(hs[2 * limit]);  // freed while still waiting for recreation
+    lose_device();  // another restart before this batch could finish
+    for (int i = 0; i < 5; ++i)
+        expect(pump(true) <= limit, "device restart keeps the upload limit");
+    for (size_t i = 0; i < hs.size(); ++i) {
+        if (i == 2 * limit) continue;
+        std::vector<uint8_t> got;
+        expect(texture_of(hs[i], &got) && got == pixels(4, 4, static_cast<uint8_t>(i)), "same pixels after repeated restart");
+        kui::image_free(hs[i]);
+    }
+    for (int i = 0; i < 4; ++i) pump(true);
+    expect(!user_textures() && !kui::image_stats().slots, "all deferred and uploaded textures released");
+}
+
 void residency_and_reload() {
     using kui::imgreg::Refill;
     using kui::imgreg::Residency;
@@ -251,6 +297,7 @@ int main(int argc, char** argv) {
     for (int i = 0; i < 3; ++i) draw_frame({});  // the font atlas uploaded
 #ifndef KILN_STYLE_RACE_ONLY
     if (only.empty() || only == "residency") {
+        upload_backlog();
         residency_and_reload();
         std::printf("%s  reloadable images park, reload and survive a lost device\n", g_fails ? "FAIL" : "ok  ");
     }

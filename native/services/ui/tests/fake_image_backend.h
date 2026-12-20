@@ -20,6 +20,7 @@ enum class St { want_create, ok, want_destroy, destroyed };
 struct FakeTex {
     int w = 0, h = 0;
     St status = St::want_create;  // plain fields: the backend writes them while it records a frame (render thread)
+    bool offered = true;
     uint64_t id = 0;              // the descriptor set: 0 = none
     bool pixels = true;           // ImGui keeps a CPU copy of a live texture (re-created from it after a lost device)
     int unused = 0;               // frames since it was asked to be destroyed
@@ -39,7 +40,7 @@ struct Backend {
     // What the backend does while recording a frame (vk.cpp's draw): uploads, destroys once no frame in flight uses it.
     void render_frame() {
         for (FakeTex* t : live) {
-            if (t->status == St::want_create) {
+            if (t->status == St::want_create && t->offered) {
                 t->id = no_set ? 0 : ++ids;
                 t->status = St::ok;
             } else if (t->status == St::want_destroy && ++t->unused >= 2) {
@@ -76,10 +77,15 @@ struct FakeGpu {
         b->touch();
         ++b->state_calls;
         switch (t->status) {
+            case St::want_create: return TexState::want_create;
             case St::ok: return t->id ? TexState::ready : TexState::no_set;
             case St::destroyed: return TexState::destroyed;
             default: return TexState::pending;
         }
+    }
+    void allow_create(Tex* t, bool allow) const {
+        b->touch();
+        t->offered = allow;
     }
     void retire(Tex* t) const {
         b->touch();

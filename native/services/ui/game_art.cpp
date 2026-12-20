@@ -16,10 +16,10 @@
 // pictures (with a texture): at it, the picture drawn or asked about longest ago, if idle for a while, is parked (its
 // texture goes, its handle, size, border and opaque bounds stay). A parked picture drawn (a held copy) or looked up again
 // draws nothing for a moment while this worker decodes it again and refills the same handle (same size and pixels); a
-// lookup answers LOADING meanwhile. Only while every resident picture is in use is a new one FAILED for now (tried again
-// when asked later). Failures: MISSING (no such field) and FAILED for a texture kiln.assets can never decode stay; the
-// rest (the share or the overlay's images full, a texture not readable yet, out of memory, no descriptor set) are FAILED
-// for now and read again when asked after a wait that doubles. Images are freed only outside g_mu (style.cpp's
+// lookup answers LOADING meanwhile. Other images and retiring textures can fill the overlay before we reach our share.
+// A missing field stays MISSING and a texture kiln.assets can never decode stays FAILED. Temporary failures (no room in
+// the share or the overlay, a texture not readable yet, out of memory, no descriptor set) are FAILED for now and read
+// again when asked after a wait that doubles. Images are freed only outside g_mu (style.cpp's
 // image_free takes kiln.ui's image lock), and only ones no answer gave as READY; kiln.ui's calls (load, state, park,
 // refill, peek, free) are never made under g_mu, and its wake comes outside its own lock.
 #include <windows.h>
