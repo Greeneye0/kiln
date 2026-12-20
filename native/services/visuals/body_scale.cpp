@@ -436,8 +436,8 @@ KilnResult KILN_CALL body_shapes(KilnOwner owner, const KilnVisualsBodyShape* ro
         KilnVisualsBodyShape r;
         std::memcpy(&r, reinterpret_cast<const uint8_t*>(rows) + static_cast<size_t>(i) * row_size, sizeof r);
         if (!kbody::width_not_drawn(kbody::Factors{r.height, r.width, r.labels}) || g_said_width.exchange(true)) continue;
-        logf(KILN_LOG_INFO, "visuals: a body shape's width (%.3g, height %.3g) is not drawn: the game draws each model at "
-                            "one scale, so the body, held items and worn gear take its height",
+        logf(KILN_LOG_INFO, "visuals: BodyShape.Width (%.6g) is saved and sent but not drawn. "
+                            "The body, gear and held items use Height (%.6g) on all axes.",
              static_cast<double>(r.width), static_cast<double>(r.height));
         break;
     }

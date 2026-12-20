@@ -87,7 +87,7 @@ namespace DocSnippets.docs_services_appearance_5
     {
         public async Task Run()
         {
-#line 200 "docs/kiln/services/appearance.md"
+#line 201 "docs/kiln/services/appearance.md"
 var ember = Blocks.Define("ember-skin", new CharacterColorBlock { Name = "Ember", Kind = CharacterColorKind.Skin, Color = "#b8452c" });
 var tiefling = Blocks.Define("tiefling", new CharacterPresetBlock
 {

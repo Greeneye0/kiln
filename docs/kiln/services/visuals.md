@@ -320,10 +320,9 @@ A character's size ([Appearance, body shape](appearance.md#body-shape)): mods se
   `CurrentTransform` scale) times the shape's height, the same on all three axes. Only the client world's draw copy
   changes: the game's transform, the save and the server are untouched. Worn equipment, held items and other slot
   attachments follow, because the animation's slot matrices read that transform (RE: character-editor-body.md R4).
-  The game draws each model at **one** scale: its GPU instance carries a single float, the largest axis, while the slot
-  matrices take all three axes (character-editor-body.md 3.1). So `Width` is not drawn (kiln.log says so once); on
-  0.2.0-dev.33.18 and .19 Kiln wrote (width, height, width), which drew the body at its largest axis and moved only the
-  held items (bug-body-scale-3319).
+  Kiln saves `Width` and sends it to clients, but **Width is not drawn**. A client logs this once if it differs from
+  `Height`. On 0.2.0-dev.33.18 and .19, unequal axes could move a weapon off the hand because the model used one
+  scale while the hand followed all three ([draw path](../../re/character-editor-body.md), section 3.1).
 - **Held items under unequal axes** (`visuals.body_attach`, client): with a `World.SetTransformScale` with unequal axes
   (a body shape no longer draws unequal axes), the game splits a held item's slot matrix into a rotation and one scale
   z-axis first, which tilts the item out of the hand (about 30° at X/Z 1.3, Y 0.75; RE: character-editor-body.md 3.8).
@@ -360,7 +359,7 @@ A character's size ([Appearance, body shape](appearance.md#body-shape)): mods se
   bytes, `SERVER` and `CLIENT` scopes) holds collider, step and camera rows. Both use lock-free double-buffered tables
   with newest-wins across owners, up to 1024 shaped entities. Managed code uses `CharacterBody`, not the tables directly.
 - **Not changed**: `CurrentTransform.scale` and saves (players without Kiln see the game's size, but meet the server's
-  scaled colliders and step height: [what they experience](appearance.md#body-shape)); previews (drawn at the game's
+  scaled colliders and step height: [what they experience](appearance.md#body-shape)); in-game previews (drawn at the game's
   size); carried riders (`client_entity_attachment`). A client whose kiln.visuals lacks `body_shapes` or
   `kiln.internal.body_physics` (an older native core) logs that the missing part stays at the game's size.
 

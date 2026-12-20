@@ -139,6 +139,10 @@ matrices only. The model itself:
   0.001)), else the largest magnitude; the packer also writes it back over the three lanes of its copy (C 0x117869 ..
   0x117897).
 
+The same paths on C 27234833 use the same upload sites, with the uniform test at 0xf9d890 and the 0.001 constant
+at 0x140525c. Both clients call the slot worker at 0x3203a2 → 0x324b10. Its call at 0x324be0 goes to 0xfa29b0
+on 27410447 and 0xfa28e0 on 27234833. Each scales the three rows separately.
+
 So an uneven `RenderTransform` scale draws the body, its armour and hair at the **largest axis**, while the slots keep
 the per-axis size: the held item sits at the hand of a body that is not drawn. Seen: requiredfield's `BodyShape` Height 0.8,
 Width 1.048 on 33.19 drew the body unchanged (1.048, about 5 % larger) with the sword at a 0.8-high hand beside the knee;
@@ -284,7 +288,7 @@ hook on the compute). That holds for a uniform scale; with unequal axes the spli
 
 The report (requiredfield, #mod-dev, 0.2.0-dev.33.17, `World.SetTransformScale` on a dedicated server): uniform 0.75 and 0.8
 keep the held sword in the hand; X/Z 1.3 with Y 0.75 puts it "far lower than the hand, down by the feet"; X/Z 1.3 with Y 1.2
-"slightly low, the fist just above the grip". A `BodyShape` with `Width != Height` reaches the same draw path (3.1).
+"slightly low, the fist just above the grip". A `BodyShape` with `Width != Height` took the same path in 33.18 and 33.19 (3.1).
 
 **The held item's chain [read, C 27410447].** `Visuals_Sword_20` (template `2e43fa0d-77dd-4cd3-9ee7-9e20549b7815`, model
 `9e39ca13-...`): slot `HandR` (8, skeleton bone 94), zero offset, `ignoreOrientation` false; a client entity with
@@ -376,7 +380,7 @@ handle (and the item's per-axis scale) unless a real client shows the origin its
 | Held weapons, shields (`ArmL`), torches and lights (`Visuals_Ring_Of_Light`), back and hip items | `slot_attachment` / `slot_attachment_init` → C 0x3254f0 → `SlotToWorld` | tilted by the split; Kiln fixes it (below) |
 | Ammunition on the bow | `slot_attachment_ammunition(_init)` → C 0x3254f0 | the same; fixed |
 | Riders and seats (`EntityAttachment`) | `client_entity_attachment` C 0x309200: the parent's whole `RenderTransform` (position, orientation, scale), then the offset rotated, not scaled (C 0x96c870) | the rider is drawn with the mount's unequal axes (the game's behaviour); its own held items then take the slot step above (fixed). The seat offset is never scaled, also with a uniform scale. |
-| Other `SlotToWorld` users in the client world, on its slots (they carry the drawn scale): client colliders on a slot (`collider_client` C 0xa23ba7), the fishing line from the rod (`client_player_fishing` C 0x39fc50), a camera on a slot (`animated_camera` C 0x306c0d) | the game's split; Kiln's tap is only in C 0x3254f0 | tilted the same way for `World.SetTransformScale` **and** a `BodyShape` with `Width != Height`. Not changed: the line takes only the position (exact); the camera keeps its z axis (the split's exact one). |
+| Other `SlotToWorld` users in the client world, on its slots (they carry the drawn scale): client colliders on a slot (`collider_client` C 0xa23ba7), the fishing line from the rod (`client_player_fishing` C 0x39fc50), a camera on a slot (`animated_camera` C 0x306c0d) | the game's split; Kiln's tap is only in C 0x3254f0 | tilted the same way for `World.SetTransformScale`. A body shape now scales uniformly. Not changed: the line takes only the position (exact); the camera keeps its z axis (the split's exact one). |
 | Other `SlotToWorld` users on the server's slots (`server_update_animation_graph_slots_2` C 0x34ec00: `CurrentTransform` through C 0xfa29b0, scale included): slot colliders (`move_colliders` C 0xa24585), `server_slot_attachment` and its `_init` and `_moving_platform` twins (C 0x328440, the call at C 0x3287dc), spawns at a slot (`spawn_sub_entities` C 0x350083; `actor_spawn_entity` through C 0x224970 at C 0x224ae1), fishing (C 0x3a1935), target points (`update_selected_targets_transforms` and three other callers of C 0x3bf090, the call at C 0x3bf11d), `energy_waterwheel` (C 0x385e90 at C 0x38601e), the script native `GetSlotTransform` (C 0x3eb910 at C 0x3eba91) | the game's split, on whichever world runs them | tilted the same way for `World.SetTransformScale` only (a `BodyShape` never reaches the server). Not changed: gameplay, not drawing (section 7). |
 
 **Kiln's fix (`visuals.body_attach`, `native/services/visuals/body_attach.cpp`) [design, on read anchors; host-tested].**
@@ -531,7 +535,7 @@ feature turns off when its bytes change.
 - Under `World.SetTransformScale` with unequal axes, the other `SlotToWorld` users (slot colliders, spawns at a slot,
   fishing, `server_slot_attachment`, target points, `GetSlotTransform`) still take the game's split (3.8): a weapon's hit
   shape tilts like the old drawn item. Gameplay, not drawing; unchanged. On the client, `collider_client` and
-  `animated_camera` take it too, for a `BodyShape` with `Width != Height` as well.
+  `animated_camera` take it too. A separate `BodyShape.Width` no longer affects these slots.
 - Whether a real client shows any offset of the grip point itself under unequal axes: yes, it must (3.1, corrected): the
   body draws at the largest axis and the slot at each axis. `BodyShape` no longer makes an uneven drawn scale; under
   `World.SetTransformScale` with unequal axes the game's own drawing still puts held items at the per-axis hand, and
