@@ -402,6 +402,7 @@ public static class Overrides
                     for (var i = st.Claims.Count - 1; i >= 0; i--)
                     {
                         var claim = st.Claims[i];
+                        var why = "the resource was registered again without this field";
                         try
                         {
                             var spot = ResourceLayout.Locate(now.AsSpan(0, own), st.Type, claim.Path);
@@ -411,9 +412,10 @@ public static class Overrides
                                 continue;
                             }
                         }
-                        catch (Exception e) when (e is ArgumentException or InvalidDataException) { }
+                        catch (ArgumentException) { }
+                        catch (InvalidDataException e) { why = $"in the bytes registered now, {e.Message} (as a list a data rule made longer does)"; }
                         st.Claims.RemoveAt(i);
-                        gone.Add((claim.Holder, $"{claim.Path} of {id.Describe(st.Type)}: the resource was registered again without this field, so the change by mod '{claim.Holder.Mod}' is given back"));
+                        gone.Add((claim.Holder, $"{claim.Path} of {id.Describe(st.Type)}: {why}, so the change by mod '{claim.Holder.Mod}' is given back"));
                     }
                 }
                 if (st.Claims.Count == 0) Resources.Remove(id);
