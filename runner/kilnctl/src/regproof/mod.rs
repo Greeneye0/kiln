@@ -2332,6 +2332,7 @@ mod tests {
         // this build's own record, when the tree has one already: read for its reasons, and no blocker when it does not read
         assert!(inp.recorded.is_none());
         let own = tree.join(format!("regmap/server/{SHA}.json"));
+        std::fs::create_dir_all(own.parent().unwrap()).unwrap();
         std::fs::write(&own, json!({"regmap": 1, "side": "server", "exeSha256": SHA, "rows": {}, "reasons": {}}).to_string()).unwrap();
         assert_eq!(gather(&g).unwrap().recorded.as_ref().and_then(|r| r["exeSha256"].as_str()), Some(SHA));
         for bad in ["{".to_string(), json!({"regmap": 1, "side": "client", "exeSha256": SHA}).to_string(), json!({"regmap": 1, "side": "server", "exeSha256": OLD}).to_string()] {
