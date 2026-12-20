@@ -1292,6 +1292,21 @@ class Freeze(Base):
                         if code:
                             self.assertIn(member, out)
 
+    def test_a_nested_type_cannot_move_separately_from_its_enclosing_type(self):
+        outer, nested = "Kiln.Events", "Kiln.Events.Diagnostics"
+        getter = "static Kiln.Events.Diagnostics.Posts.get -> long"
+        self.r.commit(self.chat("1.0.0", [outer, nested, getter]), tag="v1")
+        for move in ([nested, getter], [outer], [outer, nested, getter]):
+            pending = [line for x in move for line in ("*REMOVED*" + x, x + FWD)]
+            self.r.commit({**self.chat("1.1.0", [outer, nested, getter], pending),
+                           **self.release("1.1.0", [const("1.1.0"), outer, nested, getter])})
+            for args in (("removed", "v1"), ("version-rule", "v1"), ("record",), ("promote",)):
+                with self.subTest(move=move, args=args):
+                    code, out = run(self.r, *args)
+                    self.assertEqual(0 if len(move) == 3 else 1, code, out)
+                    if code:
+                        self.assertIn(nested, out)
+
     def test_a_forward_without_evidence_is_refused(self):
         self.r.commit({**self.project(SVC, ["Kiln.ItemId", "Kiln.Items.X"]), CHAT_CSPROJ: "<Project />\n",
                        **self.release("1.0.0")}, tag="v1")
@@ -1575,6 +1590,35 @@ class Freeze(Base):
                     code, out = run(self.r, cmd, "HEAD^")
                     self.assertEqual(1, code, out)
                     self.assertIn("0.2.70", out)
+
+    def test_a_recovered_release_floor_still_applies_after_cutover(self):
+        # An earlier cut missed the final patch. Restoring its history must expose the
+        # discrepancy even if the last 1.x tag and all three current cutoffs agree.
+        self.r.commit(self.chat("0.2.69", ["Kiln.Chat.X"]), tag="v0.2.0-dev.33.19")
+        self.r.commit(self.chat("0.2.70", ["Kiln.Chat.X"], [SEND]), tag="v0.2.0-dev.33.20")
+        self.r.commit(self.chat("1.0.0"), tag="v1.0.0")
+        for action in ("--seed", "--check"):
+            code, out = run(self.r, "history", action)
+            self.assertEqual(0, code, out)
+        self.assertIn("0.2.0-dev.33.20\t0.2.70", self.r.read(ag.apihistory.LEDGER))
+        self.r.commit(self.chat("1.1.0", unshipped=["Kiln.Chat.New() -> void"]))
+        for args in (("removed", "v1.0.0"), ("version-rule", "v1.0.0"), ("record", "--worktree"),
+                     ("promote", "--if-same-as", "HEAD", "--release", "1.1.0"), ("bump-api",)):
+            with self.subTest(args=args):
+                code, out = run(self.r, *args)
+                self.assertEqual(1, code, out)
+                self.assertIn("0.2.70", out)
+                self.assertEqual("", self.r.git("status", "--porcelain"))
+
+    def test_cutover_requires_the_last_kiln_api_record_even_when_both_files_are_missing(self):
+        self.r.commit({**self.release("0.2.69"), f"{API}/{ag.SHIPPED}": None,
+                       f"{API}/{ag.UNSHIPPED}": None}, tag="last0")
+        self.r.commit(self.release("1.0.0"))
+        for cmd in ("removed", "version-rule"):
+            with self.subTest(cmd=cmd):
+                code, out = run(self.r, cmd, "last0")
+                self.assertEqual(1, code, out)
+                self.assertIn(f"{API}/{ag.SHIPPED}", out)
 
     def test_the_last_0x_record_cannot_contradict_its_stamp_at_cutover(self):
         for rows in ([const("0.2.70")], [const("0.2.69")] * 2):

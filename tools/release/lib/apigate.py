@@ -43,7 +43,7 @@ history ledger, so the move from the last 0.x release to 1.0.0 is held to it too
   - "made experimental" is a refusal (a stable line marked [KILNX...] could go later as a lab line), in every form: the
     Unshipped.txt pair, the pair after promote (in Shipped.txt), the working tree, tag to tag;
   - Every stable forward, including a promoted one, needs a single target whose record ships the plain line.
-    A member moves with its declaring type.
+    Members and nested types move with their declaring type.
     If a type moves again, both earlier assemblies must resolve to the same plain declaration. Promotion applies
     removals last. An experimental entry or a removed line cannot serve as a target.
   - Every record needs both files and a project with a known assembly name. Both release checks compare the
@@ -53,9 +53,9 @@ history ledger, so the move from the last 0.x release to 1.0.0 is held to it too
     cannot undo a cutover evident in the other stamps, the record, the cutoff or the ledger.
   - The final 0.x mod API must be recorded in Kiln.Host ApiRequirement.cs, kiln-manage semver.rs and the parity
     fixture schema/fixtures/semver/api-requirement.json. The last 0.x release may already record its own API as
-    the cutoff without activating the freeze. At cutover use that last 0.x release as OLD. Its API must
-    match the cutoff exactly and cover the 0.x releases recorded in history. On subsequent releases the cutoff
-    must still equal OLD's recorded value.
+    the cutoff without activating the freeze. At cutover use that last 0.x release as OLD. Its API and Kiln.Api
+    record must match the cutoff exactly. On subsequent releases the cutoff must still equal OLD's recorded
+    value. In both cases it must cover the confirmed 0.x releases in history.
   - Worktree record and promote checks without a release revision also enforce a stable HEAD's version and cutoff.
 Still allowed under it: graduation (`*REMOVED*[KILNX...]<line>` with `<line>`), removing a line that is experimental at
 OLD (lab, outside the promise; that includes lines made experimental by a 0.x release), a forward with a target that
@@ -542,9 +542,7 @@ def cutoff_problems(new, old, v_old):
     if state != "set":
         return [f"the final 0.x API is not recorded at {new.label}: bump-api records it when the API leaves 0.x, "
                 f"in {FINAL_ZERO_PATHS}"]
-    if not v_old:
-        return []
-    if v_old < FREEZE:
+    if v_old and v_old < FREEZE:
         # A last 0.x release with conflicting stamps cannot establish the cutoff.
         for path, rx, expected in ((VERSION_PROPS, PROPS_RE, props_form(v_old)),
                                    (PROFILE_RS, PROFILE_RE, version_text(v_old))):
@@ -554,20 +552,20 @@ def cutoff_problems(new, old, v_old):
             direction = "below" if parse_version(value) < v_old else "above"
             return [f"the final 0.x API {value} at {new.label} is {direction} the API of {old.label} "
                     f"({version_text(v_old)}): use the last 0.x release as the baseline and record exactly its API"]
-        # A rolled-back last stamp must not strand mods built for an earlier, higher 0.x release.
-        # After cutover the recorded value is immutable, independent of later history edits.
-        for t in (old, new):
-            released = ledger_top(t, exact_zero=True)
-            if released and v_old < released:
-                return [f"the final 0.x API {value} is below {version_text(released)} in {apihistory.LEDGER} "
-                        f"at {t.label}: verify the last 0.x release before cutover"]
-    else:
+    elif v_old:
         state, was, why = final_zero(old)
         if state != "set":
             return [f"cannot verify the final 0.x API at {old.label}: {'; '.join(why) or state}"]
         if value != was:
             return [f"the final 0.x API changed from {was} (at {old.label}) to {value} at {new.label}: "
                     f"recorded once, on the move out of 0.x, it stays ({FINAL_ZERO_PATHS})"]
+    # Restoring missing history can reveal a missed 0.x patch even after the cut.
+    # Fail on the contradiction without ever raising the cutoff from the ledger.
+    for t in (old, new):
+        released = ledger_top(t, exact_zero=True) if t else None
+        if released and parse_version(value) < released:
+            return [f"the final 0.x API {value} is below {version_text(released)} in {apihistory.LEDGER} "
+                    f"at {t.label}: verify the last 0.x release and its recorded cutoff"]
     return []
 
 
@@ -619,7 +617,9 @@ def rule_for(new, old=None):
         # subtracting them. At cutover a valid 0.x demotion remains outside the freeze.
         if not baseline.stable:
             problems.extend(f"release baseline {old.label}: {why}" for why in stable_record_problems(old, baseline))
-            if v_old and old.read(f"{project(MODS_CS)}/{SHIPPED}") is not None:
+            # Kiln.Api carries the stamp. It cannot use the first-record exemption
+            # for a newly gated assembly when both baseline files are missing.
+            if v_old:
                 why = carrier_problem(old, text_old)
                 if why:
                     problems.append(f"release baseline {old.label}: {why}")
@@ -716,8 +716,6 @@ def member_forward_problems(proj, destinations):
     """TypeForwardedTo moves a type as a whole. A copy of one member elsewhere is not a forward."""
     types = {line.lstrip("~"): asm for line, asm in destinations.items() if " -> " not in line}
     for line, asm in destinations.items():
-        if " -> " not in line:
-            continue
         # Match the longest recorded type prefix, including generic and nested types.
         # Drop modifiers first, and ignore parameter, return and constant value text.
         name = re.sub(r"^(?:\w+ )*", "", line.lstrip("~"))
@@ -726,6 +724,9 @@ def member_forward_problems(proj, destinations):
             name = name.rsplit(".", 1)[0]
             if name in types:
                 break
+        else:
+            if " -> " not in line:  # top-level type, no enclosing type to follow
+                continue
         if types.get(name) != asm:
             yield f"{proj}: member must move with its declaring type: {line}"
 
@@ -1281,8 +1282,7 @@ def final_zero_bump(a, cur, new):
         return refuse([f"it is not recorded ({FINAL_ZERO_PATHS} unset): it is recorded when the API leaves 0.x"])
     if not head:
         print(f"api-gate: bump-api: no HEAD to compare the final 0.x API {value} with")
-        return {}
-    if h_api is None:
+    elif h_api is None:
         return refuse([f"cannot read {MODS_CS} at HEAD"])
     why = cutoff_problems(WorkTree(a.repo), head, h_api)
     if why:
