@@ -200,11 +200,14 @@ internal sealed class CarriedStore(WorldStore owner)
     private void Write(CharacterKey character, Record r)
     {
         if (r.Unreadable is not null) return;  // never staged over
-        owner.GetBundleRaw(Scope(character), Mod).Keys[Key] = new WorldStore.Slot { Json = Text(character, r) };
+        var o = Node(character, r);
+        owner.GetBundleRaw(Scope(character), Mod).Keys[Key] = new WorldStore.Slot { Json = o.ToJsonString() };
     }
 
     /// <summary>The record as <see cref="Write"/> keeps it and <see cref="Read"/> reads it.</summary>
-    internal static string Text(CharacterKey character, Record r)
+    internal static string Text(CharacterKey character, Record r) => Node(character, r).ToJsonString();
+
+    private static JsonObject Node(CharacterKey character, Record r)
     {
         var o = new JsonObject
         {
@@ -216,7 +219,7 @@ internal sealed class CarriedStore(WorldStore owner)
         if (r.Parked.Count > 0) o["parked"] = new JsonArray(r.Parked.Select(p => (JsonNode?)p.Write()).ToArray());
         if (r.Degraded is { } d) o["degraded"] = d;
         if (r.ChangedHere is { } changed) o["changedHere"] = changed;
-        return o.ToJsonString();
+        return o;
     }
 
     /// <summary>A JSON string node of UTF-8 <paramref name="bytes"/> (a snapshot, a kept offer's text), written from them:
