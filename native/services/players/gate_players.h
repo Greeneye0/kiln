@@ -28,6 +28,7 @@
 #include "kiln_api.h"
 #include "kiln_progression.h"
 #include "services/kiln_rules.h"
+#include "../quests/kiln_knowledge.h"
 #include "../../core/src/gate_internal.h"
 #include "../../core/src/gate_actions.h"
 
@@ -58,6 +59,12 @@ bool list_op(std::string_view json, const std::vector<uint32_t>& now, std::vecto
              std::string* why);
 
 // ---- the game, as the binder sees it ----
+// kiln.knowledge's answer to one request of the binder's (KilnKnowledgeResult)
+struct KnowledgeAnswer {
+    bool applied = false;            // its status was KILN_OK
+    uint32_t before = 0, after = 0;  // the entry's value before and after the apply (both 0 when a grant was only queued)
+    std::string why;                 // refused: why; applied: its note, "" when the value changed as asked
+};
 struct Backend {
     void* user = nullptr;
     // the player entity a character key plays now (0: not in game). Any thread
@@ -70,13 +77,13 @@ struct Backend {
     // a kiln.progression request of the binder's own (no front-end note); rq.callback / rq.user are the binder's
     KilnResult (*submit)(void* user, const KilnProgressionRequest& rq, uint64_t* id) = nullptr;
     KilnResult (*knowledge)(void* user, KilnEntity e, std::vector<uint32_t>* ids) = nullptr;
-    // grant (revoke false) or revoke one knowledge id under the binder's owner; *request: to poll. value is kiln.knowledge's
-    // own as it is (grant: a Counter's amount, a Flags entry's flag, ignored for a Bool; revoke: a flag, or KILN_KNOW_ALL
-    // for the whole entry, which the binder's revokes ask)
-    KilnResult (*knowledge_change)(void* user, KilnEntity e, uint32_t id, uint32_t value, bool revoke, uint64_t* request) = nullptr;
-    // a knowledge request's state: 0 waiting, 1 done, 2 refused (why). Every request the binder made is answered once
+    // a kiln.knowledge request (op: KILN_KNOW_OP_*) for one knowledge id under the binder's owner; *request: to poll. value is
+    // kiln.knowledge's own as it is (grant: a Counter's amount, a Flags entry's flag, ignored for a Bool; revoke: a flag, or
+    // KILN_KNOW_ALL for the whole entry, which the binder's revokes ask; set: the exact value, what a put-back asks)
+    KilnResult (*knowledge_change)(void* user, KilnEntity e, uint32_t id, uint32_t op, uint32_t value, uint64_t* request) = nullptr;
+    // a knowledge request's answer; false: still waiting. Every request the binder made is answered once
     // (the live backend keeps kiln.knowledge's callback answers by request: its result() ring holds the last 256 only)
-    int (*knowledge_done)(void* user, uint64_t request, std::string* why) = nullptr;
+    bool (*knowledge_done)(void* user, uint64_t request, KnowledgeAnswer* out) = nullptr;
     KilnResult (*rules_get)(void* user, KilnEntity e, KilnRulesPlayer* out) = nullptr;
     KilnResult (*rules_set)(void* user, KilnEntity e, const KilnRulesPlayer& r) = nullptr;
     // the character's creature values on its entity now (kiln.combat's own unjournaled get / set; attr: KILN_ATTR_*)
@@ -99,9 +106,11 @@ bool start(const KilnGateInternalApi* gate, const KilnGateActionsInternalApi* ac
            std::string* why);
 void stop();
 bool started();
-// tick thread, every server-world Pre: completes the binder's knowledge requests that finished
+// tick thread, every server-world Pre (after kiln.progression's): completes the binder's knowledge requests that finished, then
+// puts back the list changes of removed mods that were still in flight at the removal
 void pump();
-// the server world's session ended: requests in flight are dropped (their tickets DROPPED), layers forgotten
+// the server world's session ended (after kiln.progression's session_end): what kiln.knowledge answered is answered, requests
+// still in flight are dropped (their tickets DROPPED), layers forgotten
 void session_end();
 
 // ---- front-ends (old APIs, not the binder's own calls): tell the Gate ----
