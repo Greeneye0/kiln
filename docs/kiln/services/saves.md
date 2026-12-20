@@ -275,7 +275,12 @@ the lowest version its `apiVersion` admits; none counts as before), declaring a 
 `KilnUnavailableException("saves.instance_data.carried")`: "Persist.Carried needs a mod made for mod API 1.0.0 or
 later; for this mod, Persist.World keeps the value on this world's save, the item in a player's inventory included".
 Such a mod could only have caught that and used `Persist.World`; it keeps doing so, and never meets the visit rule
-below. A mod made for 1.0.0 or later declares a Carried key whatever the row says; using one follows the row.
+below: its value stays on this world's save and nothing of it travels. A mod made for 1.0.0 or later declares a Carried
+key whatever the row says; using one follows the row. The version is the one the host reads for every such check:
+`kilnBuild.api` (the Kiln.Api the mod compiled against) wins over the floor of `apiVersion`, so a mod built with the 1.0
+SDK whose `apiVersion` still admits older Kilns is made for 1.0, and a 1.0.0 pre-release counts as 1.0.0. **Opting in**
+is building against 1.0 (or declaring `apiVersion` 1.0.0 or later). Values a build before stored with `Persist.World`
+stay World: the new build's Carried key of the same name never reads those bytes (scope per value, below).
 
 Errors follow [the contract](../modding/contract.md): a none ref, a ref without a stamp, a stale ref (the item is gone,
 or its id belongs to another item now), an item type the key does not allow, a value over 64 KB as JSON at `Set`:
@@ -573,7 +578,11 @@ process's.
   Carried; a record without one (every record written before) is World. The scope follows the value through saves,
   parking, claims, Build's journal and a mod's unload. A key declared again with the other kind (World against Carried)
   never reads the old bytes: `Get`, `TryGet` and `Set` throw `InvalidDataException`, the value stays as it was, and
-  `Remove` is the mod's explicit choice. A paid change refuses a Carried key (its record keeps no scope).
+  `Remove` is the mod's explicit choice. A paid change ([item-costs.md](item-costs.md)) sets or removes the calling
+  mod's own Carried keys as Carried: its server-only journal keeps each change's scope through a crash and the load (a
+  change journaled before 1.0.0 has none and stays World), and settles it once (never charged again after a replay).
+  Nothing of the payment travels: no cost, receipt, intent, id or owner goes into a snapshot, and a change journaled in
+  one world completes only in that world. Another mod's Carried key is refused (`ArgumentException`).
 - **Pairing at both ends** (kiln.items, `items.storage.carried`, [player-storage RE](../../re/player-storage.md#carried-pairs)).
   At a capture: the saved record at each worn ordinal and main/extra position, the item entity it came from, and the
   record's hash. At a join: the item entity the game built from each record of the character it read. A pair is never
@@ -610,17 +619,26 @@ for it). The game's save format does not change.
 2. The player's Kiln answers once with its copy (`kiln/data/characters/items/<character>.json`), no copy (none yet:
    never an empty one), or why it keeps it back (another format, the world takes none, over the message limit, a newer
    schema). It never sends values to a world that takes none.
-3. The world decides when its join pass matched the character. Only an offer of the visit's own peer, character and
-   token counts, once; a broken one is refused whole and kept. No answer within 15 seconds decides "no copy", and
-   nothing is taken or sent that visit. A client's copy is never proof of anything on the server: it is checked
-   against this world's own ledger, the join's pairs and the live items.
+3. The world decides when its join pass matched the character and, where the visit has a progress offer to decide
+   (imports on, the player's Kiln speaks the character channel), once that was decided. A visit is
+   [character data](character-data.md)'s session of the player (one rule for a remote player and a hosted world's own),
+   and its progress decision is the ordinary one (`CharacterImportingEvent`): a refused progress import refuses the
+   visit's carried values too, in either order of the two offers, for the whole visit (an offer again, a retry or a mod's
+   reload does not reopen it; the next visit decides again). Only an offer of the visit's own peer, character and token
+   counts, once; one that does not read is refused whole and kept. The window is player storage's (`StorageOfferWindow`,
+   15 seconds of ticks from the join): no answer in it decides "no copy", a progress offer that never comes in it takes
+   nothing, and nothing is taken or sent that visit. A client's copy is never proof of anything on the server: it is
+   checked against this world's own ledger, the join's pairs and the live items.
 4. `CarriedItemsImportingEvent` (cancelable, server side; `Values` lists every candidate, `Reason` says why) comes
    before anything is applied: a mod that cancels it refuses the whole offer, which is kept here, and the player's copy
    stays as it is. `CarriedItemsImportedEvent` lists what was applied and how many values were kept.
 5. The world tells the player its verdict, and while the visit takes part sends every published snapshot as an
-   update. The player's Kiln checks it (character, visit, id), writes it atomically through to the disk (the copy
-   before as `.prev`, an unreadable file moved aside, never lost), and acknowledges only then. An update not
-   acknowledged goes again, the same id and bytes, every 5 seconds up to 6 times, and again at the next publish.
+   update. The player's Kiln hands it to Kiln.Saves' writer, off the tick: the writer reads it and checks it (character,
+   visit, id), and writes it atomically through to the disk the way character data's file is written (the copy before
+   as `.prev`, an unreadable file moved aside, never lost; the newest of several waiting is written once). The tick
+   acknowledges only a write that landed, and only to the visit it came for: one that failed, did not read, or landed
+   after that visit ended is not acknowledged, and the file before stays. An update not acknowledged goes again, the
+   same id and bytes, every 5 seconds up to 6 times, and again at the next publish.
 
 A visit takes part only when this world's lineage replaces the player's copy: the copy was taken, was the same, was
 older, was missing, or was made on another character save. A conflicting lineage, a mod's veto, imports off, a copy
@@ -631,8 +649,29 @@ A message is never larger than kiln.net carries on the channel: the smaller of t
 (`maxMessageBytes` in each side's network settings, 256 KB by default, at most 16 MB). A copy over it stays with the
 player (its offer says why); a snapshot over it stays on the world, and `CarriedStatus` says so until one fits.
 
-Offers this world kept: up to 4 per character, the oldest going first (logged). They come from players' machines; the
-bound stops a client that sends a new one at every join from growing the world's save without end.
+**Kept offers.** An offer this world does not take (a conflicting lineage, an older copy, a mod's veto, values this
+world changed after the character's last snapshot) is kept here, and the player's copy stays theirs:
+- **Where.** Its values become set-aside records of that character (the parked records of instance data: one per item
+  place, `Aside`, a reason naming the offer), so `/instances`, `InstanceData.Parked`, `Claim` and `Discard` show and
+  resolve them. An offer that does not read as carried values is kept as its exact bytes under its id (16 hex
+  characters), listed by `/instances`. The same offer again is kept once.
+- **First on disk.** While a kept offer is not yet in a generation on disk, nothing replaces the player's copy; a later
+  arrival never resolves an older offer: only its claim or discard does. A value this world changed after the
+  character's last snapshot while the character was away (a paid change settled or recovered then) marks the record:
+  the player's next copy is kept, not taken over it, until this world's next snapshot of the character.
+- **Claim.** A kept value goes only onto an item of the record's type in that character's inventory, under the rules
+  of its visit: imports on, not a server-held character, a visit decided and not refused by the progress decision, the
+  key still Carried and allowed on that item, and `CarriedItemsImportingEvent` not canceled (a claim is an import).
+  Keeping runs no mod code (the values are stored as they came; a mod reads one only by asking, `InstanceData.Parked`),
+  and nothing else is ever attached in a kept value's place. `/instances claim` and
+  `/instances discard` of a kept offer's record need a reason after the command; an opaque offer is only discarded, by
+  its id with a reason. A claimed value is Carried again and travels with the next snapshot.
+- **Bound.** Up to 4 unresolved offers per account, across its characters, and each holder's existing bound of 256
+  records per mod (an offer whose records would pass it is refused; that bound's cleanup never drops a kept offer's
+  records). Offers come from players' machines, and the bound stops a client that sends a new one at every join
+  from growing the world's save without end; it is a storage bound, not a quota on mods or players. Nothing kept is
+  dropped for a new one: the next offer is refused (nothing of it is applied, the player's copy stays theirs, the log
+  and the visit's reason say so), and claiming or discarding one makes room. Kept offers stay through a restart.
 
 Privacy, before anyone relies on it: a Carried value has to leave the server. It is stored on the carrier's machine,
 readable and editable there, whatever `Sync` says (Sync is the live view only), and the next world takes it from that
@@ -645,7 +684,7 @@ with kiln.items' carried pairs from the test kit's fake.
 
 ### Caps and cleanup
 - At most 256 records per holder per mod (on an item, waiting and set aside together). Over that, the oldest waiting or
-  set-aside records go first (`Capped`).
+  set-aside records go first (`Capped`), never a kept carried offer's (since 1.0.0; [kept offers](#carried-values-persistcarried)).
 - 64 KB per value as JSON, checked at `Set` (`ArgumentException`). A live object that grows past it is not written in
   that state: its last form that fit is saved, logged once per item and key, shown by `/instances`.
 - A holder or an item never found: its records are kept, their missed sessions counted (`/instances` shows them), and
@@ -793,9 +832,12 @@ Admin only, owned by "kiln" (node `kiln.command.instances`). Per mod: what is at
 waits and what is set aside (holder, slot, item, reason, sessions missed), and values that did not fit. A player name
 or an entity id (a holder or an item) narrows it. A record's item shows its name next to its id when Kiln knows it
 (`item 0x9f5a3ad0 (Iron Boots)`), else the id alone. A mistyped command answers with the whole usage
-(`/instances [player|entity] | claim <record> <player|holder entity> <flat slot> | discard <record>`); a first argument
-of 16 hex characters (a record id with `claim` left out) adds `did you mean: /instances claim <record> ...?`, and a record
-id that is no parked record's says that record ids are 16 hex characters and `/instances` lists them (0.2.0-dev.33.16).
+(`/instances [player|entity] | claim <record> <player|holder entity> <flat slot> [reason] | discard <record|kept offer> [reason]`);
+a first argument of 16 hex characters (a record id with `claim` left out) adds `did you mean: /instances claim <record> ...?`,
+and a record id that is no parked record's says that record ids are 16 hex characters and `/instances` lists them
+(0.2.0-dev.33.16). Since 1.0.0 the listing of a character (no argument, or that player) ends with the carried offers
+kept for it, and a claim or discard of a kept offer's record needs a reason after the command (the log records it, with
+the admin; [kept offers](#carried-values-persistcarried)). An offer that does not read is discarded by its own id.
 Without an argument, once a key with `Sync` was declared, a last line
 says what goes to players' games (games served, updates, values and bytes sent, updates acknowledged, start-overs after a loss). Kiln.Saves registers it late-bound, by name, when Kiln.Chat is loaded
 (the first key's declaration, or the first service tick); a mod that only stores data does not load the chat library.

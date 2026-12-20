@@ -105,7 +105,7 @@ private async Task Engrave(CommandContext c)
 
 | You want | Call | Notes |
 |---|---|---|
-| the changes | `new InstanceChanges().Set(key, value).Remove(otherKey)` | each key once, at most 16 changes, 64 KB of JSON together; `Persist.Session` keys refuse (a paid change must outlive a restart); the values are read when `Apply` is called |
+| the changes | `new InstanceChanges().Set(key, value).Remove(otherKey)` | each key once, at most 16 changes, 64 KB of JSON together; `Persist.Session` keys refuse (a paid change must outlive a restart); your own `Persist.Carried` keys stay Carried (since 1.0.0; the journal keeps the scope, nothing of the payment travels), another mod's refuse; the values are read when `Apply` is called |
 | to pay and change | `PaidChanges.Apply(cost, amount, requestId, target, changes, allowBreak)` | a stack selection is taken, a gear one worn (as `ItemCosts.Take` / `Wear`); the target is a stamped item in a chest, station, tombstone or a player's inventory |
 | what became of it | `PaidChanges.Find(requestId)` | also after a restart (the newest 4,096 of the world are kept with its save) |
 | what a load decided | `PaidChanges.Recovered()`, `PaidChangeRecoveredEvent` | the paid changes that were running when the world was saved |

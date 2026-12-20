@@ -79,7 +79,7 @@ CharacterData.MigrateFromPlayerData(who, "standing", player.SteamId, player.Acco
 
 | Event | When | Thread | Cancel |
 |---|---|---|---|
-| `CharacterImportingEvent {Character, Player, Revision, ServerRevision, Mods, Reason}` | a client offered newer carried data, before anything is applied. Not when the setting refuses | tick | refuses the whole offer; the server keeps its copy, the client keeps its file |
+| `CharacterImportingEvent {Character, Player, Revision, ServerRevision, Mods, Reason}` | a client offered newer carried data, before anything is applied. Not when the setting refuses | tick | refuses the whole offer; the server keeps its copy, the client keeps its file. Since 1.0.0 it refuses that visit's carried item values too (`Persist.Carried`), in either order, for the whole visit |
 | `CharacterImportedEvent {Character, Player, Revision, Applied, Kept}` | the data is in place. Check it here | tick | no |
 
 ## A character's items
@@ -102,7 +102,10 @@ follows the item, and an item in a player's inventory belongs to the character:
   character's Carried values (kiln.items pairs each saved record with the item entity it came from at a capture, and
   each rebuilt item entity with its record at a join: `items.storage.carried`); the player's Kiln keeps the snapshot
   next to the character (`kiln:carried-items`), and the next world takes it at the join under its own import rules
-  (`importProgress`, `CarriedItemsImportingEvent`). [saves.md](saves.md#carried-values-persistcarried) has the rules.
+  (`importProgress`, this visit's progress decision above, `CarriedItemsImportingEvent`). A copy it does not take is
+  kept as set-aside records of the character, which `/instances` and `InstanceData.Parked`, `Claim` and `Discard`
+  resolve (with a reason), while the player's copy stays theirs. [saves.md](saves.md#carried-values-persistcarried)
+  has the rules.
 - A character without an id on this build (account-only key) keeps its items' data for the session only.
 
 What a real client must still confirm (the guided client checks in `mods/tests/instances-test/ClientChecks.cs`; none

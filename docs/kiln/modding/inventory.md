@@ -426,11 +426,11 @@ items.
 `Sync` says which players get a value on their game (above); `Persist` says where a value is kept. `Persist.World` (the default) keeps the value on this world's save, the item in a
 player's inventory included. `Persist.Session` keeps it until the server stops. **`Persist.Carried`** (since 1.0.0, for
 a mod made for mod API 1.0.0 or later) travels with the character between worlds on the player's own Kiln; a mod made
-before still gets `KilnUnavailableException("saves.instance_data.carried")` and keeps `Persist.World`. The values on a
+before (`kilnBuild.api`, else its `apiVersion` floor) gets `KilnUnavailableException` and keeps `Persist.World`. The values on a
 joining player's items wait (up to 15 s; "try again") until the visit's copy is decided; `InstanceData.CarriedStatus(player)`
 says per player whether they travel now and why not ([saves.md](../services/saves.md#carried-values-persistcarried)).
 The value is stored on the carrier's own machine, readable and editable there, even with `Sync = InstanceSync.None`
-(`Sync` only decides who sees the live value). Never put secrets, ownership or currency in it. A paid change refuses one.
+(`Sync` only decides who sees the live value). Never put secrets, ownership or currency in it. A paid change takes your own.
 
 ### How a value finds its item again
 The game keeps no id for an item: every load and every join makes new item entities from compact save records. Kiln
