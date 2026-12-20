@@ -16,7 +16,8 @@ namespace Kiln;
 /// nothing is placed or paid, and the player gets no placement feedback. Not canceling hands the attempt back to the
 /// game, once and in the order the player made the attempts: the game then runs every check it always runs (its
 /// placement and cursor checks, the cost and the player's item counts, protection zones, protected objects) and places
-/// the piece or refuses it, as without Kiln. The game's result follows as <see cref="BuildEvent"/>.
+/// the piece or refuses it, as without Kiln. A piece it places, or refuses at the placement itself (no room, a protection
+/// zone), follows as <see cref="BuildEvent"/>; a refusal before that (an invalid spot, missing materials) posts none.
 /// Every delivered decision ends in one <see cref="DecisionCompletedEvent"/> with the same <see cref="Id"/>: Allowed
 /// there means the attempt was released to the game, not that a piece was placed.
 /// </summary>
@@ -31,7 +32,8 @@ namespace Kiln;
 /// <para>Which attempts are held: those of the players a handler's filter names
 /// (<see cref="EventFilter.ForEntity(EntityId)"/>); a handler without a filter holds every player's placements. With no
 /// handler nothing is held and placement is unchanged.</para>
-/// <para>Dismantling, picking up props and terraforming are not held here.</para>
+/// <para>Dismantling, picking up props, undo (it puts back what the player last took away) and terraforming are not held
+/// here.</para>
 /// <para>Capability <c>events.build.pieces</c>: while it is off, <c>Events.On&lt;PiecePlacingEvent&gt;</c> throws
 /// <see cref="KilnUnavailableException"/> naming it.</para>
 /// </remarks>

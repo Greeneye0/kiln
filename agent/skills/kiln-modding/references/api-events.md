@@ -22,7 +22,7 @@ thread, cancel meaning and writable fields: read it before relying on one. Bus e
 synchronous hooks (`SpellEvents.*`, `Combat.OnRelease`/`OnCost`/`OnRegen`/`OnDamageCalculated`, `Abilities.OnDamage`,
 `[ImpactNative]`, `Content.OnRoll`) run on game job threads: per-thread table in docs/kiln/events.md ("Which thread runs a handler"). Some player-facing events are built but not yet
 confirmed with a real player. dev.29+ events a mod can refuse (`EntityDyingEvent`, `ItemPickingUpEvent`,
-`PlayerEquippingEvent`) and component watches: [gameplay.md](gameplay.md). Since 0.2.0-dev.32.30, subscribing only to
+`PlayerEquippingEvent`, and upcoming `PiecePlacingEvent`) and component watches: [gameplay.md](gameplay.md). Since 0.2.0-dev.32.30, subscribing only to
 `EntityDamagedEvent` captures `ImpactId`, `ProgramId`, `DamageByType`, and `OwnerPlayer` without enabling `kiln.combat`'s
 1-step hit hold (since 0.2.0-dev.32.37 also `AttackCategory`/`Attacks`: `AttackCategories` Melee, Ranged, Magic, Tool,
 Other, Area, SkillShot, as on `EntityHurtEvent`; and `RootTarget`: a weak spot with health reports twice, the weak spot and

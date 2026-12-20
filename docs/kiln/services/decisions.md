@@ -126,14 +126,15 @@ kiln.decisions sits at the head of that loop, after the collection and before th
 - **Allow** (no handler canceled) hands the attempt back to the game once, at the player's next visit of the same
   program, ahead of that step's own events. The game then runs everything it always runs for a placement: its cursor
   and placement checks, the cost and the player's item counts, protection zones and protected objects, the undo entry
-  and its feedback. `Allowed` means the attempt was released, not that a piece was placed: the game's result follows as
-  `BuildEvent`, and a refused one gets the game's usual feedback.
+  and its feedback. `Allowed` means the attempt was released, not that a piece was placed. A piece the game places, or
+  refuses at the placement itself (no room, a protection zone), follows as `BuildEvent`; one it refuses before that (an
+  invalid spot, missing materials) gets only the game's usual feedback.
 - **No answer, no listener, a fault.** An attempt nobody answers by the deadline (`TimeoutReleased`), one whose
   listener goes away (`CapabilityReleased`), and every open attempt when the service shuts down are released the same
   way: the game decides them as without Kiln.
 - **Dropped, not placed.** A released attempt goes back only if the player is the same life and still holds the same
-  piece and material, aimed at the same spot with the same rotation (the cursor transform the program would use,
-  compared byte for byte). Otherwise it is dropped (counted `changed` in kiln.log): nothing ran, nothing was paid, and
+  piece and material, aimed at the same spot with the same rotation and scale (the cursor transform the program would
+  use, compared bit for bit). Otherwise it is dropped (counted `changed` in kiln.log): nothing ran, nothing was paid, and
   the player can place again. An attempt of a player who left or is another life ends `StaleEntity`. A released attempt
   the program does not come back to within two steps (the build tool put away) is dropped. A dropped attempt is never
   reported as placed.
@@ -144,8 +145,10 @@ kiln.decisions sits at the head of that loop, after the collection and before th
 - **Fail open.** Not the server world, nobody listening for that player, no identity for the player in this step, a
   full decision queue, a busy lock, or facts Kiln cannot read: the attempt stays in the list and the game runs it in
   that step, as without Kiln.
-- **Not held:** dismantling, picking up props, terraforming (`events.build.terraform` is reserved), and the
-  programs of a hosting client's own client and prediction worlds (only the server world's attempts are held).
+- **Not held:** dismantling, picking up props, undo (it puts back what the player last took away, without a
+  `PiecePlacingEvent`; `Gameplay.Protect` zones still refuse it), terraforming (`events.build.terraform` is reserved), and
+  the programs of a hosting client's own client and prediction worlds (only the server world's attempts are held). A
+  click with no piece on the cursor is no attempt: the game skips it, and no event comes.
 - **Game builds.** `events.build.pieces` is a sigdb feature: the two loop heads, their event lists and the cursor
   transform the program uses, checked on every supported game build. It does not resolve on the oldest supported
   build (server 26430253, client 26430625), where the row is unavailable.
@@ -181,7 +184,7 @@ kiln.decisions sits at the head of that loop, after the collection and before th
 | `events.pickup` | as `events.death` (also not yet confirmed in a real game: `07-events.decision-rollback`) |
 | `events.equip` | kiln.playerstate cannot hold an equipment input alone (an older kiln-players.dll, no hold point on the build), or kiln.decisions is not here |
 | `decisions.native_guards` | the death hook cannot be prepared (unresolved, faulted), or the service stopped |
-| `events.build.pieces` | the feature `events.build.pieces` does not resolve on the game build (server 26430253 / client 26430625), the placement loops' locals or the cursor's item id do not check against the build's reflection, the world layout constants are unknown, or its taps could not go in at the first subscription; not yet confirmed in a real game |
+| `events.build.pieces` | the feature `events.build.pieces` does not resolve on the game build (server 26430253 / client 26430625), the placement loops' locals, the cursor's item id or the cursor transform do not check against the build's reflection, the world layout constants are unknown, or its taps could not go in at the first subscription; not yet confirmed in a real game |
 | `events.build.terraform` | Managed cancellation of terraforming is unavailable (`reserved`). `Gameplay.Protect` still enforces zone rules. |
 | `events.component_net` | named component watches (below): off when kiln.decisions is off, the game's `GetComponent` or `WaitWorldJobs` does not resolve on the build (a sigdb feature of each executable), kiln.world is missing, or one of the service's window calls faulted (`faulted`, for the process). On since 0.2.0-dev.29; on a game client only while it hosts the world; never run in a game client or with a connected player (`07-watch.hosted`) |
 | `events.component_writes.exact` | A feed of every component write is unavailable (`reserved`). Component watches report net changes. |
@@ -391,5 +394,5 @@ player session), is not held in that step.
 - Component watches, host and offline: `native/services/decisions/tests/watch_test.cpp` (the rules),
   `Kiln.Decisions.Tests/ComponentChangesTests.cs` (the managed consumer on the test kit's fake, the same cases).
 - Guided checks (`mods/tests/client-pass/Dev28Events.cs`): `07-events.decision-rollback` (confirms `events.death`
-  and `events.pickup` in a real game; they are on without it since 0.2.0-dev.29), `07-piece-rollback` (skipped: not built), `07-native-terraform`;
+  and `events.pickup` in a real game; they are on without it since 0.2.0-dev.29), `07-piece-rollback` (a refused and an allowed block and prop; confirms `events.build.pieces`), `07-native-terraform`;
   `07-watch.hosted` (`Dev29Watches.cs`: component watches in a hosted world with a real player).

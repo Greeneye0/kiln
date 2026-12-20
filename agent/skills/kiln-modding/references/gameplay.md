@@ -45,7 +45,11 @@ drives and comes back on `Release`. Roles decide who wins; refusals are results.
 Events.On<EntityDyingEvent>(e => { e.SurvivalHealth = 1; e.Cancel(); }, EventFilter.ForEntity(player));
 Events.On<ItemPickingUpEvent>(e => { if (e.Item == bannedItem) e.Cancel(); }, EventFilter.ForEntity(player));
 Events.On<PlayerEquippingEvent>(e => { if (e.Change is SingleEquipmentChange { Slot: EquipmentSlot.Ring0 }) e.Cancel(); });
+Events.On<PiecePlacingEvent>(e => { if (e.Item == bannedPiece) e.Cancel(); }, EventFilter.ForEntity(player)); // upcoming
 ```
+`PiecePlacingEvent` (a player's block, blueprint piece or prop, `events.build.pieces`) comes before the game pays for or
+places anything; a piece allowed goes back to the game's own checks once and is dropped if the player moved the aim
+meanwhile. Undo, dismantling and terraforming post none: `Gameplay.Protect` zones refuse those.
 The game's own handling runs when nobody cancels or a listener does not answer in time. The hooks go in at your first
 `Events.On`. Server world only. A refused death spends one or two steps at 0 health. Page `docs/kiln/services/decisions.md`;
 sample `Decisions`. Not confirmed in a real game.

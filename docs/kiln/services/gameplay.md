@@ -438,7 +438,7 @@ its range helper and posted in a later Pre; cancel it to keep the item on the gr
 Player build edits: `BuildEvent` reports them after the fact, and `Gameplay.Protect` zones refuse them natively
 (also terraforming). `PiecePlacingEvent` is posted before the game's placement program places a player's block,
 blueprint piece or prop: cancel it to drop the attempt (nothing placed or paid); an allowed attempt goes back to the
-game's own checks once, and its result follows as `BuildEvent`. Capability `events.build.pieces`, not yet confirmed in a
+game's own checks once, and a piece it places follows as `BuildEvent`. Undo is not asked about. Capability `events.build.pieces`, not yet confirmed in a
 real game. [decisions.md](decisions.md#player-piece-placement). Managed terraform cancel (`events.build.terraform`) is
 not in this version (`reserved`).
 

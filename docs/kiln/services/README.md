@@ -110,7 +110,7 @@ row above and grows its own page.
 
 | Page | What |
 |---|---|
-| [decisions.md](decisions.md) | kiln.decisions / kiln.window_clock: refusing a death (`EntityDyingEvent`), a walk-over pickup (`ItemPickingUpEvent`) and an equipment input (`PlayerEquippingEvent`), each ending in one `DecisionCompletedEvent`; the native death guard and the native adapters' verdict route |
+| [decisions.md](decisions.md) | kiln.decisions / kiln.window_clock: refusing a death (`EntityDyingEvent`), a walk-over pickup (`ItemPickingUpEvent`), an equipment input (`PlayerEquippingEvent`) and a player's piece placement (`PiecePlacingEvent`), each ending in one `DecisionCompletedEvent`; the native death guard and the native adapters' verdict route |
 | [stations.md](stations.md) | kiln.stations / `Stations`, `Bases` (Kiln.Blocks): the production stations of a base, its Magic chests, and the game's own fill from chests, stop, resume and select for code; station events |
 
 ### Service pages added in dev.31
