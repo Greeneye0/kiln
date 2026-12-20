@@ -12,9 +12,11 @@ writer answers an absolute place i (GameInputPlayer.SelectAmmo(i)) with row i of
 type ClientCycleInventoryStock names, and gives that row's item to ui/AmmoPick. So list[i] as Kiln copies it is what
 SelectAmmo(i) picks. The item in hand's list: its equipment slot's stock, by the same table the server uses.
 
-The server. The consumer of InventoryStockCycleAction reads selectedItemId (the action's version 4 bytes before it, as
-reflected), takes the item's equipment slot type (items/CfgInfo.equipSlot), maps it to an equipment slot and that to a
-stock (0..6; 7 and up: ignored). Kiln maps keen::EquipmentSlotType names to AmmoKinds the same way.
+The server. The consumer of PlayerInput.fromClient.inventoryStockCycleAction (tested against
+ServerConsumedPlayerInput.consumedInventoryStockCycleAction) reads its selectedItemId, takes the item's equipment slot
+type (items/CfgInfo.equipSlot), maps it to an equipment slot and that to a stock (0..6; 7 and up: ignored). Kiln maps
+keen::EquipmentSlotType names to AmmoKinds the same way. The game's client sends arrows, spells and bait in this action;
+building materials go in buildingStockCycleAction, which this consumer does not read.
 
     KILN_AMMO_LIST_CLIENT_EXES=<client copy>:... KILN_AMMO_LIST_SERVER_EXES=<server copy>:... \\
         python3 -I tools/sigport/tests/test_ammo_list.py
@@ -102,8 +104,8 @@ PICK = re.compile(rb"\x49\x8b\x0c\x24\x45\x0f\xb6\xc5\x48\x81\xc1(....)\x89\x44\
 CONSUMER = re.compile(rb"\x48\x8b\xbe(....)(?:.{0,8})\x8b\x8f(....)\xe8....\x48\x85\xc0\x0f\x84....\x0f\xb6\x88(....)"
                       rb"\x4c\x89\xa4\x24....\xe8(....)\x0f\xb6\xc8\x0f\xb6\xd8\xe8(....)\x44\x0f\xb6\xe0\x41\x80\xfc\x07"
                       rb"\x0f\x83", re.S)
-# ... its version test before it: mov rbx, [rcx + a]; ...; mov eax, [rbx + version]; cmp [rcx + x], eax; je done
-VERSION = re.compile(rb"\x48\x8b\x99(....).{0,96}?\x8b\x83(....)\x39\x41.\x0f\x84", re.S)
+# ... its version test before it: mov rbx, [rcx + a]; ...; mov eax, [rbx + version]; cmp [rcx + consumed], eax; je done
+VERSION = re.compile(rb"\x48\x8b\x99(....).{0,96}?\x8b\x83(....)\x39\x41(.)\x0f\x84", re.S)
 # the slot of a slot type: cmp cl, <last>; ja default; lea rdx, [base]; movzx eax, cl; mov eax, [rdx + rax*4 + table];
 # add rax, rdx; jmp rax (each case: mov al, <slot>; ret)
 SLOT_FN = re.compile(rb"\x80\xf9(.)\x77(.)\x48\x8d\x15....\x0f\xb6\xc1\x8b\x84\x82(....)\x48\x03\xc2\xff\xe0", re.S)
@@ -305,8 +307,14 @@ class ServerCode(unittest.TestCase):
             version = VERSION.search(img, c.start() - 0x100, c.start())
             self.assertIsNotNone(version, build)
             self.assertEqual(u32(version.group(1)), u32(c.group(1)), build)  # the same action record
+            # PlayerInput.fromClient.inventoryStockCycleAction, consumed as consumedInventoryStockCycleAction
+            action = offsets(t, "keen::ecs::PlayerInput")["fromClient"] + \
+                offsets(t, "keen::ecs::ClientPlayerInputData")["inventoryStockCycleAction"]
             fields = offsets(t, ACTION)
-            self.assertEqual(fields["selectedItemId"] - fields["versionData"], u32(c.group(2)) - u32(version.group(2)), build)
+            self.assertEqual((action + fields["versionData"], action + fields["selectedItemId"]),
+                             (u32(version.group(2)), u32(c.group(2))), build)
+            self.assertEqual(offsets(t, "keen::ecs::ServerConsumedPlayerInput")["consumedInventoryStockCycleAction"],
+                             version.group(3)[0], build)
             # the item's equipment slot type: measured as items/CfgInfo.equipSlot or visuals/item.equip_slot where a
             # service reads it; the oldest builds measure neither, and read the same byte
             measured = {const(rec, n) for n in ("items/CfgInfo.equipSlot", "visuals/item.equip_slot") if n in rec["constants"]}
