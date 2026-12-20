@@ -203,8 +203,10 @@ sword.Restore("maxStackSize");                      // the original comes back; 
 - Two mods can change **different fields** of one resource: the game gets both, and each mod takes out only its own.
 - Two mods that want **the same field**: the first keeps it. The second gets `OverrideStatus.Conflict`, nothing changes, and its log has
   a warning that names both mods. The indexer (`sword["x"] = 1`) throws `InvalidOperationException` with the same message.
-- A resource **a mod registered** (`Assets.Register`, `assets.json`) keeps the bytes that mod gives it: a field write answers
-  `OverrideStatus.Unavailable` and logs a warning with the mod, the resource and the field. The indexer logs it too and does not throw.
+- A resource **a mod registered** (`Assets.Register`, `assets.json`), yours or another mod's, is changed the same way, once it is
+  registered. When that mod is reloaded, the changes go onto the bytes it registers then. When it is unloaded, the resource is
+  gone: a write answers `OverrideStatus.Unavailable` and logs a warning with the mod, the resource and the field (the indexer logs
+  it too and does not throw), and what was changed before holds again when the resource is back.
 - `Overrides.Active` lists every claim in force. `sword.HeldBy("path")` says who has a field. `sword.Original("path")` reads what the
   game had before any change.
 - The game uses a changed resource when it next loads it. **Data the game copies once at its start is out of reach of a

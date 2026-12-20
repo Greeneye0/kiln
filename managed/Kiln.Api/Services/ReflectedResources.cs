@@ -171,7 +171,7 @@ public sealed class ReflectedResource
 
     /// <summary>The value at <paramref name="path"/>, as <see cref="ReflectedResource"/> describes. Set: a checked write
     /// that goes through <see cref="Set"/>; throws <see cref="InvalidOperationException"/> when another mod holds the field.
-    /// A resource a mod registered keeps that mod's bytes: the change is logged as not made, without an exception.</summary>
+    /// When the mod that made the resource is gone, the change is logged as not made, without an exception.</summary>
     public object? this[string path]
     {
         get

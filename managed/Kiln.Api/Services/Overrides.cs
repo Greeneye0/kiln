@@ -77,7 +77,7 @@ public static class Overrides
 
     private sealed class ResourceState(byte[] original, GameType type)
     {
-        public readonly byte[] Original = original;   // what the game served before the first claim: never changed
+        public byte[] Original = original;   // what the game served before the first claim; of a resource a mod made, what that mod registered last (Rebase)
         public readonly GameType Type = type;
         public readonly List<FieldClaim> Claims = [];
     }
@@ -234,7 +234,7 @@ public static class Overrides
                 fields += n;
                 try
                 {
-                    if (Recompose(id, st) is { } problem) problems.Add($"{id.Describe(st.Type)}: {problem}");
+                    if (Recompose(id, st) is { } problem && problem != NotServed) problems.Add($"{id.Describe(st.Type)}: {problem}");
                 }
                 catch (Exception e)
                 {
@@ -278,7 +278,6 @@ public static class Overrides
     private static bool Overlaps(FieldClaim c, int offset, int size) => c.Offset < offset + size && offset < c.Offset + c.Size;
 
     private const string NotServed = "the game does not have it, and no loaded mod registers it now";
-    private const string MadeByAMod = "a mod registered this resource, and a field change reaches the game's own resources only; change the bytes that mod registers instead (Assets.Register)";
 
     // Puts the resource together from the original bytes and every claim, oldest claim first; no claims: the game's own again.
     // Null when it worked, else what went wrong. Under Gate.
@@ -295,7 +294,7 @@ public static class Overrides
         var rc = ResourceStore.Put(owner, id, bytes);
         if (rc != 0) return $"kiln.assets did not take the resource (error {rc})";
         var served = ResourceStore.Read(id);
-        return served == null ? NotServed : served.AsSpan().SequenceEqual(bytes) ? null : ResourceStore.IsNew(id) ? MadeByAMod
+        return served == null ? NotServed : served.AsSpan().SequenceEqual(bytes) ? null
             : "the game does not get the changed bytes: the resource is not one of the game's own, or another override of it takes precedence";
     }
 
@@ -316,6 +315,7 @@ public static class Overrides
         var who = Who(captured, "ReflectedResource.Set");
         OverrideResult result;
         lock (Gate) result = SetFieldLocked(who, id, type, path, value);
+        if (result.Ok && ResourceStore.IsNew(id)) FollowReloads();
         Say(who, result.Ok ? LogLevel.Debug : LogLevel.Warn, "overrides: " + result.Message);
         return result;
     }
@@ -343,10 +343,62 @@ public static class Overrides
             state.Claims.AddRange(before);
             Recompose(id, state);                                    // back to what was served before this call
             if (state.Claims.Count == 0) Resources.Remove(id);
-            return new(OverrideStatus.Unavailable, $"{what} was not changed for mod '{who.Mod}': {problem}") { LogOnly = problem is NotServed or MadeByAMod };
+            return new(OverrideStatus.Unavailable, $"{what} was not changed for mod '{who.Mod}': {problem}") { LogOnly = problem is NotServed };
         }
         Resources[id] = state;
         return new(OverrideStatus.Applied, $"{what} = {shown} (was {Show(spot.Type, original.AsSpan(spot.Offset, bytes.Length))})");
+    }
+
+    private static bool _followsReloads;
+
+    // The mod that made a resource can be loaded again, with other bytes, while other mods hold fields of it. Subscribed once, with
+    // the first claim on such a resource, as Kiln's own handler.
+    private static void FollowReloads()
+    {
+        lock (Gate)
+        {
+            if (_followsReloads) return;
+            _followsReloads = true;
+        }
+        var previous = ModAttribution.Capture();
+        previous.SwitchTo(null);
+        try { Events.OnBeforeMods<ModReloadedEvent>(static _ => Rebase()); }
+        finally { previous.Restore(); }
+    }
+
+    // Puts the claims on resources mods made onto the bytes those mods register now. A field is found again by its path; a claim
+    // whose field is gone is given back.
+    private static void Rebase()
+    {
+        var gone = new List<(Holder Who, string Text)>();
+        lock (Gate)
+            foreach (var (id, st) in Resources.Where(r => ResourceStore.IsNew(r.Key)).ToList())
+            {
+                ResourceStore.Remove(SharedOwner, id);                   // now a read gives what is registered
+                if (ResourceStore.Read(id) is { } now && !now.AsSpan().SequenceEqual(st.Original))
+                {
+                    st.Original = now;
+                    for (var i = st.Claims.Count - 1; i >= 0; i--)
+                    {
+                        var claim = st.Claims[i];
+                        try
+                        {
+                            var spot = ResourceLayout.Locate(now, st.Type, claim.Path);
+                            if (spot.Type.Size == claim.Size)
+                            {
+                                st.Claims[i] = claim with { Offset = spot.Offset };
+                                continue;
+                            }
+                        }
+                        catch (Exception e) when (e is ArgumentException or InvalidDataException) { }
+                        st.Claims.RemoveAt(i);
+                        gone.Add((claim.Holder, $"{claim.Path} of {id.Describe(st.Type)}: the resource was registered again without this field, so the change by mod '{claim.Holder.Mod}' is given back"));
+                    }
+                }
+                if (st.Claims.Count == 0) Resources.Remove(id);
+                else if (Recompose(id, st) is { } problem && problem != NotServed) gone.Add((st.Claims[^1].Holder, $"{id.Describe(st.Type)}: {problem}"));
+            }
+        foreach (var (who, text) in gone) Say(who, LogLevel.Warn, "overrides: " + text);
     }
 
     internal static bool RestoreField(ResourceId id, GameType type, string path, ModContext? captured = null)
@@ -359,7 +411,7 @@ public static class Overrides
             var spot = ResourceLayout.Locate(st.Original, type, path);
             removed = st.Claims.RemoveAll(c => c.Holder == who && Overlaps(c, spot.Offset, spot.Type.Size));
             if (removed == 0) return false;
-            if (Recompose(id, st) is { } problem) Say(who, LogLevel.Warn, $"overrides: {path} of {id.Describe(type)}: {problem}");
+            if (Recompose(id, st) is { } problem && problem != NotServed) Say(who, LogLevel.Warn, $"overrides: {path} of {id.Describe(type)}: {problem}");
             if (st.Claims.Count == 0) Resources.Remove(id);
         }
         Say(who, LogLevel.Debug, $"overrides: {who.Mod} gave back {path} of {id.Describe(type)}");
@@ -375,7 +427,7 @@ public static class Overrides
             if (!Resources.TryGetValue(id, out var st)) return 0;
             removed = st.Claims.RemoveAll(c => c.Holder == who);
             if (removed == 0) return 0;
-            if (Recompose(id, st) is { } problem) Say(who, LogLevel.Warn, $"overrides: {id.Describe(st.Type)}: {problem}");
+            if (Recompose(id, st) is { } problem && problem != NotServed) Say(who, LogLevel.Warn, $"overrides: {id.Describe(st.Type)}: {problem}");
             if (st.Claims.Count == 0) Resources.Remove(id);
         }
         Say(who, LogLevel.Debug, $"overrides: {who.Mod} gave back {removed} field(s) of {id.Describe(null)}");
@@ -406,6 +458,7 @@ public static class Overrides
             Generic.Clear();
             Resources.Clear();
             Hooked.Clear();
+            _followsReloads = false;
         }
     }
 }
