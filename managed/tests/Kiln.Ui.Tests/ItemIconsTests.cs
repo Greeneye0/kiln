@@ -78,6 +78,7 @@ public sealed class ItemIconsTests : IDisposable
         Assert.Null(Key(Id(Mine), out final));                               // not in a world yet: nothing to draw
         Assert.False(final);
         Assert.Null(Key(new ItemId(0x1234), out final));                     // unknown
+        Assert.False(final);
         Assert.Null(Key(new ItemId(0), out final));
 
         Assert.Equal(32, ItemIconKey.Bucket(20));
@@ -85,6 +86,42 @@ public sealed class ItemIconsTests : IDisposable
         Assert.Equal(64, ItemIconKey.Bucket(64));
         Assert.Equal(128, ItemIconKey.Bucket(96));
         Assert.Equal(256, ItemIconKey.Bucket(300));
+    }
+
+    [Fact]
+    public void An_item_with_the_icon_of_a_mods_item_draws_what_shows_for_that_one()
+    {
+        Guid cape = Guid.Parse("6a4e2c11-0b3d-4f62-9a51-0d8e2f7c4b11"), hood = Guid.Parse("6a4e2c11-0b3d-4f62-9a51-0d8e2f7c4b12");
+        static ContentNames.Def Def(Guid g, Guid icon, bool file) =>
+            new(Id(g).Value, g, IconGuid: icon, BaseGuid: Sword, null, new Dictionary<string, string>(), HasIconFile: file) { RootBase = Id(Sword).Value };
+        var defs = new Dictionary<uint, ContentNames.Def>
+        {
+            [Id(Mine).Value] = Def(Mine, Logs, file: true),
+            [Id(cape).Value] = Def(cape, Mine, file: false),
+            [Id(hood).Value] = Def(hood, cape, file: false),
+        };
+        Guid? Key(Guid g, out bool final) => ItemIconKey.Of(Id(g), id => defs.GetValueOrDefault(id), x => _served.GetValueOrDefault(x),
+            id => id.Value == Id(Logs).Value ? Logs : id.Value == Id(Sword).Value ? Sword : null, out final);
+
+        // Mine's PNG isn't served: no texture has Mine's GUID, so the items with its icon draw what Mine does
+        Assert.Equal(Logs, Key(cape, out var final));
+        Assert.False(final);                                                 // the PNG can still come
+        Assert.Equal(Logs, Key(hood, out final));
+        Assert.False(final);
+        _served[Mine] = ItemIconKey.Served;
+        Assert.Equal(Mine, Key(hood, out final));
+        Assert.True(final);
+        _served.Clear();
+        defs[Id(Mine).Value] = Def(Mine, Logs, file: false);                 // as a server sends it: no PNG at all
+        Assert.Equal(Logs, Key(hood, out final));
+        Assert.True(final);
+        defs[Id(Mine).Value] = Def(Mine, hood, file: false);                 // a loop: the game item under it
+        Assert.Equal(Sword, Key(hood, out final));
+        defs[Id(Mine).Value] = Def(Mine, Mine, file: false);
+        Assert.Equal(Sword, Key(Mine, out final));
+        defs[Id(Mine).Value] = Def(Mine, Logs, file: true) with { IconGuid = null };
+        Assert.Null(Key(hood, out final));                                   // not in a world yet
+        Assert.False(final);
     }
 
     [Fact]

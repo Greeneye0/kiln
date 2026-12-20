@@ -331,6 +331,16 @@ public sealed class BlocksTests
     [InlineData("""Blocks.Define("m", new MaterialBlock { Tint = "#ffffff" });""", "mod")]
     [InlineData("""Blocks.Define("e", new EffectBlock { Vfx = "mine" });""", "mod")]
     [InlineData("""Blocks.Define("e", new EffectBlock { Vfx = "game:Explosion_Player_Spell_Fireball_1" });""", "none")]
+    // an item's PNG icon asks nothing more; a model beside it does, in any form the runtime takes
+    [InlineData("""Blocks.Define("i", new ItemBlock { Name = "x", Visual = new VisualBlock { Icon = "icons/x.png" } });""", "kiln")]
+    [InlineData("""Blocks.Define("c", new CosmeticBlock { Name = "x", Slot = CosmeticSlot.Head, Look = new WornLook { Like = "Hat", Icon = "icons/x.png" } });""", "kiln")]
+    [InlineData("""Blocks.Define("i", new ItemBlock { Name = "x", Visual = new VisualBlock { Icon = "icons/x.png", Model = "2f3d7c11-90ab-4cde-8f01-23456789abcd" } });""", "mod")]
+    [InlineData("""Blocks.Define("i", new ItemBlock { Name = "x", Visual = new VisualBlock { Model = "item:Hat", Icon = "icons/x.png" } });""", "kiln")]
+    [InlineData("""Blocks.Define("c", new CosmeticBlock { Name = "x", Slot = CosmeticSlot.Head, Look = new WornLook { Model = "{2F3D7C1190AB4CDE8F0123456789ABCD}", Icon = "icons/x.png" } });""", "mod")]
+    [InlineData("""Blocks.Define("c", new CosmeticBlock { Name = "x", Slot = CosmeticSlot.Head, Look = new WornLook { Model = "models/x.glb", Icon = "icons/x.png" } });""", "mod")]
+    [InlineData("""Blocks.Define("w", new WeaponBlock { Name = "x", Class = WeaponClass.Sword, Visual = new VisualBlock { Icon = "icons/x.png", Animated = new AnimatedModel { Model = "blade", Graph = "blade" } } });""", "mod")]
+    [InlineData("""Blocks.Define("s", new StatusBlock { Name = "x", Seconds = 1, Icon = "icons/x.png" });""", "mod")]
+    [InlineData("""Blocks.Define("p", new PerkBlock { Name = "x", Icon = "icons/x.png" });""", "mod")]
     public void The_generator_writes_the_level_the_blocks_need(string body, string level)
     {
         var comp = Compile(Mod(body));

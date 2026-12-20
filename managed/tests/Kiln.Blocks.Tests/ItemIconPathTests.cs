@@ -91,7 +91,7 @@ public sealed unsafe class ItemIconPathTests : IDisposable
 
     private string Full(string rel) => Path.GetFullPath(Path.Combine(_dir, rel));
 
-    private static ModBlocks NewMod(string id = Id) => new(id, 7) { ManifestClients = "mod" };
+    private static ModBlocks NewMod(string id = Id, string clients = "mod") => new(id, 7) { ManifestClients = clients };
 
     private static string? IconSent(string item) => (string?)Sent.SingleOrDefault(j => (string?)j["name"] == item)?["icon"];
 
@@ -223,6 +223,82 @@ public sealed unsafe class ItemIconPathTests : IDisposable
         Assert.Empty(mod.Errors);
     }
 
+    // ---- what a PNG asks of players' games: nothing, where it is an item's
+
+    private static string? FallbackSent(string item) => (string?)Sent.Single(j => (string?)j["name"] == item)["iconFallback"];
+
+    [Fact]
+    public void An_items_png_icon_asks_no_more_than_kiln_whatever_the_item_is()
+    {
+        var mod = NewMod(clients: "kiln");
+        (string Name, IBlock Block, string? Under)[] cases =
+        [
+            ("gem", new ItemBlock { Name = "Gem", Visual = new VisualBlock { Icon = "icons/gem.png" } }, null),
+            ("shard", new ItemBlock { Name = "Shard", Visual = new VisualBlock { Like = "Material_T1_Twigs", Icon = "icons/gem.png" } }, "item:Material_T1_Twigs"),
+            ("cinderbrand", new WeaponBlock { Name = "Cinderbrand", Class = WeaponClass.Sword, Visual = new VisualBlock { Like = "Weapon_T1_1H_SwordEpic_01", Icon = "icons/cinderbrand.png" } }, "item:Weapon_T1_1H_SwordEpic_01"),
+            ("helm", new ArmorBlock { Name = "Helm", Slot = ArmorSlot.Head, Look = new WornLook { Like = "Vanity_TX_Hunter_Helmet", Icon = "icons/helm.png" } }, "item:Vanity_TX_Hunter_Helmet"),
+            ("hood", new CosmeticBlock { Name = "Hood", Slot = CosmeticSlot.Head, Look = new WornLook { Model = "item:Vanity_TX_Hunter_Helmet", Icon = "icons/hood.png" } }, "item:Vanity_TX_Hunter_Helmet"),
+            ("crop", new HairBlock { Name = "Crop", Look = new WornLook { Like = "VC_Hair_04_02_frenchcrop", Icon = "icons/crop.png" } }, "item:VC_Hair_04_02_frenchcrop"),
+            ("trim", new BeardBlock { Name = "Trim", Look = new WornLook { Like = "VC_Beard12_stubble", Icon = "icons/trim.png" } }, "item:VC_Beard12_stubble"),
+            ("hands", new BodyPartBlock { Name = "Hands", Part = BodyPartSlot.Hands, Look = new WornLook { Like = "VC_Body_Hands_Male_04_elder", Icon = "icons/trim.png" } }, "item:VC_Body_Hands_Male_04_elder"),
+        ];
+        foreach (var (name, block, under) in cases)
+        {
+            Compiler.Define(mod, name, block);
+            Assert.True(mod.Errors.Count == 0, $"{name}: {string.Join("; ", mod.Errors)}");
+            Assert.EndsWith(".png", IconSent($"{Id}.{name}"));
+            Assert.Equal((name, under), (name, FallbackSent($"{Id}.{name}")));
+        }
+        // a prop's template needs kiln.gamedata to commit, which this harness does not fake
+        var prop = Compiler.Lower(mod, "stool", new PropBlock { Name = "Stool", Visual = new VisualBlock { Like = "Prop_Decoration_Comfort1_T0_Table_Medium", Icon = "icons/stool.png" } });
+        Assert.Equal(Full("icons/stool.png"), (string?)prop.Low.Json["itemParts"]?["icon"]);
+        Assert.Empty(mod.Errors);
+    }
+
+    [Theory]
+    [InlineData("items", $$"""{ "name": "x", "visual": { "model": "{{Model}}", "icon": "icons/gem.png" } }""", "visual.model")]
+    [InlineData("props", $$"""{ "name": "x", "visual": { "model": "{{Model}}", "icon": "icons/gem.png" } }""", "visual.model")]
+    [InlineData("cosmetics", $$"""{ "name": "x", "slot": "head", "look": { "model": "{{Model}}", "icon": "icons/gem.png" } }""", "look.model")]
+    [InlineData("items", """{ "name": "x", "visual": { "vfx": "my-glow", "icon": "icons/gem.png" } }""", "visual.vfx")]
+    [InlineData("weapons", $$"""{ "name": "x", "class": "sword", "visual": { "animated": { "model": "{{Model}}", "graph": "{{Model}}" }, "icon": "icons/gem.png" } }""", "visual.animated")]
+    [InlineData("statuses", """{ "name": "x", "seconds": 5, "icon": "icons/gem.png" }""", "icon")]
+    [InlineData("perks", """{ "name": "x", "modifies": { "max-health": 10 }, "icon": "icons/gem.png" }""", "icon")]
+    [InlineData("buildingMaterials", """{ "name": "x", "icon": "icons/gem.png" }""", null)]
+    [InlineData("terrainMaterials", """{ "name": "x", "placeable": true, "icon": "icons/gem.png" }""", null)]
+    public void Any_other_file_beside_the_png_still_asks_mod_and_so_does_a_png_that_is_no_items(string section, string block, string? field)
+    {
+        File.WriteAllText(Path.Combine(_dir, "blocks", "icons.json"), $$"""{ "{{section}}": { "thing": {{block}} } }""");
+        var mod = NewMod(clients: "kiln");
+        BlockJson.LoadMod(mod, _dir);
+        Assert.Empty(Sent);
+        var error = Assert.Single(mod.Errors);
+        Assert.Contains("<KilnClients>mod</KilnClients>", error);
+        if (field != null) Assert.Contains($", {field}", error);
+    }
+
+    [Fact]
+    public void A_look_of_another_mod_lends_its_png_without_asking_more()
+    {
+        var registry = typeof(ModBlocks).Assembly.GetType("Kiln.Blocks", throwOnError: true)!.GetMethod("ModFor", BindingFlags.Static | BindingFlags.NonPublic)!;
+        var other = (ModBlocks)registry.Invoke(null, [Other, (Func<ulong>)(() => 8)])!;
+        other.ManifestClients = "kiln";
+        Compiler.Define(other, "kiln-look", new VisualBlock { Like = "Material_T1_Twigs", Icon = "icons/cape.png" });
+        Compiler.Define(other, "kiln-worn", new WornLook { Like = "Vanity_TX_Hunter_Helmet", Icon = "icons/cape.png" });
+        Compiler.Define(other, "kiln-escapes", new VisualBlock { Like = "Material_T1_Twigs", Icon = "../icon-path-test/icons/gem.png" });
+        Assert.Empty(other.Errors);
+        var mod = NewMod(clients: "kiln");
+        Compiler.Define(mod, "a", new ItemBlock { Name = "A", Visual = $"{Other}:kiln-look" });
+        Compiler.Define(mod, "b", new CosmeticBlock { Name = "B", Slot = CosmeticSlot.Head, Look = $"{Other}:kiln-worn" });
+        Assert.Empty(mod.Errors);
+        Assert.Equal((Path.Combine(_other, "icons", "cape.png"), "item:Material_T1_Twigs"), (IconSent($"{Id}.a"), FallbackSent($"{Id}.a")));
+        Assert.Equal((Path.Combine(_other, "icons", "cape.png"), "item:Vanity_TX_Hunter_Helmet"), (IconSent($"{Id}.b"), FallbackSent($"{Id}.b")));
+        // and a path out of the owner's folder is refused, also into the folder of the mod that uses the look
+        Compiler.Define(mod, "c", new ItemBlock { Name = "C", Visual = $"{Other}:kiln-escapes" });
+        Assert.Contains("visual.icon:", Assert.Single(mod.Errors));
+        Assert.Equal("item:Material_T1_Twigs", IconSent($"{Id}.c"));
+        Assert.Null(FallbackSent($"{Id}.c"));
+    }
+
     [Fact]
     public void Mod_code_uses_relative_icon_names_even_for_files_inside_its_folder()
     {
@@ -335,7 +411,9 @@ public sealed unsafe class ItemIconPathTests : IDisposable
         foreach (var name in new[] { "gem", "hood", "crop", "trim", "brick", "loam" })
         {
             Assert.True(mod.Handles.ContainsKey(name), $"{name} disappeared: {string.Join("; ", mod.Errors)}");
-            Assert.Null(IconSent($"{Id}.{name}"));
+            // the icon it has without the PNG: that of the item its look is like, else the starter's
+            Assert.Equal(name switch { "hood" => "item:Vanity_TX_Hunter_Helmet", "crop" => "item:VC_Hair_04_02_frenchcrop", "trim" => "item:VC_Beard12_stubble", _ => null },
+                IconSent($"{Id}.{name}"));
             var error = Assert.Single(mod.Errors, e => e.Contains($" {name}, ", StringComparison.Ordinal));
             Assert.Contains(name is "brick" or "loam" ? ", icon:" : name is "gem" or "stool" ? ", visual.icon:" : ", look.icon:", error);
             Assert.Contains(Full(icon), error);
@@ -392,7 +470,8 @@ public sealed unsafe class ItemIconPathTests : IDisposable
             """);
         Assert.Equal(5, Sent.Count);
         Assert.Equal(Full("icons/link.png"), IconSent($"{Id}.linked"));
-        Assert.All(Sent.Where(item => (string?)item["name"] != $"{Id}.linked"), item => Assert.Null(item["icon"]));
+        Assert.Equal("item:Vanity_TX_Hunter_Helmet", IconSent($"{Id}.worn-up"));
+        Assert.All(Sent.Where(item => (string?)item["name"] is not ($"{Id}.linked" or $"{Id}.worn-up")), item => Assert.Null(item["icon"]));
         Assert.Equal(5, mod.Handles.Count);
         string Error(string block) => Assert.Single(mod.Errors, e => e.Contains($" {block}, ", StringComparison.Ordinal));
         Assert.Contains("\"../../outside.png\": a file in the mod's folder, with a relative path", Error("up"));

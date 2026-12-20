@@ -33,8 +33,11 @@ public sealed record VisualBlock : IBlock
     /// <summary>A game item, or an item of this mod, whose whole look this item takes: held or worn model, dropped model, collection model and icon.</summary>
     public ItemRef? Like { get; init; }
     /// <summary>The model alone: <c>item:&lt;name&gt;</c>, or the GUID of a model your <c>assets/assets.json</c> serves (then <c>clients: mod</c>).</summary>
+    [ClientsModWhen(WornLook.OwnModel)]
     public string? Model { get; init; }
-    /// <summary>The icon alone: <c>item:&lt;name&gt;</c>, or a PNG in the mod's folder (then <c>clients: mod</c>).</summary>
+    /// <summary>The icon alone: <c>item:&lt;name&gt;</c>, or a PNG in the mod's folder. A PNG is never sent to players and asks nothing more of them: with
+    /// <c>clients: kiln</c>, a player who has the mod sees the PNG, and a player who hasn't gets the item with <see cref="Like"/>'s icon, or its starter's
+    /// without one.</summary>
     public string? Icon { get; init; }
     /// <summary>A game item, or an item of this mod, whose model this item shows lying on the ground. Unset: a <see cref="Model"/> of
     /// the mod's own (a GUID) lies on the ground as itself; an <c>item:</c> model or <see cref="Like"/> lies there as that item does.</summary>
@@ -62,8 +65,10 @@ public sealed record VisualBlock : IBlock
 public sealed record AnimatedModel
 {
     /// <summary>The skinned model: a GUID, or the name of its <c>model</c> step.</summary>
+    [ClientsModWhen(".")]
     public string? Model { get; init; }
     /// <summary>The graph that plays its clip: a GUID, or the name of its <c>graph</c> step.</summary>
+    [ClientsModWhen(".")]
     public string? Graph { get; init; }
     /// <summary>Daggers only: the left hand's model. Null: the left hand holds <see cref="Model"/> too.</summary>
     public string? LeftModel { get; init; }

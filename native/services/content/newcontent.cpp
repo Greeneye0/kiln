@@ -902,7 +902,13 @@ struct GuidKey {
 struct GuidHash {
     size_t operator()(const GuidKey& k) const { return std::hash<uint64_t>()(k.a ^ (k.b * 0x9E3779B97F4A7C15ull)); }
 };
-using AliasMap = std::unordered_map<GuidKey, GuidKey, GuidHash>;
+// Where a texture key with no texture of its own is looked up: `to` (the base item's GUID, or "icon"'s), which may be a new item
+// itself, and `last`, the game's own key that is left when following them does not end (a loop of icons).
+struct Alias {
+    GuidKey to, last;
+    bool operator==(const Alias&) const = default;
+};
+using AliasMap = std::unordered_map<GuidKey, Alias, GuidHash>;
 std::atomic<const AliasMap*> g_alias[kShards] = {};  // as the texts: copy on write, in shards
 std::atomic<bool> g_any_alias{false};
 std::atomic<const AliasMap*>& alias_shard(const GuidKey& k) { return g_alias[k.a & (kShards - 1)]; }
@@ -912,17 +918,18 @@ GuidKey gk(const uint8_t g[16]) {
     std::memcpy(&k.b, g + 8, 8);
     return k;
 }
-void set_alias(const uint8_t from[16], const uint8_t to[16]) {
+void set_alias(const uint8_t from[16], const uint8_t to[16], const uint8_t last[16] = nullptr) {
     PhaseTimer pt(PH_TEXTS);
+    const Alias alias{gk(to), gk(last ? last : to)};
     std::lock_guard lock(g_text_mu);
     std::atomic<const AliasMap*>& shard = alias_shard(gk(from));
     const AliasMap* cur = shard.load();
     if (cur) {
         auto it = cur->find(gk(from));
-        if (it != cur->end() && it->second == gk(to)) return;
+        if (it != cur->end() && it->second == alias) return;
     }
     auto* next = new AliasMap(cur ? *cur : AliasMap{});
-    (*next)[gk(from)] = gk(to);
+    (*next)[gk(from)] = alias;
     shard.store(next, std::memory_order_release);
     g_any_alias.store(true, std::memory_order_release);
 }
@@ -2357,7 +2364,10 @@ bool sync_world_pass(uint32_t kind, uintptr_t world, bool* did_work, bool try_on
                 if (std::any_of(d.warnings.begin(), d.warnings.end(), held_problem)) c.held.start(GetTickCount64());
                 it = d.clones.emplace(base.info, c).first;
                 d.error.clear();
-                set_alias(d.guid, d.icon_guid);  // the UI's icon texture: the base item's, or "icon"'s
+                uint8_t root[16];  // the game item at the end of its bases: its icon is the game's own, whatever "icon" leads to
+                const uintptr_t root_info = static_cast<uintptr_t>(map_get(ws.ireg + E.items_map, c.shown_root));
+                const bool rooted = root_info && rd(root_info + L.i_guid, root, 16);
+                set_alias(d.guid, d.icon_guid, rooted ? root : nullptr);  // the UI's icon texture: the base item's, or "icon"'s
             }
             clone = it->second.at;
             shown_root = it->second.shown_root;
@@ -5724,23 +5734,37 @@ KilnResult KILN_CALL nc_own_text_api(uint32_t loca_id, KilnStr language, char* b
 
 namespace {
 
+// A PNG icon kiln.assets serves under the key: the UI cache knows it. Every other state (none, pending, failed) is not served.
+bool icon_served(const GuidKey& k) {
+    uint8_t g[16];
+    std::memcpy(g, &k.a, 8);
+    std::memcpy(g + 8, &k.b, 8);
+    const KilnAssetsApi* a = assets_api();
+    return a && a->icon_state && a->icon_state(g) == KILN_ICON_SERVED;
+}
+
+// The key to look a new item's icon up under: its own while its PNG is served, else its alias. The alias may be a new item too
+// ("icon": "item:<mod item>", or a base that is one), whose own key the cache knows only while that item's PNG is served: so it
+// is followed to a served key or to one that is nobody's alias, which is the game's. An unknown key stops the game.
 // Checks the local modded-icon alias table FIRST and only queries kiln.assets' icon_state(g) when the GUID is in the
 // aliased set (for non-aliased vanilla icons, icon_state had no effect and previously caused 3.4M/min cross-DLL calls).
+constexpr int kAliasHops = 16;
 bool uitex_alias_lookup(const void* key_ptr, GuidKey* out_to) {
     if (!key_ptr || !g_any_alias.load(std::memory_order_acquire)) return false;
     uint8_t g[16];
     if (!rd(reinterpret_cast<uintptr_t>(key_ptr), g, 16)) return false;
-    const GuidKey k = gk(g);
-    const AliasMap* m = alias_shard(k).load(std::memory_order_acquire);
-    if (!m) return false;
-    const auto it = m->find(k);
-    if (it == m->end()) return false;
-    // a PNG icon kiln.assets serves under the item's own GUID: look it up unchanged (the cache knows it);
-    // in every other state (none, pending, failed) the alias stays (an unknown key stops the game)
-    if (const KilnAssetsApi* a = assets_api(); a && a->icon_state && a->icon_state(g) == KILN_ICON_SERVED) {
-        return false;
+    GuidKey at = gk(g), last{};
+    for (int hop = 0; hop < kAliasHops; ++hop) {
+        const AliasMap* m = alias_shard(at).load(std::memory_order_acquire);
+        const auto it = m ? m->find(at) : AliasMap::const_iterator{};
+        if (!m || it == m->end() || icon_served(at)) {
+            *out_to = at;
+            return hop > 0;  // the key itself: looked up unchanged
+        }
+        if (hop == 0) last = it->second.last;
+        at = it->second.to;
     }
-    *out_to = it->second;
+    *out_to = last;
     return true;
 }
 
@@ -7328,6 +7352,8 @@ KilnResult nc_define(KilnOwner owner, uint32_t kind, const std::string& text, bo
             const std::string ic = j["icon"].get<std::string>();
             if (ic.size() > 4 && lower(ic.substr(ic.size() - 4)) == ".png") {
                 d->kitbash.erase("icon");
+                // Kiln.Blocks': the item whose icon shows while the PNG does not (the one a look is like); the base's without it
+                if (j.contains("iconFallback") && j["iconFallback"].is_string()) d->kitbash["icon"] = j["iconFallback"];
                 d->icon_file = ic;
                 const bool abs = (ic.size() > 2 && ic[1] == ':') || ic[0] == '/' || ic[0] == '\\';
                 if (!abs && pack && !current_pack_dir().empty()) d->icon_file = current_pack_dir() + "\\" + ic;

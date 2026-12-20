@@ -4,7 +4,7 @@
 //  - the crafted-item rule: the tooltip reads rarity and itemLevelRange.minLevel, a craft uses generateRarity and a level roll, so gear gets generateRarity off and one
 //    level, and the perk slot its rarity needs (docs/kiln/services/content.md "Rarity, level and perks of new gear"; lint KL406).
 //  - tooltip values: the game's own formulas are solved for the number written, by Kiln.Content's GearMath (the one C# solver, G6b).
-//  - stack sizes, and what clients it takes (Kind picks; a PNG icon or a model of the mod's own takes clients "mod").
+//  - stack sizes, and what clients it takes (Kind picks; a model of the mod's own takes clients "mod", a PNG icon asks no more than the item).
 using System.Text.Json.Nodes;
 
 namespace Kiln;
@@ -78,6 +78,8 @@ internal static partial class Compiler
         /// only in the starter's list must not leave a value behind for it.</summary>
         public JsonArray? Rows;
         public string? Model, Icon;
+        /// <summary>What shows where <see cref="Icon"/>'s PNG isn't: the icon of the item the look is like. Null: the starter's.</summary>
+        public string? IconFallback;
         /// <summary>A worn item's models for what the character wears and is: the game's <c>equipment.visualModels</c>.</summary>
         public List<(uint Mask, string Model)>? VisualModels;
         public string?[]? Perks;
@@ -95,7 +97,7 @@ internal static partial class Compiler
             Low.Item(new ItemDefinition
             {
                 Guid = Guid, Name = Game, BaseOn = Starter, DisplayName = displayName, Description = description ?? "", Source = source, Fields = Fields, Refs = Refs,
-                Model = Model, Icon = Icon, Perks = Perks, Loot = Loot, Drops = Drops, RolledLoot = Rolled, Texts = Texts, VisualModels = VisualModels,
+                Model = Model, Icon = Icon, IconFallback = IconFallback, Perks = Perks, Loot = Loot, Drops = Drops, RolledLoot = Rolled, Texts = Texts, VisualModels = VisualModels,
                 VanillaLook = VanillaLook,
             });
             var parts = new JsonObject();
@@ -118,6 +120,16 @@ internal static partial class Compiler
             }
             ItemChecks.Once(Low);
         }
+    }
+
+    /// <summary>A look's icon. A PNG is drawn by the games that have the file, and asks nothing of the others (no <see cref="BlockContext.Need"/>): they get the item
+    /// with the icon it has without the picture, its Like's or its starter's, which every game has. A refused PNG leaves that icon too.</summary>
+    private static void SetIcon(Draft d, string icon, string path, string owner)
+    {
+        var without = d.Icon is { } before && BlockIcons.IsPng(before) ? d.IconFallback : d.Icon;  // a class's look may have set a PNG before the block's own
+        if (BlockIcons.ItemIcon(d.Ctx, icon, path, owner) is not { } shown) return;
+        d.Icon = shown;
+        d.IconFallback = BlockIcons.IsPng(shown) ? without : null;
     }
 
     private static string RequireName(BlockContext ctx, string name, string what) =>
@@ -290,9 +302,8 @@ internal static partial class Compiler
         }
         if (v.Icon is { } icon)
         {
-            if (icon.EndsWith(".png", StringComparison.OrdinalIgnoreCase)) ctx.Need(ClientsLevel.Mod, $"{path}.icon", "a PNG icon has to be on every player's game: nothing can send it (an item's icon, \"item:<name>\", asks no more than kiln)");
             var owner = part.Name is { } n && n.IndexOf(':') is > 0 and var colon ? n[..colon] : ctx.Mod.Id;
-            d.Icon = BlockIcons.ItemIcon(ctx, icon, $"{path}.icon", owner);
+            SetIcon(d, icon, $"{path}.icon", owner);
         }
         if (v.Dropped is { } dropped) d.Refs["iconModel"] = "item:" + ctx.ItemName(dropped, $"{path}.dropped");
         // A model of the mod's own lies on the ground as itself, unless Dropped names another; an "item:" model or Like takes

@@ -2627,7 +2627,7 @@ What an item looks like. Empty: its starter's look.
 |---|---|---|---|
 | `animated` | [animatedModel](#animatedmodel) |  |  |
 | `dropped` | [itemRef](#itemref) |  | An item whose model this shows lying on the ground. |
-| `icon` | string |  | The icon alone: item:<name>, or a PNG in the mod's folder (then clients "mod"). |
+| `icon` | string |  | The icon alone: item:<name>, or a PNG in the mod's folder. A PNG asks nothing more of players' games: with clients "kiln" a player without the mod sees like's icon, or the starter's. |
 | `like` | [itemRef](#itemref) |  | An item whose whole look this takes: held or worn model, dropped model, collection model and icon. |
 | `model` | string |  | The model alone: item:<name>, or the GUID of a model your assets/assets.json serves (then clients "mod"). |
 | `tint` | string |  | The colour of the parts the game lets you tint. Pattern `^#[0-9a-fA-F]{6}$`. |
@@ -2785,7 +2785,7 @@ What something looks like on the body: a model of your own or a game item's, wha
 | `female` | [wornModel](#wornmodel) |  | A second file for a female body, instead of a morph target. |
 | `fits` | [fits](#fits) |  |  |
 | `hides` | array of [bodyPart](#bodypart) |  | What is not drawn while this is worn. Nothing else is hidden. |
-| `icon` | string |  | A PNG in the mod's folder, or item:<name>. Default: the game draws the model. |
+| `icon` | string |  | A PNG in the mod's folder, or item:<name>. Default: like's icon, or the starter's, which is also what a player without the mod sees in place of a PNG (clients "kiln"). |
 | `like` | [itemRef](#itemref) |  | A game item, or an item of this mod, whose whole look this takes. What else the look says wins. |
 | `lods` | array of string |  | Coarser files of model, from the next level on. |
 | `materials` | object |  | A glTF material's name, or "*" for every one, to a material block's name or a game material's GUID. One it leaves out becomes a block of its own. |

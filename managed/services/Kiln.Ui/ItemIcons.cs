@@ -41,22 +41,32 @@ internal static class ItemIconKey
             final = true;
             return g;  // the ids of the game's items and of new items never meet (FNV-1a of different GUIDs)
         }
-        if (defined(item.Value) is { } d)
+        if (defined(item.Value) is not { } d) return null;
+        var waiting = false;  // a PNG icon still pending on the way can be served later
+        var at = d;
+        for (var hop = 0; hop < MaxHops; hop++)
         {
-            if (iconState(d.Guid) == Served)
+            if (iconState(at.Guid) == Served)
             {
-                final = true;
-                return d.Guid;  // kiln.assets serves the mod's PNG icon under the item's own GUID
+                final = !waiting;
+                return at.Guid;  // kiln.assets serves the mod's PNG icon under the item's own GUID
             }
-            if (d.IconGuid is { } alias)
+            if (at.IconGuid is not { } alias) return null;  // not in a world yet: no clone, no alias
+            waiting |= at.HasIconFile;
+            // the base item's texture (or "icon"'s), as the game shows it meanwhile: of a new item, what shows for that one
+            if (alias == at.Guid) break;
+            if (defined(NewContent.IdOf(alias)) is not { } next || next.Guid != alias)
             {
-                final = !d.HasIconFile;  // a PNG icon still pending can be served later
-                return alias;            // the base item's texture (or "icon"'s), as the game shows it meanwhile
+                final = !waiting;
+                return alias;
             }
-            return null;                 // not in a world yet: no clone, no alias
+            at = next;
         }
-        return null;
+        return d.RootBase is { } root ? gameItem(new ItemId(root)) : null;  // icons that lead round in a loop: its game item's
     }
+
+    // kiln.content's texture hook follows as many (newcontent.cpp kAliasHops)
+    private const int MaxHops = 16;
 
     /// <summary>The texture size an icon drawn <paramref name="pixels"/> wide is decoded at: the smallest of 32, 64, 128
     /// and 256 that is at least as large (the game's icon mips are powers of two from 256).</summary>

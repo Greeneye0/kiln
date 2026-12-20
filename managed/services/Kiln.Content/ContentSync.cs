@@ -1227,13 +1227,16 @@ public static unsafe class ContentSync
         if (send.Count == 0) return json;
         if (JsonNode.Parse(json) is not JsonObject doc) return json;
         var arr = new JsonArray();
-        foreach (var d in send)
+        var bodies = send.Select(d => (Definition: d, Body: JsonNode.Parse(d.DefinitionJson!) as JsonObject)).Where(x => x.Body != null).ToList();
+        // a PNG icon is a file on the server: clients show the icon the item has without it
+        var icons = new SharedIcons();
+        foreach (var (d, body) in bodies)
+            if (d.Kind == ContentKind.Items) icons.Add(d.Guid, body!);
+        foreach (var (d, body) in bodies)
         {
-            if (JsonNode.Parse(d.DefinitionJson!) is not JsonObject body) continue;
-            // a PNG icon is a file on the server: clients show the base's (or the item:<name>) icon
-            if (body["icon"] is JsonValue iv && iv.TryGetValue<string>(out var icon) && icon.EndsWith(".png", StringComparison.OrdinalIgnoreCase))
-                body.Remove("icon");
-            arr.Add(new JsonObject { ["kind"] = d.Kind == ContentKind.Items ? "item" : "recipe", ["mod"] = d.Mod, ["definition"] = body });
+            var sent = (JsonObject)body!.DeepClone();
+            if (d.Kind == ContentKind.Items) icons.Apply(body, sent);
+            arr.Add(new JsonObject { ["kind"] = d.Kind == ContentKind.Items ? "item" : "recipe", ["mod"] = d.Mod, ["definition"] = sent });
         }
         count = arr.Count;
         doc["@definitions"] = arr;

@@ -162,7 +162,7 @@ public static class WornAttach
 }
 
 /// <summary>What something looks like on the body: a model of your own or a game item's, what it hides and how the rest of the character fits around it. A part: inline, from
-/// <see cref="Blocks.Define{T}"/>, or by name. A look with files is drawn by every player's game: the mod needs <c>clients: mod</c>.</summary>
+/// <see cref="Blocks.Define{T}"/>, or by name. A look with models of its own is drawn by every player's game: the mod needs <c>clients: mod</c>. A PNG icon alone does not.</summary>
 public sealed record WornLook : IBlock
 {
     /// <summary>A game item, or an item of this mod, whose whole look this takes: its models, what it hides and how it fits. Anything else you say here wins.</summary>
@@ -170,11 +170,11 @@ public sealed record WornLook : IBlock
 
     /// <summary>The model: a glTF in the mod's folder. Skinned on the player's skeleton (<c>kiln skeleton player</c> writes one to weight against), or a plain mesh with <see cref="Attach"/>. A morph target
     /// named <c>Female</c> is the shape on a female body, and so one model is both. Also <c>item:&lt;name&gt;</c>, or the GUID of a model your <c>assets/assets.json</c> serves.</summary>
-    [ClientsModWhen(OwnFile)]
+    [ClientsModWhen(OwnModel)]
     public string? Model { get; init; }
 
     /// <summary>A second file for a female body, instead of a morph target.</summary>
-    [ClientsModWhen(OwnFile)]
+    [ClientsModWhen(OwnModel)]
     public string? Female { get; init; }
 
     /// <summary>Whole models for what the character wears or is: <c>[Fit.Shield] = "models/coat-shield.glb"</c>, <c>[Fit.Female | Fit.Tight] = …</c>. The most specific one that applies is drawn, and
@@ -202,11 +202,12 @@ public sealed record WornLook : IBlock
     /// <summary>What draws it: a glTF material's name to a material block's name or a game material's GUID, and <c>"*"</c> for every material. A glTF material it leaves out becomes a block of its own.</summary>
     public IDictionary<string, string> Materials { get; init; } = new Dictionary<string, string>();
 
-    /// <summary>The icon: a PNG in the mod's folder, or <c>item:&lt;name&gt;</c>. Null: the game draws the model.</summary>
-    [ClientsModWhen("(?i)\\.png$")]
+    /// <summary>The icon: a PNG in the mod's folder, or <c>item:&lt;name&gt;</c>. Null: <see cref="Like"/>'s, or the starter's. A PNG is never sent to players and
+    /// asks nothing more of them: with <c>clients: kiln</c>, a player who hasn't the mod gets the item with the icon it would have without the PNG.</summary>
     public string? Icon { get; init; }
 
-    internal const string OwnFile = "(?i)\\.(glb|gltf)$";
+    /// <summary>A model of the mod's own: a glTF file, or a GUID in any form <see cref="Guid.TryParse(string, out Guid)"/> takes but the 0x one.</summary>
+    internal const string OwnModel = "(?i)(\\.(glb|gltf)$|^\\s*[{(]?[0-9a-f]{8}-?([0-9a-f]{4}-?){3}[0-9a-f]{12}[)}]?\\s*$)";
 }
 
 /// <summary>An armor set's look for a slot: a <see cref="VisualBlock"/> (a game item's look) or a <see cref="WornLook"/>, inline, from <see cref="Blocks.Define{T}"/>, or by name.</summary>

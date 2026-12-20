@@ -60,6 +60,24 @@ public sealed class DataClientsTests
         Assert.All(fields, x => Assert.True(DataClients.ModFields.Contains(JsonName(x.Property)), $"{x.Type.Name}.{x.Property.Name} (\"{JsonName(x.Property)}\") can name the mod's own file, and the build does not read it"));
     }
 
+    // where an item's look can be written, from the block types: there, and only there, a PNG icon asks nothing
+    [Fact]
+    public void The_fields_that_hold_an_items_look_are_the_block_types()
+    {
+        static Type Held(Type t) => t.IsGenericType && t.GetGenericTypeDefinition() == typeof(PartRef<>) ? t.GetGenericArguments()[0] : t;
+        static bool Look(PropertyInfo p) => Held(p.PropertyType) is var t && (t == typeof(VisualBlock) || t == typeof(WornLook) || t == typeof(ArmorLook));
+        // an ArmorLook is read as the look it holds (ArmorLookConverter): its own properties are no data file's
+        var properties = BlocksAssembly.GetTypes().Where(t => t.Namespace == "Kiln" && !t.IsGenericTypeDefinition && t != typeof(ArmorLook))
+            .SelectMany(t => t.GetProperties(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)).ToList();
+        Assert.Equal(properties.Where(Look).Select(JsonName).Distinct().Order(StringComparer.Ordinal), DataClients.LookFields.Order(StringComparer.Ordinal));
+        Assert.Equal(RuntimeSections().Where(s => s.Type == typeof(VisualBlock) || s.Type == typeof(WornLook)).Select(s => s.Section).Order(StringComparer.Ordinal),
+            DataClients.LookSections.Order(StringComparer.Ordinal));
+        // a status's and a perk's PNG ask mod, and no field of a look's name holds one of them
+        var asks = properties.Where(p => p.Name == "Icon" && p.GetCustomAttribute<ClientsModWhenAttribute>() != null).Select(p => p.DeclaringType!).ToHashSet();
+        Assert.Equal([typeof(PerkBlock), typeof(StatusBlock)], asks.OrderBy(t => t.Name, StringComparer.Ordinal));
+        Assert.DoesNotContain(properties, p => DataClients.LookFields.Contains(JsonName(p)) && asks.Contains(Held(p.PropertyType)));
+    }
+
     private const string Guid1 = "3d1f2a40-5b6c-4d7e-8f90-a1b2c3d4e5f6";
 
     // (section, one block, what it asks: null = nothing more than "none")
@@ -75,17 +93,31 @@ public sealed class DataClientsTests
         { "perks", """{ "name": "Edge", "value": "5%" }""", "kiln" },
         { "perks", """{ "name": "Edge", "onHit": [ { "sound": "clang" } ] }""", "mod" },
         { "items", """{ "name": "Gem" }""", "kiln" },
-        { "items", """{ "name": "Gem", "visual": { "icon": "gem.png" } }""", "mod" },
+        // an item's PNG icon is optional: a game without the file draws the item's other icon. Beside any other file, that file asks
+        { "items", """{ "name": "Gem", "visual": { "icon": "gem.png" } }""", "kiln" },
+        { "items", $$"""{ "name": "Gem", "visual": { "icon": "gem.png", "model": "{{Guid1}}" } }""", "mod" },
+        { "items", """{ "name": "Gem", "visual": { "icon": "gem.png", "vfx": "my-glow" } }""", "mod" },
+        { "items", """{ "name": "Gem", "visual": { "icon": "gem.png" }, "onUse": [ { "sound": "clang" } ] }""", "mod" },
+        { "weapons", """{ "name": "Blade", "class": "sword", "visual": { "icon": "blade.png", "animated": { "model": "blade", "graph": "blade" } } }""", "mod" },
+        { "weapons", """{ "name": "Blade", "class": "sword", "visual": { "icon": "blade.png" }, "onHit": { "effects": [ { "apply": { "name": "Burn", "seconds": 4, "icon": "burn.png" } } ] } }""", "mod" },
+        { "abilities", """{ "item": { "name": "Charm", "visual": { "icon": "charm.png" } }, "onCast": [ { "heal": 5 } ] }""", "kiln" },
+        { "statuses", """{ "name": "Burn", "seconds": 4, "icon": "burn.png" }""", "mod" },
+        { "perks", """{ "name": "Edge", "value": "5%", "icon": "edge.png" }""", "mod" },
+        { "looks", """{ "icon": "gem.png" }""", "kiln" },
+        { "wornLooks", """{ "like": "Armor_Hat", "icon": "hat.png" }""", "kiln" },
+        { "armorSets", """{ "head": { "icon": "helm.png" }, "feet": { "like": "Armor_Boots", "icon": "boots.png" } }""", "kiln" },
+        { "armorSets", """{ "head": { "icon": "helm.png" }, "feet": { "model": "boots.glb", "icon": "boots.png" } }""", "mod" },
         { "items", $$"""{ "name": "Gem", "visual": { "model": "{{Guid1}}" } }""", "mod" },
         { "items", """{ "name": "Gem", "visual": { "model": "item:Ember_Sword", "icon": "item:Ember_Sword" } }""", "kiln" },
         { "wands", """{ "name": "Wand", "primary": { "cast": { "manaCost": 5 } } }""", "kiln" },
         { "armor", """{ "name": "Cap", "slot": "head" }""", "kiln" },
         { "stations", """{ "name": "Kiln Bench" }""", "kiln" },
-        { "stations", """{ "name": "Kiln Bench", "visual": { "icon": "bench.png" } }""", "mod" },
+        { "stations", """{ "name": "Kiln Bench", "visual": { "icon": "bench.png" } }""", "kiln" },
+        { "stations", """{ "name": "Kiln Bench", "visual": { "icon": "bench.png" }, "provides": true }""", "mod" },
         { "cosmetics", """{ "name": "Hat", "look": { "model": "item:Armor_Hat" } }""", "kiln" },
         { "cosmetics", """{ "name": "Hat", "look": { "model": "hat.glb" } }""", "mod" },
         { "cosmetics", """{ "name": "Hat", "look": { "model": "item:Armor_Hat", "female": "hat_f.gltf" } }""", "mod" },
-        { "cosmetics", """{ "name": "Hat", "look": { "model": "item:Armor_Hat" }, "icon": "hat.png" }""", "mod" },
+        { "cosmetics", """{ "name": "Hat", "look": { "model": "item:Armor_Hat", "icon": "hat.png" } }""", "kiln" },
         { "wornLooks", """{ "model": "item:Armor_Hat" }""", "kiln" },
         { "looks", """{ "model": "item:Ember_Sword" }""", "kiln" },
         { "weaponStats", """{ "level": 5 }""", "kiln" },
@@ -115,7 +147,7 @@ public sealed class DataClientsTests
         { "seats", """{ "name": "Stool" }""", "kiln" },
         { "interactions", """{ "name": "Lever" }""", "kiln" },
         { "hair", """{ "name": "Braid", "look": { "model": "item:Hair_Braid" } }""", "kiln" },
-        { "hair", """{ "name": "Braid", "look": { "icon": "braid.png" } }""", "mod" },
+        { "hair", """{ "name": "Braid", "look": { "icon": "braid.png" } }""", "kiln" },
         // a hairstyle's colour list, unlock rule and picker preview ask nothing more (the preview shows where the mod's files are)
         { "hair", """{ "name": "Braid", "look": { "model": "item:Hair_Braid" }, "colors": ["ash"], "unlock": "mods", "preview": "braid.png" }""", "kiln" },
         // a mod's character colours and presets: Kiln's look layer on the server
@@ -124,7 +156,7 @@ public sealed class DataClientsTests
         { "beards", """{ "name": "Full", "look": { "model": "item:Beard_Full" } }""", "kiln" },
         { "bodyParts", """{ "name": "Elder Chest", "part": "Chest", "look": { "like": "VC_Body_Chest_Male_04_elder" } }""", "kiln" },
         { "bodyParts", """{ "name": "Custom Horns", "part": "EyeBrow", "look": { "model": "horns.glb", "attach": "Head" } }""", "mod" },
-        { "bodyParts", """{ "name": "Elder Hands", "part": "Hands", "look": { "like": "VC_Body_Hands_Male_04_elder", "icon": "hands.png" } }""", "mod" },
+        { "bodyParts", """{ "name": "Elder Hands", "part": "Hands", "look": { "like": "VC_Body_Hands_Male_04_elder", "icon": "hands.png" } }""", "kiln" },
         { "recipes", """{ "output": "Material_T1_Charcoal", "needs": { "Material_T1_Wood_Logs": 2 } }""", "kiln" },
         // nothing more than none, unless a field asks
         { "effects", """{ "damage": { "fire": 5 } }""", null },
@@ -263,12 +295,15 @@ public sealed class DataClientsTests
     [InlineData("quests/q.json", """{ "dialogues": { "d1": { "native": false } }, "npcs": { "n1": { "clone": false } } }""", null)]
     [InlineData("quests/q.json", """{ "npcs": { "n1": { "clone": "Npc_Smith" } } }""", "mod")]
     [InlineData("content/items.json", """{ "items": { "add": [ { "name": "Gem" } ] } }""", "kiln")]
-    [InlineData("content/items.json", """{ "items": { "add": [ { "name": "Gem", "icon": "gem.png" } ] } }""", "mod")]
+    [InlineData("content/items.json", """{ "items": { "add": [ { "name": "Gem", "icon": "gem.png" } ] } }""", "kiln")]
     [InlineData("content/tweaks.json", """{ "items": { "Gem": { "maxStackSize": 5 } } }""", null)]
     [InlineData("assets/assets.json", """{ "entries": [ { "kind": "icon", "file": "gem.png" } ] }""", "mod")]
     [InlineData("assets/assets.json", """{ "entries": [ { "kind": "resource", "type": "keen::RenderModelResource" } ] }""", "mod")]
     [InlineData("assets/assets.json", """{ "entries": [ { "kind": "resource", "type": "keen::ImpactProgram" } ] }""", null)]
     [InlineData("assets/cook.json", """{ "steps": [ { "op": "model", "in": "hat.glb" } ] }""", "mod")]
+    [InlineData("assets/cook.json", """{ "steps": [ { "op": "worn", "model": "hat.glb" } ] }""", "mod")]
+    [InlineData("assets/player-states.json", """{ "format": 1, "states": { "slash": { "like": "Attack1" } } }""", "mod")]
+    [InlineData("assets/player-states.json", """{ "format": 1, "states": {} }""", null)]
     [InlineData("assets/cook.json", """{ "tool": "impact", "steps": [ { "op": "model" } ] }""", null)]
     public void Other_data_folders(string path, string text, string? expected) => Assert.Equal(expected, Folder((path, text)));
 }

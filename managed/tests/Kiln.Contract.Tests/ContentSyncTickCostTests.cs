@@ -580,6 +580,109 @@ public sealed unsafe class ContentSyncTickCostTests : FakeTableTest
         finally { ModsBackend.Current = previous; Directory.Delete(dir, recursive: true); }
     }
 
+    // ---- a mod item's own PNG icon (clients: kiln): the file stays on the machine that has it
+
+    private const string Gem = "11111111-0000-4000-8000-000000000001", Ring = "11111111-0000-4000-8000-000000000002";
+
+    private static string ItemRow(string guid, string mod, string definition) =>
+        $$"""{"kind":"item","guid":"{{guid}}","id":"0x{{NewContent.IdOf(System.Guid.Parse(guid)):x8}}","name":"{{(string?)JsonNode.Parse(definition)!["name"]}}","state":"registered","worlds":["server"],"mod":"{{mod}}","definition":{{definition}}}""";
+
+    private static JsonObject SentDefinition(string name) => JsonNode.Parse(ServedDocument())!["@definitions"]!.AsArray()
+        .Select(d => d!["definition"]!.AsObject()).Single(d => (string?)d["name"] == name);
+
+    private void WithMods(Action test, params (string Id, string Clients)[] listed)
+    {
+        var previous = ModsBackend.Current;
+        var dir = Directory.CreateTempSubdirectory("content-icons-").FullName;
+        try
+        {
+            ModsBackend.Current = new ListedMods { Entries = [.. listed.Select((m, i) =>
+            {
+                var at = Directory.CreateDirectory(Path.Combine(dir, m.Id)).FullName;
+                File.WriteAllText(Path.Combine(at, "kiln.mod.json"), $$"""{"clients":"{{m.Clients}}"}""");
+                return new ModEntry(m.Id, m.Id, "1.0.0", at, ModSide.Both, ModState.Loaded, null, [], i, null);
+            })] };
+            test();
+        }
+        finally { ModsBackend.Current = previous; Directory.Delete(dir, recursive: true); }
+    }
+
+    [Fact]
+    public void A_png_icon_goes_out_as_the_icon_the_item_has_without_it_and_changing_the_file_is_no_new_state() => WithMods(() =>
+    {
+        Setup(6); Join();
+        _registryExport = "{\"format\":1,\"@fields\":0}";
+        _definitions = "[" + ItemRow(Gem, "icon-probe", $$"""{"guid":"{{Gem}}","name":"Gem","base":"Material_T1_Twigs","icon":"/srv/private/mods/icon-probe/icons/gem.png","iconFallback":"item:Weapon_T1_Sword"}""")
+            + "," + ItemRow(Ring, "icon-probe", $$"""{"guid":"{{Ring}}","name":"Ring","base":"Material_T1_Twigs","icon":"/srv/private/mods/icon-probe/icons/ring.PNG"}""") + "]";
+        Tick(25);
+        var first = ServedExport().StateId;
+        Assert.Equal("item:Weapon_T1_Sword", (string?)SentDefinition("Gem")["icon"]);   // what any Kiln client reads, an older one too
+        Assert.Null(SentDefinition("Ring")["icon"]);                                    // its base's
+        Assert.All(new[] { "iconFallback", ".png", ".PNG", "/srv/", "private" }, s => Assert.DoesNotContain(s, ServedDocument(), StringComparison.Ordinal));
+
+        _definitions = _definitions.Replace("icons/gem.png", "art/v2/gem.png", StringComparison.Ordinal).Replace("ring.PNG", "ring-2.png", StringComparison.Ordinal);
+        _exportRevision++;
+        Later(10.5); Tick(50);
+        Assert.Equal(2, _exports);
+        Assert.Equal(first, ServedExport().StateId);                                    // only another file: nothing to send again
+        _definitions = _definitions.Replace("item:Weapon_T1_Sword", "item:Weapon_T1_Axe", StringComparison.Ordinal);
+        _exportRevision++;
+        Later(10.5); Tick(75);
+        Assert.NotEqual(first, ServedExport().StateId);
+        Assert.Equal("item:Weapon_T1_Axe", (string?)SentDefinition("Gem")["icon"]);
+    }, ("icon-probe", "kiln"));
+
+    [Fact]
+    public void An_icon_of_a_mods_item_goes_out_as_a_game_items_and_only_where_that_item_goes_out_too() => WithMods(() =>
+    {
+        Setup(6); Join();
+        _registryExport = "{\"format\":1,\"@fields\":0}";
+        const string own = "22222222-0000-4000-8000-000000000001", hat = "22222222-0000-4000-8000-000000000002";
+        _definitions = "[" + string.Join(",",
+            ItemRow(Ring, "icon-probe", $$"""{"guid":"{{Ring}}","name":"Ring","base":"Material_T1_Twigs","icon":"item:Gem"}"""),
+            ItemRow(Gem, "icon-lender", $$"""{"guid":"{{Gem}}","name":"Gem","base":"Material_T1_Twigs","icon":"/srv/icons/gem.png","iconFallback":"item:Weapon_T1_Sword"}"""),
+            ItemRow(hat, "icon-probe", $$"""{"guid":"{{hat}}","name":"Hat","base":"Material_T1_Twigs","icon":"item:Own"}"""),
+            ItemRow(own, "icon-everyone", $$"""{"guid":"{{own}}","name":"Own","base":"Material_T1_Twigs","icon":"/srv/icons/own.png"}""")) + "]";
+        Tick(25);
+        // an older client looks one item further and no more, and the game has no texture of the gem's own: the sword is named instead
+        Assert.Equal("item:Weapon_T1_Sword", (string?)SentDefinition("Ring")["icon"]);
+        // clients: mod, so each player has that item, and its PNG, from its own mod
+        Assert.Equal("item:Own", (string?)SentDefinition("Hat")["icon"]);
+        Assert.Equal(3, JsonNode.Parse(ServedDocument())!["@definitions"]!.AsArray().Count);
+    }, ("icon-probe", "kiln"), ("icon-lender", "kiln"), ("icon-everyone", "mod"));
+
+    private static readonly List<string> Defined = [];
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int RecordDefine(ulong owner, uint kind, NativeStr json, byte* report, nuint cap, nuint* len)
+    {
+        Defined.Add(json.ToString());
+        return CopyJson("{}", report, cap, len);
+    }
+
+    [Fact]
+    public void A_client_without_the_mod_defines_the_item_and_one_with_it_keeps_its_own_with_the_png() => WithMods(() =>
+    {
+        Setup(6); Join();
+        _registryExport = "{\"format\":1,\"@fields\":0}";
+        var rows = "[" + ItemRow(Gem, "icon-probe", $$"""{"guid":"{{Gem}}","name":"Gem","base":"Material_T1_Twigs","icon":"/srv/icons/gem.png","iconFallback":"item:Weapon_T1_Sword"}""") + "]";
+        _definitions = rows;
+        Tick(25);
+        var document = ServedDocument();
+        Backend.Features.Add(ContentCaps.New);
+        Content.T->Define = &RecordDefine;
+
+        Defined.Clear();
+        _definitions = "[]";                                                            // this game hasn't the mod
+        Assert.Equal((1, 0), ContentSync.DefineFromServer(JsonNode.Parse(document)!.AsObject()) is var (d, l, e) && e.Count == 0 ? (d, l) : (-1, -1));
+        Assert.Equal("item:Weapon_T1_Sword", (string?)JsonNode.Parse(Assert.Single(Defined))!["icon"]);
+
+        Defined.Clear();
+        _definitions = rows.Replace("/srv/", "C:/kiln/", StringComparison.Ordinal);     // it has it, with the file
+        Assert.Equal((0, 1), ContentSync.DefineFromServer(JsonNode.Parse(document)!.AsObject()) is var (d2, l2, e2) && e2.Count == 0 ? (d2, l2) : (-1, -1));
+        Assert.Empty(Defined);
+    }, ("icon-probe", "kiln"));
+
     [Fact]
     public void The_v6_layout_is_additive_and_a_missing_tail_keeps_periodic_fallback()
     {

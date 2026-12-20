@@ -78,9 +78,14 @@ public sealed record ItemDefinition
     public IReadOnlyList<(uint Mask, string Model)>? VisualModels { get; init; }
 
     /// <summary>The icon: <c>"item:&lt;name&gt;"</c> (another item's icon and icon setup), an item GUID, or a PNG file
-    /// (relative to the mod's folder; drawn by kiln.assets on Kiln clients, the base's icon until then). Null: the
+    /// (relative to the mod's folder; drawn by kiln.assets on Kiln clients that have the mod, the base's icon until then).
+    /// A PNG is never sent: with <c>clients: kiln</c> a player without the mod gets the item with the base's icon. Null: the
     /// base item's.</summary>
     public string? Icon { get; init; }
+
+    /// <summary>With a PNG <see cref="Icon"/>: the item (<c>"item:&lt;name&gt;"</c>) whose icon shows wherever the PNG doesn't (a player
+    /// without the file, until it is served, a bad file). Null: the base's. Kiln.Blocks sets it, to the icon of the item a look is like.</summary>
+    internal string? IconFallback { get; init; }
 
     /// <summary>Perk slots (up to 5): a perk GUID, <c>"item:&lt;name&gt;"</c> (that item's perk in the same slot),
     /// <c>"none"</c>, or null to keep the base's slot.</summary>
@@ -397,6 +402,7 @@ public static unsafe class NewContent
         if (def.Model != null) j["model"] = def.Model;
         if (def.VisualModels != null) j["visualModels"] = new JsonArray(def.VisualModels.Select(v => (JsonNode)new JsonObject { ["mask"] = v.Mask, ["model"] = v.Model }).ToArray());
         if (def.Icon != null) j["icon"] = IconPath(def.Icon);
+        if (def.IconFallback != null && IsPng(def.Icon)) j[FallbackKey] = def.IconFallback;
         if (def.Perks != null) j["perks"] = new JsonArray(def.Perks.Select(p => p == null ? null : (JsonNode)JsonValue.Create(p)!).ToArray());
         if (def.WeaponType != null) j["weaponType"] = def.WeaponType;
         if (def.Refs is { Count: > 0 })
@@ -421,10 +427,16 @@ public static unsafe class NewContent
         return j;
     }
 
+    /// <summary>A definition's <see cref="ItemDefinition.IconFallback"/>. Kiln's own key: kiln.content keeps it with the definition, and it is never
+    /// sent (<see cref="SharedIcons"/> sends its value as the icon) nor in the data-pack form's schema.</summary>
+    internal const string FallbackKey = "iconFallback";
+
+    internal static bool IsPng(string? icon) => icon != null && icon.EndsWith(".png", StringComparison.OrdinalIgnoreCase);
+
     // a PNG icon relative to the calling mod's folder -> absolute (kiln.assets reads it)
     private static string IconPath(string icon)
     {
-        if (!icon.EndsWith(".png", StringComparison.OrdinalIgnoreCase) || Path.IsPathRooted(icon)) return icon;
+        if (!IsPng(icon) || Path.IsPathRooted(icon)) return icon;
         var mod = ModContext.CurrentMod;
         return mod == null ? icon : Path.GetFullPath(Path.Combine(ModFiles.ContentDirectory(mod.Info.Directory), icon));
     }

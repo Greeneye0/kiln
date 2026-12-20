@@ -249,11 +249,7 @@ internal static partial class Compiler
             }
             if (!p.Moves) ctx.Low!.TemplateRules(p.Template, new JsonObject { ["ModelResource.model"] = shows });
         }
-        if (v.Icon is { } icon)
-        {
-            if (icon.EndsWith(".png", StringComparison.OrdinalIgnoreCase)) ctx.Need(ClientsLevel.Mod, "visual.icon", "a PNG icon has to be on every player's game: nothing can send it (an item's icon, \"item:<name>\", asks no more than kiln)");
-            d.Icon = BlockIcons.ItemIcon(ctx, icon, "visual.icon", PartOwner(part.Name, ctx.Mod.Id));
-        }
+        if (v.Icon is { } icon) SetIcon(d, icon, "visual.icon", PartOwner(part.Name, ctx.Mod.Id));
         if (v.Dropped is { } dropped) d.Refs["iconModel"] = "item:" + ctx.ItemName(dropped, "visual.dropped");
         if (v.Tint is { } t)
         {

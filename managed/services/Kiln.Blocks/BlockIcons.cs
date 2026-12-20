@@ -4,6 +4,10 @@
 // a key it doesn't know, and it learns a registered icon's key a few frames after the registration: until then kiln.content's texture hook looks the
 // key up as the starter's icon (an alias, as a new item's icon falls back to its base item's), so the buff bar and tooltips draw the starter's icon
 // at worst. A server draws nothing: it only names the GUID, and players get that name through the content sync; they need the mod (clients: mod).
+//
+// An item's PNG (ItemIcon) asks nothing of players' games. Its game data names no texture: the game looks an item's icon up by the item's own GUID, and
+// every Kiln game has an alias from there to the icon of the item it starts from or is like. A status's or a perk's data names the texture itself, under
+// a GUID only the mod's own code aliases (Rule below): a game without the mod would look up a key its UI cache has never heard of.
 using System.Text.Json.Nodes;
 using System.Buffers.Binary;
 using System.IO.Compression;
@@ -14,6 +18,9 @@ internal static class BlockIcons
 {
     /// <summary>The largest PNG kiln.assets takes as an icon.</summary>
     internal const int MaxSide = 1024;
+
+    /// <summary>The icon is a PNG file, not <c>item:&lt;name&gt;</c> or a GUID.</summary>
+    public static bool IsPng(string icon) => icon.EndsWith(".png", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>The icon texture's GUID: from the mod, the section and the block's oldest name, so saves and players agree.</summary>
     public static Guid TextureGuid(string mod, string section, string key) => BlockIds.Derive(mod, "icon", $"{section}:{key}");
@@ -34,10 +41,11 @@ internal static class BlockIcons
     /// <summary>An item's icon as kiln.content takes it (a look's, a worn look's, a prop's, a material's block item's). A PNG is the file in the folder of the mod
     /// <paramref name="owner"/> (the block's by default), as its full path: kiln.content makes a relative path full only while that mod's code runs, a data file's
     /// blocks compile on a tick of Kiln's own, a boot definition lowers before the mod is loaded (against <see cref="ModBlocks.BootDirectory"/>), and kiln.assets
-    /// reads a relative path against &lt;game&gt;/kiln. The name supplied by the mod must be relative. Anything else (<c>item:&lt;name&gt;</c>, a GUID) is as written.</summary>
+    /// reads a relative path against &lt;game&gt;/kiln. The name supplied by the mod must be relative. Anything else (<c>item:&lt;name&gt;</c>, a GUID) is as written.
+    /// Null: the PNG is refused, and the item keeps the icon it has without it.</summary>
     public static string? ItemIcon(BlockContext ctx, string icon, string path, string? owner = null)
     {
-        if (!icon.EndsWith(".png", StringComparison.OrdinalIgnoreCase)) return icon;
+        if (!IsPng(icon)) return icon;
         var source = ctx.Mod.DirectoryOf(owner ?? ctx.Mod.Id);
         var dir = ModFiles.ContentDirectory(source);
         var file = Path.Combine(dir, icon.Replace('\\', '/'));

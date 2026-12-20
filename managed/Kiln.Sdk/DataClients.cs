@@ -50,9 +50,14 @@ internal static class DataClients
     };
 
     /// <summary>The fields whose value can name the mod's own file, cue, VFX or key ([ClientsModWhen], and what the compilers check):
-    /// a VFX of a mod (<c>vfx</c>, <c>light</c>; a game VFX asks kiln), a cue that is not a GUID, a PNG icon, a model's GUID or glTF file, an
-    /// NPC body's model and an animation's clips, an ability's key.</summary>
-    public static readonly IReadOnlyCollection<string> ModFields = ["vfx", "light", "sound", "icon", "model", "female", "clips", "key"];
+    /// a VFX of a mod (<c>vfx</c>, <c>light</c>; a game VFX asks kiln), a cue that is not a GUID, a status's or a perk's PNG icon, a model's GUID or glTF file, a
+    /// model with moving parts (<c>animated</c>: its model and graph), an NPC body's model and an animation's clips, an ability's key.</summary>
+    public static readonly IReadOnlyCollection<string> ModFields = ["vfx", "light", "sound", "icon", "model", "female", "graph", "clips", "key"];
+
+    /// <summary>The fields that hold an item's look (a VisualBlock or a WornLook, or an armor set's slot that takes either), and the sections whose blocks are one. A
+    /// PNG <c>icon</c> there asks nothing: a player's game without the file draws the icon the item has without it. A PNG icon anywhere else (a status, a perk)
+    /// asks mod.</summary>
+    public static readonly IReadOnlyCollection<string> LookFields = ["visual", "look", "head", "chest", "arms", "legs", "feet"], LookSections = ["looks", "wornLooks"];
 
     public static string? Max(string? a, string? b) => Rank(a) >= Rank(b) ? a : b;
 
@@ -60,8 +65,8 @@ internal static class DataClients
 
     private static readonly JsonDocumentOptions Options = new() { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true };
 
-    /// <summary>The mod folder's data files: blocks/*.json, skills/*.json, quests/*.json (and quests/generated), content/*.json, assets/assets.json and
-    /// assets/cook.json. A file that does not parse is skipped (kiln lint and the loader say why).</summary>
+    /// <summary>The mod folder's data files: blocks/*.json, skills/*.json, quests/*.json (and quests/generated), content/*.json, assets/assets.json,
+    /// assets/cook.json and assets/player-states.json. A file that does not parse is skipped (kiln lint and the loader say why).</summary>
     public static string? OfFolder(string dir, Action<string>? log = null)
     {
         string? level = null;
@@ -73,7 +78,8 @@ internal static class DataClients
                 if ((level = Max(level, Read(file, of, log))) == Mod) return Mod;
         }
         level = Max(level, Read(Path.Combine(dir, "assets", "assets.json"), OfAssets, log));
-        return Max(level, Read(Path.Combine(dir, "assets", "cook.json"), OfCook, log));
+        level = Max(level, Read(Path.Combine(dir, "assets", "cook.json"), OfCook, log));
+        return Max(level, Read(Path.Combine(dir, "assets", "player-states.json"), OfPlayerStates, log));
     }
 
     private static string? Read(string file, Func<JsonElement, string?> of, Action<string>? log)
@@ -158,10 +164,11 @@ internal static class DataClients
                     level = Max(level, Kiln);  // new data that names a game VFX reaches players' games from the server
                     continue;
                 case "sound" when text.Length > 0 && !Guid.TryParse(text, out _):
-                case "icon" when text.EndsWith(".png", StringComparison.OrdinalIgnoreCase):
+                case "icon" when text.EndsWith(".png", StringComparison.OrdinalIgnoreCase) && !(parent == null ? LookSections.Contains(section) : LookFields.Contains(parent)):
                 case "model" or "female" when Guid.TryParse(text, out _) || Gltf(text):
                 case "model" when parent == "body" && text.Length > 0:
                 case "clips" when parent == "animation" && text.Length > 0:
+                case "animated" when p.Value.ValueKind == JsonValueKind.Object && (Text(p.Value, "model").Length > 0 || Text(p.Value, "graph").Length > 0):
                     return Mod;
                 // a crafting prop has its place in a table every game merges from the mods' files at its start
                 case "provides" when parent == null && p.Value.ValueKind == JsonValueKind.True && section is "props" or "stations" or "containers" or "doors" or "beds" or "seats":
@@ -202,7 +209,8 @@ internal static class DataClients
         return null;
     }
 
-    /// <summary>content/*.json: a new item, recipe, template, sequence, perk or status (kiln), an item with a PNG icon (mod).</summary>
+    /// <summary>content/*.json: a new item, recipe, template, sequence, perk or status (kiln). An item's PNG icon asks nothing more: a game without the file
+    /// draws the base item's.</summary>
     public static string? OfContent(JsonElement root)
     {
         if (root.ValueKind != JsonValueKind.Object) return null;
@@ -210,11 +218,7 @@ internal static class DataClients
         foreach (var ns in new[] { "items", "recipes", "templates", "sequences", "perks", "buffs" })
         {
             if (!root.TryGetProperty(ns, out var s) || s.ValueKind != JsonValueKind.Object || !s.TryGetProperty("add", out var add) || add.ValueKind != JsonValueKind.Array) continue;
-            foreach (var it in add.EnumerateArray())
-            {
-                if (ns == "items" && it.ValueKind == JsonValueKind.Object && Text(it, "icon").EndsWith(".png", StringComparison.OrdinalIgnoreCase)) return Mod;
-                level = Kiln;
-            }
+            if (add.GetArrayLength() > 0) level = Kiln;
         }
         return level;
     }
@@ -238,9 +242,13 @@ internal static class DataClients
     {
         if (root.ValueKind != JsonValueKind.Object || Text(root, "tool") == "impact" || !root.TryGetProperty("steps", out var steps) || steps.ValueKind != JsonValueKind.Array) return null;
         foreach (var s in steps.EnumerateArray())
-            if (s.ValueKind == JsonValueKind.Object && Text(s, "op") is "model" or "sound" or "cue" or "voiceover") return Mod;
+            if (s.ValueKind == JsonValueKind.Object && Text(s, "op") is "model" or "worn" or "sound" or "cue" or "voiceover") return Mod;
         return null;
     }
+
+    /// <summary>assets/player-states.json: states in the player's animation graph, which every player's game builds at start from the mod's file.</summary>
+    public static string? OfPlayerStates(JsonElement root) =>
+        root.ValueKind == JsonValueKind.Object && root.TryGetProperty("states", out var s) && s.ValueKind == JsonValueKind.Object && s.EnumerateObject().Any() ? Mod : null;
 
     private static IEnumerable<JsonElement> Entries(JsonElement e, string name) =>
         e.TryGetProperty(name, out var s) ? s.ValueKind switch

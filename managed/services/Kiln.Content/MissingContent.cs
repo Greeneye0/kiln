@@ -257,8 +257,7 @@ internal static unsafe class MissingContent
         };
         foreach (var k in new[] { "fields", "model", "visual", "perks", "weaponType", "impact", "program", "animation", "collectionModel", "iconModel", "refs", "registryId", "registryKind", "registryFields" })
             if (body[k] is { } v) ph[k] = v.DeepClone();
-        if (body["icon"] is JsonValue iv && iv.TryGetValue<string>(out var icon) && !icon.EndsWith(".png", StringComparison.OrdinalIgnoreCase))
-            ph["icon"] = icon;
+        if (SharedIcons.WithoutFile(body) is { } icon) ph["icon"] = icon;  // the PNG went with its mod
         return ph;
     }
 }

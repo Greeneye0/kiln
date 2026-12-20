@@ -341,7 +341,7 @@
         "fields": { "$ref": "#/$defs/fields", "x-kiln-fields": "items" },
         "rolledLoot": { "type": "boolean", "description": "Opt-in for a rolled loot item: keeps the base's generateRarity and level range. Default false: a fixed rarity and one level, as the recipe tooltip shows." },
         "icon": {
-          "description": "item:<name> / an item GUID (that item's icon), or a PNG file relative to the mod folder (registered with kiln.assets; Kiln clients only).",
+          "description": "item:<name> / an item GUID (that item's icon), or a PNG file relative to the mod folder (registered with kiln.assets, on Kiln clients that have the mod; the others see the base's icon: a PNG is never sent, and asks no more than clients \"kiln\").",
           "type": "string",
           "anyOf": [
             { "pattern": "\\.[pP][nN][gG]$", "x-kiln-file": "mod" },
