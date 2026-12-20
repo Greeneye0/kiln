@@ -8297,6 +8297,12 @@
           "gamePending": true
         },
         {
+          "title": "The × on a mod's details panel stays clickable",
+          "text": "The × on a mod's details panel no longer hides behind the title bar: it stays on top and clickable when you scroll, and long mod names no longer run under it. Thanks to Oryx593.",
+          "area": "launcher",
+          "kind": "fix"
+        },
+        {
           "title": "Steadier blur behind Kiln's menus",
           "text": "The blur behind Kiln's menus no longer flickers on some PCs: frames that came out sharp while the graphics card was a few frames behind now get the blur too. Thanks to Mercelin.",
           "area": "core",
