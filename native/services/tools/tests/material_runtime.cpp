@@ -4,6 +4,7 @@
 // the shipped code. No game runs.
 #include "../hooks/presentation.cpp"
 #include <cstdlib>
+#include <functional>
 #include <iostream>
 #include <set>
 static unsigned checks;
@@ -38,6 +39,8 @@ std::set<std::string> features={"world.lifecycle","players.records","players.adm
 struct Capability {uint32_t state,reason;std::string text;};
 std::map<std::string,Capability> rows;
 unsigned material_reports;
+std::function<void()> on_material_report;
+bool session_answers=true; // false: the core turned its tick hooks off after a fault
 
 Row* by_entity(uint32_t entity) {for(auto& r:players)if(r.p.entity==entity)return &r;return nullptr;}
 KilnResult KILN_CALL p_status(KilnPlayersStatus* out) {*out=players_status;out->size=sizeof *out;return KILN_OK;}
@@ -146,7 +149,10 @@ KilnCapsApi caps_api{};
 bool services_present=true;
 KilnResult KILN_CALL report(KilnOwner owner,KilnStr name,uint32_t state,uint32_t reason,KilnStr text) {
     CHECK(owner==66);const std::string n(name.ptr,name.len);
-    if(n=="tools.material_snapshot")++material_reports;
+    if(n=="tools.material_snapshot") {
+        ++material_reports;
+        if(on_material_report)std::exchange(on_material_report,nullptr)(); // another thread's work before this row lands
+    }
     rows[n]={state,reason,std::string(text.ptr,text.len)};return KILN_OK;
 }
 const void* KILN_CALL service(KilnStr name,uint32_t) {
@@ -161,7 +167,7 @@ const void* KILN_CALL service(KilnStr name,uint32_t) {
 }
 bool KILN_CALL feature(KilnStr name) {return features.contains(std::string(name.ptr,name.len));}
 KilnResult KILN_CALL build(KilnBuildInfo* out) {*out={};out->size=sizeof *out;out->side=side;out->verified=1;out->hooks_enabled=1;return KILN_OK;}
-KilnResult KILN_CALL session_info(KilnSessionInfo* out) {*out=session;out->size=sizeof *out;return KILN_OK;}
+KilnResult KILN_CALL session_info(KilnSessionInfo* out) {if(!session_answers)return KILN_ERR_UNAVAILABLE;*out=session;out->size=sizeof *out;return KILN_OK;}
 KilnResult KILN_CALL tick(KilnOwner,int32_t,KilnTickFn,void*,KilnHandle* out) {*out=9;return KILN_OK;}
 KilnResult KILN_CALL unsubscribe(KilnHandle) {return KILN_OK;}
 
@@ -368,6 +374,27 @@ int main() {
         inventories[2].fault=inventories[3].fault=false;pass_reads();CHECK(ok(2)&&ok(3)&&available());
         players.clear();pass_reads();CHECK(unavailable(1)&&available()); // nobody in game: nothing failed
         players=everyone;pass_reads();CHECK(ok(1)&&ok(2)&&ok(3)&&available());
+        // Between two refreshes too: a join, and a login or right that changed, leave nobody served until the next one.
+        const auto to_refresh=[&]{for(const auto n=material_runtime::passes.load();material_runtime::passes.load()==n;)step();};
+        players.clear();to_refresh();CHECK(available());
+        auto reports=material_reports;players.assign(1,everyone[0]);step();CHECK(unavailable(1)&&waits("last refresh: 0"));
+        to_refresh();CHECK(ok(1)&&available()&&material_reports==reports+2);
+        reports=material_reports;players[0].raw.info_admin=0;step();CHECK(unavailable(1)&&waits("last refresh: 0"));
+        to_refresh();CHECK(ok(1)&&available());
+        players[0]=everyone[0];players[0].p.joined_step=session.steps[0];step();CHECK(unavailable(1)&&waits("last refresh: 0"));
+        to_refresh();CHECK(ok(1)&&available()&&material_reports==reports+4);
+        for(int i=0;i<40;++i)step();
+        CHECK(ok(1)&&available()&&material_reports==reports+4); // steady: no report, served or not
+        inventories[1].fault=true;to_refresh();CHECK(unavailable(1)&&waits("last refresh: 1")&&material_reports==reports+5);
+        for(int i=0;i<40;++i)step();
+        CHECK(unavailable(1)&&waits("last refresh: 1")&&material_reports==reports+5);
+        inventories[1].fault=false;to_refresh();CHECK(ok(1)&&available());
+        // A hosting client's main thread reports as well (the picker trace, a client world event). What it found is never
+        // the last word when the server world's thread got further before that row landed.
+        on_material_report=[&]{inventories[1].fault=true;to_refresh();};report_caps();
+        CHECK(unavailable(1)&&waits("last refresh: 1"));
+        on_material_report=[&]{inventories[1].fault=false;to_refresh();};report_caps();CHECK(ok(1)&&available());
+        players=everyone;to_refresh();CHECK(ok(1)&&ok(2)&&ok(3)&&available());
     }
     inventories[1502].initialized=false;pass_reads();CHECK(unavailable(1));inventories[1502].initialized=true;
     inventories[1502].short_read=true;pass_reads();CHECK(unavailable(1));inventories[1502].short_read=false;
@@ -441,6 +468,39 @@ int main() {
     ++session.steps[KILN_WORLD_SERVER];CHECK(unavailable(1)&&unavailable(2));
     for(uint64_t i=0;i<material::refresh_every_steps;++i)step();
     CHECK(ok(1));
+
+    // The tools service's tick handler faulted: the core removed it for good and the server world steps on. Nothing else
+    // reports the row again, so the first call that notices does, once, on its own thread.
+    {
+        const auto row_is=[&](uint32_t state,uint32_t reason){return material_row().state==state&&material_row().reason==reason;};
+        const auto lost=[&]{return row_is(KILN_CAP_UNAVAILABLE,KILN_CAP_REASON_FAULTED)&&material_row().text.find("no longer runs")!=std::string::npos;};
+        const auto stepped=[&](uint64_t n){session.steps[KILN_WORLD_SERVER]+=n;}; // without Pre
+        while(material_runtime::steps.load())step(); // just refreshed
+        auto reports=material_reports;
+        stepped(material::max_age_steps);CHECK(ok(1)&&row_is(KILN_CAP_AVAILABLE,KILN_CAP_REASON_NONE)&&material_reports==reports);
+        on_material_report=[&]{CHECK(unavailable(1));}; // a caps subscriber that asks again from inside the report
+        stepped(1);CHECK(unavailable(1)&&lost()&&material_reports==reports+1);
+        for(int i=0;i<20;++i){stepped(1);CHECK(unavailable(1)&&unavailable(2));}
+        CHECK(lost()&&material_reports==reports+1);
+        kiln_tools_material_world(0);CHECK(lost()); // the world stops: the next one has no handler either
+        session.sessions[KILN_WORLD_SERVER]=30;stepped(1);CHECK(unavailable(1)&&lost());
+        step();CHECK(ok(1)&&row_is(KILN_CAP_AVAILABLE,KILN_CAP_REASON_NONE)); // Pre ran: it was not lost
+        // Lost while the row waited, and lost before the first Pre of a world: a promise that a refresh comes is untrue.
+        for(auto entity:{1u,2u,3u})inventories[entity].fault=true;
+        for(int i=0;i<4;++i)step();
+        CHECK(unavailable(1)&&row_is(KILN_CAP_PENDING,KILN_CAP_REASON_SESSION));
+        stepped(material::max_age_steps+1);CHECK(unavailable(1)&&lost());
+        for(auto entity:{1u,2u,3u})inventories[entity].fault=false;
+        step();kiln_tools_material_world(0);CHECK(row_is(KILN_CAP_PENDING,KILN_CAP_REASON_SESSION));
+        session.sessions[KILN_WORLD_SERVER]=31;stepped(material::max_age_steps+1);CHECK(unavailable(1)&&lost());
+        step();CHECK(ok(1)&&row_is(KILN_CAP_AVAILABLE,KILN_CAP_REASON_NONE));
+        // The core's own tick faulted: no world steps through Kiln any more and session() refuses.
+        session_answers=false;CHECK(unavailable(1)&&lost());session_answers=true;
+        step();CHECK(ok(1)&&row_is(KILN_CAP_AVAILABLE,KILN_CAP_REASON_NONE));
+        session.sessions[KILN_WORLD_SERVER]=3;step();
+        for(int i=0;i<4;++i)step();
+        CHECK(ok(1));
+    }
 
     // Stale world: the step counter passes max_age_steps without a pass (a stopped producer) or the session changes.
     session.steps[KILN_WORLD_SERVER]+=material::max_age_steps+1;CHECK(unavailable(1));

@@ -113,8 +113,11 @@ a subsequent successful refresh.
 
 Readers on any thread see at most four steps of age during normal operation. They reject observations from a
 different session, family set or login, and any older than eight server steps if refreshes stop. The capability text
-reports how many players the last refresh left unpublished. If that leaves no in-game player with an observation, the
-capability is pending until a refresh succeeds for one. Each count saturates at 2^64-1.
+reports how many players the last refresh left unpublished. While players are in game and none has an observation, the
+capability is pending until a refresh succeeds for one. That includes the few steps after the only player joins, or
+after that player's login or inventory access changes. If the refreshes stop for good because the server tick handler
+faulted, the first `TrySnapshot` call after eight server steps without one turns the capability unavailable
+(`FAULTED`). It stays so until the game or server starts again. Each count saturates at 2^64-1.
 
 ## Capability and qualification status
 
@@ -123,7 +126,7 @@ capability is pending until a refresh succeeds for one. Each count saturates at 
 | `tools.actions` | The complete authoritative action pipeline is qualified. Its text (and that of `tools.actions.remove` / `tools.actions.add`) ends with how many tool programs this process bound, the last stroke's state and every stroke counter ("Reading the action trace"). | Missing required hook/context, offline or no session. |
 | `tools.material_lookup` | The installed invocation-scoped lookup refuses terrain cells outside an Add policy's material pool. | Missing lookup hook, offline or hooks disabled; supported on client and server. |
 | `tools.material_picker` | Terrain group2 is filtered only when the owned held-tool observation and the current call's resolved item agree; the game's aggregate supply counts are retained. | Missing selector/held-tool mapping; client-only presentation on a server. |
-| `tools.material_snapshot` | The per-player producer on the server world's tick (a dedicated server or a hosting client) reads backpack and magic-chest stock separately ("Material observations"). Its text ends with the in-game players the last refresh left unpublished. | Offline or hooks disabled; a joined client (`WRONG_SIDE`); the build is not qualified for the presentation hooks; a reader service, player record, player-infos, base-read or GetComponent mapping missing; pending until the server world has readable players, inventories and bases, and while players are in game but none could be read in full. |
+| `tools.material_snapshot` | The per-player producer on the server world's tick (a dedicated server or a hosting client) reads backpack and magic-chest stock separately ("Material observations"). Its text ends with the in-game players the last refresh left unpublished. | Offline or hooks disabled; a joined client (`WRONG_SIDE`); the build is not qualified for the presentation hooks; a reader service, player record, player-infos, base-read or GetComponent mapping missing; pending until the server world has readable players, inventories and bases, and while players are in game but none has an observation; unavailable (`FAULTED`) once a call finds that the server tick handler stopped. |
 | `tools.preview` | The explicit-item preview has an owned bounded row adapter. | Missing constructor mapping, wrong side or hooks disabled. |
 | `tools.brush_families` | A checked call-site adapter changes only the current tool frame's owned brush-query GUIDs and writes the held family's rows into that call's fresh output. Its text ends with the picker trace ("Reading the brush picker trace"). | Missing exact frame/query/held-tool context, checked-hook refusal or wrong side. |
 | `tools.identity` | The explicit-item root identity adapter is qualified. | Missing root helper, wrong side or hooks disabled. |

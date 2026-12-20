@@ -105,6 +105,7 @@ class Producer {
     mutable std::mutex gate_;
     std::map<uint32_t,std::shared_ptr<const Publication>> published_; // by player entity
     uint64_t revision_{}; // last revision handed out (under gate_)
+    size_t in_game_{};    // players the last step listed, unconfirmed records included (under gate_)
 public:
     struct Pass {bool players{};uint32_t published{},unknown{};};
     // On intervening Pre steps, revoke changed logins or access before the next inventory scan.
@@ -174,7 +175,9 @@ public:
         published_.swap(next);
         return pass;
     }
-    void clear() {std::lock_guard lock(gate_);published_.clear();}
+    void clear() {std::lock_guard lock(gate_);published_.clear();in_game_=0;}
+    // Players are in game and none has a publication: every read refuses, whoever it asks about.
+    bool nobody_served() const {std::lock_guard lock(gate_);return in_game_&&published_.empty();}
     size_t size() const {std::lock_guard lock(gate_);return published_.size();}
     std::shared_ptr<const Publication> find(uint32_t entity) const {
         std::lock_guard lock(gate_);
@@ -207,6 +210,7 @@ public:
 private:
     void revoke_changed(const std::vector<Player>& players) {
         std::lock_guard lock(gate_);
+        in_game_=players.size();
         std::erase_if(published_,[&](const auto& pair) {
             const auto& old=pair.second->player;
             return std::none_of(players.begin(),players.end(),[&](const Player& p) {

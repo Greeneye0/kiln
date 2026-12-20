@@ -50,6 +50,8 @@ std::atomic<uint64_t> steps{},families_seen{};std::atomic<uint32_t> families_cou
 std::atomic<uint64_t> passes{};
 std::atomic<uint64_t> unknown_players{}; // players the last refresh could not read in full (a gauge: the row's text)
 std::atomic<uint64_t> reported{~uint64_t(0)}; // the row's inputs at its last report (report_if_changed)
+std::atomic<uint64_t> pre_step{}; // the server step of the last Pre (at start: of the start)
+std::atomic<bool> pre_lost{};     // a call found that the server world steps without Pre (pre_stopped)
 
 template<class T> bool has(const T* table,size_t end) {return table&&table->header.size>=end;}
 #define KILN_TOOLS_MATERIAL_HAS(table,member) has(table,offsetof(std::remove_pointer_t<decltype(table)>,member)+sizeof(table->member))&&table->member
@@ -170,16 +172,24 @@ Readiness readers(uintptr_t world) {
     return Readiness::Ready;
 }
 void reset_cadence() {steps.store(0,std::memory_order_relaxed);families_known.store(false,std::memory_order_relaxed);}
-// Players are in game and none has a publication: every call refuses now, whoever it asks about (no player in game is no
-// failure). A step that retires the last publication counts too, not only a refresh.
-bool nobody_served() {return unknown_players.load(std::memory_order_relaxed)!=0&&producer.size()==0;}
-// presentation's report_caps runs at install and on hook events; this row also follows the session: report it again when
-// what it says changes (the server world, the readers' readiness, the count of reads left unpublished, anyone served).
-void report_if_changed() {
-    static_assert(uint64_t(Readiness::Ready)<8);
-    const uint64_t key=uint64_t(readiness.load())|uint64_t(nobody_served())<<3|(unknown_players.load(std::memory_order_relaxed)<<4);
-    if(reported.exchange(key)!=key)report_caps();
+// The core runs Pre on every server step, until that handler faults and is removed for good; after a fault of its own
+// tick it runs none, and session() refuses. A step counter that went on without Pre proves it, from any thread: the step
+// is read before pre_step, so a running Pre is never more than the current step behind.
+bool pre_stopped() {
+    KilnSessionInfo s{};s.size=sizeof s;
+    if(!api||!api->session)return false;
+    if(api->session(&s)!=KILN_OK)return true;
+    const uint64_t step=s.steps[KILN_WORLD_SERVER];
+    return step>pre_step.load(std::memory_order_acquire)+material::max_age_steps;
 }
+// presentation's report_caps runs at install and on hook events; this row also follows the session: report it again when
+// what it says changes (the server world, the readers' readiness, the count of reads left unpublished, anyone served, Pre).
+uint64_t row_key() {
+    static_assert(uint64_t(Readiness::Ready)<8);
+    return uint64_t(readiness.load())|uint64_t(producer.nobody_served())<<3|uint64_t(pre_lost.load())<<4|
+        (unknown_players.load(std::memory_order_relaxed)<<5);
+}
+void report_if_changed() {if(reported.load()!=row_key())report_caps();}
 } // namespace material_runtime
 } // namespace
 
@@ -188,6 +198,7 @@ void kiln_tools_material_start(bool lifecycle) {
     using namespace material_runtime;
     started.store(false,std::memory_order_release);producer.clear();reset_cadence();
     reported.store(~uint64_t(0));readiness.store(Readiness::NoWorld);unknown_players.store(0);client_stopping.store(false);
+    {KilnSessionInfo s{};s.size=sizeof s;pre_step.store(api->session&&api->session(&s)==KILN_OK?s.steps[KILN_WORLD_SERVER]:0);pre_lost.store(false);}
     const char* missing=nullptr;uint32_t reason=KILN_CAP_REASON_SERVICE_MISSING;
     // The family registry this observes is published only where the build record qualifies tools.presentation (an
     // unqualified client still installs the ammo half of this adapter, so this is checked here too).
@@ -235,6 +246,10 @@ void kiln_tools_material_client(bool stopping) {
 void kiln_tools_material_world(uintptr_t world) {
     using namespace material_runtime;
     if(!started.load(std::memory_order_acquire))return;
+    if(KilnSessionInfo s{};world&&api->session) { // Pre (a world event passes 0)
+        s.size=sizeof s;
+        if(api->session(&s)==KILN_OK){pre_step.store(s.steps[KILN_WORLD_SERVER],std::memory_order_release);pre_lost.store(false);}
+    }
     try {
         uint64_t step=0;const uint64_t session=world?server_session(&step,world):0;
         uint32_t count=0;uint64_t seen=0;
@@ -266,8 +281,11 @@ void kiln_tools_material_world(uintptr_t world) {
 KilnResult kiln_tools_material_read(KilnEntity actor,uint32_t tool,KilnToolMaterialSnapshot* out) {
     using namespace material_runtime;
     if(!actor||!tool)return KILN_ERR_INVALID_ARGUMENT;
-    if(!started.load(std::memory_order_acquire)||readiness.load()!=Readiness::Ready)return KILN_ERR_UNAVAILABLE;
+    if(!started.load(std::memory_order_acquire))return KILN_ERR_UNAVAILABLE;
     try {
+        // Without Pre nothing else reports the row again: the first call that notices does, on its own thread.
+        if(pre_stopped()) {if(!pre_lost.exchange(true))report_caps();return KILN_ERR_UNAVAILABLE;}
+        if(readiness.load()!=Readiness::Ready)return KILN_ERR_UNAVAILABLE;
         material::Now now;
         now.session=server_session(&now.step);now.families=families_generation();
         if(!now.session)return KILN_ERR_UNAVAILABLE;
@@ -300,10 +318,8 @@ KilnResult kiln_tools_material_read(KilnEntity actor,uint32_t tool,KilnToolMater
         const auto size=out->size;*out={};out->size=size;return KILN_ERR_UNAVAILABLE;
     }
 }
-// presentation's report_caps: the tools.material_snapshot row (any thread).
-void kiln_tools_material_report(const KilnCapsApi* caps,KilnOwner owner,bool online,bool enabled,bool pres_qualified) {
+static void report_material_row(const KilnCapsApi* caps,KilnOwner owner,bool online,bool enabled,bool pres_qualified) {
     using namespace material_runtime;
-    if(!caps||!caps->report)return;
     KilnSessionInfo s{};s.size=sizeof s;
     const bool session_ok=api&&api->session&&api->session(&s)==KILN_OK;
     uint32_t state=KILN_CAP_UNAVAILABLE,reason=KILN_CAP_REASON_NONE;std::string why;
@@ -319,6 +335,11 @@ void kiln_tools_material_report(const KilnCapsApi* caps,KilnOwner owner,bool onl
         reason=start_reason.load();if(reason==KILN_CAP_REASON_NONE)reason=KILN_CAP_REASON_SYMBOL_MISSING;
         const char* text=start_why.load();why=text?text:"";
     }
+    else if(pre_lost.load()) {
+        reason=KILN_CAP_REASON_FAULTED;
+        why="the server world's tick handler that reads each player's supplies no longer runs (kiln.log names the fault); "
+            "nothing is observed until the game or server starts again";
+    }
     else if(!session_ok||!s.worlds[KILN_WORLD_SERVER]||(s.state!=KILN_SESSION_DEDICATED&&s.state!=KILN_SESSION_HOST)){state=KILN_CAP_PENDING;reason=KILN_CAP_REASON_SESSION;why="no server world yet";}
     else {
         const auto ready=readiness.load();
@@ -327,9 +348,9 @@ void kiln_tools_material_report(const KilnCapsApi* caps,KilnOwner owner,bool onl
             why=ready==Readiness::Players?"waiting for the server world's player records, BasicPlayerInfos and positions":
                 ready==Readiness::Items?"waiting for the server world's inventory reader":
                 ready==Readiness::Bases?"waiting for the server world's bases":"waiting for the server world's Pre";
-        } else if(nobody_served()) {
-            // The readers work, but no in-game player's supplies could be read in full: AVAILABLE would promise a count
-            // that no call returns. The next refresh tries again.
+        } else if(producer.nobody_served()) {
+            // The readers work, but no in-game player has an observation (no full read, or none yet since the login or access
+            // changed): AVAILABLE would promise a count that no call returns. The next refresh tries again.
             state=KILN_CAP_PENDING;reason=KILN_CAP_REASON_SESSION;
             try {
                 why="waiting for a full read of any in-game player's supplies; players left unpublished by the last refresh: "+
@@ -346,5 +367,18 @@ void kiln_tools_material_report(const KilnCapsApi* caps,KilnOwner owner,bool onl
         }
     }
     caps->report(owner,{"tools.material_snapshot",23},state,reason,{why.data(),why.size()});
+}
+// presentation's report_caps: the tools.material_snapshot row (any thread). A hosting client's main thread reports too:
+// what changed while this report was on its way is reported after it, so an older answer is never the last one.
+void kiln_tools_material_report(const KilnCapsApi* caps,KilnOwner owner,bool online,bool enabled,bool pres_qualified) {
+    using namespace material_runtime;
+    if(!caps||!caps->report)return;
+    for(uint64_t key=row_key();;) {
+        report_material_row(caps,owner,online,enabled,pres_qualified);
+        reported.store(key);
+        const uint64_t now=row_key();
+        if(now==key)return;
+        key=now;
+    }
 }
 #undef KILN_TOOLS_MATERIAL_HAS
