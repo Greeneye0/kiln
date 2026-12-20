@@ -1030,6 +1030,8 @@ struct OnServer {
     refused: Vec<(String, String)>,
     /// What the preview leaves out as made for the game client only (not refused), by id.
     not_needed: Vec<String>,
+    /// The preview's error when the install fails before its plan (nothing refused or left out then).
+    failed: Option<String>,
 }
 
 fn on_server(tag: &str, mods: &[&Mod], layer: Option<&Mod>, edit: impl Fn(&mut Value)) -> OnServer {
@@ -1046,22 +1048,33 @@ fn on_server(tag: &str, mods: &[&Mod], layer: Option<&Mod>, edit: impl Fn(&mut V
         allow_http: false, optional: BTreeMap::new(), settings: false, modpack_out: None, answers: Default::default() };
     let plan = crate::modpack::pack::plan_server(&crate::paths::DataDirs::at(d.join("data")), &inst, &req, &mut crate::task::NoProgress);
     std::fs::remove_dir_all(&d).ok();
-    let plan = plan.unwrap_or_else(|e| panic!("{tag}: the server install's preview failed: {e:?}"));
+    let (refused, not_needed, failed) = match plan {
+        Ok(plan) => (plan.plan.refused.iter().map(|i| (i.entry.id.clone(), i.reason.clone().unwrap_or_default())).collect(),
+            plan.plan.not_needed.iter().map(|i| i.entry.id.clone()).collect(), None),
+        Err(e) => (Vec::new(), Vec::new(), Some(e.message)),
+    };
     OnServer {
         warned: report.findings.iter().filter(|f| f.code == "server-install").cloned().collect(),
         resolve: report.findings.iter().filter(|f| f.code == "resolve").map(|f| (f.level, f.message.clone())).collect(),
-        refused: plan.plan.refused.iter().map(|i| (i.entry.id.clone(), i.reason.clone().unwrap_or_default())).collect(),
-        not_needed: plan.plan.not_needed.iter().map(|i| i.entry.id.clone()).collect(),
-        report,
+        refused, not_needed, failed, report,
     }
 }
 
 impl OnServer {
     /// The check warns, once, exactly when the server install refuses the pack because of its Kiln.Admin copy.
     fn agrees(&self, tag: &str) {
+        assert_eq!(self.failed, None, "{tag}: the server install's preview failed");
         let admin = self.refused.iter().any(|(id, why)| id == "kiln-admin" && why.starts_with("Kiln.Admin is part of Kiln"));
         assert_eq!(!self.warned.is_empty(), admin, "{tag}: warned {:#?}, refused {:?}", self.warned, self.refused);
         assert!(self.warned.len() <= 1, "{tag}: once per pack: {:#?}", self.warned);
+    }
+
+    /// The install fails before its plan, at the Library import ([`crate::modpack::pack`] `import_parts`): not Kiln.Admin's
+    /// refusal, so no warning.
+    fn fails_before_its_plan(&self, tag: &str) {
+        let failed = self.failed.as_deref().unwrap_or_else(|| panic!("{tag}: the preview went through: refused {:?}", self.refused));
+        assert!(failed.starts_with("the library did not take kiln kiln-admin"), "{tag}: {failed}");
+        assert!(self.warned.is_empty(), "{tag}: {:#?}", self.warned);
     }
 }
 
@@ -1141,10 +1154,12 @@ fn no_server_install_warning_when_a_local_server_takes_no_kiln_admin_from_the_pa
     c.agrees("admin-side-client");
 }
 
-/// A broken or mismatched copy keeps its findings exactly; the warning follows the server install, which selects and
-/// refuses the entry by the index's id and the manifest's side alone, so such a copy is warned of too.
+/// A broken or mismatched copy keeps its findings exactly. The warning follows the server install: a copy it still takes
+/// into the Library as kiln-admin (another Kiln API, another version) reaches Kiln.Admin's refusal and is warned of; one
+/// it takes as another mod (its manifest names another id) or not at all (unreadable) fails the install earlier, at the
+/// import, and is not.
 #[test]
-fn a_broken_or_mismatched_kiln_admin_keeps_its_errors_and_is_warned_of_too() {
+fn a_broken_or_mismatched_kiln_admin_keeps_its_findings_and_is_warned_of_when_refused() {
     let api = crate::profile::KILN_API;
     let warden = server_mod("kilnwarden", json!({"kiln-admin": "*"}));
     let broken = kiln("kiln-admin", &[], json!({"side": "server", "clients": "none", "apiVersion": "9.0"}));
@@ -1162,14 +1177,21 @@ fn a_broken_or_mismatched_kiln_admin_keeps_its_errors_and_is_warned_of_too() {
     assert_eq!(c.resolve, [(Level::Error, "kilnwarden does not load on servers: needs kiln-admin >=0.2.0, found kiln-admin 0.1.0".to_string())]);
     assert_eq!(c.warned, [admin_warning()]);
     c.agrees("admin-old-warn");
-    // listed as kiln-admin, its manifest another mod: the install refuses it by the listed id
+    // listed as kiln-admin, its manifest another mod: the Library takes it as other-mod, so the install fails at its
+    // import, before Kiln.Admin's refusal; no warning, the error as before
     let mislabeled = kiln("kiln-admin", &[], json!({"id": "other-mod", "side": "server", "clients": "none"}));
-    let c = on_server("admin-mislabeled-warn", &[&warden, &mislabeled], None, |ix| {
+    let c = on_server("admin-mislabeled", &[&warden, &mislabeled], None, |ix| {
         for i in 0..2 { ix["mods"][i]["env"] = server_only().unwrap(); }
     });
     assert_eq!(c.resolve, [(Level::Error, "kilnwarden does not load on servers: missing dependency kiln-admin *".to_string())]);
-    assert_eq!(c.warned, [admin_warning()]);
-    c.agrees("admin-mislabeled-warn");
+    assert_eq!(c.report.findings.len(), 1, "{:#?}", c.report.findings);
+    c.fails_before_its_plan("admin-mislabeled");
+    // a manifest that does not read: the same (the Library does not take it); its findings as before
+    let unreadable = Mod { kind: "kiln", id: "kiln-admin".into(), files: vec![("kiln.mod.json".into(), b"{ not json".to_vec())] };
+    let c = on_server("admin-unreadable", &[&warden, &unreadable], None, |_| {});
+    assert!(!c.report.ok && !c.resolve.is_empty(), "{:#?}", c.report.findings);
+    assert!(c.report.findings.iter().all(|f| f.code != "server-install"), "{:#?}", c.report.findings);
+    c.fails_before_its_plan("admin-unreadable");
 }
 
 /// One warning per pack, however often it names kiln-admin: a Kiln mod and a native mod of that id (the index allows

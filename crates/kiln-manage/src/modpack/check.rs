@@ -1132,16 +1132,24 @@ const ADMIN_ON_SERVER: &str = "A local dedicated server won't install this pack 
 /// (server::manage::kiln_owned), and with it the whole placement (server::manage::exact). One warning per pack, never an
 /// error: the copy is still checked as a candidate ([`resolve`]), and game clients take it.
 ///
-/// The install's own rules decide. pack::server_entries is server_part's selection under the default switches (the
-/// layer included), and server::add::refused_as_kiln_admin follows server::add::plan_one's order on the listed id and
-/// the manifest's side, read as the Library records it (unreadable: no side). So a copy whose manifest says side
-/// "client" is not warned of: the install leaves it out as not needed, which refuses nothing. A broken or mismatched copy
-/// that the install still selects (another API or version, another id in its manifest) is warned of, beside its
-/// unchanged findings.
+/// The install's own rules decide, in its order, and only that refusal counts:
+/// - pack::server_entries: server_part's selection under the default switches (the layer included);
+/// - server_part's Library import must take the folder as that entry. The Library names a Kiln mod by its manifest's id
+///   (library::detect), so a copy whose manifest is unreadable or names another id fails the install before its plan
+///   ("the library did not take ..."): not this refusal, no warning;
+/// - server::add::refused_as_kiln_admin: server::add::plan_one's order on the listed id and the manifest's side. A copy
+///   whose manifest says side "client" is left out as not needed, which refuses nothing: no warning.
+///
+/// A copy that is broken or mismatched in any other way (another Kiln API, another version) still goes this far and is
+/// warned of, beside its findings, which stay as they are.
 fn server_install(ix: &PackIndex, root: &Path, out: &mut Out) {
-    let side = |path: &str| crate::manifest::read_kiln(&root.join(path)).ok().map(|k| k.side);
-    let admin = pack::server_entries(ix, &BTreeMap::new()).into_iter()
-        .find(|(e, path)| crate::server::add::refused_as_kiln_admin(e.kind, &e.id, side(path)));
+    let admin = pack::server_entries(ix, &BTreeMap::new()).into_iter().find(|(e, path)| {
+        let dir = root.join(path);
+        let side = crate::manifest::read_kiln(&dir).ok().map(|k| k.side);
+        // both must hold (the import comes first in the install); the Library's detection only for Kiln.Admin's entry
+        crate::server::add::refused_as_kiln_admin(e.kind, &e.id, side)
+            && crate::library::detect(&dir).is_ok_and(|d| d.kind == crate::library::DetectKind::Kiln && d.id.as_deref() == Some(e.id.as_str()))
+    });
     if let Some((e, _)) = admin {
         out.add(Level::Warning, "server-install", ADMIN_ON_SERVER, Some(&e.id), None);
     }
