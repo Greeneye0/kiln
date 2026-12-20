@@ -239,7 +239,7 @@ internal static unsafe class StorageNative
 
     /// <summary>Where the carried_map row sits: appended after v1's 128 bytes (since 1.0.0), outside <see cref="Table"/>,
     /// whose size an older kiln-items.dll's header must still reach.</summary>
-    public const int CarriedMapOffset = 128;
+    public const int CarriedMapOffset = 128;  // kiln-game-value: not a game value: the offset of Kiln's own C ABI row (kiln_items_storage.h)
 
     /// <summary>The table's carried_map row (since 1.0.0), or null when <paramref name="table"/> is null, or its header is
     /// v1's 128 bytes (an older kiln-items.dll), or the row is empty.</summary>

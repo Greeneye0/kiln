@@ -82,7 +82,7 @@ namespace DocSnippets.docs_modding_inventory_11
 {
     public sealed partial class Snippet : Mod
     {
-#line 477 "docs/kiln/modding/inventory.md"
+#line 481 "docs/kiln/modding/inventory.md"
 public sealed class Upgrades { public Dictionary<ItemUid, int> Levels { get; set; } = []; }
 
 void Upgrade(ItemInstanceRef sword)                              // on the server, tick thread
