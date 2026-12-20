@@ -938,6 +938,12 @@ void list_write(const KilnGateKey* key, const KilnGateBindWrite* w, KilnEntity e
     g->ticket = w->ticket, g->field = w->field, g->owner = w->owner, g->key = *key, g->entity = e;
     const auto l = layer_of(*b, w->owner);
     if (loaded(e)) {
+        // the writes said before the record arrived, which the binder's step asks otherwise, go first: in the order the mods said
+        // them, so a later write never overtakes an earlier one (their answers wait for the next pump, as from the step)
+        for (const Early& x : std::exchange(b->early, {})) {
+            list_apply(b, e, x.group, x.layer, x.json);
+            part(x.group);
+        }
         list_apply(b, e, g, l, act::sv(w->json));
     } else {
         b->early.push_back(Early{g, l, std::string(act::sv(w->json))});

@@ -532,6 +532,24 @@ void test_write_before_the_record() {
     check(f.out(td).outcome == KILN_GATE_DROPPED, "the world ends first: DROPPED");
 }
 
+// A mod's list write said before the character's record arrived goes first: a later one, said once the record is there but
+// before the binder's step asked the first, waits behind it. The mod's last word stays (random seed 11380 of review 3)
+void test_early_goes_first() {
+    for (const bool same : {true, false}) {
+        Lists f;
+        const KilnOwner a = f.mod("a"), b = f.mod("b");
+        f.game.players[1].loaded = false;
+        const uint64_t t1 = f.add(a, "nodes", 12);
+        f.tick();                             // before the record: it waits
+        f.game.players[1].loaded = true;      // the record arrives, after the binder's step
+        const uint64_t t2 = f.take(same ? a : b, "nodes", 12);
+        f.ticks(6);
+        const std::string who = same ? " (the same mod)" : " (another mod)";
+        check(f.out(t1).outcome == KILN_GATE_APPLIED && f.out(t2).outcome == KILN_GATE_APPLIED && f.level(12) == 0,
+              "said in that order: the add, then the take, so 12 is not there" + who + ": " + f.json_of(ref("nodes")) + ", " + why_of(f, t1) + ", " + why_of(f, t2));
+    }
+}
+
 // A removal in one step with the game's own change: the put-back never overwrites it
 void test_raised_in_the_step() {
     Lists f;
@@ -1012,6 +1030,7 @@ int main(int argc, char** argv) {
     test_unseen_grants();
     test_every_ticket();
     test_write_before_the_record();
+    test_early_goes_first();
     test_raised_in_the_step();
     test_respec_answered_late();
     test_respec_answered_after_leaving();
