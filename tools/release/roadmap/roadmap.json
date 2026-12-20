@@ -8279,17 +8279,72 @@
           "gamePending": true
         },
         {
-          "title": "Fixes from players' reports",
-          "text": "Bugs players report are fixed and shipped as soon as each fix is reviewed.",
-          "area": "core",
-          "kind": "fix"
-        },
-        {
           "title": "Mod spells, buffs, perks and abilities in your language",
           "text": "Mods can give their spells, eternal spells, buffs, perks and abilities a name and description in other languages, as they already could for items. Your game shows them in its language, and in English where a mod has none. A server mod can also answer each player in chat in the language of their game.",
           "area": "api",
           "kind": "new",
           "gamePending": true
+        },
+        {
+          "title": "Water in your bases flows again after you've been away",
+          "text": "When the game resets an area about 30 minutes after everyone leaves, it gave up on water in your bases that couldn't start flowing at once, so that water stayed still until the world was loaded again. Kiln now lets the game try it again, on a dedicated server and in a world you host. This is a bug in the game itself.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "A locked mod hairstyle or beard at the barber needs its unlock",
+          "text": "In a world you host, a mod's hairstyle or beard the player picks at the barber now needs its unlock also when a mod's barber tab copies the current look into its draft, or the player picks it after the tab drafted. A refused pick is never given, and the rest of the draft still applies.",
+          "area": "content",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Mod marks no longer cover the game's item tooltip",
+          "text": "Marks a mod puts on inventory slots were drawn over the details panel of the item under the pointer, at a chest and on the Character screen. Kiln now leaves out the marks under it. Thanks to TerconTercon for the report.",
+          "area": "api",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Pets, server cameras, hot reloads and narrations are more reliable",
+          "text": "Every pet request gets an answer and frees the pet, a server mod hears when an outage ended its camera on a player's screen, a hot reload keeps the running version when the new one can never load, what a server sends as a player leaves reaches the player's game, and a stopped narration stays stopped.",
+          "area": "api",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "The tools that cook a mod's sounds, animations and models read its files as the game does",
+          "text": "Commas inside quotes, comments, a byte order mark and files saved in a Windows code page no longer garble or drop a mod's sounds, and recipes can be named by a path relative to the mod's folder.",
+          "area": "tools",
+          "kind": "fix"
+        },
+        {
+          "title": "103 more launcher texts in French",
+          "text": "Thanks to alizaza51p-spec for the translation.",
+          "area": "launcher",
+          "kind": "improved"
+        },
+        {
+          "title": "Fixes from players' reports",
+          "text": "Bugs players report are fixed and shipped as soon as each fix is reviewed.",
+          "area": "core",
+          "kind": "fix"
+        }
+      ]
+    },
+    {
+      "version": "0.2.0-dev.33.24",
+      "status": "planned",
+      "title": "Fixes as they are reviewed",
+      "summary": "A fix patch: fixes from players' reports, shipped as each is reviewed. New features go to 1.0.",
+      "patch": true,
+      "features": [
+        {
+          "title": "Fixes from players' reports",
+          "text": "Bugs players report are fixed and shipped as soon as each fix is reviewed.",
+          "area": "core",
+          "kind": "fix"
         }
       ]
     }
