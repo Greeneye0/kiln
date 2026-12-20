@@ -120,6 +120,10 @@ for (const look of ["classic", "new"] as const) {
     await remove(page).click();
     const result = dialog(page).getByTestId("old-runtimes-result");
     await expect(result).toHaveText(`${ROWS[3].file} could not be removed. An antivirus or another program may have it open.280 MB freed.`);
+    // the pressed button was disabled meanwhile: the focus is back in the dialog, and Tab stays in it
+    await expect(dialog(page).getByRole("button", { name: "Close" })).toBeFocused();
+    await page.keyboard.press("Shift+Tab");
+    expect(await page.evaluate(() => !!document.activeElement?.closest("[role=dialog]"))).toBe(true);
     await expect(offered(page)).toHaveCount(2);
     await expect(remove(page)).toHaveText("Remove 1 runtime (141 MB)");
     // it let go of it
@@ -159,8 +163,11 @@ for (const look of ["classic", "new"] as const) {
     await remove(page).click();
     await expect(dialog(page).getByRole("button", { name: "Close" })).toBeDisabled();
     await expect(offered(page).locator("input").first()).toBeDisabled();
-    // nothing behind the dialog takes the focus
-    expect(await page.evaluate(() => document.activeElement === document.body || !!document.activeElement?.closest("[role=dialog]"))).toBe(true);
+    // nothing behind the dialog takes the focus, not with Tab either
+    const inDialogOrNowhere = () => page.evaluate(() => document.activeElement === document.body || !!document.activeElement?.closest("[role=dialog]"));
+    expect(await inDialogOrNowhere()).toBe(true);
+    await page.keyboard.press("Tab");
+    expect(await inDialogOrNowhere()).toBe(true);
     await page.keyboard.press("Escape");
     await page.mouse.click(4, 4);
     await expect(dialog(page)).toBeVisible();

@@ -2,7 +2,7 @@
 // the player can remove it and the reason where it stays. Nothing goes without the dialog's button. The same in every
 // build; only the direct launchers download a runtime, so only they say that one can be downloaded again.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import * as api from "../api/commands";
 import type { OldRuntime, RuntimesRemoved } from "../api/commands";
 import { qk, useDistribution } from "../api/hooks";
@@ -52,10 +52,23 @@ function OldRuntimesDialog({ list, onClose }: { list: OldRuntime[]; onClose: () 
   // `locked`: that moves the focus out of the dialog and back
   const busy = remove.isPending;
   const close = () => { if (!busy) onClose(); };
+  // nothing in it can be pressed then, so Tab stays put (it would reach the page behind). If it is still open after, the
+  // focus goes to Close: the pressed button was disabled, which left the focus on the page
+  const closeButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!busy) return;
+    const tab = (e: KeyboardEvent) => { if (e.key === "Tab") e.preventDefault(); };
+    window.addEventListener("keydown", tab, true);
+    return () => {
+      window.removeEventListener("keydown", tab, true);
+      const b = closeButton.current;
+      if (b?.isConnected && !b.closest("[role=dialog]")?.contains(document.activeElement)) b.focus();
+    };
+  }, [busy]);
   return (
     <Modal open onClose={close} title={t("runtime.old.button")} width={720} footer={(
       <>
-        <Button variant="ghost" disabled={busy} onClick={close}>{t("common.close")}</Button>
+        <Button ref={closeButton} variant="ghost" disabled={busy} onClick={close}>{t("common.close")}</Button>
         <Button variant="primary" data-testid="old-runtimes-remove" disabled={!rows.length} loading={busy} onClick={() => { setResult(null); remove.mutate(); }}>
           {rows.length ? t("runtime.old.remove", { count: rows.length, size }) : t("runtime.old.removeNone")}
         </Button>
