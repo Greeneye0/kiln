@@ -281,13 +281,18 @@ public sealed unsafe class CreatureRuleQueueTests
         };
         *(uint*)&table = (uint)sizeof(CreaturesNative.Table);
         var field = typeof(CreaturesNative).GetField("_t", BindingFlags.Static | BindingFlags.NonPublic)!;
-        var previous = field.GetValue(null);
+        var (previous, backend) = (field.GetValue(null), Backend.Current);
         try
         {
             field.SetValue(null, Pointer.Box(&table, typeof(CreaturesNative.Table*)));
+            Backend.Current = new OnTheTickThread();  // Arsenals is the tick's: a test kit's harness that ran before must not decide that
             run();
         }
-        finally { field.SetValue(null, previous); }
+        finally
+        {
+            Backend.Current = backend;
+            field.SetValue(null, previous);
+        }
     }
 
     [Theory]

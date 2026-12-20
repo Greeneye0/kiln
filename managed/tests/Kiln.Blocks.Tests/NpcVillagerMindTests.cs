@@ -1674,7 +1674,9 @@ public sealed unsafe class VillagerMindTrackingTests : IDisposable
     public void A_pair_the_mod_sets_is_its_own_and_no_longer_its_filters()
     {
         var outer = HostAccess.Current;
+        var backend = Backend.Current;
         HostAccess.Current = _context;  // the mod defines its creature and sets the pair
+        Backend.Current = new OnTheTickThread();  // RelatePair is the tick's: what ran before in this process (a test kit's harness) must not decide that
         try
         {
             Spawn("imp", One);
@@ -1684,8 +1686,21 @@ public sealed unsafe class VillagerMindTrackingTests : IDisposable
             AiRuntime.Attach(Creature("imp"), new AIBlock());
             AiRuntime.Redefined();
         }
-        finally { HostAccess.Current = outer; }
+        finally
+        {
+            HostAccess.Current = outer;
+            Backend.Current = backend;
+        }
         Assert.Equal([$"53/{One.Value}/off", $"53/{One.Value}/78={(uint)Relation.Game}"], Writes);
+    }
+
+    private sealed class OnTheTickThread : IKilnBackend
+    {
+        public string Version => "test";
+        public bool IsTickThread => true;
+        public bool HasFeature(string name) => false;
+        public void Log(ulong owner, LogLevel level, string text) { }
+        public nint Service(string name, uint minVersion) => 0;
     }
 
     [Fact]
