@@ -37,7 +37,7 @@ internal sealed class LocalEndpoint : IRemoteCameraEndpoint
         public required ulong Serial;
         public required CameraMessage Kind;
         public required ulong Remote, Local, Owner;
-        public bool Silent;
+        public bool Silent, RetryEnd;
     }
 
     private readonly ICameraLocalNative _n;
@@ -85,13 +85,7 @@ internal sealed class LocalEndpoint : IRemoteCameraEndpoint
             }
             case CameraMessage.End:
             {
-                if (!_leases.TryGetValue(r.Lease, out var held)) return CameraReasons.UnknownLease;
-                _leases.Remove(r.Lease);
-                _ending.Add(held.Local);
-                rc = _n.End(held.Owner, held.Local, key);
-                if (rc != Ok) return Refusal(rc);
-                _ops[key] = new Op { Serial = r.Serial, Kind = r.Kind, Remote = r.Lease, Local = held.Local, Owner = held.Owner };
-                return CameraReasons.None;
+                return StartEnd(key, r.Lease, r.Serial);
             }
             default:
                 return CameraReasons.MalformedRemote;
@@ -120,13 +114,32 @@ internal sealed class LocalEndpoint : IRemoteCameraEndpoint
         foreach (var op in _ops.Values) op.Silent = true;
     }
 
-    private void EndSilently(ulong remote)
+    private void EndSilently(ulong remote) => StartEnd((nint)(++_nextKey), remote, 0);
+
+    private ushort StartEnd(nint key, ulong remote, ulong serial)
     {
-        if (!_leases.Remove(remote, out var held)) return;
+        if (!_leases.Remove(remote, out var held)) return CameraReasons.UnknownLease;
+        var rc = _n.End(held.Owner, held.Local, key);
+        if (rc is not (Ok or BufferTooSmall)) return Refusal(rc);
         _ending.Add(held.Local);
-        var key = (nint)(++_nextKey);
-        if (_n.End(held.Owner, held.Local, key) == Ok)
-            _ops[key] = new Op { Serial = 0, Kind = CameraMessage.End, Remote = remote, Local = held.Local, Owner = held.Owner, Silent = true };
+        _ops[key] = new Op { Serial = serial, Kind = CameraMessage.End, Remote = remote, Local = held.Local, Owner = held.Owner,
+            Silent = serial == 0, RetryEnd = rc == BufferTooSmall };
+        return CameraReasons.None;
+    }
+
+    // Core::end can run out of pending slots. Keep the exact local lease and key until it
+    // accepts the End, even when the binding has gone and no answer is owed any more.
+    public void RetryEnds(System.Collections.Concurrent.ConcurrentQueue<(nint Key, NativeOutcome Outcome)> completions)
+    {
+        foreach (var (key, op) in _ops)
+        {
+            if (!op.RetryEnd) continue;
+            var rc = _n.End(op.Owner, op.Local, key);
+            if (rc == BufferTooSmall) continue;
+            op.RetryEnd = false;
+            // Keep the unique key until the pump has processed a possible replacement Welcome.
+            if (rc != Ok) completions.Enqueue((key, new NativeOutcome(false, Refusal(rc), CameraWireAbi.CommitNone, 0, 0)));
+        }
     }
 
     // One native owner per remote author, reused once its leases are gone; at most MaxOwners.
@@ -160,7 +173,9 @@ internal sealed class LocalEndpoint : IRemoteCameraEndpoint
     /// <summary>A native `done` of one of this endpoint's requests (client world thread, from the queue).</summary>
     public void OnDone(nint key, in NativeOutcome outcome)
     {
-        if (!_ops.Remove(key, out var op) || op.Silent) return;
+        if (!_ops.Remove(key, out var op)) return;
+        if (op.Kind == CameraMessage.End) _ending.Remove(op.Local);
+        if (op.Silent) return;
         if (!outcome.Ok && op.Kind == CameraMessage.Apply && _leases.TryGetValue(op.Remote, out var held) && held.Local == op.Local) _leases.Remove(op.Remote);
         _completed.Add((op.Serial, outcome));
     }
@@ -326,9 +341,7 @@ internal sealed class HostSelfRoute
                     endpoint.Release(r.Lease, CameraEndReasons.TransportTimeout);  // the server gave this one up
                     continue;
                 }
-                _started.Clear();  // the server half closed: nothing it sent before stays
-                endpoint.ReleaseAll();
-                endpoint.Take();
+                ReleaseStarted(endpoint);  // the server half closed: nothing it sent before stays
                 continue;
             }
             // LOCAL_VISUAL resolves player zero on the client thread. Never retarget a queued request
@@ -354,6 +367,12 @@ internal sealed class HostSelfRoute
     public void ClientClose(LocalEndpoint endpoint)
     {
         while (_toClient.TryDequeue(out _)) { }
+        ReleaseStarted(endpoint);
+    }
+
+    // A new host identity may already have queued its own work. Only retire what started.
+    public void ReleaseStarted(LocalEndpoint endpoint)
+    {
         _started.Clear();
         endpoint.ReleaseAll();
         endpoint.Take();

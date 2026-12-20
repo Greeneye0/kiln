@@ -47,6 +47,7 @@ internal sealed class FakeLocal : ICameraLocalNative
 {
     public ulong Caps = CameraWireAbi.RemoteParts;
     public int Rc;
+    public int? EndRc;
     public readonly List<(string Op, ulong Owner, ulong Lease, CameraWireRequest? Request, nint Key)> Calls = [];
     public readonly List<ulong> Owners = [];
     private ulong _lease = 100, _owner = 1000;
@@ -75,7 +76,7 @@ internal sealed class FakeLocal : ICameraLocalNative
     public int End(ulong owner, ulong lease, nint key)
     {
         Calls.Add(("end", owner, lease, null, key));
-        return Rc;
+        return EndRc ?? Rc;
     }
 }
 
@@ -289,6 +290,75 @@ public sealed class BridgeHostTests
         Assert.Equal(2ul, p.Client.ClientBinding!.ActiveRevision);
     }
 
+    [Fact]
+    public void Aim_to_visual_update_also_needs_the_native_result_at_the_deadline()
+    {
+        var p = NewPair();
+        p.Server.Submit(11, TransportOp.Apply, 7, 1, Guest,
+            Requests.Profile() with { InputPolicy = CameraWireAbi.AimToo }, _results.Add);
+        p.Pump();
+        Answer(p.Client, p.ClientLocal);
+        p.Pump(2);
+        p.Server.Submit(11, TransportOp.UpdateRestart, 7, 2, Guest, Lens(), _results.Add);
+        p.Pump();
+        _now += ClientBinding.FrameDeadlineMs;
+        p.Pump(2);
+        Assert.Single(_results);
+        Answer(p.Client, p.ClientLocal, from: 1, frame: 76);
+        p.Pump(2);
+        Assert.Equal((true, 2ul, 76ul), (_results[1].Ok, _results[1].Revision, _results[1].Frame));
+        Assert.Equal(2ul, p.Client.ClientBinding!.ActiveRevision);
+    }
+
+    [Fact]
+    public void Aim_is_released_on_the_client_when_the_host_server_world_changes_first()
+    {
+        var net = new FakeNet { IsClient = true, IsHosting = true, LocalPlayer = Host, ServerWorld = 2, ClientWorld = 2 };
+        var local = new FakeLocal();
+        var host = NewHost(net, local);
+        host.ServerPump();
+        host.Submit(11, TransportOp.Apply, 7, 1, Host, Requests.Profile() with { InputPolicy = CameraWireAbi.AimToo }, _results.Add);
+        host.ClientPump();
+        var applied = Assert.Single(local.Calls);
+        Answer(host, local);
+        host.ClientPump();
+        host.ServerPump();
+        Assert.True(Assert.Single(_results).Ok);
+        net.ServerWorld++;
+        host.ClientPump(); // do not wait for a server tick to release the old local input
+        Assert.Equal(("end", applied.Lease), (local.Calls[^1].Op, local.Calls[^1].Lease));
+        host.ServerPump();
+        host.ClientPump();
+        Assert.Equal(2, local.Calls.Count);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Aim_cleanup_retries_a_full_native_end_queue_even_after_disconnect(bool disconnect)
+    {
+        var p = NewPair();
+        p.Server.Submit(11, TransportOp.Apply, 7, 1, Guest,
+            Requests.Profile() with { InputPolicy = CameraWireAbi.AimToo }, _results.Add);
+        p.Pump();
+        var applied = Assert.Single(p.ClientLocal.Calls);
+        Answer(p.Client, p.ClientLocal);
+        p.Pump(2);
+        p.ClientLocal.Rc = 5; // KILN_ERR_BUFFER_TOO_SMALL from Core::end
+        if (disconnect) p.ClientNet.Link = null;
+        else p.Server.Submit(11, TransportOp.End, 7, 1, 0, null, _results.Add);
+        p.Pump();
+        Assert.Equal(2, p.ClientLocal.Calls.Count);
+        p.ClientLocal.Rc = 0;
+        p.Pump(2);
+        Assert.Equal(3, p.ClientLocal.Calls.Count);
+        Assert.All(p.ClientLocal.Calls.Skip(1), c => Assert.Equal(("end", applied.Owner, applied.Lease), (c.Op, c.Owner, c.Lease)));
+        Answer(p.Client, p.ClientLocal, from: 2);
+        p.Pump(2);
+        Assert.Equal(0ul, p.Client.ClientBinding?.ActiveLease ?? 0);
+        Assert.Equal(3, p.ClientLocal.Calls.Count);
+    }
+
     [Theory]
     [InlineData(10u, 2u, 2u)]
     [InlineData(Host, 3u, 2u)]
@@ -313,6 +383,33 @@ public sealed class BridgeHostTests
         host.Submit(11, TransportOp.Apply, 8, 1, player, aim, _results.Add);
         host.ClientPump();
         Assert.Equal(aim, Assert.Single(local.Calls).Request);
+    }
+
+    [Fact]
+    public void Aim_cannot_be_refused_by_an_old_bindings_retried_End()
+    {
+        var p = NewPair();
+        var aim = Requests.Profile() with { InputPolicy = CameraWireAbi.AimToo };
+        p.Server.Submit(11, TransportOp.Apply, 7, 1, Guest, aim, _results.Add);
+        p.Pump();
+        Answer(p.Client, p.ClientLocal);
+        p.Pump(2);
+        p.ClientLocal.EndRc = 5;  // full queue
+        p.Server.Submit(11, TransportOp.End, 7, 1, 0, null, _results.Add);
+        p.Pump();
+        Assert.True(CameraWire.TryHeaderOnly(p.ServerNet.Sent.Last(m => m.Id == CameraMessage.End).Body, CameraWireAbi.MaxBody, out var end));
+        Assert.True(CameraWire.TryWelcome(p.ServerNet.Sent.Last(m => m.Id == CameraMessage.Welcome).Body, out var w));
+        var b = p.Client.ClientBinding!.Binding with { Token = w.Token + 1 };
+        p.Client.OnRaw(p.LinkKey, false, (ushort)CameraMessage.Welcome, CameraWire.Welcome(w with { Token = b.Token }));
+        var h = new WireHeader(b, 1, 8, 1, end.Serial, 1);
+        p.Client.OnRaw(p.LinkKey, false, (ushort)CameraMessage.Apply, CameraWire.Mutation(CameraMessage.Apply, h, 0, aim, CameraWireAbi.MaxBody)!);
+        p.ClientLocal.EndRc = 2;  // old local lease is gone on retry
+        p.Client.ClientPump();
+        Assert.Equal("apply", p.ClientLocal.Calls[^1].Op);
+        Assert.Single(p.ClientNet.Sent, m => m.Id == CameraMessage.Ack);  // only the first Apply
+        Answer(p.Client, p.ClientLocal, frame: 43, from: p.ClientLocal.Calls.Count - 1);
+        p.Client.ClientPump();
+        Assert.Equal(8ul, p.Client.ClientBinding.ActiveLease);
     }
 
     [Fact]

@@ -98,6 +98,7 @@ internal sealed class ServerBinding
     private long _readySince;
     private bool _ready;
     private HelloMessage? _hello;
+    private readonly BindingHistory<(ulong Nonce, uint Epoch)> _clientWorlds = new();
     private WireBinding _binding;
     private byte[]? _welcome;
     private long _welcomeSentAt;
@@ -330,10 +331,11 @@ internal sealed class ServerBinding
             _o.Send(CameraMessage.Welcome, _welcome!);
             return;
         }
+        // Only remember accepted worlds. A Hello ignored by the throttle still needs its retry.
+        if (_state == ServerBindingState.Bound && _helloRebindAt is { } last && now - last < HelloRebindIntervalMs) return;
+        if (!_clientWorlds.Remember((hello.ClientNonce, hello.ClientEpoch))) return;
         if (_state == ServerBindingState.Bound)
         {
-            // a new client world replaces the binding, at most once a second: a client churning nonces is ignored
-            if (_helloRebindAt is { } last && now - last < HelloRebindIntervalMs) return;
             _helloRebindAt = now;
             DropBinding(CameraEndReasons.PeerDisconnected);
         }
@@ -462,8 +464,9 @@ internal sealed class ServerBinding
     private (ulong Lease, ulong Revision) Authorized()
     {
         if (_pending is { Bytes: not null, Op: not TransportOp.End } p && !_excluded.Contains(p.Lease)) return (p.Lease, p.Revision);
-        if (_pending is { Bytes: not null, Op: TransportOp.End }) return (0, 0);
-        if (_active is { } a && !_excluded.Contains(a.Lease)) return (a.Lease, a.Revision);
+        // End can withdraw an unconfirmed candidate. Keep authorizing the distinct holder.
+        if (_active is { } a && !_excluded.Contains(a.Lease) &&
+            !(_pending is { Bytes: not null, Op: TransportOp.End } end && end.Lease == a.Lease)) return (a.Lease, a.Revision);
         return (0, 0);
     }
 

@@ -219,7 +219,8 @@ For a pose, an `Ok` apply or update with `CameraCommitScope.ClientFrame` require
 3. At the same step’s input message copy point, Kiln checks the record, player, session and exact pose bytes.
    The next client Pre can now confirm that revision and identify the frame it used. A foreign replacement,
    failed copy or missing confirmation cannot produce a successful apply. A frame may already have been visible
-   on a refusal with `MayHaveApplied`.
+   on a refusal with `MayHaveApplied`. This includes a shown request interrupted by `End`, a world stop or
+   the previous lease expiring while the update still waits for input.
 
 The writer normally runs before client Pre, so the input trails the displayed view. There is no fixed frame
 count. A busy mailbox skips a write. Focus loss alone does not tell you whether the game ran its writer. Some
@@ -235,9 +236,12 @@ the next Pre drops the lease. Cleanup runs only on a matching input record, resp
 a failed restore when the game presents that record again. World stop forgets the old record. A new session
 or generation cannot confirm an earlier request.
 
-These checks stop at the client’s message copy point. They cannot establish that the game sent the message,
-that prediction or the server’s `Player.Aim` used it, or that a crosshair, interaction or hit followed the view.
-Those outcomes and possible camera feedback still need a game check.
+These checks stop at the client’s message copy point. Screen projection uses the displayed frame. To check
+what reached the simulation, read `Player.Aim` in the appropriate world. It prefers server input and can
+report prediction for the joined client’s own player. An all-zero camera position yields no sample there.
+A successful camera request alone cannot establish that the game sent the message, that prediction or the
+server used it, or that a crosshair, interaction or hit followed the view. Those outcomes and possible camera
+feedback still need a game check.
 
 Times run on the process's monotonic clock (pausing the simulation does not pause them). T0 is the first frame that
 showed the lease; it ends at T0 + `Duration` and the next frame is the game's own. Path keys: positions in straight
@@ -303,13 +307,16 @@ still join; at most 16384 bytes a message) and turns the row on. Per player:
   `TransportTimeout` with `MayHaveApplied`, and the client is told to let go: a timed-out apply never becomes a lease (end
   it anyway if you keep its number), a timed-out update ends its lease `TransportTimeout` (`Changed` `Ended`), so the
   player's camera is free again. The client lets go by itself at the lease's duration, when the
-  server's heartbeat is missing for 3 s, and when the connection or a world ends; it reports its own end, which arrives as
+  server's heartbeat is missing for 3 s, and when the connection or a world ends. A repeated copy of the same
+  heartbeat cannot extend that deadline. A pending replacement can still fail, so a lost or cancelled replacement
+  alone does not end the current lease. The client reports its own end, which arrives as
   `Changed` `Ended` with the client's reason (`Expired`, `TargetLost`, `SafetyRejected` ...). A player who leaves ends
   the lease `PeerDisconnected`. Kiln.Network takes up to its handshake timeout (`HandshakeTimeoutSeconds`, 20 s by
   default) to call a client vanilla; until then a request for a vanilla player is refused `Negotiation`, after it
   `RequiresKilnClient`.
 - **The host's own player** uses a local queue between the server and client worlds. This needs no packet or
-  handshake. Each request stays tied to that player and both world sessions. The host's own `camera.local_*` rows
+  handshake. Both queued requests and active leases stay tied to that player and both world sessions. A change
+  to either session starts releasing the old lease on the next client step. The host's own `camera.local_*` rows
   decide. It also needs `camera.remote` because the bridge carries this route too and binds only when kiln.net is
   there (chapter 03 §4.4's host row, a deviation the coordinator accepted).
 - **Refusals** (`Ok = false`, never a silent stock fallback): a vanilla client, or a Kiln without `kiln.camera`,
@@ -323,6 +330,11 @@ still join; at most 16384 bytes a message) and turns the row on. Per player:
 host's own player: the host's local rows). A mount or cutscene that requires a part checks it there first.
 No arbitrary pose, lens, follow profile, or shake is ever sent to a vanilla peer; a vanilla player only gets stock mode
 locks (`SetMode`).
+
+If the native End queue fills, the bridge retries on subsequent client steps with the same local lease and
+owner, even after disconnect. An update into or out of `AimToo` waits for native confirmation or the transport
+deadline. The bridge cannot cancel such an update simply by ignoring its reply.
+
 A server's `AimToo` request also needs the player's client to offer `LocalAim` (its `camera.local_aim` row), else
 `ClientCapability`. The reserved resource-profile bit is unavailable in v1.
 `camera.service` means the table exists; `camera.server` and `camera.local` are managed aggregates, not substitutes

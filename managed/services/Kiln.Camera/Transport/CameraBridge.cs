@@ -152,7 +152,7 @@ internal sealed class CameraBridgeHost
     private readonly LocalEndpoint _endpoint;
     private ClientBinding? _binding;
     private (object Link, uint World, uint Player) _bindingKey;
-    private bool _hostClient;  // the client half of the host's route is live
+    private HostSelfRoute.Target? _hostClient;  // identity of the client half of the host route
 
     public CameraBridgeHost(ICameraNet net, ICameraLocalNative local, Func<long> clock, Func<ulong> random, int channelMax, Action<RemoteEnded> ended)
     {
@@ -432,6 +432,7 @@ internal sealed class CameraBridgeHost
     {
         lock (_client)
         {
+            _endpoint.RetryEnds(_localDone);
             if (!_net.IsClient || _net.ClientWorld == 0)
             {
                 DrainLocal();
@@ -441,15 +442,17 @@ internal sealed class CameraBridgeHost
             if (_net.IsHosting)
             {
                 CloseBinding();
+                var target = new HostSelfRoute.Target(_net.LocalPlayer, _net.ClientWorld, _net.ServerWorld);
+                if (_hostClient is { } previous && previous != target) _host.ReleaseStarted(_endpoint);
+                _hostClient = target;
                 DrainLocal();
-                _hostClient = true;
-                _host.ClientPump(_endpoint, new(_net.LocalPlayer, _net.ClientWorld, _net.ServerWorld));
+                _host.ClientPump(_endpoint, target);
                 return;
             }
-            if (_hostClient)
+            if (_hostClient.HasValue)
             {
                 _host.ClientClose(_endpoint);
-                _hostClient = false;
+                _hostClient = null;
             }
             var link = _net.ServerLink();
             var player = _net.LocalPlayer;
@@ -519,10 +522,10 @@ internal sealed class CameraBridgeHost
     private void StopClient()
     {
         CloseBinding();
-        if (_hostClient)
+        if (_hostClient.HasValue)
         {
             _host.ClientClose(_endpoint);
-            _hostClient = false;
+            _hostClient = null;
         }
         _endpoint.ReleaseAll();
         _endpoint.Take();

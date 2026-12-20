@@ -66,6 +66,21 @@ internal sealed class ClientBindingOptions
     public int ChannelMaxBody { get; init; } = CameraWireAbi.MaxBody;
 }
 
+// A delayed handshake must not replace the binding that superseded it. Remember accepted
+// identities across rebinds of this peer, using the protocol's existing tombstone budget.
+internal sealed class BindingHistory<T>
+{
+    private readonly Queue<T> _recent = new();
+
+    public bool Remember(T identity)
+    {
+        if (_recent.Contains(identity)) return false;
+        if (_recent.Count == ClientBinding.TombstoneSize) _recent.Dequeue();
+        _recent.Enqueue(identity);
+        return true;
+    }
+}
+
 /// <summary>The client's receiver for one server binding (§4.6).</summary>
 internal sealed class ClientBinding
 {
@@ -84,6 +99,7 @@ internal sealed class ClientBinding
         public required ulong Lease, Revision, Owner, EstablishedBySerial;
         public required uint DurationMs;
         public required long T0;
+        public required bool AimToo;
     }
 
     private readonly ClientBindingOptions _o;
@@ -92,7 +108,8 @@ internal sealed class ClientBinding
     private WireBinding _binding;
     private int _maxBody = CameraWireAbi.MaxBody, _maxKeys = CameraWireAbi.MaxKeys;
     private ulong _allowedCaps;
-    private ulong _highestSerial;
+    private ulong _highestSerial, _heartbeatSequence;
+    private readonly BindingHistory<ulong> _welcomed = new();
     private long _lastAuthority;
     private PendingRemote? _pending;
     private Active? _active;
@@ -165,14 +182,14 @@ internal sealed class ClientBinding
     private void OnWelcome(WelcomeMessage w)
     {
         if (w.ClientNonce != _o.ClientNonce || w.ClientEpoch != _o.ClientEpoch || w.Player != _o.LocalEntity) return;  // another world or player
-        if (_state == ClientBindingState.Bound && w.Token == _binding.Token) return;    // a repeated Welcome
+        if (!_welcomed.Remember(w.Token)) return;  // repeated or superseded Welcome
         // a new token: the old binding's remote owners go before the new one is accepted, and its caches reset
         ClearRemote(CameraEndReasons.PeerDisconnected);
         _acks.Clear();
         _ackOrder.Clear();
         _tombstones.Clear();
         _tombOrder.Clear();
-        _highestSerial = 0;
+        _highestSerial = _heartbeatSequence = 0;
         _binding = new WireBinding(w.Token, w.ServerNonce, w.ServerEpoch, w.ClientNonce, w.ClientEpoch, w.Player, w.Incarnation);
         _maxBody = (int)Math.Min(w.MaxBody, (uint)Math.Min(CameraWireAbi.MaxBody, Math.Max(1, _o.ChannelMaxBody)));
         _maxKeys = Math.Min(CameraWireAbi.MaxKeys, (int)w.MaxKeys);
@@ -300,12 +317,13 @@ internal sealed class ClientBinding
                     _active = new Active
                     {
                         Lease = r.Lease, Revision = r.Revision, Owner = r.OwnerToken, EstablishedBySerial = r.Serial,
-                        DurationMs = r.Request!.DurationMs, T0 = now,
+                        DurationMs = r.Request!.DurationMs, T0 = now, AimToo = r.Request.InputPolicy == CameraWireAbi.AimToo,
                     };
                     break;
                 case CameraMessage.Update when _active is { } a && a.Lease == r.Lease:
                     a.Revision = r.Revision;
                     a.DurationMs = r.Request!.DurationMs;
+                    a.AimToo = r.Request.InputPolicy == CameraWireAbi.AimToo;
                     if (r.Timing == CameraWireAbi.TimingRestart) a.T0 = now;  // Preserve keeps T0
                     break;
                 case CameraMessage.End:
@@ -341,6 +359,11 @@ internal sealed class ClientBinding
 
     private void OnHeartbeat(HeartbeatMessage hb)
     {
+        if (hb.Sequence <= _heartbeatSequence) return;
+        _heartbeatSequence = hb.Sequence;
+        // A different nonzero lease from an unseen request may still be in transit or
+        // need a retry. It neither withdraws nor renews the holder. Zero still withdraws.
+        if (hb.HighestSerial > _highestSerial && hb.Lease != 0 && _active is { } held && held.Lease != hb.Lease) return;
         var now = _o.Clock();
         _lastAuthority = now;
         // the server's authority covers one lease (or none). Acted on only once the server has sent everything this client
@@ -371,10 +394,10 @@ internal sealed class ClientBinding
         if (_state == ClientBindingState.Hello && now - _lastHello >= HelloRetryMs) SendHello(now);
         if (_state != ClientBindingState.Bound) return;
         // The native lease has its own one-second deadline. Cancel on an update would only mute
-        // its reply, leaving it free to start carrying aim after a refusal. Let native settle it.
+        // its reply, leaving it free to start or stop carrying aim after a refusal. Let native settle it.
         // The server's ACK timeout and the client's authority timeout still end an unanswered lease.
         if (_pending is { } p && p.Request.Kind != CameraMessage.End && now - p.ReceivedAt >= FrameDeadlineMs &&
-            !(p.Request.Kind == CameraMessage.Update && p.Request.Request is { InputPolicy: CameraWireAbi.AimToo }))
+            !(p.Request.Kind == CameraMessage.Update && (_active is { AimToo: true } || p.Request.Request is { InputPolicy: CameraWireAbi.AimToo })))
         {
             // no usable confirming frame within 1 s: refused NoCameraFrame; the attempt is stopped, and it may have drawn
             _o.Endpoint.Cancel(p.Request.Serial);

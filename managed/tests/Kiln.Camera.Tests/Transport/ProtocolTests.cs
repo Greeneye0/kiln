@@ -627,6 +627,88 @@ public sealed class ProtocolTests
         Assert.Equal((1000ul, CameraEndReasons.AuthorityTimeout), Assert.Single(rig.Endpoint.Released));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Aim_holder_survives_a_heartbeat_when_a_challenger_is_lost_or_cancelled(bool cancel)
+    {
+        var rig = Bound();
+        rig.Submit(TransportOp.Apply, lease: 1000, request: Requests.Profile() with { InputPolicy = CameraWireAbi.AimToo });
+        rig.Tick();
+        rig.Advance(950);
+        rig.Endpoint.Auto = false;
+        rig.DropToClient = (id, _) => !cancel && id == CameraMessage.Apply;
+        rig.Submit(TransportOp.Apply, lease: 2000, owner: 6,
+            request: Requests.Profile() with { InputPolicy = CameraWireAbi.AimToo, Priority = 100 });
+        rig.Pump();
+        // End and the heartbeat can leave on the same server tick, before the End ACK.
+        if (cancel) rig.Submit(TransportOp.End, lease: 2000, owner: 6);
+        rig.Advance(50);
+        Assert.Equal(1000ul, rig.Client.ActiveLease);
+        Assert.Empty(rig.Endpoint.Released);
+        if (!cancel)
+        {
+            rig.DropToClient = (_, _) => false;
+            rig.Endpoint.Refuse = _ => CameraReasons.Busy;
+            rig.Advance(1000);
+            Assert.Equal(CameraReasons.Busy, Last(rig).Reason);
+            Assert.Equal(1000ul, rig.Client.ActiveLease);
+        }
+    }
+
+    [Fact]
+    public void Aim_authority_expires_despite_copies_of_one_old_heartbeat()
+    {
+        var rig = Bound();
+        rig.Submit(TransportOp.Apply, lease: 1000, request: Requests.Profile() with { InputPolicy = CameraWireAbi.AimToo });
+        rig.Tick();
+        rig.Advance(1000);
+        var heartbeat = rig.SentToClient.Last(m => m.Id == CameraMessage.Heartbeat).Body;
+        for (var i = 0; i < 3; ++i)
+        {
+            rig.Now += 1000;
+            rig.Client.Receive(CameraMessage.Heartbeat, heartbeat);
+            rig.Client.Tick();
+        }
+        Assert.Equal(0ul, rig.Client.ActiveLease);
+        Assert.Equal((1000ul, CameraEndReasons.AuthorityTimeout), Assert.Single(rig.Endpoint.Released));
+    }
+
+    [Fact]
+    public void Aim_in_a_new_client_world_survives_a_delayed_Hello_from_the_previous_world()
+    {
+        var rig = Bound();
+        var first = rig.SentToServer.First(m => m.Id == CameraMessage.Hello).Body;
+        rig.Client = rig.NewClient(0xBEEF, 4);
+        rig.Client.Start();
+        rig.Pump();
+        rig.Submit(TransportOp.Apply, lease: 1000, request: Requests.Profile() with { InputPolicy = CameraWireAbi.AimToo });
+        rig.Tick();
+        Assert.True(Last(rig).Ok);
+        rig.Advance(1100);  // past the ordinary rebind throttle
+        rig.Server.Receive(CameraMessage.Hello, first);
+        Assert.Equal(rig.Client.Binding, rig.Server.Binding);
+        Assert.Empty(rig.Ended);
+    }
+
+    [Fact]
+    public void Aim_from_a_previous_binding_cannot_return_with_a_delayed_Welcome()
+    {
+        var rig = Bound();
+        rig.Submit(TransportOp.Apply, lease: 1000, request: Requests.Profile() with { InputPolicy = CameraWireAbi.AimToo });
+        rig.Tick();
+        var welcome = rig.SentToClient.Last(m => m.Id == CameraMessage.Welcome).Body;
+        var apply = rig.SentToClient.Last(m => m.Id == CameraMessage.Apply).Body;
+        rig.Server.Rebind(78);
+        rig.Pump();
+        rig.Client.Receive(CameraMessage.Welcome, welcome);
+        rig.Client.Receive(CameraMessage.Apply, apply);
+        rig.Pump();
+        Assert.Equal(rig.Server.Binding, rig.Client.Binding);
+        Assert.Single(rig.Endpoint.Started);
+        Assert.Equal(0ul, rig.Client.ActiveLease);
+    }
+
     [Fact]
     public void Aim_ack_must_belong_to_the_requested_owner_and_name_a_client_frame()
     {
