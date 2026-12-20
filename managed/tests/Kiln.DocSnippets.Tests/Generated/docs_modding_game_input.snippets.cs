@@ -86,7 +86,7 @@ namespace DocSnippets.docs_modding_game_input_5
 {
     using System.Numerics;
     using Kiln;
-#line 80 "docs/kiln/modding/game-input.md"
+#line 83 "docs/kiln/modding/game-input.md"
 
 
 
@@ -126,4 +126,24 @@ public sealed class Combo : Mod
     public async Task<bool> NextSlot() => Player is { } p && (await p.StepSlot(1)).Ok;
 }
 #line default
+}
+
+namespace DocSnippets.docs_modding_game_input_6
+{
+    public sealed partial class Snippet : Mod
+    {
+#line 130 "docs/kiln/modding/game-input.md"
+public async Task CastOnce(GameInputPlayer player, TimeSpan charge)
+{
+    var aim = player.Hold(GameAction.SecondaryAttack);
+    await Task.Delay(300);                               // the staff comes up
+    var cast = player.Hold(GameAction.PrimaryAttack);
+    await Task.Delay(charge);                            // the staff's charge time, and a little more
+    _ = await player.Release(GameAction.PrimaryAttack);
+    _ = await player.Release(GameAction.SecondaryAttack);  // lowers it, also when the player's aim is set to toggle
+    var (aimed, held) = (await aim, await cast);
+    if (!aimed.Ok || !held.Ok) Log.Info($"no cast: {aimed.Reason} {held.Reason}");
+}
+#line default
+    }
 }

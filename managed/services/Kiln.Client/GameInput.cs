@@ -23,8 +23,13 @@ public enum GameAction
     /// <c>RangedCombatShoot</c> (with its tap); a long hold makes the game add <c>MainhandAction_Hold</c>, its heavy
     /// attack, which a press for one sample does not.</summary>
     PrimaryAttack,
-    /// <summary>Heavy attack / aim (right mouse by default, as the game maps it): the game's <c>RangedCombatArm</c>, the
-    /// aim of bows and staffs.</summary>
+    /// <summary>Aim, as the right mouse button does by default with a bow, a staff or a wand in hand.</summary>
+    /// <remarks>With keyboard and mouse and one of those in hand it is the game's <c>Block</c>, the input that aims them
+    /// there (<see cref="GameInputSample.IsHeld"/> also reads the game's other aim key, <c>RangedCombatArm</c>, and
+    /// <see cref="Block"/> reads as held too while <c>Block</c> is down). With a controller, or with anything else in hand, it
+    /// is <c>RangedCombatArm</c>. While Kiln presses it, and as it lets go, the input is as held even when the player set it
+    /// to toggle, so a release always ends the aim. Before Kiln 0.2.0-dev.33.22 it was <c>RangedCombatArm</c>
+    /// everywhere.</remarks>
     SecondaryAttack,
     /// <summary>Block (the game's <c>Block</c>).</summary>
     Block,
@@ -920,7 +925,9 @@ public sealed unsafe class GameInputPlayer : IDisposable
     /// <summary>Holds <paramref name="action"/> down from the next sample until <see cref="Release"/> (of this player) lets
     /// it go.</summary>
     /// <remarks>The game adds the action's hold input once it has been down longer than its hold time (a heavy attack, a
-    /// held interaction, a charged special). The answer comes when the hold ends: <see cref="GameInputResult.Ok"/> when a
+    /// held interaction, a charged special). A staff casts when <see cref="GameAction.PrimaryAttack"/> is still down at the end
+    /// of its charge: while <see cref="GameAction.SecondaryAttack"/> is held to aim, hold it too for the staff's charge time; a
+    /// press of a few samples ends before that and casts nothing. The answer comes when the hold ends: <see cref="GameInputResult.Ok"/> when a
     /// <see cref="Release"/> ended it, else refused with what ended it (a closed gate, the end of the world, the player
     /// disposed: the action goes up at once).</remarks>
     /// <param name="action">The action.</param>

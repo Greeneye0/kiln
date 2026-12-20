@@ -18,7 +18,8 @@
              "before": ["IDisposable? _repeat, _watch;", "var _heldMelee = false;", "var intervalMs = 100;", "var config = new GameInputSettings();"] },
       "3": { "wrap": "method", "before": ["IDisposable? _bow;"] },
       "4": { "wrap": "method", "stubs": ["ItemId? myWand"] },
-      "5": { "wrap": "file" }
+      "5": { "wrap": "file" },
+      "6": { "wrap": "members" }
     } },
     "docs/kiln/services/client-game-input.md": { "cover": "all", "fences": {
       "1": { "wrap": "method", "stubs": ["bool holdToRepeat"] },

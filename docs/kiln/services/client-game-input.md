@@ -83,7 +83,8 @@ clear the family.
 | `GameAction` | Down | Family adds | Default input (as the game maps it) |
 |---|---|---|---|
 | `PrimaryAttack` | `MainhandAction`, `RangedCombatShoot`, `RangedCombatShoot_Tap` | `MainhandAction_Tap`, `_Hold`, `_Release` | left mouse: light attack, tool swing, bow shot |
-| `SecondaryAttack` | `RangedCombatArm` | - | right mouse: aim with a bow or staff |
+| `SecondaryAttack`, with keyboard and mouse and a bow, a staff or a wand in hand (since 0.2.0-dev.33.22) | `Block` (held: `RangedCombatArm` too) | `RangedCombatArm` | right mouse: aim |
+| `SecondaryAttack`, otherwise | `RangedCombatArm` | - | the game's other aim input (Q, a controller's trigger) |
 | `Block` | `Block` | - | block |
 | `Dodge` | `Evade` | - | dodge |
 | `Jump` | `Jump` | - | jump |
@@ -91,6 +92,20 @@ clear the family.
 | `Sneak` (since 0.2.0-dev.32.37, `KILN_GAME_ACTION_SNEAK` 6) | `Sneak` | - | sneak (the key as held, before the game's own toggle setting; character flight sinks while it is held) |
 | `Sprint` (since 0.2.0-dev.33.4, `KILN_GAME_ACTION_SPRINT` 7) | `Sprint` | - | sprint (the key as held; character flight is faster while it is held) |
 | `Special` (since 0.2.0-dev.33.18, `KILN_GAME_ACTION_SPECIAL` 8) | `SpecialAbility` | `SpecialAbility_Tap`, `_Hold` | the held weapon's special |
+
+**The aim (since 0.2.0-dev.33.22, kiln#359).** The game has two aim inputs, and the right mouse button is not
+`RangedCombatArm`: with keyboard and mouse it writes `Block`, and the game aims the bow, staff or wand in hand by that bit
+([the game side](../../re/game-input.md#aiming-since-020-dev3322)). Kiln decides at each sample which one `SecondaryAttack`
+is, so a hold goes on when the item in hand or the device changes. What follows:
+
+- `IsHeld(SecondaryAttack)` is now true while the player aims with the right mouse button; `IsHeld(Block)` is too, as
+  before (it is the same input). `Release(SecondaryAttack)` and `ToolInput`'s `HoldActions` keep both aim inputs from the
+  game while such an item is in hand, and leave `Block` alone with any other.
+- The player can set the aim to toggle. While Kiln presses `SecondaryAttack` or `Block`, and for the 8 samples after, that
+  input is as held instead, so letting go always ends the aim. The player's own setting is back after that, and a button
+  the player holds down themselves meanwhile stays theirs until it goes up.
+- A staff casts only when `PrimaryAttack` is still down at the end of its charge. Hold the aim, then hold `PrimaryAttack`
+  for the staff's charge time; a press of a few samples ends before it and casts nothing.
 
 A press written for one sample has no `_Hold`: the game's heavy attack comes from holding, so one-sample presses are
 light attacks. The list may grow (append only). `Sneak`'s and `Sprint`'s bits are named, not numbered: `PlayerInputType` bits 55

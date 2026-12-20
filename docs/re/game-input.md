@@ -63,7 +63,7 @@ What Kiln names, read by name from the build's own reflection (kiln.types) at th
 | Kiln action | Down (held) | Family (also cleared by Press/Release) | Notes |
 |---|---|---|---|
 | `PrimaryAttack` | 0 `MainhandAction`, 51 `RangedCombatShoot`, 52 `RangedCombatShoot_Tap` | + 1 `_Tap`, 2 `_Hold`, 3 `_Release` | the mainhand (melee, tools) and the ranged shot; the press pattern is the one the author's hold-to-repeat writes (beta.6 constant `0x18000000000001`, clear mask `0x1800000000000f`) |
-| `SecondaryAttack` | 50 `RangedCombatArm` | - | the aim of bows and staffs |
+| `SecondaryAttack` | 50 `RangedCombatArm`, or 30 `Block` with keyboard and mouse and a bow, a staff or a wand in hand (since 0.2.0-dev.33.22) | the other of the two in the second case | the aim: "Aiming" below |
 | `Block` | 30 `Block` | - | |
 | `Dodge` | 31 `Evade` | - | |
 | `Jump` | 32 `Jump` | - | |
@@ -74,7 +74,8 @@ What Kiln names, read by name from the build's own reflection (kiln.types) at th
 server: a press Kiln writes for one sample carries no `_Hold`, so a held button turned into one-sample presses gives
 light attacks instead of the heavy attack the game's own hold would give. Which server program reads which bit was not
 traced (as in client.md). `ClientPlayerInput.toggleConfig` (+0x598, `configuredAsToggle`) and `doubleInputBindings`
-(+0x5a0) say which actions the player set to toggle or double-bound; Kiln reads neither.
+(+0x5a0) say which actions the player set to toggle or double-bound; since 0.2.0-dev.33.22 Kiln changes the first while
+it presses an aim input ("Aiming"), and it never reads the second.
 
 ## The input message (`0x3a8970`)
 | RVA | What |
@@ -221,6 +222,45 @@ For a play's direction (`KILN_GAME_STEP_STICK`; `GameInputPlayer.Press(action, d
 - The offset is captured from the x store and checked against the reflection (`data` + `movementStick`, 8 bytes) at the
   first use.
 
+## Aiming (since 0.2.0-dev.33.22)
+For `SecondaryAttack` (kiln#359). RVAs are client 27410447's. The weapon step, both candidates, the camera's decision, the
+toggle and fire rules, the state machine and the message's packer are the same, instruction for instruction, on 27054636,
+27063612, 27093864 and 27234833; the preset, the toggle fill and the turn at `0x480080` were compared only at their start.
+The fields have the same offsets on all five. Static only.
+
+- **What the right mouse button writes.** The default keyboard and mouse preset (`0xeb5f20`) binds it to `Block` (30) and
+  `CancelAction` (13). `RangedCombatArm` (51 there) is Q, and a controller's trigger. So a real right click never sets the
+  bit Kiln wrote. **[dis]**
+- **Who reads it.** The ranged weapon step `0x47d120` (program `server_player_ranged_weapon`) asks two candidates which
+  item to aim:
+  - `0x47c3c0`, by `Block`: only when the input's `inputMode` is `KeyboardMouse` (0); it takes the item in hand and wants
+    its equipment slot (`ItemInfo +0x104`) to be `MidRangeWeapon` (4: wands, throwables) or `RangeWeapon` (5: bows, staffs).
+  - `0x47b720`, by `RangedCombatArm`: in both modes; refused with a fishing rod in hand (`ItemInfo +0xcc` is 5); it takes
+    the main hand's item only when that is a `RangeWeapon`, else the item in the ranged equipment slot.
+
+  So **a wand in hand is never aimed by `RangedCombatArm`**: it draws the ranged slot's item instead, or nothing. With both
+  bits set, `RangedCombatArm`'s candidate wins. **[dis]**
+- **What follows from it.** The step's result is the state machine's aim input (`0x47e840`): `Holster` goes to `Aim`, and
+  back when it ends. The aim camera's decision `0x47e100` is the same rule again (ranged, and `RangedCombatArm`, or `Block`
+  with keyboard and mouse). Both read the input the message carried, so a bit in the record is enough; nothing reads the
+  mapper or the mouse. **[dis]**
+- **How long.** The bit is needed at every sample the aim should last; one sample enters `Aim`. **[dis]**
+- **From the record to the step.** The message copies the digital word (packer `0x3b0570`) and `toggleConfig`,
+  `doubleInputBindings` and `inputMode` (`0x3add06..0x3add37`) from the record after kiln.client's observation point; the
+  receiving side unpacks them (`0x4a81a0`, `0x4a7010`) and turns the word into the inputs in use (`0x2eedf0`, `0x480080`).
+  **[dis]**
+- **Toggles.** That turn is `0xea5b90`: an input named in `toggleConfig.configuredAsToggle` flips at each press and stays;
+  any other is as held. So with the aim set to toggle, no release ends an aim a press started. The sample rebuilds
+  `toggleConfig` (`0x247f50`) and `inputMode` (`0x3b6c21`) before the observation point every time, so a bit cleared there
+  counts for that step only. **[dis]**
+- **`CancelAction`** is not written: it only consumes the two aim inputs (`0x2e1553`). **[dis]**
+- **The cast.** A staff fires only in `AimAndCharge`, once `elapsed >= chargeDuration`, with the fire input still down
+  (`0x47a810`). `RangedCombatShoot` for two samples never reaches it. **[dis]**
+- **Not explained.** For a staff or bow in hand every step above takes `RangedCombatArm` too, so this reading does not say
+  why a held `RangedCombatArm` did not aim the staff in kiln#359.
+- **Fields.** `keen::ecs::ClientPlayerInput.toggleConfig` (0x5a0, 8 bytes) and `.inputMode` (0x5a9, 1 byte:
+  `keen::InputMode` `KeyboardMouse` 0, `Gamepad` 1) on those five builds, read by name at the first use. **[refl]**
+
 ## The writer while the window is unfocused (since 0.2.0-dev.33.18)
 For `KILN_GAME_INPUT_WHILE_UNFOCUSED` (`GameInputOptions.WhileUnfocused`): does the game still run its input writer,
 and so Kiln's observation, at each step while its window is not in front? Client 27410447, static only.
@@ -258,4 +298,6 @@ frame pacing there; a background frame cap would mean fewer samples), and nothin
   behave differently from a real key; that the dodge takes its direction from the movement stick at the evade sample; and
   that the writer runs every step while the window is unfocused (read from the code, above; not seen, nor how often the
   game steps in the background).
+- The aim (since 0.2.0-dev.33.22), static only: that `Block` written by Kiln aims a staff, a bow and a wand with the
+  crosshair and the camera as the right mouse button does, and that a cast follows a held `PrimaryAttack`.
 - Nothing here ran in a game.

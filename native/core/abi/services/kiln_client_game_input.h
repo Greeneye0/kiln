@@ -32,7 +32,8 @@
  * own PlayerInputType bits: "down" are the bits that mean its input is held, "family" every bit the game derives from
  * that input (tap, hold, release). IsHeld: any "down" bit set. Press: clear the family, then set "down". Release: clear
  * the family. PRIMARY_ATTACK down MainhandAction (0), RangedCombatShoot (51), RangedCombatShoot_Tap (52), family adds
- * MainhandAction_Tap/_Hold/_Release (1-3); SECONDARY_ATTACK RangedCombatArm (50); BLOCK Block (30); DODGE Evade (31);
+ * MainhandAction_Tap/_Hold/_Release (1-3); SECONDARY_ATTACK RangedCombatArm (50), or the item's other aim input ("The
+ * aim" below); BLOCK Block (30); DODGE Evade (31);
  * JUMP Jump (32); INTERACT ContextualAction (5), family adds ContextualAction_Tap/_Hold (6, 7); since 0.2.0-dev.32.37
  * SNEAK Sneak (55; the key as held: the game's sneak toggle setting is evaluated after it); since 0.2.0-dev.33.4 SPRINT
  * Sprint (53; the key as held); since 0.2.0-dev.33.18 SPECIAL the weapon's special SpecialAbility (9), family adds
@@ -40,6 +41,17 @@
  * above; 27054636: RangedCombatArm 51, Shoot 52, _Tap 53, Sprint 54, Sneak 56). A build without an action's names has
  * none of its bits: it is never held there, and pressing it changes nothing (a play refuses it: UNSUPPORTED). Append
  * only.
+ *
+ * The aim (SECONDARY_ATTACK; since 0.2.0-dev.33.22, docs/re/game-input.md "Aiming"). With keyboard and mouse (the record's
+ * inputMode) and a bow, a staff or a wand in hand (equipment slot RangeWeapon 5 or MidRangeWeapon 4), the game aims that
+ * item by Block, the right mouse button by default: there SECONDARY_ATTACK's down bit is Block and its family Block and
+ * RangedCombatArm, and it is held while either is down (BLOCK is then held by Block too, as before). With a controller, or
+ * with anything else in hand, it is RangedCombatArm. Decided at each sample, so a hold goes on when the item or the device
+ * changes. The player may have set either input to toggle (the record's toggleConfig): the game then turns each press into
+ * on or off, and no release ends it. So while Kiln presses RangedCombatArm or Block (a play, a subscriber or a repeat, by
+ * either action), and for the 8 samples after, Kiln takes that bit out of the sample's toggleConfig: the input is as held
+ * as Kiln's press and ends with it, however that ended. The game writes the player's setting anew at every sample. A build
+ * whose reflection lacks inputMode or toggleConfig keeps RangedCombatArm, or the toggle.
  *
  * Held item (held_kind, held_item). The game's held item is the one its writer looks up for the step (the play state's
  * held item id). Its kind comes from kiln.items' catalog: equipment slot MeleeWeapon (1) is MELEE, Tool (2) is TOOL,

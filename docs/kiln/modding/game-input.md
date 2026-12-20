@@ -66,6 +66,9 @@ bool aiming = GameInput.IsHeld(GameAction.SecondaryAttack);
 bool wandInHand = GameInput.HeldItem == myWand;  // ItemId? of the item in hand, null when nothing is held
 ```
 
+`SecondaryAttack` is the aim: with a bow, a staff or a wand in hand it reads the right mouse button (since
+0.2.0-dev.33.22; before, only the game's other aim key, Q by default).
+
 Reads work from any thread and never throw: false (or a null `HeldItem`) where game input is unavailable, and when the
 last sample is older than 250 ms (a loading screen, the main menu). `HeldItem` (since 0.2.0-dev.32.17) is the game's own
 held item on your PC, any item, without asking the server; `Items.Get(id)` gives its name.
@@ -116,6 +119,28 @@ public sealed class Combo : Mod
     public async Task<bool> NextSlot() => Player is { } p && (await p.StepSlot(1)).Ok;
 }
 ```
+
+### Aim and cast
+
+Hold `SecondaryAttack` to aim the bow, staff or wand in hand, as the right mouse button does (since 0.2.0-dev.33.22), and
+hold `PrimaryAttack` while aiming. A staff casts when the button is still down at the end of its charge, so a short press
+casts nothing:
+
+```csharp
+public async Task CastOnce(GameInputPlayer player, TimeSpan charge)
+{
+    var aim = player.Hold(GameAction.SecondaryAttack);
+    await Task.Delay(300);                               // the staff comes up
+    var cast = player.Hold(GameAction.PrimaryAttack);
+    await Task.Delay(charge);                            // the staff's charge time, and a little more
+    _ = await player.Release(GameAction.PrimaryAttack);
+    _ = await player.Release(GameAction.SecondaryAttack);  // lowers it, also when the player's aim is set to toggle
+    var (aimed, held) = (await aim, await cast);
+    if (!aimed.Ok || !held.Ok) Log.Info($"no cast: {aimed.Reason} {held.Reason}");
+}
+```
+
+### Good to know about plays
 
 - **Results.** `result.Ok`, or `result.Refusal` and `result.Reason`: a closed gate (a menu, Kiln's UI), `NoPlayer` (no
   world yet), `Unsupported` (this game build lacks it: the special's names, the stick or the hotbar's input), `Blocked`
