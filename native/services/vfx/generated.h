@@ -30,6 +30,18 @@ constexpr Limits kGenerated{1024, 16, 4ull << 20, 16ull << 20, 64};
 // same files (questpack.h kMaxBlockFile, kMaxBlockDepth).
 constexpr Limits kBlocks{4096, 256, 16ull << 20, 64ull << 20, 64};
 
+// Same suffix as Kiln.Blocks and the SDK baker, on both narrow and wide file names.
+template <typename Char>
+inline bool block_json(const std::basic_string<Char>& name) {
+    constexpr std::string_view lower = ".json", upper = ".JSON";
+    if (name.size() < lower.size()) return false;
+    for (size_t i = 0; i < lower.size(); ++i) {
+        const Char c = name[name.size() - lower.size() + i];
+        if (c != lower[i] && c != upper[i]) return false;
+    }
+    return true;
+}
+
 // Why one more file is not read (nullptr: it is read). files: files read so far; total: their bytes.
 inline const char* refusal(const Limits& l, size_t files, uint64_t size, uint64_t total) {
     if (files >= l.files) return "more files than the limit";

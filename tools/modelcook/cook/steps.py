@@ -283,7 +283,7 @@ def _chains(t, physics, target, attach, lods, features, global_scale, mod, anima
 
 def model(k, t, gltf_files, base, guid=None, mode=None, name=None, material=None, material_map=None,
           pixel_sizes=None, stem=None, subdir="cooked", target=None, global_scale=None, own_materials=None, attach=None,
-          physics=None, features=frozenset(), mod=None, animated=None):
+          physics=None, features=frozenset(), mod=None, animated=None, sources=None):
     """glTF (one file per LOD, LOD 0 first) -> RenderModel .bin + renderData .blob. `base` is a game model whose materials are the defaults, or None. With `target`
     (a skin.Target) the model is skinned on that skeleton, and with `attach` too (a slot's name or j<index>) rigid on one of its joints. Morph targets named as keen::BlendShapeFlags
     become blend shapes. own_materials {"blocks", "mod"}: the mod's MaterialBlocks, which material and material_map may name.
@@ -308,7 +308,7 @@ def model(k, t, gltf_files, base, guid=None, mode=None, name=None, material=None
         raise StepError(f"mode override: {out_guid} is not a game RenderModel")
     if mode == "new" and k.by_guid(out_guid):
         raise StepError(f"mode new: {out_guid} already names a game resource")
-    docs = [gltf.read(f) for f in gltf_files]
+    docs = [gltf.read(f, sources=sources) for f in gltf_files]
     warnings = []
     if attach is not None and target is None:
         raise StepError(f"attach: {attach!r} is a joint of a skeleton: name it with \"skeleton\" in the step")
@@ -430,15 +430,14 @@ def visual(k, t, base, model_guid, guid, name=None, stem=None, subdir="cooked"):
     return {fb: data}, entries, report
 
 
-def gltf_blocks(gltf_file, mod_dir, stem, out):
+def gltf_blocks(gltf_file, mod_dir, stem, out, *, sources=None, mapped=()):
     """The glTF's own materials as MaterialBlocks: the file of blocks and any PNGs embedded in it, for kiln.vfx to build at boot.
     -> ({glTF material: block name}, {block name: block}, files {path relative to the mod: bytes}, warnings)."""
     try:
-        names, blocks, images, warnings = MB.from_gltf(gltf_file, mod_dir, stem, out)
+        names, blocks, images, warnings = MB.from_gltf(gltf_file, mod_dir, stem, out, sources=sources, mapped=mapped)
     except MB.MaterialError as e:
         raise StepError(str(e)) from e
-    if not blocks:
-        raise StepError(f"{gltf_file}: it has no materials to make blocks from")
+    # Write even an empty set when the last default was mapped away. Boot would still see the previous file.
     files = dict(images)
     files[f"blocks/{stem}.materials.json"] = MB.blocks_file(blocks, Path(gltf_file).name).encode()
     return names, blocks, files, warnings

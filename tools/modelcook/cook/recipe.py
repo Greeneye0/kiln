@@ -267,6 +267,14 @@ def needs_cook(path, given=None):
     # even if every recorded source still matches. A glTF's own blocks are outputs.
     sources = r.get("sources", {})
     made = r.get("materialOutputs", {})
+    # The mod id participates in every named material GUID, even when the recipe
+    # supplies an explicit model GUID and every block still has the same bytes.
+    if "materialMod" in r or any(st["op"] == "model" and _names_blocks(st) for _, st in own_steps(doc)):
+        try:
+            if r.get("materialMod") != MB.mod_id(doc, _mod_dir(p)):
+                return True
+        except (MB.MaterialError, KeyError, ValueError):
+            return True
     if any(f not in sources and f not in made for f in _material_files(doc, p)):
         return True
     if any(not CP.matches(p.parent / f, h) for f, h in made.items()):
@@ -506,15 +514,28 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None):
     # Resolve the files boot will see, including blocks written by a later step. A different
     # winner for the same name can switch the mesh between Pbr and Grid.
     steps = [(i, W.as_model_step(st, base_dir.resolve(), mod_dir) if st["op"] == "worn" else st) for i, st in own_steps(doc)]
-    gltf_files, gltf_maps = {}, {}
+    gltf_steps = [(i, st, _stem_of(st)) for i, st in steps if st["op"] == "model" and st.get("materials") == "gltf"]
+    gltf_files = {mod_dir / "blocks" / f"{stem}.materials.json": {} for _, _, stem in gltf_steps}
+    # Ignore previous copies of our own files when looking for explicit transparent mappings.
+    # A generated Pbr default could hide the SDK definition or claim its old id. Keep the
+    # shipped blocks of existing ordinary and skinned models byte for byte.
+    grid_names = set()
+    if any(st.get("materialMap") and not st.get("skeleton") for _, st, _ in gltf_steps):
+        try:
+            declared = MB.read_blocks(mod_dir, gltf_files)
+        except MB.MaterialError as e:
+            raise RecipeError(str(e)) from e
+        grid_names = {n for n, (b, _) in declared.items() if isinstance(b, dict) and MB.effect_of(b) == "Grid"}
+    gltf_maps = {}
+    sidecars = set()  # external buffers actually read for materials or any LOD
     mod_files = {}  # what goes in the mod's folder rather than beside the recipe: blocks made from a glTF, and PNGs that were embedded in it
-    for i, st in steps:
-        if st["op"] == "model" and st.get("materials") == "gltf":
-            stem = st.get("stem") or st.get("name") or Path(st["gltf"]).stem
-            names, blocks, made, warnings = S.gltf_blocks(str(base_dir / st["gltf"]), mod_dir, stem, Path(os.path.relpath(base_dir / out / "materials", mod_dir)).as_posix())
-            gltf_files[mod_dir / "blocks" / f"{stem}.materials.json"] = blocks
-            gltf_maps[i] = names, warnings
-            mod_files.update(made)
+    for i, st, stem in gltf_steps:
+        images = Path(os.path.relpath(base_dir / out / "materials", mod_dir)).as_posix()
+        mapped = {key for key, value in st.get("materialMap", {}).items() if not st.get("skeleton") and value in grid_names}
+        names, blocks, made, warnings = S.gltf_blocks(str(base_dir / st["gltf"]), mod_dir, stem, images, sources=sidecars, mapped=mapped)
+        gltf_files[mod_dir / "blocks" / f"{stem}.materials.json"] = blocks
+        gltf_maps[i] = names, warnings
+        mod_files.update(made)
     own = None
     for i, st in steps:
         op = st["op"]
@@ -562,7 +583,7 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None):
                               mode=st.get("mode"), name=st.get("name"), material=material,
                               material_map=mm, pixel_sizes=st.get("pixelSizes"), stem=st.get("stem"), subdir=out,
                               target=_target(doc, st, inputs, k, t, base_dir, p), global_scale=st.get("globalScale"), own_materials=own, attach=st.get("attach"),
-                              physics=physics.get(model_file), features=turned_on, mod=_chain_mod(doc, p, physics.get(model_file)),
+                              physics=physics.get(model_file), features=turned_on, mod=_chain_mod(doc, p, physics.get(model_file)), sources=sidecars,
                               animated=_animated(doc, st, base_dir) if physics.get(model_file) is not None and physics.get(model_file).chains else None)
             r["warnings"] = r.get("warnings", []) + from_gltf
         else:
@@ -643,16 +664,20 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None):
     missing += body_missing
     mismatched += body_mismatched + ([] if update_manifest else eager)
     ok = all(r.get("ok") for r in reports) and not missing and not mismatched
+    sources = set(sources_of(doc, p))
+    sources.update(os.path.relpath(f, base_dir) for f in sidecars)
     report = {
         "recipe": str(p), "recipe_sha256": S.sha256(_recipe_bytes(p, given)), "ok": ok,
         "game": dict({"kfc": str(k.path), "version": k.version, "exe_sha256": exe_sha256}, **({"side": "server"} if server else {})),
         "inputs": in_report,
-        "sources": {src: S.sha256((base_dir / src).read_bytes()) for src in sources_of(doc, p) if not _made_here(base_dir / src, mod_dir, mod_files)},
-        "outputs": [{"file": rel, "size": len(d), "sha256": S.sha256(d)} for rel, d in files.items()],
+        "sources": {src: S.sha256((base_dir / src).read_bytes()) for src in sorted(sources) if not _made_here(base_dir / src, mod_dir, mod_files)},
+        "outputs": [{"file": Path(os.path.relpath(f, base_dir.resolve())).as_posix(), "size": len(d), "sha256": S.sha256(d)} for f, d in outputs.items()],
         "manifest": dict({"missing": missing, "mismatched": mismatched, "marked": [x["file"] for x in marked]}, **({"unmarked": unmarked} if unmarked else {}),
                          **({"legacyMarks": True} if legacy and marked else {})),
         "steps": reports,
     }
+    if own is not None:
+        report["materialMod"] = own["mod"]
     if own_files:
         report["materialOutputs"] = {os.path.relpath(f, base_dir.resolve()): S.sha256(data) for f, data in own_files.items()}
     if turned_on:

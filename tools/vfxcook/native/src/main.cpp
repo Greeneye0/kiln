@@ -41,6 +41,7 @@
 #include <sstream>
 
 #include "vfxcook.h"
+#include "../generated.h"
 #include "../shaders/kiln_vfx_params.h"
 
 namespace fs = std::filesystem;
@@ -127,9 +128,12 @@ bool read_mod(const std::string& dir, const std::string& pending, ModInput* m, s
     auto add_folder = [&](const fs::path& folder, const std::string& prefix) {
         std::vector<fs::path> files;
         std::error_code ec;
-        for (const auto& e : fs::directory_iterator(folder, ec))
-            if (e.path().extension() == ".json") files.push_back(e.path());
-        std::sort(files.begin(), files.end());
+        for (const auto& e : fs::directory_iterator(folder, ec)) {
+            const auto& p = e.path();
+            if (prefix == "pending" ? p.extension() == ".json" : kvx_generated::block_json(p.filename().native())) files.push_back(p);
+        }
+        // Windows boot and managed StringComparer.Ordinal compare UTF-16 code units.
+        std::sort(files.begin(), files.end(), [](const fs::path& a, const fs::path& b) { return a.u16string() < b.u16string(); });
         for (const fs::path& f : files) m->documents.emplace_back(prefix + "/" + u8(f.filename()), slurp(f));
     };
     add_folder(d / "blocks", "blocks");

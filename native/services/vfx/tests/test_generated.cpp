@@ -15,6 +15,8 @@ void check(bool ok, const char* what) {
 
 int main() {
     using namespace kvx_generated;
+    check(block_json(std::wstring(L"first.JsOn")) && block_json(std::string("a.JSON")) && !block_json(std::string("x.json.bak")) &&
+              !block_json(std::wstring(L"json")), "block JSON suffix matches the SDK on both platforms");
     const Limits& g = kGenerated;
     check(refusal(g, 0, 1000, 0) == nullptr, "a small file is read");
     check(refusal(g, g.files, 10, 0) != nullptr && refusal(g, g.files - 1, 10, 0) == nullptr, "16 baked files at most");

@@ -243,10 +243,44 @@ class Transparent(Base):
     def test_a_grid_primitive_with_morph_targets_is_not_silently_flattened(self):
         p = self.mod("morph", [dict(self.STEP, material="veil")], {"veil": self.VEIL})
         doc = doc_for({"name": "pane"})
-        doc["meshes"][0]["primitives"][0]["targets"] = [{"POSITION": 0}]
-        (p.parent / self.STEP["gltf"]).write_text(json.dumps(doc))
-        with self.assertRaisesRegex(RM.CookError, "blend shapes"):
-            recipe.run(p, self.kfc, TYPES)
+        axes = struct.pack("<9f", 1, 0, 0, 0, 1, 0, 0, 0, 1)
+        doc["buffers"][0]["uri"] = "data:;base64," + base64.b64encode(axes).decode()
+        prim = doc["meshes"][0]["primitives"][0]
+        for semantic in ("POSITION", "NORMAL"):
+            if semantic == "NORMAL":
+                prim["attributes"]["NORMAL"] = 0
+            prim["targets"] = [{semantic: 0}]
+            (p.parent / self.STEP["gltf"]).write_text(json.dumps(doc))
+            with self.subTest(semantic=semantic), self.assertRaisesRegex(RM.CookError, "blend shapes"):
+                recipe.run(p, self.kfc, TYPES)
+
+    def test_the_mod_id_is_part_of_the_cached_material_identity(self):
+        p, _, before, _ = self.cooked("mod-id", [dict(self.STEP, material="veil")], {"veil": dict(self.VEIL, was="pane")})
+        self.assertFalse(recipe.needs_cook(p))
+        manifest = p.parent.parent / "kiln.mod.json"
+        manifest.write_text(json.dumps(dict(json.loads(MANIFEST), id="renamed-mod")))
+        self.assertTrue(recipe.needs_cook(p))
+        self.run_recipe(p)
+        self.assertEqual(before["materials"][0]["material"], block_guid("pane"))
+        self.assertEqual(self.model_of(p, "s")["materials"][0]["material"], block_guid("pane", "renamed-mod"))
+        self.assertFalse(recipe.needs_cook(p))
+
+    def test_editing_an_external_lod_buffer_invalidates_the_half_stream(self):
+        p = self.mod("buffer", [dict(self.STEP, material="veil", lods=["src/low.gltf"])], {"veil": self.VEIL})
+        doc = doc_for({"name": "blade"})
+        buf = p.parent / "src/low.bin"
+        buf.write_bytes(base64.b64decode(doc["buffers"][0]["uri"].split(",")[1]))
+        doc["buffers"][0]["uri"] = buf.name
+        (buf.parent / "low.gltf").write_text(json.dumps(doc))
+        self.run_recipe(p)
+        self.assertFalse(recipe.needs_cook(p))
+        buf.write_bytes(struct.pack("<f", 1.5) + buf.read_bytes()[4:])
+        self.assertTrue(recipe.needs_cook(p))
+        self.run_recipe(p)
+        mesh = self.model_of(p, "s")["meshes"][-1]
+        blob = (p.parent / "cooked/s.blob").read_bytes()
+        self.assertEqual(struct.unpack_from("<e", blob, mesh["vertexDataByteOffset"])[0], -1.5)
+        self.assertFalse(recipe.needs_cook(p))
 
     def test_an_added_grid_definition_invalidates_a_cached_pbr_mesh(self):
         p = self.mod("new-grid", [dict(self.STEP, material="veil")], {"veil": {}})
@@ -333,6 +367,39 @@ class FromGltf(Base):
         p = self.mod("b", [dict(self.STEP, materialMap={"grip": "@mat"})])
         self.run_recipe(p)
         self.assertEqual([m["material"] for m in self.model_of(p, "ember")["materials"]], [block_guid("ember.blade"), GAME_MATERIAL])
+        # A 33.19 mod ships this file. An ordinary remapping must not change its content.
+        made = json.loads((p.parent.parent / "blocks/ember.materials.json").read_text())
+        self.assertEqual(set(made["materials"]), {"ember.blade", "ember.grip"})
+
+    def test_a_mapped_grid_does_not_compete_with_its_own_gltf_default(self):
+        for name in ("ember.blade", "veil"):
+            with self.subTest(name=name):
+                p = self.mod("mapped-" + name, [self.STEP])
+                self.run_recipe(p)
+                doc = json.loads(p.read_text())
+                doc["steps"][0]["materialMap"] = {"blade": name}
+                p.write_text(json.dumps(doc))
+                baked = p.parent.parent / "blocks/generated/mat-mod.json"
+                baked.parent.mkdir(parents=True)
+                block = dict(Transparent.VEIL)
+                if name == "veil":
+                    block["was"] = "ember.blade"
+                baked.write_text(json.dumps({"materials": {name: block}}))
+                self.run_recipe(p)
+                got = {m["material"]: m["renderEffectId"] for m in self.model_of(p, "ember")["materials"]}
+                self.assertEqual(got, {block_guid("ember.blade"): "Grid", block_guid("ember.grip"): "Pbr"})
+                self.assertEqual(set(json.loads((baked.parent.parent / "ember.materials.json").read_text())["materials"]), {"ember.grip"})
+                self.assertFalse(recipe.needs_cook(p))
+
+    def test_mapping_every_primitive_retires_the_old_gltf_defaults(self):
+        p = self.mod("all-mapped", [self.STEP], {"veil": Transparent.VEIL})
+        self.run_recipe(p)
+        doc = json.loads(p.read_text())
+        doc["steps"][0]["materialMap"] = {"blade": "veil", "grip": "veil"}
+        p.write_text(json.dumps(doc))
+        self.run_recipe(p)
+        self.assertEqual(json.loads((p.parent.parent / "blocks/ember.materials.json").read_text())["materials"], {})
+        self.assertFalse(recipe.needs_cook(p))
 
     def test_gltf_blocks_follow_boot_order_without_invalidating_their_own_cook(self):
         p = self.mod("mixed", [self.STEP])
@@ -361,6 +428,26 @@ class FromGltf(Base):
         self.run_recipe(p)
         self.assertEqual({m["renderEffectId"] for m in self.model_of(p, "s")["materials"]}, {"Pbr"})
         self.assertFalse(recipe.needs_cook(p))
+
+    def test_the_generated_texture_of_a_mixed_model_is_an_output(self):
+        step = dict(self.STEP, materialMap={"grip": "veil"})
+        p = self.mod("embedded", [step], {"veil": Transparent.VEIL})
+        self.run_recipe(p)
+        root = p.parent.parent
+        block = json.loads((root / "blocks/ember.materials.json").read_text())["materials"]["ember.blade"]
+        texture = root / block["albedo"]
+        expected = texture.read_bytes()
+        self.assertFalse(recipe.needs_cook(p))
+        for change in ("delete", "edit"):
+            with self.subTest(change=change):
+                if change == "delete":
+                    texture.unlink()
+                else:
+                    texture.write_bytes(png_bytes())
+                self.assertTrue(recipe.needs_cook(p))
+                self.run_recipe(p)
+                self.assertEqual(texture.read_bytes(), expected)
+                self.assertFalse(recipe.needs_cook(p))
 
     def test_a_cook_twice_is_the_same_and_not_its_own_source(self):
         p = self.mod("c", [self.STEP])
@@ -444,6 +531,7 @@ class Mapping(unittest.TestCase):
         b, w = self.block({"name": "x", "alphaMode": "BLEND"})
         self.assertEqual(b["kind"], "dithered")
         self.assertIn("BLEND", w[0])
+        self.assertIn("materialMap", w[0])
 
     def test_double_sided_and_uv_scale(self):
         images = [self.data_image()]
@@ -585,6 +673,38 @@ class AgainstTheBuilder(Base):
         report = self.cook(p.parent.parent)
         self.assertEqual({m["name"] for m in report["materials"]}, {"ember.blade", "ember.grip"})
         self.assertEqual(report["errors"], [])
+
+    def test_data_file_extension_matches_the_sdk_on_every_platform(self):
+        p = self.mod("case", [dict(ByName.STEP, material="veil")])
+        root = p.parent.parent
+        baked = root / "blocks/generated/mat-mod.json"
+        baked.parent.mkdir(parents=True)
+        baked.write_text(json.dumps({"materials": {"veil": {}}}))
+        self.run_recipe(p)
+        self.assertFalse(recipe.needs_cook(p))
+        (root / "blocks/First.JsOn").write_text(json.dumps({"materials": {"veil": dict(Transparent.VEIL, was="pane")}}))
+        built = self.cook(root)["materials"]
+        with self.subTest(reader="builder"):
+            self.assertEqual([(m["guid"], m.get("effect")) for m in built], [(block_guid("pane"), "Grid")])
+        with self.subTest(reader="cache"):
+            self.assertTrue(recipe.needs_cook(p))
+        self.run_recipe(p)
+        self.assertEqual({(m["material"], m["renderEffectId"]) for m in self.model_of(p, "s")["materials"]}, {(block_guid("pane"), "Grid")})
+        self.assertFalse(recipe.needs_cook(p))
+
+    def test_baked_files_follow_boot_and_managed_ordinal_order(self):
+        p = self.mod("ordinal", [dict(ByName.STEP, material="veil")])
+        root = p.parent.parent
+        baked = root / "blocks/generated"
+        baked.mkdir(parents=True)
+        # U+10000 starts with D800 in UTF-16 and sorts before E000 on the client.
+        (baked / "\U00010000.json").write_text(json.dumps({"materials": {"veil": Transparent.VEIL}}))
+        (baked / "\ue000.json").write_text(json.dumps({"materials": {"veil": {}}}))
+        self.run_recipe(p)
+        with self.subTest(reader="model"):
+            self.assertEqual({m["renderEffectId"] for m in self.model_of(p, "s")["materials"]}, {"Grid"})
+        with self.subTest(reader="builder"):
+            self.assertEqual([m.get("effect") for m in self.cook(root)["materials"]], ["Grid"])
 
 
 if __name__ == "__main__":

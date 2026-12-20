@@ -107,8 +107,10 @@ def mod_id(doc, mod_dir):
 def block_files(mod_dir, gltf_files=()):
     """Match kiln.vfx read_mod: authored data first, then the SDK bake, sorted within each folder."""
     root = Path(mod_dir) / "blocks"
-    yield from sorted(set(root.glob("*.json")).union(gltf_files), key=lambda f: f.name)
-    yield from sorted((root / "generated").glob("*.json"), key=lambda f: f.name)
+    for folder, planned in ((root, gltf_files), (root / "generated", ())):
+        # Kiln.Blocks takes any case of the extension and orders names by UTF-16 code unit.
+        files = {f for f in folder.glob("*") if f.name.lower().endswith(".json") and f.is_file()}
+        yield from sorted(files.union(planned), key=lambda f: f.name.encode("utf-16-be", "surrogatepass"))
 
 
 def read_blocks(mod_dir, gltf_blocks=None):
@@ -269,7 +271,7 @@ def block_from_gltf(doc, index, images, has_vertex_colors, where):
         block["alphaTest"] = m.get("alphaCutoff", 0.5)
     elif mode == "BLEND":
         kind = "dithered"
-        warnings.append(f"{where}: alphaMode BLEND: the game draws no transparent surface from a material's data, so it is dithered until surface shaders exist")
+        warnings.append(f"{where}: alphaMode BLEND uses dithering. For a rigid model, materialMap can name a transparent material with a surface shader.")
     elif "emissive" in block:
         kind = "emissive"
     elif block.get("metallic", 0) >= 0.5 and "metallicRoughness" not in block:
@@ -296,15 +298,19 @@ def _vertex_colored(doc, buffers):
     return out
 
 
-def from_gltf(gltf_path, mod_dir, stem, out_rel):
-    """Blocks for every material of a glTF.
+def from_gltf(gltf_path, mod_dir, stem, out_rel, *, sources=None, mapped=()):
+    """Blocks for the glTF materials without an explicit transparent mapping.
     -> ({glTF material name: block name}, {block name: block}, {path relative to the mod: PNG bytes}, warnings). Names are <stem>.<material>."""
-    doc, buffers = gltf._load(gltf_path)
+    doc, buffers = gltf._load(gltf_path, sources=sources)
+    if not doc.get("materials"):
+        raise MaterialError(f"{gltf_path}: it has no materials to make blocks from")
     images = _Images(doc, buffers, gltf_path, mod_dir, out_rel, stem)
     colored = _vertex_colored(doc, buffers)
     names, blocks = {}, {}
     for i, m in enumerate(doc.get("materials", [])):
         key = m.get("name", f"material{i}")
+        if key in mapped:
+            continue
         name = f"{_sane(stem)}.{_sane(key)}"
         blocks[name] = block_from_gltf(doc, i, images, i in colored, f"glTF material {key!r}")
         names[key] = name

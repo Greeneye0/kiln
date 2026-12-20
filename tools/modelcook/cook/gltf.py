@@ -22,7 +22,7 @@ class GltfError(Exception):
     pass
 
 
-def _load(path):
+def _load(path, *, sources=None):
     path = Path(path)
     raw = path.read_bytes()
     bins = []
@@ -50,7 +50,10 @@ def _load(path):
         elif uri.startswith("data:"):
             buffers.append(base64.b64decode(uri.split(",", 1)[1]))
         else:
-            buffers.append((path.parent / uri).read_bytes())
+            external = path.parent / uri
+            buffers.append(external.read_bytes())
+            if sources is not None:
+                sources.add(external)
     return doc, buffers
 
 
@@ -206,14 +209,14 @@ def _skins(doc, buffers):
     return out
 
 
-def read(path):
+def read(path, *, sources=None):
     """-> {"primitives": [{"material": index|None, "material_name", "positions", "normals"|None, "tangents"|None,
     "uvs"|None, "colors"|None, "indices", "ancestors", "morphs", "mesh", "primitive", "node"}], "materials": [names], "skins", "node_names", "node_extras", "world"}
     in glTF space (right-handed, y up, metres). `ancestors` lists the nodes above the primitive's node, nearest first. "mesh" and "primitive" are the
     file's own indices (a mesh used by two nodes gives two primitives with the same pair, "node" tells them apart). The vertices stay as the file
     has them, one per POSITION element in its order, which is what physics.json's particleIds count.
     A primitive of a skinned node has "skin" (index into "skins") and "influences", and its attributes (morphs too) stay in mesh space."""
-    doc, buffers = _load(path)
+    doc, buffers = _load(path, sources=sources)
     scene = doc.get("scenes", [{}])[doc.get("scene", 0)] if doc.get("scenes") else {"nodes": list(range(len(doc.get("nodes", []))))}
     prims = []
 
@@ -253,6 +256,9 @@ def read(path):
                 prim = {"material": mi, "material_name": mname, "positions": pos, "normals": nrm,
                         "tangents": tan, "uvs": uv, "colors": col, "indices": idx, "ancestors": above, "morphs": morphs,
                         "mesh": node["mesh"], "primitive": pi, "node": ni}
+                # _morphs keeps position deltas only. A normal or tangent target still makes this a morphing primitive.
+                if p.get("targets"):
+                    prim["has_morph_targets"] = True
                 if skin is not None:
                     prim["skin"] = skin
                     prim["influences"] = _influences(doc, buffers, at, len(pos))

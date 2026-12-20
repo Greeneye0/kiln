@@ -95,7 +95,9 @@ The model needs no `base`. The step looks for a name in `blocks/*.json` first, t
 ```
 It writes `blocks/<stem>.materials.json`, with blocks named `<stem>.<glTF material>`, and any PNGs embedded in the glTF to `<out>/materials/<stem>/`. A PNG beside the glTF stays where it is, and has to be inside the mod. Files in `blocks/` are read in filename order and the first definition of a name wins. To change a block, copy it into your own file under a distinct name and use that name in `materialMap`.
 
-That blocks file is the one thing a model's cook writes outside `assets/cooked`. It is made from your glTF alone (no game data), so it is the same bytes on a server and in every player's game, and a cook only writes it when it differs. Ship it with the mod (cook before you pack): then a cook changes nothing of your mod on any machine ([models.md](models.md), "What a cook writes").
+For a rigid model, `"materialMap": { "blade": "veil" }` can assign a transparent block to the blade while the grip keeps its glTF material. The cook omits the blade's default block so it cannot hide a baked transparent material or reuse its old name. An unmapped `BLEND` material still uses dithering.
+
+The blocks file comes from your glTF and material choices. A server and every player's game write the same bytes, and only when they differ. Cook before you pack and ship that file with the mod so the cook leaves it unchanged on every machine ([models.md](models.md), "What a cook writes").
 
 | glTF | Block |
 |---|---|

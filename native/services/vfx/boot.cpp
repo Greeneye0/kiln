@@ -273,7 +273,7 @@ void add_limited(const fs::path& mod, bool package, const std::wstring& root, co
             over = true;
             break;
         }
-        if (it->path().extension() != L".json") continue;
+        if (!kvx_generated::block_json(it->path().filename().native())) continue;
         files.push_back(it->path());
         if (files.size() > lim.files) {
             over = true;
