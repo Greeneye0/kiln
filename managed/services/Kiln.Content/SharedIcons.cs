@@ -63,11 +63,11 @@ internal sealed class SharedIcons
     }
 
     // the item whose icon a definition shows without its file: its icon's where kiln.content takes it ("item:<name>", or an item's GUID:
-    // refs.cpp kitbash), else its base. "none", an empty GUID or any other text leaves the base's icon on every Kiln, so the line goes on
-    // through the base: a client looks the base's key up there, which is a mod item's own when the base is one.
+    // refs.cpp kitbash), else its base. "none", "item:" with no name (item_spec), an empty GUID or any other text leaves the base's icon on every
+    // Kiln, so the line goes on through the base: a client looks the base's key up there, which is a mod item's own when the base is one.
     private static string? Shown(JsonObject definition) => WithoutFile(definition) switch
     {
-        { } icon when icon.StartsWith("item:", StringComparison.Ordinal) => icon[5..],
+        { Length: > 5 } icon when icon.StartsWith("item:", StringComparison.Ordinal) => icon[5..],
         { Length: 36 } icon when Guid.TryParse(icon, out var guid) && guid != Guid.Empty => icon,
         _ => Text(definition, "base"),
     };

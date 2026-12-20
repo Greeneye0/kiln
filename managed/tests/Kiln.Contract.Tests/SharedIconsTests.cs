@@ -52,6 +52,10 @@ public sealed class SharedIconsTests
     [InlineData("a = b | Item:Sword ; b = Logs", "item:Logs")]
     [InlineData("a = Twigs | item:b ; b = c | none ; c = Logs", "item:Logs")]
     [InlineData("a = b ; b = Logs | /m/b.png | none", "item:Logs")]
+    // "item:" with no name, which kiln.content refuses too
+    [InlineData("a = Twigs | item:", "item:")]
+    [InlineData("a = b | item: ; b = Logs", "item:Logs")]
+    [InlineData("a = Twigs | item:b ; b = c | item: ; c = Logs", "item:Logs")]
     // "item:<name>.<field>": the item before the dot
     [InlineData("a = Twigs | item:b.iconScene ; b = Logs", "item:Logs")]
     [InlineData("a = Twigs | item:Sword.iconScene", "item:Sword.iconScene")]

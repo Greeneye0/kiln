@@ -207,7 +207,7 @@ A new item: a clone of `base` with its own fixed GUID, debug name, texts and val
 | `drops` | array of object |  | Drop-table stacks: {table: <table GUID \| glob over GUIDs \| like:<item>>, countMin, countMax, chance, weight}. |
 | `fields` | [fields](#fields) |  |  |
 | `guid` | [fixedGuid](#fixedguid) | yes |  |
-| `icon` | string |  | item:<name> / an item GUID (that item's icon), or a PNG file relative to the mod folder (registered with kiln.assets, on Kiln clients that have the mod; the others see the base's icon: a PNG is never sent, and asks no more than clients "kiln"). |
+| `icon` | string |  | item:<name> / an item GUID (that item's icon), or a PNG file relative to the mod folder (registered with kiln.assets, on Kiln clients that have the mod; the others see the base's icon: a PNG is never sent, and asks no more than clients "kiln"). "none" passes this schema, but kiln.content takes neither it nor any other text: it logs a warning, and the item keeps the base's icon, as with no icon. |
 | `loot` | boolean or object |  | Random loot: true = like the base, or {like, stackSizeMin, stackSizeMax, stackSizeMaxScaled, fields}. |
 | `lore` | string |  |  |
 | `name` | [itemName](#itemname) | yes |  |
