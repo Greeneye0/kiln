@@ -140,8 +140,14 @@ impl Ledger {
         crate::util::read_json::<Ledger>(&dirs.runtime().join(LEDGER)).ok().flatten().filter(|l| l.format == 1).unwrap_or(Ledger { format: 1, files: Vec::new() })
     }
 
+    /// The notes of a newer launcher, in a format this one does not know, stay as they are: what this one downloads is
+    /// then not noted, so it is never removed.
     fn write(&self, dirs: &DataDirs) -> Result<()> {
-        crate::util::write_json_atomic(&dirs.runtime().join(LEDGER), self)
+        let path = dirs.runtime().join(LEDGER);
+        if crate::util::read_json::<serde_json::Value>(&path).ok().flatten().is_some_and(|v| v["format"].as_u64().is_some_and(|f| f > 1)) {
+            return Ok(());
+        }
+        crate::util::write_json_atomic(&path, self)
     }
 
     /// The notes are read and written by one at a time: a download that ends, [`clean`] and [`import_by_hand`].
@@ -237,7 +243,7 @@ fn own_folder(p: &Path) -> Result<()> {
     #[cfg(unix)]
     std::os::unix::fs::DirBuilderExt::mode(&mut b, 0o700);
     match b.create(p) {
-        Err(e) if e.kind() != std::io::ErrorKind::AlreadyExists => return Err(crate::util::io_at(p, "creating")(e)),
+        Err(e) if e.kind() != std::io::ErrorKind::AlreadyExists => return Err(unwritable(p, e.into())),
         _ => {}
     }
     let m = std::fs::symlink_metadata(p).map_err(crate::util::io_at(p, "reading"))?;
@@ -249,12 +255,29 @@ fn own_folder(p: &Path) -> Result<()> {
 
 fn lock_file(dirs: &DataDirs, name: &str) -> Result<(PathBuf, std::fs::File)> {
     let runtime = dirs.runtime();
-    std::fs::create_dir_all(&runtime).map_err(crate::util::io_at(&runtime, "creating"))?;
+    std::fs::create_dir_all(&runtime).map_err(|e| unwritable(&runtime, e.into()))?;
     let root = runtime.join(WORK);
     own_folder(&root)?;
     let path = root.join(name);
-    let f = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(&path).map_err(crate::util::io_at(&path, "opening"))?;
+    let f = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(&path).map_err(|e| unwritable(&root, e.into()))?;
     Ok((path, f))
+}
+
+/// `folder` cannot be written: where, and what the player can do about it. The system's own words are for a report.
+fn unwritable(folder: &Path, e: Error) -> Error {
+    Error::new(e.code, format!(
+        "Kiln could not write its download into {}. Check the disk has room, the folder can be written to and no antivirus blocks it, then try again. Nothing was installed.",
+        folder.display())).with_detail(serde_json::json!({ "system": e.message }))
+}
+
+/// What went wrong with Kiln's own files in `folder`, not with the connection.
+fn on_disk(folder: &Path, e: Error) -> Error {
+    if e.code != ErrorCode::NotFound {
+        return unwritable(folder, e);
+    }
+    Error::new(e.code, format!(
+        "A file Kiln downloaded is gone from {}. An antivirus may have removed it: allow that folder in it, then try again. Nothing was installed.",
+        folder.display())).with_detail(serde_json::json!({ "system": e.message }))
 }
 
 /// Holds the downloads of this data folder, or says that another launcher does.
@@ -283,15 +306,19 @@ enum Got {
 /// the server, says what the file is.
 fn from_any(work: &Path, a: &PinnedArtifact, pin: &RuntimePin, client: &Client, progress: &mut dyn Progress) -> Result<Got> {
     let dest = work.join(&a.name);
-    if file_len(&dest) == Some(a.size) && crate::util::sha256(&dest)? == a.sha256 {
+    if file_len(&dest) == Some(a.size) && crate::util::sha256(&dest).map_err(|e| on_disk(work, e))? == a.sha256 {
         return Ok(Got::File(0));
     }
     let label = format!("Kiln {}", pin.kiln());
-    let (mut lost, mut no) = (None, None);
+    let (mut lost, mut no) = (false, None);
     let arrived = || file_len(&f_part(work, a)).unwrap_or(0);
     // what a connection brought before it broke: the next address goes on after it
     let mut fetched = 0u64;
     for url in &a.urls {
+        // a connection that hung is given up after a while, and the player may have canceled meanwhile
+        if progress.canceled() {
+            return Err(canceled());
+        }
         let host = crate::net::policy::parse_url(url)?.host;
         let redirects = HOSTS.iter().find(|(h, _)| *h == host).map(|(_, r)| *r).unwrap_or(&[]);
         let f = PinnedFile { url, redirects, ..artifact(a, &label) };
@@ -300,12 +327,10 @@ fn from_any(work: &Path, a: &PinnedArtifact, pin: &RuntimePin, client: &Client, 
             Ok(n) => return Ok(Got::File(fetched + n)),
             Err(Stop::Canceled) => return Err(canceled()),
             Err(Stop::NotPlain(p)) => return Err(Error::new(ErrorCode::Refused, format!("{} is not a plain file. Remove it, then try again.", p.display()))),
-            Err(Stop::Disk(_)) => return Err(Error::new(ErrorCode::Io, format!(
-                "Kiln could not write its download into {}. Check the disk has room and can be written to, then try again. What arrived is kept.", work.display()))),
-            Err(Stop::Other(e)) => return Err(e),
-            Err(Stop::Lost(e)) => {
+            Err(Stop::Disk(e) | Stop::Other(e)) => return Err(on_disk(work, e)),
+            Err(Stop::Lost(_)) => {
                 fetched += arrived().saturating_sub(before);
-                lost.get_or_insert(e);
+                lost = true;
                 continue;
             }
             Err(Stop::Refused(e)) => e.message.trim_end_matches('.').to_string(),
@@ -315,14 +340,17 @@ fn from_any(work: &Path, a: &PinnedArtifact, pin: &RuntimePin, client: &Client, 
         };
         no.get_or_insert(why);
     }
+    if progress.canceled() {
+        return Err(canceled());
+    }
     // a connection that broke off in the middle: the rest of this file is less than another whole one
     let arrived = arrived() > 0;
     match (lost, no) {
-        (Some(e), None) => Err(stopped(pin, &e, arrived)),
-        (Some(e), Some(_)) if arrived => Err(stopped(pin, &e, arrived)),
+        (true, None) => Err(stopped(pin, arrived)),
+        (true, Some(_)) if arrived => Err(stopped(pin, arrived)),
         (_, Some(why)) => Ok(Got::No(Error::new(ErrorCode::Network, format!(
             "Kiln {} could not be downloaded: {why}. Nothing was installed. Try again later, or get {} yourself and import it on the Runtime page.", pin.kiln(), pin.zip.name)))),
-        (None, None) => Err(Error::invalid("the runtime pin has no address")),
+        (false, None) => Err(Error::invalid("the runtime pin has no address")),
     }
 }
 
@@ -330,9 +358,13 @@ fn f_part(work: &Path, a: &PinnedArtifact) -> PathBuf {
     artifact(a, "").part(work)
 }
 
-fn stopped(pin: &RuntimePin, e: &Error, arrived: bool) -> Error {
-    let kept = if arrived { "What arrived is kept: Try again goes on from there." } else { "Try again when this computer is online." };
-    Error::new(ErrorCode::Network, format!("The download of Kiln {} stopped ({}). {kept}", pin.kiln(), e.message.trim_end_matches('.')))
+fn stopped(pin: &RuntimePin, arrived: bool) -> Error {
+    Error::new(ErrorCode::Network, if arrived {
+        format!("The download of Kiln {} stopped: the connection was lost. What arrived is kept: Try again goes on from there.", pin.kiln())
+    } else {
+        format!("Kiln {} could not be downloaded: no connection to frostdev.io or GitHub. Nothing was installed. Try again when this computer is online. \
+                 If an antivirus or a firewall blocks it, the Runtime page has the file to get by hand.", pin.kiln())
+    })
 }
 
 /// Gets the paired runtime into `<data>/runtime/` (see the module). Already there: nothing is fetched. `progress` can
@@ -365,6 +397,8 @@ pub fn fetch_after_others(dirs: &DataDirs, pin: &RuntimePin, client: &Client, pr
 
 fn fetch_locked(dirs: &DataDirs, pin: &RuntimePin, client: &Client, progress: &mut dyn Progress) -> Result<Fetched> {
     if ready(dirs, pin).is_ok() {
+        // what a launcher that was closed right after it moved the zip left behind
+        remove_work(dirs);
         return Ok(Fetched { bundle: bundle::find(dirs, &pin.version)?, source: Source::Kept, fetched: 0 });
     }
     let work = work_folder(dirs, pin);
@@ -386,12 +420,12 @@ fn fetch_locked(dirs: &DataDirs, pin: &RuntimePin, client: &Client, progress: &m
             let made = crate::util::with_suffix(&zip, ".made");
             match runtime_pack::rebuild_zip(&work.join(&pin.pack.name), pin, &made, &mut Share::new(progress, DOWNLOADING, 1.0)) {
                 Ok(()) => {
-                    crate::util::rename_replace(&made, &zip)?;
+                    crate::util::rename_replace_new(&made, &zip).map_err(|e| on_disk(&work, e))?;
                     true
                 }
                 // the verified pack stays, so the next try does not download it again
                 Err(e) if matches!(e.code, ErrorCode::Canceled) => return Err(canceled()),
-                Err(e) if matches!(e.code, ErrorCode::Io | ErrorCode::Permission | ErrorCode::NotFound) => return Err(e),
+                Err(e) if matches!(e.code, ErrorCode::Io | ErrorCode::Permission | ErrorCode::NotFound) => return Err(on_disk(&work, e)),
                 // this machine does not make the published zip from it: the zip itself
                 Err(_) => {
                     let _ = std::fs::remove_file(work.join(&pin.pack.name));
@@ -432,14 +466,14 @@ fn import(dirs: &DataDirs, pin: &RuntimePin, zip: &Path) -> Result<RuntimeBundle
         let stem = format!("{}-{}", bundle::file_name(&pin.version).trim_end_matches(".zip"), crate::util::ts_compact(crate::util::now_unix()));
         let free = (1..).map(|n| aside.join(if n == 1 { format!("{stem}.zip") } else { format!("{stem}-{n}.zip") }))
             .find(|p| std::fs::symlink_metadata(p).is_err()).expect("a free name");
-        std::fs::rename(&dest, &free).map_err(crate::util::io_at(&dest, "setting aside"))?;
+        crate::util::rename_replace_new(&dest, &free).map_err(|e| on_disk(&dirs.runtime(), e))?;
         set_aside = Some(free);
     }
-    if let Err(e) = crate::util::rename_replace(zip, &dest) {
+    if let Err(e) = crate::util::rename_replace_new(zip, &dest) {
         if let Some(free) = set_aside {
             let _ = std::fs::rename(free, &dest);
         }
-        return Err(e);
+        return Err(on_disk(&dirs.runtime(), e));
     }
     ledger.files.retain(|e| e.version != pin.version);
     if let Some(modified) = modified(&dest) {
@@ -537,7 +571,8 @@ pub fn clean(dirs: &DataDirs, pin: &RuntimePin, in_use: &BTreeSet<String>) -> Re
     let mut removed = Vec::new();
     let before = ledger.files.len();
     ledger.files.retain(|e| {
-        if keep.contains(e.version.as_str()) {
+        // without regard to case: the version is a file name here, and Windows has one file for both
+        if keep.iter().any(|v| v.eq_ignore_ascii_case(&e.version)) {
             return true;
         }
         // the version becomes a file name here: one that is no plain name is not a note of Kiln's

@@ -76,10 +76,10 @@ pub fn plan(dirs: &DataDirs, id: &str, spec: &super::RentedSpec, secret: &super:
 }
 
 pub fn plan_at(dirs: &DataDirs, id: &str, layout: Layout, s: &mut Session, version: &str, progress: &mut dyn Progress) -> Result<Plan> {
-    let bundle = crate::bundle::list(dirs)?
-        .into_iter()
-        .find(|b| b.version == version)
-        .ok_or_else(|| Error::not_found(format!("No runtime bundle {version}: import it on the Runtime page.")))?;
+    let bundle = crate::bundle::find(dirs, version).map_err(|e| match e.code {
+        ErrorCode::NotFound => Error::not_found(format!("No runtime bundle {version}: import it on the Runtime page.")),
+        _ => e,
+    })?;
     let _lock = layout.lock()?;
     push::recover(s, &layout, progress)?;
     drop_plan(&layout)?;

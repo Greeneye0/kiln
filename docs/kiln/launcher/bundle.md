@@ -321,13 +321,21 @@ repair) is the same as with a zip added by hand. `tools/release/lib/runtimepack.
    (`Range`; a server that answers with the whole file starts it over). A file is used only with the pinned size and SHA-256.
 3. One launcher downloads at a time per data folder. A second request waits and takes what the first one brought.
 4. Until the checked zip is moved into `<data>/runtime/` in one rename, everything is in `<data>/runtime/.download/`:
-   canceling, a failure or a crash changes no bundle and no game folder.
+   canceling, a failure or a crash changes no bundle and no game folder. A launcher that was closed at any moment goes on
+   from there at its next try. On Windows a rename waits up to five seconds for an antivirus that reads the new file.
 5. Right before each install the paired runtime is read and checked again, every byte. A file that only has its name is not
    it: it is downloaded again. An earlier download of Kiln's own is replaced; any other file goes to `<data>/runtime/replaced/`.
+   When several zips there say they are one version, the one with that version's own file name is used (`bundle::named`):
+   it is the one that was checked.
+6. What stopped it is said with what to do: no connection (the Runtime page has the file to get by hand), a connection that
+   broke (what arrived is kept), a server that sent something else, a folder that cannot be written (room, permission,
+   antivirus), a file that is gone again (an antivirus). The system's own words are in the error's `detail.system`.
 
 **When** (`launcher/src-tauri/src/pair.rs`): when the player installs, updates, rolls back or repairs with it, and once after a
 start when a game or server that has Kiln is offered it (after a launcher update, or after going back from a test build). The
-second one also runs while the game runs. The runtime goes into a game only while the game is closed.
+second one also runs while the game runs. The runtime goes into a game only while the game is closed. Play waits for it in one
+case, after going back from a test build ([releasing.md](releasing.md)): there **Cancel**, in the tasks or on the Deck's Kiln
+screen, starts the game with the Kiln it has.
 
 **By hand, offline:** the launcher's Runtime page names the zip. A zip that says it is the paired version must be that very file
 (`hash_mismatch` otherwise); every other version imports as before.
@@ -336,7 +344,8 @@ second one also runs while the game runs. The runtime goes into a game only whil
 `<data>/runtime/fetched.json` when Kiln downloaded them are looked at, and only while size, time and SHA-256 are still the ones
 noted. Kept: the paired runtime, the newest two of each side, every version a known game, local server or rented server's copy
 has (by its receipt, or the launcher's copy of it when the game's folder is not there), and what an install uses right now. When
-one of those cannot be read, nothing is removed. **A zip the player imported is never removed**, whatever its name or version, also
+one of those cannot be read, nothing is removed. Versions are compared without regard to case, as Windows compares file
+names. Notes a newer launcher wrote in another format are left as they are, and nothing is removed by them. **A zip the player imported is never removed**, whatever its name or version, also
 when Kiln had downloaded the same file before: the import takes the note away. Bundles an earlier launcher brought have no note
 and stay too.
 

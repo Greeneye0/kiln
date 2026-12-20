@@ -570,7 +570,7 @@ pub fn status(dirs: &DataDirs, install: &GameInstall) -> Result<InstallState> {
     let side = side_of(install);
     let bundles = receipt.as_ref().and_then(|_| crate::bundle::list(dirs).ok());
     let installed = receipt.as_ref().and_then(|r| {
-        let b = bundles.as_ref()?.iter().find(|b| b.version == r.runtime.version)?;
+        let b = crate::bundle::named(bundles.as_ref()?, &r.runtime.version)?;
         Some((b, crate::bundle::read(&b.file).ok()?))
     });
     let greeneye = receipt.as_ref().and_then(|r| greeneye_problem(&install.path, r, true));

@@ -15,7 +15,8 @@ use kiln_manage::{fetch, hash, ErrorCode};
 use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 
 const KILN: &str = "0.2.0-dev.99.1";
 /// 2026-12-20 12:34:57 UTC: an odd second, which a zip's two-second clock rounds.
@@ -31,8 +32,9 @@ impl Drop for Tmp {
     }
 }
 
+/// Every folder here is below a name with spaces and letters outside ASCII, as a Windows user's folder can be.
 fn tmp(name: &str) -> Tmp {
-    let p = std::env::temp_dir().join(format!("kiln-runtime-{name}-{}", hash::hex(&kiln_manage::util::random_bytes::<6>().unwrap())));
+    let p = std::env::temp_dir().join(format!("Jörg Ünal 炎 kiln-runtime-{name}-{}", hash::hex(&kiln_manage::util::random_bytes::<6>().unwrap())));
     std::fs::create_dir_all(&p).unwrap();
     Tmp(p)
 }
@@ -126,6 +128,10 @@ enum Answer {
     Cut(Vec<u8>, usize),
     Redirect(&'static str),
     Status(u16),
+    /// The connection hangs without a byte until it is given up; the player presses Cancel meanwhile.
+    Hang(Arc<AtomicBool>),
+    /// The whole file arrives; meanwhile something else on the PC does this to it.
+    Then(Vec<u8>, fn(&Path), PathBuf),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -188,6 +194,7 @@ impl Transport for Net {
             }
         };
         let status = |status| Ok(Response { status, ..Default::default() });
+        let mut after = None;
         let (data, start, cut) = match answer {
             None => return Err(net::network_error(&req.url)),
             Some(Answer::Status(s)) => return status(s),
@@ -195,6 +202,14 @@ impl Transport for Net {
             Some(Answer::Serve(d)) => (d, start, None),
             Some(Answer::Cut(d, at)) => (d, start, Some(at)),
             Some(Answer::IgnoreRange(d)) => (d, None, None),
+            Some(Answer::Hang(canceled)) => {
+                canceled.store(true, Ordering::SeqCst);
+                return Err(net::network_error(&req.url));
+            }
+            Some(Answer::Then(d, act, at)) => {
+                after = Some((act, at));
+                (d, start, None)
+            }
         };
         if start.is_some_and(|s| s >= data.len()) {
             return status(416);
@@ -212,6 +227,9 @@ impl Transport for Net {
         }
         if cut.is_some() {
             return Err(net::network_error(&req.url));
+        }
+        if let Some((act, at)) = after {
+            act(&at);
         }
         Ok(match start {
             None => Response { status: 200, ..Default::default() },
@@ -520,7 +538,7 @@ fn a_download_cut_off_everywhere_keeps_its_part_and_the_next_start_goes_on() {
     lab.net.on(&f.pin.pack.urls[0], &[Answer::Cut(f.pack.clone(), 10_000)]).on_github(&f.pin.pack.urls[1], &[Answer::Cut(f.pack.clone(), 5_000)]);
     let e = lab.get(&f.pin).unwrap_err();
     assert_eq!(e.code, ErrorCode::Network);
-    assert!(e.message.starts_with("The download of Kiln 0.2.0-dev.99.1 stopped (") && e.message.ends_with("What arrived is kept: Try again goes on from there."), "{}", e.message);
+    assert!(e.message.starts_with("The download of Kiln 0.2.0-dev.99.1 stopped: ") && e.message.ends_with("What arrived is kept: Try again goes on from there."), "{}", e.message);
     let s = rf::status(&lab.dirs, &f.pin);
     assert_eq!((s.state, s.arrived), (PairState::Missing, 15_000));
     assert_eq!(std::fs::read(&old.file).unwrap(), before, "the runtime that was there stays");
@@ -539,7 +557,9 @@ fn offline_says_so_and_changes_nothing() {
     let (lab, f) = (Lab::new("offline"), fixture());
     let e = lab.get(&f.pin).unwrap_err();
     assert_eq!(e.code, ErrorCode::Network);
-    assert!(e.message.ends_with("Try again when this computer is online."), "{}", e.message);
+    assert!(e.message.contains("Try again when this computer is online."), "{}", e.message);
+    // what blocks only Kiln (an antivirus that reads https, a firewall) looks the same from here: the way without it
+    assert!(e.message.ends_with("If an antivirus or a firewall blocks it, the Runtime page has the file to get by hand."), "{}", e.message);
     assert_eq!(lab.net.seen().len(), 2, "the pack's two addresses, and not the zip's");
     assert!(lab.files().is_empty(), "{:?}", lab.files());
 }
@@ -851,4 +871,205 @@ fn cleaning_removes_only_kilns_own_downloads_that_nothing_uses() {
     get(&v[6]);
     std::fs::write(lab.dirs.runtime().join("fetched.json"), "{").unwrap();
     assert!(rf::clean(&lab.dirs, &v[6].pin, &BTreeSet::new()).unwrap().is_empty());
+}
+
+// ---------------------------------------------------------------- the player's bad day
+
+fn work_of(lab: &Lab, pin: &RuntimePin) -> PathBuf {
+    lab.dirs.runtime().join(".download").join(&pin.pack.sha256[..16])
+}
+
+struct Canceled(Arc<AtomicBool>);
+
+impl Progress for Canceled {
+    fn report(&mut self, _: Option<f32>, _: &str) {}
+
+    fn canceled(&self) -> bool {
+        self.0.load(Ordering::SeqCst)
+    }
+}
+
+#[test]
+fn cancel_while_the_connection_hangs_is_a_cancel_and_asks_no_other_address() {
+    let (lab, f, flag) = (Lab::new("hang"), fixture(), Arc::new(AtomicBool::new(false)));
+    lab.net.on(&f.pin.pack.urls[0], &[Answer::Hang(flag.clone())]).on(&f.pin.pack.urls[1], &[Answer::Serve(f.pack.clone())]);
+    let e = lab.get_with(&f.pin, &mut Canceled(flag)).unwrap_err();
+    assert_eq!(e.code, ErrorCode::Canceled, "{}", e.message);
+    assert_eq!(lab.net.seen().len(), 1);
+}
+
+/// A hotel's or a company's network that answers every address with a page of its own.
+#[test]
+fn a_page_instead_of_the_file_installs_nothing_and_says_what_to_do() {
+    let f = fixture();
+    let page = b"<!doctype html><title>Sign in to the Wi-Fi</title>".repeat(20);
+    for arrived in [0, 10_000] {
+        let lab = Lab::new("page");
+        let old = lab.import(&release("0.2.0-dev.98.1", "0.2.0-dev.98.1", "1111111", 50).zip);
+        if arrived > 0 {
+            lab.net.on(&f.pin.pack.urls[0], &[Answer::Cut(f.pack.clone(), arrived)]);
+            lab.get(&f.pin).unwrap_err();
+        }
+        for url in f.pin.pack.urls.iter().chain(&f.pin.zip.urls) {
+            lab.net.on(url, &[Answer::IgnoreRange(page.clone())]);
+        }
+        let e = lab.get(&f.pin).unwrap_err();
+        assert_eq!(e.code, ErrorCode::Network);
+        assert!(e.message.contains("Nothing was installed.") && e.message.contains(&f.pin.zip.name) && e.message.contains("Runtime page"), "{}", e.message);
+        assert_eq!(bundle::list(&lab.dirs).unwrap(), [old]);
+        // signed in: the same press works
+        lab.net.on(&f.pin.pack.urls[0], &[Answer::Serve(f.pack.clone())]);
+        lab.get(&f.pin).unwrap();
+        assert!(lab.placed(&f.pin) == f.zip);
+    }
+}
+
+#[test]
+fn a_file_an_antivirus_takes_away_is_said_in_plain_words_and_the_next_try_works() {
+    let (lab, f) = (Lab::new("taken"), fixture());
+    let part = work_of(&lab, &f.pin).join(format!("{}.part", f.pin.pack.name));
+    lab.net.on(&f.pin.pack.urls[0], &[Answer::Then(f.pack.clone(), |p| std::fs::remove_file(p).unwrap(), part), Answer::Serve(f.pack.clone())]);
+    let e = lab.get(&f.pin).unwrap_err();
+    assert!(e.message.contains("antivirus") && e.message.contains("Nothing was installed.") && e.message.contains("try again"), "{}", e.message);
+    assert!(bundle::list(&lab.dirs).unwrap().is_empty());
+    lab.get(&f.pin).unwrap();
+    assert!(lab.placed(&f.pin) == f.zip);
+}
+
+/// A folder where a file has to go stands in for a disk or a data folder that cannot be written, on every system and
+/// also for an administrator.
+#[test]
+fn a_disk_that_cannot_be_written_names_the_folder_and_what_to_check() {
+    let f = fixture();
+    for (what, way) in [("making the zip", format!("{}/{}.made", &f.pin.pack.sha256[..16], f.pin.zip.name)), ("before the download", "lock".to_string())] {
+        let lab = Lab::new("unwritable");
+        lab.net.on(&f.pin.pack.urls[0], &[Answer::Serve(f.pack.clone())]);
+        let way = lab.dirs.runtime().join(".download").join(way);
+        std::fs::create_dir_all(way.join("in the way")).unwrap();
+        let e = lab.get(&f.pin).unwrap_err();
+        assert!(e.message.starts_with("Kiln could not write its download into ") && e.message.contains(".download"), "{what}: {}", e.message);
+        assert!(e.message.contains("Nothing was installed.") && e.message.contains("try again"), "{what}: {}", e.message);
+        assert!(bundle::list(&lab.dirs).unwrap().is_empty(), "{what}");
+        std::fs::remove_dir_all(&way).unwrap();
+        lab.get(&f.pin).unwrap();
+        assert!(lab.placed(&f.pin) == f.zip, "{what}");
+    }
+}
+
+/// An antivirus reads a file that was just written, and Windows lets nobody rename it meanwhile.
+#[cfg(windows)]
+#[test]
+fn a_file_an_antivirus_holds_for_a_moment_is_waited_for() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let (lab, f) = (Lab::new("held"), fixture());
+    let part = work_of(&lab, &f.pin).join(format!("{}.part", f.pin.pack.name));
+    let hold = |p: &Path| {
+        // FILE_SHARE_READ | FILE_SHARE_WRITE, no FILE_SHARE_DELETE
+        let held = std::fs::File::options().read(true).share_mode(3).open(p).unwrap();
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(700));
+            drop(held);
+        });
+    };
+    lab.net.on(&f.pin.pack.urls[0], &[Answer::Then(f.pack.clone(), hold, part)]);
+    lab.get(&f.pin).unwrap();
+    assert!(lab.placed(&f.pin) == f.zip);
+}
+
+#[test]
+fn a_launcher_closed_at_any_moment_leaves_nothing_the_next_start_cannot_finish() {
+    let f = fixture();
+    let (pack, zip) = (f.pin.pack.name.clone(), f.pin.zip.name.clone());
+    let half = f.zip[..f.zip.len() / 2].to_vec();
+    type Left = Vec<(String, Vec<u8>)>;
+    let cases: Vec<(&str, Left, bool)> = vec![
+        ("while the zip is made", vec![(pack.clone(), f.pack.clone()), (format!("{zip}.made"), half)], false),
+        ("before the zip is moved", vec![(pack.clone(), f.pack.clone()), (zip.clone(), f.zip.clone())], false),
+        ("before the note is written", vec![(pack, f.pack.clone())], true),
+    ];
+    for (when, left, placed) in cases {
+        let lab = Lab::new("closed");
+        let work = work_of(&lab, &f.pin);
+        std::fs::create_dir_all(&work).unwrap();
+        for (name, data) in left {
+            std::fs::write(work.join(name), data).unwrap();
+        }
+        if placed {
+            std::fs::write(rf::place(&lab.dirs, &f.pin), &f.zip).unwrap();
+        }
+        lab.get(&f.pin).unwrap_or_else(|e| panic!("{when}: {}", e.message));
+        assert!(lab.net.seen().is_empty(), "{when}: what is there is not fetched again");
+        assert!(lab.placed(&f.pin) == f.zip, "{when}");
+        assert!(!work.exists(), "{when}: the unfinished files are gone");
+    }
+}
+
+// ---------------------------------------------------------------- what is trusted and what is kept
+
+/// `<data>/runtime/` can hold a second zip that says it is the same version, under any name.
+#[test]
+fn the_checked_file_is_the_one_that_is_used() {
+    let (lab, f) = (Lab::new("copy"), fixture());
+    let other = release_at(&lab.tmp.0.join("other"), KILN, KILN, "abc1234", EPOCH + 600, 77);
+    assert_eq!(other.pin.version, f.pin.version, "built ten minutes later, so it is listed first");
+    std::fs::create_dir_all(lab.dirs.runtime()).unwrap();
+    std::fs::write(lab.dirs.runtime().join("kiln-runtime (1).zip"), &other.zip).unwrap();
+    lab.net.on(&f.pin.pack.urls[0], &[Answer::Serve(f.pack.clone())]);
+    let place = rf::place(&lab.dirs, &f.pin);
+    for source in [Source::Pack, Source::Kept] {
+        let got = lab.get(&f.pin).unwrap();
+        assert_eq!((got.source, got.bundle.file, got.bundle.sha256), (source, place.clone(), f.pin.zip.sha256.clone()));
+    }
+    assert_eq!(bundle::find(&lab.dirs, &f.pin.version).unwrap().file, place, "what an install looks up by the version");
+}
+
+#[test]
+fn notes_a_newer_launcher_wrote_are_left_alone_and_remove_nothing() {
+    let lab = Lab::new("newer-notes");
+    let v: Vec<Release> = (1..=4).map(|n| {
+        let kiln = format!("0.2.0-dev.90.{n}");
+        release(&kiln, &kiln, "abcdef0", n * 10)
+    }).collect();
+    for r in &v {
+        lab.net.on(&r.pin.pack.urls[0], &[Answer::Serve(r.pack.clone())]);
+    }
+    for r in &v[..3] {
+        lab.get(&r.pin).unwrap();
+    }
+    let ledger = lab.dirs.runtime().join("fetched.json");
+    let newer = std::fs::read_to_string(&ledger).unwrap().replacen("\"format\": 1", "\"format\": 2", 1);
+    assert!(newer.contains("\"format\": 2"), "{newer}");
+    std::fs::write(&ledger, &newer).unwrap();
+    lab.get(&v[3].pin).unwrap();
+    assert!(rf::clean(&lab.dirs, &v[3].pin, &BTreeSet::new()).unwrap().is_empty());
+    let given = lab.tmp.0.join("given.zip");
+    std::fs::write(&given, &v[0].zip).unwrap();
+    rf::import_by_hand(&lab.dirs, &v[3].pin, &given).unwrap();
+    assert_eq!(std::fs::read_to_string(&ledger).unwrap(), newer);
+    assert_eq!(bundle::list(&lab.dirs).unwrap().len(), 4);
+}
+
+/// Windows file names have no case: a note in other letters names the same file.
+#[test]
+fn a_note_in_other_letters_does_not_remove_a_runtime_in_use() {
+    let lab = Lab::new("letters");
+    let v: Vec<Release> = (1..=4).map(|n| {
+        let kiln = format!("0.2.0-dev.90.{n}");
+        release(&kiln, &kiln, "abcdef0", n * 10)
+    }).collect();
+    for r in &v {
+        lab.net.on(&r.pin.pack.urls[0], &[Answer::Serve(r.pack.clone())]);
+        lab.get(&r.pin).unwrap();
+    }
+    let used = rf::place(&lab.dirs, &v[0].pin);
+    let loud = v[0].pin.version.to_uppercase();
+    let same = lab.dirs.runtime().join(bundle::file_name(&loud));
+    if !same.exists() {
+        std::fs::hard_link(&used, &same).unwrap(); // a system with case: the same file under the name in the note
+    }
+    let ledger = lab.dirs.runtime().join("fetched.json");
+    std::fs::write(&ledger, std::fs::read_to_string(&ledger).unwrap().replace(&v[0].pin.version, &loud)).unwrap();
+    // the second is old and nothing uses it; the first is a game's
+    assert_eq!(rf::clean(&lab.dirs, &v[3].pin, &BTreeSet::from([v[0].pin.version.clone()])).unwrap(), [v[1].pin.version.clone()]);
+    assert!(same.is_file() && used.is_file());
 }

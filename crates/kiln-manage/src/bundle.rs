@@ -1048,10 +1048,17 @@ pub fn import_shipped(dirs: &crate::paths::DataDirs, zip: &Path) -> Result<Optio
     import(dirs, zip).map(Some)
 }
 
-/// The bundle of `version` in `<data>/runtime/`.
+/// The bundle of `version` in a [`list`]: the file with its name ([`file_name`]), which is the one an import and a
+/// download write and check, before any other zip there that says it is that version.
+pub fn named<'a>(list: &'a [RuntimeBundle], version: &str) -> Option<&'a RuntimeBundle> {
+    let name = file_name(version);
+    let same = || list.iter().filter(|b| b.version == version);
+    same().find(|b| b.file.file_name().is_some_and(|n| n == name.as_str())).or_else(|| same().next())
+}
+
+/// The bundle of `version` in `<data>/runtime/` ([`named`]).
 pub fn find(dirs: &crate::paths::DataDirs, version: &str) -> Result<RuntimeBundle> {
-    list(dirs)?
-        .into_iter()
-        .find(|b| b.version == version)
+    named(&list(dirs)?, version)
+        .cloned()
         .ok_or_else(|| Error::not_found(format!("no runtime bundle {version} in {}", dirs.runtime().display())))
 }

@@ -143,7 +143,7 @@ pub fn fetch(folder: &Path, f: &PinnedFile, client: &Client, meter: Meter, progr
         fetched += n;
         match outcome {
             Outcome::Verified => {
-                crate::util::rename_replace(&part, &folder.join(f.name))?;
+                crate::util::rename_replace_new(&part, &folder.join(f.name))?;
                 return Ok(fetched);
             }
             Outcome::Restart => continue,
