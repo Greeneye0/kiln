@@ -1058,8 +1058,28 @@ public sealed class AppearanceTests : IDisposable
     /// then CharacterEditorRuntime's service tick).</summary>
     private static bool HandOver(CharacterEditorTests.FakeEditorHost editor)
     {
-        var (overlay, game) = Assert.Single(editor.AppliedBarberOverlays);
-        return AppearanceRuntime.ApplyBarberDraft(P, overlay, game);
+        var (overlay, game, opened) = Assert.Single(editor.AppliedBarberOverlays);
+        return AppearanceRuntime.ApplyBarberDraft(P, overlay, game, opened);
+    }
+
+    [Fact]
+    public void A_barber_tile_mark_is_not_part_of_a_look_and_setting_the_style_clears_it()
+    {
+        var look = Preset().Look with { Hair = new(Locked) };
+        var marked = look with { BarberHair = true, BarberBeard = true };
+        Assert.Equal(look, marked);
+        Assert.Equal(look.GetHashCode(), marked.GetHashCode());
+        Assert.True((marked with { Skin = CharacterCatalog.SkinColors[1].Id }).BarberHair);
+        Assert.True(marked.WithPart(BodyPartSlot.Feet, new(ModFeet)).BarberHair);
+        Assert.False((marked with { Hair = new(Locked) }).BarberHair);
+        Assert.True((marked with { Hair = new(Locked) }).BarberBeard);
+        Assert.False(marked.WithPart(BodyPartSlot.Beard, LookItemRef.None).BarberBeard);
+        Assert.False(marked.WithoutPart(BodyPartSlot.Hair).BarberHair);
+
+        var overlay = new LookOverlayValue { Hair = Locked, BarberHair = true };
+        Assert.True(overlay.Copy().BarberHair);
+        Assert.True(overlay.SameAs(new LookOverlayValue { Hair = Locked }));
+        Assert.DoesNotContain("Barber", System.Text.Json.JsonSerializer.Serialize(overlay), StringComparison.Ordinal);
     }
 
     /// <summary>The ways a tile the player picked reaches the host in a mod's draft: copied from CurrentLook (alone, with a

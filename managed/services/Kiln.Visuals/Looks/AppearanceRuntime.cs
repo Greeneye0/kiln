@@ -34,6 +34,10 @@ internal sealed class LookOverlayValue
     public uint Voice { get; set; }
     public uint Hair { get; set; }
     public uint Beard { get; set; }
+    // A hosted barber draft's Hair or Beard is a tile the player picked (CharacterLook.BarberHair, BarberBeard), not the
+    // mod's: ApplyBarberDraft checks its unlock. Internal, so never in the carried JSON; SameAs leaves them out.
+    internal bool BarberHair { get; set; }
+    internal bool BarberBeard { get; set; }
     public uint HairColor { get; set; }
     public uint BeardColor { get; set; }
     public uint Skin { get; set; }
@@ -782,7 +786,7 @@ internal static class AppearanceRuntime
     /// changes refuses it too). The editor's look a mod drafts from has the game's bytes and what SetDraft staged, none of
     /// the character's stored mod content, so a whole-look write would drop a mod hairstyle, colour, custom parts or size
     /// the draft doesn't name. False: no character setup, or canceled.</summary>
-    internal static bool ApplyBarberDraft(EntityId entity, LookOverlayValue draft, CharacterLook finalGame)
+    internal static bool ApplyBarberDraft(EntityId entity, LookOverlayValue draft, CharacterLook finalGame, CharacterLook? opened = null)
     {
         ArgumentNullException.ThrowIfNull(draft);
         ArgumentNullException.ThrowIfNull(finalGame);
@@ -804,7 +808,38 @@ internal static class AppearanceRuntime
         {
             held = key.IsNone ? null : _host.LoadOverlay(key);
         }
-        return SetCore(entity, BarberDraftLook(held, heldGame ?? finalGame, draft, finalGame), LookChangeSource.Barber);
+        var before = heldGame ?? finalGame;
+        // A tile the player picked that a mod's draft copied (CurrentLook marks it) is the player's pick, as is a mod style
+        // in the game's bytes: decide both as the barber's bytes are decided, with their unlock. A mod that sets a style
+        // itself gives it.
+        bool Picked(bool marked, uint style) => marked && ModLooks.Style(style) is not null;
+        if (Picked(draft.BarberHair, draft.Hair) || Picked(draft.BarberBeard, draft.Beard))
+        {
+            draft = draft.Copy();
+            if (Picked(draft.BarberHair, draft.Hair))
+            {
+                finalGame = finalGame with { Hair = new(draft.Hair) };
+                draft.Hair = 0;
+            }
+            if (Picked(draft.BarberBeard, draft.Beard))
+            {
+                finalGame = finalGame with { Beard = new(draft.Beard) };
+                draft.Beard = 0;
+            }
+        }
+        // Only a pick the look doesn't have yet is checked: the game's half of the Apply, its own Barber change, can have
+        // decided it already. That half can also have taken the worn style off, so a refused pick goes back to the look
+        // from when the barber opened.
+        if (HoldsModContent(finalGame))
+            (finalGame, _) = Unlocked(entity, held?.Over(before) ?? before, before, finalGame, finalGame, opened);
+        return SetCore(entity, BarberDraftLook(held, before, draft, finalGame), LookChangeSource.Barber);
+    }
+
+    /// <summary>The look Kiln holds for a player the pump has seen (null: none yet). The character editor takes it when a
+    /// hosted barber opens: a refused pick in the draft goes back to it (<see cref="ApplyBarberDraft"/>).</summary>
+    internal static CharacterLook? HeldLook(EntityId entity)
+    {
+        lock (Gate) return SeenPlayers.TryGetValue(entity.Value, out var s) ? s.Overlay?.Over(s.Game) ?? s.Game : null;
     }
 
     /// <summary>A barber draft's look: <paramref name="held"/> (the overlay Kiln holds, over <paramref name="heldGame"/>)
@@ -1287,27 +1322,29 @@ internal static class AppearanceRuntime
         ModLooks.Color(game.EyeBrows.Value) is not null || ModLooks.Color(game.Eyes.Value) is not null;
 
     /// <summary><paramref name="look"/> with every newly picked mod content its <see cref="LookUnlock"/> refuses the player
-    /// put back to <paramref name="old"/>'s, and the game's look to split it over: <paramref name="game"/> with each field put
-    /// back as it was in <paramref name="oldGame"/> (the bytes before the pick), so the bytes get their old value back too.</summary>
+    /// put back to <paramref name="old"/>'s (<paramref name="back"/>'s when given), and the game's look to split it over:
+    /// <paramref name="game"/> with each field put back as it was in <paramref name="oldGame"/> (the bytes before the pick), so
+    /// the bytes get their old value back too.</summary>
     private static (CharacterLook Look, CharacterLook SplitOver) Unlocked(EntityId p, CharacterLook old, CharacterLook oldGame,
-        CharacterLook look, CharacterLook game)
+        CharacterLook look, CharacterLook game, CharacterLook? back = null)
     {
+        back ??= old;
         if (look.Preset != old.Preset && Refuses(ModLooks.Preset(look.Preset.Value)?.Unlock))
-            (look, game) = (look with { Preset = old.Preset }, game with { Preset = oldGame.Preset });
+            (look, game) = (look with { Preset = back.Preset }, game with { Preset = oldGame.Preset });
         if (look.Hair != old.Hair && Refuses(ModLooks.Style(look.Hair.Value)?.Unlock))
-            (look, game) = (look with { Hair = old.Hair }, game with { Hair = oldGame.Hair });
+            (look, game) = (look with { Hair = back.Hair }, game with { Hair = oldGame.Hair });
         if (look.Beard != old.Beard && Refuses(ModLooks.Style(look.Beard.Value)?.Unlock))
-            (look, game) = (look with { Beard = old.Beard }, game with { Beard = oldGame.Beard });
+            (look, game) = (look with { Beard = back.Beard }, game with { Beard = oldGame.Beard });
         if (look.HairColor != old.HairColor && Refuses(ModLooks.Color(look.HairColor.Value)?.Unlock))
-            (look, game) = (look with { HairColor = old.HairColor }, game with { HairColor = oldGame.HairColor });
+            (look, game) = (look with { HairColor = back.HairColor }, game with { HairColor = oldGame.HairColor });
         if (look.BeardColor != old.BeardColor && Refuses(ModLooks.Color(look.BeardColor.Value)?.Unlock))
-            (look, game) = (look with { BeardColor = old.BeardColor }, game with { BeardColor = oldGame.BeardColor });
+            (look, game) = (look with { BeardColor = back.BeardColor }, game with { BeardColor = oldGame.BeardColor });
         if (look.Skin != old.Skin && Refuses(ModLooks.Color(look.Skin.Value)?.Unlock))
-            (look, game) = (look with { Skin = old.Skin }, game with { Skin = oldGame.Skin });
+            (look, game) = (look with { Skin = back.Skin }, game with { Skin = oldGame.Skin });
         if (look.EyeBrows != old.EyeBrows && Refuses(ModLooks.Color(look.EyeBrows.Value)?.Unlock))
-            (look, game) = (look with { EyeBrows = old.EyeBrows }, game with { EyeBrows = oldGame.EyeBrows });
+            (look, game) = (look with { EyeBrows = back.EyeBrows }, game with { EyeBrows = oldGame.EyeBrows });
         if (look.Eyes != old.Eyes && Refuses(ModLooks.Color(look.Eyes.Value)?.Unlock))
-            (look, game) = (look with { Eyes = old.Eyes }, game with { Eyes = oldGame.Eyes });
+            (look, game) = (look with { Eyes = back.Eyes }, game with { Eyes = oldGame.Eyes });
         return (look, game);
 
         bool Refuses(LookUnlock? rule)

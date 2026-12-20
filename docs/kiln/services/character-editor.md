@@ -136,8 +136,13 @@ if (CharacterEditor.Available && CharacterEditor.CurrentLook is { } cur)
     too). Only the fields the draft sets change: the character's mod hairstyle, colours, custom body parts and size
     that the draft doesn't name stay, and a mod preset replaces the stored looks and parts but keeps the size. If the
     player subsequently clicked a vanilla option for that same field before clicking Apply, the player's newer vanilla
-    pick wins. On a server this client only joined, the barber applies the vanilla fields alone: the non-vanilla ones
-    are dropped.
+    pick wins. A mod's hairstyle or beard the player picks in the barber's list needs its `Unlock` (since
+    0.2.0-dev.33.23 also when the draft copies it from `CurrentLook`, or the player picks it after the mod drafted): if
+    the unlock refuses it, the character keeps the style it had when the barber opened and the rest of the draft still
+    applies. A copied pick can instead end on the game style it is based on, when the game's own update for it arrives
+    after Kiln applied the draft; the refused style is never given. A mod gives a style by setting it in its draft
+    (`look with { Hair = style }`). On a server this client only joined, the barber applies the vanilla fields alone:
+    the non-vanilla ones are dropped.
 
 ## Not proven yet
 

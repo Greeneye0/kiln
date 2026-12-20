@@ -229,11 +229,17 @@ public sealed record CharacterLook
     /// <summary>The preset: the body parts (head, torso, arms, legs) the game draws come from it.</summary>
     public CharacterPresetRef Preset { get; init; }
 
+    // A hosted barber's CurrentLook marks a hairstyle or beard tile the player picked, so a mod's unrelated "with" edit
+    // carries it as the player's pick (its unlock applies). Setting the style is the mod's choice, even with the same id.
+    // Not part of the look's value (Equals and GetHashCode leave them out).
+    internal bool BarberHair { get; init; }
+    internal bool BarberBeard { get; init; }
+
     /// <summary>The hairstyle (<see cref="LookItemRef.None"/>: bald).</summary>
-    public LookItemRef Hair { get; init; }
+    public LookItemRef Hair { get; init { field = value; BarberHair = false; } }
 
     /// <summary>The beard (<see cref="LookItemRef.None"/>: none).</summary>
-    public LookItemRef Beard { get; init; }
+    public LookItemRef Beard { get; init { field = value; BarberBeard = false; } }
 
     /// <summary>The hair's colour preset.</summary>
     public CharacterColorRef HairColor { get; init; }
