@@ -114,6 +114,18 @@ class ByName(Base):
         self.run_recipe(p)
         self.assertEqual(self.model_of(p, "s")["materials"][0]["material"], block_guid("old_name"))
 
+    def test_a_replacement_draws_under_the_game_materials_id(self):
+        # Boot serves it under that id and no other. An id of the mod's own would leave the part undrawn.
+        for grid in (False, True):
+            for block in ({"kind": "cutout"}, {}):
+                with self.subTest(grid=grid, block=block):
+                    blocks = {"steel": dict(block, replaces=GAME_MATERIAL.upper()), "grip": {}} | ({"veil": Transparent.VEIL} if grid else {})
+                    p = self.mod(f"replace-{grid}-{len(block)}", [dict(self.STEP, material="grip", materialMap={"blade": "steel"})], blocks)
+                    self.run_recipe(p)
+                    got = {m["material"]: (m["renderEffectId"], sorted(m["materialFlags"])) for m in self.model_of(p, "s")["materials"]}
+                    self.assertEqual(got, {GAME_MATERIAL: ("Pbr", ["AlphaTested", "Foliage"] if block else ["Foliage"]), block_guid("grip"): ("Pbr", ["Foliage"])})
+                    self.assertFalse(recipe.needs_cook(p))
+
     def test_comments_and_trailing_commas_in_blocks(self):
         p = self.mod("d", [dict(self.STEP, material="steel")], block_text='{ "format": 1, // a block\n "materials": { "steel": { "kind": "cloth", }, }, /* done */ }')
         self.run_recipe(p)
@@ -123,6 +135,15 @@ class ByName(Base):
         p = self.mod("e", [dict(self.STEP, material="nope")], {"steel": {}})
         with self.assertRaisesRegex(steps.StepError, "'nope' is neither a GUID nor a block"):
             recipe.run(p, self.kfc, TYPES)
+
+    def test_a_value_of_the_wrong_type_is_named(self):
+        for i, wrong in enumerate(({"translucent": "0.5"}, {"kind": ["cloth"]})):
+            with self.subTest(wrong=wrong):
+                p = self.mod(f"type-{i}", [dict(self.STEP, material="steel")], {"steel": wrong, "grip": {}})
+                with self.assertRaisesRegex(steps.StepError, "material 'steel' in .*\"translucent\" a number"):
+                    recipe.run(p, self.kfc, TYPES)
+                p = self.mod(f"type-{i}-unused", [dict(self.STEP, material="grip")], {"steel": wrong, "grip": {}})
+                self.run_recipe(p)
 
     def test_a_change_in_the_blocks_means_a_new_cook(self):
         p = self.mod("f", [dict(self.STEP, material="steel")], {"steel": {}})
@@ -270,7 +291,7 @@ class Transparent(Base):
         (p.parent.parent / "blocks/z.json").write_text(json.dumps({"materials": {"veil": self.VEIL}}))
         report = self.run_recipe(p)
         self.assertFalse(recipe.needs_cook(p))
-        for version in (None, 2, 3, 4):
+        for version in (None, 2, 3, 4, 5):
             old = {k: v for k, v in report.items() if k != "materialSelectionVersion"}
             if version is not None:
                 old["materialSelectionVersion"] = version
@@ -649,6 +670,31 @@ def vfxcook():
 FLAGS = ["Tessellated", "AlphaTested", "DoubleSided", "DisableShadows", "CanDissolve", "Translucent", "Foliage", "HashedAlpha"]
 
 
+class SharedCases(Base):
+    """schema/fixtures/material-readers.json, which every reader of a mod's materials is held to. With kiln-vfxcook built, the game's start itself too."""
+
+    def test_a_mods_materials_mean_what_the_games_start_makes_of_them(self):
+        shared = json.loads((REPO / "schema/fixtures/material-readers.json").read_text(encoding="utf-8"))
+        self.assertEqual(shared["gameMaterial"], GAME_MATERIAL)
+        for i, case in enumerate(shared["cases"]):
+            with self.subTest(case["say"]):
+                root = Path(self.tmp.name) / f"shared-{i}"
+                for file, text in case["files"].items():
+                    path = root / "blocks" / file
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_bytes(text.encode())
+                (root / "kiln.mod.json").write_text(json.dumps({"id": shared["mod"], "version": "1.0.0", "side": "both", "clients": "mod"}))
+                want = {n: (GAME_MATERIAL if m["id"] == GAME_MATERIAL else block_guid(m["id"], shared["mod"]), m["effect"]) for n, m in case["serves"].items()}
+                if vfxcook():
+                    out = Path(self.tmp.name) / f"shared-out-{i}"
+                    subprocess.run([str(vfxcook()), "cook", "--mod", str(root), "--out", str(out), "--kfc", str(self.kfc.path)], capture_output=True, text=True)  # it has no shaders to read
+                    report = json.loads((out / "report.json").read_text())
+                    self.assertEqual({m["name"]: (m["guid"], m.get("effect", "Pbr")) for m in report["materials"]}, want, report["errors"])
+                blocks = MB.read_blocks(root, resolve_replacement=lambda _, guid: guid.lower() == GAME_MATERIAL)
+                got = {n: MB.entry(n, blocks, shared["mod"]) for n in want}
+                self.assertEqual({n: (e["material"], e["renderEffectId"]) for n, e in got.items()}, want)
+
+
 @unittest.skipUnless(vfxcook(), "kiln-vfxcook isn't built")
 class AgainstTheBuilder(Base):
     def cook(self, mod_dir, expected=0, *, kfc=None):
@@ -750,6 +796,31 @@ class AgainstTheBuilder(Base):
                 self.assertNotIn(name, [m["name"] for m in self.cook(root, expected=1, kfc=self.kfc.path)["materials"]])
                 with self.assertRaisesRegex(steps.StepError, name):
                     self.run_recipe(p)
+
+    def test_a_mod_without_a_grid_follows_boot_too(self):
+        # What boot serves for "steel", and what a model that names it must draw with. Only the author's own errors keep the id boot refused.
+        GONE = "11111111-0000-4000-8000-000000000002"
+        for i, (files, served) in enumerate((
+            ({"a.json": {"steel": {"replaces": GAME_MATERIAL, "kind": "cloth"}}}, True),
+            ({"a.json": {"steel": {"roughness": 2}}, "z.json": {"steel": {"kind": "cutout", "was": "grip"}}}, True),
+            ({"a.json": {"steel": {"replaces": GONE}}, "z.json": {"steel": {"kind": "metal"}}}, True),
+            ({"a.json": {"steel": {"replaces": GONE}}}, False),
+            ({"a.json": {"pane": {"replaces": GAME_MATERIAL}, "steel": {"replaces": GAME_MATERIAL}}}, False),
+        )):
+            with self.subTest(i=i):
+                p = self.mod(f"plain-{i}", [dict(ByName.STEP, material="steel")])
+                root = p.parent.parent
+                (root / "blocks").mkdir()
+                for file, materials in files.items():
+                    (root / "blocks" / file).write_text(json.dumps({"materials": materials}))
+                built = {m["name"]: m for m in self.cook(root, expected=int(i > 0), kfc=self.kfc.path)["materials"]}
+                self.assertEqual("steel" in built, served)
+                self.run_recipe(p)
+                got = {(m["material"], *sorted(m["materialFlags"])) for m in self.model_of(p, "s")["materials"]}
+                if served:
+                    self.assertEqual(got, {(built["steel"]["guid"], *sorted(FLAGS[b] for b in range(8) if built["steel"]["renderFlags"] >> b & 1))})
+                else:
+                    self.assertEqual({g for g, *_ in got}, {files["a.json"]["steel"]["replaces"]})
 
     def test_a_dropped_definition_of_another_name_does_not_refuse_the_served_grid(self):
         p = self.mod("served", [dict(ByName.STEP, material="veil")], {"steel": {"roughness": 2}, "veil": dict(Transparent.VEIL, was="steel")})

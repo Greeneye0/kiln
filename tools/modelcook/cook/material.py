@@ -45,7 +45,8 @@ def block_guid(mod, name):
 
 def effect_of(block):
     """keen::RenderEffectId name of the material a block builds."""
-    return EFFECTS.get(block.get("kind", "opaque"), "Pbr")
+    kind = block.get("kind", "opaque")
+    return EFFECTS.get(kind, "Pbr") if isinstance(kind, str) else "Pbr"
 
 
 def flags_of(block):
@@ -169,7 +170,9 @@ def read_blocks(mod_dir, gltf_blocks=None, *, resolve_replacement=None):
                 doc = J.read(f, finite=True)
             except ValueError as e:
                 raise MaterialError(f"{f}: {e}") from e
-            materials = doc.get("materials") or {}
+            materials = doc.get("materials") or {} if isinstance(doc, dict) else None
+            if not isinstance(materials, dict):
+                raise MaterialError(f"{f}: expected an object whose \"materials\" are blocks by name")
             version = doc.get("format", 1)
         for name, block in materials.items():
             old = block.get("was") if isinstance(block, dict) else None
@@ -181,17 +184,15 @@ def read_blocks(mod_dir, gltf_blocks=None, *, resolve_replacement=None):
             definitions.append((name, block, f, version, key))
             blocks.setdefault(name, (block, f))
 
-    if not grid_ids:
-        return blocks
-    # A mixed mesh needs the id of every served material, also of an ordinary one that never
-    # competes with a Grid. Admit the definitions in boot order, then look at what is left.
+    # A mesh needs the id boot serves a name under, also in a mod with no Grid: a replacement's, or that of a later
+    # definition whose first one boot refuses. Admit the definitions in boot order, then look at what is left.
     first, blocks = blocks, {}
     claimed, conflicts, contested = {}, {}, set()
     for name, block, f, version, key in definitions:
         if name in blocks:
             continue
         replaces = isinstance(block, dict) and "replaces" in block
-        contests = replaces or key in grid_ids
+        contests = replaces and bool(grid_ids) or key in grid_ids
         if type(version) is not int or version != 1 or not re.fullmatch(r"[a-zA-Z0-9_.-]+", name) or not _material_candidate(block):
             if isinstance(block, dict) and block.get("kind") == "transparent" and block.get("replaces") is not None:
                 conflicts[name] = (block, f)
@@ -209,7 +210,8 @@ def read_blocks(mod_dir, gltf_blocks=None, *, resolve_replacement=None):
             continue
         # Only a client resolving the actual mesh has the original game's material keys.
         if replaces and resolve_replacement and not resolve_replacement(name, block["replaces"]):
-            contested.add(name)
+            if contests:
+                contested.add(name)
             continue
         claimed[identity] = effect_of(block)
         blocks[name] = (block, f)
@@ -231,8 +233,15 @@ def entry(name, blocks, mod):
     block = blocks[name][0]
     if not isinstance(block, dict):
         raise MaterialError(f"material {name!r} in {blocks[name][1]}: expected an object, got {block!r}")
-    if block.get("replaces") is not None and effect_of(block) != "Pbr":
+    replaces = block.get("replaces")
+    if replaces is not None and effect_of(block) != "Pbr":
         raise MaterialError(f"material {name!r} in {blocks[name][1]}: a transparent material can't replace one of the game's: it draws on another effect")
+    try:
+        flags = flags_of(block)
+    except TypeError as e:
+        raise MaterialError(f"material {name!r} in {blocks[name][1]}: \"kind\" is a word and \"translucent\" a number") from e
+    if isinstance(replaces, str) and GUID.fullmatch(replaces):  # boot serves it as the game's material, under that one's id and no other
+        return {"material": replaces.lower(), "renderEffectId": "Pbr", "materialFlags": flags}
     identity = block.get("was") or name
     # kiln.vfx keeps just one resource per id. A mesh naming either alias could get the
     # other one's effect or hook, even when the model draws only one of them.
@@ -241,7 +250,7 @@ def entry(name, blocks, mod):
             continue
         if (value.get("was") or other) == identity and (effect_of(block) == "Grid" or effect_of(value) == "Grid"):
             raise MaterialError(f"material {name!r} in {blocks[name][1]} and {other!r} in {file} have the same material id: check 'was'")
-    return {"material": block_guid(mod, identity), "renderEffectId": effect_of(block), "materialFlags": flags_of(block)}
+    return {"material": block_guid(mod, identity), "renderEffectId": effect_of(block), "materialFlags": flags}
 
 
 # ---- a glTF material -> a block ---------------------------------------------------------------------------------------------------------------

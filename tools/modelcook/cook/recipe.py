@@ -83,7 +83,7 @@ from . import cookpaths as CP, features as FT, material as MB, physics as PH, st
 
 OPS = ("model", "visual", "worn")
 TOOL = "modelcook"
-MATERIAL_SELECTION_VERSION = 5  # Older mixed models could retain an unadmitted material id.
+MATERIAL_SELECTION_VERSION = 6  # Older models could retain an id boot doesn't serve: an unadmitted definition's, or a replacement's own.
 HIERARCHY = "keen::ModelHierarchyResource"
 KNOWN_TOOLS = ("modelcook", "soundcook", "animcook")
 
@@ -553,16 +553,10 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None):
         gltf_maps[i] = names, warnings
         mod_files.update(made)
     own = None
-    replacements = {}
 
     def resolve_replacement(name, guid):
         # Boot accepts a replacement only under an original material key.
-        # Use the game material route for the mesh. No mod GUID is created.
-        key = ResourceKey(guid, t.get("keen::RenderMaterialResource")["hash"], 0)
-        if not k.has(key):
-            return False
-        replacements[name] = key.guid
-        return True
+        return k.has(ResourceKey(guid, t.get("keen::RenderMaterialResource")["hash"], 0))
 
     for i, st in steps:
         op = st["op"]
@@ -594,9 +588,6 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None):
                 names, from_gltf = gltf_maps[i]
                 for key, name in names.items():
                     mm.setdefault(key, name)
-            if replacements:
-                material = replacements.get(material, material)
-                mm = {key: replacements.get(name, name) for key, name in mm.items()}
             if server and op in CLIENT_ONLY_OPS:
                 # no model is made here, and its entries in assets.json are still the ones a client's cook writes: the manifest is one file for both sides
                 stem = _stem_of(st)

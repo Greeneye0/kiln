@@ -1,0 +1,370 @@
+{
+  "comment": "What a mod's material definitions mean. Every reader of blocks/*.json is held to this one list: the game's start (tools/vfxcook, the portable kiln.vfx builder) and the model cook in tools/modelcook/tests/test_material_cook.py, Kiln.Blocks in MaterialTransparentTests.cs, the SDK's bake in BakeTests.cs, kiln lint in crates/kiln-manage/tests/lint.rs. files: the text of each file of blocks/. serves: the materials the start serves, by name, with the name their id follows from (or the game material's GUID) and their effect. refused: names it does not serve. lint: the codes of kiln lint's errors (it also checks a value that a repeated key replaces, and asks for a format).",
+  "mod": "glassworks",
+  "gameMaterial": "11111111-0000-4000-8000-000000000001",
+  "cases": [
+    {
+      "say": "comments, commas at the end, and a comma before a bracket inside quotes",
+      "files": {
+        "a.json": "// glass, ] }\n{\"format\":1,\"materials\":{\"steel\":{/* , } */\"kind\":\"transparent\",\"shader\":\"shaders/pane.spv\",\"was\":\"old,}\",},},/* \" */}// the end"
+      },
+      "serves": {
+        "steel": {
+          "id": "old,}",
+          "effect": "Grid"
+        }
+      },
+      "lint": []
+    },
+    {
+      "say": "a byte order mark, and an extension in capitals",
+      "files": {
+        "A.JSON": "\ufeff{\"format\":1,\"materials\":{\"steel\":{\"kind\":\"transparent\",\"shader\":\"shaders/pane.spv\"}}}",
+        "b.json": "{\"format\":1,\"materials\":{\"pane\":{\"was\":\"old\"}}}"
+      },
+      "serves": {
+        "steel": {
+          "id": "steel",
+          "effect": "Grid"
+        },
+        "pane": {
+          "id": "old",
+          "effect": "Pbr"
+        }
+      },
+      "lint": []
+    },
+    {
+      "say": "a repeated field keeps its last value",
+      "files": {
+        "a.json": "{\"format\":1,\"materials\":{\"steel\":{\"kind\":\"metal\",\"kind\":\"transparent\",\"shader\":\"shaders/pane.spv\",\"tint\":7,\"tint\":\"#6090ff\"}}}"
+      },
+      "serves": {
+        "steel": {
+          "id": "steel",
+          "effect": "Grid"
+        }
+      },
+      "lint": [
+        "KL101",
+        "KL109"
+      ]
+    },
+    {
+      "say": "a repeated block, and a repeated section, keep the last one whole",
+      "files": {
+        "a.json": "{\"format\":1,\"materials\":{\"steel\":{\"kind\":\"transparent\",\"shader\":\"shaders/pane.spv\"}},\"materials\":{\"pane\":{\"kind\":\"transparent\",\"shader\":\"shaders/pane.spv\",\"was\":\"x\"},\"pane\":{\"kind\":\"cloth\"}}}"
+      },
+      "serves": {
+        "pane": {
+          "id": "pane",
+          "effect": "Pbr"
+        }
+      },
+      "lint": [
+        "KL305"
+      ]
+    },
+    {
+      "say": "a repeated field inside a field keeps its last value",
+      "files": {
+        "a.json": "{\"format\":1,\"materials\":{\"steel\":{\"dissolve\":{\"width\":false,\"width\":0.1}}}}"
+      },
+      "serves": {
+        "steel": {
+          "id": "steel",
+          "effect": "Pbr"
+        }
+      },
+      "lint": [
+        "KL101"
+      ]
+    },
+    {
+      "say": "a field that is null is refused, and a later file's definition is served",
+      "files": {
+        "a.json": "{\"format\":1,\"materials\":{\"steel\":{\"kind\":\"metal\",\"normal\":null}}}",
+        "z.json": "{\"format\":1,\"materials\":{\"steel\":{\"kind\":\"transparent\",\"shader\":\"shaders/pane.spv\"}}}"
+      },
+      "serves": {
+        "steel": {
+          "id": "steel",
+          "effect": "Grid"
+        }
+      },
+      "lint": [
+        "KL101",
+        "KL305"
+      ]
+    },
+    {
+      "say": "and one inside a field",
+      "files": {
+        "a.json": "{\"format\":1,\"materials\":{\"steel\":{\"dissolve\":{\"color\":null}}}}",
+        "z.json": "{\"format\":1,\"materials\":{\"steel\":{\"kind\":\"transparent\",\"shader\":\"shaders/pane.spv\"}}}"
+      },
+      "serves": {
+        "steel": {
+          "id": "steel",
+          "effect": "Grid"
+        }
+      },
+      "lint": [
+        "KL101",
+        "KL305"
+      ]
+    },
+    {
+      "say": "a comment may be null",
+      "files": {
+        "a.json": "{\"format\":1,\"materials\":{\"steel\":{\"comment\":null,\"kind\":\"cloth\"}}}"
+      },
+      "serves": {
+        "steel": {
+          "id": "steel",
+          "effect": "Pbr"
+        }
+      },
+      "lint": []
+    },
+    {
+      "say": "names that differ in case are two materials",
+      "files": {
+        "a.json": "{\"format\":1,\"materials\":{\"Steel\":{\"kind\":\"metal\"},\"steel\":{\"kind\":\"transparent\",\"shader\":\"shaders/pane.spv\"}}}"
+      },
+      "serves": {
+        "Steel": {
+          "id": "Steel",
+          "effect": "Pbr"
+        },
+        "steel": {
+          "id": "steel",
+          "effect": "Grid"
+        }
+      },
+      "lint": []
+    },
+    {
+      "say": "a field's name is lower case",
+      "files": {
+        "a.json": "{\"format\":1,\"materials\":{\"steel\":{\"Kind\":\"metal\"}}}",
+        "z.json": "{\"format\":1,\"materials\":{\"steel\":{\"kind\":\"transparent\",\"shader\":\"shaders/pane.spv\"}}}"
+      },
+      "serves": {
+        "steel": {
+          "id": "steel",
+          "effect": "Grid"
+        }
+      },
+      "lint": [
+        "KL102",
+        "KL305"
+      ]
+    },
+    {
+      "say": "so is a section's",
+      "files": {
+        "a.json": "{\"format\":1,\"Materials\":{\"steel\":{\"kind\":\"metal\"}}}",
+        "z.json": "{\"format\":1,\"materials\":{\"steel\":{\"kind\":\"transparent\",\"shader\":\"shaders/pane.spv\"}}}"
+      },
+      "serves": {
+        "steel": {
+          "id": "steel",
+          "effect": "Grid"
+        }
+      },
+      "lint": [
+        "KL102"
+      ]
+    },
+    {
+      "say": "another format is refused whole",
+      "files": {
+        "a.json": "{\"format\":2,\"materials\":{\"steel\":{\"kind\":\"metal\"}}}",
+        "z.json": "{\"format\":1,\"materials\":{\"steel\":{\"kind\":\"transparent\",\"shader\":\"shaders/pane.spv\"}}}"
+      },
+      "serves": {
+        "steel": {
+          "id": "steel",
+          "effect": "Grid"
+        }
+      },
+      "lint": [
+        "KL111",
+        "KL305"
+      ]
+    },
+    {
+      "say": "so is 1.0: the format is a whole number",
+      "files": {
+        "a.json": "{\"format\":1.0,\"materials\":{\"steel\":{\"kind\":\"metal\"}}}",
+        "z.json": "{\"format\":1,\"materials\":{\"steel\":{\"kind\":\"transparent\",\"shader\":\"shaders/pane.spv\"}}}"
+      },
+      "serves": {
+        "steel": {
+          "id": "steel",
+          "effect": "Grid"
+        }
+      },
+      "lint": [
+        "KL111",
+        "KL305"
+      ]
+    },
+    {
+      "say": "the first of two names for one id has it, and the other is refused",
+      "files": {
+        "a.json": "{\"format\":1,\"materials\":{\"steel\":{\"kind\":\"metal\"},\"iron\":{\"was\":\"steel\"}}}"
+      },
+      "serves": {
+        "steel": {
+          "id": "steel",
+          "effect": "Pbr"
+        }
+      },
+      "refused": [
+        "iron"
+      ],
+      "lint": [
+        "KL301"
+      ]
+    },
+    {
+      "say": "a definition that is refused takes no id",
+      "files": {
+        "a.json": "{\"format\":1,\"materials\":{\"iron\":{\"was\":\"steel\",\"roughness\":2},\"steel\":{\"kind\":\"transparent\",\"shader\":\"shaders/pane.spv\"}}}"
+      },
+      "serves": {
+        "steel": {
+          "id": "steel",
+          "effect": "Grid"
+        }
+      },
+      "refused": [
+        "iron"
+      ],
+      "lint": [
+        "KL107"
+      ]
+    },
+    {
+      "say": "a replacement is served as the game's material",
+      "files": {
+        "a.json": "{\"format\":1,\"materials\":{\"steel\":{\"replaces\":\"11111111-0000-4000-8000-000000000001\",\"kind\":\"cloth\"},\"pane\":{\"kind\":\"transparent\",\"shader\":\"shaders/pane.spv\"}}}"
+      },
+      "serves": {
+        "steel": {
+          "id": "11111111-0000-4000-8000-000000000001",
+          "effect": "Pbr"
+        },
+        "pane": {
+          "id": "pane",
+          "effect": "Grid"
+        }
+      },
+      "lint": []
+    },
+    {
+      "say": "one of two replacements of a material is served",
+      "files": {
+        "a.json": "{\"format\":1,\"materials\":{\"steel\":{\"replaces\":\"11111111-0000-4000-8000-000000000001\"},\"iron\":{\"replaces\":\"11111111-0000-4000-8000-000000000001\"}}}"
+      },
+      "serves": {
+        "steel": {
+          "id": "11111111-0000-4000-8000-000000000001",
+          "effect": "Pbr"
+        }
+      },
+      "refused": [
+        "iron"
+      ],
+      "lint": [
+        "KL301"
+      ]
+    },
+    {
+      "say": "a replacement has no name of its own to keep",
+      "files": {
+        "a.json": "{\"format\":1,\"materials\":{\"steel\":{\"replaces\":\"11111111-0000-4000-8000-000000000001\",\"was\":\"old\"}}}",
+        "z.json": "{\"format\":1,\"materials\":{\"steel\":{\"kind\":\"transparent\",\"shader\":\"shaders/pane.spv\"}}}"
+      },
+      "serves": {
+        "steel": {
+          "id": "steel",
+          "effect": "Grid"
+        }
+      },
+      "lint": [
+        "KL109",
+        "KL305"
+      ]
+    },
+    {
+      "say": "reflectance \"params\" needs a params map",
+      "files": {
+        "a.json": "{\"format\":1,\"materials\":{\"steel\":{\"reflectance\":\"params\"}}}",
+        "z.json": "{\"format\":1,\"materials\":{\"steel\":{\"kind\":\"transparent\",\"shader\":\"shaders/pane.spv\"}}}"
+      },
+      "serves": {
+        "steel": {
+          "id": "steel",
+          "effect": "Grid"
+        }
+      },
+      "lint": [
+        "KL104",
+        "KL305"
+      ]
+    },
+    {
+      "say": "a transparent material takes no field of the game's own shaders",
+      "files": {
+        "a.json": "{\"format\":1,\"materials\":{\"steel\":{\"kind\":\"transparent\",\"shader\":\"shaders/pane.spv\",\"roughness\":0.5}}}",
+        "z.json": "{\"format\":1,\"materials\":{\"steel\":{\"kind\":\"transparent\",\"shader\":\"shaders/pane.spv\",\"was\":\"old\"}}}"
+      },
+      "serves": {
+        "steel": {
+          "id": "old",
+          "effect": "Grid"
+        }
+      },
+      "lint": [
+        "KL105",
+        "KL305"
+      ]
+    },
+    {
+      "say": "an author's files come before the ones made by the build",
+      "files": {
+        "z.json": "{\"format\":1,\"materials\":{\"steel\":{\"kind\":\"metal\"}}}",
+        "generated/a.json": "{\"format\":1,\"materials\":{\"steel\":{\"kind\":\"transparent\",\"shader\":\"shaders/pane.spv\"},\"pane\":{\"kind\":\"transparent\",\"shader\":\"shaders/pane.spv\"}}}"
+      },
+      "serves": {
+        "steel": {
+          "id": "steel",
+          "effect": "Pbr"
+        },
+        "pane": {
+          "id": "pane",
+          "effect": "Grid"
+        }
+      },
+      "lint": []
+    },
+    {
+      "say": "a file that says no format is read",
+      "files": {
+        "a.json": "{\"materials\":{\"steel\":{\"kind\":\"cloth\"}}}"
+      },
+      "serves": {
+        "steel": {
+          "id": "steel",
+          "effect": "Pbr"
+        }
+      },
+      "lint": [
+        "KL104"
+      ]
+    }
+  ]
+}

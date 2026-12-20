@@ -888,7 +888,7 @@ def body_manifest(recipe_path, entries, update, selected=None, producer="modelco
             for file, key, block in material_sources:
                 if material_mod is None:
                     continue
-                guid = block.get("replaces") or derive(material_mod, "material", block.get("was") or key)
+                guid = str(block.get("replaces") or "").lower() or derive(material_mod, "material", block.get("was") or key)  # as the model names it
                 if guid not in model.get("materials", []):
                     continue
                 if block.get("replaces"):
