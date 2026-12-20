@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <map>
 #include <optional>
+#include <set>
 #include <vector>
 
 namespace kitems::storage::carried {
@@ -112,7 +113,10 @@ inline Map reconcile_capture(const Inventory& saved, const std::vector<Seen>& se
     if (overflow)
         return refused(KIS_MAP_REASON_OVERFLOW);
     std::map<uint32_t, const Seen*> worn, list;
+    std::set<uint32_t> entities;
     for (const auto& s : seen) {
+        if (s.entity && !entities.insert(s.entity).second)
+            return refused(KIS_MAP_REASON_DUPLICATE);
         if (!s.ok)
             return refused(KIS_MAP_REASON_FAILED);
         if (s.spot.where == Where::Worn) {
@@ -168,7 +172,10 @@ inline Map reconcile_join(const Inventory& read, const std::vector<Seen>& seen, 
         return refused(KIS_MAP_REASON_OVERFLOW);
     Map m;
     std::map<std::pair<uint32_t, uint32_t>, size_t> at;
+    std::set<uint32_t> entities;
     for (const auto& s : seen) {
+        if (s.entity && !entities.insert(s.entity).second)
+            return refused(KIS_MAP_REASON_DUPLICATE);
         if (!s.ok || !s.entity)
             return refused(KIS_MAP_REASON_FAILED);
         uint32_t place = 0, index = 0, flags = 0;
@@ -207,6 +214,8 @@ inline Map reconcile_join(const Inventory& read, const std::vector<Seen>& seen, 
 // batches (16 x 16 captures) and the 16 player slots.
 struct Stored {
     KilnCarriedMap head{};
+    uint64_t epoch = 0;
+    std::vector<std::pair<uint32_t, uint32_t>> stamps; // private to kiln.items: (entity, stamp) at conversion
     std::vector<KilnCarriedPair> pairs;
 };
 class Store {

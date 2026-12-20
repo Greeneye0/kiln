@@ -23,6 +23,17 @@ void operator delete(void* p) noexcept {
     }
 }
 void operator delete(void* p, size_t) noexcept { operator delete(p); }
+namespace kitems {
+uint64_t fixture_epoch = 1;
+uint32_t replaced_entity = 0;
+bool instances_capture(uint32_t entity, uint32_t, uint64_t, uint32_t* stamp, uint64_t* epoch) {
+    *epoch = fixture_epoch;
+    *stamp = entity;
+    return entity != 0;
+}
+uint64_t instances_epoch() { return fixture_epoch; }
+uint32_t instances_peek(uint32_t entity) { return entity == replaced_entity ? entity + 1 : entity; }
+}
 namespace {
 using namespace kitems;
 using namespace kitems::storage;
@@ -1737,6 +1748,10 @@ void carried_tests() {
         kitems::carried_on = true;
     }
 
+    replaced_entity = 21;
+    CHECK(get(KIS_CARRIED_CAPTURE, seq).rc == KILN_ERR_NOT_FOUND);
+    replaced_entity = 0;
+
     // A capture that missed a conversion is refused with its reason and no pairs; a nested capture proves nothing.
     Character b;
     capture(b, [&] {
@@ -1812,6 +1827,9 @@ void carried_tests() {
     CHECK(at(j, KIS_PLACE_WORN, 2) && at(j, KIS_PLACE_WORN, 2)->entity == 101 && !(at(j, KIS_PLACE_WORN, 2)->flags & KIS_PAIR_AMBIGUOUS));
     CHECK(at(j, KIS_PLACE_MAIN, 0)->entity == 121 && at(j, KIS_PLACE_MAIN, 1)->entity == 122);
     CHECK(at(j, KIS_PLACE_EXTRA, 1) && at(j, KIS_PLACE_EXTRA, 1)->entity == 135);
+
+    ++fixture_epoch;
+    CHECK(get(KIS_CARRIED_JOIN, first_join).rc == KILN_ERR_NOT_FOUND);
 
     // A join apply that fails after the read: kept as refused (not applied), never as pairs.
     Character h = g;

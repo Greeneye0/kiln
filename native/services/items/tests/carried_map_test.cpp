@@ -134,6 +134,9 @@ static void capture_complete() {
 static void capture_refusals() {
     const auto inv = character();
     auto s = capture_of(inv);
+    auto reused = s;
+    reused[1].entity = reused[0].entity;
+    CHECK(reconcile_capture(inv, reused, false).reason == KIS_MAP_REASON_DUPLICATE);
     auto missing = s;
     missing.erase(missing.begin() + 3);
     CHECK(reconcile_capture(inv, missing, false).reason == KIS_MAP_REASON_INCOMPLETE);
@@ -211,6 +214,9 @@ static void join_pairs() {
 static void join_refusals() {
     const auto inv = character();
     auto s = join_of(inv);
+    auto reused = s;
+    reused[1].entity = reused[0].entity;
+    CHECK(reconcile_join(inv, reused, false, true).reason == KIS_MAP_REASON_DUPLICATE);
     CHECK(reconcile_join(inv, s, false, false).reason == KIS_MAP_REASON_NOT_APPLIED);
     CHECK(reconcile_join(inv, s, true, true).reason == KIS_MAP_REASON_OVERFLOW);
     auto none = s;

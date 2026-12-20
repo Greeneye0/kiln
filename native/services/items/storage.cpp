@@ -4,6 +4,7 @@
 // Player storage: native-only capture hooks; persistence pumps at captures-done and quiescent Post housekeeping.
 #include "storage.h"
 #include "carried_map.h"
+#include "instances.h"
 #include "../characters/kiln_characters.h"
 #include "../spawn/midstep.h"
 #include "game_functions/characters.g.h"
@@ -54,6 +55,8 @@ struct CarriedScope {
     uint32_t slot = 0;
     uintptr_t character = 0;
     std::vector<carried::Seen> seen;
+    uint64_t epoch = 0;
+    std::vector<std::pair<uint32_t, uint32_t>> stamps;
     Inventory read; // join: the character as the game read it
 };
 thread_local CarriedScope capture_scope, join_scope;
@@ -536,10 +539,21 @@ bool carried_list(uintptr_t character, uintptr_t* ptr, uint64_t* len) {
     return true;
 }
 void carried_seen(CarriedScope& scope, carried::Seen seen) {
-    if (scope.seen.size() >= KIS_CARRIED_MAX_PAIRS)
+    if (scope.seen.size() >= KIS_CARRIED_MAX_PAIRS) {
         scope.overflow = true;
-    else
-        scope.seen.push_back(std::move(seen));
+        return;
+    }
+    if (seen.ok && seen.entity) {
+        uint32_t stamp = 0;
+        uint64_t epoch = 0;
+        seen.ok = instances_capture(seen.entity, seen.record.item, step, &stamp, &epoch) &&
+                  (!scope.epoch || scope.epoch == epoch);
+        if (seen.ok) {
+            scope.epoch = epoch;
+            scope.stamps.emplace_back(seen.entity, stamp);
+        }
+    }
+    scope.seen.push_back(std::move(seen));
 }
 // characters/Capture opens the scope its record conversions are observed in (the player's slot, its character struct).
 void on_capture_before(gf::characters::capture::BeforeEvent& ev) {
@@ -577,6 +591,7 @@ void on_record_from_stack(const gf::items::recordFromStack::Event& ev) {
     seen.ok = storage_copy(&result, ev.resultOut, sizeof result) && !result.error && record &&
               storage_copy(stack, ev.stack, sizeof stack) &&
               record_from_memory(reinterpret_cast<const uint8_t*>(record), &seen.record);
+    seen.ok = seen.ok && stack[0] == seen.record.item;
     seen.entity = stack[2];
     carried_seen(scope, std::move(seen));
 }
@@ -615,6 +630,8 @@ void carried_capture(const CarriedScope& scope, const void* character, const Pla
     stored.head.player = p.witness.player;
     stored.head.slot = slot;
     stored.pairs = std::move(map.pairs);
+    stored.epoch = scope.epoch;
+    stored.stamps = scope.stamps;
     carried_maps.put_capture(p.witness.capture_seq, model.active_tag(), std::move(stored));
 }
 void on_capture_after(gf::characters::capture::AfterEvent& ev) {
@@ -755,6 +772,8 @@ void on_join_apply_after(gf::characters::joinApply::AfterEvent& ev) {
         stored.head.player = p->second.witness.player;
         stored.head.slot = ev.slot;
         stored.pairs = std::move(map.pairs);
+        stored.epoch = scope.epoch;
+        stored.stamps = std::move(scope.stamps);
         carried_maps.put_join(ev.slot, std::move(stored));
     }
 }
@@ -1250,7 +1269,17 @@ KilnResult KILN_CALL carried_map(KilnOwner owner, uint32_t kind, uint64_t id, Ki
         return KILN_ERR_UNAVAILABLE;
     carried_maps.keep_batches([](uint64_t tag) { return model.has_batch(tag); });
     const auto* stored = carried_maps.find(kind, id);
-    return stored ? carried::copy_out(*stored, out, pairs, capacity) : KILN_ERR_NOT_FOUND;
+    if (!stored)
+        return KILN_ERR_NOT_FOUND;
+    // Delivery to Saves can be later than the converter. Never pair a recycled id, even of the same type.
+    if ((stored->head.flags & KIS_MAP_COMPLETE) && stored->epoch) {
+        for (const auto& [entity, stamp] : stored->stamps)
+            if (instances_peek(entity) != stamp)
+                return KILN_ERR_NOT_FOUND;
+        if (instances_epoch() != stored->epoch)
+            return KILN_ERR_NOT_FOUND;
+    }
+    return carried::copy_out(*stored, out, pairs, capacity);
 }
 const KilnItemsStorageApi table{{sizeof table, 1},
                                 &register_storage,
