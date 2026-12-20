@@ -7,6 +7,7 @@ With kiln-vfxcook built ($KILN_OUT/vfxcook/bin) the blocks made here also go thr
 """
 import base64
 import json
+import math
 import os
 import struct
 import subprocess
@@ -238,6 +239,32 @@ class Transparent(Base):
         p = self.mod("e", [dict(self.STEP, material="veil")], {"veil": dict(self.VEIL, replaces=GAME_MATERIAL)})
         with self.assertRaisesRegex(steps.StepError, "can't replace"):
             recipe.run(p, self.kfc, TYPES)
+
+    def test_a_grid_id_must_belong_to_one_block_even_when_only_one_is_drawn(self):
+        for i, other in enumerate(({}, self.VEIL)):
+            blocks = {"pane": other, "veil": dict(self.VEIL, was="pane")}
+            for name in blocks:
+                p = self.mod(f"shared-{i}-{name}", [dict(self.STEP, material=name)], blocks)
+                with self.subTest(name=name, i=i), self.assertRaisesRegex(steps.StepError, "same material id"):
+                    recipe.run(p, self.kfc, TYPES)
+        _, _, d, _ = self.cooked("renamed", [dict(self.STEP, material="veil")], {"veil": dict(self.VEIL, was="pane")})
+        self.assertEqual(d["materials"][0]["material"], block_guid("pane"))
+
+    def test_half_rounding_cannot_move_the_mesh_outside_its_bounds(self):
+        # The X plane rounds from 1001.26 to 1001.5 in the actual vertex stream.
+        p = {"material_slot": 0, "positions": [(1001.26, 0, 0), (1001.26, 0.1, 0), (1001.26, 0, 0.1)], "indices": [0, 1, 2]}
+        entry = MB.entry("veil", {"veil": (self.VEIL, "blocks/m.json")}, "mat-mod")
+        desc, blob = RM.build([[p]], [entry], {}, "pane")
+        d = Decoder(TYPES).decode("keen::RenderModel", RM.encode(TYPES, desc))
+        mesh = d["meshes"][0]
+        for i in range(mesh["vertexCount"]):
+            pos = struct.unpack_from("<3e", blob, mesh["vertexDataByteOffset"] + 8 * i)
+            for axis, x in zip("xyz", pos):
+                self.assertLessEqual(d["boundingBox"]["min"][axis], x)
+                self.assertGreaterEqual(d["boundingBox"]["max"][axis], x)
+            for sphere in (mesh["boundingSphere"], d["boundingSphere"]):
+                self.assertLessEqual(math.dist(pos, [sphere["center"][axis] for axis in "xyz"]), sphere["radius"])
+            self.assertLessEqual(math.hypot(*pos), d["wholeModelRadius"])
 
 
 class Skinned(Base):

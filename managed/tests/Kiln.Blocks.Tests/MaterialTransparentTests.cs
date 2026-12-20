@@ -47,6 +47,24 @@ public sealed class MaterialTransparentTests
     }
 
     [Fact]
+    public void A_surface_cannot_share_a_live_material_id_with_another_block()
+    {
+        foreach (var first in new[] { Glass, new MaterialBlock() })
+        {
+            var mod = new ModBlocks("glassworks", 1);
+            var original = Compiler.Define(mod, "pane", first);
+            Assert.Equal(original.Guid, Compiler.Define(mod, "pane", first).Guid);
+            var conflict = Assert.Throws<BlockError>(() => Compiler.Define(mod, "veil", Glass with { Was = "pane" }));
+            Assert.Equal("was", conflict.Field);
+            Assert.Contains("pane", conflict.Problem);
+            Assert.False(mod.Handles.ContainsKey("veil"));
+        }
+        var renamed = new ModBlocks("glassworks", 1);
+        Compiler.Define(renamed, "veil", Glass with { Was = "pane" });
+        Assert.Throws<BlockError>(() => Compiler.Define(renamed, "pane", new MaterialBlock()));
+    }
+
+    [Fact]
     public void Without_a_shader_it_says_so()
     {
         var e = Assert.Throws<BlockError>(() => Compiler.Lower(new ModBlocks("glassworks", 1), "bad", Glass with { Shader = null }));

@@ -227,6 +227,20 @@ def _vec(v):
     return {"x": float(v[0]), "y": float(v[1]), "z": float(v[2])}
 
 
+def _radius_f32(r):
+    """A nonnegative radius rounded outwards to the model's float32 field."""
+    raw = struct.pack("<f", r)
+    if struct.unpack("<f", raw)[0] < r:
+        raw = struct.pack("<I", struct.unpack("<I", raw)[0] + 1)
+    return struct.unpack("<f", raw)[0]
+
+
+def _half_bounds(positions):
+    c, r = G.bounding_sphere(positions)
+    stored = struct.unpack("<3f", struct.pack("<3f", *c))
+    return stored, _radius_f32(r + math.dist(c, stored))
+
+
 def cloth_block(meshes, primitives, collider, skinned):
     """What build() takes for a model with cloth: meshes, the keen::RenderClothMesh of each (cook/fabric.py), in cloth order; primitives,
     {LOD 0 primitive index: its cloth mesh (1-based)}; collider, the model's keen::RenderModelClothColliderData; skinned, whether the cloth
@@ -256,6 +270,7 @@ def build(lods, materials, base, name, pixel_sizes=None, skin=None, morphs=None,
         raise CookError(f"a model with cloth has one LOD ({len(lods)} given): the cloth's render-to-simulation map is for LOD 0")
     allp = [q for lod in lods for p in lod for q in p["positions"]]
     off, sc, mn, mx = quantization(allp)
+    have_half = False
     if chains and not skin:
         raise CookError("bone chains need a skinned model")
     smap = chains["smap"] if chains else S.joint_map(lods) if skin else []
@@ -280,7 +295,15 @@ def build(lods, materials, base, name, pixel_sizes=None, skin=None, morphs=None,
             vb = encode_half_group(p, f"LOD {li} primitive {pi}") if half else encode_group(p, off, sc)
             sb = S.encode_stream(p["influences"], model_index) if skin else b""
             mb = encode_morphs(p, morphs)
-            c, r = G.bounding_sphere(p["positions"])
+            if half:
+                # The Grid shader sees the rounded positions. Include those in the model bounds
+                # without changing the quantization used to encode neighbouring Pbr groups.
+                positions = list(struct.iter_unpack("<3e2x", vb))
+                c, r = _half_bounds(positions)
+                allp.extend(positions)
+                have_half = True
+            else:
+                c, r = G.bounding_sphere(p["positions"])
             group = known_groups.get((vb, sb, mb)) if skin and not ci else None
             if group is None:
                 group = (len(groups), vcount_total, len(morph_stream))
@@ -315,8 +338,11 @@ def build(lods, materials, base, name, pixel_sizes=None, skin=None, morphs=None,
     mpad = bytes(-(len(vdata) + len(sdata) + len(mdata)) & 3)
     idata = struct.pack(f"<{len(indices)}H", *indices)
     blob = vdata + sdata + mdata + mpad + idata
-    c, r = G.bounding_sphere(allp)
+    c, r = _half_bounds(allp) if have_half else G.bounding_sphere(allp)
     radius = max((q[0] ** 2 + q[1] ** 2 + q[2] ** 2) ** 0.5 for q in allp)
+    if have_half:
+        mn, mx = G.bounds(allp)
+        radius = _radius_f32(radius)
     h = content_hash(blob)
     d = dict(base)
     d.update({

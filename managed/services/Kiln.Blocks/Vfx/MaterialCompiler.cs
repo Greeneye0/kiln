@@ -25,6 +25,11 @@ internal static partial class Compiler
         if (m.Replaces != null && m.Was != null) throw new BlockError(ctx.Block, "replaces", "a material that replaces one of the game's has that one's id: \"was\" has no meaning here");
         // A replacement is served under this mod's lifetime by kiln.vfx: the mod's owner (passed with the definition) unloading takes it off.
         var guid = m.Replaces != null ? Guid.Parse(m.Replaces) : BlockIds.Derive(mod, "material", m.Was ?? name);
+        // cook_mods admits only one block per material id. A second name could pair the wrong mesh
+        // with the served resource, or select another surface's hook. Reloading the same name is fine.
+        foreach (var other in ctx.Mod.Handles.Values.OfType<MaterialBlockHandle>())
+            if (other.Name != name && other.Guid == guid && (m.Kind == MaterialKind.Transparent || other.Block.Kind == MaterialKind.Transparent))
+                throw new BlockError(ctx.Block, "was", $"material \"{other.Name}\" already uses this id. Keep only the renamed block");
         var definition = MaterialDefinition(m);
         low.Json["material"] = guid.ToString();
         low.Json["definition"] = definition.DeepClone();

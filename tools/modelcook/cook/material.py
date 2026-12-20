@@ -126,7 +126,15 @@ def entry(name, blocks, mod):
         raise MaterialError(f"material {name!r} in {blocks[name][1]}: expected an object, got {block!r}")
     if block.get("replaces") is not None and effect_of(block) != "Pbr":
         raise MaterialError(f"material {name!r} in {blocks[name][1]}: a transparent material can't replace one of the game's: it draws on another effect")
-    return {"material": block_guid(mod, block.get("was") or name), "renderEffectId": effect_of(block), "materialFlags": flags_of(block)}
+    identity = block.get("was") or name
+    # kiln.vfx keeps just one resource per id. A mesh naming either alias could get the
+    # other one's effect or hook, even when the model draws only one of them.
+    for other, (value, file) in blocks.items():
+        if other == name or not isinstance(value, dict) or value.get("replaces") is not None:
+            continue
+        if (value.get("was") or other) == identity and (effect_of(block) == "Grid" or effect_of(value) == "Grid"):
+            raise MaterialError(f"material {name!r} in {blocks[name][1]} and {other!r} in {file} have the same material id: check 'was'")
+    return {"material": block_guid(mod, identity), "renderEffectId": effect_of(block), "materialFlags": flags_of(block)}
 
 
 # ---- a glTF material -> a block ---------------------------------------------------------------------------------------------------------------
