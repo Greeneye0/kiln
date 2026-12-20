@@ -756,7 +756,7 @@ std::atomic<uint64_t> g_seq_pub{0};
 struct SlotSeen {
     uint64_t session = 0;  // whose values these are (session_of)
     bool valid = false;
-    uint32_t level = 0, spent = 0;
+    uint32_t level = 0, spent = 0, nodes = 0;
     bool skills = false;
 };
 std::array<SlotSeen, 65> g_seen{};  // by entity (1..64), tick thread
@@ -791,6 +791,8 @@ void observe(const KilnProgression& p, uint64_t request) {
         s.valid = true;
     }
     if (has_skills) {
+        if (s.skills && (s.spent != p.points_spent || s.nodes != p.nodes)) kiln::gate_players::nodes_changed(p.entity);
+        s.nodes = p.nodes;
         s.spent = p.points_spent;
         s.skills = true;
     }
@@ -2058,7 +2060,10 @@ void finish(Pending& q) {
          r.after.experience, r.after.experience_pending, r.before.points_available, r.after.points_available,
          r.after.points_total, r.before.nodes, r.after.nodes, r.reason[0] ? ": " : "", r.reason);
     // an old API's request (a mod's Progression.SetLevel, Unlock, ...): the Gate's playerState is told (lane G8)
-    if (!q.gate && here) kiln::gate_players::progression_done(q.owner, q.req, r);
+    if (!q.gate && here) kiln::gate_players::progression_done(q.owner, q.req, r, q.applied_step);
+    // a respec answered after its character left: the Gate's lists of that character learn of it all the same
+    else if (!q.gate && q.req.op == KILN_PROG_OP_RESPEC && r.status == KILN_OK)
+        kiln::gate_players::respec_left(q.session, q.applied_step);
     if (q.req.callback) q.req.callback(&r, q.req.user);
 }
 

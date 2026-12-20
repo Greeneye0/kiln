@@ -32,6 +32,32 @@
       "confidence": "guess",
       "note": "knowledge reads, grants, revokes and holds (see the quests.* rows)"
     },
+    "kiln.internal.knowledge": {
+      "kind": "service",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.knowledge",
+      "class": 2,
+      "inputs": {
+        "capabilities": [
+          "quests.knowledge"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "quests/KnowledgeApplyPlayer",
+          "mode": "observe",
+          "at": "native/services/quests/knowledge.cpp:979"
+        }
+      ],
+      "evidence": [
+        "native/services/quests/kiln_knowledge_internal.h:4-10"
+      ],
+      "confidence": "guess",
+      "note": "Kiln-internal table for the Gate's playerState binder: whether a character's knowledge record arrived, and the game's own grants, observed by the experience guard's detour on quests/KnowledgeApplyPlayer (in at the first use)"
+    },
     "kiln.survivors": {
       "kind": "service",
       "sides": [
@@ -957,7 +983,7 @@
         "native/services/quests/knowledge.cpp:959-1048",
         "native/services/quests/knowledge.cpp:2600-2623",
         "native/services/quests/knowledge.cpp:2686-2690",
-        "native/services/players/progression.cpp:1334-1363"
+        "native/services/players/progression.cpp:1349-1378"
       ],
       "confidence": "checked",
       "note": "off (symbol-missing) without quests.quest_rewards, faulted when its hooks failed or a reward list did not read; while off, experience_guard refuses quest entry ids (and every id before the journal is read)"

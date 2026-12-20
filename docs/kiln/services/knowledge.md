@@ -723,7 +723,8 @@ Exploration, 34 Quest and 1 a value of source None), so they stay `Unknown`. 264
 the apply's third argument + `quests/xp.list` (`{data, count, capacity, ...}`, 8-byte entries `{player,
 experienceGainId}`; the per-player apply `quests/KnowledgeApplyPlayer` appends one per player object with an XP id whose
 value changed): Kiln reads the count before one apply and cuts it back after. The guard's detour on
-`quests/KnowledgeApplyPlayer` is installed at the first non-empty `WithholdExperience`, so a server that never uses it
+`quests/KnowledgeApplyPlayer` is installed at the first non-empty `WithholdExperience` or a mod's first write to a
+`playerState` knowledge list (which needs to know what the game itself granted meanwhile), so a server that uses neither
 has no hook there. Quest rewards: a detour on `quests/QuestReward` (trigger_quest_rewards' payment helper, one call
 site) and a mid hook at `quests/QuestRewardPaid` (right after its rewarded-mark push succeeded: `rax` = the resolved list's
 length, `rsi` its start; entries `quests/qreward.stride` bytes, the source in the first byte, the amount at

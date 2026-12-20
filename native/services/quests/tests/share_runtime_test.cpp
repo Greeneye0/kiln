@@ -1463,6 +1463,76 @@ void a_change_is_its_characters() {
     L = L0;
 }
 
+// ---- kiln.internal.knowledge: what the Gate's playerState binder hears ----
+struct Heard { KilnOwner owner; KilnEntity target; uint32_t id, value, op, ok; };
+std::vector<Heard> heard;  // a request's callback: op 100
+void the_gate_hears_the_games_grants() {
+    const auto L0 = L;
+    OneEntry w;
+    gate.header = {sizeof gate, KILN_PLAYERS_GATE_INTERNAL_VERSION};
+    gate.knowledge_done = [](KilnOwner owner, KilnEntity target, uint32_t id, uint32_t value, uint32_t op, uint32_t ok, KilnStr) {
+        heard.push_back({owner, target, id, value, op, ok});
+    };
+    const auto game = +[] {
+        const uint32_t op[4] = {19, KILN_KNOW_BOOL, 1, 1u | 1u << 16}, none[4] = {20, KILN_KNOW_BOOL, 1, 1u | 1u << 16};
+        hk_apply_player(&OneEntry::now->reg, nullptr, op, 1);
+        hk_apply_player(&OneEntry::now->reg, nullptr, none, 1);  // no player entry
+    };
+    w.game_grants = game;
+    w.apply();
+    CHECK(heard.empty());  // nobody asked
+    w.change(KILN_KNOW_OP_SET);
+    CHECK(heard.empty());  // a set is no action of playerState
+    CHECK(kInternal.tell_game_grants(1) == KILN_OK);
+    w.value = 1;  // a mod's list gave it already: the game's grant changes nothing, and is the character's all the same
+    w.game_grants = game;
+    KilnKnowledgeRequest rq{sizeof rq, KILN_KNOW_OP_GRANT, 1, 19, 1, 0, +[](const KilnKnowledgeResult*, void*) { heard.push_back({0, 0, 0, 0, 100, 0}); }, nullptr};
+    CHECK(t_submit(7, &rq, nullptr) == KILN_OK);
+    rq.callback = nullptr, rq.op = KILN_KNOW_OP_SET;
+    CHECK(t_submit(8, &rq, nullptr) == KILN_OK);
+    w.apply();
+    // the game's, then the mods' in their order, each with its callback; Kiln's own apply is not the game's grant
+    CHECK(heard.size() == 4);
+    if (heard.size() == 4) {
+        CHECK(heard[0].owner == 0 && heard[0].target == 1 && heard[0].id == 19 && heard[0].value == 1 && heard[0].op == KILN_KNOW_OP_GRANT && heard[0].ok);
+        CHECK(heard[1].owner == 7 && heard[1].op == KILN_KNOW_OP_GRANT && heard[2].op == 100 && heard[3].owner == 8 && heard[3].op == KILN_KNOW_OP_SET);
+    }
+    // a catch-up of what is there already gives nothing, and the character has it from there too; one that grants says both
+    heard.clear();
+    const KilnKnowledgeEntry entry{19, 1};
+    KilnKnowledgeCatchUpRequest req{sizeof req, 1, &entry, 1, KILN_KNOW_CATCHUP_NOW, 0, 0};
+    CHECK(t_catchup_start(7, &req, nullptr) == KILN_OK);
+    w.value = 1;
+    w.apply();
+    const auto at_least = [](const Heard& h) { return h.owner == 0 && h.target == 1 && h.op == KILN_PLAYERS_GATE_KNOW_AT_LEAST && h.id == 19 && h.value == 1 && h.ok; };
+    CHECK(heard.size() == 1 && at_least(heard[0]));
+    heard.clear();
+    w.value = 0;
+    CHECK(t_catchup_start(7, &req, nullptr) == KILN_OK);
+    w.apply();
+    CHECK(heard.size() == 2 && heard[0].owner == 7 && heard[0].op == KILN_KNOW_OP_GRANT && at_least(heard[1]));
+    heard.clear();
+    CHECK(kInternal.tell_game_grants(0) == KILN_OK);
+    w.game_grants = game;
+    w.apply();
+    CHECK(heard.empty());
+    // the character's record: its own only (the next character on the entity waits for its own)
+    g_rec_seen[0] = false;
+    CHECK(!kInternal.record_arrived(1));
+    g_rec_session[0] = session_of(1), g_rec_seen[0] = true;
+    CHECK(kInternal.record_arrived(1) && !kInternal.record_arrived(0) && !kInternal.record_arrived(65));
+    ++player_joined;
+    CHECK(!kInternal.record_arrived(1));
+    g_rec_session[0] = 0;  // it came before kiln.players saw the player in game
+    CHECK(kInternal.record_arrived(1));
+    g_changes_ok = false;
+    CHECK(kInternal.tell_game_grants(1) == KILN_ERR_UNAVAILABLE && !g_tell_game);
+    gate.knowledge_done = nullptr;
+    world_reset();
+    deliver_done();
+    L = L0;
+}
+// ---- end of the Gate's ----
 // What the Gate's playerState hears is about the character who has the entity then
 void what_the_gate_hears_is_its_characters() {
     const auto L0 = L;
@@ -1532,6 +1602,7 @@ int main() {
     nested_cancel_and_order();
     post_idle_active_transitions();
     a_change_is_its_characters();
+    the_gate_hears_the_games_grants();
     what_the_gate_hears_is_its_characters();
     a_catch_up_gets_its_character_when_it_is_known();
     while (!gf_subs.empty()) fake_gf_unsub(gf_subs.back().h);

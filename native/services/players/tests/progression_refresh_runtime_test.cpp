@@ -14,7 +14,7 @@ namespace {
 uint32_t entity_1_handle = 0x40;   // whose connection plays entity 1
 uint64_t entity_1_joined = 10;
 bool entity_1_here = true;
-int told = 0;                      // what the Gate's binder heard
+int told = 0, nodes_told = 0;      // what the Gate's binder heard
 }
 namespace kiln::players {
 bool in_game(KilnEntity e) { return e != 1 || entity_1_here; }
@@ -26,7 +26,9 @@ bool get(KilnEntity e, KilnPlayer* out) {
 }
 }
 namespace kiln::gate_players {
-void progression_done(KilnOwner, const KilnProgressionRequest&, const KilnProgressionResult&) { ++told; }
+void progression_done(KilnOwner, const KilnProgressionRequest&, const KilnProgressionResult&, uint64_t) { ++told; }
+void respec_left(uint64_t, uint64_t) {}
+void nodes_changed(KilnEntity) { ++nodes_told; }
 }
 
 namespace kiln::progression {
@@ -972,7 +974,7 @@ void requests_fixture() {
     iterator[s_tree] = iterator[s_know] = reinterpret_cast<uintptr_t>(&bal_token);
     g_queue.clear(), g_applied.clear();
     for (auto& seen : g_seen) seen = SlotSeen{};
-    answered = {}, answers = told = 0;
+    answered = {}, answers = told = nodes_told = 0;
 }
 void requests_done() {
     s_unlocked = s_tree = s_know = -1;
@@ -1056,13 +1058,17 @@ void level_events_compare_one_character_with_itself() {
     p.size = sizeof p, p.entity = 1, p.flags = KILN_PROG_HAS_LEVEL | KILN_PROG_HAS_SKILLS, p.level = 5, p.points_spent = 3, p.nodes = 2;
     observe(p, 0);
     const uint64_t before = g_seq;
+    nodes_told = 0;
     character(0x80, 2);
     p.level = 30, p.points_spent = 40, p.nodes = 9;
     observe(p, 0);
-    CHECK(g_seq == before);  // another character's values: no change of anyone's
+    CHECK(g_seq == before && nodes_told == 0);  // another character's values: no change of anyone's
     p.level = 31, p.points_spent = 42, p.nodes = 9;
     observe(p, 0);
-    CHECK(g_seq == before + 2);
+    CHECK(g_seq == before + 2 && nodes_told == 1);
+    p.nodes = 8;  // a free node locked: the points say nothing
+    observe(p, 0);
+    CHECK(g_seq == before + 2 && nodes_told == 2);
     requests_done();
 }
 // Off the tick thread the values are the last sample's: never the last character's for the next one on the entity

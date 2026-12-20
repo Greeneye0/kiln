@@ -50,6 +50,7 @@
 #include "../../core/src/tick_post_internal.h"
 #include "../players/kiln_players_gate_internal.h"  // the Gate's playerState is told a player's grants and revokes (G8)
 #include "../../core/src/entity_stamp.h"
+#include "kiln_knowledge_internal.h"
 #include "../players/progression_internal.h"  // kiln.progression is told quest rewards (kf-quest-xp)
 #include "game_functions/players.g.h"
 #include "game_functions/quests.g.h"
@@ -465,9 +466,11 @@ struct Done {
     uint64_t session = 0;    // the request's (Req::session)
     KilnKnowledgeDoneFn cb = nullptr;
     void* user = nullptr;
+    bool game = false;       // the game's own grant, no request: only told to the Gate (g_tell_game)
 };
 std::vector<Done> g_done;                   // applied in the detour, delivered in Post (g_mu)
 std::atomic<uint32_t> g_done_count{0};
+std::atomic<bool> g_tell_game{false};       // the Gate's playerState asks for the game's own grants (kiln.internal.knowledge)
 std::deque<KilnKnowledgeResult> g_results;  // the last 256 (g_mu)
 std::unordered_map<uint64_t, uint64_t> g_sources;  // (target << 32 | id) -> request, this step's applies (g_mu)
 std::atomic<uint32_t> g_sources_count{0};
@@ -569,6 +572,7 @@ struct GrantDone {
 };
 // One grant through the game's per-operation apply (KnowledgeApplyOp: world twin, per-player apply, change list,
 // version, analytics, XP), inside the game's knowledge update. no_xp: its XP entries are taken back out.
+thread_local uint32_t t_own_grant = 0;  // the id Kiln's own grant is applying: the per-player apply's detour leaves it out
 GrantDone grant_op(uintptr_t reg, void* sink, KilnEntity target, uint32_t id, uint8_t type, uint32_t value, bool no_xp) {
     alignas(8) uint8_t op[16] = {};
     std::memcpy(op, &id, 4);
@@ -584,7 +588,10 @@ GrantDone grant_op(uintptr_t reg, void* sink, KilnEntity target, uint32_t id, ui
         d.refusal = "not applied: the pending XP list could not be validated; XP suppression is off";
         return d;
     }
-    if (!g_apply_op(reinterpret_cast<void*>(reg), sink, op)) return d;
+    t_own_grant = id;
+    const bool applied = g_apply_op(reinterpret_cast<void*>(reg), sink, op);
+    t_own_grant = 0;
+    if (!applied) return d;
     d.experience = xp_since(m, no_xp, &d.dropped, &d.xp_known);
     if (d.dropped) g_xp_dropped.fetch_add(d.experience, std::memory_order_relaxed);
     if (no_xp && !d.xp_known) {
@@ -679,7 +686,7 @@ share::Book g_book;
 struct GateNote {
     KilnOwner owner = 0;
     KilnEntity target = 0;
-    uint32_t id = 0, value = 0;
+    uint32_t id = 0, value = 0, op = KILN_KNOW_OP_GRANT;
     bool ok = false;
     char why[96] = {};
 };
@@ -690,6 +697,7 @@ std::atomic<uint64_t> g_cu_rotate{0}, g_cu_grants{0};
 // The character record of each block (scan_changes or observe_records_idle sees the game's mark of it; cleared when the block goes)
 std::array<std::atomic<uint32_t>, 64> g_rec_gen{};
 std::array<std::atomic<bool>, 64> g_rec_seen{};
+std::array<std::atomic<uint64_t>, 64> g_rec_session{};   // whose record it was (session_of)
 std::array<std::atomic<uint32_t>, 64> g_rec_mark_ver{};  // 0 = unmarked, else (block_version | 0x10000u)
 std::array<std::atomic<uint32_t>, 64> g_idle_rec_ver{};  // last block_version inspected by observe_records_idle
 
@@ -794,6 +802,13 @@ void run_catch_ups(uintptr_t reg, void* sink, uint32_t game_ops, uint32_t reques
                     g_cu_notes_count.store(static_cast<uint32_t>(g_cu_notes.size()), std::memory_order_release);
                 }
                 return g;
+            },
+            [&](uint32_t id, uint32_t value) {
+                if (!g_tell_game.load(std::memory_order_relaxed)) return;
+                GateNote n;  // never left out: a step's checks bound them
+                n.target = target, n.id = id, n.value = value, n.op = KILN_PLAYERS_GATE_KNOW_AT_LEAST, n.ok = true;
+                g_cu_notes.push_back(n);
+                g_cu_notes_count.store(static_cast<uint32_t>(g_cu_notes.size()), std::memory_order_release);
             });
         const uint32_t spent = before - mine;
         used += spent;
@@ -828,7 +843,7 @@ void catch_up_post(uintptr_t reg, uint64_t step) {
            st.entries, st.raised, st.skipped, st.applied, st.failed, st.experience_dropped, st.reason[0] ? ": " : "", st.reason);
     if (const auto* pg = players_gate())
         for (const GateNote& n : notes)
-            pg->knowledge_done(n.owner, n.target, n.id, n.value, 0u, n.ok ? 1u : 0u, KilnStr{n.why, std::strlen(n.why)});
+            pg->knowledge_done(n.owner, n.target, n.id, n.value, n.op, n.ok ? 1u : 0u, KilnStr{n.why, std::strlen(n.why)});
 }
 
 // ------------------------------------------------------------------------------------------- experience guard -
@@ -946,7 +961,22 @@ void on_apply_player_before(gf::quests::knowledgeApplyPlayer::BeforeEvent& ev) {
     f.mark = xp_mark(ev.xpList);
 }
 
+// The game's own grant of a player knowledge entry (a quest, a pickup, a trigger): the character's, whatever a mod's list
+// gave before. The game calls the per-player apply only for the players an operation is for
+void note_game_grant(uint32_t player, const void* op16) {
+    uint32_t op[4] = {};
+    if (!op16 || !copy_guarded(op, op16, sizeof op) || !op[0] || op[0] == t_own_grant || !player_object(op[0])) return;
+    Done d;
+    d.game = true;
+    d.res.op = KILN_KNOW_OP_GRANT, d.res.target = player, d.res.id = op[0], d.res.status = KILN_OK;
+    d.value = op[2];
+    std::lock_guard lock(g_mu);
+    g_done.push_back(d);
+    g_done_count.store(static_cast<uint32_t>(g_done.size()), std::memory_order_release);
+}
+
 void on_apply_player_after(gf::quests::knowledgeApplyPlayer::AfterEvent& ev) {
+    if (g_tell_game.load(std::memory_order_acquire) && !ev.cancelled()) note_game_grant(static_cast<uint32_t>(ev.player), ev.op16);
     if (t_apply_player.depth == 0) return;
     const ApplyPlayerFrame& top = t_apply_player.frames[t_apply_player.depth - 1];
     if (top.op16 != ev.op16 || top.xp_list != ev.xpList || top.player_arg != ev.player) return;
@@ -1222,6 +1252,7 @@ void observe_records_idle(uintptr_t reg) {
             if (e[12] == 2) {
                 if (g_rec_mark_ver[i].exchange(tag, std::memory_order_acq_rel) != tag) {
                     g_rec_gen[i].fetch_add(1, std::memory_order_relaxed);
+                    g_rec_session[i].store(session_of(i + 1), std::memory_order_relaxed);
                     g_rec_seen[i].store(true, std::memory_order_release);
                 }
                 break;
@@ -1346,6 +1377,7 @@ void scan_changes(uintptr_t base, uintptr_t list, uintptr_t version_at, KilnEnti
                 const uint32_t tag = static_cast<uint32_t>(ver) | 0x10000u;
                 if (g_rec_mark_ver[target - 1].exchange(tag, std::memory_order_acq_rel) != tag) {
                     g_rec_gen[target - 1].fetch_add(1);
+                    g_rec_session[target - 1].store(session_of(target), std::memory_order_relaxed);
                     g_rec_seen[target - 1] = true;
                 }
             }
@@ -1979,6 +2011,7 @@ void deliver_done() {
         done.swap(g_done);
         g_done_count.store(0, std::memory_order_release);
         for (const Done& d : done) {
+            if (d.game) continue;
             g_results.push_back(d.res);
             if (g_results.size() > 256) g_results.pop_front();
             if (d.res.status == KILN_OK) c_applied.fetch_add(1);
@@ -1986,17 +2019,20 @@ void deliver_done() {
         }
     }
     // the Gate's playerState (kiln-players.dll) is told a mod's grant or revoke for a player: an action, noted under the
-    // mod (counted per action and mod in Conflicts, never reverted: the old call keeps its behaviour; lane G8). Not once
-    // the character has left: the next one on the entity asked for nothing
-    if (const auto* pg = players_gate())
-        for (const Done& d : done)
-            if (d.owner && d.res.target && (d.res.op == KILN_KNOW_OP_GRANT || d.res.op == KILN_KNOW_OP_REVOKE) &&
-                (!d.session || session_of(d.res.target) == d.session))
-                pg->knowledge_done(d.owner, d.res.target, d.res.id, d.value, d.res.op == KILN_KNOW_OP_REVOKE ? 1u : 0u,
-                                   d.res.status == KILN_OK ? 1u : 0u, KilnStr{d.res.reason, std::strlen(d.res.reason)});
-    for (const Done& d : done)
+    // mod (counted per action and mod in Conflicts, never reverted: the old call keeps its behaviour; lane G8). While mods'
+    // lists hold knowledge of a player it is told every other change too, each in its place among the callbacks: the binder's
+    // own requests come back through those, and what came before or after a change decides whose the entry is.
+    // Not once the character has left: the next one on the entity asked for nothing
+    const auto* pg = players_gate();
+    const bool every = g_tell_game.load(std::memory_order_acquire);
+    for (const Done& d : done) {
+        if (pg && d.res.target && (every || (d.owner && d.res.op != KILN_KNOW_OP_SET)) &&
+            (!d.session || session_of(d.res.target) == d.session))
+            pg->knowledge_done(d.owner, d.res.target, d.res.id, d.value, d.res.op, d.res.status == KILN_OK ? 1u : 0u,
+                               KilnStr{d.res.reason, std::strlen(d.res.reason)});
         if (d.cb && !call_done(d.cb, &d.res, d.user))
             KW("a knowledge result callback faulted (request %llu)", static_cast<unsigned long long>(d.res.request));
+    }
 }
 
 // The step's withholdings (note_withheld) as KILN_KNOW_EVENT_XP_WITHHELD, each knowledge id with its player object's
@@ -2803,6 +2839,53 @@ KilnResult KILN_CALL t_catchup_cancel(uint64_t id) {
     return rc;
 }
 
+// The detour on the per-player apply, in at its first use (the experience guard's first set, or the Gate's question for the
+// game's own grants): a server that needs neither has no hook there. Tick thread
+bool apply_player_hook(const char* who) {
+    if (g_guard_hook_state.load() == 0) {
+        auto sub_a = gf::quests::knowledgeApplyPlayer::after(g_owner, &on_apply_player_after, 0, 0,
+                                                             "quests/KnowledgeApplyPlayer");
+        auto sub_b = sub_a.ok()
+            ? gf::quests::knowledgeApplyPlayer::before(g_owner, &on_apply_player_before, 0, 0,
+                                                       "quests/KnowledgeApplyPlayer")
+            : gf::Subscription{};
+        if (!sub_a.ok() || !sub_b.ok()) {
+            sub_b.reset();
+            sub_a.reset();
+            g_guard_hook_state = -1;
+            guard_off("its detour did not install");  // none can be held yet (the first set installs it): kept uniform
+            set_reason("detour on the per-player knowledge apply failed: no experience guard");
+            report_share_rows();
+            return false;
+        }
+        (void)sub_a.detach();
+        (void)sub_b.detach();
+        g_guard_hook_state = 1;
+        KI("%s: detour on the per-player knowledge apply installed (first use)", who);
+    }
+    return g_guard_hook_state.load() > 0;
+}
+
+// ---- kiln.internal.knowledge: the Gate's playerState binder (kiln-players.dll) ----
+uint32_t KILN_CALL in_record_arrived(KilnEntity player) {
+    const uintptr_t reg = g_reg_any.load();
+    uint8_t single = 0;
+    if (!reg || !player || player > g_rec_seen.size() || !rd(reg + L.single, &single)) return 0;
+    const uint32_t i = single ? 0 : player - 1;  // a single-player registry has every player in block 0
+    const uint64_t whose = g_rec_session[i].load(std::memory_order_relaxed);
+    // whose 0: it came before kiln.players had the player in game, so it is this one's (a leave clears the mark)
+    return g_rec_seen[i].load(std::memory_order_acquire) && (single || !whose || whose == session_of(player)) ? 1u : 0u;
+}
+KilnResult KILN_CALL in_tell_game_grants(uint32_t on) {
+    if (!on) return g_tell_game.store(false, std::memory_order_release), KILN_OK;
+    if (!tick_thread()) return KILN_ERR_WRONG_THREAD;
+    if (!g_know_ok || !g_changes_ok || !gf::quests::knowledgeApplyPlayer::is_resolved() || !apply_player_hook("playerState")) return KILN_ERR_UNAVAILABLE;
+    g_tell_game.store(true, std::memory_order_release);
+    return KILN_OK;
+}
+const KilnKnowledgeInternalApi kInternal = {
+    {sizeof(KilnKnowledgeInternalApi), KILN_KNOWLEDGE_INTERNAL_VERSION}, &in_record_arrived, &in_tell_game_grants};
+
 // experience_guard and experience_guard_ex: why = which refusal an UNAVAILABLE is (KILN_KNOW_GUARD_*; OK otherwise).
 KilnResult experience_guard_set(KilnOwner owner, KilnEntity player, const uint32_t* ids, uint32_t count, uint32_t& why) {
     why = KILN_KNOW_GUARD_OK;
@@ -2844,27 +2927,7 @@ KilnResult experience_guard_set(KilnOwner owner, KilnEntity player, const uint32
                 return refuse(KILN_KNOW_GUARD_QUEST_REWARD);
             }
     }
-    if (g_guard_hook_state.load() == 0) {
-        auto sub_a = gf::quests::knowledgeApplyPlayer::after(g_owner, &on_apply_player_after, 0, 0,
-                                                             "quests/KnowledgeApplyPlayer");
-        auto sub_b = sub_a.ok()
-            ? gf::quests::knowledgeApplyPlayer::before(g_owner, &on_apply_player_before, 0, 0,
-                                                       "quests/KnowledgeApplyPlayer")
-            : gf::Subscription{};
-        if (!sub_a.ok() || !sub_b.ok()) {
-            sub_b.reset();
-            sub_a.reset();
-            g_guard_hook_state = -1;
-            guard_off("its detour did not install");  // none can be held yet (the first set installs it): kept uniform
-            set_reason("detour on the per-player knowledge apply failed: no experience guard");
-            report_share_rows();
-            return refuse(KILN_KNOW_GUARD_OFF);
-        }
-        (void)sub_a.detach();
-        (void)sub_b.detach();
-        g_guard_hook_state = 1;
-        KI("experience guard: detour on the per-player knowledge apply installed (first use)");
-    }
+    if (!apply_player_hook("experience guard")) return refuse(KILN_KNOW_GUARD_OFF);
     std::lock_guard lock(g_guard_mu);
     if (const KilnResult rc = share_owner_check(owner); rc != KILN_OK)
         return rc == KILN_ERR_UNAVAILABLE ? refuse(KILN_KNOW_GUARD_OFF) : rc;
@@ -3179,6 +3242,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
        "dialogue %s, client input %s, grants without XP %s, object lists %s",
        g_changes_ok ? "on" : "OFF", g_journal_ok ? "on" : "OFF", g_npc_ok ? "on" : "OFF", g_dialogue_ok ? "on" : "OFF",
        g_input_ok ? "on" : "OFF", g_xp_ok ? "on" : "OFF", g_objects_ok ? "on" : "OFF");
+    api->register_service(owner, KilnStr{KILN_KNOWLEDGE_INTERNAL_SERVICE, sizeof(KILN_KNOWLEDGE_INTERNAL_SERVICE) - 1}, &kInternal);
     const KilnResult rc = api->register_service(owner, KilnStr{KILN_KNOWLEDGE_SERVICE, sizeof(KILN_KNOWLEDGE_SERVICE) - 1}, &kTable);
     if (rc == KILN_OK) kiln::survivors::survivors_main(api, owner);  // kiln.survivors rides on kiln.knowledge
     return rc;

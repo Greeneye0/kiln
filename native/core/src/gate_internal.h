@@ -65,7 +65,9 @@ enum {
                                   gate: reason when it cannot (reported "kept: <reason>").
                                   `ticket` is the removal's own (0: none, as in a rollback or for a saved list): a binder
                                   that puts the value or the list back later answers PENDING and then complete()s that
-                                  ticket once, whatever happens (the report's row reads "pending" until then) */
+                                  ticket once, whatever happens (the report's row reads "pending" until then). It
+                                  completes the ticket after its write call has returned, or from another thread, never
+                                  inside the call */
     KILN_GATE_BIND_ARM = 4,    /* inline cadence: enforce [value, hi] (the composed holds of the cell) from now on */
     KILN_GATE_BIND_DISARM = 5, /* inline cadence: the cell has no inline hold any more */
     KILN_GATE_BIND_LAYER = 6,  /* a LAYERED kind (definitions): one owner's write as its layer, op and value as asked */

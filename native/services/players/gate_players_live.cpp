@@ -22,6 +22,7 @@
 #include "progression.h"
 #include "../characters/kiln_characters.h"
 #include "../quests/kiln_knowledge.h"
+#include "../quests/kiln_knowledge_internal.h"
 #include "services/kiln_players.h"
 #include "services/kiln_combat.h"
 #include "services/kiln_world.h"
@@ -132,6 +133,30 @@ void KILN_CALL know_answer(const KilnKnowledgeResult* r, void*) {
     std::lock_guard l(g_know_mu);
     g_know_answers[r->request] = {r->status == KILN_OK, r->before, r->after, std::string(r->reason, strnlen(r->reason, sizeof r->reason))};
 }
+KilnResult know_get(void*, KilnEntity e, uint32_t id, uint32_t* value, uint32_t* type) {
+    const KilnKnowledgeApi* k = knowledge();
+    KilnKnowledgeState s{};
+    s.size = sizeof s;
+    const KilnResult rc = k ? k->get(e, id, &s) : KILN_ERR_UNAVAILABLE;
+    if (rc == KILN_OK) *value = s.value, *type = s.type;
+    return rc;
+}
+const KilnKnowledgeInternalApi* knowledge_internal() {
+    return table<KilnKnowledgeInternalApi>(KILN_KNOWLEDGE_INTERNAL_SERVICE, KILN_KNOWLEDGE_INTERNAL_VERSION, sizeof(KilnKnowledgeInternalApi));
+}
+bool know_tell(void*, bool on) {
+    const auto* k = knowledge_internal();
+    return k && k->tell_game_grants(on ? 1u : 0u) == KILN_OK;
+}
+// The character's record is in the game, or so long after the join that none will come (a new character has none; the wait is
+// kiln.knowledge's own for its catch-ups, share_core.h kRecordWait)
+constexpr uint64_t kRecordWait = 600;
+bool loaded(void*, KilnEntity e) {
+    const auto* k = knowledge_internal();
+    if (k && k->record_arrived(e)) return true;
+    KilnPlayer p{};
+    return kiln::players::get(e, &p) && g_step.load(std::memory_order_relaxed) >= p.joined_step + kRecordWait;
+}
 KilnResult know_change(void*, KilnEntity e, uint32_t id, uint32_t op, uint32_t value, uint64_t* request) {
     const KilnKnowledgeApi* k = knowledge();
     if (!k) return KILN_ERR_UNAVAILABLE;
@@ -215,8 +240,8 @@ bool session_stamp(void*, KilnEntity e, uint64_t* out) { return g_stamps.now(e, 
 uint64_t step(void*) { return g_step.load(std::memory_order_relaxed); }
 
 // ---- kiln.internal.players.gate: other DLLs' old APIs ----
-void KILN_CALL t_knowledge_done(KilnOwner owner, KilnEntity target, uint32_t id, uint32_t value, uint32_t revoke, uint32_t ok, KilnStr why) {
-    kiln::gate_players::knowledge_done(owner, target, id, value, revoke != 0, ok != 0,
+void KILN_CALL t_knowledge_done(KilnOwner owner, KilnEntity target, uint32_t id, uint32_t value, uint32_t op, uint32_t ok, KilnStr why) {
+    kiln::gate_players::knowledge_done(owner, target, id, value, op, ok != 0,
                                        std::string_view(why.ptr ? why.ptr : "", why.ptr ? why.len : 0));
 }
 void KILN_CALL t_rules_set(KilnOwner owner, KilnEntity e, const KilnRulesPlayer* before, const KilnRulesPlayer* after) {
@@ -245,7 +270,8 @@ void ready() {
         KilnStr{KILN_GATE_ACTIONS_INTERNAL_SERVICE, sizeof(KILN_GATE_ACTIONS_INTERNAL_SERVICE) - 1}, KILN_GATE_ACTIONS_INTERNAL_VERSION));
     kiln::gate_players::Backend b;
     b.entity_of = &entity_of, b.key_of = &key_of, b.progression = &progression, b.nodes = &nodes, b.submit = &submit;
-    b.knowledge = &know_list, b.knowledge_change = &know_change, b.knowledge_done = &know_done;
+    b.knowledge = &know_list, b.knowledge_get = &know_get, b.knowledge_change = &know_change, b.knowledge_done = &know_done;
+    b.knowledge_tell = &know_tell, b.loaded = &loaded;
     b.rules_get = &rules_get, b.rules_set = &rules_set, b.step = &step;
     b.combat_get = &combat_get, b.combat_set = &combat_set, b.generation = &generation, b.session_stamp = &session_stamp;
     std::string why;

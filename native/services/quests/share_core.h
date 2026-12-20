@@ -109,6 +109,7 @@ struct CatchUp {
     Plan cur{};           // the entry being raised (cur_active)
     uint8_t cur_type = KILN_KNOW_NONE;
     uint32_t cur_next = 0;
+    uint32_t cur_value = 0, cur_failed = 0;  // what the player has once it is reached; st.failed before its grants
     bool cur_active = false;
     uint32_t record_gen = 0;  // the player's records seen when it started running
     KilnKnowledgeCatchUpStatus st{};
@@ -162,9 +163,10 @@ inline void record_again(CatchUp& c, uint32_t record_gen) {
 }
 
 // One step of a RUNNING catch-up. grants / checks: what is left of this step's budgets (decreased). look(id) -> Look;
-// apply(id, type, value, bool no_experience) -> Grant. Returns true when it applied at least one grant.
-template <class LookFn, class ApplyFn>
-bool run(CatchUp& c, uint32_t& grants, uint32_t& checks, uint64_t step, LookFn&& look, ApplyFn&& apply) {
+// apply(id, type, value, bool no_experience) -> Grant; reached(id, value): the player has at least that of the entry (a Bool: 1,
+// a Flags entry: those flags), granted or there before. Returns true when it applied at least one grant.
+template <class LookFn, class ApplyFn, class ReachedFn>
+bool run(CatchUp& c, uint32_t& grants, uint32_t& checks, uint64_t step, LookFn&& look, ApplyFn&& apply, ReachedFn&& reached) {
     if (c.st.state != KILN_KNOW_CATCHUP_RUNNING) return false;
     uint32_t mine = std::min(grants, c.per_step);
     const uint32_t applied_before = c.st.applied;
@@ -182,9 +184,11 @@ bool run(CatchUp& c, uint32_t& grants, uint32_t& checks, uint64_t step, LookFn&&
                 break;
             }
             c.cur = plan(l.type, l.expected, l.current, e.value);
+            c.cur_value = l.type == KILN_KNOW_BOOL ? 1u : l.type == KILN_KNOW_FLAGS ? e.value & l.expected : e.value;
             if (c.cur.need != Need::Grant) {
                 ++c.st.reached;
                 if (c.cur.need == Need::Skip) ++c.st.skipped;
+                else reached(e.id, c.cur_value);
                 ++c.cursor;
                 continue;
             }
@@ -194,6 +198,7 @@ bool run(CatchUp& c, uint32_t& grants, uint32_t& checks, uint64_t step, LookFn&&
             ++c.st.raised;
             c.cur_type = l.type;
             c.cur_next = 0;
+            c.cur_failed = c.st.failed;
             c.cur_active = true;
         }
         while (c.cur_next < c.cur.count) {
@@ -225,6 +230,7 @@ bool run(CatchUp& c, uint32_t& grants, uint32_t& checks, uint64_t step, LookFn&&
             c.cur_active = false;
             ++c.st.reached;
             ++c.cursor;
+            if (c.st.failed == c.cur_failed) reached(e.id, c.cur_value);
         }
     }
     if (!c.final() && c.cursor >= c.entries.size()) {
@@ -234,6 +240,10 @@ bool run(CatchUp& c, uint32_t& grants, uint32_t& checks, uint64_t step, LookFn&&
     const bool any = c.st.applied != applied_before;
     if (any) ++c.st.steps;
     return any;
+}
+template <class LookFn, class ApplyFn>
+bool run(CatchUp& c, uint32_t& grants, uint32_t& checks, uint64_t step, LookFn&& look, ApplyFn&& apply) {
+    return run(c, grants, checks, step, look, apply, [](uint32_t, uint32_t) {});
 }
 
 // ---------------------------------------------------------------------------------------------- the book ------
