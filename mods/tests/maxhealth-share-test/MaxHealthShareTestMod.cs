@@ -12,6 +12,8 @@
 //    a boss) - b.
 // Then the ordinary enemy's maximum health is raised (a status that modifies max-health) and the share ticks again: each
 // tick takes 10% of the new maximum. An elite that takes no poison (a skeleton) is skipped for the next one.
+// The reads: CreatureRanks.Of(target) is Ordinary / Elite / Boss, and each tick also matches what
+// DamageBlock.MaxHealthShareFor(its maximum, that rank) says the share adds.
 using System.Diagnostics;
 using Kiln;
 
@@ -26,6 +28,13 @@ public sealed class MaxHealthShareTestMod : Mod
     private readonly List<EntityDamagedEvent> _damaged = [];
     private readonly List<EntityId> _spawned = [];
     private BlockHandle<StatusBlock>? _gas, _probeLow, _probeHigh, _bulk;
+    private static readonly DamageBlock GasDamage = new()
+    {
+        Poison = Fixed, Flat = true,
+        MaxHealthShare = new DamageShares { Poison = Share },
+        Elite = new MaxHealthPart { MaxHealthCap = EliteCap },
+        Boss = new MaxHealthPart { MaxHealthCap = BossCap },
+    };
 
     public override void OnLoad()
     {
@@ -34,13 +43,7 @@ public sealed class MaxHealthShareTestMod : Mod
             Name = "Lab Gas", Kind = StatusKind.Debuff, Seconds = 3.5, TickEvery = 1,
             OnTick = [new EffectBlock
             {
-                Damage = new DamageBlock
-                {
-                    Poison = Fixed, Flat = true,
-                    MaxHealthShare = new DamageShares { Poison = Share },
-                    Elite = new MaxHealthPart { MaxHealthCap = EliteCap },
-                    Boss = new MaxHealthPart { MaxHealthCap = BossCap },
-                },
+                Damage = GasDamage,
                 Flinch = Flinch.None,
             }],
         });
@@ -266,8 +269,15 @@ public sealed class MaxHealthShareTestMod : Mod
         var ticks = On(target, since);
         Info($"{who}: the gas's ticks: {Show(ticks)}; Health_Max attribute {attr}");
         Check(ticks.Count >= 2, $"{who}: the gas ticked ({ticks.Count} tick(s))");
+        var rank = CreatureRanks.Of(target);
+        var wantRank = who switch { "elite" => CreatureRank.Elite, "boss" => CreatureRank.Boss, _ => CreatureRank.Ordinary };
+        Check(rank == wantRank, $"{who}: CreatureRanks.Of(target) is {rank?.DisplayName() ?? "unknown"} (want {wantRank.DisplayName()})");
         foreach (var t in ticks)
         {
+            var read = GasDamage.MaxHealthShareFor(t.HealthMax, rank).Poison;
+            var byRead = m.A * (Fixed + read) - m.B;
+            Check(Math.Abs(t.Amount - byRead) <= 1.5,
+                $"{who}: MaxHealthShareFor({t.HealthMax}, {rank?.DisplayName() ?? "unknown"}) says the share adds {read:0.#} poison: a tick of {byRead:0.#}, it took {t.Amount}");
             var share = Share * t.HealthMax;
             var raw = Fixed + (cap is { } c ? Math.Min(c, share) : share);
             var want = m.A * raw - m.B;
