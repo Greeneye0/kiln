@@ -19,6 +19,18 @@
 #include "../src/services/gate_net_core.h"
 
 namespace kiln {
+namespace reg {
+uint64_t revision = 1;
+bool changed = false;
+uint64_t version() { return revision; }
+bool owner_alive(KilnOwner owner) {
+    if (changed) ++revision;
+    return owner == 42;
+}
+}  // namespace reg
+namespace worldinfo {
+uintptr_t world(uint32_t kind) { return kind == KILN_WORLD_CLIENT; }
+}  // namespace worldinfo
 namespace svc {
 Registrar::Registrar(Service*) {}
 }  // namespace svc
@@ -145,6 +157,11 @@ int main() {
     size_t len = 0;
     check(t->take_requests(nullptr, 0, &len) == KILN_ERR_BUFFER_TOO_SMALL && len > 0, "client: take_requests says how much");
     std::string buf(len, '\0');
+    kiln::reg::changed = true;
+    check(t->take_requests(buf.data(), buf.size(), &len) == KILN_ERR_UNAVAILABLE && !len &&
+              t->request_result(501, KILN_GATE_APPLIED, S("")) == KILN_ERR_NOT_FOUND,
+          "boundary: registry changes during validation defer handoff without consuming a request");
+    kiln::reg::changed = false;
     check(t->take_requests(buf.data(), buf.size(), &len) == KILN_OK, "client: the requests are taken with a larger buffer");
     const json list = json::parse(buf.substr(0, len));
     Request r;
