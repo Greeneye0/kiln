@@ -1,4 +1,8 @@
 import { expect, test } from "bun:test";
+import Ajv2020 from "ajv/dist/2020";
+import addFormats from "ajv-formats";
+import common from "../../schema/common.schema.json";
+import capabilitySchema from "../../schema/state-capabilities.schema.json";
 import { renderToStaticMarkup } from "react-dom/server";
 import verified from "./fixtures/partial-mode/verified.json";
 import builds from "./fixtures/partial-mode/builds.json";
@@ -372,6 +376,32 @@ test("stale, cross-run, other-build and bad reports list nothing as not in this 
   expect(partialMode({ ...reservedBoot, format: 2 } as BootJson, reservedCaps)).toMatchObject({ state: "unknown", off: null, notInVersion: [] });
   expect(partialMode(null, null)).toMatchObject({ off: null, notInVersion: [] });
   expect(partialMode(reservedBoot, null)).toMatchObject({ state: "verified", off: null, notInVersion: [] });
+  // A matching SHA and boot id cannot supply the verification flag missing from both files.
+  const exe = { sha256: reservedBoot.exe!.sha256! };
+  expect(partialMode({ ...reservedBoot, exe }, { ...reservedCaps, exe }, { ...exe, known: true }))
+    .toMatchObject({ state: "verified", off: null, notInVersion: [] });
+  const unverifiedExe = { ...exe, verified: false };
+  const unverifiedBoot = { ...reservedBoot, exe: unverifiedExe };
+  expect(partialMode(unverifiedBoot, { ...reservedCaps, exe }, { ...exe, known: true }))
+    .toMatchObject({ state: "unverified", off: null, notInVersion: [] });
+  expect(partialMode(unverifiedBoot, { ...reservedCaps, exe: unverifiedExe }, { ...exe, known: true }))
+    .toMatchObject({ state: "unverified", off: [], pending: 1 });
+  expect(partialMode(reservedBoot, reservedCaps, { ...exe, known: false })).toMatchObject({ state: "unverified", off: [] });
+  expect(partialMode(unverifiedBoot, reservedCaps, { sha256: "b".repeat(64), known: true }))
+    .toMatchObject({ state: "verified", off: null, notInVersion: [] });
+});
+
+test("format 1 allows future reasons, and reserved requires unavailable", () => {
+  const ajv = new Ajv2020({ strict: false });
+  addFormats(ajv);
+  ajv.addSchema(common);
+  const validate = ajv.compile(capabilitySchema);
+  expect(validate(reservedCaps)).toBe(true);
+  const row = reservedRow("a.feature");
+  for (const state of ["available", "pending"])
+    expect(validate({ ...reservedCaps, capabilities: [{ ...row, state }] })).toBe(false);
+  for (const reason of ["other-13", "other-14", "future"])
+    expect(validate({ ...reservedCaps, capabilities: [{ ...row, reason }] })).toBe(true);
 });
 
 test("only an exact unavailable + reserved row is set apart; future reasons and unknown values stay off", () => {
@@ -379,6 +409,7 @@ test("only an exact unavailable + reserved row is set apart; future reasons and 
     { name: "x.other13", state: "unavailable", reason: "other-13", reasonText: "what an older core writes for code 13", source: "core" },
     { name: "x.other14", state: "unavailable", reason: "other-14", reasonText: "a newer core's reason", source: "core" },
     { name: "x.future", state: "future", reason: "reserved", reasonText: "an unknown state", source: "core" },
+    { name: "x.available", state: "available", reason: "reserved", reasonText: "", source: "core" },
     { name: "x.case", state: "unavailable", reason: "Reserved", reasonText: "", source: "core" },
     { name: "x.space", state: "unavailable", reason: "reserved ", reasonText: "", source: "core" },
     { name: "x.empty", state: "unavailable", reason: "", reasonText: "", source: "core" },
@@ -387,14 +418,13 @@ test("only an exact unavailable + reserved row is set apart; future reasons and 
     { name: "x.faulted", state: "unavailable", reason: "faulted", reasonText: "its hook could not be installed", source: "core" },
   ];
   const rows = [...off, reservedRow("x.reserved"),
-    { name: "x.pending", state: "pending", reason: "reserved", reasonText: "", source: "core" },
-    { name: "x.available", state: "available", reason: "reserved", reasonText: "", source: "core" }];
+    { name: "x.pending", state: "pending", reason: "reserved", reasonText: "", source: "core" }];
   const v = partialMode(reservedBoot, { ...reservedCaps, capabilities: rows } as CapabilitiesJson);
   expect(v.off).toEqual(off);
   expect(v.notInVersion.map((r) => r.name)).toEqual(["x.reserved"]);
   expect(v).toMatchObject({ state: "holds", pending: 1, otherSide: [] });
   const html = renderToStaticMarkup(<BuildFeatures view={v} />);
-  expect(html).toContain("9 features off");
+  expect(html).toContain("10 features off");
   expect(html).toContain("Kiln gave no explanation (reason: Reserved).");
 });
 

@@ -44,8 +44,8 @@ const legacyClientServices = new Set([
 ]);
 
 /** Kiln 1.0 and later report a feature this version does not build as `unavailable` with reason `reserved` (code 13):
- * not a failure or a hold. Exact values only: a reserved name with another state, another spelling, an older core's
- * `other-13` or a reason this launcher does not know stays off, and a gate hold of the same name reports policy. */
+ * not a failure or a hold. Pending stays pending. Another spelling, an older core's `other-13` or an unknown reason
+ * on an unavailable row stays off, and a gate hold of the same name reports policy. */
 function notInThisVersion(row: CapabilityRow): boolean {
   return row.state === "unavailable" && row.reason === "reserved";
 }
@@ -80,19 +80,24 @@ export function partialMode(boot: BootJson | null | undefined, caps: Capabilitie
   current?: Pick<BuildCheck, "sha256" | "known"> | null): PartialMode {
   const sameBuild = !current || (!!boot?.exe?.sha256 && boot.exe.sha256.toLowerCase() === current.sha256.toLowerCase());
   const identified = boot?.format === 1 && /^[a-f0-9]{64}$/i.test(boot.exe?.sha256 ?? "");
-  const verified = current?.known ?? (identified ? boot?.exe?.verified : undefined);
+  // A current check can identify a different install. It cannot upgrade this run's explicit unverified result.
+  const bootVerified = sameBuild && identified ? boot?.exe?.verified : undefined;
+  const verified = bootVerified === false ? false : current?.known ?? bootVerified;
   const state = verified === true ? "verified" : verified === false ? "unverified" : "unknown";
   const empty: PartialMode = { state, off: null, pending: 0, otherSide: [], notInVersion: [], side: boot?.side,
     safeIdle: sameBuild ? boot?.safeIdle ?? null : null, live: !!boot };
-  if (!sameBuild || !boot || boot.format !== 1 || !caps || caps.format !== 1 || caps.generation < 1 || caps.pid < 1
+  if (!sameBuild || !identified || !boot || !caps || caps.format !== 1 || caps.generation < 1 || caps.pid < 1
     || caps.pid !== boot.pid || caps.side !== boot.side || caps.kiln !== boot.kiln
-    || !/^[a-f0-9]{64}$/i.test(boot.exe?.sha256 ?? "")
-    || caps.exe.sha256?.toLowerCase() !== boot.exe?.sha256?.toLowerCase() || caps.exe.verified !== boot.exe?.verified
+    || typeof caps.exe?.verified !== "boolean" || caps.exe.verified !== bootVerified
+    || caps.exe.sha256?.toLowerCase() !== boot.exe?.sha256?.toLowerCase()
     || !samePair(boot, caps)) return empty;
   const otherSide = caps.capabilities.filter((r) => expectedOnOtherSide(r, caps));
   const notInVersion = caps.capabilities.filter(notInThisVersion);
-  const off = caps.capabilities.filter((r) => r.state !== "available" && r.state !== "pending" && !expectedOnOtherSide(r, caps)
-    && !notInThisVersion(r));
+  const off = caps.capabilities.filter((r) => {
+    // A contradictory available + reserved row cannot certify success.
+    if (r.state === "available") return r.reason === "reserved";
+    return r.state !== "pending" && !expectedOnOtherSide(r, caps) && !notInThisVersion(r);
+  });
   return { state: state === "verified" && off.length ? "holds" : state,
     off, otherSide, notInVersion, side: caps.side, pending: caps.capabilities.filter((r) => r.state === "pending").length,
     safeIdle: caps.safeIdle ?? boot.safeIdle ?? null, live: true };

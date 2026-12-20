@@ -31,6 +31,8 @@
       "items": {
         "type": "object",
         "required": ["name", "state", "reason", "reasonText", "source"],
+        "if": { "properties": { "reason": { "const": "reserved" } } },
+        "then": { "properties": { "state": { "const": "unavailable" } } },
         "properties": {
           "name": {
             "type": "string",

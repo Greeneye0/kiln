@@ -69,6 +69,24 @@ fn capability_state_rejects_another_run_side_exe_and_missing_identity() {
 }
 
 #[test]
+fn capability_state_needs_verification_even_when_both_files_omit_it() {
+    let dir = Fixture::new();
+    let (mut boot, mut caps) = example(include_str!("../../../launcher/unit/fixtures/partial-mode/reserved.json"));
+    dir.put(&caps);
+    let paired = read_capabilities_for(&dir.0, &boot).unwrap();
+    assert_eq!(paired.capabilities[0].reason, "reserved");
+    boot.exe.as_mut().unwrap().verified = Some(false);
+    caps["exe"]["verified"] = json!(false);
+    dir.put(&caps);
+    assert_eq!(read_capabilities_for(&dir.0, &boot).unwrap().exe.verified, Some(false));
+    boot.exe.as_mut().unwrap().verified = None;
+    assert!(read_capabilities_for(&dir.0, &boot).is_none());
+    caps["exe"].as_object_mut().unwrap().remove("verified");
+    dir.put(&caps);
+    assert!(read_capabilities_for(&dir.0, &boot).is_none());
+}
+
+#[test]
 fn capability_state_preserves_unknown_codes_and_rejects_duplicate_names() {
     let dir = Fixture::new();
     let (boot, mut caps) = example(VERIFIED);

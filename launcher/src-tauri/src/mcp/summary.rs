@@ -81,14 +81,14 @@ enum Class {
     OtherSide,
     /// unavailable, reserved (Kiln 1.0): this version of Kiln does not build it; not a fault or a hold
     NotInVersion,
-    /// a state this launcher does not know (a newer Kiln)
+    /// A future state or a contradictory claim of availability.
     Other,
 }
 
 fn class(row: &Value) -> Class {
     let reason = row["reason"].as_str().unwrap_or("");
     match row["state"].as_str().unwrap_or("") {
-        "available" => Class::Ok,
+        "available" if reason != "reserved" => Class::Ok,
         "pending" => Class::Pending,
         "unavailable" if reason == "faulted" => Class::Failed,
         "unavailable" if reason == "wrong-side" => Class::OtherSide,
@@ -345,6 +345,9 @@ mod tests {
             .map(|x| x["name"].as_str().unwrap().to_string()).collect::<Vec<_>>();
         assert_eq!(names(Rows::Missing), ["c", "d", "f"]);
         assert_eq!(names(Rows::NotOk), ["a", "b", "c", "d", "e", "f", "h"]);
+        assert_eq!(class(&row("bad", "available", "reserved")), Class::Other);
+        assert_eq!(class(&row("waiting", "pending", "reserved")), Class::Pending);
+        assert_eq!(class(&row("old", "unavailable", "other-13")), Class::Missing);
         // the 870-row report of an older Kiln has none
         assert_eq!(counts(status()["capabilities"]["capabilities"].as_array().unwrap())["notInVersion"], 0);
     }
