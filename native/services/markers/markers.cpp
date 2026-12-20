@@ -170,9 +170,12 @@ void KILN_CALL on_world(const KilnWorldEvent* e, void*) {
     const uint32_t role = e->kind == KILN_WORLD_CLIENT ? kmk::kRoleClient : kmk::kRoleServer;
     kmk::pins_world(*e);
     if (e->event == KILN_WORLD_STARTED) {
+        // A replacement server ends its old layers under the old store
+        // epoch. The client receiver needs the new epoch for its HELLO.
+        if (e->kind == KILN_WORLD_SERVER) kmk::link_world(*e);
         g_store.world_started(e->kind);
         kmk::anchors_world(*e);
-        kmk::link_world(*e);
+        if (e->kind == KILN_WORLD_CLIENT) kmk::link_world(*e);
     } else if (e->event == KILN_WORLD_STOPPING) {
         // anchors end first (their storage can be reused), then the link and the surfaces; records end with their world and
         // their last notes go out before the stop returns, on this (stopping) thread

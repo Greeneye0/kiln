@@ -287,6 +287,7 @@ struct LinkMark {
 
 void Server::world_started() {
     std::lock_guard g(mu_);
+    if (live_) stop_locked();  // a replacement without the previous world's destroy event
     do {
         if (env_.random) env_.random(epoch_.data(), epoch_.size());
     } while (epoch_ == kZero && env_.random);
@@ -305,6 +306,10 @@ void Server::world_started() {
 
 void Server::world_stopping() {
     std::lock_guard g(mu_);
+    stop_locked();
+}
+
+void Server::stop_locked() {
     if (!live_) return;
     for (auto& [owner, p] : pubs_) {
         if (!p.B.empty())
@@ -324,6 +329,9 @@ void Server::world_stopping() {
     follow_refs_.clear();
     for (auto& l : links_) {
         l->hello = false;
+        // The old targets ended above. A send before the new world's
+        // first HELLO must not be dropped against the old client epoch.
+        l->world_epoch = 0;
         l->view.clear();
         reset_data(*l);
         l->outbox.clear();
@@ -1119,7 +1127,8 @@ void Server::on_ack(Link& l, const wire::Ack& m, uint64_t now) {
     } else if (l.stalled && m.applied == l.stalled_seq) {
         done = l.stalled_seq;  // the stalled transaction did arrive after all
         l.stalled = false;
-        if (m.status == wire::kAckAccepted) l.need_full = false;  // the view of that transaction holds
+        // A late ACK confirms only this flight. A later change may already
+        // have overflowed the dirty set and required a fresh snapshot.
     } else {
         return;  // older than the flight: ignored, never a newer baseline
     }
@@ -1397,8 +1406,21 @@ void Server::build_delta(Link& l, uint64_t now) {
     const uint32_t budget = std::min<uint32_t>(wire::kDeltaOps, static_cast<uint32_t>(l.delta_ops.peek(now)));  // 128 changes a second
     if (!budget) return;
     std::vector<wire::DeltaOp> ops;
-    for (auto it = l.dirty.begin(); it != l.dirty.end() && ops.size() < budget;) {
+    // Each delta must fit the receiver on its own. If the changes may
+    // span flights, free the old slots before filling them with new keys.
+    bool defer_adds = !l.view.empty() && l.dirty.size() > budget;
+    auto it = l.dirty.begin();
+    while (ops.size() < budget) {
+        if (it == l.dirty.end() && defer_adds) {
+            defer_adds = false;
+            it = l.dirty.begin();
+        }
+        if (it == l.dirty.end()) break;
         const EKey& k = *it;
+        if (defer_adds && !l.view.contains(k)) {
+            ++it;
+            continue;
+        }
         const Spec1* cur = nullptr;
         if (const Pub* p = pub_of(std::get<0>(k), std::get<1>(k))) {
             cur = effective(*p, l, std::get<2>(k));
@@ -1487,7 +1509,8 @@ void Server::tick(Link& l, uint64_t now) {
             l.stalled = true;
             l.stalled_seq = l.flight->seq;
             l.flight.reset();
-            l.need_full = true;
+            // Retry and RESYNC request a snapshot themselves. Keep need_full
+            // independent of the stall in case its ACK arrives after all.
             log(KILN_LOG_WARN, "markers: peer 0x%x did not acknowledge transaction %llu after 3 resends: its marker link is stalled (the game connection is not touched)",
                 l.peer, static_cast<unsigned long long>(l.stalled_seq));
         }

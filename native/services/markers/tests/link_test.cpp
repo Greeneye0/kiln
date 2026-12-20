@@ -734,6 +734,71 @@ void retry_needs_snapshot_room() {
     kmk_test::end("link.retry_needs_snapshot_room");
 }
 
+void late_ack_after_release() {
+    kmk_test::begin();
+    World w;
+    auto& p = w.client();
+    w.net.join(&p, 0x81, 101);
+    w.net.settle();
+    // A real delivery with a late ACK. The receiver will re-ack it on
+    // heartbeat, but only after the server has had to discard its dirty set.
+    w.net.filter = [](bool, Conn&, uint32_t m, const auto&) { return m == wire::kAck ? 0 : 1; };
+    Spec old("old");
+    CHECK_EQ(w.send(101, old).queued, 1u);
+    w.net.step(180);
+    Server::LinkInfo li;
+    CHECK(w.srv.server->link_info(0x81, &li) && li.stalled && p.row("old"));
+    CHECK_EQ(w.srv.server->release_owner(5, false), KILN_OK);
+    CHECK_EQ(w.srv.store.bind(5, ks("author")), KILN_OK);
+    // Vary keys across steps without ever filling the view or change queue.
+    for (unsigned i = 0; i < kPeerEffective; ++i) {
+        Spec s("temp" + std::to_string(i));
+        CHECK_EQ(w.send(101, s).affected, 1u);
+        CHECK_EQ(w.unsend(101, s.key).affected, 1u);
+        if (i % 16 == 15) w.net.step();
+    }
+    // The last add overflowed the set. Only its unsend remains in it.
+    CHECK(w.srv.server->link_info(0x81, &li) && li.stalled && li.dirty == 1 && !li.effective);
+    w.net.filter = nullptr;
+    w.net.settle(100);
+    CHECK(w.srv.server->link_info(0x81, &li) && !li.stalled && !li.in_flight && !li.view);
+    CHECK(p.received().empty());
+    Spec fresh("old", "Rebound");
+    CHECK_EQ(w.send(101, fresh).queued, 1u);
+    w.net.settle();
+    CHECK(p.received().size() == 1 && p.row("old") && p.row("old")->rec.text == "Rebound");
+    kmk_test::end("link.late_ack_after_release");
+}
+
+void replace_at_recipient_capacity() {
+    kmk_test::begin();
+    World w;
+    auto& p = w.client();
+    w.net.join(&p, 0x81, 101);
+    w.net.settle();
+    for (unsigned i = 0; i < kPerPublisherSent; ++i) {
+        Spec s("z" + std::to_string(i));
+        CHECK_EQ(w.send(101, s).queued, 1u);
+        if (i % 32 == 31) w.net.settle();
+    }
+    CHECK_EQ(p.received().size(), size_t{kPerPublisherSent});
+    // A legal replacement batch at the receiver's limit spans two deltas.
+    // Additions sort before removals, but cannot use those slots first.
+    for (unsigned i = 0; i < wire::kDeltaOps; ++i) {
+        CHECK_EQ(w.unsend(101, "z" + std::to_string(i)).affected, 1u);
+        Spec s("a" + std::to_string(i));
+        CHECK_EQ(w.send(101, s).queued, 1u);
+    }
+    w.net.settle(100);
+    Server::LinkInfo li;
+    CHECK(w.srv.server->link_info(0x81, &li) && !li.refused && !li.in_flight && !li.dirty);
+    CHECK(p.received().size() == kPerPublisherSent && p.row("a0") && !p.row("z0"));
+    Spec synced("a0");
+    auto repeat = w.send(101, synced);
+    CHECK(repeat.status == KILN_MARKER_ACCEPTED && !repeat.affected && !repeat.queued);
+    kmk_test::end("link.replace_at_recipient_capacity");
+}
+
 void retry_needs_a_supported_surface() {
     kmk_test::begin();
     World w;
@@ -1615,6 +1680,33 @@ void error_rule() {
     kmk_test::end("link.error_rule_and_world_stop");
 }
 
+void next_server_before_hello() {
+    kmk_test::begin();
+    World w;
+    auto& p = w.client();
+    w.net.join(&p, 0x81, 101);
+    w.net.settle();
+    Spec old("old"), fresh("fresh");
+    CHECK_EQ(w.send(101, old).queued, 1u);
+    w.net.settle();
+    CHECK(p.row("old"));
+    // The same connection survives the teardown. A new targeted send
+    // precedes the new client world's first HELLO.
+    p.receiver->world_stopping();
+    p.store.world_stopping(KILN_WORLD_CLIENT);
+    w.srv.server->world_stopping();
+    w.srv.store.world_stopping(KILN_WORLD_SERVER);
+    w.srv.server->world_started();
+    w.srv.store.world_started(KILN_WORLD_SERVER);
+    auto r = w.send(101, fresh);
+    CHECK(r.committed && r.affected == 1 && r.refused == 1 && !r.queued);
+    p.store.world_started(KILN_WORLD_CLIENT);
+    p.receiver->world_started();
+    w.net.settle();
+    CHECK(p.received().size() == 1 && p.row("fresh") && !p.row("old"));
+    kmk_test::end("link.next_server_before_hello");
+}
+
 void client_world_stop() {  // M12: a client leaving its world: one CLEARED per namespace; a new world starts empty
     kmk_test::begin();
     World w;
@@ -2105,6 +2197,8 @@ int main(int argc, char** argv) {
     retry_only_the_requested_layer();
     retry_needs_a_recipient_slot();
     retry_needs_snapshot_room();
+    late_ack_after_release();
+    replace_at_recipient_capacity();
     retry_needs_a_supported_surface();
     m11_loss_and_resync();
     m11_bad_messages();
@@ -2126,6 +2220,7 @@ int main(int argc, char** argv) {
     player_deletes_over_the_link();
     player_delete_refused_at_the_limits();
     client_world_stop();
+    next_server_before_hello();
     bridge_rules();
     hello_backs_off();
     return kmk_test::finish("link_test");

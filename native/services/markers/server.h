@@ -201,6 +201,7 @@ private:
     void recount(Link& l);
     void count_follow(const Spec1* before, const Spec1* after);
     void drop_targets(Link& l, uint32_t cause);
+    void stop_locked();
     void reset_data(Link& l);
     void handle(Link& l, Inbound& m, uint64_t now);
     void bad(Link& l, uint64_t now, const char* why);

@@ -706,6 +706,46 @@ void send_during_retirement() {
     kmk_test::end("gate.set_and_send_during_retirement");
 }
 
+void replace_server_world() {
+    kmk_test::begin();
+    // tick.cpp can start another world without seeing the previous destroy.
+    // Keep the connections and publisher alive across that boundary.
+    constexpr KilnOwner owner = 38;
+    F.mods[owner] = "mod.world";
+    settle();
+    const std::string mark = R"({"key":"private","position":[1,2,3],"text":"Private","surfaces":2})";
+    CHECK_EQ(send(owner, 100, mark).outcome, KILN_GATE_APPLIED);
+    auto shared = base_spec("shared", "Shared");
+    KilnMarkerResult r{};
+    r.size = sizeof r;
+    CHECK_EQ(F.markers->send(owner, 0, &shared, &r), KILN_OK);
+    CHECK(r.committed && r.queued == 1);
+    settle();
+    uint64_t epoch = 0;
+    CHECK_EQ(g_store.world_epoch(KILN_WORLD_SERVER, &epoch), KILN_OK);
+    CHECK(epoch && sent_to(100));
+    g_recs.clear();
+    KilnWorldEvent replacement{sizeof(KilnWorldEvent), KILN_WORLD_STARTED, KILN_WORLD_SERVER, 3, 0x3000};
+    F.world(&replacement, nullptr);
+    CHECK_EQ(sent_to(100), 0u);
+    unsigned cleared = 0;
+    for (const auto& n : g_store.take(kmk::kRoleServer))
+        if (n.kind == kmk::Note::Change && n.change.kind == KILN_MARKER_CLEARED && std::string(n.change.owner) == "mod.world") {
+            CHECK(n.change.cause == KILN_MARKER_WORLD_STOPPED && n.change.world_epoch == epoch);
+            cleared += n.change.affected;
+        }
+    CHECK_EQ(cleared, 2u);
+    CHECK(g_recs.empty());
+    // New stores of the same values must be additions while the receiver
+    // handshakes again. A prior target or broadcast would make these no-ops.
+    CHECK_EQ(send(owner, 100, mark).outcome, KILN_GATE_REFUSED);
+    CHECK(g_recs.size() == 1 && has(g_recs.front().receipt, R"("committed":true,"affected":1)"));
+    CHECK_EQ(F.markers->send(owner, 0, &shared, &r), KILN_OK);
+    CHECK(r.committed && r.affected == 1 && g_recs.size() == 2 && (g_recs.back().flags & KILN_GATE_ACTION_NOTED));
+    CHECK_EQ(F.markers->release_owner(owner), KILN_OK);
+    kmk_test::end("gate.replace_server_world");
+}
+
 void set_across_client_worlds() {
     kmk_test::begin();
     // A local write can span world teardown without losing its publisher.
@@ -820,5 +860,6 @@ int main() {
     ordinary_release_and_rebind();
     recipient_identity();
     set_across_client_worlds();
+    replace_server_world();
     return kmk_test::finish("gate_test");
 }
