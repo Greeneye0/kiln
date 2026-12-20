@@ -285,6 +285,19 @@ sends with it) may have changed, the same while nothing did; the content sync bu
 ([content.md](content.md)). Kiln.Host checks the version (1 to 7) and the size it has (24, 32, 80, 88, 96, 104, 136) and logs a mismatch. Besides the core's own two, it is the one internal name the managed host's
 `KilnApi` resolves, and only the published table of a Kiln service owner.
 
+On the client, kiln-vfx.dll publishes `kiln.internal.vfx.surface` for kiln.ui
+(`native/services/vfx/kiln_vfx_surface_internal.h`). Kiln.ui requires version 1, at least 32 bytes and all three
+functions. Without them it leaves the game's shader unchanged.
+
+- `status` returns the number of [transparent materials](../modding/materials.md#transparent) with a hook,
+  the number of distinct hooks and the module size in bytes.
+- `graft` takes a fragment shader and writes a copy with the hooks linked into the Grid pass.
+  `KILN_ERR_NOT_FOUND` identifies a different shader. `KILN_ERR_UNAVAILABLE` means no module is ready.
+  For `KILN_ERR_BUFFER_TOO_SMALL`, `out_words` gives the required word count. For `KILN_ERR_INVALID_ARGUMENT`,
+  `why` explains the refusal.
+- `report` tells kiln.vfx whether the driver took the shader, built its pipeline or fell back to the stock shader.
+  Kiln.vfx publishes the result as `vfx.surface_transparent`.
+
 This is a reach rule, not a sandbox: it keeps tables that hand out game addresses or Kiln's own lock primitives away from
 plugins and from stale or foreign service DLLs. It is no defence against arbitrary native code already in the process,
 which can read memory anyway.

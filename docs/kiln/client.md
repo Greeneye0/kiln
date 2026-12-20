@@ -253,6 +253,16 @@ installed either, and every light's fog looks as it does today. Where a patched 
 is written to `kiln/state/fog-patch.off` (a game that ended while one was being compiled leaves `kiln/state/fog-patch.trying`,
 which becomes an entry in that list at the next start); delete `fog-patch.off` to let Kiln try again. The details and kiln.log lines
 are in [render.md](render.md#the-fog-shader-patch-kiln203).
+
+`"ui": {"surfacePatch": false}` disables custom shaders on [transparent materials](modding/materials.md#transparent).
+Kiln reads this setting at startup. It defaults to on. `KILN_SURFACE_PATCH=0` or `1` overrides the setting.
+With the patch or the overlay off, transparent materials show the game's grid in the mod's tint. Kiln also uses
+the tinted grid and logs a warning if a shader fails validation. Check `vfx.surface_transparent` for the current status.
+
+If the driver rejects a patched shader, Kiln records it in `kiln/state/surface-patch.off`. An interrupted pipeline
+build leaves `kiln/state/surface-patch.trying`, which Kiln processes at the next start. Kiln tries a changed shader
+again automatically. To retry the same shader, close the game and delete `surface-patch.off`.
+
 `"ui": {"backpackScroll": false}` (kiln#206): native Backpack grid scrolling and >128-slot inventory model growth off, as
 `KILN_BACKPACK_SCROLL=0` (which wins where it is set; `KILN_BACKPACK_SCROLL=1` turns it on over kiln.json). On by default when
 sigdb feature `ui.backpack_scroll` resolves, read by kiln.ui at start. Vanilla backpacks that fit on screen keep their exact

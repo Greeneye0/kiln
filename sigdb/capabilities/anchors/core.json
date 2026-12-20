@@ -578,7 +578,7 @@
     "native/services/ui/input.cpp:1029-1050": "std::unordered_map<KilnHandle, std::shared_ptr<PointerSub",
     "native/services/ui/tests/ui_entity_screens_nav_sigdb_test.py:1": "#!/usr/bin/env python3",
     "native/services/ui/tests/ui_entity_screens_v2_sigdb_test.py:1": "#!/usr/bin/env python3",
-    "native/services/vfx/vfx.cpp:151": "return kiln_caps_held",
+    "native/services/vfx/vfx.cpp:153": "return kiln_caps_held",
     "native/services/world/wraps.cpp:972-978": {"text": "StopDrain world_stop_drain", "offset": 1},
     "sigdb/symbols/client.d/client-actionbar.json:1": "{\n\"format\": 1,",
     "sigdb/symbols/client.d/client-build-cursor.json:6-60": "\"client/CursorQueryObserved\":",

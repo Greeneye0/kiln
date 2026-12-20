@@ -125,6 +125,8 @@
     "hudpage.badge.hidden": "Kiln.Ui HUD editor translation key in runtime/locales/en.json.",
     "hudpage.info.caption": "Kiln.Ui HUD editor translation key in runtime/locales/en.json.",
     "hudpage.status.failed": "Kiln.Ui HUD editor translation key in runtime/locales/en.json.",
-    "kiln.hud.bars.body": "Kiln.Ui scroll area ID passed to BeginBody in the HUD editor."
+    "kiln.hud.bars.body": "Kiln.Ui scroll area ID passed to BeginBody in the HUD editor.",
+    "surface-patch.off": "kiln.ui stores driver refusals in this file under kiln/state (surface_shader.cpp).",
+    "surface-patch.trying": "kiln.ui marks an in-progress Grid pipeline build with this file under kiln/state (surface_shader.cpp)."
   }
 }

@@ -2595,7 +2595,7 @@
       ],
       "evidence": [
         "native/core/src/services/boot_service.cpp:1266-1272",
-        "native/services/vfx/vfx.cpp:151"
+        "native/services/vfx/vfx.cpp:153"
       ],
       "confidence": "guess",
       "note": "staging VFX and material files into a boot generation: not in this build (the row is always unavailable); class 3 for when it lands"
