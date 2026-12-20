@@ -8122,6 +8122,33 @@
               "title": "Mod content from a file on Windows 11"
             }
           ]
+        },
+        {
+          "title": "A body shape from a mod draws at its height, the weapon stays in the hand",
+          "text": "A body shape a mod gives a character now draws at its height, with worn gear and held items, so the weapon stays in the hand; its width is saved but not drawn yet. Collisions, step height and the camera now follow the shape. Thanks to requiredfield.",
+          "area": "core",
+          "kind": "fix"
+        },
+        {
+          "title": "Servers' own tool presets take data pack and mod changes again",
+          "text": "Servers with custom tool presets now apply data pack and mod changes to all player presets within the server's limits, and kiln.log says why if a server's presets are refused.",
+          "area": "servers",
+          "kind": "fix"
+        }
+      ]
+    },
+    {
+      "version": "0.2.0-dev.33.21",
+      "status": "planned",
+      "title": "Fixes as they are reviewed",
+      "summary": "The next minor patch: fixes from players' reports and small additions, shipped as each is reviewed.",
+      "patch": true,
+      "features": [
+        {
+          "title": "Fixes from players' reports",
+          "text": "Bugs players report are fixed and shipped as soon as each fix is reviewed.",
+          "area": "core",
+          "kind": "fix"
         }
       ]
     }
