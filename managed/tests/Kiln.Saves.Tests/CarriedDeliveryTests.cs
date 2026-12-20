@@ -3703,6 +3703,133 @@ public sealed class CarriedDeliveryTests : IDisposable
         finally { Backend.Current = backend; }
     }
 
+    // -------------------------------------------------- the last revision number and quick rejoins (review 10) ----
+
+    /// <summary>A snapshot of world A with the last revision number there is, and the one after it (revision 1, which names it).</summary>
+    private static (CarriedSnapshot Top, CarriedSnapshot After) AroundTheLastNumber(CarriedSnapshot s)
+    {
+        var top = new CarriedSnapshot(Hero.Id, "world-a", 2, ulong.MaxValue - 1, [s.Id], s.Witness, s.Entries);
+        return (top, new CarriedSnapshot(Hero.Id, "world-a", 3, 1, [top.Id, s.Id], s.Witness, []));
+    }
+
+    // Two updates of one visit wait for the player's writer. After the last number the count starts again (CarriedLedger.Next):
+    // which of the two is newer is said by their history, as at a join, and only the newer one is written.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void CarriedRoundTenTheUpdateAfterTheLastNumberIsWrittenOverOneStillWaiting(bool inOrder)
+    {
+        var (a, s) = FirstVisit();
+        var (top, after) = AroundTheLastNumber(s);
+        var visit = CarriedSync.VisitOf(a)!.Token;
+        using var native = new FakeSavesTable();
+        var hold = new WriterOrderTests.Freeze("create");
+        try
+        {
+            Store.Stage(2, SaveReason.Request, late: false, snapshot: true);
+            hold.Reached();
+            foreach (var u in inOrder ? new[] { top, after } : [after, top])
+                Assert.True(CarriedSync.ClientUpdate(new(Hero.Id, visit, u.Id, u.Wire, false)));
+        }
+        finally
+        {
+            hold.Release();
+            WorldStore.IoHook = _hook;
+            Written();
+        }
+        Assert.Equal(after.Id, Copy()!.Id);
+        Assert.Equal(after.Id, Assert.Single(CarriedSync.ClientAcks()).Id);
+    }
+
+    // The hint that orders two waiting updates reads the ancestry only: an id in a value or the snapshot's own id is no ancestor.
+    [Fact]
+    public void CarriedRoundTenTheHistoryHintReadsOnlyTheAncestry()
+    {
+        var (_, s) = FirstVisit();
+        var (top, after) = AroundTheLastNumber(s);
+        Assert.True(CarriedCodec.NamesAncestor(after.Wire, top.Id));
+        Assert.True(CarriedCodec.NamesAncestor(after.Wire, s.Id));
+        Assert.False(CarriedCodec.NamesAncestor(top.Wire, after.Id));
+        Assert.False(CarriedCodec.NamesAncestor(after.Wire, after.Id));
+        var inValue = new CarriedSnapshot(Hero.Id, "world-a", 4, 2, [], s.Witness, [s.Entries[0] with { Json = $"\"{top.Id}\"" }]);
+        Assert.False(CarriedCodec.NamesAncestor(inValue.Wire, top.Id));
+        Assert.False(CarriedCodec.NamesAncestor("{\"ancestry\":[\""u8, top.Id));
+        Assert.False(CarriedCodec.NamesAncestor([], top.Id));
+    }
+
+    // A late retry of the update before the numbers started again never rolls the player's copy back.
+    [Fact]
+    public void CarriedRoundTenALateRetryFromBeforeTheNumbersStartedAgainCannotRollBackTheCopy()
+    {
+        var (a, s) = FirstVisit();
+        var token = CarriedSync.VisitOf(a)!.Token;
+        var (top, after) = AroundTheLastNumber(s);
+        foreach (var u in new[] { top, after })
+        {
+            Assert.True(CarriedSync.ClientUpdate(new(Hero.Id, token, u.Id, u.Wire, false)));
+            Written();
+            Assert.Equal(u.Id, Assert.Single(CarriedSync.ClientAcks()).Id);
+        }
+        Assert.True(CarriedSync.ClientUpdate(new(Hero.Id, token, top.Id, top.Wire, false)));
+        Written();
+        Assert.Equal(after.Id, Copy()!.Id);
+        Assert.Empty(CarriedSync.ClientAcks());
+    }
+
+    // The player leaves and is back before the save of the leave. That save writes what the last visit changed, while no visit
+    // of the character is decided, so it marks nothing. A value this world removed is gone here: a copy that descends from the
+    // last snapshot, which still has it, is kept for a decision and does not bring it back.
+    [Fact]
+    public void CarriedRoundTenAValueRemovedBeforeAQuickRejoinIsNotBroughtBackByTheNextCopy()
+    {
+        var (a, s1) = FirstVisit();
+        var w = _h.World;
+        TestMods.As(_h.Mod, () => w.At(a, 3).Remove(_travels));
+        w.Leave(a);
+        _h.Tick();
+        Step();
+        var back = Join(w);
+        Step((back, new TestLink(back) { HoldOffers = true }));
+        Assert.False(CarriedSync.VisitOf(back)!.Decided);
+        Save(back, 2);
+        Assert.Equal((s1.Id, null), (RecordHere().Last!.Id, RecordHere().ChangedHere));
+
+        // the process ends before another save; the player plays on B with the copy they have
+        uint b = 0;
+        var onB = Visit(_rootB, "world-b", null, CarriedVerdict.Accept);
+        SetTravels(_h.World.At(onB, 5), 3);
+        Save(onB, ++b);
+        Assert.Contains(s1.Id, Copy()!.Ancestry);
+        var home = Come(_h.Root, "world-a", 2);
+        Assert.Contains("gone here", Expect(home, CarriedVerdict.Parked, false, -1).Reason);
+        Assert.Equal(7, KeptHere().Single(k => k.Reason.Contains("(main 3)")).Value!.Count);
+    }
+
+    // Values this world still has, wherever they are now, are not gone: the usual trip goes on.
+    [Fact]
+    public void CarriedRoundTenValuesThatWaitOrWereDroppedSinceTheJoinAreNotGone()
+    {
+        var (a, s1) = FirstVisit();
+        SetTravels(_h.World.At(a, 5), 4);
+        Save(a, 2);
+        uint b = 0;
+        var onB = Visit(_rootB, "world-b", null, CarriedVerdict.Accept);
+        // on B the bow is gone from the character (its record waits on A), and the sword's value changed
+        _h.World.Destroy(_h.World.At(onB, 5));
+        SetTravels(_h.World.At(onB, 3), 30);
+        Save(onB, ++b);
+        var w = Enter(_h.Root, "world-a", 2);
+        var home = Join(w);
+        // the player drops the sword before the copy is decided: its value is still this world's
+        var link = new TestLink(home) { HoldOffers = true };
+        Step((home, link));
+        w.Move(w.At(home, 3), w.Chest(Guid.NewGuid(), default), 0);
+        link.Deliver();
+        Step((home, link));
+        var v = CarriedSync.VisitOf(home)!;
+        Assert.True(v.Verdict == CarriedVerdict.Accept, $"{v.Verdict}: {v.Reason}");
+    }
+
     // Most hosted worlds end like this: quit from the pause menu, which stops an offline world's steps. The leave save and
     // the shutdown save run at one step, so no tick and no scan of the players comes between the leave save's capture and the
     // close. The host's copy must still be its leave save's.

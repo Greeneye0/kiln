@@ -73,6 +73,9 @@ internal static class CarriedCompanion
             return snapshot.Id == snapshotId ? (snapshot.Revision, snapshot.Ancestry, "") : (0, [], "its id is not the update's");
         });
 
+        /// <summary>The snapshot's ancestry once <see cref="Valid"/> read it (empty when it did not read).</summary>
+        internal IReadOnlyList<string> Ancestry => _check.Value.Ancestry;
+
         internal bool Valid(out ulong revision, out string why)
         {
             revision = 0;
@@ -81,9 +84,10 @@ internal static class CarriedCompanion
             (revision, var ancestry, why) = _check.Value;
             if (why.Length != 0) return false;
             lock (Pending)
-                // the one after the last number there is has a lower one (CarriedLedger.Next), and names the landed one
-                if (_landed.Character == Id && _landed.Visit == Visit && !ancestry.Contains(_landed.Id) &&
-                    (revision < _landed.Revision || (revision == _landed.Revision && SnapshotId != _landed.Id)))
+                if (_landed.Character == Id && _landed.Visit == Visit && SnapshotId != _landed.Id && !ancestry.Contains(_landed.Id) &&
+                    // the history first: after the last number there is the count starts again (CarriedLedger.Next), so the
+                    // one after it has a lower number and names the landed one, and a late retry from before has a higher one
+                    (_landed.Ancestry.Contains(SnapshotId) || revision <= _landed.Revision))
                 {
                     why = "this visit already wrote a later or conflicting snapshot";
                     return false;
@@ -93,7 +97,7 @@ internal static class CarriedCompanion
     }
 
     // Only updates within one visit are ordered. A different world may replace a mismatched lineage.
-    private static (Guid Character, Guid Visit, ulong Revision, string Id) _landed;
+    private static (Guid Character, Guid Visit, ulong Revision, string Id, IReadOnlyList<string> Ancestry) _landed = (default, default, 0, "", []);
 
     // Exact fingerprints of the last verified pair, never timestamps or unchecked ids from the files.
     // A quick rejoin or rotation need not decode and rebuild either snapshot a second time.
@@ -230,11 +234,14 @@ internal static class CarriedCompanion
         var path = PathOf(job.Id);
         lock (Pending)
         {
-            // A delayed retry can arrive before the writer has even seen the newer revision.
-            // Keep the first of equal revisions, just as Valid does once it lands. Only compare
-            // within a visit. The writer still checks the whole snapshot and its id.
+            // A delayed retry can arrive before the writer has even seen the newer revision. Only compare
+            // within a visit, and as Valid does once it lands: the history first (one that names the other is
+            // newer), then the numbers, keeping the first of equal revisions. The writer still checks the whole
+            // snapshot and its id.
             if (job.Visit != Guid.Empty && Pending.TryGetValue(path, out var queued) && queued.Visit == job.Visit &&
-                CarriedCodec.RevisionHint(queued.Bytes) is > 0 and var revision && revision >= CarriedCodec.RevisionHint(job.Bytes)) return;
+                !CarriedCodec.NamesAncestor(job.Bytes, queued.SnapshotId) &&
+                (CarriedCodec.NamesAncestor(queued.Bytes, job.SnapshotId) ||
+                 CarriedCodec.RevisionHint(queued.Bytes) is > 0 and var revision && revision >= CarriedCodec.RevisionHint(job.Bytes))) return;
             Pending[path] = job;
         }
         Queue(path, world);
@@ -261,7 +268,7 @@ internal static class CarriedCompanion
         var ok = job.Valid(out var revision, out var why) && Write(job.Id, job.Bytes, out why, out deferred, retryIo);
         lock (Pending)
         {
-            if (ok && job.Visit != Guid.Empty) _landed = (job.Id, job.Visit, revision, job.SnapshotId);
+            if (ok && job.Visit != Guid.Empty) _landed = (job.Id, job.Visit, revision, job.SnapshotId, job.Ancestry);
             // Only a hosted I/O failure waits. A format refusal must never mask a newer file on the next visit.
             if ((!deferred || job.Visit != Guid.Empty) && Pending.TryGetValue(path, out var now) && ReferenceEquals(now, job)) Pending.Remove(path);
         }
@@ -299,7 +306,7 @@ internal static class CarriedCompanion
         lock (Pending)
         {
             Pending.Clear();
-            _landed = default;
+            _landed = (default, default, 0, "", []);
             _verified = _rotated = null;
         }
         while (Done.TryDequeue(out _)) { }

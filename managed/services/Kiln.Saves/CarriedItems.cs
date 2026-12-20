@@ -235,6 +235,34 @@ internal static class CarriedCodec
         return 0;
     }
 
+    // Also only for coalescing: whether the snapshot's ancestry names id. Body writes ancestry as its first collection,
+    // so this reads the header and that list only. After the last revision number the count starts again
+    // (CarriedLedger.Next): the history says which of two updates is newer, the numbers only when it names neither.
+    internal static bool NamesAncestor(ReadOnlySpan<byte> bytes, string id)
+    {
+        var reader = new Utf8JsonReader(bytes);
+        try
+        {
+            if (reader.Read() && reader.TokenType == JsonTokenType.StartObject)
+                while (reader.Read() && reader.TokenType == JsonTokenType.PropertyName)
+                {
+                    var ancestry = reader.ValueTextEquals("ancestry"u8);
+                    if (!reader.Read()) break;
+                    if (!ancestry)
+                    {
+                        if (reader.TokenType is JsonTokenType.StartObject or JsonTokenType.StartArray) break;
+                        continue;
+                    }
+                    if (reader.TokenType != JsonTokenType.StartArray) break;
+                    while (reader.Read() && reader.TokenType == JsonTokenType.String)
+                        if (reader.ValueTextEquals(id)) return true;
+                    break;
+                }
+        }
+        catch (JsonException) { }  // no usable header
+        return false;
+    }
+
     // A different schema can exceed this reader's depth. After a parse failure
     // inspect only the version, without building the body or accepting any values. Skip walks
     // iteratively and cannot descend more levels than the already bounded input has bytes.

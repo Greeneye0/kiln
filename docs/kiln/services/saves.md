@@ -613,7 +613,9 @@ recover against the server's own items without marking the personal ledger.
   older snapshot never rolls values back; the same revision with other contents, lost ancestry, or a character save
   that is not the snapshot's are kept for inspection and attach nothing. The ids decide before the revision does. A
   copy is a file on the player's machine, and any server they joined wrote it. So its revision can be the last number
-  there is: the snapshot after that one has revision 1, and the worlds still take it as its descendant. A complete
+  there is: the snapshot after that one has revision 1, and the worlds still take it as its descendant. The player's
+  Kiln orders a world's updates of one visit the same way: one that names the other is the newer, so a late retry of
+  the one before never replaces it. A complete
   empty snapshot removes the character's carried values. When the world accepts a complete snapshot, it sets aside any carried values
   still waiting for a missing item in that character's physical inventory. They remain available for inspection
   and cannot attach automatically to a later look-alike. World values and linked storage keep their usual matching.
@@ -634,7 +636,10 @@ Each staging of a save compares the values it writes with the prior snapshot, al
 carried pairs. When they differ, it marks the character's record, and only the new snapshot of the captures-done staging
 clears the mark. So the mark is on disk whichever staging was the save's last: kiln.items turned its storage off, its
 batch was refused, or the process ended in between. The next copy the player brings then is a dispute (see "First on disk"
-below). kiln.log warns once, at the next save at the latest.
+below). kiln.log warns once, when the save's stagings end without a snapshot; after a process that ended in between, the
+decision about the next copy names the mark. A save while the character's visit is not decided yet compares nothing for
+it: no value of its items can change then. What the visit before changed, when the player was back before the save of
+their leave, is found by the last check before a copy is taken (see "First on disk").
 Publication requires both a durable staging and a successful world write for the same world session, generation and
 save sequence, in either order. A replacement staging supersedes the previous capture. A save before a visit was
 decided makes no snapshot for that character. A closed visit can receive its leave save for up to two minutes while
@@ -712,7 +717,11 @@ world changed after the character's last snapshot) is kept here, and the player'
   not taken over them, until this world's next snapshot of the character. Without a change nothing is marked.
   Before a copy is taken, the values on the items it goes to are compared with the last snapshot once more. One that no
   snapshot of this world holds is never replaced, marked or not (a character that the account had no room for here has no
-  record to mark).
+  record to mark). Nor is a value of the last snapshot that this world no longer has brought back: it was removed here.
+  A value that is still here elsewhere is not gone: on an item the player dropped since the join, on one destroyed just
+  before (it waits 50 steps in case the player was leaving), or in a record that waits for its item or was set aside. An item
+  with such a value destroyed earlier, after the join and before the decision, counts as gone: the copy is kept, as for
+  a dispute.
 - **Claim.** A kept value goes only onto an item of the record's type in that character's inventory, under the rules
   of its visit: imports on, not a server-held character, a visit decided and not refused by the progress decision, the
   key still declared Carried by a loaded mod and allowed on that item, and `CarriedItemsImportingEvent` not

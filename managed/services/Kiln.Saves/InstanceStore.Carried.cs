@@ -59,22 +59,41 @@ internal sealed partial class InstanceStore
     }
 
     /// <summary>A value on the items of <paramref name="character"/>'s <paramref name="join"/> that <paramref name="last"/> does
-    /// not hold (null: none). Taking a copy replaces the values of exactly these items, so this is the last check before that:
-    /// it needs no mark of a save (no record was kept while the account had no room for the character). An item that is not
-    /// there says nothing: the player can have dropped it since the join.</summary>
+    /// not hold, or one of <paramref name="last"/> this world no longer has (null: neither). Taking a copy replaces the values
+    /// of exactly these items, so this is the last check before that: it needs no mark of a save (no record was kept while the
+    /// account had no room for the character, or the save that wrote a change ran while no visit of the character was
+    /// decided). A value of the last snapshot that is still here elsewhere, on an item the player dropped since the join, one
+    /// that waits after it was destroyed, or a record that waits for its item or was set aside, was not removed.</summary>
     internal string? CarriedPast(CarriedMap join, CharacterKey character, CarriedSnapshot? last)
     {
         var owed = new Owed(last);
+        var joined = new HashSet<uint>();
+        var taken = new HashSet<uint>();
         foreach (var pair in join.Pairs)
         {
-            if (pair.Entity == 0 || pair.Ambiguous || _live.GetValueOrDefault(pair.Entity) is not { } live ||
+            if (pair.Entity == 0 || pair.Ambiguous) continue;
+            joined.Add(pair.Entity);
+            if (_live.GetValueOrDefault(pair.Entity) is not { } live ||
                 live.Holder.Character != character || live.Place.FlatSlot >= PlayerStorageStore.BandBase) continue;
+            taken.Add(pair.Entity);
             foreach (var (mod, key, slot) in CarriedSlots(live.Values))
-                if (Serialize(slot, KeyOf(mod, key) is { } info ? _owner.JsonFor(info.Mod) : null, mod, key, live.RecordId) is not { } text ||
-                    !owed.Take(live.Fields.Item.Value, mod, key, text))
+                if (Text(live, mod, key, slot) is not { } text || !owed.Take(live.Fields.Item.Value, mod, key, text))
                     return $"no snapshot of this world holds {mod}:{key} as it is on item {live.Fields.Item.Value} here";
         }
-        return null;
+        foreach (var (entity, live) in _live)
+            if (!taken.Contains(entity) && (live.Holder.Character == character || joined.Contains(entity)))
+                foreach (var (mod, key, slot) in CarriedSlots(live.Values))
+                    if (Text(live, mod, key, slot) is { } text) owed.Take(live.Fields.Item.Value, mod, key, text);
+        foreach (var p in _pending.Where(p => p.Character == character))
+            foreach (var (mod, key, slot) in CarriedSlots(p.Item.Values))
+                if (Text(p.Item, mod, key, slot) is { } text) owed.Take(p.Item.Fields.Item.Value, mod, key, text);
+        foreach (var r in (EntryOfCharacter(character, create: false)?.Records ?? []).Where(r => !IsKeptOffer(r)))
+            foreach (var (mod, key, slot) in CarriedSlots(r.Values))
+                if (slot.Json is { } text) owed.Take(r.Fields.Item.Value, mod, key, text);
+        return owed.Gone;
+
+        string? Text(LiveItem live, string mod, string key, InstanceSlot slot) =>
+            Serialize(slot, KeyOf(mod, key) is { } info ? _owner.JsonFor(info.Mod) : null, mod, key, live.RecordId);
     }
 
     private static IEnumerable<(string Mod, string Key, InstanceSlot Slot)> CarriedSlots(InstanceValues values) =>
