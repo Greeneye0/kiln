@@ -45,19 +45,27 @@ inline Graph make_graph(std::vector<RepairNode> nodes) {
 
 // kiln#323: undirected adjacency of the tree's shadow nodes and their bridges to non-root native nodes.
 struct ShadowGraphNode {
-    bool has_root = false;             // incoming/outgoing link to a native root (or rootless entry marker)
-    std::vector<uint32_t> shadow_adj;  // adjacent shadow node ids (undirected, deduped)
+    bool has_root = false;             // incoming/outgoing link to a native root, a mod's root (kiln#355) or the rootless entry marker
+    bool root = false;                 // kiln#355: this node is a mod's root (never taken; its walk seeds and bridges like a learned node)
+    std::vector<uint32_t> shadow_adj;  // adjacent shadow node ids (undirected, deduped; never a mod's root: its neighbours have has_root)
     std::vector<uint32_t> native_adj;  // adjacent non-root native node ids (deduped)
 };
 
 struct ShadowGraph {
     std::unordered_map<uint32_t, ShadowGraphNode> nodes;
     std::unordered_map<uint32_t, std::vector<uint32_t>> native_to_shadow;  // non-root native id -> adjacent shadow ids
+    // kiln#355: a mod's root is linked with a game node (a bridge from a node that counts as learned for every player): the
+    // connectivity checks must walk the combined graph even for a player with no shadow node taken
+    bool root_bridges = false;
 };
 
 inline ShadowGraph make_shadow_graph(const std::vector<ShadowNode>& shadow_nodes, const Graph* native = nullptr) {
     ShadowGraph sg;
-    for (const ShadowNode& s : shadow_nodes) sg.nodes.emplace(s.id, ShadowGraphNode{});
+    for (const ShadowNode& s : shadow_nodes) sg.nodes.emplace(s.id, ShadowGraphNode{}).first->second.root = s.root;
+    auto is_mod_root = [&](uint32_t id) {
+        auto it = sg.nodes.find(id);
+        return it != sg.nodes.end() && it->second.root;
+    };
     auto is_native_root = [&](uint32_t id) {
         if (!native) return false;
         auto it = native->at.find(id);
@@ -68,7 +76,18 @@ inline ShadowGraph make_shadow_graph(const std::vector<ShadowNode>& shadow_nodes
     };
     for (const ShadowNode& s : shadow_nodes) {
         auto link_end = [&](uint32_t other, bool known_root) {
-            if (known_root || is_native_root(other)) {
+            if (s.root) {
+                // kiln#355: a mod's root. Its shadow neighbours record it as their root (their own lists hold the same link); a game
+                // node linked with it is a bridge whose shadow end is always learned
+                if (other == s.id || other == 0 || sg.nodes.count(other) || is_native_root(other)) return;
+                if (!native || native->at.count(other)) {
+                    add_unique(sg.nodes[s.id].native_adj, other);
+                    add_unique(sg.native_to_shadow[other], s.id);
+                    sg.root_bridges = true;
+                }
+                return;
+            }
+            if (known_root || is_native_root(other) || is_mod_root(other)) {
                 sg.nodes[s.id].has_root = true;
                 return;
             }
@@ -87,12 +106,14 @@ inline ShadowGraph make_shadow_graph(const std::vector<ShadowNode>& shadow_nodes
     return sg;
 }
 
-// Walks from all native roots and all unlocked root-linked shadow nodes over:
+// Walks from all native roots, all mods' roots (kiln#355) and all unlocked root-linked shadow nodes over:
 //  - native <-> native links (g)
 //  - native -> shadow bridge links (sg, always allowed: kiln#286)
 //  - shadow <-> shadow links (sg)
-//  - shadow -> native bridge links (sg, only when bridges_enabled is true: kiln#323)
-// Native roots themselves are never placed in reached_native (matching the game's TreeConnected walk).
+//  - shadow -> native bridge links (sg, only when bridges_enabled is true: kiln#323); a mod's root is such a shadow end, always
+//    learned
+// Native roots themselves are never placed in reached_native (matching the game's TreeConnected walk); a mod's root is in
+// reached_shadow, but it is never taken (shadow_unlocked is false for it), so no check asks for it.
 template <class IsNativeUnlocked, class IsShadowUnlocked>
 inline void walk_combined(const Graph& g, const ShadowGraph* sg, bool bridges_enabled, IsNativeUnlocked&& native_unlocked,
                           IsShadowUnlocked&& shadow_unlocked, std::unordered_set<uint32_t>& reached_native,
@@ -106,7 +127,7 @@ inline void walk_combined(const Graph& g, const ShadowGraph* sg, bool bridges_en
     for (uint32_t root : g.roots) stack.push_back({root, false});
     if (sg) {
         for (const auto& [sid, info] : sg->nodes) {
-            if (info.has_root && shadow_unlocked(sid) && reached_shadow.insert(sid).second) stack.push_back({sid, true});
+            if ((info.root || (info.has_root && shadow_unlocked(sid))) && reached_shadow.insert(sid).second) stack.push_back({sid, true});
         }
     }
     while (!stack.empty()) {

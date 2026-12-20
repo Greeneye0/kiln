@@ -672,5 +672,85 @@
    ],
    "unlocksAbility": "x"
   }
+ },
+ {
+  "case": "root with a position (kiln#355)",
+  "node": {"guid":"35500000-0000-4000-8000-000000000001","name":"sb_root","type":"Root","position":[4000,3355]}
+ },
+ {
+  "case": "root with a position, cost 0, maxLevel 0, entry false, a like, texts and a colour",
+  "node": {"guid":"35500000-0000-4000-8000-000000000001","name":"sb_root","type":"Root","position":[4000,3355],"cost":0,"maxLevel":0,"entry":false,"like":"0x0b61f08f","color":"#b04cff","linkColor":"#b04cff","class":"Mage","texts":{"en":{"name":"Spellblade"}}}
+ },
+ {
+  "case": "root near a node",
+  "node": {"guid":"35500000-0000-4000-8000-000000000001","name":"sb_root","type":"Root","near":"0x0b61f08f","offset":[0,-200]}
+ },
+ {
+  "case": "root linked to a game node, no position",
+  "node": {"guid":"35500000-0000-4000-8000-000000000001","name":"sb_root","type":"Root","to":["0x0b61f08f"]}
+ },
+ {
+  "case": "root linked from a game node, no position",
+  "node": {"guid":"35500000-0000-4000-8000-000000000001","name":"sb_root","type":"Root","from":["0x0b61f08f"]}
+ },
+ {
+  "case": "root with a cost",
+  "node": {"guid":"35500000-0000-4000-8000-000000000001","name":"sb_root","type":"Root","position":[4000,3355],"cost":2}
+ },
+ {
+  "case": "root with levels",
+  "node": {"guid":"35500000-0000-4000-8000-000000000001","name":"sb_root","type":"Root","position":[4000,3355],"maxLevel":3}
+ },
+ {
+  "case": "root and entry",
+  "node": {"guid":"35500000-0000-4000-8000-000000000001","name":"sb_root","type":"Root","position":[4000,3355],"entry":true}
+ },
+ {
+  "case": "root that unlocks an ability",
+  "node": {"guid":"35500000-0000-4000-8000-000000000001","name":"sb_root","type":"Root","position":[4000,3355],"unlocksAbility":"3e2f6a1b-7c48-4d95-a1e3-5b9c0d7e8f24"}
+ },
+ {
+  "case": "root with a program",
+  "node": {"guid":"35500000-0000-4000-8000-000000000001","name":"sb_root","type":"Root","position":[4000,3355],"program":"3e2f6a1b-7c48-4d95-a1e3-5b9c0d7e8f25"}
+ },
+ {
+  "case": "root with configs",
+  "node": {"guid":"35500000-0000-4000-8000-000000000001","name":"sb_root","type":"Root","position":[4000,3355],"configs":{"0x0a0c87e7":2}}
+ },
+ {
+  "case": "root with scales",
+  "node": {"guid":"35500000-0000-4000-8000-000000000001","name":"sb_root","type":"Root","position":[4000,3355],"scales":{"0x0a0c87e7":2}}
+ },
+ {
+  "case": "root with refs",
+  "node": {"guid":"35500000-0000-4000-8000-000000000001","name":"sb_root","type":"Root","position":[4000,3355],"refs":{"0x36f0ee47":"64810163-59a0-4b55-82b9-5bb6290b22d7"}}
+ },
+ {
+  "case": "root with an attribute and amount",
+  "node": {"guid":"35500000-0000-4000-8000-000000000001","name":"sb_root","type":"Root","position":[4000,3355],"attribute":"Strength","amount":1}
+ },
+ {
+  "case": "root with an amount",
+  "node": {"guid":"35500000-0000-4000-8000-000000000001","name":"sb_root","type":"Root","position":[4000,3355],"like":"0x0b61f08f","amount":1}
+ },
+ {
+  "case": "root with tooltip values",
+  "node": {"guid":"35500000-0000-4000-8000-000000000001","name":"sb_root","type":"Root","position":[4000,3355],"description":"Gain %k.","tooltipValues":[{"format":"percent","perLevel":0.04}]}
+ },
+ {
+  "case": "root with no position or link",
+  "node": {"guid":"35500000-0000-4000-8000-000000000001","name":"sb_root","type":"Root"}
+ },
+ {
+  "case": "root with only an offset",
+  "node": {"guid":"35500000-0000-4000-8000-000000000001","name":"sb_root","type":"Root","offset":[0,-200]}
+ },
+ {
+  "case": "root with an empty from",
+  "node": {"guid":"35500000-0000-4000-8000-000000000001","name":"sb_root","type":"Root","from":[]}
+ },
+ {
+  "case": "root in lower case",
+  "node": {"guid":"35500000-0000-4000-8000-000000000001","name":"sb_root","type":"root","position":[4000,3355]}
  }
 ]

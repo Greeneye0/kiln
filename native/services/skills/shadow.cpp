@@ -120,6 +120,9 @@ struct NodeInfo {
     uint8_t max = 0;
     std::vector<std::pair<uint32_t, bool>> from;
     std::vector<uint32_t> to;
+    // kiln#355: a mod's root. Never taken, as the game never takes its own roots: Reachable answers false, NodeSet refuses it, the
+    // table never holds it. Its neighbours count it as a root (their `from` flag, the shadow graph's has_root).
+    bool root = false;
 };
 struct NodesSnap {
     std::unordered_map<uint32_t, NodeInfo> m;
@@ -517,6 +520,12 @@ void on_reach_before(gf::skills::reachable::BeforeEvent& ev) {
         const NodesSnap* ns = g_nodes.get();
         auto it = ns ? ns->m.find(ev.nodeId) : decltype(ns->m.end()){};
         if (ns && it != ns->m.end()) {
+            if (it->second.root) {
+                // kiln#355: a mod's root is never taken (the game's own Reachable would say true for any type-Root node, and its
+                // NodeSet would then put the root in the character's list: a mask bit past the root walk's reach)
+                ev.cancel(false);
+                return;
+            }
             const auto* ui = static_cast<const uint8_t*>(ev.uiMasks);
             const uint64_t key = owner_of(ui);
             const uint8_t lv = level_of(key, ev.nodeId);
@@ -561,7 +570,8 @@ void on_reach_after(gf::skills::reachable::AfterEvent& ev) {
                 if (key) {
                     bool any_shadow = false;
                     for (uint32_t sid : bit->second) {
-                        if (level_of(key, sid) > 0) {
+                        auto sit = ns->sg.nodes.find(sid);  // kiln#355: a mod's root counts as learned for every player
+                        if ((sit != ns->sg.nodes.end() && sit->second.root) || level_of(key, sid) > 0) {
                             any_shadow = true;
                             break;
                         }
@@ -595,12 +605,18 @@ void on_tree_connected_before(gf::skills::treeConnected::BeforeEvent& ev) {
     const NodesSnap* ns = g_nodes.get();
     const repair::Graph* ng = g_native_graph.get();
     const LevelsSnap* ls = g_levels.get();
-    if (!ns || !ng || ng->nodes.empty() || !ls) return;
-    auto lit = ls->m.find(key);
-    if (lit == ls->m.end() || lit->second.empty()) return;  // no shadow nodes unlocked: native-only check is exact
+    if (!ns || !ng || ng->nodes.empty()) return;
+    const Levels* found = nullptr;
+    if (ls) {
+        auto lit = ls->m.find(key);
+        if (lit != ls->m.end() && !lit->second.empty()) found = &lit->second;
+    }
+    // no shadow nodes unlocked: the native-only check is exact, unless a mod's root (always learned) bridges to a game node (kiln#355)
+    if (!found && !ns->sg.root_bridges) return;
     uint64_t ui_masks[4] = {};
     if (!read_masks(ev.ui, ui_masks)) return;
-    const Levels& lv = lit->second;
+    static const Levels kNoLevels;
+    const Levels& lv = found ? *found : kNoLevels;
     auto shadow_unlocked = [&](uint32_t sid) {
         auto j = lv.find(sid);
         return j != lv.end() && j->second > 0;
@@ -655,7 +671,7 @@ void on_set_before(gf::skills::nodeSet::BeforeEvent& ev) {
             f.shadow_handled = true;
             if (t_node_set.depth < NodeSetStack::kCap) t_node_set.frames[t_node_set.depth++] = f;
             const uint64_t key = f.key;
-            if (!key) {
+            if (!key || it->second.root) {  // kiln#355: a mod's root is never taken (nor in UnlockedSkillNodes)
                 ev.cancel(false);  // a scratch list: a shadow node cannot go into UnlockedSkillNodes
                 return;
             }
@@ -1225,6 +1241,7 @@ void set_tree(const std::vector<ShadowNode>& nodes, const std::vector<RepairNode
         n.max = s.max_level;
         n.from = s.from;
         n.to = s.to;
+        n.root = s.root;
         ns->order.push_back(s.id);
     }
     ns->sg = repair::make_shadow_graph(nodes, ng->nodes.empty() ? nullptr : ng.get());
@@ -1550,11 +1567,12 @@ void pre_client() {
 }
 
 bool migrate(const void* unlocked, uint32_t node, uint8_t level_byte) {
-    const uint64_t key = owner_of(unlocked);
-    if (!key) return false;
     const NodesSnap* ns = g_nodes.get();
     auto it = ns ? ns->m.find(node) : decltype(ns->m.end()){};
     if (!ns || it == ns->m.end()) return false;
+    if (it->second.root) return true;  // kiln#355: a mod's root found in a save is taken out and never kept (cost 0: nothing was paid)
+    const uint64_t key = owner_of(unlocked);
+    if (!key) return false;
     uint8_t lv = static_cast<uint8_t>(std::max(1, level_byte >> 5));
     if (it->second.max && lv > it->second.max) lv = it->second.max;
     if (!it->second.max) lv = 1;
@@ -1601,7 +1619,7 @@ KilnResult t_set(uint32_t world, KilnEntity e, const KilnSkillsShadowEntry* in, 
         Levels next;
         for (uint32_t i = 0; i < n; ++i) {
             auto it = ns ? ns->m.find(in[i].node) : decltype(ns->m.end()){};
-            if (!ns || it == ns->m.end() || !in[i].level) continue;
+            if (!ns || it == ns->m.end() || !in[i].level || it->second.root) continue;  // kiln#355: a mod's root is never taken
             next[in[i].node] = static_cast<uint8_t>(it->second.max ? std::min<uint8_t>(in[i].level, it->second.max) : 1);
         }
         if (next == lv) return false;

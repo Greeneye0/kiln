@@ -62,7 +62,8 @@ public sealed class GameNodeEdit
     /// <summary>0 = one unlock, 1..7 = levels. A node that gets levels takes one of the game's 100 level slots (refused, with a note,
     /// when none is left). A saved level above it is cut to it at the next join (its points come back).</summary>
     public int? MaxLevel { get; set; }
-    /// <summary>"PassiveSkill", "Attribute" or "ActiveSkill" (never "Root": the game never stores a root in a character's list).</summary>
+    /// <summary>"PassiveSkill", "Attribute" or "ActiveSkill" (never "Root": the game never stores a root in a character's list, and
+    /// players may have taken this node; a mod's own root is a new node, <see cref="GameNodeDefinition.Type"/> "Root").</summary>
     public string? Type { get; set; }
     /// <summary>"Warrior", "Mage", "Ranger" or "Neutral": the node's colour on the SKILLS page.</summary>
     public string? Class { get; set; }

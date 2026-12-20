@@ -277,12 +277,33 @@ public sealed class GameNodeDefinition
     public required Guid Guid { get; init; }
     /// <summary>A debug name (also how other Kiln nodes refer to this one).</summary>
     public required string Name { get; init; }
-    /// <summary>"PassiveSkill" (default: the like node's), "Attribute" or "ActiveSkill".</summary>
+    /// <summary>"PassiveSkill" (default: the like node's), "Attribute", "ActiveSkill", or "Root" (kiln#355, since
+    /// 0.2.0-dev.33.19): a mod section's own start, drawn and treated like the game's twelve roots (the "Spark" nodes at the
+    /// inner ring). A root is never taken: its neighbours can be learned from the start, it costs nothing, has no levels and no
+    /// effect that runs, and nothing about it is saved, so removing the mod leaves every save valid. Kiln nodes linked to it
+    /// through Kiln nodes are its section (shadow nodes, as an <see cref="Entry"/> node's). A game node linked with it is a
+    /// bridge (learnable from it while the game's tree check is hooked, as kiln#323's bridges). Give it a
+    /// <see cref="Position"/>; leave <see cref="Cost"/>, <see cref="MaxLevel"/>, <see cref="Entry"/>, <see cref="UnlocksAbility"/>
+    /// and the effect fields (<see cref="Program"/>, <see cref="Configs"/>, <see cref="Scales"/>, <see cref="References"/>,
+    /// <see cref="Attribute"/>, <see cref="Amount"/>, <see cref="TooltipValues"/>) unset: a root with any of them is refused with
+    /// the reason. <see cref="Like"/> still gives it another node's icon and texts.</summary>
     public string? Type { get; init; }
     /// <summary>"Warrior", "Mage", "Ranger" or "Neutral" (default: the like node's).</summary>
     public string? Class { get; init; }
-    /// <summary>Skill points (per level for nodes with levels).</summary>
-    public int Cost { get; init; } = 1;
+    /// <summary>Skill points (per level for nodes with levels). A <see cref="Type"/> "Root" node costs nothing: unless set, its
+    /// definition leaves the cost out, and anything but 0 is refused.</summary>
+    public int Cost
+    {
+        get => _cost;
+        init
+        {
+            _cost = value;
+            _costSet = true;
+        }
+    }
+    private readonly int _cost = 1;
+    private readonly bool _costSet;
+    private bool IsRoot => string.Equals(Type, "Root", StringComparison.Ordinal);
     /// <summary>0 = one unlock; 1..7 = levels (default: the like node's).</summary>
     public int? MaxLevel { get; init; }
     /// <summary>Absolute position in the game's tree units (the game's tree spans about 1700..6500); null = near
@@ -330,7 +351,8 @@ public sealed class GameNodeDefinition
     public double? Amount { get; init; }
     /// <summary>A mod section's start (kiln#236): it needs no link, and a player can take it as one next to a root of the game's
     /// tree. Give it a <see cref="Position"/> of its own. Kiln links the closest game root to it unless it already
-    /// has an incoming root link. The whole section (the entry and every Kiln node linked to it through Kiln nodes, links to
+    /// has an incoming root link or is linked with a mod's <see cref="Type"/> "Root" node (since 0.2.0-dev.33.19: then that
+    /// root is its start, and the page draws the line from it). The whole section (the entry and every Kiln node linked to it through Kiln nodes, links to
     /// game nodes or not) needs the shadow table (<see cref="GameTree.ShadowLevel"/>). It uses the game's skill points and
     /// resets at the Flame Altar.</summary>
     public bool Entry { get; init; }
@@ -357,7 +379,8 @@ public sealed class GameNodeDefinition
 
     internal JsonObject ToJson()
     {
-        var j = new JsonObject { ["guid"] = Guid.ToString(), ["name"] = Name, ["cost"] = Cost };
+        var j = new JsonObject { ["guid"] = Guid.ToString(), ["name"] = Name };
+        if (!IsRoot || _costSet) j["cost"] = Cost;  // kiln#355: a root costs nothing; the default 1 is not its cost
         if (Type is not null) j["type"] = Type;
         if (Class is not null) j["class"] = Class;
         if (MaxLevel is { } ml) j["maxLevel"] = ml;

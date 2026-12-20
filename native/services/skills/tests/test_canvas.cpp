@@ -166,6 +166,16 @@ int main() {
               server.find("at least 8 ") != std::string::npos && server.find("every client") == std::string::npos);
         const auto server4k = page_warning(Layout{}, KILN_SKILLS_CANVAS_MAX_NODES + 1, R::Server);
         CHECK(server4k.find("At least 1 are missing on every client") != std::string::npos);
+        // kiln#355: the page's 32 roots (the game's 12 and 20 mods'); past them a note, never a refusal
+        CHECK(page_root_note(12).empty() && page_root_note(32).empty() && page_root_note(32, R::Server).empty());
+        const auto roots = page_root_note(12 + 21);
+        CHECK(roots.find("33 roots") != std::string::npos && roots.find("keeps 32") != std::string::npos &&
+              roots.find("misses 1 root,") != std::string::npos && roots.find("skills.page_overflow is off") != std::string::npos &&
+              roots.find("server's own check is unaffected") != std::string::npos);
+        CHECK(page_root_note(12 + 40, R::Expanded).empty());  // with skills.page_overflow Kiln's copy keeps every root
+        const auto server_roots = page_root_note(12 + 40, R::Server);
+        CHECK(server_roots.find("52 roots") != std::string::npos && server_roots.find("without skills.page_overflow") != std::string::npos &&
+              server_roots.find("misses 20 roots") != std::string::npos && server_roots.find("keep every root") != std::string::npos);
     }
     {  // a layout whose canvas field lies past its block, or without a hash, does not check out
         Layout bad = l;

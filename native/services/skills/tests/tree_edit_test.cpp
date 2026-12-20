@@ -962,6 +962,142 @@ int main() {
               "list_connected allows unlearning spellblade once B provides a native path to C");
     }
 
+    std::puts("== kiln#355: a mod's own root (a section's start at the inner ring)");
+    {
+        // parse: a root is never taken, so nothing about taking one is allowed on it
+        auto refused = [&](const std::string& extra, const std::string& word) {
+            NodeDef d;
+            std::string why;
+            const bool ok = parse_node(json::parse(R"({"guid": "35500000-0000-4000-8000-0000000000ff", "name": "r", "type": "Root")" + extra + "}"), &d, &why);
+            check(!ok && why.find(word) != std::string::npos, "a root with " + (extra.empty() ? std::string("no position or link") : extra) + " is refused: " + why);
+        };
+        refused(R"(, "position": [9000, 4000], "cost": 2)", "cost");
+        refused(R"(, "position": [9000, 4000], "maxLevel": 3)", "maxLevel");
+        refused(R"(, "position": [9000, 4000], "entry": true)", "entry");
+        refused(R"(, "position": [9000, 4000], "unlocksAbility": "0b9f6f5e-2d4f-4a43-9a43-6d3f2f8e1a01")", "unlocksAbility");
+        refused(R"(, "position": [9000, 4000], "attribute": "strength")", "attribute");
+        refused(R"(, "position": [9000, 4000], "amount": 5)", "amount");
+        refused("", "position");
+        {
+            NodeDef d;
+            std::string why;
+            const bool ok = parse_node(json::parse(R"({"guid": "35500000-0000-4000-8000-0000000000fe", "name": "r", "type": "Root", "position": [9000, 4000], "cost": 0, "like": "0x20"})"), &d, &why);
+            check(ok && d.type == kRoot && d.cost == 0 && d.max_level == 0, "a root parses with cost 0 (given or not), no levels; \"like\" is fine: " + why);
+        }
+
+        Def root = node(R"({"guid": "35500000-0000-4000-8000-000000000001", "name": "sb_root", "type": "Root", "position": [9000, 4000], "like": "0x10"})", "spellblade");
+        Def first = node(R"({"guid": "35500000-0000-4000-8000-000000000002", "name": "sb_first", "from": ["sb_root"], "cost": 1})", "spellblade");
+        Def edge = node(R"({"guid": "35500000-0000-4000-8000-000000000003", "name": "sb_edge", "from": ["sb_first"], "cost": 2, "maxLevel": 3})", "spellblade");
+        std::vector<Def*> defs = {&root, &first, &edge};
+        const Built b = build(v.data(), v.size(), defs, false, true, true);
+        check(b.ok && root.state == kInTree && first.state == kInTree && edge.state == kInTree && b.shadow_nodes == 3 &&
+                  root.shadow && first.shadow && edge.shadow,
+              "the root and its section are three shadow nodes");
+        const size_t ro = node_off(b.bytes, root.node.id);
+        uint16_t cost = 99;
+        if (ro) std::memcpy(&cost, b.bytes.data() + ro + F::cost, 2);
+        check(ro && b.bytes[ro + F::type] == kRoot && cost == 0 && b.bytes[ro + F::max_level] == 0 && b.bytes[ro + F::level_index] == 0,
+              "in the resource it is a Root (type 0) with cost 0 and no levels, like the game's roots");
+        check(list_of(b.bytes, root.node.id, F::in).empty() && list_of(b.bytes, root.node.id, F::out).empty(),
+              "its own link lists stay empty (the game's root walk follows a root's lists with no index bound)");
+        check(list_of(b.bytes, first.node.id, F::in).size() == 1 && b.added_links == 2,
+              "the link root -> sb_first is in the links and in sb_first's list; no game-root link is added");
+        check(list_of(b.bytes, R, F::out) == list_of(v, R, F::out) && list_of(b.bytes, R2, F::out) == list_of(v, R2, F::out),
+              "the game's roots are untouched");
+        const ShadowNode *sr = nullptr, *sf = nullptr;
+        for (const ShadowNode& s : b.shadow) {
+            if (s.id == root.node.id) sr = &s;
+            if (s.id == first.node.id) sf = &s;
+        }
+        check(sr && sr->root && sr->cost == 0 && sr->max_level == 0 && has(sr->to, first.node.id), "the shadow table marks it a root");
+        check(sf && !sf->root && sf->from.size() == 1 && sf->from[0].first == root.node.id && sf->from[0].second,
+              "sb_first hangs on it as on a root: open from the start");
+        json vr = verify(v.data(), v.size(), b.bytes.data(), b.bytes.size(), &b.edited);
+        check(vr["ok"].get<bool>(), "verify: " + vr.dump());
+        {
+            // a forged resource whose mod root lists sb_first's link: verify refuses it
+            std::vector<uint8_t> forged = b.bytes;
+            const size_t fo = node_off(forged, first.node.id);
+            const size_t list_at = fo + F::in + static_cast<int32_t>(r32(forged, fo + F::in));
+            w32(forged, ro + F::out, static_cast<uint32_t>(static_cast<int32_t>(static_cast<int64_t>(list_at) - static_cast<int64_t>(ro + F::out))));
+            w32(forged, ro + F::out + 4, 1);
+            const json fr = verify(v.data(), v.size(), forged.data(), forged.size(), &b.edited);
+            check(!fr["ok"].get<bool>() && fr.dump().find("added root") != std::string::npos, "verify refuses links in a root's own lists");
+        }
+        std::vector<Def*> reversed = {&edge, &first, &root};
+        check(build(v.data(), v.size(), reversed, false, true, true).bytes == b.bytes, "load order does not change the built resource");
+
+        // an entry linked with a mod's root starts there: no line to the nearest game root
+        Def e_from = node(R"({"guid": "35500000-0000-4000-8000-000000000004", "name": "sb_entry", "entry": true, "from": ["sb_root"], "cost": 1})", "spellblade");
+        std::vector<Def*> with_entry = {&root, &e_from};
+        Built be = build(v.data(), v.size(), with_entry, false, true, true);
+        check(e_from.state == kInTree && e_from.shadow && be.added_links == 1, "an entry from a mod's root gets no game-root link");
+        e_from.node.from.clear();
+        e_from.node.to = {"sb_root"};
+        be = build(v.data(), v.size(), with_entry, false, true, true);
+        check(e_from.state == kInTree && be.added_links == 1, "nor one linked to it the other way");
+
+        // no shadow table: the root and what hangs only on it are refused, by name
+        const Built off = build(v.data(), v.size(), defs, false, true, false);
+        check(root.state == kError && root.error.find("mod's root") != std::string::npos && first.state == kError &&
+                  first.error.find("hangs only on") != std::string::npos && off.bytes == v,
+              "without the shadow table a root is refused: " + root.error);
+
+        // no Kiln limit on roots: 40 mods' roots (past the page's 32 root slots) all build
+        std::vector<Def> many(40);
+        std::vector<Def*> many_defs;
+        for (int i = 0; i < 40; ++i) {
+            char text[200];
+            std::snprintf(text, sizeof text, R"({"guid": "35500000-0000-4000-8000-0000000001%02x", "name": "root_%d", "type": "Root", "position": [%d, 6000]})",
+                          i, i, 9000 + 100 * i);
+            many[i] = node(text, "mod" + std::to_string(i));
+            many_defs.push_back(&many[i]);
+        }
+        const Built bm = build(v.data(), v.size(), many_defs, false, true, true);
+        check(std::all_of(many.begin(), many.end(), [](const Def& d) { return d.state == kInTree && d.shadow; }) && bm.shadow_nodes == 40 &&
+                  verify(v.data(), v.size(), bm.bytes.data(), bm.bytes.size(), &bm.edited).value("ok", false),
+              "40 roots of 40 mods build and verify (Kiln sets no limit)");
+        uint32_t vanilla_roots = 0;
+        for (const RepairNode& r : native_graph(v.data(), v.size())) vanilla_roots += r.type == kRoot ? 1u : 0u;
+        check(vanilla_roots > 0 && bm.roots() == vanilla_roots + 40 && b.roots() == vanilla_roots + 1,
+              "the build counts its roots, the game's and mods' (the SKILLS page's 32-root note)");
+
+        // a root linked with a game node: a bridge from a node every player has (kiln#323 rules)
+        Def rc = node(R"({"guid": "35500000-0000-4000-8000-000000000005", "name": "sb_root2", "type": "Root", "position": [9000, 4200], "to": ["0x40"]})", "spellblade");
+        std::vector<Def*> bridged = {&root, &first, &edge, &rc};
+        const Built bb = build(v.data(), v.size(), bridged, false, true, true);
+        check(rc.state == kInTree && rc.shadow && list_of(bb.bytes, C, F::in) == list_of(v, C, F::in) &&
+                  list_of(bb.bytes, rc.node.id, F::out).empty(),
+              "root -> C stays out of both own lists");
+        vr = verify(v.data(), v.size(), bb.bytes.data(), bb.bytes.size(), &bb.edited);
+        check(vr["ok"].get<bool>(), "verify: " + vr.dump());
+        const repair::Graph ng = repair::make_graph(bb.graph);
+        const repair::ShadowGraph sg = repair::make_shadow_graph(bb.shadow, &ng);
+        check(sg.root_bridges && sg.native_to_shadow.count(C) && has(sg.native_to_shadow.at(C), rc.node.id) &&
+                  sg.nodes.at(root.node.id).shadow_adj.empty() && sg.nodes.at(first.node.id).has_root,
+              "the shadow graph: a root bridge to C; sb_first has a root; the root has no shadow neighbours");
+        uint32_t ids[2] = {A, C};
+        uint8_t lv[2] = {1 << 5, 1 << 5};
+        auto has_none = [](uint32_t) { return false; };
+        check(repair::plan_combined(ng, &sg, true, has_none, ids, lv, 2).empty(), "join: C taken through the root's bridge is kept, nothing taken in the section");
+        check(!repair::could_shadow_bridge_any(ng, &sg, true, has_none, ids, lv, 2), "and the join never waits for it");
+        const repair::Plan p_off = repair::plan_combined(ng, &sg, false, has_none, ids, lv, 2);
+        check(p_off.strip.size() == 1 && p_off.strip[0] == 1, "bridges off: only C goes (points back)");
+        const repair::Plan p_removed = repair::plan(repair::make_graph(build(v.data(), v.size(), none, false, true, true).graph), ids, lv, 2);
+        check(p_removed.strip.size() == 1 && p_removed.strip[0] == 1, "mod removed: only C goes (points back), A stays");
+        auto bit_of = [&](uint32_t id) -> uint32_t { return ng.nodes[ng.at.at(id)].index; };
+        uint64_t masks[4] = {};
+        masks[bit_of(A) >> 6] |= uint64_t{1} << (bit_of(A) & 63);
+        masks[bit_of(C) >> 6] |= uint64_t{1} << (bit_of(C) & 63);
+        check(repair::masks_connected(ng, &sg, true, masks, has_none, true), "unlearn check: C hangs on the root");
+        check(repair::masks_connected(ng, &sg, true, masks, [&](uint32_t s) { return s == first.node.id; }, true),
+              "sb_first taken alone is linked (it hangs on the root)");
+        check(!repair::masks_connected(ng, &sg, true, masks, [&](uint32_t s) { return s == edge.node.id; }, true),
+              "sb_edge without sb_first is not");
+        check(repair::masks_connected(ng, &sg, true, masks, [&](uint32_t s) { return s == edge.node.id || s == first.node.id; }, true),
+              "sb_edge with sb_first is");
+    }
+
     std::puts("== nothing to do");
     {
         Built b = build(v.data(), v.size(), none, false, true, false, nullptr, nullptr);

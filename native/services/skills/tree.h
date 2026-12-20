@@ -50,7 +50,11 @@ struct NodeDef {
     uint8_t guid[16] = {};
     uint32_t id = 0;
     std::string name;
-    int type = -1;     // -1 = the like node's (else PassiveSkill)
+    // -1 = the like node's (else PassiveSkill). kRoot (kiln#355): a mod's root, a section's start like the game's twelve: never
+    // taken (the game keeps roots out of a character's list), cost 0, no levels, no effect that runs. Always a shadow node (Kiln's
+    // Reachable answers false for it, so the game's unlock never stores it) with its own link lists empty in the resource (the
+    // game's root walk follows a root's lists with no bound on the other end's index).
+    int type = -1;
     int cls = -1;      // -1 = the like node's (else Neutral)
     int cost = 1;
     int max_level = -1;  // -1 = the like node's (0 without one)
@@ -165,6 +169,9 @@ struct ShadowNode {
     uint32_t index = 0;
     std::vector<std::pair<uint32_t, bool>> from;  // incoming link sources (id, is a root): unlocked or root -> reachable
     std::vector<uint32_t> to;                     // outgoing link targets: unlocked -> reachable
+    // kiln#355: a mod's root. Never taken (Reachable false, NodeSet refused, never in the table); its neighbours count it as a
+    // root (reachable from the start), and a game node linked with it is a bridge (kiln#323 rules) from an always-learned node.
+    bool root = false;
 };
 
 // kiln#236: a native node of the built tree as the game's join check sees it (save_repair.h): its links' other ends.
@@ -191,6 +198,15 @@ struct Built {
     std::vector<RepairNode> graph;
     std::vector<std::string> problems;  // warnings and per-definition errors (also set on the defs)
     bool ok = false;                     // the vanilla resource parsed
+
+    // kiln#355: the tree's Root nodes, the game's kept ones (`graph`) and mods' (shadow nodes), for the page's 32-root note. Read it
+    // before `graph` is moved out.
+    uint32_t roots() const {
+        uint32_t n = 0;
+        for (const RepairNode& r : graph) n += r.type == kRoot ? 1u : 0u;
+        for (const ShadowNode& s : shadow) n += s.root ? 1u : 0u;
+        return n;
+    }
 
     // Status and the startup log count native unlock slots. Page occupancy uses nodes directly.
     uint32_t free_native_slots() const {

@@ -240,6 +240,27 @@ public sealed unsafe class GameTreeEditTests
     }
 
     [Fact]
+    public void A_root_definition_writes_its_type_and_no_cost_unless_given()
+    {
+        // kiln#355: a mod's own root, as skills.json has it: {"guid", "name", "type": "Root", "position"}
+        var root = new GameNodeDefinition
+        {
+            Guid = new Guid("35500000-0000-4000-8000-000000000001"), Name = "sb_root", Type = "Root", Position = (9000, 4000), Like = "0x10",
+        }.ToJson();
+        Assert.Equal("Root", (string?)root["type"]);
+        Assert.Null(root["cost"]);  // the default 1 is not a root's cost: kiln.skills gives it 0
+        Assert.Null(root["entry"]);
+        Assert.Equal([9000f, 4000f], root["position"]!.AsArray().Select(x => (float)x!));
+        Assert.Equal(0, (int)new GameNodeDefinition { Guid = Guid.NewGuid(), Name = "r0", Type = "Root", Position = (1, 2), Cost = 0 }.ToJson()["cost"]!);
+        // a cost given is sent as given: kiln.skills refuses it with the reason, as it does the same skills.json
+        Assert.Equal(2, (int)new GameNodeDefinition { Guid = Guid.NewGuid(), Name = "r2", Type = "Root", Position = (1, 2), Cost = 2 }.ToJson()["cost"]!);
+        // the section's first node hangs on the root by name; every other type keeps the default cost
+        var first = new GameNodeDefinition { Guid = Guid.NewGuid(), Name = "sb_first", From = ["sb_root"] }.ToJson();
+        Assert.Equal((1, "sb_root"), ((int)first["cost"]!, (string?)first["from"]![0]));
+        Assert.Equal(1, (int)new GameNodeDefinition { Guid = Guid.NewGuid(), Name = "p", Type = "PassiveSkill", From = ["0x1"] }.ToJson()["cost"]!);
+    }
+
+    [Fact]
     public void A_node_reference_converts_from_an_id_a_text_and_a_guid()
     {
         GameNodeRef a = 0xd9c5f716u, b = "spellblade.edge", c = new Guid("3e2f6a1b-7c48-4d95-a1e3-5b9c0d7e8f21");

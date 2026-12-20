@@ -139,6 +139,7 @@ bool parse_ref_hex(const std::string& s, uint32_t* out) {
 }
 
 int type_of(const std::string& s) {
+    if (s == "Root") return kRoot;  // kiln#355: a mod's root (parse_node); an edit never makes one (parse_edit)
     if (s == "Attribute") return kAttribute;
     if (s == "ActiveSkill" || s == "Active") return kActive;
     if (s == "PassiveSkill" || s == "Passive") return kPassive;
@@ -262,7 +263,7 @@ bool parse_node(const json& j, NodeDef* d, std::string* why) {
     if (d->name.empty() || d->name.size() > 96) return *why = "\"name\" (a debug name, 1..96 characters) is required", false;
     if (j.contains("type")) {
         d->type = type_of(str("type"));
-        if (d->type < 0) return *why = "\"type\" must be PassiveSkill, Attribute or ActiveSkill (new roots are not allowed)", false;
+        if (d->type < 0) return *why = "\"type\" must be PassiveSkill, Attribute, ActiveSkill or Root (a mod section's own start)", false;
     }
     if (j.contains("class")) {
         d->cls = class_of(str("class"));
@@ -328,6 +329,24 @@ bool parse_node(const json& j, NodeDef* d, std::string* why) {
         d->color = j["color"];
     }
     if (!link_color(j, &d->link_color, why)) return false;
+    if (d->type == kRoot) {
+        // kiln#355: a mod's root is a start like the game's twelve: the game never takes a root (it is never in a character's list,
+        // and its neighbours count it as unlocked from the start), so nothing about taking one applies to it
+        if (d->entry) return *why = "a root starts its section itself: \"entry\" is for a section's first node next to a game root", false;
+        if (j.contains("cost") && d->cost != 0) return *why = "a root is never taken, so it costs nothing: leave \"cost\" out (the game's roots cost 0)", false;
+        if (d->max_level > 0) return *why = "a root is never taken, so it has no levels: leave \"maxLevel\" out", false;
+        if (d->has_ability) return *why = "a root is never taken, so it unlocks nothing: leave \"unlocksAbility\" out", false;
+        static const char* const kEffect[] = {"program", "configs", "scales", "refs", "attribute", "amount", "tooltipValues"};
+        for (const char* k : kEffect)
+            if (j.contains(k))
+                return *why = std::string("a root is never taken, so its effect never runs: leave \"") + k +
+                              "\" out (\"like\" still gives it another node's icon and texts)", false;
+        d->cost = 0;
+        d->max_level = 0;
+        if (!d->has_pos && d->near_ref.empty() && d->from.empty() && d->to.empty())
+            return *why = "a root with no link needs a \"position\" (or \"near\" + \"offset\")", false;
+        return true;
+    }
     if (d->from.empty() && d->to.empty() && !d->entry)
         return *why = "a node needs a link: \"from\" (the nodes that lead to it) or \"to\", or \"entry\": true (a section's start)", false;
     if (d->entry && !d->has_pos && d->near_ref.empty() && d->from.empty() && d->to.empty())
@@ -368,7 +387,7 @@ bool parse_edit(const json& j, EditDef* d, std::string* why) {
     }
     if (j.contains("type")) {
         d->type = type_of(str("type"));
-        if (d->type < 0)
+        if (d->type < 0 || d->type == kRoot)
             return *why = "\"type\" must be PassiveSkill, Attribute or ActiveSkill (the game never stores a root in a character's list, so a node "
                           "edited into a root would fail its join check once taken)", false;
     }
@@ -697,7 +716,12 @@ Built build(const uint8_t* v, size_t len, std::vector<Def*>& defs, bool force_co
         const uint8_t* n = vnode(id);
         return n ? n[F::type] : -1;
     };
-    auto is_root = [&](uint32_t id) { return kept(id) && eff_type(id) == kRoot; };
+    // kiln#355: a mod's root in the tree being built (a shadow node; only meaningful once the slots are given out)
+    auto mod_root = [&](uint32_t id) {
+        auto it = by_id.find(id);
+        return it != by_id.end() && it->second->state == kInTree && it->second->node.type == kRoot;
+    };
+    auto is_root = [&](uint32_t id) { return (kept(id) && eff_type(id) == kRoot) || mod_root(id); };
     // level slots (PlayerSkillsUi keeps 100 level bytes by levelIndex): the game's unused ones above its highest first, then the
     // ones edits freed (a hidden node with levels, a node edited to maxLevel 0), so a tree without such edits keeps every slot
     std::vector<int> pool;
@@ -867,10 +891,11 @@ Built build(const uint8_t* v, size_t len, std::vector<Def*>& defs, bool force_co
     }
     for (const GLink& l : glinks)  // an edit's link between a game node and a Kiln node anchors the Kiln node too
         if (!l.vanilla) adj[l.src].push_back(l.dst), adj[l.dst].push_back(l.src);
-    // a mod section: the entry and every Kiln node linked to it through Kiln nodes (a game node ends the walk); all shadow nodes
+    // a mod section: the entry (or a mod's root, kiln#355) and every Kiln node linked to it through Kiln nodes (a game node ends
+    // the walk); all shadow nodes
     std::set<uint32_t> entry_part;
     for (Def* d : order)
-        if (d->node.entry) {
+        if (d->node.entry || d->node.type == kRoot) {
             std::vector<uint32_t> work{d->node.id};
             entry_part.insert(d->node.id);
             while (!work.empty()) {
@@ -897,7 +922,7 @@ Built build(const uint8_t* v, size_t len, std::vector<Def*>& defs, bool force_co
     for (bool changed = true; changed;) {
         changed = false;
         for (Def* d : order) {  // from the start after each take: what hangs on it comes before the next mod's nodes
-            if (d->node.entry || in_section(d) || native_ids.count(d->node.id) || !fits(d)) continue;
+            if (d->node.entry || d->node.type == kRoot || in_section(d) || native_ids.count(d->node.id) || !fits(d)) continue;
             bool anchored = false;
             for (uint32_t p : adj[d->node.id]) anchored |= kept(p) || native_ids.count(p);
             if (!anchored) continue;
@@ -933,8 +958,10 @@ Built build(const uint8_t* v, size_t len, std::vector<Def*>& defs, bool force_co
             d->error = shadow_ok  // the table is on and full: every message below is about a build without it
                 ? "the skill tree is full: " + std::to_string(kMaxNodes) + " nodes in all (the game's, mods' native nodes and shadow nodes). Use a Kiln tree (Kiln.Skills)"
                 : entry_part.count(d->node.id)
-                ? (d->node.entry ? std::string("an entry node (a mod section's start) is a shadow node, and the shadow table is off on this build")
-                                 : std::string("it hangs only on an entry node (a mod section), whose nodes are shadow nodes, and the shadow table is off on this build"))
+                ? (d->node.type == kRoot ? std::string("a mod's root (a section's start) is a shadow node, and the shadow table is off on this build")
+                   : d->node.entry       ? std::string("an entry node (a mod section's start) is a shadow node, and the shadow table is off on this build")
+                                         : std::string("it hangs only on an entry node or a mod's root (a mod section), whose nodes are shadow nodes, and the "
+                                                       "shadow table is off on this build"))
                 : base + native.size() >= 256
                 ? "the game's skill tree is full: 256 nodes (PlayerSkillsUi has one mask bit per tree index; the game uses " +
                       std::to_string(base) + ") and the shadow table is off on this build. Use a Kiln tree (Kiln.Skills)"
@@ -1012,11 +1039,17 @@ Built build(const uint8_t* v, size_t len, std::vector<Def*>& defs, bool force_co
         const uint8_t* like = like_of(d, 0);
         x.max_level = static_cast<uint8_t>(d->node.max_level >= 0 ? d->node.max_level : (like ? like[F::max_level] : 0));
         x.index = static_cast<uint32_t>(d->index);
+        x.root = d->node.type == kRoot;  // parse_node gave it cost 0 and maxLevel 0
     }
+    // kiln#355: a mod's root keeps its own lists empty. The game's root walk (server 27094742 0x93f880, the join check and an
+    // unlearn) starts at every type-Root node and steps through that node's outgoing and incoming lists into the other end's mask
+    // bit with no bound on its index; a link with a shadow node there could read and set bits past the 256-bit masks. The link
+    // stays in the global list (the SKILLS page draws it), in the other end's own list when that end is a shadow node, and in
+    // Kiln's shadow table (the root's neighbours count it as a root: reachable from the start).
     auto place = [&](uint32_t id, uint32_t src, uint32_t dst) {
         const bool touches_shadow = shadow_ids.count(src) || shadow_ids.count(dst);
-        if (!touches_shadow || shadow_ids.count(src)) add_out[src].push_back(id);
-        if (!touches_shadow || shadow_ids.count(dst)) add_in[dst].push_back(id);
+        if ((!touches_shadow || shadow_ids.count(src)) && !mod_root(src)) add_out[src].push_back(id);
+        if ((!touches_shadow || shadow_ids.count(dst)) && !mod_root(dst)) add_in[dst].push_back(id);
         if (shadow_ids.count(dst)) sn[dst].from.emplace_back(src, is_root(src));
         if (shadow_ids.count(src)) sn[src].to.push_back(dst);
     };
@@ -1102,6 +1135,9 @@ Built build(const uint8_t* v, size_t len, std::vector<Def*>& defs, bool force_co
         const uint32_t dst = d->node.id;
         auto& from = sn.at(dst).from;
         if (std::any_of(from.begin(), from.end(), [](const auto& edge) { return edge.second; })) continue;
+        // kiln#355: linked with a mod's root either way: that root is the entry's start, and the page draws that line
+        const auto& to = sn.at(dst).to;
+        if (std::any_of(to.begin(), to.end(), [&](uint32_t t) { return mod_root(t); })) continue;
         // Prefer the shortest visible line after position edits. Ties keep resource order.
         const auto [x, y] = pos.at(dst);
         double best = -1;
@@ -1369,7 +1405,8 @@ Built build(const uint8_t* v, size_t len, std::vector<Def*>& defs, bool force_co
         const int default_type = like && like[F::type] ? like[F::type] : nd.attribute_effect ? int{kAttribute} : int{kPassive};
         n[F::type] = static_cast<uint8_t>(nd.type >= 0 ? nd.type : default_type);
         n[F::cls] = static_cast<uint8_t>(nd.cls >= 0 ? nd.cls : (like ? like[F::cls] : 3));
-        // shadow nodes keep their max level (the screen shows it) with levelIndex 0: the game never reads their level
+        // shadow nodes keep their max level (the screen shows it) with levelIndex 0: the game never reads their level. A mod's root
+        // has none (kiln#355; parse_node set it to 0, whatever its like node has)
         n[F::max_level] = static_cast<uint8_t>(d->level_index >= 0 || d->shadow ? (nd.max_level >= 0 ? nd.max_level : (like ? like[F::max_level] : 0)) : 0);
         d->built_max_level = n[F::max_level];
         n[F::level_index] = static_cast<uint8_t>(d->level_index >= 0 ? d->level_index : 0);
@@ -1695,8 +1732,10 @@ json verify(const uint8_t* v, size_t vlen, const uint8_t* n, size_t nlen, const 
             for (size_t k = 0; k * 4 < y.size(); ++k)
                 if (!blinks.count(rd32(y.data() + k * 4))) bad("added node " + hex32(id) + ": link id not in the links");
         }
-        if (n[bo + F::type] == kRoot) bad("added node " + hex32(id) + " is a root");
-        if (i >= 256 && n[bo + F::type] == kRoot) bad("node " + hex32(id) + " past index 255 is a root (the game's root walk has no index bound)");
+        // kiln#355: a mod's root is allowed, with its own lists empty: the game's root walk (server 27094742 0x93f880) follows a
+        // root's lists into the other end's mask bit with no index bound (the root's own index is never read)
+        if (n[bo + F::type] == kRoot && (rd32(n + bo + F::in + 4) || rd32(n + bo + F::out + 4)))
+            bad("added root " + hex32(id) + " has links in its own lists (the game's root walk has no index bound)");
     }
     // every link: both ends exist
     for (auto& [lid, l] : blinks)

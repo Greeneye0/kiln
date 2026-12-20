@@ -50,6 +50,11 @@ Both ways need `"side": "both"`, `"clients": "mod"`. Comments allowed, trailing 
   the game's canvas; the whole section (every Kiln node linked to it through Kiln nodes, links to game nodes or not; dev.33.4)
   is shadow nodes (paid with skill points, unlearned and reset at the Flame Altar, saved
   with the character). `attribute`/`amount` make a node an attribute node without `like`. Not a separate tab (not available).
+- **A mod section's own root (dev.33.19, kiln#355):** `"type": "Root"` (C# `GameNodeDefinition { Type = "Root" }`) with a
+  `position` on the game roots' inner ring (about 645 from the centre 4000, 4000) is a start like the game's twelve: never taken,
+  no `cost`/`maxLevel`/effect fields (refused with the reason), `like` for its icon and texts, `color` colours its section. Link the
+  section to it (`"from": ["<root's name>"]`); the first nodes are learnable from the start. Nothing about it is saved, so removing
+  the mod is safe. No Kiln limit; past 32 roots in all only clients with `skills.page_overflow` keep every root in the respec check.
 - **The SKILLS page's labels and node colours (dev.33.4, kiln#283; client look only, rows `skills.labels`, `skills.node_colors`).**
   `"gameTree": {"labels": [{"label": "0x65c29ce6", "direction": 20, "distance": 2000}, {"label": "0xd29d208f", "hidden": true},
   {"name": "spellblade", "text": "Spellblade", "position": [7000, 4000], "class": "Mage"}]}`: move, recolour (`class`, `color`

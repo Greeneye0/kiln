@@ -9,8 +9,8 @@ namespace kiln::skills::canvas {
 // kiln_plugin_main: resolves skills.canvas (a game client whose build qualifies it), links the page's draw function and
 // publishes kiln.skills.canvas (also where it is off: its state says why).
 KilnResult init(const KilnApi* api, KilnOwner owner);
-// Once per served tree, even if no mod polls the canvas.
-void warn_if_overfull(uint32_t nodes);
+// Once per served tree, even if no mod polls the canvas: its nodes and its roots (the game's and mods', kiln#355).
+void warn_if_overfull(uint32_t nodes, uint32_t roots);
 // on_ready: the world events that end a copy and a waiting glide.
 void ready();
 
