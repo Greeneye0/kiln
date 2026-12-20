@@ -1048,7 +1048,8 @@ On a player's game (hosting or not), for its own water display memory (below):
 - `water display: Kiln grows this game's water display memory when it fills (joined|hosting, stock 40 MiB)` at the
   first connect (later connects at debug level);
 - `water display: grew (...)` each time Kiln adds a pool, and `water display: closed, held X MiB of Y MiB at most,
-  released N pool(s) (M MiB)` each time the game leaves a world: X is the most the water there ever needed;
+  released N pool(s) (M MiB)` each time the game leaves a world, grown or not (not with the growth off): X is the most
+  the water there ever needed;
 - `water display: full and Kiln could not grow it (...)` and `water display: the game's Fallback heap holds water
   display memory now (...)` when the game answers itself;
 - once until the game restarts, in plain words, only where Kiln's growth could not help: `water display: this game's

@@ -520,9 +520,9 @@ bool resolve_water_offsets() noexcept {
 
 // ---- a player's own water display memory: the game's lines Kiln's growth could not prevent ----
 // The game logs a line when its display heap gives a null (a flowing chunk's columns or the chunk map's growth, both
-// AllowNull: the game drops that chunk) and when its fixed 6 MiB message buffer is full. kiln.log says once (until the
-// game restarts) what that means for this game's state (display_full_note). Kiln's log thread (the game's log mirror), on
-// the game client only: a dedicated server has no display heap.
+// AllowNull: the game drops that chunk) and when its fixed 6 MiB message buffer or its message queue is full. kiln.log
+// says each once (until the game restarts), with what it means for this game's state (display_full_note). Kiln's log
+// thread (the game's log mirror), on the game client only: a dedicated server has no display heap.
 KilnHandle g_client_log = 0;
 
 void KILN_CALL on_game_log(int32_t, KilnStr text, void*) {

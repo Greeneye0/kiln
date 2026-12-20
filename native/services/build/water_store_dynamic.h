@@ -43,12 +43,13 @@ inline constexpr std::string_view kServerHeapName = "WaterData_Server";
 // Since 0.2.0-dev.33.17 Kiln grows it as it grows the world's.
 inline constexpr std::string_view kDisplayHeapName = "WaterData_Client";
 
-// kiln-game-value: kept: the game's own log lines when a player's water display memory or its message buffer is full (the
-// same text on all six pinned client builds, through the game's logger; C: addresses on 27410447). A full display heap
-// reaches two "[client][water]" lines, both on AllowNull calls: a flowing chunk's columns (0x1e14610) and the chunk map's
-// growth (0x1e14670). The flowing chunk's record line (0x1e145b0, matched by the same prefix) and "Failed to allocate new
-// Client Chunk" (0x1e14740) sit on the null branches of flags-8 calls: kept in case a game update adds AllowNull there.
-// The message lines are 0x1e14550 (the 6 MiB buffer) and 0x1e14700 (the queue of 1,024 waiting messages).
+// kiln-game-value: kept: the game's own log lines when a player's water display memory, its message buffer or its
+// message queue is full (the same text on all six pinned client builds, through the game's logger; C: addresses on
+// 27410447). A full display heap reaches two "[client][water]" lines, both on AllowNull calls: a flowing chunk's columns
+// (0x1e14610) and the chunk map's growth (0x1e14670). The flowing chunk's record line (0x1e145b0, matched by the same
+// prefix) and "Failed to allocate new Client Chunk" (0x1e14740) sit on the null branches of flags-8 calls: kept in case a
+// game update adds AllowNull there. The message lines are 0x1e14550 (the 6 MiB buffer) and 0x1e14700 (the queue of 1,024
+// waiting messages).
 inline constexpr std::string_view kClientChunkFullLine = "[Client][Water] Failed to allocate new Client Chunk";
 inline constexpr std::string_view kClientFlowChunkFullLine = "[client][water] Cannot allocate WaterflowChunk";
 inline constexpr std::string_view kClientChunkMapFullLine = "[client][water] Cannot insert WaterflowChunk into Map";
