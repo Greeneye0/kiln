@@ -286,7 +286,8 @@ public sealed class ReflectedResource
     }
 
     /// <summary>The value at <paramref name="path"/> before any change made through <see cref="Overrides"/> (what the game
-    /// has, or had when the first change was made).</summary>
+    /// has, or had when the first change was made). With kiln.content, a changed resource's value without the data rules: the
+    /// value they work on.</summary>
     public object? Original(string path)
     {
         var data = Overrides.OriginalBytes(_id) ?? Snapshot();
@@ -382,7 +383,7 @@ internal static unsafe class ResourceStore
     /// blobs only).</summary>
     public static bool Available => T != null && Capabilities.Is(ResourcesRow);
 
-    private static Key MakeKey(ResourceId id)
+    internal static Key MakeKey(ResourceId id)
     {
         Key k = default;
         id.Guid.TryWriteBytes(new Span<byte>(k.Guid, 16), bigEndian: false, out _);   // the game's byte order
