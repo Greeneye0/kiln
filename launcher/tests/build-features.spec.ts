@@ -7,6 +7,9 @@ import missing from "../unit/fixtures/partial-mode/missing.json" with { type: "j
 import dedicated from "../unit/fixtures/partial-mode/dedicated.json" with { type: "json" };
 import reserved from "../unit/fixtures/partial-mode/reserved.json" with { type: "json" };
 
+const reservedOnly = { ...reserved, capabilities: { ...reserved.capabilities,
+  capabilities: reserved.capabilities.capabilities.filter((r) => r.state !== "pending") } };
+
 async function open(page: Page, target: "client" | "server", fixture: unknown, look?: "new") {
   await page.goto(`/${look ? "?look=new" : ""}#${target === "client" ? "/" : "/servers/lab/overview"}`);
   await page.locator(".k-splash").waitFor({ state: "detached" });
@@ -269,8 +272,7 @@ for (const target of ["client", "server"] as const) {
 }
 
 test("Hearth Dusk keeps the version group reachable with no holds or pending features", async ({ page }) => {
-  const rows = reserved.capabilities.capabilities.filter((r) => r.state !== "pending");
-  const panel = await open(page, "client", { ...reserved, capabilities: { ...reserved.capabilities, capabilities: rows } }, "new");
+  const panel = await open(page, "client", reservedOnly, "new");
   const button = panel.getByRole("button");
   await expect(button).toContainText("0 features off");
   await expect(button.getByText("Verified", { exact: true })).toBeVisible();
@@ -281,6 +283,20 @@ test("Hearth Dusk keeps the version group reachable with no holds or pending fea
   await expect(panel.getByText("terrain.baked", { exact: true })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(button).toHaveAttribute("aria-expanded", "false");
+});
+
+test("Hearth Dusk keeps a trailing count inside the narrow card for a reserved-only report", async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 640 });
+  await open(page, "client", reservedOnly, "new");
+  await page.evaluate(async () => {
+    const i18n = await import("/src/i18n/index.ts");
+    await i18n.ensureLanguage("ru");
+    i18n.setLanguage("ru");
+  });
+  const value = page.getByTestId("play-build-features").locator(".k-d6-build-val");
+  await expect(value).toHaveText(/0$/);
+  await page.evaluate(() => document.fonts.ready);
+  await expect(value).toBeInViewport({ ratio: 1 });
 });
 
 test("Hearth Dusk reports an unknown count when the live boot has no matching report", async ({ page }) => {
@@ -295,6 +311,59 @@ test("Hearth Dusk reports an unknown count when the live boot has no matching re
   await expect(panel.locator("summary")).toHaveCount(0);
   await page.keyboard.press("Escape");
   await expect(button).toBeFocused();
+});
+
+for (const where of ["Classic", "Hearth Dusk", "server"] as const) {
+  test(`${where}: a failed status refresh cannot keep the previous run's feature counts`, async ({ page }) => {
+    const server = where === "server", compact = where === "Hearth Dusk";
+    const panel = await open(page, server ? "server" : "client", reservedOnly, compact ? "new" : undefined);
+    await expect(panel).toContainText("0 features off");
+    // React Query keeps the last successful data during retries. As on Conflicts, hold the retry open.
+    await page.evaluate(({ server, fixture }) => {
+      const mock = (window as unknown as { __kilnMock: {
+        planCommand: (cmd: string, plan: unknown) => void;
+        setBuildFeatures: (f: unknown) => void;
+      } }).__kilnMock;
+      const cmd = server ? "server_status" : "launch_state";
+      mock.planCommand(cmd, { error: { code: "io", message: "Cannot read this run" } });
+      mock.planCommand(cmd, { gate: "status-readable" });
+      if (!server) mock.setBuildFeatures(fixture); // client boot event, server refreshes on its own timer
+    }, { server, fixture: reservedOnly });
+    await expect(panel).not.toContainText("0 features off");
+    if (compact) {
+      await expect(panel.getByRole("button")).toContainText("Not reported yet");
+      await panel.getByRole("button").click();
+    }
+    await expect(panel).toContainText("Cannot read this run");
+    await expect(panel).toContainText(server ? "Build status unknown" : "Verified");
+    await expect(panel.locator("summary")).toHaveCount(0);
+    await page.evaluate(() => (window as unknown as { __kilnMock: { openGate: (name: string) => void } }).__kilnMock.openGate("status-readable"));
+    await expect(panel).toContainText("0 features off");
+    await expect(panel).toContainText("Not in this version");
+    await expect(panel).not.toContainText("Cannot read this run");
+  });
+}
+
+test("a failed executable check cannot hide a new live boot's unverified status or holds", async ({ page }) => {
+  const panel = await open(page, "client", reservedOnly);
+  await expect(panel).toContainText("0 features off");
+  // The watcher can send a boot without a status when game_status fails. The two reads then refresh independently.
+  const exe = { ...unverified.boot.exe, sha256: "b".repeat(64) };
+  await page.evaluate((result) => {
+    const mock = (window as unknown as { __kilnMock: {
+      planCommand: (cmd: string, plan: unknown) => void;
+      emit: (name: string, event: unknown) => void;
+    } }).__kilnMock;
+    mock.planCommand("game_status", { error: { code: "io", message: "Cannot check this install" } });
+    mock.planCommand("game_status", { gate: "install-readable" });
+    mock.planCommand("launch_state", { result });
+    mock.planCommand("launch_state", { gate: "next-boot" });
+    mock.emit("kiln://game", { gameId: "client-steam", kind: "boot" });
+  }, { stale: false, mods: null, native: null, boot: { ...unverified.boot, exe }, capabilities: { ...unverified.capabilities, exe } });
+  await expect(panel).toContainText("Cannot check this install");
+  await expect(panel).toContainText("Unverified");
+  await expect(panel).toContainText("1 feature off");
+  await expect(panel).not.toContainText("Not in this version");
 });
 
 test.describe("Windows panel goldens (new baselines only)", () => {

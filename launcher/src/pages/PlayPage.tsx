@@ -1,5 +1,5 @@
 import { BuildFeatures } from "../components/BuildFeatures";
-import { partialMode } from "../shell/partialMode";
+import { featureRead, partialMode } from "../shell/partialMode";
 import { StoppedStartNotice } from "../shell/StoppedStartNotice";
 import { ModStartNotice } from "../shell/ModStartNotice";
 import { noticeFailures, startKey, useDismissedStart } from "../shell/startFailures";
@@ -310,6 +310,12 @@ function PlayFor({ game, ctl, onAdded }: { game: GameInstall; ctl: PlayControl; 
   const updateCount = useMemo(() => newLook ? countAvailableUpdates(mods.rows, modUpdates.data) : 0,
     [newLook, modUpdates.data, mods.rows]);
   const doctorFindings = useDoctorAttention(newLook ? game.id : null);
+  const run = featureRead(state);
+  const install = featureRead(status);
+  const buildView = rt?.installed ? {
+    ...partialMode(fresh ? run.data?.boot : null, fresh ? run.data?.capabilities : null, install.data?.build),
+    readError: run.error ?? install.error,
+  } : null;
 
   if (newLook) {
     // (33.17, HTR) `card`: the Play card alone, centred (Kiln not in the game, or the game's status not read yet); `setup`:
@@ -366,8 +372,7 @@ function PlayFor({ game, ctl, onAdded }: { game: GameInstall; ctl: PlayControl; 
     // why another profile cannot load now (the pills' and the list's tooltip), null when it can
     const profileBlocked = !rt?.installed ? t("profilesSettings.installKiln") : starting || ctl.running ? t("profilesSettings.closeGame")
       : loadProfile.isPending ? t("contextMenu.busy") : null;
-    const buildView = rt?.installed ? partialMode(fresh ? boot : null, fresh ? state.data?.capabilities : null, s?.build) : null;
-    const showBuildFeatures = !!buildView && (buildView.state !== "verified" || !!buildView.safeIdle ||
+    const showBuildFeatures = !!buildView && (buildView.state !== "verified" || !!buildView.safeIdle || buildView.readError != null ||
       (buildView.off === null ? buildView.live : buildView.off.length > 0) || buildView.pending > 0 || buildView.notInVersion.length > 0);
 
     return (
@@ -647,7 +652,7 @@ function PlayFor({ game, ctl, onAdded }: { game: GameInstall; ctl: PlayControl; 
             )}
           </div>
         )}
-        {rt?.installed && <BuildFeatures key={game.id} view={partialMode(fresh ? boot : null, fresh ? state.data?.capabilities : null, s?.build)} />}
+        {buildView && <BuildFeatures key={game.id} view={buildView} />}
         {showList && !ctl.timeline && <MainList game={game} mods={mods} running={ctl.running} />}
         <dl className="k-hero-facts">
           <div>

@@ -34,7 +34,9 @@ function BuildFeaturesBody({ view, open = false }: { view: PartialMode; open?: b
   const count = view.off?.length;
   return <>
     {view.safeIdle && <p>{t("buildFeatures.safeIdle", { reason: view.safeIdle })}</p>}
-    {view.off === null ? <p>{view.live ? t("buildFeatures.missingRun") : t("buildFeatures.missing")}</p> : !!count && <details open={open || undefined}>
+    {view.readError && <p>{view.readError}</p>}
+    {view.off === null && !view.readError && <p>{view.live ? t("buildFeatures.missingRun") : t("buildFeatures.missing")}</p>}
+    {view.off && !!count && <details open={open || undefined}>
       <summary>{t("buildFeatures.off", { count })} <span>{t("buildFeatures.details")}</span></summary>
       <p>{t("buildFeatures.scope")}</p>
       <FeatureRows rows={view.off} />
@@ -63,7 +65,7 @@ function BuildFeaturesRow({ view, label }: { view: PartialMode; label: string })
   const btn = useRef<HTMLButtonElement>(null);
   const popId = useId();
   const count = view.off?.length ?? null;
-  const tone = view.safeIdle ? "err" : view.state === "verified" && count === 0 ? "ok" : "warn";
+  const tone = view.safeIdle || view.readError != null ? "err" : view.state === "verified" && count === 0 ? "ok" : "warn";
   const value = count ? t("buildFeatures.off", { count })
     : view.off === null ? t("buildFeatures.notReported")
     : view.side !== "server" && view.pending > 0 ? t("buildFeatures.pending", { count: view.pending })

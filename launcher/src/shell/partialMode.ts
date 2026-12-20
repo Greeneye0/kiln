@@ -1,5 +1,6 @@
 // Read-only view of a current boot and its capabilities (since 0.2.0-dev.32.15).
 import type { BootJson, BuildCheck, CapabilitiesJson, CapabilityRow, ServerStatus } from "../api/commands";
+import { toKilnError } from "../api/shared";
 
 export interface PartialMode {
   state: "verified" | "unverified" | "holds" | "unknown";
@@ -13,6 +14,7 @@ export interface PartialMode {
   notInVersion: CapabilityRow[];
   side?: "client" | "server";
   safeIdle: string | null;
+  readError?: string;
   /** A current Kiln boot was given: a missing count means this run did not report, not "start with Kiln". */
   live: boolean;
 }
@@ -103,6 +105,13 @@ export function partialMode(boot: BootJson | null | undefined, caps: Capabilitie
   return { state: state === "verified" && off.length ? "holds" : state,
     off, otherSide, notInVersion, side: caps.side, pending: caps.capabilities.filter((r) => r.state === "pending").length,
     safeIdle: caps.safeIdle?.trim() ? caps.safeIdle : bootIdle, live: true };
+}
+
+/** Like Conflicts, ignore cached data when a read fails, including during retries. Play reads
+ * the running game and the installed executable independently. Either one can still succeed. */
+export function featureRead<T>(query: { data: T; failureReason: unknown; error: unknown }) {
+  const error = query.failureReason ?? query.error;
+  return error == null ? { data: query.data } : { error: toKilnError(error).message };
 }
 
 /** One selection for both starting and steady Overview. The backend rejects stale disk files using the

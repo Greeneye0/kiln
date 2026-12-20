@@ -6,7 +6,7 @@
 // health, uptime, versions), one line about each section, who is online and the console. Kiln missing from the folder:
 // the Install Kiln banner first.
 import { BuildFeatures } from "../../components/BuildFeatures";
-import { serverPartialMode } from "../../shell/partialMode";
+import { featureRead, partialMode, serverPartialMode } from "../../shell/partialMode";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState, type ReactNode } from "react";
 import { NavLink, useParams } from "react-router-dom";
@@ -43,8 +43,11 @@ export default function ServerOverviewPage() {
   // in Steady it sits beside OpenWebPanel (key={id}), and two siblings with one key left every older panel in the page,
   // frozen at its old counts (the owner's two blocks, 0.2.0-dev.32.15, a server with Kilnwarden).
   const local = s && s.runner !== "remote" && s.kind !== "remote" && s.runner !== "rented" && s.runner !== "control";
+  const report = featureRead(st);
   const panel = local && status && hasKiln(s, status)
-    ? <BuildFeatures view={serverPartialMode(status, { startedAfter, onWindows: WIN, awaitingRun: !!startFlow })} /> : null;
+    ? <BuildFeatures view={report.data
+      ? serverPartialMode(report.data, { startedAfter, onWindows: WIN, awaitingRun: !!startFlow })
+      : { ...partialMode(null, null), readError: report.error }} /> : null;
   return startFlow || status?.state === "starting" ? <Starting id={id} flow={startFlow} panel={panel} /> : <Steady id={id} panel={panel} />;
 }
 
