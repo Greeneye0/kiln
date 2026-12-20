@@ -722,7 +722,10 @@ void LocalBackend::on_select(const Renderer& r, uint64_t selection, float* fov) 
         return frames_->epoch() == shown->epoch && !shown->stop.load(std::memory_order_acquire) &&
                (!shown->alive || shown->alive->load(std::memory_order_acquire));
     };
-    if (!still_live()) {
+    // A refusal and the first AimToo write can race. Claim it before touching the renderer.
+    // If the refusal won, leave stock. If this write won, the refusal must report uncertainty.
+    if (!still_live() || (shown->request.first_write && !shown->first_ns.load(std::memory_order_acquire) &&
+                          shown->request.first_write->exchange(true, std::memory_order_acq_rel))) {
         frames_->expect(selection, none);
         last_out_ = natural;
         last_overridden_ = false;

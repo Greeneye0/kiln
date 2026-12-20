@@ -138,6 +138,8 @@ bool validate(const KilnCameraRequest* r, Stored* out) {
     q.key_count = static_cast<uint32_t>(out->keys.size());
     q.keys = out->keys.empty() ? nullptr : out->keys.data();
     out->req = q;
+    out->first_write = q.endpoint == KILN_CAMERA_LOCAL_VISUAL && q.input_policy == KILN_CAMERA_AIM_TOO
+                           ? std::make_shared<std::atomic<bool>>(false) : nullptr;
     return true;
 }
 
@@ -267,6 +269,8 @@ void Core::queue_done(World world, const Op& op, bool ok, uint32_t reason, uint3
     d.result.ok = ok ? 1 : 0;
     d.result.reason_code = reason;
     d.result.commit_scope = ok ? scope : static_cast<uint32_t>(KILN_CAMERA_COMMIT_NONE);
+    if (!ok && op.request && op.request->first_write && op.request->first_write->exchange(true, std::memory_order_acq_rel))
+        flags |= KILN_CAMERA_MAY_HAVE_APPLIED;
     d.result.flags = flags;
     d.result.endpoint = endpoint;
     d.result.player_entity = player;
@@ -766,7 +770,7 @@ KilnResult Core::end(KilnOwner owner, KilnCameraLease id, KilnCameraDone done, v
     Backend* b = backend(lease->endpoint);
     Slot& slot = slots_[slot_key(lease->endpoint, lease->player)];
     if (lease->state == Lease::Staged) {
-        // ended before its apply: that apply is answered CANCELLED, the lease never shows
+        // Ended before confirmation. A frame may already have been shown while waiting for input.
         if (slot.inflight && slot.inflight->lease == id) {
             queue_done(w, *slot.inflight, false, KILN_CAMERA_REASON_CANCELLED, 0, KILN_CAMERA_COMMIT_NONE, lease->endpoint, lease->player, lease->epoch, 0, 0, nullptr);
             slot.inflight.reset();

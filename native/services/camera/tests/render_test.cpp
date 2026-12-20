@@ -137,6 +137,8 @@ constexpr float kNaturalFov = 1.13446f;
 struct FakeRenderer : RendererMem {
     std::vector<uint8_t> bytes = std::vector<uint8_t>(0x469400);
     bool fault_writes = false;
+    void (*after_write)(void*) = nullptr;
+    void* after_write_user = nullptr;
     uint64_t fault_reads_from = UINT64_MAX;  // reads at or past this offset fault (the projection descriptor: the capture only)
     std::vector<std::pair<uint64_t, size_t>> writes;
     uintptr_t base() const { return reinterpret_cast<uintptr_t>(bytes.data()); }
@@ -149,6 +151,7 @@ struct FakeRenderer : RendererMem {
         writes.push_back({a - base(), n});
         if (fault_writes) return false;
         std::memcpy(reinterpret_cast<void*>(a), src, n);
+        if (after_write) after_write(after_write_user);
         return true;
     }
 };
@@ -1243,6 +1246,62 @@ void test_aim_pending_input() {
     CHECK(!failures);
 }
 
+void test_aim_interrupted_confirmation() {
+    int failures = 0;
+    for (int test = 0; test < 5; ++test) {
+        FakeAim aim;
+        Rig g(kAimRows);
+        g.backend.set_aim(&aim);
+        std::vector<KilnCameraKey> path = {key(0, 2, 3, 4)};
+        Result first, pending, end;
+        KilnCameraLease lease = 0;
+        const auto request = aim_too(g.path(path));
+        if (test >= 3) {
+            lease = g.apply(30, g.lens(45, 100), &first);
+            g.frame();
+            g.pre();
+            CHECK(first.r.ok && g.core.update(30, lease, KILN_CAMERA_RESTART_TIMELINE, &request, &on_done, &pending, kOnClient) == KILN_OK);
+        } else {
+            lease = g.apply(30, request, &pending);
+        }
+        if (test != 0) {
+            g.frame();
+            g.pre();
+            CHECK(aim.held && !pending.seen);
+        }
+        if (test == 2) g.core.world_stopping(kClient, 1);
+        else if (test == 4) g.pre(100);
+        else CHECK(g.core.end(30, lease, &on_done, &end, kOnClient) == KILN_OK);
+        g.pre();
+        CHECK(pending.seen && !pending.r.ok && !aim.held);
+        if (bool(pending.r.flags & KILN_CAMERA_MAY_HAVE_APPLIED) != (test != 0)) {
+            const char* reason[] = {"before a frame", "apply End", "world stop", "update End", "holder expiry"};
+            std::fprintf(stderr, "FAIL AimToo MayHaveApplied: %s\n", reason[test]);
+            ++failures;
+        }
+    }
+    // World stop can race the very first renderer write, before the selection returns.
+    for (bool after : {false, true}) {
+        FakeAim aim;
+        Rig g(kAimRows);
+        g.backend.set_aim(&aim);
+        std::vector<KilnCameraKey> path = {key(0, 2, 3, 4)};
+        Result pending;
+        g.apply(30, aim_too(g.path(path)), &pending);
+        if (after) {
+            g.mem.after_write = &stop_world_1;
+            g.mem.after_write_user = &g;
+        } else {
+            g.backend.set_before_commit_for_test(&stop_world_1, &g);
+        }
+        g.frame();
+        CHECK(pending.seen && !pending.r.ok && !aim.held);
+        CHECK(g.pose_is_stock() == !after);
+        CHECK(bool(pending.r.flags & KILN_CAMERA_MAY_HAVE_APPLIED) == after);
+    }
+    CHECK(!failures);
+}
+
 void test_aim_input_receipts() {
     for (bool confirmed : {false, true}) {  // Restart cannot outlive its holder until the new input commits.
         FakeAim aim;
@@ -2219,6 +2278,7 @@ int main(int argc, char** argv) {
     test_follow_refusals();
     test_shake_through_the_transaction();
     test_aim_pending_input();
+    test_aim_interrupted_confirmation();
     test_aim_input_receipts();
     test_aim_too_carries_the_shown_pose();
     test_aim_too_refusals();
