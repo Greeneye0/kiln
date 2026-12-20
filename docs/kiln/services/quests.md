@@ -261,4 +261,4 @@ in `EngineEvents.cs`).
 
 What a mod sets here, it can read back by the same key (API contract, section 5; since 0.2.0-dev.33.23):
 
-- `Quests.BindNpc(fullNpcId, entity)` → `Quests.SpawnedBy(quest, step, holder)` for the entities a quest step spawned.
+- `Quests.BindNpc(fullNpcId, entity)` → `Quests.BoundNpc(fullNpcId)` (new): the entity bound to that NPC, or `EntityId.None`. The creatures a step's `spawn` holds are `Quests.SpawnedBy(quest, step, holder)`.

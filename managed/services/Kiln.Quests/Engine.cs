@@ -288,8 +288,21 @@ public static partial class Quests
 
     /// <summary>Says that this entity is that NPC (it wins over the search by template). Kiln.Quests/Native and spawn
     /// actions call this; the binding lasts while the entity exists.</summary>
-    /// <seealso cref="SpawnedBy"/>
+    /// <seealso cref="BoundNpc"/>
     public static void BindNpc(string fullNpcId, EntityId entity) => Dialogues.Bind(fullNpcId, entity);
+
+    /// <summary>The entity <see cref="BindNpc"/> (or a quest's spawn action, or an NPC copy) bound to the NPC
+    /// <paramref name="fullNpcId"/>, by the same full id; <see cref="EntityId.None"/> when nothing is bound to it, or since a
+    /// new world started. The binding as it was written: the entity can have left the world since. Since
+    /// 0.2.0-dev.33.23.</summary>
+    /// <exception cref="ArgumentNullException"><paramref name="fullNpcId"/> is null.</exception>
+    /// <remarks>Tick thread, where the bindings are written.</remarks>
+    [TickThreadOnly]
+    public static EntityId BoundNpc(string fullNpcId)
+    {
+        ArgumentNullException.ThrowIfNull(fullNpcId);
+        return Dialogues.BoundEntity(fullNpcId);
+    }
 
     /// <summary>A code action for JSON's <c>{"call": "name"}</c>.</summary>
     public static void RegisterAction(string name, Func<QuestActionContext, Task> action)
