@@ -58,6 +58,7 @@ pub const KILN_GAME_STEP_PRESS: i32 = 1;
 pub const KILN_GAME_STEP_RELATIVE: i32 = 2;
 pub const KILN_GAME_STEP_RELEASE: i32 = 3;
 pub const KILN_GAME_STEP_SELECT: i32 = 4;
+pub const KILN_GAME_STEP_SELECT_AMMO: i32 = 5;
 pub const KILN_GAME_STEP_STICK: i32 = 1;
 
 #[repr(C)]
