@@ -301,7 +301,13 @@ public static partial class Blocks
         // A reload has a new owner: what the old one had went with it. The mod's OnLoad and its data files make all of it again.
         if (m.Owner != owner)
         {
-            if (m.OwnedByMod) m.Reset();
+            if (m.OwnedByMod)
+            {
+                BlockJson.Unloaded(m);
+                if (m.OwnedByMod && m.Owner != owner)
+                    throw new InvalidOperationException($"Blocks.Define: another load of {id} took over while its old blocks were unloading");
+            }
+            if (!m.OwnedByMod && m.Owner != 0 && m.Owner != owner) m.DataOwner = m.Owner;
             m.Owner = owner;
         }
         m.OwnedByMod = true;
@@ -426,6 +432,8 @@ internal sealed class ModBlocks(string id, ulong owner)
     public string DirectoryOf(string mod) => BootDirectory is { Length: > 0 } dir && mod == Id ? dir : BlocksBridge.ModDirectory(mod);
     /// <summary>The owner is the mod's own, not one of Kiln's for a mod with only data files.</summary>
     public bool OwnedByMod;
+    /// <summary>Earlier data on this same load keeps its service owner when code takes over the ledger.</summary>
+    public ulong? DataOwner;
     /// <summary>Set on the isolated ledger of a kind's plan (Kinds/KindTransaction.cs): the consumer's real ledger, whose blocks
     /// and data files a staged block may name. Null on every ledger a mod's own blocks compile into.</summary>
     public ModBlocks? StagesFor;
@@ -460,6 +468,8 @@ internal sealed class ModBlocks(string id, ulong owner)
     /// <summary>Forgets what the mod made: it is reloading, and makes it again.</summary>
     public void Reset()
     {
+        var owner = Owner;
+        var dataOwner = DataOwner;
         QuestCompiler.Forget(this);
         Handles.Clear();
         Lowered.Clear();
@@ -486,8 +496,6 @@ internal sealed class ModBlocks(string id, ulong owner)
         ItemUpgrades.Forget(Id);
         MoveApplications.Forget(Id);
         ToolWearRuntime.Forget(this);
-        ToolFamilyRuntime.Forget(Id, Owner);
-        PetsRuntime.ModUnloaded(Id, Owner);
         UiRuntime.Forget(Id);
         ContainerRuntime.Forget(Id);
         InteractRuntime.Forget(Id);
@@ -503,6 +511,9 @@ internal sealed class ModBlocks(string id, ulong owner)
         DataLoaded = false;
         Pending.Clear();
         ReportDirty = true;
+        // Removal can call back into mod code. Finish clearing this load before publishing the change.
+        PetsRuntime.ModUnloaded(Id, owner, dataOwner: dataOwner);
+        ToolFamilyRuntime.Forget(Id, owner, dataOwner);
     }
 
     /// <summary>Something changed since the report for <c>kiln blocks</c> was written.</summary>

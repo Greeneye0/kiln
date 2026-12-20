@@ -97,9 +97,10 @@ public sealed class KilnFedRegistriesTests : IDisposable
 
     // ---- kiln:toolFamilies ----
 
-    private static void Publish(string mod, string name, Guid? pool = null, int materials = 0, bool add = false, ulong owner = 42)
+    private static void Publish(string mod, string name, Guid? pool = null, int materials = 0, bool add = false, ulong owner = 42,
+        ModBlocks? ledger = null)
     {
-        var m = new ModBlocks(mod, owner) { ManifestClients = "mod" };
+        var m = ledger ?? new ModBlocks(mod, owner) { ManifestClients = "mod" };
         var brush = new BlockHandle<TerrainBrushBlock>(mod, "small", BlockIds.Derive(mod, "item", "small"), $"{mod}.small", new TerrainBrushBlock { Name = "Small", Radius = 1.5 });
         var remove = new TerrainToolAction { Mode = TerrainToolMode.Remove, RemoveMaterials = [8], TerrainOnly = true };
         var primary = add ? new TerrainToolAction { Mode = TerrainToolMode.Add, TerrainOnly = true } : remove;
@@ -462,6 +463,28 @@ public sealed class KilnFedRegistriesTests : IDisposable
     }
 
     [Fact]
+    public void A_pending_item_reserves_its_name_without_publishing_a_cost()
+    {
+        var pending = Guid.Parse("aaaaaaaa-0000-4000-8000-000000000001");
+        var live = Guid.Parse("bbbbbbbb-0000-4000-8000-000000000002");
+        var added = Guid.Parse("cccccccc-0000-4000-8000-000000000003");
+        var other = Guid.Parse("dddddddd-0000-4000-8000-000000000004");
+        var defs = ContentNames.Parse($$"""
+            [
+              {"kind":"item","state":"pending","guid":"{{pending}}","mod":"a.mod","name":"a.mod.Oak.Twig","base":"Base"},
+              {"kind":"item","state":"registered","guid":"{{live}}","mod":"a.mod","name":"Oak.Twig","base":"Base"},
+              {"kind":"item","state":"registered","guid":"{{other}}","mod":"a.mod","name":"Birch.Twig","base":"Base"},
+              {"kind":"item","state":"pending","guid":"{{added}}","mod":"a.mod","name":"Kiln_Registry_items_cccccccc",
+               "definition":{"registryKind":"items","registryId":"a.mod:birch.twig","registryFields":{} } }
+            ]
+            """);
+        Assert.Null(defs[NewContent.IdOf(pending)].ItemRef);
+        Assert.Null(defs[NewContent.IdOf(added)].ItemRef);
+        Assert.Equal("a.mod:oak.twig-bbbbbbbb", defs[NewContent.IdOf(live)].ItemRef);
+        Assert.Equal("a.mod:birch.twig-dddddddd", defs[NewContent.IdOf(other)].ItemRef);
+    }
+
+    [Fact]
     public void A_retiring_context_does_not_clear_the_replacements_rows_or_write_another_mods_cost()
     {
         var prior = HostAccess.Current;
@@ -546,6 +569,208 @@ public sealed class KilnFedRegistriesTests : IDisposable
         Creature = "game:enemy_wildbeast_wolf",
         Revive = new ReviveBlock { Cost = new ReviveCostBlock("Material_T1_Twigs", 3) },
     };
+
+    [Fact]
+    public void Data_blocks_and_later_code_on_one_ledger_leave_together_without_removing_a_new_load()
+    {
+        var prior = HostAccess.Current;
+        var find = PetCompiler.FindItem;
+        var id = $"mixed-{Guid.NewGuid():N}";
+        var data = AffixBlockFace.TheBlocks.ModFor(id, () => 101);
+        var caller = HostAccess.CreateContext(new ModInfo(id, id, "1", _dir), 102, "");
+        var removed = new List<ulong>();
+        ToolFamilyRuntime.TestRemove = (owner, _) => removed.Add(owner);
+        try
+        {
+            HostAccess.Current = null;
+            PetCompiler.FindItem = _ => (new ItemId(77), false);
+            Put(Path.Combine(_dir, "blocks", "pets.json"), """
+                {"pets":{"wolf":{"creature":"game:enemy_wildbeast_wolf","revive":{"cost":{"item":"Material_T1_Twigs","count":3}}}}}
+                """);
+            Assert.Equal(1, BlockJson.LoadMod(data, _dir));
+            Publish(id, "pick", ledger: data);
+            PetCompiler.FindItem = _ => null;
+            Compiler.Define(data, "fawn", CostBlock());
+            var late = Assert.Single(data.ReadyChecks);
+            PetCompiler.FindItem = _ => (new ItemId(77), false);
+            HostAccess.Current = caller;
+            AffixBlockFace.TheBlocks.Define("fox", CostBlock());
+            HostAccess.Current = null;
+            Assert.Equal(102ul, data.Owner);
+            Publish(id, "spade", ledger: data);
+            Tick();
+            Assert.Equal(2, Registries.Declared(Costs)!.Ids.Count);
+            Assert.Equal(2, Registries.Declared(Families)!.Ids.Count);
+
+            var next = new ModBlocks(id, 103);
+            Compiler.Define(next, "fox", CostBlock());
+            Publish(id, "axe", ledger: next);
+            caller.Retire();
+            var before = _fake.Calls;
+            BlockJson.Unloaded(data);
+            Assert.Equal(before + 1, _fake.Calls); // one tool snapshot after both owners leave
+            Assert.Null(data.DataOwner);
+            late(Assert.Fail);
+            Assert.Null(Pets.Definition($"{id}:fawn"));
+            Tick();
+            Assert.Equal([$"{id}:fox.revive"], Registries.Declared(Costs)!.Ids);
+            Assert.Equal([ToolId(id, "axe")], Registries.Declared(Families)!.Ids);
+            Assert.Equal([101ul, 102ul], removed.Order());
+            next.Reset();
+            Tick();
+            Assert.Empty(Registries.Declared(Costs)!.Ids);
+            Assert.Empty(Registries.Declared(Families)!.Ids);
+        }
+        finally
+        {
+            caller.Retire();
+            HostAccess.Current = prior;
+            PetCompiler.FindItem = find;
+            ToolFamilyRuntime.Forget(id);
+        }
+    }
+
+    [Fact]
+    public void An_adopted_service_owner_survives_a_backend_without_revocation_and_retries_on_the_next_load()
+    {
+        var prior = HostAccess.Current;
+        var revoke = BlockJson.RevokeServiceOwner;
+        var id = $"retain-{Guid.NewGuid():N}";
+        var data = AffixBlockFace.TheBlocks.ModFor(id, () => 201);
+        var first = HostAccess.CreateContext(new ModInfo(id, id, "1", _dir), 202, "");
+        var next = HostAccess.CreateContext(new ModInfo(id, id, "2", _dir), 203, "");
+        var attempts = new List<ulong>();
+        BlockJson.RevokeServiceOwner = owner => { attempts.Add(owner); return attempts.Count == 2; };
+        try
+        {
+            HostAccess.Current = first;
+            AffixBlockFace.TheBlocks.Define("fox", CostBlock());
+            BlockJson.Unloaded(data);
+            Assert.Equal([201ul], attempts);
+            Assert.False(data.OwnedByMod);
+            Assert.Equal(201ul, data.Owner);
+            HostAccess.Current = next;
+            AffixBlockFace.TheBlocks.Define("fox", CostBlock());
+            BlocksStartup.Retired(data, 202);
+            Assert.Equal(203ul, data.Owner);
+            Assert.NotNull(Pets.Definition($"{id}:fox"));
+            BlockJson.Unloaded(data);
+            BlockJson.Unloaded(data);
+            Assert.Equal([201ul, 201ul], attempts);
+            Assert.Equal(0ul, data.Owner);
+            Assert.Null(Pets.Definition($"{id}:fox"));
+        }
+        finally
+        {
+            BlockJson.RevokeServiceOwner = revoke;
+            first.Retire();
+            next.Retire();
+            HostAccess.Current = prior;
+        }
+    }
+
+    [Theory]
+    [InlineData(false, false, true)]
+    [InlineData(false, false, false)]
+    [InlineData(false, true, true)]
+    [InlineData(true, false, true)]
+    [InlineData(true, true, true)]
+    public void Reentrant_service_cleanup_cannot_remove_or_adopt_the_new_mod_owner(bool replacing, bool duringReset, bool canRevoke)
+    {
+        var prior = HostAccess.Current;
+        var revoke = BlockJson.RevokeServiceOwner;
+        var find = PetCompiler.FindItem;
+        var id = $"reenter-{Guid.NewGuid():N}";
+        var data = AffixBlockFace.TheBlocks.ModFor(id, () => 301);
+        var first = HostAccess.CreateContext(new ModInfo(id, id, "1", _dir), 302, "");
+        var interrupted = HostAccess.CreateContext(new ModInfo(id, id, "2", _dir), 303, "");
+        var next = HostAccess.CreateContext(new ModInfo(id, id, "3", _dir), 304, "");
+        var attempts = new List<ulong>();
+        void Replace()
+        {
+            var outer = HostAccess.Current;
+            try
+            {
+                HostAccess.Current = next;
+                AffixBlockFace.TheBlocks.Define("bear", CostBlock());
+                Publish(id, "axe", ledger: data);
+            }
+            finally { HostAccess.Current = outer; }
+        }
+        ToolFamilyRuntime.TestRemove = (owner, _) => { if (duringReset && owner == 301) Replace(); };
+        BlockJson.RevokeServiceOwner = owner =>
+        {
+            attempts.Add(owner);
+            if (!duringReset && attempts.Count == 1) Replace();
+            return canRevoke || attempts.Count == 2;
+        };
+        try
+        {
+            HostAccess.Current = null;
+            PetCompiler.FindItem = _ => (new ItemId(77), false);
+            Compiler.Define(data, "wolf", CostBlock());
+            Publish(id, "pick", ledger: data);
+            HostAccess.Current = first;
+            AffixBlockFace.TheBlocks.Define("fox", CostBlock());
+            Tick();
+            Assert.Equal(2, Registries.Declared(Costs)!.Ids.Count);
+            HostAccess.Current = interrupted;
+            if (replacing)
+                Assert.Throws<InvalidOperationException>(() => AffixBlockFace.TheBlocks.Define("late", CostBlock()));
+            else BlockJson.Unloaded(data);
+            BlocksStartup.Retired(data, 302);
+            first.Retire();
+            interrupted.Retire();
+            Tick();
+            Assert.Equal([301ul], attempts);
+            Assert.Equal(304ul, data.Owner);
+            Assert.True(data.OwnedByMod);
+            Assert.Equal(canRevoke ? null : (ulong?)301, data.DataOwner);
+            Assert.Equal([$"{id}:bear.revive"], Registries.Declared(Costs)!.Ids);
+            Assert.Equal([ToolId(id, "axe")], Registries.Declared(Families)!.Ids);
+            BlockJson.Unloaded(data);
+            Tick();
+            Assert.Equal<ulong>(canRevoke ? [301ul] : [301ul, 301ul], attempts);
+            Assert.Empty(Registries.Declared(Costs)!.Ids);
+            Assert.Empty(Registries.Declared(Families)!.Ids);
+        }
+        finally
+        {
+            BlockJson.RevokeServiceOwner = revoke;
+            PetCompiler.FindItem = find;
+            first.Retire();
+            interrupted.Retire();
+            next.Retire();
+            HostAccess.Current = prior;
+            ToolFamilyRuntime.Forget(id);
+        }
+    }
+
+    [Fact]
+    public void Replacing_one_pending_item_with_another_before_ready_uses_the_last_accepted_cost()
+    {
+        var find = PetCompiler.FindItem;
+        try
+        {
+            PetCompiler.FindItem = _ => null;
+            var mod = new ModBlocks("mod-a", 103);
+            Compiler.Define(mod, "wolf", CostBlock());
+            Compiler.Define(mod, "fox", CostBlock());
+            Compiler.Define(mod, "wolf", CostBlock() with
+            {
+                Revive = new ReviveBlock { Cost = new ReviveCostBlock("Material_T1_Wood_Logs", 3) },
+            });
+            Tick();
+            Assert.Null(Registries.Declared(Costs)); // no resolved cost has been given yet
+            PetCompiler.FindItem = name => (new ItemId(name == "Material_T1_Wood_Logs" ? 77u : 88u), false);
+            foreach (var check in mod.ReadyChecks) check(Assert.Fail);
+            Tick();
+            Assert.Equal(77u, Pets.Definition("mod-a:wolf")!.Revive.Cost!.Item.Value);
+            Assert.Equal("game:material_t1_wood_logs", Registries.Declared(Costs)!.Get<string>("mod-a:wolf.revive", "item"));
+            Assert.Equal("game:twig", Registries.Declared(Costs)!.Get<string>("mod-a:fox.revive", "item"));
+        }
+        finally { PetCompiler.FindItem = find; }
+    }
 
     [Fact]
     public void Pending_is_not_a_real_maximum_id_and_a_late_cost_cannot_change_a_replacement()

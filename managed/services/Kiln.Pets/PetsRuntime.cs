@@ -79,8 +79,11 @@ internal static partial class PetsRuntime
                 if (have.BlockOwner == blockOwner) context ??= have.Context;
                 if (have.Mod == mod && have.PendingCost == pendingCost && CanonicalJson(have.Definition) == CanonicalJson(d))
                 {
-                    Defs[d.Id] = have with { BlockOwner = blockOwner, Context = context };
-                    return new PetDefinitionResult(true, null, have.Definition);
+                    // Different unresolved item names can have the same numeric placeholder. Only the
+                    // latest block's ready check may resolve it, even when the count did not change.
+                    var accepted = pendingCost ? d : have.Definition;
+                    Defs[d.Id] = have with { Definition = accepted, BlockOwner = blockOwner, Context = context };
+                    return new PetDefinitionResult(true, null, accepted);
                 }
                 if (InUse(d.Id))
                     return new PetDefinitionResult(false, $"DefinitionInUse: a pet of {d.Id} has a live body or a revive running; the definition changes once none has", have.Definition);
@@ -105,14 +108,14 @@ internal static partial class PetsRuntime
     private static readonly HashSet<ModContext> Watched = new(ReferenceEqualityComparer.Instance);
 
     /// <summary>A mod unloaded: its definitions go (records of them stay dormant) and the roster retires their bodies.</summary>
-    internal static void ModUnloaded(string mod, ulong? blockOwner = null, ModContext? retiring = null)
+    internal static void ModUnloaded(string mod, ulong? blockOwner = null, ModContext? retiring = null, ulong? dataOwner = null)
     {
         List<string> ids;
         lock (Gate)
         {
             if (retiring is not null) Watched.Remove(retiring);
             ids = Defs.Where(kv => string.Equals(kv.Value.Mod, mod, StringComparison.OrdinalIgnoreCase)
-                && (blockOwner is null || kv.Value.BlockOwner == blockOwner)
+                && (blockOwner is null || kv.Value.BlockOwner == blockOwner || (dataOwner.HasValue && kv.Value.BlockOwner == dataOwner))
                 && (retiring is null || (kv.Value.Context is { } weak && weak.TryGetTarget(out var owner) && owner == retiring)))
                 .Select(kv => kv.Key).ToList();
             foreach (var id in ids) Defs.Remove(id);

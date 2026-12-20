@@ -144,7 +144,7 @@ internal static class ContentNames
         using var doc = JsonDocument.Parse(json);
         if (doc.RootElement.ValueKind != JsonValueKind.Array) return map;
         var taken = new HashSet<string>(StringComparer.Ordinal);
-        var adopted = new List<(uint Id, string Name)>();
+        var adopted = new List<(uint Id, string Name, bool Registered)>();
         foreach (var e in doc.RootElement.EnumerateArray())
         {
             if (Str(e, "kind") != "item" || !Guid.TryParse(Str(e, "guid"), out var guid)) continue;
@@ -166,26 +166,28 @@ internal static class ContentNames
                     }
             }
             string? itemRef = null;
-            if (Str(e, "state") == "registered" && !(e.TryGetProperty("placeholder", out var ph) && ph.ValueKind == JsonValueKind.True)
+            var state = Str(e, "state");
+            if ((state is "registered" or "pending" or "error") && !(e.TryGetProperty("placeholder", out var ph) && ph.ValueKind == JsonValueKind.True)
                 && Str(e, "mod") is { Length: > 0 } mod && Str(e, "name") is { } name)
             {
                 if (registryId != null)
                 {
-                    if (registryId.StartsWith(mod + ":", StringComparison.OrdinalIgnoreCase) && taken.Add(registryId))
+                    if (registryId.StartsWith(mod + ":", StringComparison.OrdinalIgnoreCase) && taken.Add(registryId) && state == "registered")
                         itemRef = registryId;
                 }
                 else if (Str(e, "owner") != "server sync" && ItemRegistryNames.ModRef(mod, name) is { } legacy)
-                    adopted.Add((id, legacy));
+                    adopted.Add((id, legacy, state == "registered"));
             }
             map[id] = new Def(id, guid, Ref(Str(e, "iconGuid")), Ref(Str(e, "baseGuid")), display is { Length: > 0 } ? display : null, names,
                 Str(e, "iconFile") is { Length: > 0 }) { Descriptions = descriptions, RootBase = Hex(Str(e, "rootBase")), RegistryId = registryId, ItemRef = itemRef };
         }
         // registry_entries_adopt reserves every explicit id first, then nc_front_end_entries walks the same store order.
-        foreach (var (id, name) in adopted)
+        // Reserve names even before an item registers in a world. Only registered items supply cost references.
+        foreach (var (id, name, registered) in adopted)
         {
             var d = map[id];
             var itemRef = taken.Add(name) ? name : name + "-" + d.Guid.ToString("N")[..8];
-            if (itemRef == name || taken.Add(itemRef)) map[id] = d with { ItemRef = itemRef };
+            if ((itemRef == name || taken.Add(itemRef)) && registered) map[id] = d with { ItemRef = itemRef };
         }
         return map;
     }

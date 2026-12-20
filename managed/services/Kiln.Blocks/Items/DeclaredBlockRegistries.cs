@@ -252,14 +252,14 @@ internal static class ToolFamilyRegistry
         Retry();
     }
 
-    internal static List<(ulong Owner, ulong Handle)> Forget(string mod, ulong? owner)
+    internal static List<(ulong Owner, ulong Handle)> Forget(string mod, ulong? owner, ulong? dataOwner)
     {
         List<(ulong Owner, ulong Handle)> removed = [];
         lock (Gate)
         {
             Handles.RemoveAll(h =>
             {
-                if (h.Mod != mod || (owner.HasValue && h.Owner != owner)) return false;
+                if (h.Mod != mod || (owner.HasValue && h.Owner != owner && h.Owner != dataOwner)) return false;
                 removed.Add((h.Owner, h.Handle));
                 return true;
             });

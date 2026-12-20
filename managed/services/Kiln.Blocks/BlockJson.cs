@@ -328,10 +328,20 @@ internal static class BlockJson
     /// the backend cannot revoke (no core), the owner is kept as before.</summary>
     internal static void Unloaded(ModBlocks mod)
     {
+        var owner = mod.Owner;
+        var ownedByMod = mod.OwnedByMod;
+        var service = ownedByMod ? mod.DataOwner : owner;
         mod.Reset();
-        if (!mod.OwnedByMod && mod.Owner != 0 && RevokeServiceOwner(mod.Owner)) mod.Owner = 0;
-        if (mod.OwnedByMod) mod.Owner = 0;
+        if (mod.Owner != owner || mod.OwnedByMod != ownedByMod) return;
+
+        // Reset and revocation can both run callbacks. Detach first so a new load cannot take
+        // the retiring service owner, or have its own owner cleared when the callback returns.
+        mod.DataOwner = null;
+        mod.Owner = 0;
         mod.OwnedByMod = false;
+        if (service is not > 0 || RevokeServiceOwner(service.Value)) return;
+        if (mod.Owner == 0) mod.Owner = service.Value;
+        else if (mod.OwnedByMod && mod.Owner != service.Value) mod.DataOwner ??= service;
     }
 
     /// <summary>Revokes a data-only mod's service owner. False: this backend cannot. Tests replace it.</summary>
