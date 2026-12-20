@@ -56,9 +56,13 @@ internal sealed partial class ModManager
         IReadOnlyDictionary<string, ModCandidate> snapshots, out LibraryReplacement? plan)
     {
         plan = null;
-        LoadedMod[] closure = [root, .. dependents];
-        if (_libraries is not null && closure.FirstOrDefault(m => _libraries.ProtectsPackage(m.Id)) is { } protectedMod)
+        LoadedMod[] leaving = [root, .. dependents];
+        if (_libraries is not null && leaving.FirstOrDefault(m => _libraries.ProtectsPackage(m.Id)) is { } protectedMod)
             return $"RestartRequired: {protectedMod.Id} is in the active peer agreement. Stop the world before replacing the selected packages.";
+        // A dependent that is gone from disk only unloads: it is neither in the new set nor in the one a failure restores.
+        var staying = Enumerable.Range(0, leaving.Length).Where(i => i == 0 || !SourceGone(directories[i], snapshots)).ToArray();
+        var closure = staying.Select(i => leaving[i]).ToArray();
+        directories = staying.Select(i => directories[i]).ToList();
         if (!closure.Any(m => m.Library is not null) && !snapshots.Values.Any(c => c.Manifest?.Libraries is not null)
             && !directories.Any(d => Directory.Exists(d) && ReadCandidate(d).Manifest?.Libraries is not null)) return null;
 
@@ -123,7 +127,7 @@ internal sealed partial class ModManager
 
         // The live graph may have different versions from disk. Check it as well before the
         // first revocation, then recheck at activation if a deferred drain let the graph change.
-        var stable = _mods.Except(closure).ToDictionary(m => m.Id, m => m.Manifest, StringComparer.Ordinal);
+        var stable = _mods.Except(leaving).ToDictionary(m => m.Id, m => m.Manifest, StringComparer.Ordinal);
         var result = Resolver.Resolve(next, EnvironmentFor(Hosting, stable));
         foreach (var rejection in result.Rejected) diagnostics.Add($"{rejection.Candidate}: {rejection.Reason}");
         if (diagnostics.Count != 0)

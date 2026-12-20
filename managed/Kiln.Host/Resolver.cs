@@ -151,7 +151,7 @@ internal static class Resolver
         {
             if (c.Manifest is not { } m)
             {
-                Reject(c, ModState.Failed, c.Error ?? "unreadable manifest");
+                Reject(c, ModState.Failed, OwnRefusal(c, env)!);
                 continue;
             }
             if (split?.Contains(m.Id) == true)
@@ -174,34 +174,10 @@ internal static class Resolver
                 Reject(c, ModState.Skipped, $"side '{Lower(m.Side)}': not loaded on a {(env.Side == ManifestSide.Client ? "client" : "server")}");
                 continue;
             }
-            if (!m.ApiRange.Satisfies(env.ApiVersion))
-            {
-                Reject(c, ModState.Failed, $"needs Kiln API {m.ApiVersion}; this Kiln provides API {env.ApiVersion}");
-                continue;
-            }
-            if ((LibraryTarget.Refusal(m, env.ApiVersion, env.Libraries, env.SelectingLibraryFiles, env.Side) ??
-                LibraryTarget.BlockRefusal(c.LibraryImage?.BlocksVersion ?? c.RequiredBlocks, env.Libraries) ??
-                LibraryTarget.HooksRefusal(c.LibraryImage?.HooksVersion ?? c.RequiredHooks, env.Libraries)) is { } refusal)
+            if (OwnRefusal(c, env) is { } refusal)
             {
                 Reject(c, ModState.Failed, refusal);
                 continue;
-            }
-            if (env.Capability is { } capability)
-            {
-                if (FeatureProblems(m, capability) is { } problems)
-                {
-                    Reject(c, ModState.Failed, problems);
-                    continue;
-                }
-            }
-            else
-            {
-                var missing = m.Features.Where(f => !env.HasFeature(f)).ToArray();
-                if (missing.Length > 0)
-                {
-                    Reject(c, ModState.Failed, $"needs feature{(missing.Length > 1 ? "s" : "")} {string.Join(", ", missing)}, unavailable on this game build");
-                    continue;
-                }
             }
             active[m.Id] = c;
         }
@@ -308,6 +284,30 @@ internal static class Resolver
 
     private static string Lower(ManifestSide s) => s.ToString().ToLowerInvariant();
 
+    /// <summary>Why <paramref name="c"/> cannot load whatever else is installed: its manifest does not read, or this runtime's API,
+    /// libraries or capabilities are not what it needs. Null: nothing of its own stops it. A reload asks this before the running
+    /// version unloads (ModManager.NewLoadRefusal), so both give the same answer in the same words.</summary>
+    internal static string? OwnRefusal(ModCandidate c, ResolveEnvironment env)
+    {
+        if (c.Manifest is not { } m) return c.Error ?? "unreadable manifest";
+        if (!m.ApiRange.Satisfies(env.ApiVersion)) return $"needs Kiln API {m.ApiVersion}; this Kiln provides API {env.ApiVersion}";
+        if ((LibraryTarget.Refusal(m, env.ApiVersion, env.Libraries, env.SelectingLibraryFiles, env.Side) ??
+            LibraryTarget.BlockRefusal(c.LibraryImage?.BlocksVersion ?? c.RequiredBlocks, env.Libraries) ??
+            LibraryTarget.HooksRefusal(c.LibraryImage?.HooksVersion ?? c.RequiredHooks, env.Libraries)) is { } refusal) return refusal;
+        if (env.Capability is { } capability) return FeatureProblems(m, capability);
+        var missing = m.Features.Where(f => !env.HasFeature(f)).ToArray();
+        return missing.Length == 0 ? null
+            : $"needs feature{(missing.Length > 1 ? "s" : "")} {string.Join(", ", missing)}, unavailable on this game build";
+    }
+
+    /// <summary>The manifest's <c>"kiln"</c> dependency when this Kiln is outside its range, else null. The other dependencies are
+    /// mods, which can still come and go; this one is fixed for the process.</summary>
+    internal static string? KilnRefusal(Manifest m, ResolveEnvironment env) =>
+        m.Dependencies.FirstOrDefault(d => d.Id == Manifest.KilnId) is { } kiln ? KilnProblem(kiln, env) : null;
+
+    private static string? KilnProblem(ManifestDependency d, ResolveEnvironment env) =>
+        d.Range.SatisfiesKiln(env.KilnVersion) ? null : $"needs Kiln {d.RangeText}; this is Kiln {env.KilnVersion}";
+
     /// <summary>Each of the manifest's <c>features</c> that the registry says is off, or that depends on the session,
     /// in manifest order and joined with "; "; null when all of them are fixed and available.</summary>
     private static string? FeatureProblems(Manifest m, Func<string, Capability> capability)
@@ -347,8 +347,8 @@ internal static class Resolver
             string problem;
             if (d.Id == Manifest.KilnId)
             {
-                if (d.Range.SatisfiesKiln(env.KilnVersion)) continue;
-                problem = $"needs Kiln {d.RangeText}; this is Kiln {env.KilnVersion}";
+                if (KilnProblem(d, env) is not { } kiln) continue;
+                problem = kiln;
             }
             else if ((active.GetValueOrDefault(d.Id)?.Manifest ?? env.Loaded.GetValueOrDefault(d.Id)) is { } provider)
             {

@@ -1412,7 +1412,8 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
     }
 
     /// <summary>Reloads <paramref name="id"/> from disk with its dependents: they unload first (reverse order), then
-    /// everything resolves and loads again. Mods that failed for want of it are retried.</summary>
+    /// everything resolves and loads again. Mods that failed for want of it are retried. A new version that can never load in this
+    /// process is refused before the unload.</summary>
     public ModOperationResult ReloadCore(string id)
     {
         var record = RecordById(id);
@@ -1474,6 +1475,16 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
                 _host.Log(LogLevel.Warn, $"reload {id}: {message}");
                 return new ModOperationResult(false, message, [id]);
             }
+            // nor one that needs a feature, an API or a Kiln this process does not have (a library replacement has resolved its
+            // whole set above)
+            if (replacement is null && NewLoadRefusal(directories, [id, .. cascade], packageSnapshots) is { } refused)
+            {
+                // a package's refusal also shows on its record and, on a client, as a toast (PollPackageChanges tries again when the
+                // dependent it names changes)
+                if (packageSnapshots.ContainsKey(directories[0])) ReportPackageFailure(directories[0], refused);
+                else _host.Log(LogLevel.Warn, refused);
+                return new ModOperationResult(false, refused, [id]);
+            }
             // Materialize only after admission. Repeated refused updates must not pin rejected archives.
             foreach (var c in packageSnapshots.Values)
             {
@@ -1525,7 +1536,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
 
     /// <summary>A reload's refusal before anything unloads: the new <c>kiln.mod.json</c> in one of <paramref name="directories"/>
     /// (the mod's and its dependents' folders) changes a property held until restart (<see cref="ProcessRefusal"/>).
-    /// Null: the reload goes ahead (a manifest that does not read is the load's to report).</summary>
+    /// Null: the reload goes ahead (a manifest that does not read is <see cref="NewLoadRefusal"/>'s to report).</summary>
     private string? NewProcessRefusal(IEnumerable<string> directories, IReadOnlyDictionary<string, ModCandidate>? snapshots = null)
     {
         foreach (var dir in directories)
@@ -1581,7 +1592,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
     /// <summary>A reload's refusal before anything unloads: the new <c>kiln.mod.json</c> in one of <paramref name="directories"/>
     /// (the mod's and its dependents' folders) has boot content this process's boot phase did not commit, which LoadCore's
     /// BootLoadRefusal refuses after the unload (RestartRequiredBoot). A committed boot mod's new version is checked as its
-    /// load checks it. Null: the reload goes ahead (a manifest that does not read is the load's to report).</summary>
+    /// load checks it. Null: the reload goes ahead (a manifest that does not read is <see cref="NewLoadRefusal"/>'s to report).</summary>
     private string? NewBootRefusal(IEnumerable<string> directories, IReadOnlyDictionary<string, ModCandidate>? snapshots = null)
     {
         foreach (var dir in directories)
@@ -1596,6 +1607,87 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
                    "the boot phase at start; restart the game (or the server) to load it. The running version stays loaded";
         }
         return null;
+    }
+
+    /// <summary>Whether a reload's dependent has nothing to load from: its package, or its folder's <c>kiln.mod.json</c>, is gone from
+    /// disk (someone removed or switched off the mod while it ran), and the reload took no snapshot of it. It unloads with the others
+    /// and stays unloaded: it never holds up the mod it depends on.</summary>
+    private static bool SourceGone(string directory, IReadOnlyDictionary<string, ModCandidate>? snapshots = null) =>
+        snapshots?.ContainsKey(directory) != true && !File.Exists(directory) &&
+        !File.Exists(System.IO.Path.Combine(directory, Manifest.FileName));
+
+    /// <summary>A reload's refusal before anything unloads: the new version in one of <paramref name="directories"/> (the mod's, then
+    /// its dependents', in the order of their ids in <paramref name="leaving"/>) cannot load in this process whatever else is
+    /// installed, by the resolver's own checks. Before, the resolver said so after the unload, and the mod stayed unloaded. What the
+    /// unload or another mod can still change is left to the load: the dependencies on mods, a row that one of the
+    /// <paramref name="leaving"/> mods itself holds off, and for a dependent every row that another of them has or may register as it
+    /// loads (a library and the mod that uses it are updated together). A dependent that is gone from disk (<see cref="SourceGone"/>)
+    /// or switched off there (<c>.disabled</c>) refuses nothing. Null: the reload goes ahead.</summary>
+    private string? NewLoadRefusal(IReadOnlyList<string> directories, IReadOnlyList<string> leaving,
+        IReadOnlyDictionary<string, ModCandidate>? snapshots = null)
+    {
+        var env = EnvironmentFor(Hosting);
+        var start = env;  // what the next start would see
+        var checking = "";  // the mod whose new version is checked
+        var i = 0;  // its place: 0 the mod itself, then its dependents
+        if (env.Capability is { } rows)
+        {
+            static Capability On(string name) => new(name, CapabilityState.Available, CapabilityReason.None, "", "");
+            // The mod of this reload whose symbol fragment has this name ("sig/<id>/<Name>", or "<id>/<Name>" for one of the
+            // fragment's own features). Those rows are there only while the mod runs (kiln.hooks load_symbols, from its OnLoad).
+            // Kiln's own area, or a native mod, of that id stays.
+            string? FragmentOf(string name)
+            {
+                var at = name.StartsWith("sig/", StringComparison.Ordinal) ? 4 : 0;
+                var slash = name.IndexOf('/', at);
+                return slash > at && name[at..slash] is var id && (id == checking || leaving.Contains(id)) &&
+                    !env.HasFeature(name) && !NativeModNamed(id) ? id : null;
+            }
+            string? ReportedBy(Capability row) => row.Source is { } source && source.StartsWith("mod:", StringComparison.Ordinal) &&
+                leaving.Contains(source[4..]) ? source[4..] : null;
+            // Without what the leaving mods have there. A fragment's row goes (the registry's answer for a name it does not have), and
+            // so does a mod's own report: the row then shows the next worst one. A session row stays refused: the flag holds until
+            // the process ends.
+            Capability Left(string name)
+            {
+                if (FragmentOf(name) is { } mod) return rows($"sig/{mod}/");
+                var row = rows(name);
+                return row is { State: CapabilityState.Unavailable, SessionDependent: false } && ReportedBy(row) is not null ? On(name) : row;
+            }
+            // What a dependent needs and another mod of this reload registers, or may register as it loads: a symbol of that mod's
+            // fragment, a row or a service of its own, a name nobody has registered yet (but not "<id>.<thing>", the dependent's own).
+            bool FromAnother(string name)
+            {
+                if (i == 0) return false;
+                if (FragmentOf(name) is { } mod) return mod != checking;
+                var row = rows(name);
+                return ReportedBy(row) is { } reporter ? reporter != checking
+                    : row.Reason == CapabilityReason.Unknown && !name.StartsWith(checking + ".", StringComparison.Ordinal);
+            }
+            // The core keeps a game build's own rows static, but for the two whose hook the first listener installs (caps.cpp
+            // c_report: events.death, events.pickup). The next start checks the manifests before any listener,
+            // so it clears those. It does not help with a row only a service reports (items.moves), or one a mod registers.
+            Capability AtStart(string name) => Left(name) is var row && (row.SessionDependent || row.State == CapabilityState.Pending) &&
+                env.HasFeature(name) ? On(name) : row;
+            env = env with { Capability = name => FromAnother(name) ? On(name) : Left(name) };
+            start = env with { Capability = AtStart };
+        }
+        for (; i < directories.Count; i++)
+        {
+            var dir = directories[i];
+            if (i > 0 && (SourceGone(dir, snapshots) || File.Exists(System.IO.Path.Combine(dir, ".disabled")))) continue;
+            var c = snapshots?.GetValueOrDefault(dir) ?? ReadCandidate(dir);
+            checking = c.Id;
+            if (Refusal(c, env) is not { } reason) continue;
+            return $"mod {c} not loaded: {reason.TrimEnd('.')}" +
+                   (Refusal(c, start) is null ? ". A restart of the game (or the server) clears this" : "") +
+                   (i == 0 ? ". The running version stays loaded"
+                       : $". It depends on {leaving[0]}, so {leaving[0]} is not reloaded: the running versions stay loaded");
+        }
+        return null;
+
+        static string? Refusal(ModCandidate c, ResolveEnvironment env) =>
+            Resolver.OwnRefusal(c, env) ?? (c.Manifest is { } m ? Resolver.KilnRefusal(m, env) : null);
     }
 
     /// <summary>Whether <paramref name="id"/> names a native mod (kiln_native.h): its drop-in folder <c>kiln/native/&lt;id&gt;</c>, or
@@ -1623,6 +1715,9 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
     {
         List<string> loaded;
         ModOperationResult? activation = null;
+        // dependents gone from disk unloaded with the others and have nothing to load from (a library set was planned without them)
+        var gone = cascade.Where((c, i) => replacement is null ? SourceGone(directories[i + 1], packageSnapshots)
+            : Array.TrueForAll(replacement.Next, n => n.Id != c)).ToList();
         _registryReload = true;
         try
         {
@@ -1633,7 +1728,8 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
             }
             else
             {
-                var candidates = directories.Select(d => packageSnapshots?.GetValueOrDefault(d) ?? ReadCandidate(d)).ToList();
+                var candidates = directories.Where((_, i) => i == 0 || !gone.Contains(cascade[i - 1]))
+                    .Select(d => packageSnapshots?.GetValueOrDefault(d) ?? ReadCandidate(d)).ToList();
                 loaded = LoadIncremental(candidates, [id, .. cascade]);
             }
         }
@@ -1649,25 +1745,36 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
             }
         }
         _records.RemoveAll(r => r.Mod is null && r.Manifest?.Id == id && Find(id) is not null && !Directory.Exists(r.Directory) && !File.Exists(r.Directory));
+        // no row for a mod that neither runs nor is on disk, as for a removed package (PollPackageChanges) and at the next start
+        var left = "";
+        if (gone.Count > 0)
+        {
+            if (_records.RemoveAll(r => r.Mod is null && gone.Contains(r.Key)) > 0) PublishSnapshot();
+            left = gone.Count == 1 ? $"; {gone[0]} stays unloaded: its files are gone from disk"
+                : $"; {string.Join(", ", gone)} stay unloaded: their files are gone from disk";
+        }
         RefreshPackageConflicts();
         if (replacement is not null) PublishContentSources();
         EnsurePackageWatchers();
         if (activation is not null)
         {
+            if (left.Length > 0) activation = activation with { Message = activation.Message.TrimEnd('.') + left, Affected = [.. activation.Affected, .. gone] };
             if (!activation.Ok) ReportPackageFailure(directories[0], activation.Message);
             else LogLibraryDiagnostic(LogLevel.Info, activation.Message);
             PostEvent(new ModReloadedEvent(id, Find(id)?.Manifest.Version ?? "?", activation.Ok,
-                activation.Ok ? activation.Affected.Skip(1).ToArray() : cascade));
+                (activation.Ok ? activation.Affected.Skip(1) : cascade).Except(gone).ToArray()));
             return activation;
         }
-        var ok = loaded.Contains(id) && cascade.TrueForAll(loaded.Contains);
+        var lost = cascade.Where(c => !loaded.Contains(c) && !gone.Contains(c)).ToList();
+        var ok = loaded.Contains(id) && lost.Count == 0;
         var version = RecordById(id)?.Manifest?.Version ?? "?";
         var others = loaded.Where(x => x != id).ToList();
         var message = ok
             ? $"reloaded {id} {version}" + (others.Count > 0 ? $" with {string.Join(", ", others)}" : "")
             : RecordById(id)?.Error is { } e && !loaded.Contains(id) ? e
-            : $"reloaded {id}, but not all dependents came back: {string.Join(", ", cascade.Where(c => !loaded.Contains(c)))}";
-        if (cascade.Count > 0 || !ok) _host.Log(ok ? LogLevel.Info : LogLevel.Error, $"reload {id}: {message}");
+            : $"reloaded {id}, but not all dependents came back: {string.Join(", ", lost)}";
+        message += left;
+        if (cascade.Count > 0 || !ok) _host.Log(!ok ? LogLevel.Error : gone.Count > 0 ? LogLevel.Warn : LogLevel.Info, $"reload {id}: {message}");
         PostEvent(new ModReloadedEvent(id, version, ok, others));
         return new ModOperationResult(ok, message, [id, .. cascade.Union(others)]);
     }
