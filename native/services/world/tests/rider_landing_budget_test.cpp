@@ -665,6 +665,8 @@ KilnResult KILN_CALL t_water(KilnOwner, const KilnQueryWaterRequest*, KilnQueryW
 KilnResult KILN_CALL t_water_add(KilnOwner, const KilnQueryWaterWriteRequest*, KilnQueryWaterWriteResult*) { return KILN_ERR_UNAVAILABLE; }
 KilnResult KILN_CALL t_water_remove(KilnOwner, const KilnQueryWaterWriteRequest*, KilnQueryWaterWriteResult*) { return KILN_ERR_UNAVAILABLE; }
 KilnResult KILN_CALL t_water_clear_box(KilnOwner, const KilnQueryWaterBoxRequest*, KilnQueryWaterWriteResult*) { return KILN_ERR_UNAVAILABLE; }
+KilnResult KILN_CALL t_water_lakes(KilnOwner, KilnQueryWaterLake*, uint32_t, KilnQueryWaterLakesResult*) { return KILN_ERR_UNAVAILABLE; }
+KilnResult KILN_CALL t_water_lake_set(KilnOwner, const KilnQueryWaterLakeSetRequest*, KilnQueryWaterLakeSetResult*) { return KILN_ERR_UNAVAILABLE; }
 
 void ground_resolve() {}
 void ground_ready() {}
