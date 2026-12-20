@@ -23,6 +23,36 @@ KilnContentValue decode(const Field&, const uint8_t*) { return {}; }
 std::map<uintptr_t, std::array<uint8_t, 16>> originals;
 bool store_original(uintptr_t p, uint8_t n, uint8_t* out) { const auto it = originals.find(p); if (it == originals.end()) return false; std::memcpy(out, it->second.data(), n); return true; }
 bool store_below_registry(uintptr_t, uint8_t, uint8_t*) { return false; }  // attr-gear: no layers here (memory as it is)
+// A pack's config add (pack_added_configs): Kiln's near memory is the arena past the resource; the store writes a layer at once and
+// keeps what it replaced, as store_original gives it.
+uint8_t* near_next = nullptr;
+uint8_t* near_end = nullptr;
+void* near_alloc(uintptr_t, size_t n) {
+    n = (n + 15) & ~size_t(15);
+    if (!near_next || n > static_cast<size_t>(near_end - near_next)) return nullptr;
+    void* p = near_next;
+    near_next += n;
+    return std::memset(p, 0, n);
+}
+bool store_put(KilnOwner, uint64_t, uint32_t, uint32_t, int32_t, int32_t, uintptr_t addr, uint8_t n, const uint8_t* bytes, const std::string&) {
+    if (!originals.count(addr)) std::memcpy(originals[addr].data(), reinterpret_cast<const void*>(addr), n);
+    std::memcpy(reinterpret_cast<void*>(addr), bytes, n);
+    return true;
+}
+bool store_drop(KilnOwner, uintptr_t) { return false; }
+bool encode(const Field& f, const KilnContentValue& v, uint8_t* bytes, std::string*) {  // whole numbers only (the costs' Sint32 configs)
+    const int64_t i = v.i;
+    std::memcpy(bytes, &i, f.bytes);
+    return true;
+}
+double as_double(const KilnContentValue& v) { return v.f; }
+// parse_leaf's reference checks (add_config's value is a whole number, so none of these is reached)
+const KilnApi* g_api = nullptr;
+Registry no_items;
+Registry& reg(uint32_t) { return no_items; }
+const Entry* Registry::lookup(const std::string&) const { return nullptr; }
+const Field* Schema::find(const std::string&) const { return nullptr; }
+std::string guid_text(const uint8_t[16]) { return {}; }
 namespace gd {
 std::map<uint32_t, const TType*> types;
 GRegistry fixture_registry;
@@ -30,6 +60,9 @@ uintptr_t resource = 0;
 uint64_t resource_size = 0;
 GRegistry& greg(uint32_t) { return fixture_registry; }
 const GEntry* GRegistry::get(uint32_t) const { return entries.empty() ? nullptr : &entries[0]; }
+const GEntry* GRegistry::lookup(const std::string&) const { return nullptr; }
+void buff_guid_note(const uint8_t[16]) {}
+bool buff_guid(uint32_t, uint8_t[16]) { return false; }
 const TType* TType::resolved() const { return this; }
 const TType* TType::inner() const { return reinterpret_cast<const TType*>(inner_rec); }
 const TType* TField::type() const { return reinterpret_cast<const TType*>(type_rec); }
@@ -144,8 +177,83 @@ void duplicate_configs() {
           ("an id in simple and in scaled: the scaled copy, last in the binder's order: " + j2.dump()).c_str());
     types.erase(11), types.erase(12);
 }
+// A pack's config add on an ability's event (a cost of a kind the event lacks, the lab's costs-lab pack on the glider's updraft):
+// add_config gives the event's configs a new array in Kiln's near memory, the game's own config first, the added one after it, and
+// the added config lives there too. The bounded walk of the events reads them both: before, it found neither (every cost of the
+// event, the game's mana too, read null). Bytes the game's header points at that Kiln did not make stay out of reach.
+void pack_added_configs() {
+    setup();
+    originals.clear();
+    TType u32 = {.name="keen::uint32", .size=4, .kind=K_U32};
+    TType s32 = {.name="keen::sint32", .size=4, .kind=K_S32};
+    TType whole = {.name="keen::impact::Sint32ImpactConfig", .brief="Sint32ImpactConfig", .hash=11, .size=8, .kind=K_STRUCT};
+    whole.fields = {{"configId", rec(u32), 0}, {"value", rec(s32), 4}};
+    types[11] = &whole, types[3] = &configs;
+    // the resource (80 bytes): parts header +0, the part's events header +8, one PayUsageCost variant +16 with its payload at +32
+    // (time +32, impactValues +40: simple +40 with one variant at +56, scaled +48 none), the event's mana config at +72 (100).
+    // Kiln's near memory: the arena from +256 on.
+    std::vector<uint8_t> arena(1024);
+    resource = reinterpret_cast<uintptr_t>(arena.data()), resource_size = 80;
+    near_next = arena.data() + 256, near_end = arena.data() + 768;
+    put<int32_t>(arena, 0, 8), put<uint32_t>(arena, 4, 1);
+    put<int32_t>(arena, 8, 8), put<uint32_t>(arena, 12, 1);
+    put<uint32_t>(arena, 16, 1), put<int32_t>(arena, 20, 12), put<uint32_t>(arena, 24, 24);
+    put<int32_t>(arena, 40, 16), put<uint32_t>(arena, 44, 1);
+    put<uint32_t>(arena, 56, 11), put<int32_t>(arena, 60, 12), put<uint32_t>(arena, 64, 8);
+    put<uint32_t>(arena, 72, 0xaf236eceu), put<int32_t>(arena, 76, 100);
+    Entry e; e.id = 7, e.addr = resource;
+    GEntry ge; ge.id = 7, ge.name = "Movement_Tool_HangGlider_Updraft_Skill", ge.addr = resource;
+    fixture_registry.entries = {};
+    std::vector<std::vector<GdValueSlot>> slots;
+    std::string why;
+    auto walk = [&] {
+        why.clear();
+        return gd_variant_slots(KILN_GD_SEQUENCES, e, "subSequences[0].events", event.name, {"impactValues.0xaf236ece", "impactValues.0x727d7f78"}, &slots, &why);
+    };
+    auto value = [](const GdValueSlot& s) { int32_t v = 0; std::memcpy(&v, reinterpret_cast<const void*>(s.addr), 4); return v; };
+    check(walk() && slots.size() == 1 && !slots[0][0].absent && slots[0][1].absent && value(slots[0][0]) == 100,
+          "the game's data: the event's own mana, no stamina");
+    // the pack: stamina 11 on the event (the exemplar is an item's stamina cost, 46)
+    g_ex_scanned = true;
+    Exemplar ex;
+    ex.hash = 11, ex.size = 8, ex.bytes.assign(8, 0);
+    const uint32_t stamina = 0x727d7f78u;
+    const int32_t item_value = 46;
+    std::memcpy(ex.bytes.data(), &stamina, 4), std::memcpy(ex.bytes.data() + 4, &item_value, 4);
+    g_ex[stamina] = ex;
+    std::vector<Resolved> rs;
+    std::string err;
+    check(resolve(Root::Plain, Node{&event, resource + 32}, "impactValues.0x727d7f78", &rs, &err, nullptr) && rs.size() == 1 && !rs[0].node.t &&
+              rs[0].add_configs == resource + 40,
+          "a cost the event lacks resolves as a config to add");
+    check(add_config(5, 1, KILN_GD_SEQUENCES, ge, rs[0], gjson(11), "costs-lab/content/costs-lab.json", &err), ("the pack adds it: " + err).c_str());
+    int32_t rel = 0;
+    std::memcpy(&rel, arena.data() + 40, 4);
+    const uintptr_t moved = resource + 40 + static_cast<intptr_t>(rel);
+    check(moved >= reinterpret_cast<uintptr_t>(arena.data() + 256) && moved < reinterpret_cast<uintptr_t>(near_end) && originals.count(resource + 40),
+          "the event's configs now sit in Kiln's near memory, past the resource");
+    check(walk() && slots.size() == 1, ("the walk still reads the event: " + why).c_str());
+    check(!slots[0][0].absent && slots[0][0].addr == resource + 76 && value(slots[0][0]) == 100,
+          "the event keeps its own mana, read where the game has it, after a pack added another cost");
+    check(!slots[0][1].absent && value(slots[0][1]) == 11, "the pack's stamina reads as the pack set it");
+    // a header the store did not write, pointing at an array Kiln did not make: out of reach, as any byte past the resource
+    std::memcpy(arena.data() + 800, arena.data() + (moved - resource), 24);
+    for (int i = 0; i < 2; ++i) {  // the copy's variants point where the original's do
+        int32_t r = 0;
+        std::memcpy(&r, arena.data() + (moved - resource) + i * 12 + 4, 4);
+        r += static_cast<int32_t>((moved - resource) - 800);
+        std::memcpy(arena.data() + 800 + i * 12 + 4, &r, 4);
+    }
+    put<int32_t>(arena, 40, 800 - 40);
+    check(walk() && slots.size() == 1 && slots[0][0].absent && slots[0][1].absent,
+          "configs in memory Kiln did not make read as none (the walk's bounds hold)");
+    near_next = near_end = nullptr;
+    g_ex.erase(stamina);
+    types.erase(11), types.erase(3);
+    resource = 0, resource_size = 0;
+}
 }
 int main() {
-    try { cases(); duplicate_configs(); std::printf("gd-variant-slots-test: %d checks passed\n", checks); return 0; }
+    try { cases(); duplicate_configs(); pack_added_configs(); std::printf("gd-variant-slots-test: %d checks passed\n", checks); return 0; }
     catch (const std::exception& e) { std::printf("gd-variant-slots-test: FAIL: %s\n", e.what()); return 1; }
 }
