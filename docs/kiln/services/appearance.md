@@ -110,7 +110,7 @@ void OnLook(CharacterLookChangingEvent e)
 and `GameLook` give the look before the change, and `Appearance.Set` or `Barber.Wear` on the same character edits the
 change being decided (no second event; `Set` returns true unless the change is canceled already). Kiln reads each
 player's bytes on the server tick to see joins and barber changes; a write of Kiln's own is not taken for the barber's.
-Both events run on the tick thread on the server world.
+Both events run on the server tick thread. If a carried layer arrives between ticks, the next `Appearance.Of` or edit can raise its `Join` events before the regular player check.
 
 ## Body shape
 
@@ -237,7 +237,7 @@ For example, `"parts": { "head": "races:horns", "hands": "VC_Body_Hands_01", "fe
 selects a mod's head, the game's hands and hidden feet. Each omitted slot uses the base preset.
 Use `mod:name` to identify a block unambiguously. A part can register before or after the preset. A missing
 part or one for the wrong slot leaves that slot at its base and produces a block diagnostic. The preset still loads.
-When a provider loads or reloads, a fresh catalog lookup gives the parts available for the next application.
+When a provider loads or reloads, a fresh catalog lookup gives the parts available for the next application. If a serialized handle such as `races.horns` also names a local block, use `races:horns` to select the provider explicitly.
 
 Use `WithPreset` or `CharacterPresetInfo.Look` to apply the preset. Applying it again resets the parts again.
 `WithPart` then overrides a slot and `WithoutPart` returns it to the base. `Appearance.Set` stores the resulting

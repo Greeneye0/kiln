@@ -27,6 +27,7 @@ public sealed unsafe class CharacterEditorTests : IDisposable
         public Guid CharacterGuid;
         public string Name = "";
         public byte[] DraftSetup = new byte[CharacterEditorNative.SetupBytes];
+        public ushort Slot;
 
         public readonly Dictionary<(ulong Owner, ulong TabKey), EditorTab> Tabs = new();
         public readonly Dictionary<(ulong Owner, uint Layer), CharacterEditorNative.PreviewStruct> Previews = new();
@@ -54,6 +55,7 @@ public sealed unsafe class CharacterEditorTests : IDisposable
                 var gb = CharacterGuid.ToByteArray();
                 for (var i = 0; i < 16; i++) state.CharacterGuid[i] = gb[i];
             }
+            state.Slot = Slot;
             for (var i = 0; i < CharacterEditorNative.SetupBytes; i++) state.DraftSetup[i] = DraftSetup[i];
             var nb = Encoding.UTF8.GetBytes(Name);
             var n = Math.Min(nb.Length, CharacterEditorNative.NameCap - 1);
@@ -144,6 +146,7 @@ public sealed unsafe class CharacterEditorTests : IDisposable
             ClearNativePreviewsOnOpenOrClose(mode);
 
             var ev = MakeEvent(CharacterEditorNative.EvOpened, mode, false, guid, name, DraftSetup);
+            ev.Slot = Slot;
             PendingEvents.Enqueue(ev);
         }
 
@@ -157,6 +160,7 @@ public sealed unsafe class CharacterEditorTests : IDisposable
             }
             var ev = MakeEvent(applied ? CharacterEditorNative.EvFinished : CharacterEditorNative.EvCancelled,
                 mode, applied, guid, name, setup);
+            ev.Slot = Slot;
             Mode = CharacterEditorNative.ModeNone;
             CharacterGuid = Guid.Empty;
             Name = "";
@@ -319,6 +323,62 @@ public sealed unsafe class CharacterEditorTests : IDisposable
         var nextLayer = Assert.Single(_host.SavedOverlays, x => x.Id == second).Overlay;
         Assert.Equal(0u, nextLayer.Parts!["Feet"]);
         Assert.Single(nextLayer.Parts);
+    }
+
+    [Fact]
+    public void Creators_waiting_for_their_ids_keep_separate_drafts_by_slot()
+    {
+        var game = BaseLook();
+        _host.Slot = 1;
+        _host.EnqueueOpened(CharacterEditorNative.ModeCreator, Guid.Empty, "Aldric", game);
+        CharacterEditorRuntime.Pump();
+        CharacterEditor.SetDraft(game.WithPart(BodyPartSlot.Head, new(0xf1234567)));
+        _host.EnqueueClosed(CharacterEditorNative.ModeCreator, false, Guid.Empty, "Aldric");
+        _host.Slot = 2;
+        _host.EnqueueOpened(CharacterEditorNative.ModeCreator, Guid.Empty, "Brenna", game);
+        Assert.Empty(CharacterEditor.CurrentLook!.Parts);
+        CharacterEditor.SetDraft(game.WithPart(BodyPartSlot.Feet, LookItemRef.None));
+        _host.EnqueueClosed(CharacterEditorNative.ModeCreator, true, NewCharGuid, "Brenna");
+        CharacterEditorRuntime.Pump();
+        var layer = Assert.Single(_host.SavedOverlays).Overlay;
+        Assert.Equal(0u, Assert.Single(layer.Parts!).Value);
+        Assert.True(layer.Parts!.ContainsKey("Feet"));
+    }
+
+    [Fact]
+    public void A_creator_without_an_id_cannot_donate_its_draft_to_an_earlier_queued_finish()
+    {
+        var game = BaseLook();
+        var second = Guid.NewGuid();
+        _host.EnqueueOpened(CharacterEditorNative.ModeCreator, NewCharGuid, "Aldric", game);
+        CharacterEditorRuntime.Pump();
+        _host.EnqueueClosed(CharacterEditorNative.ModeCreator, true, NewCharGuid, "Aldric");
+        _host.EnqueueOpened(CharacterEditorNative.ModeCreator, Guid.Empty, "Brenna", game);
+        CharacterEditor.SetDraft(game.WithPart(BodyPartSlot.Feet, LookItemRef.None));
+        CharacterEditorRuntime.Pump();
+        Assert.Empty(_host.SavedOverlays);
+        _host.EnqueueClosed(CharacterEditorNative.ModeCreator, true, second, "Brenna");
+        CharacterEditorRuntime.Pump();
+        var saved = Assert.Single(_host.SavedOverlays);
+        Assert.Equal(second, saved.Id);
+        Assert.Equal(0u, saved.Overlay.Parts!["Feet"]);
+    }
+
+    [Fact]
+    public void A_creator_receiving_its_id_on_finish_keeps_its_draft_until_that_event_is_pumped()
+    {
+        var game = BaseLook();
+        var second = Guid.NewGuid();
+        _host.EnqueueOpened(CharacterEditorNative.ModeCreator, Guid.Empty, "Aldric", game);
+        CharacterEditorRuntime.Pump();
+        CharacterEditor.SetDraft(game.WithPart(BodyPartSlot.Head, new(0xf1234567)));
+        _host.EnqueueClosed(CharacterEditorNative.ModeCreator, true, NewCharGuid, "Aldric");
+        _host.EnqueueOpened(CharacterEditorNative.ModeCreator, second, "Brenna", game);
+        Assert.Empty(CharacterEditor.CurrentLook!.Parts);
+        CharacterEditor.SetDraft(game.WithPart(BodyPartSlot.Feet, LookItemRef.None));
+        CharacterEditorRuntime.Pump();
+        Assert.Equal(0xf1234567u, Assert.Single(_host.SavedOverlays).Overlay.Parts!["Head"]);
+        Assert.Equal(LookItemRef.None, CharacterEditor.CurrentLook!.Part(BodyPartSlot.Feet));
     }
 
     [Fact]

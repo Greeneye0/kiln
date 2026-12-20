@@ -25,6 +25,7 @@ public sealed class PresetPartsTests : IDisposable
         public readonly List<BodyShape?> Shapes = [];
         public readonly List<string> Logs = [];
         public bool RejectWrites;
+        public bool FailSubmittedWrite;
 
         public IReadOnlyList<EntityId> Players => PlayerList;
         public bool Exists(EntityId entity) => Setups.ContainsKey(entity.Value);
@@ -33,6 +34,7 @@ public sealed class PresetPartsTests : IDisposable
         public Task<bool>? WriteSetup(EntityId entity, byte[] setup)
         {
             if (RejectWrites || !Setups.ContainsKey(entity.Value) || setup.Length != CharacterLook.ComponentSize) return null;
+            if (FailSubmittedWrite) return Task.FromResult(false);
             Setups[entity.Value] = (byte[])setup.Clone();
             return Task.FromResult(true);
         }
@@ -418,6 +420,69 @@ public sealed class PresetPartsTests : IDisposable
     }
 
     [Fact]
+    public void An_unavailable_carried_preset_does_not_leave_a_raw_mod_id_in_the_game_bytes()
+    {
+        RegisterRaces();
+        var carried = new LookOverlayValue { Preset = 0xf1234567, Parts = new() { ["Feet"] = 0 } };
+        _host.Store[Key] = carried;
+        Spawn(Game(1).Look.WithPreset(new(Tiefling)));
+        Vanilla(_host.GameLook(P.Value));
+        Assert.Equal(Game(0).Id, _host.GameLook(P.Value).Preset);
+        Assert.Equal(carried.Preset, Appearance.Of(P)!.Preset.Value);
+        Assert.True(carried.SameAs(_host.Store[Key]));
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public void An_unrelated_edit_cannot_adopt_a_rejected_preset_after_a_failed_undo(bool cancel, bool submitted)
+    {
+        RegisterRaces();
+        var game = Game(1).Look;
+        Spawn(game);
+        var previous = game.WithPart(BodyPartSlot.Head, new(Horns));
+        Assert.True(Appearance.Set(P, previous));
+        if (cancel) _handler = e => e.Cancel();
+        _host.RejectWrites = !submitted;
+        _host.FailSubmittedWrite = submitted;
+        _host.Setups[P.Value] = Component(game with { Preset = new(cancel ? Tiefling : Locked) });
+        AppearanceRuntime.Pump(1);
+        AppearanceRuntime.Pump(1);
+        _handler = null;
+        _host.FailSubmittedWrite = _host.RejectWrites = false;
+        var skin = CharacterCatalog.SkinColors.First(c => !c.IsMod && c.Id != game.Skin).Id;
+        _host.Setups[P.Value] = Component(_host.GameLook(P.Value) with { Skin = skin });
+        AppearanceRuntime.Pump(1);
+        Assert.Equal(0u, _host.Store[Key].Preset);
+        Assert.Equal(previous with { Skin = skin }, Appearance.Of(P));
+        Vanilla(_host.GameLook(P.Value));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_slot_edit_before_the_import_pump_keeps_the_other_carried_slots(bool barber)
+    {
+        RegisterRaces();
+        var game = Game(0).Look;
+        Spawn(game);
+        var carried = game.WithPreset(new(Tiefling)).WithoutPart(BodyPartSlot.Head)
+            .WithPart(BodyPartSlot.Feet, new(ModFeet));
+        _host.Store[Key] = AppearanceRuntime.Split(carried, game).Overlay;
+        AppearanceRuntime.OnImported(Key);
+        if (barber)
+            Assert.True(AppearanceRuntime.ApplyBarberDraft(P, new LookOverlayValue { Parts = new() { ["Chest"] = OtherChest } }, game));
+        else
+            Assert.True(AppearanceRuntime.WearPart(P, BodyPartSlot.Chest, new(OtherChest), "BodyParts.Wear"));
+        AppearanceRuntime.Pump(1);
+        var expected = carried.WithPart(BodyPartSlot.Chest, new(OtherChest));
+        Assert.Equal(expected, Appearance.Of(P));
+        Assert.Equal(expected, _host.Store[Key].Over(game));
+    }
+
+    [Fact]
     public void Canceling_a_join_edit_does_not_reinstate_a_refused_preset()
     {
         RegisterRaces();
@@ -426,6 +491,63 @@ public sealed class PresetPartsTests : IDisposable
         Assert.Equal(Game(0).Id, Appearance.Of(P)!.Preset);
         Assert.Empty(Appearance.Of(P)!.Parts);
         Vanilla(_host.GameLook(P.Value));
+    }
+
+    [Fact]
+    public void A_player_given_a_preset_before_the_first_appearance_tick_keeps_it_when_the_key_arrives()
+    {
+        RegisterRaces();
+        AppearanceRuntime.Pump(1);
+        _host.PlayerList.Add(P);
+        var game = Game(1).Look;
+        _host.Setups[P.Value] = Component(game);
+        var desired = game.WithPreset(new(Tiefling)).WithoutPart(BodyPartSlot.Head);
+        Assert.True(Appearance.Set(P, desired));
+        AppearanceRuntime.Pump(1);
+        _host.Keys[P.Value] = Key;
+        AppearanceRuntime.Pump(1);
+        Assert.Equal(desired, Appearance.Of(P));
+        Assert.Equal(desired, _host.Store[Key].Over(_host.GameLook(P.Value)));
+        _host.PlayerList.Clear();
+        AppearanceRuntime.Pump(1);
+        _host.Store.Remove(Key);
+        _host.PlayerList.Add(P);
+        AppearanceRuntime.Pump(1);
+        Assert.Empty(Appearance.Of(P)!.Parts);
+    }
+
+    [Fact]
+    public void A_join_handler_slot_edit_survives_a_late_character_key()
+    {
+        RegisterRaces();
+        _handler = e => e.Look = e.Look.WithPart(BodyPartSlot.Feet, LookItemRef.None);
+        _host.Setups[P.Value] = Component(Game(1).Look);
+        _host.PlayerList.Add(P);
+        AppearanceRuntime.Pump(1);
+        _handler = null;
+        _host.Keys[P.Value] = Key;
+        AppearanceRuntime.Pump(1);
+        Assert.Equal(LookItemRef.None, Appearance.Of(P)!.Part(BodyPartSlot.Feet));
+        Assert.Equal(0u, _host.Store[Key].Parts!["Feet"]);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_failed_join_repair_cannot_turn_a_later_slot_edit_into_a_locked_preset_grant(bool submitted)
+    {
+        RegisterRaces();
+        _host.RejectWrites = !submitted;
+        _host.FailSubmittedWrite = submitted;
+        Spawn(Game(1).Look.WithPreset(new(Locked)));
+        AppearanceRuntime.Pump(1);
+        Assert.Equal(Locked, Appearance.GameLook(P)!.Preset.Value);
+        Assert.Equal(Game(0).Id, Appearance.Of(P)!.Preset);
+        _host.FailSubmittedWrite = _host.RejectWrites = false;
+        Assert.True(AppearanceRuntime.WearPart(P, BodyPartSlot.Head, new(Horns), "BodyParts.Wear"));
+        Vanilla(_host.GameLook(P.Value));
+        Assert.Equal(0u, _host.Store[Key].Preset);
+        Assert.Equal(Horns, Assert.Single(_host.Store[Key].Parts!).Value);
     }
 
     [Fact]
@@ -510,6 +632,57 @@ public sealed class PresetPartsTests : IDisposable
     }
 
     // ---- server character profiles ----
+
+    [Fact]
+    public void A_saved_profile_keeps_explicit_overrides_across_removal_partial_edit_and_rejoin()
+    {
+        RegisterRaces();
+        var profile = new ProfileLooks();
+        var names = new AppearanceNames(Preset: "races:tiefling", Parts: new Dictionary<string, string> { ["head"] = "none" });
+        var bytes = profile.Apply(Key, names, Game(1).Look.Encode(), out var commit);
+        commit!();
+        var layer = JsonSerializer.Serialize(_host.Store[Key]);
+        var held = ProfileLooks.Resolve(names, null);
+        ModLooks.Forget("races");
+        _host.Store[Key] = JsonSerializer.Deserialize<LookOverlayValue>(layer)!;
+        bytes = profile.Apply(Key, new AppearanceNames(Parts: new Dictionary<string, string> { ["feet"] = "none" }), bytes, out commit);
+        commit!();
+        var game = CharacterLook.Decode(bytes);
+        Vanilla(game);
+        Spawn(game);
+        var expected = held.WithPart(BodyPartSlot.Feet, LookItemRef.None);
+        Assert.Equal(expected, Appearance.Of(P));
+        RegisterRaces();
+        AppearanceRuntime.Pump(2);
+        Assert.Equal(expected, Appearance.Of(P));
+        Assert.Equal(expected, _host.Store[Key].Over(game));
+    }
+
+    [Theory]
+    [InlineData("Head")]
+    [InlineData("0")]
+    [InlineData("neck, chest")]
+    public void Profiles_reject_duplicate_or_malformed_slot_names_before_any_write(string second)
+    {
+        RegisterRaces();
+        var names = new AppearanceNames(Preset: "races:tiefling", Parts: new Dictionary<string, string>
+        {
+            ["head"] = "none", [second] = "VC_Body_Head_01_old",
+        });
+        Assert.Throws<InvalidDataException>(() => new ProfileLooks().Validate(names));
+        Assert.Throws<InvalidDataException>(() => new ProfileLooks().Apply(Key, names, Game(0).Look.Encode(), out _));
+        Assert.Empty(_host.Store);
+    }
+
+    [Fact]
+    public void A_catalog_lookup_by_block_key_prefers_the_actual_preset_over_another_display_name()
+    {
+        ModLooks.Register(ModPresetOf(0x7e5e7088, "other", TieflingParts) with { Name = "races:plain" });
+        RegisterRaces();
+        var picked = CharacterCatalog.FindPreset("Races:Plain")!;
+        Assert.Equal(Plain, picked.Id.Value);
+        Assert.Empty(picked.Look.Parts);
+    }
 
     [Fact]
     public void A_qualified_profile_key_cannot_be_claimed_by_another_mods_display_name()

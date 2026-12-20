@@ -206,6 +206,54 @@ public sealed class CharacterPresetPartsTests : IDisposable
     }
 
     [Fact]
+    public void A_late_conflicting_name_cannot_silently_choose_a_different_provider()
+    {
+        var other = TheBlocks.ModFor(Other, () => 1);
+        other.ManifestClients = "kiln";
+        var mod = Mod();
+        var part = Part("Horns", BodyPartSlot.Head, "VC_Body_Head_01_old");
+        var name = $"{Other}.horns";
+        var local = Compiler.Define(mod, name, part);
+        var preset = Compiler.Define(mod, "satyr", new CharacterPresetBlock
+        {
+            Name = "Satyr", Base = "Preset 07",
+            Parts = new Dictionary<BodyPart, ItemRef> { [BodyPart.Head] = name },
+        });
+        Assert.Equal(new LookItemRef(local.Id), CharacterLook.FromPreset(new(preset.Id)).Part(BodyPartSlot.Head));
+        Compiler.Define(other, "horns", part);
+        Assert.Empty(CharacterLook.FromPreset(new(preset.Id)).Parts);
+        Assert.Contains(mod.Errors, e => e.Contains("ambiguous item", StringComparison.Ordinal));
+        other.Reset();
+        Assert.Equal(new LookItemRef(local.Id), CharacterLook.FromPreset(new(preset.Id)).Part(BodyPartSlot.Head));
+        Assert.Empty(mod.Errors);
+    }
+
+    [Fact]
+    public void A_serialized_handle_resolves_even_when_its_provider_registers_after_the_preset()
+    {
+        var other = TheBlocks.ModFor(Other, () => 1);
+        other.ManifestClients = "kiln";
+        var part = Part("Horns", BodyPartSlot.Head, "VC_Body_Head_01_old") with { Was = "old.horns" };
+        var original = Compiler.Define(other, "new.horns", part);
+        var data = System.Text.Json.JsonSerializer.Serialize(new CharacterPresetBlock
+        {
+            Name = "Satyr", Base = "Preset 07",
+            Parts = new Dictionary<BodyPart, ItemRef> { [BodyPart.Head] = original },
+        }, BlockJson.SharedOptions);
+        other.Reset();
+        var mod = Mod();
+        var preset = Compiler.Define(mod, "satyr", BlockJson.Parse<CharacterPresetBlock>(data));
+        Assert.Empty(CharacterLook.FromPreset(new(preset.Id)).Parts);
+        other.ManifestClients = "kiln";
+        Compiler.Define(other, "new.horns", part);
+        Assert.Equal(new LookItemRef(original.Id), CharacterLook.FromPreset(new(preset.Id)).Part(BodyPartSlot.Head));
+        Assert.Empty(mod.Errors);
+        Assert.Equal(original.GameName, (string?)mod.Lowered["satyr"]["characterPreset"]!["parts"]!["Head"]);
+        other.Reset();
+        Assert.Empty(CharacterLook.FromPreset(new(preset.Id)).Parts);
+    }
+
+    [Fact]
     public void A_qualified_local_name_and_a_broken_later_part_do_not_depend_on_file_order()
     {
         Directory.CreateDirectory(Path.Combine(_dir, "blocks"));

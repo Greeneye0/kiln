@@ -113,8 +113,12 @@ public sealed class LookUnlock
 internal sealed record ModColor(string Mod, string Block, uint Id, string Name, CharacterColorKind Kind, Color Color, Color Tips,
     CharacterColorRef Base, LookUnlock Unlock);
 
-// Keep the exact block key for future picks. The Blocks report follows the binding on the registration thread.
-internal sealed record PresetPartBinding(string Key, Action<BodyPartInfo?> Report);
+// A serialized ItemRef can be either a dotted local name or a handle's game name.
+// Qualified references always have exactly one key.
+internal sealed record PresetPartBinding(string Key, string? GameName, Action<BodyPartInfo?, bool> Report)
+{
+    internal bool Matches(string key) => key == Key || (GameName is not null && key.Replace(':', '.') == GameName);
+}
 
 /// <summary>A mod's preset (CharacterPresetBlock): <paramref name="Look"/> is the look it gives (its own fields over its Base
 /// preset's, no parts), <paramref name="Parts"/> its own body parts, resolved when the block compiled (a mod's part or the
@@ -174,7 +178,7 @@ internal static class ModLooks
     internal static void PartChanged(string? key, BodyPartInfo? part)
     {
         if (key is null) return;
-        List<PresetPartBinding>? changed = null;
+        List<(PresetPartBinding Binding, BodyPartInfo? Part, bool Ambiguous)>? changed = null;
         lock (Gate)
         {
             foreach (var id in PresetOrder)
@@ -183,16 +187,18 @@ internal static class ModLooks
                 if (preset.Bindings is not { } bindings) continue;
                 foreach (var (slot, binding) in bindings)
                 {
-                    if (binding.Key != key) continue;
-                    preset = preset.Bind(slot, part);
+                    if (!binding.Matches(key)) continue;
+                    var ambiguous = false;
+                    var resolved = binding.GameName is null ? part : CharacterCatalog.ResolveDottedPart(binding, out ambiguous);
+                    preset = preset.Bind(slot, resolved);
                     PresetById[id] = preset;
-                    (changed ??= []).Add(binding);
+                    (changed ??= []).Add((binding, resolved, ambiguous));
                 }
             }
             if (changed is not null) Interlocked.Increment(ref _version);
         }
         if (changed is not null)
-            foreach (var binding in changed) binding.Report(part);
+            foreach (var change in changed) change.Binding.Report(change.Part, change.Ambiguous);
     }
 
     private static void Put<T>(Dictionary<uint, T> map, List<uint> order, uint id, T value, string mod)

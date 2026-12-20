@@ -304,7 +304,9 @@ internal static partial class Compiler
             var resolved = PresetPartItem(ctx, slot, item, path, out var problem, out var key);
             if (key is not null)
             {
-                bindings[slot] = WatchPresetPart(low, ctx.Mod, ctx.Block, slot, path, key, partNames, partItems, problem);
+                var raw = item.Value.Trim();
+                var dotted = raw.Contains('.') && !raw.Contains(':') ? raw : null;
+                bindings[slot] = WatchPresetPart(low, ctx.Mod, ctx.Block, slot, path, key, dotted, partNames, partItems, problem);
             }
             else if (resolved is null) PresetPartRefused(ctx.Mod, ctx.Block, path, problem);
             if (resolved is not { } value) continue;
@@ -366,6 +368,7 @@ internal static partial class Compiler
             {
                 if (h is not null && h != handle)
                 {
+                    if (h is BlockHandle<BodyPartBlock> && handle is BlockHandle<BodyPartBlock>) key = h.ToString();
                     problem = $"ambiguous item \"{name}\": use \"{h}\" or \"{handle}\"";
                     return null;
                 }
@@ -482,28 +485,29 @@ internal static partial class Compiler
     // Keep the block report consistent with the catalog if the provider loads later or reloads.
     // Capture only this preset's report, never another mod's handle or its owner.
     private static PresetPartBinding WatchPresetPart(Lowered low, ModBlocks mod, string block, BodyPartSlot slot, string path,
-        string key, JsonObject names, JsonObject items, string problem)
+        string key, string? dotted, JsonObject names, JsonObject items, string problem)
     {
         var field = slot.ToString();
         string? error = null;
         if (problem.Length > 0)
             low.AfterCommit(() => error = PresetPartRefused(mod, block, path, problem, pending: true));
-        return new(key, part =>
+        return new(dotted is null ? key : $"{mod.Id}:{dotted}", dotted, (part, ambiguous) =>
         {
             if (error is not null) lock (mod.Errors) mod.Errors.Remove(error);
             error = null;
             if (part?.Part == slot)
             {
-                names[field] = key.Replace(':', '.');
+                names[field] = part.BlockKey!.Replace(':', '.');
                 items[field] = $"0x{LookApi.Hex(part.Id.Value)}";
             }
             else
             {
                 names.Remove(field);
                 items.Remove(field);
-                error = PresetPartRefused(mod, block, path, part is null
-                    ? $"body part \"{key}\" is no longer loaded"
-                    : $"\"{key}\" is for the {PartText(part.Part)}, not the {PartText(slot)}", pending: part is null);
+                error = PresetPartRefused(mod, block, path, ambiguous
+                    ? $"ambiguous item \"{dotted}\": use \"mod:name\" to identify the part"
+                    : part is null ? $"body part \"{dotted ?? key}\" is no longer loaded"
+                    : $"\"{part.BlockKey}\" is for the {PartText(part.Part)}, not the {PartText(slot)}", pending: part is null);
             }
             mod.ReportDirty = true;
         });

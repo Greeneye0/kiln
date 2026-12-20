@@ -568,8 +568,15 @@ public static class CharacterCatalog
     /// case), a mod's block name ("my-mod:tiefling", or "tiefling"), its creator number ("7", "07") or its id in hex
     /// ("0x8dda1c5c", "8dda1c5c"). Null when nothing matches.</summary>
     /// <param name="name">The name, number or id.</param>
-    public static CharacterPresetInfo? FindPreset(string name) =>
-        Find(Presets, name, static p => p.DisplayName, static p => (p.Mod, p.Block), static p => p.Number, static p => p.Id.Value);
+    public static CharacterPresetInfo? FindPreset(string name)
+    {
+        var key = name?.Trim();
+        var presets = Presets;
+        // An exact qualified block wins even when a different preset has the key as its display name.
+        if (key is not null && key.IndexOf(':') > 0 && presets.FirstOrDefault(p => p.IsMod &&
+            string.Equals($"{p.Mod}:{p.Block}", key, StringComparison.OrdinalIgnoreCase)) is { } match) return match;
+        return Find(presets, key, static p => p.DisplayName, static p => (p.Mod, p.Block), static p => p.Number, static p => p.Id.Value);
+    }
 
     /// <summary>A colour by name in one of the lists: its <see cref="CharacterColorRef.DisplayName"/> ("Skin 03", a mod's
     /// "Ember"; any case), a mod's block name ("my-mod:ember", or "ember"), its number in the creator's list ("3") or its id
@@ -819,6 +826,28 @@ public static class CharacterCatalog
     private static readonly object ModPartsGate = new();
     private static readonly List<ModPartEntry> ModParts = [];
     private static readonly Dictionary<uint, BodyPartInfo> ModPartsById = new();
+
+    // Both mod ids and block names may contain dots. Match registered keys instead
+    // of guessing where the provider's name ends.
+    internal static BodyPartInfo? ResolveDottedPart(PresetPartBinding binding, out bool ambiguous)
+    {
+        ambiguous = false;
+        BodyPartInfo? found = null;
+        lock (ModPartsGate)
+        {
+            foreach (var entry in ModParts)
+            {
+                if (entry.Info.BlockKey is not { } key || !binding.Matches(key)) continue;
+                if (found is not null)
+                {
+                    ambiguous = true;
+                    return null;
+                }
+                found = entry.Info;
+            }
+        }
+        return found;
+    }
 
     internal static void RegisterPart(LookItemRef id, BodyPartSlot part, string blockKey, string? displayName, string? modId)
     {
