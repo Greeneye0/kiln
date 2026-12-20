@@ -1,0 +1,10 @@
+{
+  "id": "texts-lab-test",
+  "name": "Block texts and player language lab test",
+  "version": "0.1.0",
+  "apiVersion": "0.2",
+  "entryAssembly": "TextsLabTest.dll",
+  "side": "server",
+  "clients": "kiln",
+  "description": "Lab only (0.2.0-dev.33.23): a status and a spell with French and German texts; once their entries are in the game's tables the server's reads of their names in each language are logged ('texts-lab-test: PASS|FAIL|INFO ...'), and /textslab answers the caller with its Players.LanguageOf and the two names in it."
+}
