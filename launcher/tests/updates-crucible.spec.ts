@@ -7,8 +7,8 @@
 // the notice that opened it; its "Use <version>" acts on the mods list as it is then, or is not there.
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
-async function desktop(page: Page) {
-  await page.goto("/#/");
+async function desktop(page: Page, query = "") {
+  await page.goto(`/${query}#/`);
   await page.locator(".k-splash").waitFor({ state: "detached" });
 }
 const mock = (page: Page, fn: string, ...args: unknown[]) =>
@@ -70,8 +70,8 @@ for (const { name, offer, ask } of cases) {
 }
 
 /** Big Stacks' offer found, its notice pressed (`where`: the one in the details panel, opened first), and 0.4.0 installed; the notice is gone when this returns. */
-async function installed(page: Page, where?: Locator) {
-  await desktop(page);
+async function installed(page: Page, where?: Locator, query = "") {
+  await desktop(page, query);
   await expect(row(page, "New Items")).toContainText("Update 1.1.0", { timeout: 10_000 });
   await mock(page, "crucible", "big-stacks", { version: "0.4.0", pack: { installed: true } });
   await page.getByRole("button", { name: /^(Check for updates|Checking…)$/ }).click();
@@ -101,15 +101,18 @@ test("another profile loaded while the dialog is open: no Use, and neither profi
   expect([await versionIn(page, "ember-run"), await versionIn(page, "vanilla-plus")]).toEqual(["0.3.1", null]);
 });
 
-test("the notice in the details panel offers Use too, and the focus stays in the panel", async ({ page }) => {
-  const panel = page.getByTestId("mod-details");
-  const dialog = await installed(page, panel);
-  await dialog.getByRole("button", { name: "Use 0.4.0" }).click();
-  await expect(dialog).toBeHidden();
-  await expect(panel).toContainText("0.4.0");
-  await expect(panel.locator(":focus")).toHaveCount(1);
-  expect(await versionIn(page, "ember-run")).toBe("0.4.0");
-});
+// (Classic shows the notice in the panel's head, Hearth Dusk in a strip under it)
+for (const look of ["new", "classic"]) {
+  test(`the notice in the details panel offers Use too, and the focus stays in the panel (${look})`, async ({ page }) => {
+    const panel = page.getByTestId("mod-details");
+    const dialog = await installed(page, panel, `?look=${look}`);
+    await dialog.getByRole("button", { name: "Use 0.4.0" }).click();
+    await expect(dialog).toBeHidden();
+    await expect(panel).toContainText("0.4.0");
+    await expect(panel.locator(":focus")).toHaveCount(1);
+    expect(await versionIn(page, "ember-run")).toBe("0.4.0");
+  });
+}
 
 test("a page change closes the dialog, and it stays closed on the way back", async ({ page }) => {
   const dialog = await installed(page);
