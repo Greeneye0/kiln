@@ -54,6 +54,10 @@ bool in_world(double x, double y, double z) {
 
 bool same(const Server::Spec1* a, const Server::Spec1* b) { return a == b || (a && b && *a == *b); }
 
+uint32_t snapshot_limit(uint16_t advertised) {
+    return std::min<uint32_t>(wire::kSnapshotRecords, advertised ? advertised : wire::kSnapshotRecords);
+}
+
 Server::Spec1 spec_of(const Record& rec, uint64_t serial) {
     Server::Spec1 s;
     s.surfaces = rec.surfaces;
@@ -520,7 +524,14 @@ KilnResult Server::send(KilnOwner owner, KilnEntity recipient, const KilnMarkerS
         Class c = classify(l);
         if (c == Class::None) continue;
         const bool supported = compatible(l, s);
-        if (identical && supported && ((c == Class::Full && l.refused) || (c == Class::NotReady && l.stalled))) {
+        const bool retry = identical && supported && ((c == Class::Full && l.refused) || (c == Class::NotReady && l.stalled));
+        // A retry needs a full snapshot. Don't promise one that build_snapshot
+        // already knows cannot fit. Only a peer advertising less room than
+        // its effective view needs the exact count of compatible records.
+        const auto limit = snapshot_limit(l.max_records);
+        if ((retry || (c == Class::Ready && supported && l.need_full)) && l.eff > limit && snapshot_rows(l).size() > limit) {
+            c = Class::Full;
+        } else if (retry) {
             // Retry a refused transaction or a stall. Neither grants a data slot
             // or makes a peer ready, so use the same admission check as tick().
             l.refused = 0;
@@ -1303,8 +1314,8 @@ wire::Record Server::to_wire(const EKey& k, const ViewRow& v) const {
     return r;
 }
 
-void Server::build_snapshot(Link& l, uint64_t now) {
-    std::map<EKey, const Spec1*> cur;
+Server::Snapshot Server::snapshot_rows(const Link& l) const {
+    Snapshot cur;
     for (const auto& [o, p] : pubs_) {
         auto add = [&](const std::string& k) {
             const Spec1* s = effective(p, l, k);
@@ -1314,7 +1325,12 @@ void Server::build_snapshot(Link& l, uint64_t now) {
         if (auto layer = p.P.find(l.identity); layer != p.P.end())
             for (const auto& [k, ov] : layer->second) add(k);
     }
-    const uint32_t limit = std::min<uint32_t>(wire::kSnapshotRecords, l.max_records ? l.max_records : wire::kSnapshotRecords);
+    return cur;
+}
+
+void Server::build_snapshot(Link& l, uint64_t now) {
+    const auto cur = snapshot_rows(l);
+    const auto limit = snapshot_limit(l.max_records);
     if (cur.size() > limit) {
         l.refused = wire::kAckFull;
         log(KILN_LOG_WARN, "markers: peer 0x%x takes at most %u markers; its view has %u: nothing is sent until it has room", l.peer, limit,

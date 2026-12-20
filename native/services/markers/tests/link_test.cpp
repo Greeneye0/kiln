@@ -690,6 +690,50 @@ void retry_needs_a_recipient_slot() {
     kmk_test::end("link.retry_needs_a_recipient_slot");
 }
 
+void retry_needs_snapshot_room() {
+    kmk_test::begin();
+    World w;
+    auto& p = w.client(false);
+    auto& q = w.client();
+    w.net.join(&p, 0x81, 101);
+    w.net.join(&q, 0x82, 102);
+    // This connection advertises room for one record in its HELLO.
+    w.net.filter = [&](bool to_client, Conn& c, uint32_t message, const auto& bytes) {
+        if (to_client || c.entity != 101 || message != wire::kHello) return 1;
+        wire::Header h;
+        wire::Hello hello;
+        const char* why = nullptr;
+        CHECK(wire::decode_hello(bytes.data(), bytes.size(), &h, &hello, &why));
+        hello.max_records = 1;
+        w.net.deliver(false, c, message, wire::encode_hello(h, hello));
+        return 0;
+    };
+    Spec a("first", "First"), b("second", "Second"), map("map", "Map", KILN_MARKER_MAP, kCamp);
+    CHECK_EQ(w.send(101, a).status, KILN_MARKER_NOT_READY);
+    CHECK_EQ(w.send(101, b).status, KILN_MARKER_NOT_READY);
+    CHECK_EQ(w.send(101, map).status, KILN_MARKER_NOT_READY);
+    w.net.settle();
+    Server::LinkInfo li;
+    CHECK(w.srv.server->link_info(0x81, &li) && li.refused == wire::kAckFull && !li.in_flight);
+    const auto retry = w.send(101, a);
+    CHECK(retry.status == KILN_MARKER_FULL && retry.committed && !retry.affected && !retry.queued && retry.refused == 1);
+    CHECK_EQ(w.srv.server->sent_count(101), 0u);
+    CHECK_EQ(w.send(102, a).queued, 1u);
+    w.net.settle();
+    CHECK(p.received().empty() && q.row("first"));
+    CHECK(w.srv.server->link_info(0x81, &li) && li.refused == wire::kAckFull && !li.in_flight);
+    // Only compatible rows occupy the snapshot. The hidden map cannot
+    // prevent the first record going through once the second is removed.
+    CHECK_EQ(w.unsend(101, "second").affected, 1u);
+    const auto fits = w.send(101, a);
+    CHECK(fits.status == KILN_MARKER_ACCEPTED && fits.queued == 1 && !fits.affected);
+    w.net.settle();
+    CHECK(p.received().size() == 1 && p.row("first"));
+    CHECK_EQ(w.srv.server->sent_count(101), 1u);
+    CHECK_EQ(p.count(1, KILN_MARKER_ADDED), size_t{1});
+    kmk_test::end("link.retry_needs_snapshot_room");
+}
+
 void retry_needs_a_supported_surface() {
     kmk_test::begin();
     World w;
@@ -2060,6 +2104,7 @@ int main(int argc, char** argv) {
     m10_partial_and_retry();
     retry_only_the_requested_layer();
     retry_needs_a_recipient_slot();
+    retry_needs_snapshot_room();
     retry_needs_a_supported_surface();
     m11_loss_and_resync();
     m11_bad_messages();

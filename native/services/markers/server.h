@@ -213,6 +213,8 @@ private:
     uint32_t accepted_mask(const Link& l) const;
     void welcome(Link& l);
     void tick(Link& l, uint64_t now);
+    using Snapshot = std::map<EKey, const Spec1*>;
+    Snapshot snapshot_rows(const Link& l) const;
     void build_snapshot(Link& l, uint64_t now);
     void build_delta(Link& l, uint64_t now);
     void build_poses(Link& l, uint64_t now);
