@@ -504,8 +504,12 @@ static void display_scale_change() {
 
 static void images() {
     // A preview's stable UI-image handle is a real record, but stays pixel/texture/descriptor-free and draws nothing.
+    // (the registry's counts, image_registry.h: no pixels waiting, no texture made, nothing left dying)
+    const kui::imgreg::Stats before = kui::image_stats();
     const KilnHandle preview = kui::image_create_preview(4, 120, 240);
-    CHECK(preview != 0 && kui::g_images.at(preview)->preview && kui::g_images.at(preview)->rgba.empty());
+    CHECK(preview != 0 && kui::image_peek(preview).residency == kui::imgreg::Residency::resident &&
+          !kui::image_peek(preview).reloadable && kui::image_stats().live == before.live + 1 &&
+          kui::image_stats().pending == before.pending);
     uint32_t pw = 0, ph = 0;
     CHECK(kui::image_size(preview, &pw, &ph) && pw == 120 && ph == 240);
     kui::image_preview_resize(preview, 240, 480);
@@ -519,7 +523,7 @@ static void images() {
         CHECK(!kui::image_texture(preview, &texture)); // kiln.render's existing path also draws nothing
         ImGui::End();
     });
-    CHECK(kui::g_images.at(preview)->tex == nullptr); // style frame did not try uploading an empty RGBA buffer
+    CHECK(kui::image_stats().textured == before.textured && kui::image_stats().uploads == before.uploads); // style frame did not try uploading an empty RGBA buffer
     // kiln#167 step 3: once kiln.preview published a target, both paths draw its texture (the overlay's descriptor set)
     kui::g_preview_tex = 0x5E7;
     const int asks = kui::g_preview_asks;
@@ -543,10 +547,10 @@ static void images() {
     });
     CHECK(kui::g_preview_asks >= asks + 3);
     kui::g_preview_tex = 0;
-    CHECK(kui::g_images.at(preview)->tex == nullptr && kui::g_images.at(preview)->rgba.empty());  // still no texture of its own
-    const auto pending = kui::g_img_dead.size();
+    CHECK(kui::image_stats().textured == before.textured && kui::image_stats().pending == before.pending);  // still no texture of its own
+    const size_t pending = kui::image_stats().dying;
     kui::image_free(preview);
-    CHECK(kui::g_img_dead.size() == pending && !kui::g_images.count(preview));
+    CHECK(kui::image_stats().dying == pending && kui::image_peek(preview).residency == kui::imgreg::Residency::unknown);
     // kiln.render's render texture (0.2.0-dev.32.14): a record without pixels that draws its capture (render_texture.cpp)
     const KilnHandle captured = kui::image_create_texture(7, 320, 180);
     uint32_t cx = 1, cy = 1, cw = 0, ch = 0;
@@ -560,9 +564,9 @@ static void images() {
         kui::g_capture_tex = 0;
         ImGui::End();
     });
-    CHECK(kui::g_images.at(captured)->tex == nullptr);  // never uploaded
+    CHECK(kui::image_stats().textured == before.textured && kui::image_stats().uploads == before.uploads);  // never uploaded
     kui::image_free(captured);
-    CHECK(kui::g_img_dead.size() == pending && !kui::g_images.count(captured));
+    CHECK(kui::image_stats().dying == pending && kui::image_peek(captured).residency == kui::imgreg::Residency::unknown);
     // a 64 x 64 icon whose art is 32 x 48 at (16, 8); one with no art at all; a PNG-less 37 x 23 opaque one
     const auto art = icon_px(64, 64, 16, 8, 48, 56);
     const KilnHandle icon = kui::image_load_rgba(3, art.data(), 64, 64);

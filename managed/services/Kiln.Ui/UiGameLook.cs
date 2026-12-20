@@ -517,7 +517,8 @@ public enum UiArtState
     Loading = 1,
     /// <summary>Drawable.</summary>
     Ready = 2,
-    /// <summary>Found but not decodable or uploadable (kiln.log says why): draw the flat fallback.</summary>
+    /// <summary>Found but not decodable or uploadable (kiln.log says why): draw the flat fallback. A failure for now (no
+    /// room for another picture, a texture the game's files cannot give yet) is read again when asked later.</summary>
     Failed = 3,
 }
 
@@ -777,23 +778,55 @@ public static unsafe class UiGameLook
 
     /// <summary>Any texture field of the game's UI configuration by its path, a UiTexture or a UiNineSliceTexture
     /// ("inputAssets.gamepadButtons.xbox.faceBottom"). Null where kiln.ui.theme is not here or the path is not a dotted
-    /// name. Pictures stay loaded for the session: Kiln keeps at most 4096 paths and 384 pictures (past them a new one is
-    /// <see cref="UiArtState.Missing"/> or <see cref="UiArtState.Failed"/>).</summary>
+    /// name. No path is refused: Kiln remembers the 4096 paths asked most recently, and one asked before them is looked up
+    /// again when asked (<see cref="UiArtState.Loading"/> for a frame or two, then its same picture). A handle Kiln has
+    /// handed out stays valid for the session. Kiln keeps at most 384 pictures loaded and unloads the one unused longest
+    /// (for at least two seconds) to load another, keeping its handle: drawn again, it is blank for a moment while Kiln
+    /// reads it again, then the same picture. While all 384 were used recently a new one is
+    /// <see cref="UiArtState.Failed"/> for now and read again when asked later.</summary>
     [AnyThread]
     public static UiGameArt? ArtAt(string path)
     {
         ArgumentNullException.ThrowIfNull(path);
+        // Native paths are ASCII, up to 255 bytes plus the optional variant. Bound the pinned UTF-8
+        // buffer before encoding and leave validation of the field and variant to kiln.ui.theme.
+        if (path.Length > 255 + "#grey".Length) return null;
         var table = ThemeNative.T;
         if (table == null) return null;
         var a = new ThemeNative.Art { Size = (uint)sizeof(ThemeNative.Art) };
         if (table->GetArtPath(Utf8.Of(path), &a) != 0) return null;
         lock (PathCache)
         {
-            var known = PathCache.TryGetValue(path, out var cached);
-            var art = Cached(ref cached, a, path);
-            // as many paths as kiln.ui.theme keeps (past them it answers Missing): a mod asking for ever new paths does not
-            // grow this without bound
-            if (known ? !ReferenceEquals(art, PathCache[path]) : PathCache.Count < MaxPaths) PathCache[path] = art;
+            // the paths asked most recently, as many as kiln.ui.theme remembers: a mod asking for ever new paths does not grow
+            // this without bound, and a path asked every frame allocates nothing
+            if (PathCache.TryGetValue(path, out var node))
+            {
+                var cached = node.Value;
+                node.Value = Cached(ref cached, a, path);
+                if (node != PathOrder.Last)
+                {
+                    PathOrder.Remove(node);
+                    PathOrder.AddLast(node);
+                }
+                return node.Value;
+            }
+            UiGameArt? none = null;
+            var art = Cached(ref none, a, path);
+            if (PathCache.Count >= MaxPaths && PathOrder.First is { } oldest)
+            {
+                PathOrder.RemoveFirst();
+                PathCache.Remove(oldest.Value.Path);
+                oldest.Value = art;  // its node again
+                PathCache[path] = oldest;
+                PathOrder.AddLast(oldest);
+            }
+            else
+            {
+                // Grow the dictionary before linking the node so allocation failure cannot orphan it.
+                node = new LinkedListNode<UiGameArt>(art);
+                PathCache.Add(path, node);
+                PathOrder.AddLast(node);
+            }
             return art;
         }
     }
@@ -849,8 +882,10 @@ public static unsafe class UiGameLook
     private static readonly UiGameArt?[] PadCache = new UiGameArt?[4 * 25];
     private static readonly string[] PadNames = Enumerable.Range(0, 4 * 25)
         .Select(i => $"{(UiPadFamily)(i / 25)}.{(UiPadButton)(i % 25)}").ToArray();
-    private static readonly Dictionary<string, UiGameArt> PathCache = new(StringComparer.Ordinal);
-    internal const int MaxPaths = 4096;  // native/services/ui/game_art.cpp kMaxPaths
+    // ArtAt's paths, asked longest ago first in PathOrder (under the PathCache lock)
+    private static readonly Dictionary<string, LinkedListNode<UiGameArt>> PathCache = new(StringComparer.Ordinal);
+    private static readonly LinkedList<UiGameArt> PathOrder = new();
+    internal const int MaxPaths = 4096;  // the paths remembered: native/services/ui/game_art.cpp kMaxPaths
 
     internal static int PathCacheCount
     {
@@ -862,7 +897,11 @@ public static unsafe class UiGameLook
 
     internal static void ResetPathsForTests()
     {
-        lock (PathCache) PathCache.Clear();
+        lock (PathCache)
+        {
+            PathCache.Clear();
+            PathOrder.Clear();
+        }
     }
 
     private static UiGameArt Cached(ref UiGameArt? slot, in ThemeNative.Art a, string path)

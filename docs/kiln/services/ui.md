@@ -63,17 +63,23 @@ and `UiNative.TableImageState`.
   itself does not grow: kiln.ui.values' structs embed it. A change of the target while the screen stays open counts as a
   change of the screen (subscribers are called). Kiln.Ui reports the screen as a `CraftingScreen` with `IsFactory`
   and `Station` ([the guide](../ui.md#crafting-menus)).
-- `image_state(image)`: `KILN_UI_IMAGE_WAITING` (loaded, its texture not uploaded yet), `READY` (uploaded with its descriptor
-  set: drawn), `FAILED` (uploaded without one: never drawn; free it), `UNKNOWN` (no such image). Any thread.
+- `image_state(image)` reports `KILN_UI_IMAGE_WAITING` (including an idle picture being reloaded), `READY` (drawable),
+  `FAILED` (no descriptor set) or `UNKNOWN` (no such image). Any thread. Free a failed image you own. Kiln owns
+  [game art](../modding/game-look-ui.md#the-games-art) for the session. Never call `image_free` on it.
 
-**Image budget** (`native/services/ui/image_budget.h`, every image of `image_load` and `image_load_rgba`): each image is one
-texture with one descriptor set from the overlay's ImGui Vulkan pool, which holds 1024 sets (it held 64 before
-0.2.0-dev.29.15). Kiln lets 960 images exist at once (freed ones count until their texture is destroyed); past that both loads
-answer 0 (kiln.log says so once). ImGui keeps the other 64 for its fonts. At most 8 new textures are uploaded a frame (the
-backend submits each without waiting for it); the rest wait for the next frames. A set the pool cannot give leaves the texture without
-one: kiln.log says so once, the image's state is FAILED, and `image`, `image_button` and kiln.render's image draws draw
-nothing for it (keeping its place; a button stays clickable), as they do for an image still WAITING. Vulkan errors of the
-overlay's backend are logged once per error code. Kiln.Ui's item icon cache keeps at most 256 images.
+**Image budget** (`native/services/ui/image_budget.h`). The overlay reserves 64 of its 1024 Vulkan descriptor sets
+for the font atlas and external textures. Game art, [item icons](../ui.md#item-icons-and-names) and mod images
+share the 960 image slots. An image waiting to upload takes a slot. A freed or unloaded texture keeps its slot
+until its last draw and upload finish and the backend destroys it. Kiln keeps the handle of an unloaded game
+picture without using a slot. At capacity `image_load` and `image_load_rgba` return 0 and Kiln logs this once.
+Each frame can upload up to eight image textures, including deferred requests and recreation after a device change.
+While an image is waiting or failed, `image`, `image_button` and kiln.render leave its space blank. A button stays
+clickable. The overlay logs Vulkan errors once per error code.
+
+When Kiln calls the UI service's `on_unload` at orderly process exit, the game art cache stops accepting requests.
+The worker checks for cancellation between provider calls. The service waits up to 250 ms for the worker to signal
+that it has stopped. A provider call already in progress can outlast this wait. Lock acquisition and cleanup can
+also take time. A forced exit can skip the callback entirely.
 
 ## Looks, themes and fonts (0.2.0-dev.29.16)
 

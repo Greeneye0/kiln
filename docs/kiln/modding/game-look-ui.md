@@ -226,10 +226,15 @@ ui.StyledText(c.ScreenX, c.ScreenY + h + 4 * ui.Scale, "Moon white", GameTextSty
 `UiGameLook.Art(UiArt.FrameFull)` is a piece of the game's UI art by Kiln's name for it (frames, panel bodies and
 patterns, the buttons' stones and glows, switches, slider parts, the scroll thumb and rail, tabs, separators, slots,
 cards, the loading bar). `UiGameLook.ArtAt("menu.fancyBox.frameFull")` takes any texture field of the game's UI
-configuration by its path. Both are read from the player's game the first time they are asked for: ask every frame
-(it allocates nothing), and draw a flat fallback until `State` is `Ready`. `Missing` (not in this game build) and
-`Failed` stay that way. Pictures stay loaded for the session; Kiln keeps at most 4096 paths and 384 pictures, so ask for
-the pieces you draw, not for every field.
+configuration by its path. The first request starts a read from the player's game. Ask each frame for the pieces
+you draw and use a flat fallback until `State` is `Ready`. Each answer is a snapshot. A field absent from this build
+is `Missing`. An undecodable texture stays `Failed`. Kiln retries temporary failures on later requests after a delay.
+It remembers up to 4096 paths and looks up forgotten paths again. Each image you receive stays valid for the session.
+
+Kiln keeps up to 384 game pictures loaded. To make room it can unload a texture unused for at least two seconds
+and 30 overlay frames. Drawing a saved image requests its return and leaves its space blank while it reloads.
+A new picture can temporarily be `Failed` when all 384 are in use or when the overlay runs out of shared image
+slots sooner. Other images and textures awaiting destruction also use those slots.
 
 - `ui.NineSlice(art, x0, y0, x1, y1, tint)` draws it over a rectangle in nine pieces, the corners keeping their shape,
   with the border the game's own data gives. Most of the game's shapes are white masks: `tint` gives them their
