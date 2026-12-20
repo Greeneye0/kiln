@@ -144,7 +144,7 @@ is deprecated and kept only for `KILN_EMF_LUA_ARCHIVE` test comparisons against 
    server's own Install Kiln or Update Kiln instead, and kilnctl's deploy for a kilnctl instance). A kilnctl instance's `kilnctl run`
    refuses too, so `kilnctl start`, the `kiln@` unit and its restarts, the control port and the Docker image do (kilnctl
    names `kilnctl deploy <name> --bundle <zip>`; the Docker image installs Kiln again at its next start, the receipt's
-   version when the update feed cannot be reached or `UPDATE_ON_START=false`, never an older one). A start without Kiln
+   version when the update feed cannot be reached, its release is older or `UPDATE_ON_START=false`, never an older one). A start without Kiln
    (`KILN_DISABLE=1`, as Vanilla) is not refused.
    An install that fails or is canceled over such a folder says `detail.halfInstalled` too: undone, the folder is as the
    earlier one left it. The game's own start from Steam's library, without the launcher, does not read the mark.

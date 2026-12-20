@@ -883,6 +883,14 @@ def apply_coordinated_update(
     if not repair_only:
         target_ver, target_folder = resolve_target_kiln_release(channel, requested_ver)
         packs_index = fetch_packs_index()
+    # a half-installed Kiln is installed again whatever the versions (evaluate_update_plan): one newer than the channel's
+    # release (installed from elsewhere, or another channel) goes back to its own version, as without a release, not to
+    # the older one over a world it ran. A pinned KILN_VERSION stays the user's choice.
+    had = read_installed_kiln_version(server_dir)
+    if (target_ver and had and requested_ver.lower() == "latest" and kiln_half_installed(server_dir)
+            and compare_semver(_version_core(target_ver), _version_core(had)) < 0):
+        log_warn(f"Kiln {had} is only partly installed and the {channel} release {target_ver} is older: installing {had} again")
+        target_ver, target_folder = None, None
 
     staged_bundle: Path | None = None
     if target_folder:

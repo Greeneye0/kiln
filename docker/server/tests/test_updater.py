@@ -282,6 +282,27 @@ class UpdaterTests(unittest.TestCase):
             self.assertEqual(deployed, ["kiln-runtime-0.2.0-dev.33.9.zip"])
             self.assertEqual((server_dir / "savegame" / "world.dat").read_bytes(), b"save")
 
+    def test_a_half_installed_kiln_newer_than_the_release_is_not_replaced_by_the_older_release(self) -> None:
+        """The channel's release is older than the half-installed Kiln (a newer one installed from elsewhere, or another
+        channel): the reinstall a half-installed Kiln forces took the older release over a world that ran the newer one.
+        It goes back to its own version; a pinned KILN_VERSION stays the user's choice."""
+        for pinned in (False, True):
+            with self.subTest(pinned=pinned), tempfile.TemporaryDirectory() as td:
+                root = Path(td)
+                env, _server, _state = self._half_installed(root, ("0.2.0-dev.33.21", "0.2.0-dev.33.22"))
+                if pinned:
+                    env["KILN_VERSION"] = "0.2.0-dev.33.21"
+                deployed: list[str] = []
+                with mock.patch.object(updater, "resolve_target_kiln_release", return_value=("0.2.0-dev.33.21", "0.2.0-dev.33.21")), \
+                     mock.patch.object(updater, "fetch_and_stage_kiln_release", side_effect=RuntimeError("no download here")), \
+                     mock.patch.object(updater, "fetch_packs_index", return_value=None), \
+                     mock.patch.object(updater, "query_remote_steam_buildid", return_value="11111111"), \
+                     mock.patch.object(updater, "deploy_kiln_bundle",
+                                       side_effect=lambda **kw: deployed.append(Path(str(kw["bundle_path"])).name)), \
+                     mock.patch.object(updater, "sync_build_packs", side_effect=lambda *_: None):
+                    updater.apply_coordinated_update(environ=env)
+                self.assertEqual(deployed, ["kiln-runtime-0.2.0-dev.33.21.zip" if pinned else "kiln-runtime-0.2.0-dev.33.22.zip"])
+
     def test_a_repair_alone_installs_the_same_version_without_the_feed_or_steam(self) -> None:
         """UPDATE_ON_START=false (the manager's repair_only): the versions stay. Kiln is installed again at the receipt's
         version from the bundles at hand; the feed, the packs index and Steam are not asked and the game is not updated."""
