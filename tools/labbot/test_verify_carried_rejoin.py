@@ -149,6 +149,10 @@ class Run:
         self.snap("a1-backpack", slots({"backpack": e1["backpack"]}))
         self.snap("s1-live", slots(e1))
         P["roles"]["sword"] = [{"entity": e1["sword1"], "item": ITEM["sword"], "count": 1}, {"entity": e1["sword2"], "item": ITEM["sword"], "count": 1}]
+        P["roles"]["bow"] = [{"entity": e1["bow"], "item": ITEM["bow"], "count": 1}]
+        P["roles"]["arrows"] = [{"entity": 0, "item": ITEM["arrows"], "count": 20}]
+        P["equipped"] = {"Backpack": "backpack", "Ring0": "ring", "Ring1": "ring", "ArmourHead": "helmet", "RangedWeapon": "bow",
+                         "Arrow": "arrows"}
         P["marks"]["s1-save"] = len(self.lines)
         self.capture("c1", e1, W1, 100)
         self.cl("save1", {"event": "save", "token": "t20", "ok": True, "revision": 3, "error": None})
@@ -310,6 +314,28 @@ class JudgeTests(unittest.TestCase):
         plan["steps"].append({"step": "equip the backpack", "ok": False, "error": "cl equip: Refused"})
         code, checks = v.judge(lines, plan)
         self.assertEqual(code, v.EXIT_INCONCLUSIVE)
+
+    def test_a_failed_optional_step_is_reported_not_counted(self):
+        lines, plan = Run().build()
+        plan["steps"].append({"step": "select the arrows", "ok": False, "optional": True, "error": "cl equip: Refused"})
+        code, checks = v.judge(lines, plan)
+        self.assertEqual(code, v.EXIT_PASS)
+        self.assertEqual({c["id"]: c["status"] for c in checks}["run.optional-steps"], "observed")
+
+    def test_no_reference_selection_is_a_coverage_gap(self):
+        lines, plan = Run().build()
+        plan["equipped"] = {k: r for k, r in plan["equipped"].items() if k not in ("RangedWeapon", "Arrow")}
+        code, checks = v.judge(lines, plan)
+        self.assertEqual(code, v.EXIT_INCONCLUSIVE)
+        self.assertEqual({c["id"]: c["status"] for c in checks}["coverage"], "inconclusive")
+
+    def test_a_reference_selection_in_an_equipment_slot_fails(self):
+        def bow_in_equipment(o):
+            for s in o["slots"]:
+                if s["link"] == 1 and s["index"] == 0:
+                    s["category"] = "Equipment"
+        _, checks = judge(**{"snap:s1-live": bow_in_equipment})
+        self.assertStatus(checks, "s1.references", "fail")
 
     def test_a_missing_backpack_place_is_a_coverage_gap(self):
         lines, plan = Run().build()

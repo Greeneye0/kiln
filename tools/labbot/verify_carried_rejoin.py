@@ -45,6 +45,7 @@ ITEMS = {"backpack": "Backpack_T1", "ring": "Ring_T1_Ring_of_Health", "helmet": 
 STAMP = "kiln/host/Kiln.Saves.LabInstrumented.txt"
 RELEVANT = ("carried-lab: ", "carried-lab-test", "labbot: ", "carried: ")
 WORN_CATEGORIES = ("Equipment", "Customization")
+REFERENCE_SLOTS = ("RangedWeapon", "Arrow", "Spell", "FishingBait")  # references into Generic pages, not owned records
 
 # ---------------------------------------------------------------------------------------------- log lines ---------
 _GUID = re.compile(r"\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b")
@@ -154,8 +155,10 @@ class Scenario:
         self.tokens = 0
 
     # ---- recording ----
-    def step(self, what, fn, *args):
+    def step(self, what, fn, *args, optional=False):
         rec = {"step": what, "ok": False}
+        if optional:
+            rec["optional"] = True  # reported; the coverage check says whether what it adds is still covered
         self.plan["steps"].append(rec)
         try:
             r = fn(*args)
@@ -250,8 +253,10 @@ class Scenario:
         self.plan["roles"][role] = [{"entity": s.get("entity", 0), "item": s.get("item"), "count": s.get("count")} for s in got]
         return [s["slot"] for s in got]
 
-    def equip(self, bot, slot, where):
-        return self.act(bot, f"equip {slot} {where}")
+    def equip(self, bot, slot, where, role):
+        o = self.act(bot, f"equip {slot} {where}")
+        self.plan.setdefault("equipped", {})[where] = role  # what the driver selected where (the judge's references)
+        return o
 
     # ---- the run ----
     def run(self):
@@ -267,21 +272,21 @@ class Scenario:
         S("A1 snapshot before the backpack", self.snap, a1, "a1-start")
         bp = S("give the backpack", self.give, a1, "backpack")
         if bp:
-            S("equip the backpack", self.equip, a1, bp[0], "Backpack")
+            S("equip the backpack", self.equip, a1, bp[0], "Backpack", "backpack")
         S("A1 snapshot with the backpack", self.snap, a1, "a1-backpack")
         rings = S("give two equal rings", self.give, a1, "ring", 2)
         if rings and len(rings) >= 2:
-            S("equip ring 1 (Ring0)", self.equip, a1, rings[0], "Ring0")
-            S("equip ring 2 (Ring1)", self.equip, a1, rings[1], "Ring1")
+            S("equip ring 1 (Ring0)", self.equip, a1, rings[0], "Ring0", "ring")
+            S("equip ring 2 (Ring1)", self.equip, a1, rings[1], "Ring1", "ring")
         helmet = S("give the helmet", self.give, a1, "helmet")
         if helmet:
-            S("equip the helmet (ArmourHead)", self.equip, a1, helmet[0], "ArmourHead")
+            S("equip the helmet (ArmourHead)", self.equip, a1, helmet[0], "ArmourHead", "helmet")
         bow = S("give the bow", self.give, a1, "bow")
         if bow:
-            S("select the bow (RangedWeapon, a reference)", self.equip, a1, bow[0], "RangedWeapon")
+            S("select the bow (RangedWeapon, a reference)", self.equip, a1, bow[0], "RangedWeapon", "bow")
         arrows = S("give 20 arrows", self.give, a1, "arrows", 20)
         if arrows:
-            S("select the arrows (Arrow, a reference)", self.equip, a1, arrows[0], "Arrow")
+            S("select the arrows (Arrow, a reference)", self.equip, a1, arrows[0], "Arrow", "arrows", optional=True)
         S("give two equal swords (inventory twins)", self.give, a1, "sword", 2)
         craft = S("give the craft sword", self.give, a1, "craft")
         if craft:
@@ -478,7 +483,12 @@ class Judge:
             self.ok("pre.instrumented", g, True, "carried-lab map lines present", f"{len(mapped)} map lines")
 
     def plan_steps(self):
-        bad = [s for s in self.plan.get("steps", []) if not s.get("ok")]
+        steps = self.plan.get("steps", [])
+        bad = [s for s in steps if not s.get("ok") and not s.get("optional")]
+        skipped = [s for s in steps if not s.get("ok") and s.get("optional")]
+        if skipped:
+            self.add("run.optional-steps", "scenario", "observed", "(observation) optional steps",
+                     "; ".join(f"{s['step']}: {s.get('error', '?')}" for s in skipped))
         if bad:
             self.missing("run.steps", "scenario", "every scenario step completed",
                          "; ".join(f"{s['step']}: {s.get('error', '?')}" for s in bad))
@@ -537,7 +547,7 @@ class Judge:
         if snap is None:
             self.missing(f"{tag}.live", g, f"snapshot {snap_label}", "missing")
             return last
-        self.match_live(tag, g, first, snap, bp)
+        self.match_live(tag, g, first, snap, bp, selections=removal is None)
         if removal is not None:
             removed = (self.plan.get("removed") or {}).get("entity")
             ents = {p["entity"] for p in last["pairs"]}
@@ -547,7 +557,20 @@ class Judge:
                     f"{len(last['pairs'])}")
         return last
 
-    def match_live(self, tag, g, cap, snap, bp):
+    def selected(self):
+        """The reference selections the driver made (RangedWeapon, Arrow, ...): session-1 entities and plain contents."""
+        ents, plain = set(), set()
+        for where, role in (self.plan.get("equipped") or {}).items():
+            if where not in REFERENCE_SLOTS:
+                continue
+            for r in self.plan.get("roles", {}).get(role, []):
+                if r.get("entity"):
+                    ents.add(r["entity"])
+                else:
+                    plain.add((r.get("item"), r.get("count")))
+        return ents, plain
+
+    def match_live(self, tag, g, cap, snap, bp, selections=True):
         pairs = cap.get("pairs", [])
         by_entity, plain = owned_slots(snap)
         pe = collections.defaultdict(list)
@@ -584,13 +607,18 @@ class Judge:
         self.ok(f"{tag}.places", g, not dup and all(0 <= p["index"] <= 15 for p in worn) and all(p["place"] in ("worn", "main", "extra") for p in pairs),
                 "one pair per place; worn ordinals 0..15", f"{len(pairs)} pairs; duplicate places {dup or 'none'}")
         worn_live = [s for s in by_entity.values() if s.get("category") in WORN_CATEGORIES]
-        refs = [s for s in by_entity.values() if s.get("category") == "Generic" and s.get("equipped")]
-        refs += [s for s in plain if s.get("category") == "Generic" and s.get("equipped")]
-        ref_worn = [s for s in refs if s.get("entity") and any(p["place"] == "worn" and p["entity"] == s["entity"] for p in pairs)]
-        self.ok(f"{tag}.references", g, len(worn) == len(worn_live) and not ref_worn,
-                "worn pairs only for owned equipment; a reference selection (ranged weapon, arrows) is its Generic record only",
-                f"worn pairs {len(worn)}, live owned equipment {len(worn_live)}; selected Generic items {len(refs)}, of them worn-paired "
-                f"{len(ref_worn)}")
+        ref_ents, ref_plain = self.selected() if selections else (set(), set())
+        refs = [s for s in by_entity.values() if s.get("entity") in ref_ents]
+        refs += [s for s in plain if (s.get("item"), s.get("count")) in ref_plain]
+        ref_bad = [f"{s.get('name')} in a {s.get('category')} slot" for s in refs if s.get("category") != "Generic"]
+        ref_bad += [f"{s.get('name')} worn-paired" for s in refs
+                    if s.get("entity") and any(p["place"] == "worn" and p["entity"] == s["entity"] for p in pairs)]
+        self.ok(f"{tag}.references", g, len(worn) == len(worn_live) and not ref_bad,
+                "worn pairs only for owned equipment; a reference selection (ranged weapon, arrows) stays a Generic record",
+                f"worn pairs {len(worn)}, live owned equipment {len(worn_live)}; selections {len(refs)}"
+                + (f": {'; '.join(ref_bad)}" if ref_bad else ", none worn"))
+        if selections:
+            self.refs_seen = len(refs)
         self.add(f"{tag}.record-slot", g, "observed", "(observation) a pair's record slot byte vs its live slot index",
                  f"{record_slot_equal} of {len(by_entity)} entity pairs equal")
 
@@ -714,12 +742,14 @@ class Judge:
         list_twins = any(n >= 2 for n in collections.Counter((p["item"], p["place"]) for p in pairs if p["place"] != "worn" and p["entity"]).values())
         plain = any(not p["entity"] for p in pairs)
         gaps = [w for w, ok in (("worn", "worn" in have), ("main", "main" in have), ("extra (backpack)", "extra" in have and bp),
-                                ("worn twins with equal records", worn_twins), ("list twins", list_twins), ("a plain stack", plain)) if not ok]
+                                ("worn twins with equal records", worn_twins), ("list twins", list_twins), ("a plain stack", plain),
+                                ("a reference selection", getattr(self, "refs_seen", 0) > 0)) if not ok]
         if gaps:
-            self.missing("coverage", "capture", "worn, main and backpack places, worn and list twins and a plain stack",
+            self.missing("coverage", "capture", "worn, main and backpack places, worn and list twins, a plain stack and a reference",
                          "missing: " + ", ".join(gaps))
         else:
-            self.ok("coverage", "capture", True, "worn, main and backpack places, worn and list twins and a plain stack", "all present")
+            self.ok("coverage", "capture", True, "worn, main and backpack places, worn and list twins, a plain stack and a reference",
+                    "all present")
 
     def verdict(self):
         st = [c["status"] for c in self.checks]
