@@ -52,6 +52,15 @@ bot.stay(300)                                 # it stays where it is (its info e
 bot.leave()                                   # logout: final save, the game removes it; leave(drop=True) = lost connection
 ```
 
+**A saved character's rejoin** (since 1.0.0). `lab.spawn(name)` is always a new character from the player template.
+`lab.spawn(name, keep=True)` (`LabBots.JoinKeepingSaves`) keeps that bot's character saves in the server process's
+memory only; after its logout (`bot.leave()`, not a drop), `lab.spawn(name, saved=True)` logs the same bot in with the
+character its final save holds, as a client with a character file rejoins. Without such a save the join fails at once
+and `wait_ready` raises the reason (`saved character refused (missing | incomplete | stale | refused): ...`); it never
+becomes a new character. Kept characters go when the world stops and are never written anywhere. Needs the
+server-characters symbols on a verified build (`docs/re/labbot.md`, "Saved rejoins"); CLI: `labbot.py --port P spawn
+NAME --keep`, then `--saved`. A lab that needs it: `tools/labbot/verify_carried_rejoin.py` (kiln.items' carried pairs).
+
 kiln.net forgets a lab peer that sent it nothing for 60 s, and its requests then reach no channel. So `bot.stay`
 asks for the bot's info every 5 s (and raises `LabBotError` when the bot left or failed meanwhile), and a `Lab` call after
 45 s without a frame from it (a script's own `time.sleep`) says HELLO again first: a long stay or pause needs nothing

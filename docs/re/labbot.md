@@ -329,4 +329,7 @@ Tests: `native/services/labbot/tests/bot_test.cpp` (16 chunks, 17 kept saves: a 
 saved rejoin and its replacement; missing, live, stale, incomplete after a drop or without a final save, refused without a
 copy or with another version; a multi-chunk character; one too big for the upload buffer), `managed/tests/
 Kiln.Players.Tests/LabBotsTests.cs` (flags, an older table, a server that keeps no saves), `tools/labbot/test_labbot.py`.
-Lab evidence: `out/v1-carry-lab/REPORT.md` of dev.33's 1.0 wave (the coordinator's lab; none from this lane).
+A lab scenario on it: `tools/labbot/verify_carried_rejoin.py` (kiln.items' carried pairs over a real save and saved
+rejoins of one bot, with the missing, incomplete, stale and fresh-login controls; its judge's offline tests:
+`tools/labbot/test_verify_carried_rejoin.py`). Lab evidence: `out/v1-carry-lab/REPORT.md` of dev.33's 1.0 wave (the
+coordinator's lab; none from this lane).

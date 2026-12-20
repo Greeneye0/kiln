@@ -126,7 +126,7 @@ mkdir -p "$k"/{sigdb/builds/server,host,mods,plugins,services,logs,control,data}
 # kiln.labbot reads: the top level, then the "server" section's). Any other server (tools/live/live.sh deploys the live
 # server with the default ask) never gets them, and an earlier deploy's copy is removed. Release bundles never
 # carry them (tools/package/stage.sh).
-lab_only_services=(kiln-labbot) lab_only_mods=(labbot-test tools-test aitarget-lab damage-lab atkspeed-test modattr-lab)
+lab_only_services=(kiln-labbot) lab_only_mods=(labbot-test tools-test aitarget-lab damage-lab atkspeed-test modattr-lab carried-lab-test)
 effective_policy=$(python3 - "$k/kiln.json" "$policy" <<'PY'
 import json, sys
 path, given = sys.argv[1:]

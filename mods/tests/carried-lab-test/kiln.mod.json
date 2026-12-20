@@ -1,0 +1,10 @@
+{
+  "id": "carried-lab-test",
+  "name": "Carried pairs lab helper",
+  "version": "0.1.0",
+  "apiVersion": "0.2",
+  "entryAssembly": "CarriedLabTest.dll",
+  "side": "server",
+  "clients": "none",
+  "description": "Lab only: /cl commands, typed by a lab bot (tools/labbot), read the bot's own inventory slot by slot, equip, move or take one of its items, and ask for a world save, for tools/labbot/verify_carried_rejoin.py. Acts only on the lab bot that types it, on a lab server (LabBots available). Logs 'carried-lab: {json}' lines."
+}
