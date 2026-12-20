@@ -191,10 +191,14 @@ public sealed class ListTests
         var vitals = Make.Part(GameHudPart.Vitals, new UiRect(0, 0, 10, 10));
         var buffs = Make.Part(GameHudPart.Buffs, new UiRect(0, 0, 5, 5));
         var hotbar = Make.Part(GameHudPart.Hotbar, new UiRect(0, 0, 5, 5));
-        var all = new[] { vitals, buffs, hotbar };
+        var oxygen = Make.Part(GameHudPart.Oxygen, new UiRect(0, 0, 2, 2));
+        var all = new[] { vitals, buffs, hotbar, oxygen };
         Assert.Equal(new[] { vitals.Key, buffs.Key }.Order(), HudList.Family(vitals, all).Order());
         Assert.Equal(new[] { vitals.Key, buffs.Key }.Order(), HudList.Family(buffs, all).Order());
-        Assert.Equal([hotbar.Key], HudList.Family(hotbar, all).Order());
+        Assert.Equal(new[] { hotbar.Key, oxygen.Key }.Order(), HudList.Family(hotbar, all).Order());  // the meter is in the hotbar
+        Assert.Equal(new[] { hotbar.Key, oxygen.Key }.Order(), HudList.Family(oxygen, all).Order());
+        Assert.True(HudList.IsInner(oxygen));
+        Assert.False(HudList.IsInner(hotbar));
         Assert.True(HudList.IsInner(buffs));
         Assert.False(HudList.IsInner(vitals));
         Assert.False(HudList.IsInner(Make.Entry("x", new UiRect(0, 0, 1, 1))));

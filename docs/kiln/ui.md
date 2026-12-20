@@ -3748,11 +3748,11 @@ It needs the capabilities `ui.game_hud_parts` (move, hide, read) and `ui.game_hu
 |---|---|---|
 | `Vitals` | Health, mana and stamina | |
 | `Buffs` | Buffs and food | Inside `Vitals` |
-| `Hotbar` | The hotbar | The play HUD's: the inventory and chest screens keep their own hotbar where the game puts it |
+| `Hotbar` | The hotbar | The play HUD's only: on the inventory and chest screens the hotbar stays as the game draws it, also when this one is moved, scaled or hidden |
 | `Compass` | The compass | |
 | `Shroud` | The shroud timer and meters | Inside `Compass` |
 | `Quests` | The quest tracker | |
-| `Oxygen` | Oxygen and the glider | The play HUD's, as `Hotbar` |
+| `Oxygen` | Oxygen and the glider | Inside `Hotbar`, and the play HUD's only, like it |
 | `Loot` | The loot log | Probably never seen on the current build |
 | `Boss` | The boss bar | |
 | `Crosshair` | The crosshair | Its rectangle is not in screen space: no layout entry |
@@ -3849,12 +3849,12 @@ one edit set for kiln-core, and calls it only when the set changed.
   space), and Kiln finds the offset that does it. Near the border between two thirds the pivot can jump
   with a small move, and the drawn rectangle can then differ a little from the one asked for. The managed rule and the
   native one are pinned to the same numbers by a test (`GameHudPartsTests`).
-- **Nested parts.** `Buffs` is laid out inside `Vitals` and `Shroud` inside `Compass`. The outer part's move and scale carry the
-  inner part along. The inner part's offset is relative to the game's own place inside its outer part: with no layout of its own it
-  follows the outer part. Its `GameRect` is the game's own, without the outer part's move. Its `Rect` and `ScreenRect` are the sum: first the
-  inner part's own move and scale, then the outer part's scale about the outer part's pivot, on top of the outer part's move.
-  `MoveTo` on the inner part names the screen position, and Kiln takes the outer part's scale and move out again to find
-  the inner part's own move.
+- **Nested parts.** `Buffs` is laid out inside `Vitals`, `Shroud` inside `Compass` and `Oxygen` inside `Hotbar`. The
+  outer part's move and scale carry the inner part along. The inner part's offset is relative to the game's own place
+  inside its outer part: with no layout of its own it follows the outer part. Its `GameRect` is the game's own, without
+  the outer part's move. Its `Rect` and `ScreenRect` are the sum: first the inner part's own move and scale, then the
+  outer part's scale about the outer part's pivot, on top of the outer part's move. `MoveTo` on the inner part names
+  the screen position, and Kiln takes the outer part's scale and move out again to find the inner part's own move.
 - A saved layout is a difference in UI units, so it holds on another resolution and follows a change of the game's own
   rectangle (the part keeps the same distance from where the game puts it).
 - A profile switch or a managed reload leaves the HUD as the active profile's saved layouts describe it. When Kiln.Ui

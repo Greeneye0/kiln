@@ -28,11 +28,14 @@ internal static class GameHudPartsPlan
     internal static string Title(GameHudPart part) => (uint)part < (uint)TitleKeys.Length ? KilnText.T(TitleKeys[(int)part]) : part.ToString();
     internal static string Id(GameHudPart part) => "game-" + Name(part);
 
-    /// <summary>The part this one is laid out inside, or null: its move and its scale carry the inner part along.</summary>
+    /// <summary>The part this one is laid out inside, or null: its move and its scale carry the inner part along. The game
+    /// opens the oxygen and glider meter's scope inside the hotbar's (ui_game_hud_parts_sigdb_test.py checks it on every client
+    /// build), and kiln-core takes the hotbar's move out of the meter's rectangle, as it takes the vitals' out of the buffs'.</summary>
     internal static GameHudPart? ParentOf(GameHudPart part) => part switch
     {
         GameHudPart.Buffs => GameHudPart.Vitals,
         GameHudPart.Shroud => GameHudPart.Compass,
+        GameHudPart.Oxygen => GameHudPart.Hotbar,
         _ => null,
     };
 

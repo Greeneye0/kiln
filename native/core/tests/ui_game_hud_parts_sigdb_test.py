@@ -17,8 +17,9 @@ ui.game_hud_parts and ui.game_hud_scale); no game process.
    The play HUD and the menu screens (direct calls, functions from .pdata): every part's scope is opened only by the play
    HUD's function (the one that opens playerStatusParent), except the hotbar and the oxygen meter inside it, which the
    inventory's Backpack and a chest's screen draw too; the play HUD draws those two inside their home,
-   doActionbarHudLayer() (its scope open around the call of the hotbar's function), and no other path from the play HUD
-   reaches them. That is what ui_gamehud_parts_core.h's kHomes rests on: kiln-core edits a part with a home only inside it.
+   doActionbarHudLayer() (its scope open around every call of the hotbar's function), and the menu screens only outside it.
+   That is what ui_gamehud_parts_core.h's kHomes rests on: kiln-core edits a part with a home only inside it. The oxygen
+   meter is drawn only by the hotbar's function, inside the hotbar's scope: Kiln.Ui's GameHudPartsPlan.ParentOf rests on that.
 3. On client 27234833 (enshrouded.exe 598f0973): each new symbol at the RVA below (EMF 0.6.24's signatures name the same
    four), each constant at its value, and the static anchors the layout rests on hold:
    - UiScopeOpen stores the layout node at scope + 8 and clears the outline byte at scope + 0x20; UiScopeClose tests it;
@@ -27,11 +28,11 @@ ui.game_hud_parts and ui.game_hud_scale); no game process.
    - the clip test reads the context's clip area at 0x21d0..0x21dc through the owner's context at +0x18.
    A changed byte in a pattern turns the feature off.
 """
+import bisect
 import copy
 import hashlib
 import json
 import os
-import bisect
 import re
 import struct
 import sys
@@ -276,45 +277,57 @@ for sha, exe in sorted(exes.items(), key=lambda e: records[e[0]]['steam_build'])
     def holders(name):
         h = struct.pack('<Q', fnv64(name))
         return [(lo + m.start(), of(lo + m.start())) for m in re.finditer(re.escape(h), bimg[lo:hi])]
+
+    def lea_rcx_rbp(a):
+        if bimg[a:a + 3] == b'\x48\x8d\x4d':
+            return struct.unpack_from('<b', img, a + 3)[0], 4
+        if bimg[a:a + 3] == b'\x48\x8d\x8d':
+            return struct.unpack_from('<i', img, a + 3)[0], 7
+        return None, 0
+
+    def opens(t):  # UiScopeOpen, or a wrapper that calls it in its first 64 bytes (as opens_scope above)
+        return t == OPEN or lo <= t < hi and any(bimg[t + k] == 0xe8 and rel(img, t + k) == OPEN for k in range(64))
+
+    def span(site, f):
+        """the scope f opens right after a name's hash constant (lea rcx, [rbp + d] before the open): (the open, d, f's closes
+        of the same scope after it), None where it cannot be told"""
+        o = next((a for a in range(site, site + 0x80) if bimg[a] == 0xe8 and opens(rel(img, a))), None)
+        disp = next((d for a in range(o - 4, o - 0x60, -1) for d, k in [lea_rcx_rbp(a)] if d is not None and a + k <= o), None) if o else None
+        closes = [a + k for a in range(o, o + 0x2000) for d, k in [lea_rcx_rbp(a)] if d is not None and d == disp and
+                  bimg[a + k] == 0xe8 and rel(img, a + k) == CLOSE and of(a) == f] if disp is not None else []
+        return o, disp, closes
+
+    def calls(f, t):
+        return [a for a in range(f, f + 0x4000) if bimg[a] == 0xe8 and rel(img, a) == t and of(a) == f]
+
     hud = {f for _, f in holders('playerStatusParent')}
     check(len(hud) == 1 and None not in hud, f'{b}: one function opens playerStatusParent (the play HUD\'s)')
     hud = hud.pop()
-    home_sites = {n: holders(n) for n in homes}
-    check(all(len(s) == 1 and s[0][1] for s in home_sites.values()), f'{b}: each home is opened by one function')
     for n in NAMES[:13]:
         fns = {f for _, f in holders(n)}
-        if not fns:
+        if not fns or n in part_home:
             continue
-        home = part_home.get(n)
-        stops = {hud: 'hud'}
-        if home:
-            stops[home_sites[home][0][1]] = 'home'
-        reach = set().union(*(roots(callers, f, stops) for f in fns))
-        if not home:
-            check(reach == {'hud'}, f'{b}: "{n}" is opened only by the play HUD (its callers lead nowhere else: {sorted(reach)})')
-        else:
-            others = sorted(reach - {'home'})
-            check('home' in reach and 'hud' not in reach and others,
-                  f'{b}: "{n}" is opened by the play HUD only inside {home}, and by menu screens elsewhere ({others})')
-    for n, ((site, f),) in home_sites.items():
-        check(roots(callers, f, {hud: 'hud'}) == {'hud'}, f'{b}: {n} is opened only by the play HUD')
-        # its scope stays open around the call of the hotbar's function: lea rcx, [rbp + d] before the open, the same before
-        # the close that follows the call
-        bar = {g for _, g in holders('doActionbar')}.pop()
-        o = next((a for a in range(site, site + 0x80) if bimg[a] == 0xe8 and rel(img, a) == OPEN), None)
-
-        def lea_rcx_rbp(a):
-            if bimg[a:a + 3] == b'\x48\x8d\x4d':
-                return struct.unpack_from('<b', img, a + 3)[0], 4
-            if bimg[a:a + 3] == b'\x48\x8d\x8d':
-                return struct.unpack_from('<i', img, a + 3)[0], 7
-            return None, 0
-        disp = next((d for a in range(o - 4, o - 0x60, -1) for d, k in [lea_rcx_rbp(a)] if d is not None and a + k <= o), None) if o else None
-        call = next((a for a in range(o, o + 0x800) if bimg[a] == 0xe8 and rel(img, a) == bar), None) if o else None
-        closes = [a for a in range(o, o + 0x800) for d, k in [lea_rcx_rbp(a)]
-                  if d == disp and bimg[a + k] == 0xe8 and rel(img, a + k) == CLOSE] if o and disp is not None else []
-        check(o is not None and disp is not None and call is not None and len(closes) == 1 and o < call < closes[0],
-              f'{b}: {n} opens its scope (rbp{disp or 0:+#x}) before the call of the hotbar\'s function and closes it after')
+        reach = set().union(*(roots(callers, f, {hud: 'hud'}) for f in fns))
+        check(reach == {'hud'}, f'{b}: "{n}" is opened only by the play HUD (its callers lead nowhere else: {sorted(reach)})')
+    # the hotbar and the oxygen meter: one function each, the meter's called only by the hotbar's, inside its scope. The play
+    # HUD draws them only inside the home, the menu screens only outside it.
+    sites = {n: holders(n) for n in ('doActionbar', 'headDiveAndGliderParent', homes[0])}
+    check(all(len(v) == 1 and v[0][1] for v in sites.values()), f'{b}: one function each opens the hotbar, the oxygen meter and {homes[0]}')
+    (bar_site, bar), (_, oxy), (home_site, home) = (sites[n][0] for n in ('doActionbar', 'headDiveAndGliderParent', homes[0]))
+    check(roots(callers, home, {hud: 'hud'}) == {'hud'}, f'{b}: {homes[0]} is opened only by the play HUD')
+    menus = {c: roots(callers, c, {hud: 'hud', home: 'home'}) for c in callers.get(bar, set()) - {home}}
+    check(home in callers.get(bar, set()) and menus and not any({'hud', 'home'} & r for r in menus.values()),
+          f'{b}: the hotbar is drawn by the play HUD only inside {homes[0]}, and by menu screens only outside the play HUD '
+          f'({ {hex(c): sorted(r) for c, r in menus.items()} })')
+    o, disp, closes = span(home_site, home)
+    drawn = calls(home, bar)
+    check(disp is not None and len(closes) == 1 and drawn and all(o < c < closes[0] for c in drawn),
+          f'{b}: {homes[0]}\'s scope (rbp{disp or 0:+#x}) is open around every call of the hotbar\'s function')
+    check(callers.get(oxy) == {bar}, f'{b}: only the hotbar\'s function draws the oxygen meter')
+    o, disp, closes = span(bar_site, bar)
+    drawn = calls(bar, oxy)
+    check(disp is not None and len(closes) == 1 and drawn and all(o < c < closes[0] for c in drawn),
+          f'{b}: the hotbar\'s scope (rbp{disp or 0:+#x}) is open around the oxygen meter (Kiln.Ui\'s GameHudPartsPlan.ParentOf)')
 
 if missing:
     print(f'NOTE no exe here for client {missing}: skipped')

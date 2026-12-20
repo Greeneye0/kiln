@@ -264,7 +264,8 @@ Kiln.Ui (dev.33.1+), client only; seen in a game on one build (read, hide, arran
 - **Hide a part.** `var h = Ui.GameHud.Hide(GameHudPart.Compass);` and `h.Dispose()` to show it again. The handle belongs to your
   mod and goes when it unloads. An open arrangement shows hidden parts.
 - **Arrange the parts.** Each seen part is a `Hud.Panels` entry (`ModId` `@kiln`, id `game-<name>`, `GamePart` set) that
-  `HudArrangement` moves, scales, hides and resets like a mod's panel. `Buffs` and `Shroud` follow `Vitals` and `Compass`.
+  `HudArrangement` moves, scales, hides and resets like a mod's panel. `Buffs` and `Shroud` follow `Vitals` and `Compass`, and
+  `Oxygen` follows `Hotbar`.
 
 ## The player's own HUD bars
 Kiln.Ui (dev.32.37+), client only; not yet seen in a running game. Page: `docs/kiln/services/player-bars.md`.

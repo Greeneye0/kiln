@@ -180,7 +180,8 @@ public sealed class GameHudPartInfo
     public bool Drawn { get; }
     /// <summary>The rectangle the game laid the part out at, in UI units (the game's 1080-high canvas: one unit is a pixel
     /// of a 1920x1080 screen), without Kiln's edits. Empty until the part was drawn once. For a part inside another part
-    /// (<see cref="GameHudPart.Buffs"/>, <see cref="GameHudPart.Shroud"/>) the outer part's move is not in it.</summary>
+    /// (<see cref="GameHudPart.Buffs"/>, <see cref="GameHudPart.Shroud"/>, <see cref="GameHudPart.Oxygen"/>) the outer
+    /// part's move is not in it.</summary>
     public UiRect GameRect { get; }
     /// <summary>The rectangle where the part is placed now, in display pixels, with the player's layout applied (and an
     /// open arrangement's draft): a mod's own panel can sit beside it. The game draws it there while <see cref="Drawn"/> is
@@ -253,8 +254,8 @@ public static partial class Ui
         /// <summary>Hides the game's <paramref name="part"/> for your mod until you dispose the handle or your mod unloads.
         /// A part is hidden while the player's layout hides it or any mod's handle does, and shown while an arrangement is
         /// open so an editor can select it. Moving a part you hid is the player's layout's business. A part inside another
-        /// (<see cref="GameHudPart.Buffs"/>, <see cref="GameHudPart.Shroud"/>) goes with its outer part. The hide takes effect
-        /// at the next UI frame once the hooks are in. Any thread.</summary>
+        /// (<see cref="GameHudPart.Buffs"/>, <see cref="GameHudPart.Shroud"/>, <see cref="GameHudPart.Oxygen"/>) goes with its outer
+        /// part. The hide takes effect at the next UI frame once the hooks are in. Any thread.</summary>
         /// <param name="part">Which part.</param>
         /// <returns>A handle your mod owns: dispose it to show the part again (when nothing else hides it).</returns>
         /// <exception cref="ArgumentOutOfRangeException"><paramref name="part"/> is not one of the parts.</exception>

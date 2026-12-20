@@ -1275,6 +1275,30 @@ static void menu_screen_tests() {
         close(backpack, &s);
         CHECK(hud_oxy.x() == 35.0f && inv_oxy.x() == 10.0f);
     }
+    {  // on the play HUD the meter is inside the hotbar, inside the home: its rectangle is without the hotbar's move and its
+       // own, and the home is no outer part of it (Kiln.Ui's GameHudPartsPlan.ParentOf adds the hotbar's move back)
+        engine_start(false);
+        pt::EditSnapshot s = active();
+        set_edit(s, kHotbar, 300, -40);
+        set_edit(s, kOxygen, 25, 0);
+        Node home, hud, oxy;
+        for (int frame = 0; frame < 2; ++frame) {
+            hud.set_pos(717, 813), oxy.set_pos(10, 10);
+            // the rectangles of the last layout: both moves are in the meter's from the second frame on
+            hud.set_rect(frame ? 1017.0f : 717.0f, frame ? 773.0f : 813.0f, 650, 266);
+            oxy.set_rect(frame ? 1305.0f : 980.0f, frame ? 720.0f : 760.0f, 120, 60);
+            open(home, "doActionbarHudLayer()", &s);
+            open(hud, "doActionbar", &s);
+            open(oxy, "headDiveAndGliderParent", &s);
+            close(oxy, &s);
+            close(hud, &s);
+            close(home, &s);
+            eng.frame_end();
+            const pt::PartLive o = eng.live(kOxygen), h = eng.live(kHotbar);
+            CHECK(o.drawn && near(o.rect[0], 980) && near(o.rect[1], 760) && near(h.rect[0], 717) && near(h.rect[1], 813));
+            CHECK(oxy.x() == 35.0f && hud.x() == 1017.0f);
+        }
+    }
     {  // only a menu screen draws the hotbar (the play HUD is not drawn under it): not SEEN, nothing written
         engine_start(false);
         pt::EditSnapshot s = active();
