@@ -173,7 +173,7 @@ def mod_id(doc, recipe_path):
 
 class Run:
     def __init__(self, path, types, kfc=None):
-        self.p = Path(path)
+        self.p = Path(path).absolute()   # cookpaths puts a relative path on the recipe's folder
         self.doc = load(self.p)
         out_dir(self.p, self.doc)
         self.dir = self.p.parent
