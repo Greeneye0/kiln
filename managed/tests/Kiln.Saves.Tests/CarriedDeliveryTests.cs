@@ -2124,6 +2124,8 @@ public sealed class CarriedDeliveryTests : IDisposable
         Written();
         var durable = sw.Elapsed.TotalMilliseconds;
         Assert.True(FakeSavesTable.Issued > 0);
+        // Finish wakes Drain after the file work, before it reports the ticket to the world writer.
+        FakeSavesTable.WaitLikeTheWorldWrite(SaveWriter.DrainLimit);
         Assert.Equal(FakeSavesTable.Issued, FakeSavesTable.Done);
         link.HoldWrites = true;
         sw.Restart();
