@@ -8934,7 +8934,7 @@
     },
     "gameFunctions": {
       "id": 54,
-      "version": "0.1.44",
+      "version": "0.1.45",
       "since": "0.1.0",
       "history": [
         {
@@ -9070,7 +9070,7 @@
           "version": "0.1.43"
         },
         {
-          "version": "0.1.44"
+          "version": "0.1.45"
         }
       ],
       "fields": {
@@ -26387,8 +26387,8 @@
           ]
         },
         "build.waterMaintenance": {
-          "id": 650,
-          "since": "0.1.44",
+          "id": 651,
+          "since": "0.1.45",
           "kind": "function",
           "side": "both",
           "stability": "internal",

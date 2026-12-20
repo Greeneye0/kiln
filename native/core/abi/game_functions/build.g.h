@@ -2446,7 +2446,7 @@ inline CallResult<void*> invoke_for_test(void* parent, uintptr_t kiln_caller_ = 
 namespace build::waterMaintenance {
 
 inline constexpr const char* kId = "build.waterMaintenance";
-inline constexpr uint32_t kStableId = 0x0036028au;
+inline constexpr uint32_t kStableId = 0x0036028bu;
 inline constexpr const char* kSymbol = "build/WaterMaintenance";
 inline constexpr uint32_t kSide = KILN_GF_SIDE_BOTH;
 inline constexpr uint32_t kThread = KILN_GF_THREAD_ANY;

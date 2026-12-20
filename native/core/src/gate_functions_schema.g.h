@@ -4551,7 +4551,7 @@ inline constexpr FuncDesc kFunctions[] = {
     {"visuals.bodyShapeBuilder", "Build Collider Shapes", "body/ShapeBuilder", "visuals.body_colliders", 0x00360287u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE, 4u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
     {"visuals.cameraEvaluateProfile", "Evaluate Camera Profile", "body/CameraEvaluateProfile", "visuals.body_camera", 0x00360288u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_OBSERVE | KILN_GF_MODE_AFTER, 4u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
     {"visuals.slotAttachment", "Attach To Slot", "attach/SlotAttachmentCompute", "visuals.body_attach", 0x00360289u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Visuals_SlotAttachment, 1u},
-    {"build.waterMaintenance", "Maintain Water Chunks", "build/WaterMaintenance", "build.water_wake_retry", 0x0036028au, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_BEFORE, 1u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
+    {"build.waterMaintenance", "Maintain Water Chunks", "build/WaterMaintenance", "build.water_wake_retry", 0x0036028bu, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_BEFORE, 1u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
 };
 
 inline constexpr uint32_t kFunctionCount = static_cast<uint32_t>(sizeof(kFunctions) / sizeof(kFunctions[0]));
