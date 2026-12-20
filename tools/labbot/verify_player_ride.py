@@ -107,6 +107,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("port", type=int, nargs="?", default=int(os.environ.get("KILN_LAB_PORT") or 0),
                         help="the lab port (default $KILN_LAB_PORT, as tools/run lab sets it)")
+    parser.add_argument("--wander", type=float, default=0,
+                        help="seconds to wait after the first exit before boarding again (the freed mount wanders)")
     args = parser.parse_args()
     if not args.port:
         parser.error("no lab port")
@@ -158,7 +160,10 @@ def main():
                    available=again.get("playerCarryAvailable"))
             assert again.get("playerCarryAvailable") is True, again
 
-            # 2. Board again at once, then an admin ends the ride: a forced exit into Kiln's bounded recovery.
+            # 2. Board again (at once, or after the freed mount wandered), then an admin ends the ride: a forced exit into
+            # Kiln's bounded recovery.
+            if args.wander:
+                time.sleep(args.wander)
             boards += 1
             ride = board(lab, rider, fixture["target"], boards)
             forced(lab, rider, ride["id"], before, "second ride")
