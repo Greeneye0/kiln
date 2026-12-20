@@ -33,6 +33,7 @@
 #include "../characters/server_wire.h"  // the Save2 slot layout and the save -> upload conversion (saved rejoins)
 #include "bot.h"
 #include "input_services.h"
+#include "game_functions/characters.g.h"
 #include "game_functions/labbot.g.h"
 #include "game_functions/net.g.h"
 #include "game_functions/saves.g.h"
@@ -93,7 +94,6 @@ uint32_t g_store_slots = 0;
 // offsets). An ordinary join never reads any of it. What bots keep stays in this process's memory (g_kept).
 bool g_saves_ok = false;
 std::string g_saves_why = "not resolved";
-server_characters::Decoder g_decode = nullptr;
 labbot::KeptSaves g_kept;  // under g_mu
 
 bool g_resolved = false;
@@ -138,14 +138,12 @@ bool write_u8(uintptr_t address, uint8_t v) {
     }
 }
 
-// The game's bounded one-shot entity decoder (characters/DecodeEntity) under a fault guard: 0 = nothing decoded.
-size_t guarded_decode(void* dst, size_t capacity, const void* src, size_t n) {
-    if (!g_decode) return 0;
-    __try {
-        return g_decode(dst, capacity, src, n);
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        return 0;
-    }
+// The game's bounded one-shot entity decoder through its typed gate binding (characters.decodeEntity), as
+// server_wire.h's Snapshot::upload takes it. The gate checks the characters.server capability and the server tick
+// thread and runs the call under its own fault guard; anything but a clean call is 0 = nothing decoded.
+size_t decode_entity(void* dst, size_t capacity, const void* src, size_t n) {
+    const auto r = gf::characters::decodeEntity::call(g_owner, dst, capacity, src, n);
+    return r.ok() ? static_cast<size_t>(r.value) : 0;
 }
 
 // server_characters::Snapshot::copy with every read of the game's buffers under the fault guard: the same span checks
@@ -350,7 +348,7 @@ struct GameEngine final : labbot::Engine {
         }
         server_characters::Snapshot snap;
         if (!copy_saved(r, &snap, &c.why)) return c;
-        c.upload = snap.upload(&guarded_decode);
+        c.upload = snap.upload(&decode_entity);
         if (c.upload.empty() || !server_characters::canonical(c.upload)) {
             c.upload.clear();
             c.why = "the save could not be converted to a character upload";
@@ -1004,7 +1002,6 @@ void resolve_saves() {
     KilnBuildInfo build{};
     build.size = sizeof build;
     int64_t fin = -1;
-    uintptr_t decode = 0;
     if (!g_api->build_info || g_api->build_info(&build) != KILN_OK || build.side != KILN_SIDE_SERVER || !build.verified)
         g_saves_why = "saved characters need a verified dedicated server build";
     else if (!g_api->feature(kstr("characters.server")) || !g_api->feature(kstr("qualified/characters.server")))
@@ -1015,10 +1012,9 @@ void resolve_saves() {
              Ly.save_version != static_cast<int64_t>(offsetof(Replication, version)) ||
              fin != static_cast<int64_t>(offsetof(Replication, final_sent)) || Ly.save_upload != static_cast<int64_t>(offsetof(Replication, wire)))
         g_saves_why = "the Save2 slot on this build is not the layout server characters qualified";
-    else if (!g_api->symbol || g_api->symbol(kstr("characters/DecodeEntity"), &decode) != KILN_OK || !decode)
-        g_saves_why = "no characters/DecodeEntity on this build";
+    else if (!gf::characters::decodeEntity::is_resolved())
+        g_saves_why = "no characters.decodeEntity (characters/DecodeEntity) on this build";
     else {
-        g_decode = reinterpret_cast<server_characters::Decoder>(decode);
         g_saves_ok = true;
         g_saves_why.clear();
         return;

@@ -8934,7 +8934,7 @@
     },
     "gameFunctions": {
       "id": 54,
-      "version": "0.1.44",
+      "version": "0.1.45",
       "since": "0.1.0",
       "history": [
         {
@@ -9071,6 +9071,9 @@
         },
         {
           "version": "0.1.44"
+        },
+        {
+          "version": "0.1.45"
         }
       ],
       "fields": {
@@ -26390,6 +26393,29 @@
               "writes": []
             }
           ]
+        },
+        "characters.decodeEntity": {
+          "id": 650,
+          "since": "0.1.45",
+          "kind": "function",
+          "side": "server",
+          "stability": "internal",
+          "symbol": "characters/DecodeEntity",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "serverTick",
+          "params": [
+            "dst:opaquePtr@rcx",
+            "capacity:u64@rdx",
+            "src:constOpaquePtr@r8",
+            "size:u64@r9"
+          ],
+          "returns": "u64",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": []
         }
       },
       "retired": {},

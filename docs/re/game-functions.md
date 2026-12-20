@@ -6,7 +6,7 @@ Internal: the game's symbols, registers and types behind every entry, for Kiln's
 
 Canonical registry of game functions and mid-function taps exposed through kiln.gate.functions. Every cataloged function carries its sigdb symbol, process side, thread expectation, stability tier, allowed entry modes, Win64 parameter signature, and declared mid-function register taps.
 
-- Version: 0.1.44, stable
+- Version: 0.1.45, stable
 - C ABI service: `kiln.gate.functions` (`native/core/abi/services/kiln_gate_functions.h`)
 - C++20 typed bindings: per-area headers `native/core/abi/game_functions/<area>.g.h` or umbrella `native/core/abi/game_functions.g.h` (`namespace kiln::gate::functions`)
 
@@ -169,6 +169,7 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `characters.capture` | Character Save Capture | both | serverTick | internal | observe, before, after | `items.storage` | `characters/Capture` | - |
 | `characters.read` | Character Save Read | both | serverTick | internal | observe, after | `items.storage` | `characters/Read` | - |
 | `characters.joinApply` | Character Join Apply | both | serverTick | internal | observe, before, after | `items.storage` | `characters/JoinApply` | - |
+| `characters.decodeEntity` | Character Entity Decode | server | serverTick | internal | call | `characters.server` | `characters/DecodeEntity` | - |
 | `saves.capturesDone` | Save Captures Done | both | serverTick | internal | observe, after | `items.storage` | `saves/CapturesDone` | - |
 | `stations.baseAtPosition` | Base At Position | both | any | service | call | `-` | `stations/BaseAtPosition` | - |
 | `stations.autoTransferRecipe` | Station Auto Transfer Recipe | both | jobWorker | service | call | `-` | `stations/AutoTransferRecipe` | - |
@@ -2288,6 +2289,16 @@ Applies a joining player's character blob to a player slot (Result8* via sret rc
 - Stability: internal; capability: `items.storage`
 - Parameters: resultOut: sretPtr (rcx), blob: opaquePtr (rdx), server: opaquePtr (r8), slot: u32 (r9d), setup: opaquePtr (stack0)
 - Returns: `opaquePtr`
+
+### `characters.decodeEntity`
+
+Decompresses a saved character's entity section (the bytes after its 14-byte S2BH header) into a bounded buffer; returns the decoded size, 0 when nothing was decoded.
+
+- Stable id: `0x0036028a`
+- Symbol: `characters/DecodeEntity` (server, serverTick, win64)
+- Stability: internal; capability: `characters.server`
+- Parameters: dst: opaquePtr (rcx), capacity: u64 (rdx), src: constOpaquePtr (r8), size: u64 (r9)
+- Returns: `u64`
 
 ### `saves.capturesDone`
 

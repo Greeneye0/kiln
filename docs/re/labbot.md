@@ -295,8 +295,10 @@ must never touch a traveller's companion, so labs keep it off. Before 1.0.0 no l
 **What it reuses.** No codec and no game value of its own: `native/services/characters/server_wire.h`'s Save2 slot
 projection (`Replication`) and its conversion of a published save into a client's upload (`Snapshot` copy, `upload`,
 `canonical`), under the gate that file states (a verified dedicated build, features `characters.server` and
-`qualified/characters.server`, kiln.labbot's `labbot/save.*` captures equal to `Replication`'s offsets, and
-`characters/DecodeEntity`). Without it kiln.labbot logs `labbot: saved rejoins off (...)` once; ordinary joins are not
+`qualified/characters.server`, kiln.labbot's `labbot/save.*` captures equal to `Replication`'s offsets, and the game's
+entity decoder `characters/DecodeEntity`, called through its internal typed gate binding `characters.decodeEntity`
+(server tick, capability `characters.server`, fault-guarded by the gate)). Without it kiln.labbot logs
+`labbot: saved rejoins off (...)` once; ordinary joins are not
 affected. The bot's own Save2 path is the one above; a body over 65535 bytes goes in several chunks (`save_chunks`,
 each with the whole body's hash and total and its own offset), and a new character's bytes are unchanged.
 

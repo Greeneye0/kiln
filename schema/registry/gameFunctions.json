@@ -3,7 +3,7 @@
   "registrySchema": 1,
   "registry": "gameFunctions",
   "typeName": "GameFunctions",
-  "version": "0.1.44",
+  "version": "0.1.45",
   "stability": "stable",
   "kind": "function",
   "doc": "Canonical registry of game functions and mid-function taps exposed through kiln.gate.functions. Every cataloged function carries its sigdb symbol, process side, thread expectation, stability tier, allowed entry modes, Win64 parameter signature, and declared mid-function register taps.",
@@ -5635,6 +5635,44 @@
       ],
       "returns": "opaquePtr",
       "notes": "Exclusively used by items/storage.cpp (sigdb player-storage.json)."
+    },
+    {
+      "id": "characters.decodeEntity",
+      "displayName": "Character Entity Decode",
+      "side": "server",
+      "thread": "serverTick",
+      "symbol": "characters/DecodeEntity",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "capability": "characters.server",
+      "doc": "Decompresses a saved character's entity section (the bytes after its 14-byte S2BH header) into a bounded buffer; returns the decoded size, 0 when nothing was decoded.",
+      "params": [
+        {
+          "name": "dst",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "capacity",
+          "type": "u64",
+          "reg": "rdx"
+        },
+        {
+          "name": "src",
+          "type": "constOpaquePtr",
+          "reg": "r8"
+        },
+        {
+          "name": "size",
+          "type": "u64",
+          "reg": "r9"
+        }
+      ],
+      "returns": "u64",
+      "notes": "One-shot, bounded by capacity. Called through server_wire.h's Snapshot::upload by kiln.labbot's saved rejoins (native/services/labbot/labbot.cpp, lab servers only); server_transport.cpp resolves the same symbol for its own conversion."
     },
     {
       "id": "saves.capturesDone",

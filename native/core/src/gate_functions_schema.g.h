@@ -1007,6 +1007,13 @@ inline constexpr KilnSigArg kParams_Characters_JoinApply[] = {
     {{"setup", 5}, KILN_SIG_PTR, 8u},
 };
 
+inline constexpr KilnSigArg kParams_Characters_DecodeEntity[] = {
+    {{"dst", 3}, KILN_SIG_PTR, 8u},
+    {{"capacity", 8}, KILN_SIG_U64, 8u},
+    {{"src", 3}, KILN_SIG_PTR, 8u},
+    {{"size", 4}, KILN_SIG_U64, 8u},
+};
+
 inline constexpr KilnSigArg kParams_Saves_CapturesDone[] = {
     {{"save2", 5}, KILN_SIG_PTR, 8u},
     {{"storage", 7}, KILN_SIG_PTR, 8u},
@@ -4053,6 +4060,7 @@ inline constexpr FuncDesc kFunctions[] = {
     {"characters.capture", "Character Save Capture", "characters/Capture", "items.storage", 0x0036008du, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_SERVER_TICK, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, 7u, 3u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
     {"characters.read", "Character Save Read", "characters/Read", "items.storage", 0x0036008eu, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_SERVER_TICK, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_OBSERVE | KILN_GF_MODE_AFTER, 4u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
     {"characters.joinApply", "Character Join Apply", "characters/JoinApply", "items.storage", 0x0036008fu, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_SERVER_TICK, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, 5u, 1u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
+    {"characters.decodeEntity", "Character Entity Decode", "characters/DecodeEntity", "characters.server", 0x0036028au, KILN_GF_SIDE_SERVER, KILN_GF_THREAD_SERVER_TICK, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 4u, 0u, KILN_SIG_U64, 8u, false, nullptr, 0u},
     {"saves.capturesDone", "Save Captures Done", "saves/CapturesDone", "items.storage", 0x00360090u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_SERVER_TICK, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_OBSERVE | KILN_GF_MODE_AFTER, 3u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
     {"stations.baseAtPosition", "Base At Position", "stations/BaseAtPosition", "", 0x00360091u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_CALL, 3u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
     {"stations.autoTransferRecipe", "Station Auto Transfer Recipe", "stations/AutoTransferRecipe", "", 0x00360092u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_CALL, 7u, 3u, KILN_SIG_S32, 4u, false, nullptr, 0u},
@@ -4707,6 +4715,7 @@ inline constexpr KilnSig kSigs[] = {
     {sizeof(KilnSig), 7u, kParams_Characters_Capture, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 4u, kParams_Characters_Read, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 5u, kParams_Characters_JoinApply, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 4u, kParams_Characters_DecodeEntity, KILN_SIG_U64, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 3u, kParams_Saves_CapturesDone, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 3u, kParams_Stations_BaseAtPosition, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 7u, kParams_Stations_AutoTransferRecipe, KILN_SIG_S32, 4u, 0u, {0, 0, 0, 0, 0, 0, 0}},
