@@ -227,9 +227,12 @@ ui.StyledText(c.ScreenX, c.ScreenY + h + 4 * ui.Scale, "Moon white", GameTextSty
 patterns, the buttons' stones and glows, switches, slider parts, the scroll thumb and rail, tabs, separators, slots,
 cards, the loading bar). `UiGameLook.ArtAt("menu.fancyBox.frameFull")` takes any texture field of the game's UI
 configuration by its path. Both are read from the player's game the first time they are asked for: ask every frame
-(it allocates nothing), and draw a flat fallback until `State` is `Ready`. `Missing` (not in this game build) and
-`Failed` stay that way. Pictures stay loaded for the session; Kiln keeps at most 4096 paths and 384 pictures, so ask for
-the pieces you draw, not for every field.
+(it allocates nothing), and draw a flat fallback until `State` is `Ready`. `Missing` (not in this game build) stays that
+way, and so does `Failed` for a texture that cannot be decoded. A failure for now (no room for another picture, a
+texture the game's files cannot give yet) is read again when you ask later. No path is refused: Kiln remembers the 4096
+paths asked most recently, and one asked before them is looked up again (`Loading` for a frame or two, then its same
+picture). A picture stays loaded for the session once Kiln has handed it to you. Kiln holds at most 384 at once, and while
+they are all handed out a new one is `Failed` for now, so ask for the pieces you draw, not for every field.
 
 - `ui.NineSlice(art, x0, y0, x1, y1, tint)` draws it over a rectangle in nine pieces, the corners keeping their shape,
   with the border the game's own data gives. Most of the game's shapes are white masks: `tint` gives them their

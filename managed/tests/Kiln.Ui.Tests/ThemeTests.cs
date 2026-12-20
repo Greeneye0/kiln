@@ -416,20 +416,36 @@ public sealed unsafe class ThemeTests : IDisposable
         }
     }
 
-    // A mod asking for ever new paths (kiln.ui.theme keeps 4096, then answers Missing) does not grow ArtAt's cache past
-    // that; a path past the bound still answers, and a known one is still the same object.
+    // A mod asking for ever new paths: ArtAt's cache keeps the paths asked most recently, as kiln.ui.theme does (it forgets
+    // the path asked longest ago and never refuses one; game_art.cpp kMaxPaths). It stays bounded; a path past the old first
+    // 4096 is kept too, so asking it every frame allocates nothing; a path asked often stays the same object; a forgotten
+    // one is answered again.
     [Fact]
-    public void ArtAt_keeps_at_most_as_many_paths_as_the_native_side()
+    public void ArtAt_keeps_the_paths_asked_most_recently()
     {
         _quiet = true;
         try
         {
-            var known = UiGameLook.ArtAt("menu.kept")!;
+            var often = UiGameLook.ArtAt("menu.often")!;
+            var old = UiGameLook.ArtAt("menu.old")!;
             for (var i = 0; i < UiGameLook.MaxPaths + 50; i++)
+            {
                 Assert.Equal(UiArtState.Missing, UiGameLook.ArtAt("menu.generated" + i.ToString(CultureInfo.InvariantCulture))!.State);
+                if (i % 1000 == 0) Assert.Same(often, UiGameLook.ArtAt("menu.often"));
+            }
             Assert.True(UiGameLook.PathCacheCount <= UiGameLook.MaxPaths, $"{UiGameLook.PathCacheCount} paths kept");
-            Assert.Same(known, UiGameLook.ArtAt("menu.kept"));
-            Assert.Equal("menu.past", UiGameLook.ArtAt("menu.past")!.Path);
+            Assert.Same(often, UiGameLook.ArtAt("menu.often"));
+            var last = "menu.generated" + (UiGameLook.MaxPaths + 49).ToString(CultureInfo.InvariantCulture);
+            Assert.Same(UiGameLook.ArtAt(last), UiGameLook.ArtAt(last));
+            var past = UiGameLook.ArtAt("menu.past")!;
+            Assert.Same(past, UiGameLook.ArtAt("menu.past"));
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            for (var i = 0; i < 1000; i++) _ = UiGameLook.ArtAt("menu.past");
+            Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+            var again = UiGameLook.ArtAt("menu.old")!;
+            Assert.NotSame(old, again);  // forgotten: made again from what the table answers
+            Assert.Equal(("menu.old", UiArtState.Missing), (again.Path, again.State));
+            Assert.True(UiGameLook.PathCacheCount <= UiGameLook.MaxPaths, $"{UiGameLook.PathCacheCount} paths kept");
         }
         finally
         {
