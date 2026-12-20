@@ -608,6 +608,12 @@ matches. A mod puts the list right with `CreatureRanks.AddElite(pattern)` and `C
 any run of characters, any case; `AddNotElite` wins over `AddElite`, both win over the rule). Each returns a handle that removes the entry, and
 a mod's entries go when it unloads. A status block's `"stunImmune": "elite"` asks this.
 
+Since 0.2.0-dev.33.23 `CreatureRanks.Of(entity)` reads a creature's rank in one word: `CreatureRank.Boss` (its template has the
+`Boss` component), `Elite` (the rule above, with the mods' entries), `Ordinary` (also a player), or null when Kiln cannot tell
+(no creature template: a prop, a dummy; or the game's reads are off). `CreatureRanks.Of(template)` gives the same for a template.
+`rank.DisplayName()` is its name for players ("Ordinary", "Elite", "Boss"). A block damage's share of maximum health
+([blocks.md](../modding/blocks.md) "Share of maximum health") takes its elite or boss part by this rank.
+
 ## Replication marks
 
 Kiln writes creature components on the tick thread. The engine replicates and saves changes it was told about

@@ -159,6 +159,11 @@ Damage = Damage.Poison(6) with { Flat = true, MaxHealthShare = new DamageShares 
   kiln.log says so once.
 - From C#, the same typed hit for one number is `Combat.Damage(target, amount, DamageType.Poison, attacker)`
   ([combat.md](../services/combat.md)).
+- Reading it back: `d.MaxHealthShareFor(Combat.GetHealth(target)?.Max ?? 0, CreatureRanks.Of(target))` is what the share of
+  `DamageBlock d` adds to the next hit on that target, per kind (a `DamageBlock` with only the kinds set), before the caster's
+  bonuses and the target's defences. `CreatureRanks.Of(target)` is the rank a hit uses (`CreatureRank.Ordinary`, `Elite`,
+  `Boss`; null when Kiln cannot tell), and `rank.DisplayName()` names it. What a hit really took, per kind, is
+  `EntityDamagedEvent.DamageByType[DamageType.Poison]`.
 
 ## Statuses
 A buff or debuff in the game's buff bar. `Seconds`, `Kind`, `Look` (its icon and body effect: `StatusLook.Frost`, the frost slow's snail; `Poison`; `Fire`, the game's Burning with flames on the chest; without one a debuff has a timer's icon and a buff a blessing's, and neither a body effect), `Refreshes`, the three triggers above, `TickEvery`, `Screen` (a [screen effect](screen-effects.md) on its player while it lasts), and:

@@ -120,7 +120,9 @@ Combat.SetInvulnerable(player, false);
   the amount asked for). It completes `Dropped` when no health changed within 90 steps (the target resisted all of it,
   god mode, it died or left first) or the target has no health. It needs Kiln.Abilities' programs too
   (`KilnUnavailableException` without them). While the game's program registry is still loading, it throws
-  `InvalidOperationException`. The call without a kind is unchanged.
+  `InvalidOperationException`. The call without a kind is unchanged. Reading it back: the task's `HitResult` has the health
+  change, and the `EntityDamagedEvent` of the hit has what each kind took after the target's defences
+  (`e.DamageByType[DamageType.Poison]`; `e.ProgramId` is Kiln's typed-hit program).
 - **Kill credit.** The game gives a death's XP to the target's `ExperienceSource.lastHitPlayerId`: the last player whose
   hit landed (or whose summon or guard hit it), not whoever lands the killing blow. A hit with no attacker leaves it as
   it is, so `Kill(target)` alone still credits a player who hit the target earlier. `NoCredit` clears it first: with no
