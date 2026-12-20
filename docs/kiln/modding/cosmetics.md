@@ -55,7 +55,7 @@ A piece has no armour, no stats and no tooltip rows. It is made at one level and
 | `Hides` | Body parts, or another slot's piece, not drawn while this is worn |
 | `Lods`, `PixelSizes` | Coarser files of `Model`, and when each shows |
 | `Materials` | A glTF material's name, or `"*"`, to a [material block](materials.md) or a game material's GUID. One it leaves out becomes a block of its own |
-| `Icon` | A PNG in the mod's folder, or `item:<name>`. Default: the game draws the model |
+| `Icon` | A PNG in the mod's folder, or `item:<name>`. Default: the game draws the model. A player without the mod sees that default in place of a PNG |
 
 `wornLooks` in `blocks/*.json` holds looks to name from several pieces. Armor takes one too: `ArmorBlock.Look`, and an armor set's slots ([item-blocks.md](item-blocks.md)).
 
@@ -97,7 +97,7 @@ BodyParts.Clear(player, BodyPartSlot.Hands);
 - **Catalog and profiles**: Every `BodyPartBlock` (as well as `HairBlock` and `BeardBlock`) registers automatically in `CharacterCatalog` (`AllParts`, `Parts(slot)`, `FindPart`) and can be named by block key in server character profiles (`"appearance": { "set": { "parts": { "hands": "my-mod:elder-hands" } } }`).
 - **In a preset**: a `characterPresets` block gives its own parts for the head and neck to feet: `"parts": { "head": "horned-head", "hands": "VC_Body_Hands_Male_04_elder", "feet": "none" }` (a `bodyParts` block of that slot, another mod's as `"mod:name"`, a game part of the slot, or `none`). Applying the preset sets them in place of the character's custom parts; a part of the wrong slot or one that isn't loaded is left out with the mod's error. See [Appearance](../services/appearance.md#mod-looks).
 - **Fit variants**: `Hair` accepts `Female`, `Hat` and `Hood`; `Beard` accepts `Female` and `Jaw01`..`Jaw16`; the other 13 body slots accept `Female`.
-- **`clients` level**: `kiln` when reusing a game item's model, `mod` when shipping a glTF/GLB model or PNG icon. Players without Kiln still see the character's vanilla-valid base look. See [Appearance](../services/appearance.md) and `mods/samples/CharacterLooks`.
+- **`clients` level**: `kiln` when reusing a game item's model, with a PNG icon of your own too (since 1.0), `mod` when shipping a glTF/GLB model. Players without Kiln still see the character's vanilla-valid base look. See [Appearance](../services/appearance.md) and `mods/samples/CharacterLooks`.
 
 ## Making the model
 **Skinned.** Weight the mesh to the player's skeleton. Get it from your own game:
@@ -140,7 +140,7 @@ The model's GUID follows from `<mod>:model:<path without the extension>`, and th
 The build copies a mod's `models/` folder with it, as `blocks/` and `assets/` (`KilnModFolders`, [mdk.md](mdk.md)).
 
 ## What players' games need
-A look with a file or a PNG icon of the mod's own needs `clients: "mod"`: every player needs the model, and nothing can send it. A look like a game item's needs `kiln`. The build works it out from code and from data files, `kiln lint` checks a manifest that says less, and a block that asks for more than the manifest says is refused when it loads.
+A look with a model file of the mod's own needs `clients: "mod"`: every player needs the model, and nothing can send it. A look like a game item's needs `kiln`, with a PNG icon of the mod's own too (since 1.0): a player without the mod sees [the icon the piece has without it](blocks.md#a-png-icon-of-your-own). The build works it out from code and from data files, `kiln lint` checks a manifest that says less, and a block that asks for more than the manifest says is refused when it loads.
 
 A player without the mod is refused when joining, as for any `mod` mod. If a server lets one in anyway, their game draws nothing in that slot of a player who wears the piece, and they see the armour under it or the body. The lookup that draws a slot misses and leaves it empty. A Kiln client with the mod but without a cook sees the look the block starts from, a vanity piece of the game's, and its log says to run the cook.
 

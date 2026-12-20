@@ -1897,8 +1897,8 @@ state (docs/kiln/sync.md) carries `"@definitions": [{kind, mod, definition}]` wi
 such mods (code and data packs) and every placeholder. A Kiln client defines them as the "server sync" owner before
 it applies the values, skipping GUIDs its own mods define, and sets them aside when it leaves (`undefine_owner`:
 items stay registered until the game closes, recipes leave their station). Texts and kitbash references travel with
-the definition; PNG icon paths are not sent (the client shows the base's or the `item:` icon; a PNG needs the mod or
-a modpack). References of game items changed by layers are sent as GUIDs with `"options": {"refs": true}`.
+the definition. A PNG icon's path is not sent: the client shows the icon the item has without it, that of the item a block's
+look is `Like`, else the base's ([blocks.md](../modding/blocks.md#a-png-icon-of-your-own)); the picture itself needs the mod. References of game items changed by layers are sent as GUIDs with `"options": {"refs": true}`.
 `"clients": "mod"` (default for `side` client / both) and `"none"` (default for server mods) send nothing.
 
 ## Lab tests (v4)

@@ -191,7 +191,8 @@ public sealed class CosmeticsTestMod : Mod
 
         var low = Blocks.Report().GetValueOrDefault(Low);
         Check(low.Errors?.Any(e => e.Contains("needs-files") && e.Contains("look.model") && e.Contains("<KilnClients>mod")) == true, $"a look with files needs clients mod: \"{low.Errors?.FirstOrDefault(e => e.Contains("needs-files"))}\"");
-        Check(low.Errors?.Any(e => e.Contains("needs-icon") && e.Contains("look.icon") && e.Contains("<KilnClients>mod")) == true, $"a PNG icon needs clients mod: \"{low.Errors?.FirstOrDefault(e => e.Contains("needs-icon"))}\"");
+        Check(low.Errors?.Any(e => e.Contains("own-icon") && e.Contains("look.icon") && e.Contains("not in the mod's folder") && !e.Contains("<KilnClients>")) == true
+              && Content.ItemData.Get(G(Low, "own-icon")) != null, $"a PNG icon asks no more than kiln, and one that isn't there leaves the piece as it is: \"{low.Errors?.FirstOrDefault(e => e.Contains("own-icon"))}\"");
         Check(Content.ItemData.Get(G(Low, "game-look")) != null, "a look like a game item's asks no more than kiln");
     }
 

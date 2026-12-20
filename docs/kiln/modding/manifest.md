@@ -425,8 +425,8 @@ for a mod without boot content.
 | Value | Player needs | Example |
 |---|---|---|
 | `none` | nothing: vanilla clients join | server logic, chat commands, world edits through the game's own build paths |
-| `kiln` | Kiln on the client, not this mod: the server sends the mod's definitions (ContentSync) | new items cloned from existing ones |
-| `mod` | this mod on the client: the server's modpack delivers it (checked by its `kdh1` hash) | icons, retextures, models, client code |
+| `kiln` | Kiln on the client, not this mod: the server sends the mod's definitions (ContentSync) | new items cloned from existing ones, with [PNG icons](blocks.md#a-png-icon-of-your-own) that only players who have the mod see |
+| `mod` | this mod on the client: the server's modpack delivers it (checked by its `kdh1` hash) | retextures, models, sounds, client code |
 
 Without the key: `side: "server"` means `none`, `client` and `both` mean `mod`. Every value is valid with every side.
 What players are asked for is the exception: a `side: "client"` mod that does not state `clients` changes only its own player's

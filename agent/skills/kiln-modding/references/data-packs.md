@@ -71,7 +71,8 @@ re-applied (checked every ~2 s). Packs apply even when no mod references Kiln.Co
   the base's wells and barrels; a factory station without a tank never starts it (KL408). A rule on a game recipe sets
   `waterCharges`. Never use the item `Food_T1_raw_hydration_Water_Pouch_Filled_DEPRECATED` ("Water") as an input for
   this: it is an old canteen item, and a craft takes the item.
-- Clients: new items need a stated `clients: "kiln"` (definitions are synced; PNG icons are not) or `"mod"`.
+- Clients: new items need a stated `clients: "kiln"` (definitions are synced; a PNG icon is not: players without the mod see
+  the base's icon) or `"mod"`.
 - Removing a mod: its items stay registered until restart; after a restart, saved stacks become placeholders named
   `[Missing: <mod>:<item>]` and come back when the mod does.
 

@@ -231,7 +231,7 @@ A bonus applies at the next equip or hotbar switch; a revert, the mod's unload o
 | Tooltip rows | The list is written from what the block says, so a starter's rows don't show. |
 | Stack sizes | The kind's own, unless you say. A tool or a water container has an item entity and does not stack. |
 | A water container's water | Lives in the item's own entity, made from a template every can of the game shares (`Pide_Fuel_Watering_Can`). `Holds` clones that template with its `FuelSetup.maxFuelCharges` and points the new item at the clone, so the game's cans keep 100. |
-| `clients` | `kiln` for all of this. A PNG icon or a model of your own needs `mod`, and a block that needs more than the manifest says is refused at load. |
+| `clients` | `kiln` for all of this, with a PNG icon of your own too (since 1.0): a player without the mod sees the icon of the item in `Like`, else of the game item the block starts from ([blocks.md](blocks.md#a-png-icon-of-your-own)). A model of your own needs `mod`, and a block that needs more than the manifest says is refused at load. |
 
 Kiln checks the numbers these formulas use against the game's `keen::BalancingTable` when content is ready, and warns if an update changed them.
 

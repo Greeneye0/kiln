@@ -181,7 +181,8 @@ hosting player's game); a joined client never calls it.
 - Several gems on one player each run their own handler for the same hit (as duplicates of a game gem do).
 - Clients: install the mod on the players' games (`side: both`, `clients: mod`) so they show the gem (name, icon,
   tooltip). A vanilla client shows "[Invalid Item Stack]" for a new gem; the effects are the server's and work for every
-  player. With `clients: kiln` the server sends the definitions and the trigger program's bytes (no PNG icon: the base's).
+  player. With `clients: kiln` the server sends the definitions and the trigger program's bytes (no PNG icon: a player
+  without the mod sees the base's).
 
 ## Capability
 

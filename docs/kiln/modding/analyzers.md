@@ -1145,7 +1145,8 @@ Blocks.Define("hit", new EffectBlock { Sound = "dnig" });   // KILN111: no sound
 <a id="kiln112"></a>
 ## KILN112: clients too low for the mod's blocks
 **What.** `KilnClients` (or `clients` in `kiln.mod.json`) says less than the mod's blocks need. A new item, spell or status needs `kiln`. A `VfxBlock`, a `SoundBlock`, or a field that
-names the mod's own file, cue or VFX, needs `mod`. A game VFX by name asks for no more than its block.
+names the mod's own file, cue or VFX, needs `mod`. A game VFX by name asks for no more than its block, and neither does an item's PNG icon
+(since 1.0; a status's or a perk's needs `mod`).
 
 **Why.** Kiln refuses the block when the mod loads, because players' games could not show it.
 

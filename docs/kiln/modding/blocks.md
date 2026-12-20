@@ -724,10 +724,22 @@ The build works it out from the blocks, the lowest level that works. `KilnClient
 |---|---|
 | Effects only, triggers, affixes and affix pools | `none` |
 | New items, spells, statuses, perks, abilities | `kiln`: Kiln clients get the definitions from the server. Vanilla clients cannot join |
-| A cue, a PNG icon, a model or a VFX of the mod's own, a key, talents | `mod`: every player needs the mod. Kiln clients without it are refused |
+| An item with a PNG icon of the mod's own (since 1.0) | `kiln`, as without the PNG. Only players who have the mod see the picture: [below](#a-png-icon-of-your-own) |
+| A cue, a model or a VFX of the mod's own, a status's or a perk's PNG icon, a key, talents | `mod`: every player needs the mod. Kiln clients without it are refused |
 | A game VFX by name, on any of these | No more than the block needs |
 
-An ability that only acts on its caster works with `none` too: say so with `KilnClients`. A compiled block type says its level with `[BlockClients]`, and a field that can name the mod's own files with `[ClientsModWhen]`. A code mod gets the level from a generator at compile time. The build also reads the mod's data files (`blocks/*.json`, and the `skills`, `quests`, `content` and `assets` folders) and takes the higher of the two. In a data file, talents, a talent tree, an NPC, a building material, a blueprint, a new VFX or material, an ability's key, or a field that names the mod's own file (a cue, a PNG icon, a model, an NPC's body or clips) asks `mod`; a new item, spell, status or perk, an ability that places something, or a game VFX by name asks `kiln`. Data files that ask no more than `none` still get `kiln` in a mod with `Blocks`: say `none` with `KilnClients`. `kiln lint` checks what a manifest says.
+An ability that only acts on its caster works with `none` too: say so with `KilnClients`. A compiled block type says its level with `[BlockClients]`, and a field that can name the mod's own files with `[ClientsModWhen]`. A code mod gets the level from a generator at compile time. The build also reads the mod's data files (`blocks/*.json`, and the `skills`, `quests`, `content` and `assets` folders) and takes the higher of the two. In a data file, talents, a talent tree, an NPC, a building material, a blueprint, a new VFX or material, an ability's key, or a field that names the mod's own file (a cue, a model, an NPC's body or clips, a PNG icon that isn't an item's) asks `mod`; a new item, spell, status or perk, an ability that places something, or a game VFX by name asks `kiln`. Data files that ask no more than `none` still get `kiln` in a mod with `Blocks`: say `none` with `KilnClients`. `kiln lint` checks what a manifest says.
+
+### A PNG icon of your own
+The server never sends the picture. A player who has the mod sees it. A player who hasn't gets the item all the same, with the icon it would have without the PNG: that of the item its look is `Like`, else the game item the block starts from. So name an item in `Like` that looks close. If every player should see the picture, set `<KilnClients>mod</KilnClients>`, and the server's modpack delivers the mod.
+
+| A PNG as the icon of | The mod needs |
+|---|---|
+| Anything that is an item: `ItemBlock`, weapons, wands, armor and sets, a spell's or an ability's item, props, stations, containers, doors, beds, seats, cosmetics, hair, beards, body parts, and the gems and items of a data pack | No more than without it |
+| A status or a perk: their data names the picture itself, and a game without the file has nothing in its place | `mod` |
+| A talent, a building or terrain material, a building tool, a quest, an icon entry in `assets/assets.json` | `mod`, with or without a PNG |
+
+Another file of the mod's own in the same block, a model or a cue, still asks `mod`. Before 1.0 every PNG icon did.
 
 ## Going below a block
 A block doesn't cover every game field. `Tweak` sets the rest on what it made, and wins over what the block sets ([typed-fields.md](typed-fields.md)):

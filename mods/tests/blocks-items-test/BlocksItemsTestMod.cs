@@ -182,7 +182,7 @@ public sealed class BlocksItemsTestMod : Mod
         Named("no-needs", "recipe.needs");
         Named("no-such-look", "visual", "gone-look");
         Named("wrong-look", "visual", "an-effect", "effect");
-        Named("png-icon", "visual.icon", "mod");
+        Named("png-icon", "visual.icon", "not in the mod's folder");
         Named("glb-model", "visual.model", "cook");
         Named("does-nothing", "onUse");
         Named("food-nothing", "feeds");
@@ -203,9 +203,10 @@ public sealed class BlocksItemsTestMod : Mod
         Named("half-health", "bonus", "whole");
         Named("bad-bonus", "bonus", "luck");
         Named("bad-kind", "kind", "anvil", "workbench");
-        string[] broken = ["no-name", "typo-field", "heal-material", "big-stack", "tool-stack", "tool-rare", "bad-count", "no-needs", "no-such-look", "wrong-look", "png-icon", "glb-model", "does-nothing", "food-nothing", "no-station", "loot-nowhere", "bad-chance", "two-tables", "bad-class", "wand-class", "rolled-recipe", "high-level", "no-vfx", "no-primary", "two-powers", "staff-moves", "no-slot", "bad-slot", "half-health", "bad-bonus", "bad-kind"];
+        string[] broken = ["no-name", "typo-field", "heal-material", "big-stack", "tool-stack", "tool-rare", "bad-count", "no-needs", "no-such-look", "wrong-look", "glb-model", "does-nothing", "food-nothing", "no-station", "loot-nowhere", "bad-chance", "two-tables", "bad-class", "wand-class", "rolled-recipe", "high-level", "no-vfx", "no-primary", "two-powers", "staff-moves", "no-slot", "bad-slot", "half-health", "bad-bonus", "bad-kind"];
         var made = (mine.Blocks ?? []).Intersect(broken).ToList();
         Check(made.Count == 0 && Content.Items.Get("blocks-items-test.big-stack") == null, $"none of the broken blocks became anything ({string.Join(", ", made)})");
+        Check(mine.Blocks?.Contains("png-icon") == true, "a picture that isn't there costs the item its picture, not the item, and a PNG asks no more than kiln");
 
         var thrown = "";
         try { Blocks.Define("bad", new WeaponBlock { Name = "Bad", Class = WeaponClass.Sword, Stats = new WeaponStats { Level = 99 } }); }

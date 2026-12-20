@@ -217,7 +217,7 @@ blocks/forge.json: block station glow-forge, light: it has processing.running.vf
 ```
 
 ### What players' games need
-`clients: kiln`: a new item, template and recipe (a menu with tabs needs nothing more: Kiln sends it). A model of your own, a PNG icon, a cue of your own or `Provides` needs `mod`.
+`clients: kiln`: a new item, template and recipe (a menu with tabs needs nothing more: Kiln sends it), with [a PNG icon of your own](blocks.md#a-png-icon-of-your-own) too (since 1.0). A model or a cue of your own or `Provides` needs `mod`.
 
 Not proven with a client: a cooked prop model drawn, the cursor's ghost, and bumping into its box or boxes. The lab reads the boxes back from the template and the item (`mods/tests/blocks-more-test`, `mods/tests/furniture-test`). Also not proven with a client: that a recipe's tooltip lists a crafting prop under its item's name, and that a station's screen offers the recipe once the prop stands near it (the server's check is the lab's).
 
@@ -382,7 +382,7 @@ Each rolled stack's progress is saved with the inventory, including a native inv
 Pending stacks keep their item GUIDs, so an item's `Was` rename does not strand a partially filled container. Older name-only records are backfilled from the current item registry, or an unambiguous explicit `Was` alias. An unresolved or ambiguous name leaves its roll pending and is reported; Kiln does not guess another item.
 
 ### What players' games need
-`clients: kiln`: new items and templates on the game's art. A model of your own, a PNG icon, or `Provides` needs `mod`. Default loot, `Sides` and the checks of `OnInteract` are the server's, and ask nothing of a player's game.
+`clients: kiln`: new items and templates on the game's art, with [a PNG icon of your own](blocks.md#a-png-icon-of-your-own) too (since 1.0). A model of your own or `Provides` needs `mod`. Default loot, `Sides` and the checks of `OnInteract` are the server's, and ask nothing of a player's game.
 
 Not proven with a client: the lid and the door moving, in the swing `Opens` says, with `Lid.Graph` and its states, and with a model and an animation of a mod's own; that a player's use of a door on its back side is declined without a stuck prompt; that a player opens the cache and sees what it was given. The lab proves the template's fields, and that the game's interaction code accepts a guest on the front side and Kiln declines one on the back.
 
