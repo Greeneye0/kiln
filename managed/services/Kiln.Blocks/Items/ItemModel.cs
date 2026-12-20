@@ -53,6 +53,7 @@ public sealed record VisualBlock : IBlock
     /// <para>On a <see cref="ContainerBlock"/> or a <see cref="DoorBlock"/> (capability <c>blocks.animated_furniture</c>): its lid opens or it swings, when the game
     /// opens it. The graph is a <c>graph</c> step with <c>furniture</c>; <see cref="Model"/> is only the picture of the item and the ghost while it is placed. Where
     /// the model and the graph do not go together it looks and moves as the game's chest or door it starts from, and the log says why. Other placed things refuse it.</para></summary>
+    [RequiresCapability("blocks.animated_held"), RequiresCapability("blocks.animated_furniture")]
     public AnimatedModel? Animated { get; init; }
 }
 
