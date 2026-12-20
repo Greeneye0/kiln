@@ -100,4 +100,62 @@ public sealed class PlayerReviveTests
         Assert.NotNull(Attribute.GetCustomAttribute(revive, typeof(ServerOnlyAttribute)));
         Assert.NotNull(Attribute.GetCustomAttribute(revive, typeof(TickThreadOnlyAttribute)));
     }
+
+    // ---- who is reviving whom (review 12-20: the "get" of a friend's revive) ---------------------------------------------
+
+    [Fact]
+    public void The_interaction_target_is_the_selected_targets_entry_of_that_type()
+    {
+        // server 27410843: SelectedTargets.targets = 16 x TargetInfo (136 bytes) at +0, targetEntityId at +100, Interaction = 2
+        Assert.Equal(2 * 136 + 100, Players.InteractionTargetOffset(0, 16 * 136, 136, 100, 4, 2));
+        Assert.Equal(8 + 136 + 100, Players.InteractionTargetOffset(8, 16 * 136, 136, 100, 4, 1));
+        Assert.Null(Players.InteractionTargetOffset(0, 16 * 136, 136, 100, 4, 16));  // no such entry
+        Assert.Null(Players.InteractionTargetOffset(0, 16 * 136, 136, 100, 4, -1));
+        Assert.Null(Players.InteractionTargetOffset(0, 16 * 136, 136, 100, 8, 2));   // not a 32-bit entity id
+        Assert.Null(Players.InteractionTargetOffset(0, 16 * 136, 136, 133, 4, 2));   // not inside its entry
+        Assert.Null(Players.InteractionTargetOffset(0, 16 * 136, 0, 100, 4, 2));
+        Assert.Null(Players.InteractionTargetOffset(0, 16 * 136 + 3, 136, 100, 4, 2));  // not whole entries
+        Assert.Null(Players.InteractionTargetOffset(-8, 16 * 136, 136, 100, 4, 2));
+    }
+
+    [Fact]
+    public void The_target_is_read_from_the_component_bytes_and_a_short_copy_reads_nobody()
+    {
+        var bytes = new byte[2184];
+        BitConverter.GetBytes(101u).CopyTo(bytes, 372);
+        Assert.Equal(Ada, Players.EntityAt(bytes, 372));
+        Assert.Equal(EntityId.None, Players.EntityAt(bytes, 2182));
+        Assert.Equal(EntityId.None, Players.EntityAt(null, 372));
+        Assert.Equal(EntityId.None, Players.EntityAt(bytes, null));
+    }
+
+    private static EntityId Target(EntityId reviver, bool? reviving = true, EntityId held = default, bool heldDowned = true) =>
+        Players.ReviveTargetFrom(reviver, p => p == Ada || p == Bo, _ => reviving, _ => held, p => p == held && heldDowned);
+
+    [Fact]
+    public void A_reviver_holding_revive_on_a_downed_player_is_reviving_that_player()
+    {
+        Assert.Equal(Ada, Target(Bo, held: Ada));
+    }
+
+    [Fact]
+    public void Anyone_not_holding_revive_on_a_downed_player_is_reviving_nobody()
+    {
+        Assert.Equal(EntityId.None, Target(Bo, reviving: false, held: Ada));   // their interaction target is a chest, a door, ...
+        Assert.Equal(EntityId.None, Target(Bo, reviving: null, held: Ada));    // the state cannot be read
+        Assert.Equal(EntityId.None, Target(Bo, held: Ada, heldDowned: false)); // the one held is up already
+        Assert.Equal(EntityId.None, Target(Bo, held: Bo));                     // themselves
+        Assert.Equal(EntityId.None, Target(Bo));                               // nobody held
+        Assert.Equal(EntityId.None, Target(Wolf, held: Ada));                  // not a player
+        Assert.Equal(EntityId.None, Target(EntityId.None, held: Ada));
+        Assert.Equal(EntityId.None, Players.ReviveTargetOf(EntityId.None));
+    }
+
+    [Fact]
+    public void The_read_belongs_to_the_servers_tick_thread()
+    {
+        var read = typeof(Players).GetMethod(nameof(Players.ReviveTargetOf))!;
+        Assert.NotNull(Attribute.GetCustomAttribute(read, typeof(ServerOnlyAttribute)));
+        Assert.NotNull(Attribute.GetCustomAttribute(read, typeof(TickThreadOnlyAttribute)));
+    }
 }

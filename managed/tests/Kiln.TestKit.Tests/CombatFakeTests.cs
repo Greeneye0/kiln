@@ -39,9 +39,16 @@ public sealed class CombatFakeTests
         Assert.Empty(Lines(kiln, "downed:"));
 
         // down, then a friend's revive: revived (kind Revive) with the friend named, no heal or give-up however long it waits
+        Assert.False(kiln.Run(() => global::Kiln.Players.IsDowned(ada.Entity)));
         kiln.RunCommand($"tkf-sethp {ada.Entity.Value} 0");
         kiln.Step();
         Assert.Equal([$"downed: {ada.Entity.Value} killer 0 origin Other"], Lines(kiln, "downed:"));
+        // review 12-20: Players.IsDowned reads the kit's dead state (it read false in the kit, so a mod's test of its
+        // revive spell never got past its own IsDowned check); a creature is never downed
+        Assert.True(kiln.Run(() => global::Kiln.Players.IsDowned(ada.Entity)));
+        Assert.False(kiln.Run(() => global::Kiln.Players.IsDowned(bo.Entity)));
+        Assert.False(kiln.Run(() => global::Kiln.Players.IsDowned(wolf)));
+        Assert.Equal(EntityId.None, kiln.Run(() => global::Kiln.Players.ReviveTargetOf(bo.Entity)));  // the kit has no revive hold
         kiln.Combat.Revive(ada.Entity, 75, bo.Entity);
         kiln.Step();
         Assert.Equal([$"revived: {ada.Entity.Value} by {bo.Entity.Value} with 75/150 kind Revive"], Lines(kiln, "revived:"));
@@ -49,6 +56,7 @@ public sealed class CombatFakeTests
         kiln.Step(PlayerGaveUpEvent.WindowSteps + 2);
         Assert.Empty(Lines(kiln, "gave up:"));
         Assert.Single(Lines(kiln, "revived:"));
+        Assert.False(kiln.Run(() => global::Kiln.Players.IsDowned(ada.Entity)));
 
         // down again, and a mod heals them: they stand up where they lay, a heal once the window has passed
         kiln.RunCommand($"tkf-sethp {ada.Entity.Value} 0");
@@ -64,11 +72,14 @@ public sealed class CombatFakeTests
         Assert.Equal(2, Lines(kiln, "revived:").Count);
         Assert.Empty(Lines(kiln, "gave up:"));
 
-        // down again, and they give up: the respawn's teleport, then back: a give-up at once, no heal after it
+        // down again, and they give up: the respawn's teleport, then back: a give-up once the window ends (a revive in it
+        // would win), no heal after it
         kiln.RunCommand($"tkf-sethp {ada.Entity.Value} 0");
         kiln.Step();
         kiln.Combat.GiveUp(ada.Entity, 150);
         kiln.Step();
+        Assert.Empty(Lines(kiln, "gave up:"));
+        kiln.Step(PlayerGaveUpEvent.WindowSteps);
         Assert.Equal([$"gave up: {ada.Entity.Value} with 150/150"], Lines(kiln, "gave up:"));
         kiln.Step(PlayerGaveUpEvent.WindowSteps + 2);
         Assert.Equal(2, Lines(kiln, "revived:").Count);
