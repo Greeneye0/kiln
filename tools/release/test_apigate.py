@@ -834,6 +834,16 @@ class BumpApi(Base):
                 self.assertEqual(1, code, out)
                 self.assertEqual(before, self.snapshot())
 
+    def test_a_cutover_cannot_drop_head_history_to_lower_the_cutoff(self):
+        path = ag.apihistory.LEDGER
+        self.r.commit({path: "kind\tproject\tentry\trelease\tmod_api\nmanaged\tKiln.Api\tKiln.A\t0.2.0-dev.26\t0.2.1\n"})
+        self.r.put({path: None})
+        before = self.snapshot()
+        code, out = run(self.r, "bump-api", "--major")
+        self.assertEqual(1, code, out)
+        self.assertIn("0.2.1", out)
+        self.assertEqual(before, self.snapshot())
+
     def test_bump_refuses_overridden_or_conditional_sdk_properties(self):
         props = self.r.read(ag.VERSION_PROPS)
         original = self.snapshot()
@@ -847,6 +857,16 @@ class BumpApi(Base):
                 code, out = run(self.r, "bump-api", "--major")
                 self.assertNotEqual(0, code, out)
                 self.assertEqual(before, self.snapshot())
+
+    def test_a_bump_must_change_the_active_sdk_property(self):
+        # Both literals start equal. The exact spelling the writer matches is in a comment.
+        path = ag.VERSION_PROPS
+        tag = "<KilnModApiVersion>0.2</KilnModApiVersion>"
+        self.r.put({path: self.r.read(path).replace(tag, f"<!-- {tag} -->\n    {tag.lower()}")})
+        before = self.snapshot()
+        code, out = run(self.r, "bump-api", "--major")
+        self.assertNotEqual(0, code, out)
+        self.assertEqual(before, self.snapshot())
 
     def test_the_move_to_1_0_refuses_a_missing_or_unsound_place_and_writes_nothing(self):
         cases = [(f"{p} missing", {p: None}) for p in FINAL_PATHS]
@@ -1361,6 +1381,57 @@ class Freeze(Base):
         self.r.commit(self.release("1.0.1"))
         self.assertEqual(0, run(self.r, "version-rule", "v1")[0])
 
+    def test_the_first_record_is_not_a_release_of_its_pending_edits(self):
+        self.r.commit({**self.release("1.0.0"), f"{GAME}/Kiln.Game.csproj": "<Project />"}, tag="v1")
+        self.r.commit(self.project(GAME, ["Kiln.Existing"], ["Kiln.Draft"]))
+        self.r.commit(self.project(GAME, ["Kiln.Existing"]))
+        for cmd in ("removed", "version-rule"):
+            with self.subTest(cmd=cmd):
+                code, out = run(self.r, cmd, "v1")
+                self.assertEqual(0, code, out)
+
+    def test_an_initial_pending_demotion_cannot_erase_the_shipped_baseline(self):
+        self.r.commit({**self.release("1.0.0"), f"{GAME}/Kiln.Game.csproj": "<Project />"}, tag="v1")
+        self.r.commit(self.project(GAME, ["Kiln.Existing"], ["*REMOVED*Kiln.Existing", "[KILNX038]Kiln.Existing"]))
+        self.r.commit({**self.release("1.1.0"), **self.project(GAME, ["[KILNX038]Kiln.Existing"])})
+        for cmd in ("removed", "version-rule"):
+            with self.subTest(cmd=cmd):
+                code, out = run(self.r, cmd, "v1")
+                self.assertEqual(1, code, out)
+                self.assertIn("removed: Kiln.Existing", out)
+
+    def test_recreating_the_record_cannot_reset_its_initial_baseline(self):
+        self.r.commit({**self.release("1.0.0"), f"{GAME}/Kiln.Game.csproj": "<Project />"}, tag="v1")
+        self.r.commit(self.project(GAME, ["Kiln.Existing"]))
+        self.r.commit({f"{GAME}/{name}": None for name in (ag.SHIPPED, ag.UNSHIPPED)})
+        self.r.commit(self.project(GAME, ["Kiln.Existing", "Kiln.New"]))
+        with self.subTest(change="addition"):
+            code, out = run(self.r, "version-rule", "v1")
+            self.assertEqual(1, code, out)
+            self.assertIn("1 new API lines", out)
+        self.r.put({**self.release("1.0.1"), **self.project(GAME, ["Kiln.New"])})
+        for cmd in ("removed", "version-rule"):
+            with self.subTest(cmd=cmd):
+                code, out = run(self.r, cmd, "v1", "--worktree")
+                self.assertEqual(1, code, out)
+                self.assertIn("removed: Kiln.Existing", out)
+
+    def test_a_new_assembly_may_revise_its_draft_in_an_existing_directory(self):
+        self.r.commit({**self.release("1.0.0"), f"{GAME}/README": "Future service\n"}, tag="v1")
+        self.r.commit({**self.project(GAME, ["Kiln.Draft"]), f"{GAME}/Kiln.Game.csproj": "<Project />"})
+        self.r.commit({**self.release("1.0.1"), **self.project(GAME, ["Kiln.New"])})
+        for cmd in ("removed", "version-rule"):
+            with self.subTest(cmd=cmd):
+                code, out = run(self.r, cmd, "v1")
+                self.assertEqual(0, code, out)
+
+    def test_an_uncommitted_first_record_only_exempts_its_initial_shipped_lines(self):
+        self.r.commit({**self.release("1.0.0"), f"{GAME}/Kiln.Game.csproj": "<Project />"}, tag="v1")
+        for pending, expected in (([], 0), (["Kiln.New"], 1)):
+            self.r.put(self.project(GAME, ["Kiln.Existing"], pending))
+            code, out = run(self.r, "version-rule", "v1", "--worktree")
+            self.assertEqual(expected, code, out)
+
     # ---- the API version: bound to Mods.cs, never down, never unreadable
 
     def test_cutover_must_match_the_last_release_in_both_directions(self):
@@ -1377,6 +1448,29 @@ class Freeze(Base):
         self.r.commit(files)
         for args in (("removed", "last0"), ("version-rule", "last0")):
             self.assertEqual(0, run(self.r, *args)[0])
+
+    def test_cutover_cannot_lose_a_released_0x_floor(self):
+        # A rolled-back stamp at the last tag cannot lower the bridge below an earlier release.
+        ledger = "kind\tproject\tentry\trelease\tmod_api\nmanaged\tKiln.Chat\tKiln.Chat.X\t0.2.0-dev.33.20\t0.2.70\n"
+        for where in ("last0", "candidate"):
+            self.r.commit({**self.chat("0.2.69"), ag.apihistory.LEDGER: ledger if where == "last0" else None})
+            self.r.commit({**self.chat("1.0.0"), ag.apihistory.LEDGER: ledger if where == "candidate" else None})
+            for cmd in ("removed", "version-rule"):
+                with self.subTest(where=where, cmd=cmd):
+                    code, out = run(self.r, cmd, "HEAD^")
+                    self.assertEqual(1, code, out)
+                    self.assertIn("0.2.70", out)
+
+    def test_the_last_0x_record_cannot_contradict_its_stamp_at_cutover(self):
+        for rows in ([const("0.2.70")], [const("0.2.69")] * 2):
+            self.r.commit(self.release("0.2.69", rows))
+            self.assertEqual(0, run(self.r, "record")[0], "0.x still uses its own rules")
+            self.r.commit(self.release("1.0.0"))
+            for cmd in ("removed", "version-rule"):
+                with self.subTest(rows=rows, cmd=cmd):
+                    code, out = run(self.r, cmd, "HEAD^")
+                    self.assertEqual(1, code, out)
+                    self.assertIn("API version line", out)
 
     def test_malformed_or_partial_cutover_with_no_prior_stable_ledger_row(self):
         self.r.commit(self.chat("0.2.69"), tag="last0")

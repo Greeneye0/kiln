@@ -52,7 +52,8 @@ history ledger, so the move from the last 0.x release to 1.0.0 is held to it too
     cannot undo a cutover evident in the other stamps, the record, the cutoff or the ledger.
   - The final 0.x mod API must be recorded in Kiln.Host ApiRequirement.cs, kiln-manage semver.rs and the parity
     fixture schema/fixtures/semver/api-requirement.json. At cutover use the last 0.x release as OLD. Its API must
-    match the cutoff exactly. On subsequent releases the cutoff must still equal OLD's recorded value.
+    match the cutoff exactly and cover the 0.x releases recorded in history. On subsequent releases the cutoff
+    must still equal OLD's recorded value.
   - Worktree record and promote checks without a release revision also enforce a stable HEAD's version and cutoff.
 Still allowed under it: graduation (`*REMOVED*[KILNX...]<line>` with `<line>`), removing a line that is experimental at
 OLD (lab, outside the promise; that includes lines made experimental by a 0.x release), a forward with a target that
@@ -69,7 +70,8 @@ with its case. Deleting a Shipped.txt removes all its lines.
 `version-rule`: new API means non-experimental lines shipped at NEW but not OLD, compared per project. For an existing
 project without Shipped.txt at OLD, only its Unshipped.txt additions count in 0.x. From 1.0 a new assembly's entire
 stable surface counts. An existing assembly newly under the gate keeps its first Shipped.txt as the baseline, so
-early promotion cannot hide later additions. The API version at NEW must be higher than at OLD
+early promotion cannot hide later additions. At this initial commit only Shipped.txt is evidence of prior releases.
+Pending edits count as shipped at actual release tags. The API version at NEW must be higher than at OLD
 (`bump-api` raises it). An OLD whose Mods.cs cannot be read: a warning, no refusal, except under the 1.0 rule.
 
 `promote`: per project, additions go into Shipped.txt in ordinal order (UTF-16 code units, as the analyzer's code fix
@@ -415,13 +417,16 @@ def unreadable(t, has, text):
     return f"cannot read the API version at {t.label} ({what})"
 
 
-def ledger_top(t):
+def ledger_top(t, *, exact_zero=False):
     """The highest mod API version of a release in t's API history ledger (apihistory.LEDGER), (x, y, z), or None (no
-    ledger, no row with one). `<=0.2.1` counts as 0.2.1; a malformed row is for history --check to report."""
+    ledger, no row with one). `<=0.2.1` counts as 0.2.1 except when looking for confirmed 0.x releases at
+    cutover. A malformed row is for history --check to report."""
     top = None
     for row in (t.read(apihistory.LEDGER) or "").split("\n")[1:]:
         cells = row.rstrip("\r").split("\t")
         if len(cells) == len(apihistory.COLUMNS):
+            if exact_zero and not cells[-1].startswith("0."):
+                continue
             v = parse_version(cells[-1][2:] if cells[-1].startswith("<=") else cells[-1])
             if v and (top is None or v > top):
                 top = v
@@ -531,6 +536,13 @@ def cutoff_problems(new, old, v_old):
             direction = "below" if parse_version(value) < v_old else "above"
             return [f"the final 0.x API {value} at {new.label} is {direction} the API of {old.label} "
                     f"({version_text(v_old)}): use the last 0.x release as the baseline and record exactly its API"]
+        # A rolled-back last stamp must not strand mods built for an earlier, higher 0.x release.
+        # After cutover the recorded value is immutable, independent of later history edits.
+        for t in (old, new):
+            released = ledger_top(t, exact_zero=True)
+            if released and v_old < released:
+                return [f"the final 0.x API {value} is below {version_text(released)} in {apihistory.LEDGER} "
+                        f"at {t.label}: verify the last 0.x release before cutover"]
     else:
         state, was, why = final_zero(old)
         if state != "set":
@@ -581,6 +593,10 @@ def rule_for(new, old=None):
         # subtracting them. At cutover a valid 0.x demotion remains outside the freeze.
         if not baseline.stable:
             problems.extend(f"release baseline {old.label}: {why}" for why in stable_record_problems(old, baseline))
+            if v_old and old.read(f"{project(MODS_CS)}/{SHIPPED}") is not None:
+                why = carrier_problem(old, text_old)
+                if why:
+                    problems.append(f"release baseline {old.label}: {why}")
         bad, _ = record_problems(old, baseline)
         problems.extend(f"release baseline {old.label}: {p}: {line}: {why}" for p, line, why in bad)
     if old and v_old is None:
@@ -722,14 +738,17 @@ def stable_record_problems(t, rule):
                 yield f"{proj}: {l}: {why}"
 
 
-def initial_record(repo, rev, path):
+def initial_record(old, rev, path, *, stable):
     """The first committed Shipped.txt for a newly gated project, or None for a worktree-only record."""
-    first = git(repo, "log", "--diff-filter=A", "--format=%H", "-1", rev, "--", path).strip()
-    return GitTree(repo, first) if first else None
+    # Deleting and restoring the file must not reset the baseline. Stay within this release interval
+    # so an earlier occupant of the same path cannot become the initial record. Keep 0.x lookup intact.
+    args = ("--no-renames", "--topo-order", "--reverse", f"{old.rev}..{rev}") if stable else ("-1", rev)
+    commits = git(old.repo, "log", "--diff-filter=A", "--format=%H", *args, "--", path).splitlines()
+    return GitTree(old.repo, commits[0]) if commits else None
 
 
 def removals(old, new, rule=None):
-    """(problems, allowed, notes, compared): problems and allowed are (file, text)."""
+    """(problems, allowed, notes, baselines): problems and allowed are (file, text), baselines maps file to tree."""
     problems, allowed, notes = [], [], []
     rule = rule or rule_for(new, old)
     notes.extend(rule.notes)
@@ -742,7 +761,8 @@ def removals(old, new, rule=None):
         notes.append(f"no {SHIPPED} at {old.label}: comparing initial records (the first release with the gate)")
     rev = new.rev if isinstance(new, GitTree) else "HEAD"
     # Include records deleted before NEW too: removing a whole newly gated project must not bypass the gate.
-    added = git(old.repo, "log", "--format=", "--name-only", "--diff-filter=A", f"{old.rev}..{rev}", "--",
+    added = git(old.repo, "log", "--format=", "--name-only", "--diff-filter=A",
+                *(["--no-renames"] if rule.stable else []), f"{old.rev}..{rev}", "--",
                 f":(glob)managed/**/{SHIPPED}").splitlines()
     old_files = old.files()
     for p in sorted(set(added) | set(api_files(new, SHIPPED))):
@@ -752,17 +772,25 @@ def removals(old, new, rule=None):
             # an assembly that did not exist at OLD: nothing of it shipped, so its API may still change before its first release
             notes.append(f"{project(p)}: new since {old.label}: nothing of it has shipped, not compared")
             continue
-        first = initial_record(old.repo, rev, p)
-        if first:
-            baselines[p] = first
-            notes.append(f"{project(p)}: comparing its initial record at {first.rev[:8]} (no {SHIPPED} at {old.label})")
-        else:
+        first = initial_record(old, rev, p, stable=rule.stable)
+        if first is None and rule.stable and new.read(p) is not None:
+            first = new  # initial record in the worktree only
+        if first is None:
             notes.append(f"WARNING: {project(p)}: no committed initial {SHIPPED}: not compared")
+            continue
+        if rule.stable and not (assemblies(old, project(p), stable=True) & assemblies(first, project(p), stable=True)):
+            notes.append(f"{project(p)}: new assembly since {old.label}: nothing of it has shipped, not compared")
+            continue
+        baselines[p] = first
+        where = first.rev[:8] if isinstance(first, GitTree) else first.label
+        notes.append(f"{project(p)}: comparing its initial record at {where} (no {SHIPPED} at {old.label})")
     records = Records(new, rule.stable)
     projects = {}  # tree -> its .csproj files (the 1.0 rule's assembly check)
     for p, baseline in sorted(baselines.items()):
         proj = project(p)
-        before = shipped_at(baseline, proj, stable=rule.stable)
+        # OLD was released with its pending changes. A first record committed later was not.
+        before = (set(lines(baseline.read(p))) if rule.stable and baseline is not old
+                  else shipped_at(baseline, proj, stable=rule.stable))
         after = shipped_at(new, proj, stable=rule.stable)
         kept = sorted(l for l in before if not EXPERIMENTAL.match(l))
         if after is None:
@@ -788,7 +816,7 @@ def removals(old, new, rule=None):
             else:
                 where = f"{proj}/{UNSHIPPED}" if f"{REMOVED}{l}" in lines(new.read(f"{proj}/{UNSHIPPED}")) else p
                 problems.append((where, f"removed: {l}" + ("" if why in (REFUSAL, STABLE_REFUSAL) else f" ({why})")))
-    return problems, allowed, notes, len(baselines)
+    return problems, allowed, notes, baselines
 
 
 def record_problems(t, rule=None):
@@ -856,7 +884,7 @@ def cmd_removed(a):
         if len(problems) > SHOW_MAX * 5:
             print(f"  ... {len(problems) - SHOW_MAX * 5} more", file=sys.stderr)
         return 1
-    print(f"api-gate: no shipped API removed since {old.label} ({compared} projects compared)")
+    print(f"api-gate: no shipped API removed since {old.label} ({len(compared)} projects compared)")
     return 0
 
 
@@ -905,9 +933,10 @@ def cmd_version_rule(a):
     for n in rule.notes:
         print(f"api-gate: {n}")
     refused = rule.problems
+    baselines = {}
     if rule.stable and not refused:
         # A higher version cannot authorize a removal, even when this check runs alone.
-        lost, _, _, _ = removals(old, new, rule)
+        lost, _, _, baselines = removals(old, new, rule)
         refused = [f"{p}: {why}" for p, why in lost]
     if refused:
         print(f"api-gate: the API version rule refuses {new.label} against {old.label}:", file=sys.stderr)
@@ -925,11 +954,7 @@ def cmd_version_rule(a):
                 continue
             # A new assembly ships all its public lines. For an existing assembly only the initial
             # Shipped.txt is exempt, even if promote has already moved the first pending additions.
-            before = set()
-            if assemblies(old, proj, stable=True) & assemblies(new, proj, stable=True):
-                rev = new.rev if isinstance(new, GitTree) else "HEAD"
-                first = initial_record(old.repo, rev, p)
-                before = set(lines((first or new).read(p)))
+            before = set(lines(baselines[p].read(p))) if p in baselines else set()
         if before is None:
             # A newly gated project's Shipped.txt is its initial baseline, not newly added API.
             if not p.endswith("/" + UNSHIPPED):
@@ -1164,6 +1189,8 @@ def final_zero_bump(a, cur, new):
     head = current_head(a.repo)
     h_api = api_state(head)[2] if head else None
     floor = max(h_api or (), ledger_top(WorkTree(a.repo)) or ())
+    if head and cur < FREEZE <= new:
+        floor = max(floor, ledger_top(head, exact_zero=True) or ())
     if (new >= FREEZE or floor >= FREEZE) and cur < floor:
         print(f"api-gate: bump-api refused, nothing written: the API version went down from {version_text(floor)} "
               f"to {version_text(cur)} before the bump", file=sys.stderr)
@@ -1267,9 +1294,13 @@ def cmd_bump_api(a):
         return final
     for k, t in final.items():
         paths[k], texts[k] = os.path.join(a.repo, k), t
-    texts[MODS_CS] = CONST_RE.sub(lambda m: m.group(1) + text + m.group(3), texts[MODS_CS])
-    texts[VERSION_PROPS] = PROPS_RE.sub(lambda m: m.group(1) + props_form(new) + m.group(3), texts[VERSION_PROPS])
-    texts[PROFILE_RS] = PROFILE_RE.sub(lambda m: m.group(1) + text + m.group(3), texts[PROFILE_RS])
+    for k, rx, value in ((MODS_CS, CONST_RE, text), (VERSION_PROPS, PROPS_RE, props_form(new)),
+                         (PROFILE_RS, PROFILE_RE, text)):
+        texts[k] = rx.sub(lambda m: m.group(1) + value + m.group(3), texts[k])
+        # An inactive literal can have the same old value as the active declaration.
+        if declaration(texts[k], rx) != value:
+            print(f"api-gate: bump-api refused, nothing written: {k} would not declare {value}", file=sys.stderr)
+            return 1
     # This exact record line carries the API version, not a removed member. Keep its location and newline style.
     for name in (SHIPPED, UNSHIPPED):
         k = f"{project(MODS_CS)}/{name}"
