@@ -58,24 +58,41 @@ end = boot.index('\n}\n', start) + 3
 (pathlib.Path(sys.argv[2]) / 'launch_boot_entry.inc').write_text(boot[start:end])
 PY
 
-# load_one's designation, read from the source as it is: one block, gated on kind "plugin", the frozen backend, the
-# exact file and the build stamp, and before the call of the plugin's kiln_plugin_main.
+# load_one's designation, read from the source as it is: one call, inside the block for kind "plugin" and in it the block
+# for the frozen backend and the exact file, with the build-stamp test of the DLL itself, after the owner is created and
+# before the call of the plugin's kiln_plugin_main.
 python3 -I - "$api_src" <<'PY'
 import pathlib, re, sys
 api = pathlib.Path(sys.argv[1]).read_text()
 start = api.index('void load_one(const std::filesystem::path& file, const char* kind) {')
-body = api[start:api.index('\n}\n', start)]
+blank = lambda m: ' ' * len(m[0])
+body = re.sub(r'//[^\n]*', blank, api[start:api.index('\n}\n', start)])  # comments name these calls too
+bare = re.sub(r'"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\'', blank, body)  # a brace in a text is no block
+def block(head):  # where the only block `head { ... }` starts and ends; none, or more than one: nothing is inside it
+    if body.count(head + ' {') != 1: return -1, -1
+    first = body.index(head + ' {') + len(head) + 1
+    depth = 0
+    for at in range(first, len(bare)):
+        depth += (bare[at] == '{') - (bare[at] == '}')
+        if depth == 0: return first, at
+    return -1, -1
+def once(text):
+    return body.index(text) if body.count(text) == 1 else -1
 fails = []
-gate = re.search(r'if \(std::string_view\(kind\) == "plugin" && launch::wants_dialect_owner\(\) && '
-                 r'launch::is_dialect_dll\(file, paths\(\)\.plugins\)\) \{', body)
-call = body.find('launch::designate(owner, service_stamp_trusted(dll_build_stamp(h)), why)')
+plugin = block('if (std::string_view(kind) == "plugin")')
+dialect = block('if (launch::wants_dialect_owner() && launch::is_dialect_dll(file, paths().plugins))')
+call = body.find('launch::designate(')
 main = body.find('guard::plugin_main(')
-if not gate: fails.append('the designation is not gated on kind "plugin", the frozen backend and kiln/plugins/kiln-sfi.dll')
-if call < 0: fails.append('the designation does not pass the build-stamp test of the DLL itself')
+owner = once('const KilnOwner owner = reg::owner_create(')
+stamp = once('const std::string stamp = in_plugins ? dll_build_stamp(h) : std::string();')
+stamp_ok = once('const bool stamp_ok = in_plugins && service_stamp_trusted(stamp);')
+if not 0 <= plugin[0] < dialect[0] < call < dialect[1] < plugin[1]:
+    fails.append('the designation is not gated on kind "plugin", the frozen backend and kiln/plugins/kiln-sfi.dll')
+if not (0 <= plugin[0] < stamp < stamp_ok < call and body.startswith('launch::designate(owner, stamp_ok, why)', call)):
+    fails.append('the designation does not pass the build-stamp test of the DLL itself')
 if body.count('launch::designate(') != 1: fails.append('load_one must ask for the designation exactly once')
-if main < 0 or (gate and gate.start() > main) or call > main:
-    fails.append("the designation must come before the plugin's kiln_plugin_main")
-if gate and body.find('reg::owner_create(', 0, gate.start()) < 0:
+if not 0 <= call < main: fails.append("the designation must come before the plugin's kiln_plugin_main")
+if not 0 <= owner < plugin[0]:
     fails.append('the designation must come after the owner is created (it designates that owner)')
 for f in fails: print('FAIL load_one: ' + f, file=sys.stderr)
 print(f'load_one: 5 checks, {len(fails)} failures')

@@ -91,6 +91,7 @@ LPWSTR* CommandLineToArgvW(const wchar_t*, int* count) {
 }
 void LocalFree(LPWSTR*) {}
 inline DWORD GetCurrentProcessId() { return 1; }
+inline int SetEnvironmentVariableW(const wchar_t*, const wchar_t*) { return 1; }  // boot.cpp drops EMF's handoff when it ends
 
 namespace kiln {
 enum class BuildPolicy { Ask, VerifiedOnly, Any };
@@ -158,6 +159,7 @@ struct BootInfo {
 } g_boot_info;
 // boot.cpp's proxy handshake state (kiln_boot_with_chain sets it; start_proxy_chain reads it)
 bool g_booted = false;
+std::string g_boot_id;
 bool g_chain_started = false;
 bool g_chain_allowed = true;
 PrepareChainFn g_prepare_chain = nullptr;
@@ -290,6 +292,8 @@ void core_rows(bool, bool, const std::string&) {}
 void boot_complete() {}
 void set_boot(const std::string&, const std::string&) {}
 }  // namespace caps
+namespace gate::game_functions { inline void annotate_map_targets() {} }
+namespace emf_loader { inline constexpr wchar_t kRunningVar[] = L"KILN_INTERNAL_EMF_LOADER_RUNNING"; }
 namespace gates {
 void configure(uint32_t, bool, const std::vector<std::string>&) { calls.push_back("gates"); maybe_throw("gates"); }
 }  // namespace gates
