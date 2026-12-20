@@ -83,6 +83,25 @@ def bc5_flat(block):
     return block[0], block[8]
 
 
+class SharedCases(Base):
+    def test_the_list_every_reader_is_held_to_says_what_the_start_serves(self):
+        """schema/fixtures/material-readers.json. The other readers' own tests take its word, so it is held to the game's start here."""
+        sys.path.append(str(REPO / "tools" / "kfc" / "tests"))
+        from test_kfc import build_kfc
+        from kfc.util import fnv1a32
+        shared = json.loads((REPO / "schema/fixtures/material-readers.json").read_text(encoding="utf-8"))
+        (self.tmp / "game").mkdir()
+        build_kfc(self.tmp / "game", [(shared["gameMaterial"], fnv1a32(MATERIAL), 0, b"one material")], [b"unused"], chunk_size=4096)
+        for i, case in enumerate(shared["cases"]):
+            with self.subTest(case["say"]):
+                m = Mod(self.tmp / str(i), shared["mod"], None, raw_doc="{}", files={f"blocks/{file}": text.encode() for file, text in case["files"].items()})
+                if "b.json" not in case["files"]:
+                    (m.dir / "blocks/b.json").unlink()
+                want = {n: (s["id"] if s["id"] == shared["gameMaterial"] else guid_of(shared["mod"], s["id"]), s["effect"]) for n, s in case["serves"].items()}
+                got = cook(m, extra=["--kfc", self.tmp / "game/test.kfc"], tmp=self.tmp, ok=(0, 1)).report  # 1: the shaders the cases name are not there
+                self.assertEqual({r["name"]: (r["guid"], r.get("effect", "Pbr")) for r in got["materials"]}, want, got["errors"])
+
+
 class Bytes(Base):
     def setUp(self):
         super().setUp()
