@@ -6,9 +6,11 @@
 //   0x1262c50 VoiceoverUpdate    a playing line whose instance is gone: playing and the PENDING line are erased (also one
 //                                asked for since); start set: the playing line stops (50 ms); then a pending line that
 //                                does not play is started as soon as its resource is loaded
-//   0x1261ca0 VoiceoverLorePush  one entry per line; mode 0 puts it (or moves it) to the front, 1 to the end, else drops it
-//   0x1262d90 the lore update    playing entries behind the head stop (50 ms) and keep their dead instance; the head starts
-//                                when it does not play; it is popped when its non-zero instance is gone
+//   0x1261ca0 VoiceoverLorePush  one entry per line; mode 0 puts it (or moves it) to the front, 1 to the end, else drops it;
+//                                at the front its state is 3 (resume), which the tick turns into 0 after the lore update
+//   0x1262d90 the lore update    nothing while the resource of any queued line is not loaded; playing entries behind the head
+//                                stop (50 ms) and keep their dead instance; the head starts when it does not play and its
+//                                state is 0; it is popped when its non-zero instance is gone
 //   0x10982f0 SoundStop          frees the instance at once; only the voices fade
 // Kiln's hook is on VoiceoverUpdate: pre, the update, post, then the lore update (0x12630e0).
 #include <cstdio>
@@ -69,6 +71,7 @@ bool zero(const uint8_t* g) {
 uint8_t* entry_at(uint32_t i) { return g_m + kLore + i * kStride; }
 uint32_t& e_instance(uint32_t i) { return *reinterpret_cast<uint32_t*>(entry_at(i) + 0x14); }
 uint8_t& e_playing(uint32_t i) { return *(entry_at(i) + 0x18); }
+uint8_t& e_state(uint32_t i) { return *(entry_at(i) + 0x40); }
 
 void request(const uint8_t* guid, uint32_t speaker) {
     if (!std::memcmp(g_m + kPending, guid, 16)) return;
@@ -100,6 +103,7 @@ void lore_push(const uint8_t* guid) {
             erase_entry(static_cast<uint32_t>(found));
         }
         insert_front(e);
+        e_state(0) = 3;
     } else if (at<uint8_t>(kLoreMode) == 1 && found < 0 && n < kMax) {
         std::memcpy(entry_at(n), e, kStride);
         ++n;
@@ -125,12 +129,14 @@ void voiceover_update() {
     }
 }
 void lore_update() {
+    for (uint32_t i = 0; i < at<uint8_t>(kLoreCount); ++i)
+        if (!loaded(entry_at(i)[0])) return;
     for (uint32_t i = 1; i < at<uint8_t>(kLoreCount); ++i)
         if (e_playing(i)) stop(e_instance(i), 50'000'000), e_playing(i) = 0;
     if (!at<uint8_t>(kLoreCount)) return;
     if (e_playing(0)) {
         if (!g_alive.count(e_instance(0)) && e_instance(0)) erase_entry(0);
-    } else if (loaded(entry_at(0)[0])) {
+    } else if (!e_state(0)) {
         e_instance(0) = start(entry_at(0));
         e_playing(0) = 1;
     }
@@ -141,6 +147,7 @@ void frame() {
     voiceover_update();
     kau::on_vo_update_post(reinterpret_cast<uintptr_t>(g_m));
     lore_update();
+    if (at<uint8_t>(kLoreCount) && e_state(0) == 3) e_state(0) = 0;
     at<uint8_t>(kStart) = 0;
     g_now += 16;
     for (auto it = g_alive.begin(); it != g_alive.end();) {
@@ -437,14 +444,240 @@ void narration(uint32_t mode) {
     const uint8_t back_line = (a_first ? B : A).g[0];
     const int before = starts(back_line);
     check(sounding((a_first ? A : B).g[0]) && !sounding(back_line), m + "two narrations: one is heard, one waits");
-    api_stop(back, 0);
+    api_stop(back, 2000 * kMs);
     frames(4);
     check(api_state(back) == KILN_SOUND_STOPPED && sounding((a_first ? A : B).g[0]), m + "stopping the waiting one leaves the other");
     api_stop(front, 0);
     frames(12);
     const Heard* h = last(back_line);
-    check(g_alive.empty() && !at<uint8_t>(kLoreCount) && (starts(back_line) == before || h->to - h->from <= 48),
-          m + "the stopped one ends as it comes to the head, it is not played out" + told(back));
+    check(g_alive.empty() && !at<uint8_t>(kLoreCount) && (starts(back_line) == before || (h->to - h->from <= 48 && h->fade == 0)),
+          m + "the stopped one ends as it comes to the head, it is not played out, nor faded out over 2 s" + told(back));
+
+    // ... and so does one stopped while its resource loads
+    fresh(mode);
+    g_loaded[A.g[0]] = g_now + 300;
+    a = narrate(A);
+    frames(3);
+    api_stop(a, 2000 * kMs);
+    frames(40);
+    h = last(A.g[0]);
+    check(reason(a) == KILN_AUDIO_END_STOPPED && g_alive.empty() && !at<uint8_t>(kLoreCount) && (!h || (h->to - h->from <= 48 && h->fade == 0)),
+          m + "a narration stopped while its resource loads is not heard either" + told(a));
+
+    // one mod asks for a page twice (a key pressed twice) and keeps only the second handle: its stop ends the page
+    fresh(mode);
+    a = narrate(A);
+    frames(4);
+    KilnSound again = narrate(A);
+    frames(4);
+    api_stop(again, 30 * kMs);
+    frames(4);
+    check(g_alive.empty() && !at<uint8_t>(kLoreCount) && final_state(api_state(a)),
+          m + "a mod's stop ends its page, also when it asked for it twice" + told(a) + told(again));
+
+    // ... while another mod narrates it too: that mod's stop then ends it, whichever handle the first mod kept
+    fresh(mode);
+    narrate(A);
+    again = narrate(A);
+    KilnSound other = narrate(A, kModB);
+    frames(4);
+    api_stop(again, 0);
+    frames(4);
+    check(sounding(A.g[0]) && api_state(other) == KILN_SOUND_PLAYING, m + "a mod that asked twice stops: the other mod's page goes on" + told(other));
+    api_stop(other, 0);
+    frames(4);
+    check(g_alive.empty() && !at<uint8_t>(kLoreCount), m + "... and ends when that mod has stopped it as well");
+
+    // stop, then the same page again while another line is at the head: the page is the new handle's
+    fresh(1);
+    g_length[B.g[0]] = 400;
+    narrate(B, kModB);
+    a = narrate(A);
+    frames(4);
+    at<uint8_t>(kLoreMode) = static_cast<uint8_t>(mode);
+    api_stop(a, 0);
+    again = narrate(A);
+    api_stop(a, 0);  // a second stop of the old handle changes nothing
+    frames(60);
+    check(reason(a) == KILN_AUDIO_END_STOPPED && api_state(again) == KILN_SOUND_PLAYING && sounding(A.g[0]),
+          m + "a page stopped and asked for again behind another line plays" + told(again));
+}
+
+KilnSoundInfo info(KilnSound h) {
+    KilnSoundInfo i{};
+    i.size = sizeof i;
+    api_info(h, &i);
+    return i;
+}
+
+// play-now mode: an interrupted page starts over when the other one has ended. Kiln.Audio ends a mod's cooked line at its
+// cooked length after started_ms, so that has to be the start of what is heard.
+void replayed() {
+    fresh(0);
+    g_length[A.g[0]] = 3000;
+    g_length[B.g[0]] = 1000;
+    const KilnSound a = narrate(A);
+    frames(100);
+    const uint64_t first = info(a).started_ms;
+    narrate(B);
+    frames(10);
+    check(!sounding(A.g[0]) && (info(a).flags & KILN_AUDIO_INFO_QUEUED) && !info(a).started_ms,
+          "an interrupted page is queued, not started" + told(a));
+    frames(70);
+    const Heard* h = last(A.g[0]);
+    const uint64_t second = info(a).started_ms;
+    check(starts(A.g[0]) == 2 && sounding(A.g[0]) && second > first && second <= h->from && h->from - second <= 48,
+          "... and counts from its second start: first " + std::to_string(first) + ", told " + std::to_string(second) + ", heard " +
+              std::to_string(h->from));
+}
+
+// no voice-over manager runs (the main menu): a line that was stopped stays stopped, it does not turn into a time-out
+void menu() {
+    fresh(1);
+    const KilnSound a = play(A), b = narrate(B), c = play(C);
+    api_stop(a, 0);
+    api_stop(b, 0);
+    for (int i = 0; i < 3; ++i) {
+        on_ui_frame(0, nullptr);
+        g_now += 6000;
+    }
+    check(reason(a) == KILN_AUDIO_END_STOPPED && reason(b) == KILN_AUDIO_END_STOPPED, "lines stopped in the menu stay stopped" + told(a) + told(b));
+    check(reason(c) == KILN_AUDIO_END_TIMEOUT, "... one nobody stopped times out" + told(c));
+    frames(3);
+    check(!starts(A.g[0]) && !starts(B.g[0]) && !starts(C.g[0]), "... and none is heard later");
+}
+
+// ---- every short order of plays and stops of one page, against the rules in docs/kiln/services/audio.md ----
+struct Held {
+    KilnSound h;
+    KilnOwner owner;
+    uint8_t page;
+    uint64_t asked, stopped = 0, ended = 0;  // 0: not
+};
+
+// Mods A and B narrate page A and stop their first or their newest handle of it (2 s fade), mod C narrates page B, 0 to 5
+// frames apart. Null when every rule holds, else the broken one. did: what was done ("B:last" = mod B stops its newest).
+const char* walk(uint32_t& seed, int steps, std::string& did) {
+    const auto pick = [&](uint32_t n) { return seed ^= seed << 13, seed ^= seed >> 17, seed ^= seed << 5, seed % n; };
+    const uint32_t mode = pick(2), n_frames = 2 + pick(6);
+    fresh(mode);
+    const uint64_t length = n_frames * 16, slow_a = pick(4) ? 0 : g_now + 80, slow_b = pick(4) ? 0 : g_now + 80;
+    const int64_t fade = 2000 * kMs, cut_by_game = 50 * kMs;
+    g_length[A.g[0]] = g_length[B.g[0]] = length;
+    g_loaded[A.g[0]] = slow_a;
+    g_loaded[B.g[0]] = slow_b;
+    did = std::string(mode ? "queue" : "play now") + ", " + std::to_string(n_frames) + " frames long" + (slow_a ? ", A loads" : "") + (slow_b ? ", B loads" : "") + ":";
+    std::vector<Held> held;
+    const char* broken = nullptr;
+    bool world = true;
+    const auto look = [&](bool after_frame) {
+        for (Held& x : held) {
+            const KilnSoundInfo i = info(x.h);
+            const bool done = final_state(i.state);
+            if (x.stopped && (i.state != KILN_SOUND_STOPPED || i.reason != KILN_AUDIO_END_STOPPED)) broken = "a stopped handle reads Stopped, for good";
+            if (!x.stopped && done && i.reason != (world || x.ended ? KILN_AUDIO_END_FINISHED : KILN_AUDIO_END_WORLD_ENDED))
+                broken = "a handle its mod did not stop ends with its page, or with the world";
+            if (done && !x.ended) x.ended = g_now;
+            if (!after_frame || done || slow_a || slow_b || !sounding(x.page)) continue;
+            const uint64_t from = std::max(last(x.page)->from, x.asked);
+            uint64_t late = 16;  // play now starts a page one frame after it got to the head, or was asked for again
+            for (const Held& y : held)
+                if (y.page == x.page && y.asked > x.asked && y.asked <= from) late += 16;
+            if (i.started_ms > from || from - i.started_ms > late)
+                broken = "a handle counts from the start of what is heard, or from its own call when it joined later";
+        }
+    };
+    const auto run = [&](int n) {
+        while (n-- && !broken) frame(), look(true);
+    };
+    for (int s = 0; s < steps && !broken; ++s) {
+        const uint32_t op = pick(s + 1 == steps ? 9 : 8);
+        const KilnOwner mod = op % 2 ? kModB : kModA;
+        const char* who = op % 2 ? " B" : " A";
+        if (op < 4) {
+            held.push_back({narrate(A, mod), mod, A.g[0], g_now});
+            did += std::string(who) + ":page";
+        } else if (op == 4) {
+            held.push_back({narrate(B, 43), 43, B.g[0], g_now});
+            did += " C:other";
+        } else if (op < 8) {
+            const bool first = pick(2);
+            Held* x = nullptr;
+            for (Held& y : held)
+                if (y.owner == mod && (!x || !first)) x = &y;
+            if (!x) continue;
+            api_stop(x->h, fade);
+            if (!x->stopped && !x->ended)
+                for (Held& y : held)
+                    if (y.owner == mod && !y.ended) y.stopped = g_now;
+            did += std::string(who) + (first ? ":first" : ":last");
+        } else {
+            KilnWorldEvent w{sizeof(KilnWorldEvent), KILN_WORLD_STOPPING, KILN_WORLD_CLIENT, 0, 0x1000};
+            on_world(&w, nullptr);
+            world = false;
+            did += " world ends";
+        }
+        look(false);
+        if (!world) return broken;
+        const int wait = static_cast<int>(pick(6));
+        did += " +" + std::to_string(wait);
+        run(wait);
+    }
+    const auto open = [&] {
+        for (const Held& x : held)
+            if (!x.ended) return true;
+        return !g_alive.empty() || at<uint8_t>(kLoreCount) != 0;
+    };
+    for (int i = 0; i < 200 && !broken && open(); ++i) run(1);
+    if (broken) return broken;
+    if (open()) return "every page and every handle ends";
+    for (const Held& x : held) {
+        if (x.stopped) continue;
+        const Heard* own = nullptr;
+        for (const Heard& r : g_heard)
+            if (!own && r.line == x.page && r.to > x.asked && r.to - r.from >= length) own = &r;
+        if (!own) return "a page nobody took back is read to its end after it was asked for";
+        if (!slow_a && !slow_b && x.ended > own->to + 32) return "a handle ends with its reading, not with the next one";
+    }
+    for (const Heard& r : g_heard) {
+        // a mod waits for the page at t: asked for (before: not only in that very frame), not stopped, not ended
+        const auto wanted = [&](uint64_t t, bool before) {
+            for (const Held& x : held)
+                if (x.page == r.line && (before ? x.asked < t : x.asked <= t) && (!x.stopped || x.stopped > t) && (!x.ended || x.ended > t)) return true;
+            return false;
+        };
+        if (r.to - r.from >= length) continue;
+        if (!wanted(r.from, false)) {
+            if (r.to - r.from > 16 || r.fade) return "a stopped page that starts is heard for one frame, without a fade";
+            continue;
+        }
+        if (r.fade == cut_by_game) continue;
+        if (wanted(r.to, true)) return "one mod's stop leaves the page another mod wants";
+        if (r.fade != fade && r.to - r.from > 16 && !slow_b) return "a page stopped while it is heard fades as asked";
+    }
+    for (const Heard& r : g_heard)
+        for (const Held& x : held) {
+            if (x.page != r.line || !x.stopped || x.stopped <= r.from || x.stopped >= r.to) continue;
+            bool left = false;
+            for (const Held& y : held)
+                left |= y.page == r.line && y.asked <= x.stopped && (!y.stopped || y.stopped > x.stopped) && (!y.ended || y.ended > x.stopped);
+            // behind a page that still loads it sounds until that one starts: the game's queue stands still
+            if (!left && x.stopped > slow_b) return "a page every mod has stopped is silent at once";
+        }
+    return nullptr;
+}
+
+void walks() {
+    uint32_t seed = 20261220;
+    std::map<std::string, std::string> broken;  // rule -> the first, so a shortest, order that breaks it
+    int n = 0, bad = 0;
+    for (int steps = 2; steps <= 6; ++steps)
+        for (int i = 0; i < 8000; ++i, ++n) {
+            std::string did;
+            if (const char* rule = walk(seed, steps, did)) ++bad, broken.emplace(rule, did);
+        }
+    check(!bad, std::to_string(bad) + " of " + std::to_string(n) + " orders of plays and stops break a rule");
+    for (const auto& [rule, did] : broken) std::printf("     broken: %s\n       by: %s\n", rule.c_str(), did.c_str());
 }
 
 void missing_cue() {
@@ -487,6 +720,9 @@ int main() {
     dialogue();
     narration(1);
     narration(0);
+    replayed();
+    menu();
+    walks();
     missing_cue();
     std::printf("audio voice_manager_test: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;

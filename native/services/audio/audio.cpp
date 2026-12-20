@@ -48,6 +48,7 @@ constexpr uint64_t kPendingTimeoutMs = 10000;
 constexpr uint64_t kKeepFinishedMs = 60000;
 constexpr int64_t kFollowGoneFadeNs = 100'000'000;  // 100 ms
 constexpr int64_t kMusicSlotMinFadeNs = 250'000'000;
+constexpr int64_t kNoFade = -1;                     // Entry::stop_fade of a narration stopped while it wasn't heard
 constexpr uint32_t kVoiceoverType = 0x53e9cf8au;    // FNV-1a("keen::VoiceoverResource"), the manager's resolve type
 constexpr uint32_t kContainerType = 0xf257640cu;    // FNV-1a("keen::SoundContainerResource"), what SoundStart resolves
 constexpr uint64_t kCatalogRefreshMs = 2000;
@@ -162,6 +163,7 @@ const char* kind_text(uint32_t k) {
 
 void finish(Entry& e, uint32_t state, uint32_t reason) {
     if (final_state(e.state)) return;
+    if (e.stop_req) state = KILN_SOUND_STOPPED, reason = KILN_AUDIO_END_STOPPED;  // what it has read since the stop (api_state)
     e.state = state;
     e.reason = reason;
     e.ended_ms = now_ms();
@@ -547,6 +549,22 @@ bool narrated_by_another(const Entry& e) {
     return false;
 }
 
+// The line's place in the manager's lore queue (0: the head), -1: not in it.
+int lore_index(uintptr_t mgr, const uint8_t guid[16]) {
+    const uint32_t count = std::min<uint32_t>(rd<uint8_t>(mgr + VL.lore_count), static_cast<uint32_t>(VL.lore_max));
+    for (uint32_t i = 0; i < count; ++i) {
+        uint8_t g[16];
+        if (g_read(mgr + VL.lore_base() + i * VL.lore_stride, g, 16) && std::memcmp(g, guid, 16) == 0) return static_cast<int>(i);
+    }
+    return -1;
+}
+
+// ended_unseen for the line at this place in the lore queue.
+bool lore_ended_unseen(uintptr_t mgr, int index) {
+    const uintptr_t at = mgr + index * VL.lore_stride;
+    return index >= 0 && rd<uint32_t>(at + VL.lore_head_instance) && ended_unseen(at + VL.lore_head_playing, at + VL.lore_head_instance);
+}
+
 }  // namespace
 
 void on_scenes_captured() {
@@ -600,28 +618,33 @@ void on_vo_update_pre(uintptr_t mgr) {
     // behind another one is stopped when it reaches the head
     if (H.narration) {
         for (auto& [id, e] : g_entries) {
-            if (e.kind != KILN_AUDIO_KIND_NARRATION || !e.pushed || !e.stop_req || final_state(e.state)) continue;
+            if (e.kind != KILN_AUDIO_KIND_NARRATION || !e.pushed || final_state(e.state)) continue;
+            const int index = lore_index(mgr, e.guid);
+            if (index < 0 && e.seen_queued) {  // read out; the same line asked for below is a new reading, not this handle's
+                finish(e, KILN_SOUND_STOPPED, KILN_AUDIO_END_FINISHED);
+                continue;
+            }
+            if (!e.stop_req) continue;
             if (narrated_by_another(e)) {  // the line is the other handle's now
                 finish(e, KILN_SOUND_STOPPED, KILN_AUDIO_END_STOPPED);
                 continue;
             }
-            uint8_t head[16];
-            if (!rd<uint8_t>(mgr + VL.lore_count) || !g_read(mgr + VL.lore_base(), head, 16) ||
-                std::memcmp(head, e.guid, 16) != 0)
-                continue;
-            // not started yet, or interrupted by another line (its instance is the dead one): the manager starts it in
-            // this update, and the next one stops it
+            // waiting, not started yet, or interrupted by another line (its instance is the dead one): the manager starts
+            // it when it is at the head, and the next update stops it. A fade would be a piece of it heard.
             const uint32_t inst = rd<uint32_t>(mgr + VL.lore_head_instance);
-            if (!inst || !rd<uint8_t>(mgr + VL.lore_head_playing)) continue;
-            g_sound_stop(inst, e.stop_fade);
+            if (index != 0 || !inst || !rd<uint8_t>(mgr + VL.lore_head_playing)) {
+                e.stop_fade = kNoFade;
+                continue;
+            }
+            g_sound_stop(inst, std::max<int64_t>(e.stop_fade, 0));
             finish(e, KILN_SOUND_STOPPED, KILN_AUDIO_END_STOPPED);
         }
     }
     // In the update that notices a line has ended, the manager erases the line asked for since and drops the head of its
-    // lore queue. A line handed over now would go with them, so it waits for the next update.
+    // lore queue. A line handed over now would go with them, so it waits for the next update. So does a narration of a line
+    // that has run out further back, behind one that still loads: the push would make it the head, to be dropped.
     const bool vo_wait = ended_unseen(mgr + VL.playing, mgr + VL.instance);
-    const bool lore_wait = H.narration && rd<uint8_t>(mgr + VL.lore_count) && rd<uint32_t>(mgr + VL.lore_head_instance) &&
-                           ended_unseen(mgr + VL.lore_head_playing, mgr + VL.lore_head_instance);
+    const bool lore_wait = H.narration && rd<uint8_t>(mgr + VL.lore_count) && lore_ended_unseen(mgr, 0);
     std::deque<KilnSound> later;
     while (!g_vo_queue.empty()) {
         const KilnSound id = g_vo_queue.front();
@@ -634,7 +657,7 @@ void on_vo_update_pre(uintptr_t mgr) {
             finish(e, KILN_SOUND_STOPPED, KILN_AUDIO_END_STOPPED);
             continue;
         }
-        if (e.kind == KILN_AUDIO_KIND_VOICEOVER ? vo_wait : lore_wait) {
+        if (e.kind == KILN_AUDIO_KIND_VOICEOVER ? vo_wait : lore_wait || lore_ended_unseen(mgr, lore_index(mgr, e.guid))) {
             later.push_back(id);
             continue;
         }
@@ -741,14 +764,7 @@ void on_vo_update_post(uintptr_t mgr) {
     g_lore_count.store(count, std::memory_order_relaxed);
     for (auto& [id, e] : g_entries) {
         if (e.kind != KILN_AUDIO_KIND_NARRATION || !e.pushed || final_state(e.state)) continue;
-        int index = -1;
-        for (uint32_t i = 0; i < count; ++i) {
-            uint8_t g[16];
-            if (g_read(mgr + VL.lore_base() + i * VL.lore_stride, g, 16) && std::memcmp(g, e.guid, 16) == 0) {
-                index = static_cast<int>(i);
-                break;
-            }
-        }
+        const int index = lore_index(mgr, e.guid);
         if (index >= 0) {
             e.seen_queued = true;
             if (index == 0) {
@@ -762,6 +778,7 @@ void on_vo_update_post(uintptr_t mgr) {
                 }
             } else {
                 e.info_flags |= KILN_AUDIO_INFO_QUEUED;
+                e.started_ms = 0;  // an interrupted line starts over at the head
                 if (e.state == KILN_SOUND_PENDING) e.state = KILN_SOUND_PLAYING;  // queued behind another line
             }
         } else if (e.seen_queued) {
@@ -857,10 +874,21 @@ KilnResult KILN_CALL api_stop(KilnSound h, int64_t fade_ns) {
     std::lock_guard lk(g_mu);
     auto it = g_entries.find(h);
     if (it == g_entries.end()) return KILN_ERR_NOT_FOUND;
-    if (!final_state(it->second.state)) {
-        it->second.stop_req = true;
-        it->second.stop_fade = fade_ns > 0 ? fade_ns : 0;
-    }
+    Entry& e = it->second;
+    if (final_state(e.state)) return KILN_OK;
+    const bool again = e.stop_req;
+    const auto ask = [fade_ns](Entry& o) {
+        o.stop_req = true;
+        if (o.stop_fade != kNoFade) o.stop_fade = fade_ns > 0 ? fade_ns : 0;
+    };
+    ask(e);
+    if (e.kind != KILN_AUDIO_KIND_NARRATION) return KILN_OK;
+    // The lore queue keeps one entry per line, so a mod's stop ends a narration for every handle the mod has of it by now (a
+    // key pressed twice). One it asks for after the stop is a new request, which a second stop of the old handle leaves alone.
+    for (auto& [id, o] : g_entries)
+        if (o.kind == e.kind && o.owner == e.owner && !final_state(o.state) && (o.stop_req || !again) &&
+            std::memcmp(o.guid, e.guid, 16) == 0)
+            ask(o);
     return KILN_OK;
 }
 

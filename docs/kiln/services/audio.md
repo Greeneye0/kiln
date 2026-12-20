@@ -131,8 +131,9 @@ What holds for the mapping:
   player without that voice language still reads it). The game's own lore UI may show the narration's name and
   description loca tags (`nameLoca`, `descriptionLoca`).
 - `Voiceover.Stop` stops Kiln's dialogue line; `Sound.Stop(handle)` on a narration stops it when it is the playing head
-  of the queue. A queued one reads `Stopped` at once and is stopped when it gets there. When several handles narrate the
-  same line, the game keeps one entry for all of them: it sounds until the last of them is stopped.
+  of the queue. A queued one reads `Stopped` at once and is stopped, without the fade, when it gets there. The game keeps
+  one entry for a line, however many handles narrate it: a mod's stop ends the line for every handle the mod has of it by
+  then, and when several mods narrate the same line, it sounds until the last of them has stopped it.
 - A line asked for right after a stop, or just as the last one runs out, starts one frame later: the game's manager drops
   a line it is given in the frame in which it notices that another has ended. A dialogue line stopped while its data still
   loads is withdrawn and never heard.
