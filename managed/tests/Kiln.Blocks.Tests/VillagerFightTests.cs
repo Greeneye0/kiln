@@ -36,9 +36,15 @@ public sealed partial class VillagerFightTests
         public bool HasBody(EntityId v) => Bodies.Contains(v);
         public VillagerState StateOf(EntityId v) => States.TryGetValue(v, out var s) ? s : VillagerState.Idle;
         public int PositionReads;
+        public readonly HashSet<EntityId> Unplaced = [];  // there and alive, but its place cannot be read
         public bool TryGetPosition(EntityId e, out WorldPosition p)
         {
             PositionReads++;
+            if (Unplaced.Contains(e))
+            {
+                p = default;
+                return false;
+            }
             return Positions.TryGetValue(e, out p);
         }
         public bool IsPlayerHere(EntityId p) => Players.Contains(p);

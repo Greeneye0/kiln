@@ -207,6 +207,12 @@ public sealed partial class VillagerFightTests
         Next(g, f);
         Assert.Empty(g.Marks);
 
+        // alive, but the game cannot say where it is: gone for this as well, not taken for one at the world's origin
+        (g, f, _) = Marked();
+        g.Unplaced.Add(Vukah);
+        Next(g, f);
+        Assert.Empty(g.Marks);
+
         // the id names another enemy before Kiln looks again: kiln.npcai dropped the mark with the first one, so he may pick it, and
         // where it stands beyond the leash as well it is marked anew
         (g, f, _) = Marked();
@@ -313,12 +319,14 @@ public sealed partial class VillagerFightTests
         Assert.DoesNotContain(g.Calls, c => c.StartsWith("leash ", StringComparison.Ordinal));  // a civilian now: at his alarm
         Next(g, f, VillagerFights.WatchMs);
         Assert.Contains($"post {Home} 25 40", g.Calls);
+        Assert.Contains("EnemySettings.maxTargetDistanceToHomeZone", f.OrderHolds(Gunther)!);  // a Watch's own: his leash alone
         g.Positions[Vukah] = East(41);
         g.Targets[Gunther] = Vukah;
         Next(g, f);
         Assert.Equal([(Gunther, Vukah)], g.Marks);
         f.OwnLeash(Gunther, mind, null);   // no limit any more
         Assert.Equal($"leash {Gunther} {double.PositiveInfinity}", g.Calls[^1]);
+        Assert.DoesNotContain("EnemySettings.maxTargetDistanceToHomeZone", f.OrderHolds(Gunther)!);
         Next(g, f);
         Assert.Empty(g.Marks);
         g.Targets[Gunther] = Vukah;
