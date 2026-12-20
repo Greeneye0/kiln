@@ -59,6 +59,16 @@ public sealed unsafe class GameScreenPopupTests : IDisposable
     }
 
     [Fact]
+    public void The_item_tooltip_alone_is_no_popup()
+    {
+        // GitHub issue 360: the tooltip shows whenever the pointer rests on an item; mods that step aside for menus keep going
+        Assert.False(GameScreen.PopupOpenAt(40, Open(UiNative.PopupTooltip, 40)));
+        Assert.True(GameScreen.PopupOpenAt(40, Open(UiNative.PopupPanel | UiNative.PopupTooltip, 40)));
+        Assert.True(GameScreen.PopupOpenAt(40, Open(UiNative.PopupError | UiNative.PopupTooltip, 40)));
+        Assert.True(GameScreen.PopupOpenAt(40, Open(UiNative.PopupPanel | UiNative.PopupUnknown | UiNative.PopupTooltip, 40)));
+    }
+
+    [Fact]
     public void A_screen_says_whether_a_popup_is_open_in_its_frame()
     {
         UiNative.ResetForTests();

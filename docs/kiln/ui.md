@@ -188,7 +188,9 @@ popups is open over its UI in the frame the screen is of: the item menu a right-
 drop-down, a context menu, or the game's error popup. Kiln's overlay draws above the game's UI; step aside while it is
 true if you draw over the game's screens (`Ui.Inventory` marks already do). Opening or closing a popup is not a screen
 change: read it from `Ui.Screens.Current`, on `Ui.Screens.UiTick` or in a draw callback. False on a screen read longer
-ago and where capability `ui.popups` is off. Read from the game's code, not yet seen in a running game.
+ago and where capability `ui.popups` is off. Read from the game's code, not yet seen in a running game. The game's floating
+item tooltip (the item details beside the slot the pointer rests on, at a chest) does not count as a popup: it shows
+whenever the pointer is on an item (since 0.2.0-dev.33.23 Kiln reads it too, for `Ui.Inventory` marks only).
 
 ### Custom screens
 ```csharp
@@ -759,6 +761,17 @@ mark of every slot a panel covers, for as long as it is open; the other slots ke
 known (its first frame) or the game's error popup shows, no mark is drawn at all. On a game build where Kiln cannot read
 the popups (`ui.popups` off) marks are drawn as before. A rule (`MarkWhen`) is not asked for a covered slot. Read from the
 game's code, not yet seen in a running game.
+
+**The game's item tooltip** (since 0.2.0-dev.33.23, GitHub issue 360, thanks TerconTercon). With a chest (or another
+transfer window) open, or on the Character equipment screen, the game shows the details of the item under the pointer
+(or the gamepad's focus) in a floating panel beside its slot. That panel is not one of the popup panels above, so through
+0.2.0-dev.33.22 the marks of the slots it covered were drawn over its text. Kiln now reads its rectangle too (feature
+`ui.item_viewer_popup`, on only with `ui.popups`) and leaves out the mark of every slot it covers, even a slot it covers
+only in part; the other slots keep theirs. In the first frame a tooltip shows, its size is not known yet and the marks
+under it are drawn for that one frame. Where Kiln cannot read the tooltip (`ui.item_viewer_popup` off: another game
+build, or its hook failed, which the row says) marks are drawn over it as before. The backpack screen without a chest
+shows the item's details in a fixed panel beside the slots, which covers none. Read from the game's code (all seven
+supported client builds), not yet seen in a running game.
 
 **Coordinates.** Kiln maps the game's UI units to pixels from the game's own viewport and pixels per unit
 (pixel = viewport + unit * pixels per unit), then scales the game's picture (the viewport's size in pixels) to the window
@@ -2496,7 +2509,7 @@ Kiln.Ui follows [the API contract](modding/contract.md) as far as it applies. It
 
 - **Capabilities.** `kiln.ui`, `kiln.render` and the client's sigdb features (`ui.screens`, `ui.main_menu`,
   `ui.menu_page`, `ui.menu_page_sound`, `ui.system_menu`, `ui.crafting`, `ui.error_popup`, `ui.language`, `ui.popups`,
-  `render.camera`), lowered by Kiln.Ui when their service is not loaded. No member throws for a missing capability, so
+  `ui.item_viewer_popup`, `render.camera`), lowered by Kiln.Ui when their service is not loaded. No member throws for a missing capability, so
   none carries `[RequiresCapability]`; the `Available` properties answer as before.
 - **Threads.** `UiDraw` is `[RenderThread]` (it exists only inside a draw callback). `Ui.Screens.Current`,
   `Render.Camera`, `Hud.Toast`, `HudLine.Text`, `UiWindow.Open`, `MenuEntry.Text` and `StatusLines.Set` are

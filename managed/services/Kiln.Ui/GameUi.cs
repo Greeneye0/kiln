@@ -312,9 +312,11 @@ public readonly record struct GameScreen(GameUiState State, HudScreen Hud, Scree
     public bool PopupOpen { get; init; }
 
     /// <summary>Is a popup open in the UI frame <paramref name="frame"/> (kiln.ui's popups, read now)? The popups of that
-    /// frame or of the one after it (a frame may end between the two reads); anything older or unknown: false.</summary>
+    /// frame or of the one after it (a frame may end between the two reads); anything older or unknown: false. The item
+    /// tooltip alone (<see cref="UiNative.PopupTooltip"/>, GitHub issue 360) is no popup: it shows whenever the pointer
+    /// rests on an item.</summary>
     internal static bool PopupOpenAt(ulong frame, UiNative.Popups? popups) =>
-        popups is { } p && p.Flags != 0 && frame != 0 && (p.Frame == frame || p.Frame == frame + 1);
+        popups is { } p && (p.Flags & ~UiNative.PopupTooltip) != 0 && frame != 0 && (p.Frame == frame || p.Frame == frame + 1);
 
     /// <summary>The HUD screens whose <see cref="Target"/> Kiln reads (the chest-style transfer screen's three modes).</summary>
     internal static bool TargetScreen(HudScreen h) => h is HudScreen.StorageChest or HudScreen.CommerceProductChest or HudScreen.FactoryCrafting;

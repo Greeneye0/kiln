@@ -614,7 +614,8 @@ internal static unsafe class UiInventoryBridge
     /// <summary>A mark DrawMarks draws: the slot, its mark and its box in the overlay's pixels.</summary>
     internal readonly record struct MarkDraw(VisibleSlot Slot, SlotMark Mark, float X0, float Y0, float X1, float Y1);
 
-    // The marks of a frame's slots, in the overlay's pixels. Not under the game's popups (GitHub issue 117): see UnderPopup.
+    // The marks of a frame's slots, in the overlay's pixels. Not under the game's popups (GitHub issue 117) or its floating
+    // item tooltip (GitHub issue 360): see UnderPopup.
     internal static List<MarkDraw> MarksToDraw(IReadOnlyList<VisibleSlot> slots, in UiInventoryNative.Mapping m,
         Dictionary<uint, SlotMark> byItem, (Func<VisibleSlot, SlotMark?> Fn, ModContext? Owner)[] rules, UiNative.Popups? popups)
     {
@@ -631,9 +632,12 @@ internal static unsafe class UiInventoryBridge
         return list;
     }
 
-    /// <summary>Does one of the game's popups cover the slot (GitHub issue 117)? Rectangles in UI units (the slot's
-    /// <see cref="VisibleSlot.OuterUi"/> and the popups' share the space, so no mapping is needed). null: Kiln does not
-    /// read the game's popups (an older kiln.ui, feature ui.popups off): nothing is covered, marks as before.</summary>
+    /// <summary>Does one of the game's popups (GitHub issue 117) or its floating item tooltip (GitHub issue 360, among the
+    /// rectangles with <see cref="UiNative.PopupTooltip"/>) cover the slot? Rectangles in UI units (the slot's
+    /// <see cref="VisibleSlot.OuterUi"/> and the popups' share the space, so no mapping is needed). A slot the tooltip
+    /// covers only in part loses its whole mark. null: Kiln does not read the game's popups (an older kiln.ui, feature
+    /// ui.popups off): nothing is covered, marks as before. A tooltip without a rectangle (its first frame, feature
+    /// ui.item_viewer_popup off) covers nothing either.</summary>
     internal static bool UnderPopup(UiRect slot, UiNative.Popups? popups)
     {
         if (popups is not { } p || p.Flags == 0) return false;

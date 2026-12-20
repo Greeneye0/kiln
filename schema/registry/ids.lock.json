@@ -8938,7 +8938,7 @@
     },
     "gameFunctions": {
       "id": 54,
-      "version": "0.1.43",
+      "version": "0.1.44",
       "since": "0.1.0",
       "history": [
         {
@@ -9072,6 +9072,9 @@
         },
         {
           "version": "0.1.43"
+        },
+        {
+          "version": "0.1.44"
         }
       ],
       "fields": {
@@ -26382,6 +26385,35 @@
               "reads": [
                 "transform:opaquePtr@r14",
                 "stack:opaquePtr@rsp"
+              ],
+              "writes": []
+            }
+          ]
+        },
+        "ui.itemViewerWindow": {
+          "id": 650,
+          "since": "0.1.44",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "ui/ItemViewerWindow",
+          "modes": [],
+          "taps": [
+            "place"
+          ],
+          "thread": "clientMain",
+          "params": [],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [
+            {
+              "name": "place",
+              "mode": "observe",
+              "checked": true,
+              "reads": [
+                "node:constOpaquePtr@rcx",
+                "position:u64@rdx"
               ],
               "writes": []
             }

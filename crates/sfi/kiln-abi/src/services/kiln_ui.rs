@@ -216,6 +216,7 @@ pub const KILN_UI_POINTER_VALID: i32 = 1;
 pub const KILN_UI_POPUPS_MAX: u32 = 4;
 pub const KILN_UI_POPUP_ERROR: i32 = 4;
 pub const KILN_UI_POPUP_PANEL: i32 = 1;
+pub const KILN_UI_POPUP_TOOLTIP: i32 = 8;
 pub const KILN_UI_POPUP_UNKNOWN: i32 = 2;
 pub const KILN_UI_ROLE_ACCENT: i32 = 6;
 pub const KILN_UI_ROLE_ATTENTION: i32 = 9;

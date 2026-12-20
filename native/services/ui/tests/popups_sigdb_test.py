@@ -3,7 +3,8 @@
 """Offline checks of the popup panels' sigdb definitions (sigdb/symbols/client.d/ui-popups.json, GitHub issue 117); no
 game process.
 
-1. Every sigdb name popups.cpp reads is gated by feature ui.popups (or ui.error_popup for the error byte).
+1. Every sigdb name popups.cpp reads is gated by feature ui.popups (or ui.error_popup for the error byte, or
+   ui.item_viewer_popup for the item tooltip, which item_viewer_sigdb_test.py checks on every client build).
 2. With a client exe copy (KILN_CLIENT_EXE, else the wave's static 26430625 copy; read as a file, never run): the feature
    resolves; on 26430625 (5d9ef2f1) the builder, the node rect accessor and the offsets are the qualified ones, and the
    static anchors the code relies on hold (the panel's node is the child frame's second word, the node rect is the
@@ -40,11 +41,13 @@ parts = {name: doc for name, doc, _ in compose('client')}
 doc = parts['ui-popups.json']
 feature = doc['features']['ui.popups']
 error_feature = parts['ui.json']['features']['ui.error_popup']
+viewer_feature = doc['features']['ui.item_viewer_popup']  # the item tooltip (GitHub issue 360): item_viewer_sigdb_test.py
 code = (root / 'native/services/ui/popups.cpp').read_text()
 used = set(re.findall(r'"(ui/[A-Za-z0-9_.]+)"', code))
 gated = set(feature['symbols']) | set(feature['constants'])
 error_gated = set(error_feature['symbols']) | set(error_feature['constants'])
-check(used and used <= gated | error_gated, f'popups.cpp reads only gated names ({sorted(used)})')
+viewer_gated = set(viewer_feature['symbols']) | set(viewer_feature['constants'])
+check(used and used <= gated | error_gated | viewer_gated, f'popups.cpp reads only gated names ({sorted(used)})')
 check({'ui/sys.popups', 'ui/popups.error'} & used <= error_gated and not ({'ui/sys.popups', 'ui/popups.error'} & gated),
       'the error popup byte is gated by ui.error_popup alone, not by ui.popups')
 check('feat("ui.popups")' in code and 'feat("ui.error_popup")' in code, 'popups.cpp asks for both features')

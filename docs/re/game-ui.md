@@ -951,6 +951,47 @@ Kiln's use: `native/services/ui/popups.cpp`, feature `ui.popups` (`sigdb/symbols
   rect is unknown or the error popup shows. Not read: the menu's own `+0xb94` state (only alive inside the frame) and the
   panel's layer. Unverified in a client: the panel rect lands on the menu as drawn, and the first-frame behaviour.
 
+### The item tooltip over the inventory (0.2.0-dev.33.23, GitHub issue 360; clients 26404966..27410447, static, nothing of it run)
+Capstone disassembly of all seven client exe copies (read as files). RVAs below are client 26430625 (`5d9ef2f1`) unless
+named; the function and its tap on every build are in `native/services/ui/tests/item_viewer_sigdb_test.py`. Kiln's use:
+`native/services/ui/popups.cpp`, feature `ui.item_viewer_popup` (`sigdb/symbols/client.d/ui-popups.json`), gameFunctions
+`ui.itemViewerWindow#place`.
+- **Which tooltip.** With a chest open the game shows the hovered (or gamepad-focused) item's details in a panel floating
+  beside its slot; the reporter's picture shows it covering backpack, hotbar and chest slots. The backpack screen without
+  a chest draws the details in a fixed pane instead (`0xb507e0` calls ItemDetail's wrapper `0xc101b0` directly at
+  `0xb51676`). The floating panel is **ItemViewerWindow `0xc140a0`** `(view*, anchor rect*)` (27410447: `0xc204c0`), the only
+  reference to the string "itemViewerWindow". Callers: the chest-style transfer window (`ChestWindow 0xb9d0f0` at
+  `0xb9ee50`) and the Character equipment screen (`0xbacd80` at `0xbae0b7`, "[GameUi] Character Equipment Menu opened").
+  It is **not** built through PopupWindowBegin, which is why `ui.popups` (#117) never saw it. **[dis]**
+- **The anchor.** ChestWindow passes `xmm6` = the inventory screen's UI state `+0xb58` or `+0xb68` (picked by
+  `[[UiApp]+0x10]+1`, `0xa4dc00`; `+0xb68` is the focused slot's node rect, section "Popup panels" above), after checking
+  its width and height are > 0 (`0xb9edd1`..`0xb9ede7`). So the anchor is a slot node rect, in the slots' UI units. **[dis]**
+- **The function.** `cmp dword [rcx+8], 0; je` to the epilogue (`0xc140af`/`0xc140b9` → `0xc14357`): a view without an item
+  draws nothing and returns before anything else. Else: UiLayerBegin (`0xa3f530`) "itemViewerWindow" at layer `0xe` (the
+  layer "tooltipWindow" `0xcdf720` uses); UiScopeOpen (`0xa3cb10`) "itemViewerWindowRoot" (hash `0x671d5045e74a5388`,
+  sized to its window by `0xa49b10`) and "itemViewerContainer" (hash `0x5369bd6d379f1c03`) at `rsp+0x48`, whose layout node
+  is the frame's second word, `rsp+0x50`; the panel's fixed width (`0x11ceea0`); UiNodeRect of the root (`xmm8`) and of the
+  panel node `[rsp+0x50]` (`xmm3`, the previous layout's size: zero on its first frame, which the code checks before it
+  clamps). Position: `x = anchor.x + anchor.w`, or `anchor.x - panel.w` when `x + panel.w` would pass the root's right
+  edge; `y = anchor.y`, moved up to stay inside the root's bottom and down to its top. Then **`UiNodeSetOffset(node,
+  {x, y})` at `0xc142fc`** (`0x11cf200`: `mov [rcx+0x70], rdx; ret` on all seven builds), ItemDetail's wrapper
+  `0xc101b0(view, 0)` for the content, and the scopes close. The position is in the anchor's space (the panel lands beside
+  the slot), so `{x, y}` and the node's laid-out width and height give the panel's rectangle in the slots' UI units.
+  **[dis]**
+- **Across builds.** The function's bytes match the same pattern on 26404966, 26430625, 27054636, 27063612, 27093864,
+  27234833 and 27410447 (one match each in `.text`); the place call is function + `0x25c` on all, and the instructions the
+  checked mid-hook relocates (`call; xor edx,edx; mov rcx,rdi; call`) are no branch target. **[dis]**
+- **What Kiln does.** A checked read-only tap at `ui/ItemViewerPlace` (the place call): rcx = the panel node, rdx = `{x, y}`.
+  Inside a UI frame it publishes `{x, y, node.rect.width, node.rect.height}` (guarded read, plausibility as for the panels)
+  with `KILN_UI_POPUP_TOOLTIP` in kiln.ui's `popups`; on the tooltip's first frame (no size yet) the flag without a
+  rectangle (marks as before for that frame; UNKNOWN would hide every mark each time a tooltip appears). Kiln.Ui leaves out
+  the marks of covered slots; `GameScreen.PopupOpen` ignores the flag. The tap is reached only past the no-item return:
+  no cost while no tooltip shows. A tap that is not resolved, refused or switched off after a fault: kiln.ui reports the
+  row `ui.item_viewer_popup` faulted.
+- **Not covered.** "tooltipWindow" (`0xcdf720`, an icon frame at layer `0xe`) has no direct caller in the code (not traced);
+  the SKILLS page's hover card (`skills/TreePageDrawTooltip`) is on a screen without marks. Unverified in a client: the
+  rectangle lands on the tooltip as drawn, and the first frame's size.
+
 ## The HUD's experience line (client 26430625; 0.2.0-dev.31.35, Living Legends #41, #42)
 
 Static analysis of client 26430625 (rizin and byte scans, no decompiler), with the six sites below confirmed live on the

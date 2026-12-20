@@ -22,15 +22,31 @@
 // counted); popups() on any (lock-free seqlock copy). popups_install runs while the UI frame link is already in (game_install
 // hooks GameUiFrame first), so the layout is filled in before g_on says so (release / acquire): a UI frame never reads a
 // half-written layout.
+//
+// The game's floating item tooltip (feature ui.item_viewer_popup, GitHub issue 360; docs/re/game-ui.md "The item tooltip
+// over the inventory"): a chest-style transfer window and the Character equipment screen draw the details of the hovered
+// or focused slot's item in a panel beside it, through ItemViewerWindow, not PopupWindowBegin. ItemViewerWindow places the
+// panel with UiNodeSetOffset(node, {x, y}) (mov [node+0x70], rdx), x and y in UI units next to the slot's own rect; a
+// checked read-only tap on that call (ui/ItemViewerPlace) takes this frame's position from rdx and the panel's size from
+// its node's rect (the previous layout, as for the panels), and the after-frame publishes it with KILN_UI_POPUP_TOOLTIP
+// (not KILN_UI_POPUP_PANEL: GameScreen.PopupOpen keeps meaning menus and drop-downs). On the tooltip's first frame its
+// node has no size yet: the flag without a rectangle (marks as before for that frame; UNKNOWN would blink every mark off
+// each time a tooltip appears). The tap sits after ItemViewerWindow's no-item return: without a tooltip it never runs.
+// Read only with ui.popups (the same frame, node layout and snapshot); without the feature or its tap the panels are read
+// as before and marks are drawn over the tooltip as before. The capability row says so: where the feature resolved but
+// the tooltip is not read (its tap not resolved by kiln.gate.functions, refused at start, or switched off after a fault),
+// kiln.ui reports ui.item_viewer_popup faulted in kiln.caps, and takes that back when a later start reads it.
 #include <windows.h>
 
 #include <atomic>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 
 #include "game_functions/ui.g.h"
 #include "seq_snap.h"
+#include "services/kiln_caps.h"
 #include "ui.h"
 
 namespace kui {
@@ -45,6 +61,7 @@ std::atomic<bool> g_on{false};
 
 struct PopupsSubs {
     kiln::gate::functions::Subscription begin;
+    kiln::gate::functions::Subscription place;  // the item tooltip's (feature ui.item_viewer_popup)
 };
 PopupsSubs& popups_subs() {
     static auto* s = new PopupsSubs;  // never destroyed: static dtors must not call into kiln-core at process exit
@@ -107,15 +124,52 @@ void note_panel(uintptr_t frame) {
     c.rect[c.count++] = r;
 }
 
+// The item tooltip's panel, placed at position ({x, y} floats) this frame; its size is its node's previous layout.
+void note_tooltip(uintptr_t node, uint64_t position) {
+    Collect& c = t_collect;
+    c.flags |= KILN_UI_POPUP_TOOLTIP;
+    KilnUiPopupRect laid{}, r{};
+    std::memcpy(&r.x, &position, sizeof r.x);
+    std::memcpy(&r.y, reinterpret_cast<const char*>(&position) + sizeof r.x, sizeof r.y);
+    if (!node || !rd(node + static_cast<uintptr_t>(P.rect), laid)) return;
+    r.width = laid.width;
+    r.height = laid.height;
+    if (!popup_rect_plausible(r)) return;  // its first frame (no size yet): marks as before for it
+    if (c.count >= KILN_UI_POPUPS_MAX) {
+        c.flags |= KILN_UI_POPUP_UNKNOWN;
+        return;
+    }
+    c.rect[c.count++] = r;
+}
+
 bool cst(const char* n, int64_t* out) { return g_api->constant(KilnStr{n, std::strlen(n)}, out) == KILN_OK; }
 bool feat(const char* n) { return g_api->feature(KilnStr{n, std::strlen(n)}); }
+
+// ui.item_viewer_popup's row (kiln.caps): the core reports the sigdb feature; kiln.ui adds "faulted" while the feature
+// resolved but the tooltip is not read, and takes its report back (available) when a later start reads it. Any thread
+// (a fault's on_disabled runs on the UI thread). Without kiln.caps: kiln.log only.
+constexpr char kViewerRow[] = "ui.item_viewer_popup";
+std::atomic<bool> g_viewer_faulted{false};  // kiln.ui's report on the row says faulted
+
+void viewer_row(bool faulted, const char* why) {
+    if (!faulted && !g_viewer_faulted.load(std::memory_order_acquire)) return;  // nothing of kiln.ui's to take back
+    g_viewer_faulted.store(faulted, std::memory_order_release);
+    if (!g_api || g_api->size < offsetof(KilnApi, service) + sizeof(g_api->service) || !g_api->service) return;
+    const auto* caps =
+        static_cast<const KilnCapsApi*>(g_api->service(KilnStr{KILN_CAPS_SERVICE, sizeof(KILN_CAPS_SERVICE) - 1}, 1));
+    if (!caps || caps->header.size < offsetof(KilnCapsApi, report) + sizeof(caps->report) || !caps->report) return;
+    caps->report(g_owner, KilnStr{kViewerRow, sizeof kViewerRow - 1}, faulted ? KILN_CAP_UNAVAILABLE : KILN_CAP_AVAILABLE,
+                 faulted ? KILN_CAP_REASON_FAULTED : KILN_CAP_REASON_NONE, KilnStr{why, faulted ? std::strlen(why) : 0});
+}
 
 }  // namespace
 
 bool popups_install() {
     g_on.store(false, std::memory_order_release);
+    popups_subs().place.reset();
     popups_subs().begin.reset();
     g_state_snap.write(KilnUiPopups{});
+    viewer_row(false, "");  // this start decides: a fault an earlier one reported is taken back (before any subscribe)
     namespace gf = kiln::gate::functions;
     const KilnGateFunctionsApi* gf_api = popups_gf_api();
     PopupLayout l{};
@@ -148,14 +202,55 @@ bool popups_install() {
         return false;
     }
     popups_subs().begin = std::move(sub);
+    // the item tooltip (GitHub issue 360): optional, the panels are read without it. Off by sigdb: the core's row says
+    // why. Resolved but not read: kiln.ui's report says faulted (viewer_row).
+    const char* tooltip = "off on this build";
+    if (feat("ui.item_viewer_popup")) {
+        char refused[192];
+        const char* why = nullptr;
+        if (!gf::ui::itemViewerWindow::tap_place::is_resolved(gf_api)) {
+            tooltip = "not resolved";
+            why = "kiln.gate.functions has no resolved tap ui.itemViewerWindow#place on this build: Ui.Inventory marks "
+                  "are drawn over the game's item tooltip";
+        } else {
+            auto place = gf::ui::itemViewerWindow::tap_place::observe(
+                gf_api, g_owner,
+                [](const gf::ui::itemViewerWindow::tap_place::Event& ev) {
+                    if (!t_collect.active) return;
+                    note_tooltip(reinterpret_cast<uintptr_t>(ev.node), ev.position);
+                },
+                /*priority=*/0, /*flags=*/0, "ui/ItemViewerPlace",
+                [](KilnHandle) {  // switched off after a fault (UI thread, outside Kiln's locks): for good
+                    static const char off[] = "kiln.ui's tap on the game's item tooltip faulted and was switched off "
+                                              "(see kiln.log): Ui.Inventory marks are drawn over the tooltip";
+                    logf(KILN_LOG_WARN, "ui: %s", off);
+                    viewer_row(true, off);
+                });
+            if (place) {
+                tooltip = "on";
+                popups_subs().place = std::move(place);
+            } else {
+                tooltip = "refused";
+                std::snprintf(refused, sizeof refused,
+                              "kiln.ui could not install its tap on the game's item tooltip (%d): Ui.Inventory marks are "
+                              "drawn over the tooltip",
+                              static_cast<int>(place.status()));
+                why = refused;
+            }
+        }
+        if (why) {
+            logf(KILN_LOG_WARN, "ui: %s", why);
+            viewer_row(true, why);
+        }
+    }
     {
         KilnUiPopups init{};
         init.available = 1;
         g_state_snap.write(init);
     }
     g_on.store(true, std::memory_order_release);
-    logf(KILN_LOG_INFO, "ui: the game's popup panels are read (error popup %s): Ui.Inventory marks step aside for them",
-         P.error_on ? "on" : "off");
+    logf(KILN_LOG_INFO, "ui: the game's popup panels are read (error popup %s, item tooltip %s): Ui.Inventory marks step aside "
+                        "for them", P.error_on ? "on" : "off", tooltip);
     return true;
 }
 
@@ -195,7 +290,9 @@ void popups_reset_for_tests() {
     P = PopupLayout{};
     t_collect = Collect{};
     g_state_snap.write(KilnUiPopups{});
+    popups_subs().place.reset();
     popups_subs().begin.reset();
+    g_viewer_faulted.store(false, std::memory_order_relaxed);  // a new process: kiln.caps holds no report of kiln.ui's
 }
 #endif
 

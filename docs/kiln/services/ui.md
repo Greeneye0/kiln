@@ -321,13 +321,24 @@ One slot after `drop_target`, a size-guarded tail: `popups` at byte 1080; the ta
   UI units, the space of `KilnUiVisibleSlot.outer_ui`: map them with `kiln.ui.inventory`'s mapping like a slot. `flags`:
   `KILN_UI_POPUP_PANEL` (a panel was drawn), `KILN_UI_POPUP_UNKNOWN` (a panel without a readable rectangle: its first
   frame, or more than `KILN_UI_POPUPS_MAX` 4 panels; treat everything as covered), `KILN_UI_POPUP_ERROR` (the error
-  popup, modal over the whole canvas; feature `ui.error_popup`). `frame` is the UI frame (`KilnUiScreen.frame`).
+  popup, modal over the whole canvas; feature `ui.error_popup`), `KILN_UI_POPUP_TOOLTIP` (since 0.2.0-dev.33.23, GitHub
+  issue 360: the game's floating item tooltip was drawn, feature `ui.item_viewer_popup`; its rectangle is among
+  `rect[]` when Kiln could read it, not on its first frame; not a panel, so a caller that asks "is a menu open" masks it
+  out). `frame` is the UI frame (`KilnUiScreen.frame`).
   Any thread. `KILN_ERR_UNAVAILABLE` with `available` 0: feature `ui.popups` off (a pattern or constant that does not
   resolve on this build, the hook refused): nothing is known about popups. `INVALID_ARGUMENT`: NULL or too small.
 - How: a raw link on the game's popup-panel builder (`ui/PopupWindowBegin`) reads, after the builder returns, its panel
   node's laid-out rectangle (`frame + ui/popup.panel`, then `node + ui/node.rect`), the previous frame's layout. No
   game function is called and nothing is written. Kiln.Ui leaves out the `Ui.Inventory` marks of the slots under a panel
   ([ui.md](../ui.md#the-games-inventory-slots-020-dev30)).
+- The item tooltip (`ui.item_viewer_popup`, on only with `ui.popups`): a checked read-only mid-function tap on the
+  tooltip builder's call that places its panel (`ui/ItemViewerPlace` in `ui/ItemViewerWindow`, gameFunctions
+  `ui.itemViewerWindow#place`) reads the panel's node (rcx) and this frame's position (rdx: `{x, y}` in UI units); the
+  size is the node's laid-out rectangle (`node + ui/node.rect`) of the previous frame (none on the tooltip's first frame:
+  the flag without a rectangle). The tap sits after the builder's own return for a slot without an item, so it runs
+  only while a tooltip shows. Where the feature resolved but the tap is not resolved, is refused at start or is switched
+  off after a fault, kiln.ui reports the row `ui.item_viewer_popup` unavailable (`faulted`, kiln.caps) and kiln.log says
+  why; the panels are read as before. docs/re/game-ui.md "The item tooltip over the inventory".
 
 ## A window's state for docking (0.2.0-dev.31.16, mod API 0.2.23, GitHub issue 149)
 
