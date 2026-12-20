@@ -36,6 +36,10 @@ internal sealed class LookOverlayValue
     public uint Voice { get; set; }
     public uint Hair { get; set; }
     public uint Beard { get; set; }
+    // Hosted editor drafts only. These internal properties never enter the
+    // carried JSON. A later vanilla change clears the corresponding id.
+    internal bool BarberHair { get; set; }
+    internal bool BarberBeard { get; set; }
     public uint HairColor { get; set; }
     public uint BeardColor { get; set; }
     public uint Skin { get; set; }
@@ -463,10 +467,6 @@ internal static class AppearanceRuntime
     private sealed record DraftUpdate(long Opening, CharacterLook Game, CharacterLook? Accepted = null,
         CharacterLook? Pending = null, CharacterLook? Target = null)
     {
-        // A tracked hair or beard edit decides only that slot. Keep the other
-        // approved fields pending, and adopt the edit only if the write lands.
-        internal DraftUpdate? AfterSlotWrite { get; init; }
-
         internal DraftUpdate EditSlots(CharacterLook before, CharacterLook after, CharacterLook game) =>
             new(Opening, Game, Seen.ApplyEdits(Accepted!, before, after, game),
                 Target: Target is null ? null : Seen.ApplyEdits(Target, before, after, game));
@@ -572,8 +572,30 @@ internal static class AppearanceRuntime
     private static readonly Dictionary<CharacterKey, (EntityId Player, ulong Visit)?> Reload = new();
     // An unlock predicate or a look event can itself read this character.
     private static readonly HashSet<uint> Observing = [];
-    /// <summary>Keep the input too. A refused write and a new barber pick can arrive in the same step.</summary>
-    private static readonly Dictionary<uint, (byte[] Before, byte[] Bytes, Task<bool> Done)> Writing = new();
+    // Writes submit immediately. When they overlap, the input to a later write
+    // can itself be provisional. Keep its predecessor until we know which setup
+    // landed. Only that setup's edits can settle a pending barber decision.
+    private sealed class SetupWrite(byte[] before, byte[] bytes, Task<bool> done, SetupWrite? previous)
+    {
+        internal readonly byte[] Before = before;
+        internal readonly byte[] Bytes = bytes;
+        internal readonly Task<bool> Done = done;
+        internal SetupWrite? Previous = previous;
+        internal DraftUpdate? EditedDraft = previous?.EditedDraft;
+        internal bool Succeeded => Done.IsCompletedSuccessfully && Done.Result;
+
+        internal (SetupWrite Write, bool Pending) Latest()
+        {
+            var write = this;
+            while (write.Done.IsCompleted)
+            {
+                if (write.Succeeded || write.Previous is not { } prior) return (write, false);
+                write = prior;
+            }
+            return (write, true);
+        }
+    }
+    private static readonly Dictionary<uint, SetupWrite> Writing = new();
     /// <summary>Characters whose CharacterLookChanging is being raised, by entity.</summary>
     private static readonly Dictionary<uint, Decision> Deciding = new();
     private static uint _session;
@@ -646,7 +668,7 @@ internal static class AppearanceRuntime
         lock (Gate)
         {
             if (Deciding.TryGetValue(entity.Value, out var d) && d.Before is { } before) return (byte[])before.Clone();
-            if (Writing.TryGetValue(entity.Value, out var w) && !w.Done.IsCompleted &&
+            if (Writing.GetValueOrDefault(entity.Value)?.Latest() is { Pending: true, Write: var w } &&
                 (_host.ServerSession is not { } session || session == _session) &&
                 (SeenPlayers.TryGetValue(entity.Value, out var s)
                     ? !s.ReplacedBy(_host.IdentityOf(entity))
@@ -662,21 +684,31 @@ internal static class AppearanceRuntime
         failedInput = null;
         lock (Gate)
         {
-            if (Writing.TryGetValue(entity.Value, out var w))
+            if (Writing.TryGetValue(entity.Value, out var last))
             {
-                if (!w.Done.IsCompleted) return (byte[])w.Bytes.Clone();
-                Writing.Remove(entity.Value);
-                if (!w.Done.IsCompletedSuccessfully || !w.Done.Result) failedInput = w.Before;
-                if (SeenPlayers.TryGetValue(entity.Value, out var seen))
+                var (w, pending) = last.Latest();
+                SeenPlayers.TryGetValue(entity.Value, out var seen);
+                if (w != last)
                 {
-                    if (failedInput is null) seen.Correction = null;
+                    Writing[entity.Value] = w;
+                    if (seen is not null)
+                    {
+                        seen.Bytes = w.Bytes;
+                        seen.Game = CharacterLook.DecodeComponent(w.Bytes);
+                    }
+                }
+                if (pending) return (byte[])w.Bytes.Clone();
+                Writing.Remove(entity.Value);
+                if (!w.Succeeded) failedInput = w.Before;
+                if (seen is not null && w.Succeeded)
+                {
+                    seen.Correction = null;
                     // A slot edit can write only the preset or style base
                     // over old fields. Only the chosen setup settles Apply.
                     if (seen.LateDraft is { Accepted: not null, Pending: null } draft)
                     {
-                        if (draft.AfterSlotWrite is { } edited)
-                            draft = failedInput is null ? edited : draft with { AfterSlotWrite = null };
-                        seen.LateDraft = failedInput is null && draft.Target == seen.Game ? draft.Completed() : draft;
+                        if (w.EditedDraft is { } edited && ReferenceEquals(edited.Game, draft.Game)) draft = edited;
+                        seen.LateDraft = draft.Target == seen.Game ? draft.Completed() : draft;
                     }
                 }
             }
@@ -688,7 +720,16 @@ internal static class AppearanceRuntime
     private static bool WriteSetup(EntityId entity, byte[] before, byte[] bytes)
     {
         if (_host.WriteSetup(entity, bytes) is not { } done) return false;
-        lock (Gate) Writing[entity.Value] = (before, (byte[])bytes.Clone(), done);
+        lock (Gate)
+        {
+            // Only observed players run PumpRead and compare against barber
+            // changes. Session-only entities keep just their latest write.
+            var previous = SeenPlayers.ContainsKey(entity.Value) ? Writing.GetValueOrDefault(entity.Value) : null;
+            // Even with edits every tick, retain history only back to the last success.
+            for (var w = previous; w is not null; w = w.Previous)
+                if (w.Succeeded) { w.Previous = null; break; }
+            Writing[entity.Value] = new SetupWrite(before, (byte[])bytes.Clone(), done, previous);
+        }
         return true;
     }
 
@@ -1037,10 +1078,27 @@ internal static class AppearanceRuntime
             // against the last accepted look and restore that look if the handler cancels.
             if (held is not null) held.LateDraft = null;
             var draftGame = draft.Preset != 0 ? submitted : held?.Accepted(submitted) ?? submitted;
+            // SetDraft split a copied game tile into the overlay to keep the
+            // live setup vanilla. Decide that tile as game input, while still
+            // matching delayed updates against the actual submitted bytes.
+            if (draft.BarberHair || draft.BarberBeard)
+            {
+                draft = draft.Copy();
+                if (draft.BarberHair && ModLooks.Style(draft.Hair) is not null)
+                {
+                    draftGame = draftGame with { Hair = new(draft.Hair) };
+                    draft.Hair = 0;
+                }
+                if (draft.BarberBeard && ModLooks.Style(draft.Beard) is not null)
+                {
+                    draftGame = draftGame with { Beard = new(draft.Beard) };
+                    draft.Beard = 0;
+                }
+            }
             accepted = draftGame;
             // A game tile picked after SetDraft can put a mod hairstyle in
             // the bytes. Check that choice before applying the mod's own layer.
-            if (draft.HasPresetOrParts && HoldsModContent(draftGame))
+            if ((draft.HasPresetOrParts || draft.BarberHair || draft.BarberBeard) && HoldsModContent(draftGame))
             {
                 lock (Gate) if (!Observing.Add(entity.Value)) return null;
                 try
@@ -1177,14 +1235,11 @@ internal static class AppearanceRuntime
                         // changed while the rest of the approved setup arrives.
                         if (look.WithoutParts() != current.WithoutParts())
                         {
-                            if (!Writing.ContainsKey(entity.Value))
+                            if (!Writing.TryGetValue(entity.Value, out var write))
                                 s.LateDraft = priorDraft.EditSlots(current, look, newGame);
                             else if (slotEdit)
-                                s.LateDraft = priorDraft with
-                                {
-                                    AfterSlotWrite = (priorDraft.AfterSlotWrite ?? priorDraft).EditSlots(current, look, newGame),
-                                };
-                            else s.LateDraft = priorDraft with { Target = newGame, AfterSlotWrite = null };
+                                write.EditedDraft = (write.EditedDraft ?? priorDraft).EditSlots(current, look, newGame);
+                            else write.EditedDraft = priorDraft with { Target = newGame };
                         }
                     }
                 }

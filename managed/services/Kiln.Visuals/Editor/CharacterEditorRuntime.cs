@@ -619,16 +619,24 @@ internal static unsafe class CharacterEditorRuntime
             var game = DecodeSetup(st.DraftSetup);
             var id = st.Mode == CharacterEditorNative.ModeCreator ? ReadCharacterKey(in st).Id : Guid.Empty;
             var key = DraftKey.For(st.Mode, id, st.Slot);
-            if (!Staged.TryGetValue(key, out var draft)) return game;
+            Staged.TryGetValue(key, out var draft);
             var eff = ResolveEffectiveOverlay(draft, game);
             // Once a new preset has been observed the old parts are gone, even
             // if the player subsequently picks the original vanilla base again.
-            if (draft.Game.Preset != game.Preset)
+            if (draft is not null && draft.Game.Preset != game.Preset)
             {
                 if (eff is null) Staged.Remove(key);
                 else Staged[key] = new Draft(eff, game);
             }
-            return eff is not null ? eff.Over(game) : game;
+            var look = eff is not null ? eff.Over(game) : game;
+            if (st.Mode != CharacterEditorNative.ModeBarber || !_host.IsHosting) return look;
+            // A picker can copy CurrentLook to change a colour or proportions.
+            // Keep the player's styles distinct from ones the mod supplied.
+            return look with
+            {
+                BarberHair = eff is { Hair: not 0 } ? eff.BarberHair : !CharacterCatalog.IsGameStyle(game.Hair),
+                BarberBeard = eff is { Beard: not 0 } ? eff.BarberBeard : !CharacterCatalog.IsGameStyle(game.Beard),
+            };
         }
     }
 
@@ -998,6 +1006,11 @@ internal static unsafe class CharacterEditorRuntime
 
         var currentGame = DecodeSetup(st.DraftSetup);
         var (gameLook, overlay) = AppearanceRuntime.Split(look, currentGame);
+        if (st.Mode == CharacterEditorNative.ModeBarber && _host.IsHosting && overlay.HasPresetOrParts)
+        {
+            overlay.BarberHair = look.BarberHair;
+            overlay.BarberBeard = look.BarberBeard;
+        }
         var stagedFor = st.Mode == CharacterEditorNative.ModeCreator ? ReadCharacterKey(in st).Id : Guid.Empty;
         var key = DraftKey.For(st.Mode, stagedFor, st.Slot);
 
@@ -1012,7 +1025,10 @@ internal static unsafe class CharacterEditorRuntime
         {
             if (overlay.IsEmpty) Staged.Remove(key);
             else Staged[key] = new Draft(overlay, gameLook);
-            _cachedLook = overlay.IsEmpty ? gameLook : overlay.Over(gameLook);
+            _cachedLook = overlay.IsEmpty ? gameLook : overlay.Over(gameLook) with
+            {
+                BarberHair = overlay.BarberHair, BarberBeard = overlay.BarberBeard,
+            };
         }
 
         // If the drafted look has a mod hairstyle or beard that vanilla bytes cannot hold, preview it on the 3D model
