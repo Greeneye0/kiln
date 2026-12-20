@@ -8141,7 +8141,23 @@
       ]
     }
   ],
-  "upcoming": [],
+  "upcoming": [
+    {
+      "version": "0.2.0-dev.33.22",
+      "status": "next",
+      "title": "Fixes as they are reviewed",
+      "summary": "The next minor patch: fixes from players' reports and small additions, shipped as each is reviewed.",
+      "patch": true,
+      "features": [
+        {
+          "title": "Fixes from players' reports",
+          "text": "Bugs players report are fixed and shipped as soon as each fix is reviewed.",
+          "area": "core",
+          "kind": "fix"
+        }
+      ]
+    }
+  ],
   "later": [
     {
       "title": "More room for VFX",
