@@ -218,7 +218,13 @@ int cmd_cook(const Args& a, bool write) {
     CookOptions opt;
     opt.game = counts_of(a);
     opt.cache = folder_cache(a.cache);
-    if (!a.kfc.empty()) opt.game_has_blob = [path = a.kfc](const ContentHash& h) { return kfc_has_content(path, h); };
+    std::set<Guid> game_materials;
+    if (!a.kfc.empty()) {
+        opt.game_has_blob = [path = a.kfc](const ContentHash& h) { return kfc_has_content(path, h); };
+        if (!read_game_materials(a.kfc, &game_materials))
+            std::fprintf(stderr, "original material keys could not be read: material replacements are refused\n");
+        opt.game_has_material = [&](const Guid& g) { return game_materials.count(g) != 0; };
+    }
     const CookResult r = cook_mods(mods, opt);
     ojson report = report_json(r);
     if (write) {

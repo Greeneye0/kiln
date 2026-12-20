@@ -235,6 +235,40 @@ bool read_kfc_bundles(const std::string& path, std::map<uint32_t, KfcBundle>* ou
     return true;
 }
 
+// Read only the original material keys. Looking through kiln.assets here would also find mod-defined and even unbound overrides.
+// Keep allocation bounded and reject truncated tables before accepting any keys. Layout: tools/kfc/kfc/archive.py.
+bool read_game_materials(const std::string& path, std::set<Guid>* out) {
+    out->clear();
+    std::ifstream f(to_path(path), std::ios::binary | std::ios::ate);
+    if (!f) return false;
+    const auto size = f.tellg();
+    if (size < 0x70) return false;
+    f.seekg(0);
+    uint8_t head[0x70];
+    if (!f.read(reinterpret_cast<char*>(head), sizeof head) || std::memcmp(head, "KFC4", 4)) return false;
+    uint32_t rel, count;
+    std::memcpy(&rel, head + 0x60, 4);
+    std::memcpy(&count, head + 0x64, 4);
+    const uint64_t first = 0x60ull + rel, length = static_cast<uint64_t>(size);
+    if (first > length || count > (length - first) / 32) return false;
+    f.seekg(static_cast<std::streamoff>(first));
+    std::set<Guid> keys;
+    for (uint32_t i = 0; i < count; ++i) {
+        uint8_t key[32];
+        if (!f.read(reinterpret_cast<char*>(key), sizeof key)) return false;
+        uint32_t type, part;
+        std::memcpy(&type, key + 16, 4);
+        std::memcpy(&part, key + 20, 4);
+        if (type == kTypeMaterial && part == 0) {
+            Guid g;
+            std::memcpy(g.b, key, 16);
+            keys.insert(g);
+        }
+    }
+    *out = std::move(keys);
+    return true;
+}
+
 bool kfc_has_content(const std::string& path, const ContentHash& hash) {
     std::ifstream f(to_path(path), std::ios::binary);
     if (!f) return false;

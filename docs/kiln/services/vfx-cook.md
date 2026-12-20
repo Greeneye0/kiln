@@ -295,7 +295,7 @@ A replacement is built under the game material's GUID and listed in `resources` 
 GUID is listed with `standby` (the report's `served.standby`; not in `assets.json`). kiln.vfx serves each override under an owner
 `vfx-reskin:<mod>` (never its own), ties it to the mod's owner when Kiln.Blocks compiles the block (`define_json`'s owner), and on a tick probes
 that owner once a second: when it is revoked (the mod unloaded) the override is removed and the next mod in load order, if any, is served. See
-[materials.md](../modding/materials.md#it-belongs-to-your-mod). Targets are checked against the original KFC material keys before serving, in both boot and define paths; unknown or mod-defined targets are refused by field. If those keys cannot be read, replacements fail closed. The offline cook without a game-key callback cannot validate target existence.
+[materials.md](../modding/materials.md#it-belongs-to-your-mod). Boot, code definitions and the offline cook with `--kfc` check targets against the original KFC material keys. They refuse unknown or mod-defined targets by field. If those keys cannot be read, replacements fail closed. Without `--kfc` the offline cook cannot verify target existence.
 
 Explicit release of unattached, boot-only replacements requires Kiln.Blocks' data pass to be running. `Kiln.Content/GameData.cs` currently starts it only for a loaded mod with a `blocks/` folder; `Blocks.Define` also starts it. Without either trigger, a mod that fails before attaching its owner can leave its boot replacement unwatched until restart.
 

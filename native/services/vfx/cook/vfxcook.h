@@ -829,6 +829,8 @@ struct KfcBundle {
     uint32_t layout = 0, count = 0;
 };
 bool read_kfc_bundles(const std::string& path, std::map<uint32_t, KfcBundle>* out, std::string* why);
+// Original part-zero material keys for replacement admission at boot and in an offline cook with --kfc.
+bool read_game_materials(const std::string& path, std::set<Guid>* out);
 // Whether the directory lists a content blob.
 bool kfc_has_content(const std::string& path, const ContentHash& hash);
 // GameCounts for this game: counts from the bundles, the rest from the values measured on the fingerprint's build.

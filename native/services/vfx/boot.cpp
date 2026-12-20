@@ -511,40 +511,6 @@ std::string check_surface_layouts() { return kvb::compare_layouts(kvb::read_layo
 
 bool game_has_blob(const kvb::ContentHash& hash) { return kvb::kfc_has_content(to_utf8(to_path(api_path(KILN_PATH_GAME)) / L"enshrouded.kfc"), hash); }
 
-// Read only the original material keys. Looking through kiln.assets here would also find mod-defined and even unbound overrides.
-// Keep allocation bounded and reject truncated tables before accepting any keys. Layout: tools/kfc/kfc/archive.py.
-bool read_game_materials(const fs::path& path, std::set<kvb::Guid>* out) {
-    out->clear();
-    std::ifstream f(path, std::ios::binary | std::ios::ate);
-    if (!f) return false;
-    const auto size = f.tellg();
-    if (size < 0x70) return false;
-    f.seekg(0);
-    uint8_t head[0x70];
-    if (!f.read(reinterpret_cast<char*>(head), sizeof head) || std::memcmp(head, "KFC4", 4)) return false;
-    uint32_t rel, count;
-    std::memcpy(&rel, head + 0x60, 4);
-    std::memcpy(&count, head + 0x64, 4);
-    const uint64_t first = 0x60ull + rel, length = static_cast<uint64_t>(size);
-    if (first > length || count > (length - first) / 32) return false;
-    f.seekg(static_cast<std::streamoff>(first));
-    std::set<kvb::Guid> keys;
-    for (uint32_t i = 0; i < count; ++i) {
-        uint8_t key[32];
-        if (!f.read(reinterpret_cast<char*>(key), sizeof key)) return false;
-        uint32_t type, part;
-        std::memcpy(&type, key + 16, 4);
-        std::memcpy(&part, key + 20, 4);
-        if (type == kvb::kTypeMaterial && part == 0) {
-            kvb::Guid g;
-            std::memcpy(g.b, key, 16);
-            keys.insert(g);
-        }
-    }
-    *out = std::move(keys);
-    return true;
-}
-
 // `vfx_counted`: the game's own VfxResources were counted in its archive (false: the known number stands in for them).
 kvb::GameCounts counts_from_game(bool* vfx_counted) {
     *vfx_counted = false;
@@ -1110,7 +1076,7 @@ void build_on_ready(const KilnApi* api, KilnOwner self, const kiln::boot::Input*
             }
         }
         lb.b.game_vfx = g_game.vfx;
-        if (!read_game_materials(to_path(api_path(KILN_PATH_GAME)) / L"enshrouded.kfc", &g_game_materials))
+        if (!kvb::read_game_materials(to_utf8(to_path(api_path(KILN_PATH_GAME)) / L"enshrouded.kfc"), &g_game_materials))
             KV_W("vfx: original material keys could not be read: material replacements are refused this session");
 
         const std::vector<std::string> skip = skip_list();

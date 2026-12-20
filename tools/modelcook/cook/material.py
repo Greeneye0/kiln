@@ -182,7 +182,7 @@ def _material_candidate(b):
 
 def read_blocks(mod_dir, gltf_blocks=None, *, resolve_replacement=None):
     """Every material block of a mod: {name: (block, file)}. The first parsed definition wins at boot."""
-    definitions, blocks, duplicates, grids = [], {}, set(), set()
+    definitions, blocks, duplicates, grid_ids = [], {}, set(), set()
     gltf_blocks = gltf_blocks or {}
     for f in block_files(mod_dir, gltf_blocks):
         materials = gltf_blocks.get(f)
@@ -197,27 +197,31 @@ def read_blocks(mod_dir, gltf_blocks=None, *, resolve_replacement=None):
         for name, block in materials.items():
             if name in blocks:
                 duplicates.add(name)
+            # A duplicate ordinary name can change which id it takes from a
+            # differently named Grid. A malformed "was" cannot claim an id.
+            old = block.get("was") if isinstance(block, dict) else None
+            key = old if isinstance(old, str) and old else name
             if isinstance(block, dict) and block.get("kind") == "transparent":
-                grids.add(name)
-            definitions.append((name, block, f, version))
+                grid_ids.add(key)
+            definitions.append((name, block, f, version, key))
             blocks.setdefault(name, (block, f))
 
     # A previous name can have claimed an id via "was". Replay admission in
     # document order, only changing the result for contested surface names.
-    conflicts = grids & duplicates
+    conflicts = {name for name, _, _, _, key in definitions if key in grid_ids and name in duplicates}
     if not conflicts:
         return blocks
     for name in conflicts:
         del blocks[name]
     claimed, chosen = set(), set()
-    for name, block, f, version in definitions:
+    for name, block, f, version, key in definitions:
         if name in chosen or type(version) is not int or version != 1 or not re.fullmatch(r"[a-zA-Z0-9_.-]+", name) or not _material_candidate(block):
             continue
-        identity = ("game", block["replaces"].lower()) if "replaces" in block else ("mod", block.get("was", name))
+        identity = ("game", block["replaces"].lower()) if "replaces" in block else ("mod", key)
         if identity in claimed:
             continue
         # Only a client resolving the actual mesh has the original game's material keys.
-        if name in conflicts and "replaces" in block and resolve_replacement and not resolve_replacement(name, block["replaces"]):
+        if "replaces" in block and resolve_replacement and not resolve_replacement(name if name in conflicts else None, block["replaces"]):
             continue
         claimed.add(identity)
         chosen.add(name)

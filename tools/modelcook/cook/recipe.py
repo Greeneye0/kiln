@@ -83,7 +83,7 @@ from . import cookpaths as CP, features as FT, material as MB, physics as PH, st
 
 OPS = ("model", "visual", "worn")
 TOOL = "modelcook"
-MATERIAL_SELECTION_VERSION = 2  # Older reports could use a rejected block's vertex format.
+MATERIAL_SELECTION_VERSION = 3  # Older reports could miss a competing claim on a Grid id.
 HIERARCHY = "keen::ModelHierarchyResource"
 KNOWN_TOOLS = ("modelcook", "soundcook", "animcook")
 
@@ -561,7 +561,8 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None):
         key = ResourceKey(guid, t.get("keen::RenderMaterialResource")["hash"], 0)
         if not k.has(key):
             return False
-        replacements[name] = key.guid
+        if name is not None:
+            replacements[name] = key.guid
         return True
 
     for i, st in steps:

@@ -87,10 +87,10 @@ int main(int argc, char** argv) {
     }
     auto write = [&] { std::ofstream f(file, std::ios::binary); f.write(reinterpret_cast<const char*>(bytes.data()), bytes.size()); };
     std::set<kvb::Guid> keys;
-    write(); require(read_game_materials(file, &keys) && keys == std::set{game}, "only original material part zero is accepted");
-    bytes.pop_back(); write(); require(!read_game_materials(file, &keys) && keys.empty(), "truncated keys fail closed");
+    write(); require(kvb::read_game_materials(file.string(), &keys) && keys == std::set{game}, "only original material part zero is accepted");
+    bytes.pop_back(); write(); require(!kvb::read_game_materials(file.string(), &keys) && keys.empty(), "truncated keys fail closed");
     rel = 0xffffffffu; std::memcpy(bytes.data() + 0x60, &rel, 4);
-    write(); require(!read_game_materials(file, &keys) && keys.empty(), "overflowing table offset fails closed");
+    write(); require(!kvb::read_game_materials(file.string(), &keys) && keys.empty(), "overflowing table offset fails closed");
     fs::remove(file);
     std::puts("reskins: original keys, load order, owner revocation, explicit release, standby and reload passed");
 }

@@ -270,9 +270,10 @@ class Transparent(Base):
         (p.parent.parent / "blocks/z.json").write_text(json.dumps({"materials": {"veil": self.VEIL}}))
         report = self.run_recipe(p)
         self.assertFalse(recipe.needs_cook(p))
-        del report["materialSelectionVersion"]
-        (p.parent / "cooked/cook-report.json").write_text(json.dumps(report))
-        self.assertTrue(recipe.needs_cook(p))
+        report["materialSelectionVersion"] = 2
+        for old in (report, {k: v for k, v in report.items() if k != "materialSelectionVersion"}):
+            (p.parent / "cooked/cook-report.json").write_text(json.dumps(old))
+            self.assertTrue(recipe.needs_cook(p))
 
     def test_a_replacement_preceding_a_grid_must_own_an_original_game_key(self):
         for label, target in (("known", GAME_MATERIAL), ("missing", "11111111-0000-4000-8000-000000000002")):
@@ -648,11 +649,40 @@ FLAGS = ["Tessellated", "AlphaTested", "DoubleSided", "DisableShadows", "CanDiss
 
 @unittest.skipUnless(vfxcook(), "kiln-vfxcook isn't built")
 class AgainstTheBuilder(Base):
-    def cook(self, mod_dir, expected=0):
+    def cook(self, mod_dir, expected=0, *, kfc=None):
         out = Path(self.tmp.name) / ("out-" + Path(mod_dir).name)
-        p = subprocess.run([str(vfxcook()), "cook", "--mod", str(mod_dir), "--out", str(out)], capture_output=True, text=True)
+        args = ["--kfc", str(kfc)] if kfc else []
+        p = subprocess.run([str(vfxcook()), "cook", "--mod", str(mod_dir), "--out", str(out), *args], capture_output=True, text=True)
         self.assertEqual(p.returncode, expected, p.stderr)
         return json.loads((out / "report.json").read_text())
+
+    def test_an_ordinary_duplicates_winning_id_cannot_be_used_by_a_grid(self):
+        # The rejected steel should not hide its later successful claim on pane.
+        # A model of veil would fetch that Pbr record through the Grid vertex path.
+        p = self.mod("alias-id", [dict(ByName.STEP, material="veil")], {"steel": {"roughness": 2}})
+        root = p.parent.parent
+        (root / "blocks/z.json").write_text(json.dumps({"materials": {"steel": {"was": "pane"}, "veil": dict(Transparent.VEIL, was="pane")}}))
+        report = self.cook(root, expected=1)
+        self.assertEqual([(m["name"], m["guid"], m.get("effect", "Pbr")) for m in report["materials"]], [("steel", block_guid("pane"), "Pbr")])
+        with self.assertRaisesRegex(steps.StepError, "same material id"):
+            self.run_recipe(p)
+
+    def test_a_supplied_archive_selects_the_same_replacement_or_grid_for_particles_and_models(self):
+        for label, target in (("present", GAME_MATERIAL), ("absent", "11111111-0000-4000-8000-000000000002")):
+            with self.subTest(label=label):
+                p = self.mod(label, [dict(ByName.STEP, material="veil")], {"veil": {"replaces": target}})
+                root = p.parent.parent
+                (root / "blocks/z.json").write_text(json.dumps({"materials": {"veil": dict(Transparent.VEIL, was="pane")},
+                                                               "vfx": {"mist": {"particles": [{"burst": 1, "material": "veil"}]}}}))
+                self.run_recipe(p)
+                model = self.model_of(p, "s")
+                report = self.cook(root, expected=int(label == "absent"), kfc=self.kfc.path)
+                self.assertEqual([(m["guid"], m.get("effect", "Pbr")) for m in report["materials"]],
+                                 [(model["materials"][0]["material"], model["materials"][0]["renderEffectId"])])
+                self.assertEqual([b["name"] for b in report["blocks"]], ["mist"] if label == "present" else [])
+                if label == "absent":
+                    self.assertTrue(any("particles[0].material" in e for e in report["errors"]))
+                    self.assertTrue(any("veil.replaces" in e for e in report["errors"]))
 
     def test_the_flags_a_model_is_cooked_with_are_the_ones_the_builder_writes(self):
         blocks = {k: {"kind": k} for k in MB.KINDS if k not in MB.EFFECTS}  # a transparent block's effect and flags: test_a_transparent_block_builds_grid
