@@ -3,8 +3,9 @@
 // (schema/registry/localPlayer.json). Its views: the local player's entity and the client session (kiln.client's state),
 // the game's crosshair trace (kiln.client.crosshair's newest sample). Its actions: build, one building action through the
 // local player's own input path (kiln.client building input, for Kiln.Gate under the calling mod's owner at the client
-// turn; the server still checks it as the player's own input), and input (kiln.client.game_input's repeats, recorded
-// with their mod). kiln.client's table keeps its immediate behaviour and records each building request and game input
+// turn; the server still checks it as the player's own input), and input (one step of game input through
+// kiln.client.game_input's plays under the calling mod's owner, answered when the game decided it: client_gate_input.h;
+// the old repeats, holds and players are recorded with their mod). kiln.client's table keeps its immediate behaviour and records each building request and game input
 // repeat with the Gate under its caller. A game client's only (kiln.client starts nothing of this on a server); the kind
 // registers when the Gate's tables are up (kiln.client's start, then again at a client world's start). On a dedicated server
 // kiln.client names the six client-owned kinds no server service registers (client_gate_server.h), so that a server mod's
@@ -19,6 +20,7 @@
 #include "../registry.h"
 #include "client_gate.h"
 #include "client_gate_build.h"
+#include "client_gate_input.h"
 #include "client_gate_server.h"
 #include "gate_host.h"
 #include "service.h"
@@ -101,6 +103,13 @@ void build(void*, kiln::gate::actions::Call& c) {
     c.applied(receipt("request", static_cast<int64_t>(id)));
 }
 
+// localPlayer.input's binder (v1-gate-local): kiln.client.game_input's plays under the requesting mod's owner
+input::Plays& plays() {
+    static input::Plays p({&game_input_play, &game_input_play_step, &game_input_unsubscribe}, &kind().table(),
+                          &kiln::gate::table_internal);
+    return p;
+}
+
 }  // namespace
 
 // kiln.client's start and each client world's start: registers localPlayer once the Gate's tables are up
@@ -110,6 +119,7 @@ void client_gate_start() {
     if (!gate) return;
     const KilnOwner o = owner();
     kind().table().on(gs::kLocalPlayerActBuild, &build, nullptr);
+    kind().table().on(gs::kLocalPlayerActInput, &input::Plays::handler, &plays());
     const auto* acts = static_cast<const KilnGateActionsInternalApi*>(svc::find(KILN_GATE_ACTIONS_INTERNAL_SERVICE, KILN_GATE_ACTIONS_INTERNAL_VERSION));
     std::string why;
     if (kind().attach(gate, acts, o, &why)) KLOG_I("client: localPlayer is a client-owned kind of the Gate");
@@ -132,6 +142,9 @@ void client_gate_server_start() {
     KLOG_I("client: %u of %u client-owned kinds that no service of a dedicated server registers are named on its Gate (refused gate:client_owned)",
            n, ServerStandIns::kCount);
 }
+
+// a revoked owner (kiln.client.game_input's owner-retiring, before its plays end without a done)
+void client_gate_input_owner_gone(KilnOwner owner) { plays().owner_gone(owner); }
 
 // an old call kiln.client performed for owner: action 0 build, 1 input
 void client_gate_noted(KilnOwner owner, uint32_t action, const char* source, KilnResult rc, uint32_t request) {

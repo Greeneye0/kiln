@@ -1207,7 +1207,7 @@ inline constexpr KilnGateActionDesc kLocalMarkersActions[] = {
 };
 inline constexpr uint32_t kLocalMarkersActionCount = sizeof(kLocalMarkersActions) / sizeof(kLocalMarkersActions[0]);
 
-// localPlayer 0.1.0: key world, side client
+// localPlayer 0.2.0: key world, side client
 inline constexpr const char kLocalPlayerRegistry[] = "localPlayer";
 inline constexpr uint32_t kLocalPlayerKey = KILN_GATE_KEY_WORLD;
 inline constexpr uint32_t kLocalPlayerSide = KILN_SIDE_CLIENT;
@@ -1241,7 +1241,7 @@ inline constexpr KilnGateFieldDesc kLocalPlayerFields[] = {
      1.0, 0.0, {"", 0}},
     {{"input", 5}, KILN_REGISTRY_TYPE_INT, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,
      KILN_GATE_F_ACTION | KILN_GATE_F_CLIENT_OWNED, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_UNPROVEN, 0u,
-     1.0, 0.0, {"performed through Kiln.Client's GameInput (its calls are recorded here with their mod); not a Gate action yet", 109}},
+     1.0, 0.0, {"a Gate request plays the step through kiln.client.game_input's plays as GameInputPlayer does, and answers when the game decided it (host tests); not yet proven in a game client", 176}},
 };
 inline constexpr uint32_t kLocalPlayerFieldCount = sizeof(kLocalPlayerFields) / sizeof(kLocalPlayerFields[0]);
 // localPlayer's actions (kiln::gate::actions::Table; field kLocalPlayerField<Name>, table index kLocalPlayerAct<Name>)
@@ -1259,11 +1259,21 @@ inline constexpr KilnGateActionArg kLocalPlayerBuildArgs[] = {
 };
 inline constexpr uint32_t kLocalPlayerFieldInput = 9;
 inline constexpr uint32_t kLocalPlayerActInput = 1;
+inline constexpr KilnGateActionArg kLocalPlayerInputArgs[] = {
+    {{"step", 4}, KILN_GATE_ARG_ENUM, 0u, 1.0, 0.0, {"press,hold,release,select", 25}, {"What to play: press (the action down for samples samples, then up), hold (down until a release of it), release (ends the calling mod's hold of the action), select (the action bar's selection input for one sample). Needed: a request without it is refused (gate:range).", 267}},
+    {{"action", 6}, KILN_GATE_ARG_ENUM, 0u, 1.0, 0.0, {"primaryAttack,secondaryAttack,block,dodge,jump,interact,sneak,sprint,special", 76}, {"The action (GameAction) of a press, hold or release; needed for those, left out for select.", 91}},
+    {{"samples", 7}, KILN_GATE_ARG_INT, 0u, 1.0, 36000.0, {nullptr, 0}, {"Press: the samples the action stays down (absent: 1; 36000 is about 10 minutes at 60 a second). Only for press.", 111}},
+    {{"directionX", 10}, KILN_GATE_ARG_NUMBER, 0u, -1.0, 1.0, {nullptr, 0}, {"Press or hold: the movement stick while the action is down, x (-1 left .. 1 right, from the camera). With directionY: both or neither (row client.game_input_stick).", 164}},
+    {{"directionY", 10}, KILN_GATE_ARG_NUMBER, 0u, -1.0, 1.0, {nullptr, 0}, {"Press or hold: the movement stick's y (-1 back .. 1 forward). With directionX.", 78}},
+    {{"slot", 4}, KILN_GATE_ARG_INT, 0u, -128.0, 127.0, {nullptr, 0}, {"Select: the action bar slot (0 = the first, up to 127), or with relative a step (+1 the next slot, -1 the previous; not 0). Needed for select (row client.actionbar_hold).", 170}},
+    {{"relative", 8}, KILN_GATE_ARG_BOOL, 0u, 1.0, 0.0, {nullptr, 0}, {"Select: slot is a step from the selected slot, not a slot.", 58}},
+    {{"whileUnfocused", 14}, KILN_GATE_ARG_BOOL, 0u, 1.0, 0.0, {nullptr, 0}, {"Also played while the game window is not focused (GameInputOptions.WhileUnfocused); a release finds the calling mod's hold either way.", 134}},
+};
 inline constexpr KilnGateActionDesc kLocalPlayerActions[] = {
     {sizeof(KilnGateActionDesc), 8, {"build", 5}, {"One building action through the local player's own input (kiln.client building input); the server still checks it as the player's own input.", 140}, {"{\"request\":\"int\"}", 17}, kLocalPlayerBuildArgs, 8u,
      KILN_GATE_ACTION_F_RECEIPT | KILN_GATE_ACTION_F_CLIENT},
-    {sizeof(KilnGateActionDesc), 9, {"input", 5}, {"Game input Kiln emits for a mod (kiln.client game input). Old calls are recorded here with their mod.", 101}, {nullptr, 0}, nullptr, 0u,
-     KILN_GATE_ACTION_F_CLIENT},
+    {sizeof(KilnGateActionDesc), 9, {"input", 5}, {"Plays one step of game input for the calling mod through Kiln's own input path (kiln.client.game_input plays, as Kiln.Client's GameInputPlayer Press, Hold, Release and SelectSlot): the game sees it as a key of the local player. The game decides the step at a later sample (a hold: at its release), then it is applied with the samples Kiln wrote, or refused with the reason GameInputResult gives. Old calls (GameInput repeats, holds and players) are recorded here with their mod.", 478}, {"{\"samples\":\"int\",\"unchecked\":\"bool\",\"firstSequence\":\"int\",\"lastSequence\":\"int\"}", 79}, kLocalPlayerInputArgs, 8u,
+     KILN_GATE_ACTION_F_PENDING | KILN_GATE_ACTION_F_RECEIPT | KILN_GATE_ACTION_F_CLIENT},
 };
 inline constexpr uint32_t kLocalPlayerActionCount = sizeof(kLocalPlayerActions) / sizeof(kLocalPlayerActions[0]);
 

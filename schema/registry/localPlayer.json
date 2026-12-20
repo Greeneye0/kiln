@@ -2,7 +2,7 @@
   "registrySchema": 1,
   "registry": "localPlayer",
   "typeName": "LocalPlayer",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "stability": "experimental",
   "experimentalId": "KILNX032",
   "doc": "This client's local player as the client sees it (kiln.client: the local player's entity and session, its crosshair trace) and the input Kiln sends through its own input path (building input). Client-owned (owner decision 12): it lives only in the game client's own Gate, a write or action applies there and is never sent; a server refuses it (gate:client_owned).",
@@ -164,10 +164,85 @@
       "state": "proven"
     },
     "input": {
-      "doc": "Game input Kiln emits for a mod (kiln.client game input). Old calls are recorded here with their mod.",
-      "arguments": {},
+      "doc": "Plays one step of game input for the calling mod through Kiln's own input path (kiln.client.game_input plays, as Kiln.Client's GameInputPlayer Press, Hold, Release and SelectSlot): the game sees it as a key of the local player. The game decides the step at a later sample (a hold: at its release), then it is applied with the samples Kiln wrote, or refused with the reason GameInputResult gives. Old calls (GameInput repeats, holds and players) are recorded here with their mod.",
+      "csBuilder": "PlayInput",
+      "arguments": {
+        "step": {
+          "type": "enum",
+          "values": [
+            "press",
+            "hold",
+            "release",
+            "select"
+          ],
+          "doc": "What to play: press (the action down for samples samples, then up), hold (down until a release of it), release (ends the calling mod's hold of the action), select (the action bar's selection input for one sample). Needed: a request without it is refused (gate:range).",
+          "required": false,
+          "csRequired": true
+        },
+        "action": {
+          "type": "enum",
+          "values": [
+            "primaryAttack",
+            "secondaryAttack",
+            "block",
+            "dodge",
+            "jump",
+            "interact",
+            "sneak",
+            "sprint",
+            "special"
+          ],
+          "doc": "The action (GameAction) of a press, hold or release; needed for those, left out for select.",
+          "required": false
+        },
+        "samples": {
+          "type": "int",
+          "min": 1,
+          "max": 36000,
+          "doc": "Press: the samples the action stays down (absent: 1; 36000 is about 10 minutes at 60 a second). Only for press.",
+          "required": false
+        },
+        "directionX": {
+          "type": "number",
+          "min": -1,
+          "max": 1,
+          "doc": "Press or hold: the movement stick while the action is down, x (-1 left .. 1 right, from the camera). With directionY: both or neither (row client.game_input_stick).",
+          "required": false
+        },
+        "directionY": {
+          "type": "number",
+          "min": -1,
+          "max": 1,
+          "doc": "Press or hold: the movement stick's y (-1 back .. 1 forward). With directionX.",
+          "required": false
+        },
+        "slot": {
+          "type": "int",
+          "min": -128,
+          "max": 127,
+          "doc": "Select: the action bar slot (0 = the first, up to 127), or with relative a step (+1 the next slot, -1 the previous; not 0). Needed for select (row client.actionbar_hold).",
+          "required": false
+        },
+        "relative": {
+          "type": "bool",
+          "doc": "Select: slot is a step from the selected slot, not a slot.",
+          "required": false
+        },
+        "whileUnfocused": {
+          "type": "bool",
+          "doc": "Also played while the game window is not focused (GameInputOptions.WhileUnfocused); a release finds the calling mod's hold either way.",
+          "required": false
+        }
+      },
+      "receipt": {
+        "samples": "int",
+        "unchecked": "bool",
+        "firstSequence": "int",
+        "lastSequence": "int"
+      },
+      "pending": true,
       "state": "unproven",
-      "reason": "performed through Kiln.Client's GameInput (its calls are recorded here with their mod); not a Gate action yet"
+      "reason": "a Gate request plays the step through kiln.client.game_input's plays as GameInputPlayer does, and answers when the game decided it (host tests); not yet proven in a game client"
     }
   }
 }
