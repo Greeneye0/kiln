@@ -158,6 +158,7 @@ internal static class CarriedSync
     private static Guid _clientCharacter, _clientVisit;
     private static bool _clientTakesUpdates;
     private static NetPeer? _clientServer;
+    private static (CarriedHello Hello, CarriedCompanion.Reading? Read)? _reply;
 
     internal sealed class Visit(CarriedPresence p, ulong step)
     {
@@ -185,6 +186,7 @@ internal static class CarriedSync
         public bool WaitingForItems;
         public readonly Dictionary<uint, InstanceItem> Built = [];
 
+        public CarriedCompanion.Reading? LocalRead;
         public bool OfferCame;
         public ulong OfferAt;
         public byte[]? Offer;
@@ -251,6 +253,7 @@ internal static class CarriedSync
         _clientCharacter = _clientVisit = Guid.Empty;
         _clientTakesUpdates = false;
         _clientServer = null;
+        DropOffer();
         Imports = Parked = Refused = Updates = Acks = 0;
         CarriedCompanion.ResetForTests();
         SavesRuntime.Store.Carried.Published = Published;
@@ -260,13 +263,21 @@ internal static class CarriedSync
 
     private static void Tick(in TickInfo tick)
     {
-        // the player's side: an update written through is acknowledged to the world
         if (_channel is { } channel)
+        {
+            if (_reply is not null) SendOffer(channel.MaxMessageBytes, offer => channel.ReachesServer && channel.SendToServer(offer));
             foreach (var ack in ClientAcks())
                 if (_clientServer is not null && _clientServer == Network.Server) channel.SendToServer(ack);
-        if (++_ticks % TicksPerStep != 0 || !Lifecycle.IsServerRunning || !Players.Available) return;
-        if (!SavesRuntime.WorldDataReady) return;
-        Step(Present());
+        }
+        if (++_ticks % TicksPerStep != 0)
+        {
+            // Finish a hosted read on the next tick without advancing the one-second visit clocks.
+            foreach (var v in Visits.Values)
+                if (v.LocalRead?.Result is not null && Lifecycle.IsServerRunning && Players.Available && SavesRuntime.WorldDataReady)
+                    TryAdvance(v);
+            return;
+        }
+        if (Lifecycle.IsServerRunning && Players.Available && SavesRuntime.WorldDataReady) Step(Present());
     }
 
     /// <summary>The visits now: CharacterSync's sessions, who is in game as which character, hosted-local or server-owned, as
@@ -311,18 +322,17 @@ internal static class CarriedSync
         }
         Leaving.RemoveAll(l => _steps > l.LeavingUntil || Visits.ContainsKey(l.Entity.Value) || Visits.Values.Any(v => v.Key == l.Key));
         foreach (var landed in CarriedCompanion.Landed()) Landed(landed.Id, landed.SnapshotId, landed.Ok);
-        foreach (var v in Visits.Values)
-        {
-            try
-            {
-                Advance(v);
-            }
-            catch (Exception e) when (e is InvalidOperationException or InvalidDataException or ArgumentException or KilnUnavailableException)
-            {
-                Decide(v, CarriedVerdict.Refused, $"the visit failed here: {e.Message}", participates: false);
-            }
-        }
+        foreach (var v in Visits.Values) TryAdvance(v);
         foreach (var v in Leaving) Retry(v);
+    }
+
+    private static void TryAdvance(Visit v)
+    {
+        try { Advance(v); }
+        catch (Exception e) when (e is InvalidOperationException or InvalidDataException or ArgumentException or KilnUnavailableException)
+        {
+            Decide(v, CarriedVerdict.Refused, $"the visit failed here: {e.Message}", participates: false);
+        }
     }
 
     private static void Begin(Visit v)
@@ -448,11 +458,18 @@ internal static class CarriedSync
 
     private static void LocalOffer(Visit v)
     {
-        v.Window.Offer();
+        CarriedCompanion.Read? file = null;
+        if (v.Imports && CharacterSync.ProgressGate(v.Entity, v.Key, out _) != CharacterSync.Progress.Vetoed)
+        {
+            v.LocalRead ??= CarriedCompanion.LoadLater(v.Key.Id);
+            file = v.LocalRead.Result;
+            if (file is null) return;
+        }
+        if (!v.Window.Offer()) return;
+        v.LocalRead = null;
         v.OfferCame = true;
         v.OfferAt = _steps;
-        var file = CarriedCompanion.Load(v.Key.Id);
-        switch (file.State)
+        switch (file?.State)
         {
             case CarriedCompanion.State.Ok:
                 v.Offer = file.Bytes;
@@ -674,6 +691,8 @@ internal static class CarriedSync
     private static void Decide(Visit v, CarriedVerdict verdict, string reason, bool participates, bool timedOut = false, ulong? revision = null)
     {
         v.Decided = true;
+        if (v.LocalRead is { } pending) pending.Canceled = true;
+        v.LocalRead = null;
         v.Offer = null;
         v.Built.Clear();
         v.Verdict = verdict;
@@ -694,6 +713,8 @@ internal static class CarriedSync
     private static void Close(Visit v)
     {
         v.Closed = true;
+        if (v.LocalRead is { } pending) pending.Canceled = true;
+        v.LocalRead = null;
         Leaving.RemoveAll(l => l.Key == v.Key);
         if (!v.Decided)
         {
@@ -891,20 +912,45 @@ internal static class CarriedSync
 
     // ---------------------------------------------------------------------------------------------- client side ----
 
-    /// <summary>The player's side of a hello: the player's copy, or why it is kept back. Never sends values to a world that
-    /// does not take them. <paramref name="ownMax"/>: the largest message this game takes on the channel (0: unknown).</summary>
-    internal static CarriedOffer ClientHello(CarriedHello m, int ownMax)
+    // A new hello retires the previous route immediately. Never retain a NetContext across ticks.
+    internal static void ClientHello(CarriedHello m, NetPeer? server)
     {
-        if (m.Character == Guid.Empty || m.Visit == Guid.Empty)
-            return new CarriedOffer(m.Character, m.Visit, Format, Math.Max(0, ownMax), null, "missing character or visit");
+        DropOffer();
+        _clientServer = server;
         _clientCharacter = m.Character;
         _clientVisit = m.Visit;
         _clientTakesUpdates = false;
+        _reply = (m, m.Format == Format && m.Imports ? CarriedCompanion.LoadLater(m.Character) : null);
+    }
+
+    private static void DropOffer()
+    {
+        if (_reply?.Read is { } pending) pending.Canceled = true;
+        _reply = null;
+    }
+
+    internal static void SendOffer(int ownMax, Func<CarriedOffer, bool> send)
+    {
+        if (_reply is not { } reply) return;
+        if (_clientServer is not null && _clientServer != Network.Server)
+        {
+            DropOffer();
+            return;
+        }
+        var file = reply.Read?.Result;
+        if (reply.Read is not null && file is null) return;
+        _reply = null;
+        var offer = Answer(reply.Hello, ownMax, file);
+        if (send(offer) && offer.Withheld is null && _clientCharacter == offer.Character && _clientVisit == offer.Visit)
+            _clientTakesUpdates = true;
+    }
+
+    private static CarriedOffer Answer(CarriedHello m, int ownMax, CarriedCompanion.Read? file)
+    {
         ownMax = Math.Max(0, ownMax);
         if (m.Format != Format) return new CarriedOffer(m.Character, m.Visit, Format, ownMax, null, $"this Kiln reads carried format {Format}, not {m.Format}");
         if (!m.Imports) return new CarriedOffer(m.Character, m.Visit, Format, ownMax, null, "the world takes no carried data");
-        var file = CarriedCompanion.Load(m.Character);
-        var offer = file.State switch
+        var offer = file!.State switch
         {
             CarriedCompanion.State.Ok => new CarriedOffer(m.Character, m.Visit, Format, ownMax, file.Bytes, null),
             CarriedCompanion.State.Unknown => new CarriedOffer(m.Character, m.Visit, Format, ownMax, null, file.Why),
@@ -919,7 +965,6 @@ internal static class CarriedSync
                 Withheld = $"the copy is {size} bytes as a message, over the {limit}-byte kiln.net message limit between the player and the world " +
                            "(maxMessageBytes in the network settings): it stays with the player",
             };
-        _clientTakesUpdates = offer.Withheld is null;
         return offer;
     }
 
@@ -960,8 +1005,7 @@ internal static class CarriedSync
     private static void OnHello(CarriedHello m, NetContext ctx)
     {
         if (!ctx.Sender.IsServer || ctx.Sender != Network.Server || m.Character == Guid.Empty || m.Visit == Guid.Empty) return;
-        _clientServer = ctx.Sender;
-        ctx.Reply(ClientHello(m, _channel?.MaxMessageBytes ?? 0));
+        ClientHello(m, ctx.Sender);
     }
 
     private static void OnUpdate(CarriedUpdate m, NetContext ctx)
@@ -972,6 +1016,7 @@ internal static class CarriedSync
     private static void OnResult(CarriedResult m, NetContext ctx)
     {
         if (ctx.Sender != _clientServer || ctx.Sender != Network.Server || m.Character != _clientCharacter || m.Visit != _clientVisit) return;
+        DropOffer();  // the world may have timed out while the player's file was being checked
         SavesRuntime.Log(m.Verdict is CarriedVerdict.Accept or CarriedVerdict.Same or CarriedVerdict.Missing ? LogLevel.Info : LogLevel.Warn,
             $"carried: the world's answer for character {m.Character}: {m.Verdict}: {m.Reason}");
     }

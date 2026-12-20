@@ -31,7 +31,29 @@ internal static class CarriedCompanion
         Damaged,
     }
 
-    internal readonly record struct Read(State State, byte[]? Bytes, string Why);
+    internal sealed record Read(State State, byte[]? Bytes, string Why);
+
+    // The writer gets only the character id and this completion. Peer, visit and mod state stay on the tick.
+    internal sealed class Reading
+    {
+        internal volatile Read? Result;
+        internal volatile bool Canceled;
+    }
+
+    internal static Reading LoadLater(Guid id)
+    {
+        var reading = new Reading();
+        SaveWriter.Shared.Background(new SaveWriter.FileJob
+        {
+            Epoch = 0, Root = "", WorldId = null, What = $"carried items read {id:N}",
+            Work = () =>
+            {
+                if (!reading.Canceled) reading.Result = Load(id);
+                return new DiskTime();
+            },
+        });
+        return reading;
+    }
 
     private static readonly object Writing = new();
 
@@ -73,7 +95,7 @@ internal static class CarriedCompanion
     private static (Guid Character, Guid Visit, ulong Revision, string Id) _landed;
 
     // One exact file fingerprint, never a timestamp or an unchecked id from the file. A quick rejoin
-    // after a verified write need not decode and rebuild the snapshot a second time on the tick.
+    // after a verified write need not decode and rebuild the snapshot a second time.
     private sealed record Verified(Guid Character, string Hash);
     private static volatile Verified? _verified;
 

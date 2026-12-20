@@ -623,7 +623,9 @@ companion together within the writer's close deadline. The game's save format do
    it takes carried data (the server's `importProgress` setting).
 2. The player's Kiln answers once with its copy (`kiln/data/characters/items/<character>.json`), no copy (none yet:
    never an empty one), or why it keeps it back (another format, the world takes none, over the message limit, a newer
-   schema). It never sends values to a world that takes none.
+   schema). It never sends values to a world that takes none. Kiln hands the file read and validation to the
+   save writer. A later tick replies only to the connection and visit that asked. A new hello supersedes a
+   pending reply. A failed or withheld offer leaves updates disabled.
 3. The world decides when its join pass matched the character and, where the visit has a progress offer to decide
    (imports on, the player's Kiln speaks the character channel), once that was decided. A visit is
    [character data](character-data.md)'s session of the player (one rule for a remote player and a hosted world's own),
@@ -644,14 +646,17 @@ companion together within the writer's close deadline. The game's save format do
    acknowledges only a write that landed, and only to the visit it came for: one that failed, did not read, or landed
    after that visit ended is not acknowledged, and the file before stays. An update not acknowledged goes again, the
    same id and bytes, every 5 seconds up to 6 times, and again at the next publish.
-   A delayed retry cannot roll back a newer write from the same visit. A new visit checks any pending update
-   before offering it. The player uses a valid older copy if the current one is damaged. If neither copy is
-   readable or the disk is temporarily inaccessible, the player withholds the offer and takes no updates.
+   A delayed retry cannot displace a newer update waiting for the writer or roll back a newer write from the
+   same visit. A new visit checks any pending update before offering it. The player uses a valid older copy if
+   the current one is damaged. If neither copy is readable or the disk is temporarily inaccessible, the player
+   withholds the offer and takes no updates.
 
 A visit takes part only when this world's lineage replaces the player's copy: the copy was taken, was the same, was
 older, was missing, or was made on another character save. A conflicting lineage, a mod's veto, imports off, a copy
 kept back, a client without the channel (no Kiln, or one before 1.0.0: it is sent nothing) or no answer leaves the
-player's copy untouched. A hosted world's own player reads and writes the copy directly, without the channel.
+player's copy untouched. A hosted world's own player uses the same writer without the channel. The visit
+stays pending during its read. A late read cannot reopen a decided visit. If the writer falls back to inline
+operation, the calling thread also pays the file and validation cost.
 
 A message is never larger than kiln.net carries on the channel: the smaller of the world's and the player's limit
 (`maxMessageBytes` in each side's network settings, 256 KB by default, at most 16 MB). A copy over it stays with the
@@ -663,7 +668,8 @@ world changed after the character's last snapshot) is kept here, and the player'
   place, `Aside`, a reason naming the offer), so `/instances`, `InstanceData.Parked`, `Claim` and `Discard` show and
   resolve them. An offer that does not read as carried values is kept as its exact bytes under its id (16 hex
   characters), listed by `/instances`. A disputed empty snapshot is kept this way too. The same offer again is kept
-  once. Each new set-aside record posts `InstanceDataParkedEvent` for its affected mods after the decision.
+  once. Identical offers retained separately in older saves have individual discard ids.
+  Each new set-aside record posts `InstanceDataParkedEvent` for its affected mods after the decision.
 - **First on disk.** While a kept offer is not yet in a generation on disk, nothing replaces the player's copy; a later
   arrival never resolves an older offer: only its claim or discard does. A value this world changed after the
   character's last snapshot while the character was away (a paid change settled or recovered then) marks the record:
