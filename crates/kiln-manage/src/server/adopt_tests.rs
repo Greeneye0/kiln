@@ -354,6 +354,7 @@ fn stamps_name_one_process_lifetime() {
 
 /// This machine: the test's own process has a stamp that stays the same, a pid nobody has none, and it may end itself.
 #[test]
+#[cfg_attr(target_os = "macos", ignore = "the server's own stamp uses process start times, read on Linux and Windows only; macOS isn't a Kiln target")]
 fn own_stamp_is_stable() {
     let me = std::process::id();
     let a = crate::proc::start_stamp(me).expect("own stamp");

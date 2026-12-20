@@ -974,6 +974,7 @@ mod tests {
 
     /// A command built for the host carries the removals, and the caller's own `env` after it wins.
     #[test]
+    #[cfg_attr(target_os = "macos", ignore = "AppImage host environments exist on Linux only")]
     fn a_host_command_does_not_get_the_appimages_python() {
         let mut cmd = Command::new("sh");
         cmd.env("PYTHONHOME", "/tmp/.mount_Kiln LMJEMBn/usr/").env("LD_LIBRARY_PATH", "/tmp/.mount_Kiln LMJEMBn/usr/lib/:/opt/lib");
