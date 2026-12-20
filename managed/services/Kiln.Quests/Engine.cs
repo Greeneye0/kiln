@@ -288,6 +288,7 @@ public static partial class Quests
 
     /// <summary>Says that this entity is that NPC (it wins over the search by template). Kiln.Quests/Native and spawn
     /// actions call this; the binding lasts while the entity exists.</summary>
+    /// <seealso cref="SpawnedBy"/>
     public static void BindNpc(string fullNpcId, EntityId entity) => Dialogues.Bind(fullNpcId, entity);
 
     /// <summary>A code action for JSON's <c>{"call": "name"}</c>.</summary>

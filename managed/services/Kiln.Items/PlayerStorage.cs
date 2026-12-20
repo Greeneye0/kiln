@@ -415,6 +415,7 @@ public sealed class PlayerStorage
     /// go back (the storage is full, its filter refuses it) stays in the backpack.</returns>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="index"/> is outside the storage.</exception>
     /// <exception cref="KilnUnavailableException">The row <c>items.move</c> or <c>items.equip</c> is off.</exception>
+    /// <seealso cref="Items.SelectedCell"/>
     [ServerOnly, TickThreadOnly, RequiresCapability(Items.Caps.Move), RequiresCapability(Items.Caps.Equip)]
     public Task<EquipResult> Activate(EntityId player, int index)
     {

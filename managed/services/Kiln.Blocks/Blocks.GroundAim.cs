@@ -19,6 +19,7 @@ public static partial class Blocks
     /// <exception cref="ArgumentNullException"><paramref name="name"/> is null.</exception>
     /// <exception cref="InvalidOperationException">Called outside live mod code on the tick thread, during boot,
     /// while staging a block kind or while unloading.</exception>
+    /// <seealso cref="ZoneBlock.GroundAim"/>
     [TickThreadOnly]
     public static bool UseGroundAim(string name)
     {

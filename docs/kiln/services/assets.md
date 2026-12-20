@@ -685,3 +685,9 @@ Client (icons, retextures, meshes): deploy with
    don't rotate it), and unloading the mod in a live session.
 
 `side`: `client` on an entry skips it on a dedicated server (soundcook writes it on sounds and cues, in the manifest the mod ships). A model's entries need no mark: a server skips them by their type.
+
+## Read it back
+
+What a mod sets here, it can read back by the same key (API contract, section 5; since 0.2.0-dev.33.23):
+
+- `Assets.OverrideWaterTexture(slot, png)` → `Assets.ReadResource(key)` with the slot's resource key (the table above).

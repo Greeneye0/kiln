@@ -2199,3 +2199,12 @@ events, as dev.27's buff work set them).
 - Tested offline: `managed/tests/Kiln.Contract.Tests/Group8ContractTests.cs` and the conformance rules; the natives
   (sync natives, `[ImpactNative]`, attachments, typed declarations, the ECS bridge) on Kiln.TestKit's fake kiln.abilities
   in `managed/tests/Kiln.TestKit.Tests/ImpactNativesFakeTests.cs` (docs/kiln/modding/unit-tests.md#impact-natives).
+
+## Read it back
+
+What a mod sets here, it can read back by the same key (API contract, section 5; since 0.2.0-dev.33.23):
+
+- `Abilities.PlaySequence(actor, sequence)` and `AbilityCast.PlaySequence` → `Abilities.SequenceOf(actor)`: the sequence the actor plays now.
+- `Abilities.AddHealingReceivedWhile(buff, share)` → `Combat.HealingReceivedOf(entity)`: the healing-received multiplier in force (every buff's share summed).
+- `ImpactStartingEvent.Set(key, value)` → `ImpactStartingEvent.Instance.GetInt/GetBool/GetTime` (and `GetFloat` on the event).
+- `DamageCall.Cancel()` → `DamageCall.Canceled` (new): true once a handler canceled the hit.

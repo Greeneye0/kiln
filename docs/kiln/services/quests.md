@@ -256,3 +256,9 @@ knowledge, the journal or dialogue needs `kiln.knowledge` ([knowledge.md](knowle
 through the interface `Reason` is null when `Ok` (the records' own `Reason` is "" then). The engine's calls are
 `[TickThreadOnly]`. Quest changes already post their events (`QuestStartedEvent`, `QuestStepEvent`, `QuestCompletedEvent` and the others
 in `EngineEvents.cs`).
+
+## Read it back
+
+What a mod sets here, it can read back by the same key (API contract, section 5; since 0.2.0-dev.33.23):
+
+- `Quests.BindNpc(fullNpcId, entity)` → `Quests.SpawnedBy(quest, step, holder)` for the entities a quest step spawned.

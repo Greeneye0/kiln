@@ -614,6 +614,7 @@ public static unsafe partial class Abilities
     /// (every potion and food): there is no used item here, and the game would read one that is not there and take the server down. A copy
     /// of the sequence with <c>consume</c> off plays, or (since 0.2.0-dev.33.3) the sequence with the actor's own item
     /// (<see cref="SequenceOptions.UsedItem"/>, <see cref="SequenceOptions.Ammunition"/>: a villager's bow shot). Tick thread.</summary>
+    /// <seealso cref="SequenceOf"/>
     [TickThreadOnly]
     [RequiresCapability(AbilitiesCaps.Service)]
     [RequiresCapability(AbilitiesCaps.Sequences)]

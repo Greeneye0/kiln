@@ -244,6 +244,7 @@ public static class Visuals
     /// <exception cref="InvalidOperationException">Called on a dedicated server or outside mod code.</exception>
     /// <exception cref="KilnUnavailableException">A required slot capability (<see cref="EquipmentCapability"/> or
     /// <see cref="GliderCapability"/>) is unavailable.</exception>
+    /// <seealso cref="Effective"/>
     [ClientOnly, AnyThread, RequiresCapability(EquipmentCapability)]
     [MethodImpl(MethodImplOptions.NoInlining)]
     public static void SetLocalPreview(VisualOverride entry) =>
@@ -274,6 +275,7 @@ public static class Visuals
 
     /// <summary>Clears all of the calling mod's client-only local preview overrides on the local player.</summary>
     /// <exception cref="InvalidOperationException">Called on a dedicated server or outside mod code.</exception>
+    /// <seealso cref="Effective"/>
     [ClientOnly, AnyThread]
     [MethodImpl(MethodImplOptions.NoInlining)]
     public static void ClearAllLocalPreview() =>
@@ -331,6 +333,7 @@ public static class Visuals
     /// <exception cref="ArgumentException"><paramref name="glow"/> has invalid intensity or pulse parameters.</exception>
     /// <exception cref="InvalidOperationException">Called on a dedicated server or outside mod code.</exception>
     /// <exception cref="KilnUnavailableException"><see cref="HeldGlowCapability"/> is unavailable on this client.</exception>
+    /// <seealso cref="EffectiveHeldGlow"/>
     [ClientOnly, AnyThread, RequiresCapability(HeldGlowCapability)]
     [MethodImpl(MethodImplOptions.NoInlining)]
     public static void SetLocalHeldGlowPreview(WeaponGlow glow) =>

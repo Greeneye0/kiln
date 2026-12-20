@@ -152,6 +152,7 @@ public static class CreativeTools
 
     /// <summary>Jumps the world's clock forward to <paramref name="hours"/> (0..24). Refused unless
     /// <see cref="MayChangeTime"/>.</summary>
+    /// <seealso cref="Time.OfDay"/>
     [TickThreadOnly]
     public static CreativeResult SetTime(EntityId player, double hours)
     {
@@ -175,6 +176,7 @@ public static class CreativeTools
 
     /// <summary>Sets the day and night cycle (Normal, Stopped, Fast) for the whole world, for this session. Refused unless
     /// <see cref="MayChangeTime"/>.</summary>
+    /// <seealso cref="Time.Cycle"/>
     [TickThreadOnly]
     public static CreativeResult SetCycle(EntityId player, TimeCycle cycle)
     {

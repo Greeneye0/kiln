@@ -38,6 +38,7 @@ public static unsafe partial class Assets
     /// <exception cref="ArgumentNullException">The PNG is null.</exception>
     /// <exception cref="ArgumentException">The encoder rejected the PNG or texture format.</exception>
     /// <exception cref="InvalidOperationException">There is no calling mod or registration failed.</exception>
+    /// <seealso cref="ReadResource"/>
     [ClientOnly]
     [RequiresCapability(Caps.Textures)]
     public static void OverrideWaterTexture(WaterTextureSlot slot, byte[] png)

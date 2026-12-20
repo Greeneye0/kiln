@@ -392,3 +392,9 @@ frame with zeros to a multiple of 4 bytes, so a joined guest's body arrives with
 0.2.0-dev.31.12 every decoder takes exactly that padding and nothing else (`CameraWire.EndsAt`, as kiln.markers'
 wire); before, a joined guest refused every Welcome (58 bytes, 60 on the wire), so its binding never came up. Both ends
 need 0.2.0-dev.31.12. `Kiln.Camera.Tests` runs the protocol over a padding rig (`Rig.PadLikeGameTransport`).
+
+## Read it back
+
+What a mod sets here, it can read back by the same key (API contract, section 5; since 0.2.0-dev.33.23):
+
+- `Camera.Set`, `Camera.SetLocal`, `Camera.SetMode` and `Camera.End` → the `Camera.Changed` event (each lease that starts or ends), and the Gate's `PlayerCamera.Leases` and `LocalCamera.Leases` for the count in force.

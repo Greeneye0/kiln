@@ -148,6 +148,7 @@ public sealed class AbilityCast
         Abilities.RunImpact(template, at ?? Position, new ImpactOptions { Root = Caster, Configs = configs, Tag = Ability.Id });
 
     /// <summary>Plays an existing action sequence on the caster (<see cref="Abilities.PlaySequence(EntityId, Guid, bool)"/>).</summary>
+    /// <seealso cref="Abilities.SequenceOf"/>
     [TickThreadOnly]
     public bool PlaySequence(Guid sequence, bool abortCurrent = true) => Abilities.PlaySequence(Caster, sequence, abortCurrent);
 

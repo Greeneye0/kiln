@@ -1762,3 +1762,10 @@ EMF queues these worker copies and delivers guarded `on_hit` after the server st
 into another session. EMF looks up the target position at delivery, outside the worker. Host tests: 50 native
 wrap/subscription checks, four qualified worker-fact checks and 13 EMF delivery checks, ASan/UBSan. Real damage, game save/replication and client rendering remain unverified.
 A managed observer counterpart needs worker-safe dispatch/lifetime support rather than a thin tick-event wrapper.
+
+## Read it back
+
+What a mod sets here, it can read back by the same key (API contract, section 5; since 0.2.0-dev.33.23):
+
+- `Attributes.RestoreShroudTime(collector, seconds)` → `Attributes.Get(entity, GameAttribute.ShroudTime)`: the Shroud time left, in seconds (the call also answers Before and After).
+- `Abilities.AddHealingReceivedWhile(buff, share)` → `Combat.HealingReceivedOf(entity)`.

@@ -90,6 +90,7 @@ public sealed class ImpactStartingEvent : CancelableEvent
     /// <summary>Sets a variable from a value (float, int, bool, <see cref="TimeSpan"/>, <see cref="Guid"/>,
     /// <see cref="DamageSetup"/> or byte[]), converted to the variable's type. False when the program has no such
     /// variable or the value does not fit.</summary>
+    /// <seealso cref="Instance"/>
     public bool Set(string key, object value) => Told(Instance.Set(key, value), value is IConvertible c ? SafeDouble(c) : 0);
 
     private static double SafeDouble(IConvertible c)
