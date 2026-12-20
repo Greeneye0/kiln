@@ -33,6 +33,7 @@ public sealed unsafe class RoutinesBindingTests : IDisposable
     private static readonly RoutineNative.Table* Served = MakeTable();
     private static readonly List<Call> Calls = [];
     private static int _answer;
+    private static int _travelRestoreAnswer;
     private static ulong _tickets;
     private static string? _snapshot;
     private static nint _eventFn, _eventUser;
@@ -73,6 +74,7 @@ public sealed unsafe class RoutinesBindingTests : IDisposable
     private static int Restore(ulong owner, uint npc, NativeStr plan, ulong revision, uint flags, NativeStr reason,
         delegate* unmanaged[Cdecl]<RoutineNative.Result*, void*, void> done, void* user, ulong* ticket)
     {
+        if (npc == 8 && _travelRestoreAnswer != RoutineNative.Ok) return _travelRestoreAnswer;
         Restores.Add(new Restored(owner, npc, plan.ToString(), revision, flags, reason.ToString()));
         *ticket = ++_tickets;
         return RoutineNative.Ok;
@@ -177,6 +179,7 @@ public sealed unsafe class RoutinesBindingTests : IDisposable
         Calls.Clear();
         Revoked.Clear();
         Restores.Clear();
+        _travelRestoreAnswer = RoutineNative.Ok;
         Floors.Clear();
         Claims.Clear();
         _restoresWhenQueued = -1;
@@ -457,6 +460,131 @@ public sealed unsafe class RoutinesBindingTests : IDisposable
         next.LastRevision = 4;
         RoutineSaves.Tick();
         Assert.Equal(new Restored(ModOwner, 7, RoutineTests.GoldenWire, 5, 0, "Migrated"), Assert.Single(Restores));
+    }
+
+    [Fact]
+    public void Destruction_in_mod_Pre_invalidates_the_captured_place_before_other_mod_handlers()
+    {
+        static EntityDestroyedEvent Destroyed(EntityId id) => (EntityDestroyedEvent)Activator.CreateInstance(
+            typeof(EntityDestroyedEvent), System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic,
+            null, [id, null, null, null, "destroy", ModId], null)!;
+        var target = new EntityId(77);
+        var notices = new List<uint>();
+        var observed = new List<uint>();
+        using var earlier = Events.On<EntityDestroyedEvent>(_ => observed.Add(notices.Last()), EventPriority.Highest);
+        var book = UseBook();
+        RoutineTravelDriver.Book = () => book;
+        RoutineTravelDriver.Capture = (_, id) => (new EntityRef(id, 123), 1, 2);
+        RoutineTravelDriver.PositionOf = _ => new WorldPosition(1, 2, 3);
+        RoutineTravelDriver.Place = (_, _, _, _, why) => { notices.Add(why); return RoutineNative.Ok; };
+        RoutineTravelDriver.Follow(_mod, _villager, "market", target);
+        Assert.Same(_mod, HostAccess.Current);
+        Events.Post(Destroyed(new EntityId(78)));
+        Events.Post(Destroyed(target));
+        Assert.Equal([RoutineNative.WhyNone, RoutineNative.WhyTargetGone], notices);
+        Assert.Equal(notices, observed);
+        RoutineTravelDriver.Unfollow(ModId, 7, "market");
+    }
+
+    [Theory]
+    [InlineData(RoutineNative.Unavailable)]
+    [InlineData(RoutineNative.BufferTooSmall)]
+    public void Saved_travel_retries_a_transient_native_refusal_without_rebinding_legacy_rows(int refusal)
+    {
+        var book = UseBook();
+        var legacy = RoutineRegistry.Find(_day)!.Plan;
+        var handle = Define(new ModBlocks(ModId, 1) { ManifestClients = "none" }, "travel", new RoutineBlock
+        {
+            Windows = [new(0, 0, new JobTask("mill", 2, 1, 0), AllDay: true)],
+        });
+        var plan = RoutineRegistry.Find(handle)!.Plan;
+        book.Record(7, ModId, legacy, false, 5);
+        book.Record(8, ModId, plan, true, 6);
+        RoutineTravelDriver.Flags = () => 0;
+        _travelRestoreAnswer = refusal;
+        RoutineSaves.Tick();
+        Assert.Equal(7u, Assert.Single(Restores).NpcId);
+        _travelRestoreAnswer = RoutineNative.Ok;
+        RoutineSaves.Tick();
+        Assert.True(RoutineSaves.WaitingForTravel(8));
+        RoutineTravelDriver.Flags = () => RoutineNative.TravelJob;
+        RoutineSaves.Tick();
+        Assert.False(RoutineSaves.WaitingForTravel(8));
+        RoutineSaves.Tick();
+        Assert.Equal([7u, 8u], Restores.Select(r => r.NpcId));
+        Assert.Equal(new Restored(ModOwner, 8, plan.Wire, 6, RoutineNative.RestoreSuspended, ""), Restores[1]);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Deferred_migration_announces_once_or_stays_removed_by_its_owner(bool remove)
+    {
+        var book = UseBook();
+        var handle = Define(new ModBlocks(ModId, 1) { ManifestClients = "none" }, "journey", new RoutineBlock
+        {
+            Version = 2,
+            Windows = [new(0, 0, new GoToTask("mill", 2, 1), AllDay: true)],
+        });
+        var plan = RoutineRegistry.Find(handle)!.Plan;
+        book.Record(8, ModId, plan, false, 5);
+        book.Find(8)!.PlanVersion = 1;
+        RoutineTravelDriver.Flags = () => 0;
+        _travelRestoreAnswer = RoutineNative.Unavailable;
+        RoutineSaves.Tick();
+        Assert.Equal(6ul, book.LastRevision);
+        Assert.Equal(0ul, RoutineSaves.RemoveMismatch(8, "routine-other"));
+        if (remove)
+        {
+            var result = Routines.Remove(new Villager(new EntityId(4243), 8));
+            Assert.True(result.IsCompletedSuccessfully);
+            Assert.Empty(book.Assignments);
+            Assert.Equal(book.LastRevision, Floors.Last());
+        }
+        _travelRestoreAnswer = RoutineNative.Ok;
+        RoutineTravelDriver.Flags = () => RoutineNative.TravelGoTo;
+        RoutineSaves.Tick();
+        RoutineSaves.Tick();
+        if (remove) Assert.Empty(Restores);
+        else Assert.Equal(new Restored(ModOwner, 8, plan.Wire, 6, 0, "Migrated"), Assert.Single(Restores));
+    }
+
+    [Theory]
+    [InlineData("wait")]
+    [InlineData("remove")]
+    [InlineData("replace")]
+    [InlineData("full")]
+    public void First_NPC_block_travel_binding_retries_only_while_still_wanted(string action)
+    {
+        var book = UseBook();
+        var handle = Define(new ModBlocks(ModId, 1) { ManifestClients = "none" }, "travel", new RoutineBlock
+        {
+            Windows = [new(0, 0, new GoToTask("mill", 2, 1), AllDay: true)],
+        });
+        RoutineRegistry.BindNpc(ModId, "fisher", RoutineRegistry.Find(handle)!.Key, 7);
+        RoutineTravelDriver.Flags = () => 0;
+        _answer = RoutineNative.Unavailable;
+        RoutineSaves.Tick();
+        Assert.Equal("assign", Assert.Single(Calls).Function);
+        Assert.Empty(book.Assignments);
+        _answer = RoutineNative.Ok;
+        Calls.Clear();
+        if (action == "remove") _ = Routines.Remove(_villager);
+        if (action == "replace") _ = Routines.Assign(_villager, _day);
+        if (action == "full")
+        {
+            _answer = RoutineNative.BufferTooSmall;
+            Assert.Equal("QueueFull", Routines.Remove(_villager).Result.Reason);
+            _answer = RoutineNative.Ok;
+            Calls.Clear();
+        }
+        RoutineTravelDriver.Flags = () => RoutineNative.TravelGoTo;
+        RoutineSaves.Tick();
+        RoutineSaves.Tick();
+        var call = Assert.Single(Calls);
+        Assert.Equal(action == "remove" ? "remove" : "assign", call.Function);
+        if (action == "replace") Assert.Equal(RoutineTests.GoldenWire, call.Plan);
+        Assert.Equal(action == "remove", book.RemovedByOwner.Contains(7u));
     }
 
     [Fact]

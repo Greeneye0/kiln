@@ -26,6 +26,11 @@ internal static unsafe class RoutineSaves
     // villagers whose saved routine was refused at the restore (VersionMismatch), by owner mod: Routines.Remove clears them
     private static readonly Dictionary<uint, string> Mismatch = new();
 
+    // A travel row refused before enqueue owns no seat. Keep its original migration announcement for the retry.
+    // A null announcement denotes an NPC block's first assignment, which has no saved row yet.
+    private static readonly Dictionary<uint, (string Mod, string Key, string? Announcement)> Deferred = new();
+    internal static bool WaitingForTravel(uint npcId) => Deferred.ContainsKey(npcId);
+
     /// <summary>Set by tests that run without a game: where the assignments are kept, instead of the world's data.</summary>
     internal static RoutineBook? TestBook;
     /// <summary>Set by tests: the world's id instead of Saves.WorldId.</summary>
@@ -59,6 +64,7 @@ internal static unsafe class RoutineSaves
         if (!Book(out var book, out var world)) return TestBook == null ? "WorldLoading" : null;
         if (_restored == world && ReferenceEquals(_book, book))
         {
+            if (Deferred.Count > 0 && RoutineTravelDriver.Flags() != 0) RetryTravel(t, book);
             if (Rebind.Count > 0) RebindReloaded(t, book);
             return null;
         }
@@ -67,6 +73,7 @@ internal static unsafe class RoutineSaves
         _restored = world;
         _book = book;
         Mismatch.Clear();
+        Deferred.Clear();
         Rebind.Clear();
         Restore(t, book, world);
         BindNpcBlocks(t, book);
@@ -81,19 +88,33 @@ internal static unsafe class RoutineSaves
     /// <summary>The owner a mod's Routines calls come with, named to kiln.routines (claim_mod).</summary>
     public static void Claim(RoutineNative.Table* t, ulong owner, string mod) => RoutineNative.Claim(t, owner, mod);
 
-    /// <summary>Routines.Remove of a villager whose saved routine the restore refused (VersionMismatch): the saved row
+    /// <summary>Routines.Remove of a villager whose saved routine the restore refused or deferred: the saved row
     /// goes, with its event. Returns the revision, or 0 when there was none of this mod's.</summary>
     public static ulong RemoveMismatch(uint npcId, string mod)
     {
-        if (!Mismatch.TryGetValue(npcId, out var owner) || owner != mod || !Book(out var book, out _)) return 0;
+        var pending = Deferred.GetValueOrDefault(npcId);
+        if (Mismatch.GetValueOrDefault(npcId) != mod && pending.Mod != mod) return 0;
+        if (!Book(out var book, out _)) return 0;
+        if (book.Find(npcId) is not { } row || row.Owner != mod) return 0;
         Mismatch.Remove(npcId);
-        var row = book.Find(npcId);
-        if (row == null) return 0;
+        Deferred.Remove(npcId);
         var revision = book.NextRevision();
         book.Remove(npcId, revision);
+        // A later native assignment must advance beyond the local removal tombstone.
+        var t = RoutineNative.T;
+        if (RoutineNative.HasRestore(t)) t->SetRevisionFloor(revision);
         MarkRemoved(book, npcId);
         Post(row, RoutineAssignmentState.Removed, revision, "Removed");
         return revision;
+    }
+
+    // An owner's new order may be in the queue before its event reaches the book. Do not enqueue
+    // a deferred NPC default behind it. A refused order leaves the retry untouched.
+    internal static void Queued(uint npcId, string mod, bool remove)
+    {
+        if (!Deferred.TryGetValue(npcId, out var pending) || pending.Mod != mod) return;
+        Deferred.Remove(npcId);
+        if (remove && pending.Announcement == null && _book != null) MarkRemoved(_book, npcId);
     }
 
     // NpcBlock.Routine: a villager an NPC block makes gets the block's routine at a world start when the world has none
@@ -104,16 +125,33 @@ internal static unsafe class RoutineSaves
         foreach (var (mod, key, npcId) in RoutineRegistry.NpcBindings)
         {
             if (npcId == 0 || book.Find(npcId) != null || book.RemovedByOwner.Contains(npcId)) continue;
-            var owner = OwnerOf(mod);
-            Claim(t, owner, mod);
-            var plan = RoutineRegistry.Find(key)?.Plan;
-            if (owner == 0 || plan == null) continue;
-            var wire = System.Text.Encoding.UTF8.GetBytes(plan.Wire);
-            ulong ticket = 0;
-            int rc;
-            fixed (byte* p = wire) rc = t->Assign(owner, npcId, new NativeStr { Ptr = p, Len = (nuint)wire.Length }, &Done, null, &ticket);
-            if (rc != RoutineNative.Ok) BlocksBridge.Log(LogLevel.Warn, $"routines: {mod}: the NPC block's routine {key} was not given to villager 0x{npcId:x8} (kiln.routines answered {rc})");
+            BindNpc(t, mod, key, npcId);
         }
+    }
+
+    private static void BindNpc(RoutineNative.Table* t, string mod, string key, uint npcId)
+    {
+        var owner = OwnerOf(mod);
+        Claim(t, owner, mod);
+        var plan = RoutineRegistry.Find(key)?.Plan;
+        if (owner == 0 || plan == null) return;
+        var wire = System.Text.Encoding.UTF8.GetBytes(plan.Wire);
+        ulong ticket = 0;
+        int rc;
+        fixed (byte* p = wire) rc = t->Assign(owner, npcId, new NativeStr { Ptr = p, Len = (nuint)wire.Length }, &Done, null, &ticket);
+        var retry = Deferred.Remove(npcId);
+        if (rc == RoutineNative.Ok) return;
+        if (TransientTravel(plan, rc)) Deferred[npcId] = (mod, key, null);
+        if (!retry || !Deferred.ContainsKey(npcId))
+            BlocksBridge.Log(LogLevel.Warn, $"routines: {mod}: the NPC block's routine {key} was not given to villager 0x{npcId:x8} (kiln.routines answered {rc})");
+    }
+
+    private static bool TransientTravel(RoutinePlan plan, int rc)
+    {
+        if (rc is RoutineNative.Unavailable or RoutineNative.BufferTooSmall)
+            foreach (var window in plan.Windows)
+                if (RoutineKinds.Travels(window.Task)) return true;
+        return false;
     }
 
     /// <summary>An assignment event, as Kiln.Blocks posts it: the book follows. The world's teardown leaves the book as it
@@ -126,6 +164,7 @@ internal static unsafe class RoutineSaves
             _book = null;
             Rebind.Clear();
             Mismatch.Clear();
+            Deferred.Clear();
             return;
         }
         if (!Book(out var book, out _))
@@ -145,12 +184,17 @@ internal static unsafe class RoutineSaves
                 book.LastRevision = Math.Max(book.LastRevision, after.Revision);
                 Rebind.Add(RoutineIdentity.ModOf(after.Key));  // bound again when the mod is back (a reload)
             }
-            else if (book.Remove(after.NpcId, after.Revision)) MarkRemoved(book, after.NpcId);
+            else if (book.Remove(after.NpcId, after.Revision))
+            {
+                Deferred.Remove(after.NpcId);
+                MarkRemoved(book, after.NpcId);
+            }
             return;
         }
         var plan = RoutineRegistry.Find(after.Key)?.Plan;
         if (plan == null || plan.Version != after.PlanVersion) return;  // not this process's plan: the saved row stays as it was
-        book.Record(after.NpcId, after.Owner, plan, after.Assignment == RoutineAssignmentState.ManualSuspended, after.Revision);
+        if (!book.Record(after.NpcId, after.Owner, plan, after.Assignment == RoutineAssignmentState.ManualSuspended, after.Revision)) return;
+        Deferred.Remove(after.NpcId);
         book.RemovedByOwner.Remove(after.NpcId);
         Mismatch.Remove(after.NpcId);
         if (!_toldSaving) BlocksBridge.Log(LogLevel.Info, $"routines: the world's saved routines follow the assignments ({book.Assignments.Count} now)");
@@ -168,6 +212,7 @@ internal static unsafe class RoutineSaves
         OwnerOf = DefaultOwnerOf;
         Rebind.Clear();
         Mismatch.Clear();
+        Deferred.Clear();
         _tick?.Dispose();
         _tick = null;
     }
@@ -176,6 +221,29 @@ internal static unsafe class RoutineSaves
     {
         foreach (var (_, _, id) in RoutineRegistry.NpcBindings)
             if (id == npcId && !book.RemovedByOwner.Contains(npcId)) book.RemovedByOwner.Add(npcId);
+    }
+
+    // Retry only the rows refused before they reached the native queue. A reload can change the plan or owner.
+    private static void RetryTravel(RoutineNative.Table* t, RoutineBook book)
+    {
+        if (TestBook == null && BlocksStartup.PassDue) return;
+        foreach (var npc in Deferred.Keys.ToList())
+        {
+            if (!Deferred.TryGetValue(npc, out var pending) || Rebind.Contains(pending.Mod) || !OwnerLoaded(pending.Mod)) continue;
+            var owner = OwnerOf(pending.Mod);
+            if (owner == 0) continue;
+            var row = book.Find(npc);
+            if (pending.Announcement == null)
+            {
+                if (row == null && !book.RemovedByOwner.Contains(npc) && RoutineRegistry.NpcBindings.Contains((pending.Mod, pending.Key, npc)))
+                    BindNpc(t, pending.Mod, pending.Key, npc);
+                else Deferred.Remove(npc);
+                continue;
+            }
+            if (row == null || row.Owner != pending.Mod || row.Key != pending.Key) { Deferred.Remove(npc); continue; }
+            Claim(t, owner, row.Owner);
+            Apply(t, book, row, RoutineStore.Decide(row, true, RoutineRegistry.Find(row.Key)?.Plan), owner, live: true);
+        }
     }
 
     // A mod whose owner went while the world ran is back: its saved rows that are not bound now are decided and bound
@@ -214,6 +282,7 @@ internal static unsafe class RoutineSaves
     // (RoutineStore.Restore already changed it for a world start).
     private static int Apply(RoutineNative.Table* t, RoutineBook book, SavedRoutine saved, RoutineRestoreDecision d, ulong owner, bool live)
     {
+        var retry = Deferred.Remove(saved.NpcId, out var pending);
         switch (d.Action)
         {
             case RoutineRestore.Rebind:
@@ -222,12 +291,13 @@ internal static unsafe class RoutineSaves
                 var row = book.Find(saved.NpcId)!;
                 if (live && d.Action == RoutineRestore.Migrate)
                     (row.PlanVersion, row.ContentHash, row.Revision) = (d.Plan!.Version, d.Plan.ContentHash, book.NextRevision());
-                if (owner == 0 || !Bind(t, owner, row, d.Plan!, d.Action == RoutineRestore.Migrate ? RoutineStore.ReasonMigrated : ""))
-                {
-                    BlocksBridge.Log(LogLevel.Warn, $"routines: the saved routine {saved.Key} of villager 0x{saved.NpcId:x8} was not bound again: kiln.routines refused it");
-                    return 0;
-                }
-                return 1;
+                var reason = d.Action == RoutineRestore.Migrate ? RoutineStore.ReasonMigrated : pending.Announcement ?? "";
+                var rc = owner == 0 ? RoutineNative.Unavailable : Bind(t, owner, row, d.Plan!, reason);
+                if (rc == RoutineNative.Ok) return 1;
+                if (TransientTravel(d.Plan!, rc)) Deferred[row.NpcId] = (row.Owner, row.Key, reason);
+                if (!retry || !Deferred.ContainsKey(row.NpcId))
+                    BlocksBridge.Log(LogLevel.Warn, $"routines: the saved routine {saved.Key} of villager 0x{saved.NpcId:x8} was not bound again: kiln.routines refused it ({rc})");
+                return 0;
             }
             case RoutineRestore.Remove:
             {
@@ -246,7 +316,7 @@ internal static unsafe class RoutineSaves
         }
     }
 
-    private static bool Bind(RoutineNative.Table* t, ulong owner, SavedRoutine row, RoutinePlan plan, string reason)
+    private static int Bind(RoutineNative.Table* t, ulong owner, SavedRoutine row, RoutinePlan plan, string reason)
     {
         var wire = System.Text.Encoding.UTF8.GetBytes(plan.Wire);
         var why = System.Text.Encoding.UTF8.GetBytes(reason);
@@ -254,9 +324,8 @@ internal static unsafe class RoutineSaves
         fixed (byte* p = wire)
         fixed (byte* r = why)
         {
-            var rc = t->Restore(owner, row.NpcId, new NativeStr { Ptr = p, Len = (nuint)wire.Length }, row.Revision,
+            return t->Restore(owner, row.NpcId, new NativeStr { Ptr = p, Len = (nuint)wire.Length }, row.Revision,
                 row.ManualSuspended ? RoutineNative.RestoreSuspended : 0, new NativeStr { Ptr = r, Len = (nuint)why.Length }, &Done, null, &ticket);
-            return rc == RoutineNative.Ok;
         }
     }
 

@@ -114,7 +114,7 @@ internal static unsafe class RoutineTravelDriver
     private static (double Minute, uint Counter)? _clock;
     private static long _since, _session = -1;
     private static uint _rows = NotSent;
-    private static IDisposable? _tick;
+    private static IDisposable? _tick, _destroyed;
     private static bool _toldLeash;
 
     // ---- calls of Routines -----------------------------------------------------------------------------------------------
@@ -157,11 +157,37 @@ internal static unsafe class RoutineTravelDriver
         Points.Remove(key);
         Known[npc.NpcId] = npc;
         Watch(mod);
+        // A mod can destroy a target in Pre, after our service tick but before native publication.
+        // This handler belongs to the service, independently of the lifetime of the first follower's mod.
+        if (_destroyed == null)
+        {
+            var previous = ModAttribution.Capture();
+            previous.SwitchTo(null);
+            try { _destroyed = Events.OnBeforeMods<EntityDestroyedEvent>(static e => TargetDestroyed(e.Entity)); }
+            finally { previous.Restore(); }
+        }
         var f = Follows[key] = new Follower(mod, npc, name, target);
         Track(f, Plans(Book()));
     }
 
-    public static void Unfollow(string mod, uint npcId, string name) => Follows.Remove((mod, npcId, name));
+    private static void TargetDestroyed(EntityId entity)
+    {
+        foreach (var f in Follows.Values)
+            if (f.Target?.Ref.Id == entity && !Seated(f.Mod.Info.Id, f.Npc.NpcId, f.Name))
+                TargetGone(f);
+    }
+
+    public static void Unfollow(string mod, uint npcId, string name)
+    {
+        Follows.Remove((mod, npcId, name));
+        if (Follows.Count == 0) StopWatchingTargets();
+    }
+
+    private static void StopWatchingTargets()
+    {
+        _destroyed?.Dispose();
+        _destroyed = null;
+    }
 
     public static int SettleNative(ulong owner, uint npcId, ulong invocation, RoutineJobOutcome outcome)
     {
@@ -231,7 +257,10 @@ internal static unsafe class RoutineTravelDriver
         // A station can register while the book is unavailable, or restore while travel is off.
         // Recover unfinished effects before new work can claim the worker, spot or stock.
         if (book != null && ReferenceEquals(book, _restored) && book.Jobs.Count > Live.Count && Stations.Count > 0)
+        {
             ReplayPending(book);
+            book = Book();  // a replay ran mod code
+        }
         var flags = Flags();
         var plans = Plans(Testing || ReferenceEquals(book, _restored) ? book : null);
         var clock = flags != 0 ? Clock() : null;
@@ -246,11 +275,12 @@ internal static unsafe class RoutineTravelDriver
         // Even if the clock is unavailable, replay and detached effects must leave the saved book on completion.
         foreach (var j in Effects.ToList())
             if (j.Effect is { IsCompleted: true } && Effects.Remove(j)) Finish(j);
-        if (flags != 0)
-            foreach (var f in Follows.Values.ToList()) Track(f, plans);
         int minute = clock is { } at ? (int)Math.Floor(at.Minute) % RoutinePlan.MinutesPerDay : -1;
         Seat(plans, (flags & RoutineNative.TravelJob) != 0 ? minute : -1);
         if (minute >= 0) Work(passed);
+        // A station callback can move or destroy another villager's target.
+        if (flags != 0)
+            foreach (var f in Follows.Values.ToList()) Track(f, plans);
         Reach(plans, minute);
     }
 
@@ -263,9 +293,17 @@ internal static unsafe class RoutineTravelDriver
         var r = new Dictionary<uint, (SavedRoutine, RoutinePlan)>();
         if (book == null) return r;
         foreach (var row in book.Assignments)
-            if (RoutineRegistry.Find(row.Key)?.Plan is { } plan && plan.ContentHash == row.ContentHash && plan.Version == row.PlanVersion && RoutineIdentity.ModOf(row.Key) == row.Owner)
+            if (!RoutineSaves.WaitingForTravel(row.NpcId) && RoutineRegistry.Find(row.Key)?.Plan is { } plan &&
+                plan.ContentHash == row.ContentHash && plan.Version == row.PlanVersion && RoutineIdentity.ModOf(row.Key) == row.Owner)
                 r[row.NpcId] = (row, plan);
         return r;
+    }
+
+    private static void TargetGone(Follower f)
+    {
+        if (f.Sent == null && f.Told) return;
+        if (Place(f.Mod.Owner, f.Npc.NpcId, f.Name, null, RoutineNative.WhyTargetGone) == RoutineNative.Ok)
+            (f.Sent, f.Told) = (null, true);
     }
 
     // A follower's place: TargetGone while the target is not there; else its point when it moved past the threshold.
@@ -275,8 +313,7 @@ internal static unsafe class RoutineTravelDriver
         if (Seated(f.Mod.Info.Id, f.Npc.NpcId, f.Name)) { f.Told = false; return; }
         if (f.Target is not { } target || Capture(f.Mod, target.Ref) != target || PositionOf(target.Ref) is not { } p || !Walkable(p))
         {
-            if (f.Sent == null && f.Told) return;
-            if (Place(owner, f.Npc.NpcId, f.Name, null, RoutineNative.WhyTargetGone) == RoutineNative.Ok) (f.Sent, f.Told) = (null, true);
+            TargetGone(f);
             return;
         }
         if (f.Told && f.Sent is { } sent && (sent == p ||
@@ -529,7 +566,7 @@ internal static unsafe class RoutineTravelDriver
         {
             if (w.Job is not { Effect: null } j || !w.Station.Mod.Alive || !Workers.TryGetValue(w.NpcId, out var current) || current != w) continue;
             // Another worker's callback can re-anchor the clock. Never count minutes without current work evidence.
-            if (Clock()?.Counter != _clock?.Counter)
+            if ((Flags() & RoutineNative.TravelJob) == 0 || Clock()?.Counter != _clock?.Counter)
             {
                 _clock = null;  // the next readable sample is a new baseline, even with the old counter
                 break;
@@ -631,9 +668,11 @@ internal static unsafe class RoutineTravelDriver
 
     private static void Replay(RoutineBook book, string mod, string name)
     {
-        if ((Flags() & RoutineNative.TravelJob) == 0 || !Stations.TryGetValue((mod, name), out var s)) return;
+        if (!Stations.TryGetValue((mod, name), out var s)) return;
         foreach (var saved in book.Jobs.Where(j => j.Mod == mod && j.Station == name && !Live.Contains(j.Id)).ToList())
         {
+            // Each callback can close the world or lose travel, even between jobs at the same station.
+            if (!ReferenceEquals(_restored, book) || !ReferenceEquals(Book(), book) || (Flags() & RoutineNative.TravelJob) == 0) return;
             if (!Stations.TryGetValue((mod, name), out var active) || active != s || !s.Mod.Alive) return;
             if (saved.Spot >= s.Seats.Length) continue;  // wait for a definition that can recover this spot
             var hold = new Hold(s.Def);
@@ -713,6 +752,7 @@ internal static unsafe class RoutineTravelDriver
         Waiting.Clear();
         Since.Clear();
         Follows.Clear();
+        StopWatchingTargets();
         Points.Clear();
         Known.Clear();
         Read.Clear();
@@ -749,6 +789,7 @@ internal static unsafe class RoutineTravelDriver
             Stations.Remove(key);
         }
         foreach (var key in Follows.Keys.Where(k => k.Mod == mod).ToList()) Follows.Remove(key);
+        if (Follows.Count == 0) StopWatchingTargets();
         foreach (var key in Points.Keys.Where(k => k.Mod == mod).ToList()) Points.Remove(key);
         foreach (var key in Waiting.Keys.Where(k => k.Mod == mod).ToList()) Waiting.Remove(key);
         foreach (var (npc, widened) in Widened.Where(x => x.Value.Mod == mod).ToList())
@@ -780,6 +821,7 @@ internal static unsafe class RoutineTravelDriver
         Since.Clear();
         Waiting.Clear();
         Follows.Clear();
+        StopWatchingTargets();
         Points.Clear();
         Known.Clear();
         Widened.Clear();

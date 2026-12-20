@@ -57,7 +57,9 @@ public static unsafe partial class Routines
         {
             var pending = Begin(mod, npc.NpcId, out var id);
             ulong ticket = 0;
-            return Finish(t->Assign(mod.Owner, npc.NpcId, new NativeStr { Ptr = p, Len = (nuint)wire.Length }, &Done, (void*)id, &ticket), id, pending, "Routines.Assign");
+            var rc = t->Assign(mod.Owner, npc.NpcId, new NativeStr { Ptr = p, Len = (nuint)wire.Length }, &Done, (void*)id, &ticket);
+            if (rc == RoutineNative.Ok) RoutineSaves.Queued(npc.NpcId, mod.Info.Id, remove: false);
+            return Finish(rc, id, pending, "Routines.Assign");
         }
     }
 
@@ -73,12 +75,14 @@ public static unsafe partial class Routines
         var t = Table("Routines.Remove");
         var mod = Mod("Routines.Remove");
         if (Gate(t, mod, npc.NpcId) is { } wait) return wait;
-        // a saved routine the restart refused (VersionMismatch) is not in kiln.routines: the saved row goes here
+        // A saved routine the restart refused or deferred is not in kiln.routines. Remove the saved row here.
         if (RoutineSaves.RemoveMismatch(npc.NpcId, mod.Info.Id) is var removed and not 0)
             return System.Threading.Tasks.Task.FromResult(new RoutineResult(true, null, npc.NpcId, removed));
         var pending = Begin(mod, npc.NpcId, out var id);
         ulong ticket = 0;
-        return Finish(t->Remove(mod.Owner, npc.NpcId, &Done, (void*)id, &ticket), id, pending, "Routines.Remove");
+        var rc = t->Remove(mod.Owner, npc.NpcId, &Done, (void*)id, &ticket);
+        if (rc == RoutineNative.Ok) RoutineSaves.Queued(npc.NpcId, mod.Info.Id, remove: true);
+        return Finish(rc, id, pending, "Routines.Remove");
     }
 
     /// <summary>Ends the suspension a manual command put on <paramref name="npc"/>'s routine: it decides again at the

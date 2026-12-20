@@ -544,6 +544,71 @@ public sealed class RoutineTravelTests : IDisposable
         Assert.Contains(_places, p => p.At == SpotA && p.Npc == 1);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Replay_stops_when_the_first_callback_loses_the_book_or_travel(bool loseBook)
+    {
+        var first = Guid.NewGuid();
+        var second = Guid.NewGuid();
+        _book.Jobs.Add(new SavedJob { Id = first, Mod = Mod, Station = "mill", NpcId = 1 });
+        _book.Jobs.Add(new SavedJob { Id = second, Mod = Mod, Station = "mill", NpcId = 2, Spot = 1 });
+        var calls = new List<Guid>();
+        RoutineTravelDriver.Define(_mod, "mill", new RoutineStation
+        {
+            Spots = [SpotA, SpotB],
+            Work = j =>
+            {
+                calls.Add(j.Id);
+                if (j.Id == first)
+                {
+                    if (loseBook) RoutineTravelDriver.Book = () => null;
+                    else RoutineTravelDriver.Flags = () => 0;
+                }
+                return System.Threading.Tasks.Task.FromResult(RoutineJobOutcome.Done);
+            },
+        });
+        RoutineTravelDriver.Restored(_book);
+        Step();
+        Assert.Equal([first], calls);
+        Assert.Equal(second, Assert.Single(_book.Jobs).Id);
+        RoutineTravelDriver.Book = () => _book;
+        RoutineTravelDriver.Flags = () => RoutineNative.TravelJob;
+        Step();
+        Step();
+        Assert.Equal([first, second], calls);
+        Assert.Empty(_book.Jobs);
+    }
+
+    [Fact]
+    public void A_station_callback_can_remove_another_villagers_target_before_arrival()
+    {
+        Assign(Mills(), 1);
+        _minute = 600;
+        var route = RoutineCompiler.Plan("routine route", Mod, "route", Travel);
+        RoutineRegistry.Add(new RoutineDefinition(Mod, "route", RoutineIdentity.Guid(Mod, "route"), route, Travel));
+        _book.Record(2, Mod, route, false, 2);
+        var target = new EntityId(77);
+        var npc = new Villager(new EntityId(1002), 2);
+        _entities[target] = SpotB;
+        RoutineTravelDriver.Follow(_mod, npc, "market", target);
+        RoutineTravelDriver.Define(_mod, "mill", new RoutineStation
+        {
+            Spots = [SpotA],
+            Work = _ =>
+            {
+                _entities.Remove(target);
+                return System.Threading.Tasks.Task.FromResult(RoutineJobOutcome.Done);
+            },
+        });
+        Step();
+        _tasks[1] = (11, RoutineTaskState.Working);
+        RoutineTravelDriver.Observe(Task(1, 11, Mill, RoutineTaskState.Started, RoutineTaskState.Working));
+        Step(30);
+        Assert.Single(_settles);
+        Assert.Equal(RoutineNative.WhyTargetGone, _places.Last(p => p.Npc == 2).Why);
+    }
+
     [Fact]
     public void A_missing_clock_releases_the_seat_and_invalidates_even_an_identical_shadowed_point()
     {

@@ -145,6 +145,9 @@ Entity places and station inventories use `EntityRef` plus the session and gener
 define the station again after a failed initial capture or for a replacement entity. A station supplies its own
 point while a worker is seated or queued and restores any explicit place when the worker leaves. Switching
 between those two owners of the point starts a fresh invocation even at identical coordinates.
+Kiln refreshes tracked places after station callbacks and checks the villager roster again before publishing
+travel decisions. If a mod destroys the target through `Spawn.Destroy` later in the same Pre, the destruction
+event clears its point before mod event handlers run.
 
 | Task reason | Means |
 |---|---|
@@ -183,7 +186,8 @@ cycles under one invocation until the job is settled. A station (`RoutineStation
 - **Recovery.** Before calling `Work`, Kiln records the job id, worker, station and spot in the world’s routine book.
   A save containing unfinished work allows another call with that id, `Replay = true` and invocation zero when
   the owning mod defines the station again. If the book or travel service was unavailable, Kiln retries
-  recovery before seating new workers when both return. The spot index must still exist. A replay has no
+  recovery before seating new workers when both return. Kiln checks access again before each replay, even
+  when several jobs use the same station. The spot index must still exist. A replay has no
   active walk to settle.
   The mod controls pace, costs, output and compensation.
 - **Exactly-once effects.** Use a durable idempotency key. For the same cost and restored save generation,
@@ -242,7 +246,9 @@ the start of the next step and the task completes on that step's Post. What the 
 - **World start.** Until the world's saved routines are bound again (its data is there and no mod's data files wait for
   their pass, normally within the first steps), `Assign`, `Remove` and `Resume` answer `Ok = false`,
   `Reason = "WorldLoading"`: call again at a later step. Once they can, a call first binds the saved routines, so a
-  change made early is never undone by them.
+  change made early is never undone by them. If travel is unavailable or the native queue is full, Kiln retries
+  affected saved travel plans and first-time NPC block travel assignments when service returns. A deferred
+  plan holds no station spot. Its owner can remove it while it waits.
 - **Revisions** count the changes of all assignments of a world and never go back, also across a restart.
 - **Kiln's holds** (since 0.2.0-dev.31.33): while a `Villager.HoldAt(spot, hold)` or a `Follow` holds a villager, the
   hooks decide for it in the routine's place (it stands, it stays awake) and its routine is suspended as by a manual
@@ -283,6 +289,9 @@ the start of the next step and the task completes on that step's Post. What the 
   call (a GoTo the Follow sent just before is dropped, not taken as a new manual command) and lets the plan decide again
   at the villager's next decision, without a teleport; the snapshot shows no task until then. A command the game ignores
   (a GoTo while the villager is in state `Start`) suspends nothing. `LastReason` is `ManualCommand` while suspended.
+  For travel plans, an accepted GoTo on the resume step suspends the routine again unless the previous step had
+  an active hold. Immediately after that hold, the game cannot distinguish a new GoTo from queued steering.
+  Send a new order on the following step in that case.
 - **A player's summon tool suspends too.** The game's command carries no sender: a player re-homing a villager with the
   summon tool sends the same Reset as `Villager.Teleport`, and the routine is suspended (and saved so) until the
   owner's `Resume`. A mod that wants routines to follow re-homing calls `Resume` on `RoutineAssignmentChangedEvent` with
