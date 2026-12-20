@@ -443,6 +443,30 @@ class SdkBaseline(Base):
         (cache / f"kiln.api.{self.VERSION}.nupkg.sha512").write_text("x")
         self.check(cache)
 
+    def test_same_version_trial_folders_are_not_released_sdks(self):
+        # A beta uses the final package version, even when built at the very same commit.
+        root = self.tmp / "custom-output"
+        pkg = release_folder(root, self.VERSION, self.entries())
+        readme = root / "README.txt"
+        manifest = root / "updates/github/latest.json"
+        manifest.parent.mkdir(parents=True)
+        sums = root / "SHA256SUMS"
+        def record(title, source, build):
+            readme.write_text(f"Kiln {title}\nBuilt 2026-01-01 from {source} (dev channel).\n")
+            manifest.write_text(json.dumps({"version": build}))
+            sums.write_text("".join(f"{rg.sha256_file(p)}  {p.relative_to(root)}\n" for p in (pkg, readme, manifest)))
+        source = "commit " + self.sha[:7]
+        record(self.VERSION, source, self.VERSION)
+        self.check(pkg)
+        for title, origin, build in (
+                (self.VERSION + "-beta.1", source, self.VERSION + "+beta.1"),
+                (self.VERSION, source, self.VERSION + "+beta.1"),
+                (self.VERSION, source + " with build scripts from trial (a test build, not a release)", self.VERSION),
+                (self.VERSION, "commit " + self.r.git("rev-parse", "HEAD")[:7], self.VERSION)):
+            with self.subTest(title=title, origin=origin, build=build):
+                record(title, origin, build)
+                self.refused(pkg, "release")
+
     def test_no_baseline_is_refused(self):
         for value in ("", None):
             with self.subTest(value=value):
@@ -556,6 +580,16 @@ class SdkBaseline(Base):
         pkg = release_folder(self.tmp / "kiln-rel", self.VERSION, self.entries())
         write_nupkg(pkg, {**self.entries(), "kiln/lib/Kiln.Extra.dll": dll(self.VERSION, name="Kiln.Extra")})  # replaced in place
         self.refused(pkg, "is not the package", "SHA256SUMS lists")
+
+    def test_replacing_an_official_package_with_a_link_keeps_the_release_checksum(self):
+        pkg = release_folder(self.tmp / "kiln-rel", self.VERSION, self.entries())
+        target = self.tmp / "external.nupkg"
+        pkg.rename(target)
+        pkg.symlink_to(target)
+        _, verified, _ = self.check(pkg)
+        self.assertTrue(verified)
+        write_nupkg(target, {**self.entries(), "extra.xml": b"<extra/>"})
+        self.refused(pkg, "SHA256SUMS lists")
 
     def test_an_extra_assembly_is_compared_and_noted(self):
         _, _, notes = self.check(write_nupkg(self.tmp / "e" / "Kiln.Api.nupkg",
@@ -1002,6 +1036,32 @@ class ReleaseSh(Base):
         self.assertIn("held to v1.0.0", out)
         self.assertIn("held to v0.2.0-dev.2", out)
 
+    def test_same_commit_beta_sdk_cannot_stand_in_for_a_quick_fix_on_resume(self):
+        cut = self.history()
+        self.r.git("tag", "v1.0.0")
+        self.r.git("tag", "v1.0.0-beta.2")
+        self.commit(tree("1.0.1-dev", "1.0.0", {**FIRST_IDS, "items.icon": 3}))
+        self.push()
+        # No retained proof of the quick fix. The beta has a package, but the final release has none.
+        beta = release_folder(self.tmp / "kiln-1.0.0-beta.2", "1.0.0", package_entries("1.0.0", "1.0.0", revision=cut))
+        code, out = self.release("1.0.1", "--resume", baseline=beta)
+        self.assertEqual(code, 1, out)
+        self.assertIn("beta folder", out)
+        self.quick_fix("1.0.0", cut)
+        code, out = self.release("1.0.1", "--resume", baseline=self.baseline())
+        self.assertEqual(code, 0, out)
+        self.assertIn("held to v0.2.0-dev.2", out)
+
+    def test_reverting_the_ledger_cannot_hide_a_full_release_before_a_quick_fix(self):
+        self.commit(tree("1.0.0-dev", "1.0.0"), tag="v1.0.0")
+        row = ("managed", "Kiln.Api", "Kiln.A", "1.0.1", "1.0.0")
+        patch = self.commit({**tree("1.0.2-dev", "1.0.0"), rg.apihistory.LEDGER: rg.apihistory.render([row])},
+                            tag="v1.0.2")
+        directory = self.quick_fix("1.0.2", patch).parent.parent
+        candidate = self.commit({"VERSION": "1.0.3-dev\n", rg.apihistory.LEDGER: None})
+        with self.assertRaisesRegex(rg.Refused, "1.0.1.*missing release tag"):
+            rg.predecessors(self.r.root, candidate, "1.0.3", releases=directory)
+
     def test_a_trial_overlay_is_not_quick_fix_evidence(self):
         self.history()
         patch = self.commit(tree("1.0.0-dev", "1.0.0"), tag="v1.0.0")
@@ -1126,7 +1186,9 @@ class ReleaseSh(Base):
         # Exercise release.sh's real export stamp and reuse decision in isolation. The source archive
         # and file list can both be intact while the cached build tree differs from the guarded commit.
         src = self.work / "src"
-        for name in ("managed/Kiln.Sdk/pack.sh", "schema/registry/ids.lock.json", "tools/release/apicompat.sh",
+        headers = ("native/core/abi/game_functions/common.g.h", "native/core/src/gate_schema.g.h",
+                   "native/services/content/registry/schema.g.h")
+        for name in (*headers, "managed/Kiln.Sdk/pack.sh", "schema/registry/ids.lock.json", "tools/release/apicompat.sh",
                      "tools/release/apicompat-report/Program.cs", "crates/kiln-manage/src/profile.rs"):
             path = src / name
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -1152,6 +1214,12 @@ class ReleaseSh(Base):
         self.assertEqual(mode(), "full")
         self.assertEqual(mode(rev="b"), "full")
         pack.write_text("original")
+        for name in headers:
+            with self.subTest(name=name):
+                (src / name).write_text("changed")
+                self.assertEqual(mode(), "full")
+                self.assertEqual(mode(rev="b"), "full")
+            (src / name).write_text("original")
         (self.work / "stamps/export.pending").write_text(json.dumps({
             "base": "a", "commit": "b", "key": resume.read_stamp(self.work, "export")["key"], "paths": ["managed/x"]}))
         self.assertEqual(mode(), "full")

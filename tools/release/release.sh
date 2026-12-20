@@ -566,8 +566,10 @@ printf 'version=%s\nsrc=%s\noverlay=%s\n' "$version" "$src" "$overlay_sum" >"$ex
 # API, registry and comparison inputs too. Older stamps covered only the tarballs and file list.
 guarded_sources=()
 if ((stable_release)); then
-  printf 'guarded_sources=1\n' >>"$export_key"
+  # registrygen also verifies the native descriptors and game function headers packed in Kiln.Sdk.
+  printf 'guarded_sources=2\n' >>"$export_key"
   guarded_sources=("$src/managed" "$src/schema" "$src/crates/kiln-manage/src"
+                   "$src/native/core/abi" "$src/native/core/src" "$src/native/services/content/registry"
                    "$src/tools/release/apicompat.sh" "$src/tools/release/apicompat-report")
 fi
 export_mode=full export_from=""

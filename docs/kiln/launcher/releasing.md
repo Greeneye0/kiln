@@ -521,7 +521,8 @@ the paths `git diff --name-only` lists are copied from it (or removed) and get t
 so the incremental builds see exactly the change. The source tarball is made again from the pristine export. A sync
 cut off is redone (`<work>/stamps/export.pending` names its paths until the export is stamped again). Stable full
 builds start with a fresh export after an interrupted sync or if the cached managed sources, schemas, kiln-manage
-sources or ApiCompat tools differ from their export stamp. An intact sync keeps ShroudForge's export when its pin
+sources, native ABI headers, core sources, native registry sources or ApiCompat tools differ from their export
+stamp. This includes the generated game function headers that ship in Kiln.Sdk. An intact sync keeps ShroudForge's export when its pin
 is unchanged. Then the plan above decides per stage. A fix in `docs/` or the release
 notes builds the folder and the checks again and nothing else (about 15 of 32.13's 52 minutes); a doc comment in
 `managed/` is an input of the runtime, so the cook tools, kilnctl/kiln and the archive inspector are reused and the rest
@@ -586,7 +587,8 @@ sources that passed preflight.
    `--preflight-only`. Do this for each quick fix since the last full release. Preflight checks the notice,
    version, commit, README checksum and absence of SDK entries. Missing evidence leaves the requirement for
    that tag's own SDK in place. Both source API gates and the registry check run against the last full
-   release and each intervening quick fix.
+   release and each intervening quick fix. The guard checks the API history recorded by those quick fixes
+   as well as the candidate, so a reverted ledger cannot hide an intervening release they recorded.
 
 2. **Check the SDK.** Preflight copies the input to `<work>/preflight/release-guard/api-baseline/`. It verifies the
    package identity, unique paths and the complete set of reference assemblies from the last full release's
@@ -594,8 +596,12 @@ sources that passed preflight.
    SDK and its installed .NET reference pack. It checks each assembly name and version and reads the actual
    `Kiln.Mods.ApiVersion`, `Kiln.Build` and `Kiln.BuildCreated` from Kiln.Api. An older build stamp is accepted
    only for an ancestor with unchanged SDK inputs under the resume rules. In a release folder,
-   `SHA256SUMS` must list the package exactly once and match the copied bytes.
-   A standalone package or extracted directory has no independent release checksum. Supply a trusted copy.
+   `SHA256SUMS` must list the package exactly once and match the copied bytes. This applies on both sides
+   of a package symlink. When present, `README.txt` must match its checksum and identify the release
+   and commit, and `updates/github/latest.json` must name the same release. A beta can carry the same
+   NuGet version as the final build. The guard rejects beta folders and test builds identified by those files.
+   A standalone package or extracted directory has no independent release checksum or channel evidence.
+   Supply a trusted copy from the last full release.
 3. **Check the registries.** The selected commit's `registrygen.py --check --baseline-dir` runs on the export
    of that commit against `schema/registry` exported from each resolved predecessor commit. The guard clears
    `KILN_REGISTRY_BASELINE` and `KILN_REGISTRY_BASELINE_DIR` for this comparison.

@@ -55,6 +55,7 @@ import zlib
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import apigate  # noqa: E402  (tree, rule_for, api_state: the API gate's reading of a commit and its 1.0 rule)
 import apihistory  # noqa: E402  (release_tags, release_key, TAG_RE: the release tags and their order)
+import beta_guard  # noqa: E402
 import feed  # noqa: E402
 import resume  # noqa: E402
 from release import sha256_file  # noqa: E402  (the hash of release.py sums, which writes SHA256SUMS)
@@ -183,14 +184,18 @@ def predecessors(repo, commit, version, described=None, *, origin=False, release
                         f"release is compared with the release before it (its API, SDK and registries), and with none "
                         f"nothing would be compared")
         raise Refused(problems, notes)
+    candidate = apigate.tree(str(repo), commit, False)
+    ledgers = [candidate]
     selected = []
     following = version
     for tag in reversed(older):
         sha = release_commit(repo, tag, advertised)
         selected.append((tag, sha))
-        problems.extend(release_problems(repo, commit, following, tag, sha))
+        previous = apigate.tree(str(repo), sha, False)
+        problems.extend(release_problems(repo, commit, following, tag, previous))
         if not launcher_only(releases, tag, sha):
             break
+        ledgers.append(previous)
         # Only the transition to 1.0.0 can use a 0.x API. The cut itself might be runtime-only.
         following = tag[1:]
         notes.append(f"{tag} shipped the launcher and runtime only: keeping its source checks and looking back for the SDK")
@@ -199,29 +204,35 @@ def predecessors(repo, commit, version, described=None, *, origin=False, release
     tag = selected[0][0]
     if described and described != tag and not problems:
         notes.append(f"git describe found {described}; the release right before {version} is {tag}: compared with {tag}")
-    candidate = apigate.tree(str(repo), commit, False)
     if key[0][0] >= 1 and (apigate.api_state(candidate)[2] or ()) < apigate.FREEZE:
         problems.append(f"{version} requires a stable mod API in {apigate.MODS_CS} at {commit[:10]}")
-    ledger = apihistory.read_ledger(candidate)
-    if ledger:
+    # A quick fix's own ledger can still name the last full SDK after a revert in the candidate.
+    # Check each release we passed over, even when the new tree no longer has a ledger.
+    known = {t[1:] for t, _ in selected}
+    full = selected[-1][0]
+    for tree in ledgers:
+        ledger = apihistory.read_ledger(tree)
+        if not ledger:
+            continue
         rows, errors = ledger
         if errors:
-            problems.append(f"{apihistory.LEDGER}: {errors[0]}")
-        else:
-            # This candidate may already be promoted. An intervening release rules out a stale baseline.
-            history = {apihistory.bare(row[3]) for row in rows} - {version}
-            history.difference_update(t[1:] for t, _ in selected)
-            full = selected[-1][0]
-            last = max(history, key=apihistory.release_key, default=None)
-            if last and apihistory.release_key(last) > apihistory.release_key(full[1:]):
-                problems.append(f"{apihistory.LEDGER} records {last} after {full}: missing release tag")
+            problems.append(f"{apihistory.LEDGER} at {tree.label}: {errors[0]}")
+            break
+        history = {apihistory.bare(row[3]) for row in rows} - known
+        if tree is candidate:
+            history.discard(version)  # This candidate may already be promoted.
+        last = max(history, key=apihistory.release_key, default=None)
+        if last and apihistory.release_key(last) > apihistory.release_key(full[1:]):
+            problems.append(f"{apihistory.LEDGER} at {tree.label} records {last} after {full}: missing release tag")
+            break
     if problems:
         raise Refused(problems, notes)
     return selected, notes
 
 
-def release_problems(repo, commit, version, tag, sha):
+def release_problems(repo, commit, version, tag, t):
     problems = []
+    sha = t.rev
     if sha == commit:
         problems.append(f"the release tag {tag} names the candidate {commit[:10]} itself: the release before it must "
                         f"be another commit")
@@ -229,7 +240,6 @@ def release_problems(repo, commit, version, tag, sha):
         problems.append(f"the release right before {version} is {tag} ({sha[:10]}), and {commit[:10]} does not build on "
                         f"it (not in its history: a release made from another branch, history reset or reverted past "
                         f"it): merge it first, so its API, SDK and registries are what this release is compared with")
-    t = apigate.tree(str(repo), sha, False)
     has, text, v = apigate.api_state(t)
     if v is None:
         problems.append(f"the API gate cannot use {tag}: {apigate.unreadable(t, has, text)}")
@@ -302,19 +312,24 @@ def matches_build(repo, sha, version, fields):
     return day == date.strftime("%Y%m%d") and fields.get("Kiln.BuildCreated") == date.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def release_checksum(package, version):
+def release_checksum(package, version, sha):
     """(the SHA-256 the release folder lists for PACKAGE, where) when PACKAGE is <root>/sdk/<name> and <root> has
     SHA256SUMS with a line for sdk/<name>; (None, why) otherwise. The lines are release.py sums's ("<sha256>  <path>",
     as sha256sum writes them); release.py sums --check checks a whole folder, this is one file of it."""
     if package.parent.name != "sdk":
         return None, f"{package} is not in a release folder's sdk/: no {CHECKSUMS} to check it with"
     sums = package.parent.parent / CHECKSUMS
+    if sums.parent.name.startswith(f"kiln-{version}-beta."):
+        raise Refused([f"{sums.parent} is a beta folder, not the release of {version}"])
     if not sums.exists() and not sums.is_symlink():
-        if sums.parent.name == f"kiln-{version}" or (sums.parent / "README.txt").is_file():
+        if (sums.parent.name == f"kiln-{version}" or (sums.parent / "README.txt").is_file()
+                or (sums.parent / "updates/github/latest.json").is_file()):
             raise Refused([f"release folder is missing {sums}"])
         return None, f"no {sums} to check it with"
     want = f"sdk/{package.name}"
-    return listed_hash(sums, want), str(sums)
+    digest = listed_hash(sums, want)
+    check_release_identity(sums.parent, version, sha)
+    return digest, str(sums)
 
 
 def listed_hash(sums, want, *, without_sdk=False):
@@ -333,6 +348,32 @@ def listed_hash(sums, want, *, without_sdk=False):
     return hashes[0]
 
 
+QUICK_NOTICE = ("Mod authors:\n  This quick fix ships the launcher and the runtime only: "
+                "keep the SDK of the release before it\n")
+
+
+def check_release_identity(root, version, sha, *, quick=False):
+    """Test builds can have the same package version and commit. Use the release metadata when retained."""
+    manifest = root / "updates/github/latest.json"
+    if manifest.exists() and beta_guard.read_manifest(manifest) != version:
+        raise Refused([f"{manifest} does not name release {version}"])
+    readme = root / "README.txt"
+    if not quick and not readme.exists():
+        return  # a package and SHA256SUMS alone are supported
+    # Use the same local README reader as the release tooling.
+    scripts = str(Path(__file__).resolve().parent.parent)
+    if scripts not in sys.path:
+        sys.path.insert(0, scripts)
+    from nexus import built_from_commit
+    text = readme.read_text(encoding="utf-8")
+    built = built_from_commit(root)
+    sums = root / CHECKSUMS
+    if (not text.startswith(f"Kiln {version}\n") or "(a test build, not a release)" in text
+            or not built or not sha.startswith(built) or (QUICK_NOTICE in text) != quick
+            or not sums.is_file() or listed_hash(sums, "README.txt", without_sdk=quick) != sha256_file(readme)):
+        raise Refused([f"cannot confirm release v{version} ({sha[:10]}) from {root}"])
+
+
 def launcher_only(releases, tag, sha):
     """Only a release.sh quick-fix notice bound to this release can explain a gap in SDK versions.
     Neither an unchanged API number nor the absence of a package is evidence."""
@@ -340,23 +381,11 @@ def launcher_only(releases, tag, sha):
         return False
     root = Path(releases) / f"kiln-{tag[1:]}"
     readme = root / "README.txt"
-    if not readme.is_file():
+    if not readme.is_file() or QUICK_NOTICE not in readme.read_text(encoding="utf-8"):
         return False
-    text = readme.read_text(encoding="utf-8")
-    if "Mod authors:\n  This quick fix ships the launcher and the runtime only: keep the SDK of the release before it\n" not in text:
-        return False
-    # Same commit reader as the release tooling. Only the local README is read.
-    scripts = str(Path(__file__).resolve().parent.parent)
-    if scripts not in sys.path:
-        sys.path.insert(0, scripts)
-    from nexus import built_from_commit
-    sums = root / CHECKSUMS
-    built = built_from_commit(root)
-    if (not text.startswith(f"Kiln {tag[1:]}\n") or "(a test build, not a release)" in text
-            or not built or not sha.startswith(built)
-            or (root / "sdk").exists() or not sums.is_file()
-            or listed_hash(sums, "README.txt", without_sdk=True) != sha256_file(readme)):
+    if (root / "sdk").exists():
         raise Refused([f"cannot confirm {tag} ({sha[:10]}) as a launcher-only release from {root}"])
+    check_release_identity(root, tag[1:], sha, quick=True)
     return True
 
 
@@ -448,15 +477,19 @@ def sdk_baseline(repo, tag, sha, baseline, snapshot):
     try:
         if src.is_file():
             shutil.copyfile(src, copy)
-            want, where = release_checksum(src, version)
-            if want is None:
-                notes.append(f"SDK baseline: {where}; checked against {tag}'s tree alone")
-            elif sha256_file(copy) != want:
-                problems.append(f"KILN_API_BASELINE {src} is not the package {where} lists (SHA-256 differs): replaced, "
-                                f"damaged or from another build")
-            else:
+            # A link into or out of sdk/ must not discard either release folder's evidence.
+            for package in dict.fromkeys((Path(baseline).absolute(), src)):
+                want, where = release_checksum(package, version, sha)
+                if want is None:
+                    continue
+                if sha256_file(copy) != want:
+                    problems.append(f"KILN_API_BASELINE {package} is not the package {where} lists (SHA-256 differs): "
+                                    f"replaced, damaged or from another build")
+                    break
                 verified = True
-                notes.append(f"SDK baseline: the bytes {where} lists for sdk/{src.name}")
+                notes.append(f"SDK baseline: the bytes {where} lists for sdk/{package.name}")
+            if not verified and not problems:
+                notes.append(f"SDK baseline: {where}; checked against {tag}'s tree alone")
         else:
             _copy_tree(src, copy)
         pkg = Package(copy)
