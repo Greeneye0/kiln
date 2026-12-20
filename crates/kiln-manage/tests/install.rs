@@ -1306,8 +1306,10 @@ mod stopped {
         assert!(half(&e), "{e}");
     }
 
-    /// Each start with Kiln: refused with `detail.halfInstalled`, and nothing is started.
+    /// Each start with Kiln: refused with `detail.halfInstalled`, and nothing is started (no play-once flag is written).
     pub fn refused(dirs: &DataDirs, inst: &GameInstall) {
+        let flag = || std::fs::read(inst.path.join("kiln/play-once.ini")).ok();
+        let before = flag();
         for mode in [LaunchMode::Profile, LaunchMode::Once, LaunchMode::NoMods] {
             let req = LaunchRequest { mode, profile_id: None, skip_backup: true, unverified_build: None };
             let e = launch::play_with(dirs, inst, &req, Some(&[]), &|_| panic!("started half of one Kiln and half of another ({mode:?})"))
@@ -1315,7 +1317,7 @@ mod stopped {
             assert!(half(&e) && e.code == ErrorCode::Refused, "{mode:?}: {e}");
             assert!(e.message.contains("Repair Kiln"), "{e}");
         }
-        assert!(!inst.path.join("kiln/play-once.ini").exists());
+        assert_eq!(flag(), before);
     }
 
     /// A start in `mode` that is not refused for a half-installed Kiln (it may still be refused for another reason).
