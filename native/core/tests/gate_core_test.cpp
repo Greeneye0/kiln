@@ -1301,6 +1301,29 @@ void test_turnover_controls() {
           "boundary: late KEEP cannot prevent normal removal of the next world's ONCE");
 }
 
+void test_stopped_submissions() {
+    Fixture f;
+    auto& gate = *f.g;
+    const auto mod = f.mod("late");
+    const auto key = Creatures::key(1);
+    gate.world_started(0, 1);
+    gate.world_stopping(0);  // tick still publishes the old world to later STOPPING subscribers
+    uint64_t once = 0, hold = 0;
+    const auto w = wr(f.cr.first, key, vi(300));
+    check(gate.apply_request(mod, w, "client via late", &once) == KILN_OK && once,
+          "stop: an accepted ONCE has a ticket");
+    const auto handle = f.hold(mod, 0, 2, KILN_GATE_PIN, vi(310), {}, 0, 0, &hold);
+    check(res(gate, once).outcome == KILN_GATE_DROPPED && res(gate, hold).outcome == KILN_GATE_DROPPED &&
+              gate.stats(0).queued == 0, "stop: late ONCE and PIN settle without another turn");
+    check(gate.set_removal(mod, w.field, &key, KILN_GATE_REMOVAL_KEEP) == KILN_ERR_NOT_FOUND,
+          "stop: a stopped world has no removal target");
+    gate.world_started(0, 2);
+    f.turn();
+    check(f.cr.get(1).health == 100 && f.cr.get(2).health == 100 && !gate.stats(0).holds &&
+              gate.release(mod, handle, 0) == KILN_ERR_NOT_FOUND,
+          "stop: no accepted value or PIN in the next world");
+}
+
 void test_action_retirement() {
     Fixture f;
     auto& gate = *f.g;
@@ -1323,6 +1346,9 @@ void test_action_retirement() {
     gate.write(mod, &w, &first);
     gate.apply_request(mod, w, "client via retire", &second);
     gate.apply_request(mod, w, "client via retire", &third);
+    auto value = wr(f.cr.first, Creatures::key(1), vi(299));
+    uint64_t once = 0;
+    gate.apply_request(mod, value, "client via retire", &once);
     const auto monitor = f.mod("monitor");
     KilnHandle sub = 0;
     struct Drops { Gate& gate; uint64_t second, third; std::vector<uint64_t> seen; } drops{gate, second, third, {}};
@@ -1339,7 +1365,9 @@ void test_action_retirement() {
     gate.unsubscribe(sub);
     check(res(gate, first).outcome == KILN_GATE_PENDING && res(gate, second).outcome == KILN_GATE_DROPPED &&
               target.dispatched == 1, "boundary: a retired acceptor cannot act again later in the same turn");
-    check(drops.seen == std::vector{second, third}, "boundary: a callback polling the next drop cannot erase its notice");
+    check(res(gate, once).outcome == KILN_GATE_DROPPED && f.cr.get(1).health == 100,
+          "boundary: a retired acceptor cannot apply a queued ONCE either");
+    check(drops.seen == std::vector{second, third, once}, "boundary: a callback polling the next drop cannot erase its notice");
     gate.world_started(0, 2);
     f.core.revoke(f.svc);
     std::string heard;
@@ -1353,6 +1381,78 @@ void test_action_retirement() {
     f.turn();
     check(heard == "retiring[e:1.1].heal", "boundary: a late action notice retains its original binder's ref");
     gate.unsubscribe(sub);
+}
+
+void test_retired_request_values() {
+    Fixture f;
+    auto& gate = *f.g;
+    const auto old = f.mod("acceptor");
+    auto scalar = wr(f.cr.first, Creatures::key(1), vi(70), KILN_GATE_OP_ADD);
+    auto list = wr(f.cr.field(5), Creatures::key(1), {});
+    list.json = ks(R"(["haste"])");
+    uint64_t a = 0, b = 0;
+    gate.apply_request(old, scalar, "client via acceptor", &a);
+    gate.apply_request(old, list, "client via acceptor", &b);
+    {
+        std::lock_guard lock(f.core.mu);
+        f.core.ids.erase(old);  // registry removal precedes the retiring observers
+    }
+    const auto fresh = f.put(f.mod("acceptor"), 0, 1, vi(5), KILN_GATE_OP_ADD);
+    f.turn();
+    check(res(gate, a).outcome == KILN_GATE_DROPPED && res(gate, fresh).outcome == KILN_GATE_APPLIED &&
+              f.cr.get(1).health == 105, "boundary: only the live owner contributes to a composed write");
+    check(res(gate, b).outcome == KILN_GATE_DROPPED && f.cr.get(1).buffs == "[]",
+          "boundary: an accepted list operation cannot outlive its acceptor");
+    gate.owner_revoked(old);
+}
+
+void test_inline_answers() {
+    Fixture f;
+    auto& gate = *f.g;
+    const auto mod = f.mod("inline");
+    struct Answers {
+        Gate& gate;
+        unsigned calls = 0;
+        KilnResult first = KILN_ERR_INTERNAL, again = KILN_ERR_INTERNAL;
+    } answers{gate};
+    auto answer = [](void* u, const KilnGateKey*, const KilnGateBindWrite* w, KilnGateResult* r) -> KilnResult {
+        auto& a = *static_cast<Answers*>(u);
+        KilnGateResult reply{};
+        reply.size = sizeof reply;
+        reply.outcome = KILN_GATE_DROPPED;
+        ++a.calls;
+        a.first = a.gate.complete(w->ticket, &reply);
+        reply.outcome = KILN_GATE_APPLIED;
+        a.again = a.gate.complete(w->ticket, &reply);
+        r->outcome = KILN_GATE_PENDING;
+        return KILN_OK;
+    };
+    Items items;
+    items.build();
+    items.kind.user = &answers;
+    items.kind.write = answer;
+    gate.register_kind(f.svc, &items.kind, &items.kind_id, &items.first);
+    Creatures target;
+    target.registry = "inline";
+    target.build();
+    target.kind.user = &answers;
+    target.kind.key_alive = nullptr;
+    target.kind.read = items.kind.read;
+    target.kind.read_json = nullptr;
+    target.kind.write = target.kind.action = answer;
+    gate.register_kind(f.svc, &target.kind, &target.kind_id, &target.first);
+    for (const auto* text : {"inline[e:1.1].heal", "inline[e:1.1].buffs", "items[game:wood].maxStack"}) {
+        auto w = wr(0, {}, vi(20));
+        w.ref = ks(text);
+        if (has(text, "heal")) w.kind = KILN_GATE_ACTION;
+        if (has(text, "inline")) w.json = ks("{}");
+        const auto prior = answers.calls;
+        uint64_t t = 0;
+        gate.apply_request(mod, w, "client via inline", &t);
+        f.turn();
+        check(answers.calls == prior + 1 && answers.first == KILN_OK && answers.again == KILN_ERR_NOT_FOUND &&
+                  res(gate, t).outcome == KILN_GATE_DROPPED, std::string("inline: exactly one answer for ") + text);
+    }
 }
 
 void test_action_crossing_start() {
@@ -2808,12 +2908,34 @@ void test_review_pending_timeout() {
     const uint64_t t = f.put(a, 0, 1, vi(55));
     f.turn();
     check(res(*f.g, t).outcome == KILN_GATE_PENDING, "PENDING");
+    KilnHandle sub = 0;
+    std::vector<uint64_t> seen;
+    f.g->subscribe(a, 1u << KILN_GATE_UNCERTAIN, [](const KilnGateResult* result, KilnStr, void* user) {
+        static_cast<std::vector<uint64_t>*>(user)->push_back(result->ticket);
+    }, &seen, &sub);
     f.core.clock += 5000;
+    f.turn(KILN_WORLD_CLIENT);  // the process-wide result cache can expire a server ticket here
+    check(seen.empty(), "timeout: no server callback during client Pre");
     f.turn();
     f.turn();
+    check(seen == std::vector{t}, "timeout: exactly one notice on the original world");
+    f.g->unsubscribe(sub);
     const KilnGateResult r = res(*f.g, t);
     check(r.outcome == KILN_GATE_UNCERTAIN && has(r.reason, "gate:"), "a PENDING never completed: UNCERTAIN after the keep time (outcome " +
                                                                           std::to_string(r.outcome) + ")");
+}
+
+void test_effect_timeout_is_final() {
+    EffectFixture f;
+    const auto mod = f.mod("timeout");
+    f.owned.pending = true;
+    const auto t = f.put_effect(mod, 230);
+    f.turn();
+    f.core.clock += f.cfg.result_keep_us + 1;
+    f.turn();
+    check(res(*f.g, t).outcome == KILN_GATE_UNCERTAIN, "timeout: the pending effect expired");
+    f.g->world_stopping(0);
+    check(res(*f.g, t).outcome == KILN_GATE_UNCERTAIN, "timeout: WORLD_END cannot settle a finished ticket a second time");
 }
 
 // The hold handles of Restore entries that never ran are forgotten (the hold counts per mod stay right).
@@ -3223,6 +3345,10 @@ int main() {
     test_replacement_carry_and_completion();
     test_turnover_controls();
     test_action_retirement();
+    test_retired_request_values();
+    test_inline_answers();
+    test_stopped_submissions();
+    test_effect_timeout_is_final();
     test_action_crossing_start();
     test_request_session();
     test_review_int3a_kept_bound_rises();
