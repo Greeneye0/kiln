@@ -73,9 +73,9 @@ fn listed(s: &mut Session, paths: impl IntoIterator<Item = String>) -> Result<BT
 
 /// Plans the Kiln in `bundle` for the server. `checked`: the manifest the caller found in that file just before, when it
 /// checked it ([`crate::bundle::verify_checked`]). Nothing on the server changes.
-pub fn plan(dirs: &DataDirs, id: &str, spec: &super::RentedSpec, secret: &super::Secret, bundle: &Path,
+pub fn plan(id: &str, spec: &super::RentedSpec, secret: &super::Secret, bundle: &Path,
             checked: Option<&crate::bundle::RuntimeManifest>, progress: &mut dyn Progress) -> Result<Plan> {
-    plan_file(dirs, id, Layout::of(id)?, &mut super::ops::open(spec, secret)?, bundle, checked, progress)
+    plan_file(id, Layout::of(id)?, &mut super::ops::open(spec, secret)?, bundle, checked, progress)
 }
 
 /// [`plan`] with Kiln `version` as the launcher's Runtime list has it.
@@ -84,10 +84,10 @@ pub fn plan_at(dirs: &DataDirs, id: &str, layout: Layout, s: &mut Session, versi
         ErrorCode::NotFound => Error::not_found(format!("No runtime bundle {version}: import it on the Runtime page.")),
         _ => e,
     })?;
-    plan_file(dirs, id, layout, s, &bundle.file, None, progress)
+    plan_file(id, layout, s, &bundle.file, None, progress)
 }
 
-pub(super) fn plan_file(dirs: &DataDirs, id: &str, layout: Layout, s: &mut Session, bundle: &Path,
+pub(super) fn plan_file(id: &str, layout: Layout, s: &mut Session, bundle: &Path,
              checked: Option<&crate::bundle::RuntimeManifest>, progress: &mut dyn Progress) -> Result<Plan> {
     let _lock = layout.lock()?;
     push::recover(s, &layout, progress)?;
