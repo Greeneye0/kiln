@@ -3,6 +3,8 @@
 to do. `python3 -m unittest discover -s tools/animcook/tests -v`. Nothing is written outside a temp folder."""
 import json
 import math
+import os
+import shutil
 import struct
 import subprocess
 import sys
@@ -427,6 +429,30 @@ class RecipeRun(Base):
         (self.mod / "golem.glb").write_bytes(self.glb.read_bytes())
         self.r = self.mod / "cook.json"
         self.r.write_text(json.dumps(self.RECIPE))
+
+    def test_a_recipe_named_by_a_relative_path_cooks_the_same_bytes(self):
+        """`animcook.py recipe assets/cook.json` in the mod's folder (docs/kiln/modding/animations.md) writes what the full path writes."""
+        mod = self.mod.parent.resolve()  # as the system spells it, so a path made from the current folder is the same text
+        self.addCleanup(os.chdir, os.getcwd())
+
+        def cook(folder, recipe):
+            shutil.rmtree(mod / "assets/cooked", ignore_errors=True)
+            (mod / "assets/assets.json").unlink(missing_ok=True)
+            os.chdir(folder)
+            try:
+                self.assertTrue(R.Run(recipe, TYPES).run(update_manifest=True)["ok"])
+                self.assertFalse(R.needs_cook(recipe))
+            finally:
+                os.chdir(self.dir)  # Windows deletes no folder a process stands in
+            return {f.relative_to(mod).as_posix(): f.read_bytes() for f in mod.rglob("*") if f.is_file()}
+
+        files = cook(self.dir, mod / "assets/cook.json")
+        self.assertIn("assets/cooked/cook-report.json", files)
+        for folder, recipe in ((mod, "assets/cook.json"), (mod / "assets", "cook.json")):
+            with self.subTest(recipe=recipe):
+                again = cook(folder, recipe)
+                self.assertEqual(sorted(again), sorted(files))
+                self.assertEqual([f for f in files if again[f] != files[f]], [])
 
     def test_out_is_the_mods_cooked_folder(self):
         """A cook writes into the mod's assets/cooked folder only: another "out" is refused with what to change, and nothing is written."""
