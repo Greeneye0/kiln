@@ -27,7 +27,7 @@ question the game asks at a decision. A villager without a plan runs the game's 
 |---|---|---|
 | `kiln.routines` | the native table is there | `kiln-routines.dll` is not loaded |
 | `routines.decisions` | plans choose villagers' tasks: on a dedicated server, and in the world of a game that hosts | the game build's symbols did not resolve, a hook did not install, or `kiln.world` / its Pre and Post are missing (the managed row is lowered then) |
-| `routines.anchors` | since 1.0: `goTo` tasks (walk to a place and stay) | kiln.routines is missing or older than 1.0 (`ServiceOlder`), or its travel is off on this build: the `NpcCommon.currentTargetPosition` offset, `TeleportCount` or `ActiveNpcStateSaved` did not resolve in `kiln.types` (`SymbolMissing`; kiln.log: "travel (goTo and job tasks) is off: ...") |
+| `routines.anchors` | `goTo` tasks walk to a place and stay | `kiln.routines` is missing or too old, or the build lacks a verified movement target, server position, `TeleportCount`, `routines.keep_home` or owner-scoped voxel rays. See the travel message in `kiln.log` |
 | `routines.jobs` | since 1.0: `job` tasks (work at a station) | as `routines.anchors` |
 
 Before 1.0 both were off by policy. For "go there and wait" without a routine, `Villager.HoldAt(spot, hold)`
@@ -122,25 +122,33 @@ walk, and a player's or a mod's GoTo, Reset, `HoldAt` or `Follow` still suspends
 | Call | Does |
 |---|---|
 | `Routines.SetPlace(Villager, name, WorldPosition)` | sets the calling mod's place `name` for that villager: its `goTo` windows that name it as their anchor, and its `job` windows that name it as their station when the mod defined no station of that name. The same point again changes nothing |
-| `Routines.SetPlace(Villager, name, EntityId)` | a place that follows an entity: moved when the target moved more than half the smallest radius of the windows naming it; `TargetGone` while the target is not in the world |
+| `Routines.SetPlace(Villager, name, EntityId)` | tracks the captured entity. Distant horizontal changes up to half the smallest applicable radius are batched. Height changes and nearby movements update the point immediately. A missing target or different spawn stamp gives `TargetGone` |
 | `Routines.ClearPlace(Villager, name)` | takes it away: a task that needs it is refused `PlaceMissing`, a walk to it or a stay at it ends |
 | `Routines.SettleJob(Villager, invocation, RoutineJobOutcome)` | ends the job task at work under that invocation (from its `Working` task event): `Done` completes it, `Failed`, `NoIngredients`, `NoOutputSpace` refuse it with that reason. One result per job; false when he is not at work under it |
 | `Routines.DefineStation(name, RoutineStation)` / `RemoveStation(name)` | the calling mod's station for its `job` windows: spots, the stock and room each job reserves, and the job's effect |
 
-**Arrival is the server's word.** At every step kiln.routines reads where the server has the villager
-(`kiln.spawn`'s entity position, the same read as `npc_of`) and whether he was teleported since the last look (the
-`TeleportCount` component). He has arrived when he is within `radius` across and `height` up or down of the place, by
-no teleport. Never by a timeout, never because the game's walk ended: the walk ends 2 to 3 m short of its point
-(docs/re/creatures.md §18), so a radius under 3 m can end in `ShortOfPlace`, and a point on the floor above is not an
-arrival (`OtherFloor`). Both measures are the mod's choice.
+**Arrival.** On the server tick, Kiln resolves one live villager for the roster id and reads the server’s
+`CurrentTransform` and `TeleportCount`. The worker must be within `radius` horizontally and `height` vertically.
+The game often stops 2 to 3 m short of its target (docs/re/creatures.md §18), so small radii can produce
+`ShortOfPlace`. Ending a walk or waiting longer cannot establish arrival.
+
+Kiln uses `kiln.queries` on the tick thread to check terrain or building support within one voxel (0.5 m) of each
+point and the segment half a metre above them. A blocked segment cannot count as arrival. An unavailable read,
+including a ray budget refusal, defers the decision. This check cannot identify prop colliders or validate an
+entire path. Use a place on loaded terrain or building voxels. Travel also needs `routines.keep_home` so base
+adoption cannot silently move the worker’s home.
+
+Entity places and station inventories use `EntityRef`. A source that supplies a zero serial can establish existence
+only. Set the place or define the station again for a replacement entity. A station supplies its own point while a
+worker is seated or queued and releases it back to any explicit place when the worker leaves.
 
 | Task reason | Means |
 |---|---|
 | `PlaceMissing` | no place of that name is set for him (refused: the fallback runs once, then the window is tried again) |
 | `TargetGone`, `StationBusy`, `NoIngredients`, `NoOutputSpace` | the place says why it has no point now (as `PlaceMissing`) |
 | `ShortOfPlace`, `OtherFloor`, `Unreachable` | the walk ended away from the place: short of it, within the radius on another floor, or the game dropped the walk's point |
-| `Teleported` | a teleport moved him while he walked or stood (suspended; the window's task starts again at the next decision) |
-| `HomeReturn` | the game's way home took him back: a teleport that left him nearer his home than the jump was long (refused) |
+| `Teleported` | a teleport interrupted the walk or work. A landing in range remains ineligible on retry until the worker or target moves out of range |
+| `HomeReturn` | a teleport toward the saved home ended within the window’s measure of it (refused) |
 | `Unloaded` | he left the world (suspended) |
 | `LeftPlace` | a job worker is no longer at his station (suspended) |
 | `JobFailed` | the job was settled `Failed` |
@@ -154,22 +162,25 @@ the game's way home ends the walk and the task says `HomeReturn`.
 **Jobs.** At a job's place kiln.routines has him `Working` (a task state since 1.0): he stands through the game's idle
 cycles under one invocation until the job is settled. A station (`RoutineStation`) settles its jobs itself:
 
-- **Spots.** While one of his `job` windows naming the station is current (or begins within the minute), and his routine
-  is not suspended by a manual command, he holds one free spot (the first; while all are held he waits `StationBusy`,
-  the first to wait the first served). The spot is his place of that name.
-- **Reservations.** Each job reserves the station's `Needs` (items in an inventory) and `Room` (empty slots) against
-  what the other jobs at work reserved, before he walks there (`NoIngredients`, `NoOutputSpace` while they are short).
-  A reservation holds nothing in the game: it keeps two jobs from counting the same items; a player can still take them.
-- **Work time and effect.** After the window's `minutes` of game time `Working` (counted from kiln.routines' task
-  events), and only while kiln.routines still has him `Working` under that invocation, Kiln calls `RoutineStation.Work`
-  once, then settles the job with its outcome (an exception: `Failed`). A job interrupted before (a command, a teleport,
-  leaving the spot, the window's end, the world stopping, a crash) has no effect; its reservation goes to his next job.
-- **Exactly once across a restart.** A job whose effect began and did not end is kept in the world's routine book
-  (Kiln.Blocks' `routines` world data, saved in the same generation as the inventories and ItemCosts' receipts). In a
-  later session `Work` is called again with the same `RoutineJob.Id` and `Replay` set once the station is defined. Make
-  the effect with that id: `ItemCosts.Take(selection, count, job.Id)` gives the same receipt and never takes twice.
-  An effect that cannot be asked twice checks `Replay`.
-- **No policy.** Pace, cost, yield and who works are the mod's: Kiln adds no payment, rate, cap or permission.
+- **Spots.** Loaded workers with a current job window can hold a spot. Kiln can prepare a spot one minute ahead
+  unless a `goTo` window is active. Workers waiting for a spot get the next turn in arrival
+  order. Manual suspension, unloading and the end of the window release the worker.
+- **Stock and room.** A job reserves its `Needs` and `Room` against earlier claims. Kiln uses `Items.Read` to
+  check them before the walk and again before the effect. An unreadable or depleted inventory gives
+  `NoIngredients` or `NoOutputSpace`. Players can still move items. Use checked inventory operations in `Work`.
+- **Work time.** After the specified game minutes of `Working`, Kiln checks the invocation, actor, station,
+  surface, position and teleport counter again. An interruption before dispatch cancels the work. An effect in
+  flight retains its reservation until it finishes. `Work` runs under the defining mod and its outcome settles the
+  invocation if it still exists. Exceptions and cancellation give `Failed`.
+- **Recovery.** Before calling `Work`, Kiln records the job id, worker, station and spot in the world’s routine book.
+  A save containing unfinished work allows another call with that id, `Replay = true` and invocation zero when
+  the owning mod defines the station again. The spot index must still exist. A replay has no active walk to settle.
+  The mod controls pace, costs, output and compensation.
+- **Exactly-once effects.** Use a durable idempotency key. For the same cost and restored save generation,
+  `ItemCosts.Take(selection, count, job.Id)` reuses the receipt. Handle `RequestConflict`, `WorldEnded` and
+  `Uncertain` as described in [item costs](../modding/item-costs.md). For an item instance change, use
+  `PaidChanges` where applicable. Other effects need their own durable receipt. A failed outcome cannot undo a
+  payout, a partial change or an external write. A crash before a save can restore an earlier generation.
 
 Without a station of that name a `job` window uses the mod's own place (`SetPlace`) and the mod settles each job
 (`SettleJob`) when it likes.
@@ -357,19 +368,23 @@ events run offline: one owner per villager, changes queued and committed at the 
 Not modelled offline: the game's worker, chooser, walk, seat and bed; manual suspension by `Villager.GoTo` and the
 others; restoring assignments after a restart ([../modding/unit-tests.md](../modding/unit-tests.md)).
 
-**Travel tests.** Native: `native/services/routines/tests/routines_test.cpp` (the plan's travel members and hash, the
-engine's walk through the game's Roam, the interrupt pass, arrival only where the server has him, teleports, unloads,
-moving places, job settles once). Managed: `managed/tests/Kiln.Blocks.Tests/RoutineTravelTests.cs` (the same canonical
-text as native's, places that follow, stations with workers at once, reservations, the effect once across replays of
-the event, an interruption, a lost stop event and a restart, the leash). The arrival in a real world needs the lab
-test `mods/tests/routines-travel-test`, which has not run yet: on a dedicated test server its own lab bot player stands
-near two villagers, so the game runs their state machines itself (no decision is asked for). Run 1 walks a villager to a
-place that follows the bot and checks the server's position at each `Completed`, then moves the bot, sends a manual
-`GoTo` and resumes, asks for a point 4 m up (refused, never completed), teleports him mid-walk (`Teleported` or
-`HomeReturn`), takes the bot away (`TargetGone`), runs two workers at one two-spot station (each effect once, both at
-work at once) and leaves an effect under way. Its driver, `lab_driver.py`, restarts the server, and run 2 sees that
-effect called once more with its id and `Replay` set. Lines `routines-travel-test: PASS ...`,
-`RUN<n> DONE pass=<p> fail=<f>`; the driver's header has the `tools/run lab` command.
+**Travel tests.** Native coverage lives in `native/services/routines/tests/routines_test.cpp`. Managed coverage
+lives in `managed/tests/Kiln.Blocks.Tests/RoutineTravelTests.cs`. The driver’s rejection cases run offline in
+`mods/tests/routines-travel-test/test_lab_driver.py`. Real travel and replay still require the dedicated lab.
+
+Use `mods/tests/routines-travel-test` on a new disposable lab with the lab save and bot support. Its bot keeps
+the two spawned villagers active without forcing decisions. The mod checks server positions and teleport counters,
+a moving and missing target, a manual order and resume, a point in midair within tolerance, a point above the height limit,
+and a deliberate teleport onto the destination that must fail even on retry. It checks two workers’ overlapping jobs, then leaves one unfinished
+effect whose id is saved alongside a mod-owned mutation. A second server process must replay that same job
+exactly once without a second mutation.
+
+The coordinator runs the same `lab_driver.py` after each approved `labstart`, with `--phase 1` or `--phase 2`,
+`--lab-dir` set to that lab and `--out` set to the same fresh evidence directory. Before each start create the
+corresponding empty marker there, `boot1.request` or `boot2.request`. After the first checkpoint, cleanly stop only
+that server, copy its `kiln/state/exit-code.txt` to `stop1.txt` in the evidence directory and restart on the same
+save. Preserve the first boot’s logs before restarting. Only `PASS both boots` from phase two is a passing verdict.
+The driver reads logs and writes evidence. It never controls a server.
 
 **Lab test.** `mods/tests/routines-test` runs on a dedicated test server in two boots of one world: run 1 assigns,
 decides, keeps a villager awake at 23:30 without the game's check running, checks the sleep check runs once in a

@@ -59,7 +59,7 @@ class DriverTests(unittest.TestCase):
     def test_incomplete_or_bad_first_boot(self):
         rows = fixture(1, 5)
         bad = [[], rows[:-1], rows + rows, rows + ["FAIL late"], rows[1:]]
-        for a, b in (("PASS floor", "PASS walk"), ("npc=7", "npc=8"), ("task=2", "task=1"),
+        for a, b in (("PASS floor", "PASS walk"), ("PASS unsupported", "PASS floor"), ("npc=7", "npc=8"), ("task=2", "task=1"),
                      ("second=9", "second=7"), ("fail=0", "fail=1"), ("pass=", "pass=9"),
                      ("PASS teleport-landed", "FAIL teleport-landed"), ("boot=5", "boot=1")):
             bad.append([r.replace(a, b) for r in rows])

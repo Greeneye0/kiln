@@ -73,7 +73,9 @@ public sealed class RoutinesTravelTestMod : Mod
         {
             if (e.To == RoutineTaskState.Working) _working[e.NpcId] = e.Invocation;
             else if (e.From == RoutineTaskState.Working) _working.Remove(e.NpcId);
-            _together |= _working.Count == 2;
+            if (_working.Count == 2 && _working.All(x =>
+                Routines.Inspect(_actors[x.Key]) is { TaskState: RoutineTaskState.Working, Key: Me + ":work" } current &&
+                current.Invocation == x.Value)) _together = true;
         }
         Info($"task event {e}");
     }
@@ -208,7 +210,7 @@ public sealed class RoutinesTravelTestMod : Mod
         await Arrives(a, bot);
         await Moves(a, bot);
         await ManualAndResume(a, bot);
-        await OtherFloor(a, bot);
+        await OtherFloor(a);
         await TeleportMidWalk(a, bot);
         await TargetGone(a);
         await Workers(a, b);
@@ -293,15 +295,24 @@ public sealed class RoutinesTravelTestMod : Mod
         await Arrival(a, start, bot, "return");
     }
 
-    private async Task OtherFloor(Villager a, EntityId bot)
+    private async Task OtherFloor(Villager a)
     {
+        // Inside both numeric tolerances, but with the entire support cell in midair.
+        var feet = Feet(a);
+        var air = feet with { Y = feet.Y + 1.5 };
+        var probe = Queries.GroundBelow(air with { Y = air.Y + 0.5 }, 1);
+        Check(Within(feet, air) && probe is { Ok: true, Hit: null }, "unsupported-setup");
         var mark = _tasks.Count;
+        Routines.SetPlace(a, "spot", air);
+        Check(await Until(() => Go(a, mark).Any(e => e.From == RoutineTaskState.Started &&
+            e.To == RoutineTaskState.Refused && e.Reason == "Unreachable"), 90) &&
+            Go(a, mark).All(e => e.To != RoutineTaskState.Completed) && Within(Feet(a), air), "unsupported");
+        mark = _tasks.Count;
         var above = Target() with { Y = Target().Y + 4 };
         Routines.SetPlace(a, "spot", above);
         Check(await Until(() => Go(a, mark).Any(e => e.To == RoutineTaskState.Refused &&
             e.Reason is "OtherFloor" or "ShortOfPlace" or "Unreachable"), 90) &&
             Go(a, mark).All(e => e.To != RoutineTaskState.Completed) && !Within(Feet(a), above), "floor");
-        Routines.SetPlace(a, "spot", bot);
     }
 
     private async Task TeleportMidWalk(Villager a, EntityId bot)

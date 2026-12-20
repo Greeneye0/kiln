@@ -17,7 +17,7 @@ import time
 
 MOD = "routines-travel-test"
 CHECKS = {
-    1: ("capabilities bot base actors assigned walk moved follow manual yield resume return floor "
+    1: ("capabilities bot base actors assigned walk moved follow manual yield resume return unsupported-setup unsupported floor "
         "teleport-start teleport-outside teleport-landed teleport-refused teleport-retry walk-back "
         "left rejoined gone workers-assigned workers-complete simultaneous effects-once released "
         "pending-assigned pending-started pending-saved").split(),
