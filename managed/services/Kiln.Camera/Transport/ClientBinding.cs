@@ -88,6 +88,7 @@ internal sealed class ClientBinding
 
     private readonly ClientBindingOptions _o;
     private ClientBindingState _state = ClientBindingState.Idle;
+    private ulong _nonce;   // of the last Hello: a new one after a silence, so that nothing sent before it binds again
     private long _lastHello;
     private WireBinding _binding;
     private int _maxBody = CameraWireAbi.MaxBody, _maxKeys = CameraWireAbi.MaxKeys;
@@ -107,6 +108,7 @@ internal sealed class ClientBinding
         _o = options ?? throw new ArgumentNullException(nameof(options));
         if (options.ClientNonce == 0 || options.ClientEpoch == 0 || options.LocalEntity == 0)
             throw new ArgumentException("a client binding needs a nonzero nonce, epoch and local entity");
+        _nonce = options.ClientNonce;
     }
 
     public ClientBindingState State => _state;
@@ -131,7 +133,7 @@ internal sealed class ClientBinding
     private void SendHello(long now)
     {
         _lastHello = now;
-        _o.Send(CameraMessage.Hello, CameraWire.Hello(new HelloMessage(CameraWireAbi.Protocol, _o.ClientNonce, _o.ClientEpoch, _o.LocalEntity,
+        _o.Send(CameraMessage.Hello, CameraWire.Hello(new HelloMessage(CameraWireAbi.Protocol, _nonce, _o.ClientEpoch, _o.LocalEntity,
             _o.Caps & CameraWireAbi.RemoteParts, CameraWireAbi.MaxKeys, (uint)Math.Min(CameraWireAbi.MaxBody, Math.Max(1, _o.ChannelMaxBody)))));
     }
 
@@ -164,7 +166,7 @@ internal sealed class ClientBinding
 
     private void OnWelcome(WelcomeMessage w)
     {
-        if (w.ClientNonce != _o.ClientNonce || w.ClientEpoch != _o.ClientEpoch || w.Player != _o.LocalEntity) return;  // another world or player
+        if (w.ClientNonce != _nonce || w.ClientEpoch != _o.ClientEpoch || w.Player != _o.LocalEntity) return;  // another world or player
         if (_state == ClientBindingState.Bound && w.Token == _binding.Token) return;    // a repeated Welcome
         // a new token: the old binding's remote owners go before the new one is accepted, and its caches reset
         ClearRemote(CameraEndReasons.PeerDisconnected);
@@ -367,7 +369,16 @@ internal sealed class ClientBinding
             if (p.Request.Kind == CameraMessage.Apply) Tombstone(p.Request.Lease, now);
             Answer(p.Header, false, CameraReasons.NoCameraFrame, 0, CameraWireAbi.FlagMayHaveApplied, "no camera frame within 1 s");
         }
-        if (now - _lastAuthority >= AuthorityTimeoutMs) ClearRemote(CameraEndReasons.AuthorityTimeout);
+        if (now - _lastAuthority >= AuthorityTimeoutMs)
+        {
+            ClearRemote(CameraEndReasons.AuthorityTimeout);
+            // Nothing sent before such a silence may act after it, so start over with a Hello of its own. The server then
+            // ends what it still holds, also when it had gone back to a late Hello of an older world.
+            if (++_nonce == 0) _nonce = 1;
+            _state = ClientBindingState.Hello;
+            SendHello(now);
+            return;
+        }
         if (_active is { } a && now - a.T0 >= a.DurationMs)
         {
             // the client expires at Duration by itself, also when the server's End was lost

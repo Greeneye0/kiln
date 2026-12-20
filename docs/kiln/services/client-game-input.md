@@ -292,6 +292,18 @@ subscriptions.
 **Multiplayer.** The steps are the local player's own input, sent to the host or server as the game sends the player's
 own; the host or server still decides what happens. Nothing is synced.
 
+**Through the Gate** (registry `localPlayer`, action `input`, client-owned, since 0.2.0-dev.33.23). `LocalPlayer.PlayInput(key,
+step, action, samples, directionX, directionY, slot, relative, whileUnfocused)` builds a request for one step (`press`, `hold`,
+`release`, `select` or `selectAmmo`); the client's Gate turn plays it through these same plays under the calling mod, one play
+per mod and `whileUnfocused`, ended when it has no step left. The request is pending until the game decided the step, then
+applied with a receipt (`samples`, `unchecked`, `firstSequence`, `lastSequence`) or refused with the reason a
+`GameInputResult` gives. A `release` goes to the mod's own hold of that action, whichever play holds it, and always
+finds room: each hold keeps one of its play's 16 steps for its release. A mod that unloads has its open requests dropped
+and its holds go up. A request without `step` (the key-only `LocalPlayer.Input(key)` sends none) is refused `gate:range`.
+A hold longer than the Gate keeps a result (10 minutes) reads `UNCERTAIN` there; the hold stays down until its release,
+which still ends it. The action stays unproven until a game client has played one: every request is refused `gate:unproven`
+and nothing is played. Use `GameInput.Play` until then.
+
 ## C (native plugins)
 
 `kiln.client.game_input` v2 (`kiln_client_game_input.h`): `last(sample, reason)`, `subscribe(owner, fn, user, out)`,

@@ -134,7 +134,7 @@ public:
     }
 
     // ---- publishers ----
-    KilnResult bind(KilnOwner owner, KilnStr ns);  // KILN_ERR_REVOKED: the owner was retired (retire)
+    KilnResult bind(KilnOwner owner, KilnStr ns, uint64_t* generation = nullptr);  // KILN_ERR_REVOKED: the owner was retired
     KilnResult release(KilnOwner owner);  // the owner's records (one CLEARED per nonempty scope) and its binding
     // bugs-1206 (owner-retire-p1): the core revoked `owner` (the owner-retiring observer, any thread, never waits): as
     // release, and in the same hold of the lock its later bind answers KILN_ERR_REVOKED, so a bind racing the revoke is
@@ -142,7 +142,7 @@ public:
     KilnResult retire(KilnOwner owner);
 
     // ---- the local store (header: set_local, remove_local, clear_local) ----
-    KilnResult set_local(KilnOwner owner, const KilnMarkerSpec* spec, KilnMarkerResult* result);
+    KilnResult set_local(KilnOwner owner, const KilnMarkerSpec* spec, KilnMarkerResult* result, uint64_t publisher_generation = 0);
     KilnResult remove_local(KilnOwner owner, KilnStr key, KilnMarkerResult* result);
     KilnResult clear_local(KilnOwner owner, KilnMarkerResult* result);
     // The player removed a local record with the game's own map Remove (GitHub issue 163): it goes as remove_local would

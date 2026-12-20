@@ -49,6 +49,8 @@ struct Game {
     int submits = 0, rules_sets = 0;
     uint32_t level_cap = 1000;  // the game's player level cap (SET_LEVEL keeps the level within it)
     uint32_t refuse_node = 0;  // an unlock the game refuses
+    bool after_unread = false;
+    uint32_t after_flags = KILN_PROG_HAS_LEVEL | KILN_PROG_HAS_SKILLS | KILN_PROG_HAS_POINTS;  // what was read after a change
     Creatures* cr = nullptr;   // the creatures kiln.combat writes (the character's entity)
 
     static Game* of(void* u) { return static_cast<Game*>(u); }
@@ -186,6 +188,8 @@ struct Game {
             res.after.level = static_cast<uint32_t>(p.level);
             res.after.experience = static_cast<uint32_t>(p.experience);
             res.after.nodes = static_cast<uint32_t>(p.nodes.size());
+            res.after.flags = after_flags;
+            if (after_unread) res.after = {};  // the player left or the world closed before kiln.progression read them
             if (r.rq.callback) r.rq.callback(&res, r.rq.user);
         }
         for (auto& k : kreqs)
@@ -695,6 +699,42 @@ void test_completion_kept_value() {
           "level 60 past the cap (45): CLAMPED with the kept level 45 (outcome " + std::to_string(r.outcome) + ")");
 }
 
+// a change the game made whose values after it nobody could read: APPLIED, with no value the binder does not know
+void test_completion_unread_values() {
+    Fixture f;
+    const KilnOwner m = f.mod("m");
+    f.game.after_unread = true;
+    for (const char* field : {"level", "experience"}) {
+        const uint64_t t = f.put(m, ref(field), vi(20));
+        f.turn();
+        f.game.run();
+        const KilnGateResult r = res(*f.g, t);
+        check(r.outcome == KILN_GATE_APPLIED && r.after.type == KILN_CV_NONE && !r.reason[0],
+              std::string(field) + " 20, not read back: APPLIED without a value (outcome " + std::to_string(r.outcome) + ", " + r.reason + ")");
+    }
+    const uint64_t t = f.act(m, ref("addExperience"), R"({"amount":40})");
+    f.turn();
+    f.game.run();
+    char buf[256] = {};
+    size_t len = 0;
+    const bool got = f.store->receipt_json(t, buf, sizeof buf, &len) == KILN_OK;
+    check(res(*f.g, t).outcome == KILN_GATE_APPLIED && got && !has(std::string(buf, len), "\"level\"") &&
+              !has(std::string(buf, len), "\"experience\""),
+          "addExperience, not read back: APPLIED, its receipt names no level or experience: " + std::string(buf, len));
+    // the level read, the skill tree not: no nodes, and no skill points (what is left needs the points spent)
+    f.game.after_unread = false;
+    f.game.after_flags = KILN_PROG_HAS_LEVEL | KILN_PROG_HAS_POINTS;
+    const uint64_t t2 = f.act(m, ref("addExperience"), R"({"amount":40})");
+    f.turn();
+    f.game.run();
+    len = 0;
+    const bool got2 = f.store->receipt_json(t2, buf, sizeof buf, &len) == KILN_OK;
+    const std::string rc2(buf, got2 ? len : 0);
+    check(res(*f.g, t2).outcome == KILN_GATE_APPLIED && got2 && has(rc2, "\"experience\"") && !has(rc2, "\"nodes\"") &&
+              !has(rc2, "\"skillPoints\""),
+          "addExperience, skill tree not read: its receipt names no nodes or skill points: " + rc2);
+}
+
 // review of G8: a held level above the game's cap is not sent again while the game keeps the capped level: every SET_LEVEL
 // request zeroes the experience into the level, so each re-send (the hold check sees 45, not 60) took the player's earned
 // experience away, every step or two; the binder answers CLAMPED with the kept value instead
@@ -735,6 +775,7 @@ int main() {
     test_claim_generation();
     test_claim_entity_ref();
     test_completion_kept_value();
+    test_completion_unread_values();
     test_hold_over_cap();
     return finish("gate_players_test");
 }

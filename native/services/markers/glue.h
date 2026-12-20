@@ -90,11 +90,12 @@ void link_ready();                            // on_ready: report markers.send (
 void link_world(const KilnWorldEvent& e);
 void link_server_post();
 void link_client_post();
-KilnResult link_send(KilnOwner owner, KilnEntity recipient, const KilnMarkerSpec* spec, KilnMarkerResult* r);
+KilnResult link_send(KilnOwner owner, KilnEntity recipient, const KilnMarkerSpec* spec, KilnMarkerResult* r, uint64_t publisher_generation = 0);
+uint32_t link_sent_count(KilnEntity recipient);
 KilnResult link_unsend(KilnOwner owner, KilnEntity recipient, KilnStr key, KilnMarkerResult* r);
 KilnResult link_clear_sent(KilnOwner owner, KilnEntity recipient, KilnMarkerResult* r);
 KilnResult link_suppress_sent(KilnOwner owner, KilnEntity recipient, KilnStr key, KilnMarkerResult* r);
-void link_release_owner(KilnOwner owner);     // release_owner: the owner's sent records
+KilnResult link_release_owner(KilnOwner owner, bool retiring);  // sent layers and store binding together
 // The player's deletes of received records (GitHub issue 163; receiver.h): whether the server takes them now, and one.
 bool link_takes_deletes();
 bool link_player_delete(const std::string& ns, uint64_t remote_generation, const std::string& key, uint64_t wire_id, uint32_t player);

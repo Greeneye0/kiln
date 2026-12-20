@@ -254,7 +254,10 @@ void KILN_CALL on_world(const KilnWorldEvent* ev, void*) {
     if (ev->kind == KILN_WORLD_CLIENT && ev->event == KILN_WORLD_STOPPING) gi::session_ended(ev->session);
 }
 
-void KILN_CALL on_owner_retiring(KilnOwner owner, void*) { gi::owner_gone(owner); }
+void KILN_CALL on_owner_retiring(KilnOwner owner, void*) {
+    clientgate::client_gate_input_owner_gone(owner);  // the Gate's open input requests of it, first: its plays end silently
+    gi::owner_gone(owner);
+}
 
 // The lazy installer: the first use's thread, under client_game_input's install mutex. The guard first, so no
 // synthetic press can go out before it is in; then the observation (shared with building input; it may be in already).
@@ -553,6 +556,18 @@ bool init() {
 
 }  // namespace
 }  // namespace kiln
+
+// localPlayer.input's binder (client_gate_input.h): the plays as the table gives them, without its record (the Gate's dispatch
+// records each request once)
+namespace kiln::clientgate {
+KilnResult game_input_play(KilnOwner owner, uint32_t flags, KilnGameInputDoneFn done, KilnHandle* out) {
+    return game_input::play(::kiln::env(), owner, flags, done, out);
+}
+KilnResult game_input_play_step(KilnHandle play, const KilnGameInputStep* step, void* user, KilnGameInputResult* out) {
+    return game_input::play_step(::kiln::env(), play, step, user, out);
+}
+KilnResult game_input_unsubscribe(KilnHandle handle) { return game_input::unsubscribe(handle); }
+}  // namespace kiln::clientgate
 
 KILN_SERVICE(client_game_input, KILN_CLIENT_GAME_INPUT_SERVICE, KILN_CLIENT_GAME_INPUT_VERSION, &kiln::kTable,
              &kiln::init);

@@ -181,6 +181,21 @@ on clients, a toast. `.kilnpack` files are modpacks, not mods, and are never wat
 still win a same-id conflict, including when a folder arrives after startup. Existing boot/side restart requirements
 still apply. Updates preserve configuration and mod data; only the host's content-cache subtree is replaced.
 
+A `reload` checks the new `kiln.mod.json` of the mod and of its dependents before anything unloads (since 0.2.0-dev.33.23). When
+this process can never load one of them, the reload is refused and the running versions stay loaded: a file that does not
+read, an `apiVersion` or `kiln` range this Kiln is not in, or a `features` name that is off or depends on the session. The
+reply gives the reason, and says so when a restart of the game or server clears it. A missing dependency, an
+incompatible mod, and an `OnLoad` that throws are found after the unload, so they leave the mod unloaded. Fix the
+new version, then use `reload <id>` again. A `features` name that a dependent needs and another mod of the same reload
+registers is also left to the load. The dependent then stays out, and the reply says so:
+`reloaded engine, but not all dependents came back: ui`. `reload ui` loads it once `engine` runs. An update of a `.kiln`
+package that was refused because of a dependent package is tried again by itself when that dependent's package changes or
+is removed.
+
+A dependent whose folder or package you deleted while it ran does not hold up the reload. It unloads with the others and
+stays unloaded, and the reply says so: `reloaded engine 1.1.0 with ui; extras stays unloaded: its files are gone from disk`.
+When the files of the mod you reload are gone, the reload is refused and the running version stays.
+
 After every unload Kiln flushes the framework's process-wide caches that can hold a mod's types (System.Text.Json
 type metadata of shared options such as `JsonSerializerOptions.Default`, reflection-emit accessors; the runtime's
 hot-reload `ClearCache` handlers). Without that, a mod serializing its own types with the default options never

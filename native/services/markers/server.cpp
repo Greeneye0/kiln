@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cstring>
 
+#include "../owner_retire.h"
 #include "text.h"
 
 namespace kmk {
@@ -52,6 +53,10 @@ bool in_world(double x, double y, double z) {
 }
 
 bool same(const Server::Spec1* a, const Server::Spec1* b) { return a == b || (a && b && *a == *b); }
+
+uint32_t snapshot_limit(uint16_t advertised) {
+    return std::min<uint32_t>(wire::kSnapshotRecords, advertised ? advertised : wire::kSnapshotRecords);
+}
 
 Server::Spec1 spec_of(const Record& rec, uint64_t serial) {
     Server::Spec1 s;
@@ -221,6 +226,7 @@ void Server::reset_data(Link& l) {
 
 // The connection's P layers go: one CLEARED per publisher scope (cause), its view of the broadcast comes back.
 void Server::drop_targets(Link& l, uint32_t cause) {
+    l.sent_count = 0;
     for (auto& [owner, p] : pubs_) {
         auto layer = p.P.find(l.identity);
         if (layer == p.P.end()) continue;
@@ -281,6 +287,7 @@ struct LinkMark {
 
 void Server::world_started() {
     std::lock_guard g(mu_);
+    if (live_) stop_locked();  // a replacement without the previous world's destroy event
     do {
         if (env_.random) env_.random(epoch_.data(), epoch_.size());
     } while (epoch_ == kZero && env_.random);
@@ -299,7 +306,14 @@ void Server::world_started() {
 
 void Server::world_stopping() {
     std::lock_guard g(mu_);
+    stop_locked();
+}
+
+void Server::stop_locked() {
     if (!live_) return;
+    // A HELLO copied before the stop might never have reached Post. It
+    // has no server epoch and cannot claim the next world's target layer.
+    inbox_.clear();
     for (auto& [owner, p] : pubs_) {
         if (!p.B.empty())
             store_.server_change(owner, KILN_MARKER_CLEARED, KILN_MARKER_SERVER_BROADCAST, 0, 0, {}, static_cast<uint32_t>(p.B.size()),
@@ -318,10 +332,14 @@ void Server::world_stopping() {
     follow_refs_.clear();
     for (auto& l : links_) {
         l->hello = false;
+        // There is no active client world for target cleanup until the
+        // first new HELLO. Keep the confirmed tuple for duplicate detection.
+        l->world_epoch = 0;
         l->view.clear();
         reset_data(*l);
         l->outbox.clear();
         l->eff = l->followed = 0;
+        l->sent_count = 0;
     }
     live_ = false;
     epoch_ = {};
@@ -329,11 +347,22 @@ void Server::world_stopping() {
 
 // ---- the API ------------------------------------------------------------------------------------------------------------
 
-KilnResult Server::send(KilnOwner owner, KilnEntity recipient, const KilnMarkerSpec* spec, KilnMarkerResult* r) {
+uint32_t Server::sent_count(KilnEntity recipient) {
+    std::lock_guard g(mu_);
+    const Link* l = target(recipient);
+    return l ? l->sent_count : 0;
+}
+
+KilnResult Server::send(KilnOwner owner, KilnEntity recipient, const KilnMarkerSpec* spec, KilnMarkerResult* r, uint64_t publisher_generation) {
     if (!result_ok(r)) return KILN_ERR_INVALID_ARGUMENT;
     reset(r);
     if (!spec || spec->size < offsetof(KilnMarkerSpec, text_style)) return bad_arg(r, "spec.size is smaller than KilnMarkerSpec v1");
     if (!available_.load()) return off(r, "markers.send");
+    // The binding and connection can outlive the server world. Capture
+    // its epoch along with the publisher before thread and lease checks.
+    uint64_t epoch = 0;
+    store_.world_epoch(KILN_WORLD_SERVER, &epoch);
+    if (!publisher_generation) store_.publisher(owner, nullptr, &publisher_generation);
     if (env_.on_server_thread && !env_.on_server_thread()) {
         std::snprintf(r->reason, sizeof r->reason, "send runs on the server's tick thread");
         return KILN_ERR_WRONG_THREAD;
@@ -372,14 +401,24 @@ KilnResult Server::send(KilnOwner owner, KilnEntity recipient, const KilnMarkerS
                 return bad_arg(r, "icon_type 0x%08x is listed without the MAP surface (fast-travel types are refused on the map)", rec.icon);
         }
     }
-    std::string ns;
-    uint64_t generation = 0;
-    if (!store_.publisher(owner, &ns, &generation)) return bad_arg(r, "owner %llu is not bound (bind_owner)", static_cast<unsigned long long>(owner));
+    if (!publisher_generation) return bad_arg(r, "owner %llu is not bound (bind_owner)", static_cast<unsigned long long>(owner));
     const Spec1 s = spec_of(rec, serial);
     const std::string k(key);
 
     std::lock_guard g(mu_);
+    // Revocation closes admission even while the observer waits for this lock.
+    if (kiln::retire::gone(owner)) {
+        std::snprintf(r->reason, sizeof r->reason, "the marker publisher is unloading");
+        return KILN_ERR_REVOKED;
+    }
+    std::string ns;
+    uint64_t generation = 0;
+    if (!store_.publisher(owner, &ns, &generation) || generation != publisher_generation)
+        return refuse(r, KILN_MARKER_NOT_READY, "NotReady: the marker publisher was released during send");
     if (!live_) return refuse(r, KILN_MARKER_NOT_READY, "NotReady: there is no server world");
+    uint64_t current = 0;
+    store_.world_epoch(KILN_WORLD_SERVER, &current);
+    if (!epoch || epoch != current) return refuse(r, KILN_MARKER_NOT_READY, "NotReady: the server world changed during send");
     Link* to = nullptr;
     if (recipient) {
         to = target(recipient);
@@ -411,22 +450,22 @@ KilnResult Server::send(KilnOwner owner, KilnEntity recipient, const KilnMarkerS
     // (decided before the commit: a stored entry is overwritten in place, so "before" may not be read after it)
     struct Delta {
         Link* l;
-        const Spec1* before;
-        const Spec1* after;
-        bool changed, had, had_follow;
+        bool changed, had, had_follow, had_compatible;
     };
     std::vector<Delta> deltas;
     for (auto& lp : links_) {
         Link& l = *lp;
-        const Spec1* before = effective(*p, l, k);
-        const Spec1* after = before;
+        // An identical retry also visits unchanged values. Only the addressed
+        // link may be retried or counted for a targeted send of this key.
+        if (to && to != &l) continue;
         if (!to) {
+            // A player's own layer masks both changes and retries of the broadcast.
+            // A broadcast retry must not restart a stalled private send.
             const auto layer = p->P.find(l.identity);
-            if (layer == p->P.end() || !layer->second.count(k)) after = &s;
-        } else if (l.identity == identity) {
-            after = &s;
+            if (layer != p->P.end() && layer->second.count(k)) continue;
         }
-        deltas.push_back({&l, before, after, !same(before, after), before != nullptr, before && before->follow});
+        const Spec1* before = effective(*p, l, k);
+        deltas.push_back({&l, !same(before, &s), before != nullptr, before && before->follow, before && compatible(l, *before)});
     }
 
     if (!identical) {
@@ -447,8 +486,8 @@ KilnResult Server::send(KilnOwner owner, KilnEntity recipient, const KilnMarkerS
         if (s.follow && s.follow != was_follow && !follow_refs_.count(s.follow) && follow_refs_.size() >= kServerFollowAnchors)
             return refuse(r, KILN_MARKER_FULL, "Full: the server follows %u entities (the most)", kServerFollowAnchors);
         for (const Delta& d : deltas) {
-            const int de = (d.after ? 1 : 0) - (d.before ? 1 : 0);
-            const int df = (d.after && d.after->follow ? 1 : 0) - (d.before && d.before->follow ? 1 : 0);
+            const int de = d.had ? 0 : 1;
+            const int df = (s.follow ? 1 : 0) - (d.had_follow ? 1 : 0);
             if (de > 0 && pub_view(*p, d.l->identity) + de > kPerPublisherSent)
                 return refuse(r, KILN_MARKER_FULL, "Full: a recipient (peer 0x%x) would see more than %u markers of '%s'", d.l->peer, kPerPublisherSent,
                               ns.c_str());
@@ -465,13 +504,11 @@ KilnResult Server::send(KilnOwner owner, KilnEntity recipient, const KilnMarkerS
             return refuse(r, KILN_MARKER_FULL, "Full: %s", why ? why : "the change queue is full");
         // commit
         if (p == &fresh) p = &pubs_.emplace(owner, std::move(fresh)).first->second;
-        Spec1* stored = nullptr;
         if (!to) {
             Spec1& b = p->B[k];
             if (existed && b.follow) --broadcast_followed_;
             count_follow(existed ? &b : nullptr, &s);
             b = s;
-            stored = &b;
             if (s.follow) ++broadcast_followed_;
             if (!existed) ++broadcast_;
         } else {
@@ -479,15 +516,10 @@ KilnResult Server::send(KilnOwner owner, KilnEntity recipient, const KilnMarkerS
             count_follow(existed && !o.suppress ? &o.spec : nullptr, &s);
             o.suppress = false;
             o.spec = s;
-            stored = &o.spec;
         }
         if (!existed) {
             ++p->count;
             ++defs_;
-        }
-        for (Delta& d : deltas) {
-            if (d.after == &s) d.after = stored;  // the stored copy from here
-            d.before = nullptr;                   // may be overwritten: only changed/had/had_follow are read below
         }
     }
 
@@ -497,36 +529,49 @@ KilnResult Server::send(KilnOwner owner, KilnEntity recipient, const KilnMarkerS
         Link& l = *d.l;
         const bool changed = d.changed;
         if (changed) {
-            l.eff = l.eff + (d.after ? 1 : 0) - (d.had ? 1 : 0);
-            l.followed = l.followed + (d.after && d.after->follow ? 1 : 0) - (d.had_follow ? 1 : 0);
+            if (!d.had) ++l.eff;
+            l.followed = l.followed + (s.follow ? 1 : 0) - (d.had_follow ? 1 : 0);
             l.dirty.insert(ek);
             if (l.dirty.size() > kPeerEffective) {
                 l.dirty.clear();
                 l.need_full = true;
             }
         }
-        const Class c = classify(l);
-        if (c == Class::None || !d.after) continue;
-        if (!changed && !identical) continue;
-        LinkMark& m = marks[&l];
-        if (c == Class::Ready && compatible(l, *d.after)) {
-            if (changed) {
-                m.queued = true;
-            } else {
-                // an identical retry: only what this link does not hold yet goes again
-                auto v = l.view.find(ek);
-                const bool synced = v != l.view.end() && v->second.spec == *d.after && !l.dirty.count(ek) && !l.flight && !l.need_full;
-                if (!synced) {
-                    l.dirty.insert(ek);
-                    m.queued = true;
-                }
-            }
-        } else if (identical && (c == Class::Full || (c == Class::NotReady && l.stalled))) {
-            // a refused or stalled link is tried again on an identical retry
+        const bool supported = compatible(l, s);
+        if (l.refused == wire::kAckFull && d.had_compatible && !supported) {
+            // Replacing a visible row with an unsupported one frees a
+            // receiver slot just as removing that row does.
+            l.refused = 0;
+            l.need_full = true;
+        }
+        Class c = classify(l);
+        if (c == Class::None) continue;
+        const bool retry = identical && supported && ((c == Class::Full && l.refused) || (c == Class::NotReady && l.stalled));
+        // The negotiated view has to fit after a delta too. Only a peer
+        // advertising less room than its effective view needs the exact
+        // count of compatible records.
+        const auto limit = snapshot_limit(l.max_records);
+        if ((retry || (c == Class::Ready && supported)) && l.eff > limit && snapshot_rows(l).size() > limit) {
+            c = Class::Full;
+        } else if (retry) {
+            // Retry a refused transaction or a stall. Neither grants a data slot
+            // or makes a peer ready, so use the same admission check as tick().
             l.refused = 0;
             l.stalled = false;
             l.need_full = true;
-            m.queued = true;
+            c = classify(l);
+        }
+        LinkMark& m = marks[&l];
+        if (c == Class::Ready && supported) {
+            // The view includes the current flight. An equal spec may already
+            // be on its way, but a flight for another key is not work for this one.
+            const auto v = l.view.find(ek);
+            if (!l.need_full && v != l.view.end() && v->second.spec == s) {
+                m.queued = l.flight && l.flight->seq == v->second.spec_seq;
+            } else {
+                if (!changed && !l.need_full) l.dirty.insert(ek);
+                m.queued = true;
+            }
         } else {
             m.refused = c == Class::NoKiln || c == Class::Ready ? 1 : c == Class::NotReady ? 2 : 3;
         }
@@ -543,6 +588,7 @@ KilnResult Server::send(KilnOwner owner, KilnEntity recipient, const KilnMarkerS
         }
     }
     finish(r, t, identical ? 0 : 1);
+    if (to && r->status == KILN_MARKER_ACCEPTED) ++to->sent_count;
     return KILN_OK;
 }
 
@@ -840,8 +886,15 @@ KilnResult Server::clear_sent(KilnOwner owner, KilnEntity recipient, KilnMarkerR
     return KILN_OK;
 }
 
-void Server::release_owner(KilnOwner owner) {
+KilnResult Server::release_owner(KilnOwner owner, bool retiring) {
     std::lock_guard g(mu_);
+    // Queue the clear notes while the publisher is bound. Keep the send lock
+    // through unbinding so a late commit cannot recreate an orphan layer.
+    release_layers(owner);
+    return retiring ? store_.retire(owner) : store_.release(owner);
+}
+
+void Server::release_layers(KilnOwner owner) {
     auto pit = pubs_.find(owner);
     if (pit == pubs_.end()) return;
     Pub& p = pit->second;
@@ -1002,6 +1055,12 @@ void Server::on_hello(Link& l, const wire::Header& h, const wire::Hello& m, uint
     if (!live_) return;  // no server world: the client asks again
     if (!m.client_world_epoch) return bad(l, now, "HELLO without a client world epoch");
     const bool same_tuple = l.hello && l.nonce == h.client_nonce && l.world_epoch == m.client_world_epoch;
+    // Don't roll a connection back or let an old HELLO claim a new
+    // server's private markers before the current client says HELLO.
+    // Only an ACK confirms an epoch: a lost WELCOME can cause a legitimate
+    // retry, and a malformed HELLO alone must not lock out the real client.
+    if (m.client_world_epoch < l.confirmed_epoch) return;
+    if (!same_tuple && l.confirmed_epoch && h.client_nonce == l.confirmed_nonce) return;
     if (!same_tuple) {
         if (l.world_epoch && l.world_epoch != m.client_world_epoch) {
             drop_targets(l, KILN_MARKER_PEER_LEFT);  // another client world: its per-player markers were for the last one
@@ -1017,6 +1076,7 @@ void Server::on_hello(Link& l, const wire::Header& h, const wire::Hello& m, uint
     l.suspended = false;
     l.bad.clear();
     l.caps = m.capabilities;
+    if (snapshot_limit(l.max_records) != snapshot_limit(m.max_records)) l.need_full = true;
     l.max_records = m.max_records;
     l.client_body = m.max_body;
     l.exe = m.exe_sha256;
@@ -1088,11 +1148,14 @@ void Server::on_ack(Link& l, const wire::Ack& m, uint64_t now) {
     } else if (l.stalled && m.applied == l.stalled_seq) {
         done = l.stalled_seq;  // the stalled transaction did arrive after all
         l.stalled = false;
-        if (m.status == wire::kAckAccepted) l.need_full = false;  // the view of that transaction holds
+        // A late ACK confirms only this flight. A later change may already
+        // have overflowed the dirty set and required a fresh snapshot.
     } else {
         return;  // older than the flight: ignored, never a newer baseline
     }
     l.acked = done;
+    l.confirmed_epoch = l.world_epoch;
+    l.confirmed_nonce = l.nonce;
     switch (m.status) {
         case wire::kAckAccepted: break;
         case wire::kAckFull:
@@ -1283,8 +1346,8 @@ wire::Record Server::to_wire(const EKey& k, const ViewRow& v) const {
     return r;
 }
 
-void Server::build_snapshot(Link& l, uint64_t now) {
-    std::map<EKey, const Spec1*> cur;
+Server::Snapshot Server::snapshot_rows(const Link& l) const {
+    Snapshot cur;
     for (const auto& [o, p] : pubs_) {
         auto add = [&](const std::string& k) {
             const Spec1* s = effective(p, l, k);
@@ -1294,7 +1357,12 @@ void Server::build_snapshot(Link& l, uint64_t now) {
         if (auto layer = p.P.find(l.identity); layer != p.P.end())
             for (const auto& [k, ov] : layer->second) add(k);
     }
-    const uint32_t limit = std::min<uint32_t>(wire::kSnapshotRecords, l.max_records ? l.max_records : wire::kSnapshotRecords);
+    return cur;
+}
+
+void Server::build_snapshot(Link& l, uint64_t now) {
+    const auto cur = snapshot_rows(l);
+    const auto limit = snapshot_limit(l.max_records);
     if (cur.size() > limit) {
         l.refused = wire::kAckFull;
         log(KILN_LOG_WARN, "markers: peer 0x%x takes at most %u markers; its view has %u: nothing is sent until it has room", l.peer, limit,
@@ -1329,6 +1397,7 @@ void Server::build_snapshot(Link& l, uint64_t now) {
             pose_of(*s, &v);
             v.spec = *s;
         }
+        v.spec_seq = l.seq + 1;
         v.pose_ms = now;
         recs.push_back(to_wire(k, v));
         view.emplace(k, std::move(v));
@@ -1360,8 +1429,21 @@ void Server::build_delta(Link& l, uint64_t now) {
     const uint32_t budget = std::min<uint32_t>(wire::kDeltaOps, static_cast<uint32_t>(l.delta_ops.peek(now)));  // 128 changes a second
     if (!budget) return;
     std::vector<wire::DeltaOp> ops;
-    for (auto it = l.dirty.begin(); it != l.dirty.end() && ops.size() < budget;) {
+    // Each delta must fit the receiver on its own. If the changes may
+    // span flights, free the old slots before filling them with new keys.
+    bool defer_adds = !l.view.empty() && l.dirty.size() > budget;
+    auto it = l.dirty.begin();
+    while (ops.size() < budget) {
+        if (it == l.dirty.end() && defer_adds) {
+            defer_adds = false;
+            it = l.dirty.begin();
+        }
+        if (it == l.dirty.end()) break;
         const EKey& k = *it;
+        if (defer_adds && !l.view.contains(k)) {
+            ++it;
+            continue;
+        }
         const Spec1* cur = nullptr;
         if (const Pub* p = pub_of(std::get<0>(k), std::get<1>(k))) {
             cur = effective(*p, l, std::get<2>(k));
@@ -1373,6 +1455,7 @@ void Server::build_delta(Link& l, uint64_t now) {
                 pose_of(*cur, &v->second);
                 ++v->second.revision;
                 v->second.spec = *cur;
+                v->second.spec_seq = l.seq + 1;
                 v->second.pose_ms = now;
                 wire::DeltaOp op;
                 op.record = to_wire(k, v->second);
@@ -1382,6 +1465,7 @@ void Server::build_delta(Link& l, uint64_t now) {
             ViewRow row;
             row.wire_id = ++wire_ids_;
             row.revision = 1;
+            row.spec_seq = l.seq + 1;
             pose_of(*cur, &row);
             row.spec = *cur;
             row.pose_ms = now;
@@ -1448,7 +1532,8 @@ void Server::tick(Link& l, uint64_t now) {
             l.stalled = true;
             l.stalled_seq = l.flight->seq;
             l.flight.reset();
-            l.need_full = true;
+            // Retry and RESYNC request a snapshot themselves. Keep need_full
+            // independent of the stall in case its ACK arrives after all.
             log(KILN_LOG_WARN, "markers: peer 0x%x did not acknowledge transaction %llu after 3 resends: its marker link is stalled (the game connection is not touched)",
                 l.peer, static_cast<unsigned long long>(l.stalled_seq));
         }
@@ -1464,9 +1549,12 @@ void Server::tick(Link& l, uint64_t now) {
         }
     }
     if (classify(l) != Class::Ready || l.flight || l.outbox.size() > 40) return;
-    if (l.need_full) build_snapshot(l, now);
+    // A smaller receiver may fit only the compatible subset. Let the
+    // snapshot builder select that subset and enforce its record limit
+    // before any update can exceed it, including a revealed broadcast.
+    if (l.need_full || (!l.dirty.empty() && l.eff > snapshot_limit(l.max_records))) build_snapshot(l, now);
     else if (!l.dirty.empty()) build_delta(l, now);
-    if (!l.flight) build_poses(l, now);
+    if (!l.flight && !l.refused) build_poses(l, now);
 }
 
 void Server::post() {

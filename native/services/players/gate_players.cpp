@@ -368,13 +368,14 @@ void KILN_CALL on_prog(const KilnProgressionResult* r, void* user) {
     std::unique_ptr<Pend> p(static_cast<Pend*>(user));
     if (!S || !p || !p->group) return;
     Group& g = *p->group;
+    const bool read = (r->after.flags & KILN_PROG_HAS_LEVEL) != 0;  // the level and experience after it were read
     if (g.action < 0 && (g.field == S->level || g.field == S->experience)) {  // it arrived: a hold may send it again
         const int64_t after = g.field == S->level ? r->after.level : r->after.experience;
         std::lock_guard l(S->mu);
         S->sent.erase({g.entity, g.field});
         // the game kept another value (SET_LEVEL within the cap): a hold of the same value is answered CLAMPED while the game
         // still holds that one, not sent again (each SET_LEVEL zeroes the experience into the level)
-        if (r->status == KILN_OK && after != g.asked) S->kept[{g.entity, g.field}] = {g.asked, after};
+        if (r->status == KILN_OK && read && after != g.asked) S->kept[{g.entity, g.field}] = {g.asked, after};
         else S->kept.erase({g.entity, g.field});
     }
     if (r->status == KILN_OK) ++g.done;
@@ -383,9 +384,12 @@ void KILN_CALL on_prog(const KilnProgressionResult* r, void* user) {
     // every request of the write ran: the ticket's answer
     const uint32_t outcome = g.refused.empty() ? KILN_GATE_APPLIED : KILN_GATE_REFUSED;
     if (g.action >= 0) {
-        json rc = json::object();
-        rc["level"] = r->after.level, rc["experience"] = r->after.experience, rc["nodes"] = r->after.nodes,
-        rc["skillPoints"] = r->after.points_available, rc["given"] = g.done;
+        json rc = {{"given", g.done}};
+        if (read) rc["level"] = r->after.level, rc["experience"] = r->after.experience;
+        if (r->after.flags & KILN_PROG_HAS_SKILLS) rc["nodes"] = r->after.nodes;
+        // points_available needs the points spent as well (kiln_progression.h)
+        if ((r->after.flags & KILN_PROG_HAS_SKILLS) && (r->after.flags & KILN_PROG_HAS_POINTS))
+            rc["skillPoints"] = r->after.points_available;
         S->table->complete(S->gate, g.ticket, static_cast<uint32_t>(g.action), g.owner, g.key, step_now(), outcome,
                            outcome == KILN_GATE_APPLIED ? rc.dump() : std::string(), g.refused);
         return;
@@ -396,8 +400,8 @@ void KILN_CALL on_prog(const KilnProgressionResult* r, void* user) {
     res.step = step_now();
     res.field = S->first + g.field;
     res.outcome = outcome;
-    if (g.field == S->level) res.after = vint(r->after.level);
-    else if (g.field == S->experience) res.after = vint(r->after.experience);
+    if (read && g.field == S->level) res.after = vint(r->after.level);
+    else if (read && g.field == S->experience) res.after = vint(r->after.experience);
     std::snprintf(res.reason, sizeof res.reason, "%s", g.refused.c_str());
     // the game kept another value than the one asked (SET_LEVEL within the level cap): CLAMPED with it (review of G8)
     if (outcome == KILN_GATE_APPLIED && res.after.type != KILN_CV_NONE && res.after.i != g.asked) {

@@ -87,6 +87,13 @@ struct CellKeyHash {
     }
 };
 
+// How the Gate ended one action's ticket, for the actions' record of it (gate_actions_store.h). An expiry and a binder's
+// own answer can share an outcome; only an answer the Gate took publishes the binder's receipt.
+struct ActionDecision {
+    uint32_t outcome = KILN_GATE_PENDING;  // PENDING: still open
+    bool answered = false;                 // complete()'s answer, not the Gate's own (expired, dropped, refused)
+};
+
 class Gate {
 public:
     explicit Gate(const Env& env, const Config& cfg = Config());
@@ -104,6 +111,9 @@ public:
     KilnResult release(KilnOwner owner, KilnHandle hold, uint32_t removal);
     KilnResult set_removal(KilnOwner owner, uint32_t field, const KilnGateKey* key, uint32_t removal);
     KilnResult result(uint64_t ticket, KilnGateResult* out);
+    // in-core: an open ticket's decision, written once when the Gate ends it (null: ended already, or unknown). It takes
+    // neither a public read nor the server's reply, and outlives both
+    std::shared_ptr<const std::atomic<ActionDecision>> watch_action(uint64_t ticket);
     KilnResult txn_begin(KilnOwner owner, uint64_t* txn);
     KilnResult txn_commit(KilnOwner owner, uint64_t txn, uint64_t* ticket);
     KilnResult txn_abort(KilnOwner owner, uint64_t txn);

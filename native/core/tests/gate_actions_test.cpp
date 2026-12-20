@@ -144,7 +144,7 @@ struct Fixture {
     Pawns pw;
     KilnOwner svc = 0;
     uint64_t step = 0;
-    Fixture() {
+    explicit Fixture(bool connected = false) {  // connected: the store asks the Gate how a ticket ended, as in kiln-core
         core.world_thread[0] = core.world_thread[1] = core.world_thread[2] = std::this_thread::get_id();
         g = std::make_unique<Gate>(core.env(), kiln::gate::Config());
         core.gate = g.get();
@@ -157,7 +157,8 @@ struct Fixture {
             return rc == KILN_OK || rc == KILN_ERR_REVOKED ? std::string(info.label) : std::string();
         };
         env.field_by_name = [](void* u, std::string_view r, std::string_view f) { return static_cast<Fixture*>(u)->g->field_by_name(r, f); };
-        env.now_us = [](void*) -> uint64_t { return 1000; };
+        env.now_us = [](void* u) { return static_cast<Fixture*>(u)->core.clock.load(); };
+        if (connected) env.watch_action = [](void* u, uint64_t t) { return static_cast<Fixture*>(u)->g->watch_action(t); };
         env.log = [](void* u, int, const char* t) {
             auto* f = static_cast<Fixture*>(u);
             std::lock_guard l(f->core.log_mu);
@@ -289,6 +290,294 @@ struct Shim {
     static KilnResult complete(uint64_t ticket, const KilnGateResult* r) { return g->complete(ticket, r); }
     static inline Gate* g = nullptr;
 };
+
+KilnGateInternalApi shim(Gate& g) {
+    Shim::g = &g;
+    KilnGateInternalApi gi{};
+    gi.header = {sizeof gi, KILN_GATE_INTERNAL_VERSION};
+    gi.complete = &Shim::complete;
+    return gi;
+}
+const std::string kOneSpawn = R"({"action":"pawnState.spawn","who":"spawner","calls":1,"noted":0,"refused":0,"pending":0,)";
+
+// Table::complete records its answer, then hands it to the Gate. Whoever sees the Gate's outcome finds the receipt: an
+// answer the binder gives inside its handler (before dispatch recorded the call), and one after the keep time that the
+// Gate's next turn had not ended yet
+void test_answer_reaches_both(bool inline_answer) {
+    Fixture f(true);
+    const KilnOwner m = f.mod("spawner");
+    KilnGateInternalApi gi = shim(*f.g);
+    if (inline_answer)
+        f.pw.table.on(kActSpawn, [](void* u, A::Call& c) {
+            auto& f = *static_cast<Fixture*>(u);
+            KilnGateInternalApi gi = shim(*f.g);
+            check(f.pw.table.complete(&gi, c.w.ticket, kActSpawn, c.w.owner, c.key, c.w.step, KILN_GATE_APPLIED,
+                                      R"({"entity":"e:9.1"})", "") == KILN_OK && f.receipt(c.w.ticket) == "<none>",
+                  "inline: the Gate keeps the answer, its receipt is not public yet");
+            check(f.pw.table.complete(&gi, c.w.ticket, kActSpawn, c.w.owner, c.key, c.w.step, KILN_GATE_REFUSED, "{}", "twice") ==
+                      KILN_ERR_NOT_FOUND, "inline: a second answer is not taken");
+            c.pending();
+        }, &f);
+    struct Reader { Fixture& f; bool kept; int calls = 0; } reader{f, inline_answer};  // past ten minutes the turn forgot the result
+    KilnHandle sub = 0;
+    f.g->subscribe(m, 1u << KILN_GATE_APPLIED, [](const KilnGateResult* r, KilnStr, void* u) {
+        auto& reader = *static_cast<Reader*>(u);
+        ++reader.calls;
+        const auto read = [&] { return !reader.kept || res(*reader.f.g, r->ticket).outcome == KILN_GATE_APPLIED; };
+        check(r->outcome == KILN_GATE_APPLIED && read() && read() && reader.f.receipt(r->ticket) == R"({"entity":"e:9.1"})" &&
+                  has(reader.f.text(&ActionStore::records_json), kOneSpawn),
+              "answer: its notice, after both public reads, finds the receipt and one call with nothing pending");
+    }, &reader, &sub);
+    const uint64_t t = f.act(m, kActSpawn, 1, R"({"template":"game:wolf"})");
+    f.turn();
+    if (!inline_answer) {
+        f.core.clock.fetch_add(ActionStore::kKeepUs + 1);
+        check(res(*f.g, t).outcome == KILN_GATE_PENDING && has(f.text(&ActionStore::records_json), R"("pending":1)") &&
+                  f.pw.table.complete(&gi, t, kActSpawn, m, f.pw.pending_key, 2, KILN_GATE_APPLIED, R"({"entity":"e:9.1"})", "") == KILN_OK,
+              "late: a report never ends a call the Gate still keeps pending");
+    }
+    f.turn();
+    check(reader.calls == 1 && f.pw.table.complete(&gi, t, kActSpawn, m, Pawns::key(1), 3, KILN_GATE_APPLIED, "{}", "") == KILN_ERR_NOT_FOUND &&
+              f.receipt(t) == R"({"entity":"e:9.1"})",
+          "answer: one notice, and a repeated answer changes no receipt");
+    f.g->unsubscribe(sub);
+    f.core.clock.fetch_add(ActionStore::kKeepUs + 1);
+    check(f.receipt(t) == "<none>", "answer: its receipt is kept ten minutes");
+}
+
+// The Gate ends a ticket by its age since the call was asked; the store first sees it at the turn. An answer that never
+// reached the Gate, none at all, or one after the end: no receipt, and the record says what the Gate says
+void test_expiry_is_the_gates(bool lost_answer) {
+    Fixture f(true);
+    const KilnOwner m = f.mod("spawner");
+    const uint64_t t = f.act(m, kActSpawn, 1, R"({"template":"game:wolf"})");
+    f.core.clock.fetch_add(50'000);  // in the queue
+    f.turn();
+    KilnGateInternalApi gi = shim(*f.g);
+    if (lost_answer) {  // the same outcome as the expiry's, so only who decided tells them apart
+        gi.complete = [](uint64_t, const KilnGateResult*) -> KilnResult { return KILN_ERR_UNAVAILABLE; };
+        check(f.pw.table.complete(&gi, t, kActSpawn, m, f.pw.pending_key, 2, KILN_GATE_UNCERTAIN, R"({"entity":"e:9.1"})", "lost") ==
+                      KILN_ERR_UNAVAILABLE && res(*f.g, t).outcome == KILN_GATE_PENDING && f.receipt(t) == "<none>" &&
+                  !has(f.text(&ActionStore::records_json), "e:9.1"),
+              "expiry: an answer the Gate did not take stays private");
+        gi = shim(*f.g);
+    }
+    f.core.clock.fetch_add(ActionStore::kKeepUs - 25'000);  // past the ticket's ten minutes, not past its record's
+    f.turn();
+    check(res(*f.g, t).outcome == KILN_GATE_UNCERTAIN &&
+              f.pw.table.complete(&gi, t, kActSpawn, m, f.pw.pending_key, 3, KILN_GATE_APPLIED, "{}", "") == KILN_ERR_NOT_FOUND &&
+              f.receipt(t) == "<none>",
+          "expiry: the Gate ended the ticket, a later answer has no receipt");
+    const std::string rec = f.text(&ActionStore::records_json);
+    check(has(rec, kOneSpawn) && has(rec, R"("outcome":"uncertain")") && !has(rec, "e:9.1"),
+          "expiry: its one record is uncertain, nothing pending: " + rec.substr(0, 160));
+}
+
+// A handler that completes the call and then answers it at once after all: the Gate takes the handler's answer
+void test_handler_answer_wins() {
+    Fixture f(true);
+    const KilnOwner m = f.mod("spawner");
+    f.pw.table.on(kActSpawn, [](void* u, A::Call& c) {
+        auto& f = *static_cast<Fixture*>(u);
+        KilnGateInternalApi gi = shim(*f.g);
+        f.pw.table.complete(&gi, c.w.ticket, kActSpawn, c.w.owner, c.key, c.w.step, KILN_GATE_REFUSED, R"({"entity":"none"})", "early");
+        c.applied(R"({"entity":"e:9.1"})");
+    }, &f);
+    const uint64_t t = f.act(m, kActSpawn, 1, R"({"template":"game:wolf"})");
+    f.turn();
+    KilnGateInternalApi gi = shim(*f.g);
+    check(res(*f.g, t).outcome == KILN_GATE_APPLIED && f.receipt(t) == R"({"entity":"e:9.1"})" &&
+              has(f.text(&ActionStore::records_json), kOneSpawn) &&
+              f.pw.table.complete(&gi, t, kActSpawn, m, Pawns::key(1), 2, KILN_GATE_REFUSED, "{}", "") == KILN_ERR_NOT_FOUND &&
+              f.receipt(t) == R"({"entity":"e:9.1"})",
+          "a handler's own answer stands over its early one, with its receipt");
+}
+
+// More calls waiting than the store keeps: the oldest is forgotten (uncertain), the others keep their answers
+void test_open_bound() {
+    Fixture f;
+    const KilnOwner m = f.mod("spawner");
+    KilnGateActionRecord r{};
+    r.size = sizeof r;
+    r.field = f.pw.table.field_of(kActSpawn);
+    r.owner = m;
+    r.key = Pawns::key(1);
+    r.outcome = KILN_GATE_PENDING;
+    bool all = true;
+    for (uint64_t t = 1; t <= ActionStore::kReceipts + 1; ++t) r.ticket = t, all &= f.store->record(&r) == KILN_OK;
+    r.outcome = KILN_GATE_APPLIED;
+    r.flags = KILN_GATE_ACTION_COMPLETION;
+    r.receipt = ks(R"({"entity":"e:9.1"})");
+    r.ticket = 1;
+    all &= f.store->record(&r) == KILN_ERR_NOT_FOUND;
+    for (uint64_t t : {uint64_t{2}, uint64_t{ActionStore::kReceipts + 1}}) r.ticket = t, all &= f.store->record(&r) == KILN_OK;
+    check(all && f.receipt(1) == "<none>" && f.receipt(2) != "<none>" && f.receipt(ActionStore::kReceipts + 1) != "<none>" &&
+              has(f.text(&ActionStore::records_json), R"("calls":16385,"noted":0,"refused":0,"pending":16382)"),
+          "bound: one call past 16,384 waiting forgets the oldest only");
+}
+
+// Past the bound the store forgets a call, the Gate does not: its ticket still reads PENDING, and its answer, when it
+// comes, has the Gate's outcome and its receipt as any other call's
+void test_forgotten_call_still_answers() {
+    Fixture f(true);
+    const KilnOwner m = f.mod("spawner");
+    KilnGateInternalApi gi = shim(*f.g);
+    const uint64_t first = f.act(m, kActSpawn, 1, R"({"template":"game:wolf"})");
+    f.turn();
+    bool all = first != 0;
+    for (size_t i = 0; i < ActionStore::kReceipts; ++i) {
+        all &= f.act(m, kActSpawn, 1, R"({"template":"game:wolf"})") != 0;
+        if (i % 1024 == 1023) f.turn();
+    }
+    for (int i = 0; i < 64 && f.pw.ran.size() <= ActionStore::kReceipts; ++i) f.turn();
+    check(all && f.pw.ran.size() == ActionStore::kReceipts + 1 &&
+              has(f.text(&ActionStore::records_json), R"("calls":16385,"noted":0,"refused":0,"pending":16384)") &&
+              res(*f.g, first).outcome == KILN_GATE_PENDING && f.receipt(first) == "<none>",
+          "forgotten: the store let the oldest call go, its ticket still reads PENDING");
+    check(f.pw.table.complete(&gi, first, kActSpawn, m, Pawns::key(1), 9, KILN_GATE_APPLIED, R"({"entity":"e:9.1"})", "") == KILN_OK &&
+              res(*f.g, first).outcome == KILN_GATE_APPLIED && f.receipt(first) == R"({"entity":"e:9.1"})" &&
+              has(f.text(&ActionStore::records_json), R"("calls":16385,"noted":0,"refused":0,)"),
+          "forgotten: its answer still reaches the Gate, with its receipt, and is not another call");
+}
+
+// Every way an accepted request's action can end, in one fixture with the store connected: the Gate's result (read twice),
+// the server's own reply (accepted_result), the notice, the recent row, the counts and the receipt all say the same, once
+void test_every_reader_agrees() {
+    enum End { Later, Inline, OtherThread, Expired, Revoked, WorldStopped, AtOnce };
+    for (const End end : {Later, Inline, OtherThread, Expired, Revoked, WorldStopped, AtOnce}) {
+        const std::string name = "readers " + std::to_string(end) + ": ";
+        Fixture f(true);
+        const KilnOwner acceptor = f.mod("acceptor"), watcher = f.mod("watcher");
+        KilnGateInternalApi gi = shim(*f.g);
+        const char* const made = R"({"entity":"e:9.1"})";
+        if (end == Inline || end == AtOnce)
+            f.pw.table.on(kActSpawn, [](void* u, A::Call& c) {
+                auto& f = *static_cast<Fixture*>(u);
+                if (c.args.text("template") == "game:none") return c.refuse("gate:refused: no such template");
+                KilnGateInternalApi gi = shim(*f.g);
+                f.pw.table.complete(&gi, c.w.ticket, kActSpawn, c.w.owner, c.key, c.w.step, KILN_GATE_APPLIED, R"({"entity":"e:9.1"})", "");
+                c.pending();
+            }, &f);
+        struct Seen { int calls = 0; uint32_t outcome = 99; } seen;
+        KilnHandle sub = 0;
+        f.g->subscribe(watcher, 0x7fu | KILN_GATE_NOTICE_ALL_OWNERS, [](const KilnGateResult* r, KilnStr, void* u) {
+            auto& seen = *static_cast<Seen*>(u);
+            ++seen.calls, seen.outcome = r->outcome;
+        }, &seen, &sub);
+        KilnGateWrite w = wr(f.pw.table.field_of(kActSpawn), Pawns::key(1), KilnContentValue{}, KILN_GATE_OP_SET, KILN_GATE_ACTION);
+        const std::string args = end == AtOnce ? R"({"template":"game:none"})" : R"({"template":"game:wolf"})";
+        w.json = ks(args);
+        uint64_t t = 0;
+        check(f.g->apply_request(acceptor, w, "client:1 via acceptor", &t) == KILN_OK && t, name + "accepted");
+        f.turn();
+        uint32_t want = KILN_GATE_APPLIED;
+        std::string receipt = made;
+        const auto answer = [&](uint32_t outcome, const char* text, const char* why) {
+            return f.pw.table.complete(&gi, t, kActSpawn, acceptor, Pawns::key(1), 9, outcome, text, why);
+        };
+        KilnGateResult r{};
+        r.size = sizeof r;
+        if (end != Inline && end != AtOnce)
+            check(f.g->accepted_result(t, &r) == KILN_OK && r.outcome == KILN_GATE_PENDING, name + "the server's reader waits");
+        switch (end) {
+        case Later: check(answer(KILN_GATE_APPLIED, made, "") == KILN_OK, name + "answered"); break;
+        case OtherThread: {
+            KilnResult rc = KILN_ERR_INTERNAL;
+            std::thread th([&] { rc = answer(KILN_GATE_APPLIED, made, ""); });
+            f.turn();
+            th.join();
+            check(rc == KILN_OK, name + "answered");
+            break;
+        }
+        case Expired:
+            f.core.clock.fetch_add(ActionStore::kKeepUs + 1);
+            f.turn();
+            check(answer(KILN_GATE_APPLIED, made, "") == KILN_ERR_NOT_FOUND, name + "too late");
+            want = KILN_GATE_UNCERTAIN, receipt = "<none>";
+            break;
+        case Revoked:  // the game did it all the same: the truth is told
+            f.core.revoke(acceptor);
+            f.turn();
+            check(answer(KILN_GATE_APPLIED, made, "") == KILN_OK, name + "answered");
+            break;
+        case WorldStopped:
+            f.g->world_stopping(KILN_WORLD_SERVER);
+            check(answer(KILN_GATE_DROPPED, "", "gate:stale_key: the world stopped") == KILN_OK, name + "answered");
+            f.g->world_started(KILN_WORLD_SERVER, 2);
+            want = KILN_GATE_DROPPED, receipt = "<none>";
+            break;
+        case AtOnce: want = KILN_GATE_REFUSED, receipt = "<none>"; break;
+        case Inline: break;
+        }
+        f.turn();
+        f.turn();
+        check(seen.calls == 1 && seen.outcome == want, name + "one notice, " + std::to_string(seen.calls) + " came, outcome " + std::to_string(seen.outcome));
+        const uint32_t one = res(*f.g, t).outcome, two = res(*f.g, t).outcome;
+        check(one == want && two == want && f.g->result(t, &r) == KILN_ERR_NOT_FOUND, name + "two public reads, " + std::to_string(one) + " and " + std::to_string(two));
+        check(f.g->accepted_result(t, &r) == KILN_OK && r.outcome == want && f.g->accepted_result(t, &r) == KILN_ERR_NOT_FOUND,
+              name + "the server's reply once, after both public reads");
+        static const char* const names[] = {"queued", "applied", "clamped", "refused", "dropped", "pending", "uncertain"};
+        const std::string rec = f.text(&ActionStore::records_json);
+        check(has(rec, std::string(R"("outcome":")") + names[want] + "\"") &&
+                  has(rec, std::string(R"("calls":1,"noted":0,"refused":)") + (want == KILN_GATE_REFUSED || want == KILN_GATE_DROPPED ? "1" : "0") + R"(,"pending":0,)") &&
+                  f.receipt(t) == receipt,
+              name + "the record, its counts and the receipt say the same: " + rec.substr(0, 400) + " " + f.receipt(t));
+        check(answer(KILN_GATE_REFUSED, "{}", "again") == KILN_ERR_NOT_FOUND && f.receipt(t) == receipt, name + "ended once");
+    }
+}
+
+// Two threads answer one ticket: the first recorded answer is the one the Gate gives, with its receipt and reason
+void test_two_answers_at_once() {
+    Fixture f(true);
+    const KilnOwner m = f.mod("spawner");
+    static Fixture* fx;
+    static uint64_t ticket;
+    static KilnResult second;
+    fx = &f, second = KILN_OK;
+    ticket = f.act(m, kActSpawn, 1, R"({"template":"game:wolf"})");
+    f.turn();
+    KilnGateInternalApi gi = shim(*f.g);
+    static std::atomic<bool> between;
+    between = true;
+    // the first answer is recorded, then its thread stops before it tells the Gate: the other thread's answer comes whole
+    static KilnResult (*tell)(uint64_t, const KilnGateResult*);
+    tell = gi.complete;
+    gi.complete = [](uint64_t t, const KilnGateResult* r) -> KilnResult {
+        if (between.exchange(false))
+            std::thread([] {
+                KilnGateInternalApi other = shim(*fx->g);
+                second = fx->pw.table.complete(&other, ticket, kActSpawn, fx->pw.pending_owner, Pawns::key(1), 3, KILN_GATE_REFUSED,
+                                               R"({"entity":"none"})", "gate:refused: second");
+            }).join();
+        return tell(t, r);
+    };
+    const KilnResult first = f.pw.table.complete(&gi, ticket, kActSpawn, m, Pawns::key(1), 2, KILN_GATE_APPLIED, R"({"entity":"e:9.1"})", "");
+    const KilnGateResult r = res(*f.g, ticket);
+    const std::string rec = f.text(&ActionStore::records_json);
+    check(first == KILN_OK && second == KILN_ERR_NOT_FOUND && r.outcome == KILN_GATE_APPLIED && !r.reason[0] &&
+              f.receipt(ticket) == R"({"entity":"e:9.1"})" && has(rec, kOneSpawn) && has(rec, R"("outcome":"applied")"),
+          "two answers: the first one stands in the Gate, the record and the receipt (first " + std::to_string(first) + ", second " +
+              std::to_string(second) + ", outcome " + std::to_string(r.outcome) + " " + r.reason + ", receipt " + f.receipt(ticket) + ")");
+}
+
+// An answer the store cannot place still belongs to the Gate: a store that forgot the call, with no word of the Gate's
+void test_answer_the_store_cannot_place() {
+    Fixture f;
+    const KilnOwner m = f.mod("spawner");
+    const uint64_t t = f.act(m, kActSpawn, 1, R"({"template":"game:wolf"})");
+    f.turn();
+    KilnGateActionRecord r{};
+    r.size = sizeof r;
+    r.field = f.pw.table.field_of(kActSpawn);
+    r.owner = m;
+    r.key = Pawns::key(1);
+    r.outcome = KILN_GATE_PENDING;
+    for (uint64_t i = 0; i < ActionStore::kReceipts; ++i) r.ticket = 1'000'000 + i, f.store->record(&r);
+    KilnGateInternalApi gi = shim(*f.g);
+    check(f.pw.table.complete(&gi, t, kActSpawn, m, Pawns::key(1), 2, KILN_GATE_APPLIED, "{}", "") == KILN_OK &&
+              res(*f.g, t).outcome == KILN_GATE_APPLIED,
+          "an answer the store forgot the call of still ends its ticket");
+}
 
 void test_pending_and_noted() {
     Fixture f;
@@ -534,6 +823,16 @@ int main() {
     test_catalog();
     test_queued_calls();
     test_pending_and_noted();
+    test_answer_reaches_both(true);
+    test_answer_reaches_both(false);
+    test_expiry_is_the_gates(true);
+    test_expiry_is_the_gates(false);
+    test_handler_answer_wins();
+    test_open_bound();
+    test_forgotten_call_still_answers();
+    test_every_reader_agrees();
+    test_two_answers_at_once();
+    test_answer_the_store_cannot_place();
     test_bounds();
     test_pending_after_the_ring_wrapped();
     test_catalog_states();

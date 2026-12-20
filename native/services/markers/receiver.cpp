@@ -285,11 +285,11 @@ void Receiver::on_welcome(const wire::Header& h, const wire::Welcome& w, uint64_
     const bool same_tuple = phase_ == Phase::Linked && h.server_epoch == server_epoch_;
     if (!same_tuple) {
         if (server_epoch_ != kZero && h.server_epoch != server_epoch_) {
-            // another server world: its records were the last server's
-            if (store_.received_count()) store_.received_clear(KILN_MARKER_PEER_LEFT);
-            view_.clear();
-            applied_ = 0;
-            staging_ = Staging{};
+            // A new server world can reuse wire ids. Retire pending map
+            // deletes and controls too, then let post say HELLO with a
+            // fresh nonce so a delayed old WELCOME cannot switch us back.
+            reset_link(KILN_MARKER_PEER_LEFT, true);
+            return;
         }
         server_epoch_ = h.server_epoch;
         phase_ = Phase::Linked;

@@ -29,13 +29,15 @@ internal sealed partial class ModManager
         return fallback;
     }
 
-    private Dictionary<string, ModCandidate> PackageReloadSnapshot(IEnumerable<string> directories, out string? error)
+    /// <summary>The packages a reload loads from: <paramref name="directories"/> is the mod's source, then its dependents'.</summary>
+    private Dictionary<string, ModCandidate> PackageReloadSnapshot(IReadOnlyList<string> directories, out string? error)
     {
         var snapshots = new Dictionary<string, ModCandidate>(SourceComparer);
         error = null;
         foreach (var directory in directories)
         {
             if (Directory.Exists(directory) || !ModPackage.IsPackage(directory)) continue;
+            if (directory != directories[0] && SourceGone(directory)) continue;  // a dependent someone removed: it just unloads
             var candidate = ReadCandidate(directory);
             var previous = _mods.FirstOrDefault(m => SourceComparer.Equals(m.Directory, directory));
             if (candidate.Manifest is null) error = candidate.Error ?? "unreadable package manifest";
@@ -142,6 +144,12 @@ internal sealed partial class ModManager
             var path = change.Key;
             if (!PackageSourceAllowed(path)) continue;
             var previous = _mods.FirstOrDefault(m => SourceComparer.Equals(m.Directory, path));
+            // An update of a mod this one depends on can have been refused for this one's sake. It gets another try after this change
+            // (a reload takes both), also when this package is gone now. Dependencies only lead one way, so this ends.
+            if (previous is not null && _packageFailures.Count > 0)
+                foreach (var id in previous.ResolvedDependencies)
+                    if (Find(id) is { } provider && ReloadSource(id, provider.Directory) is var source && _packageFailures.ContainsKey(source))
+                        PackageChanged(Path.GetFullPath(source));
             if (!File.Exists(path))
             {
                 // A rename also queues the new filename. Keep serving accepted bytes until that path is admitted.

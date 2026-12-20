@@ -19,17 +19,19 @@
 #include "events.h"
 #include "store.h"
 
-namespace kmk {
-void link_release_owner(KilnOwner) {}
-void anchors_release_owner(KilnOwner) {}
-}  // namespace kmk
-
 namespace {
 kmk::Subscribers g_subs;
 kmk::Arena g_arena;
 kmk::Switches g_switches;
 kmk::Store g_store(g_arena, g_switches);
 }  // namespace
+
+namespace kmk {
+KilnResult link_release_owner(KilnOwner owner, bool retiring) {
+    return retiring ? g_store.retire(owner) : g_store.release(owner);
+}
+void anchors_release_owner(KilnOwner) {}
+}  // namespace kmk
 
 #include "marker_retire_under_test.h"
 

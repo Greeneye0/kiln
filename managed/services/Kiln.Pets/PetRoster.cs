@@ -84,6 +84,7 @@ internal sealed partial class PetRoster
     internal const int MaxRecordsPerCharacter = 128, MaxBodies = 256;
     internal const double RetainSeconds = 600, AnchorMeters = 3;
     internal const int RetireRetries = 120;   // steps a failed retirement is retried (protected meanwhile) before RetireFailed
+    internal const int FaultRetries = 10;     // steps a request under way that throws is tried again before it ends
 
     private readonly IPetWorld _world;
     private readonly IPetStore _store;
@@ -95,6 +96,7 @@ internal sealed partial class PetRoster
     private readonly Dictionary<uint, Dictionary<CharacterKey, (string Sha, Dictionary<PetId, (ulong Revision, PetLife Life)> Revisions)>> _receipts = [];
     private int _saveSession = -1;
     private ulong _epoch;
+    private ulong _steps;      // the roster's own steps: they go on where the world clock stands still (no world)
     private bool _presenceChanged;
     private readonly List<KilnEvent> _events = [];
     // Reusable per-tick scratch buffers (tick-thread only) to avoid per-step LINQ/list/set allocations.
@@ -108,7 +110,7 @@ internal sealed partial class PetRoster
     internal int ActivePets => _pets.Count;
 
     internal bool HasPendingWork =>
-        _queue.Count > 0 || _leftovers.Count > 0 || _retained.Count > 0 || _online.Count > 0 ||
+        _queue.Count > 0 || _leftovers.Count > 0 || _ended.Count > 0 || _retained.Count > 0 || _online.Count > 0 ||
         _presenceChanged || _hostile.Count > 0 || _hostileDirty || _events.Count > 0 || _world.WorldEpoch != _epoch;
 
     /// <summary>Where settled after-events go (PetsRuntime's queue; tests read them).</summary>
@@ -237,7 +239,8 @@ internal sealed partial class PetRoster
         public PetAdoptOptions? Adopt;
         public readonly TaskCompletionSource<PetResult> Source = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public double DoneAt = double.NaN;
-        public int Phase;
+        public int Phase;          // 0: not under way
+        public int Faults;         // its steps that threw
         public double Since;
         public PetBody? Body;
         public PetOwner Owner;
@@ -278,7 +281,9 @@ internal sealed partial class PetRoster
     /// for view publishing without querying <see cref="IPetWorld.OnlineOwners"/> twice per tick.</summary>
     internal IReadOnlyList<PetOwner> StepWithOnline()
     {
+        _steps++;
         if (_world.WorldEpoch != _epoch) WorldChanged();
+        if (_ended.Count > 0) SettleEnded();
         IReadOnlyList<PetOwner> online;
         if (_epoch == 0)
         {
@@ -297,8 +302,12 @@ internal sealed partial class PetRoster
         Presence(online);
         if (_hostileDirty || _presenceChanged)
         {
-            _world.SyncHostility(_hostile);
-            _hostileDirty = _presenceChanged = false;
+            try
+            {
+                _world.SyncHostility(_hostile);
+                _hostileDirty = _presenceChanged = false;
+            }
+            catch (Exception e) { Threw(0, "telling the world who may hurt whom", e); }   // tried again next step
         }
         Reconcile();
         TidyDecor(online);
@@ -343,9 +352,16 @@ internal sealed partial class PetRoster
     {
         foreach (var p in _pets.Values)
         {
-            if (p.Running is { } op) Complete(op, false, "WorldEnded: the server world ended", p);
+            LetGo(p.Body);
+            LetGo(p.Decor);
+            if (p.Running is { } op)
+            {
+                LetGo(op.Body);
+                op.Body = null;
+                if (!EndWithWorld(op, p)) _ended.Add((op, p));
+            }
             p.Body = null;
-            p.Decor = null;   // gone with its world
+            p.Decor = null;
             p.Presence = PetPresence.Absent;
             p.Transition = PetTransition.None;
             p.Target = EntityRef.None;
@@ -353,8 +369,10 @@ internal sealed partial class PetRoster
             p.Snapshot = null;
             DropSession(p);
         }
-        _leftovers.Clear();   // gone with their world
-        foreach (var op in _queue) Complete(op, false, "WorldEnded: the server world ended", null);
+        foreach (var left in _leftovers) LetGo(left.Body);
+        _leftovers.Clear();
+        _threw.Clear();
+        foreach (var op in _queue) Complete(op, false, WorldEnded, null);
         _queue.Clear();
         _owners.Clear();
         _pets.Clear();
@@ -369,7 +387,24 @@ internal sealed partial class PetRoster
         OnWorldChanged?.Invoke();
     }
 
+    // a body of the world that ended went with it: nothing is removed, the world side only forgets it
+    private void LetGo(PetBody? body)
+    {
+        if (body is not null) TryRetire(body, PetChangeCause.WorldEnd);
+    }
+
     internal event Action? OnWorldChanged;
+
+    private const string WorldEnded = "WorldEnded: the server world ended";
+    // revives whose world ended while their debit was in flight: answered once kiln.item_costs has settled it, or once that
+    // took too long (CostSettled)
+    private readonly List<(Op Op, PetRecord Pet)> _ended = [];
+
+    private void SettleEnded()
+    {
+        for (var i = _ended.Count - 1; i >= 0; i--)
+            if (EndWithWorld(_ended[i].Op, _ended[i].Pet)) _ended.RemoveAt(i);
+    }
 
     /// <summary>The mods that defined <paramref name="definitions"/> unloaded: requests of their pets end, bodies are retired
     /// (their health and the owner's wish kept), anchors stay. The records stay, dormant until a definition comes back.</summary>
@@ -378,9 +413,10 @@ internal sealed partial class PetRoster
         foreach (var p in _pets.Values.Where(p => definitions.Contains(p.Definition)).ToList())
         {
             if (p.Running is { Kind: Kind.Revive }) CancelChannel(p, PetChangeCause.Unload);
-            else if (p.Running is { } op) Complete(op, false, "DefinitionUnloaded: the mod that defined the pet unloaded", p);
-            if (p.Body is not null && DownedNow(p, out var downed)) BeginDown(p, downed);
-            else if (p.Body is not null) RetireForLeave(p, PetChangeCause.Unload);
+            else if (p.Running is { } op) EndStaging(op, p, "DefinitionUnloaded: the mod that defined the pet unloaded", PetChangeCause.Unload);
+            if (p.Body is null || p.Transition == PetTransition.Downing) continue;   // one going down is down once: that goes on (Reconcile)
+            if (DownBefore(p) is { } down) BeginDown(p, down);
+            else RetireForLeave(p, PetChangeCause.Unload);
         }
         foreach (var op in _queue.Where(q => _pets.TryGetValue(q.Pet, out var p) && definitions.Contains(p.Definition)).ToList())
         {
@@ -446,9 +482,10 @@ internal sealed partial class PetRoster
         foreach (var p in o.Pets)
         {
             if (p.Running is { Kind: Kind.Revive }) CancelChannel(p, PetChangeCause.Logout);   // its preview goes with it
-            else if (p.Running is { } op) Complete(op, false, "OwnerLeft: the owner left the world", p);
+            else if (p.Running is { } op) EndStaging(op, p, "OwnerLeft: the owner left the world", PetChangeCause.Logout);
             CancelChannel(p, PetChangeCause.Logout);
-            if (p.Body is not null && DownedNow(p, out var downed)) BeginDown(p, downed);
+            if (p.Transition == PetTransition.Downing) continue;   // down once, whoever leaves meanwhile: that goes on (Reconcile)
+            if (p.Body is not null && DownBefore(p) is { } down) BeginDown(p, down);
             else if (p.Body is not null) RetireForLeave(p, PetChangeCause.Logout);
             else if (p.Presence == PetPresence.RecoveryAnchor)
                 Mutate(p, Guid.Empty, PetChangeCause.Logout, s => s.Presence = PetPresence.Absent, c => new PetRecoveryAnchorChangedEvent(c));
@@ -463,7 +500,7 @@ internal sealed partial class PetRoster
     private void RetireForLeave(PetRecord p, PetChangeCause cause)
     {
         ReadInto(p);
-        if (!_world.Retire(p.Body!, cause))
+        if (!TryRetire(p.Body!, cause))
         {
             // retried at the next step: the body stays protected meanwhile, never left as a wild creature
             p.Presence = PetPresence.Retiring;
@@ -483,12 +520,13 @@ internal sealed partial class PetRoster
     }
 
     /// <summary>Login: the records are read, and what the owner wanted out comes back (a Ready pet's body; a Downed pet's
-    /// anchor next to its owner, never its health).</summary>
+    /// anchor next to its owner, never its health), also one whose body is still leaving or whose cut revive
+    /// still waits for its cost: the summon waits its turn.</summary>
     private void OwnerCame(CharacterKey key)
     {
         var o = EnsureLoaded(key);
         if (o is null) return;
-        foreach (var p in o.Pets.Where(p => p.WantsSummoned && p.Life != PetLife.Released && p.Body is null && p.Running is null))
+        foreach (var p in o.Pets.Where(p => p.WantsSummoned && p.Life != PetLife.Released && (p.Body is null || p.Presence == PetPresence.Retiring)))
             _queue.Add(new Op { Kind = Kind.LoginSummon, OperationId = Guid.NewGuid(), OwnerKey = key, Pet = p.Id, Payload = "login" });
     }
 
@@ -541,10 +579,30 @@ internal sealed partial class PetRoster
     {
         cause = PetChangeCause.NativeLethal;
         if (p.Body is null) return false;
-        var r = _world.Read(p.Body);
+        if (TryRead(p.Body) is not { } r) return false;
         if (!r.Exists) cause = PetChangeCause.BodyLost;
         else if (r.ProtectionLost) cause = PetChangeCause.ProtectionLost;
         return !r.Exists || r.Lethal || r.ProtectionLost;
+    }
+
+    /// <summary>A body's reading. One that throws (the game's entity read faulted) says nothing, neither that the body is gone
+    /// nor that it lives: null, and whoever asked goes on with what was read last. It never stops the other pets.</summary>
+    private PetBodyReading? TryRead(PetBody body)
+    {
+        try { return _world.Read(body); }
+        catch (Exception e)
+        {
+            Threw(body.Generation, $"reading body {body}", e);
+            return null;
+        }
+    }
+
+    // what threw outside a request: by body (its generation; 0: no body) and what was done. Logged once each
+    private readonly HashSet<(ulong Body, string What)> _threw = [];
+
+    private void Threw(ulong body, string what, Exception e)
+    {
+        if (_threw.Add((body, what))) PetsRuntime.Log(LogLevel.Error, $"Kiln.Pets: {what} threw (logged once): {e}");
     }
 
     /// <summary>A down the final save staging captured, or one the body shows now (<see cref="DownedNow"/>); null when none.</summary>
@@ -567,8 +625,7 @@ internal sealed partial class PetRoster
 
     private void ReadInto(PetRecord p)
     {
-        if (p.Body is null) return;
-        var r = _world.Read(p.Body);
+        if (p.Body is null || TryRead(p.Body) is not { } r) return;
         if (!r.Exists || r.Lethal) return;
         if (r.HealthMax > 0)
         {
@@ -594,11 +651,7 @@ internal sealed partial class PetRoster
                 if (p.PendingLeave is { } leave && p.Body is not null)
                 {
                     // 19d §4.5: a retried retirement reads the wounds again first; a down that came meanwhile is a down
-                    if (DownBefore(p) is { } down)
-                    {
-                        p.PendingLeave = null;
-                        BeginDown(p, down);
-                    }
+                    if (DownBefore(p) is { } down) BeginDown(p, down);
                     else RetireForLeave(p, leave);
                     continue;
                 }
@@ -614,7 +667,7 @@ internal sealed partial class PetRoster
                     continue;
                 }
                 if (p.Body is null || p.Presence != PetPresence.Live || p.Transition is PetTransition.Spawning or PetTransition.Dismissing or PetTransition.Releasing) continue;
-                var r = _world.Read(p.Body);
+                if (TryRead(p.Body) is not { } r) continue;
                 if (!r.Exists)
                 {
                     BeginDown(p, PetChangeCause.BodyLost);
@@ -670,6 +723,7 @@ internal sealed partial class PetRoster
         p.DownCause = cause;
         var captured = p.PendingDown is not null;   // the final save staging already wrote it Downed with its revision
         p.PendingDown = null;
+        p.PendingLeave = null;   // a body on its way out goes as a downed one now
         if (p.Body is not null && cause != PetChangeCause.BodyLost)
         {
             if (captured) { p.Transition = PetTransition.Downing; p.Presence = PetPresence.Retiring; }
@@ -682,38 +736,59 @@ internal sealed partial class PetRoster
         p.DownCaptured = captured;
         // a body the world lost is retired all the same: its guard row and broker binding go only with the retirement (the
         // native guard matches rows by world and entity id: never left for the next creature that gets the id)
-        if (p.Body is { } lost) RetireLeft(lost, cause);
+        if (p.Body is { } lost) RetireLeft(lost, cause, lost: true);
         SettleDown(p);
     }
 
-    // bodies whose pet moved on (a lost body) and whose retirement in the world is not confirmed yet: tried every step while
-    // their entity id stays free. An id that is some new entity's by then is never retired (that would destroy the new
-    // entity): it is let go, logged
-    private readonly List<(PetBody Body, PetChangeCause Cause)> _leftovers = [];
+    // bodies no pet has any more whose retirement in the world is not confirmed yet: a lost body (its pet moved on), or one
+    // made for a summon or a revive that then ended. Tried every step, after RetireRetries tries once in 60. A lost body's
+    // entity id that is some new entity's by then is never retired (that would destroy the new entity): it is let go, logged
+    private readonly List<(PetBody Body, PetChangeCause Cause, bool Lost, int Tries)> _leftovers = [];
 
-    private void RetireLeft(PetBody body, PetChangeCause cause)
+    private void RetireLeft(PetBody body, PetChangeCause cause, bool lost)
     {
-        if (!_world.Retire(body, cause)) _leftovers.Add((body, cause));
+        if (!TryRetire(body, cause)) _leftovers.Add((body, cause, lost, 0));
+    }
+
+    // a retirement that throws is one that did not happen: tried again like any other, and the other pets go on
+    private bool TryRetire(PetBody body, PetChangeCause cause)
+    {
+        try
+        {
+            var gone = _world.Retire(body, cause);
+            if (gone && _threw.Count > 0) _threw.RemoveWhere(t => t.Body == body.Generation);
+            return gone;
+        }
+        catch (Exception e)
+        {
+            Threw(body.Generation, $"retiring body {body} (it is tried again)", e);
+            return false;
+        }
     }
 
     private void RetireLeftovers()
     {
         for (var i = _leftovers.Count - 1; i >= 0; i--)
         {
-            var (body, cause) = _leftovers[i];
-            if (_world.Read(body).Exists)
+            var (body, cause, lost, tries) = _leftovers[i];
+            _leftovers[i] = (body, cause, lost, ++tries);
+            if (tries == RetireRetries) PetsRuntime.Log(LogLevel.Warn, $"Kiln.Pets: body {body}, no pet's any more, could not be retired in {tries} steps; tried once in 60 from now (it stays protected)");
+            if (tries > RetireRetries && tries % 60 != 0) continue;
+            var now = lost ? TryRead(body) : null;
+            if (lost && now is null) continue;   // not known whose the id is now: tried again
+            if (now is { Exists: true })
             {
                 _leftovers.RemoveAt(i);
                 PetsRuntime.Log(LogLevel.Warn, $"Kiln.Pets: the lost body {body} was not retired yet and its entity id is in use again; it is let go as it is");
                 continue;
             }
-            if (_world.Retire(body, cause)) _leftovers.RemoveAt(i);
+            if (TryRetire(body, cause)) _leftovers.RemoveAt(i);
         }
     }
 
     private void ContinueDown(PetRecord p)
     {
-        if (p.Body is not null && !_world.Retire(p.Body, p.DownCause ?? PetChangeCause.NativeLethal))
+        if (p.Body is not null && !TryRetire(p.Body, p.DownCause ?? PetChangeCause.NativeLethal))
         {
             // the guard keeps it protected and its outgoing hits denied; retried every step, never resumed as alive
             if (++p.RetireTries % 60 == 1) PetsRuntime.Log(LogLevel.Warn, $"Kiln.Pets: pet {p.Id}: its body {p.Body} could not be retired yet; retrying (it stays protected)");
@@ -763,14 +838,25 @@ internal sealed partial class PetRoster
     /// can be made: the pet then lies as a bodyless anchor.</summary>
     private PetBody? MakeDecor(PetRecord p, WorldPosition at)
     {
-        if (_world.OnlineOwner(p.Owner) is not { } owner || (p.Snapshot ?? PetsRuntime.Definition(p.Definition)) is not { } def ||
-            PetCreatures.Resolve(def.Creature, out _) is not { Problem: null } creature)
-            return null;
-        var decor = _world.CreateDecor(new PetBodyRequest
+        PetBody? decor;
+        string? noDecor;
+        try
         {
-            Pet = p.Id, Owner = p.Owner, OwnerSession = owner.Session, Definition = def, Creature = creature, Position = at,
-            Level = Math.Max(1, p.Level), HealthFraction = 1,
-        }, out var noDecor);
+            if (_world.OnlineOwner(p.Owner) is not { } owner || (p.Snapshot ?? PetsRuntime.Definition(p.Definition)) is not { } def ||
+                PetCreatures.Resolve(def.Creature, out _) is not { Problem: null } creature)
+                return null;
+            decor = _world.CreateDecor(new PetBodyRequest
+            {
+                Pet = p.Id, Owner = p.Owner, OwnerSession = owner.Session, Definition = def, Creature = creature, Position = at,
+                Level = Math.Max(1, p.Level), HealthFraction = 1,
+            }, out noDecor);
+        }
+        catch (Exception e)
+        {
+            // what lies there is for the eyes only: the pet's down, its revive's answer and the other pets go on
+            PetsRuntime.Log(LogLevel.Error, $"Kiln.Pets: making pet {p.Id}'s decorative body threw; the pet lies as a bodyless anchor: {e}");
+            return null;
+        }
         if (decor is null) PetsRuntime.Log(LogLevel.Info, $"Kiln.Pets: pet {p.Id} lies as a bodyless anchor: no decorative body ({noDecor})");
         return decor;
     }
@@ -790,9 +876,13 @@ internal sealed partial class PetRoster
             if (p.Decor is not { } d) continue;
             var keep = p.Life == PetLife.Downed && p.Presence == PetPresence.RecoveryAnchor && p.Anchor is { } a &&
                        FindOnline(online, p.Owner) is not null && PetsRuntime.Definition(p.Definition) is not null &&
-                       _world.Read(d) is { Exists: true, Dead: false, ProtectionLost: false, ControlLost: null } r && r.Position.DistanceTo(a) <= 2;
-            if (keep && _world.HoldDecor(d)) continue;
-            if (!_world.Retire(d, PetChangeCause.Request)) continue;   // tried again next step
+                       TryRead(d) is { Exists: true, Dead: false, ProtectionLost: false, ControlLost: null } r && r.Position.DistanceTo(a) <= 2;
+            try
+            {
+                if (keep && _world.HoldDecor(d)) continue;
+            }
+            catch (Exception e) { Threw(d.Generation, $"holding the decorative body {d}", e); }   // not known to be held: it goes
+            if (!TryRetire(d, PetChangeCause.Request)) continue;   // tried again next step
             Mutate(p, Guid.Empty, PetChangeCause.Request, s => s.Decor = null, bump: false);
         }
     }
@@ -804,8 +894,11 @@ internal sealed partial class PetRoster
 
     private void DropSession(PetRecord p)
     {
-        if (p.Session is PetFollower f && Mover is not null) f.Forget(Mover);
+        var f = p.Session as PetFollower;
         p.Session = null;
+        if (f is null || Mover is null) return;
+        try { f.Forget(Mover); }
+        catch (Exception e) { Threw(0, "canceling a follower's path request", e); }
     }
 
     /// <summary>Every live pet's follower, after the bodies were read and before requests: follow, stay, attack.</summary>
@@ -830,10 +923,12 @@ internal sealed partial class PetRoster
                 {
                     PetsRuntime.Log(LogLevel.Warn, $"Kiln.Pets: pet {p.Id}'s follower: {e.Message}");
                 }
+                catch (Exception e) { Threw(p.Body.Generation, $"moving body {p.Body}", e); }
                 if (f.TargetEnded && p.Order == PetOrder.Attack)
                 {
                     // the target is gone or dead: back to following (the broker resumes the base lease under the combat one)
-                    _world.Order(p.Body, PetOrder.Follow, EntityRef.None, out _);
+                    try { _world.Order(p.Body, PetOrder.Follow, EntityRef.None, out _); }
+                    catch (Exception e) { Threw(p.Body.Generation, $"ordering body {p.Body} back", e); }
                     Mutate(p, Guid.Empty, PetChangeCause.Control, s => { s.Order = PetOrder.Follow; s.Target = EntityRef.None; }, c => new PetCommandChangedEvent(c));
                 }
             }
@@ -856,7 +951,9 @@ internal sealed partial class PetRoster
             for (var i = 0; i < _petScratch.Count; i++)
             {
                 var p = _petScratch[i];
-                if (p.Running is { } op && !op.Source.Task.IsCompleted) Advance(op, p);
+                if (p.Running is not { } op || op.Source.Task.IsCompleted) continue;
+                try { Advance(op, p); }
+                catch (Exception e) { Faulted(op, p, e); }
             }
         }
         finally
@@ -873,7 +970,12 @@ internal sealed partial class PetRoster
         _queue.Clear();
         try
         {
-            for (var i = 0; i < _opScratch.Count; i++) Start(_opScratch[i]);
+            for (var i = 0; i < _opScratch.Count; i++)
+            {
+                // a fault in one is its own: the requests after it have left the queue too, and start all the same
+                try { Start(_opScratch[i]); }
+                catch (Exception e) { Faulted(_opScratch[i], State(_opScratch[i].Pet), e); }
+            }
         }
         finally
         {
@@ -912,6 +1014,11 @@ internal sealed partial class PetRoster
             Complete(op, false, "AlreadyReleased: the pet was released", p);
             return;
         }
+        if (op is { Internal: true, Payload: "login" } && !p.WantsSummoned)
+        {
+            Complete(op, false, "NotSummoned: the pet was put away since its owner joined", p);   // that answer was Ok: it holds
+            return;
+        }
         if (op.Expected != 0 && op.Expected != p.StateRevision)
         {
             Complete(op, false, $"StaleRevision: the pet is at revision {p.StateRevision}, the request was made at {op.Expected}", p);
@@ -922,10 +1029,12 @@ internal sealed partial class PetRoster
             CancelRevive(op, p);
             return;
         }
-        if (p.Running is not null || p.Transition != PetTransition.None || p.PendingDown is not null)
+        // a body whose owner or mod left and that is not gone yet (PendingLeave) is on its way out under no request: one that
+        // took it over would lose it on the way and never end
+        if (p.Running is not null || p.Transition != PetTransition.None || p.PendingDown is not null || p.PendingLeave is not null)
         {
             if (op.Internal) _queue.Add(op);   // a login summon waits its turn
-            else Complete(op, false, $"Busy: the pet is {(p.Transition != PetTransition.None ? p.Transition.ToString() : "busy")}", p);
+            else Complete(op, false, $"Busy: the pet is {(p.Transition != PetTransition.None ? p.Transition.ToString() : p.PendingLeave is not null ? "leaving" : "busy")}", p);
             return;
         }
         if (op.Kind != Kind.Grant && op.Kind != Kind.Release && op.Kind != Kind.Dismiss)
@@ -948,6 +1057,35 @@ internal sealed partial class PetRoster
             case Kind.Revive: StartRevive(op, p); break;
             default: Complete(op, false, "Unsupported", p); break;
         }
+    }
+
+    /// <summary>A request that threw (a fault of Kiln's or the game's: mods' handlers are guarded where they run). One not
+    /// under way yet is answered Failed, its pet left as it was. One under way is tried again at the next steps, and ends once
+    /// <see cref="FaultRetries"/> of them threw: the body it made goes, the pet is as it was (never left busy), and the answer
+    /// says what was taken. Logged when it first throws.</summary>
+    private void Faulted(Op op, PetRecord? p, Exception e)
+    {
+        if (op.Faults++ == 0) PetsRuntime.Log(LogLevel.Error, $"Kiln.Pets: a {op.Kind} request of pet {op.Pet} threw: {e}");
+        if (op.Source.Task.IsCompleted || (op.Phase != 0 && op.Faults < FaultRetries)) return;
+        var why = $"Failed: Kiln.Pets could not run the request ({e.GetType().Name}: {e.Message})";
+        if (p is null || !ReferenceEquals(p.Running, op)) Complete(op, false, why, p);
+        else if (op is { Kind: Kind.Revive, Extra: Revival rv }) FailRevive(op, p, rv, why);
+        else if (op is { Kind: Kind.Dismiss or Kind.Release, Phase: not 0 } && p.Body is not null) KeepBody(op, p, $" ({e.GetType().Name}: {e.Message})");
+        else EndStaging(op, p, why, PetChangeCause.Request);
+    }
+
+    /// <summary>Ends a request whose pet got no body from it: a body being made never was the pet's, so it goes, and the
+    /// record is as it was (no health, order or wish changed).</summary>
+    private void EndStaging(Op op, PetRecord p, string reason, PetChangeCause cause)
+    {
+        if (op.Body is { } staging && !ReferenceEquals(staging, p.Body)) RetireLeft(staging, cause, lost: false);
+        op.Body = null;
+        if (p.Transition == PetTransition.Spawning)
+        {
+            p.Snapshot = null;
+            Mutate(p, op.OperationId, cause, s => s.Transition = PetTransition.None, c => new PetTransitionChangedEvent(c));
+        }
+        Complete(op, false, reason, p);
     }
 
     private PetOwner? Refuse(Op op, PetRecord p, string? why)
@@ -1082,8 +1220,11 @@ internal sealed partial class PetRoster
             Mutate(p, op.OperationId, PetChangeCause.Request, _ => { }, before, c => new PetGrantedEvent(c));
             // the ownership commit is the record; then the creature's own body goes (the pet's comes from Summon), so the
             // world never has both. A body that cannot be removed is logged: the record stands
-            if (options.RemoveSource && !_world.RemoveSource(op.Target))
-                PetsRuntime.Log(LogLevel.Warn, $"Kiln.Pets: pet {p.Id} of {def.Id} was adopted; the creature {op.Target.Id} could not be removed");
+            var removed = !options.RemoveSource;
+            var fault = "";
+            try { removed = removed || _world.RemoveSource(op.Target); }
+            catch (Exception e) { fault = $": {e}"; }
+            if (!removed) PetsRuntime.Log(LogLevel.Warn, $"Kiln.Pets: pet {p.Id} of {def.Id} was adopted; the creature {op.Target.Id} could not be removed{fault}");
             if (options.Summon)
                 _queue.Add(new Op { Kind = Kind.LoginSummon, OperationId = Guid.NewGuid(), OwnerKey = p.Owner, Pet = p.Id, Payload = "adopt" });
             Complete(op, true, null, p);
@@ -1092,8 +1233,11 @@ internal sealed partial class PetRoster
 
     // ---- summon ----
 
-    private int LiveOf(CharacterKey owner) => _pets.Values.Count(x => x.Owner == owner && (x.Body is not null || x.Transition == PetTransition.Spawning));
-    private int LiveOfDefinition(string def) => _pets.Values.Count(x => x.Definition == def && (x.Body is not null || x.Transition == PetTransition.Spawning));
+    // a pet with a body or about to get one: a summon is making it, or a revive is past its last look at the limits (Recheck)
+    private static bool Out(PetRecord x) => x.Body is not null || x.Transition == PetTransition.Spawning ||
+        x.Running is { Kind: Kind.Revive, Phase: >= 3, Extra: Revival { CancelRequested: false } };
+    private int LiveOf(CharacterKey owner) => _pets.Values.Count(x => x.Owner == owner && Out(x));
+    private int LiveOfDefinition(string def) => _pets.Values.Count(x => x.Definition == def && Out(x));
 
     private void Summon(Op op, PetRecord p)
     {
@@ -1167,9 +1311,7 @@ internal sealed partial class PetRoster
         }, out var refused);
         if (body is null)
         {
-            p.Snapshot = null;
-            Mutate(p, op.OperationId, PetChangeCause.Request, s => s.Transition = PetTransition.None, c => new PetTransitionChangedEvent(c));
-            Complete(op, false, refused ?? "SpawnRefused", p);
+            EndStaging(op, p, refused ?? "SpawnRefused", PetChangeCause.Request);
             return;
         }
         op.Body = body;
@@ -1187,11 +1329,7 @@ internal sealed partial class PetRoster
         if (poll == PetBodyPoll.Ready && !_world.Activate(body, out why)) poll = PetBodyPoll.Failed;
         if (poll == PetBodyPoll.Failed)
         {
-            // the staging body never was the pet: it goes, and the record is as it was (no health, order or wish changed)
-            _world.Retire(body, PetChangeCause.Request);
-            p.Snapshot = null;
-            Mutate(p, op.OperationId, PetChangeCause.Request, s => s.Transition = PetTransition.None, c => new PetTransitionChangedEvent(c));
-            Complete(op, false, why ?? "BodyNotReady", p);
+            EndStaging(op, p, why ?? "BodyNotReady", PetChangeCause.Request);
             return;
         }
         var r = _world.Read(body);
@@ -1350,10 +1488,7 @@ internal sealed partial class PetRoster
         }
         if (!_world.Retire(p.Body, PetChangeCause.Request))
         {
-            if (++p.RetireTries < RetireRetries) return;
-            // the body stays with its protection and its record; the request reports it
-            Mutate(p, op.OperationId, PetChangeCause.Request, s => { s.Transition = PetTransition.None; s.Presence = PetPresence.Live; }, c => new PetTransitionChangedEvent(c));
-            Complete(op, false, "RetireFailed: the body could not be removed; it stays protected and the record is kept", p);
+            if (++p.RetireTries >= RetireRetries) KeepBody(op, p, "");
             return;
         }
         var release = op.Kind == Kind.Release;
@@ -1369,6 +1504,13 @@ internal sealed partial class PetRoster
             if (release) s.Life = PetLife.Released;
         }, c => new PetBodyRetiredEvent(c), release ? c => new PetReleasedEvent(c) : c => new PetDismissedEvent(c));
         Complete(op, true, null, p);
+    }
+
+    // a dismiss or release whose body could not be removed: it stays with its protection and its record; the request reports it
+    private void KeepBody(Op op, PetRecord p, string why)
+    {
+        Mutate(p, op.OperationId, PetChangeCause.Request, s => { s.Transition = PetTransition.None; s.Presence = PetPresence.Live; }, c => new PetTransitionChangedEvent(c));
+        Complete(op, false, $"RetireFailed: the body could not be removed{why}; it stays protected and the record is kept", p);
     }
 
     // ---- orders ----
@@ -1437,8 +1579,16 @@ internal sealed partial class PetRoster
         var after = p.View(_epoch);
         foreach (var make in events)
             _events.Add(make(new PetChange { EventId = Guid.NewGuid(), RequestId = operation, ObservedStep = _world.Step, Before = before, After = after, Cause = cause }));
-        Changes?.Invoke(p);
+        // the change is made: a fault in telling the owners' views or the Gate of it is never the request's
+        try { Changes?.Invoke(p); }
+        catch (Exception e)
+        {
+            if (!_tellFaulted) PetsRuntime.Log(LogLevel.Error, $"Kiln.Pets: telling a change of pet {p.Id} threw (logged once): {e}");
+            _tellFaulted = true;
+        }
     }
+
+    private bool _tellFaulted;
 
     /// <summary>Any change of a pet (the owners' view publisher marks its owner dirty).</summary>
     internal event Action<PetRecord>? Changes;
@@ -1467,7 +1617,7 @@ internal sealed partial class PetRoster
                     continue;
                 }
                 if (p.Presence is not (PetPresence.Live or PetPresence.Retiring)) continue;
-                var r = _world.Read(p.Body);
+                if (TryRead(p.Body) is not { } r) continue;   // written as it was read last
                 if (!r.Exists || r.Lethal || r.ProtectionLost)
                 {
                     // also a body being dismissed, released or retired at a logout: its next try takes the down
@@ -1540,6 +1690,7 @@ internal sealed partial class PetRoster
                 }
                 if (life == PetLife.Released && p.Life == PetLife.Released && p.StateRevision == rev && p.Running is null)
                 {
+                    if (p.Decor is { } lying) RetireLeft(lying, PetChangeCause.Request, lost: false);   // not gone yet: tried on without its record
                     o.Pets.Remove(p);
                     _pets.Remove(id);
                     o.Dirty = true;

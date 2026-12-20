@@ -92,7 +92,7 @@ def write_parts(d_dir):
     side = d_dir.name[:-2]
     out = d_dir.parent / f"{side}.parts.json"
     files = sorted(p.name for p in d_dir.glob("*.json"))
-    out.write_text(json.dumps({"format": 1, "side": side, "files": files}, indent=2) + "\n")
+    out.write_text(json.dumps({"format": 1, "side": side, "files": files}, indent=2) + "\n", newline="\n")
     return out
 
 
@@ -124,7 +124,7 @@ def main(argv):
         for old in out.glob("*.json"):
             old.unlink()
         for name, doc, src in compose(argv[1]):
-            (out / name).write_text(json.dumps(doc, indent=2) + "\n")
+            (out / name).write_text(json.dumps(doc, indent=2) + "\n", newline="\n")
             print(f"{name:20s} {src}")
         if out.name == f"{argv[1]}.d":
             write_parts(out)

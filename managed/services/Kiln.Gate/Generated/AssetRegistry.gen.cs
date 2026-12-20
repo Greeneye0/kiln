@@ -9,15 +9,15 @@ public static class AssetRegistry
 {
     /// <summary>The registry's name: <c>assets</c>.</summary>
     public const string Name = "assets";
-    /// <summary>What the asset is. An item's icon is a UI image keyed by the item; resource: any other resource the game loads by key. (read-only; read and written as JSON)</summary>
+    /// <summary>What the asset is. An item's icon is a UI image keyed by the item; resource: any other resource the game loads by key. (read-only; read as JSON)</summary>
     public static readonly global::Kiln.GateField<string> Kind = new("assets", "kind", global::Kiln.GateSpace.Asset);
-    /// <summary>Where the served bytes come from: game (the game's archive, no layer served), file (a mod's file), code (a mod's code gave the bytes), kiln (Kiln built them: an icon from a picture, a VFX block, the merged player graph, an impact program). (read-only; read and written as JSON)</summary>
+    /// <summary>Where the served bytes come from: game (the game's archive, no layer served), file (a mod's file), code (a mod's code gave the bytes), kiln (Kiln built them: an icon from a picture, a VFX block, the merged player graph, an impact program). (read-only; read as JSON)</summary>
     public static readonly global::Kiln.GateField<string> Source = new("assets", "source", global::Kiln.GateSpace.Asset);
     /// <summary>A layer: the asset whose bytes this one serves instead (another asset of the same kind), or a file of the writing mod's own assets folder, &lt;mod&gt;:file/&lt;path&gt;. A texture or an icon takes a picture file and is re-encoded to its own format and size (game client only); a resource takes the resource's bytes; a content blob takes bytes of the blob's size. Served from the next start for what the game reads once; an icon or a UI image as soon as the UI loads it again. (a layer of the writing mod; read and written as JSON)</summary>
     public static readonly global::Kiln.GateField<string> Override = new("assets", "override", global::Kiln.GateSpace.Asset);
     /// <summary>How many layers (mods' and Kiln's registrations) the asset has now; the last one is served, a generation-1 layer above every generation-0 one. (read-only)</summary>
     public static readonly global::Kiln.GateField<long> Layers = new("assets", "layers", global::Kiln.GateSpace.Asset);
-    /// <summary>What Kiln knows references the asset: the references Kiln's services declared over it (a VFX block over its resource, a player state over the merged graph) and other assets' override layers that name it. (read-only; read and written as JSON)</summary>
+    /// <summary>What Kiln knows references the asset: the references Kiln's services declared over it (a VFX block over its resource, a player state over the merged graph) and other assets' override layers that name it. (read-only; read as JSON)</summary>
     public static readonly global::Kiln.GateField<string> UsedBy = new("assets", "usedBy", global::Kiln.GateSpace.Asset);
     /// <summary>One scalar of a loaded resource a run-time writer changed in place (a hosted ShroudForge package through kiln.assets' loaded writes), keyed &lt;asset id&gt;@&lt;offset&gt;:&lt;width&gt;: journaled by the Gate as that writer's one-time write and put back when it is removed. (read-only)</summary>
     public static readonly global::Kiln.GateField<long> Loaded = new("assets", "loaded", global::Kiln.GateSpace.Asset);

@@ -57,6 +57,12 @@ typedef struct KilnGateActionDesc { /* one action of a binder kind (generated: g
     uint32_t flags;         /* KILN_GATE_ACTION_F_* */
 } KilnGateActionDesc;
 
+// A delayed answer to an existing call, never a new call even after its ticket expired.
+enum { KILN_GATE_ACTION_COMPLETION = 1u << 1 };
+// record() of a completion whose call has its answer already (another thread's): the first one stands. Not KILN_ERR_NOT_FOUND,
+// which says only that the store knows no such open call.
+enum { KILN_GATE_ACTION_ERR_ANSWERED = 0x4741 };
+
 typedef struct KilnGateActionRecord { /* one call (record()) */
     uint32_t size;          /* sizeof(KilnGateActionRecord) (136; 128 before elapsed_ns) */
     uint32_t field;         /* the action's field handle */
@@ -65,7 +71,7 @@ typedef struct KilnGateActionRecord { /* one call (record()) */
     KilnGateKey key;
     uint64_t step;          /* the world step it ran in */
     uint32_t outcome;       /* KILN_GATE_APPLIED, REFUSED, DROPPED, PENDING (a later record with the same ticket answers) */
-    uint32_t flags;         /* KILN_GATE_ACTION_NOTED */
+    uint32_t flags;         /* KILN_GATE_ACTION_NOTED or KILN_GATE_ACTION_COMPLETION */
     KilnStr arguments;      /* the arguments object as asked (JSON) */
     KilnStr receipt;        /* what the game did (JSON object), "" for none */
     KilnStr reason;         /* a gate: token first when refused or dropped */
@@ -291,6 +297,11 @@ struct Call {
     void refuse(std::string why) { outcome = KILN_GATE_REFUSED, reason = std::move(why); }
     void drop(std::string why) { outcome = KILN_GATE_DROPPED, reason = std::move(why); }
     void pending() { outcome = KILN_GATE_PENDING; }
+
+    // A binder that can be retired concurrently keeps its completion private until
+    // the pending record exists. The callback runs once, with the handler's user.
+    void (*pending_recorded)(void*, uint64_t) = nullptr;
+    uint64_t pending_id = 0;
 };
 
 using Handler = void (*)(void* user, Call& call);
@@ -366,6 +377,8 @@ public:
         out->after = c.after;
         answer(out, c.outcome, c.reason);
         record(index, w->ticket, w->owner, key, w->step, c.outcome, 0, sv(w->json), c.receipt, c.reason, sv(w->source), elapsed);
+        if (c.outcome == KILN_GATE_PENDING && c.pending_recorded)
+            c.pending_recorded(handlers_[index].user, c.pending_id);
         return KILN_OK;
     }
 
@@ -380,7 +393,11 @@ public:
         r.step = step;
         r.field = field_of(index);
         answer(&r, outcome, reason);
-        record(index, ticket, owner, key, step, outcome, 0, {}, receipt.size() > kMaxReceipt ? "{\"cut\":true}" : receipt, reason, {});
+        // the second of two answers goes nowhere, as the Gate says of an ended ticket; whatever else the store says, the Gate
+        // decides
+        if (record(index, ticket, owner, key, step, outcome, KILN_GATE_ACTION_COMPLETION, {}, receipt.size() > kMaxReceipt ? "{\"cut\":true}" : receipt, reason, {}) ==
+            KILN_GATE_ACTION_ERR_ANSWERED)
+            return KILN_ERR_NOT_FOUND;
         return gate->complete(ticket, &r);
     }
 
@@ -399,10 +416,10 @@ private:
         if (n) std::memcpy(out->reason, reason.data(), n);  // an empty string_view's data() may be null (UBSan)
         out->reason[n] = '\0';
     }
-    void record(uint32_t index, uint64_t ticket, KilnOwner owner, const KilnGateKey& key, uint64_t step, uint32_t outcome,
-                uint32_t flags, std::string_view args, std::string_view receipt, std::string_view reason,
-                std::string_view source, uint64_t elapsed_ns = 0) {
-        if (!internal_ || !first_field_) return;
+    KilnResult record(uint32_t index, uint64_t ticket, KilnOwner owner, const KilnGateKey& key, uint64_t step, uint32_t outcome,
+                      uint32_t flags, std::string_view args, std::string_view receipt, std::string_view reason,
+                      std::string_view source, uint64_t elapsed_ns = 0) {
+        if (!internal_ || !first_field_) return KILN_ERR_UNAVAILABLE;
         KilnGateActionRecord r{};
         r.size = sizeof r;
         r.field = field_of(index);
@@ -417,7 +434,7 @@ private:
         r.reason = ks(reason);
         r.source = ks(source);
         r.elapsed_ns = elapsed_ns;
-        internal_->record(&r);
+        return internal_->record(&r);
     }
 
     struct H {

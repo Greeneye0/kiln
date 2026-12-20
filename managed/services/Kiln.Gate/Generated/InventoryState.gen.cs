@@ -9,7 +9,7 @@ public static class InventoryState
 {
     /// <summary>The registry's name: <c>inventoryState</c>.</summary>
     public const string Name = "inventoryState";
-    /// <summary>Every stack: {slot (flat, as the save numbers it), item (the item id), count, itemState (ie:&lt;entity&gt;.&lt;stamp&gt; of gear, else absent), equipped}. (read-only; read and written as JSON)</summary>
+    /// <summary>Every stack: {slot (flat, as the save numbers it), item (the item id), count, itemState (ie:&lt;entity&gt;.&lt;stamp&gt; of gear, else absent), equipped}. (read-only; read as JSON)</summary>
     public static readonly global::Kiln.GateField<string> Slots = new("inventoryState", "slots");
     /// <summary>Puts items into the holder's inventories through the game's own inventory transaction (stacks topped up first, gear created with its own item entity, as the game's admin create item does). The game finishes it in a later step (its result is pending first).</summary>
     public static global::Kiln.GateAction Give(global::Kiln.GateKey key, string item, long? count = null, long? level = null, long? rarity = null, long? slot = null, bool? allOrNothing = null, bool? notify = null)

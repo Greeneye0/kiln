@@ -45,7 +45,7 @@ extern "C" {
 enum {
     KILN_PROG_HAS_LEVEL = 0x01u,     /* level, level_cap, experience_* are valid */
     KILN_PROG_HAS_SKILLS = 0x02u,    /* points_spent, nodes */
-    KILN_PROG_HAS_POINTS = 0x04u,    /* points_total, points_from_*, points_available */
+    KILN_PROG_HAS_POINTS = 0x04u,    /* points_total, points_from_*; points_available also needs KILN_PROG_HAS_SKILLS */
     KILN_PROG_HAS_KNOWLEDGE = 0x08u, /* points_givable */
     KILN_PROG_OVER_BUDGET = 0x10u,   /* points_spent > points_total: the game resets the tree at the next login */
     KILN_PROG_AT_CAP = 0x20u,        /* level >= level_cap: the game discards new experience */
@@ -122,8 +122,9 @@ typedef struct KilnProgressionResult {
     KilnResult status;  /* KILN_OK, or why not (reason says it in words) */
     uint32_t applied;   /* what it did: levels/experience/points/nodes changed (op-specific, see the docs) */
     uint32_t steps;     /* steps from submit to the result */
-    KilnProgression before, after; /* after: read in Pre of the step after the change */
-    char reason[160];   /* "" on success, else why, NUL-terminated */
+    KilnProgression before, after; /* after: read in Pre of the step after the change; size 0: not read (the player left or the
+                                      world closed by then; a change the game made keeps status KILN_OK) */
+    char reason[160];   /* on success "" or a note (a level kept within the cap, `after` not read), else why; NUL-terminated */
 } KilnProgressionResult;
 
 typedef void(KILN_CALL* KilnProgressionDoneFn)(const KilnProgressionResult* result, void* user);

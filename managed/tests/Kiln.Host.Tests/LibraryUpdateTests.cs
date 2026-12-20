@@ -265,6 +265,58 @@ public sealed partial class LibraryIntegrationTests
 #endif
 
     [Fact]
+    public void AConsumerPackageGoneFromDiskLeavesAndTheProviderUpdateGoesIn()
+    {
+        var market = Sample("Market", true);
+        var shop = Sample("Shop", true);
+        Sample("Ledger", true);
+        var host = new FakeHost();
+        using var manager = NewManager(host, Options);
+        manager.LoadAll();
+        Assert.Equal(3, manager.Mods.Count);
+        File.Delete(shop);
+        Change(market, m => m["version"] = "2.3.2");
+        var r = manager.ReloadCore("market");
+        Assert.True(r.Ok, r.Message + "\n" + host.Dump());
+        Assert.EndsWith("; shop stays unloaded: its files are gone from disk", r.Message);
+        Assert.Equal("2.3.2", manager.Find("market")!.Manifest.Version);
+        Assert.Null(manager.Find("shop"));
+        Assert.Null(Kiln.Mods.Get("shop"));
+        Assert.NotNull(manager.Find("ledger"));
+    }
+
+    // The update fails in a participant's OnLoad: the others go back to what ran, and the removed one is not waited for.
+    [Fact]
+    public void AFailedActivationRestoresTheRestWithoutAConsumerGoneFromDisk()
+    {
+        var market = Sample("Market", true);
+        var shop = Sample("Shop", true);
+        Sample("Ledger", true);
+        var final = Sample("LateFailure", true);
+        Change(final, m => m["dependencies"]!.AsObject().Remove("shop"));
+        var host = new FakeHost();
+        using var manager = NewManager(host, Options);
+        manager.LoadAll();
+        Assert.True(manager.Mods.Count == 4, host.Dump());
+        var events = new List<ModReloadedEvent>();
+        using var observer = Events.On<ModReloadedEvent>(events.Add);
+        File.Delete(shop);
+        Change(market, m => m["version"] = "2.3.2");
+        Change(final, m => m["version"] = "1.0.1");
+        var r = manager.ReloadCore("market");
+        Assert.False(r.Ok, r.Message);
+        Assert.Contains("The previous packages were restored", r.Message);
+        Assert.EndsWith("; shop stays unloaded: its files are gone from disk", r.Message);
+        Assert.Equal(["late-failure 1.0.0", "ledger 1.0.0", "market 2.3.1"],
+            manager.Mods.Select(m => $"{m.Id} {m.Manifest.Version}").Order());
+        Assert.All(manager.Mods, m => Assert.True(m.Library!.Ready));
+        manager.Pre(Tick(1), []);
+        var told = Assert.Single(events);
+        Assert.False(told.Ok);
+        Assert.DoesNotContain("shop", told.Cascade);
+    }
+
+    [Fact]
     public void PatchUpdateKeepsTheOriginalConsumerAndDoesNotRetainCollectibleOwners()
     {
         var market = Sample("Market", true);

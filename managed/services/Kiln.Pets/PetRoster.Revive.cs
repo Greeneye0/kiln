@@ -5,7 +5,8 @@
 // then everything is checked again, a private inert preview body is prepared (invulnerable, harmless), the exact cost is
 // taken (kiln.item_costs, one request id per operation and world), and only then does the pet become Ready/Live with a new
 // protected body. A cancel or refusal before the debit spends nothing; a failure after it reports its receipt and leaves
-// the pet Downed (no refund is invented); an uncertain receipt ends UncertainCommit with that receipt.
+// the pet Downed (no refund is invented); an uncertain receipt ends UncertainCommit with that receipt. A revive always ends:
+// one whose cost has no receipt after CostSettleSteps, or whose steps keep throwing, is answered with what is known.
 namespace Kiln;
 
 internal sealed partial class PetRoster
@@ -23,11 +24,14 @@ internal sealed partial class PetRoster
         public double ChannelStart;
         public Task<string?>? Quote;
         public Task<CostReceipt>? Commit;
+        public Guid CommitId;         // the debit's request id in kiln.item_costs
+        public ulong CommitStep;
         public PetCreatureInfo? Creature;
         public bool CancelRequested;
         public string? Cut;           // the world cut the channel while its debit settled (logout, unload): why
-        public Op? CancelOp;
+        public readonly List<Op> Cancels = [];   // the cancels of it, each answered as it ends
         public double PreviewSince;
+        public int LyingTries;        // steps the pet's decorative body could not be removed
         public bool LaidAside;        // the pet's decorative body went for the revived one: a revive that fails lays one down again
         public double LaidAsideAt;
     }
@@ -35,6 +39,12 @@ internal sealed partial class PetRoster
     /// <summary>How long a revive's placement waits, after the decorative body went, for the parts the game made with it to
     /// leave the world (world-clock seconds).</summary>
     internal const double DecorPartsSeconds = 3;
+
+    /// <summary>Steps a revive waits for its cost's receipt. kiln.item_costs settles a cost within 250 steps of its world, one
+    /// it never ran too; a receipt that is not there by then may never come (a hosting client back in its menu settles none
+    /// until it hosts a world again, or Kiln.Items faulted), so the revive ends and says the cost is not known. Steps, not the
+    /// world clock, which stands still without a world.</summary>
+    internal const int CostSettleSteps = 600;
 
     private void StartRevive(Op op, PetRecord p)
     {
@@ -86,6 +96,7 @@ internal sealed partial class PetRoster
                     Complete(op, false, refused, p);
                     return;
                 }
+                rv.StartHealth = _world.OwnerHealth(op.Owner);   // before the mods are asked: a fault here never asks them twice
                 PetRevivingEvent asked;
                 try { asked = AskReviving(new PetRevivingEvent(p.Owner, p.View(_epoch), op.OperationId, rv.Def.Revive.Cost)); }
                 catch (Exception e)
@@ -99,7 +110,6 @@ internal sealed partial class PetRoster
                     return;
                 }
                 rv.StartedAt = op.Owner.Position;
-                rv.StartHealth = _world.OwnerHealth(op.Owner);
                 rv.ChannelStart = _world.Now;
                 Mutate(p, op.OperationId, PetChangeCause.Request, s =>
                 {
@@ -145,7 +155,12 @@ internal sealed partial class PetRoster
                 // was not enough: NoSafeGround)
                 if (p.Decor is { } lying)
                 {
-                    if (!_world.Retire(lying, PetChangeCause.Channel)) return;   // tried again next step (also one the world lost: its guard row goes)
+                    if (!TryRetire(lying, PetChangeCause.Channel))
+                    {
+                        if (++rv.LyingTries < RetireRetries) return;   // tried again next step (also one the world lost: its guard row goes)
+                        EndChannel(op, p, "RetireFailed: the body lying at the anchor could not be removed (nothing was taken)", PetChangeCause.Channel);
+                        return;
+                    }
                     Mutate(p, Guid.Empty, PetChangeCause.Channel, s => s.Decor = null, bump: false);
                     rv.LaidAside = true;
                     rv.LaidAsideAt = _world.Now;
@@ -195,25 +210,23 @@ internal sealed partial class PetRoster
                     EndChannel(op, p, notReady ?? "BodyNotReady", PetChangeCause.Channel);
                     return;
                 }
-                rv.Commit = rv.Def.Revive.Cost is { } cost ? Costs.Commit(op.Owner, cost, op.Selection, GamePetCosts.RequestFor(op.OperationId, _epoch)) : null;
+                if (rv.Def.Revive.Cost is { } cost) Debit(op, rv, cost);
                 op.Phase = 5;
                 goto case 5;
             case 5:   // the exact debit, then activation
-                if (rv.Commit is { IsCompleted: false }) return;
-                if (rv.Commit is { } commit)
+                if (!CostSettled(rv)) return;
+                if (rv.Commit is not null)
                 {
-                    var receipt = commit.IsCompletedSuccessfully ? commit.Result : new CostReceipt(rv.Def.Revive.Cost!.Item, rv.Def.Revive.Cost.Count, 0, false);
-                    if (receipt.Committed) op.Costs.Add(receipt);
-                    else if (receipt.Uncertain)
+                    var receipt = Paid(op, rv);
+                    if (receipt.Uncertain)
                     {
                         // neither paid nor free: reported as it is, never as "nothing was taken", and the pet stays downed
-                        op.Costs.Add(receipt);
                         DropPreview(op, p);
-                        EndChannel(op, p, "UncertainCommit: whether the cost was taken is not known (the receipt says what was read); the pet stays downed",
+                        EndChannel(op, p, Unknown,
                             rv.Cut is null && rv.CancelRequested ? PetChangeCause.Request : PetChangeCause.Channel);
                         return;
                     }
-                    else if (!rv.CancelRequested)
+                    if (!receipt.Committed && !rv.CancelRequested)
                     {
                         DropPreview(op, p);
                         EndChannel(op, p, "CostUnavailable: the cost could not be taken at completion (nothing was taken)", PetChangeCause.Channel);
@@ -231,7 +244,7 @@ internal sealed partial class PetRoster
                 if (_world.Read(op.Body!) is not { Exists: true } read || read.Lethal || !_world.Activate(op.Body!, out var lost))
                 {
                     DropPreview(op, p);
-                    EndChannel(op, p, op.Costs.Count > 0 ? "ReviveFailedCostCommitted: the new body failed after the cost was taken (the receipt says what was taken)" : "BodyNotReady", PetChangeCause.Channel);
+                    EndChannel(op, p, op.Costs.Count > 0 ? PaidForNothing : "BodyNotReady", PetChangeCause.Channel);
                     return;
                 }
                 var events = new List<Func<PetChange, PetChangeEvent>> { c => new PetRevivedEvent(c) };
@@ -259,9 +272,80 @@ internal sealed partial class PetRoster
                 }, events.ToArray());
                 BodyActivated?.Invoke(p);
                 Complete(op, true, null, p);
-                if (rv.CancelOp is { } late) Complete(late, false, "AlreadyCompleted: the revive had completed", p);
                 return;
         }
+    }
+
+    private const string Unknown = "UncertainCommit: whether the cost was taken is not known (the receipt says what was read); the pet stays downed";
+    private const string PaidForNothing = "ReviveFailedCostCommitted: the new body failed after the cost was taken (the receipt says what was taken)";
+
+    /// <summary>Submits the exact debit. One that threw on the way may have been submitted: its receipt is uncertain
+    /// (<see cref="Paid"/>), and it is never submitted again.</summary>
+    private void Debit(Op op, Revival rv, PetCostDefinition cost)
+    {
+        rv.CommitId = GamePetCosts.RequestFor(op.OperationId, _epoch);
+        rv.CommitStep = _steps;
+        try { rv.Commit = Costs.Commit(op.Owner, cost, op.Selection, rv.CommitId); }
+        catch (Exception e)
+        {
+            PetsRuntime.Log(LogLevel.Error, $"Kiln.Pets: the cost of a revive of pet {op.Pet} threw as it was submitted: {e}");
+            rv.Commit = Task.FromException<CostReceipt>(e);
+        }
+    }
+
+    /// <summary>Whether the revive waits for no receipt: no debit was submitted, it settled, or it was waited for long enough.</summary>
+    private bool CostSettled(Revival rv) => rv.Commit is not { IsCompleted: false } || _steps - rv.CommitStep >= CostSettleSteps;
+
+    /// <summary>The debit's receipt, kept once in the request's costs unless nothing was taken. A debit without a receipt (it
+    /// faulted, or was waited for long enough) is uncertain: nothing says it took nothing. The receipt made for it holds the
+    /// debit's request id, so the mod finds a later <see cref="ItemCostSettledEvent"/> of it.</summary>
+    private static CostReceipt Paid(Op op, Revival rv)
+    {
+        var commit = rv.Commit!;
+        var receipt = commit.IsCompletedSuccessfully
+            ? commit.Result
+            : new CostReceipt(rv.Def.Revive.Cost!.Item, rv.Def.Revive.Cost.Count, 0, false)
+            {
+                RequestId = rv.CommitId, Selection = op.Selection, Uncertain = true,
+                Reason = commit.IsCompleted ? $"the cost ended without a receipt ({commit.Exception?.GetBaseException().Message ?? "canceled"})"
+                    : $"the cost had no receipt after {CostSettleSteps} steps",
+            };
+        if (receipt.State != CostState.Refused && op.Costs.Count == 0) op.Costs.Add(receipt);
+        return receipt;
+    }
+
+    /// <summary>A revive whose steps kept throwing: the body it made goes, the pet stays downed, and the answer says what was
+    /// taken.</summary>
+    private void FailRevive(Op op, PetRecord p, Revival rv, string why)
+    {
+        DropPreview(op, p);
+        if (rv.Commit is not null) Paid(op, rv);
+        EndChannel(op, p, op.Costs.Count == 0 ? $"{why} (nothing was taken)" : op.Costs[0].Uncertain ? Unknown : PaidForNothing, PetChangeCause.Channel);
+    }
+
+    /// <summary>Ends a running request with its world; false while a revive's debit is still in flight. kiln.item_costs
+    /// settles a cost whose world ended too (taken, not known, or never run), so the answer waits for that receipt and holds
+    /// it: a cost that was taken is never left out. It waits <see cref="CostSettleSteps"/> at most: then the cost is not
+    /// known.</summary>
+    private bool EndWithWorld(Op op, PetRecord p)
+    {
+        var rv = op.Extra as Revival;
+        if (rv is not null && !CostSettled(rv)) return false;
+        if (rv?.Commit is not null) Paid(op, rv);
+        var cost = op.Costs.Count == 0 ? "" : op.Costs[0].Uncertain ? " (whether the revive's cost was taken is not known)" : " after its cost was taken";
+        Complete(op, false, WorldEnded + cost, p);
+        if (rv is not null) AnswerCancels(op, rv, p, false, WorldEnded + cost);
+        return true;
+    }
+
+    private void AnswerCancels(Op op, Revival rv, PetRecord p, bool ok, string? reason)
+    {
+        foreach (var cancel in rv.Cancels)
+        {
+            cancel.Costs.AddRange(op.Costs);
+            Complete(cancel, ok, reason, p);
+        }
+        rv.Cancels.Clear();
     }
 
     private static string? Quoted(Task<string?> quote) =>
@@ -297,7 +381,7 @@ internal sealed partial class PetRoster
 
     private void DropPreview(Op op, PetRecord p)
     {
-        if (op.Body is { } b) _world.Retire(b, PetChangeCause.Request);
+        if (op.Body is { } b) RetireLeft(b, PetChangeCause.Request, lost: false);
         op.Body = null;
         p.Snapshot = null;
     }
@@ -312,6 +396,7 @@ internal sealed partial class PetRoster
                 s.ReviveElapsed = s.ReviveDuration = 0;
             }, c => new PetReviveCanceledEvent(c));
         Complete(op, false, reason, p);
+        AnswerCancels(op, (Revival)op.Extra!, p, true, null);
         // the decorative body went for the revived one, and there is none: the pet lies as its mod chose again
         if (op.Extra is Revival { LaidAside: true } laid && p.Life == PetLife.Downed && p.Presence == PetPresence.RecoveryAnchor && p.Decor is null &&
             p.Anchor is { } at)
@@ -319,25 +404,24 @@ internal sealed partial class PetRoster
             laid.LaidAside = false;
             if (MakeDecor(p, at) is { } again) Mutate(p, Guid.Empty, cause, s => s.Decor = again, bump: false);
         }
-        if (((Revival)op.Extra!).CancelOp is { } cancel) cancel.Costs.AddRange(op.Costs);
-        if (((Revival)op.Extra!).CancelOp is { } done) Complete(done, true, null, p);
     }
 
-    /// <summary>A channel is cut by the world, not a request (the owner left, the pet went down meanwhile). A debit in
-    /// flight settles first: its receipt goes into the answer (CanceledCostCommitted), never lost behind a CanceledNoCost.</summary>
+    /// <summary>A channel is cut by the world, not a request (the owner left, the pet went down meanwhile). A debit that was
+    /// submitted answers first, in flight or settled since the last step: its receipt goes into the answer
+    /// (CanceledCostCommitted), never lost behind a CanceledNoCost.</summary>
     private void CancelChannel(PetRecord p, PetChangeCause cause)
     {
         if (p.Running is { Kind: Kind.Revive } op && !op.Source.Task.IsCompleted)
         {
             DropPreview(op, p);
-            if (op.Extra is Revival { Commit: { IsCompleted: false } } settling)
+            if (op.Extra is Revival { Commit: not null } settling)
             {
-                // the preview is gone now; the answer waits for the exact receipt (AdvanceRevive's phase 5)
+                // the preview is gone now; the answer is phase 5's, with the exact receipt (AdvanceRevive)
                 settling.CancelRequested = true;
                 settling.Cut ??= cause.ToString();
                 return;
             }
-            EndChannel(op, p, op.Costs.Count > 0 ? "ReviveFailedCostCommitted: the revive was cut after its cost was taken" : $"CanceledNoCost: the revive was cut ({cause})", cause);
+            EndChannel(op, p, $"CanceledNoCost: the revive was cut ({cause})", cause);
             return;
         }
         if (p.ReviveOperation is null) return;
@@ -353,7 +437,7 @@ internal sealed partial class PetRoster
         {
             var rv = (Revival)running.Extra!;
             rv.CancelRequested = true;
-            rv.CancelOp = op;
+            rv.Cancels.Add(op);
             if (running.Phase <= 2)
             {
                 DropPreview(running, p);

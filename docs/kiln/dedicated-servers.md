@@ -270,6 +270,13 @@ only change at the next start, and the reload says so (since 0.2.0-dev.31.17):
   `kiln.mod.json`, or in its new version's: the running version stays loaded), `RestartRequired: <id> is a native
   mod ...` for a mod in `kiln/native/`, and `RestartRequired: mod <id>'s new version changes "side" ...` for a new
   version with another `"side"` (the running version stays loaded; a mod's side holds until the next start);
+- refused, and the running version stays loaded (since 0.2.0-dev.33.23): `mod <id> 1.2.0 not loaded: ...` for a new version of
+  the mod, or of a mod that depends on it, that this server can never load as it runs: its `kiln.mod.json` does not read,
+  or it needs another Kiln version or a feature that is off here. The reply says so when a restart clears it;
+- a mod that depends on `<id>` and that you deleted from `kiln/mods/` while the server ran does not stop the reload. It
+  unloads, and the reply says `<mod> stays unloaded: its files are gone from disk`;
+- `reloaded <id>, but not all dependents came back: <mod>` means that `<id>` runs its new version and `<mod>` did not load
+  again. The reason is in kiln.log, and `kiln reload <mod>` tries it again;
 - applied, with what waits named in the reply: `reloaded <id> 1.2.0; registry: 2 edits need a restart: <id>
   balance.levelCap, ...`. Registry edits of values the game reads only at start (the balance table, and fields no mod
   changed at the start) keep the start's value until you restart;

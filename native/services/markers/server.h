@@ -71,11 +71,12 @@ public:
     void world_started();
     void world_stopping();
 
-    KilnResult send(KilnOwner owner, KilnEntity recipient, const KilnMarkerSpec* spec, KilnMarkerResult* r);
+    KilnResult send(KilnOwner owner, KilnEntity recipient, const KilnMarkerSpec* spec, KilnMarkerResult* r, uint64_t publisher_generation = 0);
+    uint32_t sent_count(KilnEntity recipient);
     KilnResult unsend(KilnOwner owner, KilnEntity recipient, KilnStr key, KilnMarkerResult* r);
     KilnResult clear_sent(KilnOwner owner, KilnEntity recipient, KilnMarkerResult* r);
     KilnResult suppress_sent(KilnOwner owner, KilnEntity recipient, KilnStr key, KilnMarkerResult* r);
-    void release_owner(KilnOwner owner);
+    KilnResult release_owner(KilnOwner owner, bool retiring);
 
     // Role
     KilnResult peer_up(const KilnMarkerPeer& peer) override;
@@ -131,6 +132,7 @@ private:
     };
     struct ViewRow {
         uint64_t wire_id = 0, revision = 0;
+        uint64_t spec_seq = 0;  // snapshot or delta carrying this revision, independent of other keys and poses
         Spec1 spec;
         double px = 0, py = 0, pz = 0;  // the last position sent (followed rows)
         uint32_t reason = 0;            // the last source reason sent
@@ -146,11 +148,16 @@ private:
     struct Link {
         uint32_t peer = 0, route = kRouteNetwork, entity = 0, flags = 0, max_body = 0;
         uint64_t generation = 0, identity = 0;
+        uint32_t sent_count = 0;  // playerMarkers.sent: accepted targeted sends on this connection in this world
         uint16_t record_schema = 1;
         // handshake
         bool hello = false;
         wire::Token nonce{};
         uint64_t world_epoch = 0;
+        // A HELLO has no server epoch. Keep the last client tuple that
+        // actually answered a transaction, for this connection only.
+        wire::Token confirmed_nonce{};
+        uint64_t confirmed_epoch = 0;
         uint32_t caps = 0, client_body = 0;
         uint16_t max_records = 0;
         wire::Digest exe{}, digest{};
@@ -183,6 +190,7 @@ private:
     enum class Class { None, Ready, NoKiln, NotReady, Full };
 
     // under mu_
+    void release_layers(KilnOwner owner);
     Link* find(uint32_t peer, uint64_t generation);
     Link* find_peer(uint32_t peer);
     Link* find_identity(uint64_t identity);
@@ -197,6 +205,7 @@ private:
     void recount(Link& l);
     void count_follow(const Spec1* before, const Spec1* after);
     void drop_targets(Link& l, uint32_t cause);
+    void stop_locked();
     void reset_data(Link& l);
     void handle(Link& l, Inbound& m, uint64_t now);
     void bad(Link& l, uint64_t now, const char* why);
@@ -209,6 +218,8 @@ private:
     uint32_t accepted_mask(const Link& l) const;
     void welcome(Link& l);
     void tick(Link& l, uint64_t now);
+    using Snapshot = std::map<EKey, const Spec1*>;
+    Snapshot snapshot_rows(const Link& l) const;
     void build_snapshot(Link& l, uint64_t now);
     void build_delta(Link& l, uint64_t now);
     void build_poses(Link& l, uint64_t now);

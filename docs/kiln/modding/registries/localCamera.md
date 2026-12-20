@@ -5,7 +5,7 @@ Generated from schema/registry/localCamera.json by tools/registrygen/registrygen
 The local player's camera as this client drew it (kiln.camera's rendered snapshot) and its render-only leases (kiln.camera's LOCAL_VISUAL endpoint: a lens, a shake; the player's input camera and aim never move). Client-owned (owner decision 12): it lives only in the game client's own Gate, a write or action applies there and is never sent; a server refuses it (gate:client_owned).
 
 - Key: `world` (one value per world); side: client; version 0.1.0, experimental (KILNX032)
-- Values are live: a write applies at the Gate's next turn (one-time, owned by the mod), a hold is re-applied at its cadence until released. Kiln.Gate: `LocalCamera.<Field>`; refs: `localCamera[<key>].<field>`.
+- Read-only: mods read these values; the Gate refuses a write or a hold of any of them; the actions below are requests of their own. A read can still fail: on the wrong side or thread, or for a key with no value. Kiln.Gate: `LocalCamera.<Field>`; refs: `localCamera[<key>].<field>`.
 
 | Field | Type | Holds | Cadence | Saved | Notes |
 |---|---|---|---|---|---|

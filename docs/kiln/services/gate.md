@@ -188,6 +188,10 @@ first), and a ONCE's removal compares against the value the field holds.
 - `read(owner, field, key)`: on the field's world thread, live through the binder. On another thread: the last turn's
   published value of a field the Gate wrote or held, else `KILN_ERR_WRONG_THREAD` (a binder whose values are its own sets
   `KILN_GATE_KIND_READ_ANY_THREAD`). Lists and text: `read_json(ref)`.
+- A field's state (`unproven`, `unmapped`, `removed`) is not checked on a read: the read succeeds or fails on its side, thread,
+  key and value. A write or a hold finds its field, key and binder first, then names the state (`gate:unproven`) and only then
+  `gate:read_only` or the side. So a write or a hold of a read-only unproven field says `gate:unproven` on its ticket. C#'s
+  `Gate.Hold` does not pass that reason on: it says `gate:refused`, or `gate:range` for a field read as JSON.
 - **Frame leases** (per-frame state is not a registry, D3): `frame_open` on the world's thread gives a lease, and
   `frame_component(lease, entity, component_hash)` gives a const pointer into the component's own memory, valid until
   `frame_close` or the end of the callback (kiln.world's frame back-end, G10). Reads are counted in the lease, so each read
@@ -335,7 +339,14 @@ world, is recorded with the mod that asked, and is never reverted.
   "receipt": {"<field>": "<type>"}, "pending": bool, "state": "proven" | "unproven", "reason"}}`. registrygen appends one action
   field per action after the value fields (`gate_schema.g.h`: `k<Type>Field<Name>`, `k<Type>Act<Name>`, `k<Type>Actions`) and
   writes typed builders into Kiln.Gate (`CreatureState.Damage(key, amount, kind = null)`). An unproven action is refused
-  `gate:unproven`, as fields are.
+  `gate:unproven`, as fields are. An action whose builder was published taking the key only (its request `{}`) keeps that
+  builder as it is and gets its arguments through a second builder named by `"csBuilder"` (`LocalPlayer.Input(key)` and
+  `LocalPlayer.PlayInput(key, step, action = null, ...)`): another signature under the old name would break
+  `var f = LocalPlayer.Input;` (CS8917). Every argument of such an action is `"required": false` (its new ones are
+  appended), so the wire still takes the old `{}`, and `"csRequired": true` marks one the typed builder takes as a required
+  parameter. The binder refuses a request that lacks one (`gate:range`). registrygen checks both keys (a `csBuilder` is a C#
+  member name, never null or empty), the C# names against the class's other members, and every builder's parameters: one
+  C# name per argument (`key` is `keyArgument`), none named after the builder's local `a`.
 - **Serving** (binders): `kiln::gate::actions::Table` (native/core/src/gate_actions.h) over the generated descriptors, one
   handler per action. The kind's `action` callback forwards to `Table::dispatch`, which checks the arguments before any
   handler runs (types, required, ranges, enum names, unknown names: `gate:range`), runs the handler (applied with a receipt,

@@ -364,6 +364,40 @@ class ServerCook(unittest.TestCase):
             self.assertEqual(list(receipts.iterdir()), files, "the next cook of the recipe replaces its receipt")
             shutil.rmtree(gdir / "kiln")
 
+    @mock.patch.dict(os.environ, {"KILN_COOK_RECEIPT": "1"})
+    def test_a_recipe_named_by_a_relative_path_cooks_the_same_bytes(self):
+        """`modelcook.py recipe assets/cook.json` in the mod's folder (docs/kiln/modding/models.md) writes what the full path writes: the outputs,
+        the manifest, the blocks, the report and the receipt, with the names they always had."""
+        kiln = Path(self.client.path).parent / "kiln"
+        mod = self.root.resolve() / "mod-relative"  # as the system spells it, so a path made from the current folder is the same text
+        self.addCleanup(os.chdir, os.getcwd())
+
+        def cook(folder, recipe):
+            shutil.rmtree(mod, ignore_errors=True)
+            shutil.rmtree(kiln, ignore_errors=True)
+            F.write_mod(mod, self.recipe)
+            kiln.mkdir()
+            os.chdir(folder)
+            try:
+                self.assertTrue(R.run(recipe, self.client, self.t, update_manifest=True)["ok"])
+                self.assertFalse(R.needs_cook(recipe))
+            finally:
+                os.chdir(self.root)  # Windows deletes no folder a process stands in
+            receipts = {f.name: dict(json.loads(f.read_text()), at=None) for f in (kiln / "state" / "cook-receipts").iterdir()}
+            shutil.rmtree(kiln)
+            return {f.relative_to(mod).as_posix(): f.read_bytes() for f in mod.rglob("*") if f.is_file()}, receipts
+
+        files, receipts = cook(self.root, mod / "assets" / "cook.json")
+        self.assertIn("assets/cooked/cook-report.json", files)
+        self.assertEqual([r["recipe"] for r in receipts.values()], ["assets/cook.json"])
+        # mod.parent, not self.root: Windows keeps a folder's short name (RUNNER~1) in the current folder, and the report names the recipe by it
+        for folder, recipe in ((mod, "assets/cook.json"), (mod / "assets", "cook.json"), (mod.parent, "mod-relative/assets/cook.json")):
+            with self.subTest(recipe=recipe):
+                again, theirs = cook(folder, recipe)
+                self.assertEqual(sorted(again), sorted(files))
+                self.assertEqual([f for f in files if again[f] != files[f]], [])
+                self.assertEqual(theirs, receipts)
+
     def test_a_mark_on_an_entry_that_differs_otherwise_is_a_mismatch(self):
         r = self._server_mod("mod-server-mismatch")
         mp = r.parent / "assets.json"

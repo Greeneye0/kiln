@@ -20,7 +20,7 @@ public class ReflectWithoutTypesTests : KilnTest
     }
 }
 
-public class ReflectedResourceTests : KilnTest
+public partial class ReflectedResourceTests : KilnTest
 {
     private readonly FakeGame _game;
     private static readonly Guid Sword = Guid.Parse("1d622bd9-8170-41b1-822e-d3984b386d95");
@@ -638,7 +638,7 @@ public class ReflectedResourceTests : KilnTest
 
     // ---- the fake game -------------------------------------------------------------------------------------------
 
-    private sealed class FakeGame : IDisposable
+    private sealed partial class FakeGame : IDisposable
     {
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate uint CountFn();
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate nint AtFn(uint index);

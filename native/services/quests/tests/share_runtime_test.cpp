@@ -26,6 +26,7 @@ extern "C" void* __wrap_memcpy(void* dst, const void* src, size_t n) {
 #include "../knowledge.cpp"
 #include "quest_layout_fixture.h"
 #include "../../../core/src/owners_internal.h"
+#include "services/kiln_players.h"
 
 using namespace kiln::knowledge;
 
@@ -96,6 +97,10 @@ static KilnHooksApi hooks{};
 static KilnOwnersInternalApi owners{};
 static KilnGateFunctionsApi gf_api{};
 static KilnApi api{};
+static KilnPlayersApi players{};              // who plays entity 1 (kiln.players; not there until a test says so)
+static uint32_t player_handle = 0x40;
+static uint64_t player_joined = 10;
+static KilnPlayersGateInternalApi gate{};     // the Gate's playerState binder (kiln.internal.players.gate)
 struct FakeGfFns {
     uint32_t (*context)(uint32_t) = nullptr;
     void (*apply_op)(void*, void*, const void*) = nullptr;
@@ -304,6 +309,8 @@ Registry* setup(Block& block, Registry& reg) {
         if (n == KILN_GATE_FUNCTIONS_SERVICE) return &gf_api;
         if (n == KILN_OWNERS_INTERNAL_SERVICE) return &owners;
         if (n == KILN_PROGRESSION_INTERNAL_SERVICE) return &progression;
+        if (n == KILN_PLAYERS_SERVICE && players.get) return &players;
+        if (n == KILN_PLAYERS_GATE_INTERNAL_SERVICE && gate.knowledge_done) return &gate;
         return nullptr;
     };
     api.log = [](KilnOwner, int32_t, KilnStr) {};
@@ -1369,6 +1376,144 @@ void post_idle_active_transitions() {
     L = saved_L;
     world_reset();
 }
+
+// ---- a change is its character's ----
+// A player entity belongs to the player's slot: a leave and another character's join can fall between two steps.
+struct OneEntry {  // a player's map of one Bool entry, 19
+    struct Player { Block map; uint16_t version = 0; uint64_t changes[2] = {}; } block;
+    Registry reg;
+    uint64_t value = 0;
+    OneEntry() {
+        static const uint8_t object[8] = {KILN_KNOW_BOOL};
+        setup(block.map, reg);
+        L.static_type = 0, L.static_flags = 4;
+        L.block_version = offsetof(Player, version), L.block_changes = offsetof(Player, changes), L.list_count = 8;
+        G.player_find = [](const void*, uint32_t id) { return id == 19 ? object : nullptr; };
+        block.map.capacity = 1, block.map.values = reinterpret_cast<uintptr_t>(&value);
+        now = this;
+        G.context = [](uint32_t p) { return 1u | p << 16; };
+        G.apply_op = [](void* r, void* sink, const void* op) { ++applies, now->value = 1, hk_apply_player(r, sink, op, 1); };
+        G.apply_player = [](void*, void*, const void*, uint64_t) -> uint64_t { return 0; };
+        g_w.reg = reinterpret_cast<uintptr_t>(&reg);
+        g_xp_ok = false;  // no pending XP list here
+        applies = 0;
+        players.header = {sizeof players, KILN_PLAYERS_VERSION};
+        players.get = [](KilnEntity e, KilnPlayer* out) -> KilnResult {
+            if (e != 1) return KILN_ERR_NOT_FOUND;
+            out->entity = e, out->state = KILN_PLAYER_IN_GAME, out->handle = player_handle, out->joined_step = player_joined;
+            return KILN_OK;
+        };
+    }
+    static OneEntry* now;
+    void apply() {  // the game's knowledge update of a step, and Post
+        KilnCallFrame frame{};
+        frame.gpr[0] = reinterpret_cast<uintptr_t>(&reg);
+        KilnGameFuncCall call{};
+        call.size = sizeof call, call.func_id = gf::quests::knowledgeApplyQueue::kStableId, call.frame = &frame;
+        gf::quests::knowledgeApplyQueue::BeforeEvent before(&call);
+        on_apply_queue_before(before);
+        if (game_grants) game_grants(), game_grants = nullptr;
+        gf::quests::knowledgeApplyQueue::AfterEvent after(&call);
+        on_apply_queue_after(after);
+        deliver_done();
+        catch_up_post(reinterpret_cast<uintptr_t>(&reg), g_step.load());
+    }
+    void (*game_grants)() = nullptr;
+    KilnKnowledgeResult change(uint32_t op, void (*between)() = nullptr) {
+        KilnKnowledgeRequest rq{sizeof rq, op, 1, 19, 1, 0, nullptr, nullptr};
+        uint64_t id = 0;
+        KilnKnowledgeResult r{};
+        r.size = sizeof r;
+        CHECK(t_submit(7, &rq, &id) == KILN_OK);
+        if (between) between();
+        apply();
+        CHECK(t_result(id, &r) == KILN_OK);
+        return r;
+    }
+};
+OneEntry* OneEntry::now = nullptr;
+void a_change_is_its_characters() {
+    const auto L0 = L;
+    OneEntry w;
+    const auto next = +[] { player_handle += 0x40, ++player_joined; };
+    g_stamps.init(&api);
+    auto r = w.change(KILN_KNOW_OP_GRANT, next);
+    CHECK(applies == 0 && w.value == 0 && r.status == KILN_ERR_UNAVAILABLE && !r.changed && std::strstr(r.reason, "player 1 left before the change"));
+    w.value = 1;
+    r = w.change(KILN_KNOW_OP_REVOKE, next);  // what the next character has is not taken either
+    CHECK(w.value == 1 && r.status == KILN_ERR_UNAVAILABLE && std::strstr(r.reason, "player 1 left before the change"));
+    w.value = 0;
+    r = w.change(KILN_KNOW_OP_GRANT);
+    CHECK(applies == 1 && w.value == 1 && r.status == KILN_OK && r.changed);
+    // a catch-up raises the character it was started for, not the next one on the entity
+    w.value = 0;
+    const KilnKnowledgeEntry entry{19, 1};
+    KilnKnowledgeCatchUpRequest req{sizeof req, 1, &entry, 1, KILN_KNOW_CATCHUP_NOW, 0, 0};
+    uint64_t cu = 0, mine = 0;
+    CHECK(t_catchup_start(0, &req, &cu) == KILN_OK);
+    next();
+    CHECK(t_catchup_start(0, &req, &mine) == KILN_OK);
+    w.apply();
+    KilnKnowledgeCatchUpStatus st{};
+    CHECK(t_catchup_status(cu, &st) == KILN_OK && st.state == KILN_KNOW_CATCHUP_PLAYER_LEFT && st.applied == 0 && std::strstr(st.reason, "player 1 left"));
+    st = {};
+    CHECK(t_catchup_status(mine, &st) == KILN_OK && st.state == KILN_KNOW_CATCHUP_DONE && st.applied == 1 && applies == 2);
+    world_reset();
+    deliver_done();
+    L = L0;
+}
+
+// What the Gate's playerState hears is about the character who has the entity then
+void what_the_gate_hears_is_its_characters() {
+    const auto L0 = L;
+    OneEntry w;
+    const auto next = +[] { player_handle += 0x40, ++player_joined; };
+    g_stamps.init(&api);
+    g_events_observed = false;
+    static int told = 0;
+    gate.header = {sizeof gate, KILN_PLAYERS_GATE_INTERNAL_VERSION};
+    gate.knowledge_done = +[](KilnOwner, KilnEntity, uint32_t, uint32_t, uint32_t, uint32_t, KilnStr) { ++told; };
+    CHECK(w.change(KILN_KNOW_OP_GRANT, next).status == KILN_ERR_UNAVAILABLE && told == 0);  // not the next one's refusal
+    CHECK(w.change(KILN_KNOW_OP_GRANT).status == KILN_OK && told == 1);
+    const auto late = +[] {
+        KilnTickInfo tick{};
+        tick.step = (g_step.load() | 7) + 58;  // no apply took it in time
+        on_post(&tick, nullptr);
+    };
+    CHECK(w.change(KILN_KNOW_OP_GRANT, late).status == KILN_ERR_UNAVAILABLE && told == 2);
+    static void (*const s_late)() = late;
+    CHECK(w.change(KILN_KNOW_OP_GRANT, +[] { player_handle += 0x40, ++player_joined, s_late(); }).status == KILN_ERR_UNAVAILABLE && told == 2);
+    CHECK(w.change(KILN_KNOW_OP_GRANT, +[] { player_handle += 0x40, ++player_joined, world_reset(); }).status == KILN_ERR_UNAVAILABLE && told == 2);
+    L = L0;
+}
+// A catch-up can start before kiln.players has the player in game (the game opens a joining player's knowledge seconds
+// earlier): from then on it is that character's
+void a_catch_up_gets_its_character_when_it_is_known() {
+    const auto L0 = L;
+    OneEntry w;
+    g_stamps.init(&api);
+    const auto in_game = players.get;
+    players.get = [](KilnEntity, KilnPlayer*) -> KilnResult { return KILN_ERR_NOT_FOUND; };
+    const KilnKnowledgeEntry entry{19, 1};
+    KilnKnowledgeCatchUpRequest req{sizeof req, 1, &entry, 1, 0, 0, 0};  // waits for the character's record
+    uint64_t cu = 0;
+    CHECK(t_catchup_start(0, &req, &cu) == KILN_OK);
+    KilnKnowledgeCatchUpStatus st{};
+    w.apply();
+    CHECK(t_catchup_status(cu, &st) == KILN_OK && st.state == KILN_KNOW_CATCHUP_WAITING);
+    players.get = in_game;
+    w.apply();
+    CHECK(t_catchup_status(cu, &st) == KILN_OK && st.state == KILN_KNOW_CATCHUP_WAITING);
+    player_handle += 0x40, ++player_joined;
+    g_rec_seen[0] = true;  // the next character's record
+    w.apply();
+    CHECK(t_catchup_status(cu, &st) == KILN_OK && st.state == KILN_KNOW_CATCHUP_PLAYER_LEFT && std::strstr(st.reason, "player 1 left"));
+    CHECK(applies == 0 && w.value == 0);
+    world_reset();
+    deliver_done();
+    L = L0;
+}
+
 int main() {
     quest_fixture::use();  // the game's quest layouts, as every supported build has them (knowledge.cpp reads by them)
     xp_bounds_and_refusal();
@@ -1386,6 +1531,9 @@ int main() {
     objects_need_blob_capture();
     nested_cancel_and_order();
     post_idle_active_transitions();
+    a_change_is_its_characters();
+    what_the_gate_hears_is_its_characters();
+    a_catch_up_gets_its_character_when_it_is_known();
     while (!gf_subs.empty()) fake_gf_unsub(gf_subs.back().h);
     while (!gf_taps.empty()) fake_gf_unsub(gf_taps.back().h);
     std::printf("share_runtime_test: %d passed, %d failed\n", passed, failed);

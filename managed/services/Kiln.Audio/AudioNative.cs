@@ -14,6 +14,9 @@ internal static unsafe class AudioNative
     // KilnAudioPlay.flags
     public const uint At = 1, Follow = 2, Verify = 4, MusicSlot = 8;
 
+    // KilnSoundInfo.kind
+    public const uint KindNarration = 3;
+
     // KilnAudioVibration.flags (0.2.0-dev.32.37)
     public const uint VibrationPositional = 1, VibrationExtraRumble = 2, VibrationDuration = 4, VibrationListener = 8;
 

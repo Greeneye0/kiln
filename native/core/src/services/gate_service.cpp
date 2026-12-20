@@ -18,6 +18,7 @@
 #include "../tick.h"
 #include "../worldinfo.h"
 #include "gate_core.h"
+#include "gate_actions_store.h"
 #include "gate_host.h"
 #include "../image.h"
 #include "nlohmann/json.hpp"
@@ -184,6 +185,8 @@ bool init() {
 }
 
 }  // namespace
+
+ActionOutcome watch_action(uint64_t ticket) { return g_gate ? g_gate->watch_action(ticket) : nullptr; }
 
 // ---- gate_host.h ----
 void turn(uint32_t world_kind, uint64_t step) {
