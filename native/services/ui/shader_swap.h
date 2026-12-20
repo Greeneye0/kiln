@@ -327,6 +327,7 @@ public:
         if (live_count_.load(std::memory_order_acquire) == 0 || !infos || count == 0 || !pipelines)
             return real.create_graphics_pipelines(device, cache, count, infos, allocator, pipelines);
 
+        Attempt attempt(pipelines);
         std::vector<Match> matched, originals;
         std::vector<Key> batch_keys;
         try {
@@ -343,7 +344,10 @@ public:
             for (uint32_t i = 0; i < count; ++i) pipelines[i] = VK_NULL_HANDLE;
             return VK_ERROR_OUT_OF_HOST_MEMORY;
         }
-        if (matched.empty()) return real.create_graphics_pipelines(device, cache, count, infos, allocator, pipelines);
+        if (matched.empty()) {
+            attempt.submitted = true;
+            return real.create_graphics_pipelines(device, cache, count, infos, allocator, pipelines);
+        }
 
         // Preserve batch order and basePipelineIndex. Each retry replaces only refused variants, including
         // handles created before a refusal. Keep a crash marker for every variant still being patched.
@@ -360,7 +364,8 @@ public:
                 originals.push_back(m);
                 return true;
             });
-            bool submitted = false;
+            bool& submitted = attempt.submitted;
+            submitted = false;
             if (!matched.empty() && !marker_begin(batch_keys)) {
                 // No marker means no patched stages may be sent to the driver.
                 bool first = false;
@@ -385,12 +390,19 @@ public:
             if (!submitted || r == VK_ERROR_DEVICE_LOST) return r;
             made = true;
 
-            // A null output with a negative result is a refusal. Positive compile-required results can
-            // include successful pipelines too. Each replay removes at least one key from the patched set.
+            // An early return leaves the unattempted tail null too. Never blacklist those variants.
+            // Positive compile-required results can include successful pipelines too.
             bool failed = false;
             if (r < VK_SUCCESS) {
+                uint32_t attempted = count;
+                for (uint32_t i = 0; i + 1 < count; ++i) {
+                    if (pipelines[i] == VK_NULL_HANDLE && early_return(infos[i])) {
+                        attempted = i + 1;
+                        break;
+                    }
+                }
                 for (const auto& m : matched) {
-                    if (pipelines[m.pipeline] != VK_NULL_HANDLE) continue;
+                    if (m.pipeline >= attempted || pipelines[m.pipeline] != VK_NULL_HANDLE) continue;
                     failed = true;
                     if (m.entry->usable.exchange(false, std::memory_order_acq_rel)) {
                         refused(*m.entry, r);
@@ -408,6 +420,30 @@ public:
     uint32_t candidates() const { return candidates_.load(std::memory_order_acquire); }
 
 private:
+    // The Grid and glow layers nest via Vulkan's callback signature, which has no submission
+    // status. If the inner layer fails preparing stock modules, its error and null handles
+    // are not a driver verdict on the outer patch. Reentrant calls have their own outputs.
+    struct Attempt {
+        inline static thread_local Attempt* current = nullptr;
+        Attempt* const parent = current;
+        VkPipeline* const outputs;
+        bool submitted = false;
+
+        explicit Attempt(VkPipeline* out) : outputs(out) { current = this; }
+        ~Attempt() {
+            current = parent;
+            if (parent && parent->outputs == outputs) parent->submitted = submitted;
+        }
+    };
+
+    static bool early_return(const VkGraphicsPipelineCreateInfo& info) {
+        for (auto* p = static_cast<const VkBaseInStructure*>(info.pNext); p; p = p->pNext) {
+            if (p->sType == VK_STRUCTURE_TYPE_PIPELINE_CREATE_FLAGS_2_CREATE_INFO)
+                return (reinterpret_cast<const VkPipelineCreateFlags2CreateInfo*>(p)->flags & VK_PIPELINE_CREATE_2_EARLY_RETURN_ON_FAILURE_BIT) != 0;
+        }
+        return (info.flags & VK_PIPELINE_CREATE_EARLY_RETURN_ON_FAILURE_BIT) != 0;
+    }
+
     struct Match {
         VkShaderModule module;
         Entry* entry;

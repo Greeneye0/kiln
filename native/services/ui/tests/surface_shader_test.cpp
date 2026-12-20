@@ -257,7 +257,8 @@ VkResult create_module_via_hook(const std::vector<uint32_t>& code, VkShaderModul
     return r;
 }
 
-VkResult create_pipe_via_hook(const std::vector<VkShaderModule>& mods, std::vector<VkPipeline>& out_pipes, VkDevice dev = kDev) {
+VkResult create_pipe_via_hook(const std::vector<VkShaderModule>& mods, std::vector<VkPipeline>& out_pipes, VkDevice dev = kDev,
+                              VkPipelineCreateFlags first_flags = 0, const void* first_next = nullptr) {
     std::vector<VkPipelineShaderStageCreateInfo> stages(mods.size());
     std::vector<VkGraphicsPipelineCreateInfo> cis(mods.size());
     for (size_t i = 0; i < mods.size(); ++i) {
@@ -267,6 +268,10 @@ VkResult create_pipe_via_hook(const std::vector<VkShaderModule>& mods, std::vect
         stages[i].module = mods[i];
         cis[i] = {};
         cis[i].sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
+        if (!i) {
+            cis[i].flags = first_flags;
+            cis[i].pNext = first_next;
+        }
         cis[i].stageCount = 1;
         cis[i].pStages = &stages[i];
     }
@@ -579,6 +584,53 @@ void case_mixed_variants() {
     EXPECT(!fs::exists(g_state / "surface-patch.trying") && !fs::exists(g_state / "mesh-glow-patch.trying"));
 }
 
+void case_early_return_skips_glow() {
+    mesh_glow_shader_start();
+    VkShaderModule glow{}, grid{};
+    const auto w = spv();
+    EXPECT(create_module_via_hook(mesh_glow_fixture::build_gbuffer_spv(), &glow) == VK_SUCCESS);
+    EXPECT(create_module_via_hook(w, &grid) == VK_SUCCESS);
+    D.pipeline_result = [](size_t call, uint32_t, VkPipeline* out) {
+        if (!call) return VK_ERROR_UNKNOWN; // Grid failed, driver never attempted glow
+        out[0] = reinterpret_cast<VkPipeline>(static_cast<uintptr_t>(0x7800));
+        out[1] = reinterpret_cast<VkPipeline>(static_cast<uintptr_t>(0x7810));
+        return VK_SUCCESS;
+    };
+    std::vector<VkPipeline> pipes(2);
+    EXPECT(create_pipe_via_hook({grid, glow}, pipes, kDev, VK_PIPELINE_CREATE_EARLY_RETURN_ON_FAILURE_BIT) == VK_SUCCESS);
+    EXPECT(D.pipelines.size() == 2 && D.pipelines.back().modules[0] != grid && D.pipelines.back().modules[1] == glow);
+    EXPECT(mesh_glow_shaders_patched() && !fs::exists(g_state / "mesh-glow-patch.off"));
+}
+
+void case_early_return_skips_both() {
+    mesh_glow_shader_start();
+    VkShaderModule other{}, grid{}, glow{};
+    EXPECT(create_module_via_hook(spv(false), &other) == VK_SUCCESS);
+    EXPECT(create_module_via_hook(spv(), &grid) == VK_SUCCESS);
+    EXPECT(create_module_via_hook(mesh_glow_fixture::build_gbuffer_spv(), &glow) == VK_SUCCESS);
+    D.pipeline_result = [](size_t, uint32_t, VkPipeline*) { return VK_ERROR_UNKNOWN; };
+    const VkPipelineCreateFlags2CreateInfo flags{VK_STRUCTURE_TYPE_PIPELINE_CREATE_FLAGS_2_CREATE_INFO, nullptr,
+                                                 VK_PIPELINE_CREATE_2_EARLY_RETURN_ON_FAILURE_BIT};
+    std::vector<VkPipeline> pipes(3);
+    EXPECT(create_pipe_via_hook({other, grid, glow}, pipes, kDev, 0, &flags) == VK_ERROR_UNKNOWN);
+    EXPECT(D.pipelines.size() == 1 && !reported(KILN_VFX_SURFACE_OFF) && !reported(KILN_VFX_SURFACE_RUNS));
+    EXPECT(!fs::exists(g_state / "surface-patch.off") && !fs::exists(g_state / "mesh-glow-patch.off"));
+}
+
+void case_inner_recreation_failure() {
+    mesh_glow_shader_start();
+    VkShaderModule glow{}, grid{};
+    EXPECT(create_module_via_hook(mesh_glow_fixture::build_gbuffer_spv(), &glow) == VK_SUCCESS);
+    EXPECT(create_module_via_hook(spv(), &grid) == VK_SUCCESS);
+    fs::create_directories(g_state / "mesh-glow-patch.trying");
+    D.module_result = [](const std::vector<uint32_t>&) { return VK_ERROR_OUT_OF_HOST_MEMORY; };
+    std::vector<VkPipeline> pipes(2);
+    EXPECT(create_pipe_via_hook({glow, grid}, pipes) == VK_ERROR_OUT_OF_HOST_MEMORY);
+    EXPECT(D.pipelines.empty() && !pipes[0] && !pipes[1]);
+    EXPECT(!fs::exists(g_state / "surface-patch.off") && !reported(KILN_VFX_SURFACE_OFF));
+    EXPECT(D.modules.size() == 3); // two patches at setup, then one failed attempt to remake glow
+}
+
 void case_compile_required_partial_success() {
     VkShaderModule m{};
     EXPECT(create_module_via_hook(spv(), &m) == VK_SUCCESS);
@@ -650,6 +702,9 @@ int main(int argc, char** argv) {
         {"fallback_device_lost", case_fallback_device_lost},
         {"partial_other_failure", case_partial_other_failure},
         {"mixed_variants", case_mixed_variants},
+        {"early_return_skips_glow", case_early_return_skips_glow},
+        {"early_return_skips_both", case_early_return_skips_both},
+        {"inner_recreation_failure", case_inner_recreation_failure},
         {"compile_required_partial_success", case_compile_required_partial_success},
         {"grafted_runs", case_grafted_runs},
         {"not_grid_asked_once", case_not_grid_asked_once},
