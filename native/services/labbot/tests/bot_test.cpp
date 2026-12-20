@@ -239,6 +239,7 @@ struct FakeGame : Engine {
     int login_new = -1;                  // the login's new-character byte
     std::vector<uint8_t> uploaded;       // the whole character upload the game took
     bool creator_instead = false, repeat_generation = false;
+    bool final_rollback = false, periodic_copy_fails = false, ignore_final_request = false, cancel_upload = false;
     bool copy_fails = false;             // save_copy: this build copies nothing
     uint32_t copy_skew = 0;              // save_copy: the copy is of another version
     // the character the fake server saves: a body tagged with its version and final flag (a test stand-in for the
@@ -276,9 +277,11 @@ struct FakeGame : Engine {
         v.permissions = rec[s].perms;
         return v;
     }
-    SaveView save(uint32_t s) override {
+    SaveView save(uint32_t s, bool read_generation = false) override {
         SaveView v;
         v.readable = true;
+        v.generation_read = read_generation && !generation_unreadable;
+        v.generation = generation(sav[s]) + (change_at_ack && sav[s].state == 5 ? 1 : 0);
         v.handle = sav[s].handle;
         v.version = sav[s].version;
         v.state = sav[s].state;
@@ -304,14 +307,15 @@ struct FakeGame : Engine {
             r.recv.clear();
             if (body.size() != total || rd32(&m[1]) != fnv1a32(body.data(), body.size())) return true;
             uploaded = body;
-            r.state = 2;
+            r.state = cancel_upload ? 6 : 2;
             r.status = refuse_upload ? 9 : 0;
             r.has_entity = !creator_instead && body.size() > 1 && body[1] == 0;  // +0x14c: the section is a saved entity
         } else if (m[0] == 0 && m.size() >= 2) {
             if (m[1] & 2) {
                 calls.push_back("final");
                 r.final = true;
-                *fin = true;
+                *fin = !ignore_final_request;
+                if (ignore_final_request) rec[player & 0x3f].state = 4;  // removal for a different reason
             }
             if ((m[1] & 4) && m.size() >= 6 && rd32(&m[2]) == r.version && r.state == 4) {
                 calls.push_back("ack " + std::to_string(r.version));
@@ -333,12 +337,16 @@ struct FakeGame : Engine {
         if (rec[slot].state == 3) rec[slot].state = 4;
         return true;
     }
+    bool generation_unreadable = false, change_at_ack = false;
+    uint32_t generation(const Sav& r) const {
+        return repeat_generation || (final_rollback && r.sending_final) ? 1 : r.version;
+    }
     SaveCopy save_copy(const Bot& bot) override {
         const auto slot = bot.entry.slot, player = bot.entry.player;
         calls.push_back("copy");
         SaveCopy c;
         const Sav& r = sav[slot];
-        if (copy_fails) {
+        if (copy_fails || (periodic_copy_fails && !r.sending_final)) {
             c.why = "the test build copies no saves";
             return c;
         }
@@ -348,7 +356,7 @@ struct FakeGame : Engine {
         }
         c.ok = true;
         c.version = r.version + copy_skew;
-        c.generation = repeat_generation ? 1 : r.version;
+        c.generation = generation(r);
         c.final = r.sending_final;
         c.upload = body_of(r.version, r.sending_final, body_extra);
         c.entity_bytes = uint32_t(c.upload.size());
@@ -1275,6 +1283,37 @@ void t_kept_saves() {
         const Bot b = keeping_join(g, k2, false);
         CHECK(b.final_acked && !b.final_confirmed && k2.find(7, b.character, b.account, nullptr, nullptr, &why) == Kept::Refused,
               "a new wire version of the previous generation cannot confirm a final save");
+    }
+    {
+        FakeGame g;
+        g.cancel_upload = true;
+        Bot b = make_bot();
+        b.keep = true;
+        b.new_character = false;
+        b.upload = up;
+        uint64_t step = 0;
+        run(g, b, 150, ended, &step);
+        CHECK(b.phase == Phase::Failed && !b.ready_sent, "a cancelled saved upload cannot enter the game");
+    }
+    for (int fault = 0; fault < 5; ++fault) {
+        FakeGame g;
+        KeptSaves k;
+        g.final_rollback = fault == 0;
+        g.periodic_copy_fails = g.repeat_generation = fault == 1;
+        g.ignore_final_request = fault == 2;
+        g.generation_unreadable = fault == 3;
+        g.change_at_ack = fault == 4;
+        const Bot b = keeping_join(g, k, false);
+        CHECK(b.final_acked && !b.final_confirmed && k.find(7, b.character, b.account, nullptr, nullptr, &why) != Kept::Ok,
+              "refuse an unconfirmed generation or logout (fault %d)", fault);
+    }
+    {
+        FakeGame g;
+        KeptSaves k;
+        g.periodic_copy_fails = true;
+        const Bot b = keeping_join(g, k, false);
+        CHECK(b.final_confirmed && k.find(7, b.character, b.account, nullptr, nullptr, &why) == Kept::Ok,
+              "a fresh final publication can recover from a failed periodic copy");
     }
     // refused: the final save was acknowledged but this build copies nothing (or a copy of another version)
     {

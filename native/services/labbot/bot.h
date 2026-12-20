@@ -251,6 +251,8 @@ struct RecordView {
 struct SaveView {
     bool readable = false;
     uint32_t handle = 0, version = 0;
+    uint32_t generation = 0;  // read only for qualified keeping bots
+    bool generation_read = false;
     uint8_t state = 0, status = 0, has_entity = 0;
     uint64_t upload_capacity = 0;  // bytes Save2's upload buffer holds (0: not known); a bigger upload is refused
 };
@@ -276,7 +278,7 @@ struct Engine {
     virtual bool in_snapshot(const SnapEntry& e) = 0;
     virtual bool add_player(uint32_t machine, const uint8_t* login) = 0;
     virtual RecordView record(uint32_t slot) = 0;
-    virtual SaveView save(uint32_t slot) = 0;
+    virtual SaveView save(uint32_t slot, bool read_generation = false) = 0;
     // The game's save-channel receive for `player`. *final_requested: the message asked for the final save.
     virtual bool save_receive(uint32_t player, const std::vector<uint8_t>& message, bool* final_requested) = 0;
     virtual bool machine_login(uint32_t machine, uint8_t type) = 0;
@@ -326,6 +328,7 @@ struct Bot {
     std::vector<uint8_t> upload;     // the character upload; empty: a new character's (new_character_upload)
     uint32_t upload_version = 0;     // the kept save `upload` is (0: none)
     SaveCopy kept;                   // the newest save copied and acknowledged (kept.ok)
+    SaveView logout_start;           // publication at the final request, even if earlier copies failed
     bool final_acked = false;        // the game took the acknowledgement of a final save (Save2 state 5)
     bool logged_out = false;        // the game freed the record after the requested logout
     bool final_confirmed = false;    // ... and kept is that final save

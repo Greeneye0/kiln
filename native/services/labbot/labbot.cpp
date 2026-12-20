@@ -289,7 +289,7 @@ struct GameEngine final : labbot::Engine {
         return v;
     }
     uintptr_t save2() const { return rd<uintptr_t>(gs + static_cast<uintptr_t>(Ly.gs_save2)); }
-    labbot::SaveView save(uint32_t slot) override {
+    labbot::SaveView save(uint32_t slot, bool read_generation = false) override {
         labbot::SaveView v;
         const uintptr_t s2 = save2();
         if (!valid_ptr(s2)) return v;
@@ -298,6 +298,8 @@ struct GameEngine final : labbot::Engine {
         v.readable = read_mem(p + Ly.save_handle, &v.handle, 4) && read_mem(p + Ly.save_version, &v.version, 4) &&
                      read_mem(p + Ly.save_state, &v.state, 1) && read_mem(p + Ly.save_status, &v.status, 1) &&
                      read_mem(p + Ly.save_has_entity, &v.has_entity, 1);
+        if (read_generation && g_saves_ok && v.readable)
+            v.generation_read = read_mem(p + offsetof(server_characters::Replication, generation), &v.generation, sizeof v.generation);
         if (Ly.save_upload >= 0) v.upload_capacity = rd<uint64_t>(p + static_cast<uintptr_t>(Ly.save_upload) + 0x10);  // {data, size, capacity}
         return v;
     }
@@ -676,9 +678,9 @@ KilnResult KILN_CALL t_join(KilnOwner owner, const KilnLabBotJoin* rq, uint32_t*
     }
     bool zero = true;
     for (uint8_t c : rq->character_id) zero = zero && c == 0;
-    if ((saved && !keep) || (keep && (!zero || rq->account))) {
+    if ((saved && !keep) || (keep && (!owner || !zero || rq->account))) {
         // a saved rejoin is the same bot: the identity its name derives, which its keeping join had
-        logf(KILN_LOG_WARN, "labbot: join of '%s' refused: keeping or rejoining needs KEEP_SAVES and the identity derived from "
+        logf(KILN_LOG_WARN, "labbot: join of '%s' refused: keeping or rejoining needs a mod owner, KEEP_SAVES and the identity derived from "
              "its name (no character id or account of its own)", name.c_str());
         return KILN_ERR_INVALID_ARGUMENT;
     }
@@ -940,6 +942,8 @@ void KILN_CALL on_owner_retiring(KilnOwner retiring, void*) {
     g_kept.retire(retiring);
     for (Slot& s : g_slots)
         if (live(s) && s.owner == retiring) {
+            s.bot.upload = std::vector<uint8_t>{};
+            s.bot.kept = {};
             s.bot.leave(true);
             s.bot.reason = "the mod that joined it unloaded";
         }

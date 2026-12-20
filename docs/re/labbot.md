@@ -305,7 +305,8 @@ each with the whole body's hash and total and its own offset), and a new charact
 **How.**
 1. A keeping join (`LabBots.JoinKeepingSaves(name)`; labbot-test `join {name, keep: true}`) copies each save the server
    sends the bot from its Save2 slot (the bot's handle, state 4: waiting for the ack) just before it acknowledges it, and
-   reads the slot again after the ack: state 5 (final ack received) at the same version is a confirmed final save.
+   reads the slot again after the ack. Confirmation requires an accepted logout request, a publication generation
+   newer than the one at that request, and state 5 (final ack received) at the same version and generation as the copy.
 2. A clean logout keeps a confirmed final save only for the joining mod. The machine, live character and account must
    match, the server-held transport must be off and the game must free the record. An unload discards the mod's saves.
    kiln.log: `labbot: bot N 'name' kept its final save for a saved rejoin: version V, ... (memory only)` or `... keeps no

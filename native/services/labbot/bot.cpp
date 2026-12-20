@@ -465,7 +465,7 @@ void Bot::leave(bool drop_now) {
 }
 
 void Bot::ack_saves(Engine& g) {
-    const SaveView s = g.save(entry.slot);
+    const SaveView s = g.save(entry.slot, keep);
     if (!s.readable || s.handle != entry.player || s.state != kSaveWaitAck || s.version == acked) return;
     // a keeping bot copies the save before it acknowledges it, as a client writes its file before it answers
     SaveCopy copy;
@@ -476,7 +476,7 @@ void Bot::ack_saves(Engine& g) {
     ++saves_acked;
     if (!keep) return;
     // the game took the acknowledgement of a final save (Save2 state 5, "final ack received")
-    const SaveView after = g.save(entry.slot);
+    const SaveView after = g.save(entry.slot, true);
     final_acked = after.readable && after.handle == entry.player && after.state == kSaveFinalAcked && after.version == s.version;
     final_confirmed = false;
     if (!copy.ok || copy.version != s.version) {
@@ -486,9 +486,13 @@ void Bot::ack_saves(Engine& g) {
         kept = SaveCopy{};
         return;
     }
-    // Save2 may send another version of a publication. Only a new generation can belong to the final request.
-    if (copy.final && kept.ok && copy.generation == kept.generation) {
-        keep_why = "the final reply repeats a previous save generation";
+    // Save2 may send another version of an old publication. The last successful copy alone cannot
+    // establish freshness after a missed copy. Compare with the slot at logout and across the ack.
+    if (copy.final && (!logout_start.readable || logout_start.handle != entry.player || !logout_start.generation_read ||
+                       !s.generation_read || !after.generation_read || s.generation != copy.generation ||
+                       after.generation != copy.generation || copy.generation <= logout_start.generation ||
+                       (kept.ok && copy.generation <= kept.generation))) {
+        keep_why = "the final save generation did not advance at logout or changed during acknowledgement";
         kept = SaveCopy{};
         return;
     }
@@ -569,7 +573,7 @@ void Bot::step(Engine& g, uint64_t now, const LoginLayout& L, const Limits& lim)
             if (s.readable && s.handle == entry.player && s.state != kSaveWaitUpload) {
                 if (s.status != 0)
                     return fail(now, "the game refused the character upload (save status " + std::to_string(s.status) + ")");
-                if (keep && (!upload_sent || s.has_entity != (new_character ? 0 : 1)))
+                if (keep && (!upload_sent || s.state != kSaveIdle || s.has_entity != (new_character ? 0 : 1)))
                     return fail(now, "Save2 did not take this bot's requested character upload");
                 return go(Phase::Loading, now);
             }
@@ -607,9 +611,10 @@ void Bot::step(Engine& g, uint64_t now, const LoginLayout& L, const Limits& lim)
             ack_saves(g);
             if (r.state != kRecInGame) return go(Phase::Left, now, "the game removed the bot (record state " + std::to_string(r.state) + ")");
             if (!leave_requested) return;
+            if (keep) logout_start = g.save(entry.slot, true);
             bool fin = false;
             if (!g.save_receive(entry.player, save_final_request(), &fin)) return go(Phase::Left, now, "the save receive faulted on the logout; dropped");
-            final_sent = true;
+            final_sent = fin;
             if (fin && !g.end_game(entry.slot)) return go(Phase::Left, now, "ending the record's game faulted; dropped");
             return go(Phase::Leaving, now);
         }
