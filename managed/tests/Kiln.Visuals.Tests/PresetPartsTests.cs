@@ -2494,6 +2494,67 @@ public sealed class PresetPartsTests : IDisposable
         finally { CharacterEditorRuntime.ResetForTests(); }
     }
 
+    // Model seed 2001414, a known limit (appearance.md, "Not yet"). The player picks a beard only mods may give, and a mod
+    // stages a colour. The decision puts the beard back to the look Kiln reads: with a mod's beard write still on its way,
+    // that write's beard. The decision's write fails, and so does the mod's. The game's late update then brings the
+    // put-back. But if a later write of Kiln's (here a size) already left exactly the update's bytes, Kiln can't see it
+    // arrive, and the character keeps the beard its setup has. Without the mod's write the put-back is that same beard.
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    public void A_put_back_after_two_failed_writes_comes_only_with_a_game_update_Kiln_can_see(bool modWriteOut, bool sizeWrite)
+    {
+        var original = Game(1).Look;
+        Spawn(original);
+        const uint locked = 0x7e5e7905, ember = 0x7e5e7906;
+        ModLooks.Register(new ModStyle("races", "locked-beard", locked, LookItemKind.Beard, original.Beard.Value, [], null, LookUnlock.ModOnly));
+        var skin = CharacterCatalog.SkinColors.First(c => !c.IsMod && c.Id != original.Skin).Id;
+        var red = new Color(200, 40, 20);
+        ModLooks.Register(new ModColor("races", "ember", ember, "Ember", CharacterColorKind.Skin, red, red, skin, LookUnlock.Always));
+        var other = CharacterCatalog.Beards.First(b => !b.IsMod && !b.Id.IsNone && b.Id != original.Beard).Id;
+        TaskCompletionSource<bool>? out1 = null;
+        if (modWriteOut)
+        {
+            out1 = _host.HeldWrite = new();
+            Assert.True(AppearanceRuntime.WearStyle(P, other.Value, beard: true));
+        }
+        var editor = OpenHostedBarber(original);
+        try
+        {
+            editor.DraftSetup = Component(original with { Beard = new(locked) });
+            CharacterEditor.SetDraft(CharacterEditor.CurrentLook! with { Skin = new(ember) });
+            var game = CharacterLook.DecodeComponent(editor.DraftSetup);
+            Assert.Equal(original with { Skin = skin }, game);
+            editor.EnqueueClosed(CharacterEditorNative.ModeBarber, true, Guid.Empty, "");
+            _host.FailSubmittedWrite = !modWriteOut;
+            AppearanceRuntime.Pump(1);
+            (_host.FailSubmittedWrite, _host.HeldWrite) = (false, null);
+            out1?.SetResult(false);
+            var putBack = modWriteOut ? other : original.Beard;
+            Assert.Equal(putBack, Assert.Single(_changing, e => e.Source == LookChangeSource.Barber).Look.Beard);
+            AppearanceRuntime.Pump(1);
+            Assert.Equal(original.Beard, Appearance.Of(P)!.Beard);
+
+            if (sizeWrite)
+            {
+                Assert.True(AppearanceRuntime.SetShape(P, BodyShape.Uniform(1.2f)));
+                AppearanceRuntime.Pump(1);
+                Assert.Equal(editor.DraftSetup, _host.Setups[P.Value]);
+            }
+            _host.Setups[P.Value] = (byte[])editor.DraftSetup.Clone();
+            AppearanceRuntime.Pump(1);
+
+            var now = Appearance.Of(P)!;
+            Assert.Equal(sizeWrite ? original.Beard : putBack, now.Beard);
+            Assert.Equal(new CharacterColorRef(ember), now.Skin);
+            Assert.Equal(0u, _host.Store[Key].Beard);
+            Vanilla(_host.GameLook(P.Value));
+            Assert.Single(_changing, e => e.Source == LookChangeSource.Barber);
+        }
+        finally { CharacterEditorRuntime.ResetForTests(); }
+    }
+
     // A hosted preset decision whose own write failed after the game's first four fields.
     // Braid is a mod style over Hair, a game style that neither setup uses.
     private (CharacterLook Pick, CharacterLook First, CharacterLook Game, LookItemRef Hair)

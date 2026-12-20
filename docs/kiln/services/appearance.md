@@ -414,6 +414,12 @@ save editor that shows a character's look puts the layer's set fields over the b
   `editor-assets/modded/looks.json` names them; it doesn't apply them). Eyebrows are no preset part (`parts.eyeBrow` is
   refused): a preset gives its eyebrow colour only.
 - The barber is watched on the server tick, not stopped before it applies: a canceled change may show for a moment.
+- A barber pick put back after two failed writes. If a hosted barber draft is decided while a mod's look write is still
+  on its way, a refused hairstyle or beard is put back to the style that write sets (what `Appearance.Of` reads then).
+  When that write and the draft's own write both fail, Kiln applies the put-back once the game's update for the draft
+  arrives. If a later write of Kiln's has already left exactly the bytes of that update, Kiln can't see it arrive: the
+  character keeps the style its game bytes have, the one from before the failed writes, and no event says so. The
+  `Barber` events gave the put-back style. The refused style is never given, and the bytes keep only the game's ids.
 
 RE: [character-editor-body.md](../../re/character-editor-body.md) (body colours, scale),
 [character-editor-creator.md](../../re/character-editor-creator.md) (the creator, the barber's write).
