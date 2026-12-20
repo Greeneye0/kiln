@@ -7055,21 +7055,21 @@ void admit(std::vector<Admit*>& cs, size_t stage_refusals, const std::function<c
         RegistryLiveReply& reply = *c->reply;
         reply.refused += static_cast<uint32_t>(c->refused_edits.size()) + c->entry_refusals;
         reply.accepted -= std::min(reply.accepted, c->newly_refused);
-        if (c->entries && !c->refusal.empty()) reply.reason = c->refusal;
+        if (c->entries && reply.reason.empty()) reply.reason = c->refusal;  // a refusal of the submit came first
         if (reply.accepted) continue;
         drop(*c);
         c->go = false, again = true;
-        reply.outcome = RegistryLiveOutcome::Refused; reply.reason = c->refusal;
+        reply.outcome = RegistryLiveOutcome::Refused; if (reply.reason.empty()) reply.reason = c->refusal;
         early->push_back({c->mod, c->prefix, registry::Stage::Alter, 0, c->refusal, ""});
     }
     if (again) recompose();
     std::erase_if(cs, [](const Admit* c) { return !c->go; });
 }
 
-// Managed callers see the commit reply. Keep the first fog refusal when other edits can still proceed.
-std::string fog_refusal_or(const LiveState::Change& change, const char* fallback) {
+// Managed callers see the commit reply. Keep the first fog refusal (any: of every registry) when other edits can still proceed.
+std::string fog_refusal_or(const LiveState::Change& change, const char* fallback, bool any = false) {
     for (const auto& row : change.refused)
-        if (row.registry == "fog" && !registry::client_only_skip(row)) return row.reason;
+        if ((any || row.registry == "fog") && !registry::client_only_skip(row)) return row.reason;
     return fallback;
 }
 // A draft's first look as a turn takes it (registry_live_commit's): a change that cannot commit now (a restart, no edits, no
@@ -7273,7 +7273,7 @@ void turn(const std::vector<TurnItem>& commit, const std::vector<TurnItem>& repl
         });
         const bool fog = fog_pending(prefix);  // Kiln 1.0 live fog: written when the renderer reads it, not now
         reply.outcome = own_pending || fog ? RegistryLiveOutcome::PendingResource : RegistryLiveOutcome::Applied;
-        if (fog && reply.reason.empty()) reply.reason = kFogPending;
+        if (fog && reply.reason.empty()) reply.reason = fog_refusal_or(*c.change, kFogPending, /*any=*/true);
         // review2 S2: a worldLoad field is in place before a world's save is read. Written into a running world by
         // any point but WORLD_LOAD, it is applied now and named: its full effect starts at the next world load.
         if (c.change->point != KILN_REGISTRY_LIVE_WORLD_LOAD)

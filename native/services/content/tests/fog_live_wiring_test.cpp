@@ -328,6 +328,39 @@ void route_off() {
           "a pre-world commit keeps the resource field's restart reason");
 }
 
+// A route refusal precedes a later exclusive conflict. Manual field conflicts can also leave a valid edit.
+void admission_reasons() {
+    g_fog_live = &kFake, g_check_refuse.clear();
+    auto boot = gamestart("packmod", "weather.blizzard", 0.625);
+    boot.batches.front().edits.front().exclusive = true;
+    g_off = {{"height.extinction", "height group unavailable"}};
+    start({boot});
+    auto r = change({{"height.extinction", "0.75"}, {"weather.blizzard", "0.9"}, {"weather.rain", "0.3"}},
+                    nullptr, nullptr, KILN_REGISTRY_LIVE_WORLD_LOAD);
+    check(r.outcome == RegistryLiveOutcome::PendingResource && r.accepted == 1 && r.refused == 2 &&
+          has(r.reason, "height group unavailable") && is(last("weather.rain"), 0.3, 1),
+          "WorldLoad keeps the first refusal alongside a valid rain layer: " + r.reason);
+    r = change({{"weather.blizzard", "0.9"}, {"weather.snow", "0.4"}});
+    check(r.outcome == RegistryLiveOutcome::PendingResource && r.accepted == 1 && r.refused == 1 &&
+          has(r.reason, "Conflict (exclusive)") && is(last("weather.snow"), 0.4, 1),
+          "a manual conflict is still reported when snow is pending: " + r.reason);
+    r = change({{"height.extinction", "0.75"}, {"weather.blizzard", "0.9"}}, nullptr, nullptr, KILN_REGISTRY_LIVE_WORLD_LOAD);
+    check(r.outcome == RegistryLiveOutcome::Refused && !r.accepted && r.refused == 2 && has(r.reason, "height group unavailable"),
+          "a wholly refused change keeps the first refusal: " + r.reason);
+    // Another registry's refusal is no less true because a fog row of the same change waits for the renderer.
+    for (uint32_t point : {KILN_REGISTRY_LIVE_MOD_LOAD, KILN_REGISTRY_LIVE_WORLD_LOAD, KILN_REGISTRY_LIVE_HOT_RELOAD, KILN_REGISTRY_LIVE_MANUAL}) {
+        auto mixed = registry::json::parse(ir({{"weather.rain", "0.2"}}));
+        mixed["edits"].push_back({{"registry", "items"}, {"select", "game:material_t1_wood_logs"}, {"field", "noSuchField"}, {"op", 3}});
+        uint64_t h = 0;
+        check(registry_live_begin(77, "change", point, &h) == KILN_OK && registry_live_submit(77, h, mixed.dump(), &r, nullptr) == KILN_OK &&
+              registry_live_commit(77, h, &r) == KILN_OK && r.outcome == RegistryLiveOutcome::PendingResource && r.accepted == 1 &&
+              r.refused == 1 && has(r.reason, "noSuchField"), "the pending text never hides a refused item edit: " + r.reason);
+    }
+    r = change({{"weather.rain", "0.1"}});
+    check(r.outcome == RegistryLiveOutcome::PendingResource && !r.refused && r.reason == kFogPending, "nothing refused: the pending text: " + r.reason);
+    g_off.clear();
+}
+
 // The snapshot cannot carry a composition: the change fails whole at binding, and nothing of it reaches the renderer.
 void refused_at_binding() {
     g_fog_live = &kFake, g_off.clear();
@@ -1152,7 +1185,8 @@ int main() {
     }
     int failed = 0;
     const std::pair<const char*, void (*)()> groups[] = {{"without_route", &without_route}, {"carried", &carried}, {"route_off", &route_off},
-                                                         {"refused_at_binding", &refused_at_binding}, {"mixed_owners", &mixed_owners},
+                                                         {"admission_reasons", &admission_reasons}, {"refused_at_binding", &refused_at_binding},
+                                                         {"mixed_owners", &mixed_owners},
                                                          {"world_load", &world_load}, {"selector_order", &selector_order}, {"client_draft", &client_draft},
                                                          {"startup_label", &startup_label}, {"hosted_reauthor", &hosted_reauthor},
                                                          {"pack_reload", &pack_reload}, {"deferred_base", &deferred_base},
