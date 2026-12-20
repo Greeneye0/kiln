@@ -198,7 +198,9 @@ cells that were not asked before are slower, so the time can end a step before t
 the game nothing (bad numbers, `OutOfGrid`, `WorldNotReady`, `EntityGone`) uses none of it. Overlaps do not use it.
 
 Spread work over steps (a placement search with 24 candidates is several steps of work), and treat `BudgetExceeded`
-as "next step".
+as "next step". Kiln's own users share it too: the aim cache casts at most 16 a step
+([kiln.AimPoint](abilities.md#kilnaimpoint-since-020-dev3237)), and since 0.2.0-dev.33.23 the lines of zones that follow
+the ground at most 16 more ([kiln.ZoneLine](abilities.md#kilnzoneline-since-020-dev3323)).
 
 A server operator changes the limits in `<config>/kiln.queries.json`, read once at start:
 

@@ -1065,7 +1065,7 @@ Fix: give each step its own name or stem.
 ### KL514 native-hash
 Kiln reports an error when a native's `hash` differs from the FNV-1a of its name or its `argc` differs from the number
 of entries in `args`. Kiln also refuses a mod's native if its name hashes to `kiln.AimPoint` or `kiln.Summon` (since 0.2.0-dev.32.37)
-or `kiln.ZoneGround` (since 0.2.0-dev.32.38), even when the declaration omits `hash`.
+or `kiln.ZoneGround` (since 0.2.0-dev.32.38) or `kiln.ZoneLine` (since 0.2.0-dev.33.23), even when the declaration omits `hash`.
 ```text
 impact/natives.json:4:15: error KL514: hash 0x12345678 is not FNV-1a("fixture-files.Ping") = 0x8807b1ea: the ECALLs would call nothing
 ```

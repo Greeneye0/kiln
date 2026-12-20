@@ -8272,6 +8272,13 @@
           "kind": "fix"
         },
         {
+          "title": "Walls of fire that stand on the ground",
+          "text": "A spell's line zone can run across where you aim, centred on the spot, stay level when you look up or down, and follow the ground under each stretch, so a wall on a slope reaches whoever stands at either end. Thanks to sailia, whose Wall of Fire in More Spells is the first to use it.",
+          "area": "api",
+          "kind": "improved",
+          "gamePending": true
+        },
+        {
           "title": "Fixes from players' reports",
           "text": "Bugs players report are fixed and shipped as soon as each fix is reviewed.",
           "area": "core",

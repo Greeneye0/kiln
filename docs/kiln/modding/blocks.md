@@ -351,7 +351,7 @@ How a spell, a wand's attack or an ability gets there. A spell's staff and a wan
 | `AroundBlock` | Everyone within `Radius` of the caster | `around` |
 | `ConeBlock` | Everyone within `Range`, inside the whole aperture `Angle` (0 < angle ≤ 360 degrees); 360 reaches all around, and with `Affects` friends the caster too, as `around` does (below 360 the caster is never in its own cone). Its `Vfx` faces the aim; since 0.2.0-dev.32.37 `VfxAhead` puts it that many metres out along the aim (default: the cone's middle for a game VFX with a `radius` of its own, drawn at the cone's half-width there, else the hand). A breath, spray or beam-like VFX suits the hand; an area VFX (a storm, a pool, `Enemy_Bat_Frost_Attack_SnowStorm`) needs `VfxAhead`, about half the range, or it plays on the caster | `cone` |
 | `BeamBlock` | Everyone along a line, `Range` long and `Width` wide. With `Seconds` it keeps hitting every `TickEvery`, turning with the caster. On a held spell, the game's channel beam ([Held spells](#held-spells-channel)) | `beam` |
-| `ZoneBlock` | Hits every `TickEvery` for `Seconds` in a circle, line or ring. Place it `Ahead` of the caster or at the caster’s aim within `AimRange` with `At = PlaceAt.Aim` (JSON `"at": "aim"`, since 0.2.0-dev.32.37). See [Zones](#zones) for movement and [ground placement](#ground-placement-for-zones) for a stationary zone. | `zone` |
+| `ZoneBlock` | Hits every `TickEvery` for `Seconds` in a circle, line or ring. Place it `Ahead` of the caster or at the caster’s aim within `AimRange` with `At = PlaceAt.Aim` (JSON `"at": "aim"`, since 0.2.0-dev.32.37). See [Zones](#zones) for movement, [ground placement](#ground-placement-for-zones) for a stationary zone, and [walls](#walls-across-level-and-on-the-ground) for a line across the facing, level, on the ground (since 0.2.0-dev.33.23). | `zone` |
 | `ChainBlock` | The first within `Range` and `Angle`, then `Jumps` more, each within `JumpRange` of the last, never one twice. `Targets` picks whom, the caster included ([Chains](#chains-whom-they-reach)) | `chain` |
 | `SummonBlock` | `Count` of a `GameTemplates` template in front of the caster, or with `At = PlaceAt.Aim` (since 0.2.0-dev.32.37) side by side at the point the caster aims at, as its children; they go with their caster and `Max` caps them ([Summons: caster, cap and lifetime](#summons-caster-cap-and-lifetime)). `Side` and `Style` ([Summons](#summons-side-and-look)) | `summon` |
 
@@ -371,7 +371,8 @@ which act on every hit, ticks included.
 
 Since 0.2.0-dev.32.37 a zone has a shape, can move, and can start with a burst:
 - **`Shape`**: `Circle` (the default, `Radius`), `Line` (`Length` metres from where it is put along where it faces, `Width`
-  across: a wall of fire ahead of the caster with `Ahead`), `Ring` (`Radius`, and not within `Inner` of its middle). A
+  across: a wall of fire ahead of the caster with `Ahead`; since 0.2.0-dev.33.23 across the facing with `Across`,
+  [Walls](#walls-across-level-and-on-the-ground)), `Ring` (`Radius`, and not within `Inner` of its middle). A
   circle and a ring need a `Radius` (a missing one is an error by name), a line a `Length`. A line measures where each one
   stands, as the zone's query counts them, and is level with where it was put: who stands more than half its `Width` above
   or below it is not on it. A circle's or a ring's game VFX with a `radius` parameter draws at the zone's `Radius` unless
@@ -477,6 +478,71 @@ or compiled. A successful request still goes through normal validation at compil
 Pass a non-null name and call from live mod code on the tick thread. Kiln throws `ArgumentNullException`
 for a null name and `InvalidOperationException` on other threads, in program-wrap handlers, during boot,
 block-kind staging or unload. Reflection wraps these exceptions in `TargetInvocationException`.
+
+#### Walls: across, level and on the ground
+
+Since 0.2.0-dev.33.23 a zone says three more things. All three are off by default: a zone that says none of them
+compiles to the same program as before.
+
+- **`Across`** (`"across": true`, a line's only): the line runs across where it faces, `Length` from side to side,
+  centred on where it is put, instead of from there on along the facing. With `At = PlaceAt.Aim` and `GroundAim` it is a
+  wall at the aim point; with `Ahead` a wall in front of the caster. Its VFX copies spread along it as before, a copy at
+  the middle of each stretch of `VfxSpacing` metres.
+- **`Facing`** (`"facing": "level"`, any zone): `ZoneFacing.Aim` (the default) faces where the caster aims, up or down
+  too: a line aimed up rises, `Ahead` goes up the aim, and the VFX tilt with it. `ZoneFacing.Level` keeps the heading
+  alone: aiming up or down tilts neither the zone, the way it is put `Ahead`, its line nor its VFX. A zone that
+  `FollowsCaster` is levelled again at each hit. Looking straight down, the heading is where the top of the view points.
+- **`FollowsGround`** (`"followsGround": true`, a line that stays where it is put: no `Moves`, no `FollowsCaster`): each
+  stretch of the line (the stretches its VFX copies stand on, one per `VfxSpacing` metres, at most 16) sits on the ground
+  under its middle. Its copy stands there, and whom it hits there is measured from there. A line that follows the ground
+  faces level. `MaxGroundOffset` (0.5 to 32 m, default 4) is how far above or below the line Kiln looks for that ground.
+
+More Spells' Wall of Fire as a wall where the caster aims, on a slope:
+```json
+{
+  "type": "zone", "at": "aim", "groundAim": true, "aimRange": 30,
+  "shape": "line", "length": 15, "width": 2, "across": true, "followsGround": true,
+  "seconds": 15, "tickEvery": 1, "vfxSpacing": 2,
+  "vfx": "game:Zone_Spell_Fire_Pillar_1",
+  "effects": [{ "damage": { "fire": 18 } }]
+}
+```
+```csharp
+var wall = new ZoneBlock
+{
+    At = PlaceAt.Aim, GroundAim = true, AimRange = 30, Shape = AreaShape.Line, Length = 15, Width = 2,
+    Across = true, FollowsGround = true, Seconds = 15, TickEvery = 1, VfxSpacing = 2,
+    Vfx = new VfxRef("game:Zone_Spell_Fire_Pillar_1"), Effects = [new EffectBlock { Damage = Damage.Fire(18) }],
+};
+```
+
+**How the ground is found.** A world program can't cast a voxel ray, so the zone asks Kiln's
+[`kiln.ZoneLine`](../services/abilities.md#kilnzoneline-since-020-dev3323) once, where it is put, and waits for the
+answer before its VFX and its first hit. Between steps, on the server's tick thread, Kiln casts
+[`Queries.GroundBelow`](../services/queries.md) under the middle of each stretch: from 0.25 m above the line down
+`MaxGroundOffset` and 0.25 m. Where that ray starts inside the ground (the ground rises above the line there), a second
+looks from `MaxGroundOffset` above the line down to 0.25 m above it. So a stretch costs one ray, or two where the ground
+rises: at most 32 for a line of 16 stretches, once for the zone. Every line together casts at most 16 rays a step, out of
+the step's shared 64 ([the budget](../services/queries.md#the-budget)); a line usually starts a step after it is put,
+a few steps when many lines are put at once, and never waits more than 1.25 s. After that its hits cast no rays: each
+hit costs one call of the native per creature or player the zone's query found.
+
+**What it stands on.**
+- **A cliff's edge or a drop**: a stretch with no ground within `MaxGroundOffset` below it stays at the line's height,
+  in the air.
+- **A wall or a steep rise**: ground more than `MaxGroundOffset` above the line leaves that stretch at the line's height,
+  inside it.
+- **Water**: the game's voxel rays don't see water. A stretch over shallow water stands on its bed, under the water; over
+  water deeper than `MaxGroundOffset` it stays at the line's height.
+- **A building**: its blocks are voxels, so a stretch over a floor or a roof stands on it. Props (furniture, plants) and
+  creatures are not ground.
+- **Ground not loaded**: asked again each step for 1 s, then that stretch stays at the line's height.
+- **Refused** (a game client, more than 256 lines at once, or an older `kiln-abilities.dll`): the whole line is level at
+  its height and hit as a level line, as without `FollowsGround`.
+
+Each stretch hits who stands within half the line's `Width` of it, at that stretch's height, as a level line does along
+its length; one who stands at a step between two stretches is tested against both. A line needs Kiln 0.2.0-dev.33.23
+(API 0.2.71) for these fields: an older Kiln refuses a block that says them.
 
 ### Chains: whom they reach
 `Targets` (since 0.2.0-dev.32.37, in place of `Affects`): `Enemy`, `Ally` (never the caster), `AllyOrSelf` (the ally in
