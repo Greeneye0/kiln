@@ -1,6 +1,122 @@
 {
   "released": [
     {
+      "version": "0.2.0-dev.33.22",
+      "date": "2026-12-20",
+      "title": "The moved hotbar fix, shared pack updates and live fog for mods",
+      "summary": "If you moved the hotbar with Kiln's HUD editor, the inventory and chest screens work again. The window for a mod update from a shared pack stays open until you choose, and the pack check warns when a dedicated server would refuse a pack because it includes kiln-admin. Mods can change fog while you play, show more game images, watch more of the journal and no longer wait forever for a lost item cost.",
+      "patch": true,
+      "features": [
+        {
+          "title": "A moved hotbar no longer breaks the inventory",
+          "text": "Moving, resizing or hiding the hotbar in the HUD editor also changed it on the inventory and chest screens, and clicks went to the old place. Those screens now keep the game's own hotbar. The oxygen meter's outline in the editor also follows a moved hotbar.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "The update window for shared packs stays open",
+          "text": "After a mod update from a shared pack, the launcher's window closed before you could choose the new version. It now stays open until you decide. The launcher also lists features this version doesn't have on their own, not with things that failed.",
+          "area": "launcher",
+          "kind": "fix"
+        },
+        {
+          "title": "The pack check warns about packs with kiln-admin",
+          "text": "Kiln.Admin comes with Kiln, so a local dedicated server refuses a pack that brings its own copy. The pack check now says so before you share the pack. It also no longer reports a false error when that copy is only for game clients.",
+          "area": "tools",
+          "kind": "fix"
+        },
+        {
+          "title": "Configs go to the mod that registers them",
+          "text": "A config registered from one mod's callback while another mod was starting was filed under the other mod, which then couldn't register its own. Kiln now gives the config to the mod whose code called it.",
+          "area": "core",
+          "kind": "fix"
+        },
+        {
+          "title": "Blocks files with a byte order mark load",
+          "text": "Some Windows editors start a file with a hidden marker. Kiln refused a mod's blocks file saved that way, so every block in it was missing. Those files now load.",
+          "area": "content",
+          "kind": "fix"
+        },
+        {
+          "title": "Borrowed item icons can't stop the game",
+          "text": "When a mod item used the icon of another mod item that had no picture of its own, the game could close with \"corrupted game ui texture\". Such items now show the icon of the game item they're based on.",
+          "area": "content",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Closing a world no longer affects the next one",
+          "text": "Changes a mod made while your own world was closing could carry over into the next world you opened. They now end with the world they belong to.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Item costs no longer wait forever",
+          "text": "If the receipt for a mod's item cost got lost, for example because the PC went to sleep right after it was paid, the mod waited for good. Kiln now keeps the receipt, and a cost whose receipt is lost ends with a clear reason.",
+          "area": "api",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "A refused resource no longer hides another mod's",
+          "text": "When the game didn't accept a mod's resource, Kiln still reported and served it as if it were in the game. It now shows what the game really has, and kiln.log names the mod and says what to change.",
+          "area": "content",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Mods can aim, cast and choose spells",
+          "text": "A mod's secondary attack now aims a bow, staff or wand the way the right mouse button does, and mods can choose a staff's spell or a bow's arrow. The held weapon can also be read on servers you joined.",
+          "area": "api",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Mods can change fog while you play",
+          "text": "A mod's fog changes used to need a restart. On the current game client they now show at the game's next fog update. Only the look on each player's own screen changes, not the Shroud's place, danger or timer.",
+          "area": "content",
+          "kind": "improved",
+          "gamePending": true
+        },
+        {
+          "title": "As many game images as a mod's UI needs",
+          "text": "Kiln refused game images after 4,096 paths or 384 pictures. That limit is gone: it now unloads the picture unused for longest and loads it again when needed.",
+          "area": "api",
+          "kind": "improved",
+          "gamePending": true
+        },
+        {
+          "title": "Player animation states from code",
+          "text": "Mods can define player animation states in their OnBoot code, not only in a file. The limits on the number and size of poses and sequences are gone, and a state whose clip couldn't be loaded now says so.",
+          "area": "api",
+          "kind": "improved",
+          "gamePending": true
+        },
+        {
+          "title": "Watch as much of the journal as you like",
+          "text": "Mods can read the player's journal with any number of watches and queries. Each result comes from one state of the journal.",
+          "area": "api",
+          "kind": "improved",
+          "gamePending": true
+        },
+        {
+          "title": "Three registries hold real values",
+          "text": "The registries for item costs, building tool families and pet clearance existed but were empty. They now list what Kiln really uses.",
+          "area": "api",
+          "kind": "improved",
+          "gamePending": true
+        },
+        {
+          "title": "Water display memory in kiln.log",
+          "text": "kiln.log now says how much water display memory your game needed at most, and warns once if the game skipped water updates because its queue was full. This helps track down a report of water that stops updating.",
+          "area": "core",
+          "kind": "improved"
+        }
+      ]
+    },
+    {
       "version": "0.2.0-dev.33.21",
       "date": "2026-12-20",
       "title": "Riding switched on, the pack check's kiln-admin fix and stable game-data catalogs",
@@ -8143,124 +8259,8 @@
   ],
   "upcoming": [
     {
-      "version": "0.2.0-dev.33.22",
-      "status": "next",
-      "title": "The moved hotbar fix, shared pack updates and live fog for mods",
-      "summary": "If you moved the hotbar with Kiln's HUD editor, the inventory and chest screens work again. The window for a mod update from a shared pack stays open until you choose, and the pack check warns when a dedicated server would refuse a pack because it includes kiln-admin. Mods can change fog while you play, show more game images, watch more of the journal and no longer wait forever for a lost item cost.",
-      "patch": true,
-      "features": [
-        {
-          "title": "A moved hotbar no longer breaks the inventory",
-          "text": "Moving, resizing or hiding the hotbar in the HUD editor also changed it on the inventory and chest screens, and clicks went to the old place. Those screens now keep the game's own hotbar. The oxygen meter's outline in the editor also follows a moved hotbar.",
-          "area": "core",
-          "kind": "fix",
-          "gamePending": true
-        },
-        {
-          "title": "The update window for shared packs stays open",
-          "text": "After a mod update from a shared pack, the launcher's window closed before you could choose the new version. It now stays open until you decide. The launcher also lists features this version doesn't have on their own, not with things that failed.",
-          "area": "launcher",
-          "kind": "fix"
-        },
-        {
-          "title": "The pack check warns about packs with kiln-admin",
-          "text": "Kiln.Admin comes with Kiln, so a local dedicated server refuses a pack that brings its own copy. The pack check now says so before you share the pack. It also no longer reports a false error when that copy is only for game clients.",
-          "area": "tools",
-          "kind": "fix"
-        },
-        {
-          "title": "Configs go to the mod that registers them",
-          "text": "A config registered from one mod's callback while another mod was starting was filed under the other mod, which then couldn't register its own. Kiln now gives the config to the mod whose code called it.",
-          "area": "core",
-          "kind": "fix"
-        },
-        {
-          "title": "Blocks files with a byte order mark load",
-          "text": "Some Windows editors start a file with a hidden marker. Kiln refused a mod's blocks file saved that way, so every block in it was missing. Those files now load.",
-          "area": "content",
-          "kind": "fix"
-        },
-        {
-          "title": "Borrowed item icons can't stop the game",
-          "text": "When a mod item used the icon of another mod item that had no picture of its own, the game could close with \"corrupted game ui texture\". Such items now show the icon of the game item they're based on.",
-          "area": "content",
-          "kind": "fix",
-          "gamePending": true
-        },
-        {
-          "title": "Closing a world no longer affects the next one",
-          "text": "Changes a mod made while your own world was closing could carry over into the next world you opened. They now end with the world they belong to.",
-          "area": "core",
-          "kind": "fix",
-          "gamePending": true
-        },
-        {
-          "title": "Item costs no longer wait forever",
-          "text": "If the receipt for a mod's item cost got lost, for example because the PC went to sleep right after it was paid, the mod waited for good. Kiln now keeps the receipt, and a cost whose receipt is lost ends with a clear reason.",
-          "area": "api",
-          "kind": "fix",
-          "gamePending": true
-        },
-        {
-          "title": "A refused resource no longer hides another mod's",
-          "text": "When the game didn't accept a mod's resource, Kiln still reported and served it as if it were in the game. It now shows what the game really has, and kiln.log names the mod and says what to change.",
-          "area": "content",
-          "kind": "fix",
-          "gamePending": true
-        },
-        {
-          "title": "Mods can aim, cast and choose spells",
-          "text": "A mod's secondary attack now aims a bow, staff or wand the way the right mouse button does, and mods can choose a staff's spell or a bow's arrow. The held weapon can also be read on servers you joined.",
-          "area": "api",
-          "kind": "fix",
-          "gamePending": true
-        },
-        {
-          "title": "Mods can change fog while you play",
-          "text": "A mod's fog changes used to need a restart. On the current game client they now show at the game's next fog update. Only the look on each player's own screen changes, not the Shroud's place, danger or timer.",
-          "area": "content",
-          "kind": "improved",
-          "gamePending": true
-        },
-        {
-          "title": "As many game images as a mod's UI needs",
-          "text": "Kiln refused game images after 4,096 paths or 384 pictures. That limit is gone: it now unloads the picture unused for longest and loads it again when needed.",
-          "area": "api",
-          "kind": "improved",
-          "gamePending": true
-        },
-        {
-          "title": "Player animation states from code",
-          "text": "Mods can define player animation states in their OnBoot code, not only in a file. The limits on the number and size of poses and sequences are gone, and a state whose clip couldn't be loaded now says so.",
-          "area": "api",
-          "kind": "improved",
-          "gamePending": true
-        },
-        {
-          "title": "Watch as much of the journal as you like",
-          "text": "Mods can read the player's journal with any number of watches and queries. Each result comes from one state of the journal.",
-          "area": "api",
-          "kind": "improved",
-          "gamePending": true
-        },
-        {
-          "title": "Three registries hold real values",
-          "text": "The registries for item costs, building tool families and pet clearance existed but were empty. They now list what Kiln really uses.",
-          "area": "api",
-          "kind": "improved",
-          "gamePending": true
-        },
-        {
-          "title": "Water display memory in kiln.log",
-          "text": "kiln.log now says how much water display memory your game needed at most, and warns once if the game skipped water updates because its queue was full. This helps track down a report of water that stops updating.",
-          "area": "core",
-          "kind": "improved"
-        }
-      ]
-    },
-    {
       "version": "0.2.0-dev.33.23",
-      "status": "planned",
+      "status": "next",
       "title": "Fixes as they are reviewed",
       "summary": "The next minor patch: fixes from players' reports and small additions, shipped as each is reviewed.",
       "patch": true,
