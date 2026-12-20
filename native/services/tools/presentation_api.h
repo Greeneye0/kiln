@@ -25,4 +25,4 @@ void kiln_tools_material_world(uintptr_t world);
 void kiln_tools_material_start();
 void kiln_tools_material_stop();
 KilnResult kiln_tools_material_read(KilnEntity actor,uint32_t tool,KilnToolMaterialSnapshot* out);
-void kiln_tools_material_report(const KilnCapsApi* caps,KilnOwner owner,bool online,bool enabled,bool pres_qualified,bool client_side);
+void kiln_tools_material_report(const KilnCapsApi* caps,KilnOwner owner,bool online,bool enabled,bool pres_qualified);

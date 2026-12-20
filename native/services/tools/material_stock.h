@@ -58,15 +58,18 @@ public:
     virtual bool inventory(uint32_t entity,Counts& out)=0;
     // The base the player stands in, by the game's own lookup. None: not in a base. Unknown: the position or lookup failed.
     virtual Base base_of(uint32_t player,uint32_t& index)=0;
-    // The base's crafting-stock containers (the game's list A), complete. false: unreadable.
+    // The base's crafting-stock containers (the game's list A), complete, however long: the reader that copies it from
+    // the game (kiln.stations) owns the plausibility bound, so there is no second limit here. false: unreadable.
     virtual bool storage(uint32_t base,std::vector<uint32_t>& out)=0;
-    // false: the selection could not be read; the snapshot then reports no selected item (its counts stand).
+    // false: the selection could not be read (a held item of 0 is a read that found nothing held). The player then gets
+    // no publication: a snapshot never reports "nothing selected" for a selection it did not see.
     virtual bool held(uint32_t player,Held& out)=0;
 };
 
 // One player's published observation. Values only, no game pointer; shared, never changed after publication.
 struct Publication {
     uint64_t session{},revision{},step{};
+    uint64_t families{};    // the family set it was read against (Producer::refresh's generation)
     Player player;
     int32_t base{-1};       // the base whose stock was counted; -1: none (no right, or not standing in a base)
     Held held;              // zero when unread
@@ -75,7 +78,7 @@ struct Publication {
 };
 inline bool operator==(const Count& a,const Count& b) {return a.item==b.item&&a.count==b.count;}
 inline bool same_content(const Publication& a,const Publication& b) {
-    return a.session==b.session&&a.player.entity==b.player.entity&&a.player.slot==b.player.slot&&
+    return a.session==b.session&&a.families==b.families&&a.player.entity==b.player.entity&&a.player.slot==b.player.slot&&
         a.player.handle==b.player.handle&&a.player.account==b.player.account&&a.player.access==b.player.access&&
         a.base==b.base&&a.held.item==b.held.item&&a.held.terrain==b.held.terrain&&a.held_root==b.held_root&&
         a.backpack&&b.backpack&&a.chests&&b.chests&&*a.backpack==*b.backpack&&*a.chests==*b.chests;
@@ -83,12 +86,14 @@ inline bool same_content(const Publication& a,const Publication& b) {
 
 // What a reader knows now, from any thread: the server world's session and step, and the players service's last view of
 // the actor (empty unless in game from the game's records).
-struct Now {uint64_t session{},step{};std::optional<Player> player;};
+struct Now {uint64_t session{},step{},families{};std::optional<Player> player;};
 enum class ReadResult : uint8_t {Ok,Invalid,NotFound,Unavailable};
-// A publication older than this many server steps is not served (a producer that stopped is not a current observation).
-constexpr uint64_t max_age_steps=64;
-// Stock lists beyond these are refused as implausible instead of being cut short.
-constexpr size_t max_containers=65536;
+// The server world's Pre refreshes every player on every refresh_every_steps-th step (and at once when the family set
+// changes). Pre runs on every server step (the core removes a faulted subscriber for good), so while the producer runs no
+// publication a reader can see is older than refresh_every_steps: the core stores the new step before it runs Pre. A
+// publication older than max_age_steps means the producer stopped; it is not served. Twice the cadence: one refresh late.
+constexpr uint64_t refresh_every_steps=4;
+constexpr uint64_t max_age_steps=2*refresh_every_steps;
 
 class Producer {
     mutable std::mutex gate_;
@@ -97,8 +102,10 @@ class Producer {
 public:
     struct Pass {bool players{};uint32_t published{},unknown{};};
     // Tick thread. Reads every in-game player once and replaces all publications: a player who left, or whose supplies
-    // could not be read in full this time, has none afterwards. Bases are read once per pass.
-    Pass refresh(uint64_t session,uint64_t step,Sources& source,const Registry& families) {
+    // could not be read in full this time, has none afterwards. Bases are read once per pass. `generation` names the
+    // family set (any define or remove changes it): a publication serves only reads against that same set, and a new set
+    // gives every player a new revision (a family's rows, cells and rates are part of what a snapshot says).
+    Pass refresh(uint64_t session,uint64_t step,uint64_t generation,Sources& source,const Registry& families) {
         Pass pass;
         std::vector<Player> players;
         if(!session||!source.players(players)) {clear();return pass;}
@@ -123,9 +130,9 @@ public:
                 }
             }
             Held held;
-            if(!source.held(player.entity,held))held={};
+            if(!source.held(player.entity,held)){++pass.unknown;continue;}
             auto value=std::make_shared<Publication>();
-            value->session=session;value->step=step;value->player=player;value->base=base;value->held=held;
+            value->session=session;value->step=step;value->families=generation;value->player=player;value->base=base;value->held=held;
             value->held_root=held.item?families.root(held.item):0;
             value->backpack=std::make_shared<const Counts>(std::move(bag));value->chests=std::move(chests);
             staged.emplace(player.entity,std::move(value));
@@ -156,23 +163,27 @@ public:
         const auto family=families.family(tool);
         if(!family)return ReadResult::NotFound;
         const auto value=find(actor);
-        if(!value||!value->backpack||!value->chests||!now.session||value->session!=now.session||now.step<value->step||
+        if(!value||!value->backpack||!value->chests||!now.session||value->session!=now.session||value->families!=now.families||now.step<value->step||
            now.step-value->step>max_age_steps||!now.player||now.player->entity!=actor||now.player->handle!=value->player.handle||
            now.player->account!=value->player.account)return ReadResult::Unavailable;
         std::vector<Stock> stock;stock.reserve(family->materials.size());
         for(const auto& m:family->materials)stock.push_back({m.item,count_of(*value->backpack,m.item),count_of(*value->chests,m.item)});
         const Selection selection{value->session,actor,value->held_root,value->held.terrain};
         out=families.snapshot(actor,tool,value->session,value->revision,selection,stock);
-        // The family is immutable, but a remove/define between the two lookups could name another pool: refuse that.
+        // The family is immutable, but a remove/define between the two lookups could name another pool, or the same items
+        // with other cells or rates: refuse that (the caller also compares the family set's generation around the read).
         bool same=out.session==value->session&&out.count==family->materials.size();
-        for(uint32_t i=0;same&&i<out.count;++i)same=out.rows[i].item==family->materials[i].item;
+        for(uint32_t i=0;same&&i<out.count;++i) {
+            const auto& m=family->materials[i];const auto& r=out.rows[i];
+            same=r.item==m.item&&r.material==m.material&&r.voxels_per_item==m.voxels_per_item;
+        }
         if(!same){out=Snapshot{};return ReadResult::Unavailable;}
         return ReadResult::Ok;
     }
 private:
     static std::shared_ptr<const Counts> read_base(Sources& source,uint32_t index) {
         std::vector<uint32_t> containers;
-        if(!source.storage(index,containers)||containers.size()>max_containers)return nullptr;
+        if(!source.storage(index,containers))return nullptr;
         std::sort(containers.begin(),containers.end());
         containers.erase(std::unique(containers.begin(),containers.end()),containers.end()); // one container counts once
         std::map<uint32_t,uint64_t> sums;

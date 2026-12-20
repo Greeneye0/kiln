@@ -23,6 +23,7 @@ std::map<uint32_t,unsigned> item_reads;
 std::map<int,uint32_t> base_at_x; // the base the game's BaseAtPosition gives for a position's x
 KilnResult base_lookup=KILN_OK;
 std::map<uint32_t,std::vector<KilnEntity>> list_a;
+bool list_grows=false; // the list gains a container on every call (it changed between the size answer and the copy)
 unsigned base_lookups;
 bool stations_read=true;
 std::map<uint32_t,std::array<uint8_t,216>> selections;
@@ -72,6 +73,7 @@ KilnResult KILN_CALL s_base_at(const KilnVec3* p,KilnStationBase* out) {
 }
 KilnResult KILN_CALL s_storage(uint32_t index,KilnEntity* out,uint32_t capacity,uint32_t* count) {
     const auto i=list_a.find(index);if(i==list_a.end())return KILN_ERR_NOT_FOUND;
+    if(list_grows)i->second.push_back(KilnEntity(900000+i->second.size()));
     *count=uint32_t(i->second.size());
     for(uint32_t k=0;k<capacity&&k<*count;++k)out[k]=i->second[k];
     return *count>capacity?KILN_ERR_BUFFER_TOO_SMALL:KILN_OK;
@@ -164,6 +166,12 @@ void hold(uint32_t entity,uint32_t action_item,uint32_t terrain) {
     auto& s=selections[entity];s.fill(0);
     std::memcpy(s.data()+0xb0,&action_item,4);std::memcpy(s.data()+200+terrain_field,&terrain,4);
 }
+// No cached action item: the actionbar index (+192) names a slot of the actionbar inventory (+0xa0), whose Inventory
+// component holds the stack {item, count} at 12 * (index & 7).
+void hold_slot(uint32_t entity,uint8_t index,uint32_t inventory,uint32_t item,uint32_t count,uint32_t terrain) {
+    hold(entity,0,terrain);auto& s=selections[entity];s[192]=index;std::memcpy(s.data()+0xa0+4*(index>>3),&inventory,4);
+    auto& st=stacks[inventory];st.fill(0);std::memcpy(st.data()+12*(index&7),&item,4);std::memcpy(st.data()+12*(index&7)+4,&count,4);
+}
 // One tick of the tools service's server-world Pre, on a new step.
 void step(uintptr_t w=world) {++session.steps[KILN_WORLD_SERVER];kiln_tools_material_world(w);}
 } // namespace fake
@@ -214,8 +222,8 @@ int main() {
     terrain_field=0;features.erase("qualified/tools.presentation");kiln_tools_material_start();report_caps();
     CHECK(material_row().reason==KILN_CAP_REASON_POLICY&&material_row().text.find("not qualified for tools.presentation")!=std::string::npos);
     features.insert("qualified/tools.presentation");
-    side=KILN_SIDE_CLIENT;report_caps(); // a client (hosting or joined) is told it is the wrong side
-    CHECK(material_row().state==KILN_CAP_UNAVAILABLE&&material_row().reason==KILN_CAP_REASON_WRONG_SIDE);
+    side=KILN_SIDE_CLIENT;kiln_tools_material_start();report_caps(); // a client may host: it waits for a server world
+    CHECK(material_row().state==KILN_CAP_PENDING&&material_row().reason==KILN_CAP_REASON_SESSION);
     side=KILN_SIDE_SERVER;
     kiln_tools_material_start();report_caps();
     CHECK(material_row().state==KILN_CAP_PENDING&&material_row().reason==KILN_CAP_REASON_SESSION);
@@ -237,7 +245,7 @@ int main() {
     CHECK(kiln_tools_material_snapshot(1,family.tool,&out)==KILN_ERR_UNAVAILABLE&&cleared(out)); // not read yet: no count
     step(); // a new family: read at once
     CHECK(material_row().state==KILN_CAP_AVAILABLE&&material_row().reason==KILN_CAP_REASON_NONE);
-    CHECK(material_row().text.find("left unpublished: 0")!=std::string::npos);
+    CHECK(material_row().text.find("left unpublished by the last refresh: 0")!=std::string::npos);
 
     // Player 1: backpack and Magic chests apart, in the family's pool order; the plant in list A counts as base stock.
     out=snapshot_buffer();CHECK(kiln_tools_material_snapshot(1,family.tool,&out)==KILN_OK);
@@ -278,9 +286,12 @@ int main() {
     // Unknown is never zero: each failing reader leaves the affected players without a snapshot, the others stand.
     auto unavailable=[&](uint32_t actor){out=snapshot_buffer();return kiln_tools_material_snapshot(actor,family.tool,&out)==KILN_ERR_UNAVAILABLE&&cleared(out);};
     auto ok=[&](uint32_t actor){out=snapshot_buffer();return kiln_tools_material_snapshot(actor,family.tool,&out)==KILN_OK;};
-    const auto unknown_before=material_runtime::unknown_players.load();
-    inventories[502].fault=true;pass_reads();CHECK(unavailable(1)&&ok(2)&&ok(3));inventories[502].fault=false;
-    CHECK(material_runtime::unknown_players.load()==unknown_before+1&&material_row().text.find("left unpublished: "+std::to_string(unknown_before+1))!=std::string::npos);
+    // The row says how many the last refresh left unpublished, and is reported again only when that number changes.
+    inventories[502].fault=true;pass_reads();CHECK(unavailable(1)&&ok(2)&&ok(3));
+    CHECK(material_runtime::unknown_players.load()==1&&material_row().text.find("last refresh: 1")!=std::string::npos);
+    const auto reports_failing=material_reports;pass_reads();pass_reads();CHECK(material_reports==reports_failing&&unavailable(1));
+    inventories[502].fault=false;pass_reads();
+    CHECK(ok(1)&&material_runtime::unknown_players.load()==0&&material_row().text.find("last refresh: 0")!=std::string::npos);
     inventories[502].initialized=false;pass_reads();CHECK(unavailable(1));inventories[502].initialized=true;
     inventories[502].short_read=true;pass_reads();CHECK(unavailable(1));inventories[502].short_read=false;
     inventories[502].links=40;pass_reads();CHECK(unavailable(1)); // more slots than any player or chest links: refused
@@ -310,11 +321,38 @@ int main() {
     players[1].p.state=KILN_PLAYER_LEAVING;CHECK(unavailable(2));pass_reads();CHECK(unavailable(2));
     players[1].p.state=KILN_PLAYER_IN_GAME;pass_reads();CHECK(ok(2));
 
-    // Selection: switching tools changes it; an unreadable SlotSelection reports no selection but keeps the counts.
+    // Selection: switching tools changes it. An unreadable SlotSelection, or an actionbar stack whose Inventory component
+    // cannot be read, is unknown: that player has no snapshot until a pass reads it (never "nothing selected").
     hold(1,0xbe8b0750u,stone);pass_reads();CHECK(ok(1)&&out.selected_item==0);
     hold(1,family.tool,dirt);pass_reads();CHECK(ok(1)&&out.selected_item==dirt&&out.selected_material==8);
-    selections.erase(1);pass_reads();CHECK(ok(1)&&out.selected_item==0&&row(out,dirt).backpack==15);
+    selections.erase(1);pass_reads();CHECK(unavailable(1)&&ok(2));
+    hold_slot(1,3,0x7700,family.tool,1,stone);pass_reads();CHECK(ok(1)&&out.selected_item==stone); // held through the actionbar
+    stacks.erase(0x7700);pass_reads();CHECK(unavailable(1)&&ok(3));
+    hold_slot(1,3,0x7700,family.tool,0,stone);pass_reads();CHECK(ok(1)&&out.selected_item==0); // an empty stack: nothing held
     hold(1,family.tool,dirt);pass_reads();CHECK(ok(1)&&out.selected_item==dirt);
+    // Access taken away on the same login (BasicPlayerInfos changes live): the next pass counts no chest; given back, it does.
+    players[0].raw.info_admin=0;pass_reads();CHECK(ok(1)&&row(out,dirt).magic_chests==0&&row(out,dirt).backpack==15);
+    players[0].raw.info_admin=KILN_PLAYER_CAN_ACCESS_INVENTORIES;pass_reads();CHECK(ok(1)&&row(out,dirt).magic_chests==23);
+    // 65,537 containers in list A: kiln.stations' answer is the bound, so all are read after its size answer.
+    for(uint32_t c=0;c<65537;++c){list_a[2].push_back(200000+c);inventories[200000+c]={{{dirt,1}},1};}
+    pass_reads();CHECK(ok(1)&&row(out,dirt).magic_chests==23+65537&&row(out,stone).magic_chests==12); // 7 + the 5 added above
+    // A list that grows between the size answer and the copy is not this step's list: unknown, never a shorter one.
+    list_grows=true;pass_reads();CHECK(unavailable(1)&&ok(2));list_grows=false;
+    list_a[2].resize(3);for(uint32_t c=0;c<65537;++c)inventories.erase(200000+c);
+    pass_reads();CHECK(ok(1)&&row(out,dirt).magic_chests==23);
+
+    // Cadence against age: the core stores each new step before Pre runs, so a reader between the two sees the oldest
+    // publication there is (refresh_every_steps old at most). Every such moment over ten refreshes reads, before and after.
+    for(int i=0;i<40;++i) {
+        ++session.steps[KILN_WORLD_SERVER];CHECK(ok(1)&&ok(2)&&ok(3)); // the step is stored, Pre has not run
+        kiln_tools_material_world(world);CHECK(ok(1));
+    }
+    // A producer that stopped (steps go on, no Pre): served up to max_age_steps after its last pass, refused after.
+    kiln_tools_material_world(0);step(); // after a world event the first Pre reads at once, on this step
+    CHECK(ok(1));session.steps[KILN_WORLD_SERVER]+=material::max_age_steps;CHECK(ok(1));
+    ++session.steps[KILN_WORLD_SERVER];CHECK(unavailable(1)&&unavailable(2));
+    for(uint64_t i=0;i<material::refresh_every_steps;++i)step();
+    CHECK(ok(1));
 
     // Stale world: the step counter passes max_age_steps without a pass (a stopped producer) or the session changes.
     session.steps[KILN_WORLD_SERVER]+=material::max_age_steps+1;CHECK(unavailable(1));
@@ -331,15 +369,32 @@ int main() {
     // Readers not ready yet (positions): the row waits, it is not marked available.
     players_status.positions=0;step();CHECK(material_row().state==KILN_CAP_PENDING);
     players_status.positions=1;step();CHECK(material_row().state==KILN_CAP_AVAILABLE);
-    // Joined client: wrong side even with everything else in place.
-    session.state=KILN_SESSION_REMOTE;report_caps();CHECK(material_row().reason==KILN_CAP_REASON_WRONG_SIDE);
-    session.state=KILN_SESSION_DEDICATED;report_caps();
+    // A client hosting the world observes as a dedicated server does: the same server world, readers and counts.
+    side=KILN_SIDE_CLIENT;session.state=KILN_SESSION_HOST;kiln_tools_material_start();step();
+    CHECK(material_row().state==KILN_CAP_AVAILABLE&&ok(1)&&row(out,dirt).backpack==15&&row(out,dirt).magic_chests==23);
+    CHECK(ok(2)&&row(out,dirt).backpack==3&&row(out,dirt).magic_chests==0);
+    // Joined client: no server world of its own, so the wrong side even with everything else in place.
+    session.state=KILN_SESSION_REMOTE;report_caps();CHECK(material_row().state==KILN_CAP_UNAVAILABLE&&material_row().reason==KILN_CAP_REASON_WRONG_SIDE);
+    side=KILN_SIDE_SERVER;session.state=KILN_SESSION_DEDICATED;report_caps();CHECK(material_row().state==KILN_CAP_AVAILABLE);
+
+    // The same tool and items defined again with other cells and rates: until the next Pre there is no snapshot for it
+    // (the publication was read against the old family set); then the same counts, a new revision, the new rows.
+    out=snapshot_buffer();CHECK(kiln_tools_material_snapshot(1,family.tool,&out)==KILN_OK);
+    const auto revision_old=out.revision;
+    CHECK(kiln_tools_remove_family(7,handle)==KILN_OK);
+    auto redefined=definition();
+    static KilnToolPoolMaterial other_cells[]={{fake::dirt,10,32,0},{fake::stone,11,8,0}};
+    redefined.materials=other_cells;
+    CHECK(kiln_tools_define_family(7,&redefined,&handle)==KILN_OK);
+    CHECK(unavailable(1)&&unavailable(2));
+    step();CHECK(ok(1)&&out.revision>revision_old&&row(out,dirt).terrain_material==10&&row(out,dirt).voxels_per_item==32);
+    CHECK(row(out,dirt).backpack==15&&row(out,dirt).magic_chests==23&&out.selected_item==dirt&&out.selected_material==10);
 
     // The family goes: its tool is no longer one, and without any family nothing is read.
     CHECK(kiln_tools_remove_family(7,handle)==KILN_OK);
     out=snapshot_buffer();CHECK(kiln_tools_material_snapshot(1,family.tool,&out)==KILN_ERR_NOT_FOUND&&cleared(out));
     item_reads.clear();step();step();step();step();CHECK(item_reads.empty());
-    CHECK(kiln_tools_define_family(7,&family,&handle)==KILN_OK);step();CHECK(ok(1));
+    CHECK(kiln_tools_define_family(7,&redefined,&handle)==KILN_OK);step();CHECK(ok(1));
     // Unload: stop clears every publication and the row says so; ticks after it read nothing.
     kiln_tools_material_stop();CHECK(unavailable(1));report_caps();
     CHECK(material_row().state==KILN_CAP_UNAVAILABLE&&material_row().text.find("stopped")!=std::string::npos);

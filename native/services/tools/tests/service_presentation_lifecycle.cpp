@@ -391,8 +391,9 @@ int main(int argc,char** argv) {
     CHECK(rows.at("tools.brush_families").reason==(!pres_qualified?KILN_CAP_REASON_POLICY:brush_on?KILN_CAP_REASON_NONE:
         scenario=="refuse-hooks"?KILN_CAP_REASON_FAULTED:scenario=="missing-bytes"?KILN_CAP_REASON_SYMBOL_MISSING:KILN_CAP_REASON_CONFLICT));
     CHECK(rows.at("tools.material_picker").reason==(!pres_qualified?KILN_CAP_REASON_POLICY:selector_on?KILN_CAP_REASON_NONE:KILN_CAP_REASON_CONFLICT));
-    // A client build never observes per-player supplies: the dedicated server does (material_runtime.inl).
-    CHECK(rows.at("tools.material_snapshot").state==KILN_CAP_UNAVAILABLE&&rows.at("tools.material_snapshot").reason==KILN_CAP_REASON_WRONG_SIDE);
+    // A client may host, so it is never the wrong side by its build; this fixture serves no kiln.players (material_runtime.inl).
+    CHECK(rows.at("tools.material_snapshot").state==KILN_CAP_UNAVAILABLE&&
+          rows.at("tools.material_snapshot").reason==(!pres_qualified?KILN_CAP_REASON_POLICY:KILN_CAP_REASON_SERVICE_MISSING));
     if(pres_qualified&&scenario=="selector-foreign") {
         CHECK(rows.at("tools.material_picker").text.starts_with("symbol tools/MaterialSelectorDone: changed by "));
     }

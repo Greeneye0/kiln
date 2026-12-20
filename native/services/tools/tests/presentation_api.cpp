@@ -254,8 +254,9 @@ int main() {
     CHECK(kiln_tools_material_snapshot(0,first.tool,&snapshot)==KILN_ERR_INVALID_ARGUMENT&&snapshot.count==0&&snapshot.session==0);
     fake.build_info=&client_build;parent_owner=66;fake_caps.report=&report_cap;report_caps();
     CHECK(capabilities["tools.identity"].state==KILN_CAP_AVAILABLE);
-    // Per-player supplies are a dedicated server's observation (material_runtime.cpp covers the server side).
-    CHECK(capabilities["tools.material_snapshot"].state==KILN_CAP_UNAVAILABLE&&capabilities["tools.material_snapshot"].reason==KILN_CAP_REASON_WRONG_SIDE);
+    // A client build is not the wrong side by itself (it may host); this fixture build is unqualified (material_runtime.cpp
+    // covers the observing paths).
+    CHECK(capabilities["tools.material_snapshot"].state==KILN_CAP_UNAVAILABLE&&capabilities["tools.material_snapshot"].reason==KILN_CAP_REASON_POLICY);
     kiln_tools_presentation_uninstall();CHECK(revoked_owner==88&&statuses_closed);
     CHECK(capabilities["tools.identity"].state==KILN_CAP_UNAVAILABLE);
     fake.owner_create=&counted_parent;fake.build_info=&client_build;fake_hooks.subscribe_owner_retiring=&retire_refused;
