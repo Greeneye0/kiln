@@ -1095,28 +1095,30 @@ def placement_origins_profile_problem(side, steam_build, source_path, require_bu
     return None
 
 
-def owned_entity_profile_problem(steam_build, source_path, require_build=True):
-    """managed/services/Kiln.Saves/OwnedEntityRuntime.cs QualificationForProfile must list verified server profiles only."""
-    if require_build and (type(steam_build) is not int or steam_build <= 0):
-        return f"invalid owned entity profile check target: {steam_build!r}"
+def owned_entity_profile_problem(side, steam_build, source_path, require_build=True):
+    """Check the exact server or hosted client profile used by owned transient spawns."""
+    if require_build and (side not in ("server", "client") or type(steam_build) is not int or steam_build <= 0):
+        return f"invalid owned entity profile check target: {side} {steam_build!r}"
     source_path = Path(source_path)
     try:
         src = source_path.read_text(encoding="utf-8")
     except (OSError, UnicodeError) as e:
         return f"cannot read owned entity qualification {source_path.name}: {e}"
+    # A comment in the expression can itself contain a semicolon.
+    src = _strip_cpp_comments(src)
     m = re.search(r"QualificationForProfile\s*\([^)]*\)\s*=>(?P<body>.*?);", src, re.S)
     if not m:
         return f"owned entity qualification {source_path.name} is missing QualificationForProfile."
-    body = _strip_cpp_comments(m.group("body"))
+    body = m.group("body")
     expr = re.fullmatch(r"\s*\((?P<cond>[^?]+)\)\s*\?.*:\s*OwnedSpawnQualification\.None\s*", body, re.S)
     if not expr:
         return (f"owned entity qualification {source_path.name} QualificationForProfile must guard exact profiles "
                 "before '?' and fail closed to OwnedSpawnQualification.None.")
     parts = [p.strip() for p in expr.group("cond").split("||")]
-    exact = re.compile(r'profile\.StartsWith\s*\(\s*"(enshrouded-server-\d+)\\0"u8\s*\)')
+    exact = re.compile(r'profile\.StartsWith\s*\(\s*"(enshrouded-(?:server|client)-\d+)\\0"u8\s*\)')
     if not parts or not all(exact.fullmatch(p) for p in parts):
         return (f"owned entity qualification {source_path.name} QualificationForProfile must match NUL-terminated "
-                "exact dedicated server profile IDs only (hosted client saves lack restart exclusion proof).")
+                "exact server or client profile IDs only.")
     profiles = set()
     for p in parts:
         name = exact.fullmatch(p).group(1)
@@ -1124,11 +1126,11 @@ def owned_entity_profile_problem(steam_build, source_path, require_build=True):
             return f"owned entity qualification {source_path.name} QualificationForProfile lists {name} twice."
         profiles.add(name)
     if require_build:
-        want = f"enshrouded-server-{steam_build}"
+        want = f"enshrouded-{side}-{steam_build}"
         if want not in profiles:
             return (f"owned entity transient-spawn profile allowlist (managed/services/Kiln.Saves/OwnedEntityRuntime.cs) "
-                    f"does not list {want}. Verify CreateEntity, DestroyEntity and DoNotSave on the archived server exe "
-                    "and update QualificationForProfile() and OwnedRestoreClaimsTests.cs.")
+                    f"does not list {want}. Verify CreateEntity, DestroyEntity and DoNotSave on the archived {side} exe, "
+                    "confirm save exclusion across restarts and update QualificationForProfile() and OwnedRestoreClaimsTests.cs.")
     return None
 
 
@@ -1164,14 +1166,14 @@ def production_allowlist_problems(side, record, symbols_dir=SYMBOLS, repo=REPO):
     )
     if p:
         problems.append(p)
-    if side == "server":
-        p = owned_entity_profile_problem(
-            steam_build,
-            repo / "managed/services/Kiln.Saves/OwnedEntityRuntime.cs",
-            require_build=require_lifetime_build,
-        )
-        if p:
-            problems.append(p)
+    p = owned_entity_profile_problem(
+        side,
+        steam_build,
+        repo / "managed/services/Kiln.Saves/OwnedEntityRuntime.cs",
+        require_build=require_lifetime_build,
+    )
+    if p:
+        problems.append(p)
     return problems
 
 
