@@ -601,7 +601,10 @@ recover against the server's own items without marking the personal ledger.
   the most important first: the 160 that came with the copy this world took last (each move to another world puts one in
   front), then the last 64 of this world's own snapshots that a visit began with, then its latest 32 saves. Playing on
   one world, however long or often, never pushes out the worlds before it. Kiln reads up to 4096 and carries the first
-  ones on, so a later version can name more.
+  ones on, so a later version can name more. What a full history no longer names is never taken for a descendant: the
+  copy is kept as an offer instead. That can happen on a world left more than about 160 moves between worlds ago, on one
+  that only took a copy and changed nothing more than 64 visits and moves ago, and on one restored from a backup more
+  than 32 changed saves old (fewer once the character has a long history and moved to another world since).
 - **The visit rules.** No snapshot is never an empty snapshot. The same snapshot is nothing to do (the live values
   stay: they can be newer). A first visit takes one made with the inventory the join read. A world takes a newer
   snapshot only when it descends from the last one it took or made (A to B and back, or A to B to C and back). An
@@ -623,11 +626,17 @@ unreadable, Kiln preserves the bundle and skips imports and publication for that
 keeps this protection across saves. The same protection covers a kept offer with a broken or duplicate id
 or bytes that disagree with its stored hash. A valid snapshot with no entries still records an explicit removal.
 A snapshot uses the exact serialized values in that staging. A failed or oversized value retains the prior snapshot.
+When such a save writes values that the prior snapshot does not hold, it marks the character's record, also on a visit or
+in a session without carried pairs. The next copy the player brings then is a dispute (see "First on disk" below).
 Publication requires both a durable staging and a successful world write for the same world session, generation and
 save sequence, in either order. A replacement staging supersedes the previous capture. A save before a visit was
 decided makes no snapshot for that character. A closed visit can receive its leave save for up to two minutes while
 its connection lasts. A new visit never inherits the delivery. On hosted shutdown Kiln drains the final staging and
 companion together within the writer's close deadline. The game's save format does not change.
+The last update of a visit goes out when the leave save's world file is written, while the game closes the connection.
+kiln.log says what happened to it: `snapshot <id> of the leave sent (try 1 of 6)`, then `snapshot <id> of the leave is
+the player's copy now`. If it never arrives (a crash, a lost connection), the player's copy is the one before, from the
+last save that reached them. This world replaces it at the next visit.
 
 **Delivery** (`kiln:carried-items` v1, the world and the player's Kiln over kiln.net):
 1. At the join, the world sends a hello: the character, the visit's token, the format, its message limit and whether
@@ -687,8 +696,10 @@ world changed after the character's last snapshot) is kept here, and the player'
   Each new set-aside record posts `InstanceDataParkedEvent` for its affected mods after the decision.
 - **First on disk.** While a kept offer is not yet in a generation on disk, nothing replaces the player's copy; a later
   arrival never resolves an older offer: only its claim or discard does. A value this world changed after the
-  character's last snapshot while the character was away (a paid change settled or recovered then) marks the record:
-  the player's next copy is kept, not taken over it, until this world's next snapshot of the character.
+  character's last snapshot while the character was away (a paid change settled or recovered then) marks the record, and
+  so does a save that wrote newer values and could make no snapshot of them (carried pairs refused or off on this build, a
+  value that cannot be written, values over the message limit). The player's next copy is kept, not taken over them, until
+  this world's next snapshot of the character. Without a change nothing is marked.
 - **Claim.** A kept value goes only onto an item of the record's type in that character's inventory, under the rules
   of its visit: imports on, not a server-held character, a visit decided and not refused by the progress decision, the
   key still declared Carried by a loaded mod and allowed on that item, and `CarriedItemsImportingEvent` not
@@ -706,7 +717,8 @@ world changed after the character's last snapshot) is kept here, and the player'
 - **This world's own snapshots.** A snapshot this world took or made itself can come back: the last update before the
   player left never arrived, or the character played on a world without Kiln. The values here are the same or later, so
   they stay and the next save updates the player's copy. Kiln keeps such a snapshot only while no other offer of the account
-  waits, so it never takes the room of an offer from another world.
+  waits, so it never takes the room of an offer from another world. A visit without carried pairs, which takes nothing,
+  follows the same rule.
 
 Privacy, before anyone relies on it: a Carried value has to leave the server. It is stored on the carrier's machine,
 readable and editable there, whatever `Sync` says (Sync is the live view only), and the next world takes it from that

@@ -39,6 +39,41 @@ internal sealed partial class InstanceStore
         return list;
     }
 
+    /// <summary>What <paramref name="visit"/>'s items carry now, as this staging froze it, that <paramref name="last"/> does not
+    /// hold, or the other way round (null: the same values, wherever they lie in the inventory). A value whose record still
+    /// waits for its item, or was set aside, is still here: it was not removed. A kept offer's values are not this world's.</summary>
+    internal string? CarriedSince(CarriedSync.Visit visit, CarriedSnapshot? last, Dictionary<InstanceSlot, string> frozen)
+    {
+        var owed = (last?.Entries ?? []).GroupBy(e => (e.Item, e.Mod, e.Key, Json: Canonical(e.Json))).ToDictionary(g => g.Key, g => g.Count());
+        foreach (var live in _live.Values.Concat(_pending.Select(p => p.Item)))
+        {
+            if (live.Holder.Character != visit.Key || live.Holder.Visit != visit.Stamp || live.Place.FlatSlot >= PlayerStorageStore.BandBase) continue;
+            foreach (var (mod, key, slot) in CarriedSlots(live.Values))
+                if (!frozen.TryGetValue(slot, out var text) || !Take(live.Fields.Item.Value, mod, key, text))
+                    return $"{mod}:{key} on item {live.Fields.Item.Value} is not as that snapshot has it";
+        }
+        foreach (var r in (EntryOfCharacter(visit.Key, create: false)?.Records ?? []).Where(r => !IsKeptOffer(r)))
+            foreach (var (mod, key, slot) in CarriedSlots(r.Values))
+                if ((frozen.GetValueOrDefault(slot) ?? slot.Json) is { } text) Take(r.Fields.Item.Value, mod, key, text);
+        return owed.FirstOrDefault(o => o.Value > 0) is { Value: > 0 } gone ? $"{gone.Key.Mod}:{gone.Key.Key} on item {gone.Key.Item} is gone here" : null;
+
+        bool Take(uint item, string mod, string key, string text)
+        {
+            var value = (item, mod, key, Canonical(text));
+            if (!owed.TryGetValue(value, out var n) || n == 0) return false;
+            owed[value] = n - 1;
+            return true;
+        }
+        // This also runs after a value failed to read (CarriedStore.Degrade): it never stops the world's save.
+        static string Canonical(string text)
+        {
+            try { return JsonNode.Parse(text)?.ToJsonString() ?? "null"; }
+            catch (JsonException) { return text; }
+        }
+        static IEnumerable<(string Mod, string Key, InstanceSlot Slot)> CarriedSlots(InstanceValues values) =>
+            values.ByMod.SelectMany(m => m.Value.Where(k => k.Value is { Carried: true, Session: false }).Select(k => (m.Key, k.Key, k.Value)));
+    }
+
     /// <summary>Whether the store's join pass has run over <paramref name="character"/>'s records for its entity
     /// <paramref name="player"/>: a carried projection applies after it, never before (a later whole-record attach would
     /// find the item taken). True when the store follows no player inventories at all.</summary>

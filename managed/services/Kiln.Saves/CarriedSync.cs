@@ -341,6 +341,8 @@ internal static class CarriedSync
     private static void Begin(Visit v)
     {
         var store = SavesRuntime.Store;
+        var settings = CharacterSettings.Load();
+        v.MaxCharacters = settings.MaxCharactersPerAccount;  // also for a visit that makes no snapshot (WithoutPairs)
         if (ServerCharacters.Enabled)
         {
             v.ServerHeld = true;
@@ -354,12 +356,11 @@ internal static class CarriedSync
         }
         if (native.CarriedPairsOff is { } off)
         {
+            v.JoinWhy = off;
             Decide(v, CarriedVerdict.Missing, $"nothing travels: {off}", participates: false);
             return;
         }
-        var settings = CharacterSettings.Load();
         v.Imports = settings.ImportProgress;
-        v.MaxCharacters = settings.MaxCharactersPerAccount;
         SavesRuntime.Log(LogLevel.Info, $"carried: {v} in game{(v.Local ? " (this machine's player)" : "")}; " +
                                         $"imports {(v.Imports ? "allowed" : "refused here")}");
     }
@@ -539,8 +540,8 @@ internal static class CarriedSync
         if (v.Join is not { } join)
         {
             var reason = $"the player's copy is kept, not taken: kiln.items gave no carried pairs of the join ({v.JoinWhy})";
-            Decide(v, CarriedVerdict.Parked, Keep(v, bytes, snapshot.Entries, snapshot.Revision, $"no carried pairs of the join: {v.JoinWhy}") is { } nk
-                ? $"{reason}; {nk}" : reason, participates: false);
+            Decide(v, CarriedVerdict.Parked, Keep(v, bytes, snapshot.Entries, snapshot.Revision, $"no carried pairs of the join: {v.JoinWhy}",
+                own: record.Ledger.Had(snapshot.Id)) is { } nk ? $"{reason}; {nk}" : reason, participates: false);
             return;
         }
         var d = record.Ledger.Decide(snapshot, v.Key.Id, join.Witness);
@@ -818,6 +819,8 @@ internal static class CarriedSync
         var sent = v.Link is { } link && link.Send(update);
         if (!sent)
             SavesRuntime.Log(LogLevel.Warn, $"carried: {v}: snapshot {s.Id[..12]} could not be sent (try {v.Tries} of {MaxTries}); this world keeps it");
+        else if (v.Closed)  // the leave save's: the player's connection ends soon after, so kiln.log says what went and what arrived
+            SavesRuntime.Log(LogLevel.Info, $"carried: {v}: snapshot {s.Id[..12]} of the leave sent (try {v.Tries} of {MaxTries})");
     }
 
     /// <summary>The largest message both ends of the visit's connection take (0: unknown).</summary>
@@ -866,6 +869,7 @@ internal static class CarriedSync
         {
             if (v.Entity != from || v.Local || v.Key.Id != m.Character || v.Token != m.Visit) continue;
             if (v.Sending?.Id != m.Id) return;
+            if (v.Closed && v.AckedId != m.Id) SavesRuntime.Log(LogLevel.Info, $"carried: {v}: snapshot {m.Id[..12]} of the leave is the player's copy now");
             v.AckedId = m.Id;
             Acks++;
             return;
@@ -953,6 +957,11 @@ internal static class CarriedSync
                 return v;
         return null;
     }
+
+    /// <summary>The decided visits no save makes a snapshot of: their join gave no carried pairs (kiln.items gives none at all
+    /// on this build, or refused this join's).</summary>
+    internal static IEnumerable<Visit> WithoutPairs() => Visits.Values.Concat(Leaving).Where(v => v.Decided && v.Join is null && !v.ServerHeld &&
+        CanFinishSave(v) && SavesRuntime.Store.Carried.HasRoomForCharacter(v.Key, v.MaxCharacters));
 
     // ---------------------------------------------------------------------------------------------- client side ----
 

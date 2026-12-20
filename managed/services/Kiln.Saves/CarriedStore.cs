@@ -3,12 +3,13 @@
 // last snapshot, the offers it kept (their values as set-aside records of the character in InstanceStore, resolved only by
 // the existing claim and discard: /instances, InstanceData.Claim/Discard; at most MaxParked unresolved per account, the next
 // refused, none evicted), and whether this world changed the values after that snapshot (ChangedHere: a paid change that
-// settled with the character away). Staged with the world's save, in the same generation as the
-// character's instance records: kiln.items' captures-done staging hands over the carried pairs of each character it froze
-// (PlayerStorageNative.StageBatch), and this store pairs them with the carried values of the same settled InstanceStore
-// state (WorldStore.Stage). A snapshot is published (sent to the player's Kiln, CarriedSync.cs) only once BOTH its
-// generation's staging is on disk and the game wrote that generation's world file, in either order. A failed or interrupted
-// write, a refused capture or a snapshot over the wire budget keeps the last good copy and says why; the next save retries.
+// settled with the character away, or a save that could make no snapshot of newer values). Staged with the world's save, in
+// the same generation as the character's instance records: kiln.items' captures-done staging hands over the carried pairs of
+// each character it froze (PlayerStorageNative.StageBatch), and this store pairs them with the carried values of the same
+// settled InstanceStore state (WorldStore.Stage). A snapshot is published (sent to the player's Kiln, CarriedSync.cs) only
+// once BOTH its generation's staging is on disk and the game wrote that generation's world file, in either order. A failed or
+// interrupted write, a refused capture or a snapshot over the wire budget keeps the last good copy and says why; the next
+// save retries.
 // Nothing here edits the game's saves. docs/kiln/services/saves.md "Carried values".
 using System.Collections.Concurrent;
 using System.Security.Cryptography;
@@ -114,9 +115,10 @@ internal sealed class CarriedStore(WorldStore owner)
 
         public bool HoldsDelivery => ParkedUnstaged || ParkedIn != 0;
 
-        /// <summary>Why this world changed the character's carried values after its last snapshot while the character was
-        /// not in game (a paid change settled or recovered then): the next copy the player brings is not taken over them
-        /// (kept as a dispute). Cleared by the next snapshot, which holds the change.</summary>
+        /// <summary>Why this world's carried values of the character are past its last snapshot: a paid change settled or
+        /// recovered while the character was not in game, or a save wrote newer ones and could make no snapshot
+        /// (<see cref="MovedOn"/>). The next copy the player brings is not taken over them (kept as a dispute). Cleared by
+        /// the next snapshot, which holds the change.</summary>
         public string? ChangedHere;
     }
 
@@ -289,10 +291,13 @@ internal sealed class CarriedStore(WorldStore owner)
             catch (Exception e) when (e is FormatException or InvalidDataException or InvalidOperationException or JsonException or ArgumentException)
             {
                 // one character never stops the world's save: its last good snapshot stays
-                Degrade(character, $"generation {generation}: {e.Message}");
+                Degrade(character, visit, frozen, $"generation {generation}: {e.Message}");
             }
         }
         foreach (var older in _captured.Where(c => c.Value.Generation < generation).Select(c => c.Key).ToArray()) _captured.Remove(older);
+        // this staging writes the items of visits without carried pairs too, and makes no snapshot of them
+        foreach (var v in CarriedSync.WithoutPairs().ToArray())
+            if (MovedOn(v.Key, v, frozen, $"generation {generation}: no carried pairs of the join ({v.JoinWhy})")) Write(v.Key, RecordOf(v.Key));
     }
 
     private void StageCharacter(uint generation, CharacterKey character, CarriedMap? map, string why, CarriedSync.Visit visit, Dictionary<InstanceSlot, string> frozen)
@@ -301,7 +306,7 @@ internal sealed class CarriedStore(WorldStore owner)
         if (r.Unreadable is not null) return;
         if (map is null)
         {
-            Degrade(character, $"generation {generation}: no carried pairs ({why})");
+            Degrade(character, visit, frozen, $"generation {generation}: no carried pairs ({why})");
             return;
         }
         if (!OffersIntact(character, r))
@@ -314,7 +319,7 @@ internal sealed class CarriedStore(WorldStore owner)
         var entries = CarriedPairing.Export(map, entity => instances.CarriedValuesOf(entity, map, visit, frozen), out var refused);
         if (entries is null)
         {
-            Degrade(character, $"generation {generation}: {refused}");
+            Degrade(character, visit, frozen, $"generation {generation}: {refused}");
             return;
         }
         entries.Sort(CarriedEntry.Compare);
@@ -324,8 +329,8 @@ internal sealed class CarriedStore(WorldStore owner)
         var bytes = CarriedCodec.Encode(snapshot);
         if (bytes.Length > CarriedCodec.MaxBytes)
         {
-            Degrade(character, $"generation {generation}: its carried values are {bytes.Length} bytes, over {CarriedCodec.MaxBytes}, the largest " +
-                               "message kiln.net carries: they stay on this world's items");
+            Degrade(character, visit, frozen, $"generation {generation}: its carried values are {bytes.Length} bytes, over {CarriedCodec.MaxBytes}, " +
+                                              "the largest message kiln.net carries: they stay on this world's items");
             return;
         }
         var changed = !ReferenceEquals(snapshot, r.Last);
@@ -345,16 +350,31 @@ internal sealed class CarriedStore(WorldStore owner)
         foreach (var old in _pending.Keys.OrderByDescending(g => g).Skip(4).ToArray()) _pending.Remove(old);
     }
 
-    private void Degrade(CharacterKey character, string reason)
+    private void Degrade(CharacterKey character, CarriedSync.Visit visit, Dictionary<InstanceSlot, string> frozen, string reason)
     {
         var r = RecordOf(character);
         if (r.Unreadable is null)
         {
             r.Degraded = reason;
+            MovedOn(character, visit, frozen, reason);
             Write(character, r);
         }
         Failure = $"character {character}: {reason}";
         SavesRuntime.Log(LogLevel.Warn, $"carried: {Failure}; its last good snapshot stays, the next save tries again");
+    }
+
+    /// <summary>A save wrote <paramref name="character"/>'s items and made no snapshot (<paramref name="reason"/>). When their
+    /// carried values are not the last snapshot's any more, a copy that continues from that snapshot does not hold them: the
+    /// record says so (<see cref="Record.ChangedHere"/>). With the same values nothing is marked, and such a copy is taken as
+    /// before. True when the record was marked now.</summary>
+    private bool MovedOn(CharacterKey character, CarriedSync.Visit visit, Dictionary<InstanceSlot, string> frozen, string reason)
+    {
+        var r = RecordOf(character);
+        if (r.Unreadable is not null || r.ChangedHere is not null ||
+            owner.Instances.CarriedSince(visit, r.Last, frozen) is not { } change) return false;
+        r.ChangedHere = $"a save here could make no snapshot of them, {reason}; {change}";
+        SavesRuntime.Log(LogLevel.Warn, $"carried: character {character}: {r.ChangedHere}: its values here are past its last snapshot until the next one");
+        return true;
     }
 
     // A replacement staging supersedes all evidence from a previous capture of this same revision.

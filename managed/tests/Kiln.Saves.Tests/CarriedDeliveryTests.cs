@@ -3347,4 +3347,192 @@ public sealed class CarriedDeliveryTests : IDisposable
         var restored = Visit(_rootB, "world-b", b - 20, CarriedVerdict.Accept);
         Assert.Equal(last, Travels(_h.World.At(restored, 3)));
     }
+
+    // ------------------------------------------------------- values past this world's last snapshot (review 8) ----
+
+    /// <summary>A visit on A whose saves all make no snapshot: kiln.items refuses the captures' pairs, or gave none for the
+    /// join, or a value cannot be written, or kiln.items gives no pairs at all.</summary>
+    private void AVisitWithoutSnapshots(string how, int? count, ref uint revision)
+    {
+        if (how == "join") _fake.CarriedRefuse = 8;
+        if (how == "off") _fake.CarriedOn = false;
+        var w = Enter(_h.Root, "world-a", revision);
+        var a = Join(w);
+        _fake.CarriedRefuse = null;
+        Step((a, new TestLink(a)));
+        var sword = _h.World.At(a, 3);
+        Assert.Equal(7, Travels(sword));
+        if (count is { } n && n >= 0) SetTravels(sword, n);
+        else if (count is not null) Assert.True(TestMods.As(_h.Mod, () => sword.Remove(_travels)));
+        if (how == "value") _h.Get(sword, _h.Declare<Kills>("other", CarriedOptions)).Tag = new string('x', InstanceStore.MaxValueBytes);
+        var last = RecordHere().Ledger.LastId;
+        if (how == "captures") _fake.CarriedRefuse = 1;
+        for (var i = 0; i < 2; i++) Save(a, ++revision);
+        Assert.Equal(last, RecordHere().Ledger.LastId);
+        _fake.CarriedRefuse = null;
+        _fake.CarriedOn = true;
+    }
+
+    // The player goes on elsewhere from the last snapshot A did make. That copy descends from it, and still lacks what A's
+    // items carry since: it is kept beside them, never taken over them.
+    [Theory]
+    [InlineData("captures", 8)]
+    [InlineData("captures", -1)]
+    [InlineData("join", 8)]
+    [InlineData("join", -1)]
+    [InlineData("value", 8)]
+    [InlineData("off", 8)]
+    [InlineData("off", -1)]
+    public void CarriedRoundEightACopyIsNotTakenOverValuesNoSnapshotHolds(string how, int count)
+    {
+        FirstVisit();
+        uint a = 1, b = 0;
+        AVisitWithoutSnapshots(how, count, ref a);
+        Stay(Visit(_rootB, "world-b", null, CarriedVerdict.Accept), ref b, 20, 1);
+        var fromB = Copy()!;
+
+        var home = Join(Enter(_h.Root, "world-a", a));  // from A's save: the mark is in it
+        Step((home, new TestLink(home)));
+        var v = CarriedSync.VisitOf(home)!;
+        Assert.Equal(count, Travels(_h.World.At(home, 3)));
+        Assert.Equal((CarriedVerdict.Parked, false), (v.Verdict, v.Participates));
+        Assert.Contains("changed the character's carried values after its last snapshot", v.Reason);
+        Assert.Contains(KeptHere(), k => k.Value!.Count == 20);
+        Assert.Equal(fromB.Id, Copy()!.Id);
+        if (how == "value") return;  // still too big to write
+        Save(home, ++a);
+        Assert.Null(RecordHere().ChangedHere);
+        Assert.Equal(count < 0 ? 0 : 1, RecordHere().Last!.Entries.Count);
+    }
+
+    // Nothing changed in the saves that made no snapshot: the copy from elsewhere is taken as always.
+    [Theory]
+    [InlineData("captures")]
+    [InlineData("join")]
+    [InlineData("off")]
+    public void CarriedRoundEightSavesWithoutASnapshotAndWithoutAChangeCostNothing(string how)
+    {
+        FirstVisit();
+        uint a = 1, b = 0;
+        AVisitWithoutSnapshots(how, null, ref a);
+        Assert.Null(RecordHere().ChangedHere);
+        var last = Stay(Visit(_rootB, "world-b", null, CarriedVerdict.Accept), ref b, 20, 1);
+        var home = Visit(_h.Root, "world-a", a, CarriedVerdict.Accept);
+        Assert.Equal(last, Travels(_h.World.At(home, 3)));
+    }
+
+    // A visit whose join gave no pairs takes nothing. This world's own copy that came with it is not another world's offer.
+    [Fact]
+    public void CarriedRoundEightOwnCopiesOfVisitsWithoutPairsLeaveTheRoomToOtherWorlds()
+    {
+        FirstVisit();
+        var revision = 1u;
+        for (var i = 1; i <= CarriedStore.MaxParked + 1; i++)
+        {
+            _fake.CarriedRefuse = 8;
+            var again = Join(Enter(_h.Root, "world-a", revision));
+            _fake.CarriedRefuse = null;
+            Step((again, new TestLink(again)));
+            Assert.Contains("no carried pairs of the join", CarriedSync.VisitOf(again)!.Reason);
+            Save(again, ++revision);
+            Stay(Visit(_h.Root, "world-a", revision, CarriedVerdict.Same), ref revision, 100 + 10 * i, 2);
+        }
+        ADisputeIsStillKept(revision);
+    }
+
+    private sealed class LogTap(IKilnBackend inner) : IKilnBackend
+    {
+        public readonly List<string> Lines = [];
+        public string Version => inner.Version;
+        public bool IsTickThread => inner.IsTickThread;
+        public bool HasFeature(string name) => inner.HasFeature(name);
+        public nint Service(string name, uint minVersion) => inner.Service(name, minVersion);
+
+        public void Log(ulong owner, LogLevel level, string text)
+        {
+            lock (Lines) Lines.Add(text);
+            inner.Log(owner, level, text);
+        }
+    }
+
+    // The leave save's update races the end of the player's connection. kiln.log tells which one won.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CarriedRoundEightTheLogSaysWhetherTheLastUpdateOfAVisitArrived(bool lost)
+    {
+        FirstVisit();
+        var backend = Backend.Current;
+        var tap = new LogTap(backend);
+        Backend.Current = tap;
+        try
+        {
+            var a = Visit(_h.Root, "world-a", 1, CarriedVerdict.Same);
+            var link = new TestLink(a) { DropUpdates = lost };
+            CarriedSync.VisitOf(a)!.Link = link;
+            SetTravels(_h.World.At(a, 3), 8);
+            Save(a, 2);
+            Assert.DoesNotContain(tap.Lines, l => l.Contains(" of the leave "));  // only the last one is worth a line
+            SetTravels(_h.World.At(a, 3), 9);
+            _h.World.BeginLeave(a);
+            Save(a, 3, beforeCommit: () => Step());
+            var id = RecordHere().Ledger.LastId![..12];
+            Assert.Single(tap.Lines, l => l.Contains($"snapshot {id} of the leave sent (try 1 of 6)"));
+            Assert.Equal(lost ? 0 : 1, tap.Lines.Count(l => l.Contains($"snapshot {id} of the leave is the player's copy now")));
+            Assert.Equal(lost, Copy()!.Id[..12] != id);
+        }
+        finally { Backend.Current = backend; }
+    }
+
+    // Most hosted worlds end like this: quit from the pause menu, which stops an offline world's steps. The leave save and
+    // the shutdown save run at one step, so no tick and no scan of the players comes between the leave save's capture and the
+    // close. The host's copy must still be its leave save's.
+    [Fact]
+    public unsafe void CarriedRoundEightAQuitFromThePauseMenuLeavesTheHostItsLastValues()
+    {
+        FirstVisit();
+        var world = Guid.NewGuid();
+        var host = Join(Enter(_rootB, world.ToString(), null));
+        Step((host, null));
+        Written();
+        Step((host, null));
+        Assert.True(CarriedSync.VisitOf(host)!.Participates);
+        SetTravels(_h.World.At(host, 3), 42);
+        using var native = new FakeSavesTable();
+        void Dispatch(uint kind, ulong seq, uint revision, ulong save, SaveReason reason)
+        {
+            var ev = new SavesNative.Event
+            {
+                Kind = kind, Seq = seq, Revision = revision, SaveSeq = kind == SavesNative.EvSaving ? 0UL : save, WorldUnix = 1000 + revision,
+                Reason = (uint)reason, Flags = SavesNative.FlagHasGuid,
+            };
+            Assert.True(world.TryWriteBytes(new Span<byte>(ev.Guid, 16)));
+            typeof(SavesRuntime).GetMethod("Dispatch", AnyHidden)!.Invoke(null, [ev]);
+        }
+        _fake.WorldGuid = world;
+        Dispatch(SavesNative.EvSaving, 10, 1, 10, SaveReason.PlayerLeft);
+        (_fake.SaveRevision, _fake.SavesSeq) = (1, 10);
+        _fake.CarriedPairs[0] = PairsOf(_h.World, host);
+        _h.World.SendCharacter(host);
+        _fake.CaptureOf(0, WitnessOf(_h.World, host));
+        _fake.CapturesDone();
+        _h.World.DestroyPlayerEntityListed(host);
+        // nothing pumps until the shutdown's request: the leave save's confirmation waits in the queue until then
+        Dispatch(SavesNative.EvWritten, 11, 1, 10, SaveReason.PlayerLeft);
+        Dispatch(SavesNative.EvSaving, 12, 2, 12, SaveReason.Shutdown);
+        (_fake.SaveRevision, _fake.SavesSeq) = (2, 12);
+        _fake.CapturesDone();
+        CarriedSync.OnWorldClosing();
+        Dispatch(SavesNative.EvWritten, 13, 2, 12, SaveReason.Shutdown);
+        Store.CloseWorld();
+        CarriedCompanion.ResetForTests();  // a new process only sees the durable bytes
+        Assert.Contains("t42", Assert.Single(Copy()!.Entries).Json);
+        var copy = Copy()!;
+        var back = Join(Enter(_rootB, world.ToString(), 2));
+        Step((back, null));
+        Written();
+        Step((back, null));
+        Assert.Equal((CarriedVerdict.Same, copy.Id), (CarriedSync.VisitOf(back)!.Verdict, RecordHere().Ledger.LastId));
+        Assert.Equal(42, Travels(_h.World.At(back, 3)));
+    }
 }
