@@ -126,7 +126,8 @@ Nothing in the game's taming is hooked. Kiln (Kiln.Taming's `NativeTaming`) read
 its reflection paths (`Wildlife.enabledFeatures`, `Wildlife.tamingSetup.*`, `Wildlife.tamingPetInteractionSequence`,
 through kiln.creatures, once per template), the per-entity `DynamicWildlife` by its bytes (its size is checked against
 this build's reflection), and `IsTame`. It plays the animal's own pet sequence for a server-side step
-(`Abilities.PlaySequence`, not aborting what runs), places a bait template, and leaves every native offer alone. Signatures: 19e's four programs
+(`Abilities.PlaySequence`, not aborting what runs), places the animal's favourite bait (section 11, held off), and
+leaves every native offer alone. Signatures: 19e's four programs
 resolve exactly once at the same RVAs on both current exes (`out/tame/re/sigcheck-{server,client}-taming.log`): nothing
 moved since dev.28.
 
@@ -183,6 +184,11 @@ What the lab settles:
   item's placement makes what the sensor looks for, a template spawn does not. So `NativeTaming.PlaceBait` (a template
   spawn) and the counted half of `NativeTaming.PetStep` ship **experimental (KILNX002)**; which part of the placement
   the sensor needs is **[open]**.
+  **Corrected by section 11 (v1-bait, static, server 27410843):** `World.Has` reads the per-entity component map, and
+  `FoodBait` is a template component, so it is false for a thrown bait as well; the sensor asks for the template's
+  `FoodBait`, the favourite's template, range, view and line of sight, not how the bait was made. In this run the bait
+  was spawned 2.5 m in front at the dog's own height (no ground under it looked for), the dog had just spawned (Idle),
+  and line of sight was never checked: the run does not show that a template spawn cannot be sensed.
 - **IsTame is readable per entity** (0756, bot 0855: `World.Has(dog, "IsTame")` true after the transformation), unlike
   `FoodBait` on a spawned bait.
 - **Rows**: `taming.native` (sigdb) Available, `kiln.taming` and `taming.steps` Available, `taming.native_observe`
@@ -496,3 +502,51 @@ with a player that builds.
   - A farm goat 3 m from the bot is `Unhappy` within a few steps (no bed, shelter or food): `Paused`, its timer stays at
     the 1 s Kiln wrote and no Milk comes. A wild goat (`Animal_Wildlife_T1_Goat_AG2`) is `Unhappy` both 7 m and 317 m from
     the bot: its timer stands at 600 s.
+
+## 11. Placing a bait the game senses (v1-bait, server 27410843) [static]
+
+Server `8fbc801b…` (Steam 27410843). Static reading with capstone over the PE image (the exe is only read), the
+program lists of `sigdb/programs/server/8fbc801b….json` and `tools/kfc` over the server's own data. Evidence:
+`dev33/out/v1-bait/re/` (`bait-sensor-27410843.asm`, `bait-query-16a180.asm`, `aabb-query-67e5{00,30}.asm`,
+`sensor-caller-224200.asm`, `behavior-update-2225f0.asm`).
+
+- **When the sensor runs.** `0x221d90` (`taming/BaitSensor`) has one caller, `0x224270` (the flee and alert sensors'
+  update), which the wildlife behaviour `0x2224e0` calls every update while the actor is ready for gameplay (actor flag
+  50), **in every state**: the open question of `labbot.md` ("which wildlife states reach that call") is answered for
+  this build. It looks only for a Tameable template (`Wildlife` `+0x80` bit 3); only when `0x221340` allows (no stamp at
+  `+0x78`, or 10 s after it); only with no bait set (a set bait whose entity is gone is cleared first, `0x649020`); and
+  only on its frame of the 32 (`0x6a19b0(world, 4)`). The query's answer goes to `foodBaitEntityId` (`+0x88`) with the
+  time at `+0x80`; `hasSensedFoodBait` (`+0x8c`) turns on 0.5 s later.
+- **What it looks for** (`0x16a180`). An AABB of the sensor range around the animal through `0x67e500` → `0x67e530`,
+  filtered by component hash `0xfb877d0f` (data `0xbf726c`): FNV-1a of `keen::ecs::FoodBait`, not a collision mask.
+  `0x67e530` looks the hash up in the registry's template components (`+0x30`) first and its entity components (`+0x88`)
+  second (`0x651c70` both) and tests each entity's archetype bits: **a template's `FoodBait` counts.** Then, nearest
+  first: the entity (`0x652240`); its template (`0x65f8b0`, the `TemplateInfo` GUID) must be the favourite food; the
+  squared distance within the range; beyond `foodBaitAngleCheckMinDistance` (2.5 m for the dog) the angle to the
+  animal's forward; the line of sight through the collider raycast `0x9419a0`. The first that passes is chosen.
+- **So the sensor does not ask how a bait was made.** The item use's bait and a template spawn are the same template
+  (`FoodBait_T2_Dog`: AttachToSurface, CheckPlayerInRange, ClientCollider, ClientInteractionOffer, Collider,
+  ColliderResourceComponent, CurrentTransform, DestroyOnLoot, DismantleOverride, DoNotSave, **FoodBait**, Friction,
+  Gravity, InertialFrame, InteractionOfferRuntime, LastTransform, ModelComponent, ModelRenderHint, ModelResource,
+  MovementCollider, MovementColliderConfig, OnCreate, RenderTransform, RuntimePickupItem, SlopeConfig, SpawnTime,
+  UiOffsets, Velocity, VfxComponent, VfxComponentResource, VfxParametersTemplateComponent). The item path adds
+  `UsedItem` (hash `0x0b02361d`), which no taming program reads; no program lists `FoodBait` at all (the query names it
+  itself). Both ways of making an entity put it in the entity grid the query reads (`spawn.md`).
+- **Kiln's component reads miss it.** `World.Has`, `World.Find` and `GetComponent` read the entity components (`+0x88`,
+  sigdb `world/registry.components`), never the template's (`+0x30`, `world/registry.templates`): their "no FoodBait" is
+  the wrong map (section 6, corrected).
+- **Any spawned bait is a free bait item.** `RuntimePickupItem`, `DestroyOnLoot` and the interaction offer are the
+  template's (the pickup programs `loot_pickup_item`, `pickup_item_setup` and `loot_pickup_in_range` read
+  `RuntimePickupItem`), so whoever picks up a bait Kiln spawned gets one.
+
+What `NativeTaming.PlaceBait` does since v1-bait, on that reading: it spawns the favourite template (transient) on the
+ground in front of the animal (or at the mod's spot within its range), refuses every player its pickup
+(`Gameplay.ProtectObject`: Loot, Interact, and Break where the building hooks are in), and answers with the bait only
+once `DynamicWildlife.foodBaitEntityId` names that entity; any other ending takes the bait back and answers none.
+`taming.native_bait` stays off (policy); a lab server with `kiln/control/taming-bait.lab` runs the same code.
+
+**[open, lab]**: that a calm dog chooses, pursues and eats a bait Kiln placed on this build, beside the controls (a
+thrown bait, the old spawn at the dog's height, the same template on the ground with no pickup refusal, a wrong
+favourite): `dev33/out/v1-bait/scripts/bait_lab.py`. Also open: whether the raycast's line of sight reaches a bait
+0.05 m over the ground from the animal's height; the angle check's width; whether the object protection's Loot covers
+every way a bait is picked up (the lab's pickup check).

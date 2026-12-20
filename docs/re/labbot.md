@@ -244,7 +244,8 @@ looking at a point, then `Abilities.UseItem` once the game marks the bot ready) 
 
 The sensor, statically: `0x21e160`, called through `0x220640` from the behaviour update (`0x21eaad`) for a Tameable
 template, every 32 frames per animal (`0x69d740(ctx, 4)`), after a 10 s cooldown from the last step (`0x21d750`, record
-`+0x78`): an AABB query (`0x166ef0` over `0x67a830`, collision mask `0xfb877d0f`) of `foodBaitSensorRange` around the animal
+`+0x78`): an AABB query (`0x166ef0` over `0x67a830`, component `0xfb877d0f`: FNV-1a of `keen::ecs::FoodBait`, a template
+component, taming.md 11) of `foodBaitSensorRange` around the animal
 for an entity whose template is the favourite food (`0x65bc10`), with an angle check beyond
 `foodBaitAngleCheckMinDistance` (2.5 m for the dog). **Open:** which wildlife states reach that call (p2 suggests the
 alerted ones), and why a dog that sensed the bait did not eat it (the bot next to it; `foodBaitEatAdaptFleeRadiusDistance`

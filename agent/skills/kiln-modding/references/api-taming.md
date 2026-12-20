@@ -151,7 +151,8 @@ Kiln changes none of that.
   server; a player who is not there is `OwnerOffline`); `PetStep(creature)` with nobody named stays experimental (KILNX002).
   `NativeTaming.Hook(creature, new NativeTamingHook { Progress, BaitEaten, Tamed })` hooks the game's taming of your
   creatures; `Tamed` answers `NativeTamedOutcome.Keep` (the farm animal stays) or `Remove` (you made your own result). `NativeTaming.PlaceBait` is
-  refused (`taming.native_bait` off): today the player places the game's own bait item.
+  refused (`taming.native_bait` off) until a server lab proves an animal eats a bait Kiln placed: today the player places the
+  game's own bait item. Once on, it answers the bait only when the animal chose it (else none) and takes no item.
 - The registry can edit it: `creatures.tamingSteps` (and `Tameable`, `FavoriteBait` read only) per creature
   ([api-registry.md](api-registry.md)).
 

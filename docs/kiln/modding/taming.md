@@ -238,8 +238,10 @@ Kiln does not change any of it. `NativeTaming.Read` shows where an animal is, th
 tame, and `NativeTaming.PetStep(creature, player)` lets a server mod make a step for a player in game (the game counts
 it: lab-proven; a player who is not in game is refused, `OwnerOffline`). `PetStep(creature)`, with nobody named, is
 still experimental (KILNX002) until a real client shows the pet animation; opt in with `NoWarn` KILNX002. `NativeTaming.PlaceBait` is
-refused until a lab proves a bait the game senses (`taming.native_bait` off): the player throws the bait with the game's
-own bait item, and that one the animal senses and eats (lab-proven with a bot player). A `NativeStep` in a definition
+refused until a server lab proves that an animal eats a bait Kiln placed (`taming.native_bait` off): today the player throws
+the bait with the game's own bait item, and that one the animal senses and eats (lab-proven with a bot player). Once it is
+on, `PlaceBait` answers the bait only when the animal has chosen it, takes nothing from anyone (the cost is yours), and no
+player can pick that bait up. A `NativeStep` in a definition
 follows the game's count, so your taming can be the game's, Kiln's, or both.
 
 **Who made a step.** The game keeps no owner, but Kiln reads who petted from the game's own state while the step happens:
