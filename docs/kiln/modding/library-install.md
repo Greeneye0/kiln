@@ -66,9 +66,9 @@ kiln library install --workspace ./review --profile market \
 
 Review each exact source, previous selection, version, archive hash, consumer requirements and restart need. The resolver includes already enabled managed packages and their dependents. It refuses incompatible selections. Running this command alone makes no profile change. To cancel, discard the preview.
 
-Read the offline target as well. The preview, applied receipt and verification result report the modeled API, format and C# binding in `target`, with any compatibility warnings in `warnings`. An exact `0.2.63-libraries.1` target identifies a test fixture. Those packages can be checked in a disposable workspace but the installed host cannot load them. Get the author's current build before testing in a game. A matching target still requires Doctor and a fresh runtime check.
+Read the offline target as well. The preview, applied receipt and verification result report the modeled API, format and C# binding in `target`, with any compatibility warnings in `warnings`. On Kiln 1.x the target reports the 1.x API with binding 1, the checker keeps the binding pin `csharp/1/1/0.2.63` and the packages keep their `0.2.63` or `0.2.64` floor. An exact `0.2.63-libraries.1` target identifies a test fixture. Those packages can be checked in a disposable workspace but the installed host cannot load them. Get the author's current build before testing in a game. A matching target still requires Doctor and a fresh runtime check.
 
-A provider or consumer of `gameFunction` needs API `0.2.64` and the matching checker bundle.
+A provider or consumer of `gameFunction` needs API `0.2.64` or a stable 1.x API and the matching checker bundle.
 An operator running 33.7 needs the newer framework before selecting those packages. Keep the
 host's `Kiln.Hooks.dll` in the checker bundle. A mod archive that includes its own copy is invalid.
 Checking the archive cannot prove that the provider's game mapping works on your build.

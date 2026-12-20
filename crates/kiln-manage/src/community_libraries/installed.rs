@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Evidence for launcher previews. The host rechecks the assemblies and each
 //! operation independently. Never infer support from a profile or mod package.
-use super::{LOCAL_API, LOCAL_PIN, Target};
+use super::{LOCAL_API, LOCAL_PIN, Target, qualified_runtime_api};
 use crate::bundle::RuntimeManifest;
 use crate::install::InstallReceipt;
 use crate::manifest::RunSide;
@@ -60,10 +60,11 @@ impl Target {
         Self::matching_files(game, &receipt, &manifest).ok_or(Files)
     }
 
+    // The bundle's API only has to be a release that can carry binding 1. The marker pin,
+    // receipt and file hashes below prove that this installation actually carries it.
     fn supported(manifest: &RuntimeManifest) -> bool {
         manifest.abi == 1 && manifest.api.as_deref().is_some_and(|api| SemVersion::try_parse(api)
-            .is_some_and(|actual| actual.release().to_string() == api && actual.major == 0 &&
-                SemVersion::try_parse(LOCAL_API).is_some_and(|floor| actual.compare(&floor).is_ge())))
+            .is_some_and(|actual| actual.release().to_string() == api && qualified_runtime_api(&actual)))
     }
 
     fn matching_files(game: &Path, receipt: &InstallReceipt, manifest: &RuntimeManifest) -> Option<Self> {
@@ -231,10 +232,39 @@ mod tests {
         receipt.files.push(receipt.files[0].clone());
         assert!(Target::matching_files(game, &receipt, &manifest).is_none());
         receipt.files.pop();
-        for api in ["0.2.62", "0.2.63-libraries.1", "0.2.64-alpha", "1.0.0"] {
+        for api in ["0.2.62", "0.2.63-libraries.1", "0.2.64-alpha", "1.0.0-rc.1", "1.0.0+build.7", "1.0", "2.0.0"] {
             manifest.api = Some(api.to_owned());
-            assert!(Target::matching_files(game, &receipt, &manifest).is_none());
+            assert!(Target::matching_files(game, &receipt, &manifest).is_none(), "{api}");
         }
+        // A stable 1.x bundle keeps binding 1 with the same pin. Every file, the receipt and the
+        // marker are still checked. The bundle's API never stands in for that evidence.
+        for api in ["0.2.69", "1.0.0", "1.4.2"] {
+            manifest.api = Some(api.to_owned());
+            assert_eq!(Target::matching_files(game, &receipt, &manifest).unwrap().api, api);
+        }
+        manifest.api = Some("1.0.0".to_owned());
+        for file in &manifest.files {
+            let path = game.join(&file.path);
+            let mut bytes = fs::read(&path).unwrap();
+            bytes[0] ^= 1;
+            fs::write(&path, &bytes).unwrap();
+            assert!(Target::matching_files(game, &receipt, &manifest).is_none(), "1.0.0 {}", file.path);
+            bytes[0] ^= 1;
+            fs::write(&path, bytes).unwrap();
+        }
+        receipt.runtime.version = "1.0.0".into();
+        assert!(Target::matching_files(game, &receipt, &manifest).is_none());
+        receipt.runtime.version = "0.2.0".into();
+        // Another binding in the marker is refused on 1.x as on 0.x.
+        let other = br#"{"binding":"csharp/1/1/1.0.0"}"#;
+        fs::write(game.join(MARKER), other).unwrap();
+        let entry = manifest.files.iter_mut().find(|f| f.path == MARKER).unwrap();
+        entry.size = other.len() as u64;
+        entry.sha256 = hash::sha256_hex(other);
+        let entry = receipt.files.iter_mut().find(|f| f.path == MARKER).unwrap();
+        entry.size = Some(other.len() as u64);
+        entry.sha256 = hash::sha256_hex(other);
+        assert!(Target::matching_files(game, &receipt, &manifest).is_none());
     }
 
     #[cfg(feature = "zip")]

@@ -26,6 +26,17 @@ dependent mods first and set it to `false`. Keep your other settings intact.
 Kiln 33.7 (API `0.2.63`) requires `"community_libraries": true` under `mods` and supports
 the earlier library contracts only. See [installation and recovery](library-install.md).
 
+### Libraries on Kiln 1.x
+
+Kiln 1.x keeps library binding 1. A library built for API `0.2.63` or `0.2.64` loads unchanged on a
+stable Kiln 1.x runtime. Keep its `apiVersion` at `0.2.63` or `0.2.64`, also when you build with a
+1.x SDK. That value names the binding the package was built for, not the API it runs on.
+
+Kiln checks a 1.x installation as before: the installation receipt, the runtime bundle, the library
+marker, every file hash, the host and API from the same build and the `community_libraries` setting.
+A 1.x pre-release, a version with build metadata and Kiln 2.x do not load binding 1. The exact test
+prerelease `=0.2.63-libraries.1` never loads on an installed host.
+
 Calls stay inside one process and world. An authority member runs on a dedicated server or the hosting
 player's server tick. A client member runs on the local client tick. Installing a library on the server
 doesn't make it callable from a remote client or download it for guests.

@@ -21,6 +21,20 @@ pub(crate) fn is_local_api(api: &str) -> bool {
     api == LOCAL_API || api == GAME_FUNCTION_API
 }
 
+/// The pin and the 0.2.63 and 0.2.64 floors name the binding a package was built for, not the
+/// running API. A stable 1.x runtime keeps binding 1. A later major needs its own binding evidence.
+pub const LAST_BINDING_MAJOR: u64 = 1;
+
+/// A running API that can carry binding 1: a stable release without build metadata, either 0.x
+/// from [`LOCAL_API`] on or any 1.x. This qualifies the version only. Callers still need the
+/// installation evidence (receipt, bundle, pins and file hashes).
+pub(crate) fn qualified_runtime_api(api: &SemVersion) -> bool {
+    !api.is_prerelease() && api.build.is_empty() && match api.major {
+        0 => SemVersion::try_parse(LOCAL_API).is_some_and(|floor| api.compare(&floor).is_ge()),
+        major => major == LAST_BINDING_MAJOR,
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum MemberMode {
     Fixture,
@@ -127,7 +141,7 @@ impl Target {
         let required_floor = if has_game_function { GAME_FUNCTION_API } else { LOCAL_API };
         if !target.is_some_and(|t| t.format == 1 && t.binding == libraries.binding && t.api == actual.to_string()
             && if local {
-                !actual.is_prerelease() && actual.major == 0 && actual.build.is_empty()
+                qualified_runtime_api(actual)
                     && SemVersion::try_parse(&m.api_version).is_some_and(|declared| actual.compare(&declared).is_ge())
                     && SemVersion::try_parse(required_floor).is_some_and(|floor| actual.compare(&floor).is_ge())
             } else { !has_game_function && t.api == FIXTURE_API && m.api_version == format!("={FIXTURE_API}") }) {
@@ -811,4 +825,68 @@ fn observations(m: &KilnManifest, libraries: &Libraries, registry: Value, fragme
         return Err(bad(format!("{} {} sigdb/server.json: missing or mismatched private descriptor", m.id, m.version)));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod version_one_tests {
+    use super::*;
+    use crate::manifest::parse_kiln;
+
+    const MARKET: &str = include_str!("../../../mods/samples/Community/Local/Market/kiln.mod.json");
+    const ORCHARD: &str = include_str!("../../../schema/fixtures/libraries/game-functions/orchard.json");
+    const FIXTURE_MARKET: &str = include_str!("../../../schema/fixtures/libraries/market.json");
+
+    fn target(api: &str) -> Target {
+        Target { api: api.into(), format: 1, binding: 1 }
+    }
+
+    fn refusal(text: &str, api: &str, t: Option<&Target>) -> Option<String> {
+        let m = parse_kiln(text).unwrap();
+        Target::refusal(&m, &SemVersion::try_parse(api).unwrap(), t, false, RunSide::Server)
+    }
+
+    #[test]
+    fn only_a_stable_release_of_a_binding_major_qualifies() {
+        for (api, qualified) in [
+            ("0.2.63", true), ("0.2.64", true), ("0.2.69", true), ("1.0.0", true), ("1.4.2", true),
+            ("0.2.62", false), ("0.1.9", false), ("0.2.63-libraries.1", false), ("1.0.0-rc.1", false),
+            ("1.0.0+build.7", false), ("2.0.0", false), ("3.1.0", false),
+        ] {
+            assert_eq!(qualified_runtime_api(&SemVersion::try_parse(api).unwrap()), qualified, "{api}");
+        }
+        assert_eq!(LAST_BINDING_MAJOR, 1);
+    }
+
+    #[test]
+    fn a_1x_target_admits_the_0263_and_0264_floors_and_keeps_every_refusal() {
+        // The declarations stay as authored: 0.2.63 and 0.2.64 floors, pin csharp/1/1/0.2.63.
+        assert_eq!(parse_kiln(MARKET).unwrap().api_version, LOCAL_API);
+        assert_eq!(parse_kiln(ORCHARD).unwrap().api_version, GAME_FUNCTION_API);
+        for api in ["1.0.0", "1.4.2"] {
+            assert_eq!(refusal(MARKET, api, Some(&target(api))), None, "{api}");
+            assert_eq!(refusal(ORCHARD, api, Some(&target(api))), None, "{api}");
+        }
+        let one = target("1.0.0");
+        let binding = |r: Option<String>| assert!(r.is_some_and(|r| r.contains("library format 1 binding")));
+        // No target, another API than the evidence, another format or binding revision.
+        binding(refusal(MARKET, "1.0.0", None));
+        binding(refusal(MARKET, "1.0.1", Some(&one)));
+        binding(refusal(MARKET, "1.0.0", Some(&Target { format: 2, ..one.clone() })));
+        binding(refusal(MARKET, "1.0.0", Some(&Target { binding: 2, ..one.clone() })));
+        // The exact fixture prerelease never runs on a product target.
+        binding(refusal(FIXTURE_MARKET, "1.0.0", Some(&one)));
+        // A later major, a 1.x prerelease or build metadata, even with a matching target.
+        for api in ["2.0.0", "1.0.0-rc.1", "1.1.0-beta.2", "1.0.0+build.7"] {
+            binding(refusal(MARKET, api, Some(&target(api))));
+            binding(refusal(ORCHARD, api, Some(&target(api))));
+        }
+        // 0.x is unchanged: 0.2.63 runs Market but not a 0.2.64 game function.
+        assert_eq!(refusal(MARKET, "0.2.63", Some(&target("0.2.63"))), None);
+        binding(refusal(ORCHARD, "0.2.63", Some(&target("0.2.63"))));
+        assert_eq!(refusal(ORCHARD, "0.2.69", Some(&target("0.2.69"))), None);
+        // Mutations stay refused on 1.x.
+        let mutation = MARKET.replacen("\"effect\":\"query\"", "\"effect\":\"mutation\"", 1);
+        assert_ne!(mutation, MARKET);
+        assert!(refusal(&mutation, "1.0.0", Some(&one)).is_some_and(|r| r.contains("unqualified mutation")));
+    }
 }

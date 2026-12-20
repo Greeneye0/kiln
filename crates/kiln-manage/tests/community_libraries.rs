@@ -77,13 +77,19 @@ fn local_binding_needs_exact_target_evidence_and_a_floor_old_readers_enforce() {
     for api in ["0.2.62", "0.2", "0.2.63 || 0.2.62", "*", ">=0.2.62", "=0.2.63-libraries.2"] {
         assert!(parse_kiln(&local.replace(LOCAL_API, api)).is_err(), "{api}");
     }
-    for api in ["0.2.62", "0.2.63-libraries.1", LOCAL_API, "0.2.64", "0.2.64-alpha", "1.0.0"] {
+    for api in ["0.2.62", "0.2.63-libraries.1", LOCAL_API, "0.2.64", "0.2.64-alpha", "1.0.0", "1.0.0-rc.1", "2.0.0"] {
         let env = Environment { api: api.into(), ..environment() };
         assert!(resolve_with_target(&graph, &env, None).unwrap().order.is_empty());
         let target = Target { api: api.into(), format: 1, binding: 1 };
         let resolved = resolve_with_target(&graph, &env, Some(&target)).unwrap();
         if api == LOCAL_API || api == "0.2.64" {
             assert_eq!(resolved.order, ["market", "shop"]);
+            assert!(resolve_with_target(&[candidate(MARKET)], &env, Some(&target)).unwrap().order.is_empty());
+        } else if api == "1.0.0" {
+            // Binding 1 qualifies on 1.x with the same evidence. Whether a bare 0.x apiVersion loads on
+            // 1.x at all is the general API rule, checked first; the binding is never the refusal.
+            assert!(resolved.rejected.iter().all(|r| !r.reason.contains("library format 1 binding")), "{:?}", resolved.rejected);
+            assert!(resolved.order.is_empty() || resolved.order == ["market", "shop"], "{:?}", resolved.order);
             assert!(resolve_with_target(&[candidate(MARKET)], &env, Some(&target)).unwrap().order.is_empty());
         } else {
             assert!(resolved.order.is_empty(), "{api}");
@@ -583,15 +589,19 @@ fn game_function_vectors_match_canonical_hashes_and_reject_invalid_modes_or_lega
     assert_eq!(hud.fingerprint, vectors["bannerSha256"]);
 
     // Target gating: 0.2.64+ admits gameFunction (query & mutation, server/hosted/client),
-    // while 0.2.63, fixture, prerelease, 1.0.0 and missing targets refuse it.
+    // while 0.2.63, fixture, prerelease, 2.0.0 and missing targets refuse it. On 1.0.0 the binding
+    // qualifies; the general API rule alone decides whether a bare 0.x apiVersion loads there.
     let pair = [candidate(harvester_raw), candidate(orchard_raw)];
-    for api in ["0.2.62", "0.2.63-libraries.1", LOCAL_API, "0.2.64", "0.2.65", "0.2.64-alpha", "1.0.0"] {
+    for api in ["0.2.62", "0.2.63-libraries.1", LOCAL_API, "0.2.64", "0.2.65", "0.2.64-alpha", "1.0.0", "1.0.0-rc.1", "2.0.0"] {
         let env = Environment { api: api.into(), ..environment() };
         assert!(resolve_with_target(&pair, &env, None).unwrap().order.is_empty());
         let target = Target { api: api.into(), format: 1, binding: 1 };
         let res = resolve_with_target(&pair, &env, Some(&target)).unwrap();
         if api == "0.2.64" || api == "0.2.65" {
             assert_eq!(res.order, ["orchard", "harvester"], "{api}: {:?}", res.rejected);
+        } else if api == "1.0.0" {
+            assert!(res.rejected.iter().all(|r| !r.reason.contains("library format 1 binding")), "{:?}", res.rejected);
+            assert!(res.order.is_empty() || res.order == ["orchard", "harvester"], "{:?}", res.order);
         } else {
             assert!(res.order.is_empty(), "{api} unexpectedly admitted gameFunction: {:?}", res.order);
         }

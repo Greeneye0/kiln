@@ -33,9 +33,10 @@ internal static class LibraryInstallation
 
     internal static LibraryTarget? Match(string api, string? host, string? projection)
     {
+        // The pins prove the binding. The API only has to be a release that can carry it.
         if (host != LibraryManifest.LocalPin || projection != host ||
-            !SemVersion.TryParse(api, out var version) || version.IsPrerelease || version.Release.ToString() != api ||
-            version.Major != 0 || version < SemVersion.Parse(LibraryManifest.LocalApi)) return null;
+            !SemVersion.TryParse(api, out var version) || version.Release.ToString() != api ||
+            !LibraryManifest.QualifiedRuntimeApi(version)) return null;
         return new(version, 1, 1) { BindingPin = host };
     }
 

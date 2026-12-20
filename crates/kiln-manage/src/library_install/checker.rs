@@ -3,7 +3,7 @@
 //! A package or profile cannot select the verifier. Release builds require a complete hash
 //! manifest. A source build may also use an unpackaged companion with matching live identity.
 
-use crate::community_libraries::{GAME_FUNCTION_API, LOCAL_API, LOCAL_PIN};
+use crate::community_libraries::{GAME_FUNCTION_API, LOCAL_API, LOCAL_PIN, qualified_runtime_api};
 use crate::library::TempDir;
 use crate::profile::KILN_API;
 use crate::semver::SemVersion;
@@ -158,21 +158,17 @@ fn needs_hooks(api: &str) -> bool {
         .is_some_and(|(actual, floor)| actual.compare(&floor).is_ge())
 }
 
+// The same release rule as the host and the launcher preview: a bare 0.x.y from the local floor
+// on, or a bare 1.x.y. The manifest hashes and the live identity still prove the checker itself.
 fn validate_runtime_api(api: &str) -> Result<()> {
-    let floor = SemVersion::try_parse(LOCAL_API)
-        .ok_or_else(|| conflict("Invalid local library API floor configuration."))?;
     let Some(parsed) = SemVersion::try_parse(api) else {
         return Err(conflict(format!(
-            "Kiln.LibraryCheck runtime API '{api}' is not a valid bare 0.x.y version (minimum {LOCAL_API})."
+            "Kiln.LibraryCheck runtime API '{api}' is not a valid bare 0.x.y (minimum {LOCAL_API}) or 1.x.y version."
         )));
     };
-    if parsed.is_prerelease()
-        || parsed.release().to_string() != api
-        || parsed.major != 0
-        || parsed.compare(&floor).is_lt()
-    {
+    if parsed.release().to_string() != api || !qualified_runtime_api(&parsed) {
         return Err(conflict(format!(
-            "Kiln.LibraryCheck runtime API '{api}' does not satisfy the bare 0.x.y floor (>={LOCAL_API})."
+            "Kiln.LibraryCheck runtime API '{api}' does not satisfy the binding floor (a bare 0.x.y >= {LOCAL_API}, or a bare 1.x.y)."
         )));
     }
     Ok(())
@@ -739,8 +735,32 @@ mod tests {
         let err = verify_in(root, &exp_64, true).unwrap_err();
         assert!(err.message.contains("API binding mismatch"), "{}", err.message);
 
-        // Below-floor, prerelease, or non-0.x API versions are refused even if expected and companion agree.
-        for bad_api in ["0.2.62", "0.2.63-libraries.1", "0.2.64-alpha.1", "1.0.0"] {
+        // Kiln 1.x keeps binding 1 with the same pin, so a matching 1.x CLI and companion verify.
+        // The pin, the hashes and the Kiln.Hooks payload are still required.
+        for good_api in ["1.0.0", "1.3.2"] {
+            let good_exp = expected_with_api(good_api, good_api, true);
+            write_fake_checker(&dir, good_exp.kiln, good_api, LOCAL_PIN, true, true);
+            let ok = verify_in(root, &good_exp, true).unwrap();
+            assert_eq!((ok.api.as_str(), ok.binding_pin.as_str()), (good_api, LOCAL_PIN));
+            write_fake_checker(&dir, good_exp.kiln, good_api, "csharp/1/1/1.0.0", true, true);
+            let err = verify_in(root, &good_exp, true).unwrap_err();
+            assert!(err.message.contains("API binding mismatch"), "{good_api}: {}", err.message);
+            write_fake_checker(&dir, good_exp.kiln, "0.2.69", LOCAL_PIN, true, true);
+            let err = verify_in(root, &good_exp, true).unwrap_err();
+            assert!(err.message.contains("API binding mismatch"), "{good_api}: {}", err.message);
+        }
+        let one = expected_with_api("1.0.0", "1.0.0", true);
+        write_fake_checker(&dir, one.kiln, "1.0.0", LOCAL_PIN, true, true);
+        let mut no_hooks: serde_json::Value = serde_json::from_slice(&fs::read(dir.join(MANIFEST_NAME)).unwrap()).unwrap();
+        no_hooks["files"].as_object_mut().unwrap().remove("Kiln.Hooks.dll");
+        fs::remove_file(dir.join("Kiln.Hooks.dll")).unwrap();
+        fs::write(dir.join(MANIFEST_NAME), serde_json::to_vec_pretty(&no_hooks).unwrap()).unwrap();
+        let err = verify_in(root, &one, true).unwrap_err();
+        assert!(err.message.contains("Kiln.Hooks.dll"), "{}", err.message);
+
+        // Below-floor, prerelease, build-tagged, partial or later-major API versions are refused even if
+        // expected and companion agree.
+        for bad_api in ["0.2.62", "0.2.63-libraries.1", "0.2.64-alpha.1", "1.0.0-rc.1", "1.0.0+build.7", "1.0", "2.0.0"] {
             let bad_exp = expected_with_api("0.2.0-dev.34.0", bad_api, true);
             write_fake_checker(&dir, bad_exp.kiln, bad_api, LOCAL_PIN, true, true);
             let err = verify_in(root, &bad_exp, true).unwrap_err();

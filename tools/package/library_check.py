@@ -32,6 +32,10 @@ MANIFEST_NAME = "manifest.json"
 LOCAL_API_FLOOR = "0.2.63"
 EXPECTED_BINDING_PIN = "csharp/1/1/0.2.63"
 BARE_ZERO_SEMVER = re.compile(r"^0\.(0|[1-9]\d*)\.(0|[1-9]\d*)$")
+# The pin, not the API, names the binding. A stable 1.x API keeps binding 1 with the same pin, as the
+# host (LibraryManifest.QualifiedRuntimeApi) and launcher (qualified_runtime_api) read it. Never 2.x.
+LAST_BINDING_MAJOR = 1
+BARE_BINDING_MAJOR_SEMVER = re.compile(rf"^{LAST_BINDING_MAJOR}\.(0|[1-9]\d*)\.(0|[1-9]\d*)$")
 
 PLATFORMS = {
     "linux-x86_64": "Kiln.LibraryCheck",
@@ -164,8 +168,10 @@ def check_pe64_exe(path: Path) -> None:
 
 
 def validate_runtime_api(api: str, source: str) -> str:
+    if isinstance(api, str) and BARE_BINDING_MAJOR_SEMVER.fullmatch(api):
+        return api
     if not isinstance(api, str) or not BARE_ZERO_SEMVER.fullmatch(api):
-        raise Fail(f"{source}: expected bare 0.x.y ApiVersion (>={LOCAL_API_FLOOR}), found {api!r}")
+        raise Fail(f"{source}: expected bare 0.x.y ApiVersion (>={LOCAL_API_FLOOR}) or bare {LAST_BINDING_MAJOR}.x.y, found {api!r}")
     if _ver_tuple(api) < _ver_tuple(LOCAL_API_FLOOR):
         raise Fail(f"{source}: ApiVersion {api!r} is below the local library floor {LOCAL_API_FLOOR}")
     return api
@@ -256,8 +262,8 @@ def validate_directory_files(checker_dir: Path, platforms: list[str], expected_p
         files[name] = sha256_file(p)
 
     required = list(REQUIRED_PAYLOAD) + [PLATFORMS[p] for p in platforms]
-    # The library binding stays at 1. API 0.2.64 adds providers using the host Hooks service.
-    if tuple(map(int, api.split("."))) >= (0, 2, 64):
+    # The library binding stays at 1. API 0.2.64 adds providers using the host Hooks service; 1.x keeps them.
+    if _ver_tuple(api) >= (0, 2, 64):
         required.append("Kiln.Hooks.dll")
     missing = [n for n in required if n not in files]
     if missing:

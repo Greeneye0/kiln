@@ -136,10 +136,10 @@ internal sealed record LibraryTarget(SemVersion Api, int Format, int Binding, bo
         if (manifest.Libraries is not { } libraries) return null;
         var exactApi = actual.ToString();
         if (target is null || target.Api.ToString() != exactApi || target.Format != 1 || target.Binding != libraries.Binding ||
-            target.BindingPin != libraries.BindingPin || !manifest.ApiRange.Satisfies(actual) ||
+            target.BindingPin != libraries.BindingPin ||
             (libraries.BindingPin == LibraryManifest.LocalPin
-                ? actual.IsPrerelease || actual.Build.Length != 0 || actual.Major != 0
-                : exactApi != LibraryManifest.FixtureApi))
+                ? !LibraryManifest.CarriesBindingFloor(manifest, actual)
+                : exactApi != LibraryManifest.FixtureApi || !manifest.ApiRange.Satisfies(actual)))
             return $"Unavailable: {manifest.Id} {manifest.Version} needs library format 1 binding {libraries.Binding}. Verify the target runtime before loading.";
         if (libraries.Members.Any(m => m.Kind == "gameFunction") &&
             (target.BindingPin != LibraryManifest.LocalPin || actual < SemVersion.Parse(LibraryManifest.GameFunctionApi)))
@@ -174,6 +174,23 @@ internal sealed partial class LibraryManifest
     internal const string GameFunctionApi = "0.2.64";
     internal const string LocalPin = "csharp/1/1/" + LocalApi;
     internal static bool IsLocalApi(string api) => api is LocalApi or GameFunctionApi;
+    // The pin and the 0.2.63 and 0.2.64 floors name the binding a package was built for,
+    // not the running API. A stable 1.x runtime keeps binding 1, so it qualifies with the
+    // same pin and installation evidence. A later major needs its own binding evidence.
+    internal const int LastBindingMajor = 1;
+
+    /// <summary>A running API that can carry binding 1: a stable release without build metadata,
+    /// either 0.x from <see cref="LocalApi"/> on or any 1.x. Never a prerelease or a later major.
+    /// This qualifies the version only. Callers still need the pins and the verified components.</summary>
+    internal static bool QualifiedRuntimeApi(SemVersion api) =>
+        !api.IsPrerelease && api.Build.Length == 0 &&
+        (api.Major == 0 ? api >= SemVersion.Parse(LocalApi) : api.Major == LastBindingMajor);
+
+    /// <summary>The bare 0.2.63 or 0.2.64 floor of a local binding on <paramref name="actual"/>: its own range on 0.x,
+    /// and carried by any qualified 1.x. The exact fixture prerelease never gets this.</summary>
+    internal static bool CarriesBindingFloor(Manifest manifest, SemVersion actual) =>
+        manifest.Libraries?.BindingPin == LocalPin && IsLocalApi(manifest.ApiVersion) && QualifiedRuntimeApi(actual) &&
+        (manifest.ApiRange.Satisfies(actual) || actual.Major == LastBindingMajor);
     internal string? BindingPin { get; private init; }
     internal const int MaxMembers = 128;
     private static readonly Regex Local = new(@"\A[a-z][a-zA-Z0-9]*(\.[a-z][a-zA-Z0-9]*)+\z", RegexOptions.NonBacktracking);

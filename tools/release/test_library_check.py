@@ -317,8 +317,25 @@ printf 'publish' > "$2/Kiln.LibraryCheck"
             other_repo = fake_repo(f"repo-{other_api}", other_api)
             self.assertEqual(self.run_lc("check", "--repo", str(other_repo), "--sdk", str(sdk64), "--version", v), 1)
 
-        # Floor and bare 0.x.y violations rejected
-        for bad_api in ("0.2.62", "0.2.63-libraries.1", "0.2.64-rc.1", "1.0.0"):
+        # Kiln 1.x keeps binding 1 with the same pin: a bare 1.x.y API finalizes and checks, still with
+        # Kiln.Hooks.dll and the exact API and pin. The 0.2.63 pin names the binding, not the running API.
+        for good_api in ("1.0.0", "1.4.2"):
+            repo1 = fake_repo(f"repo-{good_api}", good_api)
+            self.assertEqual(self.run_lc("finalize", "--repo", str(repo1), "--sdk", str(previous), "--version", good_api), 1)
+            sdk1 = self.root / f"sdk-{good_api}"
+            populate_checker_dir(sdk1 / "library-check")
+            self.assertEqual(self.run_lc("finalize", "--repo", str(repo1), "--sdk", str(sdk1), "--version", good_api), 0)
+            manifest1 = json.loads((sdk1 / "library-check" / "manifest.json").read_text(encoding="utf-8"))
+            self.assertEqual((manifest1["api"], manifest1["bindingPin"]), (good_api, "csharp/1/1/0.2.63"))
+            self.assertEqual(self.run_lc("check", "--repo", str(repo1), "--sdk", str(sdk1), "--version", good_api), 0)
+            self.assertEqual(self.run_lc("check", "--repo", str(repo64), "--sdk", str(sdk1), "--version", good_api), 1)
+        pin1 = fake_repo("repo-1-pin", "1.0.0", binding="csharp/1/1/1.0.0")
+        pin1_sdk = self.root / "sdk-1-pin"
+        populate_checker_dir(pin1_sdk / "library-check")
+        self.assertEqual(self.run_lc("finalize", "--repo", str(pin1), "--sdk", str(pin1_sdk), "--version", "1.0.0"), 1)
+
+        # Floor, prerelease, build, partial and later-major violations rejected
+        for bad_api in ("0.2.62", "0.2.63-libraries.1", "0.2.64-rc.1", "1.0.0-rc.1", "1.0.0+build.7", "1.0", "01.0.0", "2.0.0"):
             bad_repo = fake_repo(f"repo-bad-{bad_api}", bad_api)
             bad_sdk = self.root / f"sdk-bad-{bad_api}"
             populate_checker_dir(bad_sdk / "library-check")
