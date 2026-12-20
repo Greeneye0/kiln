@@ -1,0 +1,35 @@
+{
+  "format": 1,
+  "npcs": {
+    "mara": {
+      "name": "Mara", "body": "villager",
+      "ai": { "faction": "PlayerAlly", "sight": 20, "moves": true, "fights": false, "roam": { "fromHome": 25 }, "enable": "Roaming", "tune": { "ActiveNpcState.decisionSetup.sitWeight": "9" } },
+      "behaviour": { "brain": "mara-greeter", "perception": { "occlusion": "voxels" } }
+    },
+    "still": { "name": "Still", "body": "fisher", "ai": { "like": "still" }, "behaviour": { "like": "none", "attacks": [], "rules": [], "phases": [], "brain": "greeter" } },
+    "tobin": {
+      "name": "Tobin", "body": "fisher", "combat": {},
+      "ai": { "like": "companion", "aggro": 6, "pickTarget": "nearest", "flee": { "below": 0.2 } },
+      "behaviour": { "attacks": [ { "name": "jab", "sequence": "8b1ad2c9-5e0c-4c5f-9c43-2a1de04b3f11", "range": 3 } ], "pickAttack": "jabs" }
+    },
+    "wrong": {
+      "name": "Wrong", "body": "villager",
+      "ai": {
+        "like": "vukah",
+        "fights": true,
+        "aggro": 6,
+        "leash": 30,
+        "flee": { "below": 0.2 },
+        "relations": { "Vukah": "neutral" },
+        "pickTarget": "nearest",
+        "roam": { "min": 2, "fromHome": 25 }
+      },
+      "behaviour": {
+        "like": "vukah-melee",
+        "attacks": [ { "name": "jab", "sequence": "8b1ad2c9-5e0c-4c5f-9c43-2a1de04b3f11", "range": 3 } ],
+        "pickAttack": "jabs",
+        "brain": "greeter"
+      }
+    }
+  }
+}

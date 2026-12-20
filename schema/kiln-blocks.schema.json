@@ -2305,12 +2305,33 @@
         }
       }
     },
+    "needsCombat": { "not": {}, "x-kiln-message": "a villager without a combat body has no enemy brain: add \"combat\", or leave this out" },
     "npc": {
       "type": "object",
       "additionalProperties": false,
       "required": ["name", "body"],
-      "dependentRequired": { "ai": ["combat"], "behaviour": ["combat"] },
-      "allOf": [{"if": {"anyOf": [{"required": ["animation"]}, {"required": ["motions"]}]}, "then": {"properties": {"body": {"not": {"type": "string", "enum": ["fisher", "villager", "vukah", "scavenger"]}}}}}],
+      "allOf": [
+        {"if": {"anyOf": [{"required": ["animation"]}, {"required": ["motions"]}]}, "then": {"properties": {"body": {"not": {"type": "string", "enum": ["fisher", "villager", "vukah", "scavenger"]}}}}},
+        {"if": {"not": {"required": ["combat"]}}, "then": {"properties": {
+          "ai": {"properties": {
+            "like": { "const": "still", "x-kiln-message": "the villagers' own brain is not a creature's: add \"combat\" for an enemy brain, or leave this out (only \"still\" works without)" },
+            "template": { "$ref": "#/$defs/needsCombat" }, "fights": { "const": false, "x-kiln-message": "a villager without a combat body doesn't fight: add \"combat\", or leave this out" },
+            "sightAngle": { "$ref": "#/$defs/needsCombat" }, "aggro": { "$ref": "#/$defs/needsCombat" }, "leash": { "$ref": "#/$defs/needsCombat" },
+            "nightSight": { "$ref": "#/$defs/needsCombat" }, "hears": { "$ref": "#/$defs/needsCombat" }, "hearing": { "$ref": "#/$defs/needsCombat" },
+            "threat": { "$ref": "#/$defs/needsCombat" }, "flee": { "$ref": "#/$defs/needsCombat" }, "returnsHome": { "$ref": "#/$defs/needsCombat" },
+            "callsForHelp": { "$ref": "#/$defs/needsCombat" }, "helpRadius": { "$ref": "#/$defs/needsCombat" },
+            "relations": { "maxProperties": 0, "x-kiln-message": "relations say whom an enemy brain fights: add \"combat\", or leave this out (his side is \"faction\")" },
+            "senseFilter": { "$ref": "#/$defs/needsCombat" }, "senseEvery": { "$ref": "#/$defs/needsCombat" }, "pickTarget": { "$ref": "#/$defs/needsCombat" }, "pickEvery": { "$ref": "#/$defs/needsCombat" },
+            "roam": { "properties": {
+              "min": { "not": {}, "x-kiln-message": "the villagers' own brain has no shortest walk: \"fromHome\" says how far from home he wanders" },
+              "max": { "not": {}, "x-kiln-message": "the villagers' own brain has no longest walk: \"fromHome\" says how far from home he wanders" } } } } },
+          "behaviour": {"properties": {
+            "like": { "const": "none", "x-kiln-message": "a creature's attacks and rules run in an enemy brain: add \"combat\", or leave this out" }, "template": { "$ref": "#/$defs/needsCombat" },
+            "attacks": { "maxItems": 0, "x-kiln-message": "attacks go on the arsenal of an enemy brain: add \"combat\", or leave this out" },
+            "rules": { "maxItems": 0, "x-kiln-message": "rules run in an enemy brain's arsenal: add \"combat\", or leave this out" },
+            "phases": { "maxItems": 0, "x-kiln-message": "phases are the rules' of an enemy brain: add \"combat\", or leave this out" },
+            "pickAttack": { "$ref": "#/$defs/needsCombat" }, "pickEvery": { "$ref": "#/$defs/needsCombat" } } } } } }
+      ],
       "description": "A friendly NPC on a game NPC's body: talk, wares, a place in the roster.",
       "properties": {
         "name": { "type": "string", "minLength": 1 },
@@ -2327,8 +2348,8 @@
             "styles": { "$ref": "#/$defs/villagerCombat/properties/styles" }
           }
         },
-        "ai": { "oneOf": [ { "$ref": "#/$defs/ref" }, { "$ref": "#/$defs/ai" } ], "description": "Tunes the villager's combat brain. A fight order takes precedence over settings it controls. Faction and target selection apply only during combat." },
-        "behaviour": { "oneOf": [ { "$ref": "#/$defs/ref" }, { "$ref": "#/$defs/behaviour" } ], "description": "Controls the villager during a fight: a brain or an attack picker, and attacks, rules and phases of his own after his fight style's moves. The compiler rejects template: his style's moves are what he starts from." },
+        "ai": { "oneOf": [ { "$ref": "#/$defs/ref" }, { "$ref": "#/$defs/ai" } ], "description": "How he behaves. Every villager takes faction, moves, roam.fromHome, the features Move, Roaming and Interact, and tune for a component he has. The rest needs combat: it tunes his enemy brain. A fight order takes precedence over settings it controls, and faction and target selection apply only while he fights." },
+        "behaviour": { "oneOf": [ { "$ref": "#/$defs/ref" }, { "$ref": "#/$defs/behaviour" } ], "description": "Decides for him. Without combat: a brain drives him whenever no talk, command, follow or other order wants him; not together with routine. With combat: a brain or an attack picker while he fights, and attacks, rules and phases of his own after his fight style's moves. The compiler rejects template: his style's moves are what he starts from." },
         "talk": { "type": "string", "description": "A dialogue block or quests/*.json dialogue of this mod. Another mod's dialogue is not supported by the startup build." },
         "names": { "type": "object", "additionalProperties": { "type": "string" } },
         "routine": { "oneOf": [ { "$ref": "#/$defs/ref" }, { "$ref": "#/$defs/routine" } ], "description": "Its day plan: a routines block of this mod by name, or a plan written here (it becomes the block <this block's name>.routine). Only the server follows it." },

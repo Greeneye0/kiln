@@ -1,0 +1,93 @@
+{
+  "description": "A villager (npcs) without a combat body takes ai and behaviour: his side, how far he wanders, his own features, tune for his own components, a brain and how it sees. What an enemy brain does is refused by field with what to do, as Kiln.Blocks refuses it at load; with combat all of it passes.",
+  "diagnostics": [
+    {
+      "code": "KL105",
+      "col": 17,
+      "file": "blocks/npcs.json",
+      "line": 18,
+      "message": "the villagers' own brain is not a creature's: add \"combat\" for an enemy brain, or leave this out (only \"still\" works without)",
+      "severity": "error"
+    },
+    {
+      "code": "KL105",
+      "col": 19,
+      "file": "blocks/npcs.json",
+      "line": 19,
+      "message": "a villager without a combat body doesn't fight: add \"combat\", or leave this out",
+      "severity": "error"
+    },
+    {
+      "code": "KL109",
+      "col": 18,
+      "file": "blocks/npcs.json",
+      "line": 20,
+      "message": "a villager without a combat body has no enemy brain: add \"combat\", or leave this out",
+      "severity": "error"
+    },
+    {
+      "code": "KL109",
+      "col": 18,
+      "file": "blocks/npcs.json",
+      "line": 21,
+      "message": "a villager without a combat body has no enemy brain: add \"combat\", or leave this out",
+      "severity": "error"
+    },
+    {
+      "code": "KL109",
+      "col": 9,
+      "file": "blocks/npcs.json",
+      "line": 22,
+      "message": "a villager without a combat body has no enemy brain: add \"combat\", or leave this out",
+      "severity": "error"
+    },
+    {
+      "code": "KL108",
+      "col": 22,
+      "file": "blocks/npcs.json",
+      "line": 23,
+      "message": "relations say whom an enemy brain fights: add \"combat\", or leave this out (his side is \"faction\")",
+      "severity": "error"
+    },
+    {
+      "code": "KL109",
+      "col": 23,
+      "file": "blocks/npcs.json",
+      "line": 24,
+      "message": "a villager without a combat body has no enemy brain: add \"combat\", or leave this out",
+      "severity": "error"
+    },
+    {
+      "code": "KL109",
+      "col": 26,
+      "file": "blocks/npcs.json",
+      "line": 25,
+      "message": "the villagers' own brain has no shortest walk: \"fromHome\" says how far from home he wanders",
+      "severity": "error"
+    },
+    {
+      "code": "KL105",
+      "col": 17,
+      "file": "blocks/npcs.json",
+      "line": 28,
+      "message": "a creature's attacks and rules run in an enemy brain: add \"combat\", or leave this out",
+      "severity": "error"
+    },
+    {
+      "code": "KL108",
+      "col": 20,
+      "file": "blocks/npcs.json",
+      "line": 29,
+      "message": "attacks go on the arsenal of an enemy brain: add \"combat\", or leave this out",
+      "severity": "error"
+    },
+    {
+      "code": "KL109",
+      "col": 23,
+      "file": "blocks/npcs.json",
+      "line": 30,
+      "message": "a villager without a combat body has no enemy brain: add \"combat\", or leave this out",
+      "severity": "error"
+    }
+  ]
+}

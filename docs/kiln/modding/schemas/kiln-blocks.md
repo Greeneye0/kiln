@@ -1285,15 +1285,19 @@ The block's name. Ids come from your mod id and this: keep it. A rename says "wa
 
 Type: string
 
+## needsCombat
+
+a villager without a combat body has no enemy brain: add "combat", or leave this out
+
 ## npc
 
 A friendly NPC on a game NPC's body: talk, wares, a place in the roster.
 
 | Key | Type | Required | Notes |
 |---|---|---|---|
-| `ai` | [ref](#ref) or [ai](#ai) |  | Tunes the villager's combat brain. A fight order takes precedence over settings it controls. Faction and target selection apply only during combat. |
+| `ai` | [ref](#ref) or [ai](#ai) |  | How he behaves. Every villager takes faction, moves, roam.fromHome, the features Move, Roaming and Interact, and tune for a component he has. The rest needs combat: it tunes his enemy brain. A fight order takes precedence over settings it controls, and faction and target selection apply only while he fights. |
 | `animation` | [ref](#ref) or [animation](#animation) |  | Only with an authored roster body (body.model of this mod): its cooked clips and graph. A game NPC body refuses it. |
-| `behaviour` | [ref](#ref) or [behaviour](#behaviour) |  | Controls the villager during a fight: a brain or an attack picker, and attacks, rules and phases of his own after his fight style's moves. The compiler rejects template: his style's moves are what he starts from. |
+| `behaviour` | [ref](#ref) or [behaviour](#behaviour) |  | Decides for him. Without combat: a brain drives him whenever no talk, command, follow or other order wants him; not together with routine. With combat: a brain or an attack picker while he fights, and attacks, rules and phases of his own after his fight style's moves. The compiler rejects template: his style's moves are what he starts from. |
 | `body` | [ref](#ref) or [body](#body) | yes |  |
 | `combat` | object |  | Give only this villager clone a combat body at startup. Use a game villager on the player's skeleton and enable boot for both sides. The villager waits for an order. |
 | `motions` | [ref](#ref) or [npcMotions](#npcmotions) |  | Motion-role bindings for an authored Fisher/Villager body: this mod's npcMotions block by name, or inline bindings. |
