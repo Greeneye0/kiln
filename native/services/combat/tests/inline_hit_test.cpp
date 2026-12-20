@@ -83,20 +83,36 @@ void KILN_CALL throws(const KilnInlineHit *, KilnInlineHitChange *c, void *) {
 }
 void KILN_CALL plus_one(const KilnInlineHit *, KilnInlineHitChange *c, void *) { ++c->amount; }
 void KILN_CALL count_hit(const KilnInlineHit *, KilnInlineHitChange *, void *user) { ++*static_cast<int *>(user); }
-void fill_catalog(fake_game_types::Catalog &catalog, uint64_t shift = 0) {
-    const char *names[] = {"rootSourceId",   "sourceId",       "rootTargetId", "targetId",
-                           "healthChange",   "staminaChange",  "flags",        "damageTypes",
-                           "attackCategory", "weaponCategory", "programId",    "impactId",
-                           "hitReaction",    "targetFaction",  "position",     "propagatedFromEntityId",
-                           "candidateType",  "weaponPideId"};
-    const uint32_t widths[] = {4, 4, 4, 4, 4, 4, 4, 2, 1, 4, 4, 4, 2, 1, 12, 4, 1, 4};
-    std::vector<std::pair<std::string, uint64_t>> fields;
-    std::vector<uint32_t> sizes;
+// The record as the game's reflection lists it on every build Kiln has a dump of: HitCandidate's own fields are two, the
+// rest are its bases' (HitEvent, then BaseHitEvent; sigdb/types). Offsets are the test's own (field i at i * 16 + shift).
+const char *owner_of(const std::string &name) {
+    for (const char *n : {"rootSourceId", "targetId", "flags", "programId", "position"})
+        if (name == n)
+            return "keen::ecs::BaseHitEvent";
+    for (const char *n : {"propagatedFromEntityId", "candidateType"})
+        if (name == n)
+            return "keen::ecs::HitCandidate";
+    return "keen::ecs::HitEvent";
+}
+uint32_t width_of(const std::string &name) {
+    for (size_t i = 0; i < kc::inlinehit::FieldCount; ++i)
+        if (name == kc::inlinehit::kNames[i])
+            return kc::inlinehit::kWidths[i];
+    return 0;
+}
+void fill_catalog(fake_game_types::Catalog &catalog, uint64_t shift = 0, const std::string &wide = "",
+                  uint32_t wide_width = 0, uint64_t moved_to = 0) {
+    std::map<std::string, std::pair<std::vector<std::pair<std::string, uint64_t>>, std::vector<uint32_t>>> parts;
     for (size_t i = 0; i < kc::inlinehit::FieldCount; ++i) {
-        fields.emplace_back(names[i], i * 16 + shift);
-        sizes.push_back(widths[i]);
+        const std::string name = kc::inlinehit::kNames[i];
+        auto &[fields, sizes] = parts[owner_of(name)];
+        fields.emplace_back(name, name == wide && moved_to ? moved_to : i * 16 + shift);
+        sizes.push_back(name == wide && wide_width ? wide_width : kc::inlinehit::kWidths[i]);
     }
-    catalog.add_struct("keen::ecs::HitCandidate", 336, std::move(fields), std::move(sizes));
+    for (auto &[type, part] : parts)
+        catalog.add_struct(type, 336, std::move(part.first), std::move(part.second));
+    catalog.derive("keen::ecs::HitCandidate", "keen::ecs::HitEvent");
+    catalog.derive("keen::ecs::HitEvent", "keen::ecs::BaseHitEvent");
     catalog.add_struct("keen::ecs::CombatFlags", 16, {{"handleHits", 2 + shift}}, {1});
     catalog.add_struct("keen::ecs::ItemState", 32, {{"itemId", 8 + shift}}, {4});
     catalog.add_struct("keen::ecs::Destructible", 16, {{"maxHealth", shift}}, {2});
@@ -135,6 +151,51 @@ int main() {
         auto l = resolve(&types, 336);
         check(l.ok && l.at[Part] == 3 * 16 + shift && l.item == 8 + shift,
               "inline layouts follow reflected offsets, not upstream constants");
+    }
+    {
+        // the cause of "HitCandidate.rootSourceId is not a reflected in-record field of the required width" (every build
+        // since 0.2.0-dev.32.23): the field is BaseHitEvent's, and an own-fields-only lookup never finds it
+        fill_catalog(catalog);
+        uint64_t off = 0;
+        uint32_t width = 0;
+        check(!kiln::game_enum::field(&types, "keen::ecs::HitCandidate", "rootSourceId", &off, &width) &&
+                  resolve(&types, 336).ok && resolve(&types, 336).at[Attacker] == 0,
+              "inline layouts read the record's base-class fields (HitEvent, BaseHitEvent)");
+        // a wrong width never passes: an id that grows to 8 bytes, a position of 8, an amount of 2
+        for (const auto &[name, wide] : std::initializer_list<std::pair<const char *, uint32_t>>{
+                 {"rootSourceId", 8}, {"position", 8}, {"healthChange", 2}, {"candidateType", 4}}) {
+            fill_catalog(catalog, 0, name, wide);
+            const auto w = resolve(&types, 336);
+            check(!w.ok && w.why == std::string("keen::ecs::HitCandidate.") + name + " is " + std::to_string(wide) +
+                                        " bytes on this build; Kiln reads " + std::to_string(width_of(name)),
+                  "a reflected field of another width refuses, naming it");
+        }
+        fill_catalog(catalog, 0, "weaponPideId", 0, 334);
+        check(!resolve(&types, 336).ok &&
+                  resolve(&types, 336).why == "keen::ecs::HitCandidate.weaponPideId is not inside the 336-byte record",
+              "a base-class field that runs past the record refuses");
+        fill_catalog(catalog);
+        catalog.bases.erase("keen::ecs::HitEvent");
+        check(!resolve(&types, 336).ok &&
+                  resolve(&types, 336).why == "keen::ecs::HitCandidate.rootSourceId is not in this build's reflection "
+                                              "(the struct's own fields or its bases')",
+              "a base the reflection does not name refuses");
+        fill_catalog(catalog);
+        auto good = resolve(&types, 336);
+        Captures c;
+        c.root_source = good.at[Attacker], c.source = good.at[Source], c.root_target = good.at[Target];
+        c.target = good.at[Part], c.health_change = good.at[Amount], c.flags = good.at[Flags], c.impact = good.at[Impact];
+        c.kind = good.at[Kind];
+        check(agrees(good, c) && good.ok, "a reflected layout that matches the hook captures stays on");
+        auto moved = good;
+        c.root_source += 4;
+        check(!agrees(moved, c) && !moved.ok &&
+                  moved.why == "reflected hit fields disagree with the qualified hook captures (HitCandidate.rootSourceId "
+                               "+0x0, captured +0x4)",
+              "a capture that disagrees with the reflection turns the layout off, naming the field");
+        auto uncaptured = good;
+        c.root_source -= 4, c.kind = -1;
+        check(!agrees(uncaptured, c) && !uncaptured.ok, "an uncaptured hook field turns the layout off");
     }
     auto l = resolve(&types, 336);
     check(!resolve(&types, 335).ok, "wrong qualified record size refuses");

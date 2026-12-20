@@ -1469,6 +1469,46 @@
         ],
         "symbols": [
           "GetTemplateComponent"
+        ],
+        "constants": [
+          "combat/hit.size",
+          "combat/hit.kind",
+          "combat/hit.flags",
+          "combat/hit.health_change",
+          "combat/hit.target",
+          "combat/hit.root_target",
+          "combat/hit.source",
+          "combat/hit.root_source",
+          "combat/hit.impact"
+        ],
+        "layouts": [
+          "keen::ecs::HitCandidate@size",
+          "keen::ecs::HitCandidate.rootSourceId",
+          "keen::ecs::HitCandidate.sourceId",
+          "keen::ecs::HitCandidate.rootTargetId",
+          "keen::ecs::HitCandidate.targetId",
+          "keen::ecs::HitCandidate.healthChange",
+          "keen::ecs::HitCandidate.staminaChange",
+          "keen::ecs::HitCandidate.flags",
+          "keen::ecs::HitCandidate.damageTypes",
+          "keen::ecs::HitCandidate.attackCategory",
+          "keen::ecs::HitCandidate.weaponCategory",
+          "keen::ecs::HitCandidate.programId",
+          "keen::ecs::HitCandidate.impactId",
+          "keen::ecs::HitCandidate.hitReaction",
+          "keen::ecs::HitCandidate.targetFaction",
+          "keen::ecs::HitCandidate.position",
+          "keen::ecs::HitCandidate.propagatedFromEntityId",
+          "keen::ecs::HitCandidate.candidateType",
+          "keen::ecs::HitCandidate.weaponPideId",
+          "keen::ecs::CombatFlags.handleHits",
+          "keen::ecs::ItemState.itemId",
+          "keen::ecs::Destructible@size",
+          "keen::ecs::Destructible.maxHealth"
+        ],
+        "enums": [
+          "keen::ecs::HitEventFlags.WasBlocked",
+          "keen::ecs::HitEventFlags.WasParried"
         ]
       },
       "writes": [
@@ -1511,10 +1551,11 @@
       ],
       "evidence": [
         "native/services/combat/inline_hit_layout.h:1",
-        "native/services/combat/tests/inline_hit_test.cpp:1"
+        "native/services/combat/tests/inline_hit_test.cpp:1",
+        "native/services/combat/tests/inline_hit_dump_test.cpp:1"
       ],
       "confidence": "checked",
-      "note": "Runtime row: qualified hit captures cross-checked against reflection; no environment damage. Host fixtures only; real-game check pending."
+      "note": "Runtime row: the reflected HitCandidate layout (its own fields and its bases' HitEvent and BaseHitEvent: kc::reflected_field) must agree with the qualified hit captures; no environment damage. Off on every build until 0.2.0-dev.33.20 (the lookup read own fields only: \"HitCandidate.rootSourceId is not a reflected in-record field\"). Host tests over every committed type dump (inline_hit_dump_test.cpp); real-game check pending."
     },
     "combat.environment_damage": {
       "kind": "service-row",

@@ -136,6 +136,7 @@
     "native/services/combat/shelter.cpp:569": "g_api->constant(ks(\"combat/shelter.applied",
     "native/services/combat/shelter_core.h:268-269": "constexpr uint32_t kBuffArgTarget",
     "native/services/combat/tests/environment_damage_test.cpp:1": "// SPDX-License-Identifier",
+    "native/services/combat/tests/inline_hit_dump_test.cpp:1": "// SPDX-License-Identifier",
     "native/services/combat/tests/inline_hit_test.cpp:1": "// SPDX-License-Identifier",
     "native/services/content/villagercombat.hpp:39": "constexpr char kGuardRow",
     "native/services/content/villagercombat.hpp:39-42": "constexpr char kGuardRow",

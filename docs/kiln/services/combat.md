@@ -1714,6 +1714,17 @@ Capability `combat.before_hit` requires the existing qualified hit hooks, GetTem
 handling flag, item and destructible fields. A missing seam returns UNAVAILABLE; a candidate-copy/write fault latches
 this seam off until restart and reports the reason. Environment damage is not included. Host tests cover actual
 snapshot/write-back entry points, registration, retirement and propagation under ASan/UBSan; no game run yet.
+
+The candidate's fields are read by name from the build's reflection, base classes included: on every build Kiln has a
+type dump of, `keen::ecs::HitCandidate` (336 bytes) declares only `candidateType` and `propagatedFromEntityId`; the ids,
+amounts, impact, weapon, reaction and faction are `HitEvent`'s, and `rootSourceId`, `targetId`, `flags`, `programId` and
+`position` are `BaseHitEvent`'s (a base sits at offset 0). Each field must have the width Kiln reads, lie inside the
+record, and the eight the hooks capture themselves (`combat/hit.*`) must sit where the reflection puts them; otherwise
+the row names the field and why (another width, not in the reflection, outside the record, or the capture that
+disagrees). Until 0.2.0-dev.33.20 the lookup read a struct's own fields only, so the row was off on every build with
+"HitCandidate.rootSourceId is not a reflected in-record field of the required width". Host test
+`native/services/combat/tests/inline_hit_dump_test.cpp` runs the layout over every committed dump (`sigdb/types`) with
+that build's captures, and refuses a widened entity id, a lost base, a grown record and a moved capture.
 A managed counterpart needs worker-safe callback lifetime/dispatch support and remains follow-up, not a thin wrapper
 over managed tick events. Native API reference: `native/core/abi/services/kiln_combat.h`.
 

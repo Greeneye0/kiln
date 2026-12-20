@@ -3790,14 +3790,14 @@ void inline_caps() {
 void KILN_CALL on_ready(void*) {
     if (!gf::bound()) gf::bind_from(g_api);
     g_inline_layout=kc::inlinehit::resolve(kiln::game_enum::types(g_api),static_cast<uint32_t>(H.size));
+    // The eight fields the qualified hooks read themselves (sigdb combat/hit.*, captured from the game's code) must be
+    // where the build's reflection puts them, base classes included (most of HitCandidate's fields are HitEvent's and
+    // BaseHitEvent's). inline_hit_layout.h agrees(); tests/inline_hit_dump_test.cpp runs resolve() and agrees() over
+    // every committed type dump (sigdb/types) with that build's captures (sigdb/builds), and refuses a changed width.
     if(g_inline_layout.ok) {
-        using namespace kc::inlinehit;
-        for(const auto [field,offset]:std::initializer_list<std::pair<Field,int64_t>>{
-            {Attacker,H.root_source},{Source,H.source},{Target,H.root_target},{Part,H.target},{Amount,H.health_change},
-            {Flags,H.flags},{Impact,H.impact},{Kind,H.kind}})
-            if(offset<0 || g_inline_layout.at[field]!=static_cast<uint64_t>(offset)) {
-                g_inline_layout.ok=false;g_inline_layout.why="reflected hit fields disagree with the qualified hook captures";break;
-            }
+        kc::inlinehit::Captures c;
+        c.root_source=H.root_source,c.source=H.source,c.root_target=H.root_target,c.target=H.target;
+        c.health_change=H.health_change,c.flags=H.flags,c.impact=H.impact,c.kind=H.kind;kc::inlinehit::agrees(g_inline_layout,c);
     }
     const bool has_template=gf::world::getTemplateComponent::is_resolved();
     if(!has_template && g_inline_layout.ok)g_inline_layout.why="GetTemplateComponent is unavailable";
