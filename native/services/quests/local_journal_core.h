@@ -212,7 +212,7 @@ public:
         return !stopped_ && why_off_ == KILN_KNOW_LOCAL_WHY_NONE;
     }
 
-    // Without world events a read in the menu may be the first indication of a stop. Poll the core
+    // A read in the menu may be the first indication of a missed stop. Poll the core
     // outside the lock. A slow reader cannot clear a newer Post's observation with an old sample.
     void refresh_session(Frame (*poll)() noexcept) {
         const auto epoch = pass_epoch_.load();
@@ -326,6 +326,7 @@ private:
         uint64_t pass_epoch = 0;
         uint32_t done = 0;
         uint32_t extra_steps = 0;  // scheduling credit only, independent of any world's answers
+        uint32_t retries = 0, retries_used = 0;  // consecutive starts earned and spent after short versions
         bool pass_changed = false, pass_known = false;
     };
 
@@ -341,11 +342,25 @@ private:
         // a slice late in a version keeps the watch's place, even as other watches are added.
         FirstTurns first_turns;
         Turns::iterator leader = turns.end();  // unfinished watch given this version's first step
-        size_t retries = 0;
+        size_t turns_left = 0;
+        uint32_t longest = 0, previous_longest = 0;
 
         void restart() {
             ready = turns.end();
             if (!first_turns.empty()) turns.splice(turns.begin(), turns, first_turns.front());
+        }
+
+        // Remember the longest version in this rotation and the last. Count a run of retries
+        // as one first turn. New arrivals cannot extend the rotation, so a run of short versions
+        // ages out a longer one and infeasible watches stop receiving extra starts.
+        void record_version(uint32_t steps, bool retry) {
+            longest = std::max(longest, steps);
+            if (retry) return;
+            if (!turns_left || turns_left > turns.size()) turns_left = turns.size();
+            if (turns_left && !--turns_left) {
+                previous_longest = longest;
+                longest = 0;
+            }
         }
 
         void erase(ById::iterator it) {
@@ -372,6 +387,7 @@ private:
 
     void invalidate_passes() {
         ++pass_epoch_;
+        bool retry = false;
         if (index_ && index_->leader != index_->turns.end()) {
             auto& ix = *index_;
             auto& w = **ix.leader;
@@ -380,19 +396,21 @@ private:
             // does not undo that progress. Never carry answers or a continuation across the boundary.
             const auto required = 1 + static_cast<uint32_t>(w.queries.size() - 1) / kBudget;
             if (w.extra_steps + 1 < std::min(required, steps_at_version_)) ++w.extra_steps;
-            // A long version followed by a short one can repeatedly deny the same watch a usable
-            // start. Give that watch one retry. Always retrying merely shifts the problem to another
-            // period. Skip one retry per queue length so the starting position moves by one over
-            // each group of N identical cycles with N watches. Consecutive short versions rotate.
-            if (steps_at_version_ < required && previous_steps_ >= required) {
-                if (++ix.retries < ix.turns.size())
+            // Fixed rotation can put every usable version on another watch's turn. When we
+            // have seen enough time for this read, let it try one more consecutive start each
+            // time around the queue. Spend only the retries earned on earlier turns, then
+            // yield even if the next version might have been long enough.
+            if (steps_at_version_ < required && std::max(ix.longest, ix.previous_longest) >= required) {
+                if (w.retries_used < w.retries) {
+                    ++w.retries_used;
                     ix.first_turns.splice(ix.first_turns.begin(), ix.first_turns, w.first_turn);
-                else ix.retries = 0;
+                    retry = true;
+                } else if (w.retries != UINT32_MAX) ++w.retries;
             }
+            if (!retry) w.retries_used = 0;
             ix.leader = ix.turns.end();
         }
-        // Ignore intermediate versions without a confirmed step when comparing durations.
-        if (steps_at_version_) previous_steps_ = steps_at_version_;
+        if (index_ && steps_at_version_) index_->record_version(steps_at_version_, retry);
         steps_at_version_ = 0;
         continue_next_ = 0;
         if (index_) index_->restart();
@@ -490,6 +508,7 @@ private:
             return;
         }
         if (pos == ix.leader) ix.leader = ix.turns.end();
+        w.retries = w.retries_used = 0;
         if (!w.passes || w.pass_changed) ++w.revision;
         if (!w.pending.empty()) w.states.swap(w.pending);
         w.known = w.pass_known;
@@ -516,7 +535,7 @@ private:
     std::atomic<bool> faulted_{false}, stepping_{false};
     std::atomic<uint64_t> pass_epoch_{1};
     uint64_t next_id_ = 0, world_epoch_ = 1, continue_next_ = 0;
-    uint32_t steps_at_version_ = 0, previous_steps_ = 0;
+    uint32_t steps_at_version_ = 0;
     uint32_t why_off_ = KILN_KNOW_LOCAL_WHY_NONE;
     uint32_t lifecycle_session_ = 0, stopped_session_ = 0;
     bool stopped_ = false;

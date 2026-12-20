@@ -76,8 +76,8 @@ uint8_t eval_one(uintptr_t knowledge, const KilnKnowledgeQuery& q, uint32_t mode
     return (out[8] & 0x04) ? KILN_KNOW_LOCAL_MET : KILN_KNOW_LOCAL_UNMET;
 }
 
-// If lifecycle registration failed, the core's any-thread session query still distinguishes a new
-// world at the same address. A failed lookup cannot confirm a slice or a previously published read.
+// The core can accept a world subscription without a destroy hook, and a tick fault ends delivery
+// without STOPPING. Check the any-thread session snapshot even when world events are subscribed.
 local::Frame poll_session() noexcept {
     KilnSessionInfo s{};
     s.size = sizeof s;
@@ -102,8 +102,13 @@ local::Frame sample_frame(void*) {
     } else if (qb::layout_set() && !qb::layout().query_ok()) {
         f.why_off = KILN_KNOW_LOCAL_WHY_NO_LAYOUT;
     } else {
-        if (g_poll_session.load(std::memory_order_acquire)) f = poll_session();
-        else f.world = g_api->world(KILN_WORLD_CLIENT);
+        if (g_poll_session.load(std::memory_order_acquire)) {
+            const auto now = poll_session();
+            // Keep the subscribed session on a failed or conflicting sample. The empty world
+            // invalidates its reads without treating a stale sample as a new STARTED event.
+            if (f.session && f.session != now.session) return f;
+            f = now;
+        } else f.world = g_api->world(KILN_WORLD_CLIENT);
         f.knowledge = f.world && qb::layout_set() ? g_api->singleton(f.world, kstr(kKnowledgeName)) : 0;
         if (f.knowledge) {
             const auto v = gf::quests::localKnowledgeVersion::call(g_owner, reinterpret_cast<void*>(f.knowledge));
@@ -169,14 +174,15 @@ void local_journal_main() {
         KW("joined-client journal reads off: no client world step");
         return;
     }
+    const bool can_poll = g_api->size >= offsetof(KilnApi, session) + sizeof(g_api->session) && g_api->session;
+    g_poll_session.store(can_poll, std::memory_order_release);
     KilnHandle w = 0;
     bool events = false;
     try {
         events = g_api->subscribe_world && g_api->subscribe_world(g_owner, &on_world, nullptr, &w) == KILN_OK;
     } catch (...) {}
     if (!events) {
-        if (g_api->size >= offsetof(KilnApi, session) + sizeof(g_api->session) && g_api->session) {
-            g_poll_session.store(true, std::memory_order_release);
+        if (can_poll) {
             KW("joined-client journal: no client world lifecycle events, checking the session at each read and step");
         } else {
             KW("joined-client journal: no lifecycle events or session lookup, only world and knowledge addresses available");

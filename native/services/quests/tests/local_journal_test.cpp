@@ -1528,6 +1528,34 @@ void periodic_windows() {
     }
 }
 
+// A one-step watch never needs the retry a larger one does. Rotating once per version
+// can therefore give all the long versions to the same one-step watch.
+void mixed_periods() {
+    constexpr auto budget = local::kBudget;
+    auto run = [](const std::vector<uint32_t>& counts, const std::vector<uint32_t>& durations) {
+        local::Book b;
+        Game g;
+        auto qs = many(*std::max_element(counts.begin(), counts.end()));
+        std::vector<uint64_t> ids(counts.size());
+        for (size_t i = 0; i < counts.size(); ++i)
+            CHECK(b.add(i + 1, qs.data(), counts[i], 0, &ids[i]) == KILN_OK);
+        const auto versions = 24 * durations.size();
+        for (uint32_t v = 1; v <= versions; ++v) {
+            g.met_below = v & 1 ? 0x10000 : 0;
+            for (uint32_t i = 0; i < durations[(v - 1) % durations.size()]; ++i) step(b, g, in_world(v));
+        }
+        for (auto id : ids) {
+            std::vector<uint8_t> states;
+            const auto info = info_of(b, id, &states);
+            CHECK(info.passes > 1 && info.knowledge_version > versions / 2);
+            CHECK(states == all(info.count, info.knowledge_version & 1 ? KILN_KNOW_LOCAL_MET : KILN_KNOW_LOCAL_UNMET));
+        }
+    };
+    run({1, budget + 1, budget}, {1, 1, 2});
+    run({1, budget + 1, 2 * budget + 1}, {2, 1, 1, 3});
+    run({1, budget + 1}, {1, 2, 1, 1, 2});
+}
+
 // A missing singleton or a new world cancels the answers, but a series of three-step
 // opportunities must still allow a three-step watch to finish and the next one to take a turn.
 void lifecycle_windows() {
@@ -1612,6 +1640,7 @@ const Test kTests[] = {
     {"stale_first_sample", stale_first_sample},
     {"interrupted_windows", interrupted_windows},
     {"periodic_windows", periodic_windows},
+    {"mixed_periods", mixed_periods},
     {"lifecycle_windows", lifecycle_windows},
 };
 

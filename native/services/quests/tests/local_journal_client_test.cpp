@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
-// Run the actual client Post over a synthetic Gate table. The core can still report session
-// numbers when registration for lifecycle events fails. Each scenario starts a new process.
+// Run the actual client Post over a synthetic Gate table. Delivery of world events and the
+// core's session snapshots can fail independently. Each scenario starts a new process.
 #include <algorithm>
 #include <cstdio>
 #include <new>
@@ -23,7 +23,7 @@ namespace {
 KilnTickFn post = nullptr;
 KilnWorldEventFn event = nullptr;
 uint32_t session = 1, calls = 0;
-bool unavailable = false, advance_during_poll = false;
+bool unavailable = false, advance_during_poll = false, menu = false;
 std::string_view scenario;
 }  // namespace
 
@@ -40,6 +40,7 @@ int main(int argc, char** argv) {
         if (id == gf::quests::localKnowledgeVersion::kStableId) f->rax = 7;  // reused in every session
         else if (id == gf::quests::localQueryEval::kStableId) {
             ++calls;
+            if (scenario == "lost-confirmation" && calls == 4097) unavailable = true;
             if (session == 2) reinterpret_cast<uint8_t*>(f->gpr[0])[8] = 4;
             f->rax = f->gpr[0];
         } else return KILN_ERR_UNAVAILABLE;
@@ -56,7 +57,8 @@ int main(int argc, char** argv) {
         if (unavailable) return KILN_ERR_UNAVAILABLE;
         out->worlds[KILN_WORLD_CLIENT] = session ? 1 : 0;
         out->sessions[KILN_WORLD_CLIENT] = session;
-        out->state = session ? KILN_SESSION_REMOTE : KILN_SESSION_NONE;
+        out->lifecycle = scenario != "missed-stop";
+        out->state = session && !menu ? KILN_SESSION_REMOTE : KILN_SESSION_NONE;
         if (advance_during_poll) {
             // A reader took a session sample just before the client completed a new world's first read.
             advance_during_poll = false;
@@ -80,6 +82,7 @@ int main(int argc, char** argv) {
         *h = 2;
         return KILN_OK;
     };
+    if (scenario == "events-only") api.session = nullptr;
     g_api = &api;
     try {
         local_journal_main();
@@ -99,7 +102,7 @@ int main(int argc, char** argv) {
         CHECK(!post && read() && info.status == KILN_KNOW_LOCAL_OFF && info.why == KILN_KNOW_LOCAL_WHY_NO_SYMBOLS);
         return 0;
     }
-    CHECK(post && (event != nullptr) == (scenario == "events"));
+    CHECK(post && (event != nullptr) == (scenario != "no-events" && scenario != "throw-events"));
     auto notify = [](uint32_t kind) {
         KilnWorldEvent e{sizeof e, kind, KILN_WORLD_CLIENT, session, 1};
         if (event) event(&e, nullptr);
@@ -107,6 +110,49 @@ int main(int argc, char** argv) {
     notify(KILN_WORLD_STARTED);
     post(nullptr, nullptr);
     CHECK(calls == 4096 && read() && !info.passes);
+    if (scenario == "lost-confirmation") {
+        // The session lookup fails at the final sample only. A later successful lookup
+        // must not let the interrupted pass through, even with the same version and session.
+        post(nullptr, nullptr);
+        CHECK(calls == 4097 && unavailable);
+        unavailable = false;
+        CHECK(read() && info.status == KILN_KNOW_LOCAL_NO_WORLD && !info.passes);
+        post(nullptr, nullptr);
+        CHECK(calls == 8193 && read() && info.status == KILN_KNOW_LOCAL_READING && !info.passes);
+        post(nullptr, nullptr);
+        CHECK(read() && info.passes == 1 && info.revision == 1);
+        CHECK(local_unwatch(id) == KILN_OK);
+        std::puts("PASS journal after a failed session confirmation");
+        return 0;
+    }
+    if (scenario == "missed-stop") {
+        // subscribe_world succeeded, but the destroy hook is unavailable. The core reports
+        // NONE after stepping stops, retaining the old address and session until a new start.
+        menu = true;
+        CHECK(read() && info.status == KILN_KNOW_LOCAL_NO_WORLD && !info.passes);
+        menu = false;
+        post(nullptr, nullptr);
+        CHECK(calls == 8192 && read() && info.status == KILN_KNOW_LOCAL_READING && !info.passes);
+        post(nullptr, nullptr);
+        CHECK(read() && info.passes == 1 && info.revision == 1);
+        menu = true;
+        CHECK(read() && info.status == KILN_KNOW_LOCAL_NO_WORLD && !info.passes && info.revision == 2);
+        CHECK(std::all_of(states.begin(), states.end(), [](uint8_t s) { return s == KILN_KNOW_LOCAL_UNKNOWN; }));
+        CHECK(local_unwatch(id) == KILN_OK);
+        std::puts("PASS journal without a destroy hook");
+        return 0;
+    }
+    if (scenario == "tick-fault") {
+        post(nullptr, nullptr);
+        CHECK(read() && info.passes == 1 && info.revision == 1);
+        // A tick fault ends delivery, including STOPPING. No further Post can clear the watch.
+        unavailable = true;
+        CHECK(read() && info.status == KILN_KNOW_LOCAL_NO_WORLD && !info.passes && info.revision == 2);
+        CHECK(std::all_of(states.begin(), states.end(), [](uint8_t s) { return s == KILN_KNOW_LOCAL_UNKNOWN; }));
+        CHECK(local_unwatch(id) == KILN_OK);
+        std::puts("PASS journal after tick delivery stopped");
+        return 0;
+    }
     notify(KILN_WORLD_STOPPING);
     ++session;
     notify(KILN_WORLD_STARTED);
