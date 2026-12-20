@@ -635,8 +635,10 @@ its connection lasts. A new visit never inherits the delivery. On hosted shutdow
 companion together within the writer's close deadline. The game's save format does not change.
 The last update of a visit goes out when the leave save's world file is written, while the game closes the connection.
 kiln.log says what happened to it: `snapshot <id> of the leave sent (try 1 of 6)`, then `snapshot <id> of the leave is
-the player's copy now`. If it never arrives (a crash, a lost connection), the player's copy is the one before, from the
-last save that reached them. This world replaces it at the next visit.
+the player's copy now`. The second line needs the answer of the player's game before the connection is gone. Without it
+the update may have arrived all the same: the player's own kiln.log names the snapshot it wrote. If it never arrives
+(a crash, a lost connection), the player's copy is the one before, from the last save that reached them. This world
+replaces it at the next visit.
 
 **Delivery** (`kiln:carried-items` v1, the world and the player's Kiln over kiln.net):
 1. At the join, the world sends a hello: the character, the visit's token, the format, its message limit and whether
