@@ -233,20 +233,20 @@ public sealed unsafe class ItemIconPathTests : IDisposable
     public void An_items_png_icon_asks_no_more_than_kiln_whatever_the_item_is()
     {
         var mod = NewMod(clients: "kiln");
-        (string Name, IBlock Block, string? Under)[] cases =
+        (string Name, Action<string> Define, string? Under)[] cases =
         [
-            ("gem", new ItemBlock { Name = "Gem", Visual = new VisualBlock { Icon = "icons/gem.png" } }, null),
-            ("shard", new ItemBlock { Name = "Shard", Visual = new VisualBlock { Like = "Material_T1_Twigs", Icon = "icons/gem.png" } }, "item:Material_T1_Twigs"),
-            ("cinderbrand", new WeaponBlock { Name = "Cinderbrand", Class = WeaponClass.Sword, Visual = new VisualBlock { Like = "Weapon_T1_1H_SwordEpic_01", Icon = "icons/cinderbrand.png" } }, "item:Weapon_T1_1H_SwordEpic_01"),
-            ("helm", new ArmorBlock { Name = "Helm", Slot = ArmorSlot.Head, Look = new WornLook { Like = "Vanity_TX_Hunter_Helmet", Icon = "icons/helm.png" } }, "item:Vanity_TX_Hunter_Helmet"),
-            ("hood", new CosmeticBlock { Name = "Hood", Slot = CosmeticSlot.Head, Look = new WornLook { Model = "item:Vanity_TX_Hunter_Helmet", Icon = "icons/hood.png" } }, "item:Vanity_TX_Hunter_Helmet"),
-            ("crop", new HairBlock { Name = "Crop", Look = new WornLook { Like = "VC_Hair_04_02_frenchcrop", Icon = "icons/crop.png" } }, "item:VC_Hair_04_02_frenchcrop"),
-            ("trim", new BeardBlock { Name = "Trim", Look = new WornLook { Like = "VC_Beard12_stubble", Icon = "icons/trim.png" } }, "item:VC_Beard12_stubble"),
-            ("hands", new BodyPartBlock { Name = "Hands", Part = BodyPartSlot.Hands, Look = new WornLook { Like = "VC_Body_Hands_Male_04_elder", Icon = "icons/trim.png" } }, "item:VC_Body_Hands_Male_04_elder"),
+            ("gem", n => Compiler.Define(mod, n, new ItemBlock { Name = "Gem", Visual = new VisualBlock { Icon = "icons/gem.png" } }), null),
+            ("shard", n => Compiler.Define(mod, n, new ItemBlock { Name = "Shard", Visual = new VisualBlock { Like = "Material_T1_Twigs", Icon = "icons/gem.png" } }), "item:Material_T1_Twigs"),
+            ("cinderbrand", n => Compiler.Define(mod, n, new WeaponBlock { Name = "Cinderbrand", Class = WeaponClass.Sword, Visual = new VisualBlock { Like = "Weapon_T1_1H_SwordEpic_01", Icon = "icons/cinderbrand.png" } }), "item:Weapon_T1_1H_SwordEpic_01"),
+            ("helm", n => Compiler.Define(mod, n, new ArmorBlock { Name = "Helm", Slot = ArmorSlot.Head, Look = new WornLook { Like = "Vanity_TX_Hunter_Helmet", Icon = "icons/helm.png" } }), "item:Vanity_TX_Hunter_Helmet"),
+            ("hood", n => Compiler.Define(mod, n, new CosmeticBlock { Name = "Hood", Slot = CosmeticSlot.Head, Look = new WornLook { Model = "item:Vanity_TX_Hunter_Helmet", Icon = "icons/hood.png" } }), "item:Vanity_TX_Hunter_Helmet"),
+            ("crop", n => Compiler.Define(mod, n, new HairBlock { Name = "Crop", Look = new WornLook { Like = "VC_Hair_04_02_frenchcrop", Icon = "icons/crop.png" } }), "item:VC_Hair_04_02_frenchcrop"),
+            ("trim", n => Compiler.Define(mod, n, new BeardBlock { Name = "Trim", Look = new WornLook { Like = "VC_Beard12_stubble", Icon = "icons/trim.png" } }), "item:VC_Beard12_stubble"),
+            ("hands", n => Compiler.Define(mod, n, new BodyPartBlock { Name = "Hands", Part = BodyPartSlot.Hands, Look = new WornLook { Like = "VC_Body_Hands_Male_04_elder", Icon = "icons/trim.png" } }), "item:VC_Body_Hands_Male_04_elder"),
         ];
-        foreach (var (name, block, under) in cases)
+        foreach (var (name, define, under) in cases)
         {
-            Compiler.Define(mod, name, block);
+            define(name);
             Assert.True(mod.Errors.Count == 0, $"{name}: {string.Join("; ", mod.Errors)}");
             Assert.EndsWith(".png", IconSent($"{Id}.{name}"));
             Assert.Equal((name, under), (name, FallbackSent($"{Id}.{name}")));
@@ -271,6 +271,7 @@ public sealed unsafe class ItemIconPathTests : IDisposable
     {
         File.WriteAllText(Path.Combine(_dir, "blocks", "icons.json"), $$"""{ "{{section}}": { "thing": {{block}} } }""");
         var mod = NewMod(clients: "kiln");
+        mod.Handles["my-glow"] = new VfxBlockHandle(Id, "my-glow", BlockIds.Derive(Id, "vfx", "my-glow"), new VfxBlock(), VfxBlockStatus.NotHere);   // a VFX of the mod's own, for the row that names it
         BlockJson.LoadMod(mod, _dir);
         Assert.Empty(Sent);
         var error = Assert.Single(mod.Errors);
