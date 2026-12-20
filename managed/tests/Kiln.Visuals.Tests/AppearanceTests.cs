@@ -52,7 +52,7 @@ public sealed class AppearanceTests : IDisposable
             _held.Clear();
         }
 
-        public CharacterKey KeyOf(EntityId entity) => Keys.GetValueOrDefault(entity.Value);
+        public (CharacterKey Key, ulong Visit) IdentityOf(EntityId entity) => (Keys.GetValueOrDefault(entity.Value), 0);
         public LookOverlayValue? LoadOverlay(CharacterKey character) => Store.TryGetValue(character, out var v) ? v.Copy() : null;
 
         public void SaveOverlay(CharacterKey character, LookOverlayValue? value)

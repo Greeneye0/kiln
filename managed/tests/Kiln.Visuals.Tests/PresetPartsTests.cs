@@ -24,6 +24,11 @@ public sealed class PresetPartsTests : IDisposable
         public readonly List<(uint Entity, VisualSlot Slot, LookPartDraw Draw)> PartDraws = [];
         public readonly List<BodyShape?> Shapes = [];
         public readonly List<string> Logs = [];
+        public TaskCompletionSource<bool>? HeldWrite;
+        public ulong Visit;
+        public bool FailNextRead;
+        public bool ImportUnavailable;
+        public int ImportReads;
         public bool RejectWrites;
         public bool FailSubmittedWrite;
         public uint? ServerSession { get; set; }
@@ -35,13 +40,29 @@ public sealed class PresetPartsTests : IDisposable
         public Task<bool>? WriteSetup(EntityId entity, byte[] setup)
         {
             if (RejectWrites || !Setups.ContainsKey(entity.Value) || setup.Length != CharacterLook.ComponentSize) return null;
+            if (HeldWrite is not null) return HeldWrite.Task;
             if (FailSubmittedWrite) return Task.FromResult(false);
             Setups[entity.Value] = (byte[])setup.Clone();
             return Task.FromResult(true);
         }
 
-        public CharacterKey KeyOf(EntityId entity) => Keys.GetValueOrDefault(entity.Value);
-        public LookOverlayValue? LoadOverlay(CharacterKey character) => Store.TryGetValue(character, out var v) ? v.Copy() : null;
+        public (CharacterKey Key, ulong Visit) IdentityOf(EntityId entity) => (Keys.GetValueOrDefault(entity.Value), Visit);
+        public LookOverlayValue? LoadOverlay(CharacterKey character)
+        {
+            if (FailNextRead)
+            {
+                FailNextRead = false;
+                throw new InvalidDataException("test read failure");
+            }
+            return Store.TryGetValue(character, out var v) ? v.Copy() : null;
+        }
+
+        public bool TryLoadOverlay(CharacterKey character, out LookOverlayValue? value)
+        {
+            ImportReads++;
+            value = ImportUnavailable ? null : LoadOverlay(character);
+            return !ImportUnavailable;
+        }
 
         public void SaveOverlay(CharacterKey character, LookOverlayValue? value)
         {
@@ -582,6 +603,230 @@ public sealed class PresetPartsTests : IDisposable
         Assert.Contains((P.Value, VisualSlot.BodyHead, LookPartDraw.None), _host.PartDraws);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_reused_slot_drops_the_old_draws_before_the_new_setup_or_import_can_be_read(bool missingSetup)
+    {
+        RegisterRaces();
+        var game = Game(0).Look;
+        Spawn(game);
+        var original = game.WithPreset(new(Tiefling));
+        Assert.True(Appearance.Set(P, original));
+        var next = new CharacterKey(Key.Account, Guid.Parse("aaaaaaaa-bbbb-cccc-dddd-000000000002"));
+        _host.Keys[P.Value] = next;
+        if (missingSetup) _host.Setups.Remove(P.Value);
+        else
+        {
+            _host.ImportUnavailable = true;
+            AppearanceRuntime.OnImported(next);
+        }
+        AppearanceRuntime.Pump(1);
+        Assert.Contains((P.Value, VisualSlot.BodyHead, LookPartDraw.None), _host.PartDraws);
+        Assert.Null(Appearance.Of(P));
+        Assert.Equal(original, _host.Store[Key].Over(game));
+        _host.Setups[P.Value] = Component(game);
+        _host.ImportUnavailable = false;
+        Assert.Equal(game, Appearance.Of(P));
+    }
+
+    [Fact]
+    public void A_late_key_cannot_carry_the_previous_visits_unidentified_draft()
+    {
+        RegisterRaces();
+        var game = Game(0).Look;
+        _host.PlayerList.Add(P);
+        _host.Setups[P.Value] = Component(game);
+        _host.Visit = 1;
+        AppearanceRuntime.Pump(1);
+        Assert.True(Appearance.Set(P, game.WithPreset(new(Tiefling))));
+        _host.Visit = 2;
+        _host.Keys[P.Value] = Key;
+        Assert.Equal(game, Appearance.Of(P));
+        Assert.False(_host.Store.ContainsKey(Key));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_reused_slot_with_a_late_key_cannot_read_or_replace_the_previous_players_parts(bool identical)
+    {
+        RegisterRaces();
+        var game = Game(0).Look;
+        Spawn(game);
+        var original = game.WithPreset(new(Tiefling)).WithPart(BodyPartSlot.Feet, new(0xf1234567));
+        Assert.True(Appearance.Set(P, original));
+
+        _host.Keys.Remove(P.Value);
+        var incoming = identical ? game : Game(1).Look;
+        _host.Setups[P.Value] = Component(incoming);
+        AppearanceRuntime.Pump(1);
+        Assert.Equal(original, _host.Store[Key].Over(game));
+        Assert.Equal(incoming, Appearance.Of(P));
+        Assert.True(AppearanceRuntime.WearPart(P, BodyPartSlot.Head, LookItemRef.None, "BodyParts.Wear"));
+
+        var next = new CharacterKey(Key.Account, Guid.Parse("aaaaaaaa-bbbb-cccc-dddd-000000000002"));
+        _host.Keys[P.Value] = next;
+        AppearanceRuntime.Pump(1);
+        Assert.Equal(incoming.WithPart(BodyPartSlot.Head, LookItemRef.None), _host.Store[next].Over(incoming));
+        Assert.Equal(original, _host.Store[Key].Over(game));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_new_barber_pick_during_a_failed_undo_still_gets_its_own_decision(bool locked)
+    {
+        RegisterRaces();
+        var game = Game(1).Look;
+        Spawn(game);
+        var original = game.WithPart(BodyPartSlot.Head, new(0xf1234567));
+        Assert.True(Appearance.Set(P, original));
+        _host.FailSubmittedWrite = true;
+        _handler = e => e.Cancel();
+        _host.Setups[P.Value] = Component(game with { Preset = new(Plain) });
+        AppearanceRuntime.Pump(1);
+
+        // The previous write has failed, and the component already has another selection.
+        _host.FailSubmittedWrite = false;
+        _handler = null;
+        _host.Setups[P.Value] = Component(game with { Preset = new(locked ? Locked : Tiefling) });
+        Assert.True(AppearanceRuntime.WearPart(P, BodyPartSlot.Feet, LookItemRef.None, "BodyParts.Wear"));
+        var accepted = locked ? original : game with { Preset = new(Tiefling), Parts = TieflingParts };
+        var expected = accepted.WithPart(BodyPartSlot.Feet, LookItemRef.None);
+        Assert.Equal(expected, _host.Store[Key].Over(_host.GameLook(P.Value)));
+        Assert.Equal(expected, Appearance.Of(P));
+        Assert.Equal(2, _changing.Count(e => e.Source == LookChangeSource.Barber));
+        Vanilla(_host.GameLook(P.Value));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_barber_event_edit_restoring_the_previous_preset_survives_a_failed_write(bool submitted)
+    {
+        RegisterRaces();
+        var game = Game(1).Look;
+        Spawn(game);
+        var previous = game.WithPart(BodyPartSlot.Feet, new(ModFeet));
+        Assert.True(Appearance.Set(P, previous));
+        _host.RejectWrites = !submitted;
+        _host.FailSubmittedWrite = submitted;
+        _handler = e => { if (e.Source == LookChangeSource.Barber) e.Look = e.Old!; };
+        _host.Setups[P.Value] = Component(game with { Preset = new(Tiefling) });
+        AppearanceRuntime.Pump(1);
+        _host.RejectWrites = _host.FailSubmittedWrite = false;
+        Assert.True(AppearanceRuntime.WearPart(P, BodyPartSlot.Head, new(Horns), "BodyParts.Wear"));
+        Assert.Equal(0u, _host.Store[Key].Preset);
+        Assert.Equal(previous.WithPart(BodyPartSlot.Head, new(Horns)), Appearance.Of(P));
+        Vanilla(_host.GameLook(P.Value));
+    }
+
+    [Fact]
+    public void A_game_look_read_before_the_pump_never_exposes_another_characters_pending_preset()
+    {
+        RegisterRaces();
+        var first = Game(1).Look;
+        Spawn(first);
+        _host.HeldWrite = new();
+        Assert.True(Appearance.Set(P, first.WithPreset(new(Tiefling))));
+        Assert.Equal(Game(0).Id, Appearance.GameLook(P)!.Preset);
+        _host.Keys[P.Value] = new CharacterKey(Key.Account, Guid.Parse("aaaaaaaa-bbbb-cccc-dddd-000000000002"));
+        var next = Game(2).Look;
+        _host.Setups[P.Value] = Component(next);
+        Assert.Equal(next, Appearance.GameLook(P));
+        _host.HeldWrite.SetResult(false);
+        Assert.Equal(next, Appearance.Of(P));
+    }
+
+    [Fact]
+    public void An_unreadable_import_is_neither_an_empty_layer_nor_a_reason_to_reparse_every_tick()
+    {
+        RegisterRaces();
+        var game = Game(0).Look;
+        Spawn(game);
+        var incoming = game.WithPreset(new(Tiefling));
+        _host.Store[Key] = AppearanceRuntime.Split(incoming, game).Overlay;
+        _host.ImportUnavailable = true;
+        AppearanceRuntime.OnImported(Key);
+        AppearanceRuntime.Pump(1);
+        AppearanceRuntime.Pump(1);
+        Assert.Equal(1, _host.ImportReads);
+        Assert.False(AppearanceRuntime.WearPart(P, BodyPartSlot.Feet, new(ModFeet), "BodyParts.Wear"));
+        Assert.Equal(incoming, _host.Store[Key].Over(game));
+        Assert.Equal(game, Appearance.GameLook(P));
+        _host.ImportUnavailable = false;
+        Assert.Equal(incoming, Appearance.Of(P));
+
+        _host.Store.Remove(Key);
+        AppearanceRuntime.OnImported(Key);
+        AppearanceRuntime.Pump(1);
+        Assert.Equal(game, Appearance.Of(P));
+    }
+
+    [Fact]
+    public void An_import_that_could_not_be_read_is_retried_before_a_slot_edit()
+    {
+        RegisterRaces();
+        var game = Game(0).Look;
+        Spawn(game);
+        var imported = game.WithPreset(new(Tiefling)).WithoutPart(BodyPartSlot.Chest)
+            .WithPart(BodyPartSlot.Feet, new(0xf1234567));
+        _host.Store[Key] = AppearanceRuntime.Split(imported, game).Overlay;
+        _host.FailNextRead = true;
+        AppearanceRuntime.OnImported(Key);
+        AppearanceRuntime.Pump(1);
+        Assert.True(AppearanceRuntime.WearPart(P, BodyPartSlot.Chest, new(OtherChest), "BodyParts.Wear"));
+        var expected = imported.WithPart(BodyPartSlot.Chest, new(OtherChest));
+        Assert.Equal(expected, _host.Store[Key].Over(game));
+        Assert.Equal(expected, Appearance.Of(P));
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public void A_later_slot_edit_keeps_an_allowed_raw_presets_parts_after_immediate_split_failure(bool joined, bool editChest)
+    {
+        RegisterRaces();
+        var game = Game(1).Look;
+        if (joined) Spawn(game);
+        _host.RejectWrites = true;
+        if (editChest) _handler = e => e.Look = e.Look.WithPart(BodyPartSlot.Chest, new(OtherChest));
+        var raw = game with { Preset = new(Tiefling) };
+        if (joined)
+        {
+            _host.Setups[P.Value] = Component(raw);
+            AppearanceRuntime.Pump(1);
+        }
+        else Spawn(raw);
+        Assert.Equal(raw, Appearance.GameLook(P));
+        _host.RejectWrites = false;
+        _handler = null;
+        Assert.True(AppearanceRuntime.WearPart(P, BodyPartSlot.Feet, new(ModFeet), "BodyParts.Wear"));
+        var expected = (raw with { Parts = TieflingParts }).WithPart(BodyPartSlot.Feet, new(ModFeet));
+        if (editChest) expected = expected.WithPart(BodyPartSlot.Chest, new(OtherChest));
+        Assert.Equal(expected, _host.Store[Key].Over(_host.GameLook(P.Value)));
+        Assert.Equal(expected, Appearance.Of(P));
+        Vanilla(_host.GameLook(P.Value));
+    }
+
+    [Fact]
+    public void Restoring_the_old_look_in_a_barber_handler_keeps_its_parts_if_the_game_preset_write_is_refused()
+    {
+        RegisterRaces();
+        var original = Game(0).Look.WithPreset(new(Tiefling));
+        Spawn(Game(0).Look);
+        Assert.True(Appearance.Set(P, original));
+        _handler = e => { if (e.Source == LookChangeSource.Barber) e.Look = e.Old!; };
+        _host.RejectWrites = true;
+        _host.Setups[P.Value] = Component(Game(1).Look);
+        AppearanceRuntime.Pump(1);
+        SameParts(original.Parts, _host.Store.GetValueOrDefault(Key));
+        Assert.Equal(Tiefling, Appearance.Of(P)!.Preset.Value);
+    }
+
     [Fact]
     public void Canceling_a_join_edit_does_not_reinstate_a_refused_preset()
     {
@@ -883,6 +1128,109 @@ public sealed class PresetPartsTests : IDisposable
     }
 
     // ---- the character editor's barber draft (host) ----
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void The_hosted_service_tick_decides_the_whole_draft_before_the_vanilla_half(bool uiPumped)
+    {
+        RegisterRaces();
+        var original = Game(1).Look;
+        Spawn(original);
+        var previous = original.WithPart(BodyPartSlot.Feet, new(ModFeet));
+        Assert.True(Appearance.Set(P, previous));
+        var editor = new CharacterEditorTests.FakeEditorHost
+        {
+            IsHosting = true, ClientWorldSession = 1, LocalPlayer = P, LocalCharacter = Key, ApplyOnHost = true,
+        };
+        CharacterEditorRuntime.ResetForTests(editor);
+        try
+        {
+            _handler = e =>
+            {
+                if (e.Source == LookChangeSource.Barber && e.Look.Preset.Value == Tiefling) e.Cancel();
+            };
+            editor.EnqueueOpened(CharacterEditorNative.ModeBarber, Guid.Empty, "", original);
+            CharacterEditorRuntime.Pump();
+            CharacterEditor.SetDraft(original.WithPreset(new(Tiefling)));
+            editor.EnqueueClosed(CharacterEditorNative.ModeBarber, true, Guid.Empty, "");
+            _host.Setups[P.Value] = (byte[])editor.DraftSetup.Clone();
+            if (uiPumped) CharacterEditorRuntime.Pump();
+
+            // Visuals registers its service callback before the character editor.
+            AppearanceRuntime.Pump(1);
+            CharacterEditorRuntime.OnServiceTick(default);
+            AppearanceRuntime.Pump(1);
+            Assert.Equal(previous, Appearance.Of(P));
+            Assert.Equal(previous, _host.Store[Key].Over(_host.GameLook(P.Value)));
+            var decision = Assert.Single(_changing, e => e.Source == LookChangeSource.Barber);
+            Assert.Equal(previous, decision.Old);
+            SameParts(TieflingParts, decision.Look.Parts);
+        }
+        finally { CharacterEditorRuntime.ResetForTests(); }
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public void A_queued_barber_preset_stays_with_its_character_when_the_player_id_is_reused(bool uiPumped, bool rejoined)
+    {
+        RegisterRaces();
+        var game = Game(0).Look;
+        _host.Visit = 1;
+        Spawn(game);
+        var editor = new CharacterEditorTests.FakeEditorHost
+        {
+            IsHosting = true, ClientWorldSession = 1, LocalPlayer = P, LocalCharacter = Key, Visit = 1, ApplyOnHost = true,
+        };
+        CharacterEditorRuntime.ResetForTests(editor);
+        try
+        {
+            editor.EnqueueOpened(CharacterEditorNative.ModeBarber, Guid.Empty, "", game);
+            CharacterEditorRuntime.Pump();
+            CharacterEditor.SetDraft(game.WithPreset(new(Tiefling)));
+            editor.EnqueueClosed(CharacterEditorNative.ModeBarber, true, Guid.Empty, "");
+            if (uiPumped) CharacterEditorRuntime.Pump();
+            var next = rejoined ? Key : new CharacterKey(Key.Account, Guid.Parse("aaaaaaaa-bbbb-cccc-dddd-000000000002"));
+            if (rejoined) _host.Visit = editor.Visit = 2;
+            _host.Keys[P.Value] = editor.LocalCharacter = next;
+            AppearanceRuntime.Pump(1);
+            CharacterEditorRuntime.OnServiceTick(default);
+            Assert.Equal(game, Appearance.Of(P));
+            Assert.False(_host.Store.ContainsKey(next));
+        }
+        finally { CharacterEditorRuntime.ResetForTests(); }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void An_edited_hosted_draft_cannot_replay_its_discarded_base_after_a_failed_write(bool submitted)
+    {
+        RegisterRaces();
+        var original = Game(1).Look;
+        Spawn(original);
+        var previous = original.WithPart(BodyPartSlot.Feet, new(ModFeet));
+        Assert.True(Appearance.Set(P, previous));
+        var (game, draft) = AppearanceRuntime.Split(original.WithPreset(new(Tiefling)), original);
+        _host.Setups[P.Value] = Component(game);
+        _handler = e =>
+        {
+            if (e.Source == LookChangeSource.Barber && e.Look.Preset.Value == Tiefling) e.Look = e.Old!;
+        };
+        _host.RejectWrites = !submitted;
+        _host.FailSubmittedWrite = submitted;
+        AppearanceRuntime.ApplyBarberDraft(P, draft, game);
+        _host.RejectWrites = _host.FailSubmittedWrite = false;
+        AppearanceRuntime.Pump(1);
+        Assert.Equal(previous.Preset, Appearance.Of(P)!.Preset);
+        SameParts(previous.Parts, _host.Store.GetValueOrDefault(Key));
+        Assert.Single(_changing, e => e.Source == LookChangeSource.Barber);
+        Assert.True(AppearanceRuntime.WearPart(P, BodyPartSlot.Chest, new(ModChest), "BodyParts.Wear"));
+        Assert.Equal(previous.Preset, Appearance.GameLook(P)!.Preset);
+    }
 
     [Fact]
     public void A_canceled_hosted_preset_restores_the_previous_parts_when_its_game_bytes_already_landed()

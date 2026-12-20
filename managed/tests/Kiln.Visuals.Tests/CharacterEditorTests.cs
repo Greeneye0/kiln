@@ -12,7 +12,7 @@ namespace VisualsTests;
 [Collection("VisualsRuntime")]
 public sealed unsafe class CharacterEditorTests : IDisposable
 {
-    private sealed class FakeEditorHost : ICharacterEditorHost
+    internal sealed class FakeEditorHost : ICharacterEditorHost
     {
         public bool NativeAvailable { get; set; } = true;
         public bool HooksAvailable { get; set; } = true;
@@ -22,6 +22,11 @@ public sealed unsafe class CharacterEditorTests : IDisposable
         public bool IsDedicatedServer { get; set; }
         public bool IsHosting { get; set; }
         public EntityId LocalPlayer { get; set; } = EntityId.None;
+
+        public CharacterKey LocalCharacter { get; set; }
+        public ulong Visit { get; set; }
+        public bool ApplyOnHost { get; set; }
+        public (CharacterKey Key, ulong Visit) IdentityOf(EntityId player) => (LocalCharacter, Visit);
 
         public uint Mode;
         public Guid CharacterGuid;
@@ -131,8 +136,11 @@ public sealed unsafe class CharacterEditorTests : IDisposable
         public void SaveNewCharacterOverlay(Guid characterId, LookOverlayValue overlay) =>
             SavedOverlays.Add((characterId, overlay.Copy()));
 
-        public void ApplyBarberOverlay(LookOverlayValue overlay, CharacterLook finalGameLook) =>
+        public void ApplyBarberOverlay(EntityId player, LookOverlayValue overlay, CharacterLook finalGameLook)
+        {
             AppliedBarberOverlays.Add((overlay.Copy(), finalGameLook));
+            if (ApplyOnHost) AppearanceRuntime.ApplyBarberDraft(player, overlay, finalGameLook);
+        }
 
         public void Log(LogLevel level, string text) => Logs.Add($"{level}: {text}");
 
@@ -445,7 +453,7 @@ public sealed unsafe class CharacterEditorTests : IDisposable
 
         CharacterEditor.SetDraft(baseLook with { Hair = new LookItemRef(ModHairItem) });
         _host.EnqueueClosed(CharacterEditorNative.ModeBarber, applied: true, Guid.Empty, "");
-        CharacterEditorRuntime.Pump();
+        CharacterEditorRuntime.OnServiceTick(default);
 
         Assert.Single(_host.AppliedBarberOverlays);
         Assert.Equal(ModHairItem, _host.AppliedBarberOverlays[0].Overlay.Hair);
@@ -460,7 +468,7 @@ public sealed unsafe class CharacterEditorTests : IDisposable
         CharacterEditor.SetDraft(baseLook with { Hair = new LookItemRef(ModHairItem) });
         var otherVanillaHair = CharacterCatalog.HairStyles.First(h => h.Id != baseLook.Hair).Id;
         _host.EnqueueClosed(CharacterEditorNative.ModeBarber, applied: true, Guid.Empty, "", baseLook with { Hair = otherVanillaHair });
-        CharacterEditorRuntime.Pump();
+        CharacterEditorRuntime.OnServiceTick(default);
 
         Assert.Empty(_host.AppliedBarberOverlays);
     }
@@ -480,11 +488,11 @@ public sealed unsafe class CharacterEditorTests : IDisposable
         _host.EnqueueOpened(CharacterEditorNative.ModeBarber, Guid.Empty, "", game);
         var next = CharacterEditor.CurrentLook!;
         CharacterEditor.SetDraft(game.WithPart(BodyPartSlot.Feet, LookItemRef.None));
-        CharacterEditorRuntime.Pump();
+        CharacterEditorRuntime.OnServiceTick(default);
         Assert.Empty(_host.AppliedBarberOverlays);
         Assert.Empty(next.Parts);
         _host.EnqueueClosed(CharacterEditorNative.ModeBarber, true, Guid.Empty, "");
-        CharacterEditorRuntime.Pump();
+        CharacterEditorRuntime.OnServiceTick(default);
         var applied = Assert.Single(_host.AppliedBarberOverlays).Overlay;
         Assert.True(applied.TryGetPart(BodyPartSlot.Feet, out var feet) && feet == 0);
         Assert.False(applied.TryGetPart(BodyPartSlot.Head, out _));
@@ -502,7 +510,7 @@ public sealed unsafe class CharacterEditorTests : IDisposable
         CharacterEditor.SetDraft(game.WithPart(BodyPartSlot.Head, new(0xf1234567)));
         _host.EnqueueClosed(CharacterEditorNative.ModeBarber, true, Guid.Empty, "");
         _host.LocalPlayer = new EntityId(2);
-        CharacterEditorRuntime.Pump();
+        CharacterEditorRuntime.OnServiceTick(default);
         Assert.Empty(_host.AppliedBarberOverlays);
     }
 
@@ -520,7 +528,7 @@ public sealed unsafe class CharacterEditorTests : IDisposable
         CharacterEditor.SetDraft(baseLook.WithPart(BodyPartSlot.Chest, new LookItemRef(modChest)));
         Assert.Equal(new LookItemRef(modChest), CharacterEditor.CurrentLook!.Part(BodyPartSlot.Chest));
         _host.EnqueueClosed(CharacterEditorNative.ModeBarber, applied: true, Guid.Empty, "");
-        CharacterEditorRuntime.Pump();
+        CharacterEditorRuntime.OnServiceTick(default);
         var applied = Assert.Single(_host.AppliedBarberOverlays).Overlay;
         Assert.True(applied.TryGetPart(BodyPartSlot.Chest, out var chest) && chest == modChest);
 
@@ -531,7 +539,7 @@ public sealed unsafe class CharacterEditorTests : IDisposable
         CharacterEditor.SetDraft(baseLook.WithPart(BodyPartSlot.Chest, new LookItemRef(modChest)));
         var otherPreset = CharacterCatalog.Presets.First(p => p.Offered && p.Id != baseLook.Preset);
         _host.EnqueueClosed(CharacterEditorNative.ModeBarber, applied: true, Guid.Empty, "", baseLook.WithPreset(otherPreset.Id));
-        CharacterEditorRuntime.Pump();
+        CharacterEditorRuntime.OnServiceTick(default);
         Assert.Empty(_host.AppliedBarberOverlays);
     }
 

@@ -251,6 +251,11 @@ character's sidecar. A hosted barber applies them on the host. On a joined serve
 apply. If a character instead arrives with a known mod preset id in the game bytes, Kiln supplies its parts
 on join unless the layer already has a preset or parts, or its unlock rule refuses the pick.
 
+If the game refuses a write, `Appearance.GameLook` shows the bytes that remain. Kiln keeps the accepted
+preset and its parts for subsequent edits in that session. An unrelated slot edit cannot restore a
+refused preset. If Kiln cannot read a newly imported layer, `Appearance.Of` returns null and
+edits return false until it can read the layer. The next appearance access or import retries the read.
+
 ## Server characters
 
 A server character profile can name a look instead of giving its 38 bytes

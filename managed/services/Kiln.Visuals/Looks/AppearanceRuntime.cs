@@ -209,11 +209,18 @@ internal interface IAppearanceHost
     /// sim step: true when it was taken.</summary>
     Task<bool>? WriteSetup(EntityId entity, byte[] setup);
 
-    /// <summary>The character a player plays (<see cref="CharacterKey.None"/>: not a player, or unknown).</summary>
-    CharacterKey KeyOf(EntityId entity);
+    /// <summary>The carried character and this connection's stamp, from the same player snapshot.</summary>
+    (CharacterKey Key, ulong Visit) IdentityOf(EntityId entity);
 
     /// <summary>The character's carried overlay, or null.</summary>
     LookOverlayValue? LoadOverlay(CharacterKey character);
+
+    /// <summary>An import can clear the layer. A read failure is not a clear.</summary>
+    bool TryLoadOverlay(CharacterKey character, out LookOverlayValue? overlay)
+    {
+        overlay = LoadOverlay(character);
+        return true;
+    }
 
     /// <summary>Stores the character's carried overlay (null: removes it).</summary>
     void SaveOverlay(CharacterKey character, LookOverlayValue? value);
@@ -321,14 +328,25 @@ internal sealed class LiveAppearanceHost : IAppearanceHost
         if (Interlocked.Increment(ref _writeFaults) <= 3) Log(LogLevel.Warn, $"a character's look wasn't written ({why})");
     }
 
-    public CharacterKey KeyOf(EntityId entity)
+    public (CharacterKey Key, ulong Visit) IdentityOf(EntityId entity)
     {
-        try { return CharacterData.KeyOf(entity); }
-        catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or ArgumentException) { return CharacterKey.None; }
+        try
+        {
+            if (entity.IsNone || !Kiln.Players.Available || Kiln.Players.Find(entity) is not { } player) return default;
+            return (CharacterStore.KeyOf(player), ((PlayerRef)player).Entity.Serial);
+        }
+        catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or ArgumentException) { return default; }
     }
 
-    public LookOverlayValue? LoadOverlay(CharacterKey character) => As(() =>
-        CharacterData.Carried.TryGet<LookOverlayValue>(character, KeyName, out var v) ? v.Copy() : null);
+    public LookOverlayValue? LoadOverlay(CharacterKey character) => TryLoadOverlay(character, out var value) ? value : null;
+
+    public bool TryLoadOverlay(CharacterKey character, out LookOverlayValue? overlay)
+    {
+        var read = As(() => (Ok: true, Value:
+            CharacterData.Carried.TryGet<LookOverlayValue>(character, KeyName, out var v) ? v.Copy() : null));
+        overlay = read.Value;
+        return read.Ok;
+    }
 
     public void SaveOverlay(CharacterKey character, LookOverlayValue? value) => As(() =>
     {
@@ -420,6 +438,9 @@ internal static class AppearanceRuntime
         public required CharacterLook Game;
         public LookOverlayValue? Overlay;
         public CharacterKey Key;
+        public ulong Visit;
+        public bool ReplacedBy((CharacterKey Key, ulong Visit) player) =>
+            (!Key.IsNone && Key != player.Key) || (Visit != 0 && Visit != player.Visit);
         // An undo can fail immediately or in the next sim step. Keep the raw component
         // observable via GameLook, but never adopt that pick on a later unrelated edit.
         public (CharacterPresetRef Raw, CharacterPresetRef Restore)? RejectedPreset;
@@ -455,11 +476,12 @@ internal static class AppearanceRuntime
     private static IAppearanceHost _host = LiveAppearanceHost.Instance;
     private static readonly Dictionary<uint, Seen> SeenPlayers = new();
     private static readonly Dictionary<uint, Other> Others = new();
-    private static readonly HashSet<CharacterKey> Reload = [];
+    private enum ImportRead { Pending, Failed }
+    private static readonly Dictionary<CharacterKey, ImportRead> Reload = new();
     // An unlock predicate or a look event can itself read this character.
     private static readonly HashSet<uint> Observing = [];
-    /// <summary>Kiln's writes in flight, by entity: the bytes they write.</summary>
-    private static readonly Dictionary<uint, (byte[] Bytes, Task<bool> Done)> Writing = new();
+    /// <summary>Keep the input too. A refused write and a new barber pick can arrive in the same step.</summary>
+    private static readonly Dictionary<uint, (byte[] Before, byte[] Bytes, Task<bool> Done)> Writing = new();
     /// <summary>Characters whose CharacterLookChanging is being raised, by entity.</summary>
     private static readonly Dictionary<uint, Decision> Deciding = new();
     private static uint _session;
@@ -486,7 +508,7 @@ internal static class AppearanceRuntime
     /// <summary>Re-read a client's carried layer on the next appearance access or player pump.</summary>
     internal static void OnImported(CharacterKey character)
     {
-        lock (Gate) Reload.Add(character);
+        lock (Gate) Reload[character] = ImportRead.Pending;
     }
 
     /// <summary>A server character profile's body shape (char-1b-body, ProfileLooks): saved into the character's carried
@@ -531,35 +553,37 @@ internal static class AppearanceRuntime
     {
         lock (Gate)
         {
-            if (Writing.TryGetValue(entity.Value, out var w) && !w.Done.IsCompleted) return (byte[])w.Bytes.Clone();
             if (Deciding.TryGetValue(entity.Value, out var d) && d.Before is { } before) return (byte[])before.Clone();
+            if (Writing.TryGetValue(entity.Value, out var w) && !w.Done.IsCompleted &&
+                (_host.ServerSession is not { } session || session == _session) &&
+                (!SeenPlayers.TryGetValue(entity.Value, out var s) || !s.ReplacedBy(_host.IdentityOf(entity))))
+                return (byte[])w.Bytes.Clone();
         }
         return _host.ReadSetup(entity);
     }
 
-    /// <summary><see cref="ReadSetup(EntityId)"/> for the pump, which forgets a landed write. <paramref name="failed"/>:
-    /// Kiln's last write was refused (the bytes are the game's own still).</summary>
-    private static byte[]? PumpRead(EntityId entity, out bool failed)
+    /// <summary>The component and, when the last write failed, the bytes it tried to replace.</summary>
+    private static byte[]? PumpRead(EntityId entity, out byte[]? failedInput)
     {
-        failed = false;
+        failedInput = null;
         lock (Gate)
         {
             if (Writing.TryGetValue(entity.Value, out var w))
             {
                 if (!w.Done.IsCompleted) return (byte[])w.Bytes.Clone();
                 Writing.Remove(entity.Value);
-                failed = !(w.Done.IsCompletedSuccessfully && w.Done.Result);
-                if (!failed && SeenPlayers.TryGetValue(entity.Value, out var seen)) seen.RejectedPreset = null;
+                if (!w.Done.IsCompletedSuccessfully || !w.Done.Result) failedInput = w.Before;
+                else if (SeenPlayers.TryGetValue(entity.Value, out var seen)) seen.RejectedPreset = null;
             }
         }
         return _host.ReadSetup(entity);
     }
 
     /// <summary>Submits a write of the whole component. False when it can't be written.</summary>
-    private static bool WriteSetup(EntityId entity, byte[] bytes)
+    private static bool WriteSetup(EntityId entity, byte[] before, byte[] bytes)
     {
         if (_host.WriteSetup(entity, bytes) is not { } done) return false;
-        lock (Gate) Writing[entity.Value] = ((byte[])bytes.Clone(), done);
+        lock (Gate) Writing[entity.Value] = (before, (byte[])bytes.Clone(), done);
         return true;
     }
 
@@ -597,6 +621,7 @@ internal static class AppearanceRuntime
     {
         VisualsRuntime.RequireServerTick("Appearance.Of");
         if (entity.IsNone) return null;
+        if (Pending(entity)?.Old is { } old) return old;
         if (GameOf(ReadCurrent(entity, out var key)) is not { } game) return null;
         return OverlayOf(entity, key, ref game) is { } o ? o.Over(game) : game;
     }
@@ -913,12 +938,21 @@ internal static class AppearanceRuntime
         {
             if (ev.Canceled)
             {
-                if (held is not null && !bytes.AsSpan().SequenceEqual(held.Bytes) && !UndoBarber(entity, held, game))
+                if (held is not null && !bytes.AsSpan().SequenceEqual(held.Bytes) && !UndoBarber(entity, held, bytes!, game))
                 {
                     held.Bytes = bytes!;
                     held.Game = held.Accepted(game);
                 }
                 return false;
+            }
+            if (held is not null && ev.Look.Preset != look.Preset &&
+                game.Preset != held.Game.Preset && game.Preset != ev.Look.Preset)
+            {
+                // The handler replaced the draft, but its vanilla base has already
+                // landed. Don't decide it a second time if the correction fails.
+                held.RejectedPreset = (game.Preset, held.Game.Preset);
+                held.Bytes = bytes!;
+                held.Game = game = held.Accepted(game);
             }
             look = ev.Look;
         }
@@ -930,15 +964,24 @@ internal static class AppearanceRuntime
     /// <summary>Splits and writes <paramref name="look"/>: the component, the overlay (carried for a player, the session's
     /// for another character) and the Kiln-drawn hair and beard. <paramref name="effective"/>: the look as it now is.</summary>
     private static bool Write(EntityId entity, CharacterKey key, byte[] bytes, CharacterLook game, CharacterLook look,
-        out CharacterLook effective)
+        out CharacterLook effective, bool incoming = false)
     {
         var (newGame, overlay) = Split(look, game);
         var newBytes = (byte[])bytes.Clone();
         newGame.EncodeComponent(newBytes);
-        if (!newBytes.AsSpan().SequenceEqual(bytes) && !WriteSetup(entity, newBytes))
+        if (!newBytes.AsSpan().SequenceEqual(bytes) && !WriteSetup(entity, bytes, newBytes))
         {
-            effective = game;
-            return false;
+            // An allowed raw pick has already landed. Keep its parts even if the host
+            // can't normalize the component yet, just as for a later failed submission.
+            var raw = CharacterLook.DecodeComponent(bytes);
+            if (!incoming || look.Preset != raw.Preset || ModLooks.Preset(raw.Preset.Value) is null)
+            {
+                effective = game;
+                return false;
+            }
+            _host.Log(LogLevel.Warn, $"player {entity.Value}: the preset was accepted but its game base couldn't be written");
+            newGame = raw;
+            newBytes = bytes;
         }
         effective = overlay.Over(newGame);
         var stored = overlay.IsEmpty ? null : overlay;
@@ -1025,6 +1068,7 @@ internal static class AppearanceRuntime
     {
         BeginSession(serverSession);
         if (serverSession == 0) return;
+        CharacterEditorRuntime.BeforeAppearance();
 
         // mods' look content changed (a mod reloaded): what Kiln draws follows it
         var version = ModLooks.Version;
@@ -1089,7 +1133,7 @@ internal static class AppearanceRuntime
         {
             try
             {
-                PumpPlayer(p, _host.KeyOf(p));
+                PumpPlayer(p, _host.IdentityOf(p));
             }
             catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or ArgumentException or InvalidDataException)
             {
@@ -1103,101 +1147,121 @@ internal static class AppearanceRuntime
     private static byte[]? ReadCurrent(EntityId p, out CharacterKey key, bool drafting = false)
     {
         if (_host.ServerSession is { } session && _session != session) BeginSession(session);
-        key = _host.KeyOf(p);
         bool seen, busy;
         lock (Gate)
         {
             busy = Deciding.ContainsKey(p.Value) || Observing.Contains(p.Value);
             seen = SeenPlayers.ContainsKey(p.Value);
         }
+        if (!busy && !drafting) CharacterEditorRuntime.BeforeAppearance(p);
+        var player = _host.IdentityOf(p);
+        key = player.Key;
         if (busy || (!seen && key.IsNone && !_host.Players.Contains(p))) return ReadSetup(p);
-        return PumpPlayer(p, key, drafting) ?? ReadSetup(p);
+        return PumpPlayer(p, player, drafting, reading: true);
     }
 
-    // Return the observed bytes when unchanged. After a decision, a caller making an
-    // edit must re-read: a handler or the split may have submitted a newer component.
-    private static byte[]? PumpPlayer(EntityId p, CharacterKey key, bool drafting = false)
+    // An explicit access needs the latest component after a decision. A failed
+    // import read returns no look so a partial edit cannot replace the unread layer.
+    private static byte[]? PumpPlayer(EntityId p, (CharacterKey Key, ulong Visit) player, bool drafting = false, bool reading = false)
     {
         lock (Gate)
         {
             if (!Observing.Add(p.Value)) return null;
         }
-        try { return ObservePlayer(p, key, drafting); }
+        try { return ObservePlayer(p, player, drafting, reading); }
         finally { lock (Gate) Observing.Remove(p.Value); }
     }
 
-    private static byte[]? ObservePlayer(EntityId p, CharacterKey key, bool drafting)
+    private static byte[]? ObservePlayer(EntityId p, (CharacterKey Key, ulong Visit) player, bool drafting, bool reading)
     {
         Seen? s;
-        bool replaced;
         lock (Gate)
         {
             SeenPlayers.TryGetValue(p.Value, out s);
-            // Player entity ids are reusable. Never carry a write, refusal or overlay
-            // across two known character keys, even with identical setup bytes.
-            replaced = s is not null && !s.Key.IsNone && !key.IsNone && key != s.Key;
-            if (replaced) Writing.Remove(p.Value);
+            // Retire the previous occupant even if the new setup or carried layer
+            // isn't readable yet. The visit stamp also works before a key arrives.
+            if (s is not null && s.ReplacedBy(player))
+            {
+                SeenPlayers.Remove(p.Value);
+                Writing.Remove(p.Value);
+                DrawLocked(p, null, s.Drawn, s.DrawnParts, ref s.DrawnShape);
+                s = null;
+            }
         }
-        var bytes = PumpRead(p, out var failed);
+        var bytes = PumpRead(p, out var failedInput);
         if (GameOf(bytes) is not { } game) return bytes;
-        if (s is null || replaced)
+        if (s is null)
         {
-            Join(p, key, bytes!, game, s);
-            return null;
+            if (!ReadLayer(player.Key, reading, out var overlay)) return null;
+            Join(p, player, bytes!, game, overlay);
+            return reading ? ReadSetup(p) : null;
         }
         lock (Gate)
         {
+            s.Visit = player.Visit;
+            if (failedInput is not null)
+            {
+                // The input itself isn't a new barber change. Anything that arrived
+                // since submission still needs its own decision, including unlocks.
+                s.Bytes = failedInput;
+                s.Game = s.Accepted(CharacterLook.DecodeComponent(failedInput));
+            }
             if (s.RejectedPreset is { } rejected && rejected.Raw != game.Preset && !Writing.ContainsKey(p.Value))
                 s.RejectedPreset = null;
-            if (failed)
-            {
-                // Kiln's write was refused (the host logged why): the game's bytes are the look, not a barber's change
-                s.Bytes = bytes!;
-                s.Game = s.Accepted(game);
-            }
         }
 
         var before = s.Bytes;
-        RefreshCarried(p, s, key);
-        if (!before.AsSpan().SequenceEqual(s.Bytes)) return null; // a join handler wrote newer game bytes
+        if (!RefreshCarried(p, s, player.Key, reading)) return null;
+        if (!before.AsSpan().SequenceEqual(s.Bytes)) return reading ? ReadSetup(p) : null;
         // The hosted draft makes its own Barber decision with the staged layer included.
         if (drafting || bytes.AsSpan().SequenceEqual(s.Bytes)) return bytes;
         Barber(p, s, bytes!, game);
-        return null;
+        return reading ? ReadSetup(p) : null;
     }
 
     // A read-modify-write or editor draft can run after an import and before this tick's
     // player pump. Process the arrival once, before reading the old layer for that edit.
-    private static void RefreshCarried(EntityId p, Seen s, CharacterKey key)
+    private static bool RefreshCarried(EntityId p, Seen s, CharacterKey key, bool reading)
     {
-        lock (Gate)
-        {
-            if (!s.Key.IsNone && !Reload.Remove(s.Key)) return;
-        }
         var firstKey = s.Key.IsNone;
-        if (firstKey)
-        {
-            if (key.IsNone) return;
-            s.Key = key;
-            lock (Gate) Reload.Remove(key);
-        }
-        Arrived(p, s, firstKey);
+        if (key.IsNone) return true;
+        lock (Gate)
+            if (!firstKey && !Reload.ContainsKey(key)) return true;
+        if (!ReadLayer(key, reading, out var carried)) return false;
+        s.Key = key;
+        Arrived(p, s, firstKey, carried);
+        return true;
     }
 
-    private static void Join(EntityId p, CharacterKey key, byte[] bytes, CharacterLook game, Seen? previous)
+    // Consume a notification only after reading the replacement. An unavailable
+    // import must not be overwritten by a partial edit based on the previous copy.
+    private static bool ReadLayer(CharacterKey key, bool reading, out LookOverlayValue? layer)
     {
-        var overlay = key.IsNone ? null : _host.LoadOverlay(key);
-        if (overlay is { IsEmpty: true }) overlay = null;
-        // Reuse the drawing cache so slots that belonged to the previous player are cleared.
-        var s = previous ?? new Seen { Bytes = bytes, Game = game };
+        layer = null;
+        if (key.IsNone) return true;
+        ImportRead state;
+        bool imported;
+        lock (Gate) imported = Reload.TryGetValue(key, out state);
+        if (!imported) layer = _host.LoadOverlay(key);
+        else
+        {
+            // Don't keep parsing a broken import every frame. Retry on the next
+            // explicit access or when the store posts a new notification.
+            if (state == ImportRead.Failed && !reading) return false;
+            lock (Gate) Reload[key] = ImportRead.Failed;
+            if (!_host.TryLoadOverlay(key, out layer)) return false;
+            lock (Gate) Reload.Remove(key);
+        }
+        if (layer is { IsEmpty: true }) layer = null;
+        return true;
+    }
+
+    private static void Join(EntityId p, (CharacterKey Key, ulong Visit) player, byte[] bytes, CharacterLook game, LookOverlayValue? overlay)
+    {
+        var key = player.Key;
+        var s = new Seen { Bytes = bytes, Game = game, Key = key, Visit = player.Visit, Overlay = overlay };
         lock (Gate)
         {
-            s.Key = key;
-            s.Game = game;
-            s.Bytes = bytes;
-            s.Overlay = overlay;
-            s.RejectedPreset = null;
-            Reload.Remove(key);
             // A mod may have set a preset while neither the pump nor the character
             // store knew this player. Move that session entry to the player exactly once.
             if (Others.TryGetValue(p.Value, out var early) && HasPresetOrParts(early.Overlay))
@@ -1230,7 +1294,7 @@ internal static class AppearanceRuntime
             wanted = ev.Look;
             write = true;
         }
-        if (write && Write(p, key, bytes, game, wanted, out var edited)) look = edited;
+        if (write && Write(p, key, bytes, game, wanted, out var edited, incoming: wanted.Preset == look.Preset)) look = edited;
         else if (s.RejectedPreset is not null)
         {
             s.Game = s.Accepted(game);
@@ -1272,10 +1336,8 @@ internal static class AppearanceRuntime
 
     /// <summary>The player's carried overlay arrived (or changed) after the look: a Join change from the overlay Kiln held to
     /// the carried one. Cancel keeps the overlay it had (and puts it back in the carried data); an edit is written.</summary>
-    private static void Arrived(EntityId p, Seen s, bool firstKey)
+    private static void Arrived(EntityId p, Seen s, bool firstKey, LookOverlayValue? carried)
     {
-        var carried = _host.LoadOverlay(s.Key);
-        if (carried is { IsEmpty: true }) carried = null;
         var stored = firstKey ? InitialLayer(s.Game, s.Overlay, carried) : carried;
         var save = !ReferenceEquals(carried, stored);
         if (stored is null ? s.Overlay is null : stored.SameAs(s.Overlay))
@@ -1311,12 +1373,12 @@ internal static class AppearanceRuntime
         Changed(p, LookChangeSource.Join, old, look);
     }
 
-    private static bool UndoBarber(EntityId p, Seen s, CharacterLook game)
+    private static bool UndoBarber(EntityId p, Seen s, byte[] bytes, CharacterLook game)
     {
         if (game.Preset != s.Game.Preset) s.RejectedPreset = (game.Preset, s.Game.Preset);
         var restore = (byte[])s.Bytes.Clone();
         s.Game.EncodeComponent(restore);
-        if (WriteSetup(p, restore)) return true;
+        if (WriteSetup(p, bytes, restore)) return true;
         _host.Log(LogLevel.Warn, $"player {p.Value}: a canceled look change couldn't be undone");
         return false;
     }
@@ -1364,12 +1426,19 @@ internal static class AppearanceRuntime
             if (ev.Canceled)
             {
                 // the old bytes go back (the overlay never changed)
-                if (UndoBarber(p, s, game)) return;
+                if (UndoBarber(p, s, bytes, game)) return;
                 write = false;
                 undoFailed = true;
             }
             else if (ev.Look != wanted)
             {
+                // A handler may replace a pick instead of canceling the whole change.
+                // If the write fails the discarded id still isn't a mod grant.
+                if (ev.Look.Preset != wanted.Preset && raw.Preset != s.Game.Preset)
+                {
+                    s.RejectedPreset = (raw.Preset, s.Game.Preset);
+                    splitOver = splitOver with { Preset = s.Game.Preset };
+                }
                 wanted = ev.Look;
                 write = true;
             }
@@ -1383,14 +1452,14 @@ internal static class AppearanceRuntime
                 s.Bytes = bytes;
                 s.Game = game;
             }
-            if (Write(p, s.Key, bytes, splitOver, wanted, out var edited))
+            if (Write(p, s.Key, bytes, splitOver, wanted, out var edited, incoming: !refused && wanted.Preset == look.Preset))
             {
                 Changed(p, LookChangeSource.Barber, old, edited);
                 return;
             }
             if (refused) _host.Log(LogLevel.Warn, $"player {p.Value}: a refused barber pick couldn't be put back (the look can't be written)");
         }
-        if (undoFailed || needsSplit)
+        if (undoFailed || needsSplit || s.RejectedPreset is not null)
         {
             // The game bytes could not be restored or split. They are observable, but persisting
             // the rejected preset's parts here would also overwrite the player's carried choices.
