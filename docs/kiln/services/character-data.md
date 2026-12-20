@@ -141,11 +141,13 @@ payload version and the upright bounds it occupies at yaw zero, measured from th
 The bounds must enclose the body. Call `OwnedEntityRecords.Restore(record, feet)` from the server tick after the owner
 joins and the placement site is loaded. The current record must request presence and match the registered payload version.
 
-Restoring a body requires evidence that the game excludes the transient body from saves across restarts.
-Dedicated builds 27054986, 27235125 and 27410843 qualify. Hosted builds 27234833 and 27410447 track entity
-lifetimes but lack that save evidence. There, `Restore` returns `OwnedTransientSpawnUnavailable` even when `world.entity_incarnation`
-is available. On a qualified spawn path, missing lifetime coverage returns `OwnedLifetimeUnverified`.
-Keep the record on either refusal. Once both checks pass, Kiln returns the existing live generation if it
+Kiln must be able to keep temporary bodies out of the game save. Dedicated server builds 27054986, 27235125 and
+27410843 support this. Since 0.2.0-dev.33.20, client builds 27234833 and 27410447 also support it when hosting
+or playing alone. The mod requests restoration for the owner in that world. Records stay with the world.
+
+On other builds or without a local server world, `Restore` returns `OwnedTransientSpawnUnavailable`.
+On a supported build, missing `world.entity_incarnation` coverage returns `OwnedLifetimeUnverified`.
+Keep the record on either refusal. Once both checks pass, Kiln returns the existing live body if it
 has one or checks the proposed site before spawning.
 
 Placement accepts full clearance. Where the build's collider registration is unqualified

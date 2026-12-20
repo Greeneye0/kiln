@@ -188,10 +188,11 @@ is 56 bytes. Existing `bind_body` cannot claim a mover created through this path
 
 ## Scripted flight
 
-Flight, landing and body-default profile starts remain **lab only**. They require a marked disposable
-dedicated server, an active `kiln.labbot` session and the world lifetime ledger. Production flight is held
-pending qualification under that ledger. The separate Ridden lab switch exercises lease authority only.
-Ordinary mortal carry remains refused. Flight carry still requires S4 recovery evidence for a real character.
+Since 0.2.0-dev.33.20, scripted flight and default movement profiles no longer require a flight lab.
+Check `creature_control.flight` on the dedicated server or the host, including in solo play. Kiln checks
+that it can track each creature's lifetime before every server step. [Controlled landing](#controlled-landing)
+stays unavailable on every current build. The separate Ridden lab switch still exercises lease authority only:
+ordinary mortal carry remains refused, and flight carry still requires S4 recovery evidence for a real character.
 
 Scripted flight requires an active `PetFollow` lease on a body with the native `Flying` template and runtime
 flight state. Start the controller with `CreatureControl.StartFlight(authority, profile)`. Use the same current
@@ -219,9 +220,11 @@ preserves facing. Input expires after the next server step. The hover controller
 A loaded terrain or building surface below the flyer determines the ceiling for commanded ascent. If the
 surface cannot be read, the controller holds a neutral target. The first flight step and any interruption
 must confirm a velocity-store write under neutral input before nonzero drive input resumes. Actual motion remains in the
-engine, and the creature's own animation uses `ActorInput`. Loss of the lab session, the ordered program or the
-terrain query discards flight state. Recovery requires a new start. Missing or invalid measured velocity and loss
-of the body's flight state end control. A disabled velocity subscription takes both flight modes offline.
+engine, and the creature's own animation uses `ActorInput`. If lifetime tracking, the ordered input program or the terrain
+query becomes unavailable, Kiln discards the flight state. Start a new flight after recovery. Release the lease
+when finished. If Kiln cannot verify the body during release, it waits until it can confirm the same creature
+before restoring steering and AI. Missing or invalid measured velocity and loss of the body's flight state end
+control. A disabled velocity subscription takes both flight modes offline.
 
 Availability is reported by `creature_control.flight`. A verified server world, ordered flight input program,
 matching layout and both native velocity stores are required. The native table appends `start_flight`,
@@ -342,9 +345,9 @@ controller intact. Native callers also check for `land_flight` at byte offset 14
 | `creature_control.ground.jump` | the checked ground jump input layout, `world.entity_incarnation`, `systems.wraps`, and the native `actor_jump` program's write contract are available |
 | `creature_control.ground` | `creature_control`, the world entity lifetime ledger (`world.entity_incarnation`), checked ground input layout, and the server world ground program registered after the broker |
 | `creature_flight.velocity_stores` | static sigdb resolution of both active and neutral velocity store sites in `creature-flight/FlyingStep` |
-| `creature_control.flight` | lab-only scripted hover and momentum flight: requires a marked flight lab, `creature_control`, `world.entity_incarnation`, `queries.voxel_ray`, `creature_flight.velocity_stores`, ordered flight input program, and both checked velocity subscriptions |
+| `creature_control.flight` | Scripted hover and momentum flight requires a ready lifetime ledger, `creature_control`, `world.entity_incarnation`, `queries.voxel_ray`, `creature_flight.velocity_stores`, ordered flight input program, and both checked velocity subscriptions |
 | `creature_control.flight.profiles` | declared default hover and momentum flight profiles (`kiln:movementProfiles`): requires `creature_control.flight`, `kiln.registry.declared`, and `world.entity_incarnation` |
-| `creature_control.flight.landing` | controlled landing (`LandFlight`): requires `creature_control.flight`, `queries.placement_exclusions`, `queries.collider_volume`, `queries.collider_residency`, and qualified collider shape registration (unavailable on current server builds) |
+| `creature_control.flight.landing` | controlled landing (`LandFlight`): requires `creature_control.flight`, `queries.placement_exclusions`, `queries.collider_volume`, `queries.collider_residency`, and qualified collider shape registration (unavailable on every current build) |
 | `creature_control` | the broker takes new leases: kiln.types matched every field path it reads or writes (below), kiln.world registered its world program and has `write_other`, kiln.creatures has the AI switch, kiln.spawn can retire bodies and kiln.hooks reports owner retirement; lowered (`faulted`) when the program does not run in a server world |
 
 The layout guard resolves every path through the game's own reflection (`kiln.types`, base classes walked) and compares

@@ -30,7 +30,7 @@
             "keen::ecs::ActorInput.locomotionSpeed",
             "keen::ecs::Actor.currentState"
           ],
-          "at": "native/services/creature_control/control.cpp:321"
+          "at": "native/services/creature_control/control.cpp:319"
         }
       ],
       "evidence": [
@@ -76,7 +76,7 @@
             "keen::actor::StateFlag.IsReadyForGameplay",
             "keen::actor::StateFlag.Dead"
           ],
-          "at": "native/services/creature_control/control.cpp:321"
+          "at": "native/services/creature_control/control.cpp:319"
         }
       ],
       "api": [
@@ -85,7 +85,7 @@
       "evidence": [
         "native/core/abi/services/kiln_creature_control.h:1-12",
         "native/services/creature_control/types_guard.h:37-67",
-        "native/services/creature_control/control.cpp:316-346"
+        "native/services/creature_control/control.cpp:314-344"
       ],
       "confidence": "checked",
       "note": "every offset is checked against the build's reflection by name (types_guard.cpp); the guard compares with the compiled expected values (types_guard.h:31-51), so a build that moved one keeps the broker off until the table is updated"
@@ -388,7 +388,7 @@
       "evidence": [
         "native/services/creature_control/ground.cpp:118-187",
         "native/services/creature_control/tests/ground_test.cpp:12-37",
-        "native/services/creature_control/control.cpp:444-472",
+        "native/services/creature_control/control.cpp:442-470",
         "native/services/creature_control/registry.cpp:479",
         "native/services/creature_control/registry.cpp:498"
       ],
@@ -429,7 +429,7 @@
       "evidence": [
         "native/services/creature_control/ground_jump.cpp:132-195",
         "native/services/creature_control/tests/ground_test.cpp:40-49",
-        "native/services/creature_control/control.cpp:444-472",
+        "native/services/creature_control/control.cpp:442-470",
         "native/services/creature_control/registry.cpp:479",
         "native/services/creature_control/registry.cpp:498"
       ],

@@ -6447,7 +6447,15 @@ fn ioring_content_finding(game_log: &str, kiln_log: &str, installed_version: Opt
         return None;
     }
     let what = if mip_tail { "stopped with \"error loading streamed texture mip tail: eof reached\"" } else { "could not read Kiln's content (PopIoRingCompletion: end of file)" };
-    // KR-TQU9: newer installs already keep the game off the ring when Kiln starts. With no boot, explain that it did not.
+    // A real disk container on the ring is expected. A failed read alone cannot identify which file failed.
+    if boot.lines().any(|l| (l.contains("assets: I/O ring decision:") && l.contains("reads Kiln's container from"))
+        || (l.contains("assets: async IO queue ") && l.contains(" + Kiln's as #") && l.contains(", on disk)")))
+    {
+        return Some("The game reported a file read error while using the Windows 11 I/O ring. Kiln served mod content from a file. \
+            To try loading it from memory, set \"assets\": {\"ioRing\": \"off\"} in kiln.json and restart the game. \
+            If you use KILN_IORING, set it to off too.".to_string());
+    }
+    // KR-TQU9: with no boot and the empty placeholder on the ring, explain that Kiln did not start.
     if !boot_found && let Some(version) = installed_version.and_then(crate::semver::SemVersion::try_parse)
         && version.compare(&crate::semver::SemVersion::parse("0.2.0-dev.31.29").expect("valid version")).is_ge()
     {
@@ -6482,7 +6490,7 @@ fn ioring_content_finding(game_log: &str, kiln_log: &str, installed_version: Opt
         "The game {what}. On Windows 11 the game reads its files through the I/O ring (IoRing), and Kiln 0.2.0-dev.31.28 and older \
          answer their own content ({whose} models, materials or VFX) only on the older read path, so the game read an empty file. \
          Add --disable-ioring to Enshrouded's launch options in Steam (Properties > General > Launch Options), or update Kiln: \
-         0.2.0-dev.31.29 and newer keep the game off the I/O ring themselves."))
+         0.2.0-dev.31.29 and newer handle mod content on Windows 11."))
 }
 
 /// An older copy in the player's mods folder is context, never a reason to change that copy or its switch.
@@ -7643,6 +7651,23 @@ mod ioring_content_tests {
         [I 08:30:16.182] [service:kiln-assets.dll] assets: <home>\\AppData\\Local\\Kiln\\library\\kiln\\kiln-auto-loot\\0.2.13+433c9b12: icons 0, textures 0, resources 1, blobs 0, errors 0\n\
         [I 08:30:16.190] [service:kiln-assets.dll] assets: <home>\\AppData\\Local\\Kiln\\library\\kiln\\kiln-storage-terminal\\0.5.1+7b1743a7: icons 0, textures 0, resources 2, blobs 2, errors 0\n\
         [I 08:30:35.952] [service:kiln-assets.dll] assets: content map rebuilt: 101511 game blobs + 58 Kiln entries (generation 60)\n";
+
+    #[test]
+    fn disk_content_on_the_ring_does_not_mean_the_game_read_an_empty_placeholder() {
+        let game = GAME.replace("kiln-content.dat", "kiln-content-123-456.dat");
+        let boot = KILN.replace("31.28", "33.20");
+        for line in [
+            "assets: I/O ring decision: \"ioRing\": \"auto\" (default): the game keeps its Windows 11 I/O ring and reads Kiln's container from C:\\kiln\\data\\assets\\kiln-content-123-456.dat",
+            "assets: async IO queue 0x1: 3 game container(s) + Kiln's as #3 (kiln-content-123-456.dat, on disk)",
+        ] {
+            let disk = format!("{boot}{line}\n");
+            let text = ioring_content_finding(&game, &disk, None, false).unwrap();
+            assert!(text.contains("\"ioRing\": \"off\"") && !text.contains("empty file") && !text.contains("update Kiln"));
+            assert!(ioring_content_finding("Using IoRing for async io...", &disk, None, false).is_none());
+            assert_eq!(ioring_content_finding(GAME, &format!("{disk}{KILN}"), None, false),
+                       ioring_content_finding(GAME, KILN, None, false));
+        }
+    }
 
     #[test]
     fn kzrx_names_ioring_the_launch_option_and_the_mod() {

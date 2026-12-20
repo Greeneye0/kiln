@@ -59,16 +59,18 @@
         "CreatureControl.InspectFlight"
       ],
       "evidence": [
-        "native/services/creature_control/control.cpp:567-572",
+        "native/services/creature_control/control.cpp:564-566",
+        "native/services/creature_control/flight_gate.h:10-29",
+        "native/services/creature_control/tests/flight_runtime_test.cpp:1302-1353",
         "native/services/creature_control/flight.cpp:117-128",
         "native/services/creature_control/flight.cpp:363-367",
         "native/services/creature_control/flight.cpp:375-392",
-        "native/services/creature_control/tests/flight_runtime_test.cpp:706-718",
+        "native/services/creature_control/tests/flight_runtime_test.cpp:719-731",
         "native/services/creature_control/tests/flight_test.cpp:1",
         "mods/tests/current-build-riding-test/ProductionFlight.cs:1"
       ],
       "confidence": "checked",
-      "note": "Flight requires a verified server world, an ordered input program and both checked velocity subscriptions. A fault disables both paths. The lab accepts a scripted PetFollow transition and requires its separate ridden switch for Ridden transitions. Flight remains limited to a marked lab with entity lifetime tracking."
+      "note": "Flight requires a verified server world, an ordered input program and both checked velocity subscriptions. A fault disables both paths. A scripted PetFollow transition is accepted wherever the entity lifetime ledger covers the server world and is ready (since 0.2.0-dev.33.20; a marked lab only before); Ridden transitions need the separate ridden lab switch."
     },
     "creature_control.flight.landing": {
       "kind": "service-row",
@@ -103,7 +105,7 @@
         "mods/tests/current-build-riding-test/ProductionFlight.cs:1"
       ],
       "confidence": "checked",
-      "note": "The build must qualify collider registration as well as overlap and residency. Each site also needs full voxel and collider coverage with the leased body excluded. No build has qualified collider registration yet, so controlled landing is unavailable everywhere, including hosted build 27234833 and dedicated server build 27235125. Flight remains limited to a marked lab with entity lifetime tracking."
+      "note": "The build must qualify collider registration as well as overlap and residency. Each site also needs full voxel and collider coverage with the leased body excluded. No build has qualified collider registration yet, so controlled landing is unavailable everywhere, including hosted build 27234833 and dedicated server build 27235125. Flight itself runs under the entity lifetime ledger since 0.2.0-dev.33.20."
     },
     "creature_control.flight.profiles": {
       "kind": "service-row",
@@ -127,7 +129,7 @@
         "mods/tests/current-build-riding-test/ProductionFlight.cs:1"
       ],
       "confidence": "checked",
-      "note": "Default hover and momentum sample the spawned movement attribute, the flight template and resolved pack multiplier at the lease transition. Flight remains limited to a marked lab with entity lifetime tracking."
+      "note": "Default hover and momentum sample the spawned movement attribute, the flight template and resolved pack multiplier at the lease transition. Flight runs under the entity lifetime ledger since 0.2.0-dev.33.20 (a marked lab only before)."
     }
   }
 }

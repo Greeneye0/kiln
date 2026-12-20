@@ -113,35 +113,35 @@
         {
           "site": "enshrouded IAT KERNEL32.dll CreateFileW (patch_iat): the game's open of Kiln's content file also shares writing",
           "mode": "steer",
-          "at": "native/services/assets/hooks.cpp:644-664"
+          "at": "native/services/assets/hooks.cpp:684-704"
         },
         {
           "site": "enshrouded IAT KERNEL32.dll CloseHandle (patch_iat), withdraw the disk queue when its read handle closes",
           "mode": "observe",
-          "at": "native/services/assets/hooks.cpp:696-721"
+          "at": "native/services/assets/hooks.cpp:737-762"
         }
       ],
       "writes": [
         {
           "what": "Kiln's own file in kiln/data/assets (kiln-content-<pid>-<stamp>.dat, created CREATE_NEW, unbuffered, write-through): each blob at its own never-reused 16 KiB extent, zero-padded, written and read back before the game's content map lists it; the next client start attempts to delete stale generations and leaves open files alone",
-          "at": "native/services/assets/container_disk.h:175-196"
+          "at": "native/services/assets/container_disk.h:176-197"
         }
       ],
       "api": [
         "Assets.AddBlob",
         "Assets.OverrideBlob",
-        "kiln.json assets.ioRing \"disk\" / KILN_IORING=disk"
+        "kiln.json assets.ioRing \"auto\" (default) or \"disk\" / KILN_IORING=auto|disk"
       ],
       "evidence": [
-        "native/services/assets/container_disk_win.cpp:176-207",
+        "native/services/assets/container_disk_win.cpp:177-208",
         "native/services/assets/container_disk_win.cpp:117-174",
-        "native/services/assets/store.cpp:1108-1127",
-        "native/services/assets/store.cpp:507-524",
-        "native/services/assets/assets.cpp:1384-1411",
-        "native/services/assets/hooks.cpp:472-556"
+        "native/services/assets/store.cpp:1333-1352",
+        "native/services/assets/store.cpp:732-749",
+        "native/services/assets/assets.cpp:1389-1416",
+        "native/services/assets/hooks.cpp:484-568"
       ],
       "confidence": "checked",
-      "note": "opt-in (\"ioRing\": \"disk\"); \"auto\" keeps the protective I/O ring gate until the ring's reads of the file are observed on Windows 11 (kIoRingDiskByDefault). Disk admission requires one queue and one matching reader on its creation thread. Withdrawal is final for this process. Client 27234833's ring open (0xf64d5b) is CreateFileW(GENERIC_READ, FILE_SHARE_READ, OPEN_EXISTING, NO_BUFFERING|OVERLAPPED) and GetFileSizeEx only as a check, so the file may grow after the open; read statically, not yet observed in a real client. A server, Windows 10, Wine and --disable-ioring keep the container Kiln serves from memory."
+      "note": "Since 0.2.0-dev.33.20 the default \"auto\" requests the disk container just like \"disk\" on Windows 11. Use \"off\" for the memory queue. Disk admission requires one queue and one matching reader on its creation thread. Withdrawal is final for this process. Client 27234833's ring open (0xf64d5b) is CreateFileW(GENERIC_READ, FILE_SHARE_READ, OPEN_EXISTING, NO_BUFFERING|OVERLAPPED) and GetFileSizeEx only as a check, so the file may grow after the open; read statically. A server, Windows 10, Wine and --disable-ioring keep the container Kiln serves from memory."
     },
     "assets.loaded": {
       "kind": "service-row",
@@ -440,12 +440,12 @@
           "literals": [
             "native/services/assets/assets.h:100 DataSpan (see assets.resources)"
           ],
-          "at": "native/services/assets/assets.cpp:1668"
+          "at": "native/services/assets/assets.cpp:1673"
         }
       ],
       "evidence": [
         "native/core/abi/services/kiln_assets.h:58",
-        "native/services/assets/assets.cpp:1617-1665"
+        "native/services/assets/assets.cpp:1622-1670"
       ],
       "confidence": "checked",
       "note": "the table is published also when the hooks are off (safe idle or a failed install); each op then answers unavailable."
@@ -497,7 +497,7 @@
       "game": false,
       "evidence": [
         "native/services/assets/kiln_assets_internal.h:32-44",
-        "native/services/assets/assets.cpp:1668"
+        "native/services/assets/assets.cpp:1673"
       ],
       "confidence": "checked",
       "note": "one function: the asset registry's generation counter (Kiln state, no game memory)."

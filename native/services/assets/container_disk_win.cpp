@@ -119,7 +119,7 @@ void disk_report_capability() {
         const auto root = api_path(KILN_PATH_DATA);
         if (!root.empty() && root.find('\0') == std::string::npos && narrow(widen(root)) == root) {
             const auto dir = widen(root) + L"\\assets";
-            if (assets_folder(dir)) sweep(dir, {});  // also after the player switches back to auto
+            if (assets_folder(dir)) sweep(dir, {});  // also after the player switches to off
         }
     }
     if (ioring_decided() >= 0) return;  // never replace the queue's answer with Pending
@@ -150,8 +150,9 @@ void disk_report_decision(const IoRingDecision& d, const IoRingSetting& setting,
             return;
         default:
             report(KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_POLICY,
-                   std::string("kiln.json \"assets\": {\"ioRing\": \"") + ioring_mode_name(setting.mode) +
-                       "\"}: the disk container is used with \"disk\" (not the default until the ring's reads are observed on Windows 11)");
+                   setting.source + " selected ioRing \"" + ioring_mode_name(setting.mode) + "\": " +
+                       (kIoRingDiskByDefault ? "the disk container is used with \"auto\" (the default) and \"disk\""
+                                             : "the disk container is used with \"disk\" (not the default)"));
             return;
     }
 }

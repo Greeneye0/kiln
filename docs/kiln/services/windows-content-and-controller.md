@@ -3,16 +3,17 @@
 Two Windows client features from 0.2.0-dev.33.3 that add no new I/O call for mods:
 
 - **`assets.disk_container`**: kiln.assets can serve mod blobs from a real file the game's Windows 11 I/O ring reads
-  itself, so the game keeps its native I/O ring while mods add content. Opt-in for now.
+  itself, so the game keeps its native I/O ring while mods add content. Opt-in from 0.2.0-dev.33.3, on by default
+  (`"auto"`) since 0.2.0-dev.33.20.
 - **`ui.pad_rumble.usb`** and **`ui.pad_touch`**: a DualSense or DualSense Edge plugged in by USB (which the game reads
   through DirectInput) rumbles with `PadRumble`, and its touchpad reaches client mods through `PadInput.Touchpad` and
   `PadInput.OnTouchpad`.
 
 Mod-facing guide with examples: [../modding/windows-content-and-controller.md](../modding/windows-content-and-controller.md).
 
-> **Not observed in a real game yet.** Both are covered by host tests (fake files and fake HID reports), C# tests and a
-> read-only study of game client 27234833's code. A real Windows 11 client has not shown the ring reading the file, and a
-> real controller has not shown the report bytes. What each still needs is under "Evidence" below.
+> **Evidence.** Host tests use fake files and HID reports. The checks also include managed tests and a
+> read-only study of client 27234833. The disk container became the default in 0.2.0-dev.33.20.
+> The DualSense report bytes still need confirmation with a real controller.
 
 | Layer | Where |
 |---|---|
@@ -31,26 +32,26 @@ Nothing new to call. `Assets.AddBlob`, `Assets.OverrideBlob`, assets.json and na
 their capability (`assets.content`). With the disk container on, kiln.assets writes each blob into a separate range of one
 file. The game reads those ranges through its I/O ring. A mod that wants to know can ask `Capabilities.Is("assets.disk_container")`.
 
-Game client only, on Windows 11 with the game's I/O ring. A dedicated server, Windows 10, Wine/Proton and
-`--disable-ioring` have no ring: there Kiln serves its container from memory through the game's fallback queue, as before.
-A hosted world is a game client: it gets the disk container like any other client.
+The disk container requires a Windows 11 game client with a working I/O ring, including when you host a world.
+A dedicated server, Windows 10, Wine/Proton or `--disable-ioring` uses the memory queue for every setting below.
 
 ### The setting (operators)
 
-`kiln.json` `"assets": {"ioRing": ...}`, or the `KILN_IORING` environment variable (which wins where it is set):
+Set `"assets": {"ioRing": ...}` in kiln.json. A valid `KILN_IORING` environment value takes precedence.
+The table assumes a working ring and successful file setup.
 
 | Value | The game's I/O ring | Mod blobs |
 |---|---|---|
-| `"auto"` (default) | kept unless Kiln serves files this start | from memory (the ring is hidden while Kiln serves files) |
-| `"disk"` (since 0.2.0-dev.33.3) | kept | from Kiln's file, which the ring reads |
+| `"auto"` (default) | kept | from Kiln's file since 0.2.0-dev.33.20 |
+| `"disk"` (since 0.2.0-dev.33.3) | kept | from Kiln's file |
 | `"off"`, `"0"`, `"false"` | always hidden (Kiln before 0.2.0-dev.32.37) | from memory |
 | `"on"`, `"1"`, `"true"` | never hidden | files Kiln serves for mods may not load |
 
-The default stays `"auto"`. `"disk"` becomes the default only after a real Windows 11 client shows the ring reading the
-file with and without mod content (`kIoRingDiskByDefault` in `ioring_gate.h`). Existing settings keep their meaning:
-nothing is migrated or rewritten. A player who set `"off"` can try `"disk"`, which keeps the game's own ring. Neither
-setting is a fix for blocks or terrain that draw with wrong, stretched or repeated textures: a report kept the ring and
-still drew them wrong, and their cause is open.
+Since 0.2.0-dev.33.20 `"auto"` requests the same file as `"disk"`. Kiln leaves your settings file unchanged.
+If Kiln cannot prepare that file, it uses the [earlier automatic rules](assets.md#the-games-io-ring-020-dev3237).
+It switches to memory when a mod needs files or is new or updated. Otherwise the game keeps the ring without
+Kiln's file. Check the `I/O ring decision` line in kiln.log for the reason. To force memory, use `"off"` and
+restart. Stretched or repeated terrain textures have also been seen with the ring on. Their cause remains open.
 
 ### Publication, refusal and ownership
 
@@ -60,11 +61,12 @@ still drew them wrong, and their cause is open.
   refused (`KILN_ERR_UNAVAILABLE`, which reaches C# as `KilnUnavailableException` naming `assets.content`) and is never
   listed. Kiln never reuses that offset. Registrations made before queue creation still depend on queue admission.
 - **Admission.** Kiln needs working content hooks and the game's `CloseHandle` import to track the lifetime of the
-  queue. If either is missing or the file cannot be prepared, Kiln logs the reason and uses the `"auto"` decision.
+  queue. If either is missing or the file cannot be prepared, the earlier automatic rules apply.
   The disk capability stays pending until the game accepts its queue with one unbuffered overlapped reader opened
   on the queue creation thread. A single global map can serve only one queue. A second content queue, ambiguous
   readers, a missing open, queue failure or reader close disables disk publication for the rest of the process.
   The capability gives the reason. Existing reads retain their bytes and subsequent queues get only the game archives.
+  Once the game has chosen the ring, switching to memory requires a restart with `"off"`.
 - **Lifetime.**
   - There is one file per game process: `kiln/data/assets/kiln-content-<pid>-<stamp>.dat`. Parallel starts never share one.
   - The file stays open for writing for the process's life and never shrinks. Nothing in it is rewritten, so a read in
@@ -72,7 +74,7 @@ still drew them wrong, and their cause is open.
   - A mod's unload removes its registrations from the content map. Their bytes stay in the file until the process ends.
   - Disk use grows with every registration, including replacements and partial writes. Kiln cannot reclaim
     extents while the game may still read them. A full disk refuses writes.
-  - The next client start attempts cleanup even if the player has switched back to `"auto"`. An open writer denies
+  - The next client start attempts cleanup even if the player has switched back to `"off"`. An open writer denies
     delete sharing, so a parallel game keeps its file. Kiln chooses the paths under its data folder.
 - **The game's open.** The ring opens the file with read sharing only. Kiln's hook adds write sharing for Kiln's own file
   alone, so Kiln can keep appending blobs registered after `OnLoad`. Kiln answers none of the ring's reads.
@@ -87,8 +89,8 @@ Read statically in client 27234833:
   expected to work without a generation switch. Reading newly appended ranges still needs a real-client check.
 - The ring then sets bypass I/O (`0xf64df8`) and creates the ring (`0xf64f5c`).
 
-**Still to be seen on a real Windows 11 client:** the ring submitting reads of the file, and streamed textures that are
-correct with and without served blobs. Proton cannot show this.
+A Windows 11 check needs to show the game opening the file and reading content added after the open.
+Proton uses the memory queue.
 
 ## The wired DualSense (`ui.pad_rumble.usb`, `ui.pad_touch`)
 
