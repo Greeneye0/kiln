@@ -346,7 +346,12 @@ A chest's graph step is shorter: `"furniture": { "kind": "lid", "closed": "box-s
 **3. Put a door's leaf where the game's is.** What a player bumps into is not your mesh. It is the solid leaf of the game's door you start from, and it follows the joint you name in `leaf`. So in the closed pose that joint has to be where the game's door hangs its leaf, or the door would block beside the one you see. Kiln checks it (15 cm, 5 degrees) and tells you the right place.
 - The game's wooden door (the default): the joint at **(0.75, 1.516, 0)** in glTF's axes, metres, with no rotation. The leaf goes from there towards -x, and its solid part is 1.8 x 2.5 x 0.2 m.
 - A bone from Blender usually has a rotation. Then add an empty child bone at that place with no rotation, and name it in `leaf`.
-- A double door (`Like` one of the game's) has two solid leaves, so name a joint for each: `"leaf": { "FootL": "HingeL", "FootR": "HingeR" }`. The names are the game's; the message of a missing one says which your starter has.
+- A double door (`Like` one of the game's) has two solid leaves, so name a joint for each: `"leaf": { "FootL": "HingeL", "FootR": "HingeR" }`. The names are the game's; the message of a missing one says which your starter has. Where they hang depends on the starter:
+
+| `Visual.Like` | `FootL` | `FootR` | Rotation (glTF) |
+|---|---|---|---|
+| `Prop_Door_Large_Steel_Crafted` (the sample's double door fits this one) | (1.75, 1.75, 0) | (-1.75, 1.75, 0) | none |
+| the other double doors players build (`Prop_Door_Large_Wood_Crafted`, `…_T0_…`, `…_T1_…`, `…_T5_…`, `…_Castle_…`, `…_Desert_…`, `…_Steppe_…`) | (-1.75, 1.75, 0) | (1.75, 1.75, 0) | 0, 1, 0, 0: half a turn around the up axis |
 
 A chest has nothing to line up: its solid part is the game chest's and stands still.
 
@@ -354,10 +359,12 @@ A chest has nothing to line up: its solid part is the game chest's and stands st
 
 Good to know:
 - `Visual.Model` is then only the picture: the ghost while placing, the icon and the item on the ground. `Visual.Like` picks the game's chest or door to start from, and its collision stays.
-- `Visual.Like` with the name of such a block of yours gives another block the same look and movement.
+- `Visual.Like` with the name of such a block of yours gives another block the same look and movement. What that other block says itself goes first. With its own `Visual.Model` it shows that one. With `Lid.Moves = false`, another `Lid.Graph` or other states, a `TweakPlaced` of the model or the graph, or a manifest without `clients: mod`, it starts from the game's chest or door instead, and the log says which of these it was. So giving an old chest an animation never breaks a block that looks like it.
 - Leave `Lid` out, or keep it empty. `Lid.Moves = false`, another `Lid.Graph` or other states contradict the look and are refused.
-- The manifest says `clients: mod`: every player needs the mod, and the launcher cooks it before the game starts. **The server needs a door cooked too** (`kiln cook <server>/kiln/mods/<mod> --game <server>`, [cooking.md](cooking.md)), since it moves the solid leaf; it skips the model. A chest needs nothing there.
+- The manifest says `clients: mod`: every player needs the mod, and the launcher cooks it before the game starts. It needs Kiln 1.0 on both sides: an older one refuses the block. So put `"kiln": ">=1.0.0"` under `dependencies` ([manifest.md](manifest.md)), and players with an older Kiln read that in plain words. **The server needs a door cooked too** (`kiln cook <server>/kiln/mods/<mod> --game <server>`, [cooking.md](cooking.md)), since it moves the solid leaf; it skips the model. A chest needs nothing there.
 - **Joining a server.** A door is solid on the server, which moves it with your animation. So a player whose game has another version of the door, or has not cooked it, is told so and not let in, as with [NPC bodies](npc-blocks.md): the message names the mod and the door. With `modSync` `off` the server lets them in; they see the game's own door there, which opens the same ways but not exactly as yours does. A server that could not take your door uses the game's, and turns nobody away. A chest's lid is only seen, so it never keeps anyone out.
+- The check is made when a player joins. After you reload a changed door on a running server, players who are already in have to join again.
+- What counts as the same door is what you wrote: the steps, the GUIDs and what the glTF files hold. Another machine, operating system or line ends in a text `.gltf` make no difference. Saving the glTF again from your 3D program usually does, so give the server and the players the same build of your mod.
 - A door used again while it still moves finishes opening, then closes. Someone who arrives while it is open sees it open once more.
 
 **Not seen in a game yet.** The cook and everything Kiln checks are tested; nobody has watched such a chest open or walked through such a door. Try these first and tell us: whether the solid leaf is where the door is drawn, closed, half way and open; a door used twice quickly; a second player who joins while it is open; and villagers and water at your door. What becomes of a chest already standing in a world when its mod is removed is not tested either: copy the world first, and empty the chest before you remove the mod.

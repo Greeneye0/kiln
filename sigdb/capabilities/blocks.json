@@ -85,15 +85,15 @@
       "writes": [
         {
           "what": "a look's animated held model: a template clone through kiln.gamedata, its cooked model and graph served through kiln.assets",
-          "at": "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs:51-57"
+          "at": "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs:46-52"
         }
       ],
       "api": [
         "VisualBlock.Animated"
       ],
       "evidence": [
-        "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs:51-57",
-        "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs:72-73"
+        "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs:46-52",
+        "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs:77"
       ],
       "confidence": "checked",
       "note": "managed only: decided from kiln.gamedata and kiln.assets being here; their own rows carry the layouts."
@@ -115,15 +115,15 @@
       "writes": [
         {
           "what": "a chest's or a door's model and animation graph: both fields of its placed template's clone in one rules entry through kiln.gamedata, once the cooked files, the template's parts and its solid leaves fit together",
-          "at": "managed/services/Kiln.Blocks/World/FurnitureMotion.cs:176-192"
+          "at": "managed/services/Kiln.Blocks/World/FurnitureMotion.cs:178-194"
         }
       ],
       "api": [
         "VisualBlock.Animated"
       ],
       "evidence": [
-        "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs:55-60",
-        "managed/services/Kiln.Blocks/World/FurnitureMotion.cs:208-239"
+        "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs:54-60",
+        "managed/services/Kiln.Blocks/World/FurnitureMotion.cs:210-241"
       ],
       "confidence": "checked",
       "note": "managed only: decided from kiln.gamedata and kiln.assets being here; their own rows carry the layouts. The game's own interaction decides who may open and plays it."

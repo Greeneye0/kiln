@@ -260,6 +260,14 @@
           "members": 1
         },
         {
+          "name": "blocks.animated_furniture",
+          "members": 1
+        },
+        {
+          "name": "blocks.animated_held",
+          "members": 1
+        },
+        {
           "name": "blocks.apply",
           "members": 1
         },
