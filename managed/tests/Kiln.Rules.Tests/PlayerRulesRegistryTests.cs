@@ -9,7 +9,7 @@ using RulesApi = rulesapi::Kiln.Rules;
 using Xunit;
 #pragma warning disable KILNX031
 
-namespace Kiln.RulesTests;
+namespace Kiln.Rules.Tests;
 
 [Collection("declared registries")]
 public sealed class PlayerRulesRegistryTests : IDisposable
@@ -158,7 +158,7 @@ public sealed class PlayerRulesRegistryTests : IDisposable
 
     [Fact]
     public void ARefusedPresetWarnsOncePerFailureAndSkipsEditsForAllPresets() =>
-        global::Kiln.Rules.Tests.CreativePauseTests.InIsolation(typeof(RefusalScenario), "diggers");
+        CreativePauseTests.InIsolation(typeof(RefusalScenario), "diggers");
 
     // KilnHarness installs its backend for the lifetime of the assembly, including its tick-thread policy.
     private static class RefusalScenario
