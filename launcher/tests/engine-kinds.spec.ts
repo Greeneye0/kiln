@@ -78,7 +78,7 @@ test("ShroudForge settings edit a value through the SchemaForm; kinds without se
   // Shroudtopia: values from shroudtopia.json
   await openRowMenu(page, "Fly Mode", "shroudtopia");
   await page.getByRole("menuitem", { name: "Settings" }).click();
-  const st = page.getByRole("dialog", { name: "Fly Mode settings" });
+  const st = page.getByRole("dialog", { name: "Fly Mode (Shroudtopia · fly-mode) settings" });
   await expect(st).toContainText("shroudtopia.json");
   await expect(st.getByRole("switch", { name: "active" })).toBeChecked();
   await st.getByRole("button", { name: "Done" }).click();
@@ -163,7 +163,7 @@ test("the Settings window opens shroudtopia.json once it exists, and ShroudForge
   const shown = () => page.evaluate(() => (window as unknown as OpenMock).__kilnMock.openedPaths());
   await openRowMenu(page, "Fly Mode", "shroudtopia");
   await page.getByRole("menuitem", { name: "Settings" }).click();
-  const st = page.getByRole("dialog", { name: "Fly Mode settings" });
+  const st = page.getByRole("dialog", { name: "Fly Mode (Shroudtopia · fly-mode) settings" });
   await expect(st).toContainText("shroudtopia.json doesn't exist yet");
   await expect(st.getByRole("button", { name: "Open shroudtopia.json" })).toHaveCount(0);
   await expect(st.getByRole("button", { name: "Show in folder" })).toHaveCount(0);
