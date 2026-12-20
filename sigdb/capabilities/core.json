@@ -1954,8 +1954,8 @@
         "native/core/src/services/client.cpp:543-554",
         "native/core/src/services/client_aim.cpp:66-82",
         "native/core/src/services/client_game_input_service.cpp:254-300",
-        "native/core/src/api.cpp:310-313",
-        "native/core/src/api.cpp:364-367"
+        "native/core/src/api.cpp:311-314",
+        "native/core/src/api.cpp:365-368"
       ],
       "confidence": "guess",
       "note": "Private table for kiln.camera (camera.local_aim), available only through the services' view. The name is reserved and has no public capability row. Binding needs the shared input observation, the message copy site and step register, and render.camera's input layout. Matching bytes at the copy point confirm a generation. No game client has shown the server's Player.Aim follow a carried pose"

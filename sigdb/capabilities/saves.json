@@ -125,7 +125,7 @@
         "managed/services/Kiln.Saves/InstanceCapabilities.cs:107-125",
         "managed/services/Kiln.Saves/InstanceData.cs:127",
         "managed/services/Kiln.Saves/InstanceData.cs:141-149",
-        "managed/services/Kiln.Saves/CarriedStore.cs:215",
+        "managed/services/Kiln.Saves/CarriedStore.cs:228",
         "managed/services/Kiln.Saves/CarriedSync.cs:229"
       ],
       "confidence": "checked",
