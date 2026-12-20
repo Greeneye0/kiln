@@ -110,11 +110,23 @@ internal sealed record LibraryTarget(SemVersion Api, int Format, int Binding, bo
     // Only the live runtime needs a core table. Offline checking and TestKit have no running core.
     internal bool MissingGameRegistry { get; init; }
 
+    // Every 0.2.0 build stamped Kiln's assemblies 0.2.0.0, so an unchanged 0.x library names
+    // exactly this identity for Kiln.Blocks or Kiln.Hooks. Kiln's API only grows within 1.x.
+    internal static readonly Version LegacyServiceReference = new(0, 2, 0, 0);
+
+    // The service itself is always the verified host component. Only the reference may be the
+    // legacy identity, and only on a qualified 1.x target with the local binding pin.
+    internal static bool ServiceReferenceMatches(Version requested, Version? service, LibraryTarget target) =>
+        service is not null && (service == requested ||
+            (requested == LegacyServiceReference && service.Major == LibraryManifest.LastBindingMajor &&
+             target.BindingPin == LibraryManifest.LocalPin && target.Api.Major == LibraryManifest.LastBindingMajor &&
+             LibraryManifest.QualifiedRuntimeApi(target.Api)));
+
     internal static string? BlockRefusal(Version? requested, LibraryTarget? target)
     {
         if (requested is null) return null;
         if (target?.BlockService is { IsCollectible: false, IsDynamic: false } assembly &&
-            assembly.GetName() is { Name: "Kiln.Blocks", Version: var version } && version == requested &&
+            assembly.GetName() is { Name: "Kiln.Blocks", Version: var version } && ServiceReferenceMatches(requested, version, target) &&
             System.Runtime.Loader.AssemblyLoadContext.GetLoadContext(assembly) ==
                 System.Runtime.Loader.AssemblyLoadContext.GetLoadContext(typeof(LibraryTarget).Assembly)) return null;
         return $"Unavailable: Kiln.Blocks {requested} product queries require the matching host service. Use a qualified target and restart.";
@@ -124,7 +136,7 @@ internal sealed record LibraryTarget(SemVersion Api, int Format, int Binding, bo
     {
         if (requested is null) return null;
         if (target?.HooksService is { IsCollectible: false, IsDynamic: false } assembly &&
-            assembly.GetName() is { Name: "Kiln.Hooks", Version: var version } && version == requested &&
+            assembly.GetName() is { Name: "Kiln.Hooks", Version: var version } && ServiceReferenceMatches(requested, version, target) &&
             System.Runtime.Loader.AssemblyLoadContext.GetLoadContext(assembly) ==
                 System.Runtime.Loader.AssemblyLoadContext.GetLoadContext(typeof(LibraryTarget).Assembly)) return null;
         return $"Unavailable: Kiln.Hooks {requested} game function adapters require the matching host service. Use a qualified target and restart.";

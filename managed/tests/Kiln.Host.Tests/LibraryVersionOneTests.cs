@@ -124,6 +124,46 @@ public sealed class LibraryVersionOneTests
     }
 
     [Fact]
+    public void OnlyTheLegacyServiceIdentityMapsToAVerified1xService()
+    {
+        var legacy = LibraryTarget.LegacyServiceReference;
+        Assert.Equal(new Version(0, 2, 0, 0), legacy);
+        var v1 = new Version(1, 0, 0, 0);
+        var one = Installed("1.0.0");
+        Assert.True(LibraryTarget.ServiceReferenceMatches(legacy, v1, one));
+        Assert.True(LibraryTarget.ServiceReferenceMatches(legacy, new Version(1, 4, 2, 0), Installed("1.4.2")));
+        Assert.True(LibraryTarget.ServiceReferenceMatches(v1, v1, one));
+        // Exact matches keep working everywhere, including today's 0.x hosts.
+        Assert.True(LibraryTarget.ServiceReferenceMatches(legacy, legacy, Installed("0.2.69")));
+        // Nothing else maps: another 0.x identity, a newer reference, a later major service,
+        // a 0.x or fixture target, a target without the local pin or a 1.x prerelease.
+        foreach (var other in new[] { new Version(0, 2, 0, 1), new Version(0, 1, 0, 0), new Version(0, 3, 0, 0), new Version(1, 1, 0, 0) })
+            Assert.False(LibraryTarget.ServiceReferenceMatches(other, v1, one), other.ToString());
+        Assert.False(LibraryTarget.ServiceReferenceMatches(legacy, new Version(2, 0, 0, 0), one));
+        Assert.False(LibraryTarget.ServiceReferenceMatches(legacy, null, one));
+        Assert.False(LibraryTarget.ServiceReferenceMatches(legacy, v1, Installed("0.2.69")));
+        Assert.False(LibraryTarget.ServiceReferenceMatches(legacy, v1, LibraryTarget.Fixture with { Api = SemVersion.Parse("1.0.0") }));
+        Assert.False(LibraryTarget.ServiceReferenceMatches(legacy, v1, one with { BindingPin = null }));
+        var rc = SemVersion.Parse("1.0.0-rc.1");
+        Assert.False(LibraryTarget.ServiceReferenceMatches(legacy, v1, new LibraryTarget(rc, 1, 1) { BindingPin = Pin }));
+    }
+
+    [Fact]
+    public void TheServiceRefusalsStillNeedTheVerifiedHostAssembly()
+    {
+        var one = Installed("1.0.0");
+        // No verified service on the target: both product services stay refused, legacy reference or not.
+        Assert.Contains("Kiln.Blocks", LibraryTarget.BlockRefusal(LibraryTarget.LegacyServiceReference, one));
+        Assert.Contains("Kiln.Hooks", LibraryTarget.HooksRefusal(LibraryTarget.LegacyServiceReference, one));
+        // Some other assembly in the slot is never accepted as the service.
+        var notBlocks = one with { BlockService = typeof(LibraryVersionOneTests).Assembly, HooksService = typeof(LibraryVersionOneTests).Assembly };
+        Assert.Contains("Kiln.Blocks", LibraryTarget.BlockRefusal(LibraryTarget.LegacyServiceReference, notBlocks));
+        Assert.Contains("Kiln.Hooks", LibraryTarget.HooksRefusal(LibraryTarget.LegacyServiceReference, notBlocks));
+        Assert.Null(LibraryTarget.BlockRefusal(null, one));
+        Assert.Null(LibraryTarget.HooksRefusal(null, one));
+    }
+
+    [Fact]
     public void TheResolverNeverRefusesA0xLibraryOn1xForItsBinding()
     {
         // The library rule admits the 0.2.63 and 0.2.64 floors on a qualified 1.x target. Whether a bare

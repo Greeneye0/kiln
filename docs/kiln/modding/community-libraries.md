@@ -37,6 +37,10 @@ marker, every file hash, the host and API from the same build and the `community
 A 1.x pre-release, a version with build metadata and Kiln 2.x do not load binding 1. The exact test
 prerelease `=0.2.63-libraries.1` never loads on an installed host.
 
+An unchanged library that uses `Kiln.Blocks` product queries or `Kiln.Hooks` game functions refers to
+those assemblies as version `0.2.0.0`. A verified 1.x host connects that reference to its own installed
+service. No other version is mapped, and a package can never supply its own copy.
+
 Calls stay inside one process and world. An authority member runs on a dedicated server or the hosting
 player's server tick. A client member runs on the local client tick. Installing a library on the server
 doesn't make it callable from a remote client or download it for guests.
