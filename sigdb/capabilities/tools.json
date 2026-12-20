@@ -657,6 +657,7 @@
           "world.lifecycle",
           "players.records",
           "players.admin",
+          "items.read",
           "stations.read"
         ],
         "symbols": [
@@ -674,7 +675,7 @@
           "kiln.stations"
         ],
         "literals": [
-          "native/services/tools/material_runtime.inl:129 SlotSelection component 0x34bc3e2f copied whole, 216 bytes (held_state.h:14); MainHand: the action item at +0xb0, else the actionbar inventory at +0xa0 and its Inventory component 0xb19528a9 stack at 12 * (index & 7) (held_state.h:18)"
+          "native/services/tools/material_runtime.inl:140 SlotSelection component 0x34bc3e2f copied whole, 216 bytes (held_state.h:13). MainHand uses the action item at +0xb0 or the actionbar inventory at +0xa0 and its Inventory component 0xb19528a9 stack at 12 * (index & 7) (held_state.h:21-30)"
         ]
       },
       "api": [
@@ -684,15 +685,16 @@
       "evidence": [
         "native/services/tools/hooks/presentation.cpp:448",
         "native/services/tools/hooks/presentation.cpp:597-603",
-        "native/services/tools/material_runtime.inl:69-140",
-        "native/services/tools/material_runtime.inl:171-204",
-        "native/services/tools/material_runtime.inl:212-237",
-        "native/services/tools/material_runtime.inl:274-309",
+        "native/services/tools/material_runtime.inl:71-147",
+        "native/services/tools/material_runtime.inl:178-213",
+        "native/services/tools/material_runtime.inl:226-255",
+        "native/services/tools/material_runtime.inl:257-293",
+        "native/services/tools/material_runtime.inl:295-332",
         "native/services/tools/tools.cpp:245",
         "managed/services/Kiln.Tools/ToolMaterials.cs:43"
       ],
       "confidence": "checked",
-      "note": "Reads only, on the server world's Pre (tools.cpp:245; a dedicated server or a hosting client) every 4 steps and at once when the family set changes, per in-game player: kiln.items read of every linked inventory (Backpack); with BasicPlayerInfos+0x9D bit 0x02 for that entity (kiln.players raw_slot), kiln.stations base_storage of base_at_position(player) and a kiln.items read of each container (MagicChests); the server's SlotSelection through GetComponent. Any incomplete read leaves that player unpublished. material_snapshot (any thread) serves one player's publication through Registry::snapshot, for the same session, family set and login, at most 8 steps after its pass. A joined client is wrong-side. Starts only where the build record qualifies tools.presentation. No game run yet."
+      "note": "The dedicated server or hosting client checks each login and its live BasicPlayerInfos inventory access every server Pre. It reads all linked inventories (Backpack), the permitted base's distinct crafting-stock containers (MagicChests) and one SlotSelection via GetComponent every four steps and after family changes. Incomplete observations are unavailable. The AnyThread reader uses Registry::snapshot for the same session, family set and login within eight steps. Joined clients are wrong-side. Requires qualified tools.presentation. No game run yet."
     },
     "tools.paid_terrain": {
       "kind": "sigdb-feature",
