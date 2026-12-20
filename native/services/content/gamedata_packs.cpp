@@ -62,6 +62,22 @@ struct Added {
 };
 std::map<std::pair<KilnOwner, uintptr_t>, std::vector<Added>> g_added;
 std::unordered_map<uintptr_t, uintptr_t> g_added_data;  // an added element's data -> its Configurations array header
+// The bytes config adds made in Kiln's near memory (never freed): each added config and each array add_config writes (the game's
+// elements, then the added ones). A config add points an entry's configs out of its resource, so the bounded walk of an ability's
+// events (gd_variant_slots) reads these as well: else the event would read as having no config at all, its own ones too.
+std::map<uintptr_t, size_t> g_added_bytes;
+void note_added_bytes(uintptr_t at, size_t n) {
+    if (!at || !n) return;
+    size_t& have = g_added_bytes[at];
+    have = std::max(have, n);
+}
+bool added_bytes(uintptr_t at, size_t n) {
+    auto it = g_added_bytes.upper_bound(at);
+    if (it == g_added_bytes.begin()) return false;
+    --it;
+    const size_t offset = at - it->first;
+    return offset <= it->second && n <= it->second - offset;
+}
 
 // sub-sequences whose event times were changed: events header -> (entry id)
 std::map<uintptr_t, uint32_t> g_touched;
@@ -218,6 +234,7 @@ bool add_config(KilnOwner owner, uint64_t seq, uint32_t section, const GEntry& e
             *err = "no memory near the configs";
             return false;
         }
+        note_added_bytes(data, ex.size);
         std::memcpy(reinterpret_cast<void*>(data), ex.bytes.data(), ex.size);
         if (const TField* lt = vt->field("locaTag")) std::memset(reinterpret_cast<void*>(data + lt->offset), 0, 16);  // no tooltip
     }
@@ -262,6 +279,7 @@ bool add_config(KilnOwner owner, uint64_t seq, uint32_t section, const GEntry& e
         return false;
     }
     const uintptr_t abase = reinterpret_cast<uintptr_t>(arr);
+    note_added_bytes(abase, static_cast<size_t>(total) * 12);
     auto write_el = [&](uint32_t i, uint32_t hash, uintptr_t d, uint32_t size) {
         const uintptr_t el = abase + i * 12;
         const int64_t rel = static_cast<int64_t>(d) - static_cast<int64_t>(el + 4);
@@ -1729,7 +1747,7 @@ bool gd_variant_slots(uint32_t section, const Entry& e, const std::string& list,
     const uintptr_t base = res_data(e.guid, root.t->hash, &size);
     if (!base || base != root.addr || !size || size > SIZE_MAX)
         return *why = "the ability's resource bounds are not readable", false;
-    ResourceReadScope bounds(reinterpret_cast<const void*>(base), static_cast<size_t>(size));
+    ResourceReadScope bounds(reinterpret_cast<const void*>(base), static_cast<size_t>(size), &added_bytes);  // and configs a pack added
     std::vector<Resolved> rs;
     if (!resolve(root_kind, root, list, &rs, why) || rs.size() != 1 || !rs[0].node.t)
         return *why = "the ability's events list is not readable", false;
