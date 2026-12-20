@@ -182,6 +182,7 @@ def main():
             # 3. Riding is still open after a forced exit on ground Kiln could not check: board and get off again.
             if fixture["target"] is None:
                 place_fixture()
+                boards = 0  # the seat's attempts are per body: a new mount starts its own list
             boards += 1
             ride = board(lab, rider, fixture["target"], boards)
             ended, tries = dismount(lab, rider, ride["id"])
