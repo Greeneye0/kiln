@@ -175,3 +175,9 @@ A mistake names the block and the field: `my-fx: blocks/x.json: vfx.spark.partic
 ## Not yet
 A VFX block's own sound, decals, fog, custom meshes, named parameters of your own (the five above are every Kiln VFX's)
 and surface shaders for models (`docs/re/shaders.md` has the plan).
+
+## Read it back
+
+What a mod sets here, it can read back by the same key (API contract, section 5; since 0.2.0-dev.33.23):
+
+- `VfxParams.Set(name, value)` → `VfxParams.TryGet(name, out value)` (new; one overload per type `Set` takes, the last value set under the name) and `VfxParams.Has(name)`.

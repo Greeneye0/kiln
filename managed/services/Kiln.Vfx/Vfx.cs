@@ -187,7 +187,9 @@ public readonly record struct Offset(Vector3 Local = default, Vector3 World = de
 /// <summary>Named parameters of an effect, set when it starts. A name or type the VFX does not have is ignored. Parameters are
 /// the VFX's own: <c>radius</c>, <c>duration</c>, <c>color</c>, <c>speed</c>, <c>count</c>, <c>targetPosition</c> are common.
 /// <see cref="Vfx.Layout"/> lists what a VFX takes. A name may also be its hash, <c>"#1a2b3c4d"</c>, for the game's parameters whose
-/// names are not known (since 0.2.0-dev.32.37).</summary>
+/// names are not known (since 0.2.0-dev.32.37). <see cref="TryGet(string, out float)"/> and its overloads read back what was set
+/// (since 0.2.0-dev.33.23).</summary>
+/// <seealso cref="Has"/>
 public sealed class VfxParams
 {
     internal readonly List<VfxParam> Items = [];
@@ -250,6 +252,102 @@ public sealed class VfxParams
 
     /// <summary>How many values are set.</summary>
     public int Count => Items.Count;
+
+    // ---- reading back what Set wrote (since 0.2.0-dev.33.23) ----
+
+    /// <summary>Whether a value is set under <paramref name="name"/> (or its <c>"#1a2b3c4d"</c> hash, which is the same
+    /// parameter). Since 0.2.0-dev.33.23.</summary>
+    public bool Has(string name)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        var hash = VfxParam.Fnv1a(name);
+        return Items.Exists(p => p.Hash == hash);
+    }
+
+    /// <summary>The float <see cref="Set(string, float)"/> set under <paramref name="name"/>: the last one when it was set
+    /// more than once. False when nothing is set under it, or its last value is of another type (an <c>int</c> one is read
+    /// with <see cref="TryGet(string, out int)"/>). Since 0.2.0-dev.33.23.</summary>
+    public bool TryGet(string name, out float value)
+    {
+        var b = Last(name, VfxLayouts.TypeFloat, 4);
+        value = b is null ? 0 : BitConverter.ToSingle(b);
+        return b != null;
+    }
+
+    /// <summary>The vector <see cref="Set(string, Vector3)"/> set under <paramref name="name"/> (the last one); false as
+    /// <see cref="TryGet(string, out float)"/>. Since 0.2.0-dev.33.23.</summary>
+    public bool TryGet(string name, out Vector3 value)
+    {
+        var b = Last(name, VfxLayouts.TypeFloat3, 12);
+        value = b is null ? default : new Vector3(F(b, 0), F(b, 1), F(b, 2));
+        return b != null;
+    }
+
+    /// <summary>The colour <see cref="Set(string, Color)"/> set under <paramref name="name"/> (the last one); false as
+    /// <see cref="TryGet(string, out float)"/>. Since 0.2.0-dev.33.23.</summary>
+    public bool TryGet(string name, out Color value)
+    {
+        var b = Last(name, VfxLayouts.TypeColor, 4);
+        value = b is null ? default : new Color(b[0], b[1], b[2], b[3]);
+        return b != null;
+    }
+
+    /// <summary>The integer <see cref="Set(string, int)"/> set under <paramref name="name"/> (the last one); false as
+    /// <see cref="TryGet(string, out float)"/>. Since 0.2.0-dev.33.23.</summary>
+    public bool TryGet(string name, out int value)
+    {
+        var b = Last(name, VfxLayouts.TypeUInt, 4);
+        value = b is null ? 0 : BitConverter.ToInt32(b);
+        return b != null;
+    }
+
+    /// <summary>The true-or-false value <see cref="Set(string, bool)"/> set under <paramref name="name"/> (the last one);
+    /// false as <see cref="TryGet(string, out float)"/>. Since 0.2.0-dev.33.23.</summary>
+    public bool TryGet(string name, out bool value)
+    {
+        var b = Last(name, VfxLayouts.TypeBool, 4);
+        value = b is not null && BitConverter.ToInt32(b) != 0;
+        return b != null;
+    }
+
+    /// <summary>The two numbers <see cref="Set(string, Vector2)"/> set under <paramref name="name"/> (the last one); false
+    /// as <see cref="TryGet(string, out float)"/>. Since 0.2.0-dev.33.23.</summary>
+    public bool TryGet(string name, out Vector2 value)
+    {
+        var b = Last(name, VfxLayouts.TypeFloat2, 8);
+        value = b is null ? default : new Vector2(F(b, 0), F(b, 1));
+        return b != null;
+    }
+
+    /// <summary>The four numbers <see cref="Set(string, Vector4)"/> set under <paramref name="name"/> (the last one); false
+    /// as <see cref="TryGet(string, out float)"/>. Since 0.2.0-dev.33.23.</summary>
+    public bool TryGet(string name, out Vector4 value)
+    {
+        var b = Last(name, VfxLayouts.TypeFloat4, 16);
+        value = b is null ? default : new Vector4(F(b, 0), F(b, 1), F(b, 2), F(b, 3));
+        return b != null;
+    }
+
+    /// <summary>The rotation <see cref="Set(string, Quaternion)"/> set under <paramref name="name"/> (the last one); false
+    /// as <see cref="TryGet(string, out float)"/>. Since 0.2.0-dev.33.23.</summary>
+    public bool TryGet(string name, out Quaternion value)
+    {
+        var b = Last(name, VfxLayouts.TypeQuaternion, 16);
+        value = b is null ? default : new Quaternion(F(b, 0), F(b, 1), F(b, 2), F(b, 3));
+        return b != null;
+    }
+
+    // the bytes of the last value set under the name, when it is of this type; null otherwise
+    private byte[]? Last(string name, uint type, int length)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        var hash = VfxParam.Fnv1a(name);
+        for (var i = Items.Count - 1; i >= 0; i--)
+            if (Items[i].Hash == hash) return Items[i].Type == type && Items[i].Data.Length == length ? Items[i].Data : null;
+        return null;
+    }
+
+    private static float F(byte[] b, int i) => BitConverter.ToSingle(b, i * 4);
 }
 
 /// <summary>One parameter as the game takes it: FNV-1a of the name, keen::DsTypeId, the bytes.</summary>
