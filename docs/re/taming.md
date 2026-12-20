@@ -188,7 +188,8 @@ What the lab settles:
   `FoodBait` is a template component, so it is false for a thrown bait as well; the sensor asks for the template's
   `FoodBait`, the favourite's template, range, view and line of sight, not how the bait was made. In this run the bait
   was spawned 2.5 m in front at the dog's own height (no ground under it looked for), the dog had just spawned (Idle),
-  and line of sight was never checked: the run does not show that a template spawn cannot be sensed.
+  and line of sight was never checked: the run does not show that a template spawn cannot be sensed. **It can** [lab]: a
+  dog on 27410843 chose a bait spawned this very way and began to eat it (section 11, "Seen in a lab").
 - **IsTame is readable per entity** (0756, bot 0855: `World.Has(dog, "IsTame")` true after the transformation), unlike
   `FoodBait` on a spawned bait.
 - **Rows**: `taming.native` (sigdb) Available, `kiln.taming` and `taming.steps` Available, `taming.native_observe`
@@ -536,9 +537,15 @@ program lists of `sigdb/programs/server/8fbc801b….json` and `tools/kfc` over t
 - **Kiln's component reads miss it.** `World.Has`, `World.Find` and `GetComponent` read the entity components (`+0x88`,
   sigdb `world/registry.components`), never the template's (`+0x30`, `world/registry.templates`): their "no FoodBait" is
   the wrong map (section 6, corrected).
-- **Ordinary pickup remains available.** The template supplies `RuntimePickupItem`, `DestroyOnLoot` and the interaction
-  offer. The pickup programs `loot_pickup_item`, `pickup_item_setup` and `loot_pickup_in_range` read
-  `RuntimePickupItem`. Kiln adds no special pickup restriction or inventory charge. Mods decide cost.
+- **Ordinary pickup remains available** [static], no lab has shown one yet. The template supplies `RuntimePickupItem`,
+  `DestroyOnLoot` and the interaction offer. Kiln adds no special pickup restriction or inventory charge. Mods decide cost.
+  - **It takes two requests.** `interaction_attempt` (`0xa6840`) answers an `AcceptOfferedInteractionEvent` only with
+    `InteractionAcceptedEvent` or `DeclinedInteraction` and notes guest and offer in `lastAcceptData`. No item moves.
+    `loot_pickup_item` (`0x1ac590`) acts only on a `LootInteractionEvent`: its host must be the bait (`0x1ac7a4`) and,
+    without `bypassInteraction`, its guest and offer those of the last accept (`0x1ac7b2` to `0x1ac7c8`). For a player the
+    pickup sequence sends it, without the bypass (`actor_game_events`, `0x7b1f0` to `0x7b2a4`).
+  - **Walking over a bait never collects it.** `loot_pickup_in_range` excludes entities with `InteractionOfferRuntime`, and
+    every bait has one. A bot put 0.8 m from one got nothing in 40 s [lab].
 
 The held `NativeTaming.PlaceBait` reads the animal's current favourite and sensor range, including per-animal
 overrides. Section 2 lists 8.5 m for this dog and 10 m for the goat. The player item's 8 m placement setting does
@@ -555,9 +562,11 @@ spot starts inside the prop. What happens then:
   `0x6be9e0` moves it. After the step's sweep it casts a ray through the collider system (voxels and props) from 0.5 m
   above the feet (`0x6bf15e`) to 10 m below (`0x6bf112`). For a hit at or above the feet the height above ground becomes 0
   (`0x6bf39b` to `0x6bf3ce`), and at height 0 the position is set to the hit (`0x6bf7d8`, `0x6bf83f` to `0x6bf855`). A
-  thrown bait rested on a dais at exactly its top, 0.356 m above the voxel floor. No placed bait has been seen doing it.
-- **Inside a taller prop it is open.** That ray then starts inside the prop. If the game leaves the bait there, the prop
-  probably blocks the animal's line of sight. The call then returns null after 15 seconds and removes the bait.
+  thrown bait rested on a dais at exactly its top, 0.356 m above the voxel floor.
+- **Inside a taller prop it ended on top too** [lab]. Three baits from the template, put 0.05 m above the voxel floor inside
+  props 0.755, 1.357 and 4.2 m high, came to rest at exactly those heights. The two lower ones were there at the first look,
+  the third 0.17 s later. Why the ray from inside reaches the top is not traced. On a high prop the bait is out of an
+  animal's reach, and the call may then return null after 15 seconds and remove it.
 
 No Kiln query returns the height a body would rest at on a prop. `CheckBodyPlacement` reports that a collider is in the way
 but not its height. A mod that needs an exact spot next to props can pass the position itself.
@@ -568,17 +577,27 @@ id only for this animal and this live bait. The timeout ends pending observation
 bait back, touches a replacement or undoes a pickup. A pending failure checks other live animals for a claim
 before removal. The game's ordinary thrown bait and step handling are unchanged.
 
+**Seen in a lab** (27410843, December 20, dedicated server with a bot player, `dev33/out/v1-bait/REVIEW-12.md`). Nine fresh
+wild dogs (`Animal_Wildlife_Dog_05_white_AG2`), each 2 m from its favourite bait on a flat floor, and each chose it:
+
+- **How a bait was made makes no difference.** A thrown bait and three of `PlaceBait`'s (in front, at an exact spot, after a
+  wrong bait) were pursued and eaten to the end. The dev.32 template spawn and a grounded one were pursued and the meal began, then
+  they were cleaned up. Every choice fits the one update of 32 that `0x6a19b0` gives that dog (update + entity id divisible by 32),
+  and all seven dogs that were left alone began to eat exactly 141 updates after it. A cat's bait was ignored for 5 s.
+- **A whole meal leaves the eat timer at 0, a petting step does not.** The step zeroes it in the update in which it destroys
+  the bait (`0x22017a`). `EatBait` goes on adding time first (`0x2254dd`) and returns while the pet sequence plays
+  (`0x2254e9`), so the timer read 0.233 s (14 updates) when the dog left Eat, and kept that value. The next choice of a bait
+  zeroes it (`0x221f9a`). The step came 225 updates (3.75 s) after `PetStep`.
+- **A dog that runs from a player keeps its chosen bait** and comes back for it, again and again, while the player stays near.
+
 **Open server proof.** Production remains unavailable by policy with KILNX002. Only the dedicated lab driver
-with `labbot.join` and `kiln/control/taming-bait.lab` exercises the implementation. Use
-`dev33/out/v1-bait/scripts/bait_lab.py` with a disposable world on the exact server build. Compare ordinary
-player use, the dog-height template spawn and the grounded template. Record the old result either way.
-For the wrong favourite require a simulated, calm, nearby dog throughout and follow with a favourite on that
-same dog. Show the exact selected entity, pursuit, eating, advancing timer, natural completion and no step
-on an independent placement. Only then run a separate placement with `PetStep`. Show ordinary non-admin
-pickup, pending unload and a refused out-of-range call. The angle width and actual sight to this ground spot
-remain open. The earlier negative trial does not isolate a cause.
+with `labbot.join` and `kiln/control/taming-bait.lab` exercises the implementation. Still to be shown is an ordinary
+pickup of a placed bait by a player who is no admin: the accept, then the loot request (`tf loot` of `taming-flow-test`),
+with the game's own receipt. Use a thrown bait as the control if it fails. Other animals, animals the world spawned itself,
+spots to the side or with something in between, and what a real client draws have not been tried.
 
 For persistence, witness a live untracked bait across two successful world writes. Keep the world id, revision,
 process start and bait location from `save.json`. Restart the same server world, verify a later process start and
 at least that revision, load the previous spot and check for residue with `--phases residue --witness <save.json>`.
-A reload alone, an unloaded area, a failed scan or a fresh world cannot prove cleanup.
+A reload alone, an unloaded area, a failed scan or a fresh world cannot prove cleanup. This passed on December 20. It does
+not tell Kiln's transient flag from the template's own `DoNotSave`: either alone would do.
