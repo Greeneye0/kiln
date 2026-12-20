@@ -2825,6 +2825,8 @@ KilnRoutinePlace place_at(float x, float y, float z, uint32_t why = KILN_ROUTINE
 Fix fix_at(float x, float y, float z, int32_t teleports = 5) {
     Fix f;
     f.pos[0] = x, f.pos[1] = y, f.pos[2] = z;
+    f.entity = 7;
+    f.surface = [](KilnOwner, const float*, const float*) { return Surface::Clear; };
     f.teleports = teleports;
     f.has_home = true;
     f.home[0] = 0, f.home[1] = 20, f.home[2] = 0;
@@ -2979,13 +2981,13 @@ void test_travel_arrives_only_where_the_server_has_him() {
     h.walk_ends(2);
     CHECK_STR(h.since(), "Started>Refused:Unreachable");
     CHECK(h.v.state() == native::Idle);
-    // without a locator (the build cannot read him) nothing is judged, also after the walk ended
+    // An unreadable worker cannot acquire or keep a job.
     Traveller n(go_to("market"));
     n.s.locating = false;
     n.s.fixes[7] = fix_at(100, 20, 100);
     n.walk_ends(0);
     n.s.tick();
-    CHECK(n.since().empty());
+    CHECK_STR(n.since(), "Started>Suspended:Unloaded");
 }
 
 void test_travel_teleports_unloads_and_moving_places() {
@@ -3000,9 +3002,9 @@ void test_travel_teleports_unloads_and_moving_places() {
     t.v.state() = native::DecideTask;
     t.s.world.update(t.v);
     t.s.post();
-    CHECK_STR(t.since(), "None>Chosen:null Chosen>Started:null");  // there at that decision: he stands
+    CHECK_STR(t.since(), "None>Chosen:null Chosen>Refused:Teleported");  // a retry cannot credit the landing
     t.s.tick();
-    CHECK_STR(t.since(), "Started>Completed:null");  // and arrives at the next look, by no teleport
+    CHECK(t.since().empty());
     // the counter wraps (a byte): a change is a change
     Traveller w(go_to("market"));
     w.s.fixes[7] = fix_at(60, 20, 60, 255);
@@ -3063,6 +3065,35 @@ void test_travel_teleports_unloads_and_moving_places() {
     CHECK(m.v.state() == native::Idle);
 }
 
+void test_server_surface() {
+    KilnQueriesApi q{};
+    const float from[] = {2, 10, 2}, to[] = {3, 10, 2}, above[] = {3, 11, 2}, wall[] = {4, 10, 2};
+    CHECK(surface_between(&q, 7, from, to) == Surface::Unknown);
+    q.header.size = sizeof q;
+    q.ray_voxels_by = [](KilnOwner owner, const KilnQueryRayRequest* r, KilnQueryRayResult* out) -> KilnResult {
+        if (owner != 7) return KILN_ERR_UNAVAILABLE;
+        out->ok = 1;
+        out->hit = (r->from.y >= 10 && r->to.y <= 10) || r->to.x == 4;
+        out->position.y = 10;
+        return KILN_OK;
+    };
+    CHECK(surface_between(&q, 7, from, to) == Surface::Clear);
+    CHECK(surface_between(&q, 0, from, to) == Surface::Unknown);
+    CHECK(surface_between(&q, 7, from, above) == Surface::Blocked);
+    CHECK(surface_between(&q, 7, from, wall) == Surface::Blocked);
+
+    Traveller t(go_to("market", 3000, 5000));
+    t.s.fixes[7] = fix_at(101, 23, 100);
+    t.s.fixes[7].surface = [](KilnOwner, const float*, const float*) { return Surface::Blocked; };
+    t.walk_ends();
+    CHECK_STR(t.since(), "Started>Refused:Unreachable");
+    Traveller u(job_at("mill"));
+    u.s.fixes[7] = fix_at(100, 20, 100);
+    u.s.fixes[7].entity++;
+    u.s.tick();
+    CHECK_STR(u.since(), "Started>Suspended:Unloaded");
+}
+
 void test_travel_first_step_and_interrupted_work() {
     Traveller t(go_to("market"));
     t.s.fixes[7] = fix_at(100, 20, 100, 6);
@@ -3073,6 +3104,11 @@ void test_travel_first_step_and_interrupted_work() {
     j.s.fixes[7] = fix_at(100, 20, 100);
     j.s.tick();
     CHECK_STR(j.since(), "Started>Working:null");
+    const Locator current = [&](uint32_t npc, Fix& f) { f = j.s.fixes.at(npc); return true; };
+    std::string state;
+    CHECK(j.s.book.inspect(7, state, &current) && has(state, "\"workCurrent\":true"));
+    j.s.fixes[7].teleports++;
+    CHECK(j.s.book.inspect(7, state, &current) && has(state, "\"workCurrent\":false"));
     j.s.fixes.erase(7);
     j.s.tick();
     CHECK_STR(j.since(), "Working>Suspended:Unloaded");
@@ -3086,6 +3122,17 @@ void test_travel_first_step_and_interrupted_work() {
     CHECK_EQ(c.s.book.hold(1, 7, 0), KILN_OK);
     c.s.tick();
     CHECK_STR(c.since(), "Working>Suspended:ManualSuspended");
+
+    Traveller d(job_at("mill"));
+    d.s.fixes[7] = fix_at(100, 20, 100);
+    d.s.tick();
+    d.since();
+    d.s.pre();
+    d.s.world.run(d.v, &interrupt_pass);
+    CHECK(d.v.state() == native::Idle);
+    d.s.world.run(d.v, [](Villager& x) { g_engine->game.set_state(x.ctx, native::WaitingCloseToPlayer); });
+    d.s.post();
+    CHECK_STR(d.since(), "Working>Suspended:Interrupted");
 }
 
 void test_jobs_settle_once() {
@@ -3178,6 +3225,7 @@ void test_state() {
     test_travel_places_in_the_book();
     test_travel_arrives_only_where_the_server_has_him();
     test_travel_teleports_unloads_and_moving_places();
+    test_server_surface();
     test_travel_first_step_and_interrupted_work();
     test_jobs_settle_once();
 }

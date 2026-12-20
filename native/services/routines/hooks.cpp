@@ -360,6 +360,7 @@ void Engine::choose(void* ctx, uint8_t phase, const Bind& slot) {
 void Engine::enter(void* ctx, uint8_t phase, const Bind& slot, int32_t window, Kind kind) {
     Runtime& rt = *slot.runtime;
     rt.invocation = invocations_.fetch_add(1, std::memory_order_relaxed) + 1;
+    rt.stop_walk = false;
     rt.window = window;
     rt.task = kind;
     rt.state = TaskState::None;
@@ -451,12 +452,15 @@ Engine::SetStateFrame Engine::on_set_state_before(void* ctx, uint8_t& state) {
     // since 0.2.0-dev.32.3: a Reset the worker takes (SetState(Start) inside ProcessCommands) writes the command's home
     if (t_in_command && state == native::Start && t_auth.slot && t_auth.ctx == ctx) t_auth.reset = true;
     const Auth a = t_auth;
-    if (t_in_command && deciding(a, ctx) && a.slot->resumed && !a.slot->hold) stats.dropped_intents.fetch_add(1, std::memory_order_relaxed);
-    if (t_in_command && deciding(a, ctx) && !a.slot->resumed && !a.slot->hold) {
+    // Only GoTo can be the Follow intent still in flight at Resume. A Reset is a new home order.
+    if (t_in_command && deciding(a, ctx) && a.slot->resumed && state == native::Roam && !a.slot->hold)
+        stats.dropped_intents.fetch_add(1, std::memory_order_relaxed);
+    if (t_in_command && deciding(a, ctx) && (!a.slot->resumed || state != native::Roam) && !a.slot->hold) {
         // The worker takes a Reset or GoTo for this villager (the game sets the state of a command it takes, also the
         // state it is in already): the routine is suspended until its owner resumes it, before the game's SetState runs
         // the new state's enter. From here on in this step the game decides; Post makes the suspension the assignment's.
         Runtime& rt = *a.slot->runtime;
+        rt.stop_walk = false;
         rt.manual = true;
         stats.manual.fetch_add(1, std::memory_order_relaxed);
         if (running(rt)) rt.push(TaskState::Suspended, Reason::ManualSuspended);
@@ -479,6 +483,11 @@ void Engine::on_set_state_after(void* ctx, uint8_t state, const SetStateFrame& f
     if (frame.choosing || !deciding(a, ctx) || !running(rt)) return;
     if (state == native::AvoidBuildingCursor || state == native::AvoidWater || state == native::InsideWater) {
         rt.push(TaskState::Suspended, Reason::Safety);
+        return;
+    }
+    if (travels(rt.task) && (state == native::WaitingCloseToPlayer || state == native::GoToTarget)) {
+        rt.push(TaskState::Suspended, Reason::Interrupted);
+        rt.walking = false;
         return;
     }
     // Since 1.0: a Roam the game enters by itself while a travel task walks (after a player's talk, WaitingCloseToPlayer's
@@ -606,8 +615,18 @@ bool Engine::on_sleep_check(void* ctx) {
 //  - the place moved since the walk was aimed (a new serial): the walk aims at it again, as a new GoTo would.
 void Engine::steer(void* ctx, const Bind& slot) {
     Runtime& rt = *slot.runtime;
-    if (rt.state != TaskState::Started && rt.state != TaskState::Working) return;
     const uint8_t state = state_of(ctx);
+    if (rt.stop_walk) {
+        rt.stop_walk = false;
+        if (state == native::Roam) {
+            t_auth.choosing = true;
+            stand(ctx);
+            t_auth.choosing = false;
+            rt.native_state = state_of(ctx);
+        }
+        return;
+    }
+    if (rt.state != TaskState::Started && rt.state != TaskState::Working) return;
     const Place* place = slot.place(rt.window);
     // the setters below are this service's own, as a decision's are: no hook takes them for the game's
     t_auth.choosing = true;

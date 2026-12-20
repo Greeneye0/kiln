@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "engine.h"
+#include "surface.h"
 #include "services/kiln_routines.h"
 
 namespace kroutines {
@@ -49,6 +50,8 @@ struct Fix {
     int32_t teleports = -1;
     bool has_home = false;
     float home[3] = {};
+    KilnEntity entity = 0;
+    Surface (*surface)(KilnOwner, const float*, const float*) = nullptr;
 };
 using Locator = std::function<bool(uint32_t npc_id, Fix& out)>;
 
@@ -74,7 +77,7 @@ public:
     // move to it from an earlier owner of the mod); a claimed owner's plans must be its mod's, and another owner cannot
     // take the mod's plans. Tick thread.
     void claim(KilnOwner owner, std::string_view mod);
-    bool inspect(uint32_t npc_id, std::string& json) const;
+    bool inspect(uint32_t npc_id, std::string& json, const Locator* current = nullptr) const;
     void revoke_owner(KilnOwner owner);  // any thread
     // since 0.2.0-dev.31.33: Kiln's holds (kiln_routines.h, Holds). Tick thread; they take effect at the next Pre.
     KilnResult hold(KilnOwner owner, uint32_t npc_id, uint32_t flags);
@@ -153,6 +156,8 @@ private:
         // since 1.0: where Pre last saw him while a travel task ran (a teleport's length)
         float seen[3] = {};
         bool has_seen = false;
+        KilnEntity entity = 0;
+        uint32_t landed = 0;  // a teleport into this place must not turn into arrival on the next decision
     };
 
     KilnResult enqueue(Op op, KilnOwner owner, uint32_t npc_id, std::shared_ptr<const Plan> plan, KilnRoutineDone done, void* user,
@@ -187,6 +192,7 @@ private:
     std::vector<Settle> settles_;
     bool travel_ = true;
     void judge(uint32_t npc_id, Assignment& a, const Fix* fix);
+    bool work_current(uint32_t npc, const Assignment& a, const Locator& locate) const;
     std::vector<Place> places_for(uint32_t npc_id, const Assignment& a, const Fix* fix) const;
     void drop_places(const std::string& mod);
 

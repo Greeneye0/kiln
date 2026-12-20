@@ -454,6 +454,7 @@ void ensure_keep_link() {
     g_keep_off = "the hook on routines.baseAdoption did not install";
     g_engine.layout.ctx_saved = g_engine.layout.ctx_saved_tracker = 0;
     g_book.set_hold_flags(kHoldFlags & ~kKeepHomeFlags);
+    g_book.set_travel(false);
     RT_W("%s: routines.keep_home is off", g_keep_off.c_str());
     report_keep_home(KILN_CAP_REASON_FAULTED, g_keep_off);
 }
@@ -467,6 +468,7 @@ void watch_keep_home() {
     g_keep_off = "the worker's context does not point at the villager's ActiveNpcStateSaved";
     g_engine.layout.ctx_saved = g_engine.layout.ctx_saved_tracker = 0;
     g_book.set_hold_flags(kHoldFlags & ~kKeepHomeFlags);
+    g_book.set_travel(false);
     RT_W("%s: routines.keep_home is off, the game may move a held villager's home", g_keep_off.c_str());
     report_keep_home(KILN_CAP_REASON_FAULTED, g_keep_off);
 }
@@ -556,13 +558,21 @@ const Resolver g_saved_of = &saved_of;
 // By name from the game's reflection at start: TeleportCount.counter (the engine's teleport program counts each teleport,
 // a byte that wraps) and ActiveNpcStateSaved.spawnPosition (his home). Without the counter travel is off: an arrival could
 // come from a teleport. Without the home a teleport is never called his way home.
-uint32_t h_teleports = 0, h_home = 0;
-uint64_t g_teleports_at = 0, g_home_at = 0;
-uint32_t g_teleports_size = 0, g_home_size = 0;  // the component's size in the game's reflection
+const KilnQueriesApi* g_queries = nullptr;
+uint32_t h_teleports = 0;
+uint64_t g_teleports_at = 0;
+uint32_t g_teleports_size = 0;  // the component's size in the game's reflection
 std::string g_travel_off = "kiln.routines has not started";
 std::atomic<bool> g_travel_ready{false};  // g_travel_off is empty, for travel_flags on any thread
 
 bool decide_travel(std::string* why) {
+    if (!g_keep_off.empty()) return *why = g_keep_off, false;
+    if (W->header.size < offsetof(KilnWorldApi, position) + sizeof(W->position) || !W->position)
+        return *why = "kiln.world position is missing", false;
+    g_queries = static_cast<const KilnQueriesApi*>(g_api->service(ks(KILN_QUERIES_SERVICE), KILN_QUERIES_VERSION));
+    if (!g_queries || g_queries->header.size < offsetof(KilnQueriesApi, ray_voxels_by) + sizeof(g_queries->ray_voxels_by) ||
+        !g_queries->ray_voxels_by || !g_api->feature(ks("queries.voxel_ray")) || kiln_caps_held(g_caps, ks("queries.voxel_ray")))
+        return *why = "kiln.queries cannot check the surface at arrival", false;
     const auto* types = static_cast<const KilnTypesApi*>(g_api->service(ks(KILN_TYPES_SERVICE), KILN_TYPES_VERSION));
     if (!types || !types->type_by_name || !types->type_info || !types->type_field) return *why = "kiln.types is not here", false;
     uint32_t size = 0;
@@ -573,35 +583,29 @@ bool decide_travel(std::string* why) {
     if (!h_teleports) return *why = "kiln.world does not name TeleportCount", false;
     g_teleports_at = offset;
     g_teleports_size = size;
-    if (type_field(types, "keen::ecs::ActiveNpcStateSaved", "spawnPosition", &size, &offset) && offset + sizeof(float[3]) <= size) {
-        h_home = W->component_hash(ks("ActiveNpcStateSaved"));
-        g_home_at = offset;
-        g_home_size = size;
-    }
     return true;
 }
 
-// The villager's position (his entity's transform, as kiln.spawn reads it), TeleportCount and home now. False: not
-// readable (then Pre judges nothing for him this step).
+// entity_info also succeeds when it read only the template. Require a real transform.
 bool locate(uint32_t npc_id, Fix& out) {
+    if (!g_travel_ready.load() || !g_keep_off.empty() || !where(npc_id)) return false;
     auto it = g_entity.find(npc_id);
-    if (it == g_entity.end() || it->second == kTwice || !h_teleports) return false;
-    KilnEntitySnapshot s{};
-    s.size = sizeof s;
-    if (!g_spawn || g_spawn->entity_info(it->second, &s) != KILN_OK) return false;
-    out.pos[0] = static_cast<float>(s.position.x);
-    out.pos[1] = static_cast<float>(s.position.y);
-    out.pos[2] = static_cast<float>(s.position.z);
+    KilnVec3 position{};
+    if (it == g_entity.end() || W->position(it->second, &position) != KILN_OK) return false;
+    out.entity = it->second;
+    out.pos[0] = static_cast<float>(position.x);
+    out.pos[1] = static_cast<float>(position.y);
+    out.pos[2] = static_cast<float>(position.z);
+    for (float v : out.pos) if (!std::isfinite(v)) return false;
+    out.surface = [](KilnOwner owner, const float* from, const float* to) { return surface_between(g_queries, owner, from, to); };
     uint32_t size = 0;
     const auto* count = static_cast<const uint8_t*>(W->component(it->second, h_teleports, &size));
     uint8_t counter = 0;
     if (!count || size != g_teleports_size || !seh_read(count + g_teleports_at, &counter, sizeof counter)) return false;
     out.teleports = counter;
-    out.has_home = false;
-    if (h_home) {
-        const auto* saved = static_cast<const uint8_t*>(W->component(it->second, h_home, &size));
-        out.has_home = saved && size == g_home_size && seh_read(saved + g_home_at, out.home, sizeof out.home);
-    }
+    const auto saved = saved_of(npc_id);
+    if (!saved || !seh_read(reinterpret_cast<const void*>(saved), out.home, sizeof out.home)) return false;
+    out.has_home = out.home[0] != 0 || out.home[1] != 0 || out.home[2] != 0;
     return true;
 }
 const Locator g_locate = &locate;
@@ -751,7 +755,7 @@ KilnResult KILN_CALL inspect(uint32_t npc_id, char* json, size_t cap, size_t* ou
     *out_len = 0;
     if (!on_tick()) return KILN_ERR_WRONG_THREAD;
     std::string text;
-    if (!g_book.inspect(npc_id, text)) return KILN_ERR_NOT_FOUND;
+    if (!g_book.inspect(npc_id, text, &g_locate)) return KILN_ERR_NOT_FOUND;
     *out_len = text.size();
     if (text.size() > cap) return KILN_ERR_BUFFER_TOO_SMALL;
     std::memcpy(json, text.data(), text.size());
@@ -826,7 +830,7 @@ KilnResult KILN_CALL unsubscribe_events(KilnHandle handle) {
 // since 1.0: travel and jobs
 KilnResult travel_ready() {
     if (!on_tick()) return KILN_ERR_WRONG_THREAD;
-    if (!g_off.empty() || !g_travel_off.empty() || !world_runs()) return KILN_ERR_UNAVAILABLE;
+    if (!g_off.empty() || !g_travel_off.empty() || !g_keep_off.empty() || !world_runs()) return KILN_ERR_UNAVAILABLE;
     return KILN_OK;
 }
 
@@ -842,7 +846,7 @@ KilnResult KILN_CALL settle_job(KilnOwner owner, uint32_t npc_id, uint64_t invoc
 }
 
 uint32_t KILN_CALL travel_flags() {
-    return g_serving.load() && g_travel_ready.load() ? (KILN_ROUTINES_TRAVEL_GOTO | KILN_ROUTINES_TRAVEL_JOB) : 0u;
+    return g_serving.load() && g_travel_ready.load() && (g_book.hold_flags_taken() & KILN_ROUTINES_HOLD_KEEP_HOME) ? (KILN_ROUTINES_TRAVEL_GOTO | KILN_ROUTINES_TRAVEL_JOB) : 0u;
 }
 
 const KilnRoutinesApi kTable = {{sizeof(KilnRoutinesApi), KILN_ROUTINES_VERSION}, &assign, &remove, &resume, &inspect, &revoke_owner,

@@ -107,6 +107,7 @@ struct Runtime {
     float aim[3] = {};
     uint32_t aim_serial = 0;
     bool walking = false;
+    bool stop_walk = false;  // stop only our own Roam at the next interrupt pass
     uint8_t walk = 0;  // Walk
     // Written by the tick thread (Pre): the villager's TeleportCount at the last look while a travel task ran (-1: none
     // yet); a change is a teleport, which no arrival may come from.

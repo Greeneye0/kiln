@@ -166,6 +166,7 @@ KilnResult Book::set_place(KilnOwner owner, uint32_t npc_id, std::string_view na
         return KILN_OK;
     }
     if (place->size < sizeof(KilnRoutinePlace)) return refuse("a KilnRoutinePlace of another size");
+    if (place->reserved) return refuse("reserved must be zero");
     PlaceEntry next;
     if (place->why == KILN_ROUTINE_WHY_NONE) {
         const float* p = place->position;
@@ -227,6 +228,14 @@ std::vector<Place> Book::places_for(uint32_t npc_id, const Assignment& a, const 
         p.serial = e->second.serial;
         p.refusal = e->second.refusal;
         if (!e->second.set) continue;
+        if (!fix || fix->teleports < 0) {
+            p.refusal = Reason::Unloaded;
+            continue;
+        }
+        if (a.landed && p.serial == a.landed && at_place(fix->pos, e->second.pos, w.radius_mm, w.height_mm)) {
+            p.refusal = Reason::Teleported;
+            continue;
+        }
         p.set = true;
         std::memcpy(p.pos, e->second.pos, sizeof p.pos);
         p.at = fix && at_place(fix->pos, p.pos, w.radius_mm, w.height_mm);
@@ -238,33 +247,34 @@ std::vector<Place> Book::places_for(uint32_t npc_id, const Assignment& a, const 
 // walk's own word (Runtime::walk) only says when it has stopped; nothing completes by it, by a timeout or by a teleport.
 void Book::judge(uint32_t npc_id, Assignment& a, const Fix* fix) {
     Runtime& rt = *a.runtime;
-    if (!travels(rt.task) || (rt.state != TaskState::Started && rt.state != TaskState::Working)) {
-        // between travel tasks: the next one starts its own count
-        rt.teleports = -1;
-        a.has_seen = false;
-        return;
-    }
-    if (!a.present) {
+    const bool active = travels(rt.task) && (rt.state == TaskState::Started || rt.state == TaskState::Working);
+    const bool seen = a.has_seen;
+    const bool readable = a.present && fix && fix->entity && fix->teleports >= 0;
+    const bool replaced = readable && seen && fix->entity != a.entity;
+    const bool teleported = readable && seen && !replaced && rt.teleports != fix->teleports;
+    float previous[3];
+    std::memcpy(previous, a.seen, sizeof previous);
+    // Seed before the first decision, even between tasks. The first step of a walk can itself teleport.
+    a.has_seen = readable;
+    rt.teleports = readable ? fix->teleports : -1;
+    a.entity = readable ? fix->entity : 0;
+    if (readable) std::memcpy(a.seen, fix->pos, sizeof a.seen);
+    if (!active) return;
+    if (!readable || !seen || replaced) {
+        rt.stop_walk = rt.walking && !replaced;
+        rt.walking = false;
         rt.push(TaskState::Suspended, Reason::Unloaded);
-        rt.teleports = -1;
-        a.has_seen = false;
         return;
     }
-    if (!fix) return;  // not readable now: nothing is judged
-    const bool teleported = rt.teleports >= 0 && fix->teleports >= 0 && fix->teleports != rt.teleports;
-    rt.teleports = fix->teleports;
-    const bool had_seen = a.has_seen;
-    float seen[3];
-    std::memcpy(seen, a.seen, sizeof seen);
-    std::memcpy(a.seen, fix->pos, sizeof a.seen);
-    a.has_seen = true;
+    const Window& w = a.plan->windows[static_cast<size_t>(rt.window)];
+    auto e = places_.find(PlaceKey{a.plan->mod, npc_id, w.place});
     if (teleported) {
-        // Never an arrival. A teleport that left him nearer his home than it moved him took him home: the game's way home
-        // (a place beyond his leash, max(targetRadius, bedRadius) + 1 m from home, S 0x1fe460), or its unstuck step's home
-        // or bed (S 0x1ea9b0). The way home does it again at the next walk: refused, the fallback once, then the window
-        // again (a mod that wants him there widens his leash). Any other teleport (the unstuck step's "where he stands")
-        // ends this walk; the next decision walks again from where he is.
-        const bool home = fix->has_home && had_seen && distance(fix->pos, fix->home) < distance(fix->pos, seen);
+        // A long jump in the direction of home alone says nothing about the destination.
+        const bool home = fix->has_home && distance(fix->home, previous) > distance(fix->home, fix->pos) &&
+                          at_place(fix->pos, fix->home, w.radius_mm, w.height_mm);
+        if (e != places_.end() && e->second.set && at_place(fix->pos, e->second.pos, w.radius_mm, w.height_mm))
+            a.landed = e->second.serial;
+        rt.stop_walk = rt.walking;
         if (home) {
             rt.push(TaskState::Refused, Reason::HomeReturn);
             rt.skip_window = rt.window;
@@ -275,28 +285,36 @@ void Book::judge(uint32_t npc_id, Assignment& a, const Fix* fix) {
         rt.walking = false;
         return;
     }
-    const Window& w = a.plan->windows[static_cast<size_t>(rt.window)];
-    auto e = places_.find(PlaceKey{a.plan->mod, npc_id, w.place});
-    // A place withdrawn while he walks or works: his next update ends the task where he stands (Engine::steer), which
-    // also ends the game's walk to it.
-    if (e == places_.end() || !e->second.set) return;
-    const bool there = at_place(fix->pos, e->second.pos, w.radius_mm, w.height_mm);
+    if (e == places_.end() || !e->second.set) {
+        rt.stop_walk = rt.walking;
+        rt.walking = false;
+        rt.push(TaskState::Suspended, e == places_.end() ? Reason::PlaceMissing : e->second.refusal);
+        return;
+    }
+    const auto& place = e->second;
+    const bool there = at_place(fix->pos, place.pos, w.radius_mm, w.height_mm);
+    if (!there && a.landed == place.serial) a.landed = 0;
     if (rt.state == TaskState::Working) {
-        if (!there) rt.push(TaskState::Suspended, Reason::LeftPlace);
+        if (!there || place.serial != rt.aim_serial) rt.push(TaskState::Suspended, Reason::LeftPlace);
         return;
     }
-    if (there) {
-        rt.push(rt.task == Kind::Job ? TaskState::Working : TaskState::Completed, Reason::None);
-        rt.walk = static_cast<uint8_t>(Walk::None);
-        rt.walking = false;  // the game's walk may go on the last metres: it is no longer the task's
-        return;
-    }
+    if (place.serial != rt.aim_serial) return;  // wait for the worker to take the new aim
     const auto walk = static_cast<Walk>(rt.walk);
-    if (walk == Walk::None) return;  // still on his way (or standing between the game's own updates)
+    if (there && walk != Walk::Dropped && walk != Walk::Failed) {
+        const auto support = fix->surface ? fix->surface(a.owner, fix->pos, place.pos) : Surface::Unknown;
+        if (support == Surface::Unknown) return;  // budget or unloaded segment
+        if (support == Surface::Clear) {
+            rt.push(rt.task == Kind::Job ? TaskState::Working : TaskState::Completed, Reason::None);
+            rt.walk = static_cast<uint8_t>(Walk::None);
+            rt.stop_walk = rt.walking;
+            rt.walking = false;
+            return;
+        }
+        if (rt.walking) return;  // still going around an obstacle
+    } else if (walk == Walk::None) return;
     rt.walk = static_cast<uint8_t>(Walk::None);
-    if (e->second.serial != rt.aim_serial) return;  // the place moved after the walk was aimed: the hooks aim again
     Reason why = Reason::ShortOfPlace;
-    if (walk == Walk::Dropped) why = Reason::Unreachable;
+    if (there || walk == Walk::Dropped) why = Reason::Unreachable;
     else {
         const double dx = static_cast<double>(fix->pos[0]) - e->second.pos[0], dz = static_cast<double>(fix->pos[2]) - e->second.pos[2];
         const double r = w.radius_mm / 1000.0;
@@ -574,12 +592,20 @@ void Book::pre(uint64_t step, const Resolver& where, const Resolver* saved, cons
     }
     queue_.clear();
 
-    // 2b. since 1.0: the jobs' results their owners settled since the last step, in order (one per job)
+    // A hold or an unreadable, moved or teleported worker wins over an outstanding settlement.
+    // A successful effect may already have released its station place. Check against the original aim.
     for (const Settle& q : settles_) {
         auto it = assignments_.find(q.npc_id);
         if (it == assignments_.end() || it->second.owner != q.owner) continue;
-        Runtime& rt = *it->second.runtime;
+        auto& assignment = it->second;
+        if (held(q.npc_id) && !(hold_flags(q.npc_id) & KILN_ROUTINES_HOLD_PASSIVE)) continue;
+        Runtime& rt = *assignment.runtime;
         if (rt.task != Kind::Job || rt.state != TaskState::Working || rt.invocation != q.invocation) continue;  // it ended meanwhile
+        Fix current;
+        const auto& w = assignment.plan->windows[static_cast<size_t>(rt.window)];
+        if (!where || !where(q.npc_id) || !locate || !*locate || !(*locate)(q.npc_id, current) ||
+            current.entity != assignment.entity || current.teleports != rt.teleports ||
+            !at_place(current.pos, rt.aim, w.radius_mm, w.height_mm)) continue;
         if (q.why == KILN_ROUTINE_WHY_NONE) rt.push(TaskState::Completed, Reason::None);
         else rt.push(TaskState::Refused, why_reason(q.why));
     }
@@ -618,7 +644,10 @@ void Book::pre(uint64_t step, const Resolver& where, const Resolver* saved, cons
         if (travel && !a.suspended) judge(npc, a, have);
         slot_of[npc] = binds.size();
         binds.push_back(Bind{npc, dynamic, a.plan, !a.suspended, a.runtime.get(), a.resumed});
-        if (travel) binds.back().places = places_for(npc, a, have);
+        if (travel && !a.suspended) {
+            binds.back().places = places_for(npc, a, have);
+            if (hold_flags_taken() & KILN_ROUTINES_HOLD_KEEP_HOME) keeps(binds.back(), a.runtime.get(), false);
+        }
         a.resumed = false;
     }
     for (auto& [npc, h] : holds_) {
@@ -737,10 +766,30 @@ void Book::release_revoked() {
         }
 }
 
-bool Book::inspect(uint32_t npc_id, std::string& json) const {
+// A managed service tick can precede native Pre. Recheck the authoritative worker at dispatch, not just
+// the snapshot of the last decision. A missing read never authorizes an effect.
+bool Book::work_current(uint32_t npc, const Assignment& a, const Locator& locate) const {
+    const auto& rt = *a.runtime;
+    if (!a.present || a.suspended || rt.manual || (held(npc) && !(hold_flags(npc) & KILN_ROUTINES_HOLD_PASSIVE))) return false;
+    for (const auto& q : settles_) if (q.npc_id == npc && q.invocation == rt.invocation) return false;
+    for (const auto& c : queue_) if (c.npc_id == npc && c.owner == a.owner && (c.op == Op::Remove || c.op == Op::Assign)) return false;
+    const auto& w = a.plan->windows[static_cast<size_t>(rt.window)];
+    auto p = places_.find(PlaceKey{a.plan->mod, npc, w.place});
+    Fix now;
+    return p != places_.end() && p->second.set && p->second.serial == rt.aim_serial &&
+           locate && locate(npc, now) && now.entity == a.entity && now.teleports == rt.teleports &&
+           at_place(now.pos, rt.aim, w.radius_mm, w.height_mm) && now.surface &&
+           now.surface(a.owner, now.pos, rt.aim) == Surface::Clear;
+}
+
+bool Book::inspect(uint32_t npc_id, std::string& json, const Locator* current) const {
     auto it = assignments_.find(npc_id);
     if (it == assignments_.end()) return false;
     json = snapshot(npc_id, it->second);
+    if (current && it->second.runtime->state == TaskState::Working) {
+        json.pop_back();
+        json += work_current(npc_id, it->second, *current) ? ",\"workCurrent\":true}" : ",\"workCurrent\":false}";
+    }
     return true;
 }
 
