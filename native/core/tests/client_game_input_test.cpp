@@ -101,8 +101,10 @@ bool fake_ranged(uintptr_t, KilnEntity, gi::Ranged* out) {
     return true;
 }
 int g_item_asks = 0;
+bool g_items_loading = false;  // nothing knows an item yet
 bool fake_item(uint32_t id, gi::ItemFacts* out) {
     ++g_item_asks;
+    if (g_items_loading) return false;
     switch (id) {
         case 100: *out = {true, gi::kSlotMelee, false, 0}; return true;   // Weapon_T1_1H_Sword
         case 200: *out = {true, gi::kSlotTool, false, 0}; return true;    // Tool_T1_Axe
@@ -161,6 +163,7 @@ void fresh() {
     g_ranged = {};
     g_writes = 0;
     g_item_asks = 0;
+    g_items_loading = false;
     static FakeGame game;
     game = FakeGame{};
     g_game = &game;
@@ -2045,6 +2048,123 @@ void test_aim_bits() {
     gi::unsubscribe(old);
 }
 
+// the item in hand when the world starts, before anything here knows items: asked again, not once for as long as it is held
+void test_item_retry() {
+    bound_aim();
+    Aim aim;
+    aim.sample();
+    g_items_loading = true;
+    g_game->hold(400);
+    const KilnHandle play = new_play();
+    queue(play, step_of(KILN_GAME_STEP_HOLD, S));
+    for (int i = 0; i < 30; ++i) aim.sample();
+    check(g_item_asks == 1 && g_game->digital() == kArm, "item retry: asked once in its first 30 samples, RangedCombatArm until then",
+          std::to_string(g_item_asks));
+    aim.sample();
+    check(g_item_asks == 2 && g_game->digital() == kArm, "item retry: asked again, not known yet", std::to_string(g_item_asks));
+    g_items_loading = false;
+    for (int i = 0; i < 30; ++i) aim.sample();
+    check(g_item_asks == 3 && g_game->digital() == kBlock && g_done.results.empty(),
+          "item retry: known now: the hold goes on as Block", std::to_string(g_item_asks));
+    for (int i = 0; i < 100; ++i) aim.sample();
+    check(g_item_asks == 3, "item retry: a known item is not asked again");
+    g_game->hold(0);
+    for (int i = 0; i < 100; ++i) aim.sample();
+    check(g_item_asks == 3 && g_game->digital() == kArm, "item retry: an empty hand asks nothing");
+    g_game->hold(999);
+    aim.sample();
+    g_game->hold(100);
+    aim.sample();
+    check(g_item_asks == 5 && newest().held_kind == KILN_GAME_HELD_MELEE, "item retry: another item is asked at once");
+    gi::unsubscribe(play);
+}
+
+// the facts of an ItemInfo of the client world's registry (a client that joined a server has no kiln.items catalog)
+void test_item_facts() {
+    struct Field {
+        const char* name;
+        uint64_t offset;
+        uint32_t size;
+    };
+    struct Type {
+        const char* name;
+        uint32_t size;
+        std::vector<Field> fields;
+    };
+    static std::vector<Type> build;
+    static Type sized[8];
+    static KilnTypesApi api{};
+    api.header.size = sizeof api;
+    api.type_by_name = [](KilnStr n) -> const KilnType* {
+        for (const Type& t : build)
+            if (std::string_view(n.ptr, n.len) == t.name) return reinterpret_cast<const KilnType*>(&t);
+        return nullptr;
+    };
+    api.type_info = [](const KilnType* t, KilnTypeInfo* out) -> KilnResult {
+        const auto* type = reinterpret_cast<const Type*>(t);
+        out->kind = type->fields.empty() ? KILN_TYPE_U8 : KILN_TYPE_STRUCT;
+        out->type_size = type->size;
+        out->field_count = static_cast<uint32_t>(type->fields.size());
+        return KILN_OK;
+    };
+    api.type_field = [](const KilnType* t, uint32_t i, KilnTypeField* out) -> KilnResult {
+        const std::vector<Field>& of = reinterpret_cast<const Type*>(t)->fields;
+        if (i >= of.size()) return KILN_ERR_NOT_FOUND;
+        sized[i] = Type{"a field's type", of[i].size, {}};
+        out->name = KilnStr{of[i].name, std::strlen(of[i].name)};
+        out->offset = of[i].offset;
+        out->type = reinterpret_cast<const KilnType*>(&sized[i]);
+        return KILN_OK;
+    };
+    auto resolve = [&](std::vector<Field> info, std::vector<Field> setup) {
+        build = {{"keen::ItemInfo", 0x100, std::move(info)}, {"keen::EquipmentSetup", 0x20, std::move(setup)}};
+        return gi::item_layout(&api);
+    };
+    const Field equipment{"equipment", 0x40, 0x20}, flags{"flags", 0x10, 4}, name{"debugName", 0x80, 8}, slot{"slot", 4, 1};
+    const gi::ItemLayout l = resolve({equipment, flags, name}, {slot});
+    check(l.slot == 0x44 && l.flags == 0x10 && l.name == 0x80, "item facts: equipment.slot, flags and debugName by name");
+    check(!gi::item_layout(nullptr).slot, "item facts: none without kiln.types");
+    check(!resolve({flags, name}, {slot}).slot && !resolve({equipment, name}, {slot}).slot &&
+              !resolve({equipment, flags}, {slot}).slot && !resolve({equipment, flags, name}, {equipment}).slot,
+          "item facts: none when a field is missing");
+    check(!resolve({equipment, flags, name}, {{"slot", 4, 4}}).slot && !resolve({equipment, {"flags", 0x10, 8}, name}, {slot}).slot &&
+              !resolve({equipment, flags, {"debugName", 0x80, 16}}, {slot}).slot,
+          "item facts: none when a field has another size");
+    check(!resolve({equipment, flags, name}, {{"slot", 0x20, 1}}).slot &&
+              !resolve({{"equipment", 0xf0, 0x20}, flags, name}, {slot}).slot &&
+              !resolve({equipment, {"flags", 0xfe, 4}, name}, {slot}).slot &&
+              !resolve({equipment, flags, {"debugName", 0xfc, 8}}, {slot}).slot,
+          "item facts: none when a field is outside its struct");
+
+    alignas(8) uint8_t info[0x200]{};
+    const uintptr_t at = reinterpret_cast<uintptr_t>(info);
+    auto item = [&](uint8_t equip_slot, uint32_t item_flags, int32_t text_at, const char* text, uint32_t len) {
+        std::memset(info, 0, sizeof info);
+        info[0x44] = equip_slot;
+        std::memcpy(info + 0x10, &item_flags, 4);
+        std::memcpy(info + 0x80, &text_at, 4);
+        std::memcpy(info + 0x84, &len, 4);
+        if (text) std::memcpy(info + 0x80 + text_at, text, std::strlen(text));
+    };
+    gi::ItemFacts f{};
+    item(gi::kSlotRanged, 0x82, 0x80, "Weapon_T1_2H_Bow", 16);
+    check(gi::item_facts(l, at, &fake_read, &f) && f.found && f.equip_slot == gi::kSlotRanged && f.item_flags == 0x82 && f.bow_name,
+          "item facts: a bow's slot, flags and name");
+    item(gi::kSlotRanged, 0, 0x80, "Weapon_T1_2H_Staff", 18);
+    check(gi::item_facts(l, at, &fake_read, &f) && f.found && f.equip_slot == gi::kSlotRanged && !f.item_flags && !f.bow_name,
+          "item facts: a staff has no bow's name, and nothing is left of the item before");
+    item(gi::kSlotRanged, 0, 0x80, "Weapon_T1_2H_Bow", 15);
+    check(gi::item_facts(l, at, &fake_read, &f) && !f.bow_name, "item facts: the name is as long as it says");
+    item(gi::kSlotMelee, 0, 0, nullptr, 0);
+    check(gi::item_facts(l, at, &fake_read, &f) && f.equip_slot == gi::kSlotMelee && !f.bow_name, "item facts: an item without a name");
+    f = gi::ItemFacts{};
+    check(!gi::item_facts(gi::ItemLayout{}, at, &fake_read, &f) && !gi::item_facts(l, 0, &fake_read, &f) && !f.found,
+          "item facts: none without the layout or the item");
+    g_read_fault = true;
+    check(!gi::item_facts(l, at, &fake_read, &f) && !f.found, "item facts: none when it does not read");
+    g_read_fault = false;
+}
+
 void test_aim_read() {
     bound_aim();
     Aim aim;
@@ -2312,6 +2432,8 @@ int main() {
     test_play_reentry();
     test_play_threads();
     test_aim_bits();
+    test_item_retry();
+    test_item_facts();
     test_aim_read();
     test_aim_ends();
     test_aim_toggle_player();

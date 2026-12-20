@@ -2344,7 +2344,7 @@
           "size": 32
         }
       },
-      "sha256": "366925ff72a41569f3ef58a93713dd359d6db3b24b40eaf2a4eae27687ca79a8"
+      "sha256": "7a5c95c58bd38dce7aacbf2614745913356c5aeb67aa881d06794586a21a6277"
     },
     "native/core/abi/services/kiln_client_skill_input.h": {
       "function_macros": [],

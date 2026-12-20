@@ -54,7 +54,9 @@
  * whose reflection lacks inputMode or toggleConfig keeps RangedCombatArm, or the toggle.
  *
  * Held item (held_kind, held_item). The game's held item is the one its writer looks up for the step (the play state's
- * held item id). Its kind comes from kiln.items' catalog: equipment slot MeleeWeapon (1) is MELEE, Tool (2) is TOOL,
+ * held item id). Its slot comes from kiln.items' catalog, and since 0.2.0-dev.33.22, where that does not know the item (it is
+ * the server world's: empty on a client that joined a server), from the client world's own item registry; until then
+ * held_kind was NONE there. Equipment slot MeleeWeapon (1) is MELEE, Tool (2) is TOOL,
  * RangeWeapon (5) is BOW when the game's ranged weapon state (keen::ecs::NetworkRangedWeapon of the local player in
  * the client world) holds that item as a bow (weaponType 0), and otherwise when the item's name has "Bow" in it while
  * that state holds another item; staffs and wands, and everything else, are NONE.

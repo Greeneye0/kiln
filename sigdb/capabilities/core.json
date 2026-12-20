@@ -490,7 +490,8 @@
           "tick"
         ],
         "symbols": [
-          "GetComponent"
+          "GetComponent",
+          "content/ItemRegistryFind"
         ],
         "literals": [
           "native/core/src/services/client_game_input.h:42 kSlotMelee=1 keen::EquipmentSlotType MeleeWeapon",
@@ -501,7 +502,7 @@
           "native/core/src/services/client_game_input.h:40 kHudInGame=1 keen::HudScreenType InGame",
           "native/core/src/services/client_game_input.h:41 kRangedAimAndCharge=2 keen::ranged_weapon::State",
           "native/core/src/services/client_game_input.h:42 kWeaponBow=0 keen::ranged_weapon::WeaponType",
-          "native/core/src/services/client_game_input_service.cpp:140 an item name containing \"Bow\" counts as a bow"
+          "native/core/src/services/client_game_input.cpp:947 an item name containing \"Bow\" counts as a bow"
         ]
       },
       "hooks": [
@@ -607,7 +608,7 @@
         "native/core/src/services/client_game_input.cpp:971-1012"
       ],
       "confidence": "checked",
-      "note": "also reads keen::ecs::NetworkRangedWeapon through GetComponent with sigdb client/nrw.* offsets (read only) and kiln.items' item_info for the held kind"
+      "note": "also reads keen::ecs::NetworkRangedWeapon through GetComponent with sigdb client/nrw.* offsets (read only) and, for the held kind and the aim, kiln.items' item_info, or where that has no such item (a joined client) keen::ItemInfo.equipment.slot, flags and debugName of the client world's g38_items::ItemRegistry, by name from the build's reflection"
     },
     "client.game_input_sites": {
       "kind": "sigdb-feature",

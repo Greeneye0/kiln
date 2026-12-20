@@ -153,13 +153,24 @@ struct Ranged {
     int64_t start;        // stateStartTime
     uint32_t item;        // weaponInstance.itemId
 };
-// One item of kiln.items' catalog.
+// One item: from kiln.items' catalog, or from the client world's item registry (item_facts) when that does not know it.
 struct ItemFacts {
     bool found;
     uint8_t equip_slot;  // keen::EquipmentSlotType
     bool bow_name;       // its name has "Bow" in it
     uint32_t item_flags; // keen::ItemFlag bits
 };
+// keen::ItemInfo as item_facts reads it, by name from the build's reflection (kiln.types): offsets in the struct. All 0 when
+// one of them is not there as Kiln reads it (no facts from an ItemInfo then).
+struct ItemLayout {
+    uint32_t slot = 0;   // equipment.slot (keen::EquipmentSlotType, 1 byte)
+    uint32_t flags = 0;  // flags (4 bytes)
+    uint32_t name = 0;   // debugName (keen::BlobString: i32 offset from the field itself, u32 length)
+};
+ItemLayout item_layout(const KilnTypesApi* types);
+// The facts of the ItemInfo at `info`; false when it could not be read.
+bool item_facts(const ItemLayout& l, uintptr_t info, bool (*read)(void* dst, uintptr_t src, size_t n), ItemFacts* out);
+bool names_bow(const char* name, size_t len);  // ItemFacts.bow_name of an item's debug name
 int32_t held_kind(uint32_t held_item, const ItemFacts& item, const Ranged& ranged);  // KILN_GAME_HELD_*
 bool bow_drawn(int32_t kind, uint32_t held_item, const Ranged& ranged, int64_t now);
 
@@ -179,7 +190,7 @@ struct Game {
     bool (*read)(void* dst, uintptr_t src, size_t n);
     bool (*write)(uintptr_t dst, const void* src, size_t n);
     bool (*ranged)(uintptr_t world, KilnEntity entity, Ranged* out);  // false: none (or it could not be read)
-    bool (*item)(uint32_t id, ItemFacts* out);                        // false: kiln.items could not say
+    bool (*item)(uint32_t id, ItemFacts* out);                        // false: nothing here knows it (asked again later)
     // A subscriber's or a condition's call under a structured-exception guard: false when it faulted.
     bool (*call)(KilnGameInputFn fn, KilnGameInputSample* sample, void* user);
     bool (*call_cond)(KilnGameInputCondFn fn, const KilnGameInputSample* sample, void* user, bool* out);

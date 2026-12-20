@@ -116,7 +116,11 @@ at the same instruction.
   author relies on the same).
 
 ## The held item's kind
-The held item id is the writer's own lookup key (`0x3af56d`). Kiln classifies it through kiln.items' catalog
+The held item id is the writer's own lookup key (`0x3af56d`). kiln.items' catalog is the server world's, so it is empty on a
+client that joined a server (and for the first seconds of a hosted world); since 0.2.0-dev.33.22 Kiln then asks the client
+world's own registry (the singleton `g38_items::ItemRegistry` through `content/ItemRegistryFind`) for the `ItemInfo`, as the
+writer does itself (`0x3b4103` on 27410447, registry `[input + 0x3e70]`), and reads `equipment.slot`, `flags` and `debugName`
+by name. A held item neither knows is asked again every 30 samples. Kiln classifies it by the same slot and flags
 (`KilnItemInfo.equip_slot`, `ItemInfo +0x104`, `keen::EquipmentSlotType`): MeleeWeapon (1) is Melee, Tool (2) is Tool
 (the axes, and also the fishing rods, instruments and the camera: the game's item table puts them in that slot,
 launcher/src/editor/data/items.json), BuildTool (3) is Tool when the item is gear that digs (`KilnItemInfo.item_flags`
@@ -275,7 +279,7 @@ The fields have the same offsets on all five (`tools/sigport/tests/test_client_a
   `doubleInputBindings` and `inputMode` (`0x3add06..0x3add37`) from the record after kiln.client's observation point; the
   receiving side unpacks them (`0x4a81a0`, `0x4a7010`) and turns the word into the inputs in use (`0x2eedf0`, `0x480080`).
   **[dis]**
-- **Toggles.** That turn is `0xea5b90`: an input named in `toggleConfig.configuredAsToggle` flips at each press and stays;
+- **Toggles.** That turn's rule is `0xea5b90`: an input named in `toggleConfig.configuredAsToggle` flips at each press and stays;
   any other is as held. So with the aim set to toggle, no release ends an aim a press started. The sample rebuilds
   `toggleConfig` (`0x247f50`) and `inputMode` (`0x3b6c21`) before the observation point every time, so a bit cleared there
   counts for that step only. **[dis]**

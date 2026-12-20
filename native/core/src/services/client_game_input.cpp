@@ -21,6 +21,7 @@ constexpr uint32_t kKnownHolds = KILN_GAME_HOLD_ACTIONBAR;
 constexpr uint32_t kKnownSubFlags = KILN_GAME_INPUT_WHILE_UNFOCUSED;
 constexpr uint32_t kKnownStepFlags = KILN_GAME_STEP_STICK | KILN_GAME_STEP_RELATIVE;
 constexpr int kDispatchSpins = 4096;  // tries to take the list before a dispatch skips its subscribers
+constexpr uint32_t kItemRetrySamples = 30;  // a held item nothing knew is asked again after that many samples
 constexpr uint32_t kLetGoSamples = 8;  // samples an aim Kiln held is let go for (settle_aim): one lost input message must not keep it
 
 int64_t steady_ns() {
@@ -184,8 +185,9 @@ KilnEntity g_prev_entity = 0;
 uint32_t g_prev_held = 0;
 bool g_repeats_reset = true;
 uint64_t g_sequence = 0;
-uint32_t g_item_id = 0;  // the catalog cache: the last held item asked
+uint32_t g_item_id = 0;  // the last held item asked, and its facts
 ItemFacts g_item{};
+uint32_t g_item_retry = 0;  // not found: samples until it is asked again (the catalogs load after the world starts)
 std::atomic<uint32_t> g_ended{0};
 // A play's down action lost a sample (the dispatch skipped, the game skipped its writer, a write faulted): the next
 // dispatch ends the steps that kept an action down with this reason (0: none). Main thread only.
@@ -840,6 +842,7 @@ bool resolve_bits(const KilnTypesApi* types, Bits* out, std::string* missing) {
     {  // SELECT_AMMO's field, inside the record's client-only part
         uint64_t part = 0, at = 0;
         uint32_t part_size = 0, size = 0;
+        // kiln-game-value: kiln.types keen::ecs::ClientOnlyPlayerInput.inventoryStockSelection (used only at the size Kiln writes)
         if (game_enum::field(types, "keen::ecs::ClientPlayerInput", "clientOnlyPlayerInput", &part, &part_size) &&
             game_enum::field(types, "keen::ecs::ClientOnlyPlayerInput", "inventoryStockSelection", &at, &size) && size == 2 &&
             at + size <= part_size && part + part_size <= record)
@@ -923,6 +926,44 @@ uint32_t gate_reason(const GateFacts& f) {
 
 void publish_gate(const GateFacts& f) { g_gate.store(gate_reason(f), std::memory_order_release); }
 uint32_t gate() { return g_gate.load(std::memory_order_acquire); }
+
+ItemLayout item_layout(const KilnTypesApi* types) {
+    uint64_t equipment = 0, slot = 0, flags = 0, name = 0;
+    uint32_t equipment_size = 0, slot_size = 0, flags_size = 0, name_size = 0;
+    const uint32_t info = game_enum::type_size(types, "keen::ItemInfo");
+    // kiln-game-value: kiln.types keen::ItemInfo.equipment, flags, debugName (used only at the sizes Kiln reads)
+    if (!game_enum::field(types, "keen::ItemInfo", "equipment", &equipment, &equipment_size) ||
+        !game_enum::field(types, "keen::EquipmentSetup", "slot", &slot, &slot_size) ||
+        !game_enum::field(types, "keen::ItemInfo", "flags", &flags, &flags_size) ||
+        !game_enum::field(types, "keen::ItemInfo", "debugName", &name, &name_size) || slot_size != 1 || flags_size != 4 ||
+        name_size != 8 || slot + slot_size > equipment_size || equipment + equipment_size > info || flags + flags_size > info ||
+        name + name_size > info)
+        return {};
+    return {static_cast<uint32_t>(equipment + slot), static_cast<uint32_t>(flags), static_cast<uint32_t>(name)};
+}
+
+bool names_bow(const char* name, size_t len) {
+    for (size_t i = 0; name && i + 3 <= len; ++i)
+        if (std::memcmp(name + i, "Bow", 3) == 0) return true;
+    return false;
+}
+
+bool item_facts(const ItemLayout& l, uintptr_t info, bool (*read)(void* dst, uintptr_t src, size_t n), ItemFacts* out) {
+    ItemFacts f{};
+    struct {
+        int32_t at;
+        uint32_t len;
+    } name{};
+    if (!l.slot || !info || !read(&f.equip_slot, info + l.slot, sizeof f.equip_slot) ||
+        !read(&f.item_flags, info + l.flags, sizeof f.item_flags) || !read(&name, info + l.name, sizeof name))
+        return false;
+    char text[128];  // a longer name counts by its start; one that does not read, as none
+    const size_t len = name.len < sizeof text ? name.len : sizeof text;
+    if (name.at && len && read(text, info + l.name + static_cast<intptr_t>(name.at), len)) f.bow_name = names_bow(text, len);
+    f.found = true;
+    *out = f;
+    return true;
+}
 
 int32_t held_kind(uint32_t held_item, const ItemFacts& item, const Ranged& ranged) {
     if (!held_item || !item.found) return KILN_GAME_HELD_NONE;
@@ -1026,9 +1067,10 @@ void observe(const Observation& o, const Game& g) {
     if (o.input && g.read(&play, o.input + base.play, sizeof play) && play) {
         if (!g.read(&item_id, play + base.held, sizeof item_id)) item_id = 0;
     }
-    if (item_id != g_item_id) {
+    if (item_id != g_item_id || (item_id && !g_item.found && !--g_item_retry)) {
         g_item_id = item_id;
         g_item = ItemFacts{};
+        g_item_retry = kItemRetrySamples;
         if (item_id && !g.item(item_id, &g_item)) g_item = ItemFacts{};
     }
     // the actions, with the aim of the item in hand: held by any of the game's aim keys, pressed as the one that aims it
