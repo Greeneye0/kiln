@@ -22,8 +22,8 @@ public readonly record struct Health(int Current, int Max, bool Dead, bool HasAc
     public override string ToString() => $"{Current}/{Max}{(Dead ? " dead" : "")}{(Invulnerable ? " god" : "")}";
 }
 
-/// <summary>Options for <see cref="Combat.Damage(EntityId, int, EntityId, DamageOptions)"/> (of them only Reaction and PushBack for a hit
-/// with a damage kind, <see cref="Combat.Damage(EntityId, int, DamageType, EntityId, DamageOptions)"/>).</summary>
+/// <summary>Options for <see cref="Combat.Damage(EntityId, int, EntityId, DamageOptions)"/>; a hit with a damage kind takes only
+/// <see cref="Reaction"/> and <see cref="PushBack"/>.</summary>
 public sealed record DamageOptions
 {
     /// <summary>Options with every setting at its default.</summary>
@@ -50,8 +50,8 @@ public sealed record DamageOptions
     public bool AsGameHit { get; init; }
 }
 
-/// <summary>Where a hit made by <see cref="Combat.Damage(EntityId, int, EntityId, DamageOptions)"/>,
-/// <see cref="Combat.Damage(EntityId, int, DamageType, EntityId, DamageOptions)"/> or <see cref="Combat.Kill"/> stands.</summary>
+/// <summary>Where a hit made by <see cref="Combat.Damage(EntityId, int, EntityId, DamageOptions)"/> (with or without a damage kind) or
+/// <see cref="Combat.Kill"/> stands.</summary>
 public enum HitState
 {
     /// <summary>Waiting for the engine's next hit conclusion (or held for EntityHurtEvent handlers).</summary>
@@ -62,9 +62,9 @@ public enum HitState
     Dropped = 3,
 }
 
-/// <summary>Outcome of one <see cref="Combat.Damage(EntityId, int, EntityId, DamageOptions)"/>,
-/// <see cref="Combat.Damage(EntityId, int, DamageType, EntityId, DamageOptions)"/> or <see cref="Combat.Kill"/> hit. A hit the game
-/// did not apply (<see cref="HitState.Dropped"/>) is the game's refusal: <see cref="Ok"/> false with <see cref="Reason"/>.</summary>
+/// <summary>Outcome of one <see cref="Combat.Damage(EntityId, int, EntityId, DamageOptions)"/> (with or without a damage kind) or
+/// <see cref="Combat.Kill"/> hit. A hit the game did not apply (<see cref="HitState.Dropped"/>) is the game's refusal:
+/// <see cref="Ok"/> false with <see cref="Reason"/>.</summary>
 /// <param name="State">Whether the hit is still waiting, was applied or was dropped.</param>
 /// <param name="Target">The entity the hit was aimed at.</param>
 /// <param name="Amount">The damage the hit asked for, after any <see cref="EntityHurtEvent"/> handler changed it. For a kill it is the target's health at the time (at least 1).</param>
