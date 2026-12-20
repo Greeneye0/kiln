@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
-# Host tests of kiln.decisions (wire layout, world gate, broker, metadata cache, death and pickup rules), with ASan/UBSan:
+# Host tests of kiln.decisions (wire layout, world gate, broker, metadata cache, death, pickup and build-piece rules), with ASan/UBSan:
 #   KILN_OUT=<build dir> native/services/decisions/tests/run.sh
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
@@ -21,6 +21,8 @@ g++ "${flags[@]}" "$here/guards_test.cpp" -o "$out/guards_test"
 g++ "${flags[@]}" -I"$here/../../spawn/tests/host" "$here/pickup_test.cpp" -o "$out/pickup_test"
 "$out/pickup_test"
 "$out/death_test"
+g++ "${flags[@]}" "$here/build_test.cpp" -o "$out/build_test"
+"$out/build_test"
 g++ "${flags[@]}" "$here/shutdown_test.cpp" -o "$out/shutdown_test"
 "$out/shutdown_test"
 g++ "${flags[@]}" "$here/reset_test.cpp" -o "$out/reset_test"
