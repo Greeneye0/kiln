@@ -4,6 +4,8 @@
 // (set_core at its init) a null core answers: no request sink (writes of server-owned fields stay refused by the core),
 // no holds to show, accept refused gate:unavailable.
 #pragma once
+#include <map>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -35,8 +37,18 @@ struct NetCore {
 
 void set_core(NetCore* core);
 const KilnGateNetApi* table();
-// The core's request sink hands a client's write here (the adapter in gate_net_core.h): false when the outbox is full.
-bool outbox_push(Request r);
+// The network sink registers this object as its context. The Gate reserves the
+// original ticket and owner at admission, before calling the sink. Only these
+// tickets can enter or leave the outbox. A stop, revoke or disconnect withdraws
+// the reservation even if the sink is still preparing the request. No Gate
+// calls, callbacks or other locks under this leaf.
+struct ClientRequests {
+    std::mutex mutex;
+    std::map<uint64_t, KilnOwner> unsent;
+};
+inline ClientRequests client_requests;
+
+KilnResult outbox_push(Request r);
 bool channel_open();
 
 }  // namespace kiln::gate_net

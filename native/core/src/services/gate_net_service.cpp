@@ -29,7 +29,10 @@ struct NullCore final : NetCore {
     void set_view(const Entry&) override {}
 };
 
-std::recursive_mutex g_mutex;  // recursive: the sink runs inside a core write the caller may make under it
+std::recursive_mutex g_mutex;  // table calls and adapter attachment
+// Producers never need the table lock (a view call may be waiting for a Gate turn).
+// Lock in order: table, outbox, reservations. Do not enter Gate with either queue lock.
+std::mutex g_outbox_mutex;
 NullCore g_null;
 NetCore* g_core = &g_null;
 Outbox g_outbox;
@@ -76,48 +79,84 @@ void refresh_holds() {
 }
 
 KilnResult KILN_CALL t_client_channel(uint32_t open) {
-    std::lock_guard lock(g_mutex);
-    g_open = open != 0;
-    core().set_sink(g_open);
-    if (!g_open) {
-        for (Request& r : g_outbox.take())  // never sent: the server never saw them
-            core().complete(r.ticket, KILN_GATE_REFUSED, "gate:no_channel: the connection to the server closed before it was sent");
-        for (const auto& [ticket, order] : g_in_flight)  // sent: the server may have applied them, or not
-            core().complete(ticket, KILN_GATE_UNCERTAIN, "gate:uncertain: the connection to the server closed before it answered");
-        g_in_flight.clear();
+    std::map<uint64_t, KilnOwner> unsent;
+    std::map<uint64_t, uint64_t> sent;
+    NetCore* target;
+    {
+        std::lock_guard lock(g_mutex);
+        target = &core();
+        g_open = open != 0;
+        target->set_sink(g_open);
+        if (g_open) return KILN_OK;
+        std::lock_guard queue(g_outbox_mutex);
+        g_outbox.take();
+        sent.swap(g_in_flight);
+        std::lock_guard pending(client_requests.mutex);
+        unsent.swap(client_requests.unsent);  // includes writers still inside the sink
     }
+    // A completion can re-enter the table. The closed connection owns only the detached tickets.
+    for (const auto& [ticket, owner] : unsent)
+        target->complete(ticket, KILN_GATE_REFUSED, "gate:no_channel: the connection to the server closed before it was sent");
+    for (const auto& [ticket, order] : sent)
+        target->complete(ticket, KILN_GATE_UNCERTAIN, "gate:uncertain: the connection to the server closed before it answered");
     return KILN_OK;
 }
 
 KilnResult KILN_CALL t_take_requests(char* buf, size_t cap, size_t* len) {
-    std::lock_guard lock(g_mutex);
     if (!len) return KILN_ERR_INVALID_ARGUMENT;
-    std::vector<Request> list = g_outbox.take();
-    json a = json::array();
-    std::erase_if(list, [&](const Request& r) {
-        try {
-            a.push_back(encode_request(r));
-            return false;
-        } catch (const json::type_error&) {
-            core().complete(r.ticket, KILN_GATE_REFUSED, "gate:request: the request contains text that is not UTF-8");
-            return true;
-        }
-    });
-    const std::string text = a.dump();
+    std::unique_lock lock(g_mutex);
+    NetCore& target = core();
+    std::unique_lock queue(g_outbox_mutex);
+    auto list = g_outbox.take();
+    std::vector<uint64_t> invalid;
+    // Only reservation changes can race the encoder. A stop or owner retirement
+    // during encoding removes at least one row on retry. A short buffer keeps
+    // the remaining rows reserved and in order.
+    std::unique_lock pending(client_requests.mutex);
+    auto& unsent = client_requests.unsent;
+    auto withdrawn = [&](const Request& r) { return !unsent.contains(r.ticket); };
+    std::erase_if(list, withdrawn);
+    std::string text;
+    do {
+        pending.unlock();
+        json a = json::array();
+        std::erase_if(list, [&](const Request& r) {
+            try {
+                a.push_back(encode_request(r));
+                return false;
+            } catch (const json::type_error&) {
+                invalid.push_back(r.ticket);
+                return true;
+            }
+        });
+        text = a.dump();
+        pending.lock();
+    } while (std::erase_if(list, withdrawn));
+    std::erase_if(invalid, [&](uint64_t t) { return !unsent.erase(t); });
     const KilnResult rc = copy_out(text, buf, cap, len);
     if (rc != KILN_OK)
-        for (Request& r : list) g_outbox.push(std::move(r));  // kept, in order, for the call with a larger buffer
+        for (Request& r : list) g_outbox.push(std::move(r));
     else
-        for (const Request& r : list) g_in_flight[r.ticket] = ++g_sent;
+        for (const Request& r : list) {
+            unsent.erase(r.ticket);
+            g_in_flight[r.ticket] = ++g_sent;
+        }
+    pending.unlock();
+    queue.unlock();
+    lock.unlock();
+    for (uint64_t ticket : invalid)
+        target.complete(ticket, KILN_GATE_REFUSED, "gate:request: the request contains text that is not UTF-8");
     return rc;
 }
 
 KilnResult KILN_CALL t_request_result(uint64_t ticket, uint32_t outcome, KilnStr reason) {
-    std::lock_guard lock(g_mutex);
-    if (ticket == 0 || outcome > KILN_GATE_UNCERTAIN || outcome == KILN_GATE_QUEUED) return KILN_ERR_INVALID_ARGUMENT;
+    if (ticket == 0 || outcome > KILN_GATE_UNCERTAIN || outcome == KILN_GATE_QUEUED || outcome == KILN_GATE_PENDING)
+        return KILN_ERR_INVALID_ARGUMENT;
+    std::unique_lock lock(g_mutex);
     if (!g_in_flight.erase(ticket)) return KILN_ERR_NOT_FOUND;  // not a request this game sent (or answered already)
-    std::string why(sv(reason).substr(0, 159));
-    core().complete(ticket, outcome, why);
+    NetCore& target = core();
+    lock.unlock();
+    target.complete(ticket, outcome, std::string(sv(reason).substr(0, 159)));
     return KILN_OK;
 }
 
@@ -240,9 +279,17 @@ void set_core(NetCore* core) {
 
 const KilnGateNetApi* table() { return &kTable; }
 
-bool outbox_push(Request r) {
-    std::lock_guard lock(g_mutex);
-    return g_open && g_outbox.push(std::move(r));
+KilnResult outbox_push(Request r) {
+    std::lock_guard queue(g_outbox_mutex);
+    std::lock_guard pending(client_requests.mutex);
+    const auto& unsent = client_requests.unsent;
+    if (!unsent.contains(r.ticket)) return KILN_ERR_UNAVAILABLE;
+    if (g_outbox.size() == kOutboxLimit) {
+        // A cancelled row must never deny a fresh request its slot.
+        for (Request& row : g_outbox.take())
+            if (unsent.contains(row.ticket)) g_outbox.push(std::move(row));
+    }
+    return g_outbox.push(std::move(r)) ? KILN_OK : KILN_ERR_BUFFER_TOO_SMALL;
 }
 
 bool channel_open() {
