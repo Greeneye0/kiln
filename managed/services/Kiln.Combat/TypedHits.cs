@@ -138,16 +138,18 @@ public static unsafe partial class Combat
             if (e.Kind != CombatNative.Damaged) continue;
             var root = e.Part != 0 ? e.Part : e.Target;
             if (e.Target != root) continue;  // a weak spot's own event: its creature's comes too
-            foreach (var p in all)
-            {
-                if (p.Source.Task.IsCompleted || p.Target.Value != root || p.Impact.IsNone) continue;
-                if (e.Source != p.Impact.Value && (e.ProgramId == 0 || e.ProgramId != p.Program)) continue;
-                EndTyped(p, new HitResult(HitState.Applied, p.Target, p.Amount, e.HealthBefore, e.HealthAfter,
-                    e.HealthBefore > 0 && e.HealthAfter <= 0, (int)(HitBatch - p.Batch)));
-                break;
-            }
+            // the hit whose own impact dealt it first; only then one of the program's (every typed hit runs the same program, so
+            // a match by program alone took the oldest pending hit's place when two landed on one target: review 33.23)
+            uint source = e.Source, program = e.ProgramId;
+            var match = Array.Find(all, p => Waiting(p, root) && source == p.Impact.Value)
+                ?? (program == 0 ? null : Array.Find(all, p => Waiting(p, root) && program == p.Program));
+            if (match is null) continue;
+            EndTyped(match, new HitResult(HitState.Applied, match.Target, match.Amount, e.HealthBefore, e.HealthAfter,
+                e.HealthBefore > 0 && e.HealthAfter <= 0, (int)(HitBatch - match.Batch)));
         }
     }
+
+    private static bool Waiting(TypedPending p, uint root) => !p.Source.Task.IsCompleted && p.Target.Value == root && !p.Impact.IsNone;
 
     /// <summary>Typed hits that waited <see cref="TypedHitSteps"/> batches without a damaged event: Dropped (no health changed).</summary>
     private static void ExpireTyped()

@@ -273,10 +273,116 @@ public sealed class MaxHealthShareTests : IDisposable
         Assert.Equal(0.02f, s.MaxHealthShare!.Poison);
         Assert.Equal(0.01f, s.MaxHealthShare.Fire);
         Assert.Equal(100f, s.MaxHealthCap);
-        Assert.Equal(5f, s.Boss!.MaxHealthCap);
+        // a boss took a's 80 and b's own 5: the sum's boss cap is both (review 33.23: it was b's 5 alone, which bounded a's share too)
+        Assert.Equal(85f, s.Boss!.MaxHealthCap);
         Assert.Null((a + (b with { MaxHealthCap = null })).MaxHealthCap);        // one uncapped share: the sum has no cap
         Assert.Equal(80f, (a + new DamageBlock { Poison = 3 }).MaxHealthCap);    // a damage with no share keeps the other's cap
         Assert.Null((new DamageBlock { Poison = 1 } + new DamageBlock { Fire = 1 }).MaxHealthShare);
+        Assert.Null((new DamageBlock { Poison = 1 } + new DamageBlock { Fire = 1 }).Boss);
+    }
+
+    [Fact]
+    public void Two_damages_add_their_shares_rank_by_rank()
+    {
+        // review 33.23: an elite's or a boss's part of one damage bounds only that damage's share; the other damage's elites and bosses
+        // take what it gives them (its ordinary part here). The sum's share and cap on each rank are the two's on that rank added up.
+        var a = new DamageBlock { MaxHealthShare = new DamageShares { Poison = 0.1f }, MaxHealthCap = 80, Elite = new MaxHealthPart { MaxHealthCap = 20 } };
+        var b = new DamageBlock { MaxHealthShare = new DamageShares { Poison = 0.05f }, MaxHealthCap = 30 };
+        var s = a + b;
+        foreach (var (rank, max) in new (CreatureRank, int)[] { (CreatureRank.Ordinary, 100_000), (CreatureRank.Elite, 1000), (CreatureRank.Boss, 100_000), (CreatureRank.Elite, 100) })
+            Assert.Equal(a.MaxHealthShareFor(max, rank).Poison + b.MaxHealthShareFor(max, rank).Poison, s.MaxHealthShareFor(max, rank).Poison, 3);
+        Assert.Equal(110f, s.MaxHealthShareFor(100_000, CreatureRank.Ordinary).Poison, 3);
+        Assert.Equal(50f, s.MaxHealthShareFor(1000, CreatureRank.Elite).Poison, 3);   // 20 + 30, not a's 20 for both
+        Assert.Equal(50f, s.MaxHealthShareFor(100_000, CreatureRank.Boss).Poison, 3); // a boss without values takes the elites'
+        // an elite's own share on one side: the other side's elites take its ordinary share
+        var c = new DamageBlock { Elite = new MaxHealthPart { MaxHealthShare = new DamageShares { Fire = 0.01f }, MaxHealthCap = 15 } };
+        var t = b + c;
+        Assert.Equal(45f, t.MaxHealthShareFor(100_000, CreatureRank.Elite).Total, 3);   // b's 30 and c's 15 (one cap, kinds in proportion)
+        Assert.True(t.MaxHealthShareFor(100_000, CreatureRank.Elite).Fire > 0);
+        Assert.Equal(30f, t.MaxHealthShareFor(100_000, CreatureRank.Ordinary).Poison, 3);
+        Assert.Equal(0f, t.MaxHealthShareFor(100_000, CreatureRank.Ordinary).Fire);
+    }
+
+    [Fact]
+    public void A_huge_share_never_hands_the_game_a_number_that_is_not_one()
+    {
+        // review 33.23: share x maximum overflowed a float (1e36 x 1000), and the cap's scaling made it NaN (inf x 0); the game's damage
+        // sum then was no number. Kiln works it out in doubles, and one hit's share is at most 1e9 (MaxHealthShares.MostAdded).
+        var huge = new DamageBlock { MaxHealthShare = new DamageShares { Poison = 1e36f, Fire = 1e36f }, MaxHealthCap = 50 };
+        foreach (var rank in new CreatureRank?[] { CreatureRank.Ordinary, CreatureRank.Elite, CreatureRank.Boss, null })
+        {
+            var r = huge.MaxHealthShareFor(1000, rank);
+            Assert.Equal(25f, r.Poison, 3);
+            Assert.Equal(25f, r.Fire, 3);
+            var open = (huge with { MaxHealthCap = null }).MaxHealthShareFor(int.MaxValue, rank);
+            Assert.True(float.IsFinite(open.Poison) && float.IsFinite(open.Fire), $"{open.Poison} {open.Fire}");
+            Assert.Equal(1e9f, open.Poison + open.Fire, 1e3f);
+        }
+        // an ordinary share is exact as before
+        Assert.Equal(0.02f * 37, new DamageBlock { MaxHealthShare = new DamageShares { Poison = 0.02f } }.MaxHealthShareFor(37, CreatureRank.Ordinary).Poison, 4);
+    }
+
+    [Fact]
+    public void A_share_of_0_for_every_kind_says_it_adds_nothing()
+    {
+        // review 33.23: the message spoke of a cap or an elite's part the block did not have
+        var e = Assert.Throws<BlockError>(() => MaxHealthShares.SpecOf(Ctx(), new DamageBlock { Poison = 6, MaxHealthShare = new DamageShares { Poison = 0 } }, "onTick[0].damage"));
+        Assert.Equal("onTick[0].damage.maxHealthShare", e.Field);
+        Assert.Contains("adds nothing", e.Message);
+        Assert.DoesNotContain("cap", e.Message);
+        // a cap without a share still says the cap bounds nothing
+        e = Assert.Throws<BlockError>(() => MaxHealthShares.SpecOf(Ctx(), new DamageBlock { Poison = 6, MaxHealthCap = 80 }, "onTick[0].damage"));
+        Assert.Contains("cap", e.Message);
+    }
+
+    [Fact]
+    public void A_mod_reads_what_the_share_adds_to_the_next_hit_on_a_target_it_has()
+    {
+        // review 33.23 (every do gets a get): the read by the target itself, its maximum and rank as a hit takes them now
+        var gas = Gas with { Boss = new MaxHealthPart { MaxHealthCap = 40 } };
+        var wasMax = MaxHealthShares.MaxHealthOf;
+        try
+        {
+            MaxHealthShares.MaxHealthOf = e => e.Value switch { 9000 => 100_000, 5000 => 1000, _ => 0 };
+            MaxHealthShares.RankOf = e => e.Value == 9000 ? CreatureRank.Boss : e.Value == 5000 ? CreatureRank.Ordinary : null;
+            Assert.Equal(40f, gas.MaxHealthShareFor(new EntityId(9000)).Poison, 3);   // the boss cap
+            Assert.Equal(20f, gas.MaxHealthShareFor(new EntityId(5000)).Poison, 3);   // 2% of 1000
+            Assert.Equal(0f, gas.MaxHealthShareFor(new EntityId(77)).Total);          // no health: nothing
+            Assert.Equal(gas.MaxHealthShareFor(100_000, CreatureRank.Boss), gas.MaxHealthShareFor(new EntityId(9000)));
+            // a damage without a share reads nothing of the target
+            MaxHealthShares.MaxHealthOf = _ => throw new InvalidOperationException("no share: the target is not read");
+            Assert.Equal(0f, new DamageBlock { Poison = 6 }.MaxHealthShareFor(new EntityId(9000)).Total);
+        }
+        finally
+        {
+            MaxHealthShares.MaxHealthOf = wasMax;
+        }
+    }
+
+    [Fact]
+    public void The_creature_catalog_is_read_on_the_tick_not_in_a_hit()
+    {
+        // review 33.23 (lab 1's kiln.log: "kiln.MaxHealthShare took 15.064 ms (budget 0.2 ms): impact_simulation waits for it"): the first
+        // hit that read a rank loaded the creature catalog inside the world's impact step. The share's service tick reads it first, before
+        // the native registers, and again every CatalogEvery steps (a template a mod makes later gets its rank).
+        var was = MaxHealthShares.ReadCatalog;
+        var reads = 0;
+        try
+        {
+            MaxHealthShares.ReadCatalog = () => reads++;
+            MaxHealthShares.ResetTickForTest();
+            MaxHealthShares.Tick(1000);
+            Assert.Equal(1, reads);
+            for (ulong s = 1001; s < 1000 + MaxHealthShares.CatalogEvery; s++) MaxHealthShares.Tick(s);
+            Assert.Equal(1, reads);
+            MaxHealthShares.Tick(1000 + MaxHealthShares.CatalogEvery);
+            Assert.Equal(2, reads);
+        }
+        finally
+        {
+            MaxHealthShares.ReadCatalog = was;
+            MaxHealthShares.ResetTickForTest();
+        }
     }
 
     // ---- the program ----------------------------------------------------------------------------------------------------

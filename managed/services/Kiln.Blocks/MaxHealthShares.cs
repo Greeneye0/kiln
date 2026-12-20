@@ -7,16 +7,19 @@
 // that applyDamage the program reads the target's Health_Max with the game's own fetchOptionalAttribute (the value its health bar
 // shows) and calls Kiln's synchronous native kiln.MaxHealthShare(out hit, damage, target, maxHealth, spec): it copies the effect's
 // damage setup into `hit` and adds the share to the kinds' numbers, and applyDamage deals `hit`. So the share is damage of its kind
-// like the numbers the author wrote: the caster's damage bonuses, the target's resistances (DamageSusceptibility) and armour, and the
-// game's damage number of the kind apply to it alike. A status's tick runs the program again, so every tick takes the share of the
-// maximum the target has then.
+// like the numbers the author wrote: the caster's damage bonuses, the target's resistances (DamageSusceptibility), its armour where
+// the game armours the kind (cut, pierce, blunt, fire, ice and shroud: the game's armour step has no poison or lightning armour,
+// docs/re/combat.md) and the game's damage number of the kind apply to it alike. A status's tick runs the program again, so every
+// tick takes the share of the maximum the target has then. One hit's share is worked out in doubles and is never more than
+// MostAdded (1e9) in all, so a huge share or maximum never hands the game a number that is none.
 //
 // Elites and bosses. The native tells them apart from the game's data (Kiln.Creatures' CreatureRanks.RankOfEntity): a boss's template
 // has the game's Boss component; an elite is one the game names so (the template's name, CreatureRanks.IsElite, the rule
 // "stunImmune": "elite" uses; mods correct it with CreatureRanks.AddElite / AddNotElite). The entity's template is read with
 // kiln.world's verified-copy reads, which work on the thread that runs the programs. Where that read fails (the reads are off on a
 // game build, the entity is gone), the hit takes the smallest of the ordinary, elite and boss parts: a boss never takes an uncapped
-// share because its rank could not be read.
+// share because its rank could not be read. The template's rank comes from the creature catalog Kiln.Creatures read: the share's
+// service tick reads it (first, and every CatalogEvery steps), never a hit (its first read takes milliseconds; review 33.23).
 using System.Buffers.Binary;
 using System.Collections.Concurrent;
 using System.Globalization;
@@ -83,8 +86,9 @@ internal static class MaxHealthShares
         var boss = Below(ctx, d.Boss, elite, $"{path}.boss");
         var spec = new Spec(ordinary, elite, boss);
         if (!spec.Any && ctx is not null)
-            throw new BlockError(ctx.Block, $"{path}.maxHealthShare",
-                "a cap, or an elite's or a boss's part, bounds a share of maximum health: give the share too (\"maxHealthShare\": { \"poison\": 0.02 })");
+            throw new BlockError(ctx.Block, $"{path}.maxHealthShare", d.MaxHealthCap is null && d.Elite is null && d.Boss is null
+                ? "the share is 0 for every kind, so it adds nothing: give a kind more than 0 (\"maxHealthShare\": { \"poison\": 0.02 } is 2%), or leave maxHealthShare out"
+                : "a cap, or an elite's or a boss's part, bounds a share of maximum health: give the share too (\"maxHealthShare\": { \"poison\": 0.02 })");
         return spec;
     }
 
@@ -110,14 +114,87 @@ internal static class MaxHealthShares
         ? throw Wrong(ctx, path, $"{c} is no cap: 0 or more (the most the share deals in one hit)")
         : cap;
 
-    /// <summary><see cref="DamageBlock.MaxHealthShareFor"/>: the share's numbers for one hit, as the native adds them.</summary>
-    internal static DamageBlock For(DamageBlock d, int maxHealth, CreatureRank? rank)
+    /// <summary><see cref="DamageBlock.MaxHealthShareFor(int, CreatureRank?)"/>: the share's numbers for one hit, as the native adds them.</summary>
+    internal static DamageBlock For(DamageBlock d, int maxHealth, CreatureRank? rank) =>
+        Read(null, d, "damage") is { } spec ? Block(spec, rank, maxHealth) : new DamageBlock();
+
+    /// <summary><see cref="DamageBlock.MaxHealthShareFor(EntityId)"/> (since review 33.23): the target's maximum health and rank now, as a hit
+    /// takes them (the rank only when elites or bosses take something else, as the native reads it). A damage without a share reads
+    /// nothing of the target.</summary>
+    internal static DamageBlock For(DamageBlock d, EntityId target)
     {
         if (Read(null, d, "damage") is not { } spec) return new DamageBlock();
+        Services.RequireTickThread("DamageBlock.MaxHealthShareFor");
+        var maxHealth = MaxHealthOf(target);
+        return Block(spec, spec.ByRank && maxHealth > 0 ? RankOf(target) : CreatureRank.Ordinary, maxHealth);
+    }
+
+    private static DamageBlock Block(Spec spec, CreatureRank? rank, int maxHealth)
+    {
         Span<float> v = stackalloc float[Kinds];
         Amounts(spec, rank, maxHealth, v);
         return new DamageBlock { Cut = v[0], Pierce = v[1], Blunt = v[2], Fire = v[3], Ice = v[4], Shroud = v[5], Lightning = v[6], Poison = v[7] };
     }
+
+    /// <summary>Tests: a target's maximum health (Kiln.Combat's read of the game's Health_Max, the value the program's
+    /// fetchOptionalAttribute reads; 0 without health).</summary>
+    internal static Func<EntityId, int> MaxHealthOf { get; set; } = static e => Combat.TryGetHealth(e, out var h) ? h.Max : 0;
+
+    private static bool HasShare(DamageBlock d) => d.MaxHealthShare is not null || d.MaxHealthCap is not null || d.Elite is not null || d.Boss is not null;
+
+    // ---- DamageBlock + DamageBlock (since review 33.23: rank by rank) ---------------------------------------------------
+
+    /// <summary>The share fields of <c>a + b</c>. One side without a share: the other's as written. Both: per rank (ordinary, elite,
+    /// boss, each with what it falls back to) the shares add kind by kind, and the caps add when both have a share on that rank (one
+    /// uncapped leaves it uncapped), else the one with the share keeps its cap. An elite's or a boss's part is written only where it
+    /// differs from the rank below; a part that must be uncapped under a capped rank below says so with <see cref="float.MaxValue"/>.</summary>
+    internal static (DamageShares? Share, float? Cap, MaxHealthPart? Elite, MaxHealthPart? Boss) Sum(DamageBlock a, DamageBlock b)
+    {
+        if (!HasShare(a)) return (b.MaxHealthShare, b.MaxHealthCap, b.Elite, b.Boss);
+        if (!HasShare(b)) return (a.MaxHealthShare, a.MaxHealthCap, a.Elite, a.Boss);
+        var (ao, ae, ab) = Resolve(a);
+        var (bo, be, bb) = Resolve(b);
+        var o = Plus(ao, bo);
+        var e = Plus(ae, be);
+        var x = Plus(ab, bb);
+        var share = a.MaxHealthShare is null && b.MaxHealthShare is null && !o.Any ? null : SharesOf(o.Shares);
+        return (share, o.Cap, PartOver(e, o), PartOver(x, e));
+    }
+
+    // a damage's three parts as the hit takes them (no checks: + never throws; a wrong number fails when the block compiles)
+    private static (Part Ordinary, Part Elite, Part Boss) Resolve(DamageBlock d)
+    {
+        static float[] Of(DamageShares? s) => s is null ? new float[Kinds] : [s.Cut, s.Pierce, s.Blunt, s.Fire, s.Ice, s.Shroud, s.Lightning, s.Poison];
+        static Part Down(MaxHealthPart? p, Part next) => p is null ? next
+            : new Part(p.MaxHealthShare is { } s ? Of(s) : next.Shares, p.MaxHealthCap ?? next.Cap);
+        var o = new Part(Of(d.MaxHealthShare), d.MaxHealthCap);
+        var e = Down(d.Elite, o);
+        return (o, e, Down(d.Boss, e));
+    }
+
+    private static Part Plus(Part p, Part q)
+    {
+        var shares = new float[Kinds];
+        for (var i = 0; i < Kinds; i++) shares[i] = p.Shares[i] + q.Shares[i];
+        float? cap = p.Any && q.Any ? (p.Cap is { } x && q.Cap is { } y ? x + y : null) : p.Any ? p.Cap : q.Any ? q.Cap : p.Cap ?? q.Cap;
+        return new Part(shares, cap);
+    }
+
+    private static MaxHealthPart? PartOver(Part r, Part below)
+    {
+        if (r.Key == below.Key) return null;
+        var sameShares = r.Shares.AsSpan().SequenceEqual(below.Shares);
+        return new MaxHealthPart
+        {
+            MaxHealthShare = sameShares ? null : SharesOf(r.Shares),
+            MaxHealthCap = r.Cap == below.Cap ? null : r.Cap ?? float.MaxValue,
+        };
+    }
+
+    private static DamageShares SharesOf(float[] v) => new()
+    {
+        Cut = v[0], Pierce = v[1], Blunt = v[2], Fire = v[3], Ice = v[4], Shroud = v[5], Lightning = v[6], Poison = v[7],
+    };
 
     /// <summary>Refuses a share where no program deals the damage (a spell's or a weapon's own item damage).</summary>
     internal static void Refuse(BlockContext ctx, DamageBlock? d, string path)
@@ -146,20 +223,25 @@ internal static class MaxHealthShares
 
     // ---- the hit's arithmetic (tests call it with arrays) ---------------------------------------------------------------
 
+    /// <summary>The most a share adds to one hit, all its kinds together, whatever the share and the cap say (since review 33.23): the
+    /// game turns a hit's damage into whole health points, and far past this it would get a number that is none (an infinite float, or
+    /// one no whole number holds). A billion is beyond any creature's health.</summary>
+    internal const float MostAdded = 1e9f;
+
     /// <summary>The share's part of one hit for each kind (<see cref="DamageShares"/>' order) on a target with
     /// <paramref name="maxHealth"/>: share x maximum, and when the parts together are more than the cap, each in its proportion of it.
-    /// Nothing for a target without a maximum (0 or less).</summary>
+    /// Nothing for a target without a maximum (0 or less). Worked out in doubles (a float share x maximum can overflow, and the cap's
+    /// scaling of an infinite part was NaN) and never more than <see cref="MostAdded"/> in all.</summary>
     internal static void Amounts(Part part, int maxHealth, Span<float> into)
     {
         into[..Kinds].Clear();
         if (maxHealth <= 0) return;
-        var total = 0f;
-        for (var i = 0; i < Kinds; i++) total += into[i] = part.Shares[i] * maxHealth;
-        if (part.Cap is { } cap && total > cap)
-        {
-            var f = total > 0 ? cap / total : 0;
-            for (var i = 0; i < Kinds; i++) into[i] *= f;
-        }
+        Span<double> v = stackalloc double[Kinds];
+        var total = 0d;
+        for (var i = 0; i < Kinds; i++) total += v[i] = (double)part.Shares[i] * maxHealth;
+        var cap = Math.Min(part.Cap is { } c ? (double)c : double.PositiveInfinity, MostAdded);
+        var f = total > cap ? cap / total : 1d;
+        for (var i = 0; i < Kinds; i++) into[i] = (float)(v[i] * f);
     }
 
     /// <summary>The part a target of <paramref name="rank"/> takes; with no rank known, kind by kind the smallest of the three.</summary>
@@ -222,8 +304,36 @@ internal static class MaxHealthShares
     private static void Want()
     {
         if (!AutoStart || Interlocked.Exchange(ref _wanted, 1) != 0) return;
-        _tick = BlocksBridge.AddTick("kiln blocks max-health shares", _ => Register());
+        _tick = BlocksBridge.AddTick("kiln blocks max-health shares", Tick);
     }
+
+    /// <summary>How often (steps) the tick reads the creature catalog again, so that a template a mod makes later has a rank in hits.</summary>
+    internal const ulong CatalogEvery = 120;
+
+    /// <summary>Tests: reads the creature catalog (<see cref="Creatures.Templates"/>, which keeps the lookup a hit's rank uses).</summary>
+    internal static Action ReadCatalog { get; set; } = static () => _ = Creatures.Templates;
+
+    private static ulong _catalogAt;
+    private static bool _catalogRead;
+
+    /// <summary>The service tick (since review 33.23 it stays on): reads the creature catalog here, on the tick, first and every
+    /// <see cref="CatalogEvery"/> steps, and then registers the native. A hit's rank (<see cref="RankOf"/>) only looks a template up in
+    /// the catalog already read: its first read takes milliseconds (lab 1: kiln.MaxHealthShare took 15 ms inside the world's impact step
+    /// when the first hit read it there).</summary>
+    internal static void Tick(ulong step)
+    {
+        if (!_catalogRead || step - _catalogAt >= CatalogEvery)
+        {
+            _catalogRead = true;
+            _catalogAt = step;
+            try { ReadCatalog(); }
+            catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException) { }
+        }
+        Register();
+    }
+
+    /// <summary>Tests: the tick reads the catalog again at its next call.</summary>
+    internal static void ResetTickForTest() => _catalogRead = false;
 
     private static void Register()
     {
@@ -242,8 +352,6 @@ internal static class MaxHealthShares
         {
             Backend.Current.Log(0, LogLevel.Warn, $"kiln.blocks: {NativeName} is not registered ({e.Message}): hits with a share of maximum health fail (their program stops)");
         }
-        _tick?.Dispose();
-        _tick = null;
     }
 
     /// <summary>True where Kiln's synchronous natives are off (<c>abilities.natives.sync</c> unavailable, not merely pending):

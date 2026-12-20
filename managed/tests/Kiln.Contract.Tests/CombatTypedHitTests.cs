@@ -169,6 +169,32 @@ public sealed unsafe class CombatTypedHitTests : FakeTableTest
     }
 
     [Fact]
+    public void Two_typed_hits_on_one_target_each_take_their_own_event()
+    {
+        // review 33.23: the program id is the same for every typed hit, so it matched the first waiting hit on the target whatever the
+        // event's source; the hit's own impact entity goes first
+        var n = 0u;
+        Swap(typeof(Combat), nameof(Combat.TypedHitRunner), (Func<TypedHitRequest, (EntityId, uint)>)(r =>
+        {
+            Asked.Add(r);
+            n++;
+            return (new EntityId(Impact + n * 10), ProgramId);
+        }));
+        var first = Combat.Damage(new EntityId(Wolf), 20, DamageType.Poison, new EntityId(Player));
+        var second = Combat.Damage(new EntityId(Wolf), 60, DamageType.Poison, new EntityId(Player));
+        // the game concluded the second hit first
+        Batch(Damaged(Wolf, Impact + 20, 400, 340, program: ProgramId), Damaged(Wolf, Impact + 10, 340, 320, program: ProgramId));
+        var a = Done(first);
+        var b = Done(second);
+        Assert.Equal((20, 340, 320), (a.Amount, a.HealthBefore, a.HealthAfter));
+        Assert.Equal((60, 400, 340), (b.Amount, b.HealthBefore, b.HealthAfter));
+        // an event that names only the program (no source) still answers the one left waiting
+        var third = Combat.Damage(new EntityId(Wolf), 5, DamageType.Fire, new EntityId(Player));
+        Batch(Damaged(Wolf, Player, 320, 316, program: ProgramId));
+        Assert.Equal((320, 316), (Done(third).HealthBefore, Done(third).HealthAfter));
+    }
+
+    [Fact]
     public void The_program_id_answers_too_and_a_kill_is_a_killing_blow()
     {
         var task = Combat.Damage(new EntityId(Wolf), 500, DamageType.Fire, new EntityId(Player));
