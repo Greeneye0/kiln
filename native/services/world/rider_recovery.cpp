@@ -66,7 +66,7 @@ struct Frame {
         return fall && fall->begin && fall->valid && fall->release && destinations && destinations->seat &&
             destinations->live && destinations->qualified && destinations->can_place && destinations->place &&
             destinations->settled && destinations->placement_refused && destinations->standing_here &&
-            destinations->forget;
+            destinations->forget && destinations->on_ground;
     }
     bool qualified(const Key& key) const {
         const auto rider = of(key);
@@ -120,6 +120,10 @@ struct Frame {
     bool standing_here(const Key& key) const {
         const auto rider = of(key);
         return destinations->standing_here(&rider);
+    }
+    bool on_ground(const Key& key) const {
+        const auto rider = of(key);
+        return destinations->on_ground(&rider);
     }
     void forget(const Key& key) const {
         const auto rider = of(key);

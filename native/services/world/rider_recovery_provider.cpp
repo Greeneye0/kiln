@@ -604,9 +604,11 @@ void KILN_CALL forget(const KilnAttachmentKey* r) {
     *a = {};
 }
 
+bool KILN_CALL on_ground(const KilnAttachmentKey* r) { return r && phase_ok() && landing::grounded(*r); }
+
 constexpr RiderRecoveryDestinationsApi api{
     {sizeof(RiderRecoveryDestinationsApi), kRiderRecoveryDestinationsVersion},
-    &seat, &live, &qualified, &can_place, &place, &settled, &placement_refused, &standing_here, &forget,
+    &seat, &live, &qualified, &can_place, &place, &settled, &placement_refused, &standing_here, &forget, &on_ground,
 };
 
 }  // namespace

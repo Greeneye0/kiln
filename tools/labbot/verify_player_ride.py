@@ -55,7 +55,7 @@ def trace(bot, seconds):
     return rows
 
 
-def forced(lab, bot, session, before, what):
+def forced(lab, bot, session, before, what, after_exit=None):
     report(f"{what} before the forced end", motion=bot.motion())
     command = bot.command(f"rides end {session}")
     report(f"{what} forced end", result=command)
@@ -65,14 +65,17 @@ def forced(lab, bot, session, before, what):
     report(f"{what} right after the forced exit", playerCarry=state.get("playerCarry"),
            available=state.get("playerCarryAvailable"))
     assert state.get("playerCarryAvailable") is True, state
+    if after_exit:
+        after_exit()
     report(f"{what} forced exit trace", rows=trace(bot, 9))
     after = standing(bot)
     report(f"{what} forced exit recovered", attempt=row, motion=after)
     assert after["hp"] == before["hp"], (before, after)
 
 
-# Kiln's bounded recovery: a 5 s deadline plus up to 1 s to settle, then at most 2 s of fall protection once released
-# where it is. Only a rider Kiln is still placing after a forced exit waits for that before it boards again.
+# Kiln's bounded recovery: a 5 s deadline plus up to 1 s to settle. Released where it is, the rider keeps fall
+# protection until the game has it on the ground (at most 5 s once off). Only a rider Kiln is still placing after a
+# forced exit waits before it boards again.
 RECOVERY_SECONDS = 8
 
 FIXTURE = "Enemy_Scavenger_ColdHeights_SnowSabertooth_Tamed"
@@ -109,6 +112,8 @@ def main():
                         help="the lab port (default $KILN_LAB_PORT, as tools/run lab sets it)")
     parser.add_argument("--wander", type=float, default=0,
                         help="seconds to wait after the first exit before boarding again (the freed mount wanders)")
+    parser.add_argument("--clear-after-forced", action="store_true",
+                        help="remove the mount right after the forced exit (whatever then hurts the rider is not it)")
     args = parser.parse_args()
     if not args.port:
         parser.error("no lab port")
@@ -166,7 +171,8 @@ def main():
                 time.sleep(args.wander)
             boards += 1
             ride = board(lab, rider, fixture["target"], boards)
-            forced(lab, rider, ride["id"], before, "second ride")
+            forced(lab, rider, ride["id"], before, "second ride",
+                   after_exit=remove_fixture if args.clear_after_forced else None)
             time.sleep(RECOVERY_SECONDS)
             final = seat(lab, rider)
             report("after the forced exit", playerCarry=final.get("playerCarry"),
@@ -174,6 +180,8 @@ def main():
             assert final.get("playerCarryAvailable") is True, final
 
             # 3. Riding is still open after a forced exit on ground Kiln could not check: board and get off again.
+            if fixture["target"] is None:
+                place_fixture()
             boards += 1
             ride = board(lab, rider, fixture["target"], boards)
             ended, tries = dismount(lab, rider, ride["id"])

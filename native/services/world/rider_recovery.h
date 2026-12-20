@@ -16,8 +16,12 @@ inline constexpr uint32_t DeadlineClocks = 300;
 // A displacement accepted before the deadline may still settle or fail within this extra second.
 inline constexpr uint32_t SettleGraceClocks = 60;
 // A rider who is off the mount with no move coming (it got off, or a forced exit found no spot in time) keeps fall
-// protection for the drop: until it verifies standing, or once it is off until two seconds after the exit or release.
-inline constexpr uint32_t LandingClocks = 120;
+// protection for the drop: until it verifies standing, until the game itself has had it on the ground for
+// GroundedClocks (no Kiln check of that ground), or, when the game never reports ground (deep water, say), at most
+// LandingClocks after the exit or release once it is off. Protection holds the rider's velocity, so it floats down
+// slowly (about 0.4 m/s in the lab): the window covers a seat-height drop, not a cliff.
+inline constexpr uint32_t GroundedClocks = 15;
+inline constexpr uint32_t LandingClocks = 300;
 
 struct Key {
     KilnEntity child;
@@ -54,7 +58,8 @@ enum class Place : uint32_t { Refused, Pending, Accepted };
 // exit, where the rider got off); protection is released. Ended: the exact player died, left, was replaced or the world
 // stopped; protection is released and the next life or session never inherits anything. LateStanding: a forced exit
 // found no spot in time and the rider, released where it was, verified standing there. Released: the rider is off with
-// no move (it got off, or a forced exit found no spot in time) and the landing window passed; protection is released
+// no move (it got off, or a forced exit found no spot in time) and the game had it on the ground (or the landing window
+// passed); protection is released
 // and the game handles the rest, as after a normal dismount. Stranded is no longer produced (before 0.2.0-dev.33.21 a
 // forced exit without a spot held the rider and new rides); the value keeps the numbering.
 enum class Outcome : uint32_t { None, Standing, Ended, LateStanding, Stranded, Released };
@@ -77,6 +82,8 @@ class Recovery {
         Phase phase = Phase::Riding;
         uint32_t since = 0;
         uint32_t landing_since = 0;  // Landing: when placement stopped and the rider was released where it is
+        uint32_t ground_since = 0;   // when the game last started reporting the rider on the ground
+        bool on_ground = false;
         uint32_t rung = 0;
         uint32_t moves = 0;
         bool detached = false;
@@ -134,17 +141,28 @@ class Recovery {
     }
 
     // A rider off the mount with no move coming (it got off, or was released where it is): fall protection covers the
-    // drop until it verifies standing, or until the landing window has passed once it is off (at the latest the
-    // deadline plus the window from the exit). Losing protection is a system fault, as for any recovery.
+    // drop until it verifies standing, until the game has had it on the ground for GroundedClocks, or until the landing
+    // window has passed once it is off (at the latest the deadline plus the window from the exit). Losing protection is
+    // a system fault, as for any recovery.
     template <typename Game>
     void land(Slot& slot, Game& game, Live live, uint32_t clock) {
         const bool protected_now = game.protected_now(slot.protection);
         if (!protected_now) faulted_ = true;
-        const uint32_t from = slot.phase == Phase::Landing ? slot.landing_since : slot.since;
-        if (protected_now && live == Live::Same && slot.detached && game.standing_here(slot.rider))
+        const bool here = protected_now && live == Live::Same && slot.detached;
+        if (here && game.standing_here(slot.rider)) {
             finish(slot, game, slot.voluntary ? Outcome::Standing : Outcome::LateStanding);
-        else if (!protected_now || (slot.detached && clock - from >= LandingClocks) ||
-                 clock - slot.since >= DeadlineClocks + LandingClocks)
+            return;
+        }
+        // The drop is over once the game itself keeps the rider on the ground for a moment.
+        if (here && game.on_ground(slot.rider)) {
+            if (!slot.on_ground) slot.ground_since = clock;
+            slot.on_ground = true;
+        } else {
+            slot.on_ground = false;
+        }
+        const uint32_t from = slot.phase == Phase::Landing ? slot.landing_since : slot.since;
+        if (!protected_now || (slot.on_ground && clock - slot.ground_since >= GroundedClocks) ||
+            (slot.detached && clock - from >= LandingClocks) || clock - slot.since >= DeadlineClocks + LandingClocks)
             finish(slot, game, Outcome::Released);
     }
 

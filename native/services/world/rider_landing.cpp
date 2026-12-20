@@ -578,6 +578,18 @@ KilnResult move(const Candidate& c, uint64_t protection, KilnTeleportFn callback
     return KILN_OK;
 }
 
+bool grounded(const KilnAttachmentKey& rider) {
+    KilnTickInfo tick{};
+    if (!now(&tick) || !F.dead || L.actor_state < 0) return false;
+    const auto& l = movement_layout();
+    uint32_t size = 0;
+    uint64_t state = 0;
+    const auto* actor = static_cast<const uint8_t*>(component(rider.entity, kActor, &size));
+    if (!actor || static_cast<uint32_t>(L.actor_state) + 8 > size || !seh_copy(&state, actor + L.actor_state, sizeof state))
+        return false;
+    return (state & l.grounded) && !(state & l.dead);
+}
+
 Verdict verify(const KilnAttachmentKey& rider, const Candidate* at, const char** why, Probe* probe) {
     Probe local{};
     Probe& p = probe ? *probe : local;

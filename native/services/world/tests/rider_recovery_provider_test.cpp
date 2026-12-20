@@ -302,6 +302,8 @@ Verdict verify(const KilnAttachmentKey&, const Candidate*, const char** why, Pro
 void abandon(uint64_t ticket) {
     if (ticket && flight.ticket == ticket) flight.abandoned = true;
 }
+bool grounded_answer = false;
+bool grounded(const KilnAttachmentKey&) { return grounded_answer; }
 }  // namespace landing
 }  // namespace kw
 
@@ -738,7 +740,15 @@ int main() {
     std::filesystem::create_directories(data_dir);
     kw::rider_recovery_provider_ready();
     assert(provider && provider->place && provider->settled && provider->placement_refused &&
-           provider->standing_here && provider->forget);
+           provider->standing_here && provider->forget && provider->on_ground);
+    // on_ground is the game's own Grounded flag, read as is (no Kiln check of that ground).
+    {
+        const KilnAttachmentKey key{16, 3, 11, 12};
+        kw::landing::grounded_answer = true;
+        assert(provider->on_ground(&key));
+        kw::landing::grounded_answer = false;
+        assert(!provider->on_ground(&key) && !provider->on_ground(nullptr));
+    }
     lab_admission_gating();
     carry_settings();
     player_admission();

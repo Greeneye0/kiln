@@ -77,6 +77,10 @@ struct Probe {
 // Pending means not yet grounded or no budget this step. Spends one origin scan and one volume query.
 Verdict verify(const KilnAttachmentKey& rider, const Candidate* at, const char** why, Probe* probe = nullptr);
 
+// The game's own view: the rider's actor is Grounded and not Dead now. No Kiln check of that ground and no query
+// budget spent (one component read). A released rider's drop is over once this holds for a moment.
+bool grounded(const KilnAttachmentKey& rider);
+
 // Lab drill only: one raw check of the rider's own body where it stands. mode 1: the placement volume's collider
 // check on the full body; 2: the origin check on the full body; 3: the origin check above the feet; 4 and 5: the
 // collider and origin checks on the same body box 3 m along +x (a prop placed there, not the rider); 6 and 7 there:

@@ -37,4 +37,7 @@ struct RiderRecoveryDestinationsApi {
     bool(KILN_CALL* standing_here)(const KilnAttachmentKey* rider);
     // The core finished this rider's recovery; drop any per-rider state.
     void(KILN_CALL* forget)(const KilnAttachmentKey* rider);
+    // The game has the rider on the ground now (its own Grounded flag, no Kiln check of that ground). A released
+    // rider's drop is over once this holds for a moment. Appended to v2 (the table size tells).
+    bool(KILN_CALL* on_ground)(const KilnAttachmentKey* rider);
 };

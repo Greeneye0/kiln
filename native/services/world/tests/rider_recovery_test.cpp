@@ -155,11 +155,13 @@ bool KILN_CALL fake_dest_settled(const KilnAttachmentKey*) { return false; }
 bool KILN_CALL fake_dest_refused(const KilnAttachmentKey*) { return false; }
 bool KILN_CALL fake_dest_standing_here(const KilnAttachmentKey*) { return svc_standing_here_answer; }
 void KILN_CALL fake_dest_forget(const KilnAttachmentKey*) {}
+bool svc_on_ground_answer = false;
+bool KILN_CALL fake_dest_on_ground(const KilnAttachmentKey*) { return svc_on_ground_answer; }
 
 const RiderRecoveryDestinationsApi svc_dest{
     {sizeof(RiderRecoveryDestinationsApi), kRiderRecoveryDestinationsVersion},
     &fake_dest_seat, &fake_dest_live, &fake_dest_qualified, &fake_dest_can_place, &fake_dest_place, &fake_dest_settled,
-    &fake_dest_refused, &fake_dest_standing_here, &fake_dest_forget,
+    &fake_dest_refused, &fake_dest_standing_here, &fake_dest_forget, &fake_dest_on_ground,
 };
 
 KilnResult KILN_CALL fake_fall_begin(uint64_t, KilnEntity, uint32_t, uint64_t, KilnHandle* out) {
@@ -680,6 +682,8 @@ struct Game {
     bool settled(const Key&) const { return landed; }
     bool placement_refused(const Key&) const { return refused; }
     bool standing_here(const Key&) { ++here_calls; return here && !placing; }
+    bool ground = false;  // on_ground(): the game's own Grounded flag for the rider now
+    bool on_ground(const Key&) const { return ground; }
     // The core stopped placing this rider (released where it is): the provider drops its search and resubmission and
     // refuses any move still in flight.
     void abandon(const Key& key) { assert(key == rider_key); ++abandoned; placing = false; }
@@ -873,6 +877,46 @@ int main() {
         service.tick(101 + LandingClocks, game);
         assert(game.moves.empty() && game.releases == 1 && service.outcome(token) == Outcome::Released);
         assert(service.empty() && !service.faulted());
+    }
+    // Once the game has the released rider on the ground (its own Grounded flag, no Kiln check of that ground) for
+    // GroundedClocks, the drop is over: protection goes and the player moves freely. A bounce (off the creature, say)
+    // restarts the count. In the air, protection holds for the whole landing window (the test above).
+    {
+        Recovery service;
+        Game game;
+        game.nearby = game.escape = game.engine = Place::Refused;
+        const auto token = forced(service, game, 100);
+        service.tick(101, game);
+        assert(game.abandoned == 1 && service.outcome(token) == Outcome::None);
+        game.ground = true;
+        service.tick(102, game);
+        service.tick(110, game);
+        game.ground = false;
+        service.tick(111, game);
+        game.ground = true;
+        service.tick(112, game);
+        service.tick(112 + GroundedClocks - 1, game);
+        assert(service.outcome(token) == Outcome::None && game.releases == 0);
+        service.tick(112 + GroundedClocks, game);
+        assert(service.outcome(token) == Outcome::Released && game.releases == 1 && !service.faulted());
+        assert(game.moves.empty());
+    }
+    // Getting off works the same: on the ground for GroundedClocks ends it long before the landing window. Still on
+    // the mount (the detach not confirmed), the game's ground under the mount does not count.
+    {
+        Recovery service;
+        Game game;
+        const auto token = service.begin(rider, 1, game);
+        assert(service.prepare(token, false, 100, game));
+        game.ground = true;
+        service.tick(101, game);
+        service.tick(101 + GroundedClocks, game);
+        assert(service.outcome(token) == Outcome::None && game.releases == 0);
+        service.detached(token);
+        service.tick(120, game);
+        service.tick(120 + GroundedClocks, game);
+        assert(service.outcome(token) == Outcome::Released && game.releases == 1);
+        static_assert(120 + GroundedClocks < 100 + LandingClocks);
     }
     // Concurrent forced exits with no spot: each rider is released where it is, nothing holds anyone else, and each
     // ends on its own (standing, or the landing window).
