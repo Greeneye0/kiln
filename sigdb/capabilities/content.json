@@ -2955,6 +2955,139 @@
       ],
       "confidence": "checked",
       "note": "the kiln:station-menu channel is open (and on a server kiln.net can hold joining Kiln clients); moves Kiln data only"
+    },
+    "render.fog_live": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.content",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "kiln.content"
+        ],
+        "regmap": [
+          "fog"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "fog/client.FogUpdated",
+          "mode": "steer",
+          "at": "native/services/content/fog_live.cpp:162"
+        }
+      ],
+      "writes": [
+        {
+          "what": "game:fog's 15 resource fields (five materials, three weather extinctions, two barriers) as live and WorldLoad registry edits compose them, into the renderer's own fog copy inside the game's fog update, with the dirty bit of each material it changes ORed in; restored only while the bytes are still Kiln's last",
+          "via": [
+            "fog/client.FogUpdate",
+            "fog/client.FogUpdated"
+          ],
+          "constants": [
+            "fog/live.generation",
+            "fog/live.dirty",
+            "fog/res.materials",
+            "fog/live.materials",
+            "fog/res.materials_last",
+            "fog/live.materials_last",
+            "fog/res.rain",
+            "fog/res.snow",
+            "fog/res.blizzard",
+            "fog/live.rain",
+            "fog/live.snow",
+            "fog/live.blizzard",
+            "fog/res.barrier_dangerous",
+            "fog/live.barrier_dangerous",
+            "fog/res.barrier_deadly",
+            "fog/live.barrier_deadly"
+          ],
+          "layouts": [
+            "keen::VolumetricFog3Resource.materials",
+            "keen::VolumetricFog3Resource.rainExtinction",
+            "keen::VolumetricFog3Resource.snowExtinction",
+            "keen::VolumetricFog3Resource.blizzardExtinction",
+            "keen::VolumetricFog3Resource.dangerousBarrierFogMaterial",
+            "keen::VolumetricFog3Resource.deadlyBarrierFogMaterial",
+            "keen::VolumetricFog3Material.extinction",
+            "keen::VolumetricFog3Material.densityScale",
+            "keen::VolumetricFog3BarrierMaterial.extinction"
+          ],
+          "at": "native/services/content/registry/fog_render.cpp:300-332"
+        }
+      ],
+      "api": [
+        "RegistryLive"
+      ],
+      "evidence": [
+        "sigdb/symbols/client.d/fog-live.json:117-174",
+        "native/services/content/fog_live.cpp:108-145",
+        "native/services/content/fog_live.cpp:148-177",
+        "native/services/content/registry/fog_render.cpp:390-472",
+        "native/services/content/registry_live.cpp:6557-6568"
+      ],
+      "confidence": "checked",
+      "note": "Kiln 1.0 live fog. Each resource offset is the game's reflection of keen::VolumetricFog3Resource mapped through the captured copy that moves it into the renderer's object (fog_render.cpp derive); qualified statically for client 27410447 only (native/services/content/tests/fog_live_sigdb_test.py). Not yet seen in a running client."
+    },
+    "render.fog_height": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.content",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "kiln.content"
+        ],
+        "regmap": [
+          "fog"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "fog/client.FogUpdated",
+          "mode": "steer",
+          "at": "native/services/content/fog_live.cpp:162"
+        }
+      ],
+      "writes": [
+        {
+          "what": "game:fog's height pair as live and WorldLoad registry edits make it, evaluated over the game's fresh per-frame sample (never over Kiln's last output) and written after the update's last store of the pair; restoring is to stop writing",
+          "via": [
+            "fog/client.FogUpdate",
+            "fog/client.FogUpdated"
+          ],
+          "constants": [
+            "fog/live.store1.from",
+            "fog/live.store1.to",
+            "fog/live.store2.from",
+            "fog/live.store2.to",
+            "fog/res.height",
+            "fog/live.height",
+            "fog/res.height_density",
+            "fog/live.height_density"
+          ],
+          "layouts": [
+            "keen::VolumetricFog3Resource.heightFogMaterial",
+            "keen::VolumetricFog3Material.extinction",
+            "keen::VolumetricFog3Material.densityScale"
+          ],
+          "at": "native/services/content/registry/fog_render.cpp:335-362"
+        }
+      ],
+      "api": [
+        "RegistryLive"
+      ],
+      "evidence": [
+        "sigdb/symbols/client.d/fog-live.json:175-213",
+        "native/services/content/fog_live.cpp:108-145",
+        "native/services/content/registry/fog_render.cpp:390-472",
+        "native/services/content/registry_live.cpp:6569-6575"
+      ],
+      "confidence": "checked",
+      "note": "Kiln 1.0 live fog. The height pair has no boot mapping (regmap/common: the game replaces it every frame); its places are the tail's stores captured in fog-live.json, paired with the reflection's heightFogMaterial. Qualified statically for client 27410447 only. Not yet seen in a running client."
     }
   }
 }

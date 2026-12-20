@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder definitions (kiln.content's live fog render back-end: game:fog's WorldLoad and live registry edits written into the renderer's fog copy inside the game's own fog update, at sigdb-captured places of render.fog_live and render.fog_height)
 // kiln.content registry: the fog registry's render back-end (fog_render.h).
 #include "fog_render.h"
 

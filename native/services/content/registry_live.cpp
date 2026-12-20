@@ -4,6 +4,7 @@
 #include "registry_live.h"
 #include "registry_entries.h"
 #include "drop_walk.h"
+#include "fog_live.h"  // Kiln 1.0 live fog: game:fog's render route (fog_live.cpp on the client)
 #include "registry/declared.h"
 #include "registry/saves.h"
 
@@ -52,6 +53,7 @@ uint64_t steady_ms() {
 uint64_t (*g_registry_now_ms)() = &steady_ms;
 bool (*g_registry_stack_guard)(std::string* why) = [](std::string* why) { return guard_set(true, why); };
 bool (*g_registry_level_guard)(std::string* why) = [](std::string* why) { return level_guard_set(true, why); };
+const FogLiveHooks* g_fog_live = nullptr;  // fog_live.cpp installs it in the content service
 
 namespace {
 
@@ -5239,6 +5241,61 @@ std::string binding_refusal(uint64_t handle) {
     const auto refusal = std::find_if(g.refused.begin(), g.refused.end(), [&](const auto& row) { return row.source.rfind(prefix, 0) == 0; });
     return refusal == g.refused.end() ? std::string() : refusal->reason;
 }
+// Kiln 1.0 live fog (fog_live.h): game:fog's composition as the renderer's snapshot. fog_check runs at binding, before any
+// write: a field the snapshot cannot carry is refused there (on its latest live row), so its change fails whole as an unbound
+// one does. fog_written hands the written composition over after the flush (and world 0 at a world's end: every owned value
+// goes back). Without the route (host tests) neither does anything.
+bool fog_live_row(const ChainRow& r) { return r.kind == registry::WriterKind::Registry && r.source.rfind("live:", 0) == 0; }
+bool fog_live_rows(const registry::Result& r) {
+    if (!g_fog_live) return false;
+    for (const auto& [ref, fo] : r.fields)
+        if (ref.registry == "fog" && std::any_of(fo.chain.begin(), fo.chain.end(), fog_live_row)) return true;
+    return false;
+}
+FogFields fog_fields(std::map<std::string, registry::FieldRef>* refs) {
+    FogFields out;
+    for (const auto& [ref, fo] : g.in->result.fields)
+        if (ref.registry == "fog" && !registry::is_raw_field(ref.field)) out[ref.field] = &fo, refs->emplace(ref.field, ref);
+    return out;
+}
+void fog_refuse(const std::map<std::string, std::string>& refused, const std::map<std::string, registry::FieldRef>& refs) {
+    for (const auto& [name, why] : refused) {
+        const auto r = refs.find(name);
+        const auto fo = r == refs.end() ? g.in->result.fields.end() : g.in->result.fields.find(r->second);
+        if (fo == g.in->result.fields.end()) continue;
+        std::vector<const ChainRow*> rows;
+        for (const ChainRow* row : registry_rows(fo->second))
+            if (fog_live_row(*row)) rows.push_back(row);
+        refuse(r->second, rows, "live fog: " + why);
+    }
+}
+void fog_check() {
+    if (!g_fog_live || !g.in) return;
+    std::map<std::string, registry::FieldRef> refs;
+    const FogFields fields = fog_fields(&refs);
+    if (fields.empty()) return;
+    std::map<std::string, std::string> refused;
+    g_fog_live->check(fields, &refused);
+    fog_refuse(refused, refs);
+}
+void fog_written() {
+    if (!g_fog_live || !g.in) return;
+    std::map<std::string, registry::FieldRef> refs;
+    const FogFields fields = fog_fields(&refs);
+    std::map<std::string, std::string> refused;
+    g_fog_live->publish(fields, g.world, &refused);  // an unchanged composition publishes nothing
+    fog_refuse(refused, refs);
+}
+// Whether a change's rows (its "live:<handle>:" prefix) are in a fog field the route carries: its reply is PendingResource
+// until the renderer's next fog update reads the snapshot (kiln.log's "live fog: snapshot" line; never claimed Applied).
+bool fog_pending(const std::string& prefix) {
+    if (!g_fog_live || !g.in) return false;
+    for (const auto& [ref, fo] : g.in->result.fields)
+        if (ref.registry == "fog" && std::any_of(fo.chain.begin(), fo.chain.end(), [&](const ChainRow& r) { return r.source.rfind(prefix, 0) == 0; }))
+            return true;
+    return false;
+}
+constexpr const char* kFogPending = "game:fog's values reach the renderer at its next fog update (live fog)";
 void prepare_bindings() {
     g.refused.clear(); g.refused_keys.clear();
     put_all();
@@ -5365,6 +5422,7 @@ ApplyOutcome apply_changes(const std::set<uint64_t>& candidates, bool keep_refus
         }
         StoreFoldCacheScope fold_cache;
         prepare_bindings();
+        fog_check();  // Kiln 1.0 live fog: what the renderer's snapshot cannot carry is refused before any write
         if (refuse_removals(failed_drop_exclusions(false))) continue;
         if (exclude_refused_entries()) { compose_changes(); continue; }
         if (reject_unbound_changes(candidates, &rejected)) { compose_changes(); continue; }
@@ -5380,6 +5438,7 @@ ApplyOutcome apply_changes(const std::set<uint64_t>& candidates, bool keep_refus
         action_speed_written();  // attr-gear: items.attackSpeed's cells to kiln.combat
         mod_bonus_written();     // lane modattr-equip: mod attribute bonuses on items to kiln.combat
         base_stock_written();  // cstock-live step 2: storage.craftingStock's cells to kiln-items' crafting stock overlay
+        fog_written();         // Kiln 1.0 live fog: game:fog's composition to the renderer's snapshot
         unwritten = {missed.begin(), missed.end()};
         if (refuse_removals(failed_drop_exclusions(true))) continue;
         const std::string visibility_error = g.in->verify_visibility ? g.in->verify_visibility(missed) : std::string();
@@ -6489,6 +6548,32 @@ struct Submission {
     KilnResult rc = KILN_OK;
     std::string error;  // INVALID_ARGUMENT's report text
 };
+// Kiln 1.0 live fog (fog_live.h): a plain edit of a game:fog field goes to the render route instead of the start's boot
+// back-end when the route carries the field on this process and build (reason left empty). When it does not, a resource field
+// is read at game start as before (Restart, with why the route is off) and a height field is refused: no start writes it.
+// None: not game:fog, or no route installed (host tests, and every behaviour before Kiln 1.0).
+enum class FogRoute { None, Carried, Restart, Refused };
+bool fog_height_field(const std::string& name) { return name.rfind("height.", 0) == 0; }
+FogRoute fog_route(const registry::Edit& edit, const FieldSpec* field, const registry::map::RegMap* rm, std::string* reason) {
+    if (!g_fog_live || edit.registry != "fog" || !field || edit.element.on) return FogRoute::None;
+    const std::string off = g_fog_live->refusal(field->name, rm);
+    if (off.empty()) return FogRoute::Carried;
+    if (!fog_height_field(field->name)) {
+        *reason = "RestartRequired: fog." + field->name + " is read at game start (live fog is off here: " + off + ")";
+        return FogRoute::Restart;
+    }
+    *reason = "fog." + field->name + ": the game sets the height fog in every frame from its weather, so only live fog writes it, "
+              "and live fog is off here: " + off + "; this edit was not applied";
+    return FogRoute::Refused;
+}
+bool fog_height_routed(const registry::Edit& edit, const RegistryLive& in) {
+    if (!g_fog_live || edit.registry != "fog" || edit.element.on || edit.entry != registry::EntryOp::None || !edit.raw.empty()) return false;
+    if (!fog_height_field(edit.field)) return false;
+    std::string ignored;
+    const auto* reg = in.schema->registry(edit.registry);
+    return fog_route(edit, reg ? reg->field(edit.field) : nullptr, in.regmap.get(), &ignored) == FogRoute::Carried;
+}
+
 Submission parse_submission(const SubmitContext& c, const std::string& ir) {
     Submission s;
     const RegistryLive& in = *c.in;
@@ -6566,6 +6651,9 @@ Submission parse_submission(const SubmitContext& c, const std::string& ir) {
             s.restart = true;
             reason = "RestartRequired: " + edit.registry + " names and descriptions are given at GameStart (the added entry's definition carries them); restart the game to change them";
         }
+        else if (const FogRoute route = fog_route(edit, field, in.regmap.get(), &reason); route != FogRoute::None) {
+            if (route == FogRoute::Restart) s.restart = true;  // Kiln 1.0 live fog: carried (reason empty) or refused with why
+        }
         else if (field && field->applies == registry::Applies::Restart) { s.restart = true; reason = "RestartRequired: " + edit.registry + "." + field->name + " is read at game start"; }
         else if (field && !in.decoded.count(edit.registry + "." + field->name)) { s.restart = true; reason = "RestartRequired: the base did not read " + edit.registry + "." + field->name + " at start"; }
         if (reason.empty()) return false;
@@ -6575,8 +6663,17 @@ Submission parse_submission(const SubmitContext& c, const std::string& ir) {
         return true;
     });
     for (auto& edit : batch.edits) edit.per_entry = c.per_entry;  // review4 NS6: entry points refuse per entry
+    // Kiln 1.0 live fog: the height pair has no boot mapping on any build (the game sets it in every frame, so a write into the
+    // resource never shows); its place is proven by sigdb's render.fog_height on this exe instead, so the edits the render route
+    // carries skip the regmap's mapping check and join the batch after it (composition is per field: their order among
+    // themselves is kept, and no other field's chain sees them)
+    std::vector<registry::Edit> fog_routed;
+    for (auto it = batch.edits.begin(); it != batch.edits.end();)
+        if (fog_height_routed(*it, in)) fog_routed.push_back(std::move(*it)), it = batch.edits.erase(it);
+        else ++it;
     if (in.check) in.check(&batch, &s.refused);
     else registry::refuse_unmapped_edits(*in.regmap, *in.schema, &batch, &s.refused);  // review2 N7: production's guard
+    for (auto& edit : fog_routed) batch.edits.push_back(std::move(edit));
     const size_t skips = s.refused.size() - registry::refusal_count(s.refused);
     if (skips) LOGI("registry (live): %s: %zu edit(s) skipped (%s)", c.mod.c_str(), skips, registry::CLIENT_ONLY_SKIP_REASON);
     return s;
@@ -6960,7 +7057,9 @@ void turn(const std::vector<TurnItem>& commit, const std::vector<TurnItem>& repl
             return it != g.in->result.fields.end() && std::any_of(it->second.chain.begin(), it->second.chain.end(),
                 [&](const ChainRow& row) { return row.source.rfind(prefix, 0) == 0; });
         });
-        reply.outcome = own_pending ? RegistryLiveOutcome::PendingResource : RegistryLiveOutcome::Applied;
+        const bool fog = fog_pending(prefix);  // Kiln 1.0 live fog: written when the renderer reads it, not now
+        reply.outcome = own_pending || fog ? RegistryLiveOutcome::PendingResource : RegistryLiveOutcome::Applied;
+        if (fog && reply.reason.empty()) reply.reason = kFogPending;
         // review2 S2: a worldLoad field is in place before a world's save is read. Written into a running world by
         // any point but WORLD_LOAD, it is applied now and named: its full effect starts at the next world load.
         if (c.change->point != KILN_REGISTRY_LIVE_WORLD_LOAD)
@@ -7470,6 +7569,9 @@ KilnResult registry_live_install_turn(uint64_t ticket, uint32_t flags, std::vect
     // that has happened: never written in this world. Stale in the bindings, as a load of a table the live state waits for is.
     const bool table_loaded = std::any_of(p->out.pending_tables.by_guid.begin(), p->out.pending_tables.by_guid.end(),
                                           [](const auto& kv) { return reg(KILN_CONTENT_DROPS).lookup(kv.first) != nullptr; });
+    // Kiln 1.0 live fog: the renderer's snapshot (and its link) is made on the world thread by apply_changes; a turn whose
+    // composition holds a fog row of a live point, or that replaces one, lands the classic way
+    if (p->classic.empty() && (fog_live_rows(p->result) || fog_live_rows(g.in->result))) p->classic = "game:fog's live fog is handed over by the classic way";
     if (g.bind_epoch != p->bind_epoch || table_loaded || !p->classic.empty()) {
         // stale only in its bindings: prepared again unless asked; a turn the preparation does not cover lands the classic way
         if (p->classic.empty() && !(flags & kRegistryInstallAnyway)) return free_later(std::move(p)), *stale = 2, KILN_ERR_UNAVAILABLE;
@@ -7668,6 +7770,7 @@ void registry_live_world_stop() {
     g.tables_changed = false; g.tables_changed_at = 0; g.tables_changed_count = 0; g.report_owed = false; g.change_report_immediate = false; g.report_owed_at = 0;
     if (g.in) {
         compose_changes();
+        fog_written();  // Kiln 1.0 live fog: world 0, so the renderer puts back every fog value Kiln owned
         queue_change_report();  // review2 N4: registry.json drops the ended world's live rows at the next pump
     }
 }
@@ -8043,8 +8146,11 @@ KilnResult KILN_CALL gate_write(void* user, const KilnGateKey* key, const KilnGa
     } else {
         rc = registry_live_commit(w->owner, h, &reply);
     }
-    if (rc != KILN_OK || (reply.outcome != RegistryLiveOutcome::Applied && reply.outcome != RegistryLiveOutcome::PendingWorld))
+    // Kiln 1.0 live fog: a fog change waits for the renderer's next fog update (PendingResource): kept, and the Gate says pending
+    const bool fog_wait = rc == KILN_OK && reply.outcome == RegistryLiveOutcome::PendingResource && fog_pending("live:" + std::to_string(h) + ":");
+    if (rc != KILN_OK || (reply.outcome != RegistryLiveOutcome::Applied && reply.outcome != RegistryLiveOutcome::PendingWorld && !fog_wait))
         return gate_refuse(out, "gate:refused: " + (reply.reason.empty() ? "the registry did not apply the edit (" + std::to_string(rc) + ")" : reply.reason)), KILN_OK;
+    if (fog_wait) out->outcome = KILN_GATE_PENDING;
     o.handle = h;
     o.edits = std::move(edits);
     return KILN_OK;

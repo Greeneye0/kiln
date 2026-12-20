@@ -137,6 +137,7 @@ bash "$here/registry_live_reauthor_tsan_test.sh"
 bash "$here/registry_stage_review_test.sh"
 bash "$here/registry_live_review_test.sh"
 bash "$here/fog_render_test.sh"  # Kiln 1.0 live fog: the render adapter over a simulated fog object, and under ThreadSanitizer
+bash "$here/fog_live_wiring_test.sh"  # Kiln 1.0 live fog: the live back-end's hand-over to the render route (a fake route)
 echo "== pre-parts-test (host)"
 bash "$here/pre_parts_test.sh"  # kiln.content's Pre timed part by part (dev.32.25)
 echo "== recipe-water-test (host)"
