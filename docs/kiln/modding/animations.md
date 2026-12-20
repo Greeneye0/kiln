@@ -279,6 +279,8 @@ Layers play over the states: always on, or through an `overlay` such as `hit`, t
 Additive layers need a `reference` clip. `bones` limits a layer to exactly those joints, not their children: a list, or
 `{ joint: weight }`. `weight`, `fadeIn`, `fadeOut` and `mode` (`additive`, `override`) tune it.
 
+**A chest's lid and a door.** A graph step with `furniture` in place of `states` takes the clips of the closed pose and of each way it opens, and makes the graph a chest or a door of the game plays: [world-blocks.md](world-blocks.md#a-lid-and-a-door-of-your-own). The cook refuses a missing clip, an opening or closing clip that loops or moves the whole thing, and a door whose `leaf` joint stands still, and it warns when two clips that follow each other do not meet.
+
 **What the compiler does for you:**
 - **More than 34 states.** A machine holds at most 34 global transitions. Past that, states go into nested machines, each
   entered on a list of ids. You name states; the graph's shape is not your concern.
@@ -298,7 +300,7 @@ Into `<out>` (default `cooked/`), listed in `assets/assets.json` with `--update-
 | `<name>.skeleton.bin`, `<name>.skeleton.json` | the skeleton, and a description of it for other tools |
 | `clip_<name>.bin`, `.rootmotion.bin`, `.lve.bin`, `.events.bin`, `.notify.bin` | the clip and its siblings under its GUID; `.events.<i>.bin` when a reworked game clip has several event sequences |
 | `clips.json` | each clip's guid, duration, loop |
-| `graph_<name>.bin`, `<name>.graph.json` | the graph, and its states with ids and GUIDs, nodes, inputs, overlays, warnings |
+| `graph_<name>.bin`, `<name>.graph.json` | the graph, and its states with ids and GUIDs, nodes, inputs, overlays, warnings; with `furniture`, what Kiln checks before it shows the lid or the door |
 | `mask_<graph>.<layer>.bin` | a layer's bone mask |
 | `cook-report.json` | sources and hashes: what makes a later cook skip |
 

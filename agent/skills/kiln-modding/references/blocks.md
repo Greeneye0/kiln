@@ -47,7 +47,8 @@ state by name, a GUID or a `0x` id; a list for several state events), `Like` (th
 Wands: `WandMoves.Heavy with { Animation = ..., HitAt = 1.1 }` (a `like` other than the premades is refused); spells:
 `CastBlock.Animation` (`CastAnimation.Lob with { ... }`); an ability's cast refuses both. `VisualBlock.Animated`
 (`AnimatedModel`: `Model`, `Graph`, `LeftModel`, `LeftGraph`) is a held model with moving parts; a game that did not cook
-it shows the rigid model. Only the primary and heavy chains link; other follow-ups stay the game's. A name that cannot be
+it shows the rigid model. On a `ContainerBlock` or a `DoorBlock` it is a lid that opens or a door that swings: its graph step
+has `furniture` (world-blocks.md, "A lid and a door of your own"); other placed things refuse it. Only the primary and heavy chains link; other follow-ups stay the game's. A name that cannot be
 looked up is reported by block and slot and the move keeps its `like` state. dev.28+: `MoveBlock.FollowUps` points a
 window the motion has (`Primary`, `Heavy`, `Block`, `Parried`) at another move of the same weapon; a weapon with
 follow-ups gets all its moves or none (`Blocks.MovesStatus`, `WeaponMovesApplicationChangedEvent`). Not confirmed in a

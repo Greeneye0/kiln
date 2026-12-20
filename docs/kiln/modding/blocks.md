@@ -825,7 +825,7 @@ test as NaN, which hit nothing).
 
 Kiln.Blocks follows [the API contract](contract.md). It has no native table of its own.
 
-- **Capabilities.** `blocks.weapon_moves` and `blocks.animated_held` (at the first item block's compile),
+- **Capabilities.** `blocks.weapon_moves`, `blocks.animated_held` and `blocks.animated_furniture` (at the first item block's compile),
   `blocks.affixes` and `blocks.affixes.effects` (the affix session): rows from Kiln.Blocks' first use, so a manifest's
   `features` cannot require them; reported again after a registry reset. `Factions` needs `kiln.npcai`.
 - **Errors.** `Factions.Relate`, `Reset`, `Fights`, `Friends` and `Between` throw `KilnUnavailableException` naming

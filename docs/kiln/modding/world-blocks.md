@@ -295,8 +295,72 @@ All four take a prop's fields (`Visual`, `Placement`, `Comfort`, `Light`, `Recip
 - **Hard-coded cases.** A prop whose look has no interaction of its own has nothing to start: say `Plays`, or start from a game item that has one. Kiln says so by name when the game's templates are there.
 - **Container crafting stock, area deposits and open-window title.** `CraftingStock = true` gives the container `InventoryCraftingStock` so stations and crafting from base storage draw from it (like Magic chests); `CraftingStock = false` takes it off even on a Magic chest starter (`Visual.Like`). `AreaDeposit = true` turns on quick-stack area deposits into base storage (and enables `CraftingStock` when `CraftingStock` is left out; refused when `CraftingStock` is `false`); `AreaDeposit = false` turns area deposits off while keeping crafting stock. `WindowTitle` is opt-in: set it and the chest screen shows that title in place of `"Storage Chest"` (any text within the game's Rename limits of 48 characters and 64 UTF-8 bytes; for the block's own name, set it to the same text as `Name`). Left out (or `""`), the block has no title: nothing is renamed and Kiln does not look for its containers. Kiln gives the title as the container's name, on the server, once for each container (by template and spot, recorded in the world's data as `DefaultLoot`'s fills are), within a few seconds of it being placed or loaded, and only to one that has no name: a player's Rename or a mod's `Items.SetContainerName` is never overwritten, and a name cleared later stays cleared. A container taken away and placed again on the same spot is not titled again.
 - **What a container holds when it is placed.** `DefaultLoot` is a loot table (a `lootTables` block by name, or one written in the block: [item-blocks.md](item-blocks.md)). Kiln rolls it on the server and gives the stacks into the container, once for each container: it looks through the world every second for containers of the block, and records each it fills, by template and spot (to 1/16 m), in the world's data (`WorldData`, a bundle of Kiln.Blocks'; it reaches the disk with the world save that holds the container). A restart, a mod reload, or taking the container away and placing it again on the same spot fills nothing again, and what a player took out stays out. A new spot is a new fill, so for a container players can make, each placement is a fill: give a loot container no `Recipe`, or place it from code (`Build.PlaceProp`). The game's own `DefaultInventory` isn't used: it puts its stacks in twice at placement and sets the inventory back to them at every load. What does not fit is lost; the world's Loot Amount setting does not scale the table. The log says `blocks: <mod>: container <block> ... default loot scrap x3, twigs x2`.
-- **Its lid.** The game's lid is a toggle animation (`ToggleAnimation`: two states of the container's animation graph) that using the container flips. `Lid = new LidBlock { Moves = false }` takes it off: the container still opens its screen and nothing moves. `Graph`, `OpenState` and `ShutState` (GUIDs: `kiln catalog graphs` lists the game's graphs with their states) name another graph and its two states; a state left out is the game's (every game lid and door uses the same two). The graph has to be one the container's model is skinned for, which is what a game graph of another container is for: a model of your own has none yet, so a lid of its own waits for an animation of its own. The lid is a client sight.
-- **A door's swing and sides.** The game's door has a front way and a back way to swing (`DirectionalInteraction`: the state it plays when used from the front, and from the back). `Opens = DoorSide.Front` makes both ways the front swing, as the game's doors that swing one way only have it; `Back` the back swing; `Both` (the wooden door's) swings away from whoever uses it. The angle is in the animation: the game's data has no angle to set. `Sides` is Kiln's: `Front` or `Back` declines a player on the other side of the door, the way Kiln's other checks decline (`OnRefused` runs), so a door that is a wall from one side. The front is the door's own +z side, turned with it (a door placed at yaw 0 has its front towards +z). The swing is a client sight.
+- **Its lid.** The game's lid is a toggle animation (`ToggleAnimation`: two states of the container's animation graph) that using the container flips. `Lid = new LidBlock { Moves = false }` takes it off: the container still opens its screen and nothing moves. `Graph`, `OpenState` and `ShutState` (GUIDs: `kiln catalog graphs` lists the game's graphs with their states) name another graph and its two states; a state left out is the game's (every game lid and door uses the same two). The graph has to be one the container's model is skinned for, which is what a game graph of another container is for. For a model of your own, see [A lid and a door of your own](#a-lid-and-a-door-of-your-own). The lid is a client sight.
+- **A door's swing and sides.** The game's door has a front way and a back way to swing (`DirectionalInteraction`: the state it plays when used from the front, and from the back). `Opens = DoorSide.Front` makes both ways the front swing, as the game's doors that swing one way only have it; `Back` the back swing; `Both` (the wooden door's) swings away from whoever uses it. The angle is in the animation: the game's data has no angle to set (an [animation of your own](#a-lid-and-a-door-of-your-own) opens as far as you make it). `Sides` is Kiln's: `Front` or `Back` declines a player on the other side of the door, the way Kiln's other checks decline (`OnRefused` runs), so a door that is a wall from one side. The front is the door's own +z side, turned with it (a door placed at yaw 0 has its front towards +z). The swing is a client sight.
+
+### A lid and a door of your own
+Since 1.0.0. A chest or a door with a model **and** an animation you made: `Visual.Animated` names both. The game does the rest, as with its own: it decides who may open it, opens and closes it, and tells every player. Kiln adds no rule, no state and no message of its own.
+
+```csharp
+Blocks.Define("toolbox", new ContainerBlock { Name = "Toolbox", Slots = 20,
+    Visual = new VisualBlock { Animated = new AnimatedModel { Model = "toolboxBody", Graph = "toolboxLid" } } });
+
+Blocks.Define("workshop-door", new DoorBlock { Name = "Workshop Door",
+    Visual = new VisualBlock { Animated = new AnimatedModel { Model = "doorBody", Graph = "doorSwing" } } });
+```
+```jsonc
+{ "format": 1,
+  "containers": { "toolbox": { "name": "Toolbox", "slots": 20, "visual": { "animated": { "model": "toolboxBody", "graph": "toolboxLid" } } } },
+  "doors": { "workshop-door": { "name": "Workshop Door", "visual": { "animated": { "model": "doorBody", "graph": "doorSwing" } } } } }
+```
+`Model` and `Graph` are the names of two steps of `assets/cook.json` (or GUIDs).
+
+**1. Make the model.** One glTF file with the mesh skinned to a few joints: a root that stands still, and a joint for the lid or the leaf. Its animations are the closed pose, and for each way it opens: opening, the open pose, and closing. A chest has one way. A door has two, `front` and `back`, and swings away from whoever uses it.
+
+**2. Cook it.** The steps are those of any animated model ([models.md](models.md#skinned-models), [animations.md](animations.md#a-recipe)), and the graph step has `furniture` in place of `states`:
+```json
+{ "format": 1, "steps": [
+  { "tool": "animcook", "op": "skeleton", "name": "doorRig", "gltf": "door.glb" },
+  { "tool": "animcook", "op": "clips", "skeleton": "doorRig", "gltf": "door.glb", "clips": {
+      "door-shut":  { "animation": "Shut" },
+      "door-push":  { "animation": "Push" },  "door-pushed": { "animation": "Pushed" }, "door-pull-back": { "animation": "PullBack" },
+      "door-pull":  { "animation": "Pull" },  "door-pulled": { "animation": "Pulled" }, "door-push-back": { "animation": "PushBack" } } },
+  { "tool": "animcook", "op": "graph", "name": "doorSwing", "skeleton": "doorRig", "furniture": {
+      "kind": "door", "closed": "door-shut", "leaf": "Hinge",
+      "front": { "open": "door-push", "opened": "door-pushed", "close": "door-pull-back" },
+      "back":  { "open": "door-pull", "opened": "door-pulled", "close": "door-push-back" } } },
+  { "op": "model", "name": "doorBody", "gltf": "door.glb", "skeleton": "doorRig", "materials": "gltf" } ] }
+```
+A chest's graph step is shorter: `"furniture": { "kind": "lid", "closed": "box-shut", "lid": { "open": "box-lift", "opened": "box-up", "close": "box-drop" } }`.
+
+| Key | Meaning |
+|---|---|
+| `kind` | `lid` for a container, `door` for a door |
+| `closed` | the clip of the closed pose |
+| `lid`, or `front` and `back` | a way it opens: `open` and `close` play once, `opened` is held while it is open. A door with `Opens` set to one side needs only that way |
+| `leaf` | doors: the joint the solid part follows |
+| `blend` | seconds one clip fades into the next (default 0.3) |
+
+`tools/animcook/samples/make_furniture.py` in Kiln's repository writes a chest, a door and a double door with a recipe for all three: `python3 make_furniture.py mod <folder>`.
+
+**3. Put a door's leaf where the game's is.** What a player bumps into is not your mesh. It is the solid leaf of the game's door you start from, and it follows the joint you name in `leaf`. So in the closed pose that joint has to be where the game's door hangs its leaf, or the door would block beside the one you see. Kiln checks it (15 cm, 5 degrees) and tells you the right place.
+- The game's wooden door (the default): the joint at **(0.75, 1.516, 0)** in glTF's axes, metres, with no rotation. The leaf goes from there towards -x, and its solid part is 1.8 x 2.5 x 0.2 m.
+- A bone from Blender usually has a rotation. Then add an empty child bone at that place with no rotation, and name it in `leaf`.
+- A double door (`Like` one of the game's) has two solid leaves, so name a joint for each: `"leaf": { "FootL": "HingeL", "FootR": "HingeR" }`. The names are the game's; the message of a missing one says which your starter has.
+
+A chest has nothing to line up: its solid part is the game chest's and stands still.
+
+**All or nothing.** Kiln shows your model and your animation together, or neither. When something does not fit, the block still works, looks and moves as the game's chest or door it starts from, and the mod's log says what is wrong and what to do. Nothing shows your model with a lid that is stuck, or a door that looks open and blocks.
+
+Good to know:
+- `Visual.Model` is then only the picture: the ghost while placing, the icon and the item on the ground. `Visual.Like` picks the game's chest or door to start from, and its collision stays.
+- `Visual.Like` with the name of such a block of yours gives another block the same look and movement.
+- Leave `Lid` out, or keep it empty. `Lid.Moves = false`, another `Lid.Graph` or other states contradict the look and are refused.
+- The manifest says `clients: mod`: every player needs the mod, and the launcher cooks it before the game starts. **The server needs a door cooked too** (`kiln cook <server>/kiln/mods/<mod> --game <server>`, [cooking.md](cooking.md)), since it moves the solid leaf; it skips the model. A chest needs nothing there.
+- **Joining a server.** A door is solid on the server, which moves it with your animation. So a player whose game has another version of the door, or has not cooked it, is told so and not let in, as with [NPC bodies](npc-blocks.md): the message names the mod and the door. With `modSync` `off` the server lets them in; they see the game's own door there, which opens the same ways but not exactly as yours does. A server that could not take your door uses the game's, and turns nobody away. A chest's lid is only seen, so it never keeps anyone out.
+- A door used again while it still moves finishes opening, then closes. Someone who arrives while it is open sees it open once more.
+
+**Not seen in a game yet.** The cook and everything Kiln checks are tested; nobody has watched such a chest open or walked through such a door. Try these first and tell us: whether the solid leaf is where the door is drawn, closed, half way and open; a door used twice quickly; a second player who joins while it is open; and villagers and water at your door. What becomes of a chest already standing in a world when its mod is removed is not tested either: copy the world first, and empty the chest before you remove the mod.
 
 ### From code
 ```csharp
@@ -313,13 +377,15 @@ Pending stacks keep their item GUIDs, so an item's `Was` rename does not strand 
 ### What players' games need
 `clients: kiln`: new items and templates on the game's art. A model of your own, a PNG icon, or `Provides` needs `mod`. Default loot, `Sides` and the checks of `OnInteract` are the server's, and ask nothing of a player's game.
 
-Not proven with a client: the lid and the door moving, in the swing `Opens` says and with `Lid.Graph` and its states; that a player's use of a door on its back side is declined without a stuck prompt; that a player opens the cache and sees what it was given. The lab proves the template's fields, and that the game's interaction code accepts a guest on the front side and Kiln declines one on the back.
+Not proven with a client: the lid and the door moving, in the swing `Opens` says, with `Lid.Graph` and its states, and with a model and an animation of a mod's own; that a player's use of a door on its back side is declined without a stuck prompt; that a player opens the cache and sees what it was given. The lab proves the template's fields, and that the game's interaction code accepts a guest on the front side and Kiln declines one on the back.
 
 ### Mistakes
 ```
 blocks/house.json: block door bad-count, onInteract.requires.count: 0 is outside 1..65535
 blocks/house.json: block door refused-lock, onInteract.onRefused: only Kiln's checks (requires.when, unless, if) can refuse with effects: the game's own lock refuses in the player's game, where nothing runs
 blocks/house.json: block container barrel, lid: it doesn't move (moves = false), so a graph and states have nothing to do: leave them out
+blocks/house.json: block container toolbox, lid.moves: visual.animated brings a lid that moves: leave one of the two out
+block workshop-door, visual.animated: the model doorBody and the graph doorSwing have different skeletons: name the same one in both steps of assets/cook.json. Until then it looks and moves as Prop_Decoration_T0_Door_Wooden
 blocks/house.json: block container cache, defaultLoot.entries: a loot table with no entries drops nothing: give it at least one
 ```
 
