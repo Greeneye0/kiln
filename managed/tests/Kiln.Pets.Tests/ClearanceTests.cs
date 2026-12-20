@@ -458,16 +458,25 @@ public sealed class ClearanceTests : IDisposable
     [Fact]
     public void The_build_number_comes_from_Kilns_build_record_of_the_running_exe()
     {
-        var builds = Path.Combine(_dir, "builds");
-        var server = new string('a', 64);
-        var client = new string('b', 64);
-        Put(Path.Combine(builds, "server", server + ".json"), """{"sha256": "aaa", "side": "server", "svn": 1287369, "steam_build": 26430253}""");
-        Put(Path.Combine(builds, "client", client + ".json"), """{"sha256": "bbb", "side": "client", "svn": 1287370}""");
-        Assert.Equal(1287369, PetClearance.BuildNumber(builds, server));
-        Assert.Equal(1287370, PetClearance.BuildNumber(builds, client));
-        Assert.Null(PetClearance.BuildNumber(builds, new string('c', 64)));
-        Put(Path.Combine(builds, "server", "d.json"), """{"sha256": "d", "side": "server"}""");
-        Assert.Null(PetClearance.BuildNumber(builds, "d"));
+        var sha = new string('a', 64);
+        var path = Path.Combine(_dir, "sigdb", "builds", "server", sha + ".json");
+        try
+        {
+            Put(path, $$"""{"sha256":"{{sha}}","side":"server","svn":{{Build}}}""");
+            RunningGame.Configure(sha, _dir, "server");
+            PetClearance.GameBuild = () => RunningGame.Record.Svn;
+            Put(ServerFile, File1(Profile()));
+            Assert.NotNull(PetClearance.For(_def, out _));
+            RunningGame.Configure(sha, _dir, "client");
+            Assert.Null(PetClearance.For(_def, out _));
+            Put(path, $$"""{"sha256":"wrong","side":"server","svn":{{Build}}}""");
+            RunningGame.Configure(sha, _dir, "server");
+            Assert.Null(PetClearance.For(_def, out _));
+            Put(path, $$"""{"sha256":"{{sha}}","side":"client","svn":{{Build}}}""");
+            RunningGame.Configure(sha, _dir, "server");
+            Assert.Null(PetClearance.For(_def, out _));
+        }
+        finally { RunningGame.SetForTests(false, null); }
     }
 
     // ---- the follower asks for exactly the accepted pair ----

@@ -15,7 +15,7 @@ namespace Kiln;
 internal static class RunningGame
 {
     /// <summary>What Kiln's record of an exe says: <see cref="Known"/> false when there is no record (or it does not read).</summary>
-    internal readonly record struct BuildRecord(bool Known, int? Svn, long? SteamBuild);
+    internal readonly record struct BuildRecord(bool Known, long? Svn, long? SteamBuild);
 
     private const string Unverified = "an unverified game build";
 
@@ -27,9 +27,15 @@ internal static class RunningGame
     /// <summary>True in a game (Kiln.Host configured it); false in tests and tools, which take shipped data as it is.</summary>
     internal static bool Hosted { get; private set; }
 
+    /// <summary>The same side and executable that name this process's native registry id table.</summary>
+    internal static (string Side, string Sha)? Identity => _side is { } side && _exe is { } sha ? (side, sha) : null;
+
     /// <summary>The game's data build (svn) from Kiln's record of the running exe; null when there is no record of it, or the
     /// record has no svn (an unverified or an old build). Read once, on first use (a small file).</summary>
-    internal static int? DataBuild => _record.Value.Svn;
+    internal static int? DataBuild => Record.Svn is { } svn && svn <= int.MaxValue ? (int)svn : null;
+
+    /// <summary>The same cached record for consumers that support the full unsigned build range.</summary>
+    internal static BuildRecord Record => _record.Value;
 
     /// <summary>The running game build in words, as the native messages name it: "game build &lt;Steam build id&gt;", "game exe
     /// &lt;first 12 hex digits&gt;" for a record without a Steam build id, else "an unverified game build"; null out of a game.</summary>
@@ -94,7 +100,7 @@ internal static class RunningGame
                 if (o["sha256"] is not JsonValue named || !named.TryGetValue<string>(out var recorded)
                     || !string.Equals(recorded, sha256, StringComparison.OrdinalIgnoreCase)) continue;
                 if (o.ContainsKey("side") && (o["side"] is not JsonValue sideValue || !sideValue.TryGetValue<string>(out var recordSide) || recordSide != folder)) continue;
-                int? svn = o["svn"] is JsonValue v && v.TryGetValue<int>(out var n) && n > 0 ? n : null;
+                long? svn = o["svn"] is JsonValue v && v.TryGetValue<uint>(out var n) && n > 0 ? n : null;
                 long? steam = o["steam_build"] is JsonValue sv && sv.TryGetValue<long>(out var sb) && sb > 0 ? sb : null;
                 return new BuildRecord(true, svn, steam);
             }

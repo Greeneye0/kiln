@@ -4,6 +4,9 @@
 //    RarityRollRuntime resolves the rules with the registry's values (Effective) before it sets them in kiln.items.
 //  - kiln:lootTables: every loot table block (<mod>:<block>), its rolls, pick and stacks' counts, chances and weights editable;
 //    a roll of the table uses the registry's values (LootPlan.Roll asks Override).
+//  - kiln:toolFamilies: every building tool family kiln.tools accepted (ToolFamilyRuntime.Publish), kiln:tool_<tool item id>:
+//    its tool and pool items' 32-bit ids, how many materials its pool holds and what its two actions do. Read-only: Kiln
+//    gives the entries and takes nothing back (a family is its mod's definition).
 // The blocks are the registries' base (the binder's entries, kiln.registry.declared): a block defined, reloaded or removed gives
 // the entries again; the registry composes every mod's edits on top and Kiln takes the result back. Without kiln.content's
 // declared registries (an older one, the test kit) every block acts as it is.
@@ -226,5 +229,98 @@ internal static class LootTableRegistry
     internal static void ResetForTests()
     {
         lock (Gate) { Tables.Clear(); Overrides.Clear(); _given = ""; _watch?.Dispose(); _watch = null; }
+    }
+}
+
+internal static class ToolFamilyRegistry
+{
+    internal const string Name = "kiln:toolFamilies";
+    private static readonly object Gate = new();
+    // The accepted handles are the source of truth. Retrying a snapshot never defines or removes a tool.
+    private static readonly List<(string Mod, ulong Owner, ulong Handle, ToolFamilyDefinition Family)> Handles = [];
+    private static string _given = "{}";
+    private static bool _giving;
+    private static volatile bool _pending;
+
+    internal static void Accepted(string mod, ulong owner, ulong handle, ToolFamilyDefinition family)
+    {
+        lock (Gate)
+        {
+            Handles.Add((mod, owner, handle, family));
+            _pending = true;
+        }
+        Retry();
+    }
+
+    internal static List<(ulong Owner, ulong Handle)> Forget(string mod, ulong? owner, ulong? dataOwner)
+    {
+        List<(ulong Owner, ulong Handle)> removed = [];
+        lock (Gate)
+        {
+            Handles.RemoveAll(h =>
+            {
+                if (h.Mod != mod || (owner.HasValue && h.Owner != owner && h.Owner != dataOwner)) return false;
+                removed.Add((h.Owner, h.Handle));
+                return true;
+            });
+            if (removed.Count != 0) _pending = true;
+        }
+        return removed;
+    }
+
+    private static string ActionName(ToolFamilyAction a) => a.Action?.Mode switch { TerrainToolMode.Add => "add", TerrainToolMode.Remove => "remove", _ => "none" };
+
+    // Also called by the existing blocks data tick. Never hold Gate across the declared registry's change callbacks.
+    internal static void Retry()
+    {
+        if (!_pending) return;
+        var entries = new JsonObject();
+        lock (Gate)
+        {
+            if (_giving || !_pending) return;
+            foreach (var (_, _, _, f) in Handles.OrderBy(h => BlockIds.Fnv(h.Family.Identity)))
+            {
+                var tool = BlockIds.Fnv(f.Identity);
+                entries[$"kiln:tool_{tool:x8}"] = new JsonObject
+                {
+                    ["tool"] = (long)tool, ["pool"] = (long)f.Pool, ["materials"] = f.Materials.Length,
+                    ["primary"] = ActionName(f.Primary), ["secondary"] = ActionName(f.Secondary),
+                };
+            }
+            _pending = false;
+            _giving = true;
+        }
+        try
+        {
+            var text = entries.ToJsonString();
+            if (text == _given) return;
+            if (KilnDeclared.Provide(Name, entries) is { } why)
+            {
+                _pending = true;
+                if (!why.Contains("not here", StringComparison.Ordinal)) Warn(why);
+                return;
+            }
+            _given = text;
+            _lastWarning = null;
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            _pending = true;
+            Warn(e.Message);
+        }
+        finally { lock (Gate) _giving = false; }
+    }
+
+    private static string? _lastWarning;
+    private static void Warn(string why)
+    {
+        if (_lastWarning == why) return;
+        _lastWarning = why;
+        BlocksBridge.Log(LogLevel.Warn, $"blocks: {Name} did not take the tool families: {why}");
+    }
+
+    internal static void ResetForTests()
+    {
+        lock (Gate) { Handles.Clear(); _given = "{}"; _pending = false; _lastWarning = null; }
     }
 }

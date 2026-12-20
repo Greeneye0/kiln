@@ -161,15 +161,12 @@ internal static class PetCompiler
         low.Json["pet"] = JsonNode.Parse(PetsRuntime.CanonicalJson(def));
         low.AfterCommit(() =>
         {
-            var result = Kiln.Pets.DefineAs(def, mod);
+            var owner = ctx.Mod.Owner;
+            var result = Kiln.Pets.DefineAs(def, mod, owner, pendingCost: lateItem is not null);
             if (!result.Ok) BlocksBridge.Log(LogLevel.Error, $"blocks: {mod}: {ctx.Block}: Pets.Define refused it: {result.Reason}");
+            else if (lateItem is { } late && result.Definition is { } pending)
+                BlockRuntime.AddReady(ctx.Mod, problem => LateCost(mod, owner, ctx.Block, pending, late.Name, late.Written, problem));
         });
-        if (lateItem is { } late)
-        {
-            var owner = ctx.Mod;
-            var blockName = ctx.Block;
-            low.AfterCommit(() => BlockRuntime.AddReady(owner, problem => LateCost(owner, blockName, id, late.Name, late.Written, problem)));
-        }
         return new BlockHandle<PetBlock>(mod, name, BlockIds.Derive(mod, "pet", key), id, p);
     }
 
@@ -246,8 +243,9 @@ internal static class PetCompiler
 
     /// <summary>At content ready: the cost's item, or the mod's problem (the pending cost then refuses every revive of the
     /// pet as CostUnavailable and takes nothing).</summary>
-    private static void LateCost(ModBlocks mod, string block, string id, string itemName, string written, Action<string> problem)
+    private static void LateCost(string mod, ulong owner, string block, PetDefinition d, string itemName, string written, Action<string> problem)
     {
+        if (!ReferenceEquals(PetsRuntime.Definition(d.Id), d)) return;
         if (FindItem(itemName) is not { } found)
         {
             problem($"block {block}, revive.cost.item: {RunningGame.NoNamed("item", written)}; its revives are refused as CostUnavailable");
@@ -258,7 +256,7 @@ internal static class PetCompiler
             problem($"block {block}, revive.cost.item: \"{written}\" is gear; a revive costs a plain stack item (its revives are refused as CostUnavailable)");
             return;
         }
-        if (PetsRuntime.Definition(id) is not { } d) return;
-        Kiln.Pets.DefineAs(d with { Revive = d.Revive with { Cost = d.Revive.Cost! with { Item = found.Id } } }, mod.Id);
+        var resolved = d with { Revive = d.Revive with { Cost = d.Revive.Cost! with { Item = found.Id } } };
+        Kiln.Pets.DefineAs(resolved, mod, owner, expected: d);
     }
 }

@@ -95,11 +95,24 @@ and `select` take a declared registry's name too.
 | `kiln:modValues` | the mod values mods define (`<owner>:<id>`) | read-only: a definition is its mod's contract with saved values |
 | `kiln:gemSockets` | gem sockets on gear besides weapons (one entry, `kiln:sockets`): per kind (`rings`, `armour`, `shields`, `otherGear`) whether it may hold a gem and the chance a new item rolls an empty socket; the defaults allow nothing and roll nothing (since 0.2.0-dev.32, G11b) | `<kind>.allowed`, `<kind>.rollChance` |
 | `kiln:movementProfiles` | default scripted flight limits (`kiln:hover`, `kiln:momentum`) sampled once per new flight lease transition | `accelerationMultiplier`, plus `deceleration` and `turnRate` for momentum |
-| `kiln:itemCosts`, `kiln:toolFamilies`, `kiln:clearance` | costs Kiln's features charge, tool families, pets' measured clearance | read-only; declared, not fed yet in this release |
+| `kiln:itemCosts` | what each registered pet definition's revive charges (`<mod>:<pet>.revive`): its item (`game:<name>`, a mod's `<mod>:<name>`) and count; a definition whose revive is off has none, a cost whose item is not readable yet comes once it is | read-only: a definition is its mod's choice |
+| `kiln:toolFamilies` | every building tool family kiln.tools accepted (`kiln:tool_<tool item id, 8 hex digits>`): its tool and pool items' 32-bit ids, how many materials the pool holds, what its two actions do | read-only: a family is its mod's definition |
+| `kiln:clearance` | where a server world runs, the measured path clearance each registered pet definition's pets walk with on this game build (Kiln.Pets' choice: the server's file, then the defining mod's, then Kiln's shipped profiles; a creature's profile before a body's; the body still as measured): a creature profile by `<creature id>[.s<scale x 100>]`, a body profile by `kiln:body_<16 hex digits of the SHA-256 of its scale and measured body>`, with the scale, the game build, both spaces, whether it is a body profile and its source (`server`, `mod`, `kiln`); a pet with no measured profile has none | read-only: a profile is a calibration's result |
 
 Their schemas are `schema/registry/kiln/*.json`. Kiln's services are their binders: a block's or a layout's own values are the
 base, every mod's edits compose on top, and the service takes the result (kiln.log names what it changed: "rarity rolls:
 kiln:rarityRolls gives ...", "blocks: kiln:lootTables gives ...", "registry: kiln:stationMenus moves layout ...").
+Kiln.Blocks updates `kiln:toolFamilies` when kiln.tools accepts a family or the mod's blocks reset. If the declared
+registry is unavailable, the next blocks data pass retries the latest snapshot without defining or removing tools again.
+Read the numeric tool, pool and build fields with `Get<long>` to keep all 32 bits.
+
+Kiln.Pets updates `kiln:itemCosts` and `kiln:clearance` on the next pets tick after registration, replacement or removal.
+It checks again every 10 s for changed files, item names, bodies or build information. A pending item waits for a readable
+items registry id. Game items use the running build's registry id table where available, preserving ids across renames.
+The snapshots keep the complete definition and creature ids, including `~` before `.revive` or the scale.
+Read these keys as strings from `Ids`. Clearance leaves when the server world stops. If definitions share a clearance key,
+the server's profile wins, followed by a mod's, then Kiln's. For equal priority, the first definition by ordinal id supplies
+the row. Each pet still uses the calibration selected for its own definition.
 
 ## Limits
 

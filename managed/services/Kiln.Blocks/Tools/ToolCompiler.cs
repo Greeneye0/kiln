@@ -101,7 +101,6 @@ internal static partial class Compiler
 
 internal static class ToolFamilyRuntime
 {
-    private static readonly Dictionary<string,List<(ulong Owner,ulong Handle)>> Handles=new(StringComparer.Ordinal);
     private static readonly string[] PresentationCaps=["tools.material_picker","tools.preview","tools.brush_families","tools.identity"];
     internal static Func<ulong,string,(int Result,ulong Handle)>? TestDefine;
     internal static Action<ulong,ulong>? TestRemove;
@@ -121,19 +120,20 @@ internal static class ToolFamilyRuntime
         var definition=new ToolFamilyDefinition(identity,pool is {} p?BlockIds.Fnv(p):0,block.Name,block.Description??"",new(block.Primary,BlockIds.Fnv(actions.PrimaryProgram)),
             new(block.Secondary,BlockIds.Fnv(actions.SecondaryProgram)),materials.ToArray(),brushes.Select(b=>new ToolFamilyBrush(BlockIds.Fnv(b.Guid),b.Block.Radius)).ToArray());
         int result;ulong handle;
-        if(TestDefine is {} define) (result,handle)=define(mod.Owner,definition.Name);
-        else result=ToolsNative.Define(mod.Owner,definition,out handle);
+        var owner=mod.Owner;
+        if(TestDefine is {} define) (result,handle)=define(owner,definition.Name);
+        else result=ToolsNative.Define(owner,definition,out handle);
         if(result!=0) {problem(DescribeFailure(name,block,result,TestCapability));return;}
-        if(!Handles.TryGetValue(mod.Id,out var held))Handles[mod.Id]=held=[];held.Add((mod.Owner,handle));
+        ToolFamilyRegistry.Accepted(mod.Id,owner,handle,definition);  // kiln:toolFamilies: the family kiln.tools took
         if(DescribePresentationIssue(name,TestCapability) is {} presentation)problem(presentation);
     }
-    internal static void Forget(string mod)
+    internal static void Forget(string mod, ulong? lifetime = null, ulong? dataOwner = null)
     {
-        if(!Handles.Remove(mod,out var handles))return;
-        foreach(var (owner,handle) in handles) {
+        foreach(var (owner,handle) in ToolFamilyRegistry.Forget(mod,lifetime,dataOwner)) {
             if(TestRemove is {} remove)remove(owner,handle);
             else ToolsNative.Remove(owner,handle);
         }
+        ToolFamilyRegistry.Retry();
     }
     internal static string DescribeFailure(string name,BuildingToolBlock block,int result,Func<string,Capability>? getCapability=null)
     {
