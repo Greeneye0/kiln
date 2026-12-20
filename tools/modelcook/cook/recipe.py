@@ -83,7 +83,7 @@ from . import cookpaths as CP, features as FT, material as MB, physics as PH, st
 
 OPS = ("model", "visual", "worn")
 TOOL = "modelcook"
-MATERIAL_SELECTION_VERSION = 3  # Older reports could miss a competing claim on a Grid id.
+MATERIAL_SELECTION_VERSION = 4  # Older mixed models could name a mod id for a game replacement.
 HIERARCHY = "keen::ModelHierarchyResource"
 KNOWN_TOOLS = ("modelcook", "soundcook", "animcook")
 
@@ -556,13 +556,12 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None):
     replacements = {}
 
     def resolve_replacement(name, guid):
-        # When a game replacement precedes a Grid of the same name, boot only
-        # accepts it under an original material key. No mod GUID is created.
+        # Boot accepts a replacement only under an original material key.
+        # Use the game material route for the mesh. No mod GUID is created.
         key = ResourceKey(guid, t.get("keen::RenderMaterialResource")["hash"], 0)
         if not k.has(key):
             return False
-        if name is not None:
-            replacements[name] = key.guid
+        replacements[name] = key.guid
         return True
 
     for i, st in steps:

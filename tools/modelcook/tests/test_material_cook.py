@@ -270,8 +270,10 @@ class Transparent(Base):
         (p.parent.parent / "blocks/z.json").write_text(json.dumps({"materials": {"veil": self.VEIL}}))
         report = self.run_recipe(p)
         self.assertFalse(recipe.needs_cook(p))
-        report["materialSelectionVersion"] = 2
-        for old in (report, {k: v for k, v in report.items() if k != "materialSelectionVersion"}):
+        for version in (None, 2, 3):
+            old = {k: v for k, v in report.items() if k != "materialSelectionVersion"}
+            if version is not None:
+                old["materialSelectionVersion"] = version
             (p.parent / "cooked/cook-report.json").write_text(json.dumps(old))
             self.assertTrue(recipe.needs_cook(p))
 
@@ -655,6 +657,50 @@ class AgainstTheBuilder(Base):
         p = subprocess.run([str(vfxcook()), "cook", "--mod", str(mod_dir), "--out", str(out), *args], capture_output=True, text=True)
         self.assertEqual(p.returncode, expected, p.stderr)
         return json.loads((out / "report.json").read_text())
+
+    def test_grid_and_game_replacement_keep_their_distinct_ids(self):
+        # A game replacement never owns a mod ID, even if a Grid has the replacement's name as its old name.
+        for old in ("pane", "steel"):
+            with self.subTest(old=old):
+                step = dict(ByName.STEP, material="steel", materialMap={"blade": "veil"}, lods=["src/frost_sword.gltf"], pixelSizes=[0, 0.02])
+                p = self.mod(f"reskin-{old}", [step], {"steel": {"replaces": GAME_MATERIAL}, "veil": dict(Transparent.VEIL, was=old)})
+                report = self.cook(p.parent.parent, kfc=self.kfc.path)
+                built = {m["guid"]: m.get("effect", "Pbr") for m in report["materials"]}
+                self.assertEqual(built, {GAME_MATERIAL: "Pbr", block_guid(old): "Grid"})
+                self.run_recipe(p)
+                model = self.model_of(p, "s")
+                self.assertEqual({m["material"]: m["renderEffectId"] for m in model["materials"]}, built)
+                self.assertEqual(sorted(m["vertexStride"] for m in model["meshes"]), [8, 8, 24, 24])
+                self.assertFalse(recipe.needs_cook(p))
+
+    def test_a_rejected_old_name_cannot_hide_a_renamed_grid(self):
+        p = self.mod("unclaimed", [dict(ByName.STEP, material="veil")], {"pane": {"roughness": 2}, "veil": dict(Transparent.VEIL, was="pane")})
+        report = self.cook(p.parent.parent, expected=1)
+        self.assertEqual([(m["name"], m["guid"], m["effect"]) for m in report["materials"]], [("veil", block_guid("pane"), "Grid")])
+        self.run_recipe(p)
+        model = self.model_of(p, "s")
+        self.assertEqual({(m["material"], m["renderEffectId"]) for m in model["materials"]}, {(block_guid("pane"), "Grid")})
+        self.assertFalse(recipe.needs_cook(p))
+
+    def test_repeated_sections_and_fields_select_the_same_grid_for_mesh_and_particles(self):
+        for i, document in enumerate((
+            '{"materials":{"pane":{}},"materials":{"veil":{"kind":"transparent","was":"pane","shader":"veil.spv"}}}',
+            '{"materials":{"veil":{"kind":"transparent","was":"pane","shader":null,"shader":"veil.spv"}}}',
+            '{"materials":{"veil":{"kind":"transparent","was":"pane","shader":false,"shader":"veil.spv"}}}',
+        )):
+            with self.subTest(document=document):
+                p = self.mod(f"repeated-{i}", [dict(ByName.STEP, material="veil")], block_text=document)
+                root = p.parent.parent
+                (root / "blocks/a.json").write_text('{"vfx":{"mist":{"particles":[{"burst":1,"material":"veil"}]}}}')
+                (root / "blocks/z.json").write_text('{"materials":{"veil":{"kind":"metal"}}}')
+                report = self.cook(root, expected=1)
+                self.assertEqual([(m["name"], m["guid"], m["effect"]) for m in report["materials"]], [("veil", block_guid("pane"), "Grid")])
+                self.assertFalse(report["blocks"])
+                self.assertEqual(len(report["errors"]), 1)
+                self.assertIn("particles[0].material", report["errors"][0])
+                self.run_recipe(p)
+                model = self.model_of(p, "s")
+                self.assertEqual({(m["material"], m["renderEffectId"]) for m in model["materials"]}, {(block_guid("pane"), "Grid")})
 
     def test_an_ordinary_duplicates_winning_id_cannot_be_used_by_a_grid(self):
         # The rejected steel should not hide its later successful claim on pane.

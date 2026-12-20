@@ -9,6 +9,7 @@ import json
 import re
 import struct
 import uuid
+from collections import Counter
 from pathlib import Path
 
 from . import gltf
@@ -116,7 +117,7 @@ def block_files(mod_dir, gltf_files=()):
 def _material_candidate(b):
     """Match the definition check before cook_mods reserves a name (define.cpp, parse_material).
 
-    Only needed when a duplicate can change a Grid pairing. The standalone model tools
+    Only needed when claims can change a Grid pairing. The standalone model tools
     have no VFX builder. Texture reads and hook checks happen *after* name selection.
     """
     def constant(x):
@@ -206,22 +207,31 @@ def read_blocks(mod_dir, gltf_blocks=None, *, resolve_replacement=None):
             definitions.append((name, block, f, version, key))
             blocks.setdefault(name, (block, f))
 
-    # A previous name can have claimed an id via "was". Replay admission in
-    # document order, only changing the result for contested surface names.
-    conflicts = {name for name, _, _, _, key in definitions if key in grid_ids and name in duplicates}
-    if not conflicts:
+    if not grid_ids:
         return blocks
+    # Replay the claims which can affect a Grid pairing. A replacement in a
+    # mixed model uses an original game key even when its name is unique.
+    claims = Counter(key for _, _, _, _, key in definitions)
+    conflicts = {name for name, block, _, _, key in definitions
+                 if (key in grid_ids and name in duplicates)
+                 or (isinstance(block, dict) and "replaces" in block and block.get("kind") != "transparent")}
     for name in conflicts:
         del blocks[name]
     claimed, chosen = set(), set()
     for name, block, f, version, key in definitions:
-        if name in chosen or type(version) is not int or version != 1 or not re.fullmatch(r"[a-zA-Z0-9_.-]+", name) or not _material_candidate(block):
+        if name in chosen:
+            continue
+        if type(version) is not int or version != 1 or not re.fullmatch(r"[a-zA-Z0-9_.-]+", name) or not _material_candidate(block):
+            # entry rejects two live aliases. A rejected declaration never
+            # claimed the old name, so it cannot displace the valid one.
+            if key in grid_ids and claims[key] > 1 and name not in duplicates:
+                blocks.pop(name, None)
             continue
         identity = ("game", block["replaces"].lower()) if "replaces" in block else ("mod", key)
         if identity in claimed:
             continue
         # Only a client resolving the actual mesh has the original game's material keys.
-        if "replaces" in block and resolve_replacement and not resolve_replacement(name if name in conflicts else None, block["replaces"]):
+        if "replaces" in block and resolve_replacement and not resolve_replacement(name, block["replaces"]):
             continue
         claimed.add(identity)
         chosen.add(name)
