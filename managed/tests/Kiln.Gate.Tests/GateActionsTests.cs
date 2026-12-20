@@ -182,6 +182,36 @@ public sealed class GateActionsTests : IDisposable
     }
 
     [Fact]
+    public void KeyOnlyBuildersKeepTheirCallShapesAndWireNames()
+    {
+        // An overload can leave direct calls and typed delegates intact while breaking var f = LocalAudio.Voiceover.
+        var voiceover = LocalAudio.Voiceover;
+        var narrate = LocalAudio.Narrate;
+        var set = LocalMarkers.Set;
+        var input = LocalPlayer.Input;
+        var send = PlayerMarkers.Send;
+        var provider = LocalUi.Provider;
+        var gemForge = LocalUi.GemForge;
+
+        var world = GateKey.World;
+        var player = GateKey.Of(new EntityId(7));
+        Check("localAudio[world].voiceover", world, LocalAudio.Voiceover(key: world), voiceover, LocalAudio.Voiceover);
+        Check("localAudio[world].narrate", world, LocalAudio.Narrate(key: world), narrate, LocalAudio.Narrate);
+        Check("localMarkers[world].set", world, LocalMarkers.Set(key: world), set, LocalMarkers.Set);
+        Check("localPlayer[world].input", world, LocalPlayer.Input(key: world), input, LocalPlayer.Input);
+        Check("playerMarkers[e:7].send", player, PlayerMarkers.Send(key: player), send, PlayerMarkers.Send);
+        Check("localUi[world].provider", world, LocalUi.Provider(key: world), provider, LocalUi.Provider);
+        Check("localUi[world].gemForge", world, LocalUi.GemForge(key: world), gemForge, LocalUi.GemForge);
+
+        static void Check(string path, GateKey key, GateAction direct, Func<GateKey, GateAction> inferred, Func<GateKey, GateAction> typed)
+        {
+            Assert.Equal(new GateAction(path, "{}"), direct);
+            Assert.Equal(direct, inferred(key));
+            Assert.Equal(direct, typed(key));
+        }
+    }
+
+    [Fact]
     public unsafe void TheTableLayoutIsKilnGateActionsH()
     {
         // kiln_gate_actions.h: KilnGateActionsApi is 40 bytes, members at 8, 16, 24, 32
