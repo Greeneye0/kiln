@@ -46,7 +46,14 @@ internal sealed record CarriedParked(string Id, string Hash, string Reason, stri
     {
         var bytes = o["bytes64"]?.GetValue<string>() is { } b64 ? Convert.FromBase64String(b64)
             : o["bytes"]?.GetValue<string>() is { } text ? Encoding.UTF8.GetBytes(text) : null;
-        var hash = o["hash"]?.GetValue<string>() ?? (bytes is null ? throw new FormatException("a kept offer without its hash") : CarriedStore.HashOf(bytes));
+        var hash = o["hash"]?.GetValue<string>();
+        if (bytes is not null)
+        {
+            var actual = CarriedStore.HashOf(bytes);
+            if (hash is not null && hash != actual) throw new FormatException("a kept offer's bytes do not match its hash");
+            hash = actual;  // the original bytes-only records had no hash
+        }
+        else if (hash is null) throw new FormatException("a kept offer without its hash");
         if (o.ContainsKey("records") && o["records"] is not JsonArray) throw new FormatException("invalid kept record list");
         var records = (o["records"] as JsonArray ?? []).Select(r => r?.GetValue<string>() ?? throw new FormatException("a kept offer's record id is null")).ToList();
         if ((bytes is null) == (records.Count == 0) || (o["bytes"] is not null && o["bytes64"] is not null))
@@ -58,6 +65,7 @@ internal sealed record CarriedParked(string Id, string Hash, string Reason, stri
         var id = o["id"]?.GetValue<string>();
         if (id is null || (bytes is not null && id.Length == 16 && hash.StartsWith(id, StringComparison.Ordinal)))
             id = CarriedStore.HashOf(Encoding.UTF8.GetBytes($"{character.Text}/{position}/{timestamp}/{hash}"))[..16];
+        if (!InstanceCommand.LooksLikeRecordId(id)) throw new FormatException("invalid kept offer id");
         return new CarriedParked(id, hash, o["reason"]?.GetValue<string>() ?? "", o["source"]?.GetValue<string>() ?? "",
             timestamp, o["revision"]?.GetValue<ulong>() ?? 0, bytes, records);
     }
@@ -176,8 +184,13 @@ internal sealed class CarriedStore(WorldStore owner)
         }
         else if (r.Ledger.LastId is not null) throw new FormatException("its last snapshot is missing");
         if (o.ContainsKey("parked") && o["parked"] is not JsonArray) throw new FormatException("invalid parked offer list");
+        var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var p in o["parked"] as JsonArray ?? [])
-            r.Parked.Add(CarriedParked.Read(p as JsonObject ?? throw new FormatException("a parked offer is not an object"), character, r.Parked.Count));
+        {
+            var offer = CarriedParked.Read(p as JsonObject ?? throw new FormatException("a parked offer is not an object"), character, r.Parked.Count);
+            if (!ids.Add(offer.Id)) throw new FormatException("duplicate kept offer id");
+            r.Parked.Add(offer);
+        }
         r.Degraded = o["degraded"]?.GetValue<string>();
         r.ChangedHere = o["changedHere"]?.GetValue<string>();
     }
@@ -398,6 +411,8 @@ internal sealed class CarriedStore(WorldStore owner)
     /// the next copy the player brings is kept as a dispute, not taken over them. Tick thread.</summary>
     internal void ChangedHere(CharacterKey character, string why)
     {
+        // The paid journal also recovers server-held records. They have no personal lineage to advance.
+        if (ServerCharacters.Enabled || character.IsNone || character.IsAccountOnly) return;
         var r = RecordOf(character);
         if (r.Unreadable is not null) return;
         r.ChangedHere = why;

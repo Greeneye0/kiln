@@ -202,6 +202,28 @@ internal static class CarriedCodec
         return 0;
     }
 
+    // A different schema can exceed this reader's depth. After a parse failure
+    // inspect only the version, without building the body or accepting any values. Skip walks
+    // iteratively and cannot descend more levels than the already bounded input has bytes.
+    private static bool OtherSchema(ReadOnlySpan<byte> bytes)
+    {
+        var reader = new Utf8JsonReader(bytes, new JsonReaderOptions { MaxDepth = bytes.Length });
+        try
+        {
+            if (!reader.Read() || reader.TokenType != JsonTokenType.StartObject) return false;
+            while (reader.Read() && reader.TokenType == JsonTokenType.PropertyName)
+            {
+                var schema = reader.ValueTextEquals("schema"u8);
+                if (!reader.Read()) break;
+                if (schema) return reader.TokenType != JsonTokenType.Number ||
+                    !reader.TryGetInt32(out var version) || version != CarriedSnapshot.Schema;
+                reader.Skip();
+            }
+        }
+        catch (JsonException) { }  // unreadable, with no evidence of a different schema
+        return false;
+    }
+
     /// <summary>Reads a snapshot. Null with <paramref name="why"/> when the bytes are not one: over a budget, damaged (the id
     /// does not match the contents), unsorted or of another character. <paramref name="unknown"/>: another schema, kept
     /// as it is by the caller, never rewritten.</summary>
@@ -217,12 +239,17 @@ internal static class CarriedCodec
         }
         catch (JsonException e)
         {
-            return Fail($"not JSON ({e.Message})", out why);
+            unknown = OtherSchema(bytes);
+            return Fail(unknown ? "an unrecognized schema" : $"not JSON ({e.Message})", out why);
         }
         if (root is not JsonObject o) return Fail("not a JSON object", out why);
         try
         {
-            var schema = o["schema"]?.GetValue<int>() ?? 0;
+            if (o["schema"] is not JsonValue version || !version.TryGetValue<int>(out var schema))
+            {
+                unknown = true;
+                return Fail("an unrecognized schema", out why);
+            }
             if (schema != CarriedSnapshot.Schema)
             {
                 unknown = true;

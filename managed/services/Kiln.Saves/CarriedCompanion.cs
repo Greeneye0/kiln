@@ -94,10 +94,10 @@ internal static class CarriedCompanion
     // Only updates within one visit are ordered. A different world may replace a mismatched lineage.
     private static (Guid Character, Guid Visit, ulong Revision, string Id) _landed;
 
-    // One exact file fingerprint, never a timestamp or an unchecked id from the file. A quick rejoin
-    // after a verified write need not decode and rebuild the snapshot a second time.
+    // Exact fingerprints of the last verified pair, never timestamps or unchecked ids from the files.
+    // A quick rejoin or rotation need not decode and rebuild either snapshot a second time.
     private sealed record Verified(Guid Character, string Hash);
-    private static volatile Verified? _verified;
+    private static volatile Verified? _verified, _rotated;
 
     private static readonly Dictionary<string, Job> Pending = new(StringComparer.Ordinal);
 
@@ -117,28 +117,33 @@ internal static class CarriedCompanion
         var path = PathOf(id);
         Job? waiting;
         lock (Pending) Pending.TryGetValue(path, out waiting);
+        var first = Classify(path, id, out _);
+        // A failed hosted write stays pending across visits. The effective file may have changed.
+        if (first.State == State.Unknown) return first;
+        var older = first.State == State.Ok ? null : Classify(path + ".prev", id, out _);
+        if (older?.State == State.Unknown) return older;
         if (waiting is not null && waiting.Valid(out _, out _)) return new Read(State.Ok, waiting.Bytes, "");
-        var first = Classify(path, id);
-        if (first.State is State.Ok or State.Unknown) return first;
-        var older = Classify(path + ".prev", id);
-        if (older.State is State.Ok or State.Unknown)
+        if (older is null) return first;
+        if (older.State == State.Ok)
         {
             if (first.State == State.Damaged)
                 SavesRuntime.Log(LogLevel.Warn, $"carried: {Path.GetFileName(path)} is unreadable ({first.Why}); its older copy is used");
             return older;
         }
-        return first.State == State.Damaged ? first : older.State == State.Damaged ? older : new Read(State.None, null, "");
+        return first.State == State.Damaged ? first : older;
     }
 
-    private static Read Classify(string path, Guid id, bool writing = false)
+    private static Read Classify(string path, Guid id, out Verified? fingerprint, bool writing = false)
     {
+        fingerprint = null;
         byte[] bytes;
         try
         {
             using var file = File.OpenRead(path);
             WorldStore.Io("read");
-            if (file.Length > CarriedCodec.MaxBytes) return new Read(State.Damaged, null, $"{file.Length} bytes, over {CarriedCodec.MaxBytes}");
-            bytes = new byte[(int)file.Length];
+            var length = file.Length;
+            if (length > CarriedCodec.MaxBytes) return new Read(State.Unknown, null, $"{length} bytes, over {CarriedCodec.MaxBytes}");
+            bytes = new byte[(int)length];
             file.ReadExactly(bytes);
         }
         catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException)
@@ -151,13 +156,14 @@ internal static class CarriedCompanion
             SavesRuntime.Log(LogLevel.Warn, $"carried: {Path.GetFileName(path)} could not be read: {e.Message}");
             return new Read(State.Unknown, null, "the player's copy could not be read from disk");
         }
-        var fingerprint = new Verified(id, CarriedStore.HashOf(bytes));
-        if (_verified != fingerprint)
+        var candidate = new Verified(id, CarriedStore.HashOf(bytes));
+        if (_verified != candidate && _rotated != candidate)
         {
             if (CarriedCodec.Decode(bytes, id, out var why, out var unknown) is null)
                 return new Read(unknown ? State.Unknown : State.Damaged, null, why);
-            _verified = fingerprint;
+            _verified = candidate;
         }
+        fingerprint = candidate;
         return new Read(State.Ok, bytes, "");
     }
 
@@ -174,7 +180,7 @@ internal static class CarriedCompanion
         {
             try
             {
-                var now = Classify(path, id, writing: true);
+                var now = Classify(path, id, out var current, writing: true);
                 if (now.State == State.Unknown)
                 {
                     why = $"{Path.GetFileName(path)} is {now.Why}: it is kept as it is";
@@ -185,8 +191,17 @@ internal static class CarriedCompanion
                     why = "";  // written already (an update whose ack was lost)
                     return true;
                 }
+                // Replace rotates a good primary over .prev. With a missing or damaged primary
+                // that older copy is the effective file. Neither operation may hide a newer format.
+                var previous = Classify(path + ".prev", id, out _, writing: true);
+                if (previous.State == State.Unknown)
+                {
+                    why = $"{Path.GetFileName(path)}.prev is {previous.Why}: it is kept as it is";
+                    return false;
+                }
                 var disk = new DiskTime();
                 CharacterSidecar.Replace(path, bytes, now.State == State.Ok, ref disk);
+                if (current is not null) _rotated = current;
                 _verified = new Verified(id, CarriedStore.HashOf(bytes));
                 why = "";
                 return true;
@@ -215,9 +230,10 @@ internal static class CarriedCompanion
         lock (Pending)
         {
             // A delayed retry can arrive before the writer has even seen the newer revision.
-            // Only compare within a visit. The writer still checks the whole snapshot and its id.
+            // Keep the first of equal revisions, just as Valid does once it lands. Only compare
+            // within a visit. The writer still checks the whole snapshot and its id.
             if (job.Visit != Guid.Empty && Pending.TryGetValue(path, out var queued) && queued.Visit == job.Visit &&
-                CarriedCodec.RevisionHint(queued.Bytes) > CarriedCodec.RevisionHint(job.Bytes)) return;
+                CarriedCodec.RevisionHint(queued.Bytes) is > 0 and var revision && revision >= CarriedCodec.RevisionHint(job.Bytes)) return;
             Pending[path] = job;
         }
         Queue(path, world);
@@ -283,7 +299,7 @@ internal static class CarriedCompanion
         {
             Pending.Clear();
             _landed = default;
-            _verified = null;
+            _verified = _rotated = null;
         }
         while (Done.TryDequeue(out _)) { }
         while (ClientDone.TryDequeue(out _)) { }

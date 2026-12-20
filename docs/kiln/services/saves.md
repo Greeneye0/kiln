@@ -567,7 +567,8 @@ character's Carried values, the player's Kiln keeps it next to the character, an
 `CarriedItemStatus` (never-null `DisplayName` and `Reason`, `CanTravel`, `Pending`, `Revision`, `ParkedCount`): whether
 the values on this player's items travel now, and why not (an older or vanilla client, imports off, a conflict kept
 here, a server-held character, a snapshot over the connection's message limit, ...). It is per visit; the row is the
-process's.
+process's. A server-held visit reports zero personal revisions and kept offers. Its paid changes settle and
+recover against the server's own items without marking the personal ledger.
 - **Using.** While the row is unavailable, `Get`, `TryGet`, `Has`, `Set` and `Remove` of a Carried key throw
   `KilnUnavailableException("saves.instance_data.carried")` with its text (while the world's data is not open, every
   InstanceData call throws for `saves.instance_data`, as before). On an item in the inventory of a player
@@ -614,7 +615,8 @@ each captured character's snapshot is made from the same settled values the save
 generation as the bundle `carried-items/<character key>` (mod `kiln-carried`). Unchanged values make no new snapshot.
 A world with no bundle can accept a first visit. If the bundle exists but its record is missing or its ledger is
 unreadable, Kiln preserves the bundle and skips imports and publication for that character. An empty bundle
-keeps this protection across saves. A valid snapshot with no entries still records an explicit removal.
+keeps this protection across saves. The same protection covers a kept offer with a broken or duplicate id
+or bytes that disagree with its stored hash. A valid snapshot with no entries still records an explicit removal.
 A snapshot uses the exact serialized values in that staging. A failed or oversized value retains the prior snapshot.
 Publication requires both a durable staging and a successful world write for the same world session, generation and
 save sequence, in either order. A replacement staging supersedes the previous capture. A save before a visit was
@@ -652,10 +654,12 @@ companion together within the writer's close deadline. The game's save format do
    after that visit ended is not acknowledged, and the file before stays. An update not acknowledged goes again, the
    same id and bytes, every 5 seconds up to 6 times, and again at the next publish.
    A delayed retry cannot displace a newer update waiting for the writer or roll back a newer write from the
-   same visit. A new visit checks any pending update before offering it. The player uses a valid older copy if
+   same visit. When two updates of that visit name the same revision, the first waiting one stays in the queue.
+   A new visit checks any pending update and the file before offering it. The player uses a valid older copy if
    the current one is damaged. If neither copy is readable or the disk is temporarily inaccessible, the player
    withholds the offer and takes no updates. The save writer retries transient file errors during replacement,
-   including at hosted shutdown. A newer file format stops the write and remains visible to the next visit.
+   including at hosted shutdown. A newer format in either file stops replacement, even when the new format
+   exceeds this reader's nesting limit. A file larger than the codec can inspect also stays in place.
 
 A visit takes part only when this world's lineage replaces the player's copy: the copy was taken, was the same, was
 older, was missing, or was made on another character save. A conflicting lineage, a mod's veto, imports off, a copy

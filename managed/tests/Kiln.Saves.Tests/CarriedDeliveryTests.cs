@@ -2111,8 +2111,10 @@ public sealed class CarriedDeliveryTests : IDisposable
         Assert.True(sizing < bytes.Length);
         link.Deliver();
         var sw = System.Diagnostics.Stopwatch.StartNew();
+        var beforeAdmit = GC.GetAllocatedBytesForCurrentThread();
         Step((b, link));
         var admit = sw.Elapsed.TotalMilliseconds;
+        var admitBytes = GC.GetAllocatedBytesForCurrentThread() - beforeAdmit;
         Assert.Equal(CarriedVerdict.Accept, CarriedSync.VisitOf(b)!.Verdict);
         SetTravels(w.At(b, 3), 16);
         using var native = new FakeSavesTable();
@@ -2130,12 +2132,17 @@ public sealed class CarriedDeliveryTests : IDisposable
         link.Land();
         Assert.Equal(count + 1, Copy()!.Entries.Count);
         sw.Restart();
+        var beforeReload = GC.GetAllocatedBytesForCurrentThread();
         Enter(_rootB, "world-b", 1);
+        var open = sw.Elapsed.TotalMilliseconds;
+        var beforeLedger = GC.GetAllocatedBytesForCurrentThread();
         var loaded = RecordHere().Last;
         var reload = sw.Elapsed.TotalMilliseconds;
+        var ledgerBytes = GC.GetAllocatedBytesForCurrentThread() - beforeLedger;
         Assert.Equal(count + 1, loaded!.Entries.Count);
         TestContext.Current.TestOutputHelper?.WriteLine(
             $"carry timing bytes={bytes.Length} admission={admit:F2}ms stages={stages:F2}ms stages+drain={durable:F2}ms publication+loopback={publish:F2}ms reload={reload:F2}ms " +
+            $"open={open:F2}ms ledger={reload - open:F2}ms admission-alloc={admitBytes}B open-alloc={beforeLedger - beforeReload}B ledger-alloc={ledgerBytes}B " +
             $"read-hand-off={handOff:F3}ms cold-read={cold.Elapsed.TotalMilliseconds:F2}ms hello+loopback={hello.Elapsed.TotalMilliseconds:F2}ms size-check={sizing}B");
     }
 
@@ -2816,5 +2823,196 @@ public sealed class CarriedDeliveryTests : IDisposable
         var sword = _h.World.At(b, 3);
         Assert.Equal(7, Travels(sword));
         Assert.Equal(sword, Assert.Single(observed!).Item);
+    }
+
+    [Fact]
+    public void CarriedRoundFiveServerHeldVisitDoesNotReadThePersonalLedger()
+    {
+        var (_, first) = FirstVisit();
+        ServerCharacterState.SetValue(null, new ServerCharactersStatus(true, true, null));
+        var host = Join(Enter(_h.Root, "world-a", 1));
+        var link = new TestLink(host);
+        Step((host, link));
+        var status = TestMods.As(_h.Mod, () => InstanceData.CarriedStatus(host));
+        Assert.False(status.CanTravel);
+        Assert.Equal(0ul, status.Revision);
+        Assert.Equal(0, status.ParkedCount);
+        SetTravels(_h.World.At(host, 3), 41);
+        Save(host, 2);
+        Assert.Empty(link.Sent);
+        Assert.Equal(first.Wire, File.ReadAllBytes(CarriedCompanion.PathOf(Hero.Id)));
+        ServerCharacterState.SetValue(null, _serverCharacters);
+        var personal = Join(Enter(_h.Root, "world-a", 2));
+        Step((personal, new TestLink(personal)));
+        Assert.Equal(CarriedVerdict.Same, CarriedSync.VisitOf(personal)!.Verdict);
+        Assert.Equal(7, Travels(_h.World.At(personal, 3)));
+    }
+
+    [Theory]
+    [InlineData("large")]
+    [InlineData("deep")]
+    [InlineData("wide-version")]
+    [InlineData("deep-first")]
+    public void CarriedRoundFiveFutureFileSurvivesEvenWhenTheCurrentReaderCannotParseItsBody(string kind)
+    {
+        var (a, first) = FirstVisit();
+        var path = CarriedCompanion.PathOf(Hero.Id);
+        File.Copy(path, path + ".prev");
+        var newer = kind switch
+        {
+            "large" => "{\"schema\":2,\"future\":\"" + new string('x', CarriedCodec.MaxBytes) + "\"}",
+            "deep" => "{\"schema\":2,\"future\":" + new string('[', 80) + "1" + new string(']', 80) + "}",
+            "deep-first" => "{\"future\":" + new string('[', 80) + "1" + new string(']', 80) + ",\"schema\":2}",
+            _ => """{"schema":2147483648,"future":true}""",
+        };
+        File.WriteAllText(path, newer);
+        var next = new CarriedSnapshot(Hero.Id, "world-a", 2, 2, [first.Id], first.Witness, []);
+        var visit = CarriedSync.VisitOf(a)!.Token;
+        Assert.True(CarriedSync.ClientUpdate(new(Hero.Id, visit, next.Id, next.Wire, false)));
+        Written();
+        Assert.Empty(CarriedSync.ClientAcks());
+        Assert.Equal(newer, File.ReadAllText(path));
+        Assert.Equal(first.Wire, File.ReadAllBytes(path + ".prev"));
+        var offer = AnswerHello(new(Hero.Id, Guid.NewGuid(), CarriedSync.Format, 0, true), 0);
+        Assert.NotNull(offer.Withheld);
+        Assert.Null(offer.Snapshot);
+    }
+
+    [Theory]
+    [InlineData("bytes")]
+    [InlineData("duplicate-id")]
+    [InlineData("invalid-id")]
+    public void CarriedRoundFiveDamagedOpaqueIndexCannotAuthorizeReplacement(string fault)
+    {
+        var (a, first) = FirstVisit();
+        Assert.True(Store.Carried.Park(Hero, "original"u8.ToArray(), null, 0, "invalid", "test").Kept);
+        var slot = Store.FindBundle(CarriedStore.Scope(Hero))!.Keys[CarriedStore.Key];
+        var record = JsonNode.Parse(slot.Json!)!.AsObject();
+        var kept = record["parked"]!.AsArray();
+        if (fault == "bytes") kept[0]!["bytes"] = "changed";
+        else if (fault == "duplicate-id") kept.Add(kept[0]!.DeepClone());
+        else kept[0]!["id"] = "";
+        var damaged = slot.Json = record.ToJsonString();
+        Store.Carried.Clear();
+        Save(a, 2);
+        var descendant = new CarriedSnapshot(Hero.Id, "world-b", 2, 2, [first.Id], first.Witness, []);
+        Assert.True(CarriedCompanion.Write(Hero.Id, descendant.Wire, out _));
+        var back = Join(Enter(_h.Root, "world-a", 2));
+        var link = new TestLink(back);
+        Step((back, link));
+        Assert.False(CarriedSync.VisitOf(back)!.Participates);
+        Assert.Equal(7, Travels(_h.World.At(back, 3)));
+        Save(back, 3);
+        Assert.Empty(link.Of<CarriedUpdate>());
+        Enter(_h.Root, "world-a", 3);
+        Assert.Equal(damaged, RecordHere().Unreadable);
+        Assert.Equal(descendant.Wire, File.ReadAllBytes(CarriedCompanion.PathOf(Hero.Id)));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void CarriedRoundFiveAConflictingRetryCannotDisplaceAWaitingWrite(bool wrongId)
+    {
+        var (a, first) = FirstVisit();
+        var next = new CarriedSnapshot(Hero.Id, "world-a", 2, 2, [first.Id], first.Witness, []);
+        var conflict = new CarriedSnapshot(Hero.Id, "world-a", 2, 2, [first.Id], first.Witness, first.Entries);
+        var visit = CarriedSync.VisitOf(a)!.Token;
+        using var native = new FakeSavesTable();
+        var hold = new WriterOrderTests.Freeze("create");
+        try
+        {
+            Store.Stage(2, SaveReason.Request, late: false, snapshot: true);
+            hold.Reached();
+            Assert.True(CarriedSync.ClientUpdate(new(Hero.Id, visit, next.Id, next.Wire, false)));
+            Assert.True(CarriedSync.ClientUpdate(new(Hero.Id, visit, wrongId ? next.Id : conflict.Id, conflict.Wire, false)));
+        }
+        finally
+        {
+            hold.Release();
+            WorldStore.IoHook = _hook;
+            Written();
+        }
+        Assert.Equal(next.Id, Assert.Single(CarriedSync.ClientAcks()).Id);
+        Assert.Equal(next.Wire, File.ReadAllBytes(CarriedCompanion.PathOf(Hero.Id)));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CarriedRoundFiveRetryAfterHostIoFailureCannotOfferOverAnUnknownFile(bool backup)
+    {
+        var (_, first) = FirstVisit();
+        var path = CarriedCompanion.PathOf(Hero.Id);
+        var next = new CarriedSnapshot(Hero.Id, "world-a", 2, 2, [first.Id], first.Witness, []);
+        WorldStore.IoHook = op => { if (op == "rename") throw new IOException("busy"); };
+        try
+        {
+            CarriedCompanion.WriteLater(Hero.Id, next.Wire, next.Id, "world-a");
+            Written();
+            Assert.False(Assert.Single(CarriedCompanion.Landed()).Ok);
+        }
+        finally { WorldStore.IoHook = _hook; }
+        Assert.Equal(first.Wire, File.ReadAllBytes(path));
+        Assert.Equal(next.Wire, CarriedCompanion.Load(Hero.Id).Bytes);  // still pending
+        if (backup)
+        {
+            File.Delete(path);
+            path += ".prev";
+        }
+        const string newer = """{"schema":2,"future":true}""";
+        File.WriteAllText(path, newer);
+        var offer = AnswerHello(new(Hero.Id, Guid.NewGuid(), CarriedSync.Format, 0, true), 0);
+        Assert.Null(offer.Snapshot);
+        Assert.Contains("schema 2", offer.Withheld);
+        CarriedCompanion.RetryPending();
+        Written();
+        Assert.False(Assert.Single(CarriedCompanion.Landed()).Ok);
+        Assert.Equal(newer, File.ReadAllText(path));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void CarriedRoundFiveReplacementProtectsAnUnknownBackup(bool primary)
+    {
+        var (a, first) = FirstVisit();
+        var path = CarriedCompanion.PathOf(Hero.Id);
+        const string newer = """{"schema":2,"future":true}""";
+        File.WriteAllText(path + ".prev", newer);
+        if (!primary) File.Delete(path);
+        var next = new CarriedSnapshot(Hero.Id, "world-a", 2, 2, [first.Id], first.Witness, []);
+        var visit = CarriedSync.VisitOf(a)!.Token;
+        Assert.True(CarriedSync.ClientUpdate(new(Hero.Id, visit, next.Id, next.Wire, false)));
+        Written();
+        Assert.Empty(CarriedSync.ClientAcks());
+        Assert.Equal(newer, File.ReadAllText(path + ".prev"));
+        if (primary) Assert.Equal(first.Wire, File.ReadAllBytes(path));
+        else Assert.False(File.Exists(path));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CarriedRoundFiveFutureOfferKeptWholeCannotAuthorizeDelivery(bool deep)
+    {
+        var (_, first) = FirstVisit();
+        var player = Join(Enter(_h.Root, "world-a", 1));
+        var link = new TestLink(player) { HoldOffers = true };
+        Step((player, link));
+        var future = Encoding.UTF8.GetBytes(deep
+            ? "{\"future\":" + new string('[', 80) + "1" + new string(']', 80) + ",\"schema\":2}"
+            : """{"schema":2147483648,"future":true}""");
+        var message = Assert.Single(link.Offers) with { Snapshot = future };
+        CarriedSync.Offered(player, Wire(message, (x, w) => x.Encode(w), CarriedOffer.Decode));
+        Step((player, link));
+        Assert.False(CarriedSync.VisitOf(player)!.Participates);
+        Assert.Equal(future, Assert.Single(RecordHere().Parked).Opaque);
+        SetTravels(_h.World.At(player, 3), 19);
+        Save(player, 2);
+        Assert.Empty(link.Of<CarriedUpdate>());
+        Assert.Equal(first.Wire, File.ReadAllBytes(CarriedCompanion.PathOf(Hero.Id)));
+        Enter(_h.Root, "world-a", 2);
+        Assert.Equal(future, Assert.Single(RecordHere().Parked).Opaque);
     }
 }

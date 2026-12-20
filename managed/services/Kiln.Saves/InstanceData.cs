@@ -168,7 +168,7 @@ public static partial class InstanceData
         var source = known is null ? DisplayNameSource.Derived : DisplayNameSource.Game;
         ulong revision = 0;
         var parked = 0;
-        if (!character.IsNone && character.Id != Guid.Empty && SavesRuntime.Ensure() && SavesRuntime.WorldDataReady)
+        if (!ServerCharacters.Enabled && !character.IsNone && character.Id != Guid.Empty && SavesRuntime.Ensure() && SavesRuntime.WorldDataReady)
         {
             var record = SavesRuntime.Store.Carried.RecordOf(character);
             revision = record.Ledger.LastRevision;

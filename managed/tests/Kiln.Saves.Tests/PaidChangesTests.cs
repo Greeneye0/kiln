@@ -379,10 +379,20 @@ public sealed unsafe class PaidChangesTests : IDisposable
 
     [Fact]
     public void A_carried_change_recovered_on_a_record_waiting_with_its_character_marks_the_values_past_the_last_snapshot()
+        => RecoverCarriedForCharacter(serverHeld: false);
+
+    [Fact]
+    public void CarriedRoundFiveServerHeldRecoveryNeverMarksThePersonalCopy()
+        => RecoverCarriedForCharacter(serverHeld: true);
+
+    private void RecoverCarriedForCharacter(bool serverHeld)
     {
+        var status = typeof(ServerCharacters).GetField("_status", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
+        var previous = status.GetValue(null);
         InstanceData.CarriedOpen = true;
         try
         {
+            if (serverHeld) status.SetValue(null, new ServerCharactersStatus(true, true, null));
             var travels = Travels();
             var id = Guid.NewGuid();
             var sword = World();
@@ -397,11 +407,24 @@ public sealed unsafe class PaidChangesTests : IDisposable
 
             Restart(1);  // the player is not in game: the record waits with the character
             Assert.Equal(PaidChangeState.Recovered, PaidChanges.Find(id)!.State);
+            if (serverHeld)
+            {
+                var holder = Assert.Single(Store.Instances.Holders, h => h.Key.Character == Hero);
+                var values = Assert.Single(holder.Records).Values.ByMod[_h.Mod.Info.Id];
+                Assert.True(values["travels"].Carried);
+                Assert.False(values["kills"].Carried);
+                Assert.Empty(_table.Submitted);
+                Assert.Null(Store.FindBundle(CarriedStore.Scope(Hero)));
+                _h.Save(2);
+                Assert.DoesNotContain(_h.Scopes(2), scope => scope.StartsWith(CarriedStore.Prefix, StringComparison.Ordinal));
+                return;
+            }
             // the player's copy (made before the change) must not silently replace it at the next visit (CarriedDeliveryTests)
             Assert.Contains($"paid change {id} recovered at the load", Store.Carried.RecordOf(Hero).ChangedHere);
         }
         finally
         {
+            status.SetValue(null, previous);
             InstanceData.CarriedOpen = null;
         }
     }
