@@ -1386,7 +1386,13 @@ internal static unsafe class RulePump
             if (--e.Uses <= 0 && (e.Name is null || e.Fn is null)) FreeAction(e);
         }
         h.Actions.Clear();
-        foreach (var k in Picks.Where(kv => kv.Value.Handle == h).Select(kv => kv.Key).ToList()) Picks.Remove(k);
+        var t = CreaturesNative.T;
+        foreach (var k in Picks.Where(kv => kv.Value.Handle == h).Select(kv => kv.Key).ToList())
+        {
+            Picks.Remove(k);
+            // its last answer goes with it: the creature asks again, the picker of a new definition or the game
+            if (t != null) t->SetAttackOverride(h.Owner.Native, k, null);
+        }
         Arsenals.ForgetCache();
         Flags();
     }
@@ -1528,16 +1534,25 @@ internal static unsafe class RulePump
         finally { outer.Restore(); }
     }
 
+    private static readonly ulong NoAnswer = Creatures.OwnerKey.Named("kiln:attack-picks").Native;
+
     private static bool AddPick(CreaturesNative.Table* t, uint entity, long now)
     {
         CreaturesNative.GuidBytes g;
         uint known = 0;
-        if (t->ArsenalOf(entity, &g, &known) != CreaturesNative.Ok) return false;
-        if (VillagerAttackChoices.Asked(entity, g.ToGuid())) return true;  // ask S2 (0.2.0-dev.33.3): a fighting villager's attack choice
-        var handle = Arsenals.HandlesOf(g.ToGuid()).FirstOrDefault(h => h.PickAttack != null);
-        if (handle == null) return false;
-        Picks[entity] = (handle, now);
-        return true;
+        if (t->ArsenalOf(entity, &g, &known) == CreaturesNative.Ok)
+        {
+            if (VillagerAttackChoices.Asked(entity, g.ToGuid())) return true;  // ask S2 (0.2.0-dev.33.3): a fighting villager's attack choice
+            if (Arsenals.HandlesOf(g.ToGuid()).FirstOrDefault(h => h.PickAttack != null) is { } handle)
+            {
+                Picks[entity] = (handle, now);
+                return true;
+            }
+        }
+        // Nobody answers (its arsenal changed since it asked: a villager's order, say), and it is asked about once and waits for an override
+        // (rules.cpp pick_asked): clearing one, though none is set, has its next attack ask again.
+        t->SetAttackOverride(NoAnswer, entity, null);
+        return false;
     }
 
     private static void RunPicks(CreaturesNative.Table* t, long now)

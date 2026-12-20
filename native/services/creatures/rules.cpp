@@ -744,12 +744,12 @@ void publish_snapshot() {
     g_pub.store(&s, std::memory_order_release);
 }
 
-void push_work(uint32_t kind, KilnEntity e, uint32_t id, KilnEntity target, uint64_t life = 0, uint64_t target_life = 0) {
+bool push_work(uint32_t kind, KilnEntity e, uint32_t id, KilnEntity target, uint64_t life = 0, uint64_t target_life = 0) {
     if (g_work.size() >= kMaxQueue) {
         if (kind == KILN_RULE_WORK_ACTION) S.actions_dropped.fetch_add(1, std::memory_order_relaxed);
-        return;
+        return false;  // dropped: what is asked only once stays unasked
     }
-    g_work.push_back(Work{{kind, e, id, target, g_step}, life, target_life});
+    return g_work.push_back(Work{{kind, e, id, target, g_step}, life, target_life}), true;
 }
 
 // kiln.world's frame ai.target binder, resolved at first use and asked again while it is not there (tick)
@@ -1041,17 +1041,11 @@ void rules_pre_work() {
             case W_CONDITION: {
                 const uint32_t i = w.id / 64;
                 const uint64_t bit = 1ull << (w.id % 64);
-                if (!(t.asked[i] & bit)) {
-                    t.asked[i] |= bit;
-                    push_work(KILN_RULE_WORK_CONDITION, w.e, w.id, 0);
-                }
+                if (!(t.asked[i] & bit) && push_work(KILN_RULE_WORK_CONDITION, w.e, w.id, 0)) t.asked[i] |= bit;
                 break;
             }
             case W_PICK:
-                if (!t.pick_asked) {
-                    t.pick_asked = true;
-                    push_work(KILN_RULE_WORK_PICK, w.e, 0, 0);
-                }
+                if (!t.pick_asked) t.pick_asked = push_work(KILN_RULE_WORK_PICK, w.e, 0, 0);
                 break;
             case W_PHASE:
                 if (t.phase != w.id) {
@@ -1088,11 +1082,10 @@ void rules_pre_work() {
     }
     if (g_step % kGoneCheckSteps == 0) {
         for (auto it = g_tracks.begin(); it != g_tracks.end();) {
-            if (entity_exists(it->first)) {
+            if (entity_exists(it->first) || !push_work(KILN_RULE_WORK_GONE, it->first, 0, 0)) {
                 ++it;
                 continue;
             }
-            push_work(KILN_RULE_WORK_GONE, it->first, 0, 0);
             it = g_tracks.erase(it);
             g_dirty = true;
         }
@@ -1156,7 +1149,7 @@ void rules_release_owner(KilnOwner owner) {
     for (auto& [e, t] : g_tracks) {
         const size_t before = t.overrides.size();
         std::erase_if(t.overrides, [&](const Owned& o) { return o.owner == owner; });
-        if (t.overrides.size() != before) g_dirty = true;
+        if (t.overrides.size() != before) g_dirty = true, t.pick_asked = false;  // as when it clears one itself
     }
     rules_close_owner(owner);
     if (std::erase_if(g_picks, [&](const PickEntry& p) { return p.owner == owner; })) g_dirty = true;

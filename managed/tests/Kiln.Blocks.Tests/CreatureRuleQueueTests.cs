@@ -76,4 +76,102 @@ public sealed unsafe class CreatureRuleQueueTests
             field.SetValue(null, previous);
         }
     }
+
+    // ---- attack picks: the native side asks once per creature and waits for an override (rules.cpp pick_asked) ----
+
+    private static readonly Queue<uint> Asks = [];
+    private static readonly List<string> Overrides = [];
+    private static Guid? _arsenal;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static uint DrainPick(CreaturesNative.RuleWork* output, uint capacity)
+    {
+        if (!Asks.TryDequeue(out var e)) return 0;
+        output[0] = new() { Kind = CreaturesNative.WorkPick, Entity = e };
+        return 1;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int ArsenalOf(uint e, CreaturesNative.GuidBytes* g, uint* known)
+    {
+        if (_arsenal is not { } a) return CreaturesNative.NotFound;
+        *g = CreaturesNative.GuidBytes.From(a);
+        return CreaturesNative.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int Override(ulong owner, uint e, CreaturesNative.AttackOverride* o)
+    {
+        Overrides.Add($"{e} {(owner == 0 ? "no owner" : o == null ? "clear" : "set")}");
+        return CreaturesNative.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int Define(ulong owner, NativeStr json, byte* error, nuint cap, nuint* len) => CreaturesNative.Ok;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int RemoveArsenal(ulong owner, CreaturesNative.GuidBytes* g) => CreaturesNative.Ok;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int PickArsenal(ulong owner, CreaturesNative.GuidBytes* g, uint on) => CreaturesNative.Ok;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void PumpFlags(uint flags)
+    {
+    }
+
+    private static void WithPicks(Action run)
+    {
+        Asks.Clear();
+        Overrides.Clear();
+        _arsenal = null;
+        var table = new CreaturesNative.Table
+        {
+            RulesDrain = &DrainPick, ArsenalOf = &ArsenalOf, SetAttackOverride = &Override, ArsenalDefine = &Define, ArsenalRemove = &RemoveArsenal,
+            AttackPickArsenal = &PickArsenal, RulesPump = &PumpFlags,
+        };
+        *(uint*)&table = (uint)sizeof(CreaturesNative.Table);
+        var field = typeof(CreaturesNative).GetField("_t", BindingFlags.Static | BindingFlags.NonPublic)!;
+        var previous = field.GetValue(null);
+        try
+        {
+            field.SetValue(null, Pointer.Box(&table, typeof(CreaturesNative.Table*)));
+            run();
+        }
+        finally { field.SetValue(null, previous); }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_pick_nobody_answers_is_asked_again(bool readable) => WithPicks(() =>
+    {
+        _arsenal = readable ? Guid.NewGuid() : null;  // an arsenal no picker is on now (his order changed it since), or none to read
+        Asks.Enqueue(41);
+        RulePump.Pump();
+        // without an override or its clear he would wait for this answer, and start no attack, for good
+        Assert.Equal(["41 clear"], Overrides);
+    });
+
+    [Fact]
+    public void An_arsenal_defined_again_asks_its_new_picker() => WithPicks(() =>
+    {
+        var id = Guid.NewGuid();
+        var owner = Creatures.OwnerKey.Named("pick-test");
+        var asked = new List<string>();
+        ArsenalSpec Spec(string name) => new() { PickAttack = _ => { asked.Add(name); return null; }, PickEvery = 60 };
+        Arsenals.DefineFor(id, Spec("old"), owner, "pick-test", "pick-test");
+        _arsenal = id;
+        Asks.Enqueue(42);
+        RulePump.Pump();
+        Assert.Equal((["old"], ["42 set"]), (asked, Overrides));
+        Overrides.Clear();
+        Arsenals.DefineFor(id, Spec("new"), owner, "pick-test", "pick-test");
+        Assert.Equal(["42 clear"], Overrides);  // the old picker's answer goes, so the creature asks again
+        Asks.Enqueue(42);
+        RulePump.Pump();
+        Assert.Equal(["old", "new"], asked);
+        Assert.Equal(1, Arsenals.RemoveOwned(owner, null));
+        Assert.Equal("42 clear", Overrides[^1]);
+    });
 }
