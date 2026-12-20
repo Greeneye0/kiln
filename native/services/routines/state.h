@@ -118,8 +118,9 @@ public:
     // (since 0.2.0-dev.32.3): where a villager's ActiveNpcStateSaved is, for the binds that keep his home (none: no keeping).
     // `locate` (since 1.0): where the server has a villager, for travel tasks' arrivals (none: nothing arrives).
     // Commit requests before the host runs. Publish travel after the host has refreshed its targets and seats.
-    void commit(const Resolver& where);
-    void publish(uint64_t step, const Resolver& where, const Resolver* saved = nullptr, const Locator* locate = nullptr);
+    // Returns true when at least one travel binding needs that refresh.
+    bool commit(const Resolver& where, const Resolver* saved, const Locator* locate);
+    void publish(uint64_t step, const Locator* locate);
     // Post: what the workers reported becomes task events, and a manual command a worker saw suspends the routine.
     // Then take_completions() and take_events().
     void post();
@@ -204,6 +205,8 @@ private:
         uint32_t why;
     };
     std::vector<Settle> settles_;
+    std::vector<Bind> pending_;  // holds and non-travel bindings fixed before the host Pre
+    std::vector<size_t> travel_slots_;
     size_t due_ = 0;  // only settlements queued before this Pre
     PlaceEntry current_place(uint32_t npc, const Assignment& a, const Window& w) const;
     bool travel_ = true;

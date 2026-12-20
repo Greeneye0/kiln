@@ -680,7 +680,7 @@ void KILN_CALL publish_step(const KilnTickInfo* tick, void*) {
     if (!g_pending_publish) return;
     g_pending_publish = false;
     if (!g_off.empty()) return;
-    g_book.publish(tick->step, &where, &g_saved_of, g_travel_off.empty() ? &g_locate : nullptr);
+    g_book.publish(tick->step, g_travel_off.empty() ? &g_locate : nullptr);
     if (!g_off.empty()) g_engine.clear();  // the layout failed while this step's list was made
 }
 
@@ -701,9 +701,9 @@ void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {
     if (!g_scanned || g_book.queued() || g_book.travelling() || (g_missing && tick->step - g_scanned >= 25) ||
         tick->step - g_scanned >= 250) scan(tick->step);
     g_missing = false;
-    g_book.commit(&where);
+    const bool travelling = g_book.commit(&where, &g_saved_of, g_travel_off.empty() ? &g_locate : nullptr);
     g_pending_publish = true;
-    if (!late || !g_book.travelling()) publish_step(tick, nullptr);
+    if (!late || !travelling) publish_step(tick, nullptr);
 }
 
 // The hooks' counters in kiln.log: at a world's stop, and while the world runs when CounterLog (engine.h) says a line is

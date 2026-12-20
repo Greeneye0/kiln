@@ -548,7 +548,7 @@ void Book::release_travel(uint32_t npc, Assignment& a) {
     }
 }
 
-void Book::commit(const Resolver& where) {
+bool Book::commit(const Resolver& where, const Resolver* saved, const Locator* locate) {
     // 1. owners that went since the last step
     release_revoked();
     std::vector<KilnOwner> gone;
@@ -671,49 +671,12 @@ void Book::commit(const Resolver& where) {
     }
     queue_.clear();
     due_ = settles_.size();
-}
 
-void Book::publish(uint64_t step, const Resolver& where, const Resolver* saved, const Locator* locate) {
-    // A hold or an unreadable, moved or teleported worker wins over an outstanding settlement.
-    // A successful effect may already have released its station place. Check against the original aim.
-    for (size_t i = 0; i < due_; ++i) {
-        const Settle& q = settles_[i];
-        auto it = assignments_.find(q.npc_id);
-        if (it == assignments_.end() || it->second.owner != q.owner) continue;
-        auto& assignment = it->second;
-        if (held(q.npc_id) && !(hold_flags(q.npc_id) & KILN_ROUTINES_HOLD_PASSIVE)) continue;
-        Runtime& rt = *assignment.runtime;
-        if (rt.task != Kind::Job || rt.state != TaskState::Working || rt.invocation != q.invocation) continue;  // it ended meanwhile
-        Fix current;
-        const auto& w = assignment.plan->windows[static_cast<size_t>(rt.window)];
-        if (!where || !where(q.npc_id) || !locate || !*locate || !(*locate)(q.npc_id, current)) {
-            // This result is consumed once. A later successful read in judge must not strand it in Working.
-            rt.push(TaskState::Suspended, Reason::Unloaded);
-            continue;
-        }
-        if (!assignment.same_worker(current) || current.teleports != rt.teleports ||
-            current.minute < 0 || assignment.plan->select(current.minute) != rt.window ||
-            !at_place(current.pos, rt.aim, w.radius_mm, w.height_mm)) continue;
-        const auto p = current_place(q.npc_id, assignment, w);
-        if (!p.set || p.serial != rt.aim_serial) continue;
-        if (!current.surface || current.surface(assignment.owner, current.pos, rt.aim) != Surface::Clear) {
-            rt.push(TaskState::Suspended, Reason::Interrupted);
-            continue;
-        }
-        if (q.why == KILN_ROUTINE_WHY_NONE) rt.push(TaskState::Completed, Reason::None);
-        else rt.push(TaskState::Refused, why_reason(q.why));
-    }
-    settles_.erase(settles_.begin(), settles_.begin() + due_);
-    due_ = 0;
-
-    // 3. this step's villagers for the hooks: a hold before a routine (since 0.2.0-dev.31.33)
-    if (assignments_.empty() && holds_.empty() && tails_.empty()) {
-        if (!engine_.empty()) engine_.clear();
-        retired_holds_.clear();  // no list names them any more: the engine was cleared (or is empty)
-        retired_holds_older_.clear();
-        return;
-    }
-    std::vector<Bind> binds;
+    // 3. Freeze the same hold, release and home-keeping decisions as before. A hold received
+    // during the host Pre applies next step, even when another villager has a travel window.
+    auto& binds = pending_;
+    binds.clear();
+    travel_slots_.clear();
     binds.reserve(assignments_.size() + holds_.size() + tails_.size());
     std::map<uint32_t, size_t> slot_of;  // a routine's bind, which a passive hold or a tail shares (since 0.2.0-dev.32.3)
     auto keeps = [&](Bind& b, Runtime* keep, bool tail) {
@@ -730,17 +693,10 @@ void Book::publish(uint64_t step, const Resolver& where, const Resolver* saved, 
             a.resumed = false;
             continue;
         }
-        // since 1.0: where the server has him, for his travel windows (read only when his plan has one)
-        Fix fix;
-        const Fix* have = nullptr;
-        bool travel = false;
-        for (const Window& w : a.plan->windows) travel = travel || travels(w.task);
-        if (travel && a.present && locate && *locate && (*locate)(npc, fix)) have = &fix;
-        if (travel && !a.suspended) judge(npc, a, have);
         slot_of[npc] = binds.size();
         binds.push_back(Bind{npc, dynamic, a.plan, !a.suspended, a.runtime.get(), a.resumed});
-        if (travel && !a.suspended) {
-            binds.back().places = places_for(npc, a, have);
+        if (!a.suspended && std::any_of(a.plan->windows.begin(), a.plan->windows.end(), [](const Window& w) { return travels(w.task); })) {
+            travel_slots_.push_back(binds.size() - 1);
             if (hold_flags_taken() & KILN_ROUTINES_HOLD_KEEP_HOME) keeps(binds.back(), a.runtime.get(), false);
         }
         a.resumed = false;
@@ -782,7 +738,58 @@ void Book::publish(uint64_t step, const Resolver& where, const Resolver* saved, 
         keeps(b, t.runtime.get(), true);
         binds.push_back(std::move(b));
     }
-    engine_.publish(std::move(binds), step);
+    return !travel_slots_.empty();
+}
+
+void Book::publish(uint64_t step, const Locator* locate) {
+    // A hold or an unreadable, moved or teleported worker wins over an outstanding settlement.
+    // A successful effect may already have released its station place. Check against the original aim.
+    for (size_t i = 0; i < due_; ++i) {
+        const Settle& q = settles_[i];
+        auto it = assignments_.find(q.npc_id);
+        if (it == assignments_.end() || it->second.owner != q.owner) continue;
+        auto& assignment = it->second;
+        if (assignment.suspended) continue;
+        Runtime& rt = *assignment.runtime;
+        if (rt.task != Kind::Job || rt.state != TaskState::Working || rt.invocation != q.invocation) continue;  // it ended meanwhile
+        Fix current;
+        const auto& w = assignment.plan->windows[static_cast<size_t>(rt.window)];
+        if (!assignment.present || !locate || !*locate || !(*locate)(q.npc_id, current)) {
+            // This result is consumed once. A later successful read in judge must not strand it in Working.
+            rt.push(TaskState::Suspended, Reason::Unloaded);
+            continue;
+        }
+        if (!assignment.same_worker(current) || current.teleports != rt.teleports ||
+            current.minute < 0 || assignment.plan->select(current.minute) != rt.window ||
+            !at_place(current.pos, rt.aim, w.radius_mm, w.height_mm)) continue;
+        const auto p = current_place(q.npc_id, assignment, w);
+        if (!p.set || p.serial != rt.aim_serial) continue;
+        if (!current.surface || current.surface(assignment.owner, current.pos, rt.aim) != Surface::Clear) {
+            rt.push(TaskState::Suspended, Reason::Interrupted);
+            continue;
+        }
+        if (q.why == KILN_ROUTINE_WHY_NONE) rt.push(TaskState::Completed, Reason::None);
+        else rt.push(TaskState::Refused, why_reason(q.why));
+    }
+    settles_.erase(settles_.begin(), settles_.begin() + due_);
+    due_ = 0;
+
+    if (pending_.empty()) {
+        if (!engine_.empty()) engine_.clear();
+        retired_holds_.clear();
+        retired_holds_older_.clear();
+        return;
+    }
+    // Assignments change only at commit. The host has now sampled this step's positions and reservations.
+    for (size_t i : travel_slots_) {
+        auto& b = pending_[i];
+        auto& a = assignments_.at(b.npc_id);
+        Fix fix;
+        const Fix* have = a.present && locate && *locate && (*locate)(b.npc_id, fix) ? &fix : nullptr;
+        judge(b.npc_id, a, have);
+        b.places = places_for(b.npc_id, a, have);
+    }
+    engine_.publish(std::move(pending_), step);
     // runtimes of holds released before the list that last named them: the engine keeps the last two lists (the one
     // just retired may still be loaded by a worker of the step before), so they go two Pres after their release
     retired_holds_older_.clear();
@@ -844,6 +851,8 @@ void Book::stop() {
     assignments_.clear();
     places_.clear();  // since 1.0: a world's places are that world's
     settles_.clear();
+    pending_.clear();
+    travel_slots_.clear();
     due_ = 0;
     holds_.clear();  // the engine was cleared above: no worker reads a hold's runtime any more
     tails_.clear();

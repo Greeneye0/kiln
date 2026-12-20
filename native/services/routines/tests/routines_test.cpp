@@ -2155,9 +2155,9 @@ struct Service {
             auto it = where.find(npc);
             return it == where.end() ? uintptr_t{0} : it->second;
         };
-        book.commit(find);
+        book.commit(find, &at_saved, locating ? &locate : nullptr);
         if (host) host();
-        book.publish(++step, find, &at_saved, locating ? &locate : nullptr);
+        book.publish(++step, locating ? &locate : nullptr);
     }
     void post() {
         book.post();
@@ -3183,6 +3183,25 @@ void test_travel_managed_pre() {
             t.s.tick();
             CHECK_STR(t.since(), "Started>Completed:null");
         }
+    }
+
+    // A travel plan must not advance another villager's hold or release by a step.
+    {
+        Traveller t(go_to("market"));
+        Villager other(8);
+        t.s.where[8] = other.dynamic();
+        t.s.pre([&] { CHECK_EQ(t.s.book.hold(2, 8, KILN_ROUTINES_HOLD_SKIP_WORKER), KILN_OK); });
+        t.s.world.update(other);
+        t.s.post();
+        CHECK_EQ(other.threads.size(), 1u);
+        t.s.pre([&] { CHECK_EQ(t.s.book.release(2, 8), KILN_OK); });
+        t.s.world.update(other);
+        t.s.post();
+        CHECK_EQ(t.s.world.engine.stats.skipped_workers.load(), 1u);
+        t.s.pre();
+        t.s.world.update(other);
+        t.s.post();
+        CHECK_EQ(other.threads.size(), 2u);
     }
 
     // An effect submitted in the host Pre hands the seat on at once. Its settlement must
