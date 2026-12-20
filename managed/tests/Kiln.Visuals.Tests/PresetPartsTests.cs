@@ -2012,9 +2012,11 @@ public sealed class PresetPartsTests : IDisposable
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void A_late_preset_update_keeps_a_subsequent_slot_edit_on_the_same_preset(bool partial)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void A_late_preset_update_keeps_a_subsequent_slot_edit_on_the_same_preset(bool partial, bool recovered)
     {
         RegisterRaces();
         var original = Game(1).Look;
@@ -2029,17 +2031,23 @@ public sealed class PresetPartsTests : IDisposable
             _host.FailSubmittedWrite = true;
             AppearanceRuntime.Pump(1);
             Assert.Equal(pick.Preset, Appearance.Of(P)!.Preset);
+            // A slot edit can now write the preset's base id over the old game
+            // fields. It hasn't chosen that old body, voice or hairstyle.
+            _host.FailSubmittedWrite = !recovered;
             Assert.True(AppearanceRuntime.WearPart(P, BodyPartSlot.Feet, new(ModFeet), "BodyParts.Wear"));
             _host.FailSubmittedWrite = false;
+            if (recovered) Assert.Equal(game.Preset, Appearance.GameLook(P)!.Preset);
             if (partial)
             {
-                _host.Setups[P.Value] = Component(FirstBarberStep(original, game));
+                _host.Setups[P.Value] = Component(FirstBarberStep(_host.GameLook(P.Value), game));
                 AppearanceRuntime.Pump(1);
             }
             _host.Setups[P.Value] = Component(game);
             AppearanceRuntime.Pump(1);
             var expected = pick.WithPart(BodyPartSlot.Feet, new(ModFeet));
             Assert.Equal(expected, Appearance.Of(P));
+            Assert.Equal(game, Appearance.GameLook(P));
+            Vanilla(CharacterLook.Decode(_host.GameLook(P.Value).Encode()));
             SameParts(expected.Parts, _host.Store[Key]);
             Assert.Single(_changing, e => e.Source == LookChangeSource.Barber);
         }
@@ -2047,11 +2055,13 @@ public sealed class PresetPartsTests : IDisposable
     }
 
     [Theory]
-    [InlineData(false, false)]
-    [InlineData(false, true)]
-    [InlineData(true, false)]
-    [InlineData(true, true)]
-    public void A_late_preset_update_cannot_replace_a_newer_server_preset_after_a_failed_write(bool submitted, bool partial)
+    [InlineData(false, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(true, false, false)]
+    [InlineData(true, true, false)]
+    [InlineData(true, false, true)]
+    [InlineData(true, true, true)]
+    public void A_late_preset_update_cannot_replace_a_newer_server_preset_after_a_failed_write(bool submitted, bool partial, bool samePreset)
     {
         RegisterRaces();
         var original = Game(1).Look;
@@ -2068,21 +2078,26 @@ public sealed class PresetPartsTests : IDisposable
             _host.RejectWrites = _host.FailSubmittedWrite = false;
             Assert.Equal(original, Appearance.GameLook(P));
 
-            // The server deliberately replaces the selection. Its vanilla bytes
-            // already match, so this write changes only the stored overlay.
-            var newer = original.WithPart(BodyPartSlot.Feet, new(ModFeet));
+            // The server either restores the original game preset or deliberately
+            // chooses the mod preset with its own hairstyle and proportions.
+            var newer = samePreset
+                ? original.WithPreset(new(Tiefling)) with { Hair = original.Hair, NewProportions = !game.NewProportions }
+                : original;
+            newer = newer.WithPart(BodyPartSlot.Feet, new(ModFeet));
             Assert.True(Appearance.Set(P, newer));
             Assert.Equal(newer, Appearance.Of(P));
+            var chosen = samePreset ? game with { Hair = original.Hair, NewProportions = !game.NewProportions } : original;
+            Assert.Equal(chosen, Appearance.GameLook(P));
             if (partial)
             {
-                _host.Setups[P.Value] = Component(FirstBarberStep(original, game));
+                _host.Setups[P.Value] = Component(FirstBarberStep(chosen, game));
                 AppearanceRuntime.Pump(1);
                 Assert.Equal(newer, Appearance.Of(P));
             }
             _host.Setups[P.Value] = Component(game);
             AppearanceRuntime.Pump(1);
             Assert.Equal(newer, Appearance.Of(P));
-            Assert.Equal(original, Appearance.GameLook(P));
+            Assert.Equal(chosen, Appearance.GameLook(P));
             SameParts(newer.Parts, _host.Store[Key]);
             Assert.Single(_changing, e => e.Source == LookChangeSource.Barber);
         }

@@ -658,7 +658,10 @@ internal static class AppearanceRuntime
                 else if (SeenPlayers.TryGetValue(entity.Value, out var seen))
                 {
                     seen.Correction = null;
-                    if (seen.LateDraft is { Accepted: not null, Pending: null } draft)
+                    // A later slot edit can write just the preset's vanilla id
+                    // over the old fields. Only the chosen setup settles Apply.
+                    if (seen.LateDraft is { Accepted: not null, Pending: null } draft &&
+                        (draft.Target is null || draft.Target == seen.Game))
                         seen.LateDraft = draft.Completed();
                 }
             }
@@ -1157,9 +1160,15 @@ internal static class AppearanceRuntime
                 // A newer preset supersedes a delayed pick even if its layer was
                 // saved before the game write failed. A slot edit on that same
                 // preset still needs the arriving base.
-                if (s.LateDraft is { Accepted: not null } priorDraft &&
-                    (priorDraft.Pending is not null || previous != look.Preset))
-                    s.LateDraft = priorDraft.Completed();
+                if (s.LateDraft is { Accepted: not null } priorDraft)
+                {
+                    if (priorDraft.Pending is not null || previous != look.Preset)
+                        s.LateDraft = priorDraft.Completed();
+                    else if (Writing.ContainsKey(entity.Value) && look.WithoutParts() != (s.Overlay?.Over(s.Game) ?? s.Game).WithoutParts())
+                        // The server explicitly edited the same preset's other fields.
+                        // Its successful write now takes precedence over the draft.
+                        s.LateDraft = priorDraft with { Target = newGame };
+                }
                 s.Bytes = newBytes;
                 s.Game = newGame;
                 s.Overlay = overlay.IsEmpty ? null : overlay;
