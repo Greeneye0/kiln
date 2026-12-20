@@ -675,11 +675,6 @@ mod imp {
     }
 }
 
-// The Windows stop test runs a short-lived copy named after the server. Keep its launch/exit out of the
-// restore-data tests' process-table probes: an exiting image can be unreadable and must refuse a real restore.
-#[cfg(all(test, windows))]
-pub(crate) static TEST_GAME_PROCESS_LOCK: std::sync::RwLock<()> = std::sync::RwLock::new(());
-
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -44,16 +44,22 @@ fn entry(root: &Path, name: &str) -> Result<Entry> {
         sha256,
     })
 }
-pub(crate) fn guard(root: &Path) -> Result<fs::File> {
+fn game_running(root: &Path) -> Result<bool> {
+    // Only the restore fixtures supply a process state. Other callers still probe both executables.
     #[cfg(test)]
-    if RUNNING.with(|r| r.get()) {
-        return Err(refuse("Close the game before restoring its data."));
+    if let Some(running) = RUNNING.get() {
+        return Ok(running);
     }
-
     for exe in ["enshrouded.exe", "enshrouded_server.exe"] {
         if crate::proc::find_exe(root, exe)?.is_some() {
-            return Err(refuse("Close the game before restoring its data."));
+            return Ok(true);
         }
+    }
+    Ok(false)
+}
+pub(crate) fn guard(root: &Path) -> Result<fs::File> {
+    if game_running(root)? {
+        return Err(refuse("Close the game before restoring its data."));
     }
     let p = checked(root, ".kiln-eml.lock")?;
     let lock = fs::OpenOptions::new()
@@ -282,7 +288,10 @@ fn rename(from: &Path, to: &Path) -> Result<()> {
     Ok(())
 }
 #[cfg(test)]
-thread_local! { static STOP:std::cell::Cell<Option<usize>>=const{std::cell::Cell::new(None)}; static RUNNING:std::cell::Cell<bool>=const{std::cell::Cell::new(false)}; }
+thread_local! {
+    static STOP: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
+    static RUNNING: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+}
 fn step(_n: usize) -> Result<()> {
     #[cfg(test)]
     if STOP.with(|s| s.get() == Some(_n)) {
@@ -444,8 +453,7 @@ mod tests {
     use super::*;
     struct Temp {
         dir: std::path::PathBuf,
-        #[cfg(windows)]
-        _process_probe: std::sync::RwLockReadGuard<'static, ()>,
+        previous_running: Option<bool>,
     }
     impl Temp {
         fn path(&self) -> &Path {
@@ -454,6 +462,7 @@ mod tests {
     }
     impl Drop for Temp {
         fn drop(&mut self) {
+            RUNNING.set(self.previous_running);
             let _ = fs::remove_dir_all(&self.dir);
         }
     }
@@ -465,8 +474,8 @@ mod tests {
                 std::process::id(),
                 N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
             )),
-            #[cfg(windows)]
-            _process_probe: crate::proc::TEST_GAME_PROCESS_LOCK.read().unwrap_or_else(|e| e.into_inner()),
+            // An unrelated server on a shared Windows runner may have an unreadable image path.
+            previous_running: RUNNING.replace(Some(false)),
         };
         let r = d.path();
         fs::create_dir_all(r.join("kiln/state")).unwrap();
@@ -486,9 +495,9 @@ mod tests {
     #[test]
     fn restore_data_running_and_writer_lock() {
         let d = fixture();
-        RUNNING.with(|r| r.set(true));
+        RUNNING.set(Some(true));
         let e = plan(d.path()).unwrap_err();
-        RUNNING.with(|r| r.set(false));
+        RUNNING.set(Some(false));
         assert!(e.message.contains("Close the game"));
         let lock = guard(d.path()).unwrap();
         assert!(plan(d.path()).unwrap_err().message.contains("busy"));
@@ -642,10 +651,10 @@ mod tests {
         let r = d.path();
         // the last start said nothing about unproven data: no lock file, no folder, no hashing, also while a game runs
         fs::write(r.join("kiln/state/eml.json"), br#"{"phase":"done"}"#).unwrap();
-        RUNNING.with(|x| x.set(true));
+        RUNNING.set(Some(true));
         let e = plan(r).unwrap_err();
         let l = latest(r).unwrap();
-        RUNNING.with(|x| x.set(false));
+        RUNNING.set(Some(false));
         assert!(e.message.contains("nothing to restore"), "{}", e.message);
         assert!(l.is_none());
         assert!(!r.join(".kiln-eml.lock").exists());
