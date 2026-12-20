@@ -12,7 +12,7 @@
     "managed/services/Kiln.Gameplay/GameplayCapabilities.cs:52": "public const string HeldInputs",
     "managed/services/Kiln.Gameplay/GameplayCapabilities.cs:72": "ServiceCaps.LowerFeatures",
     "managed/services/Kiln.Gameplay/GameplayCapabilities.cs:75-79": "// gameplay.hammer_material",
-    "managed/services/Kiln.Gameplay/GameplayCapabilities.cs:89-90": "}\n\npublic static unsafe partial class Gameplay",
+    "managed/services/Kiln.Gameplay/GameplayCapabilities.cs:97-98": "ServiceCaps.Report(Caps.ObjectsClient",
     "managed/services/Kiln.Gameplay/GameplayCapabilities.cs:104": "ServiceCaps.Static(Caps.Objects, false",
     "managed/services/Kiln.Gameplay/GameplayCapabilities.cs:105": "ServiceCaps.Static(Caps.ZoneOverlap, false",
     "managed/services/Kiln.Gameplay/GrappleNative.cs:118-137": "internal static uint",
