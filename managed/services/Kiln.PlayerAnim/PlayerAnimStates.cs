@@ -102,7 +102,8 @@ public sealed record PlayerAnimStateInfo(string Mod, string Name, Guid Guid, uin
 /// <see cref="Ok"/> is true only when the state is <see cref="PlayerAnimStateStatus.Live"/>.
 /// <see cref="PlayerAnimStateStatus.Pending"/> means the definition is staged in the mod's OnBoot for this start's boot
 /// merge and is not in the graph yet: whether the merge takes it is <see cref="PlayerAnimStates.Find"/>'s answer after
-/// the merge (live, or refused with its reason).</summary>
+/// the merge (live, or refused with its reason). If the caller has no bound author, Define refuses the call
+/// with an empty Mod and Guid and a zero Id.</summary>
 /// <param name="Mod">The defining mod's id.</param>
 /// <param name="Name">The state's name.</param>
 /// <param name="Guid">The state's GUID (<see cref="PlayerAnimStates.GuidOf"/>).</param>
@@ -399,7 +400,9 @@ public static unsafe partial class PlayerAnimStates
         // A callback can run on the next author's thread, even without flowing its ExecutionContext.
         // Use the host's existing attribution for the calling assembly and for framework invokers.
         var boot = BootFrame.Current;
-        var caller = boot == null ? active : ModAttribution.Calling("PlayerAnimStates.Define", Assembly.GetCallingAssembly()) ?? active;
+        var caller = boot == null ? active : ModAttribution.BoundCaller(Assembly.GetCallingAssembly());
+        if (caller is null)
+            return new("", state.Name, Guid.Empty, 0, PlayerAnimStateStatus.Refused, "the calling code has no bound OnBoot author");
         var mod = caller.Info;
         var guid = GuidOf(mod.Id, state.Name);
         var id = IdOf(guid);

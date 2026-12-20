@@ -155,37 +155,44 @@ public sealed unsafe class DefineTests
         });
     }
 
-    [Fact]
-    public void Earlier_authors_callback_cannot_use_the_next_authors_boot_frame()
+    [Theory]
+    [InlineData("second-author")]
+    [InlineData("first-author")]  // TestKit gives a replacement instance the same id and generation.
+    public void Earlier_authors_callback_cannot_use_the_next_authors_boot_frame(string nextId)
     {
         defineRc = 0; defineReport = """{"status":"pending"}""";
         WithNativeTable(2, kiln =>
         {
-            // Cancel runs both earlier registrations on the second author's thread. Only Register
-            // restores the first author's flow. Both callbacks still belong to the first assembly.
+            // Cancel runs earlier registrations on the second author's thread. Only Register
+            // restores the first author's flow. A failed constructor never got a bound context.
             using var source = new CancellationTokenSource();
             var refused = new List<string>();
             var previous = AppContext.GetData(CallbackProbe.Key);
-            AppContext.SetData(CallbackProbe.Key, (source, refused));
             try
             {
-                foreach (var id in new[] { "first-author", "second-author" })
+                foreach (var slot in new[] { "failed-author", "first-author", "second-author" })
                 {
-                    var folder = Directory.CreateDirectory(Path.Combine(kiln.KilnDirectory, id)).FullName;
-                    File.Copy(typeof(CallbackProbe).Assembly.Location, Path.Combine(folder, "Author.dll"));
+                    var id = slot == "second-author" ? nextId : slot;
+                    AppContext.SetData(CallbackProbe.Key, (source, refused, slot == "first-author"));
+                    var probe = slot == "failed-author" ? typeof(FailedConstructorProbe) : typeof(CallbackProbe);
+                    var folder = Directory.CreateDirectory(Path.Combine(kiln.KilnDirectory, slot)).FullName;
+                    File.Copy(probe.Assembly.Location, Path.Combine(folder, "Author.dll"));
                     File.WriteAllText(Path.Combine(folder, "kiln.mod.json"), $$"""
                         {"id":"{{id}}","name":"Callback probe","version":"1.0.0","apiVersion":"0.2",
-                         "entryAssembly":"Author.dll","entryType":"Kiln.PlayerAnimTests.CallbackProbe",
+                         "entryAssembly":"Author.dll","entryType":"{{probe.FullName}}",
                          "boot":true,"side":"both","clients":"mod"}
                         """);
                     var run = kiln.BootPhase.Run(folder);
-                    Assert.True(run.Ok, run.Reason);
+                    if (id == "failed-author") Assert.Equal(BootModState.ExcludedCallback, run.State);
+                    else Assert.True(run.Ok, run.Reason);
                 }
                 Assert.Contains("flowed", refused);
                 Assert.Contains("unflowed", refused);
+                Assert.Contains("unbound", refused);
+                Assert.Contains("indirect", refused);
                 Assert.Equal(1, calls);
                 using var doc = JsonDocument.Parse(lastJson!);
-                Assert.Equal("second-author", doc.RootElement.GetProperty("mod").GetString());
+                Assert.Equal(nextId, doc.RootElement.GetProperty("mod").GetString());
                 Assert.Equal("own", doc.RootElement.GetProperty("name").GetString());
             }
             finally { AppContext.SetData(CallbackProbe.Key, previous); }
@@ -399,14 +406,35 @@ public sealed class ProbeMod : Mod
     public override void OnLoad() { }
 }
 
+public sealed class FailedConstructorProbe : Mod
+{
+    public FailedConstructorProbe()
+    {
+        var (source, refused, _) = CallbackProbe.Inputs;
+        source.Token.UnsafeRegister(_ =>
+        {
+            var define = PlayerAnimStates.Define;
+            var direct = define(new("unbound", "x", "Parry_FullBody"));
+            // The framework invokes the delegate with the failed author's code still on the stack.
+            var indirect = (PlayerAnimDefineResult)define.DynamicInvoke(new PlayerAnimState("indirect", "x", "Parry_FullBody"))!;
+            foreach (var result in new[] { direct, indirect })
+                if (result.Status == PlayerAnimStateStatus.Refused && result.Mod == "" && result.Guid == Guid.Empty && result.Id == 0)
+                    refused.Add(result.Name);
+        }, null);
+        throw new InvalidOperationException("failed before the host could bind this author");
+    }
+}
+
 public sealed class CallbackProbe : Mod
 {
     public const string Key = "Kiln.PlayerAnimTests.CallbackProbe";
+    internal static (CancellationTokenSource, List<string>, bool) Inputs =>
+        ((CancellationTokenSource, List<string>, bool))AppContext.GetData(Key)!;
 
     public override void OnBoot(BootContext boot)
     {
-        var (source, refused) = ((CancellationTokenSource, List<string>))AppContext.GetData(Key)!;
-        if (boot.ModId == "first-author")
+        var (source, refused, register) = Inputs;
+        if (register)
         {
             void TryEarlierAuthor(string name)
             {
@@ -421,7 +449,8 @@ public sealed class CallbackProbe : Mod
             return;
         }
         source.Cancel();
-        var own = PlayerAnimStates.Define(new("own", "x", "Parry_FullBody"));
+        var define = PlayerAnimStates.Define;
+        var own = (PlayerAnimDefineResult)define.DynamicInvoke(new PlayerAnimState("own", "x", "Parry_FullBody"))!;
         if (own.Status != PlayerAnimStateStatus.Pending) throw new InvalidOperationException(own.Reason);
     }
 
