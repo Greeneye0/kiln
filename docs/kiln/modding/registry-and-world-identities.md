@@ -73,5 +73,14 @@ is the reason: `SymbolMissing` or `Policy` means "Kiln cannot reach it here"; `N
 here". Kiln gives it only from a structured record of the exact game executable (`regmap/notread.json`), never from a guess.
 A registry is `NotApplicable` only when every field of it on that side is.
 
+The two sides answer for themselves. On game build 1326332 the server gives `NotApplicable` for `perks.damage.healing`; the client gives
+`SymbolMissing`, because its tooltip reads that value. The row's text names the field and the reason:
+
+```text
+registry.movement.slope.steepFloor: unverified mapping on this game build; applies: restart; movement.slope.steepFloor: the game does
+read this angle on this build: with slope.sliding it sets a force on a character moving over ground. No lab round trip has shown yet
+that an edit of it takes effect; edits stay refused
+```
+
 `reason.DisplayName()` gives a player-facing name of any reason ("Not applicable"). Readers built before 0.2.0-dev.33.3 show code 12 as
 "unavailable for another reason" with the row's text.

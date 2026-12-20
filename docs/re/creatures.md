@@ -1245,6 +1245,16 @@ AttributeContainerResource **[data]**; code addresses as in §1-§11, items.md a
 | perks.armor.* | perkArmorSetup | apply_armor, every update, for each unlocked perk of each equipped piece (items.md "Armour", 0x915010 [0xe6dfe0]): isSet and the nine values | dis |
 | perks.damage.* | damageModifier (+0x5c: the distribution's cut +0x5c, pierce +0x60, blunt +0x64, fire +0x68, ice +0x6c, fog +0x70, lightning +0x74, healing +0x78, poison +0x7c, wood/stone/metal/explosion u32 +0x80..+0x8c; isSet +0x90) | **traced (0.2.0-dev.32 G11)**: the server's only reader (a scan of .text for a +0x90 byte test followed by +0x5c float reads: one site) is the hit's damage writer `0x192250` (impact_initialize's used items, abilities.md §2: Damage = (power(weapon) + power(ammo)) × the summed distributions). For the used weapon it walks the item entity's PerkContainerNew.unlockedPerks over ItemInfo.perkIds (+0x658), finds each Perk through the PerkRegistry (`0x93f8e0`, the resident resource) and, when isSet, adds its cut, pierce, blunt, fire, ice, fog, lightning and poison shares to the weapon's (`0x192367`..`0x1923e3`), at each impact start; the ammunition's part takes no perks. It never reads a perk's healing or the four whole-number kinds. Client: the same writer's twin `0x3f10c7`, and a perk tooltip `0xc4d8b5` that sums all nine float shares (healing included) of its own copy. So enabled and the eight kinds are `now`; healing, wood, stone, metal, explosion stay unproven (an edit would change no hit) | dis |
 
+**Perk damage on game build 1326332 (server 27410843, client 27410447; static reads of each exe) [dis].**
+
+- **Server: healing, wood, stone, metal and explosion are never read.** The perk lookup `0x951200` has four callers; following the
+  perk from each gives exactly `+0x5c..+0x74`, `+0x7c` and isSet `+0x90` of the damage block (`0x1955b7`..`0x19562e`, the hit's damage
+  writer), the control. The perk loader `0x97e7a0` reads no damage member.
+- **Client: not "never read".** Its hit writer (`0x3f64c7`) adds the same eight, so no hit takes the other five. The perk tooltip
+  (`0xeafe50`) copies all thirteen. Healing is then shown, in the tooltip and in a comparison row. The copies of wood, stone, metal
+  and explosion (`0xeaff0b`..`0xeaff20`) have no use that was found; the trace does not rule one out, so they are not listed in
+  `regmap/notread.json` for the client.
+
 A Kiln client gets the server's template, arsenal and perk layers through the content sync (kiln.gamedata's export carries
 every changed gamedata slot, registry layers included). Faction, level and scale reach any client through the replicated
 components (§1.3); whether a vanilla client's own spawn of a replicated creature reads its own template's ScaleComponent is

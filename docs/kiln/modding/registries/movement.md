@@ -32,7 +32,7 @@ Groups of fields:
 | `fallDamage.start` | float m -3.4028234663852886e+38..3.4028234663852886e+38 | now | number | 0.1.0 | mapped | now | The shortest fall that hurts. The game's own is 8 m. |
 | `fallDamage.lethal` | float m -3.4028234663852886e+38..3.4028234663852886e+38 | now | number | 0.1.0 | mapped | now | The shortest fall that kills. The game's own is 16 m. |
 | `discoveryRange` | float m -3.4028234663852886e+38..3.4028234663852886e+38 | now | number | 0.1.0 | mapped | now | How much of the map a player's game reveals around the character as it moves: the diameter of the revealed circle, in metres (the game's own 300 reveals 150 m around the character). Read by the player's own game every frame; the map it revealed stays revealed. A dedicated server never reads it: the content sync brings a server's value to Kiln players. |
-| `slope.steepFloor` | float degrees -3.4028234663852886e+38..3.4028234663852886e+38 | restart | number | 0.1.0 | unproven: no game code reads this angle on this build, so an edit of it would change nothing | unknown | An angle the template carries for steep floor. No game code reads it on this game build (the game's own steep checks use a fixed 45 degrees), so edits of it stay refused. |
+| `slope.steepFloor` | float degrees -3.4028234663852886e+38..3.4028234663852886e+38 | restart | number | 0.1.0 | unproven: no game code reads this angle on this build, so an edit of it would change nothing | unknown | An angle the template carries for steep floor. The game reads it together with slope.sliding for a force on a character moving over ground; no edit of it has been shown to take effect yet, so edits of it stay refused. |
 | `slope.sliding` | float degrees -3.4028234663852886e+38..3.4028234663852886e+38 | restart | number | 0.1.0 | mapped | restart | Ground at least this steep (and below fallDamage) makes the character slide. The game's own is 55 degrees; a character out of stamina slides from 45 degrees whatever this is. |
 | `slope.fallDamage` | float degrees -3.4028234663852886e+38..3.4028234663852886e+38 | restart | number | 0.1.0 | mapped | restart | Ground at least this steep is no floor at all: the character falls, and the fall counts toward fall damage (ground of a sliding material excepted). The game's own is 65 degrees. |
 | `slope.slidingMaterial` | float degrees -3.4028234663852886e+38..3.4028234663852886e+38 | restart | number | 0.1.0 | mapped | restart | On ground of a material the game makes slippery, the character slides from this angle. The game's own is 10 degrees; anything below 2 counts as 2. |
@@ -70,8 +70,11 @@ Edits use the same shape as every registry ([items](items.md#edit-it-from-a-data
   stamina still slide). `slope.slidingMaterial` is where slippery ground starts to slide (10). The slope applies at the **next
   start** (`restart`): a character takes its angles when it is made, at each join.
 
-`slope.steepFloor` and the five `slide.*` values are in the game's data but no game code reads them on this game build: an edit
-of them is refused with that reason, never silently kept.
+The five `slide.*` values are in the game's data but no game code reads them on this game build: an edit of them is refused
+with that reason, never silently kept. `slope.steepFloor` is refused for another reason: the game does read it, together with
+`slope.sliding`, for a force on a character moving over ground, but no edit of it has been shown to take effect yet. (The
+Mapping column above still has the older note for it; the running game's refusal and `registry.movement.slope.steepFloor`
+give the current one.)
 
 ## Edit it from C#
 
@@ -141,7 +144,8 @@ players need the same ones:
 
 ## Known limits
 
-- `slope.steepFloor` and the `slide.*` values are read by no game code on this game build: edits of them are refused.
+- The `slide.*` values are read by no game code on this game build, and no edit of `slope.steepFloor` has been shown to take
+  effect yet: edits of them are refused.
 - A character takes its slope angles when it is made, so they apply from the next start, never in a running world.
 - A character out of stamina slides from a fixed 45 degrees, whatever `slope.sliding` says; values below 2 degrees of
   `slope.slidingMaterial` count as 2.

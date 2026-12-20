@@ -16,8 +16,11 @@ Edits use the same shape as every registry ([items](items.md#edit-it-from-a-data
   stamina still slide). `slope.slidingMaterial` is where slippery ground starts to slide (10). The slope applies at the **next
   start** (`restart`): a character takes its angles when it is made, at each join.
 
-`slope.steepFloor` and the five `slide.*` values are in the game's data but no game code reads them on this game build: an edit
-of them is refused with that reason, never silently kept.
+The five `slide.*` values are in the game's data but no game code reads them on this game build: an edit of them is refused
+with that reason, never silently kept. `slope.steepFloor` is refused for another reason: the game does read it, together with
+`slope.sliding`, for a force on a character moving over ground, but no edit of it has been shown to take effect yet. (The
+Mapping column above still has the older note for it; the running game's refusal and `registry.movement.slope.steepFloor`
+give the current one.)
 
 ## Edit it from C#
 
@@ -87,7 +90,8 @@ players need the same ones:
 
 ## Known limits
 
-- `slope.steepFloor` and the `slide.*` values are read by no game code on this game build: edits of them are refused.
+- The `slide.*` values are read by no game code on this game build, and no edit of `slope.steepFloor` has been shown to take
+  effect yet: edits of them are refused.
 - A character takes its slope angles when it is made, so they apply from the next start, never in a running world.
 - A character out of stamina slides from a fixed 45 degrees, whatever `slope.sliding` says; values below 2 degrees of
   `slope.slidingMaterial` count as 2.

@@ -157,6 +157,8 @@ joining, non-hosting client cannot change the host's settings.
   the old preset numbers and comparisons even when the host uses the edited settings. Editing this registry does not update
   those menu copies or its slider choices. The sliders' steps are the separate [`difficultyUi`](difficultyUi.md) registry
   (since 0.2.0-dev.32.2, edited on each player's own game); the menu's preset descriptions and comparisons are in neither.
+- `fishingDifficulty` applies only on game builds before 1313305. The game then took it out of the world's settings: it is each
+  player's own setting now, so a preset has no place for it and an edit of it is refused with that reason.
 - All writes need a host restart. Reloading a pack, changing worlds without restarting the process, or rejoining alone is
   not a live update of these definitions.
 - Editing a named preset does not edit Custom settings, the separate difficulty bounds, or an already-running world's

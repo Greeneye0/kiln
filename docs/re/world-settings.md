@@ -261,7 +261,7 @@ Static findings from the scoped world-settings research, recorded here without c
 | `tombstoneMode +0x2c` | AddBackpackMaterials | NoTombstone | AddBackpackMaterials | Everything |
 | `enableGliderTurbulences +0x2d` | true | false | true | true |
 | `weatherFrequency +0x2e` | Normal | Rare | Normal | Often |
-| `fishingDifficulty +0x2f` | Normal | Easy | Normal | Hard |
+| `fishingDifficulty +0x2f` (until game build 1313305, see below) | Normal | Easy | Normal | Hard |
 | `miningDamageFactor +0x30` | 1 | 1.5 | 1 | 0.75 |
 | `plantGrowthSpeedFactor +0x34` | 1 | 2 | 1 | 1 |
 | `resourceDropStackAmountFactor +0x38` | 1 | 1.5 | 1 | 0.75 |
@@ -387,6 +387,11 @@ Each cited instruction adds the exact option’s steps-header offset before deco
 
 **Proven:** the remaining 11 `settingValues` members are booleans, not step arrays: `tombstoneMode`, `randomSpawnerAmount`, `aggroPoolAmount`, `enableDurability`, `enableStarvingDebuff`, `pacifyAllEnemies`, `weatherFrequency`, `enableGliderTurbulences`, `tamingStartleRepercussion`, `cursesSetting`, and `fishingDifficulty`.
 
+**`fishingDifficulty` left the world's settings with game build 1313305 [refl].** Both exes' reflection has it in
+`GameSettings` (`+0x2f`) up to server 26430253 and client 26430625, and in `ClientPlayerSettings` (`+0xc` on build 1326332) from server
+27054986 and client 27054636 on: each player's own setting. A `DifficultyPreset` holds a `GameSettings`, so
+`difficultyPresets.fishingDifficulty` has no member to map to there. That is a change of the game, not a missing mapping.
+
 #### The menu's copy holds 32 steps (0.2.0-dev.33.17)
 
 HadToRegister's game closed to the desktop ("No allocator set in BaseDynamicArray") right after `[GameUi] Open Difficulty Detailed
@@ -397,6 +402,11 @@ Settings`, with a data pack whose lists held 59 to 217 steps (client 27410447, K
   header is at **`0x13a7c + 12k`**. The 27 readers are in four section functions: A **`0xbaf3c0`** (enemy and boss lists), B
   **`0xc77460`** (XP, player, diving, body heat), C **`0xc938c0`** (production, growth, upgrade, recycling, mining, drops) and D
   **`0xceb430`** (shroud, day, night, food, starving, flame level). `durability` and `worldRefreshTime` still have no reader.
+- **Game build 1326332, `durability` and `worldRefreshTime` are never read [dis].** Every instruction of the exe that carries one of the
+  settings block's offsets `+0x13a78..+0x13bdc`, as a displacement or as a plain immediate, was listed. Each of the 27 other lists has
+  exactly one availability test and one `add rcx, <its steps>` (for example the lists right before and after
+  durability: `0xcebf2d`/`0xcec058` and `0xcecc4d`/`0xceccb5`); `+0x13b2c..+0x13b34` (durability) and `+0x13b8c..+0x13b94` (worldRefreshTime) have none. No instruction forms the
+  block's address, and none copies the bundle (size `0x14690`). This settles the "unused remnants" inference above for this client.
 - **Proven:** each reader copies the list into a slider config of its own, built in place (A to C inline; D inline and through the
   constructor **`0xb2aae0`**): a dynamic array at config `+0x78`: data `+0x78` (pointing at its inline storage `+0xa0`), count
   `+0x80`, capacity `+0x88` = **32**, grow callback `+0x90` = **`0x391110`**, allocator word `+0x98` = **0**.

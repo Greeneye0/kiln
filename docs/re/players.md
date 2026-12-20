@@ -349,7 +349,8 @@ displacements masked):
   - `slidingMaterialMinAngle` (+0xc): S `0x1c5d40` and `0x1c5df0` / C `0x426560`, `0x426610`: on a ground material the game
     marks as sliding (the terraforming registry's flag, S `0x94c3f0`), the character slides from this angle; values below 2
     degrees count as 2.
-  - `steepFloorAngle` (+0): **no reader** in either exe. Every multiplication by `pi/180` in both exes was listed with the member
+  - `steepFloorAngle` (+0): **it has a reader** (below, "Game build 1326332"); this first pass missed it and said there was none: the
+    game adds it to another angle before it converts to radians. What the pass did: every multiplication by `pi/180` in both exes was listed with the member
     it converts (constant in memory: S 60 sites, C 69; held in a register: S 74, C 124): `+4`, `+8` and `+0xc` of the slope
     config appear, `+0` never (the three loads with no offset are of other structs: the template's `Flying` angles in `locomotion_animation`, S `0x1cf770` from its third slot, and two functions of animal, NPC and other code). The game's
     steep checks use a fixed 45 degrees (above).
@@ -363,6 +364,25 @@ displacements masked):
 use from the template: live (kiln.gamedata's templates section), `now`, and the content sync carries the server's values to Kiln
 clients, whose own prediction (and map) reads them. `slope.*` is copied when a character's entity is made, on each side from its
 own template: boot (the start's copy of the template), `restart`, and the join compares it. `slope.steepFloor` and the five
-`slide.*` stay unproven: no game code reads them, so an edit would change nothing.
+`slide.*` stay unproven: no game code reads the five, and no edit of steepFloor has been shown to take effect.
+
+**Game build 1326332 (server 27410843 `8fbc801b…`, client 27410447 `189a2b13…`; static reads of each exe on its own) [dis].**
+Method: every program whose component list names `keen::ecs::Locomotion` (8) or `SlopeConfig` (14) was followed from that iterator
+slot through its calls, with the offsets each function reads off the pointer. The type's other data pointers are the component
+registry (three lists) and the list of all types (two), which hold every type; no code names its hash or descriptor.
+
+- **`slideConfig` (`Locomotion +0x58..+0x6b`): never read, on either exe.** The eight programs read the same members on both:
+  `actor_rotation` `+0x1d4..+0x1e0`; `actor_water_locomotion` `+0x1fc..+0x204`; `locomotion_animation` `+0x208` and up;
+  `locomotion_state` `+0x54`; `locomotion_execution` `+0x0`, `+0x44..+0x50`, `+0x1c8..+0x1d0`, `+0x1e4..+0x1f8`;
+  `resolve_actor_collider` `+0x1fc`; `player_directional_locomotion_sequences` `+0xf0..+0x1b4` (its indexed reads are a constant
+  `0xf0..0x140`, or `+0x70` and up plus 0 or 0x40: S `0xe148a`..`0xe1e29`, C `0x2f6aea`..`0x2f7482`);
+  `player_control_action_sequence` passes the pointer on to two functions (S `0x1ca960`, `0x1ca8a0` / C `0x42d2b0`, `0x42d1f0`) that
+  do not read it. `+0x54` and `+0x50`, the members right before the five, are the control.
+- **`steepFloorAngle` (`SlopeConfig +0x0`): read, on both.** `locomotion_execution` S `0x1d85ae` / C `0x43aeae`:
+  `(slidingAngle + steepFloorAngle) * 0.5`, then to radians, goes with a constant 25 into a term that is divided by the speed and
+  applied to the character's velocity; without a SlopeConfig the term is 10. It runs only above a tiny speed (about 1.2e-7). Which
+  movement states reach it, and what a player sees of it, is **not known**. The older exes read it too (server 26430253 `0x1d53be`,
+  client 26430625 `0x435afe`). It stays refused until a lab round trip shows an edit at work; the text in
+  `regmap/common/movement.json` is part of every record's digest and still gives the old reason.
 
 **Not run.** A playerless lab never slides, falls from a height or reveals a map; the effects need a player in a real game.

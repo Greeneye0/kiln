@@ -238,7 +238,7 @@
       "applies": "restart",
       "ops": "list",
       "joinedClient": "localOnly",
-      "doc": "The steps the world settings menu's slider for item durability offers, in the menu's order (2 down to .5 on this build). The game is not known to read this list on this build: an edit of it is refused (unproven). Since 0.2.0-dev.32.2."
+      "doc": "The steps the world settings menu's slider for item durability offers, in the menu's order (2 down to .5 on this build). No game code reads this list on this build: an edit of it is refused. Since 0.2.0-dev.32.2."
     },
     "dayTime": {
       "type": "list",
@@ -352,7 +352,7 @@
       "applies": "restart",
       "ops": "list",
       "joinedClient": "localOnly",
-      "doc": "The steps the world settings menu's slider for how soon the world refreshes offers, in the menu's order (.5 to 5 on this build). The game is not known to read this list on this build: an edit of it is refused (unproven). Since 0.2.0-dev.32.2."
+      "doc": "The steps the world settings menu's slider for how soon the world refreshes offers, in the menu's order (.5 to 5 on this build). No game code reads this list on this build: an edit of it is refused. Since 0.2.0-dev.32.2."
     },
     "miningDamage": {
       "type": "list",

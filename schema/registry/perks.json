@@ -114,7 +114,7 @@
       "type": "struct",
       "applies": "now",
       "typeName": "PerkDamage",
-      "doc": "The damage bonus the perk adds to its weapon's hits, as a share per kind of damage. Read at each hit's start, for every unlocked perk of the weapon used: the next hit takes it. The game adds cut, pierce, blunt, fire, ice, shroud, lightning and poison; it never reads healing or the four whole-number kinds (wood, stone, metal, explosion) from a perk, so edits of those stay refused.",
+      "doc": "The damage bonus the perk adds to its weapon's hits, as a share per kind of damage. Read at each hit's start, for every unlocked perk of the weapon used: the next hit takes it. The game adds cut, pierce, blunt, fire, ice, shroud, lightning and poison; no hit takes healing or the four whole-number kinds (wood, stone, metal, explosion) from a perk, and edits of those stay refused.",
       "fields": {
         "enabled": {
           "type": "bool",

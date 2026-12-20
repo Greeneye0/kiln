@@ -30,7 +30,7 @@ public sealed partial class PerkEntry : IRegistryEntry
     /// <summary>The armour the perk adds, as a share of the item's armour per kind. Read whenever the wearer's armour is computed.</summary>
     public PerkArmor Armor => new(_c, _i);
 
-    /// <summary>The damage bonus the perk adds to its weapon's hits, as a share per kind of damage. Read at each hit's start, for every unlocked perk of the weapon used: the next hit takes it. The game adds cut, pierce, blunt, fire, ice, shroud, lightning and poison; it never reads healing or the four whole-number kinds (wood, stone, metal, explosion) from a perk, so edits of those stay refused.</summary>
+    /// <summary>The damage bonus the perk adds to its weapon's hits, as a share per kind of damage. Read at each hit's start, for every unlocked perk of the weapon used: the next hit takes it. The game adds cut, pierce, blunt, fire, ice, shroud, lightning and poison; no hit takes healing or the four whole-number kinds (wood, stone, metal, explosion) from a perk, and edits of those stay refused.</summary>
     public PerkDamage Damage => new(_c, _i);
 }
 
@@ -83,7 +83,7 @@ public sealed partial class PerkArmor
     public double Lightning { get => RegistryCells.Double(_c, PerkFields.ArmorLightning, _i); set => RegistryCells.Set(_c, PerkFields.ArmorLightning, _i, value); }
 }
 
-/// <summary>The damage bonus the perk adds to its weapon's hits, as a share per kind of damage. Read at each hit's start, for every unlocked perk of the weapon used: the next hit takes it. The game adds cut, pierce, blunt, fire, ice, shroud, lightning and poison; it never reads healing or the four whole-number kinds (wood, stone, metal, explosion) from a perk, so edits of those stay refused.</summary>
+/// <summary>The damage bonus the perk adds to its weapon's hits, as a share per kind of damage. Read at each hit's start, for every unlocked perk of the weapon used: the next hit takes it. The game adds cut, pierce, blunt, fire, ice, shroud, lightning and poison; no hit takes healing or the four whole-number kinds (wood, stone, metal, explosion) from a perk, and edits of those stay refused.</summary>
 [global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/perks.md")]
 public sealed partial class PerkDamage
 {

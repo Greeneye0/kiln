@@ -724,7 +724,8 @@ not passed yet for a row that is on.
 
 Registry rows use `wrong-side` for fields limited to the other side, `policy` when a field needs a verified build record,
 and `symbol-missing` for unmapped or unverified field mappings. When the exact build has evidence that no game code
-reads the field, the row reports `not-applicable` and edits stay refused. Query these rows at runtime after
+reads the field, the row reports `not-applicable` and edits stay refused. The text of a refused field names it and gives this build's
+reason. Query these rows at runtime after
 resources-ready. The host resolves manifest features earlier.
 [Registry capability names and list-field aliases](../modding/registries/README.md#capabilities)
 

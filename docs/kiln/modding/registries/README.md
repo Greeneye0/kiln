@@ -806,10 +806,13 @@ Every field of every registry says when an edit of it takes effect, in the schem
 | `restart` | after a game restart: Kiln writes it at the start (the game reads it only then, or Kiln has no live back-end for it yet: the balance table) | the balance table |
 
 A field whose read time Kiln has not traced yet ships with the more cautious value (worldLoad or restart, never now) and an
-unproven mapping (refused per entry, with a reason, until a Kiln update proves it). Twelve fields are in that state on the
-current build, each because no game code reads it, so an edit would change nothing: `items.fuel.burnTime`, five of the
-`perks.damage.*` bonus fields (healing, wood, stone, metal, explosion) and, since 0.2.0-dev.32.1, `movement.slope.steepFloor` and
-the five `movement.slide.*` values.
+unproven mapping (refused per entry, with a reason, until a Kiln update proves it). Fields in that state on the current build:
+no game code reads `items.fuel.burnTime`, the five `movement.slide.*` values, and `difficultyUi.durability` and
+`.worldRefreshTime`, so an edit would change nothing; no hit takes five of the `perks.damage.*` fields (healing, wood, stone, metal,
+explosion); the game reads `movement.slope.steepFloor`, but no edit of it has been shown to take effect; and no ability of the game has
+the `abilities.costs[]` kinds `stamina`, `fuel`, `fuelCharges` and `specialAbility`, so none of them has been tried.
+`difficultyPresets.fishingDifficulty` is off because the game made it each player's own setting. The refusal and the field's
+capability row give the exact reason for the running build and side.
 `recipes.station` is mapped since 0.2.0-dev.32 (read-only: it names a `stations` id, `null` for a recipe of the player's
 own crafting), so data packs and C# can select recipes by station (`"where": {"station": "game:prop_production_t1_forge"}`).
 Each page's Mapping column says which fields this Kiln maps, which are unproven and why.

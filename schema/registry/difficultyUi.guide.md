@@ -22,8 +22,8 @@ or changes its settings (`enemyDamage` is the enemy damage slider: 0.25, 0.5, 0.
 - The steps change what the menu **offers**. They do not change a world's settings, the bounds the game clamps a Custom world's
   settings into ([difficulty](difficulty.md)), or the named presets (`difficultyPresets`). A step outside those bounds is offered,
   then clamped by the game where it clamps.
-- `durability` and `worldRefreshTime` are in the game's data, but no game code is known to read them on this build: an edit of
-  them is refused with that reason, never silently kept.
+- `durability` and `worldRefreshTime` are in the game's data, but no game code reads them on this build: an edit of them is
+  refused with that reason, never silently kept.
 
 Every field applies after a **restart** of the player's game, and only from `GameStart`.
 
@@ -93,5 +93,5 @@ informational line in kiln.log and registry.json `skipped`, never a refusal) and
   refuses it. From the same code: a slider of one step is drawn in the middle with nothing to step to; one of no steps draws
   nothing, and its keys read a value from past the list, so Kiln refuses an empty list too. Neither has been tried in the game:
   give a slider 2 to 32.
-- `durability` and `worldRefreshTime` have no known reader on this build: their edits are refused.
+- `durability` and `worldRefreshTime` are read by no game code on this build: their edits are refused.
 - The menu's preset descriptions and comparisons are copies of their own, not in this registry.

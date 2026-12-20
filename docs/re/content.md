@@ -918,6 +918,13 @@ and LootItems (`0x93d3b0` / `0xe96190`). Listings and the scan's JSON: `dev31/ou
   distinct ids), 57 none. The row reads a stations id, and Kiln has no stations registry (and so no stations id table)
   before dev.32, so every recipe's station decodes as none: the row stays unproven with that reason.
 
+**Game build 1326332 (server 27410843 `8fbc801b…`, client 27410447 `189a2b13…`): `fuelSetup.burnTime` still has no reader [dis].** Two
+independent static passes over each exe. (1) The returned item of every item lookup (server 240, client 483) was followed through
+its calls: the only `fuelSetup` member read is `isSet` `+0x6f4` (server `0x7d8cf`, client `0x26c67f`), the control. (2) Every
+instruction of the exe with the displacement or the immediate `0x6e8` was listed, aligned from its function's start: each is another
+object (strides and frames; a mutable 0x88-byte block the client also writes, `0x483094`). No instruction of either exe uses
+the size of a whole `ItemInfo` (`0x828`) as a copy's length.
+
 ## 12. Random loot tables and the world-wide rarity weights (server 26430253 `f0d824be…`, client 26430625 `5d9ef2f1…`) **[dis] [data] [refl]**
 What the `lootRules` and `randomLoot` registries (0.2.0-dev.32) rest on. Source: the Loot Rarity Leveler lane's
 SPEC-core (`dev31/out/lrl/SPEC-core.md` section 2, static analysis of the server exe with client addresses by byte match,
