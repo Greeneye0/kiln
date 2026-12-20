@@ -358,7 +358,7 @@
               },
               "states": {
                 "type": "array",
-                "description": "name = the state's debug name; id = the value of the graph's state input that enters it; guid when a sequence names it; clip, seconds, loop for a plain clip; blend = the float input of a blend space.",
+                "description": "One per id. name = the state's debug name; id = the value of the graph's state input that enters it; guid when a sequence names it; clip, seconds, loop for a plain clip; blend = the float input of a blend space. When an id enters several state nodes (a machine repeated for land and water, a nested machine and the state that holds it, local transitions from different states), the state is the node first in the graph's nodeDefinitions.",
                 "items": {
                   "type": "object",
                   "required": [

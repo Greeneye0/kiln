@@ -1171,3 +1171,156 @@ fn station_water_knows_the_tanks() {
         assert!(!TANK_STATIONS.iter().any(|t| t.0 == *id), "0x{id:08x} in both tables");
     }
 }
+
+/// The graphs section's states from a decoded graph (the decoder's JSON shape): one entry per state id, and when one id
+/// enters several state nodes, the node first in `nodeDefinitions`, whatever the order of the transitions and however
+/// often the build runs. Until 0.2.0-dev.33.20 the pick followed a HashMap's iteration order, so repeated builds over
+/// the same game files gave different states (18 to 23 of 281 graphs between runs).
+#[cfg(feature = "gameart")]
+mod graph_states {
+    use super::super::extract::graph_states;
+    use serde_json::{Value, json};
+    use std::collections::HashMap;
+
+    const STATE_INPUT: u64 = 0x5D2B_FB0A;
+    const IDLE: u32 = 0x1490_bed7;
+    const RUN: u32 = 0x2868_9701;
+    const HIT: u32 = 0xd201_f9d9;
+    const RELEASED: u32 = 0x9c0f_90bf;
+
+    fn r(x: u64) -> Value {
+        json!({ "value": x })
+    }
+    fn node(id: u64, mut body: Value) -> Value {
+        body["id"] = r(id);
+        json!({ "$type": "keen::anim_graph::runtime_graph::NodeDefinition", "value": body })
+    }
+    fn cond(id: u64, state: u32) -> Value {
+        node(id, json!({ "type": "IdParameterEqualsConstant", "parameterHash": r(STATE_INPUT), "parameterId": r(STATE_INPUT), "value": r(state as u64) }))
+    }
+    fn clip(id: u64, animation: &str, seconds: f64, looped: bool) -> Value {
+        node(id, json!({ "type": "SampleAnimationClip", "animation": animation, "animationDuration": seconds, "loop": looped }))
+    }
+    fn blend(id: u64, input: u64) -> Value {
+        node(id, json!({ "type": "BlendSpace_1D", "parameterHash": r(input) }))
+    }
+    fn pose(id: u64, input: u64) -> Value {
+        node(id, json!({ "type": "PoseResult", "input": r(input) }))
+    }
+    fn state(id: u64, name: &str, pose: u64, machine: u64) -> Value {
+        node(id, json!({ "type": "StateMachineState", "debugName": name, "poseResult": r(pose), "parentStateMachineId": r(machine) }))
+    }
+    /// `globals`: (to state, condition); the list is padded with empty slots past `numGlobalTransitions`, as the game's.
+    fn machine(id: u64, name: &str, globals: &[(u64, u64)]) -> Value {
+        let mut list: Vec<Value> = globals.iter().map(|(to, c)| json!({ "toState": r(*to), "conditionNode": r(*c) })).collect();
+        list.push(json!({ "toState": r(0x99), "conditionNode": r(0x98) }));
+        node(id, json!({ "type": "StateMachine", "debugName": name, "numGlobalTransitions": globals.len(), "globalTransitions": list }))
+    }
+    fn transition(id: u64, from: u64, to: u64, c: u64) -> Value {
+        node(id, json!({ "type": "StateMachineTransition", "fromState": r(from), "toState": r(to), "conditionNode": r(c) }))
+    }
+
+    /// A graph shaped like the game's conflicts (`tools/kfc` over the server's 281 graphs: 104 of 3,406 state ids
+    /// enter several state nodes): a land and a water copy of one machine (Run / Swim_Fast), a state inside a nested
+    /// machine and the outer state holding that machine (Hit), and a global transition against a local one in the same
+    /// machine (Released / Releasing, the local transition's node before the machine's). Inputs before users, as the
+    /// game writes them. `swap` lists the global transitions and the local transition node in the other order.
+    fn graph(swap: bool) -> Value {
+        let mut defs = vec![
+            clip(0x10, "idle-clip", 2.0, true),
+            pose(0x11, 0x10),
+            state(0x12, "Idle", 0x11, 0x40),
+            clip(0x13, "run-clip", 0.8333, true),
+            pose(0x14, 0x13),
+            state(0x15, "Run", 0x14, 0x40),
+            clip(0x20, "hit-clip", 1.0, false),
+            pose(0x21, 0x20),
+            state(0x22, "Hit", 0x21, 0x23),
+            machine(0x23, "SM_Hit", &[(0x22, 0x82)]),
+            pose(0x24, 0x23),
+            state(0x25, "Hit", 0x24, 0x40),
+            clip(0x30, "released-clip", 0.0667, true),
+            pose(0x31, 0x30),
+            state(0x32, "Released", 0x31, 0x40),
+            clip(0x33, "releasing-clip", 1.6667, false),
+            pose(0x34, 0x33),
+            state(0x35, "Releasing", 0x34, 0x40),
+            transition(0x36, 0x12, 0x35, 0x83),
+            blend(0x50, 0xab_cdef),
+            pose(0x51, 0x50),
+            state(0x52, "Swim_Fast", 0x51, 0x41),
+            cond(0x80, IDLE),
+            cond(0x81, RUN),
+            cond(0x82, HIT),
+            cond(0x83, RELEASED),
+            node(0x84, json!({ "type": "IdParameterEqualsConstant", "parameterHash": r(0x1234), "value": r(0x7777) })),
+        ];
+        let mut land = vec![(0x12, 0x80), (0x15, 0x81), (0x25, 0x82), (0x32, 0x83), (0x15, 0x84)];
+        let mut water = vec![(0x52, 0x81)];
+        if swap {
+            land.reverse();
+            water.push((0x52, 0x81));
+            let t = defs.iter().position(|n| n["value"]["type"] == "StateMachineTransition").unwrap();
+            let moved = defs.remove(t);
+            defs.push(moved);
+        }
+        defs.push(machine(0x41, "SM_Water", &water));
+        defs.push(machine(0x40, "SM_Land", &land));
+        if swap {
+            let n = defs.len();
+            defs.swap(n - 1, n - 2);
+        }
+        defs.push(pose(0x60, 0x40));
+        json!({ "nodeDefinitions": defs, "rootNode": r(0x60) })
+    }
+
+    fn guids() -> HashMap<u32, String> {
+        HashMap::from([(IDLE, "2e701760-0000-4000-8000-000000000001".to_string())])
+    }
+
+    #[test]
+    fn one_state_per_id_and_the_first_node_wins() {
+        let (states, nodes) = graph_states(&graph(false), &guids());
+        assert_eq!(nodes, 30);
+        assert_eq!(
+            Value::Array(states),
+            json!([
+                { "name": "Hit", "id": "0xd201f9d9", "clip": "hit-clip", "seconds": 1.0, "loop": false },
+                { "name": "Idle", "id": "0x1490bed7", "guid": "2e701760-0000-4000-8000-000000000001", "clip": "idle-clip", "seconds": 2.0, "loop": true },
+                { "name": "Released", "id": "0x9c0f90bf", "clip": "released-clip", "seconds": 0.067, "loop": true },
+                { "name": "Run", "id": "0x28689701", "clip": "run-clip", "seconds": 0.833, "loop": true },
+            ]),
+            "Hit: the nested machine's state (with the clip), not the outer one; Run: the land machine's, not Swim_Fast; \
+             Released: the machine's global target, which comes before the local transition's Releasing"
+        );
+    }
+
+    #[test]
+    fn transition_order_does_not_choose() {
+        assert_eq!(graph_states(&graph(true), &guids()), graph_states(&graph(false), &guids()));
+    }
+
+    #[test]
+    fn the_node_order_does_choose() {
+        // Swim_Fast moved before Run: it is the first node the id enters now
+        let mut g = graph(false);
+        let defs = g["nodeDefinitions"].as_array_mut().unwrap();
+        let at = |defs: &Vec<Value>, id: u64| defs.iter().position(|n| n["value"]["id"]["value"] == id).unwrap();
+        for id in [0x52, 0x51, 0x50] {
+            let n = defs.remove(at(defs, id));
+            defs.insert(0, n);
+        }
+        let (states, _) = graph_states(&g, &guids());
+        let run: Vec<&Value> = states.iter().filter(|s| s["id"] == "0x28689701").collect();
+        assert_eq!(run, [&json!({ "name": "Swim_Fast", "id": "0x28689701", "blend": "0x00abcdef" })]);
+    }
+
+    #[test]
+    fn the_same_graph_gives_the_same_states_every_time() {
+        // every call makes new hash tables with new random keys: a pick that followed their order differs between calls
+        let first = graph_states(&graph(false), &guids());
+        for _ in 0..200 {
+            assert_eq!(graph_states(&graph(false), &guids()), first);
+        }
+    }
+}

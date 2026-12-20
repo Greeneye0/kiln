@@ -172,8 +172,9 @@ impl TypeDb {
     }
 
     pub fn from_pe(pe: &PeFile) -> Result<TypeDb> {
-        // scan .data/.rdata for records whose +0x50 hash matches the name they point at
-        let mut recs: HashMap<u64, String> = HashMap::new();
+        // scan .data/.rdata for records whose +0x50 hash matches the name they point at; by address, so that the
+        // records are read in image order below
+        let mut recs: std::collections::BTreeMap<u64, String> = std::collections::BTreeMap::new();
         for (name, va, vsz, roff, rsz) in &pe.sections {
             if name != ".data" && name != ".rdata" {
                 continue;
@@ -244,8 +245,9 @@ impl TypeDb {
                     t.values.push((pe.text(pe.q(e), pe.q(e + 8)).unwrap_or_default(), pe.q(e + 0x10)));
                 }
             }
-            by_hash.insert(t.hash, name.clone());
-            by_name.insert(name.clone(), t);
+            // a name (or hash) with several records keeps the first in the image, the same one every time
+            by_hash.entry(t.hash).or_insert_with(|| name.clone());
+            by_name.entry(name.clone()).or_insert(t);
         }
         Ok(TypeDb { by_name, by_hash })
     }

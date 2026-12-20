@@ -16,7 +16,7 @@ use crate::task::Progress;
 use crate::{Error, ErrorCode, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 /// What to make.
@@ -537,6 +537,74 @@ fn state_guids(s: &Src) -> Result<HashMap<u32, String>> {
 /// The graph input that holds the current state (docs/re/npc-internals.md 2.5).
 const STATE_INPUT: u64 = 0x5D2B_FB0A;
 
+/// The states of one decoded graph: one per state id, sorted by name, then id.
+///
+/// A state's id is the value an `IdParameterEqualsConstant` on the state input compares, in a transition into it: a
+/// machine's global transitions, or a `StateMachineTransition` node. One id can enter several state nodes: the same
+/// machine repeated for another context (land and water), a state and the outer state that holds its machine, or local
+/// transitions that lead from different states to different ones (`Close` and `Close_Mirrored`). The entry is then the
+/// state node that comes first in the graph's `nodeDefinitions` (the lowest index). The game writes a node's inputs
+/// before the node, so a state inside a nested machine comes before the outer state that holds the machine, and the
+/// entry is the inner one, which has the clip. The choice depends only on the data, never on the order a hash table
+/// iterates in (until 0.2.0-dev.33.20 it did, so repeated builds over the same game picked different nodes).
+pub(super) fn graph_states(v: &Value, state_guid: &HashMap<u32, String>) -> (Vec<Value>, usize) {
+    let defs = v["nodeDefinitions"].as_array().map(Vec::as_slice).unwrap_or_default();
+    // node id -> (index in nodeDefinitions, node); a repeated id keeps its last node, as before
+    let nodes: HashMap<u64, (usize, &Value)> = defs.iter().enumerate().filter_map(|(i, n)| Some((scalar(&n["value"]["id"])?, (i, &n["value"])))).collect();
+    let node = |id: &Value| scalar(id).and_then(|i| nodes.get(&i)).copied();
+    // state id -> (index, node) of the state it enters: the lowest index when several
+    let mut entered: BTreeMap<u32, (usize, &Value)> = BTreeMap::new();
+    let mut add = |to: &Value, cond: &Value| {
+        let (Some(to), Some((_, c))) = (node(to), node(cond)) else { return };
+        if c["type"].as_str() != Some("IdParameterEqualsConstant") || scalar(&c["parameterHash"]) != Some(STATE_INPUT) {
+            return;
+        }
+        let Some(id) = scalar(&c["value"]).map(|x| x as u32) else { return };
+        let have = entered.entry(id).or_insert(to);
+        if to.0 < have.0 {
+            *have = to;
+        }
+    };
+    // in nodeDefinitions order; the nodes the map holds (a node without an id, or the earlier of a repeated id, has none)
+    for (i, n) in defs.iter().enumerate().map(|(i, n)| (i, &n["value"])) {
+        if scalar(&n["id"]).and_then(|id| nodes.get(&id)).map(|x| x.0) != Some(i) {
+            continue;
+        }
+        match n["type"].as_str() {
+            Some("StateMachine") => {
+                let count = n["numGlobalTransitions"].as_u64().unwrap_or(0) as usize;
+                for t in n["globalTransitions"].as_array().into_iter().flatten().take(count) {
+                    add(&t["toState"], &t["conditionNode"]);
+                }
+            }
+            Some("StateMachineTransition") => add(&n["toState"], &n["conditionNode"]),
+            _ => {}
+        }
+    }
+    let mut states: Vec<Value> = Vec::with_capacity(entered.len());
+    for (id, (_, to)) in entered {
+        let mut st = json!({ "name": to["debugName"], "id": format!("0x{id:08x}") });
+        if let Some(gu) = state_guid.get(&id) {
+            st["guid"] = json!(gu);
+        }
+        let source = node(&to["poseResult"]).and_then(|(_, p)| node(&p["input"]));
+        if let Some((_, src)) = source {
+            match src["type"].as_str() {
+                Some("SampleAnimationClip") => {
+                    st["clip"] = src["animation"].clone();
+                    st["seconds"] = json!((src["animationDuration"].as_f64().unwrap_or(0.0) * 1000.0).round() / 1000.0);
+                    st["loop"] = src["loop"].clone();
+                }
+                Some("BlendSpace_1D") => st["blend"] = json!(format!("0x{:08x}", scalar(&src["parameterHash"]).unwrap_or(0) as u32)),
+                _ => {}
+            }
+        }
+        states.push(st);
+    }
+    states.sort_by(|a, b| a["name"].as_str().cmp(&b["name"].as_str()).then_with(|| a["id"].as_str().cmp(&b["id"].as_str())));
+    (states, nodes.len())
+}
+
 /// One entry per animation graph: the states it has and what enters each, so a premade animation can list its states and a mod can check it names real ones.
 fn graphs(s: &Src, by_graph: &HashMap<String, Vec<String>>) -> Result<Vec<Entry>> {
     const G: &str = "keen::anim_graph::runtime_graph::AnimationGraphResource2_0";
@@ -549,7 +617,6 @@ fn graphs(s: &Src, by_graph: &HashMap<String, Vec<String>>) -> Result<Vec<Entry>
         }
         let b = s.kfc.read(ix)?;
         let v = dec.decode(G, &b, 0)?;
-        let nodes: HashMap<u64, &Value> = v["nodeDefinitions"].as_array().into_iter().flatten().filter_map(|n| Some((scalar(&n["value"]["id"])?, &n["value"]))).collect();
         let g = key.guid_text();
         let mut users = by_graph.get(&g).cloned().unwrap_or_default();
         users.sort();
@@ -557,49 +624,7 @@ fn graphs(s: &Src, by_graph: &HashMap<String, Vec<String>>) -> Result<Vec<Entry>
         let name = users.iter().min_by_key(|t| (t.len(), t.as_str())).cloned().unwrap_or_else(|| g.clone());
         let mut en = e(Some(name), Some(hex_id(fnv1a32(&key.guid))), Some(g));
         put(&mut en, "skeleton", opt(guid_value(&v["hierarchy"])));
-        // a state's id: the id compared by the transition into it
-        let mut states: Vec<Value> = Vec::new();
-        let mut seen = HashSet::new();
-        let mut add = |to: &Value, cond: &Value| {
-            let (Some(to), Some(c)) = (scalar(to).and_then(|i| nodes.get(&i)), scalar(cond).and_then(|i| nodes.get(&i))) else { return };
-            if c["type"].as_str() != Some("IdParameterEqualsConstant") || scalar(&c["parameterHash"]) != Some(STATE_INPUT) {
-                return;
-            }
-            let Some(id) = scalar(&c["value"]).map(|x| x as u32) else { return };
-            if !seen.insert(id) {
-                return;
-            }
-            let mut st = json!({ "name": to["debugName"], "id": format!("0x{id:08x}") });
-            if let Some(gu) = state_guid.get(&id) {
-                st["guid"] = json!(gu);
-            }
-            let source = scalar(&to["poseResult"]).and_then(|i| nodes.get(&i)).and_then(|p| scalar(&p["input"])).and_then(|i| nodes.get(&i));
-            if let Some(src) = source {
-                match src["type"].as_str() {
-                    Some("SampleAnimationClip") => {
-                        st["clip"] = src["animation"].clone();
-                        st["seconds"] = json!((src["animationDuration"].as_f64().unwrap_or(0.0) * 1000.0).round() / 1000.0);
-                        st["loop"] = src["loop"].clone();
-                    }
-                    Some("BlendSpace_1D") => st["blend"] = json!(format!("0x{:08x}", scalar(&src["parameterHash"]).unwrap_or(0) as u32)),
-                    _ => {}
-                }
-            }
-            states.push(st);
-        };
-        for n in nodes.values() {
-            match n["type"].as_str() {
-                Some("StateMachine") => {
-                    let count = n["numGlobalTransitions"].as_u64().unwrap_or(0) as usize;
-                    for t in n["globalTransitions"].as_array().into_iter().flatten().take(count) {
-                        add(&t["toState"], &t["conditionNode"]);
-                    }
-                }
-                Some("StateMachineTransition") => add(&n["toState"], &n["conditionNode"]),
-                _ => {}
-            }
-        }
-        states.sort_by(|a, b| a["name"].as_str().cmp(&b["name"].as_str()).then_with(|| a["id"].as_str().cmp(&b["id"].as_str())));
+        let (states, node_count) = graph_states(&v, &state_guid);
         put(&mut en, "states", Value::Array(states));
         let floats: Vec<Value> = v["floatParameters"]["parameterIds"].as_array().into_iter().flatten().filter_map(|p| scalar(p)).map(|h| json!(format!("0x{:08x}", h as u32))).collect();
         put(&mut en, "floatInputs", Value::Array(floats));
@@ -613,7 +638,7 @@ fn graphs(s: &Src, by_graph: &HashMap<String, Vec<String>>) -> Result<Vec<Entry>
             }
         }
         put(&mut en, "slots", Value::Object(slots));
-        put(&mut en, "nodes", nodes.len() as u64);
+        put(&mut en, "nodes", node_count as u64);
         put(&mut en, "templates", Value::Array(users.into_iter().map(Value::from).collect()));
         out.push(en);
     }
@@ -859,12 +884,13 @@ fn vfx_parameter_types() -> HashMap<u32, String> {
 }
 
 /// Parameter names are stored only as hashes. Recovered by hashing what the player's own game has: the exe's strings and the names of particle state members.
-fn vfx_parameter_names(s: &Src, wanted: &HashSet<u32>, state_names: &HashSet<String>) -> HashMap<u32, String> {
+/// Two names with one hash: a state member's name first, in text order, then the exe's first.
+fn vfx_parameter_names(s: &Src, wanted: &HashSet<u32>, state_names: &BTreeSet<String>) -> HashMap<u32, String> {
     let mut out = HashMap::new();
     for n in state_names {
         let h = fnv1a32(n.as_bytes());
         if wanted.contains(&h) {
-            out.insert(h, n.clone());
+            out.entry(h).or_insert_with(|| n.clone());
         }
     }
     if let Ok(raw) = std::fs::read(&s.exe) {
@@ -929,7 +955,7 @@ fn vfx(s: &Src, users: &VfxUsers) -> Result<Vec<Entry>> {
     let list: Vec<_> = s.of_type(V)?.into_iter().filter(|(_, k)| k.part == 0).collect();
     let mut blobs = Vec::with_capacity(list.len());
     let mut wanted = HashSet::new();
-    let mut state_names = HashSet::new();
+    let mut state_names = BTreeSet::new();
     for (ix, key) in &list {
         let b = s.kfc.read(*ix)?;
         if let Some((base, n)) = blob_array_at(&b, params_off) {
@@ -1435,15 +1461,20 @@ struct ConfigSeen {
 }
 
 /// A program variable's `type` is FNV-1a of the type's impact name: `keen::float32` is `float32`,
-/// `keen::ds::impact::PushBackForce` is `impact.PushBackForce`.
+/// `keen::ds::impact::PushBackForce` is `impact.PushBackForce`. A `keen::` name wins over a `keen::ds::` one; two names
+/// of one prefix with one hash: the first in text order.
 fn impact_types(t: &TypeDb) -> HashMap<u32, &TypeRec> {
+    let mut recs: Vec<&TypeRec> = t.by_name.values().collect();
+    recs.sort_by(|a, b| a.name.cmp(&b.name));
     let mut m = HashMap::new();
     for prefix in ["keen::ds::", "keen::"] {
-        for rec in t.by_name.values() {
+        let mut pass: HashMap<u32, &TypeRec> = HashMap::new();
+        for rec in &recs {
             if let Some(rest) = rec.name.strip_prefix(prefix) {
-                m.insert(fnv1a32(rest.replace("::", ".").as_bytes()), rec);
+                pass.entry(fnv1a32(rest.replace("::", ".").as_bytes())).or_insert(*rec);
             }
         }
+        m.extend(pass);
     }
     m
 }
