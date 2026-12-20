@@ -8276,7 +8276,77 @@
       ]
     }
   ],
-  "upcoming": [],
+  "upcoming": [
+    {
+      "version": "0.2.0-dev.33.19",
+      "status": "next",
+      "title": "Right-click menus in the launcher, old packaged mods load again, steadier menu blur, a mod's own skill-tree start",
+      "summary": "Right-click now does something useful everywhere in the launcher, and packaged mods that an older launcher put into the Library load again after a pack update or reinstall, repaired with no steps from you. Also fixes the blur behind Kiln's menus flickering on some PCs, new recipes in a mixed-up order in crafting menus and tamed animals' names for mods; Crucible's pack check now looks inside packaged mods, and Kiln now provides the framework for a mod's own start on the skill tree. Mod API 0.2.69, no breaking changes.",
+      "patch": true,
+      "features": [
+        {
+          "title": "Right-click menus everywhere in the launcher",
+          "text": "A row offers the same actions as its ⋯ menu, text fields offer Cut, Copy, Paste and Select all, paths, codes and versions offer Copy, and links offer Open in browser and Copy link. The webview's own menu is gone.",
+          "area": "launcher"
+        },
+        {
+          "title": "Packaged mods from an older launcher load again",
+          "text": "Packaged mods (.kiln) that a launcher older than 0.2.0-dev.32.23 put into the Library no longer fail to load after a pack update or reinstall: the launcher repairs those Library entries and the game's profile on its own when it starts or you press Play.",
+          "area": "launcher",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Steadier blur behind Kiln's menus",
+          "text": "The blur behind Kiln's menus no longer flickers on some PCs: frames that came out sharp while the graphics card was a few frames behind now get the blur too. Thanks to Mercelin.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "A mod's own start on the skill tree (#355)",
+          "text": "Kiln now provides the framework for a mod's own skill-tree start: a node of type \"Root\" starts the mod's section on the inner ring, like the game's twelve roots. It is never bought or saved, so players can remove the mod safely. Thanks to cykel-far.",
+          "area": "api",
+          "gamePending": true
+        },
+        {
+          "title": "New recipes keep their order in crafting menus (#356)",
+          "text": "New recipes in one of the game's crafting lists show after the game's own recipes in the order mods registered them, a station of a mod's own too, instead of a mixed-up order. Thanks to cykel-far.",
+          "area": "content",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Tamed animals' names for mods (#357)",
+          "text": "Mods listing tamed animals get their in-game item name or a readable kind instead of placement-helper text, the animal's own item, and its name in another language. Thanks to crypticjunk for the report and the pull request.",
+          "area": "api",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Crucible's pack check looks inside packaged mods",
+          "text": "For a mod stored as a .kiln package, Crucible's check reads the package: its code and what the code touches, its data in conflict checks and its manifest in load checks. A package that doesn't match its pack entry is reported. The launcher's install preview marks a packaged mod that holds code, and a pack that claims too many files is refused before it is read.",
+          "area": "tools",
+          "kind": "fix"
+        }
+      ]
+    },
+    {
+      "version": "0.2.0-dev.33.20",
+      "status": "planned",
+      "title": "Fixes as they are reviewed",
+      "summary": "The next minor patch: fixes from players' reports and small additions, shipped as each is reviewed.",
+      "patch": true,
+      "features": [
+        {
+          "title": "Fixes from players' reports",
+          "text": "Bugs players report are fixed and shipped as soon as each fix is reviewed.",
+          "area": "core",
+          "kind": "fix"
+        }
+      ]
+    }
+  ],
   "later": [
     {
       "title": "Nexus catalog back",

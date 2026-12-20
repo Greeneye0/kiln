@@ -21,6 +21,9 @@ Content.Items.Register(new ItemDefinition { Guid = ..., Name = "MyMod_FrostEdge"
 Content.Recipes.Register(new RecipeDefinition { Guid = ..., Name = "MyMod_FrostEdge_Recipe", Station = "hand",
     Inputs = [("Material_T1_Twigs", 2)], Outputs = [("MyMod_FrostEdge", 1)] });
 ```
+dev.33.19+ **menu order:** new recipes in one of the game's crafting lists show after the game's own in registration
+order (the order of `Content.Recipes.Register` calls, mods in load order, and of a data pack's `recipes.add` list), a
+station's own menu too; register them in the order players should see them (kiln#356). `docs/kiln/services/content.md`.
 dev.30+ **gear:** an item type's damage, armour, levels and the rarity new copies get are `Content.Gear(item)` and the pack's
 `gear` section, not raw `Fields` paths ([api-gear.md](api-gear.md#gear-values-of-a-type-contentgear-and-the-gear-section-dev30));
 the rarity of an item that already exists is `Items.SetRarity` ([api-gear.md](api-gear.md)). On a new item with an item
