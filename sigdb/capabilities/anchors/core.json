@@ -88,7 +88,7 @@
     "native/core/src/services/boot_service.cpp:1255": "if (!g_self) g_self =",
     "native/core/src/services/boot_service.cpp:1264-1269": "rows.push_back({\"mods.boot.client\", KILN_CAP_AVAILABLE",
     "native/core/src/services/boot_service.cpp:1264-1272": "rows.push_back({\"mods.boot.client\", KILN_CAP_AVAILABLE",
-    "native/core/src/services/boot_service.cpp:1266-1272": "rows.push_back({\"mods.boot.vfx\", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_RESERVED",
+    "native/core/src/services/boot_service.cpp:1295-1301": "rows.push_back({\"mods.boot.vfx\", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_RESERVED",
     "native/core/src/services/caps.cpp:1-42": "// SPDX-License-Identifier",
     "native/core/src/services/caps.cpp:439-448": "// Takes back the core",
     "native/core/src/services/caps.cpp:472-511": "\"no world stop is seen",

@@ -2662,11 +2662,11 @@
       "writes": [
         {
           "what": "VFX and material files staged into the boot generation (not built yet)",
-          "at": "native/core/src/services/boot_service.cpp:1266-1272"
+          "at": "native/core/src/services/boot_service.cpp:1295-1301"
         }
       ],
       "evidence": [
-        "native/core/src/services/boot_service.cpp:1266-1272",
+        "native/core/src/services/boot_service.cpp:1295-1301",
         "native/services/vfx/vfx.cpp:153"
       ],
       "confidence": "guess",
