@@ -3,8 +3,8 @@
        this mod's own lab bot player near the villagers, so their own state machines run (no decision is forced): run 1
        walks a villager to a place that follows the bot, moves it, interrupts with a manual command and resumes, asks
        for a point a floor up, teleports him mid-walk, takes the bot away, runs two workers at one station, and leaves a
-       job whose effect has begun; the driver restarts the server; run 2 sees that effect replayed once with its id.
-       Scenario and driver: lab_driver.py (its header has the tools/run lab command). -->
+       job whose effect has begun; the coordinator restarts the server; run 2 sees that effect replayed once with its id.
+       Scenario and driver: lab_driver.py (manual restart between phases). -->
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
@@ -24,6 +24,7 @@
     <ProjectReference Include="../../../managed/services/Kiln.Players/Kiln.Players.csproj" Private="false" ExcludeAssets="runtime" />
     <ProjectReference Include="../../../managed/services/Kiln.Saves/Kiln.Saves.csproj" Private="false" ExcludeAssets="runtime" />
     <ProjectReference Include="../../../managed/services/Kiln.Quests/Kiln.Quests.csproj" Private="false" ExcludeAssets="runtime" />
+    <ProjectReference Include="../../../managed/services/Kiln.Queries/Kiln.Queries.csproj" Private="false" ExcludeAssets="runtime" />
     <None Include="kiln.mod.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

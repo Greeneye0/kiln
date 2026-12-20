@@ -1,99 +1,133 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-# The kiln.routines travel and jobs lab (since 1.0): the driver of mods/tests/routines-travel-test, a disposable server
-# lab with the lab save and no client. The mod does run 1 by itself with its own lab bot player; this script waits for
-# "routines-travel-test: RUN1 DONE", restarts the server with the lab's control shim (a clean stop, so the shutdown save
-# runs, then a start of the same lab), waits for "RUN2 DONE" and writes the PASS/FAIL lines to $KILN_LAB_OUT/summary.txt.
-# Exit 0: both runs done and no FAIL; 1: a FAIL or a run missing; 3: no FAIL in run 1 but no restart shim
-# (KILN_LAB_CTL, hz1 labs only), so run 2 (the replay after a restart) was not run.
-#
-# From a Kiln worktree with this mod committed (or --dirty):
-#   /mnt/Dongus/kiln-wave/tools/run lab <worktree> --on hz1 --name routines-travel --build \
-#       --mod mods/tests/routines-travel-test --out /mnt/Dongus/kiln-wave/dev33/out/v1-routines/lab \
-#       -- python3 -I mods/tests/routines-travel-test/lab_driver.py
-# --on hz1: the restart shim exists there only. The lab engine deploys with policy "any" and a labPort (labbot.join).
+"""Read the same disposable lab twice. Never create, start, stop or change a server.
+
+Before each approved labstart, touch OUT/boot1.request or OUT/boot2.request respectively.
+After the first start, run --phase 1 --lab-dir LAB --out OUT. This records a checkpoint.
+Cleanly stop only that lab and copy its kiln/state/exit-code.txt to OUT/stop1.txt before
+requesting the second start. After restart use --phase 2 with the same directories.
+Only a successful phase 2 is a verdict. See docs/kiln/services/routines.md.
+"""
+import argparse
+import json
 import os
-import subprocess
-import sys
+from pathlib import Path
+import re
 import time
 
 MOD = "routines-travel-test"
-lab_dir = os.environ["KILN_LAB_DIR"]
-log = os.path.join(lab_dir, "kiln", "logs", "kiln.log")
-out = os.environ.get("KILN_LAB_OUT") or os.getcwd()
-ctl = os.environ.get("KILN_LAB_CTL")
+CHECKS = {
+    1: ("capabilities bot base actors assigned walk moved follow manual yield resume return floor "
+        "teleport-start teleport-outside teleport-landed teleport-refused teleport-retry walk-back "
+        "left rejoined gone workers-assigned workers-complete simultaneous effects-once released "
+        "pending-assigned pending-started pending-saved").split(),
+    2: "capabilities restored replay replay-once cleanup".split(),
+}
+GUID = r"([a-f0-9]{32})"
+TICKS_AT_EPOCH = 621355968000000000
 
 
-def say(*a):
-    print(time.strftime("[%H:%M:%S]"), *a, flush=True)
+def lines(log):
+    result = []
+    for raw in log.splitlines(keepends=True):
+        if not raw.endswith("\n"):
+            continue  # log writer has not finished the line
+        body = raw.partition(MOD + ": ")[2].strip()
+        if body.startswith(("RUN", "PASS", "FAIL")):
+            result.append(body)
+    return result
 
 
-def text(since=None):
-    """kiln.log from `since` (a mark: the file's inode and size), or all of it when the file is another one now."""
-    try:
-        st = os.stat(log)
-        start = since[1] if since and since[0] == st.st_ino and st.st_size >= since[1] else 0
-        with open(log, "rb") as f:
-            f.seek(start)
-            return f.read().decode("utf-8", "replace")
-    except OSError:
-        return ""
+def require(ok, why):
+    if not ok:
+        raise ValueError(why)
 
 
-def mark_now():
-    try:
-        st = os.stat(log)
-        return (st.st_ino, st.st_size)
-    except OSError:
-        return None
-
-
-def wait(marker, seconds, since=None):
-    end = time.time() + seconds
-    while time.time() < end:
-        t = text(since)
-        if marker in t:
-            return t
-        time.sleep(5)
-    return None
-
-
-def lines(t):
-    return [l.split(f"{MOD}: ", 1)[1] for l in t.splitlines() if f"{MOD}: PASS" in l or f"{MOD}: FAIL" in l or f"{MOD}: RUN" in l]
-
-
-summary = []
-say("waiting for run 1 (at most 40 min)")
-t1 = wait(f"{MOD}: RUN1 DONE", 2400)
-if t1 is None:
-    say("run 1 did not finish")
-    summary += lines(text()) + ["RUN1 MISSING"]
-    rc = 1
-else:
-    summary += lines(t1)
-    say("run 1:", summary[-1])
-    if not ctl:
-        say("no KILN_LAB_CTL (hz1 labs only): run 2, the replay after a restart, not run")
-        summary.append("RUN2 NOT RUN: no restart shim")
-        rc = 3
+def validate(rows, phase, requested, first=None):
+    """One ordered, complete run of this scenario. No partial or skipped controls."""
+    require(len(rows) == len(CHECKS[phase]) + 2, f"run {phase} missing, extra or repeated evidence")
+    begin = re.fullmatch(rf"RUN{phase} BEGIN scenario={GUID} boot=([1-9]\d*) pid=([1-9]\d*)", rows[0])
+    end = re.fullmatch(rf"RUN{phase} DONE pass=(\d+) fail=0 job={GUID} worker=([1-9]\d*)", rows[-1])
+    require(begin and end, f"invalid run {phase} boundaries or failures reported")
+    scenario, boot, _ = begin.groups()
+    count, job, worker = end.groups()
+    require(int(scenario, 16) and int(job, 16) and int(count) == len(CHECKS[phase]), "invalid ids or pass count")
+    require(int(boot) > requested, "stale server boot")
+    checks = {}
+    for row, name in zip(rows[1:-1], CHECKS[phase]):
+        require(row == "PASS " + name or row.startswith("PASS " + name + " "), f"missing PASS {name}")
+        checks[name] = row
+    if phase == 1:
+        actors = re.fullmatch(r"PASS actors first=([1-9]\d*) second=([1-9]\d*)", checks["actors"])
+        require(actors and actors[1] == worker and actors[2] != worker, "worker identity mismatch")
+        walks = [re.match(r"PASS [\w-]+ npc=([1-9]\d*) task=([1-9]\d*) ", checks[k])
+                 for k in ("walk", "follow", "return", "walk-back")]
+        require(all(w and w[1] == worker for w in walks) and len({w[2] for w in walks}) == 4,
+                "wrong walker or reused task")
+        tag = "pending-saved"
     else:
-        mark = mark_now()
-        say("restart:", subprocess.call([ctl, "restart"]))
-        t2 = wait(f"{MOD}: RUN2 DONE", 900, mark)
-        if t2 is None:
-            say("run 2 did not finish")
-            summary += lines(text(mark)) + ["RUN2 MISSING"]
-            rc = 1
+        require(first and first[:3] == (scenario, job, worker), "different scenario, job or worker")
+        require(int(boot) > first[3], "same process or earlier boot")
+        tag = "restored"
+    require(checks[tag] == f"PASS {tag} worker={worker} job={job}", "saved identity mismatch")
+    return scenario, job, worker, int(boot)
+
+
+def requested(out, phase):
+    return TICKS_AT_EPOCH + (out / f"boot{phase}.request").stat().st_mtime_ns // 100
+
+
+def run(lab, out, phase, seconds):
+    lab = lab.resolve(strict=True)
+    checkpoint = out / "run1.json"
+    report = out / f"phase{phase}.txt"
+    previous, rows = [], []
+    try:
+        first = None
+        start = requested(out, phase)
+        if phase == 1:
+            require(not checkpoint.exists(), "choose a fresh output directory")
         else:
-            summary += lines(t2)
-            say("run 2:", summary[-1])
-            rc = 0
-if any(l.startswith("FAIL") for l in summary):
-    rc = 1
-os.makedirs(out, exist_ok=True)
-with open(os.path.join(out, "summary.txt"), "w") as f:
-    f.write("\n".join(summary) + "\n")
-for l in summary:
-    print(l)
-say("rc", rc)
-sys.exit(rc)
+            saved = json.loads(checkpoint.read_text())
+            require(saved["lab"] == str(lab), "different lab directory")
+            previous = saved["lines"]
+            first = validate(previous, 1, requested(out, 1))
+            stop = out / "stop1.txt"
+            when = TICKS_AT_EPOCH + stop.stat().st_mtime_ns // 100
+            require(stop.read_text().strip() == "0" and first[3] < when <= start, "missing clean stop between boots")
+        log = lab / "kiln/logs/kiln.log"
+        end = time.monotonic() + seconds
+        while True:
+            try:
+                rows = lines(log.read_text(encoding="utf-8", errors="replace"))
+            except FileNotFoundError:
+                rows = []
+            if previous and rows[:len(previous)] == previous:
+                rows = rows[len(previous):]  # append-only log, or a fresh log on this boot
+            if any(row.startswith(("FAIL", f"RUN{phase} DONE", "RUN0 DONE")) for row in rows):
+                break
+            require(time.monotonic() < end, f"run {phase} timed out")
+            time.sleep(3)
+        validate(rows, phase, start, first)
+        if phase == 1:
+            with checkpoint.open("x") as f:
+                json.dump({"lab": str(lab), "lines": rows}, f)
+            verdict = "CHECKPOINT only. Clean stop and second boot required."
+        else:
+            verdict = "PASS both boots"
+        rc = 0
+    except (ValueError, OSError, KeyError, TypeError) as exc:
+        verdict, rc = f"FAIL phase {phase} {exc}", 1
+    report.write_text("\n".join(rows + [verdict]) + "\n")
+    (out / "summary.txt").write_text("\n".join(previous + rows + [verdict]) + "\n")
+    print(verdict, flush=True)
+    return rc
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--phase", required=True, type=int, choices=(1, 2))
+    for flag, env in (("--lab-dir", "KILN_LAB_DIR"), ("--out", "KILN_LAB_OUT")):
+        parser.add_argument(flag, type=Path, default=os.getenv(env), required=not os.getenv(env))
+    args = parser.parse_args()
+    raise SystemExit(run(args.lab_dir, args.out, args.phase, 2400 if args.phase == 1 else 900))

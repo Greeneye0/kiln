@@ -1,19 +1,7 @@
 // SPDX-License-Identifier: MIT
-// kiln.routines travel and jobs lab test (since 1.0). Prints "routines-travel-test: PASS ..." / "FAIL ..." / "INFO ..."
-// lines to kiln.log and "routines-travel-test: RUN<n> DONE pass=<p> fail=<f>"; lab_driver.py restarts the server after
-// RUN1 DONE and waits for RUN2 DONE.
-//
-// A lab bot player (LabBots, this mod's own) stands near the villagers, so the game runs their state machines as it
-// does near any player: nothing here forces a decision, moves a villager into place or completes a task. Every arrival
-// is kiln.routines' own; at each Completed the test reads the server's position again and fails it unless he stands
-// within the window's measure of the place.
-//
-// Run 1: a goTo place that follows the bot (an arrival); the bot moves (a new arrival); a manual GoTo suspends the
-// routine and Resume walks him back; a point 4 m up is never an arrival; a teleport mid-walk ends that walk (Teleported
-// or HomeReturn), never completes it; the bot leaves (TargetGone) and joins again; two workers at one two-spot station
-// (each effect once, of a task kiln.routines had Working, both at work at once); a job whose effect is still under way
-// when the server stops. Run 2, after the driver's restart (a clean stop: its shutdown save): that effect is called once
-// more with its id and Replay set, and defining the station again replays nothing.
+// Two starts of a disposable server with one save. The coordinator owns both starts and the clean stop.
+// Only the bot moves to keep the world awake. The sole forced villager move is the teleport refusal control.
+// lab_driver.py validates every mandatory check and matches the saved work to a new server process.
 using System.Diagnostics;
 using System.Numerics;
 using Kiln;
@@ -23,6 +11,9 @@ namespace RoutinesTravelTest;
 public sealed class TravelTestRun
 {
     public int Run { get; set; }
+    public Guid Scenario { get; set; }
+    public Guid Applied { get; set; }
+    public int Mutations { get; set; }
     public Guid PendingJob { get; set; }
     public uint Worker { get; set; }
 }
@@ -38,42 +29,61 @@ public sealed class RoutinesTravelTestMod : Mod
     private readonly List<RoutineAssignmentChangedEvent> _assignments = [];
     private readonly List<RoutineJob> _jobs = [];
     private readonly List<RoutineJob> _replays = [];
-    private readonly HashSet<uint> _working = [];
-    private int _mostWorking;
+    private readonly Dictionary<uint, Villager> _actors = [];
+    private readonly Dictionary<uint, EntityRef> _lives = [];
+    private readonly Dictionary<RoutineTaskChangedEvent, (WorldPosition Feet, WorldPosition Bot, byte Count)> _arrivals = [];
+    private readonly Dictionary<(uint Npc, ulong Invocation), int> _effects = [];
+    private readonly Dictionary<uint, ulong> _working = [];
+    private bool _together;
+    private ulong _goRevision;
     private TravelTestRun? _run;
     private int _bot;
     private int _pass, _fail;
 
     private void Info(string s) => Log.Info($"{Me}: INFO {s}");
 
-    private bool Check(bool ok, string what)
+    private void Check(bool ok, string name, string detail = "")
     {
-        if (ok) _pass++;
-        else _fail++;
-        Log.Info($"{Me}: {(ok ? "PASS" : "FAIL")} {what}");
-        return ok;
+        if (!ok) throw new InvalidOperationException($"{name} {detail}");
+        ++_pass;
+        Log.Info($"{Me}: PASS {name} {detail}".TrimEnd());
     }
+
+    private static byte Counter(Villager v) => World.TryRead<byte>(v.Entity, "TeleportCount", out var count)
+        ? count : throw new InvalidOperationException($"no teleport counter for {v.Entity}");
+
+    private WorldPosition Feet(Villager v)
+    {
+        if (!_lives.TryGetValue(v.NpcId, out var life) || life.IsNone || EntityRef.Of(v.Entity) != life ||
+            Villagers.Of(v.Entity)?.NpcId != v.NpcId || World.Position(v.Entity) is not { } p)
+            throw new InvalidOperationException($"lost worker {v.NpcId}/{v.Entity}");
+        return p;
+    }
+
+    private WorldPosition Target() => World.Position(Bot()) ?? throw new InvalidOperationException("lost bot position");
 
     [Subscribe]
     private void OnTask(RoutineTaskChangedEvent e)
     {
-        if (e.Teardown) return;
+        if (e.Teardown || !_actors.TryGetValue(e.NpcId, out var v) || !e.Key.StartsWith(Me + ":", StringComparison.Ordinal)) return;
         _tasks.Add(e);
-        if (e.Task is JobTask)
+        if (e.Key == Me + ":go" && e.Task is GoToTask && e.To == RoutineTaskState.Completed && !Bot().IsNone)
+            _arrivals[e] = (Feet(v), Target(), Counter(v));
+        if (e.Key == Me + ":work" && e.Task is JobTask { Station: "bench" })
         {
-            if (e.To == RoutineTaskState.Working) _working.Add(e.NpcId);
+            if (e.To == RoutineTaskState.Working) _working[e.NpcId] = e.Invocation;
             else if (e.From == RoutineTaskState.Working) _working.Remove(e.NpcId);
-            _mostWorking = Math.Max(_mostWorking, _working.Count);
+            _together |= _working.Count == 2;
         }
-        Info($"task event: {e}");
+        Info($"task event {e}");
     }
 
     [Subscribe]
     private void OnAssignment(RoutineAssignmentChangedEvent e)
     {
-        if (e.Teardown) return;
+        if (e.Teardown || !_actors.ContainsKey(e.After.NpcId) || e.After.Owner != Me) return;
         _assignments.Add(e);
-        Info($"assignment event: {e}");
+        Info($"assignment event {e}");
     }
 
     public override void OnLoad()
@@ -125,8 +135,12 @@ public sealed class RoutinesTravelTestMod : Mod
     private async Task RunGuarded()
     {
         try { await Run(); }
-        catch (Exception e) { Check(false, "threw: " + e); }
-        Log.Info($"{Me}: RUN{_run?.Run ?? 0} DONE pass={_pass} fail={_fail}");
+        catch (Exception e)
+        {
+            ++_fail;
+            Log.Info($"{Me}: FAIL {e}");
+        }
+        Log.Info($"{Me}: RUN{_run?.Run ?? 0} DONE pass={_pass} fail={_fail} job={_run?.PendingJob:N} worker={_run?.Worker}");
     }
 
     // ---- the bot ------------------------------------------------------------------------------------------------------
@@ -172,29 +186,24 @@ public sealed class RoutinesTravelTestMod : Mod
         await Steps(120);
         _run = WorldData.Get<TravelTestRun>(Me);
         _run.Run++;
-        Info($"run {_run.Run}; routines.decisions {Capabilities.Is("routines.decisions")}, routines.anchors {Capabilities.Is("routines.anchors")}, " +
-             $"routines.jobs {Capabilities.Is("routines.jobs")}, {LabBots.Capability} {Capabilities.Is(LabBots.Capability)}");
-        if (!Check(Capabilities.Is("routines.anchors") && Capabilities.Is("routines.jobs"), "routines.anchors and routines.jobs are available on the dedicated server"))
-            return;
+        if (_run.Run == 1) _run.Scenario = Guid.NewGuid();
+        using var process = Process.GetCurrentProcess();
+        Log.Info($"{Me}: RUN{_run.Run} BEGIN scenario={_run.Scenario:N} boot={process.StartTime.ToUniversalTime().Ticks} pid={process.Id}");
+        Check(_run.Run is 1 or 2 && Capabilities.Is("routines.anchors") && Capabilities.Is("routines.jobs"), "capabilities");
         if (_run.Run == 2)
         {
             await Replayed();
             return;
         }
-        if (_run.Run > 2)
-        {
-            Info("run 3 or later: nothing to do");
-            return;
-        }
-        if (!Check(Capabilities.Is(LabBots.Capability) && LabBots.Status().Available, $"lab bots can join ({LabBots.Status().Why})")) return;
-
-        var all = await TwoVillagers();
-        if (!Check(all.Count >= 2, $"the lab world has two villagers ({all.Count})")) return;
-        var (a, b) = (all[0], all[1]);
-        if (!Check(await JoinBot(), "the bot player is in the world")) return;
-        if (!Check(await MoveBot(Base with { X = Base.X + 14, Y = Base.Y + 2 }), "the bot stands 14 m from the villagers")) return;
+        Check(Capabilities.Is(LabBots.Capability) && LabBots.Status().Available && await JoinBot(), "bot");
+        Check(await MoveBot(Base with { X = Base.X + 14, Y = Base.Y + 2 }), "base");
         var bot = Bot();
-        Info($"bot {bot} at {World.Position(bot)}; villager {a} at {a.Position}, {b} at {b.Position}");
+        var a = await SpawnActor("Townsfolk_Male_villager_04_AntonGodwin", 0);
+        var b = await SpawnActor("Townsfolk_Male_villager_02_RamoneJones", 4);
+        var all = Villagers.List();
+        Check(a.NpcId != 0 && b.NpcId != 0 && a.NpcId != b.NpcId && a.Entity != b.Entity &&
+            _actors.Values.All(v => all.Single(x => x.NpcId == v.NpcId).Entity == v.Entity),
+            "actors", $"first={a.NpcId} second={b.NpcId}");
 
         await Arrives(a, bot);
         await Moves(a, bot);
@@ -206,208 +215,235 @@ public sealed class RoutinesTravelTestMod : Mod
         await PendingEffect(a);
     }
 
-    // The two townsfolk of routines-test, granted and spawned once next to the base (the lab save has none).
-    private async Task<List<Villager>> TwoVillagers()
+    private async Task<Villager> SpawnActor(string template, double dx)
     {
-        var all = Villagers.List().OrderBy(v => v.NpcId).ToList();
-        if (all.Count >= 2) return all;
-        foreach (var (template, dx) in new[] { ("Townsfolk_Male_villager_04_AntonGodwin", 0.0), ("Townsfolk_Male_villager_02_RamoneJones", 4.0) })
+        var npc = Knowledge.FindNpc(template);
+        if (npc is { Unlocked: not true })
         {
-            try
-            {
-                var npc = Knowledge.FindNpc(template);
-                if (npc is { Unlocked: not true })
-                {
-                    await Knowledge.World.Grant(npc.Unlock.Id, Math.Max(1u, npc.Unlock.CompareValue));
-                    await Steps(10);
-                }
-                var e = await Spawn.Entity(template, Base with { X = Base.X + dx }, 90, new SpawnOptions { Flags = SpawnFlags.NoTrack });
-                await Steps(30);
-                Info($"spawned {template}: {e}");
-            }
-            catch (Exception ex) { Info($"spawn {template}: {ex.Message}"); }
+            await Knowledge.World.Grant(npc.Unlock.Id, Math.Max(1u, npc.Unlock.CompareValue));
+            await Steps(10);
         }
+        var e = await Spawn.Entity(template, Base with { X = Base.X + dx }, 90, new SpawnOptions { Flags = SpawnFlags.NoTrack });
         await Steps(60);
-        return Villagers.List().OrderBy(v => v.NpcId).ToList();
+        var actor = Villagers.Of(e) ?? throw new InvalidOperationException($"no villager for {template} ({e})");
+        _actors.Add(actor.NpcId, actor);
+        _lives.Add(actor.NpcId, EntityRef.Of(e));
+        Info($"{template} {e} npc={actor.NpcId} at {Feet(actor)}");
+        return actor;
     }
 
-    private int Mark() => _tasks.Count;
+    private static WorldPosition Ground(WorldPosition p) =>
+        Queries.GroundBelow(p with { Y = p.Y + 3 }, 15).Hit?.Position ??
+            throw new InvalidOperationException($"no voxel floor for {p}");
 
-    private RoutineTaskChangedEvent? Next(Villager v, int from, Func<RoutineTaskChangedEvent, bool> what) =>
-        _tasks.Skip(from).FirstOrDefault(e => e.NpcId == v.NpcId && what(e));
+    private IEnumerable<RoutineTaskChangedEvent> Go(Villager v, int from) =>
+        _tasks.Skip(from).Where(e => e.NpcId == v.NpcId && e.Key == Me + ":go" && e.Revision == _goRevision &&
+            e.Task is GoToTask { Anchor: "spot" } && e.Invocation != 0);
 
-    private static (double Across, double Up) Gap(WorldPosition a, WorldPosition b) =>
-        (Math.Sqrt((a.X - b.X) * (a.X - b.X) + (a.Z - b.Z) * (a.Z - b.Z)), Math.Abs(a.Y - b.Y));
+    private static bool Within(WorldPosition a, WorldPosition b) =>
+        (a.X - b.X) * (a.X - b.X) + (a.Z - b.Z) * (a.Z - b.Z) <= Radius * Radius && Math.Abs(a.Y - b.Y) <= Height;
 
-    // A Completed goTo after `from`, and the server's own position at it within the measure of the place.
-    private async Task<bool> Arrival(Villager v, int from, Func<WorldPosition?> place, string what, double seconds = 120)
+    private (int Mark, WorldPosition Feet, byte Count) Before(Villager v) => (_tasks.Count, Feet(v), Counter(v));
+
+    private async Task Arrival(Villager v, (int Mark, WorldPosition Feet, byte Count) start, EntityId bot, string name)
     {
         RoutineTaskChangedEvent? done = null;
-        if (!await Until(() => (done = Next(v, from, e => e.Task is GoToTask && e.To == RoutineTaskState.Completed)) != null, seconds))
-            return Check(false, $"{what}: no arrival within {seconds} s (last: {_tasks.LastOrDefault(e => e.NpcId == v.NpcId)}; {Routines.Inspect(v)})");
-        if (v.Position is not { } p || place() is not { } q) return Check(false, $"{what}: the server has no position for him or the place");
-        var (across, up) = Gap(p, q);
-        // the place may have moved a little since the arrival was judged (a followed bot): half a metre of slack
-        return Check(across <= Radius + 0.5 && up <= Height + 0.5,
-            $"{what}: arrival (task {done!.Invocation}) where the server has him: {across:F1} m across, {up:F1} m up of the place (measure {Radius} m, {Height} m)");
+        if (!await Until(() => (done = Go(v, start.Mark).FirstOrDefault(e => e.To == RoutineTaskState.Completed)) != null, 120))
+            throw new InvalidOperationException($"{name} timed out {Routines.Inspect(v)}");
+        var at = _arrivals[done!];  // observed inside the event, before any later movement
+        var events = Go(v, start.Mark).TakeWhile(e => e != done).Where(e => e.Invocation == done!.Invocation).ToList();
+        Check(bot == Bot() && events.LastOrDefault()?.To == RoutineTaskState.Started &&
+            !Within(start.Feet, at.Bot) && Within(at.Feet, at.Bot) && at.Count == start.Count &&
+            at.Feet.DistanceTo(at.Bot) < start.Feet.DistanceTo(at.Bot), name,
+            $"npc={v.NpcId} task={done!.Invocation} before={start.Feet} after={at.Feet} target={at.Bot} counter={at.Count}");
     }
 
     private async Task Arrives(Villager a, EntityId bot)
     {
         var r = await Routines.Assign(a, _go);
-        Check(r.Ok, $"goTo plan assigned to {a} ({r.Reason})");
-        var from = Mark();
+        Check(r.Ok && r.NpcId == a.NpcId, "assigned", $"{r.Reason}");
+        _goRevision = r.Revision;
+        var start = Before(a);
         Routines.SetPlace(a, "spot", bot);
-        await Arrival(a, from, () => World.Position(bot), "a place that follows the bot");
-        Check(Next(a, from, e => e.Task is GoToTask && e.To == RoutineTaskState.Started) != null, "he got there on a walk the task started (Started before Completed)");
+        await Arrival(a, start, bot, "walk");
     }
 
     private async Task Moves(Villager a, EntityId bot)
     {
-        var before = World.Position(bot);
-        var from = Mark();
-        if (!Check(await MoveBot(Base with { X = Base.X + 26, Y = Base.Y + 2, Z = Base.Z + 6 }) &&
-                   World.Position(bot) is { } p && before is { } q && p.DistanceTo(q) > 6, "the bot moved 12 m")) return;
-        await Arrival(a, from, () => World.Position(bot), "the place moved with the bot");
+        var before = Target();
+        var start = Before(a);
+        Check(await MoveBot(Base with { X = Base.X + 26, Y = Base.Y + 2, Z = Base.Z + 6 }) &&
+            Target().DistanceTo(before) > 2 * Radius && !Within(start.Feet, Target()), "moved");
+        await Arrival(a, start, bot, "follow");
     }
 
     private async Task ManualAndResume(Villager a, EntityId bot)
     {
-        if (a.Position is not { } p) return;
         var from = _assignments.Count;
-        a.GoTo(p with { X = p.X - 3, Z = p.Z + 3 });  // a manual command, as a player's
-        Check(await Until(() => _assignments.Skip(from).Any(e => e.After.NpcId == a.NpcId && e.After.Assignment == RoutineAssignmentState.ManualSuspended), 30),
-            "a manual GoTo suspends the routine (ManualSuspended)");
-        await Steps(150);
-        var tasks = Mark();
+        var mark = _tasks.Count;
+        a.GoTo(Ground(Target() with { X = Target().X - 14 }));
+        Check(await Until(() => _assignments.Skip(from).Any(e => e.After.NpcId == a.NpcId && e.After.Key == Me + ":go" &&
+            e.After.Assignment == RoutineAssignmentState.ManualSuspended), 30), "manual");
+        Check(await Until(() => Feet(a).DistanceTo(Target()) > Radius + 3 && !Within(Feet(a), Target()), 90) &&
+            !_tasks.Skip(mark).Any(e => e.NpcId == a.NpcId && e.Key == Me + ":go" && e.To == RoutineTaskState.Completed), "yield");
+        var start = Before(a);
         var r = await Routines.Resume(a);
-        Check(r.Ok, $"Resume ({r.Reason})");
-        await Arrival(a, tasks, () => World.Position(bot), "after Resume he walks back to the place");
+        Check(r.Ok && r.NpcId == a.NpcId && r.Revision > _goRevision, "resume");
+        _goRevision = r.Revision;
+        await Arrival(a, start, bot, "return");
     }
 
     private async Task OtherFloor(Villager a, EntityId bot)
     {
-        if (World.Position(bot) is not { } p) return;
-        var from = Mark();
-        Routines.SetPlace(a, "spot", p with { Y = p.Y + 4 });
-        RoutineTaskChangedEvent? end = null;
-        var ended = await Until(() => (end = Next(a, from, e => e.Task is GoToTask && e.To is RoutineTaskState.Refused or RoutineTaskState.Completed)) != null, 90);
-        Info($"a point 4 m up: {end?.ToString() ?? "no end within 90 s"}");
-        Check(ended && end!.To == RoutineTaskState.Refused, "a point 4 m above where he can stand is never an arrival (refused, not completed)");
-        Check(end?.Reason is "OtherFloor" or "ShortOfPlace", $"its reason names the floor or the walk's end ({end?.Reason})");
-        var back = Mark();
+        var mark = _tasks.Count;
+        var above = Target() with { Y = Target().Y + 4 };
+        Routines.SetPlace(a, "spot", above);
+        Check(await Until(() => Go(a, mark).Any(e => e.To == RoutineTaskState.Refused &&
+            e.Reason is "OtherFloor" or "ShortOfPlace" or "Unreachable"), 90) &&
+            Go(a, mark).All(e => e.To != RoutineTaskState.Completed) && !Within(Feet(a), above), "floor");
         Routines.SetPlace(a, "spot", bot);
-        await Arrival(a, back, () => World.Position(bot), "back at the bot after the refusal");
     }
 
     private async Task TeleportMidWalk(Villager a, EntityId bot)
     {
-        if (World.Position(bot) is not { } p) return;
-        // a place 20 m on: while he walks there, the engine's teleport puts him within the radius of it
-        var far = p with { X = p.X + 20 };
-        var from = Mark();
+        var far = Ground(Target() with { X = Target().X + 20 });
+        var mark = _tasks.Count;
         Routines.SetPlace(a, "spot", far);
         RoutineTaskChangedEvent? walk = null;
-        if (!Check(await Until(() => (walk = Next(a, from, e => e.Task is GoToTask && e.To == RoutineTaskState.Started)) != null, 30), "a walk to a place 20 m on started"))
-            return;
+        Check(await Until(() => (walk = Go(a, mark).FirstOrDefault(e => e.To == RoutineTaskState.Started)) != null, 45),
+            "teleport-start");
         await Steps(20);
-        var t = await Teleport.To(a.Entity, far with { X = far.X - 1, Y = far.Y + 1 }, new TeleportOptions { FindGround = true });
-        Info($"villager teleport: {t}");
-        RoutineTaskChangedEvent? end = null;
-        await Until(() => (end = _tasks.Skip(from).FirstOrDefault(e => e.NpcId == a.NpcId && e.Invocation == walk!.Invocation &&
-                                                                         e.To is RoutineTaskState.Completed or RoutineTaskState.Suspended or RoutineTaskState.Refused)) != null, 30);
-        Check(t.Moved && end is { To: RoutineTaskState.Suspended or RoutineTaskState.Refused, Reason: "Teleported" or "HomeReturn" },
-            $"the walk a teleport interrupted ends Teleported or HomeReturn, never Completed ({end})");
-        var back = Mark();
+        var count = Counter(a);
+        Check(!Within(Feet(a), far) && Routines.Inspect(a) is { TaskState: RoutineTaskState.Started } task &&
+            task.Invocation == walk!.Invocation, "teleport-outside");
+        var t = await Teleport.To(a.Entity, far with { Y = far.Y + 1 }, new TeleportOptions { FindGround = true });
+        Check(t.Moved && Within(Feet(a), far) && Counter(a) != count, "teleport-landed");
+        Check(await Until(() => Go(a, mark).Any(e => e.Invocation == walk!.Invocation &&
+            e.To is RoutineTaskState.Suspended or RoutineTaskState.Refused && e.Reason is "Teleported" or "HomeReturn"), 30),
+            "teleport-refused");
+        Check(await Until(() => Go(a, mark).Any(e => e.Invocation != walk!.Invocation && e.To == RoutineTaskState.Refused &&
+            e.Reason == "Teleported"), 90) && Go(a, mark).All(e => e.To != RoutineTaskState.Completed), "teleport-retry");
+        var start = Before(a);
         Routines.SetPlace(a, "spot", bot);
-        await Arrival(a, back, () => World.Position(bot), "back at the bot after the teleport");
+        await Arrival(a, start, bot, "walk-back");
     }
 
     private async Task TargetGone(Villager a)
     {
-        var from = Mark();
+        var mark = _tasks.Count;
+        var old = EntityRef.Of(Bot());
         LabBots.Leave(_bot);
-        Check(await Until(() => Next(a, from, e => e.Reason == "TargetGone") != null, 90), "the bot left: the task says TargetGone");
-        Check(await JoinBot() && await MoveBot(Base with { X = Base.X + 14, Y = Base.Y + 2 }), "the bot is back near the villagers");
+        Check(await Until(() => LabBots.Info(_bot) is null or { Ended: true }, 90), "left");
+        Check(await JoinBot() && await MoveBot(Base with { X = Base.X + 14, Y = Base.Y + 2 }) &&
+            EntityRef.Of(Bot()) != old, "rejoined");
+        Check(await Until(() => Go(a, mark).Any(e => e.Reason == "TargetGone"), 90) &&
+            Go(a, mark).All(e => e.To != RoutineTaskState.Completed), "gone");
     }
 
     private async Task Workers(Villager a, Villager b)
     {
-        if (World.Position(Bot()) is not { } p) return;
+        var p = Target();
+        WorldPosition[] spots = [Ground(p with { X = p.X + 5 }), Ground(p with { X = p.X - 5 })];
+        var mark = _tasks.Count;
+        var counters = _actors.ToDictionary(x => x.Key, x => Counter(x.Value));
         Routines.DefineStation("bench", new RoutineStation
         {
-            Spots = [p with { X = p.X + 3 }, p with { X = p.X - 3 }],
+            Spots = spots,
             Work = job =>
             {
                 _jobs.Add(job);
-                Info($"effect {job.Id} for 0x{job.NpcId:x8} at spot {job.Spot} (task {job.Invocation}, {_working.Count} at work)");
+                var actor = _actors[job.NpcId];
+                if (job.Replay || job.Station != "bench" || job.Id == Guid.Empty || job.Invocation == 0 ||
+                    _working.GetValueOrDefault(job.NpcId) != job.Invocation || !Within(Feet(actor), spots[job.Spot]) ||
+                    Counter(actor) != counters[job.NpcId])
+                    throw new InvalidOperationException($"wrong or displaced worker {job}");
+                _effects.Add((job.NpcId, job.Invocation), _tasks.Count);
+                Info($"effect {job.Id} worker={job.NpcId} spot={job.Spot} task={job.Invocation}");
                 return Task.FromResult(RoutineJobOutcome.Done);
             },
         });
-        var from = Mark();
-        _mostWorking = _working.Count;
-        Check((await Routines.Assign(a, _work)).Ok && (await Routines.Assign(b, _work)).Ok, "the job plan assigned to both villagers");
-        var done = await Until(() => _jobs.Count(j => j.NpcId == a.NpcId) >= 2 && _jobs.Count(j => j.NpcId == b.NpcId) >= 2, 420);
-        Check(done, $"two workers at one station: {_jobs.Count(j => j.NpcId == a.NpcId)} and {_jobs.Count(j => j.NpcId == b.NpcId)} jobs done");
-        await Steps(30);
-        var working = _tasks.Skip(from).Where(e => e.Task is JobTask && e.To == RoutineTaskState.Working).Select(e => (e.NpcId, e.Invocation)).ToHashSet();
-        var completed = _tasks.Skip(from).Where(e => e.Task is JobTask && e.To == RoutineTaskState.Completed).Select(e => (e.NpcId, e.Invocation)).ToList();
-        Check(_mostWorking == 2, $"both at work at once ({_mostWorking} at most)");
-        Check(_jobs.Select(j => j.Id).Distinct().Count() == _jobs.Count, "every effect has its own job id");
-        Check(_jobs.Select(j => (j.NpcId, j.Invocation)).Distinct().Count() == _jobs.Count, "one effect per job task");
-        Check(_jobs.All(j => working.Contains((j.NpcId, j.Invocation))), "every effect is of a task kiln.routines had Working");
-        Check(completed.Distinct().Count() == completed.Count && completed.All(c => _jobs.Any(j => (j.NpcId, j.Invocation) == c)),
-            $"each job completed once, and only after its effect ({completed.Count} completions, {_jobs.Count} effects)");
-        Check(_jobs.Select(j => j.Spot).Distinct().Count() == 2, "the two workers held the two spots");
-        await Routines.Remove(b);
+        var left = await Routines.Assign(a, _work);
+        var right = await Routines.Assign(b, _work);
+        Check(left.Ok && right.Ok, "workers-assigned");
+        bool Bench(RoutineTaskChangedEvent e) => e.Key == Me + ":work" && e.Task is JobTask { Station: "bench" } &&
+            (e.NpcId == a.NpcId && e.Revision == left.Revision || e.NpcId == b.NpcId && e.Revision == right.Revision);
+        bool Complete() => _actors.Keys.All(id => _tasks.Skip(mark).Count(e => Bench(e) && e.NpcId == id &&
+            e.To == RoutineTaskState.Completed) >= 2) && _tasks.Skip(mark).Count(e => Bench(e) &&
+            e.To == RoutineTaskState.Completed) == _jobs.Count;
+        Check(await Until(Complete, 420), "workers-complete", $"effects={_jobs.Count}");
+        var completed = _tasks.Skip(mark).Where(e => Bench(e) && e.To == RoutineTaskState.Completed).ToList();
+        Check(_together && _jobs.Select(j => j.Spot).Distinct().Count() == 2 &&
+            _jobs.GroupBy(j => j.NpcId).All(g => g.Select(j => j.Spot).Distinct().Count() == 1), "simultaneous");
+        Check(_jobs.Count == _effects.Count && _jobs.Select(j => j.Id).Distinct().Count() == _jobs.Count &&
+            completed.Select(e => (e.NpcId, e.Invocation)).ToHashSet().SetEquals(_effects.Keys) &&
+            completed.All(e => _effects[(e.NpcId, e.Invocation)] <= _tasks.IndexOf(e) &&
+                _tasks.Take(_effects[(e.NpcId, e.Invocation)]).Skip(mark).Count(w => Bench(w) && w.NpcId == e.NpcId &&
+                    w.Invocation == e.Invocation && w.To == RoutineTaskState.Working) == 1), "effects-once");
+        Check((await Routines.Remove(b)).Ok && (await Routines.Remove(a)).Ok && Routines.RemoveStation("bench") &&
+            _jobs.Count == completed.Count, "released");
+    }
+
+    // A mod-owned mutation and its idempotency key live together in the world's save.
+    private void Apply(Guid id)
+    {
+        if (_run!.Applied == id) return;
+        _run.Applied = id;
+        ++_run.Mutations;
     }
 
     private async Task PendingEffect(Villager a)
     {
-        if (World.Position(Bot()) is not { } p) return;
+        var p = Target();
+        var spot = Ground(p with { X = p.X + 3 });
         var never = new TaskCompletionSource<RoutineJobOutcome>();
+        var began = new List<RoutineJob>();
+        var mark = _tasks.Count;
         Routines.DefineStation("kiln", new RoutineStation
-        {
-            Spots = [p with { X = p.X + 3 }],
-            Work = job =>
-            {
-                _run!.PendingJob = job.Id;
-                _run.Worker = job.NpcId;
-                Info($"effect begun and left under way: {job.Id}");
-                return never.Task;  // under way when the server stops
-            },
-        });
-        Check((await Routines.Assign(a, _slow)).Ok, "the slow job plan assigned");
-        Check(await Until(() => _run!.PendingJob != Guid.Empty, 240), "a job's effect began and is under way");
-        Info("the driver restarts the server now: its shutdown save holds the job");
-    }
-
-    // Run 2: the station defined again; the effect under way at the save is called once more, with its id.
-    private async Task Replayed()
-    {
-        var saved = _run!.PendingJob;
-        if (!Check(saved != Guid.Empty, "run 1 left a job whose effect began")) return;
-        var spot = Villagers.List().FirstOrDefault(v => v.NpcId == _run.Worker)?.Position ?? Base;
-        RoutineStation Station() => new()
         {
             Spots = [spot],
             Work = job =>
             {
+                began.Add(job);
+                if (job.Replay || job.Spot != 0 || job.NpcId != a.NpcId || !Within(Feet(a), spot)) return never.Task;
+                _run!.PendingJob = job.Id;
+                _run.Worker = job.NpcId;
+                Apply(job.Id);
+                return never.Task;
+            },
+        });
+        var r = await Routines.Assign(a, _slow);
+        Check(r.Ok, "pending-assigned");
+        Check(await Until(() => began.Count > 0, 240) && _run!.PendingJob != Guid.Empty &&
+            _tasks.Skip(mark).Any(e => e.NpcId == a.NpcId && e.Key == Me + ":slow" && e.Revision == r.Revision &&
+                e.Invocation == began[0].Invocation && e.To == RoutineTaskState.Working), "pending-started");
+        // Leave only the in-flight effect. A new schedule must never supply a substitute on boot two.
+        Check((await Routines.Remove(a)).Ok && began.Count == 1 && _run!.Mutations == 1 &&
+            !_tasks.Skip(mark).Any(e => e.Invocation == began[0].Invocation && e.To == RoutineTaskState.Completed),
+            "pending-saved", $"worker={_run!.Worker} job={_run.PendingJob:N}");
+    }
+
+    private async Task Replayed()
+    {
+        var saved = _run!.PendingJob;
+        Check(saved != Guid.Empty && _run.Worker != 0 && _run.Applied == saved && _run.Mutations == 1,
+            "restored", $"worker={_run.Worker} job={saved:N}");
+        RoutineStation Station() => new()
+        {
+            Spots = [Base],
+            Work = job =>
+            {
                 (job.Replay ? _replays : _jobs).Add(job);
-                Info($"run 2 effect {job.Id} replay={job.Replay} task {job.Invocation}");
+                Apply(job.Id);
                 return Task.FromResult(RoutineJobOutcome.Done);
             },
         };
         Routines.DefineStation("kiln", Station());
-        await Until(() => _replays.Count > 0, 60);
+        Check(await Until(() => _replays.Count > 0, 60) && _replays.Single() is { Replay: true, Invocation: 0, Spot: 0, Station: "kiln" } j &&
+            j.Id == saved && j.NpcId == _run.Worker, "replay");
         await Steps(60);
-        Check(_replays.Count == 1 && _replays[0].Id == saved && _replays[0].NpcId == _run.Worker && _replays[0].Invocation == 0,
-            $"the effect under way at the save is called again once, with its id ({_replays.Count} replays: {string.Join(", ", _replays)})");
         Routines.DefineStation("kiln", Station());
         await Steps(60);
-        Check(_replays.Count == 1, "the station defined again: no second replay");
-        foreach (var v in Villagers.List())
-            if (Routines.Inspect(v) is { Owner: Me })
-                await Routines.Remove(v);
+        Check(_replays.Count == 1 && _jobs.Count == 0 && _run.Mutations == 1 && _run.Applied == saved, "replay-once");
+        Check(Routines.RemoveStation("kiln"), "cleanup");
     }
 }
