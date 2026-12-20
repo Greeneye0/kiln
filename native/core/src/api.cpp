@@ -400,6 +400,7 @@ KilnResult KILN_CALL api_register_service_services(KilnOwner owner, KilnStr name
 // kiln-world receives creature visual requests from Kiln.Blocks (native/services/world/creature_visual.h).
 // The host passes the calling mod's owner to that table, which checks it again in the server program.
 // kiln-visuals receives Kiln.Visuals' body physics and camera factors (kiln.internal.body_physics).
+// kiln-content composes Kiln.Api's field edits with its data rules (kiln.internal.resource_rules).
 // Every other internal name stays unresolved.
 constexpr std::string_view kRegistryHostService = "kiln.internal.registry";
 constexpr std::string_view kRegistryNumbersService = "kiln.internal.registry.numbers";
@@ -432,6 +433,8 @@ constexpr std::string_view kPlayerHoldsLinkService = "kiln.internal.player_actio
 // 0.2.0-dev.33.18; the host view resolves it since bug-body-scale-3319: before, every Kiln.Visuals lookup got null and
 // colliders, step height and camera stayed the game's).
 constexpr std::string_view kBodyPhysicsService = "kiln.internal.body_physics";
+// services/content/include/kiln_resource_rules.h (since 1.0): without it Kiln.Api's Overrides copy the served bytes as before.
+constexpr std::string_view kResourceRulesService = "kiln.internal.resource_rules";
 const void* KILN_CALL api_service_managed_host(KilnStr name, uint32_t min_version) {
     if (sv(name) == kLibraryObservationsService)
         return g_hooks && min_version <= 1 ? gate::game_functions::observation_table() : nullptr;
@@ -440,7 +443,7 @@ const void* KILN_CALL api_service_managed_host(KilnStr name, uint32_t min_versio
     if (sv(name) == kRegistryNumbersService) return number_reader(name, min_version);
     if (sv(name) == kRegistryHostService ||
         sv(name) == kHudPanelsHostService || sv(name) == kPlayerHoldsLinkService ||
-        sv(name) == kCreatureVisualsHostService || sv(name) == kBodyPhysicsService)
+        sv(name) == kCreatureVisualsHostService || sv(name) == kBodyPhysicsService || sv(name) == kResourceRulesService)
         return lookup_service(name, min_version, true);  // a published one only (its owner a Kiln service)
     if (sv(name) == KILN_TASKS_HOST_SERVICE)
         return min_version <= KILN_TASKS_HOST_VERSION ? tasks_svc::host_table() : nullptr;

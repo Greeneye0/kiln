@@ -38,6 +38,7 @@
 #if KC_GAMEDATA
 #include "gamedata.h"
 #include "gamedata_span_arena.h"
+#include "resource_rules.h"
 #endif
 #include "../../core/src/tickstats_internal.h"  // kiln.internal.tickstats.host: a slow Pre part for tick-stats
 #include "game_functions/content.g.h"
@@ -337,6 +338,7 @@ void try_ready(uint64_t step, uint32_t kind, uintptr_t world) {
     nc_world_ready(world, kind);  // new items / recipes into this world's maps (and the snapshot), before the packs
 #if KC_GAMEDATA
     gd_world_ready(world, kind);
+    rr::world_begin();  // edited resources: the block served now is where the rules go on (resource_rules.cpp)
 #endif
     LOGI("registries ready at step %llu (%.0f ms after the %s world's first step): %zu items, %zu recipes (%zu input "
          "categories), %zu random-loot items, drop tables %s, loot rules %s, %zu random loot tables; snapshot in %.1f ms",
@@ -434,6 +436,9 @@ void world_reset(bool revert, const char* why) {
     std::string err;
     {
         std::lock_guard lock(store_mutex());
+#if KC_GAMEDATA
+        rr::world_end();  // edited resources served without this world's rules, so the next world applies each once
+#endif
         n = store_reset(revert, &err);
         drops_clear_rules();
         Registry& D = reg(KILN_CONTENT_DROPS);
@@ -1691,6 +1696,11 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     localtexts::attach();  // the Gate's localTexts: the game client's text tables (dev.32 G3b; every side, a server's to be refused)
 #if KC_GAMEDATA
     gd_boot();  // registers kiln.gamedata (available or not)
+    // kiln.internal.resource_rules: Kiln.Api's field edits and the Gate's asset copies composed with the data rules; without it they
+    // keep their earlier paths (a copy of the served bytes)
+    if (const KilnResult rc = api->register_service(owner, KilnStr{KILN_RESOURCE_RULES_SERVICE, sizeof(KILN_RESOURCE_RULES_SERVICE) - 1}, rr::table());
+        rc != KILN_OK)
+        LOGW("kiln.internal.resource_rules could not be registered (rc %d): field edits keep the rules' values of the moment they are made", rc);
 #endif
     // bind of a boot generation's content part (no definitions are read here either way); kiln.content without its registries takes none
     // kiln.stationmenus (menulayout.cpp): station menu layouts, stored on every side (a dedicated server too), drawn by a client's menu hook
