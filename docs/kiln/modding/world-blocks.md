@@ -367,7 +367,7 @@ Good to know:
 - What counts as the same door is what you wrote: the steps, the GUIDs and what the glTF files hold. Another machine, operating system or line ends in a text `.gltf` make no difference. Saving the glTF again from your 3D program usually does, so give the server and the players the same build of your mod.
 - A door used again while it still moves finishes opening, then closes. Someone who arrives while it is open sees it open once more.
 
-**Not seen in a game yet.** The cook and everything Kiln checks are tested; nobody has watched such a chest open or walked through such a door. Try these first and tell us: whether the solid leaf is where the door is drawn, closed, half way and open; a door used twice quickly; a second player who joins while it is open; and villagers and water at your door. What becomes of a chest already standing in a world when its mod is removed is not tested either: copy the world first, and empty the chest before you remove the mod.
+**Not seen in a game yet.** The cook and everything Kiln checks are tested; nobody has watched such a chest open or walked through such a door. Try these first and tell us: whether the solid leaf is where the door is drawn, closed, half way and open; a door used twice quickly; a second player who joins while it is open; and villagers and water at your door.
 
 ### From code
 ```csharp
@@ -376,7 +376,7 @@ Barber.Wear(player, shortCrop);                                // hair or beard 
 ```
 
 ### Saves
-Placed furniture is a placed prop: in a base it comes back after a restart with what a container holds, outside one the world's save keeps none of it. A door comes back shut, as the game's own doors do. A container's default loot is recorded in the world's data once given, so it comes back with what is left in it; the record is kept with that world, not the mod, so a world played with the mod removed and back doesn't fill again.
+Placed furniture is a placed prop: in a base it comes back after a restart with what a container holds, outside one the world's save keeps none of it. It needs your mod for that: loading a world without the mod, or while the mod or that block fails to load, the game skips what it does not know, and a chest goes with the items in it (read from the game's code, not tried yet). So copy the world and empty the chests before you remove the mod, drop a block or rename one without `Was`. A door comes back shut, as the game's own doors do. A container's default loot is recorded in the world's data once given, so it comes back with what is left in it; the record is kept with that world, not the mod, so a world played with the mod removed and back doesn't fill again.
 
 Each rolled stack's progress is saved with the inventory, including a native inventory commit whose normal item callback has not run yet. The journal is staged again after the save's final simulation, before the game takes its snapshot. This needs kiln.items' result-peek function and kiln.saves' final Post staging; without either, default loot gives nothing and the log says why. Closing and reopening the same hosted world reads its saved progress again.
 Pending stacks keep their item GUIDs, so an item's `Was` rename does not strand a partially filled container. Older name-only records are backfilled from the current item registry, or an unambiguous explicit `Was` alias. An unresolved or ambiguous name leaves its roll pending and is reported; Kiln does not guess another item.
