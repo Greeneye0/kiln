@@ -1055,6 +1055,7 @@ fn resolve(ix: &PackIndex, root: &Path, opts: &CheckOptions, out: &mut Out) {
     let kiln = opts.kiln.clone().unwrap_or_else(|| crate::VERSION.to_string());
     let api = opts.api.clone().unwrap_or_else(|| crate::profile::KILN_API.to_string());
     let mut seen = BTreeSet::new();
+    let own_parts = crate::runtime_parts::this_kiln();
     for side in [RunSide::Server, RunSide::Client] {
         let mut cands = Vec::new();
         let mut required = BTreeMap::new();
@@ -1081,6 +1082,8 @@ fn resolve(ix: &PackIndex, root: &Path, opts: &CheckOptions, out: &mut Out) {
         if cands.is_empty() {
             continue;
         }
+        let parts = part_candidates(&own_parts, side, &cands);
+        cands.extend(parts.iter().cloned());
         let env = Environment { kiln: kiln.clone(), api: api.clone(), side, unavailable_features: vec![], loaded: vec![], hosting: side == RunSide::Client };
         let res = match resolve(&cands, &env) {
             Ok(r) => r,
@@ -1090,16 +1093,36 @@ fn resolve(ix: &PackIndex, root: &Path, opts: &CheckOptions, out: &mut Out) {
             }
         };
         for r in res.rejected {
-            if r.state == ModState::Skipped || !seen.insert((r.id.clone(), r.reason.clone())) {
+            if r.state == ModState::Skipped || parts.iter().any(|p| p.dir == r.dir) || !seen.insert((r.id.clone(), r.reason.clone())) {
                 continue;
             }
             // a mod newer than this checker's Kiln is the player's launcher's question, not the pack's fault
             let newer_kiln = r.reason.starts_with("needs Kiln");
             let level = if newer_kiln || !required.get(&r.id).copied().unwrap_or(true) { Level::Warning } else { Level::Error };
             let on = if side == RunSide::Server { "servers" } else { "game clients" };
-            out.add(level, "resolve", format!("{} does not load on {on}: {}", r.id, r.reason), Some(&r.id), None);
+            // a version of Kiln.Admin that Kiln does not ship: say which copy was found
+            let kilns_copy = parts.iter().filter_map(|p| p.manifest.as_ref()).any(|m| r.reason.starts_with(&format!("needs {} ", m.id)));
+            let whose = if kilns_copy { " (the one that comes with Kiln)" } else { "" };
+            out.add(level, "resolve", format!("{} does not load on {on}: {}{whose}", r.id, r.reason), Some(&r.id), None);
         }
     }
+}
+
+/// The Kiln mods of Kiln's own runtime parts that are there with the pack's mods on `side`, as candidates
+/// ([`crate::runtime_parts::this_kiln`]; Kiln.Admin): a part installed there by default, and a part offered there that a
+/// mod needs (Play adds it on a game client that hosts a world: [`crate::runtime_parts::needed`]). Kiln.Host loads a
+/// part's mod as a kiln/mods drop-in, which it skips when the profile lists the same id (Mods.LoadAll): a pack that ships
+/// its own copy has that copy checked, never the part's. The part's mod is no row of the check.
+fn part_candidates(parts: &[crate::runtime_parts::OwnPart], side: crate::manifest::RunSide, cands: &[crate::resolver::Candidate])
+    -> Vec<crate::resolver::Candidate> {
+    let listed: BTreeSet<String> = cands.iter().map(crate::resolver::Candidate::id).collect();
+    let mut there: Vec<&crate::runtime_parts::PartMod> = parts.iter().filter(|p| p.component.is_default_for(side)).map(|p| &p.part).collect();
+    let offered: Vec<crate::runtime_parts::PartMod> = parts.iter()
+        .filter(|p| !p.component.is_default_for(side) && p.component.is_for(side)).map(|p| p.part.clone()).collect();
+    let on: Vec<&crate::manifest::KilnManifest> = cands.iter().filter_map(|c| c.manifest.as_ref()).collect();
+    there.extend(crate::runtime_parts::needed(&on, &offered));
+    there.into_iter().filter(|p| !listed.contains(&p.manifest.id))
+        .map(|p| crate::resolver::Candidate { dir: p.folder.clone(), manifest: Some(p.manifest.clone()), error: None }).collect()
 }
 
 /// Kiln mods' data packs in load order (the creator's order, else the index's), the layer last.

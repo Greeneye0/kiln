@@ -808,3 +808,160 @@ fn the_install_preview_counts_packaged_mods_by_what_their_package_holds() {
     assert!(left.iter().all(|n| !n.to_string_lossy().starts_with(".preview")), "the scratch folder is removed: {left:?}");
     std::fs::remove_dir_all(&d).ok();
 }
+
+/// A pack of Kiln mods, each with its pack `env` (None: both sides), checked: the report and its resolve findings.
+fn check_sides(tag: &str, mods: &[(&Mod, Option<Value>)]) -> (CheckReport, Vec<(Level, String)>) {
+    let d = tmp(tag);
+    let list: Vec<&Mod> = mods.iter().map(|(m, _)| *m).collect();
+    let mut ix = index(&list, None, json!({}));
+    for (i, (_, env)) in mods.iter().enumerate() {
+        if let Some(e) = env {
+            ix["mods"][i]["env"] = e.clone();
+        }
+    }
+    let p = d.join("p.kilnpack");
+    whole(&p, &ix, &list, None, &[]);
+    let r = check(Input::Pack(&p), &opts(&d)).unwrap();
+    std::fs::remove_dir_all(&d).ok();
+    let found = r.findings.iter().filter(|f| f.code == "resolve").map(|f| (f.level, f.message.clone())).collect();
+    (r, found)
+}
+
+/// A side-server mod (Kilnwarden's shape) with these dependencies.
+fn server_mod(id: &str, deps: Value) -> Mod {
+    kiln(id, &[], json!({"side": "server", "clients": "none", "dependencies": deps}))
+}
+
+fn server_only() -> Option<Value> {
+    Some(json!({"client": "unsupported", "server": "required"}))
+}
+
+fn client_only() -> Option<Value> {
+    Some(json!({"client": "required", "server": "unsupported"}))
+}
+
+/// The Kiln.Admin Kiln ships (mods/Kiln.Admin/kiln.mod.json).
+fn kilns_admin() -> crate::manifest::KilnManifest {
+    let parts = crate::runtime_parts::this_kiln();
+    assert_eq!(parts.len(), 1);
+    parts[0].part.manifest.clone()
+}
+
+/// Kiln.Admin comes with Kiln on every server (the default `admin` part): a server mod that needs it loads. A mod the
+/// pack keeps off game clients (env client unsupported) is skipped there before the resolver, as before: no finding.
+#[test]
+fn a_server_mod_that_needs_kiln_admin_loads_with_kilns_own() {
+    let warden = server_mod("kilnwarden", json!({"kiln": ">=0.2.0-dev", "kiln-admin": "*"}));
+    let (r, found) = check_sides("admin-server", &[(&warden, server_only())]);
+    assert!(found.is_empty(), "{:#?}", r.findings);
+    assert!(r.ok, "{:#?}", r.findings);
+    // a range the shipped version meets
+    let ranged = server_mod("ranged", json!({"kiln-admin": format!(">={}", kilns_admin().version)}));
+    let (r, found) = check_sides("admin-range", &[(&ranged, server_only())]);
+    assert!(found.is_empty(), "{:#?}", r.findings);
+    // an optional dependency on it is fine, and must match the copy that is there
+    let optional = server_mod("optional", json!({"kiln-admin": {"version": "*", "optional": true}}));
+    let (_, found) = check_sides("admin-optional", &[(&optional, server_only())]);
+    assert!(found.is_empty(), "{found:?}");
+}
+
+/// A game client that hosts a world gets the admin part from Play when a switched-on mod needs it
+/// (runtime_parts::needed): the platform's repro shape, a side-server mod the pack lists for both sides, passes.
+#[test]
+fn a_hosting_client_gets_kilns_admin_for_a_mod_that_needs_it() {
+    let warden = server_mod("kilnwarden", json!({"kiln-admin": "*"}));
+    let (r, found) = check_sides("admin-both", &[(&warden, None)]);
+    assert!(found.is_empty(), "{:#?}", r.findings);
+    assert!(r.ok, "{:#?}", r.findings);
+    // client only (a side-both mod), so the server pass does not see it
+    let both = kiln("hud-admin", &[], json!({"dependencies": {"kiln-admin": "*"}}));
+    let (r, found) = check_sides("admin-client", &[(&both, client_only())]);
+    assert!(found.is_empty(), "{:#?}", r.findings);
+    assert!(r.ok);
+}
+
+/// A range Kiln's own Kiln.Admin does not meet is still an error, on each side, saying which copy was found.
+#[test]
+fn a_kiln_admin_version_kiln_does_not_ship_is_still_an_error() {
+    let v = kilns_admin().version;
+    let newer = server_mod("newer", json!({"kiln-admin": ">=9.0.0"}));
+    let (r, found) = check_sides("admin-newer-server", &[(&newer, server_only())]);
+    assert_eq!(found, [(Level::Error, format!("newer does not load on servers: needs kiln-admin >=9.0.0, found kiln-admin {v} (the one that comes with Kiln)"))]);
+    assert!(!r.ok);
+    let (r, found) = check_sides("admin-newer-client", &[(&newer, client_only())]);
+    assert_eq!(found, [(Level::Error, format!("newer does not load on game clients: needs kiln-admin >=9.0.0, found kiln-admin {v} (the one that comes with Kiln)"))]);
+    assert!(!r.ok);
+    // an optional dependency must match when present: on a server it is
+    let optional = server_mod("optional-newer", json!({"kiln-admin": {"version": ">=9.0.0", "optional": true}}));
+    let (_, found) = check_sides("admin-newer-optional", &[(&optional, server_only())]);
+    assert_eq!(found, [(Level::Error, format!("optional-newer does not load on servers: needs kiln-admin >=9.0.0, found kiln-admin {v} \
+        (an optional dependency must match when present) (the one that comes with Kiln)"))]);
+}
+
+/// Every other dependency the pack does not hold is still missing, with today's text.
+#[test]
+fn other_missing_dependencies_are_still_errors() {
+    let m = server_mod("needs-lib", json!({"kiln-admin": "*", "some-lib": "^1"}));
+    let (r, found) = check_sides("admin-other-server", &[(&m, server_only())]);
+    assert_eq!(found, [(Level::Error, "needs-lib does not load on servers: missing dependency some-lib ^1".to_string())]);
+    assert!(!r.ok);
+    let (_, found) = check_sides("admin-other-both", &[(&m, None)]);
+    assert_eq!(found, [(Level::Error, "needs-lib does not load on servers: missing dependency some-lib ^1".to_string())]);
+    let (_, found) = check_sides("admin-other-client", &[(&m, client_only())]);
+    assert_eq!(found, [(Level::Error, "needs-lib does not load on game clients: missing dependency some-lib ^1".to_string())]);
+}
+
+/// The pack's own kiln-admin is checked on both sides as any of its mods, never put aside for Kiln's ("already
+/// loaded"): Kiln.Host skips the kiln/mods drop-in whose id the profile lists (Mods.LoadAll), and Play adds no part a
+/// mod of the profile provides (runtime_parts::needed).
+#[test]
+fn a_pack_that_ships_kiln_admin_has_its_own_copy_checked() {
+    let ours = kiln("kiln-admin", &[], json!({"side": "server", "clients": "none"}));
+    // the pack's copy (1.0.0) is the one a dependent sees: Kiln's (0.2.0) would not meet >=1.0.0
+    assert!(!crate::semver::VersionRange::parse(">=1.0.0").unwrap().satisfies(&crate::semver::SemVersion::parse(&kilns_admin().version).unwrap()));
+    let warden = server_mod("kilnwarden", json!({"kiln-admin": ">=1.0.0"}));
+    for (tag, env) in [("own-admin-both", None), ("own-admin-server", server_only()), ("own-admin-client", client_only())] {
+        let (r, found) = check_sides(tag, &[(&warden, env.clone()), (&ours, env)]);
+        assert!(found.is_empty(), "{tag}: {:#?}", r.findings);
+        assert!(r.ok, "{tag}");
+    }
+    // a copy that fails is reported as before, and its dependents with it; Kiln's does not stand in on either side
+    let broken = kiln("kiln-admin", &[], json!({"side": "server", "clients": "none", "apiVersion": "9.0"}));
+    let warden = server_mod("kilnwarden", json!({"kiln-admin": "*"}));
+    let (r, found) = check_sides("own-admin-broken", &[(&warden, None), (&broken, None)]);
+    assert!(found.iter().all(|(_, m)| !m.contains("already loaded")), "{found:?}");
+    let api = crate::profile::KILN_API;
+    assert_eq!(found, [
+        (Level::Error, format!("kilnwarden does not load on servers: dependency kiln-admin * did not load (failed: needs Kiln API 9.0; this Kiln provides API {api})")),
+        (Level::Warning, format!("kiln-admin does not load on servers: needs Kiln API 9.0; this Kiln provides API {api}")),
+    ]);
+    assert!(!r.ok);
+    let (_, found) = check_sides("own-admin-broken-client", &[(&warden, client_only()), (&broken, client_only())]);
+    assert_eq!(found.len(), 2, "{found:?}");
+    assert!(found[0].1.starts_with("kilnwarden does not load on game clients: dependency kiln-admin * did not load (failed: needs Kiln API 9.0"), "{found:?}");
+    // its own version conflict too
+    let old = kiln("kiln-admin", &[], json!({"side": "server", "clients": "none", "version": "0.1.0"}));
+    let warden = server_mod("kilnwarden", json!({"kiln-admin": ">=0.2.0"}));
+    let (_, found) = check_sides("own-admin-old", &[(&warden, None), (&old, None)]);
+    assert_eq!(found, [(Level::Error, "kilnwarden does not load on servers: needs kiln-admin >=0.2.0, found kiln-admin 0.1.0".to_string())]);
+}
+
+/// On a game client, nothing changes for mods that do not need Kiln.Admin: Play adds the part only for a dependency
+/// that is not optional (runtime_parts::needed), so an optional one stays missing (fine), an incompatible one finds
+/// nothing, and the client's other findings read as before.
+#[test]
+fn a_client_without_a_mod_that_needs_kiln_admin_is_unchanged() {
+    let hud = kiln("hud", &[], json!({"side": "client", "dependencies": {"ui-lib": "^1"}}));
+    let (_, found) = check_sides("client-plain", &[(&hud, client_only())]);
+    assert_eq!(found, [(Level::Error, "hud does not load on game clients: missing dependency ui-lib ^1".to_string())]);
+    let optional = kiln("panel", &[], json!({"dependencies": {"kiln-admin": {"version": ">=9.0.0", "optional": true}}}));
+    let (r, found) = check_sides("client-optional", &[(&optional, client_only())]);
+    assert!(found.is_empty(), "{:#?}", r.findings);
+    let shy = kiln("shy", &[], json!({"incompatible": {"kiln-admin": "*"}}));
+    let (r, found) = check_sides("client-incompatible", &[(&shy, client_only())]);
+    assert!(found.is_empty(), "{:#?}", r.findings);
+    assert!(r.ok);
+    // on a server Kiln.Admin is there, so the incompatibility counts (as it does in the game)
+    let (_, found) = check_sides("server-incompatible", &[(&shy, server_only())]);
+    assert_eq!(found, [(Level::Error, format!("shy does not load on servers: incompatible with kiln-admin {} (declared in its incompatible list)", kilns_admin().version))]);
+}
