@@ -35,7 +35,7 @@ bait and the steps:
 | `favoriteFood` | +0x04 (16-byte TemplateReference) | the bait entity's template (`FoodBait_*`) |
 | `necessaryTamingSteps` | +0x14 (u8) | the steps to the farm transformation |
 | `foodBaitSensorRange` | +0x18 (f32, m) | how far it senses a bait |
-| `foodBaitAngleCheckMinDistance` | +0x1c | |
+| `foodBaitAngleCheckMinDistance` | +0x1c (f32, m) | nearer than this a bait is sensed in any direction, from here on only within `viewConeHalfAngle` (80° for the dog) of the animal's forward. The dog's value: 2.5 in 26430253, 4.0 in 27054986, 27235125 and 27410843 |
 | `foodBaitEatMaxDuration` | +0x20 (Time, ns) | how long it eats one bait |
 | `alertDurationHigh`, `alertDurationMediumFoodEat` | +0x28, +0x30 | alert times (startle) |
 | `foodBaitEatAdaptFleeRadiusDistance`, `tamingApproachFinishedFleeRadius`, `foodBaitEatSnoutPivotDistance` | +0x38, +0x3c, +0x40 | placement while eating |
@@ -265,7 +265,7 @@ current state's handler with phase 1 (`0x223030`, a switch over the state). The 
 
 | From | Event | To | Who sends it |
 |---|---|---|---|
-| Idle 3, Roaming 6, Alert 4 | 8 | FoodBaitPursue 14 | Roaming's update when a bait is set and sensed; Alert's update with alert level 1, a sensed bait and the bait not behind the danger (`0x220120`: the flee sensor's ignore time then runs 6 s) |
+| Idle 3, Roaming 6, Alert 4 | 8 | FoodBaitPursue 14 | Idle's (`0x222610`) and Roaming's update when a bait is set and sensed; Alert's update with alert level 1, a sensed bait and the bait not behind the danger (`0x220120`: the flee sensor's ignore time then runs 6 s) |
 | Pursue 14 | 0 | FoodBaitEat 15 | the path move (`0x21dd20`): the path walker reached the bait (`PathWalkerState` TargetReached 8) |
 | Pursue 14 | 5 | Roaming 6 | the path move: `TargetNotReachable` 9 or `Stuck` 10 |
 | Pursue 14 | 9 | Idle 3 | the bait is gone (`0x2219e0` enter) |
@@ -522,8 +522,9 @@ program lists of `sigdb/programs/server/8fbc801b….json` and `tools/kfc` over t
   `0x67e530` looks the hash up in the registry's template components (`+0x30`) first and its entity components (`+0x88`)
   second (`0x651c70` both) and tests each entity's archetype bits: **a template's `FoodBait` counts.** Then, nearest
   first: the entity (`0x652240`); its template (`0x65f8b0`, the `TemplateInfo` GUID) must be the favourite food; the
-  squared distance within the range; beyond `foodBaitAngleCheckMinDistance` (2.5 m for the dog) the angle to the
-  animal's forward; the line of sight through the collider raycast `0x9419a0`. The first that passes is chosen.
+  squared distance within the range; from `foodBaitAngleCheckMinDistance` on (4.0 m for the dog in this build's data,
+  2.5 m in 26430253's) the angle to the animal's forward; the line of sight through the collider raycast `0x9419a0`.
+  The first that passes is chosen.
 - **So the sensor does not ask how a bait was made.** The item use's bait and a template spawn are the same template
   (`FoodBait_T2_Dog`: AttachToSurface, CheckPlayerInRange, ClientCollider, ClientInteractionOffer, Collider,
   ColliderResourceComponent, CurrentTransform, DestroyOnLoot, DismantleOverride, DoNotSave, **FoodBait**, Friction,
