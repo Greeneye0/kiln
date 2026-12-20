@@ -168,7 +168,8 @@ cycles under one invocation until the job is settled. A station (`RoutineStation
 
 - **Spots.** Loaded workers with a current job window can hold a spot. Kiln can prepare a spot one minute ahead
   unless a `goTo` window is active. Workers waiting for a spot get the next turn in arrival
-  order. Manual suspension, unloading and the end of the window release the worker.
+  order. If the walk is refused or interrupted before arrival, the next worker gets a turn at the spot,
+  stock and room. Manual suspension, unloading and the end of the window release the worker.
 - **Stock and room.** A job reserves its `Needs` and `Room` against earlier claims. Kiln uses `Items.Read` to
   check them before the walk and again before the effect. An unreadable or depleted inventory gives
   `NoIngredients` or `NoOutputSpace`. Players can still move items. Use checked inventory operations in `Work`.
@@ -383,7 +384,9 @@ a moving and missing target, a manual order and resume, a point in midair within
 and a deliberate teleport onto the destination that must fail even on retry. It checks two workers at distinct
 spots simultaneously. The test mod needs `Items`, exact stack costs and world saves. It spawns a disposable
 chest, refunds a failed job’s debit, checks a repeat refund is refused and leaves a second job pending after
-one debit. The settlement must name the mod. A second server process must replay that job once, recover the
+one debit. The settlement must name the mod. The probe requests a world save after removing the assignment.
+The next process must load the same world with an exact or staged sidecar at least as recent as that save.
+It must replay that job once, recover the
 first process’s exact ticket and step, and leave a fresh three-item stack and the saved mutation count unchanged.
 The measured walks, refund, owner, stack counts and receipt identity are checked in the two transcripts.
 
@@ -391,8 +394,10 @@ The coordinator runs the same `lab_driver.py` through `tools/run exec` with `--n
 approved `labstart`, with `--phase 1` or `--phase 2`,
 `--lab-dir` set to that lab and `--out` set to the same fresh evidence directory. Before each start create the
 corresponding empty marker there, `boot1.request` or `boot2.request`. After the first checkpoint, cleanly stop only
-that server, copy its `kiln/state/exit-code.txt` to `stop1.txt` in the evidence directory and restart on the same
-save. Preserve the first boot’s logs before restarting. Only `PASS both boots` from phase two is a passing verdict.
+that server. Capture both output streams of the lab stop command in `stop1.log` in the evidence directory.
+Confirm a normal exit, then copy `kiln/logs/kiln.log` to `boot1.log` and `kiln/state/exit-code.txt` to
+`stop1.txt` there before creating the second marker and restarting on the same save.
+Only `PASS both boots` from phase two is a passing verdict.
 The driver reads logs and writes evidence. It never controls a server.
 
 **Lab test.** `mods/tests/routines-test` runs on a dedicated test server in two boots of one world: run 1 assigns,

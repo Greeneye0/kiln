@@ -4,7 +4,8 @@
 
 Before each approved labstart, touch OUT/boot1.request or OUT/boot2.request respectively.
 After the first start, run --phase 1 --lab-dir LAB --out OUT. This records a checkpoint.
-Cleanly stop only that lab and copy its kiln/state/exit-code.txt to OUT/stop1.txt before
+Cleanly stop only that lab, recording the stop output in OUT/stop1.log. Copy its kiln.log
+to OUT/boot1.log and kiln/state/exit-code.txt to OUT/stop1.txt before
 requesting the second start. After restart use --phase 2 with the same directories.
 Only a successful phase 2 is a verdict. See docs/kiln/services/routines.md.
 """
@@ -55,7 +56,7 @@ def walk(row, worker):
         return math.hypot(p[0] - target[0], p[2] - target[2]) <= 4 and abs(p[1] - target[1]) <= 2
 
     require(not within(before) and within(after) and math.dist(after, target) < math.dist(before, target), "unproven arrival")
-    return match[1]
+    return int(match[1]), target
 
 
 def validate(rows, phase, requested, first=None):
@@ -75,25 +76,38 @@ def validate(rows, phase, requested, first=None):
     if phase == 1:
         actors = re.fullmatch(r"PASS actors first=([1-9]\d*) second=([1-9]\d*)", checks["actors"])
         require(actors and actors[1] == worker and actors[2] != worker, "worker identity mismatch")
-        walks = {walk(checks[k], worker) for k in ("walk", "follow", "return", "walk-back")}
-        require(len(walks) == 4, "reused task")
+        walks = [walk(checks[k], worker) for k in ("walk", "follow", "return", "walk-back")]
+        require(math.dist(walks[0][1], walks[1][1]) > 8, "follow target did not move")
+        landed = re.fullmatch(rf"PASS teleport-landed npc={worker} task=([1-9]\d*) counters=(\d+),(\d+)", checks["teleport-landed"])
+        retry = re.fullmatch(r"PASS teleport-retry task=([1-9]\d*)", checks["teleport-retry"])
+        require(landed and retry and int(landed[2]) != int(landed[3]) and max(map(int, landed.groups()[1:])) <= 255
+                and checks["teleport-refused"] == f"PASS teleport-refused task={landed[1]}", "unproven teleport refusal")
+        tasks = [w[0] for w in walks[:3]] + [int(landed[1]), int(retry[1]), walks[3][0]]
+        require(tasks == sorted(set(tasks)), "reused or out-of-order task")
         effects = re.fullmatch(r"PASS workers-complete effects=(\d+)", checks["workers-complete"])
-        require(effects and int(effects[1]) >= 4, "insufficient completed worker effects")
+        seats = re.fullmatch(rf"PASS simultaneous first={worker} spot=([01]) second={actors[2]} spot=([01])", checks["simultaneous"])
+        per_worker = re.fullmatch(r"PASS effects-once first=(\d+) second=(\d+)", checks["effects-once"])
+        require(seats and seats[1] != seats[2], "workers did not occupy different spots")
+        require(effects and per_worker and min(map(int, per_worker.groups())) >= 2 and
+                sum(map(int, per_worker.groups())) == int(effects[1]), "inconsistent completed worker effects")
         refund = re.fullmatch(rf"PASS rollback job={GUID} owner={MOD} before=5 paid=4 refunded=5", checks["rollback"])
         require(refund and int(refund[1], 16) and refund[1] != job, "missing or reused compensated job")
         payment, counts = "debit", "before=5 after=4"
-        tag = "pending-saved"
+        snapshot = re.fullmatch(rf"PASS pending-saved worker={worker} job={job} world={GUID} generation=([1-9]\d*)", checks["pending-saved"])
     else:
         require(first and first[:3] == (scenario, job, worker), "different scenario, job or worker")
         require(int(boot) > first[3], "same process or earlier boot")
         payment, counts = "receipt", "before=3 after=3"
-        tag = "restored"
-    require(checks[tag] == f"PASS {tag} worker={worker} job={job}", "saved identity mismatch")
+        snapshot = re.fullmatch(rf"PASS restored worker={worker} job={job} world={GUID} generation=([1-9]\d*) match=(?:Exact|Staged)", checks["restored"])
+        require(checks["replay"] == f"PASS replay worker={worker} job={job} invocation=0" and
+                checks["replay-once"] == "PASS replay-once replays=1 new=0 mutations=1", "unproven replay")
+    require(snapshot and int(snapshot[1], 16), "saved identity mismatch")
     receipt = re.fullmatch(rf"PASS {payment} job={job} owner={MOD} ticket=([1-9]\d*) step=([1-9]\d*) {counts}", checks[payment])
     require(receipt, "incorrect debit, receipt owner or slot count")
     if phase == 2:
-        require(receipt.groups() == first[4:], "different receipt after restart")
-    return scenario, job, worker, int(boot), *receipt.groups()
+        require(receipt.groups() == first[4:6], "different receipt after restart")
+        require(snapshot[1] == first[6] and int(snapshot[2]) >= first[7], "different world or older generation")
+    return scenario, job, worker, int(boot), *receipt.groups(), snapshot[1], int(snapshot[2])
 
 
 def requested(out, phase):
@@ -115,9 +129,15 @@ def run(lab, out, phase, seconds):
             require(saved["lab"] == str(lab), "different lab directory")
             previous = saved["lines"]
             first = validate(previous, 1, requested(out, 1))
+            closed = lines((out / "boot1.log").read_text(encoding="utf-8", errors="replace"))
+            require(closed == previous, "first log changed after checkpoint")
+            stopping = (out / "stop1.log").read_text(encoding="utf-8", errors="replace")
+            require(any(row.endswith(f"lab {lab.name} stopped") for row in stopping.splitlines()) and
+                    "kill -9" not in stopping and "not running" not in stopping, "missing normal shutdown of this lab")
             stop = out / "stop1.txt"
             when = TICKS_AT_EPOCH + stop.stat().st_mtime_ns // 100
-            require(stop.read_text().strip() == "0" and first[3] < when <= start, "missing clean stop between boots")
+            saved_at = TICKS_AT_EPOCH + checkpoint.stat().st_mtime_ns // 100
+            require(stop.read_text().strip() == "0" and first[3] < saved_at <= when <= start, "missing clean stop between boots")
         log = lab / "kiln/logs/kiln.log"
         end = time.monotonic() + seconds
         while True:

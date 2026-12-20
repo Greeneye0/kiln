@@ -41,6 +41,7 @@ public sealed class RoutinesTravelTestMod : Mod
     private bool _together;
     private ulong _goRevision;
     private TravelTestRun? _run;
+    private WorldLoadedEvent? _loaded;
     private int _bot;
     private int _pass, _fail;
 
@@ -71,6 +72,10 @@ public sealed class RoutinesTravelTestMod : Mod
 
     [Subscribe]
     private void OnCost(ItemCostSettledEvent e) => _costs.Add(e);
+
+    // Later saves update Saves.Status. Only the load event attests the generation that came back.
+    [Subscribe]
+    private void OnLoaded(WorldLoadedEvent e) => _loaded = e;
 
     [Subscribe]
     private void OnTask(RoutineTaskChangedEvent e)
@@ -202,7 +207,8 @@ public sealed class RoutinesTravelTestMod : Mod
         if (_run.Run == 1) _run.Scenario = Guid.NewGuid();
         using var process = Process.GetCurrentProcess();
         Log.Info($"{Me}: RUN{_run.Run} BEGIN scenario={_run.Scenario:N} boot={process.StartTime.ToUniversalTime().Ticks} pid={process.Id}");
-        Check(_run.Run is 1 or 2 && Capabilities.Is("routines.anchors") && Capabilities.Is("routines.jobs") &&
+        Check(_run.Run is 1 or 2 && Saves.Available && Saves.WorldDataReady &&
+            Capabilities.Is("routines.anchors") && Capabilities.Is("routines.jobs") &&
             await Until(() => Items.Available && ItemCosts.StacksAvailable, 60), "capabilities");
         if (_run.Run == 2)
         {
@@ -342,12 +348,16 @@ public sealed class RoutinesTravelTestMod : Mod
         Check(!Within(Feet(a), far) && Routines.Inspect(a) is { TaskState: RoutineTaskState.Started } task &&
             task.Invocation == walk!.Invocation, "teleport-outside");
         var t = await Teleport.To(a.Entity, far with { Y = far.Y + 1 }, new TeleportOptions { FindGround = true });
-        Check(t.Moved && Within(Feet(a), far) && Counter(a) != count, "teleport-landed");
+        var landed = Counter(a);
+        Check(t.Moved && Within(Feet(a), far) && landed != count, "teleport-landed",
+            $"npc={a.NpcId} task={walk!.Invocation} counters={count},{landed}");
         Check(await Until(() => Go(a, mark).Any(e => e.Invocation == walk!.Invocation &&
             e.To is RoutineTaskState.Suspended or RoutineTaskState.Refused && e.Reason is "Teleported" or "HomeReturn"), 30),
-            "teleport-refused");
-        Check(await Until(() => Go(a, mark).Any(e => e.Invocation != walk!.Invocation && e.To == RoutineTaskState.Refused &&
-            e.Reason == "Teleported"), 90) && Go(a, mark).All(e => e.To != RoutineTaskState.Completed), "teleport-retry");
+            "teleport-refused", $"task={walk.Invocation}");
+        RoutineTaskChangedEvent? retry = null;
+        Check(await Until(() => (retry = Go(a, mark).FirstOrDefault(e => e.Invocation > walk.Invocation &&
+            e.To == RoutineTaskState.Refused && e.Reason == "Teleported")) != null, 90) &&
+            Go(a, mark).All(e => e.To != RoutineTaskState.Completed), "teleport-retry", $"task={retry?.Invocation}");
         var start = Before(a);
         Routines.SetPlace(a, "spot", bot);
         await Arrival(a, start, bot, "walk-back");
@@ -400,12 +410,14 @@ public sealed class RoutinesTravelTestMod : Mod
         Check(await Until(Complete, 420), "workers-complete", $"effects={_jobs.Count}");
         var completed = _tasks.Skip(mark).Where(e => Bench(e) && e.To == RoutineTaskState.Completed).ToList();
         Check(_together && _jobs.Select(j => j.Spot).Distinct().Count() == 2 &&
-            _jobs.GroupBy(j => j.NpcId).All(g => g.Select(j => j.Spot).Distinct().Count() == 1), "simultaneous");
+            _jobs.GroupBy(j => j.NpcId).All(g => g.Select(j => j.Spot).Distinct().Count() == 1), "simultaneous",
+            $"first={a.NpcId} spot={_jobs.First(j => j.NpcId == a.NpcId).Spot} second={b.NpcId} spot={_jobs.First(j => j.NpcId == b.NpcId).Spot}");
         Check(_jobs.Count == _effects.Count && _jobs.Select(j => j.Id).Distinct().Count() == _jobs.Count &&
             completed.Select(e => (e.NpcId, e.Invocation)).ToHashSet().SetEquals(_effects.Keys) &&
             completed.All(e => _effects[(e.NpcId, e.Invocation)] <= _tasks.IndexOf(e) &&
                 _tasks.Take(_effects[(e.NpcId, e.Invocation)]).Skip(mark).Count(w => Bench(w) && w.NpcId == e.NpcId &&
-                    w.Invocation == e.Invocation && w.To == RoutineTaskState.Working) == 1), "effects-once");
+                    w.Invocation == e.Invocation && w.To == RoutineTaskState.Working) == 1), "effects-once",
+            $"first={_jobs.Count(j => j.NpcId == a.NpcId)} second={_jobs.Count(j => j.NpcId == b.NpcId)}");
         Check((await Routines.Remove(b)).Ok && (await Routines.Remove(a)).Ok && Routines.RemoveStation("bench") &&
             _jobs.Count == completed.Count, "released");
     }
@@ -524,16 +536,25 @@ public sealed class RoutinesTravelTestMod : Mod
         Check(debit.RequestId == _run!.PendingJob && Remaining(stock) == 4, "debit",
             $"job={debit.RequestId:N} owner={Origin(debit)} ticket={debit.NativeTicket} step={debit.Step} before=5 after={Remaining(stock)}");
         // Leave only the in-flight effect. A new schedule must never supply a substitute on boot two.
-        Check((await Routines.Remove(a)).Ok && began.Count == 2 && _run.Mutations == 1 &&
+        if (!(await Routines.Remove(a)).Ok || Routines.Inspect(a) != null)
+            throw new InvalidOperationException("pending assignment still present");
+        var snapshot = await Saves.Request();
+        var world = Guid.Parse(Saves.WorldId!);
+        Check(snapshot is { Success: true, Reason: SaveReason.Request, Revision: > 0 } &&
+            Saves.Status?.DataGeneration == snapshot.Revision && world != Guid.Empty &&
+            began.Count == 2 && _run.Mutations == 1 && Remaining(stock) == 4 &&
             !_tasks.Skip(mark).Any(e => e.Invocation == began[1].Invocation && e.To == RoutineTaskState.Completed),
-            "pending-saved", $"worker={_run!.Worker} job={_run.PendingJob:N}");
+            "pending-saved", $"worker={_run.Worker} job={_run.PendingJob:N} world={world:N} generation={snapshot.Revision}");
     }
 
     private async Task Replayed()
     {
         var saved = _run!.PendingJob;
-        Check(saved != Guid.Empty && _run.Worker != 0 && _run.Applied == saved && _run.Mutations == 1,
-            "restored", $"worker={_run.Worker} job={saved:N}");
+        var world = Guid.Parse(Saves.WorldId!);
+        Check(_loaded is { Data: DataMatch.Exact or DataMatch.Staged, Revision: > 0, NewWorld: false } &&
+            Guid.Parse(_loaded.WorldId!) == world && saved != Guid.Empty && _run.Worker != 0 &&
+            _run.Applied == saved && _run.Mutations == 1,
+            "restored", $"worker={_run.Worker} job={saved:N} world={world:N} generation={_loaded?.Revision} match={_loaded?.Data}");
         var stock = await Supply(3);
         Task<CostReceipt>? recovered = null;
         var returned = false;
@@ -557,7 +578,8 @@ public sealed class RoutinesTravelTestMod : Mod
         };
         Routines.DefineStation("kiln", Station());
         Check(await Until(() => recovered is { IsCompleted: true }, 60) && _replays.Single() is { Replay: true, Invocation: 0, Spot: 0, Station: "kiln" } j &&
-            j.Id == saved && j.NpcId == _run.Worker, "replay");
+            j.Id == saved && j.NpcId == _run.Worker, "replay",
+            $"worker={_run.Worker} job={saved:N} invocation={_replays.FirstOrDefault()?.Invocation}");
         var receipt = await recovered!;
         await Steps(60);
         Routines.DefineStation("kiln", Station());
@@ -565,7 +587,8 @@ public sealed class RoutinesTravelTestMod : Mod
         Check(returned && Paid(receipt, saved, stock.ExpectedItem) && receipt.NativeTicket == _run.Ticket && receipt.Step == _run.PaidStep &&
             Remaining(stock) == 3 && _costs.All(e => e.Receipt.RequestId != saved), "receipt",
             $"job={receipt.RequestId:N} owner={Me} ticket={receipt.NativeTicket} step={receipt.Step} before=3 after={Remaining(stock)}");
-        Check(_replays.Count == 1 && _jobs.Count == 0 && _run.Mutations == 1 && _run.Applied == saved, "replay-once");
+        Check(_replays.Count == 1 && _jobs.Count == 0 && _run.Mutations == 1 && _run.Applied == saved, "replay-once",
+            $"replays={_replays.Count} new={_jobs.Count} mutations={_run.Mutations}");
         Check(Routines.RemoveStation("kiln"), "cleanup");
     }
 }
