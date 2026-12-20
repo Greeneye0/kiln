@@ -281,6 +281,7 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
         Assert.Equal(5u, (uint)copy["revision"]!);
         Assert.Equal(_worldFile, (string?)copy["file"]);
         Assert.Equal(["chestmod:big_chest"], Missing(copy));
+        Assert.NotEqual(true, (bool?)copy["unknown"]);  // something is known to be missing
         Run(2);
         var said = Lines("Warn");
         Assert.Equal(2, said.Length);
@@ -824,6 +825,7 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
         var copy = OneCopy();
         Assert.Equal("", (string?)copy["world"]);
         Assert.Equal(_worldFile, (string?)copy["file"]);
+        Assert.True((bool?)copy["unknown"]);  // the same at every start of this world: the first such copy is kept like a loss
         Run(300);
         Assert.Single(Copies);
         Assert.Contains(Lines("Info"), l => l.Contains("no copy is needed", StringComparison.Ordinal));
@@ -837,7 +839,8 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
         (_session, _state) = (2, 2);
         Run(300);
         Assert.Empty(Copies);
-        Assert.Single(Lines("Warn"), l => l.Contains("NOT copied", StringComparison.Ordinal));
+        Assert.Single(Lines("Error"), l => l.Contains("NOT copied", StringComparison.Ordinal));
+        Assert.DoesNotContain(Lines("Warn"), l => l.Contains("NOT copied", StringComparison.Ordinal));
     }
 
     [Theory]
@@ -855,7 +858,8 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
         if (hosted) Host(WorldA, 5);
         else StartServer(WorldA, 5);
         var line = Assert.Single(Backend.Lines, l => l.Contains("missing content: 1 item(s)", StringComparison.Ordinal));
-        Assert.Contains(hosted ? "chests are gone from it" : "stacks of them in bags and chests stay", line, StringComparison.Ordinal);
+        Assert.Contains(hosted ? "chests may be gone from it" : "stacks of them in bags and chests stay", line, StringComparison.Ordinal);
+        Assert.DoesNotContain("are gone", line, StringComparison.Ordinal);  // read from the game's code, not seen in a hosted game
         Assert.Equal(places, line.Contains("What was placed in the world from Big Chest has no stand-in and does not stay", StringComparison.Ordinal));
         OneCopy();
     }
@@ -972,6 +976,7 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
         StartServer(WorldA, 5);
         var copy = OneCopy();
         Assert.Equal(5u, (uint)copy["revision"]!);
+        Assert.True((bool?)copy["unknown"]);  // the core keeps the first of these like a loss: it may repeat at every start
         Run(2);
         Assert.Contains(Lines("Error"), l => l.Contains("the template list cannot be read", StringComparison.Ordinal) &&
                                              l.Contains("is copied", StringComparison.Ordinal));
@@ -986,14 +991,53 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
         Templates.Add(new Template(Chest, "big_chest"));
         StartServer(WorldA, 5);  // saved before, never with this Kiln: no record of it at all
         NoCopy();
-        Assert.Contains(Lines("Info"), l => l.Contains("no record", StringComparison.Ordinal) && l.Contains("NOT copied", StringComparison.Ordinal));
+        Assert.Contains(Lines("Info"), l => l.Contains("no record", StringComparison.Ordinal) && l.Contains("makes no copy", StringComparison.Ordinal));
         Save();
 
         // saved without this Kiln since its last record (another game folder, or no Kiln): what that record names is all there
         StartServer(WorldA, 8);
         NoCopy();
         Assert.Contains(Lines("Info"), l => l.Contains("saved without this Kiln", StringComparison.Ordinal) &&
-                                            l.Contains("NOT copied", StringComparison.Ordinal));
+                                            l.Contains("makes no copy", StringComparison.Ordinal));
+        Assert.DoesNotContain(Backend.Lines, l => l.Contains("NOT copied", StringComparison.Ordinal));  // said only of a copy that failed, as an error
+    }
+
+    [Fact]
+    public void The_copy_once_after_an_update_that_fails_is_said_as_an_error()
+    {
+        WorldWithTheChest(WorldA);
+        ForgetTemplates();
+        Save();
+        _answer = """{"outcome":"no-room","reason":"1.2 GiB free"}""";
+        StartServer(WorldA, 6);
+        Assert.NotEqual(true, (bool?)OneCopy()["unknown"]);  // nothing is known to be missing, and nothing failed to be read
+        Run(2);
+        Assert.Contains("NOT copied (1.2 GiB free)", Assert.Single(Lines("Error")), StringComparison.Ordinal);
+        Assert.DoesNotContain(Lines("Warn"), l => l.Contains("NOT copied", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void A_save_before_Kiln_can_read_the_record_copies_the_world_and_says_nothing_is_known()
+    {
+        WorldWithTheChest(WorldA);
+        Templates.Clear();
+        StartClient();
+        Host(WorldA, 5, loads: false);
+        Assert.False(Saves.WorldDataReady);
+        Save();
+        var copy = OneCopy();
+        Assert.Empty(Missing(copy));
+        Assert.True((bool?)copy["unknown"]);
+        Assert.Contains(Lines("Warn"), l => l.Contains("cannot be read", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void A_name_written_on_two_lines_stays_on_the_one_line_the_Doctor_reads()
+    {
+        Assert.Equal("Big Chest", GameDataMissing.Friendly("Big\nChest", "chestmod", "chestmod.big_chest.prop"));
+        Assert.Equal("Big Chest", GameDataMissing.Friendly(" Big\r\n\tChest\u0001 ", null, "big_chest"));
+        Assert.Equal("big_chest", GameDataMissing.Friendly("\n\u0001", "chestmod", "chestmod.big_chest.prop"));
+        Assert.Equal("Truhe 🧰", GameDataMissing.Friendly("Truhe 🧰", "chestmod", "x"));
     }
 
     [Fact]

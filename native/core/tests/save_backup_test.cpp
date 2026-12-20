@@ -1050,6 +1050,33 @@ static void test_the_first_copy_of_a_loss_stays() {
     CHECK(backups_in(m.env.root).size() == 2 + 10);
 }
 
+// A world whose record Kiln cannot read or compare is copied at every start after a save (Kiln.Content's "unknown"), and
+// nothing in it says what is missing. The first such copy may be the only one with what a mod missing at that start took: it
+// stays like the first copy of a loss.
+static void test_a_copy_kiln_could_not_judge_counts_as_a_loss() {
+    reset_hooks();
+    Log log;
+    Modded m = modded_fixture("could-not-judge", &log);
+    std::vector<fs::path> made;
+    for (uint32_t i = 0; i < 14; ++i) {
+        WorldCopy a;
+        a.world = kWorldA, a.revision = 60 + i, a.file = m.remote / "world0.ksd";
+        a.unknown = i > 0;  // the first: the copy once after the update; then every start could not judge the world
+        put(a.file, world_bytes(kWorldA, a.revision, 0, i == 1 ? "A with the chest" : "A"));
+        g_now += 3600;
+        const Result r = run_world(m.env, a);
+        CHECK_MSG(r.outcome == Outcome::Made, log.all());
+        made.push_back(r.folder);
+        if (i > 1) continue;
+        const json mc = json::parse(read(r.folder / "backup.json"), nullptr, false)["missingContent"];
+        CHECK_MSG(mc.contains("unknown") == (i == 1) && mc["missing"].empty(), mc.dump());
+    }
+    CHECK_MSG(fs::exists(made[1] / "backup.json") && read(made[1] / "steam-111" / "world0.ksd") == world_bytes(kWorldA, 61, 0, "A with the chest"),
+              "the first copy Kiln could not judge was pruned");
+    CHECK(fs::exists(made[0] / "backup.json") && !fs::exists(made[2]) && !fs::exists(made[3]));
+    CHECK(backups_in(m.env.root).size() == 2 + 10);
+}
+
 int main() {
     g_free_bytes_hook = &fake_free;
     g_now_hook = &fake_now;
@@ -1076,6 +1103,7 @@ int main() {
     test_a_disk_that_fills_up();
     test_the_two_kinds_keep_their_own();
     test_the_first_copy_of_a_loss_stays();
+    test_a_copy_kiln_could_not_judge_counts_as_a_loss();
 
     std::printf("save_backup_test: %d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;

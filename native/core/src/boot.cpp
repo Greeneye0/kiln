@@ -910,8 +910,8 @@ KilnResult KILN_CALL internal_copy_world(KilnStr request, char* out, size_t cap,
         w.file = std::filesystem::path(to_wide(q["file"].get<std::string>()));
         if (q.contains("note") && q["note"].is_string()) w.note = q["note"].get<std::string>();
         if (q.contains("missing") && q["missing"].is_array())
-            for (const json& m : q["missing"])
-                if (m.is_string()) w.missing.push_back(m.get<std::string>());
+            for (const json& m : q["missing"]) if (m.is_string()) w.missing.push_back(m.get<std::string>());
+        w.unknown = q.contains("unknown") && q["unknown"].is_boolean() && q["unknown"].get<bool>();
         const double began = now_ms();
         json answer = save_backup_facts(save_backup::run_world(save_backup_env(image().side), w));
         answer["ms"] = now_ms() - began;

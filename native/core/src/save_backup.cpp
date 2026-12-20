@@ -428,11 +428,13 @@ std::set<std::string> copied_worlds(const json& manifest) {
     return worlds;
 }
 
-// Whether a copy was made because things from mods were going: a start without mods (withoutMods), or a world that missed
-// some (missingContent.missing names them). Not the copy once after an update, which knew of nothing missing.
+// Whether a copy was made because things from mods were going: a start without mods (withoutMods), a world that missed
+// some (missingContent.missing names them), or one Kiln could not judge (missingContent.unknown: its record could not be read
+// or compared, and that may repeat at every start). Not the copy once after an update, which knew of nothing missing.
 bool made_for_a_loss(const json& manifest) {
     const json& mc = manifest["missingContent"];
-    return manifest.contains("withoutMods") || (mc.contains("missing") && mc["missing"].is_array() && !mc["missing"].empty());
+    return manifest.contains("withoutMods") || (mc.contains("missing") && mc["missing"].is_array() && !mc["missing"].empty()) ||
+           (mc.contains("unknown") && mc["unknown"].is_boolean() && mc["unknown"].get<bool>());
 }
 
 // Keeps the newest kKeepPerWorld copies of each world made before mod content went missing: a copy goes only when every
@@ -954,8 +956,9 @@ Result run_world_inner(const Env& env, const WorldCopy& w) {
         say(env, Level::Info, name + " is already copied as the game loaded it in " + native8(before));
         return r;
     }
-    const json extra{{"note", w.note.empty() ? json(nullptr) : json(w.note)},
-                     {"missingContent", {{"worlds", json::array({world_entry(at)})}, {"missing", w.missing}}}};
+    json mc{{"worlds", json::array({world_entry(at)})}, {"missing", w.missing}};
+    if (w.unknown) mc["unknown"] = true;
+    const json extra{{"note", w.note.empty() ? json(nullptr) : json(w.note)}, {"missingContent", std::move(mc)}};
     Env records = env;  // Kiln's records of this world only (the characters are not the world's)
     std::erase_if(records.folders, [](const Folder& f) { return f.label.rfind("kiln-", 0) != 0 || f.label == "kiln-characters"; });
     std::string id;

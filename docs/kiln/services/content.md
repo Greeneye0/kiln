@@ -1742,7 +1742,8 @@ world file on disk (also after `kill -9`, Kiln.Saves' generations).
   same GUID and id, the recorded base, field values and references (so max stacks, gear entities and looks stay
   valid), display name **`[Missing: <mod>:<item>]`** and a description that names the mod. It is inert: no recipes,
   no loot, drops or knowledge. Saved stacks of it survive in bags and chests. In a world hosted in the game client the
-  placeholders come after the game has read the chests, so only stacks in bags survive there.
+  placeholders may come after the game has read the chests (read from the game's code, not tested in a hosted game yet):
+  then only stacks in bags survive there.
 - **Placed things get no placeholder.** A chest, station or decoration whose mod is missing is left out of the world, with
   what is inside it. Since 0.2.0-dev.33.23 Kiln copies the world before its next save makes that final
   ([client.md](../client.md#a-world-that-misses-a-mod-is-copied-first-020-dev3323)).

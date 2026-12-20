@@ -190,13 +190,14 @@ internal static unsafe partial class GameDataMissing
         _unidentifiedAsked = true;
         if (Saves.WorldFile is not { } file)
         {
-            Log(LogLevel.Warn, "Kiln cannot tell which world the game loaded, nor its file: whether everything mods placed in it is still " +
-                               "there is not known, and the world is NOT copied before its first save");
+            Log(LogLevel.Error, "Kiln cannot tell which world the game loaded, nor its file: whether everything mods placed in it is still " +
+                                "there is not known, and the world is NOT copied before its first save");
             return;
         }
         Log(LogLevel.Warn, $"Kiln cannot tell which world the game loaded, only its file ({file}): it is copied before its first save if it " +
                            "was last saved with things from mods");
-        _blind = (file, StartCopy(new JsonObject { ["world"] = "", ["revision"] = 0, ["file"] = file, ["note"] = "Made because Kiln could not tell which world was loaded" }));
+        // unknown: nothing is compared, and it is so at every start of this world: the core keeps the first such copy like a loss
+        _blind = (file, StartCopy(new JsonObject { ["world"] = "", ["revision"] = 0, ["file"] = file, ["note"] = "Made because Kiln could not tell which world was loaded", ["unknown"] = true }));
     }
 
     private static void TellBlind(string file, CopyAnswer a)
@@ -394,8 +395,8 @@ internal static unsafe partial class GameDataMissing
             if (match == DataMatch.None)
             {
                 Log(LogLevel.Info, $"world {w.Id}: Kiln has no record of its saves (it was never saved with Kiln in this game folder, or its " +
-                                   "kiln/data folder was not kept with it), so whether things from mods are missing from it is not known; it is " +
-                                   "NOT copied before its first save");
+                                   "kiln/data folder was not kept with it), so whether things from mods are missing from it is not known; Kiln " +
+                                   "makes no copy of it before its first save");
                 return;
             }
             if (rec.PlacedAt != 0)
@@ -403,8 +404,8 @@ internal static unsafe partial class GameDataMissing
                 // noted and all there; a record of an earlier save only knows what was there then
                 if (match == DataMatch.Older)
                     Log(LogLevel.Info, $"world {w.Id} was saved without this Kiln since Kiln's last record of it (from another game folder, or " +
-                                       "without Kiln): nothing that record names is missing, what mods placed after it is not known, and the world " +
-                                       "is NOT copied before its first save");
+                                       "without Kiln): nothing that record names is missing, what mods placed after it is not known, and Kiln makes " +
+                                       "no copy of it before its first save");
                 return;
             }
             w.Unlisted = true;
@@ -423,7 +424,9 @@ internal static unsafe partial class GameDataMissing
     /// <summary>What players know it by, else its name without the parts Kiln adds ("chestmod.big_chest.prop": "big_chest").</summary>
     internal static string Friendly(string? displayName, string? mod, string name)
     {
-        if (!string.IsNullOrWhiteSpace(displayName)) return displayName;
+        // on one line, as kiln.log and the Doctor read it: a name a mod wrote on two lines would cut its line in two
+        if (displayName is not null && System.Text.RegularExpressions.Regex.Replace(displayName, @"[\s\p{Cc}]+", " ").Trim() is { Length: > 0 } shown)
+            return shown;
         if (mod is not null && name.StartsWith(mod + ".", StringComparison.OrdinalIgnoreCase)) name = name[(mod.Length + 1)..];
         foreach (var kind in (string[])[".prop", ".station"])
             if (name.Length > kind.Length && name.EndsWith(kind, StringComparison.Ordinal)) return name[..^kind.Length];
@@ -498,6 +501,7 @@ internal static unsafe partial class GameDataMissing
                 : w.Unlisted ? "Made once, before the first save by a Kiln that notes what mods placed in a world"
                 : $"Made before this world was saved without: {Names([.. placed.Concat(items).Select(t => $"{t.Friendly} ({t.Mod ?? "?"})").Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)])}",
             ["missing"] = new JsonArray([.. w.Missing.Select(m => (JsonNode)m)]),
+            ["unknown"] = w.Doubt is not null || w.Unread,  // nothing known, so pruned like a loss: this may repeat at every start
         });
     }
 
@@ -537,16 +541,17 @@ internal static unsafe partial class GameDataMissing
         w.Told = true;
         var a = w.Copy!.Result;
         // nothing is known to be missing from these: the copy is all there is to say
+        var id = w.Id ?? "(not known)";
         if (w.Unlisted || w.Unread || w.Doubt is not null)
-            Log(a.Kept ? LogLevel.Info : w.Unlisted ? LogLevel.Warn : LogLevel.Error, a.Kept
-                ? $"world {w.Id} as it was loaded (revision {w.Revision}) is copied in {CopyFolder(a)} ({a.Ms:F0} ms)"
-                : $"world {w.Id} is NOT copied ({WhyNot(a)})");
+            Log(a.Kept ? LogLevel.Info : LogLevel.Error, a.Kept
+                ? $"world {id} as it was loaded (revision {w.Revision}) is copied in {CopyFolder(a)} ({a.Ms:F0} ms)"
+                : $"world {id} is NOT copied ({WhyNot(a)})");
         else if (a.Kept)
-            Log(LogLevel.Warn, $"the copy of world {w.Id} from before that is {CopyFolder(a)} ({a.Ms:F0} ms). To have the things back: stop the game or " +
+            Log(LogLevel.Warn, $"the copy of world {id} from before that is {CopyFolder(a)} ({a.Ms:F0} ms). To have the things back: stop the game or " +
                                "the server, install the mod again or repair its block, restore that copy in the Kiln Launcher (Backups), then start. Do it before " +
                                "you play on: the copy has nothing of what happens in the world from now on");
         else
-            Log(LogLevel.Error, $"world {w.Id} is NOT copied ({WhyNot(a)}). Whatever the world held of the missing things is gone from it with " +
+            Log(LogLevel.Error, $"world {id} is NOT copied ({WhyNot(a)}). Whatever the world held of the missing things is gone from it with " +
                                 "its next save. Copy the save folder yourself now; its \"backup\" folder has the game's own older saves");
     }
 
