@@ -14,12 +14,15 @@ import uuid
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import verify_carried_rejoin as v
 
-BUILD = dict(commit="a" * 40, stamp="b" * 64, patch="c" * 64, archive="d" * 64)
+BUILD = dict(commit="a" * 40, stamp="b" * 64, patch="c" * 64, archive="d" * 64, pair="e" * 40, pair_archive="f" * 64)
 # Test fixture positions (logical pages of 8): two generic pages, one equipment page, then the worn backpack's two pages
 # at one virtual link, the first its own inventory. Relayout includes currency and a second equipment page throughout.
 SLOTS = {"backpack": 16, "helmet": 17, "Ring0": 18, "Ring1": 19, "bow": 0,
          "sword1": 3, "sword2": 11, "craft": 24, "logs": 1, "arrows": 12}
 TYPES = dict(backpack=60, helmet=50, ring=40, bow=30, sword=20, craft=10, logs=99, arrows=98)
+WORLD = "0123456789abcdef"  # the private observer's digest of the lab world's GUID
+# Scripted departures from a single-flight logout save (FakeLab.logout), each of which bind() must leave inconclusive.
+FAULTS = ("refused", "coalesced", "early", "retry", "competing", "failed")
 
 
 class PeerError(Exception):
@@ -30,7 +33,7 @@ class FakeLab:
     LabBotError = PeerError
 
     def __init__(self, path, swap=False, auto=False, in_bag=False, periodic=False, relayout=False, permute=False,
-                 own_page=True):
+                 own_page=True, fault=None, at=4, retire=True):
         self.path, self.swap = path, swap
         self.auto, self.in_bag = auto, in_bag
         self.periodic = periodic
@@ -39,9 +42,16 @@ class FakeLab:
         # permute: those rejoins also rebuild the two main pages in each other's place. own_page: False makes the
         # backpack's pages other entities than the backpack item, so no page names the worn backpack.
         self.relayout, self.permute, self.own_page = relayout, permute, own_page
+        # fault: one of FAULTS at the logout of bot `at`. retire: kiln.items posts the saved joins' LEFT.
+        self.fault, self.at, self.retire = fault, at, retire
         self.id = self.revision = self.ordinal = 0
         self.active = False
         self.taken = None
+        # kiln.saves as labbot's private observer reads it: queued events, its cursor, the newest SAVING it saw.
+        self.events, self.last, self.cursor, self.saving, self.boundaries, self.left = [], 0, 0, (0, 0), 0, 0
+        self.world = self.gen = self.version = 0  # world revision; the bot's Save2 generation and version
+        self.kept = None
+        self.push("loaded")
         self.log("labbot: on (lab port 321, policy any; bot players for tests only, never on a public server)")
         self.log("carried-lab-test: /cl ready (lab bots only)")
 
@@ -57,6 +67,57 @@ class FakeLab:
             self.ordinal += 1
             row.update(ordinal=self.ordinal, refused=False)
         self.log("carried-lab: " + json.dumps(row))
+
+    def lab(self, row):
+        self.log("labbot-lab: " + json.dumps(row))
+
+    def push(self, kind, **fields):
+        self.last += 1
+        row = dict(lab="saves", type=kind, seq=self.last, save=0, revision=0, result=0, reason=0, flags=2, world=WORLD)
+        row.update(fields)
+        self.events.append(row)
+        return row
+
+    def drain(self):
+        for row in self.events:
+            self.lab(dict(row, after=self.cursor))
+            self.cursor = row["seq"]
+            if row["type"] == "saving":
+                self.saving = row["seq"], row["revision"]
+        self.events = []
+
+    def accept(self, reason):
+        """The game accepts a world save while none runs: SAVING, delivered inside the request, its next revision."""
+        return self.push("saving", revision=self.world + 1, reason=reason, flags=3)
+
+    def write(self, save, result=0):
+        self.world = save["revision"] if result == 0 else self.world
+        self.push("written" if result == 0 else "failed", save=save["seq"], revision=save["revision"], result=result)
+
+    def digest(self):
+        return format(1 << 60 | self.id << 32 | self.version, "016x")
+
+    def publish(self, version, final, copy=True):
+        """The save reaches the bot's Save2 slot one generation on. A keeping bot copies it before acknowledging."""
+        self.gen += 1
+        self.version = version
+        if copy:
+            self.drain()
+            self.lab(dict(lab="copy", bot=self.id, slot=15, ok=True, final=final, version=version, generation=self.gen,
+                          digest=self.digest(), bytes=1024))
+
+    def boundary(self):
+        self.drain()
+        self.boundaries += 1
+        self.lab(dict(lab="boundary", n=self.boundaries, saving=self.saving[0], revision=self.saving[1], cursor=self.cursor,
+                      cancelled=False, unwinding=False, bots=[dict(bot=self.id, slot=15, read=True, handle_ok=True, state=2,
+                                                                     version=self.version, generation=self.gen)]))
+
+    def autosave(self):
+        s = self.accept(1)
+        self.carried("capture", save=s)
+        self.write(s)
+        self.publish(200 + self.revision, final=False)
 
     def players(self):
         return [16] if self.active else []
@@ -75,6 +136,7 @@ class FakeLab:
             self.native(": saved character refused (%s): private detail" % self.refusal)
             return self
         self.active = True
+        self.gen = self.version = 0  # a new Save2 slot
         self.slots, self.selected = {}, {}
         if self.id in (4, 5):
             for idx, (role, pos) in enumerate(SLOTS.items()):
@@ -89,6 +151,8 @@ class FakeLab:
             self.native(" is a new character and keeps its character saves")
         if keep:
             self.native(" Save2 accepted " + ("saved entity" if saved else "creator"))
+            if saved:
+                self.lab(dict(lab="sent", bot=self.id, slot=15, sent=True, **self.kept))
         self.native(" spawning -> in game: in game (slot 15, machine 0x1, player 0x2, entity 16, record state 3)")
         if saved:
             self.carried("join")
@@ -107,15 +171,54 @@ class FakeLab:
     def stay(self, seconds):
         pass
 
+    def logout(self, keep):
+        """labbot end_game's bracketed request, then the game's single-flight save: CapturesDone, the worker's write, one
+        publication to the bot's slot. A fault scripts one departure from that order at bot `at`."""
+        fault = self.fault if self.id == self.at else None
+        gen0, ver0 = self.gen, self.version
+        self.drain()
+        start = self.cursor
+        s = None if fault == "refused" else self.accept(3)
+        if fault == "coalesced":
+            self.accept(3)
+        self.drain()
+        self.lab({"lab": "final", "bot": self.id, "slot": 15, "keep": keep, "fin": True, "call": True, "ok": True,
+                  "status": True, "from": start, "to": self.cursor, "accepted": 0 if s is None else 1 + (fault == "coalesced"),
+                  "refused": int(s is None), "gen_ok": keep, "gen0": gen0 if keep else 0, "ver0": ver0 if keep else 0,
+                  "handle_ok": keep})
+        if s is None:
+            s = self.accept(1)  # a later autosave publishes the final request
+        if fault == "early":  # an earlier publication consumed the final request before this save's capture
+            self.publish(self.id, final=True)
+        if self.id in (3, 4, 5):
+            self.carried("capture", True, save=s)
+        if keep:
+            self.boundary()
+            if fault == "retry":
+                self.boundary()
+        if fault == "competing":
+            self.accept(1)
+        self.write(s, result=1 if fault == "failed" else 0)
+        if fault != "early":
+            self.publish(self.id, final=True, copy=keep)
+
     def leave(self, drop=False, timeout=90):
         self.native(" leaves (drop)" if drop else " leaves (logout)")
-        if self.id in (3, 4, 5):
-            self.carried("capture", True)
+        keep = self.id != 6
+        if not drop:
+            self.logout(keep)
         if drop:
             self.native(" keeps no saved character (incomplete): dropped")
-        elif self.id != 6:
-            self.native(" kept its final save for a saved rejoin: version %d, generation 1, 100 entity bytes" % self.id)
+        elif keep:
+            self.native(" kept its final save for a saved rejoin: version %d, generation %d, 100 entity bytes" %
+                        (self.version, self.gen))
+            self.kept = dict(version=self.version, digest=self.digest(), bytes=1024)
+            self.lab(dict(lab="kept", bot=self.id, slot=15, generation=self.gen, final=True, acked=True, confirmed=True,
+                          logged_out=True, **self.kept))
         self.native(" leaving -> left: logged out (slot 15, machine 0x1, player 0x2, entity 16, record state 0)")
+        if self.id in (3, 4, 5) and self.retire:
+            self.left += 1
+            self.lab(dict(lab="storage", type="left", seq=self.left, slot=15, join=self.id, player=16))
         self.active = False
         return dict(phase="Left")
 
@@ -180,12 +283,14 @@ class FakeLab:
             self.emit(dict(**o, slots=cells, inventories=pages, label=token, entity=16,
                            selected={k: self.cell(pos) for k, pos in self.selected.items()}))
             if self.periodic and token in ("s1-live", "j2-live"):
-                self.carried("capture")
+                self.autosave()
             return dict(found=True, done=True, output=[f"cl snap {token}: {len(cells)} slots logged"])
         o.update(token=token, ok=True)
         if op == "save":
-            self.carried("capture")
-            o["revision"] = self.revision
+            s = self.accept(4)
+            self.carried("capture", save=s)
+            self.write(s)
+            o["revision"] = s["revision"]
         else:
             pos = next(i for i in self.slots if self.cell(i) == args[0])
             s = self.slots.pop(pos)
@@ -205,10 +310,13 @@ class FakeLab:
                 self.taken = pos
                 o.update(slot=self.cell(pos), entity=s["entity"], serial=s["ref"]["serial"])
         self.emit(o)
+        if op == "save":
+            self.publish(100 + self.revision, final=False)
         return dict(found=True, done=True, output=[f"cl {op} {token} started"])
 
-    def carried(self, kind, left=False):
-        # Fixture records from the independent known layout. The plain log stack occupies main record 1.
+    def carried(self, kind, left=False, save=None):
+        # Fixture records from the independent known layout. The plain log stack occupies main record 1. A capture's
+        # revision and saves are its batch's: the world revision and kiln.saves SAVING of the save that froze it.
         join = kind == "join"
         if not join:
             self.revision += 1
@@ -224,9 +332,9 @@ class FakeLab:
             pairs.append(dict(place=place, index=index, slot=slot, entity=self.slots[source]["entity"],
                               item=s["item"], count=s["count"], ambiguous=False, record=format(123 + pos, "016x")))
         seq = 0 if join else self.revision
-        self.emit(dict(kind=kind, id=self.id if join else seq, player=16, slot=15, revision=seq,
-                       seq=seq, tag=seq, left=left, ok=True, complete=True, reason=0, join=self.id,
-                       witness=format(len(self.slots) + 1, "016x"), character=v.CHARACTER, pairs=pairs))
+        self.emit(dict(kind=kind, id=self.id if join else seq, player=16, slot=15, revision=0 if join else save["revision"],
+                       saves=0 if join else save["seq"], seq=seq, tag=seq, left=left, ok=True, complete=True, reason=0,
+                       join=self.id, witness=format(len(self.slots) + 1, "016x"), character=v.CHARACTER, pairs=pairs))
 
 
 def fixture(path, swap=False, **options):
@@ -385,13 +493,22 @@ class JudgeTests(unittest.TestCase):
                 self.get(kind="capture", seq=2)[key] = bad
                 self.code(1)
 
-    def test_absent_final_capture(self):
-        # Keep the complete same-witness capture between leave and kept. Proximity alone proves no logout.
+    def test_leave_bit_is_evidence_only(self):
+        # Trial 1's row 53: a clear bit on the final capture. With the final save bound it passes, the bit reported.
         for seq in (2, 4, 5):
-            with self.subTest(seq=seq):
-                self.setUp()
-                self.get(kind="capture", seq=seq)["left"] = False
-                self.code(2)
+            self.get(kind="capture", seq=seq)["left"] = False
+        status, checks = v.judge(self.r, self.p)
+        self.assertEqual(status, 0, checks)
+        self.assertEqual([c["check"] for c in checks if c["status"] == "observed"],
+                         ["A%d final capture leave bit clear" % n for n in (1, 2, 3)])
+        # Neither bit value binds a capture to the final save: proximity between leave and kept proves no logout.
+        for left in (False, True):
+            for seq in (2, 4, 5):
+                with self.subTest(left=left, seq=seq):
+                    self.setUp()
+                    row = self.get(kind="capture", seq=seq)
+                    row.update(left=left, saves=row["saves"] + 1000)
+                    self.code(2)
 
     def test_no_unchecked_seed_or_terminal_maps(self):
         for case in ("seed", "terminal", "partial", "layout", "early-fresh", "late-join"):
@@ -546,6 +663,12 @@ class JudgeTests(unittest.TestCase):
         self.assertEqual(v.observation('carried-lab: {"kind":"join","account":123,"bytes":"private"}'), {"kind": "join"})
         self.assertEqual(v.observation("labbot: bot 4 'someone else' joins: id"), {"foreign": True})
         self.assertEqual(v.observation("carried-lab: {"), {"invalid": True})
+        self.assertEqual(v.observation('labbot-lab: {"lab":"storage","type":"left","join":3,"account":5,"key":"k"}'),
+                         {"lab": "storage", "type": "left", "join": 3})
+        self.assertEqual(v.observation('labbot-lab: {"lab":"kept","digest":"private bytes","world":"","type":"x"}'),
+                         {"lab": "kept", "digest": None, "world": "", "type": None})
+        for raw in ('labbot-lab: {"lab":"overflow"}', "labbot-lab: {", 'labbot-lab: ["lab"]'):
+            self.assertEqual(v.observation(raw), {"invalid": True})
         key = uuid.uuid4()
         self.assertEqual(v.digest(str(key)), hashlib.sha256(key.bytes_le).hexdigest())
 
@@ -585,10 +708,12 @@ class JudgeTests(unittest.TestCase):
                     path.write_bytes(name.encode())
                 files[name] = v.file_hash(path)
             (root / v.STAMP).write_text(json.dumps(dict(commit=BUILD["commit"], archive=BUILD["archive"],
-                                                          patch=BUILD["patch"], files=files)))
+                                                          patch=BUILD["patch"], pair=BUILD["pair"],
+                                                          pair_archive=BUILD["pair_archive"], files=files)))
             args = ["--server-dir", str(root), "--port", "321", "--commit", BUILD["commit"],
                     "--archive-sha256", BUILD["archive"], "--patch-sha256", BUILD["patch"],
-                    "--stamp-sha256", v.file_hash(root / v.STAMP)]
+                    "--stamp-sha256", v.file_hash(root / v.STAMP), "--pair-commit", BUILD["pair"],
+                    "--pair-sha256", BUILD["pair_archive"]]
             self.assertEqual(v.main(args + ["--check-deployment"]), 0)
             for extra in ("host/Kiln.Extra.dll", "host/game/server-abc/Kiln.Game.dll", "services/kiln-extra.dll"):
                 with self.subTest(extra=extra):
@@ -598,7 +723,7 @@ class JudgeTests(unittest.TestCase):
                     result = v.main(args + ["--check-deployment"])
                     path.unlink()
                     self.assertEqual(result, 2)
-            for index, bad in ((1, "."), (3, "322"), (7, "a" * 64)):
+            for index, bad in ((1, "."), (3, "322"), (7, "a" * 64), (13, "9" * 40), (15, "9" * 64)):
                 changed = args.copy()
                 changed[index] = bad
                 self.assertEqual(v.main(changed + ["--check-deployment"]), 2)
@@ -631,11 +756,18 @@ class JudgeTests(unittest.TestCase):
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_bytes(name.encode())
                 files[name] = hashlib.sha256(path.read_bytes()).hexdigest()
-            raw = json.dumps(dict(commit=BUILD["commit"], archive=BUILD["archive"], patch=BUILD["patch"], files=files)).encode()
+            raw = json.dumps(dict(commit=BUILD["commit"], archive=BUILD["archive"], patch=BUILD["patch"],
+                                  pair=BUILD["pair"], pair_archive=BUILD["pair_archive"], files=files)).encode()
             (root / v.STAMP).write_bytes(raw)
-            pins = BUILD["commit"], BUILD["patch"], hashlib.sha256(raw).hexdigest()
+            pins = BUILD["commit"], BUILD["patch"], hashlib.sha256(raw).hexdigest(), BUILD["pair"], BUILD["pair_archive"]
             self.assertEqual(v.instrumented(root, *pins)["archive"], BUILD["archive"])
-            for index in range(3):
+            # A version 5 stamp names no pair: never trusted for this mix.
+            old = json.dumps(dict(commit=BUILD["commit"], archive=BUILD["archive"], patch=BUILD["patch"], files=files)).encode()
+            (root / v.STAMP).write_bytes(old)
+            with self.assertRaises(v.Missing):
+                v.instrumented(root, BUILD["commit"], BUILD["patch"], hashlib.sha256(old).hexdigest(), *pins[3:])
+            (root / v.STAMP).write_bytes(raw)
+            for index in range(5):
                 wrong = list(pins)
                 wrong[index] = "9" * len(wrong[index])
                 with self.assertRaises(v.Missing):
@@ -645,6 +777,181 @@ class JudgeTests(unittest.TestCase):
                 with self.assertRaises(v.Missing):
                     v.instrumented(root, *pins)
                 path.write_bytes(name.encode())
+
+
+class FinalSaveBindingTests(unittest.TestCase):
+    """REVIEW-5's challenges to the binding of each kept logout to its final request, save and publication (bind)."""
+
+    @classmethod
+    def setUpClass(cls):
+        with tempfile.TemporaryDirectory() as d:
+            _, cls.rows, cls.plan = fixture(Path(d) / "kiln.log")
+
+    def setUp(self):
+        self.r, self.p = copy.deepcopy((self.rows, self.plan))
+
+    def code(self, expected):
+        status, checks = v.judge(self.r, self.p)
+        self.assertEqual(status, expected, checks)
+
+    def lab(self, kind, **attrs):
+        return only_row([r for r in self.r if r.get("lab") == kind and all(r.get(k) == x for k, x in attrs.items())])
+
+    def a2(self):
+        """A2's (bot 4) observations: its final request, the SAVING it bracketed and that save's write."""
+        final = self.lab("final", bot=4)
+        saving = self.lab("saves", seq=final["to"])
+        return final, saving, self.lab("saves", type="written", save=saving["seq"])
+
+    def test_bound_chain_and_both_leave_bits_pass(self):
+        status, checks = v.judge(self.r, self.p)
+        self.assertEqual(status, 0, checks)
+        self.assertEqual(sum(c["check"].endswith(" bound") for c in checks), 4)
+        self.assertEqual([c["check"] for c in checks if c["status"] == "observed"],
+                         ["A%d final capture leave bit set" % n for n in (1, 2, 3)])
+
+    def test_scripted_departures_stay_inconclusive(self):
+        # A refused or coalesced request, a publication before the capture, a retried capture, a competing accepted
+        # save and a failed write, at A0 (no carried capture) and at A2. The driver finishes; the judge cannot bind.
+        for fault in FAULTS:
+            for at in (2, 4):
+                with self.subTest(fault=fault, at=at), tempfile.TemporaryDirectory() as d:
+                    _, rows, plan = fixture(Path(d) / "kiln.log", fault=fault, at=at)
+                    self.assertNotIn("failure", plan)
+                    status, checks = v.judge(rows, plan)
+                    # A failed write leaves the world revision: A3's next save repeats it, which the capture order
+                    # check already rejects.
+                    self.assertEqual(status, 1 if (fault, at) == ("failed", 4) else 2, checks)
+
+    def test_missing_retirement_stops_before_slot_reuse(self):
+        with tempfile.TemporaryDirectory() as d:
+            _, self.r, self.p = fixture(Path(d) / "kiln.log", retire=False)
+        self.assertEqual((self.p["failure"], list(self.p["visits"])), ("Missing", ["N1", "A0", "A1"]))
+        self.code(2)
+
+    def test_early_retirement_after_a_flagged_batch_passes(self):
+        # A flagged final batch retires the join inside its CapturesDone, before the copy and kept rows.
+        gone = self.lab("storage", join=4)
+        self.r.remove(gone)
+        self.r.insert(self.r.index(self.lab("boundary", saving=self.a2()[1]["seq"])) + 1, gone)
+        self.code(0)
+
+    def test_values_that_cannot_be_bound_are_inconclusive(self):
+        cases = {
+            "refused": lambda f, s, w: f.update(accepted=0, refused=1),
+            "status": lambda f, s, w: f.update(status=False),
+            "not issued": lambda f, s, w: f.update(call=False),
+            "no generation": lambda f, s, w: f.update(gen_ok=False),
+            "async saving": lambda f, s, w: s.update(flags=2),
+            "stale generation": lambda f, s, w: f.update(gen0=f["gen0"] - 1),
+            "failed write": lambda f, s, w: w.update(type="failed", result=3),
+            "write result": lambda f, s, w: w.update(result=1),
+            "write revision": lambda f, s, w: w.update(revision=w["revision"] + 1),
+            "other world": lambda f, s, w: w.update(world="f" * 16),
+            "event gap": lambda f, s, w: w.update(after=w["after"] + 1, seq=w["seq"] + 1),
+        }
+        for name, change in cases.items():
+            with self.subTest(name):
+                self.setUp()
+                change(*self.a2())
+                self.code(2)
+
+    def test_boundary_and_publication(self):
+        for case in ("cancelled", "other save", "published early", "unreadable", "second copy", "copy first", "not final"):
+            with self.subTest(case):
+                self.setUp()
+                final, saving, _ = self.a2()
+                boundary = self.lab("boundary", saving=saving["seq"])
+                copied = self.lab("copy", bot=4, final=True)
+                if case == "cancelled":
+                    boundary["cancelled"] = True
+                elif case == "other save":
+                    boundary["saving"] -= 1
+                elif case == "published early":  # an earlier publication consumed the final request
+                    boundary["bots"][0]["generation"] += 1
+                elif case == "unreadable":
+                    boundary["bots"][0]["read"] = False
+                elif case == "second copy":  # another version after the request
+                    insert_row(self.r, self.p, self.r.index(copied), dict(copied, version=copied["version"] + 1))
+                elif case == "copy first":
+                    i, j = self.r.index(boundary), self.r.index(copied)
+                    self.r[i], self.r[j] = self.r[j], self.r[i]
+                else:
+                    copied["final"] = False
+                self.code(2)
+
+    def test_kept_copy_and_rejoin_upload_must_agree(self):
+        for case, expected in (("version", 1), ("generation", 1), ("digest", 1), ("native version", 1),
+                               ("native generation", 1), ("no ack", 2), ("no release", 2), ("unconfirmed", 2),
+                               ("sent digest", 1), ("sent version", 1), ("not sent", 1), ("sent bytes", 1),
+                               ("foreign", 1), ("capture revision", 1), ("plan join", 1), ("retired join", 2),
+                               ("retired slot", 2), ("items gap", 2), ("plan version", 2), ("pair pin", 2)):
+            with self.subTest(case):
+                self.setUp()
+                kept, sent = self.lab("kept", bot=4), self.lab("sent", bot=5)
+                # A3's kept version is never uploaded: only bind() can compare it with the copy.
+                native = only_row([r for r in self.r if r.get("native") == "kept" and r["bot"] == (5 if case == "native version" else 4)])
+                if case in ("version", "generation"):
+                    kept[case] += 1
+                elif case == "digest":
+                    kept["digest"] = "1" * 16
+                elif case == "native version":
+                    native["value"] = str(int(native["value"]) + 1)
+                elif case == "native generation":
+                    native["generation"] += 1
+                elif case in ("no ack", "no release", "unconfirmed"):
+                    kept[{"no ack": "acked", "no release": "logged_out", "unconfirmed": "confirmed"}[case]] = False
+                elif case.startswith("sent"):
+                    key = case.split()[1]
+                    sent[key] = "2" * 16 if key == "digest" else sent[key] + 1
+                elif case == "not sent":
+                    sent["sent"] = False
+                elif case == "foreign":
+                    sent["bot"] = 4
+                elif case == "capture revision":  # the save, its boundary and write at another revision than its capture
+                    final, saving, written = self.a2()
+                    for row in (saving, written, self.lab("boundary", saving=saving["seq"])):
+                        row["revision"] += 50
+                elif case == "plan join":
+                    self.p["visits"]["A2"]["join"] += 100
+                elif case.startswith("retired"):
+                    self.lab("storage", join=4)["join" if case == "retired join" else "slot"] += 100
+                elif case == "items gap":
+                    self.lab("storage", join=4)["type"] = "gap"
+                elif case == "plan version":
+                    self.p["version"] = 5
+                else:
+                    self.p["build"]["pair"] = "0" * 40
+                self.code(expected)
+
+    def test_unrelated_save_cannot_stand_in(self):
+        # Unchanged inventories across an unrelated save: the explicit save's capture or an autosave's agrees on every
+        # record, but is no capture of the final request's save.
+        explicit = only_row([r for r in self.r if r.get("kind") == "capture" and r["seq"] == 3])
+        only_row([r for r in self.r if r.get("kind") == "capture" and r["seq"] == 4])["saves"] = explicit["saves"]
+        self.code(2)
+        with tempfile.TemporaryDirectory() as d:
+            _, self.r, self.p = fixture(Path(d) / "kiln.log", periodic=True)
+        self.code(0)
+        autosave = only_row([r for r in self.r if r.get("kind") == "capture" and r["seq"] == 4])
+        only_row([r for r in self.r if r.get("kind") == "capture" and r["seq"] == 6])["saves"] = autosave["saves"]
+        self.code(2)
+
+
+def only_row(rows):
+    assert len(rows) == 1, rows
+    return rows[0]
+
+
+def insert_row(rows, plan, at, row):
+    """Insert an observation as if the lab had logged it there: every later plan mark moves on by one."""
+    rows.insert(at, row)
+    move = lambda i: i + 1 if i >= at else i
+    for visit in plan["visits"].values():
+        visit.update({k: move(visit[k]) for k in ("start", "leaving", "end") if k in visit})
+    plan["marks"] = {k: move(i) for k, i in plan["marks"].items()}
+    for action in plan["actions"]:
+        action["start"] = move(action["start"])
 
 
 class RelinkedRejoinTests(unittest.TestCase):

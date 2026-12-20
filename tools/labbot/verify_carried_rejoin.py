@@ -3,7 +3,8 @@
 """One disposable lab, one synthetic bot. Observe the normal carried reader over two saved rejoins.
 
 Run the pinned archive via tools/run exec --need lab-local after private staging and labstart.
-Supply --server-dir, --port, --out, --commit, --archive-sha256, --patch-sha256 and --stamp-sha256.
+Supply --server-dir, --port, --out, --commit, --archive-sha256, --patch-sha256, --stamp-sha256, --pair-commit and
+--pair-sha256 (the reviewed driver pair overlaid on the binary source commit; plan version 6).
 --judge DIR replays the captured evidence offline. Exit 0 means all checks passed, 1 a contradiction,
 2 missing prerequisites or incomplete evidence. No raw log, account, GUID or free-form peer reply is copied.
 """
@@ -41,6 +42,10 @@ REFS = ("RangedWeapon", "Arrow", "Spell", "FishingBait")
 VISITS = ("N1", "A0", "A1", "A2", "A3", "A4", "A5", "B1", "B2")
 REFUSALS = {"N1": "missing", "A5": "stale", "B2": "incomplete"}
 SAVED = ("A1", "A2", "A3")
+KEPT = ("A0",) + SAVED  # logouts whose kept save a later visit uploads (A3's is the terminal one)
+# The private labbot observer (instrument-3.patch, labbot.cpp "labbot-lab:") and its kiln.saves/kiln.items.storage types.
+LAB = ("saves", "final", "boundary", "copy", "kept", "sent", "storage")
+LAB_TYPES = ("saving", "written", "failed", "loaded", "snapshot", "other", "left", "gap")
 
 
 class Missing(Exception):
@@ -108,18 +113,21 @@ def file_hash(path):
         return hashlib.file_digest(f, "sha256").hexdigest()
 
 
-def instrumented(root, commit, patch, stamp):
-    """Trust the coordinator's external build pins, never a self-consistent stale stamp."""
-    need(valid_hash(commit, 40) and valid_hash(patch) and valid_hash(stamp), "missing build pins")
+def instrumented(root, commit, patch, stamp, pair, pair_archive):
+    """Trust the coordinator's external build pins, never a self-consistent stale stamp. `pair`: the commit of the reviewed
+    driver pair overlaid on the binary source commit, `pair_archive` the SHA-256 of its two-path git archive."""
+    need(valid_hash(commit, 40) and valid_hash(patch) and valid_hash(stamp) and valid_hash(pair, 40) and
+         valid_hash(pair_archive), "missing build pins")
     raw = (root / STAMP).read_bytes()
     need(hashlib.sha256(raw).hexdigest() == stamp, "unexpected lab stamp")
     data = json.loads(raw)
-    need(data["commit"] == commit and data["patch"] == patch and valid_hash(data["archive"]), "different build")
+    need(data["commit"] == commit and data["patch"] == patch and data.get("pair") == pair and
+         data.get("pair_archive") == pair_archive and valid_hash(data["archive"]), "different build")
     paths = deployment_files(root / "kiln")
     need(set(data["files"]) == set(paths), "incomplete lab stamp")
     for name, path in paths.items():
         need(file_hash(path) == data["files"][name], "different lab artifact")
-    return dict(commit=commit, patch=patch, archive=data["archive"], stamp=stamp)
+    return dict(commit=commit, patch=patch, archive=data["archive"], stamp=stamp, pair=pair, pair_archive=pair_archive)
 
 
 # Extract structured evidence only. In particular native phase reasons, joins, production carried logs,
@@ -131,21 +139,25 @@ _EVENTS = {
     "intent": r" is its kept character \(save version (\d+),",
     "creator": r" is a new character and keeps ",
     "accepted": r" Save2 accepted (saved entity|creator)$",
-    "kept": r" kept its final save for a saved rejoin: version (\d+), generation ([1-9]\d*),",
+    "kept": r" kept its final save for a saved rejoin: version (\d+), generation ([1-9]\d*),",  # both retained
     "lost": r" keeps no saved character \((incomplete|refused|stale|missing)\)",
     "refused": r": saved character refused \((missing|refused|incomplete|stale)\)",
     "leave": r" leaves \((logout|drop)\)",
 }
 _KEYS = set(("kind ordinal id player revision left refused ok complete reason join seq tag slot witness character pairs place index "
              "ambiguous item count entity record event label bot selected generic available inventories slots inv "
-             "link category empty equipped gear ref serial token to done").split()) | set(OWNED + REFS)
+             "link category empty equipped gear ref serial token to done saves").split()) | set(OWNED + REFS)
+# labbot's private observer rows: counters, sequence numbers, flags and digests only.
+_LAB_KEYS = set(("lab type after seq save revision result reason flags world bot slot keep fin call ok status from to "
+                 "accepted refused gen_ok gen0 ver0 handle_ok n saving cursor cancelled unwinding bots read state version "
+                 "generation final digest bytes acked confirmed logged_out sent join player").split())
 
 
-def filtered(value, key=""):
+def filtered(value, key="", keys=_KEYS):
     if isinstance(value, list):
-        return [filtered(v) for v in value]
+        return [filtered(v, keys=keys) for v in value]
     if isinstance(value, dict):
-        return {k: filtered(v, k) for k, v in value.items() if k in _KEYS}
+        return {k: filtered(v, k, keys) for k, v in value.items() if k in keys}
     if isinstance(value, str):
         if key in ("record", "witness") and valid_hash(value, 16):
             return value
@@ -161,6 +173,9 @@ def filtered(value, key=""):
             return value
         if key in ("kind", "place", "category", "event") and re.fullmatch("[A-Za-z]{1,14}", value):
             return value
+        if keys is _LAB_KEYS and ((key == "lab" and value in LAB) or (key == "type" and value in LAB_TYPES) or
+                                  (key in ("digest", "world") and valid_hash(value, 16)) or (key == "world" and value == "")):
+            return value
         return None
     return value
 
@@ -172,6 +187,14 @@ def observation(raw):
             row = json.loads(s.removeprefix("carried-lab: "))
             if isinstance(row, dict) and ("event" in row or "kind" in row):
                 return filtered(row)
+        except ValueError:
+            pass
+        return {"invalid": True}
+    if s.startswith("labbot-lab: "):
+        try:
+            row = json.loads(s.removeprefix("labbot-lab: "))
+            if isinstance(row, dict) and row.get("lab") in LAB:
+                return filtered(row, keys=_LAB_KEYS)
         except ValueError:
             pass
         return {"invalid": True}
@@ -194,7 +217,10 @@ def observation(raw):
     for action, pattern in _EVENTS.items():
         match = re.match(pattern, text)
         if match:
-            return dict(bot=bot, native=action, value=match[1] if match.groups() else None)
+            row = dict(bot=bot, native=action, value=match[1] if match.groups() else None)
+            if action == "kept":
+                row["generation"] = int(match[2])
+            return row
     return None
 
 
@@ -306,7 +332,7 @@ def backpack_cells(snap):
 
 
 def prepare(port, build):
-    return dict(version=5, port=port, build=build, visits={}, marks={}, roles={}, actions=[])
+    return dict(version=6, port=port, build=build, visits={}, marks={}, roles={}, actions=[])
 
 
 class Scenario:
@@ -337,7 +363,7 @@ class Scenario:
         visit.update(phase="InGame", entity=info["entity"], slot=info["slot"])
         self.log.wait(visit["start"], native="in game", bot=b.id)
         if saved:
-            self.log.wait(visit["start"], kind="join", player=info["entity"], ok=True)
+            visit["join"] = self.log.wait(visit["start"], kind="join", player=info["entity"], ok=True)["join"]
         else:
             b.stay(8)
 
@@ -353,6 +379,10 @@ class Scenario:
             need(time.monotonic() < until, "player never left")
             time.sleep(.25)
         time.sleep(2)  # allow the normal visit reader to observe absence before slot reuse
+        if key in SAVED:
+            # The old join's correlated retirement before any later login reuses the slot: kiln.items.storage's LEFT event
+            # for this slot and join (labbot's private observer). Neither a longer sleep nor a stale creator row replaces it.
+            self.log.wait(v["leaving"], 120, lab="storage", type="left", slot=v["slot"], join=v["join"])
         v["end"] = self.log.mark()
 
     def cleanup(self):
@@ -401,7 +431,11 @@ class Scenario:
     def save(self, label):
         m = self.plan["marks"][label] = self.log.mark()
         result = self.act("save")
-        self.log.wait(m, kind="capture", revision=result["revision"], ok=True)
+        capture = self.log.wait(m, kind="capture", revision=result["revision"], ok=True)
+        # Let this save publish before the next step: the bot's copy of a publication after its capture. A logout
+        # request during a running save is refused and stays inconclusive in the judge; this only avoids that race.
+        after = next(i for i in range(m, len(self.log.rows)) if self.log.rows[i] is capture) + 1
+        self.log.wait(after, 90, lab="copy", bot=self.bot.id)
 
     def run(self):
         need(not self.lab.bots() and self.lab.status()["available"], "lab must be unused")
@@ -551,7 +585,7 @@ def preflight(rows, port):
 class Judge:
     def __init__(self, rows, plan):
         self.rows, self.p = rows, plan
-        self.checks, self.snaps, self.results, self.joins = [], {}, {}, {}
+        self.checks, self.snaps, self.results, self.joins, self.bound, self.saves = [], {}, {}, {}, {}, []
         self.version = self.last_join = self.seq = self.tag = self.revision = self.ordinal = 0
 
     def passed(self, message):
@@ -565,6 +599,11 @@ class Judge:
         segment = self.rows[start:end]
         events, maps = [], []
         for i, row in enumerate(segment, start):
+            if "lab" in row:
+                # labbot's private observer. Only rows of this visit's bot; bind() reads them in their place.
+                check(row.get("bot", bot) == bot and all(b["bot"] == bot for b in row.get("bots", [])),
+                      "foreign labbot observation")
+                continue
             if "kind" in row:
                 check(row["kind"] in ("join", "capture") and row["player"] == v["entity"], "foreign carried row")
                 if key not in SAVED:
@@ -587,7 +626,9 @@ class Judge:
 
         kinds = [r["native"] for _, r in events]
         if key in REFUSALS:
-            check(v["phase"] == "Failed" and kinds == ["refused"] and len(segment) == 1 and
+            # An earlier join's kiln.items retirement may be read here. Nothing else.
+            check(v["phase"] == "Failed" and kinds == ["refused"] and
+                  len([r for r in segment if r.get("lab") != "storage"]) == 1 and
                   events[0][1]["value"] == REFUSALS[key], "wrong refusal or login proceeded")
             self.passed(key + " refused " + REFUSALS[key])
             return end
@@ -629,7 +670,7 @@ class Judge:
         check(all(events[1][0] < i < leave for i, _ in joins), "join read outside the accepted visit")
         check(all(m == dict(join, ordinal=m["ordinal"]) for _, m in joins), "conflicting join reads")
         check(join["id"] == join["join"] > self.last_join and join["seq"] == join["tag"] == join["revision"] == 0
-              and join["left"] is False, "stale or mis-scoped join")
+              and join["left"] is False and join["join"] == v["join"], "stale or mis-scoped join")
         self.last_join = join["join"]
         self.joins[key] = ji, join
         for i, m in maps:
@@ -648,6 +689,86 @@ class Judge:
                 self.seq, self.tag, self.revision = m["seq"], m["tag"], m["revision"]
         self.passed(key + " confirmed saved entity and new join")
         return end
+
+    def bind(self, key):
+        """The kept logout's final save, from the actual request to the copy the keeper retained and the rejoin's upload.
+
+        The game accepts a world save only while none is in progress, and publishes a save at most once, after its own
+        CapturesDone (static analysis of server 27410843, REJOIN-2.md). So a request bracketed by exactly one SYNC SAVING,
+        one CapturesDone of that SAVING with the bot's Save2 generation unchanged since logout, its successful WRITTEN
+        and then a single final copy one generation on identify the publication the keeper copied. The leave bit of the
+        capture stays evidence only. Anything that cannot be attributed this way is inconclusive."""
+        v = self.p["visits"][key]
+        bot, slot = v["bot"], v["slot"]
+        rows = list(enumerate(self.rows[v["start"]:v["end"]], v["start"]))
+        lab = [(i, r) for i, r in rows if "lab" in r]
+        leave, kept_at = [only([i for i, r in rows if r.get("native") == n], n) for n in ("leave", "kept")]
+        fi, fin = only([(i, r) for i, r in lab if r["lab"] == "final"], "final save request")
+        check(fin["slot"] == slot and leave < fi < kept_at, "final request of another slot or outside the logout")
+        need(fin["keep"] is True and fin["fin"] is True and fin["call"] is True and fin["ok"] is True and
+             fin["status"] is True, "final save request not issued")
+        need(fin["accepted"] == 1 and fin["refused"] == 0, "final save request not accepted on its own")
+        need(fin["gen_ok"] is True and fin["handle_ok"] is True, "no Save2 generation at logout")
+        # 1. The request's own SAVING: the only kiln.saves event inside the bracket, delivered inside the request.
+        bracket = [(i, r) for i, r in self.saves if fin["from"] < r["seq"] <= fin["to"]]
+        need(len(bracket) == 1 and fin["to"] == fin["from"] + 1 and bracket[0][1]["type"] == "saving" and
+             bracket[0][1]["flags"] & 1, "no single attributable accepted save")
+        si, saving = bracket[0]
+        s, rev = saving["seq"], saving["revision"]
+        need(s > 0 and rev > 0 and leave < si < fi, "accepted save outside its request")
+        # 2. The copy the keeper retained: the last after the request. Every copy after it must be that one publication.
+        copies = [(i, r) for i, r in lab if r["lab"] == "copy" and i > fi]
+        need(copies, "no copy after the final request")
+        ci, copy = copies[-1]
+        need(all(r["ok"] is True and r["final"] is True and valid_hash(r.get("digest"), 16) and
+                 all(r[k] == copy[k] for k in ("version", "generation", "digest", "bytes")) for _, r in copies),
+             "no single final publication after the request")
+        # 3. One CapturesDone of this SAVING before it, the slot not yet published since logout.
+        bounds = [(i, r) for i, r in lab if r["lab"] == "boundary" and fi < i < ci]
+        need(len(bounds) == 1, "no single capture boundary between request and copy")
+        bi, boundary = bounds[0]
+        need(boundary["saving"] == s and boundary["revision"] == rev and boundary["cancelled"] is False and
+             boundary["unwinding"] is False, "capture boundary of another save")
+        me = only([b for b in boundary["bots"] if b["bot"] == bot], "bot at the capture boundary")
+        need(me["slot"] == slot and me["read"] is True and me["handle_ok"] is True, "Save2 slot unreadable at the boundary")
+        need(me["generation"] == fin["gen0"] and copies[0][0] > bi, "slot published between logout and the final capture")
+        # 4. Its successful write before the copy, no other save accepted in between, exactly one publication.
+        writes = [(i, r) for i, r in self.saves if r["type"] in ("written", "failed") and r["save"] == s]
+        need(len(writes) == 1 and writes[0][1]["type"] == "written" and writes[0][1]["result"] == 0 and
+             writes[0][1]["revision"] == rev and writes[0][1]["world"] == saving["world"] and bi < writes[0][0] < ci,
+             "no successful write of the final save before its copy")
+        need(not [r for i, r in self.saves if r["type"] == "saving" and fi < i < ci], "another save accepted before the copy")
+        need(copy["generation"] == fin["gen0"] + 1, "the copy is not the single publication after logout")
+        # 5. Kept: exactly that copy, acknowledged, the record released.
+        ki, kept = only([(i, r) for i, r in lab if r["lab"] == "kept"], "kept observation")
+        native = self.rows[kept_at]
+        check(ci < ki and kept["slot"] == slot and kept["final"] is True and
+              all(kept[k] == copy[k] for k in ("version", "generation", "digest", "bytes")) and
+              int(native["value"]) == kept["version"] and native["generation"] == kept["generation"],
+              "kept save is not the final copy")
+        need(kept["acked"] is True and kept["confirmed"] is True and kept["logged_out"] is True, "kept without ACK or release")
+        bound = dict(saves=s, revision=rev, kept=kept)
+        if key in SAVED:
+            # 6. The carried capture of that same save, and the join's retirement before the slot is reused.
+            caps = [(i, r) for i, r in rows if r.get("kind") == "capture" and r.get("saves") == s]
+            need(len(caps) == 1 and fi < caps[0][0] < ci, "no single capture of the final save")
+            check(caps[0][1]["revision"] == rev, "capture revision differs from its save")
+            bound["capture"] = caps[0]
+            join = self.joins[key][1]["join"]
+            gone = [i for i, r in enumerate(self.rows) if r.get("lab") == "storage" and r["type"] == "left" and
+                    r["slot"] == slot and r["join"] == join]
+            need(len(gone) == 1 and fi < gone[0] < v["end"] and self.rows[gone[0]]["player"] == v["entity"],
+                 "old join not retired before the slot was reused")
+        if key != "A3":
+            # 7. The next visit uploaded exactly the kept save.
+            w = self.p["visits"][VISITS[VISITS.index(key) + 1]]
+            later = list(enumerate(self.rows[w["start"]:w["end"]], w["start"]))
+            ui, sent = only([(i, r) for i, r in later if r.get("lab") == "sent"], "upload of the kept save")
+            check(sent["sent"] is True and ui < only([i for i, r in later if r.get("native") == "in game"], "rejoin") and
+                  all(sent[k] == kept[k] for k in ("version", "digest", "bytes")), "rejoin did not upload the kept save")
+        self.passed(f"{key} final request, save {s}, capture boundary, write, one publication, kept copy" +
+                    (", retirement" if key in SAVED else "") + (" and rejoin upload" if key != "A3" else "") + " bound")
+        return bound
 
     def action(self, n, command, key, optional=False):
         v = self.p["visits"][key]
@@ -670,8 +791,10 @@ class Judge:
         explicit = only([r for j, r in caps if self.p["actions"][action]["start"] <= j < i and r["revision"] == save["revision"]], "save capture")
         leave = next(j for j in range(v["leaving"], v["end"]) if self.rows[j].get("native") == "leave")
         kept = next(j for j in range(leave, v["end"]) if self.rows[j].get("native") == "kept")
-        final = only([r for j, r in caps if leave < j < kept and r["left"] is True], "logout capture")
-        check(explicit["left"] is False and caps[-1][1] == final, "wrong logout capture")
+        fj, final = self.bound[key]["capture"]  # bound to the final request's own save, its leave bit either value
+        check(leave < fj < kept and explicit["left"] is False and 0 < explicit["saves"] != final["saves"] and
+              caps[-1][1] == final, "wrong logout capture")
+        self.checks.append(dict(status="observed", check=f"{key} final capture leave bit {'set' if final['left'] else 'clear'}"))
         pairs = verify_pairs(explicit, at)
         for _, cap in caps:
             check(cap["witness"] == explicit["witness"] and verify_pairs(cap, at) == pairs,
@@ -687,14 +810,24 @@ class Judge:
         p = self.p
         if p.get("failure") == "mismatch":
             raise Mismatch("live observations disagree")
-        need(p["version"] == 5 and not p.get("failure") and not p.get("cleanup_failed"), "unfinished scenario")
-        need(all(valid_hash(p["build"][k], 40 if k == "commit" else 64) for k in ("commit", "patch", "archive", "stamp")),
-             "missing build identity")
+        need(p["version"] == 6 and not p.get("failure") and not p.get("cleanup_failed"), "unfinished scenario")
+        need(all(valid_hash(p["build"][k], 40 if k in ("commit", "pair") else 64)
+                 for k in ("commit", "patch", "archive", "stamp", "pair", "pair_archive")), "missing build identity")
         preflight(self.rows[:2], p["port"])
+        # labbot reads every kiln.saves event once, in order, from the first: a gap could hide a competing save.
+        self.saves = [(i, r) for i, r in enumerate(self.rows) if r.get("lab") == "saves"]
+        last = 0
+        for _, r in self.saves:
+            need(r["after"] == last and r["seq"] == last + 1, "gap in the kiln.saves events")
+            last = r["seq"]
+        need(not any(r.get("lab") == "storage" and r["type"] != "left" for r in self.rows), "gap in the kiln.items events")
         cursor, seen = 2, set()
         for key in VISITS:
             cursor = self.visit(key, cursor, seen)
-        check(cursor == len(self.rows), "unscoped trailing evidence")
+        # Only a late kiln.items retirement of an unsaved visit's join (B1's drop) may follow the last refusal.
+        check(all(r.get("lab") == "storage" for r in self.rows[cursor:]), "unscoped trailing evidence")
+        for key in KEPT:
+            self.bound[key] = self.bind(key)
         start, equipped, first, second, after, third = [
             self.snaps[k] for k in ("a1-start", "a1-backpack", "s1-live", "j2-live", "j2-after-take", "j3-live")]
         check(self.joins["A1"][0] < start[0] < equipped[0] < first[0] < p["visits"]["A1"]["leaving"]
@@ -788,8 +921,10 @@ class Judge:
                                                ("A3", p["visits"]["A3"]["end"], d, w2, second_pairs)):
             repeated = [r for r in self.rows[p["visits"][key]["start"]:end] if r.get("kind") == "capture"]
             if key == "A3":
-                final = only([r for r in repeated if r["left"]], "last logout capture")
+                final = self.bound["A3"]["capture"][1]
                 check(repeated[-1] == final, "capture after last logout")
+                self.checks.append(dict(status="observed",
+                                        check=f"A3 final capture leave bit {'set' if final['left'] else 'clear'}"))
             for row in repeated:
                 check(row["witness"] == witness, "repeated capture changed the witness")
                 verify_pairs(row, live, pairs)
@@ -839,7 +974,7 @@ def deployment(args):
     parts = json.loads((kiln / "sigdb/server.parts.json").read_text())
     need(parts == dict(format=1, side="server", files=sorted(p.name for p in (kiln / "sigdb/server.d").glob("*.json"))),
          "different server parts")
-    build = instrumented(root, args.commit, args.patch_sha256, args.stamp_sha256)
+    build = instrumented(root, args.commit, args.patch_sha256, args.stamp_sha256, args.pair_commit, args.pair_sha256)
     need(build["archive"] == args.archive_sha256, "wrong archive")
     return build
 
@@ -896,6 +1031,8 @@ def main(argv=None):
     ap.add_argument("--archive-sha256")
     ap.add_argument("--patch-sha256")
     ap.add_argument("--stamp-sha256")
+    ap.add_argument("--pair-commit")
+    ap.add_argument("--pair-sha256")
     args = ap.parse_args(argv)
     try:
         if args.judge:
