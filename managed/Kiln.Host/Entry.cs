@@ -305,7 +305,7 @@ internal sealed unsafe class HostRuntime : IHostServices, IKilnBackend
                 libraries = libraries with { MissingGameRegistry = true };
         }
         if (_config.CommunityLibraries && libraries is null)
-            Log(LogLevel.Warn, "Community libraries unavailable. Restore matching Kiln.Host and Kiln.Api components and restart.");
+            Log(LogLevel.Warn, "Community libraries unavailable. Restore matching kiln-core, Kiln.Host and Kiln.Api components and restart.");
         _mods = new ModManager(this, modsDir, data, new ModManagerOptions
         {
             Probation = _staged,

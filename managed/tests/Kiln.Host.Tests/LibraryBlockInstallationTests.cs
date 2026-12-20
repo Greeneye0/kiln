@@ -34,6 +34,22 @@ public sealed unsafe class LibraryBlockInstallationTests : ModsFixture
         public int NullContentSlot = -1, NullGameDataSlot = -1, NullAssetsSlot = -1;
     }
 
+    private static readonly byte[] CoreVersion = PinnedVersion();
+
+    private static byte[] PinnedVersion()
+    {
+        var text = LibraryTarget.ProductVersion(typeof(LibraryInstallation).Assembly)!.Value.ToString();
+        var bytes = GC.AllocateArray<byte>(System.Text.Encoding.UTF8.GetByteCount(text), pinned: true);
+        System.Text.Encoding.UTF8.GetBytes(text, bytes);
+        return bytes;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    internal static KilnStr ProbeVersion()
+    {
+        fixed (byte* p = CoreVersion) return new KilnStr { Ptr = p, Len = (nuint)CoreVersion.Length };
+    }
+
     private static NativeProbeState? s_probe;
     private static readonly nint[] s_contentTable = GC.AllocateArray<nint>(36, pinned: true);
     private static readonly nint[] s_gameDataTable = GC.AllocateArray<nint>(24, pinned: true);
@@ -122,6 +138,7 @@ public sealed unsafe class LibraryBlockInstallationTests : ModsFixture
     {
         Size = (uint)sizeof(KilnApi),
         AbiVersion = KilnAbi.Version,
+        Version = &LibraryBlockInstallationTests.ProbeVersion,
         Side = &ProbeSide,
         BuildInfo = buildInfo ? &ProbeBuildInfo : null,
         OwnerCreate = ownerCreate ? &ProbeOwnerCreate : null,
@@ -238,6 +255,13 @@ public sealed unsafe class LibraryBlockInstallationTests : ModsFixture
             Assert.Null(LibraryInstallation.Select(disabled, &api, in build));
             Assert.Null(LibraryInstallation.SelectForPreflight(disabled, &api));
             Assert.Null(LibraryInstallation.Select(enabled)!.BlockService);
+            if (HostVersion.Major == 1)
+            {
+                var missingVersion = api;
+                missingVersion.Version = null;
+                Assert.Null(LibraryInstallation.Select(enabled, &missingVersion, in build));
+                Assert.Null(LibraryInstallation.SelectForPreflight(enabled, &missingVersion));
+            }
             Assert.Null(LibraryBlocksService.Attach(LibraryTarget.Fixture, &api, in build).BlockService);
             Assert.Null(LibraryBlocksService.AttachForPreflight(LibraryTarget.Fixture, &api).BlockService);
 
@@ -548,6 +572,7 @@ public sealed unsafe class LibraryLocalBlockPackageTests : ModsFixture
     {
         Size = (uint)sizeof(KilnApi),
         AbiVersion = KilnAbi.Version,
+        Version = &LibraryBlockInstallationTests.ProbeVersion,
         Side = &Side,
         BuildInfo = &BuildInfo,
         OwnerCreate = &OwnerCreate,

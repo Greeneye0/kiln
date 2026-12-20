@@ -24,12 +24,13 @@ public sealed class LibraryComponentTests
     [InlineData("1.0.1-beta.1", false)]
     [InlineData("1.0.2", false)]
     [InlineData("1.0", false)]
-    public void ProductComponentsMustMatchEachOtherWhileTheModApiCanLag(string apiProduct, bool matches)
+    [InlineData("1.0.1", false, 1)]
+    public void ProductComponentsMustMatchEachOtherWhileTheModApiCanLag(string apiProduct, bool matches, int revision = 0)
     {
         var context = new AssemblyLoadContext("library-product", isCollectible: true);
         Assembly Load(string name, string product)
         {
-            var component = Component(name, new Version(1, 0, 1, 0), product);
+            var component = Component(name, new Version(1, 0, 1, revision), product);
             component.DefineDynamicModule(name).DefineType(name + ".Stub", TypeAttributes.Public).CreateType();
             using var image = new MemoryStream();
             component.Save(image);
@@ -44,6 +45,11 @@ public sealed class LibraryComponentTests
             Assert.Equal(matches, target is not null);
             if (matches) Assert.Equal("1.0.0", target!.Api.ToString());
             Assert.Null(LibraryInstallation.MatchComponents("1.0.0", api, host));
+            Assert.Null(LibraryInstallation.MatchComponents("0.2.69", host, api));
+            // A release and its release candidate have the same AssemblyVersion. The service
+            // product still has to match the host, including for an exact AssemblyRef.
+            foreach (var name in new[] { "Kiln.Blocks", "Kiln.Hooks" })
+                Assert.Equal(matches, LibraryTarget.SameProduct(host, Load(name, apiProduct)));
         }
         finally { context.Unload(); }
     }

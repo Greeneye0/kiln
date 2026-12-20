@@ -65,14 +65,9 @@ internal static class Program
     private static string Sanitize(string message) =>
         new(message.Where(c => !char.IsControl(c)).Take(512).ToArray());
 
-    private static SemVersion ReadVersion(Assembly component)
-    {
-        var version = component.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
-        var raw = version?.Split('+')[0];
-        if (string.IsNullOrEmpty(raw) || !SemVersion.TryParse(raw, out var parsed) || parsed.ToString() != raw)
-            throw new InvalidDataException("Restore the matching Kiln CLI and library checker.");
-        return parsed;
-    }
+    private static SemVersion ReadVersion(Assembly component) =>
+        LibraryTarget.ProductVersion(component) ??
+        throw new InvalidDataException("Restore the matching Kiln CLI and library checker.");
 
     private static SemVersion InstalledKilnVersion()
     {

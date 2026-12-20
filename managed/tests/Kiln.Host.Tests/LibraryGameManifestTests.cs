@@ -753,6 +753,7 @@ public sealed class LibraryGameManifestTests : ModsFixture
         KilnApi badApi = default;
         badApi.Size = (uint)sizeof(KilnApi);
         badApi.AbiVersion = KilnAbi.Version;
+        badApi.Version = &LibraryBlockInstallationTests.ProbeVersion;
         KilnBuildInfo unverified = default;
         unverified.Size = (uint)sizeof(KilnBuildInfo);
         unverified.Verified = 0;

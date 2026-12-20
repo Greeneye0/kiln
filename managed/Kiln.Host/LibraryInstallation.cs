@@ -26,33 +26,35 @@ internal static class LibraryInstallation
     internal static LibraryTarget? MatchComponents(string runtimeApi, Assembly host, Assembly api)
     {
         var target = Match(runtimeApi, ReadPin(host), ReadPin(api));
-        if (target is null || target.Api.Major != LibraryManifest.LastBindingMajor) return target;
-        // The CLR can resolve a reference to a newer assembly. The binding pin is shared across
-        // releases, so also compare the two product versions, independently of the mod API floor.
-        if (host.GetName() is not { Name: "Kiln.Host", Version: { Revision: >= 0 } version } ||
-            api.GetName() is not { Name: "Kiln.Api", Version: var projection } || projection != version ||
-            version.Major != target.Api.Major || ProductVersion(host) is not { } product ||
-            ProductVersion(api) != product || product.Release.ToString() != version.ToString(3) ||
-            AssemblyLoadContext.GetLoadContext(host) != AssemblyLoadContext.GetLoadContext(api))
-            return null;
-        return target;
-    }
-
-    // As in Kiln.LibraryCheck, the source revision after '+' is not part of the release number.
-    private static SemVersion? ProductVersion(Assembly assembly)
-    {
-        var rows = assembly.GetCustomAttributes<AssemblyInformationalVersionAttribute>().Take(2).ToArray();
-        var text = rows.Length == 1 ? rows[0].InformationalVersion?.Split('+')[0] : null;
-        return SemVersion.TryParse(text, out var version) && version.ToString() == text ? version : null;
+        if (target is null || host.GetName().Version?.Major != target.Api.Major ||
+            api.GetName().Version?.Major != target.Api.Major) return null;
+        if (target.Api.Major == 0) return target;
+        // A later projection can satisfy the CLR reference. Check the product independently of the mod API.
+        return host.GetName().Name == "Kiln.Host" && api.GetName().Name == "Kiln.Api" &&
+            AssemblyLoadContext.GetLoadContext(host) == AssemblyLoadContext.GetLoadContext(api) &&
+            LibraryTarget.SameProduct(host, api) ? target : null;
     }
 
     internal static LibraryTarget? Select(HostConfig config) => config.CommunityLibraries ? Installed : null;
 
+    // Only live selection has a core. Use the same product as the resolver's Kiln dependency,
+    // independently of the release API and the game build's capability checks.
+    private static unsafe LibraryTarget? Select(HostConfig config, KilnApi* api)
+    {
+        var target = Select(config);
+        if (target is null || target.Api.Major == 0) return target;
+        if (api == null || api->Size < (uint)sizeof(KilnApi) || api->AbiVersion != KilnAbi.Version ||
+            api->Version == null) return null;
+        var text = api->Version().ToString();
+        return SemVersion.TryParse(text, out var core) && core.ToString() == text &&
+            LibraryTarget.ProductVersion(typeof(LibraryInstallation).Assembly) == core ? target : null;
+    }
+
     internal static unsafe LibraryTarget? Select(HostConfig config, KilnApi* api, in KilnBuildInfo build) =>
-        Select(config) is { } target ? AttachHooks(LibraryBlocksService.Attach(target, api, in build), api, in build) : null;
+        Select(config, api) is { } target ? AttachHooks(LibraryBlocksService.Attach(target, api, in build), api, in build) : null;
 
     internal static unsafe LibraryTarget? SelectForPreflight(HostConfig config, KilnApi* api) =>
-        Select(config) is { } target ? AttachHooksForPreflight(LibraryBlocksService.AttachForPreflight(target, api), api) : null;
+        Select(config, api) is { } target ? AttachHooksForPreflight(LibraryBlocksService.AttachForPreflight(target, api), api) : null;
 
     internal static LibraryTarget? Match(string api, string? host, string? projection)
     {

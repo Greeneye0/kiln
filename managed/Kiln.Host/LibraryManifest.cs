@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Shared by the host and SDK. Only validated, normalized values leave this reader. No mod code is loaded here.
 using System.Globalization;
+using System.Reflection;
+using System.Runtime.Loader;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -104,9 +106,9 @@ internal sealed record LibraryTarget(SemVersion Api, int Format, int Binding, bo
     internal bool AllowTestProviders { get; init; }
     // A test host may supply its own service instance. A package cannot provide
     // a path, select another assembly or opt its host into product queries.
-    internal System.Reflection.Assembly? BlockService { get; init; }
+    internal Assembly? BlockService { get; init; }
     // Host-verified Kiln.Hooks assembly for gameFunction providers using checked adapters.
-    internal System.Reflection.Assembly? HooksService { get; init; }
+    internal Assembly? HooksService { get; init; }
     // Only the live runtime needs a core table. Offline checking and TestKit have no running core.
     internal bool MissingGameRegistry { get; init; }
 
@@ -147,14 +149,12 @@ internal sealed record LibraryTarget(SemVersion Api, int Format, int Binding, bo
     internal static string? HooksRefusal(Version? requested, LibraryTarget? target) =>
         ServiceRefusal(requested, target, target?.HooksService, "Kiln.Hooks", "game function adapters");
 
-    private static string? ServiceRefusal(Version? requested, LibraryTarget? target, System.Reflection.Assembly? assembly,
+    private static string? ServiceRefusal(Version? requested, LibraryTarget? target, Assembly? assembly,
         string name, string use)
     {
         if (requested is null) return null;
         var service = HostService(assembly, name);
-        // Across releases the service must also be this host's own build, as the installed lookup verifies.
-        if (service is not null && ServiceReferenceMatches(requested, service, target) &&
-            (service == requested || service == typeof(LibraryTarget).Assembly.GetName().Version)) return null;
+        if (service is not null && ServiceReferenceMatches(requested, service, target)) return null;
         var refusal = $"Unavailable: {name} {requested} {use} require the matching host service.";
         // A library compiled with a later 1.x release than this host's service. Its apiVersion can still be a
         // binding floor, so say which host it needs.
@@ -169,11 +169,29 @@ internal sealed record LibraryTarget(SemVersion Api, int Format, int Binding, bo
         return refusal + " Use a qualified target and restart.";
     }
 
-    // The host's own service assembly: the expected name, loaded and non-collectible in the host's load context.
-    private static Version? HostService(System.Reflection.Assembly? assembly, string name) =>
-        assembly is { IsCollectible: false, IsDynamic: false } && assembly.GetName() is { Name: var simple, Version: { } version } &&
-        simple == name && System.Runtime.Loader.AssemblyLoadContext.GetLoadContext(assembly) ==
-            System.Runtime.Loader.AssemblyLoadContext.GetLoadContext(typeof(LibraryTarget).Assembly) ? version : null;
+    // The 1.x host, projection and services must be from the same product. AssemblyVersion alone
+    // cannot distinguish a release from its release candidate. The source revision after '+' can differ.
+    internal static SemVersion? ProductVersion(Assembly assembly)
+    {
+        var rows = assembly.GetCustomAttributes<AssemblyInformationalVersionAttribute>().Take(2).ToArray();
+        var text = rows.Length == 1 ? rows[0].InformationalVersion?.Split('+')[0] : null;
+        return SemVersion.TryParse(text, out var version) && version.ToString() == text ? version : null;
+    }
+
+    internal static bool SameProduct(Assembly host, Assembly component) =>
+        host.GetName().Version is { Revision: 0 } version && component.GetName().Version == version &&
+        ProductVersion(host) is { } product && product.Release.ToString() == version.ToString(3) &&
+        ProductVersion(component) == product;
+
+    private static Version? HostService(Assembly? assembly, string name)
+    {
+        var host = typeof(LibraryTarget).Assembly;
+        if (assembly is not { IsCollectible: false, IsDynamic: false } ||
+            assembly.GetName() is not { Name: var simple, Version: { } version } || simple != name ||
+            AssemblyLoadContext.GetLoadContext(assembly) != AssemblyLoadContext.GetLoadContext(host)) return null;
+        if (version.Major == 0 && host.GetName().Version?.Major == 0) return version;
+        return version.Major == LibraryManifest.LastBindingMajor && SameProduct(host, assembly) ? version : null;
+    }
 
     internal static string? Refusal(Manifest manifest, SemVersion actual, LibraryTarget? target, bool selectingFiles = false,
         ManifestSide process = ManifestSide.Server)

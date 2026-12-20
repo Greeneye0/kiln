@@ -97,7 +97,8 @@ public sealed unsafe class PreflightCapabilitiesTests : ModsFixture
 
         public FakeNativePreflightApi(
             string kilnDir, string modsDir, string dataDir, string logsDir, string stateDir,
-            uint? capsSizeOverride = null, uint capsVersion = Capabilities.ServiceVersion, bool nullFind = false)
+            uint? capsSizeOverride = null, uint capsVersion = Capabilities.ServiceVersion, bool nullFind = false,
+            string? product = null)
         {
             if (s_active is not null)
                 throw new InvalidOperationException("previous FakeNativePreflightApi was not disposed");
@@ -108,7 +109,7 @@ public sealed unsafe class PreflightCapabilitiesTests : ModsFixture
             _logsDir = logsDir;
             _stateDir = stateDir;
 
-            var versionBytes = Encoding.UTF8.GetBytes("0.2.0-dev.33.9");
+            var versionBytes = Encoding.UTF8.GetBytes(product ?? "0.2.0-dev.33.9");
             _versionLen = (nuint)versionBytes.Length;
             _versionUtf8 = (byte*)NativeMemory.Alloc(_versionLen);
             fixed (byte* src = versionBytes)
@@ -368,6 +369,22 @@ public sealed unsafe class PreflightCapabilitiesTests : ModsFixture
     }
 
     [Theory]
+    [InlineData("1.0.0-rc.1")]
+    [InlineData("0.2.0-dev.33.9")]
+    public void Library_selection_checks_the_running_core_on_1x(string core)
+    {
+        using var native = new FakeNativePreflightApi(Root, ModsDir, DataDir, LogsDir, StateDir, product: core);
+        var config = HostConfig.Default with { CommunityLibraries = true };
+        var build = new KilnBuildInfo { Size = (uint)sizeof(KilnBuildInfo) };
+        Assert.Equal(KilnAbi.Ok, native.Api->BuildInfo(&build));
+        var installed = LibraryInstallation.Installed!;
+        var expected = installed.Api.Major == 0 ||
+            LibraryTarget.ProductVersion(typeof(LibraryInstallation).Assembly)!.Value.ToString() == core;
+        Assert.Equal(expected, LibraryInstallation.SelectForPreflight(config, native.Api) is not null);
+        Assert.Equal(expected, LibraryInstallation.Select(config, native.Api, in build) is not null);
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public void Library_package_with_service_capability_defers_preflight_and_follows_real_host_capability(bool available)
@@ -377,7 +394,8 @@ public sealed unsafe class PreflightCapabilitiesTests : ModsFixture
         Assert.Null(inspected.Error);
         Assert.NotNull(inspected.LibraryDigest);
 
-        using var native = CreateNativeApi();
+        var product = LibraryTarget.ProductVersion(typeof(LibraryInstallation).Assembly)!.Value.ToString();
+        using var native = new FakeNativePreflightApi(Root, ModsDir, DataDir, LogsDir, StateDir, product: product);
         native.Side = KilnAbi.SideServer;
         try
         {
@@ -393,7 +411,7 @@ public sealed unsafe class PreflightCapabilitiesTests : ModsFixture
             {
                 Side = ManifestSide.Server,
                 Libraries = LibraryInstallation.Installed,
-                KilnVersion = "0.2.0-dev.33.9",
+                KilnVersion = product,
                 HasFeature = _ => false,
                 Capability = name => name == "mods.boot.resource_patches"
                     ? (available

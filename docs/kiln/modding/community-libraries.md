@@ -28,28 +28,30 @@ the earlier library contracts only. See [installation and recovery](library-inst
 
 ### Libraries on Kiln 1.x
 
-Kiln 1.x keeps library binding 1. A library built for API `0.2.63` or `0.2.64` loads unchanged on a
-stable Kiln 1.x runtime. Keep its `apiVersion` at `0.2.63` or `0.2.64`, also when you build with a
-1.x SDK. That value names the binding the package was built for, not the API it runs on.
+Kiln 1.x keeps library binding 1. Keep the package's `apiVersion` at `0.2.63` or `0.2.64` when you
+build with a 1.x SDK. Game functions require `0.2.64`. The runtime API must be a release version
+such as `1.0.0`. An API with a prerelease or build suffix and any 2.x API are ineligible. The exact
+test fixture `=0.2.63-libraries.1` never loads on an installed host.
 
-Kiln checks a 1.x installation as before: the installation receipt, the runtime bundle, the library
-marker, every file hash, the host and API from the same build and the `community_libraries` setting.
-A 1.x pre-release, a version with build metadata and Kiln 2.x do not load binding 1. The exact test
-prerelease `=0.2.63-libraries.1` never loads on an installed host.
+The launcher checks the setting, installation receipt, runtime bundle and binding marker. For 1.x
+it verifies the installed hashes of the marker, core, host, API, Blocks and Hooks. At startup the
+host checks the running core and its managed components independently. Their product versions
+must agree, even when the mod API has a lower patch version. The host also checks the package's
+dependencies, role and available services. A successful preview cannot guarantee those live checks.
 
-A library that uses `Kiln.Blocks` product queries or `Kiln.Hooks` game functions refers to those
-assemblies by the Kiln release it was compiled with. A verified 1.x host connects the reference to its
-own installed service when the reference is:
+Libraries that use `Kiln.Blocks` product queries or `Kiln.Hooks` game functions refer to those
+assemblies by the Kiln release they were compiled with. A verified 1.x host can use its own service
+for either of these references without repacking the library.
 
-- `0.2.0.0`, from an unchanged library compiled with any Kiln 0.2.0 release
-- the host's own release, or an earlier 1.x release. A library compiled with Kiln 1.0.0 refers to
-  `1.0.0.0` and loads unchanged on Kiln 1.0.1 or 1.1.0.
+- `0.2.0.0` from an unchanged library compiled with Kiln 0.2.0
+- The host's own release or an earlier 1.x release. For example, a library built against `1.0.0.0`
+  loads unchanged on Kiln 1.0.1 or 1.1.0.
 
-A library compiled with Kiln 1.1.0 refers to `1.1.0.0`. It needs a verified Kiln 1.1.0 or later 1.x
-host, even when its `apiVersion` is still `0.2.63` or `0.2.64`. Kiln 1.0.x and every 0.x host refuse
-it. A 1.x host names the release the library needs in its refusal. To support older hosts, compile with
-the oldest Kiln release you support. No other version is mapped: another 0.x number, a 2.x reference,
-a 2.x host or a reference newer than the host never binds. A package can never supply its own copy of
+A library that references `1.1.0.0` needs a verified Kiln 1.1.0 or later 1.x host, even when its
+`apiVersion` is still `0.2.63` or `0.2.64`. Kiln 1.0.x and every 0.x host refuse that reference.
+A 1.x host with an older service names the release the library needs. To support older hosts,
+compile with the oldest Kiln release you support. Other 0.x identities, 2.x identities and
+references newer than the host never cross releases. A package cannot supply its own copy of
 either assembly.
 
 Calls stay inside one process and world. An authority member runs on a dedicated server or the hosting
