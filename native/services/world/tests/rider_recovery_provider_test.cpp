@@ -762,7 +762,7 @@ int main() {
         assert(p == Place::Accepted);
     }
 
-    // The core stops placing a rider (Stranded) with forget(): a move already submitted for it is abandoned, so its
+    // The core stops placing a rider (released where it is) with forget(): a move already submitted for it is abandoned, so its
     // final revalidation refuses and the rider is never displaced after the deadline. standing_here() then judges the
     // rider where it is.
     {
@@ -1025,7 +1025,7 @@ int main() {
         std::puts("PASS prop-supported retry re-verifies slab support before resubmitting");
     }
 
-    // After stranding, walking horizontally on level walkable ground counts as standing (standing_here),
+    // After placement stops, walking horizontally on level walkable ground counts as standing (standing_here),
     // while vertical lift/fall (e.g., shallow penetration lift) still prevents premature LateStanding.
     {
         reset();

@@ -1,6 +1,6 @@
 # Ride seats
 
-**Players can ride (since 0.2.0-dev.33.20).** Player carry is on by default: a real player (joined, or the host of a
+**Players can ride (since 0.2.0-dev.33.21).** Player carry is on by default: a real player (joined, or the host of a
 hosted or local world) boards a ground root or point seat with fall protection and bounded recovery. A server owner can
 turn it off in that server's `kiln.json`:
 
@@ -10,7 +10,8 @@ turn it off in that server's `kiln.json`:
 
 The capability row `attachments.player` says whether a new rider can be admitted now, and why not
 (`Capabilities.Why("attachments.player")`): player carry off on this server, fall protection or the recovery provider
-missing, the teleport guard still installing (pending), or a held recovery fault. While it is not available `Board`
+missing, the teleport guard still installing (pending), or a recovery fault (held only until every rider is off, then
+riding re-opens by itself). While it is not available `Board`
 refuses with `RideReason.ProtectionUnavailable` before it touches the seat or the creature: leave the player on foot.
 Direct attachment checks the same admission, protection and recovery requirements. Ridden flight stays lab-only (see
 [flying seats](#flying-seats)).
@@ -107,9 +108,11 @@ or lets native flight input expire. The broker checks the winning transition aga
 consumes a command.
 
 `RideSeats.End` asks for voluntary exit: the rider gets off where it is, with no ground check, and keeps fall
-protection for the drop (see `docs/re/rider-recovery.md`). A veto or an aborted controlled landing (flight) can leave
-that session active. Preemption, disconnect, owner unload and forced operator exit seal drive authority and turn over
-to the native recovery path. Kiln keeps the action hold while it can still observe a pending native attachment. Core
+protection for the drop (see `docs/re/rider-recovery.md`); the player can board again right away. A veto or an aborted
+controlled landing (flight) can leave that session active. Preemption, disconnect, owner unload and forced operator exit
+seal drive authority and turn over to the native recovery path: the rider is set down at the best nearby spot Kiln
+finds within 5 seconds, or else released where it is, like a normal dismount, with fall protection for the drop.
+Nothing holds the rider or anyone's next ride. Kiln keeps the action hold while it can still observe a pending native attachment. Core
 recovery owns fall protection beyond removal of the attachment.
 
 Operators with the existing `kiln.command.rides` Admin permission can use `rides list`, then

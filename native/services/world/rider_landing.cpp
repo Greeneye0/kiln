@@ -67,7 +67,7 @@ struct Flight {
     uint64_t ticket = 0;
     std::atomic<uint64_t> proof_step{0};  // the Pre that revalidated the move; the worker compares it lock-free
     const char* refusal = "";             // why the last final revalidation refused (a static string)
-    bool abandoned = false;               // the recovery ended or stranded: never move this flight
+    bool abandoned = false;               // the recovery ended or stopped placing: never move this flight
 };
 
 // The stock permit publishes the copy from Pre. The world drains jobs before the next Pre or STOPPING.

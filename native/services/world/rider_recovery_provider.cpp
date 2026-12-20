@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // gate: binder frame (the production rider recovery destinations: guarded stock moves and native standing checks)
 // The production provider of kiln.internal.rider_recovery.destinations. It admits mortal riders (seat): real players
-// while player carry is on (the default since 0.2.0-dev.33.20; kiln.json "riding": {"playerCarry": false} turns it
+// while player carry is on (the default since 0.2.0-dev.33.21; kiln.json "riding": {"playerCarry": false} turns it
 // off) and, on a disposable lab with the lab-only marker, kiln.labbot bots (below). It implements bounded forced
 // recovery for riders that hold core protection: the candidate ladder's searches, one guarded stock move at a time,
 // and native verification after each move.
@@ -114,7 +114,7 @@ void log_move(const char* what, const Agent& a, const char* why) {
 
 // ---- mortal admission: who may be a rider (attachment_rider.h) ----
 // Two sources, fixed when kiln.world starts:
-// - players: player carry, on by default since 0.2.0-dev.33.20 (dev.33 plan D8, owner 12-19). A server owner turns it
+// - players: player carry, on by default since 0.2.0-dev.33.21 (dev.33 plan D8, owner 12-19). A server owner turns it
 //   off with kiln.json "riding": {"playerCarry": false} (rider_carry_settings.h). A real player is admitted by the game's
 //   own player record: the live input session and the roster's in-game record for the exact key.
 // - lab: the M1 bot-ride qualification. <kiln data>/kiln.world/rider-mortal-admission-lab must exist when kiln.world
@@ -316,7 +316,7 @@ uint32_t still(uint32_t clears, KilnVec3& last, const KilnVec3& here) {
     return moved ? 1 : clears + 1;
 }
 
-// In-place standing after stranding allows horizontal walking across safe walkable ground while still rejecting
+// In-place standing after placement stops allows horizontal walking across safe walkable ground while still rejecting
 // vertical motion (falling or the stock resolver lifting a shallow penetration step by step).
 uint32_t still_vertical(uint32_t clears, KilnVec3& last, const KilnVec3& here) {
     if (!std::isfinite(here.y)) return 0;
@@ -595,7 +595,7 @@ bool KILN_CALL standing_here(const KilnAttachmentKey* r) {
     return false;
 }
 
-// The core finished the recovery or stranded the rider: drop the search and any same-destination resubmission, and
+// The core finished the recovery or stopped placing the rider: drop the search and any same-destination resubmission, and
 // abandon a move still in flight so its final revalidation refuses it.
 void KILN_CALL forget(const KilnAttachmentKey* r) {
     auto* a = r ? agent_for(*r, false) : nullptr;

@@ -28,7 +28,7 @@ public readonly record struct RideFlight(
 public readonly record struct RideSeat(
     AttachmentEntity Body, AttachmentOffset Offset, float BoardingRange, bool InheritScale)
 {
-    /// <summary>The seat frame, defaulting to the body root. Any admitted rider (a player, since 0.2.0-dev.33.20) can board a root or an animated point seat; a point also needs live attachment slots.</summary>
+    /// <summary>The seat frame, defaulting to the body root. Any admitted rider (a player, since 0.2.0-dev.33.21) can board a root or an animated point seat; a point also needs live attachment slots.</summary>
     public AttachmentTarget Target { get; init; } = AttachmentTarget.Root;
 
     /// <summary>Optional flight controller selection, defaulting to null for an ordinary ground seat. Chosen once at boarding with no live mode switch. Flying seats carry Kiln's lab bots only until ridden flight is verified with real characters: a player is refused with <see cref="RideReason.ProtectionUnavailable"/>. Flight also needs native flight qualification.</summary>

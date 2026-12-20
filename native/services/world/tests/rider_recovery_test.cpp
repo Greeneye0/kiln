@@ -166,7 +166,8 @@ KilnResult KILN_CALL fake_fall_begin(uint64_t, KilnEntity, uint32_t, uint64_t, K
     *out = 9;
     return KILN_OK;
 }
-bool KILN_CALL fake_fall_valid(KilnHandle h) { return h == 9; }
+bool svc_fall_valid = true;  // false: fall protection lost (a recovery fault)
+bool KILN_CALL fake_fall_valid(KilnHandle h) { return h == 9 && svc_fall_valid; }
 KilnResult KILN_CALL fake_fall_release(KilnHandle) { ++svc_releases; return KILN_OK; }
 bool KILN_CALL fake_fall_suppress(KilnEntity, uintptr_t, const float*, uint64_t) { return false; }
 bool KILN_CALL fake_fall_armed() { return false; }
@@ -242,8 +243,8 @@ KilnOwner g_owner = 7;
 void logf(int, const char* fmt, ...) {
     if (!fmt) return;
     const std::string_view sv(fmt);
-    if (sv.find("new mortal carry is held") != std::string_view::npos) ++svc_hold_logs;
-    if (sv.find("new mortal carry resumed") != std::string_view::npos) ++svc_resume_logs;
+    if (sv.find("new rides are held until every rider is off") != std::string_view::npos) ++svc_hold_logs;
+    if (sv.find("new rides re-open") != std::string_view::npos) ++svc_resume_logs;
 }
 uint64_t KILN_CALL game_world_session(uint32_t kind) { return kind == KILN_WORLD_SERVER ? svc_world_session : 0; }
 uint32_t KILN_CALL in_program() { return 0; }
@@ -355,8 +356,10 @@ static void drill_service_guards() {
     svc_pre(&tick, svc_pre_user);
     assert(svc_qualified_calls == before_restart + 1);
 
-    // pre() transition logging: Stranded logs hold once (no per-tick spam while stranded), LateStanding logs resume
-    // once and allows remounting cleanly.
+    // A forced exit with no spot found (every route refused, the rider not standing yet): the rider is released where it
+    // is with fall protection for the drop, nothing is sealed or logged as held, and the same player may board again
+    // at once. A recovery fault (fall protection lost) holds new rides and says so once; as soon as every rider is off,
+    // riding re-opens by itself (logged once), with no restart.
     {
         svc_hold_logs = 0;
         svc_resume_logs = 0;
@@ -366,30 +369,64 @@ static void drill_service_guards() {
         KilnAttachmentRequest r{};
         r.size = sizeof r;
         r.child = rider_key;
+        auto step = [&] {
+            ++tick.step;
+            tick.clock += 2;
+            svc_clock = tick.clock;
+            svc_pre(&tick, svc_pre_user);
+        };
         KilnHandle tok = 0;
         assert(svc_safety->begin(7, 10, &r, &tok) == KILN_OK && tok != 0);
         assert(svc_safety->prepare_end(tok, KILN_ATTACH_FORCED) == KILN_OK);
         svc_safety->complete_end(tok, KILN_ATTACH_FORCED);
-        for (int i = 0; i < 10; ++i) {
-            ++tick.step;
-            tick.clock += 2;
-            svc_clock = tick.clock;
-            svc_pre(&tick, svc_pre_user);
-        }
-        assert(svc_drill->faulted() && svc_hold_logs == 1 && svc_resume_logs == 0);
-        KilnHandle blocked = 0;
-        assert(svc_safety->begin(7, 11, &r, &blocked) == KILN_ERR_UNAVAILABLE && blocked == 0);
+        const auto before = svc_releases;
+        for (int i = 0; i < 10; ++i) step();
+        assert(!svc_drill->faulted() && svc_hold_logs == 0 && svc_resume_logs == 0);
+        assert(svc_drill->rider_token(&r.child) == tok && svc_releases == before);  // landing, still protected
+        KilnHandle again = 0;
+        assert(svc_safety->begin(7, 11, &r, &again) == KILN_OK && again != 0 && again != tok);
+        assert(svc_drill->outcome(tok, nullptr) == static_cast<uint32_t>(kw::recover::Outcome::Released) &&
+               svc_releases == before + 1);
+        // Nobody boarding again: the landing window ends the release and protection goes, still nothing held.
+        assert(svc_safety->prepare_end(again, KILN_ATTACH_FORCED) == KILN_OK);
+        svc_safety->complete_end(again, KILN_ATTACH_FORCED);
+        for (uint32_t i = 0; i < kw::recover::LandingClocks / 2 + 2; ++i) step();
+        assert(svc_drill->outcome(again, nullptr) == static_cast<uint32_t>(kw::recover::Outcome::Released));
+        assert(!svc_drill->faulted() && svc_drill->rider_token(&r.child) == 0 && svc_releases == before + 2);
 
-        svc_standing_here_answer = true;
-        for (int i = 0; i < 5; ++i) {
-            ++tick.step;
-            tick.clock += 2;
-            svc_clock = tick.clock;
-            svc_pre(&tick, svc_pre_user);
-        }
+        // The recovery provider goes missing while the player rides: a recovery fault. Carry authority is revoked and
+        // new rides are held, logged once.
+        KilnHandle riding = 0;
+        assert(svc_safety->begin(7, 12, &r, &riding) == KILN_OK && riding);
+        svc_destination_present = false;
+        step();
+        step();
+        assert(svc_drill->faulted() && svc_hold_logs == 1 && svc_resume_logs == 0 && !svc_safety->valid(riding));
+        svc_destination_present = true;
+        assert(svc_safety->prepare_end(riding, KILN_ATTACH_FORCED) == KILN_OK);
+        svc_safety->complete_end(riding, KILN_ATTACH_FORCED);
+        step();
+        // No spot: released where it is. While it is still landing, rides stay held, the same player's too.
+        assert(svc_drill->rider_token(&r.child) == riding && svc_drill->faulted());
+        KilnHandle blocked = 0;
+        assert(svc_safety->begin(7, 13, &r, &blocked) == KILN_ERR_UNAVAILABLE && blocked == 0);
+        // Every rider is off: riding re-opens by itself, logged once, no restart.
+        for (uint32_t i = 0; i < kw::recover::LandingClocks / 2 + 2; ++i) step();
+        assert(svc_drill->outcome(riding, nullptr) == static_cast<uint32_t>(kw::recover::Outcome::Released));
         assert(!svc_drill->faulted() && svc_hold_logs == 1 && svc_resume_logs == 1);
         KilnHandle remount = 0;
-        assert(svc_safety->begin(7, 12, &r, &remount) == KILN_OK && remount != 0 && remount != tok);
+        assert(svc_safety->begin(7, 14, &r, &remount) == KILN_OK && remount != 0);
+        step();
+        assert(svc_hold_logs == 1 && svc_resume_logs == 1);
+        // Fall protection lost during a forced exit is a recovery fault too; alone on the server, the rider is off at
+        // once (released) and riding re-opens in the same step.
+        assert(svc_safety->prepare_end(remount, KILN_ATTACH_FORCED) == KILN_OK);
+        svc_safety->complete_end(remount, KILN_ATTACH_FORCED);
+        svc_fall_valid = false;
+        step();
+        svc_fall_valid = true;
+        assert(svc_drill->outcome(remount, nullptr) == static_cast<uint32_t>(kw::recover::Outcome::Released));
+        assert(!svc_drill->faulted() && svc_hold_logs == 2 && svc_resume_logs == 2);
         svc_world_event(&ev, svc_world_event_user);
         svc_place_answer = kw::recover::Place::Pending;
         svc_standing_here_answer = false;
@@ -493,7 +530,7 @@ static void player_service_path() {
     svc_world_event(&stop, svc_world_event_user);
     assert(svc_cap_state == KILN_CAP_PENDING && svc_cap_reason == KILN_CAP_REASON_SESSION);
     ++svc_world_session;
-    // The drill fixture above deliberately latched a provider fault; clear it as a lab would before the next drill.
+    // Clear any seal a drill fixture left, as a lab would before the next drill.
     svc_labbot_present = true;
     svc_labbot_available = 1;
     assert(svc_drill->reset() == KILN_OK && !svc_drill->faulted());
@@ -556,7 +593,7 @@ static void player_service_path() {
     const auto riding = svc_releases;
     assert(svc_safety->prepare_end(off_mount, KILN_ATTACH_VOLUNTARY) == KILN_OK && !svc_safety->valid(off_mount));
     svc_safety->complete_end(off_mount, KILN_ATTACH_VOLUNTARY);
-    for (uint32_t i = 0; i < kw::recover::VoluntaryLandingClocks / 2 + 1; ++i) pre();
+    for (uint32_t i = 0; i < kw::recover::LandingClocks / 2 + 1; ++i) pre();
     assert(svc_releases == riding + 1 && svc_cap_state == KILN_CAP_AVAILABLE);
     // Player carry off: nobody is admitted, and the row names the setting.
     svc_admission = {false, false};
@@ -643,8 +680,8 @@ struct Game {
     bool settled(const Key&) const { return landed; }
     bool placement_refused(const Key&) const { return refused; }
     bool standing_here(const Key&) { ++here_calls; return here && !placing; }
-    // The core stopped placing this rider (Stranded): the provider drops its search and resubmission and refuses any
-    // move still in flight.
+    // The core stopped placing this rider (released where it is): the provider drops its search and resubmission and
+    // refuses any move still in flight.
     void abandon(const Key& key) { assert(key == rider_key); ++abandoned; placing = false; }
     // Every finish drops the provider's per-rider state before the protection goes.
     void release(KilnHandle token) { assert(token == 9); ++releases; assert(forgotten == releases); }
@@ -678,9 +715,9 @@ int main() {
         service.tick(101, game);
         assert(game.moves.empty() && !service.worker_valid(token));
     }
-    // Getting off needs no checked ground. The rider is never moved, never stranded and holds no carry: fall
-    // protection covers the drop until it stands or the landing window passes. A forced end after the player chose to
-    // get off (the mount dies, the owner unloads) does not start placement for it.
+    // Getting off needs no checked ground. The rider is never moved and holds no carry: fall protection covers the drop
+    // until it stands or the landing window passes. A forced end after the player chose to get off (the mount dies, the
+    // owner unloads) does not start placement for it.
     for (bool upgrade : {false, true}) {
         Recovery service;
         Game game;
@@ -689,24 +726,40 @@ int main() {
         assert(service.prepare(token, false, 100, game));
         if (upgrade) assert(service.prepare(token, true, 101, game));
         service.detached(token);
-        for (uint32_t clock = 102; clock < 100 + VoluntaryLandingClocks; ++clock) service.tick(clock, game);
+        for (uint32_t clock = 102; clock < 100 + LandingClocks; ++clock) service.tick(clock, game);
         assert(game.moves.empty() && game.releases == 0 && service.outcome(token) == Outcome::None);
         assert(!service.faulted());
-        service.tick(100 + VoluntaryLandingClocks, game);
-        assert(game.moves.empty() && game.releases == 1 && service.outcome(token) == Outcome::Ended);
+        service.tick(100 + LandingClocks, game);
+        assert(game.moves.empty() && game.releases == 1 && service.outcome(token) == Outcome::Released);
         assert(!service.faulted() && service.empty() && service.begin(rider, 2, game));
     }
-    // A voluntary exit that never confirms the detach ends at the deadline, unmoved and never stranded.
+    // A voluntary exit that never confirms the detach ends once the deadline and the landing window have passed, unmoved.
     {
         Recovery service;
         Game game;
         const auto token = service.begin(rider, 1, game);
         assert(service.prepare(token, false, 100, game));
-        service.tick(100 + VoluntaryLandingClocks, game);
+        service.tick(100 + DeadlineClocks + LandingClocks - 1, game);
         assert(game.releases == 0 && service.outcome(token) == Outcome::None);
-        service.tick(100 + DeadlineClocks, game);
-        assert(game.moves.empty() && game.releases == 1 && service.outcome(token) == Outcome::Ended);
+        service.tick(100 + DeadlineClocks + LandingClocks, game);
+        assert(game.moves.empty() && game.releases == 1 && service.outcome(token) == Outcome::Released);
         assert(!service.faulted());
+    }
+    // Boarding again right after getting off: the landing slot ends (its protection goes) and the new ride takes over.
+    // Still on the old mount (the detach not confirmed yet) it cannot board another.
+    {
+        Recovery service;
+        Game game;
+        const auto token = service.begin(rider, 1, game);
+        assert(service.prepare(token, false, 100, game));
+        assert(service.begin(rider, 2, game) == 0);
+        service.detached(token);
+        service.tick(101, game);
+        const auto again = service.begin(rider, 2, game);
+        assert(again && again != token && service.valid(again, game) && service.worker_valid(again));
+        assert(service.outcome(token) == Outcome::Released && game.releases == 1 && game.moves.empty());
+        assert(service.begin(rider, 2, game) == 0);  // the same relation is not admitted twice
+        assert(service.begin(rider, 3, game) == 0);  // nor a second ride while this one is on
     }
     // Only the exact admitted rider gets off this way: an unknown or replaced identity is refused, nothing moves.
     for (Live state : {Live::Unknown, Live::Replaced}) {
@@ -719,8 +772,8 @@ int main() {
         assert(state == Live::Replaced ? service.outcome(token) == Outcome::Ended && game.releases == 1
                                        : game.releases == 0);
     }
-    // Losing fall protection during a voluntary exit is the system fault it is for any recovery: the slot ends and
-    // new mortal carry is sealed; the rider is still never moved.
+    // Losing fall protection during a voluntary exit is the system fault it is for any recovery: the slot ends and new
+    // rides are held until every rider is off (here at once); the rider is still never moved.
     {
         Recovery service;
         Game game;
@@ -729,7 +782,11 @@ int main() {
         service.detached(token);
         game.protection_ok = false;
         service.tick(101, game);
-        assert(game.moves.empty() && service.outcome(token) == Outcome::Ended && service.faulted());
+        assert(game.moves.empty() && service.outcome(token) == Outcome::Released && service.faulted());
+        game.protection_ok = true;
+        assert(service.begin(rider, 2, game) == 0);
+        assert(service.empty() && service.reopen_when_idle() && !service.faulted() && !service.reopen_when_idle());
+        assert(service.begin(rider, 3, game));
     }
     // Admission needs qualification and protection; nothing moves or releases on a refusal.
     {
@@ -790,23 +847,35 @@ int main() {
         assert(game.moves.size() == 3 && game.moves[2] == Destination::Nearby);
         game.refused = true;
         service.tick(105, game);
-        // Ladder exhausted: no further displacement, protection kept, new mortal admission sealed.
-        assert(game.moves.size() == 3 && game.releases == 0 && service.faulted());
-        assert(service.outcome(token) == Outcome::Stranded);
-        auto other = rider;
-        ++other.child;
-        assert(service.begin(other, 2, game) == 0);
-        for (uint32_t clock = 106; clock < 100 + DeadlineClocks + SettleGraceClocks + 50; ++clock) service.tick(clock, game);
+        // Ladder exhausted: no further displacement. The rider is released where it is, like a normal dismount, with
+        // fall protection for the drop; nothing is sealed and nobody is held.
+        assert(game.moves.size() == 3 && game.releases == 0 && game.abandoned == 1 && !service.faulted());
+        assert(service.outcome(token) == Outcome::None);
+        for (uint32_t clock = 106; clock < 110; ++clock) service.tick(clock, game);
         assert(game.moves.size() == 3 && game.releases == 0);
         game.here = true;
-        service.tick(500, game);
+        service.tick(110, game);
         assert(game.releases == 1 && service.outcome(token) == Outcome::LateStanding && service.empty());
-        // Once every stranded rider safely stands (LateStanding), the admission hold clears and remounting works.
         assert(!service.faulted());
         const auto remount = service.begin(rider, 3, game);
         assert(remount && remount != token && service.valid(remount, game));
     }
-    // Concurrent stranded riders keep the hold until the last one resolves; a system fault stays latched.
+    // Released where it is and never verified standing: protection goes once the landing window has passed.
+    {
+        Recovery service;
+        Game game;
+        game.nearby = game.escape = game.engine = Place::Refused;
+        const auto token = forced(service, game, 100);
+        service.tick(101, game);
+        assert(game.abandoned == 1 && service.outcome(token) == Outcome::None && !service.faulted());
+        service.tick(101 + LandingClocks - 1, game);
+        assert(game.releases == 0 && service.outcome(token) == Outcome::None);
+        service.tick(101 + LandingClocks, game);
+        assert(game.moves.empty() && game.releases == 1 && service.outcome(token) == Outcome::Released);
+        assert(service.empty() && !service.faulted());
+    }
+    // Concurrent forced exits with no spot: each rider is released where it is, nothing holds anyone else, and each
+    // ends on its own (standing, or the landing window).
     {
         struct PerRiderGame : Game {
             KilnEntity standing_entity = 0;
@@ -827,26 +896,23 @@ int main() {
         multi_svc.detached(m1);
         multi_svc.detached(m2);
         multi_svc.tick(101, multi);
-        assert(multi_svc.outcome(m1) == Outcome::Stranded && multi_svc.outcome(m2) == Outcome::Stranded);
-        assert(multi_svc.faulted() && multi_svc.begin(third, 3, multi) == 0);
-        // Only rider 1 stands: rider 2 is still Stranded, so mortal carry stays held.
+        assert(multi.abandoned == 2 && !multi_svc.faulted() && multi.releases == 0);
+        const auto m3 = multi_svc.begin(third, 3, multi);
+        assert(m3);
         multi.standing_entity = rider.child;
         multi_svc.tick(102, multi);
-        assert(multi_svc.outcome(m1) == Outcome::LateStanding && multi_svc.outcome(m2) == Outcome::Stranded);
-        assert(multi_svc.faulted() && multi_svc.begin(third, 3, multi) == 0);
-        multi.standing_entity = second.child;
-        multi_svc.tick(103, multi);
-        assert(multi_svc.outcome(m2) == Outcome::LateStanding && multi_svc.empty() && !multi_svc.faulted());
-        assert(multi_svc.begin(third, 3, multi) != 0);
+        assert(multi_svc.outcome(m1) == Outcome::LateStanding && multi_svc.outcome(m2) == Outcome::None);
+        multi_svc.tick(101 + LandingClocks, multi);
+        assert(multi_svc.outcome(m2) == Outcome::Released && multi.releases == 2 && multi_svc.valid(m3, multi));
     }
     {
-        // Stranded -> Ended (disconnect/death) also lifts the placement-stranded hold.
+        // A rider released where it is that then leaves or is replaced ends there (Ended), with nothing held.
         Recovery service;
         Game game;
         game.nearby = game.escape = game.engine = Place::Refused;
         const auto token = forced(service, game, 100);
         service.tick(101, game);
-        assert(service.outcome(token) == Outcome::Stranded && service.faulted());
+        assert(service.outcome(token) == Outcome::None && !service.faulted());
         game.state = Live::Replaced;
         service.tick(102, game);
         assert(service.outcome(token) == Outcome::Ended && service.empty() && !service.faulted());
@@ -865,7 +931,8 @@ int main() {
         assert(game.moves.size() == MaxMoves);
         assert(game.moves[0] == Destination::Nearby && game.moves[1] == Destination::Escape &&
                game.moves[2] == Destination::EngineDestination && game.moves[3] == Destination::Nearby);
-        assert(service.outcome(token) == Outcome::Stranded && game.releases == 0);
+        assert(service.outcome(token) == Outcome::None && game.abandoned == 1 && game.releases == 0);
+        assert(!service.faulted());
     }
     // A pending search keeps its rung and the deadline still ends placement attempts.
     {
@@ -878,10 +945,13 @@ int main() {
         for (uint32_t clock = 101; clock < 100 + DeadlineClocks; ++clock) service.tick(clock, game);
         assert(game.moves.empty() && service.outcome(token) == Outcome::None);
         service.tick(100 + DeadlineClocks, game);
-        assert(game.moves.empty() && service.outcome(token) == Outcome::Stranded && service.faulted());
-        assert(game.releases == 0);
+        // No spot in time: released where it is, nothing sealed; protection covers the landing window.
+        assert(game.moves.empty() && service.outcome(token) == Outcome::None && !service.faulted());
+        assert(game.abandoned == 1 && game.releases == 0);
+        service.tick(100 + DeadlineClocks + LandingClocks, game);
+        assert(service.outcome(token) == Outcome::Released && game.releases == 1);
     }
-    // An accepted move at the deadline may still settle within the grace; after it the rider is stranded.
+    // An accepted move at the deadline may still settle within the grace; after it the rider is released where it is.
     {
         Recovery service;
         Game game;
@@ -905,7 +975,8 @@ int main() {
         game.nearby = Place::Accepted;
         service.tick(100 + DeadlineClocks - 1, game);
         service.tick(100 + DeadlineClocks + SettleGraceClocks, game);
-        assert(game.moves.size() == 1 && service.outcome(token) == Outcome::Stranded && game.releases == 0);
+        assert(game.moves.size() == 1 && service.outcome(token) == Outcome::None && game.releases == 0);
+        assert(game.abandoned == 1 && !service.faulted());
     }
     {
         Recovery service;
@@ -914,21 +985,34 @@ int main() {
         service.tick(101, game);
         game.landed = true;
         service.tick(100 + DeadlineClocks + SettleGraceClocks, game);
-        assert(service.outcome(token) == Outcome::Stranded && game.releases == 0);
+        assert(service.outcome(token) == Outcome::None && game.abandoned == 1 && game.releases == 0);
     }
-    // Still attached at the deadline: no displacement ever, stranded with protection.
+    // Still attached at the deadline: no displacement ever; released where it is with protection for the landing.
     {
         Recovery service;
         Game game;
         const auto token = service.begin(rider, 1, game);
         assert(service.prepare(token, true, 100, game));
         for (uint32_t clock = 101; clock <= 100 + DeadlineClocks + SettleGraceClocks; ++clock) service.tick(clock, game);
-        assert(game.moves.empty() && service.outcome(token) == Outcome::Stranded && game.releases == 0);
+        assert(game.moves.empty() && service.outcome(token) == Outcome::None && game.releases == 0);
+        assert(game.abandoned == 1 && !service.faulted());
         assert(game.here_calls == 0);  // an attached rider is not judged standing
         service.detached(token);
         game.here = true;
         service.tick(500, game);
         assert(service.outcome(token) == Outcome::LateStanding && game.releases == 1);
+    }
+    // A detach that never confirms ends the release at the deadline plus the landing window from the exit.
+    {
+        Recovery service;
+        Game game;
+        const auto token = service.begin(rider, 1, game);
+        assert(service.prepare(token, true, 100, game));
+        for (uint32_t clock = 101; clock < 100 + DeadlineClocks + LandingClocks; ++clock) service.tick(clock, game);
+        assert(service.outcome(token) == Outcome::None && game.releases == 0);
+        service.tick(100 + DeadlineClocks + LandingClocks, game);
+        assert(game.moves.empty() && service.outcome(token) == Outcome::Released && game.releases == 1);
+        assert(!service.faulted() && game.here_calls == 0);
     }
     // Wraparound of the simulation clock.
     {
@@ -938,7 +1022,11 @@ int main() {
         const uint32_t start = UINT32_MAX - 5;
         const auto token = forced(service, game, start);
         service.tick(start + 1, game);
-        assert(service.outcome(token) == Outcome::Stranded && game.moves.empty());
+        assert(service.outcome(token) == Outcome::None && game.abandoned == 1 && game.moves.empty());
+        service.tick(start + 1 + LandingClocks - 1, game);
+        assert(service.outcome(token) == Outcome::None && game.releases == 0);
+        service.tick(start + 1 + LandingClocks, game);
+        assert(service.outcome(token) == Outcome::Released && game.releases == 1);
     }
     // The exact identity ended: release without a move. A replacement is unaffected and idempotent.
     for (auto end : {Live::Replaced, Live::Dead, Live::WorldEnded}) {
@@ -959,14 +1047,15 @@ int main() {
         service.tick(103, game);
         assert(service.valid(next, game) && game.moves.empty() && game.releases == 1);
     }
-    // An unknown identity cannot be moved; the deadline seals admissions while protection stays.
+    // An unknown identity cannot be moved; at the deadline it is released where it is, protection kept for the landing,
+    // nothing sealed.
     {
         Recovery service;
         Game game;
         const auto token = forced(service, game, 100);
         game.state = Live::Unknown;
         service.tick(100 + DeadlineClocks, game);
-        assert(service.faulted() && game.moves.empty() && game.releases == 0);
+        assert(!service.faulted() && game.moves.empty() && game.releases == 0 && game.abandoned == 1);
         game.state = Live::Same;
         game.here = true;
         service.tick(100 + DeadlineClocks + 1, game);
@@ -982,12 +1071,13 @@ int main() {
         assert(game.moves.size() == 1);
         game.state = Live::Unknown;
         service.tick(102, game);
-        assert(service.outcome(token) == Outcome::Stranded && game.abandoned == 1 && !game.releases);
+        assert(service.outcome(token) == Outcome::None && game.abandoned == 1 && !game.releases);
         game.state = Live::Replaced;
         service.tick(103, game);
         assert(service.outcome(token) == Outcome::Ended && game.releases == 1 && game.moves.size() == 1);
     }
-    // Lost protection while recovering ends Kiln's moves and latches a system fault even after LateStanding.
+    // Lost protection while recovering ends Kiln's moves and the recovery, and is a system fault: new rides are held
+    // only until every rider is off.
     {
         Recovery service;
         Game game;
@@ -995,31 +1085,52 @@ int main() {
         const auto token = forced(service, game, 100);
         game.protection_ok = false;
         service.tick(101, game);
-        assert(service.faulted() && game.moves.empty() && service.outcome(token) == Outcome::Stranded);
-        game.here = true;
-        service.tick(102, game);
-        assert(service.outcome(token) == Outcome::LateStanding && service.empty() && service.faulted());
+        assert(service.faulted() && game.moves.empty() && game.abandoned == 1);
+        assert(service.outcome(token) == Outcome::Released && service.empty() && game.releases == 1);
         game.protection_ok = true;
         assert(service.begin(rider, 2, game) == 0);
-        assert(service.reset_fault_for_lab() && !service.faulted());
+        assert(service.reopen_when_idle() && !service.faulted());
+        assert(service.begin(rider, 3, game) != 0);
     }
-    // Losing fall protection AFTER already becoming placement-stranded latches a permanent system fault.
+    // The hold lasts while anyone still rides or lands, and lifts by itself once the last rider is off.
+    {
+        struct PerRiderGame : Game {
+            void abandon(const Key&) { ++abandoned; }
+            void forget(const Key&) { ++forgotten; }
+        } multi;
+        multi.nearby = Place::Pending;
+        Recovery service;
+        auto second = rider;
+        ++second.child;
+        const auto riding = service.begin(second, 5, multi);
+        const auto token = forced(service, multi, 100);
+        assert(riding);
+        multi.protection_ok = false;
+        service.tick(101, multi);
+        assert(service.faulted() && service.outcome(token) == Outcome::Released && !service.empty());
+        assert(!service.worker_valid(riding));  // its carry authority is revoked, it is not moved or ended
+        multi.protection_ok = true;
+        assert(!service.reopen_when_idle() && service.faulted());
+        auto third = rider;
+        third.child += 2;
+        assert(service.begin(third, 2, multi) == 0);
+        assert(service.end_terminal(riding, multi) && service.empty());
+        assert(service.reopen_when_idle() && !service.faulted() && service.begin(third, 3, multi) != 0);
+    }
+    // Losing fall protection while released where it is (landing) ends it as Released and latches the same fault.
     {
         Recovery service;
         Game game;
         game.nearby = game.escape = game.engine = Place::Refused;
         const auto token = forced(service, game, 100);
         service.tick(101, game);
-        assert(service.outcome(token) == Outcome::Stranded && service.faulted());
+        assert(service.outcome(token) == Outcome::None && !service.faulted());
         game.protection_ok = false;
         service.tick(102, game);
-        assert(service.outcome(token) == Outcome::Stranded && service.faulted());
-        game.here = true;
-        service.tick(103, game);
-        assert(service.outcome(token) == Outcome::LateStanding && service.empty() && service.faulted());
+        assert(service.outcome(token) == Outcome::Released && service.empty() && service.faulted());
         game.protection_ok = true;
         assert(service.begin(rider, 2, game) == 0);
-        assert(service.reset_fault_for_lab() && !service.faulted());
+        assert(service.reopen_when_idle() && service.begin(rider, 3, game) != 0);
     }
     // Owner unload or provider loss: worker permits close at once; protection is retained.
     {
@@ -1038,7 +1149,8 @@ int main() {
         service.tick(102, game);
         assert(game.releases == 1 && service.outcome(token) == Outcome::Standing && service.empty() && service.faulted());
         assert(service.begin(rider, 2, game) == 0);
-        assert(service.reset_fault_for_lab() && !service.faulted());
+        assert(service.reopen_when_idle() && !service.faulted() && service.begin(rider, 3, game) != 0);
+        assert(!service.reset_fault_for_lab());  // the lab reset waits for an idle core too
     }
     // World stop drops everything; an old token never addresses the next world's rider.
     {
@@ -1054,14 +1166,14 @@ int main() {
         service.detached(token);
         assert(service.worker_valid(newer));
     }
-    // World stop clears placement-stranded slots so the next world can admit riders, while preserving a system fault.
+    // World stop ends every recovery; a system fault outlives it only until the idle check re-opens rides.
     {
         Recovery service;
         Game game;
         game.nearby = game.escape = game.engine = Place::Refused;
         const auto token = forced(service, game, 100);
         service.tick(101, game);
-        assert(service.outcome(token) == Outcome::Stranded && service.faulted());
+        assert(service.outcome(token) == Outcome::None && !service.faulted());
         service.world_stopped();
         assert(service.empty() && !service.faulted() && service.outcome(token) == Outcome::Ended);
         auto next = rider;
@@ -1073,10 +1185,11 @@ int main() {
         assert(service.empty() && service.faulted());
         ++next.world;
         assert(service.begin(next, 3, game) == 0);
+        assert(service.reopen_when_idle() && service.begin(next, 4, game) != 0);
     }
-    // Stranded ends placement for good: the provider is told at once, so a resubmission it still holds (a transient
-    // refusal that kept waiting on budget past the grace) or a move in flight can neither land after the deadline nor
-    // keep standing_here() false forever. The rider then reaches LateStanding.
+    // Releasing a rider where it is ends placement for good: the provider is told at once, so a resubmission it still
+    // holds (a transient refusal that kept waiting on budget past the grace) or a move in flight can neither land after
+    // the deadline nor keep standing_here() false forever. The rider then reaches LateStanding.
     {
         Recovery service;
         Game game;
@@ -1087,19 +1200,19 @@ int main() {
         for (uint32_t clock = 102; clock < 100 + DeadlineClocks + SettleGraceClocks; ++clock) service.tick(clock, game);
         assert(service.outcome(token) == Outcome::None && game.abandoned == 0);
         service.tick(100 + DeadlineClocks + SettleGraceClocks, game);
-        assert(service.outcome(token) == Outcome::Stranded && game.abandoned == 1 && !game.placing);
+        assert(service.outcome(token) == Outcome::None && game.abandoned == 1 && !game.placing);
         game.here = true;
         service.tick(100 + DeadlineClocks + SettleGraceClocks + 1, game);
         assert(service.outcome(token) == Outcome::LateStanding && game.releases == 1 && game.moves.size() == 1);
     }
-    // Every way into Stranded tells the provider: an exhausted ladder, a deadline, lost protection.
+    // Every way placement stops tells the provider: an exhausted ladder, a deadline, lost protection.
     {
         Recovery service;
         Game game;
         game.nearby = game.escape = game.engine = Place::Refused;
         forced(service, game, 100);
         service.tick(101, game);
-        assert(service.faulted() && game.abandoned == 1);
+        assert(!service.faulted() && game.abandoned == 1);
     }
     {
         Recovery service;

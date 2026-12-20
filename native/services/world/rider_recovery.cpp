@@ -126,11 +126,12 @@ struct Frame {
         destinations->forget(&rider);
         KW_I("rider recovery: rider %u recovery finished", key.child);
     }
-    // Stranded: the provider drops the rider's placement state and refuses any move still in flight.
+    // Placement is over: the provider drops the rider's placement state and refuses any move still in flight.
     void abandon(const Key& key) const {
         const auto rider = of(key);
         destinations->forget(&rider);
-        KW_I("rider recovery: rider %u placement stopped; no further move", key.child);
+        KW_I("rider recovery: rider %u placement stopped; released where it is, with fall protection for the drop",
+             key.child);
     }
 };
 
@@ -145,8 +146,14 @@ Frame frame(attachments::RiderAdmission open = {}) {
 bool providers_present(const Frame& game, uint32_t clock) {
     if (game.present()) return true;
     if (recovery.provider_lost(clock))
-        KW_E("rider recovery: provider lost; revoking carry authority and retaining current protection");
+        KW_E("rider recovery: provider lost; revoking carry authority and retaining current protection; new rides are "
+             "held until every rider is off");
     return false;
+}
+
+// A recovery fault holds new rides only until every rider is off; then riding re-opens by itself, no restart.
+void reopen_when_idle() {
+    if (recovery.reopen_when_idle()) KW_I("rider recovery: every rider is off; new rides re-open");
 }
 
 bool now(KilnTickInfo& tick) {
@@ -258,8 +265,7 @@ void report_admission(const Frame& game) {
     if (!rider_recovery_guard_primed())
         return report_admission("the stock teleport guard is not installed yet", KILN_CAP_REASON_SESSION);
     if (recovery.faulted())
-        return report_admission("new mortal carry is held for this server session: a rider is stranded or a recovery "
-                                "fault latched", KILN_CAP_REASON_FAULTED);
+        return report_admission("a recovery fault holds new rides until every rider is off", KILN_CAP_REASON_FAULTED);
     report_admission({}, KILN_CAP_REASON_NONE);
 }
 
@@ -275,16 +281,17 @@ void KILN_CALL pre(const KilnTickInfo* tick, void*) {
         const auto game = frame();
         drill_primed = game.present() && game.qualified(Key{});
     }
-    if (recovery.empty()) return report_admission(frame());
+    if (recovery.empty()) {
+        reopen_when_idle();
+        return report_admission(frame());
+    }
     auto game = frame();
     if (!providers_present(game, tick->clock)) return report_admission(game);
     const bool already_faulted = recovery.faulted();
     recovery.tick(tick->clock, game);
     if (!already_faulted && recovery.faulted())
-        KW_E("rider recovery: a forced exit could not be placed safely in time; the rider keeps fall protection "
-             "until it stands, dies or leaves, and new mortal carry is held");
-    else if (already_faulted && !recovery.faulted())
-        KW_I("rider recovery: stranded rider resolved; new mortal carry resumed");
+        KW_E("rider recovery: fall protection was lost during a recovery; new rides are held until every rider is off");
+    reopen_when_idle();
     report_admission(game);
 }
 

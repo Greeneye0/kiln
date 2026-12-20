@@ -259,7 +259,7 @@ then rename it to `test.cmd`: Kiln then never reads a half-uploaded file. Detail
 
 Restart the server after adding or removing mods.
 
-**Riding (0.2.0-dev.33.20).** Players can ride the seats riding and mount mods offer, with Kiln's fall protection and
+**Riding (0.2.0-dev.33.21).** Players can ride the seats riding and mount mods offer, with Kiln's fall protection and
 safe dismount. To turn that off on this server, add `"riding": {"playerCarry": false}` to `kiln/kiln.json` (or to its
 `"server"` section) and restart; the mods then leave players on foot. Flying mounts still carry Kiln's test bots only.
 

@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""A player-source ride on a disposable lab WITHOUT the mortal-admission marker (0.2.0-dev.33.20 player carry).
+"""A player-source ride on a disposable lab WITHOUT the mortal-admission marker (0.2.0-dev.33.21 player carry).
 
 kiln.world admits the bot through the player source there (its in-game player record), as it admits any real player.
 The rider boards a stock Sit seat and gets off voluntarily: getting off needs no ground check, so it must be allowed at
-the first ask even on the lab's stone spawn floor. It boards again and an admin's `rides end` throws it off into Kiln's
-bounded recovery. Each exit must leave it standing with its health unchanged and the seat closed."""
+the first ask even on the lab's stone spawn floor, and it may board again at once. An admin's `rides end` then throws it
+off into Kiln's bounded recovery: set down at the best nearby spot, or released where it is when there is none (the
+stone floor has no voxel ground). Each exit must leave it standing with its health unchanged, the seat closed and
+riding still open (a forced exit holds nobody), so it boards a third time and gets off."""
 import argparse
 import os
 import time
@@ -39,19 +41,39 @@ def board(lab, bot, target, count):
     return attempt
 
 
+def trace(bot, seconds):
+    """The rider's health, height and ground contact through an exit, sampled every 0.25 s (a drop shows when and how)."""
+    rows = []
+    end = time.monotonic() + seconds
+    start = time.monotonic()
+    while time.monotonic() < end:
+        m = bot.motion()
+        pos = m.get("position") or [None, None, None]
+        rows.append((round(time.monotonic() - start, 2), m.get("hp"), m.get("grounded"),
+                     None if pos[1] is None else round(pos[1], 2)))
+        time.sleep(0.25)
+    return rows
+
+
 def forced(lab, bot, session, before, what):
+    report(f"{what} before the forced end", motion=bot.motion())
     command = bot.command(f"rides end {session}")
     report(f"{what} forced end", result=command)
     assert command["found"] and not command["denied"], command
-    _, row = closed(lab, bot, session, "forced")
+    state, row = closed(lab, bot, session, "forced")
+    # A forced exit holds nobody: riding stays open while Kiln sets the rider down (or releases it where it is).
+    report(f"{what} right after the forced exit", playerCarry=state.get("playerCarry"),
+           available=state.get("playerCarryAvailable"))
+    assert state.get("playerCarryAvailable") is True, state
+    report(f"{what} forced exit trace", rows=trace(bot, 9))
     after = standing(bot)
     report(f"{what} forced exit recovered", attempt=row, motion=after)
     assert after["hp"] == before["hp"], (before, after)
 
 
-# Kiln's bounded recovery: a 5 s deadline plus up to 1 s to settle (a voluntary exit's fall protection lasts at most
-# 2 s once off). A rider still in an earlier ride's recovery is not admitted again.
-RECOVERY_SECONDS = 7
+# Kiln's bounded recovery: a 5 s deadline plus up to 1 s to settle, then at most 2 s of fall protection once released
+# where it is. Only a rider Kiln is still placing after a forced exit waits for that before it boards again.
+RECOVERY_SECONDS = 8
 
 FIXTURE = "Enemy_Scavenger_ColdHeights_SnowSabertooth_Tamed"
 
@@ -131,13 +153,12 @@ def main():
             after = standing(rider)
             report("voluntary exit", attempt=row, motion=after)
             assert row["reason"] == "Voluntary" and after["hp"] == before["hp"], (row, before, after)
-            time.sleep(RECOVERY_SECONDS)
             again = seat(lab, rider)
             report("after the voluntary exit", playerCarry=again.get("playerCarry"),
                    available=again.get("playerCarryAvailable"))
             assert again.get("playerCarryAvailable") is True, again
 
-            # 2. Board again, then an admin ends the ride: a forced exit into Kiln's bounded recovery.
+            # 2. Board again at once, then an admin ends the ride: a forced exit into Kiln's bounded recovery.
             boards += 1
             ride = board(lab, rider, fixture["target"], boards)
             forced(lab, rider, ride["id"], before, "second ride")
@@ -145,6 +166,18 @@ def main():
             final = seat(lab, rider)
             report("after the forced exit", playerCarry=final.get("playerCarry"),
                    available=final.get("playerCarryAvailable"))
+            assert final.get("playerCarryAvailable") is True, final
+
+            # 3. Riding is still open after a forced exit on ground Kiln could not check: board and get off again.
+            boards += 1
+            ride = board(lab, rider, fixture["target"], boards)
+            ended, tries = dismount(lab, rider, ride["id"])
+            report("third ride voluntary end", result=ended, asks=len(tries))
+            assert len(tries) == 1, tries
+            _, row = closed(lab, rider, ride["id"], "voluntary")
+            last_motion = standing(rider)
+            report("third ride exit", attempt=row, motion=last_motion)
+            assert last_motion["hp"] == before["hp"], (before, last_motion)
         finally:
             try:
                 remove_fixture()

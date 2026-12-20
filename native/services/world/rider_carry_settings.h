@@ -3,7 +3,7 @@
 // tests/rider_recovery_provider_test.cpp. No windows.h.
 //
 //   "riding": {
-//     "playerCarry": true      on by default (0.2.0-dev.33.20): real players may be admitted as mortal riders (carried
+//     "playerCarry": true      on by default (0.2.0-dev.33.21): real players may be admitted as mortal riders (carried
 //                              on a mount with fall protection and bounded recovery). false: this server admits no
 //                              player rider (mods get GuardUnavailable / RideReason.ProtectionUnavailable), and Kiln
 //                              leaves the stock teleport program unwrapped. A marked lab's bot riders are not affected.

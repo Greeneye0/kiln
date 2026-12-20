@@ -192,8 +192,8 @@ void watch(KilnHandle token) {
 }
 
 const char* outcome_name(uint32_t o) {
-    static constexpr const char* names[] = {"None", "Standing", "Ended", "LateStanding", "Stranded"};
-    return o < 5 ? names[o] : "?";
+    static constexpr const char* names[] = {"None", "Standing", "Ended", "LateStanding", "Stranded", "Released"};
+    return o < 6 ? names[o] : "?";
 }
 
 void poll_watches() {

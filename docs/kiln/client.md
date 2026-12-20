@@ -185,7 +185,7 @@ set `"ioRing": "off"` and restart to force loading from memory. With `"on"` the 
 file and mod content can be missing. Dedicated servers, Windows 10, Wine/Proton and games started with
 `--disable-ioring` use memory regardless. Kiln reads this top-level setting once, at the first ring lookup or
 when the game sets up its content queue. A valid `KILN_IORING` value (`auto`, `off`, `on` or `disk`) takes precedence.
-"riding": {"playerCarry": false}` (0.2.0-dev.33.20): players can no longer ride mods' seats on this machine's server
+`"riding": {"playerCarry": false}` (0.2.0-dev.33.21): players can no longer ride mods' seats on this machine's server
 world (the dedicated server, or a hosted or local world in the host's game); on by default. Kiln reads it when the game
 starts, a side section's `"riding"` replaces the top-level one on that side, and a wrong type keeps the default with one
 kiln.log warning. Mods see `attachments.player` unavailable with reason `policy`

@@ -55,7 +55,7 @@ bool pad_near(const KilnAttachmentKey& rider, Candidate* out, const char** why);
 // The callback reports the stock displacement only. One move at a time across all riders.
 KilnResult move(const Candidate& c, uint64_t protection, KilnTeleportFn callback, void* user, uint64_t* ticket);
 bool moving();
-// The rider's recovery is over (finished or stranded): the move `ticket`, if still in flight, is refused at its final
+// The rider's recovery is over (finished, or placement stopped): the move `ticket`, if still in flight, is refused at its final
 // revalidation, and its step's proof is withdrawn so the stock write in this step cannot use it either.
 void abandon(uint64_t ticket);
 // Why the last final revalidation refused its destination ("" if it did not); a static string.

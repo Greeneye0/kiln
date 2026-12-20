@@ -18,7 +18,7 @@ public sealed class RideSeatTests
         var point = root with { Target = AttachmentTarget.Point(5), InheritScale = false };
         Assert.Equal(AttachmentTarget.Point(5), point.Target);
         Assert.Equal(RideReason.ProtectionUnavailable, RideSeats.ValidateFrame(point));
-        // Any admitted rider: a real player (since 0.2.0-dev.33.20) or a lab bot.
+        // Any admitted rider: a real player (since 0.2.0-dev.33.21) or a lab bot.
         Assert.Equal(RideReason.None, RideSeats.ValidateFrame(point, RideSeats.RiderSource.Player));
         Assert.Equal(RideReason.None, RideSeats.ValidateFrame(point, RideSeats.RiderSource.Lab));
         Assert.Equal(RideReason.InvalidSeat, RideSeats.ValidateFrame(point with { InheritScale = true }, RideSeats.RiderSource.Lab));

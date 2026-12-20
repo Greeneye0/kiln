@@ -192,7 +192,7 @@ Since 0.2.0-dev.33.20, scripted flight and default movement profiles no longer r
 Check `creature_control.flight` on the dedicated server or the host, including in solo play. Kiln checks
 that it can track each creature's lifetime before every server step. [Controlled landing](#controlled-landing)
 stays unavailable on every current build. The separate Ridden lab switch still exercises lease authority only.
-Ground carry of players is on by default since 0.2.0-dev.33.20 ([ride seats](ride-seats.md)). Flight carry still
+Ground carry of players is on by default since 0.2.0-dev.33.21 ([ride seats](ride-seats.md)). Flight carry still
 requires S4 recovery evidence for a real character, so ridden flight stays lab-only.
 
 Scripted flight requires an active `PetFollow` lease on a body with the native `Flying` template and runtime
