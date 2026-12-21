@@ -32,7 +32,7 @@ public sealed class TextsLabTestMod : Mod
         {
             Name = "Frost Shard", Description = "A shard of ice.", Level = 10,
             Cast = new CastBlock { ManaCost = 12, Animation = CastAnimation.Lob },
-            Delivery = new ProjectileBlock { Look = ProjectileLook.Fireball, OnImpact = [new EffectBlock { Damage = Damage.Ice(10) }] },
+            Delivery = new ProjectileBlock { Look = ProjectileLook.Fireball, OnHit = [new EffectBlock { Damage = Damage.Ice(10) }] },
             Texts = new Dictionary<string, ItemTexts>
             {
                 ["fr"] = new() { Name = "Éclat de givre", Description = "Un éclat de glace." },
