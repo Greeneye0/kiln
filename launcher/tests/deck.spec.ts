@@ -648,6 +648,27 @@ test.describe("notices", () => {
     expect(await page.evaluate(async () => (await import("/src/ui/Toast.tsx")).useToasts.getState().items.map((i) => i.title))).toEqual(["Saved a thing"]);
   });
 
+  test("(33.25, HTR) a notice with Undo: a primary OK first, with focus; A on it closes without Undo", async ({ page }) => {
+    await openDeck(page);
+    // deck/screens/Mods.tsx: switching mods off that leaves companions on is such a notice (ms 0, Undo)
+    await page.evaluate(async () => {
+      const { toast, undoAction } = await import("/src/ui/Toast.tsx");
+      const w = window as unknown as { __closed: number; __undo: number };
+      w.__closed = 0;
+      w.__undo = 0;
+      toast.info("Switched off 2 mods", "Ember Core stays on: Lantern Glow needs it.", { ms: 0, onClosed: () => { w.__closed++; }, actions: [undoAction(() => { w.__undo++; })] });
+    });
+    const notice = page.locator('[data-deck-dialog="notice"]');
+    await expect(notice).toContainText("Switched off 2 mods");
+    const buttons = await notice.locator(".deck-btn").evaluateAll((els) => els.map((e) => `${e.textContent}${e.classList.contains("primary") ? ":primary" : ""}`));
+    expect(buttons).toEqual(["OK:primary", "Undo"]);
+    await expect.poll(() => page.evaluate(() => document.activeElement?.textContent ?? null)).toBe("OK");
+    await pad(page, "a");
+    await expect(notice).toHaveCount(0);
+    expect(await page.evaluate(() => (window as unknown as { __closed: number; __undo: number }).__closed)).toBe(1);
+    expect(await page.evaluate(() => (window as unknown as { __closed: number; __undo: number }).__undo)).toBe(0);
+  });
+
   test("an error that waits behind the two the bar shows gets its six seconds when it is drawn", async ({ page }) => {
     await openDeck(page);
     await page.clock.install();

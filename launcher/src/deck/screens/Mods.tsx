@@ -41,7 +41,7 @@ import {
 import { NONE, ownerOf, pick as pickSelected, pruneSelection, setSelection, toggle as toggleSelected, useOwnedSelection } from "../../shell/selection";
 import { useMods } from "../../shell/useMods";
 import { withDropin } from "../../pages/profiles/dropins";
-import { runTask, toast } from "../../ui";
+import { runTask, toast, undoAction as undoButton } from "../../ui";
 import { DeckButton, Dialog, Row, Screen, Word } from "../ui";
 import { KIND_WORD } from "../status";
 import type { DeckAction } from "../layers";
@@ -172,12 +172,12 @@ export default function Mods() {
       const msg = switchOffCompanionMessage(leftBehind, allSharedNames);
       toast.info(t("deck.mods.switchedOff", { count: n }), [msg.detail, skipped].filter(Boolean).join(" "), {
         ms: 0,
-        actions: [{ label: t("common.undo"), onClick: undoAction }],
+        actions: [undoButton(undoAction)],
       });
       return;
     }
     toast.ok(on ? t("deck.mods.switchedOn", { count: n }) : t("deck.mods.switchedOff", { count: n }), skipped,
-      { ms: 20_000, actions: [{ label: t("common.undo"), onClick: undoAction }] });
+      { ms: 20_000, actions: [undoButton(undoAction)] });
   };
   const selOn = bulkPlan(picked, true, mods.profile);
   const selOff = bulkPlan(picked, false, mods.profile);

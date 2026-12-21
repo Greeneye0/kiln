@@ -107,6 +107,9 @@ test("Enter a code: the preview with focus on Install and play, trust, install",
   await pad(page, "a");
   await expect(page.locator('[data-deck-dialog="crucible-done"]')).toContainText("Cinder Trails (Cinderhawk's pack) is installed", { timeout: 15_000 });
   await shot(page, "deck-installed");
+  // (33.25, HTR) OK first, primary; Undo last and quiet
+  const done = await page.locator('[data-deck-dialog="crucible-done"] .deck-btn').evaluateAll((els) => els.map((e) => `${e.textContent}${e.classList.contains("primary") ? ":primary" : ""}`));
+  expect(done).toEqual(["OK:primary", "Undo"]);
   await focusOn(page, "crucible-undo");
   await pad(page, "a");
   await expect(page.locator('[data-deck-dialog="crucible-done"]')).toHaveCount(0);
