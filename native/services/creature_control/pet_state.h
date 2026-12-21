@@ -220,8 +220,7 @@ public:
         const uint64_t world = world_now();
         {
             std::lock_guard l(mu_);
-            same_world(world);
-            if (!world || world != world_.load(std::memory_order_relaxed)) return KILN_ERR_NOT_FOUND;
+            if (!world || !same_world(world)) return KILN_ERR_NOT_FOUND;  // no world, or one that ended: no copy of it here
             auto it = rows_.find(key);
             if (it == rows_.end() || !it->second.has_saved) return KILN_ERR_NOT_FOUND;
             text = it->second.saved.empty() ? "[]" : it->second.saved;
@@ -443,9 +442,10 @@ private:
         return e ? e() : 0;
     }
     // Every row is one server world's: what Kiln.Pets and Kiln.Taming published, the held refunds, the mods' list ops of
-    // them and the list the world's load handed back (saved_list). The binder lives as long as the process, so a host that leaves its world and hosts another, or the same one again,
-    // starts them anew at the first call of the new session, as the Gate's own cells (world_stopping) and the taming watch do:
-    // the new world reads only what its own save hands back (BIND_F_SAVED, a turn of that session) and what is published in it.
+    // them and the list the world's load handed back (saved_list). The binder lives as long as the process, so a host that
+    // leaves its world and hosts another, or the same one again, starts them anew at the first call of the new session, as
+    // the Gate's own cells (world_stopping) and the taming watch do: the new world reads only what its own save hands back
+    // (BIND_F_SAVED, a turn of that session) and what is published in it.
     // Session 0 (no world for a moment) changes nothing. An older session than the rows' (sessions only go forward: a call on
     // another thread that read the session before the newer one began) is a call of a world that ended: false, and the
     // caller neither changes nor reads the newer world's rows (a late write or publish would carry the ended world's list

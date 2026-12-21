@@ -175,9 +175,11 @@ A step's cost is exact and receipted ([item-costs.md](item-costs.md)): `Progress
   kiln.pets keeps the list the load handed back for the rest of the session (Kiln-internal, not a Gate key), and
   Kiln.Taming takes the saved holds from that copy too, each once. Once a mod's saved list has come and its list holds
   that mod's holds, the mod's list is not read again in that session; the 120 seconds stay the bound for a mod whose
-  save has no list. A world's list carries only that world session's holds, and each world's rows start empty
-  (kiln.pets), so a world never takes another world's holds. Within a session, an attempt held, given back or forfeited in it as that session's hold is never taken
-  from a list again, and neither is an element of another taming mod's definition; a receipt given back (or whose refund
+  save has no list. A known limit: if another mod also wrote a taming mod's list, the load hands its record back too and
+  kiln.pets keeps only the list applied last; one applied after the mod's reads ended is not read (Kiln.Taming's next
+  write puts the mod's holds back). A world's list carries only that world session's holds, and each world's rows start
+  empty (kiln.pets), so a world never takes another world's holds. Within a session, an attempt held, given back or
+  forfeited in it as that session's hold is never taken from a list again, and neither is an element of another taming mod's definition; a receipt given back (or whose refund
   is uncertain, or that kiln.item_costs answers `AlreadyRefunded`) is never held again while the server process runs. A
   hold forfeited only because its world ended (`WorldEnded`) stays in that world's save: when that world runs again (a
   restart, or a host who goes back to it, straight away or after another world), the hold comes back once with the time

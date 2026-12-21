@@ -282,8 +282,10 @@ sends with it) may have changed, the same while nothing did; the content sync bu
 ([sync.md](../sync.md#content-sync)). v7 (136 bytes, null-item) adds the four members of a Kiln client's "Missing mod item" report:
 `missing_state()` (bit 0 answering, bit 1 overflow, bits 32-63 the lacking set's generation), `missing_index(json)` (the server's
 `@kilnItems`), `missing_prepare()` and `missing_list(ids, cap, count)`; Kiln.Content reads them by offset
-([content.md](content.md)). Kiln.Host checks the version (1 to 7) and the size it has (24, 32, 80, 88, 96, 104, 136) and logs a mismatch. Besides the core's own two, it is the one internal name the managed host's
-`KilnApi` resolves, and only the published table of a Kiln service owner.
+([content.md](content.md)). Kiln.Host checks the version (1 to 7) and the size it has (24, 32, 80, 88, 96, 104, 136) and logs a mismatch. The managed host's
+`KilnApi` resolves it only as the published table of a Kiln service owner, as it does the few other internal tables of
+Kiln's services it reads (`kiln.internal.ui.hudpanels`, `kiln.internal.creature_visuals`,
+`kiln.internal.player_action_holds_link_v2`, and the one below).
 
 Since 1.0 the managed host also resolves `kiln.internal.pets.state`
 (`native/services/creature_control/kiln_pets_state_internal.h`), and only when kiln-creature-control.dll, a Kiln service,
