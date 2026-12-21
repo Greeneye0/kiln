@@ -568,7 +568,10 @@ Gate's petState: `state_publish`, `state_noted` (dev.32), `state_take`, `state_a
 
 petState's rows (what Kiln.Pets and Kiln.Taming publish, and the held taming refunds, `taming.heldRefunds`) are one
 server world's: a host that leaves its world and hosts another, or the same one again, starts them anew, and the new
-world's held refunds come only from its own save. A removed mod's revert (`GateRemoval.Revert`) of `taming.heldRefunds`
+world's held refunds come only from its own save. A late call of the world that ended (a thread that read the session
+just before the next world began) neither reads nor changes the next world's rows: its reads find nothing, its write is
+refused `gate:no_key: the server world this write was for has ended`, its Gate request `gate:no_world: the server world
+this request was for has ended`, and what it publishes goes nowhere. A removed mod's revert (`GateRemoval.Revert`) of `taming.heldRefunds`
 takes back that mod's own list ops, found by mod name (also after a hot reload) and element by element: what other mods
 changed stays, and an element the mod took that another mod's list holds again is there once. A list is under 64 KiB of
 JSON (the Gate reads and saves 65,535 bytes at most): a write of a longer list is refused, and a removal whose put-back
