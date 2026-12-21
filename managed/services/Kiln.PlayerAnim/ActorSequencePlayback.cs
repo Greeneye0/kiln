@@ -3,11 +3,39 @@ using System.Text.Json;
 
 namespace Kiln;
 
+/// <summary>An actor sequence a mod declared with <see cref="ActorAnimations.DefineSequence"/>, as
+/// <see cref="ActorAnimations.FindSequence"/> reads it back: the declaration in the terms it took, and whether the game
+/// serves the sequence. Since 1.0.</summary>
+/// <param name="Mod">The declaring mod's id (the <see cref="BootContext"/>'s mod).</param>
+/// <param name="Name">The sequence's name, as declared: what <see cref="ActorAnimations.Play"/> takes.</param>
+/// <param name="State">The actor's animation state it plays, as declared.</param>
+/// <param name="Duration">How long it plays, as declared. The game runs it for whole 60 Hz ticks, rounded up (101 ms runs
+/// 7 ticks, about 117 ms).</param>
+/// <param name="Served">True: the game serves the sequence in the running server world, so <see cref="ActorAnimations.Play"/>
+/// can request it. False: it does not (<paramref name="Reason"/> says why, in the words <see cref="ActorAnimations.Play"/>
+/// refuses with). Null: Kiln cannot ask here: the game's answer is read on the authoritative server tick, outside a world
+/// program, while a server world runs; on a client, on another thread and before the world runs it is null.</param>
+/// <param name="Reason">Null when served; otherwise why it is not served, or why Kiln cannot ask here.</param>
+[AnyThread]
+public sealed record ActorSequenceInfo(string Mod, string Name, Guid State, TimeSpan Duration, bool? Served, string? Reason)
+{
+    /// <summary>A readable name made from <see cref="Name"/> (<see cref="DisplayNames.FromDebugName"/>), or the name as it
+    /// stands; never empty.</summary>
+    public string DisplayName => DisplayNames.FromDebugName(Name) is { Length: > 0 } shown ? shown : Name;
+}
+
 public static unsafe partial class ActorAnimations
 {
+    // What DefineSequence staged in this process, by (mod, name): kiln.playeranim keeps the first declaration of a name
+    // (an equal one again is a no-op, another is refused), and so does this record. Never removed: the declaration and the
+    // served sequence last for the process, past the mod's unload.
+    private static readonly object DeclaredGate = new();
+    private static readonly Dictionary<(string Mod, string Name), (Guid State, TimeSpan Duration)> Declared = new();
+
     /// <summary>Declares a one-shot animation of an actor during the mod's <see cref="Mod.OnBoot"/>. The state belongs to
     /// the actor's animation graph. Its transitions supply the blend. Duration is between 100 ms and one hour.
     /// The definition is usable after this boot generation commits and the game serves the sequence.</summary>
+    /// <seealso cref="FindSequence"/>
     [BootThreadOnly]
     public static bool DefineSequence(BootContext boot, string name, Guid state, TimeSpan duration)
     {
@@ -23,12 +51,61 @@ public static unsafe partial class ActorAnimations
         if (!PlayerAnimNative.HasRuntime(table)) return false;
         var ticks = checked((uint)Math.Ceiling(duration.TotalSeconds * 60));
         var json = JsonSerializer.SerializeToUtf8Bytes(new { mod = boot.ModId, generation = boot.Generation, name, state, duration = ticks });
+        bool staged;
         fixed (byte* p = json)
-            return table->DefineJson(new NativeStr { Ptr = p, Len = (nuint)json.Length }, null, 0, null) == 0;
+            staged = table->DefineJson(new NativeStr { Ptr = p, Len = (nuint)json.Length }, null, 0, null) == 0;
+        if (staged)
+            lock (DeclaredGate) Declared.TryAdd((boot.ModId, name), (state, duration));
+        return staged;
+    }
+
+    /// <summary>Mod <paramref name="mod"/>'s actor sequence <paramref name="name"/> as <see cref="DefineSequence"/>
+    /// declared it in this process, and whether the game serves it (<see cref="ActorSequenceInfo.Served"/>). Null: the mod
+    /// declared no such sequence here, or its declaration was refused (<see cref="DefineSequence"/> answered false). A
+    /// declaration stays for the process, as the served sequence does: after the mod unloads it is still answered (and
+    /// <see cref="Play"/> still refuses an unloaded mod). Any mod's sequence can be read; names compare exactly. Both
+    /// sides, any thread: the declaration answers everywhere; whether the game serves it only on the authoritative server
+    /// tick while a server world runs (elsewhere <see cref="ActorSequenceInfo.Served"/> is null). Since 1.0.</summary>
+    /// <param name="mod">The declaring mod's id.</param>
+    /// <param name="name">The sequence's name.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="mod"/> or <paramref name="name"/> is null.</exception>
+    /// <seealso cref="DefineSequence"/>
+    [AnyThread]
+    public static ActorSequenceInfo? FindSequence(string mod, string name)
+    {
+        ArgumentNullException.ThrowIfNull(mod);
+        ArgumentNullException.ThrowIfNull(name);
+        (Guid State, TimeSpan Duration) declared;
+        lock (DeclaredGate)
+            if (!Declared.TryGetValue((mod, name), out declared)) return null;
+        var (served, reason) = ServedNow(mod, name);
+        return new ActorSequenceInfo(mod, name, declared.State, declared.Duration, served, reason);
+    }
+
+    // Whether the game serves the sequence: kiln.playeranim's sequence_asset, as Play asks it. It answers only on the server
+    // tick outside a world program; elsewhere null.
+    private static (bool? Served, string? Reason) ServedNow(string mod, string name)
+    {
+        const string NotHere = "whether the game serves it is read on the authoritative server tick while a server world runs";
+        if (!Game.IsTickThread || TaskBackend.Current is not { OnServerTick: true, ServerSession: not 0 }) return (null, NotHere);
+        var table = PlayerAnimNative.Get();
+        if (!PlayerAnimNative.HasRuntime(table)) return (false, "animation runtime is unavailable");
+        var bytes = SequenceGuid(mod, name).ToByteArray();
+        uint duration;
+        int rc;
+        fixed (byte* p = bytes) rc = table->SequenceAsset(p, &duration);
+        return rc switch
+        {
+            0 => (true, null),
+            2 => (false, "the animation sequence is absent from this boot generation"),
+            4 => (null, NotHere),  // KILN_ERR_WRONG_THREAD: inside a world program
+            _ => (false, RuntimeReason(rc)),
+        };
     }
 
     /// <summary>Requests this mod's declared animation on the actor. A higher priority interrupts a lower one;
-    /// equal priorities keep the earliest live request. Native actions keep precedence.</summary>
+    /// equal priorities keep the earliest live request. Native actions keep precedence.
+    /// <see cref="FindSequence"/> says whether the game serves the sequence before you ask.</summary>
     [ServerOnly]
     [TickThreadOnly]
     public static AnimationRequest Play(EntityId actor, string sequence, int priority = 0)

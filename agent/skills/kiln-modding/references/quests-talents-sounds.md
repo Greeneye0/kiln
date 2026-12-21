@@ -177,7 +177,8 @@ new KnowledgeGrantOptions { SuppressExperience = true })` grants through the gam
 `Knowledge.CatchUp(player, values, options)` raises a player to at least these values a bounded number of grants a step
 (progress, `Cancel()`, `Completion`; ends when the player leaves; safe to run again); `WithholdExperience(ids)` (tick
 thread) keeps those ids' knowledge XP from being paid to that player, and a quest's entry id its reward XP
-(`ShareStatus.QuestRewardGuard`; refused when the build cannot). No in-step XP callback. Page `docs/kiln/services/knowledge.md` "Shared progression".
+(`ShareStatus.QuestRewardGuard`; refused when the build cannot); since 1.0 `Knowledge.For(p).WithheldExperience` reads this
+mod's guarded ids back (sorted; empty once the player left, the world stopped or the guard went off). No in-step XP callback. Page `docs/kiln/services/knowledge.md` "Shared progression".
 What an object is for: `o.Category` (flags `QuestStep`, `QuestReward`, `WorldQuestTwin`, `DialogueLine`, `DialogueOutcome`,
 `ShroudRoot`, `ElixirWell`, `Obelisk`, `Spire`, `FlameShrine`, `Lore`, `JournalCollection`, `Achievement`, `Item`, `Recipe`;
 `Unknown` with `CategoryReason`), from the game's data; `await Knowledge.WhenCategorized()` first, then

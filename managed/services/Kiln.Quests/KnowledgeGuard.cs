@@ -72,7 +72,11 @@ public sealed partial class KnowledgeScope
             rc = ex != null && ex->ExperienceGuardEx != null
                 ? ex->ExperienceGuardEx(Services.CallerOwner, Target.Value, p, (uint)a.Length, &why)
                 : s->ExperienceGuard(Services.CallerOwner, Target.Value, p, (uint)a.Length);
-        if (rc == KnowledgeNative.Ok) return new KnowledgeGuardResult(Target, KnowledgeGuardOutcome.Held, "");
+        if (rc == KnowledgeNative.Ok)
+        {
+            WithheldIds.Set(Services.CallerOwner, Target, a);
+            return new KnowledgeGuardResult(Target, KnowledgeGuardOutcome.Held, "");
+        }
         if (rc != KnowledgeNative.Unavailable) KnowledgeNative.Check(rc, api);   // the wrong thread, bad arguments, a revoked mod
         var st = Knowledge.ShareStatus;
         var detail = st is { Reason.Length: > 0 } ? st.Reason : "see Knowledge.ShareStatus";
@@ -99,6 +103,122 @@ public sealed partial class KnowledgeScope
         };
 
         KnowledgeGuardResult Refused(KnowledgeGuardOutcome outcome, string reason) => new(Target, outcome, reason);
+    }
+
+    /// <summary>The ids this mod withholds the XP of for this player: what <see cref="WithholdExperience"/> or
+    /// <see cref="TryWithholdExperience"/> last set for the player and the guard still holds, sorted, each once. Empty: this
+    /// mod holds none for the player: it set none, released them (an empty list), or the guard dropped them: the player
+    /// left (the ids do not come back at the next join), the world stopped, or a fault turned the guard off
+    /// (<see cref="KnowledgeShareStatus.ExperienceGuard"/> false). A refused call changes nothing, so this still answers the
+    /// ids of before. Only this mod's ids: other mods' ids for the player count for the guard too, and
+    /// <see cref="KnowledgeShareStatus.GuardedIds"/> counts every mod's. Empty for <see cref="Knowledge.World"/> (XP is per
+    /// player), without kiln.knowledge, and on a client. Tick thread, a player scope. Since 1.0.</summary>
+    /// <exception cref="InvalidOperationException">Not the tick thread.</exception>
+    /// <seealso cref="WithholdExperience"/>
+    /// <seealso cref="TryWithholdExperience"/>
+    [TickThreadOnly]
+    public IReadOnlyCollection<uint> WithheldExperience
+    {
+        get
+        {
+            Services.RequireTickThread("Knowledge.WithheldExperience");
+            return IsWorld ? [] : WithheldIds.Get(Services.CallerOwner, Target);
+        }
+    }
+}
+
+/// <summary>What the experience guard holds for each (mod, player), as the mod set it (KnowledgeScope.WithheldExperience).
+/// kiln.knowledge keeps the ids in its guard and has no read for them, so Kiln keeps a copy of each accepted set, keyed as
+/// the guard keys them (the mod's owner, the player), and drops it as the guard does: an empty set, the mod's unload, and
+/// at the read the player's leave (the player's identity stamp now differs from the one the set saw), the world's stop and
+/// a fault (the guard holds no id at all, or is off). Tick thread, but locked: a mod's retirement may come from elsewhere.</summary>
+internal static class WithheldIds
+{
+    private sealed record Held(uint[] Ids, ulong Stamp);
+
+    private static readonly object Gate = new();
+    private static readonly Dictionary<(ulong Owner, EntityId Player), Held> Sets = new();
+    private static readonly HashSet<ModContext> Watched = new(ReferenceEqualityComparer.Instance);
+
+    /// <summary>The guard took <paramref name="ids"/> for (owner, player): kept sorted and distinct, as kiln.knowledge keeps
+    /// them; an empty list drops the entry.</summary>
+    internal static void Set(ulong owner, EntityId player, uint[] ids)
+    {
+        if (ids.Length == 0)
+        {
+            lock (Gate) Sets.Remove((owner, player));
+            return;
+        }
+        var held = new Held([.. ids.Distinct().Order()], StampOf(player) ?? 0);
+        var mod = QuestsInternals.CurrentMod;
+        lock (Gate)
+        {
+            Sets[(owner, player)] = held;
+            if (mod is null || !Watched.Add(mod)) return;
+        }
+        QuestsInternals.OnRetiring(mod, () => Retire(mod, owner));
+    }
+
+    /// <summary>The ids the guard still holds for (owner, player); empty when none.</summary>
+    internal static IReadOnlyCollection<uint> Get(ulong owner, EntityId player)
+    {
+        Held? held;
+        lock (Gate)
+            if (!Sets.TryGetValue((owner, player), out held)) return [];
+        if (Current(player, held)) return Array.AsReadOnly(held.Ids);
+        lock (Gate)
+            if (Sets.TryGetValue((owner, player), out var now) && ReferenceEquals(now, held)) Sets.Remove((owner, player));
+        return [];
+    }
+
+    // Whether the guard still holds this set: kiln.knowledge is there with the guard on and some id held (a stop of the world
+    // and a fault drop every id), and the player is the session the set saw (a leave drops the player's ids; the next
+    // player in the slot, or the same person joining again, is another session). Without a stamp (no identity source when
+    // the set was taken) only the first part can tell.
+    private static bool Current(EntityId player, Held held)
+    {
+        if (Knowledge.ShareStatus is not { ExperienceGuard: true, GuardedIds: > 0 }) return false;
+        if (held.Stamp == 0) return true;
+        return StampOf(player) == held.Stamp;
+    }
+
+    /// <summary>Tests: the player's identity stamp in place of the identity sources'.</summary>
+    internal static Func<EntityId, ulong?>? StampSeam;
+
+    // The player's identity stamp now (Kiln.Players: per session); null when the slot is empty, 0 when it has none, and
+    // null when no source can tell (no world runs).
+    private static ulong? StampOf(EntityId player)
+    {
+        if (StampSeam is { } seam) return seam(player);
+        try
+        {
+            return IdentitySources.TryGetSerial(player, out var serial) ? serial : null;
+        }
+        catch (KilnUnavailableException)
+        {
+            return null;
+        }
+    }
+
+    private static void Retire(ModContext mod, ulong owner)
+    {
+        lock (Gate)
+        {
+            Watched.Remove(mod);
+            foreach (var key in Sets.Keys.Where(k => k.Owner == owner).ToArray()) Sets.Remove(key);
+        }
+    }
+
+    /// <summary>Forgets every set (tests).</summary>
+    internal static void Clear()
+    {
+        lock (Gate) Sets.Clear();
+    }
+
+    /// <summary>The sets kept, every mod's and player's (tests).</summary>
+    internal static int Count
+    {
+        get { lock (Gate) return Sets.Count; }
     }
 }
 

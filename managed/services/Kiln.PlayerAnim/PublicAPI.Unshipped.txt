@@ -1,1 +1,25 @@
 #nullable enable
+Kiln.ActorSequenceInfo
+Kiln.ActorSequenceInfo.<Clone>$() -> Kiln.ActorSequenceInfo!
+Kiln.ActorSequenceInfo.ActorSequenceInfo(string! Mod, string! Name, System.Guid State, System.TimeSpan Duration, bool? Served, string? Reason) -> void
+Kiln.ActorSequenceInfo.Deconstruct(out string! Mod, out string! Name, out System.Guid State, out System.TimeSpan Duration, out bool? Served, out string? Reason) -> void
+Kiln.ActorSequenceInfo.DisplayName.get -> string!
+Kiln.ActorSequenceInfo.Duration.get -> System.TimeSpan
+Kiln.ActorSequenceInfo.Duration.init -> void
+Kiln.ActorSequenceInfo.Equals(Kiln.ActorSequenceInfo? other) -> bool
+Kiln.ActorSequenceInfo.Mod.get -> string!
+Kiln.ActorSequenceInfo.Mod.init -> void
+Kiln.ActorSequenceInfo.Name.get -> string!
+Kiln.ActorSequenceInfo.Name.init -> void
+Kiln.ActorSequenceInfo.Reason.get -> string?
+Kiln.ActorSequenceInfo.Reason.init -> void
+Kiln.ActorSequenceInfo.Served.get -> bool?
+Kiln.ActorSequenceInfo.Served.init -> void
+Kiln.ActorSequenceInfo.State.get -> System.Guid
+Kiln.ActorSequenceInfo.State.init -> void
+override Kiln.ActorSequenceInfo.Equals(object? obj) -> bool
+override Kiln.ActorSequenceInfo.GetHashCode() -> int
+override Kiln.ActorSequenceInfo.ToString() -> string!
+static Kiln.ActorAnimations.FindSequence(string! mod, string! name) -> Kiln.ActorSequenceInfo?
+static Kiln.ActorSequenceInfo.operator !=(Kiln.ActorSequenceInfo? left, Kiln.ActorSequenceInfo? right) -> bool
+static Kiln.ActorSequenceInfo.operator ==(Kiln.ActorSequenceInfo? left, Kiln.ActorSequenceInfo? right) -> bool

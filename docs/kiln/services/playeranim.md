@@ -128,6 +128,16 @@ private AnimationLease? Rear(EntityId horse)
 }
 ```
 
+Since 1.0 `ActorAnimations.FindSequence(mod, name)` reads a declaration back: `ActorSequenceInfo {Mod, Name, State,
+Duration, Served, Reason, DisplayName}`, the state and duration as `DefineSequence` took them, or null when the mod
+declared no such sequence in this process (or its declaration was refused). Kiln keeps what `DefineSequence` staged, the
+first declaration of a name as kiln.playeranim does, for the whole process, past the mod's unload. `Served` is the
+game's answer, as `Play` asks it: true when the running server world serves the sequence, false with `Play`'s refusal
+words in `Reason` ("the animation sequence is absent from this boot generation": the boot generation did not commit
+or the game could not take the sequence). It is read on the authoritative server tick while a server world runs;
+elsewhere (a client, another thread, before the world runs, inside a world program) `Served` is null and `Reason` says
+so. Any mod's sequence can be read, both sides, any thread.
+
 Each actor has one action-sequence winner. Higher priority interrupts a lower request, and equal priority preserves
 the first live request. Native actions have priority over playback requests. A sequence can complete or end when its
 actor is replaced, dies, or takes a different native action. To stop early, call `ActorAnimations.Release(lease)`

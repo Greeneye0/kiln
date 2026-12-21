@@ -177,7 +177,9 @@ destroyed before the first run). Keys: a variable alias or debug name of the pro
 - **Holds.** Handlers run on the tick thread, so while anyone subscribes Kiln holds each new instance for one step:
   its first `runImpact` is skipped until the handlers ran in the next Pre (about 41 ms on a dedicated server).
   `Abilities.HoldPrograms(ids)` narrows that to some programs (the union over all mods; no filter = every new
-  instance is held). Lab: `held: the instance had not run when the handler saw it (flags 0x1)`, then `after release it
+  instance is held). Since 1.0 `Abilities.HeldPrograms` reads that union back (any thread, each id once; empty = no
+  filter, so every new instance is held while anyone subscribes; a filter leaves it when its handle is disposed or its
+  mod unloads). Lab: `held: the instance had not run when the handler saw it (flags 0x1)`, then `after release it
   ran with the handler's value: NoiseRange 33, flags 0x3`. Whether a held projectile or explosion still gets its
   first-step collision events is on the client checklist.
 - **Observe only**: `ImpactStartedEvent` (the same moment, no hold), `ImpactEndedEvent`.

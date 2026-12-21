@@ -1,1 +1,2 @@
 #nullable enable
+Kiln.KnowledgeScope.WithheldExperience.get -> System.Collections.Generic.IReadOnlyCollection<uint>!

@@ -1008,5 +1008,6 @@ public static unsafe partial class Abilities
 
     /// <summary>Holds only instances of these programs for <see cref="ImpactStartingEvent"/> (the union over all
     /// callers; no filter = every new instance is held while anyone subscribes). Dispose to drop the filter.</summary>
+    /// <seealso cref="HeldPrograms"/>
     public static IDisposable HoldPrograms(params uint[] programIds) => AbilitiesDispatch.AddHoldFilter(programIds);
 }

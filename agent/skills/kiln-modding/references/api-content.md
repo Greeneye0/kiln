@@ -96,7 +96,7 @@ dev.26+: `Arsenals.RulesState` (`ArsenalRulesStatus`) replaces the obsolete `Ars
 `Abilities.Register(new AbilityDefinition { Id = "mymod:name", DefaultKey = "G", ChatCommand, Cost, Cooldown,
 CastTime, Targeting, OnCast = async cast => { await cast.Impact(template, pos, configs); } })`,
 `Abilities.Cast(actor, id)`, `ImpactStartingEvent` (change configs or cancel before a game impact runs; narrow with
-`Abilities.HoldPrograms(ids)`), `await Abilities.RunImpact(...)`, `Abilities.PlaySequence(actor, guid)`,
+`Abilities.HoldPrograms(ids)`; 1.0: `Abilities.HeldPrograms` reads the union back, empty = no filter), `await Abilities.RunImpact(...)`, `Abilities.PlaySequence(actor, guid)`,
 `await Abilities.ApplyBuff(target, buffGuid, duration, caster)`, `Abilities.Attributes.Get/Add`,
 `Abilities.Natives.Register(name, argc, call => ...)` for Impact programs.
 dev.27+: `await Abilities.RemoveBuff(target, buffGuid | GameBuffs.Ids.X)` → `BuffRemoveResult` (the game's own removeBuff;
@@ -139,7 +139,11 @@ player's graph at boot, never hot-reloaded; the mod needs `"side": "both"`, `"cl
 Sequences enter them: a weapon's `Moves` or a cast's `Animation` names them ([blocks.md](blocks.md)). `Kiln.PlayerAnim`'s
 `PlayerAnimStates` (any thread) only reads: `Available`, `Graph`, `GraphHash`, `Find(mod, name)`, `FindGameStates(name)`,
 `All`, `GuidOf(mod, name)`, `IdOf(guid)`; `Define(state)` is refused in this release. The player graph's key cannot be
-overridden (`Assets.Override`/`Register` throw). Page: `docs/kiln/modding/animations.md` "Player states". A Kiln impact has no used item: give it
+overridden (`Assets.Override`/`Register` throw). Page: `docs/kiln/modding/animations.md` "Player states".
+Server actor sequences: `ActorAnimations.DefineSequence(boot, name, state, duration)` in OnBoot, `ActorAnimations.Play(actor, name)` on
+the server tick; since 1.0 `ActorAnimations.FindSequence(mod, name)` → `ActorSequenceInfo` (`State`, `Duration` as declared;
+`Served` true/false with `Reason` on the server tick, null elsewhere; null record: not declared). Page `docs/kiln/services/playeranim.md`.
+A Kiln impact has no used item: give it
 its own `Damage1` config or it hits for 0.
 dev.32.37+: **explosions at a position.** `await Explosions.Explode(pos, new ExplosionSpec { Radius, Damage, Owner, Targets,
 HitsOwner, PushBack, Reaction, NoiseRange, Debuff, DebuffDuration, Look, ExactRadius, Terrain })` → `ExplosionResult`

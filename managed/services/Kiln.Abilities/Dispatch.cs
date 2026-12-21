@@ -823,8 +823,29 @@ internal static unsafe class AbilitiesDispatch
     {
         var t = AbilitiesNative.T;
         if (t == null) return;
-        uint[] all;
-        lock (Gate) all = Holds.SelectMany(h => h.Ids).Distinct().ToArray();
+        var all = HeldPrograms();
         fixed (uint* p = all) t->HoldFilter(p, (uint)all.Length);
     }
+
+    // The union of every filter, each id once, in the order the filters came: what PushHolds hands kiln.abilities and
+    // what Abilities.HeldPrograms reads back.
+    internal static uint[] HeldPrograms()
+    {
+        lock (Gate) return Holds.SelectMany(h => h.Ids).Distinct().ToArray();
+    }
+}
+
+public static partial class Abilities
+{
+    /// <summary>The programs <see cref="HoldPrograms"/> holds for <see cref="ImpactStartingEvent"/>: the union of every
+    /// filter in force, every mod's and Kiln's together, each id once. Empty: no filter, so every new instance is held
+    /// while anyone subscribes to <see cref="ImpactStartingEvent"/> (as <see cref="HoldPrograms"/> says; a filter made
+    /// with no ids adds no id, so alone it reads, and holds, as no filter). Whether anything is held at all is the
+    /// subscription's: with no subscriber nothing is held, whatever this answers. A filter leaves the union when its
+    /// handle is disposed and when the mod that made it unloads. Filters are not tied to a world: they hold before a
+    /// world loads and across worlds. On a side without kiln.abilities the filters are kept and answered here, but
+    /// nothing is held. Any thread. Since 1.0.</summary>
+    /// <seealso cref="HoldPrograms"/>
+    [AnyThread]
+    public static IReadOnlyCollection<uint> HeldPrograms => AbilitiesDispatch.HeldPrograms();
 }
