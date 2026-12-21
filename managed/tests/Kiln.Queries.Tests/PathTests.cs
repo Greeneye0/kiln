@@ -543,6 +543,8 @@ public sealed class PathTests
 
     // A late call (code of a mod that already unloaded: its thread, a timer, an await) used to make a fresh lease for the
     // gone mod, subscribe its retire on it (never run) and queue the search; with no mod on its thread it asked as Kiln's own.
+    // The retired instance on the tick (OnTick) passes these members' checks and asks nothing either; on a worker it gets
+    // their tick refusal (The_retired_instance_gets_33_23s_checks_and_throws_and_then_asks_for_no_path).
     [Fact]
     public void A_late_call_of_an_unloaded_mod_asks_for_no_path_and_answers_OwnerRetired()
     {
@@ -558,20 +560,95 @@ public sealed class PathTests
             {
                 var t = Queries.RequestPath(request);
                 answers.Enqueue((t.Ok, t.Reason, t.Completion.Result.Status));
-            }, state);
-            LateCalls.LateCall(old, () => answers.Enqueue((false, "OwnerRetired", Queries.FindPath(request).Result.Status)), state);
+            }, state, LateCallShapes.OnTick | LateCallShapes.NullUnderFlow);
+            LateCalls.LateCall(old, () => answers.Enqueue((false, "OwnerRetired", Queries.FindPath(request).Result.Status)), state,
+                LateCallShapes.OnTick | LateCallShapes.NullUnderFlow);
             LateCalls.LateCall(old, () =>
             {
                 var r = Queries.CanReach(request).Result;
                 answers.Enqueue((r.Ok, r.Reason, r.Status));
-            }, state);
+            }, state, LateCallShapes.OnTick | LateCallShapes.NullUnderFlow);
             LateCalls.LateCall(old, () =>
             {
                 var c = Queries.CancelPath(7);
                 answers.Enqueue((c.Ok, c.Reason, QueryPathStatus.OwnerRetired));
-            }, state);
+            }, state, LateCallShapes.OnTick | LateCallShapes.NullUnderFlow);
         });
-        Assert.Equal(12, answers.Count);
+        Assert.Equal(8, answers.Count);
         Assert.All(answers, a => Assert.Equal((false, "OwnerRetired", QueryPathStatus.OwnerRetired), a));
+    }
+
+    // The retired instance's own call (Kiln running the mod's code as it unloads, the instance on the thread): 0.2.0-dev.33.23
+    // made each member's checks (the tick thread, the request's numbers, request 0) and then asked kiln.queries, which still
+    // took the mod's owner (it is revoked after the Retiring handlers); 1.0 makes the same checks, each throwing as there,
+    // and then asks nothing: OwnerRetired, logged once per member (DECISIONS "Late calls R6", rule (b)).
+    [Fact]
+    public void The_retired_instance_gets_33_23s_checks_and_throws_and_then_asks_for_no_path()
+    {
+        var (kiln, anchor) = Started();
+        using var _ = kiln;
+        var old = HostAccess.CreateContext(new ModInfo("path-retired-test", "Path retired test", "1", ""), Backend.Current.OwnerCreate("path-retired-test"), "");
+        var request = new QueryPathRequest(anchor, From, To);
+        var noAnchor = new QueryPathRequest(EntityId.None, From, To);
+        static string Answer(Func<object> call)
+        {
+            try
+            {
+                return call() switch
+                {
+                    QueryPathTicket t => $"ticket {t.Ok} {t.Reason} {t.Request} {t.Completion.Result.Status}",
+                    QueryPathResult r => $"result {r.Ok} {r.Reason} {r.Status}",
+                    QueryReachabilityResult r => $"reach {r.Ok} {r.Reason} {r.Reachable} {r.Status}",
+                    QueryCancelResult c => $"cancel {c.Ok} {c.Reason}",
+                    var a => $"{a}",
+                };
+            }
+            catch (Exception e) { return $"{e.GetType().Name}: {e.Message}"; }
+        }
+        List<string> Round()
+        {
+            ModContext.CurrentMod = old;
+            try
+            {
+                return
+                [
+                    Answer(() => Queries.RequestPath(request)),
+                    Answer(() => Queries.RequestPath(noAnchor)),
+                    Answer(() => Queries.FindPath(request).Result),
+                    Answer(() => Queries.CanReach(request).Result),
+                    Answer(() => Queries.CanReach(noAnchor).Result),
+                    Answer(() => Queries.CancelPath(7)),
+                    Answer(() => Queries.CancelPath(0)),
+                ];
+            }
+            finally { ModContext.CurrentMod = null; }
+        }
+        var state = () => (kiln.Queries.PathRequests.Count, kiln.Queries.OpenPaths);
+        var before = state();
+        List<string> onTick = [], offTick = [];
+        kiln.Run(() =>
+        {
+            old.Retire();
+            onTick = Round();
+        });
+        var worker = new Thread(() => offTick = Round());
+        worker.Start();
+        worker.Join();
+        static string Tick(string api) => $"InvalidOperationException: {api} must be called on the tick thread (use Scheduler.Post)";
+        static string NoAnchor(string api) => $"ArgumentException: {api}: no anchor entity (Parameter 'request')";
+        Assert.Equal(
+        [
+            "ticket False OwnerRetired 0 OwnerRetired", NoAnchor("Queries.RequestPath"), "result False OwnerRetired OwnerRetired",
+            "reach False OwnerRetired False OwnerRetired", NoAnchor("Queries.CanReach"), "cancel False OwnerRetired",
+            "ArgumentException: Queries.CancelPath: request 0 (Parameter 'request')",
+        ], onTick);
+        Assert.Equal(
+        [
+            Tick("Queries.RequestPath"), Tick("Queries.RequestPath"), Tick("Queries.FindPath"), Tick("Queries.CanReach"),
+            Tick("Queries.CanReach"), Tick("Queries.CancelPath"), Tick("Queries.CancelPath"),
+        ], offTick);
+        Assert.Equal(before, state());
+        foreach (var api in new[] { "Queries.RequestPath", "Queries.FindPath", "Queries.CanReach", "Queries.CancelPath" })
+            Assert.Single(kiln.FindLogs($"path-retired-test: {api} was called after the mod unloaded, so it did nothing"));
     }
 }
