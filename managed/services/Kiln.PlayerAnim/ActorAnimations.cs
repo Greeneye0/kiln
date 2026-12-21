@@ -115,12 +115,16 @@ public static unsafe partial class ActorAnimations
     public static bool Release(AnimationLease lease)
     {
         ArgumentNullException.ThrowIfNull(lease);
-        if (!ModContext.TryCaller("ActorAnimations.Release", out var mod)) return false;
+        // the retired instance's own call (Kiln running its code as it unloads) gets 0.2.0-dev.33.23's checks (the tick
+        // assertion on a worker) and then releases nothing, logged once: false, 33.23's answer too (its requests ended when
+        // its unload began, so the lookup missed; DECISIONS R6 rule (b))
+        if (!ModContext.TryCallerOrRetired("ActorAnimations.Release", out var mod)) return false;
         Game.AssertTickThread();
         // Release is cleanup, so it does not require a live server world or a mod that is still loading. An unloading
         // mod's requests ended when its unload began, and Step ended a gone world's requests, so the lookup misses.
         if (mod is not { } owner)
             throw new InvalidOperationException("ActorAnimations requests belong to a loaded mod");
+        if (ModContext.LateCall("ActorAnimations.Release", owner)) return false;  // the retired instance, after the checks
         if (!Requests.TryGetValue(lease, out var request) || request.Owner != owner) return false;
         End(request, AnimationPlaybackStatus.Released);
         return true;
@@ -136,10 +140,12 @@ public static unsafe partial class ActorAnimations
     // after it) requests nothing.
     private const string LateReason = "the mod has unloaded";
 
-    // null: a late call, logged once, before the tick checks
+    // null: a late call, logged once, before the tick checks. The retired instance's own call (Kiln running its code as it
+    // unloads, the instance on the thread) gets its 0.2.0-dev.33.23 answer: the tick assertion on a worker, the server-tick
+    // check, then "ActorAnimations requests belong to a loaded mod" (R6, For R6 A4-A8)
     private static ModContext? LiveCaller(string api)
     {
-        if (!ModContext.TryCaller(api, out var mod)) return null;
+        if (!ModContext.TryCallerOrRetired(api, out var mod)) return null;
         Game.AssertTickThread();
         if (TaskBackend.Current is not { OnServerTick: true, ServerSession: not 0 })
             throw new InvalidOperationException("ActorAnimations requires the authoritative server tick");

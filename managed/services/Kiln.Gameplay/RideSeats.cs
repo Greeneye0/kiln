@@ -236,10 +236,12 @@ public static class RideSeats
     // Boarding needs a mod that is not unloading. Reading or ending a session is cleanup: an unloading mod may still do
     // it, since its unload already closed every ride it owned (EndOwner on UnloadStarting, before OnUnload).
     // A late call (code of a mod that already unloaded: its own thread, a timer or an await that resumed after it) is null,
-    // logged once, before the tick check, with the gone mod when its thread still names it.
+    // logged once, before the tick check, with the gone mod when its thread still names it. The retired instance's own call
+    // (Kiln running its code as it unloads, the instance on the thread) gets its 0.2.0-dev.33.23 answer: the tick-thread
+    // refusal on a worker, else "Seat sessions require a live Kiln mod." (R6, For R6 A1-A3).
     private static ModContext? LiveCaller(string api, out ModContext? gone, bool cleanup = false)
     {
-        if (!ModContext.TryCaller(api, out var mod))
+        if (!ModContext.TryCallerOrRetired(api, out var mod))
         {
             gone = mod;
             return null;
