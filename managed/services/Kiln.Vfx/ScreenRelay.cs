@@ -170,31 +170,29 @@ internal static unsafe class ScreenRelay
         return new ScreenHandle(token);
     }
 
+    // Stop and SetStrength: off the tick thread with the relay open they throw before anything changes, so the server still holds what
+    // the clients still play (IsPlaying, StrengthOf: the last value sent) and the host's own copy stays as they have it.
     public static void Stop(uint token, bool immediate)
     {
+        var ch = _channel;
+        if (ch is not null) Services.RequireTickThread("ScreenEffects.Stop (server relay)");
         Sent_? s;
         lock (Lock) Tokens.Remove(token, out s);
         if (s?.Host is { IsNone: false } host) ScreenEffects.Stop(host, immediate);
-        if (_channel is { } ch)
-        {
-            Services.RequireTickThread("ScreenEffects.Stop (server relay)");
-            Interlocked.Add(ref _sent, ch.SendToAll(new StopMsg(token, immediate)));
-        }
+        if (ch is not null) Interlocked.Add(ref _sent, ch.SendToAll(new StopMsg(token, immediate)));
     }
 
     public static void SetStrength(uint token, float strength)
     {
+        var ch = _channel;
+        if (ch is not null) Services.RequireTickThread("ScreenEffects.SetStrength (server relay)");
         Sent_? s;
         lock (Lock)
         {
             if (Tokens.TryGetValue(token, out s)) s.Strength = strength;
         }
         if (s?.Host is { IsNone: false } host) ScreenEffects.SetStrength(host, strength);
-        if (_channel is { } ch)
-        {
-            Services.RequireTickThread("ScreenEffects.SetStrength (server relay)");
-            Interlocked.Add(ref _sent, ch.SendToAll(new StrengthMsg(token, strength)));
-        }
+        if (ch is not null) Interlocked.Add(ref _sent, ch.SendToAll(new StrengthMsg(token, strength)));
     }
 
     public static bool IsPlaying(uint token)

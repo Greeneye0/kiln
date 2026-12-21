@@ -119,7 +119,7 @@ public static unsafe class ScreenEffects
     }
 
     /// <summary>Changes how much of it shows, 0 to 1, while it plays: for what follows a value, such as health. <see cref="StrengthOf"/> reads
-    /// it back.</summary>
+    /// it back. Any thread on a client; the tick thread for a relayed one.</summary>
     /// <seealso cref="StrengthOf"/>
     /// <seealso cref="ShownOf"/>
     public static void SetStrength(ScreenHandle h, float strength)
@@ -154,6 +154,8 @@ public static unsafe class ScreenEffects
     /// off by kiln/config/screen.json), where <see cref="SetStrength"/> does nothing. Never throws.</para></summary>
     /// <seealso cref="SetStrength"/>
     /// <seealso cref="Play"/>
+    /// <seealso cref="PlayFor"/>
+    /// <seealso cref="PlayNear"/>
     [AnyThread]
     public static float? StrengthOf(ScreenHandle h)
     {
@@ -169,6 +171,9 @@ public static unsafe class ScreenEffects
     /// that has ended (as for <see cref="StrengthOf"/>), and where kiln.screen is not here. Never throws.</para></summary>
     /// <seealso cref="StrengthOf"/>
     /// <seealso cref="SetStrength"/>
+    /// <seealso cref="Play"/>
+    /// <seealso cref="PlayFor"/>
+    /// <seealso cref="PlayNear"/>
     [ClientOnly, AnyThread]
     public static float? ShownOf(ScreenHandle h)
     {

@@ -257,6 +257,29 @@ public sealed unsafe class ScreenEffectReadTests : FakeTableTest
     }
 
     [Fact]
+    public void A_relayed_set_or_stop_that_throws_off_the_tick_thread_changes_nothing_the_reads_see()
+    {
+        ClientIn(ClientState.Hosting);
+        Screen();
+        var h = ScreenRelay.Play(new ScreenEffect { Strength = 0.8f }, ScreenRelay.ToAll, EntityId.None, default, 0);  // until stopped
+        // the relay open (no peers here) and a call from off the tick thread: it throws, and sends nothing
+        Swap(typeof(ScreenRelay), "_channel", new NetChannel(ScreenRelay.ChannelName, ScreenRelay.ChannelVersion, false, null, 0));
+        Backend.TickThread = false;
+        Assert.Throws<InvalidOperationException>(() => ScreenEffects.SetStrength(h, 0.2f));
+        Assert.Equal(0.8f, ScreenEffects.StrengthOf(h));  // still the last value sent: the clients still play it at 0.8
+        Assert.Equal(0.8f, Live[HostHandle]);              // and so does the host's own copy
+        Assert.Throws<InvalidOperationException>(() => ScreenEffects.Stop(h));
+        Assert.True(ScreenEffects.IsPlaying(h));           // no client was told to stop: the server still holds it, to stop again
+        Assert.Equal(0.8f, ScreenEffects.StrengthOf(h));
+        Assert.Equal(0.4f, ScreenEffects.ShownOf(h));      // the host's own copy still plays
+        Backend.TickThread = true;
+        Swap(typeof(ScreenRelay), "_channel", null);
+        ScreenEffects.Stop(h, immediate: true);
+        Assert.False(Live.ContainsKey(HostHandle));
+        Assert.Null(ScreenEffects.StrengthOf(h));
+    }
+
+    [Fact]
     public void Both_reads_are_any_thread_and_ShownOf_is_client_only()
     {
         var strength = typeof(ScreenEffects).GetMethod(nameof(ScreenEffects.StrengthOf))!;
