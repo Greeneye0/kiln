@@ -39,7 +39,7 @@ Every creature of the block gets its own copy of the values (kiln.creatures' pri
 | `Hears`, `Hearing` | Reacts to noise at all; share of the game's noise ranges | `noiseListenerSetup.isEnabled`, `listenRangeFactor` |
 | `Threat` | How much it draws enemies' attention, 1 as the game has it | `threatFactor` |
 | `Roam { Min, Max, FromHome }` | Wanders while idle; turns the game's Roaming on | `roamingSetup.*` |
-| `Flee { Below, Min, Max, Seconds, Cooldown }` | Runs from a fight below a share of its health (a rule Kiln adds to its arsenal), as far and as long as said | `fleeSetup.*`, the game's Flee state |
+| `Flee { Below, Min, Max, Seconds, Cooldown }` | Runs from a fight below a share of its health (a rule Kiln adds to its arsenal), as far and as long as said. See [Running away](#running-away) | `fleeSetup.*`, the game's Flee state |
 | `ReturnsHome = false` | Never walks home after a fight | features ReturnHome, FleeHome off |
 | `CallsForHelp`, `HelpRadius` | Calls the friends around it into its fights | feature CallForHelp, `callForHelpSetup.radius` |
 | `Enable`, `Disable` | Any of the game's feature switches (`EnemyFeatures.Prowl \| EnemyFeatures.Circling`) | `enabledFeatures` |
@@ -48,6 +48,26 @@ Every creature of the block gets its own copy of the values (kiln.creatures' pri
 | `SenseFilter`, `SenseEvery` | Its view of single creatures and players (below) | kiln.npcai |
 | `PickTarget`, `PickEvery` | Your code picks its target | kiln.creatures |
 | `Tune` | Any other field by path; wins over the fields above | `Enemy01BehaviorState.*` |
+
+### Running away
+`Flee.Below` makes a creature run once its health is at or below that share; a rule can make it run too, with `Act.Flee()`. When it has run far
+enough or long enough, the game puts it in the state `WaitAfterFlee`: it stays where it stopped until something hits it. Kiln adds no rule there.
+To make it go on, fighting again if it still has a target and otherwise walking home, give the block's `Behaviour.Rules` the rule the game gives
+its own birds:
+
+```csharp
+new RuleBlock
+{
+    On = RuleMode.OnEnterState,
+    When = [Is.InState(EnemyState.WaitAfterFlee)],
+    Do = [Act.Game("TriggerStateConditionAction", ("condition", "IsFinished"))],
+}
+```
+
+In JSON, in `"behaviour": { "rules": [ ... ] }`:
+`{ "on": "onEnterState", "when": [ { "state": ["WaitAfterFlee"] } ], "do": [ { "type": "TriggerStateConditionAction", "condition": "IsFinished" } ] }`.
+It is one of the creature's 32 rules, the game's limit for an arsenal. From Kiln 1.0, a block of a mod built for mod API 1.0 gets this rule
+from Kiln, and a rule of the block's own on `WaitAfterFlee`, like this one, keeps the wait to the mod: Kiln then adds none.
 
 ### Who fights whom
 The game decides it in five small functions over the factions (`keen::FactionType`): "would a fight b" (enemy targeting's candidate check and the
