@@ -7509,17 +7509,19 @@ void register_icon(const DefPtr& d) {
     const bool types = g_api->service(KilnStr{KILN_TYPES_SERVICE, std::strlen(KILN_TYPES_SERVICE)}, 1) != nullptr;
     KilnOwner owner = 0;
     uint8_t guid[16];
-    std::string name, file;
+    std::string name, file, said;
     {
         std::lock_guard lock(store_mutex());
-        if (d->orphan || d->icon_file.empty()) return;
+        // set aside (its mod is gone) or taken out (an unpublished boot generation's) while it waited: no icon. One taken
+        // out and defined again is another definition, which waits or registers on its own.
+        if (d->orphan || d->icon_file.empty() || find_def(d->kind, d->guid) != d) return;
         if (client && !types && !g_icons_ready) {
             if (std::find(g_icons_waiting.begin(), g_icons_waiting.end(), d) == g_icons_waiting.end()) g_icons_waiting.push_back(d);
             return;
         }
         owner = d->owner;
         std::memcpy(guid, d->guid, sizeof guid);
-        name = d->name, file = d->icon_file;
+        name = d->name, file = d->icon_file, said = d->icon_problem;
     }
     const KilnResult rc = a->icon_register_file(owner, guid, KilnStr{file.data(), file.size()});
     if (rc == KILN_ERR_UNAVAILABLE && !client) return;  // a dedicated server draws no icons
@@ -7530,7 +7532,8 @@ void register_icon(const DefPtr& d) {
                                         ? ": kiln.assets cannot take icons (unavailable: its client parts are off on this build, or a "
                                           "line of its own in kiln.log says why)"
                                         : " refused by kiln.assets (" + std::to_string(rc) + ")");
-        LOGW("new content: item %s: %s; the base item's icon stays", name.c_str(), problem.c_str());
+        // the same problem as last time (its pack applied again at the next world load): kiln.log has it already
+        if (problem != said) LOGW("new content: item %s: %s; the base item's icon stays", name.c_str(), problem.c_str());
     }
     std::lock_guard lock(store_mutex());
     if (d->icon_file == file) d->icon_problem = std::move(problem);

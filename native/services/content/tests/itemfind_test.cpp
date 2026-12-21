@@ -693,11 +693,38 @@ void case_icons_wait_for_types() {
     check(fake::logged("item Kiln_Unknown_Item: icon ") && fake::logged("item Test_B: icon C:/broken.png refused by kiln.assets (") &&
               def_of(kIconB)->icon_problem.find("refused by kiln.assets") != std::string::npos && def_of(kIconA)->icon_problem.empty(),
           "one kiln.assets refuses then is said, in kiln.log and on the item");
+    const auto said = [] {
+        return std::count_if(fake::lines.begin(), fake::lines.end(), [](const std::string& l) {
+            return l.find("item Test_B: icon C:/broken.png refused by kiln.assets (") != std::string::npos;
+        });
+    };
+    check(define_icon_item(kIconB, "Test_B", "C:/broken.png") == KILN_OK && fake::icon_asks == 4 && said() == 1 &&
+              def_of(kIconB)->icon_problem.find("refused by kiln.assets") != std::string::npos,
+          "the same refused icon again (its pack applied at the next world): asked again, said once, still on the item");
     check(define_icon_item(kIconB, "Test_B", "C:/b.png") == KILN_OK && fake::icons.size() == 3 && fake::icons.back() == "7 11 C:/b.png",
           "from then on an icon is registered with its definition");
     check(def_of(kIconB)->icon_problem.empty(), "and a good one ends the item's icon problem");
     kc::nc_ready();
     check(fake::icons.size() == 3, "nothing waits twice");
+}
+
+// Items taken out while their icons wait (a boot generation that is not published) get none. One defined again is a new
+// definition: on_ready registers its icon once, never the one it had before.
+void case_icons_taken_out() {
+    fake::client = fake::assets_available = true;
+    boot();
+    const std::string null_icon = "1 " + std::to_string(null_def()->guid[0]) + " " + fake::kiln_root + "\\assets\\missing-mod-item.png";
+    check(define_icon_item(kIconA, "Test_A", "C:/a1.png") == KILN_OK && define_icon_item(kIconB, "Test_B", "C:/b.png") == KILN_OK,
+          "two items with icons, defined while the services load");
+    const kc::DefPtr first = def_of(kIconA);
+    check(kc::nc_forget_unbound(7) == 2 && !def_of(kIconA) && !def_of(kIconB), "both taken out before on_ready (no world had them)");
+    check(define_icon_item(kIconA, "Test_A", "C:/a2.png") == KILN_OK && def_of(kIconA) && def_of(kIconA) != first,
+          "one of them defined again: another definition");
+    fake::types_up = true;
+    kc::nc_ready();
+    check(fake::icons == std::vector<std::string>{null_icon, "7 10 C:/a2.png"} && fake::icon_asks == 2,
+          "on_ready registers the null item's icon and the new definition's, once; nothing for what was taken out");
+    check(!fake::logged("Test_B: icon") && !fake::logged("C:/a1.png"), "and kiln.log names neither");
 }
 
 // kiln.types up already (a definition from a mod's on_ready): no waiting.
@@ -1310,6 +1337,7 @@ int main(int argc, char** argv) {
         {"the null item without locale files", &case_null_item_no_files},
         {"the null item without its icon file", &case_null_item_no_icon_file},
         {"icons wait for kiln.types", &case_icons_wait_for_types},
+        {"icons of items taken out while they wait", &case_icons_taken_out},
         {"icons with kiln.types up", &case_icons_types_up},
         {"icons unavailable on a client", &case_icons_unavailable},
         {"icons on a dedicated server", &case_icons_server},

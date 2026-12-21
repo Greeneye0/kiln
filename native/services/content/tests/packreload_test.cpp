@@ -391,6 +391,7 @@ uint32_t nc_forget_unbound(KilnOwner) { return 0; }
 void nc_boot_failed(std::vector<BootFailed>*) {}
 bool nc_lab_refuse(const std::string&, const std::string&) { return false; }
 void nc_boot() {}
+void nc_ready() {}
 void nc_text_boot() {}
 bool nc_menu_render() { return false; }
 KilnResult KILN_CALL nc_text_api(uint32_t, char*, size_t, size_t*) { return KILN_ERR_UNAVAILABLE; }
