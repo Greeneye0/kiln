@@ -26,6 +26,7 @@ public sealed unsafe class CharacterEditorTests : IDisposable
         public CharacterKey LocalCharacter { get; set; }
         public ulong Visit { get; set; }
         public bool ApplyOnHost { get; set; }
+        public bool? LastBarberApply;  // what the last ApplyBarberOverlay answered
         public (CharacterKey Key, ulong Visit) IdentityOf(EntityId player) => (LocalCharacter, Visit);
 
         public uint Mode;
@@ -139,7 +140,7 @@ public sealed unsafe class CharacterEditorTests : IDisposable
         public bool? ApplyBarberOverlay(EntityId player, LookOverlayValue overlay, CharacterLook finalGameLook, bool retry, long opening)
         {
             AppliedBarberOverlays.Add((overlay.Copy(), finalGameLook));
-            return ApplyOnHost ? AppearanceRuntime.ApplyBarberDraft(player, overlay, finalGameLook, retry, opening) : true;
+            return LastBarberApply = ApplyOnHost ? AppearanceRuntime.ApplyBarberDraft(player, overlay, finalGameLook, retry, opening) : true;
         }
 
         public void Log(LogLevel level, string text) => Logs.Add($"{level}: {text}");

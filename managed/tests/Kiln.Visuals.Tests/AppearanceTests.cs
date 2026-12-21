@@ -1032,7 +1032,11 @@ public sealed class AppearanceTests : IDisposable
     /// <summary>The host's own player opens the barber (CharacterEditor on this host, with the editor's test host).</summary>
     private static CharacterEditorTests.FakeEditorHost OpenHostedBarber(CharacterLook look)
     {
-        var editor = new CharacterEditorTests.FakeEditorHost { IsHosting = true, LocalPlayer = P };
+        // 1.0: the host applies a queued draft only for its own player, connection, character and world (as PresetPartsTests' hosts)
+        var editor = new CharacterEditorTests.FakeEditorHost
+        {
+            IsHosting = true, ClientWorldSession = 1, LocalPlayer = P, LocalCharacter = Key, ApplyOnHost = true,
+        };
         CharacterEditorRuntime.ResetForTests(editor);
         editor.EnqueueOpened(CharacterEditorNative.ModeBarber, Guid.Empty, "", look);
         CharacterEditorRuntime.Pump();
@@ -1058,9 +1062,9 @@ public sealed class AppearanceTests : IDisposable
     /// then CharacterEditorRuntime's service tick).</summary>
     private static bool HandOver(CharacterEditorTests.FakeEditorHost editor)
     {
-        CharacterEditorRuntime.OnServiceTick(default);  // 1.0: the finished draft is handed over on the service tick
-        var (overlay, game) = Assert.Single(editor.AppliedBarberOverlays);
-        return AppearanceRuntime.ApplyBarberDraft(P, overlay, game) == true;
+        CharacterEditorRuntime.OnServiceTick(default);  // 1.0: the finished draft is handed over (and applied) on the service tick
+        Assert.Single(editor.AppliedBarberOverlays);
+        return editor.LastBarberApply == true;
     }
 
     [Fact]
@@ -1084,8 +1088,8 @@ public sealed class AppearanceTests : IDisposable
     }
 
     /// <summary>The ways a tile the player picked reaches the host in a mod's draft: copied from CurrentLook (alone, with a
-    /// part, through a second copy), or picked in the game's list after the mod drafted. The game's half comes first (as
-    /// on 33.x) or after the draft is decided.</summary>
+    /// part, through a second copy), or picked in the game's list after the mod drafted. The game's half comes before the
+    /// hand-over or after the draft is decided. (1.0's own cases are PresetPartsTests' draft-without-a-preset tests.)</summary>
     public static TheoryData<string, bool, bool, bool> PickedTiles()
     {
         var data = new TheoryData<string, bool, bool, bool>();
@@ -1141,9 +1145,10 @@ public sealed class AppearanceTests : IDisposable
             Assert.Equal(new LookItemRef(Locked), Current().Part(slot));
             // A mod that sets the style itself gives it: that is the mod's choice, not the player's pick.
             if (grant) CharacterEditor.SetDraft(Current().WithPart(slot, new(Locked)));
+            // 1.0: the game's half and the draft are one decision, made when both are in: one Barber change in all.
+            _changing.Clear();
             Finish(editor);
             if (gameFirst) GameHalf(editor);
-            _changing.Clear();
             Assert.True(HandOver(editor));
 
             var allowed = grant ? new LookItemRef(Locked) : original.Part(slot)!.Value;
@@ -1158,14 +1163,13 @@ public sealed class AppearanceTests : IDisposable
             Assert.Equal(allowed, Assert.Single(_changing, e => e.Source == LookChangeSource.Barber).Look.Part(slot));
             if (gameFirst) return;
 
-            // 33.x has no late draft: the game's half after the draft is the player's next barber pick. It never grants the
-            // refused style. A copied tile left its game style in the editor's bytes, and that style then replaces the
-            // put-back.
+            // 1.0 (LateDraft): the game's half after the draft is the late half of the same decision, not a new barber pick.
+            // It never grants the refused style, and a copied tile's game style doesn't replace the put-back. (On 33.x it does.)
             GameHalf(editor);
-            var late = grant ? new LookItemRef(Locked) : way == "picked after the draft" ? original.Part(slot)!.Value : basis;
-            Assert.Equal(want.WithPart(slot, late), Appearance.Of(P));
+            Assert.Equal(want.WithPart(slot, allowed), Appearance.Of(P));
             Assert.Equal(grant ? Locked : 0u, beard ? _host.Store[Key].Beard : _host.Store[Key].Hair);
             Assert.Equal(ModLooksTests.Ember, _host.Store[Key].Skin);
+            Assert.Single(_changing, e => e.Source == LookChangeSource.Barber);
         }
         finally { CharacterEditorRuntime.ResetForTests(); }
     }
@@ -1191,8 +1195,10 @@ public sealed class AppearanceTests : IDisposable
             Finish(editor);
             if (gameFirst)
             {
+                // 1.0 (StagedBarberGame): the game's half waits for the draft, so Braid stays on until the one decision.
+                // (On 33.x the game's half is its own change and shows the locked style's game style first.)
                 GameHalf(editor);
-                Assert.Equal(basis, Appearance.Of(P)!.Hair);
+                Assert.Equal(new LookItemRef(ModLooksTests.Braid), Appearance.Of(P)!.Hair);
             }
             Assert.True(HandOver(editor));
 
