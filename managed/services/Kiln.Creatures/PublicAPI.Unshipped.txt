@@ -17,5 +17,9 @@ Kiln.CreatureRef.ControlledTarget.get -> Kiln.ControlledTargetInfo?
 override Kiln.ControlledTargetInfo.Equals(object? obj) -> bool
 override Kiln.ControlledTargetInfo.GetHashCode() -> int
 override Kiln.ControlledTargetInfo.ToString() -> string!
+static Kiln.Arsenals.Actions.get -> System.Collections.Generic.IReadOnlyList<Kiln.NamedCodeInfo!>!
+static Kiln.Arsenals.Conditions.get -> System.Collections.Generic.IReadOnlyList<Kiln.NamedCodeInfo!>!
+static Kiln.Arsenals.FindAction(string! name) -> Kiln.NamedCodeInfo?
+static Kiln.Arsenals.FindCondition(string! name) -> Kiln.NamedCodeInfo?
 static Kiln.ControlledTargetInfo.operator !=(Kiln.ControlledTargetInfo? left, Kiln.ControlledTargetInfo? right) -> bool
 static Kiln.ControlledTargetInfo.operator ==(Kiln.ControlledTargetInfo? left, Kiln.ControlledTargetInfo? right) -> bool

@@ -7,6 +7,7 @@
 // tick and publishes its value to a table; an action's code is queued and runs on the tick. There is no way to pass a
 // delegate to the job-thread side.
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -809,7 +810,10 @@ public static unsafe class Arsenals
     public static Guid? OfTemplate(string template) => Creatures.Template(template)?.Arsenal;
 
     /// <summary>Registers a condition by name for rules that name it (<see cref="Is.Named"/>, <c>{"custom": name}</c> in a data
-    /// pack). Runs on the tick thread, as <see cref="Is.Custom"/>.</summary>
+    /// pack). Runs on the tick thread, as <see cref="Is.Custom"/>. A name is one mod's while its condition is there: another
+    /// mod's registration of it throws. Read it back with <see cref="FindCondition"/>.</summary>
+    /// <seealso cref="FindCondition"/>
+    /// <seealso cref="Conditions"/>
     public static void Condition(string name, Func<NpcView, bool> check, double every = 1)
     {
         ArgumentNullException.ThrowIfNull(check);
@@ -818,12 +822,91 @@ public static unsafe class Arsenals
     }
 
     /// <summary>Registers an action by name for rules that name it (<see cref="Act.Named"/>, <c>{"custom": name}</c> in a data pack).
-    /// Runs on the tick thread, as <see cref="Act.Custom"/>.</summary>
+    /// Runs on the tick thread, as <see cref="Act.Custom"/>. A name is one mod's while its action is there: another mod's
+    /// registration of it throws. Read it back with <see cref="FindAction"/>.</summary>
+    /// <seealso cref="FindAction"/>
+    /// <seealso cref="Actions"/>
     public static void Action(string name, Action<NpcView> run)
     {
         ArgumentNullException.ThrowIfNull(run);
         if (!Creatures.TryOwner(Creatures.OwnerKey.Caller("Arsenals.Action"), "Arsenals.Action", out var owner)) return;
         RulePump.BindAction(name, run, owner.Mod);
+    }
+
+    /// <summary>The condition <see cref="Condition"/> (or <c>Blocks.Condition</c>) registered under <paramref name="name"/>,
+    /// as rules name it: whose it is (<see cref="NamedCodeInfo.Mod"/>, <see cref="NamedCodeInfo.Mine"/>), never the code.
+    /// Null when none is registered under it (a rule may name it before it is: it is false until it is), once its mod
+    /// unloaded (its conditions go with it), and for a late call (code of a mod that already unloaded). A name registered
+    /// in a mod's OnLoad reads back at once. Tick thread: the conditions are the tick's. Since 1.0.</summary>
+    /// <param name="name">The name as given to <see cref="Condition"/> (ordinal).</param>
+    /// <exception cref="ArgumentNullException"><paramref name="name"/> is null.</exception>
+    /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
+    /// <seealso cref="Condition"/>
+    /// <seealso cref="Conditions"/>
+    [TickThreadOnly]
+    [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: Mine
+    public static NamedCodeInfo? FindCondition(string name)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        Services.RequireTickThread("Arsenals.FindCondition");
+        return ModContext.TryReader("Arsenals.FindCondition", System.Reflection.Assembly.GetCallingAssembly(), out var reader)
+            ? RulePump.ConditionInfo(name, reader)
+            : null;
+    }
+
+    /// <summary>Every condition registered by name now (<see cref="Condition"/>, <c>Blocks.Condition</c>), by name
+    /// (ordinal): every mod's and Kiln's, <see cref="NamedCodeInfo.Mine"/> marking the calling mod's. Names that rules
+    /// give but nothing registered are not in it. Empty for a late call. Tick thread. Since 1.0.</summary>
+    /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
+    /// <seealso cref="FindCondition"/>
+    [TickThreadOnly]
+    public static IReadOnlyList<NamedCodeInfo> Conditions
+    {
+        [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: Mine
+        get
+        {
+            Services.RequireTickThread("Arsenals.Conditions");
+            return ModContext.TryReader("Arsenals.Conditions", System.Reflection.Assembly.GetCallingAssembly(), out var reader)
+                ? RulePump.ConditionInfos(reader)
+                : [];
+        }
+    }
+
+    /// <summary>The action <see cref="Action"/> (or <c>Blocks.Action</c>) registered under <paramref name="name"/>, as rules
+    /// name it: whose it is, never the code. Null when none is registered under it, once its mod unloaded, and for a late
+    /// call. Tick thread: the actions are the tick's. Since 1.0.</summary>
+    /// <param name="name">The name as given to <see cref="Action"/> (ordinal).</param>
+    /// <exception cref="ArgumentNullException"><paramref name="name"/> is null.</exception>
+    /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
+    /// <seealso cref="Action"/>
+    /// <seealso cref="Actions"/>
+    [TickThreadOnly]
+    [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: Mine
+    public static NamedCodeInfo? FindAction(string name)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        Services.RequireTickThread("Arsenals.FindAction");
+        return ModContext.TryReader("Arsenals.FindAction", System.Reflection.Assembly.GetCallingAssembly(), out var reader)
+            ? RulePump.ActionInfo(name, reader)
+            : null;
+    }
+
+    /// <summary>Every action registered by name now (<see cref="Action"/>, <c>Blocks.Action</c>), by name (ordinal): every
+    /// mod's and Kiln's, <see cref="NamedCodeInfo.Mine"/> marking the calling mod's. Empty for a late call. Tick thread.
+    /// Since 1.0.</summary>
+    /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
+    /// <seealso cref="FindAction"/>
+    [TickThreadOnly]
+    public static IReadOnlyList<NamedCodeInfo> Actions
+    {
+        [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: Mine
+        get
+        {
+            Services.RequireTickThread("Arsenals.Actions");
+            return ModContext.TryReader("Arsenals.Actions", System.Reflection.Assembly.GetCallingAssembly(), out var reader)
+                ? RulePump.ActionInfos(reader)
+                : [];
+        }
     }
 
     /// <summary>Registers a handler for <see cref="Is.Job"/> and <see cref="Act.Job"/>, with any id but 0: an
@@ -1129,9 +1212,9 @@ public static unsafe class Arsenals
         if (a.Fields != null)
             foreach (var (k, v) in a.Fields)
                 j[k] = RuleJson.Value(v);
-        if (a.Selection != null) j["selectionConstrain"] = Conditions(a.Selection, h);
-        if (a.Execution != null) j["executionConstrain"] = Conditions(a.Execution, h);
-        if (a.Abort != null) j["abortConstraints"] = Conditions(a.Abort, h);
+        if (a.Selection != null) j["selectionConstrain"] = ConditionsJson(a.Selection, h);
+        if (a.Execution != null) j["executionConstrain"] = ConditionsJson(a.Execution, h);
+        if (a.Abort != null) j["abortConstraints"] = ConditionsJson(a.Abort, h);
         return j;
     }
 
@@ -1149,15 +1232,15 @@ public static unsafe class Arsenals
             j["cooldown"] = r.Cooldown;
         }
         if (r.Chance < 1) j["chance"] = r.Chance;
-        j["when"] = Conditions(r.If, h);
-        if (r.AbortIf != null) j["abort"] = Conditions(r.AbortIf, h);
+        j["when"] = ConditionsJson(r.If, h);
+        if (r.AbortIf != null) j["abort"] = ConditionsJson(r.AbortIf, h);
         var actions = new JsonArray();
         foreach (var a in r.Do) actions.Add(RulePump.Bind(a, h));
         j["do"] = actions;
         return j;
     }
 
-    private static JsonArray Conditions(List<RuleCondition> list, ArsenalHandle h)
+    private static JsonArray ConditionsJson(List<RuleCondition> list, ArsenalHandle h)
     {
         var a = new JsonArray();
         foreach (var c in list) a.Add(RulePump.Bind(c, h));
@@ -1374,6 +1457,27 @@ internal static unsafe class RulePump
         e.Fn = run;
         e.Mod = mod;
     }
+
+    // ---- the read-back of BindCondition and BindAction (Arsenals.FindCondition, FindAction and their lists; since 1.0) ----
+    // A name is registered while code is bound to it (a rule can name it before, and Retire unbinds a gone mod's); an owner
+    // already gone is never reported. Tick thread, as everything here.
+
+    internal static NamedCodeInfo? ConditionInfo(string name, ModContext? reader) =>
+        SlotsByName.TryGetValue(name, out var s) ? Registered(name, s.Fn, s.Mod, reader) : null;
+
+    internal static IReadOnlyList<NamedCodeInfo> ConditionInfos(ModContext? reader) =>
+        SlotsByName.OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => Registered(kv.Key, kv.Value.Fn, kv.Value.Mod, reader))
+            .OfType<NamedCodeInfo>().ToList();
+
+    internal static NamedCodeInfo? ActionInfo(string name, ModContext? reader) =>
+        ActionsByName.TryGetValue(name, out var e) ? Registered(name, e.Fn, e.Mod, reader) : null;
+
+    internal static IReadOnlyList<NamedCodeInfo> ActionInfos(ModContext? reader) =>
+        ActionsByName.OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => Registered(kv.Key, kv.Value.Fn, kv.Value.Mod, reader))
+            .OfType<NamedCodeInfo>().ToList();
+
+    private static NamedCodeInfo? Registered(string name, Delegate? code, ModContext? owner, ModContext? reader) =>
+        code is null || owner is { Gone: true } ? null : NamedCodeInfo.Of(name, owner, reader);
 
     internal static void ApplyTargetPick(NpcView npc, Func<NpcView, EntityId> pick, double every)
     {

@@ -848,3 +848,9 @@ What a mod sets here, it can read back by the same key (API contract, section 5;
   reads null).
 - `Gameplay.ReplaceNaturalSpawns(from, to)` → `NaturalSpawnEvent.Replaced` on each spawn it replaced.
 - `Arsenals.Timing` can be read as well as set (new).
+- `Arsenals.Condition(name, check)` → `Arsenals.FindCondition(name)` and `Arsenals.Conditions` (since 1.0), and
+  `Arsenals.Action(name, run)` → `Arsenals.FindAction(name)` and `Arsenals.Actions`: whose the code under a name is, never
+  the code (a `NamedCodeInfo`: `Name`, `Mod`, `Mine` for the calling mod's, `DisplayName`). `Blocks.Condition` and
+  `Blocks.Action` register here too. A name a rule gives but nothing registered is not there (it is false until it is), nor
+  is an unloaded mod's; a late call reads nothing. A name registered in `OnLoad` reads back at once. Tick thread, as the
+  registrations. `Arsenals.JobHandler` has no read yet: its table is kiln.creatures' native one.
