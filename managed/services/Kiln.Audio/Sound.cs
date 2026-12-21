@@ -311,7 +311,7 @@ public static unsafe class Sound
         }
         var t = AudioNative.T;
         if (t == null) return;
-        t->SetVolume(h.Value, v, Math.Max(0, fade.Ticks * 100));
+        t->SetVolume(h.Value, v, AudioCore.FadeNs(fade));
     }
 
     /// <summary>The sound's volume now, 0 to 1, in the terms <see cref="SetVolume"/> and the play calls take (not times
@@ -320,9 +320,10 @@ public static unsafe class Sound
     /// started yet reads the volume it starts at (0 with a fade-in). Since 1.0.
     /// <para>Client: kiln.audio's value. A server's (relayed) handle: the last volume sent (a fade's target: the clients
     /// step the fade), while the server can know it still plays: until <see cref="Stop"/>, its mod unloading, the next
-    /// <see cref="PlayMusic"/> for a music track, or the end of a cooked one-shot's length. A sound whose end the server
-    /// can't know (a loop, a cue of the game's own) reads until then; the server keeps at least the 4096 newest of
-    /// those.</para>
+    /// <see cref="PlayMusic"/> for a music track, or the end of a cooked one-shot's length. The server can't see a loop or
+    /// any of the game's own cues end (no client reports it), so such a sound reads its last volume until one of those
+    /// happens, also after it has ended on the clients; of those the server keeps at least the 4096 newest, and an older
+    /// one it has let go of reads null.</para>
     /// <para>Null for <see cref="SoundHandle.None"/>, an unknown or expired handle, a sound that has ended or been stopped
     /// (from the stop on, as <see cref="State"/> reads it), a voice-over line or narration (the player's setting), and
     /// where kiln.audio is not here or older. Never throws, also when a mod that has unloaded calls it.</para></summary>
@@ -343,8 +344,11 @@ public static unsafe class Sound
     }
 
     /// <summary>Moves a playing sound (ends following an entity). <see cref="Info"/> reads the position back on a client.
-    /// <para>Client: any thread. A server's (relayed) handle: sent to the Kiln clients that play it and set on a host's own
-    /// copy, as <see cref="SetVolume"/> is.</para></summary>
+    /// <para>Client: any thread. A server's (relayed) handle: sent to the Kiln clients that play it (a client from before
+    /// 1.0 ignores it) and set on a host's own copy, as <see cref="SetVolume"/> is. The server has no read of a relayed
+    /// sound's position: where it plays is the clients' (<see cref="Info"/> there); a <see cref="PlayOn"/> sound follows
+    /// its entity, whose position the server reads itself.</para></summary>
+    /// <seealso cref="Info"/>
     [AnyThread]
     public static void SetPosition(SoundHandle h, WorldPosition at)
     {
@@ -532,6 +536,11 @@ internal static unsafe class AudioCore
 
     public static float Radius(SoundId cue, float radius) =>
         radius > 0 ? radius : (float)(CookIndex.Cue(cue.Cue)?.MaxDistance ?? 60);
+
+    /// <summary>A volume fade as ns for kiln.audio, which steps it itself: 0 for none (or a negative one); one too long for
+    /// ns (over 290 years) is the longest there is, not wrapped round to none.</summary>
+    public static long FadeNs(TimeSpan fade) =>
+        fade.Ticks <= 0 ? 0 : fade.Ticks >= long.MaxValue / TimeSpan.NanosecondsPerTick ? long.MaxValue : fade.Ticks * TimeSpan.NanosecondsPerTick;
 
     public static ulong Owner()
     {

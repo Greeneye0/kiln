@@ -13,7 +13,7 @@
  *    calls in the next UI frame (menus included, needs kiln.ui) or the next client-world step, whichever comes first;
  *    voice-over calls inside the game's voice-over update (in game only). A handle is returned at once in state
  *    PENDING.
- *  - state / info / status read Kiln's own bookkeeping (updated every frame on the main thread), never game memory.
+ *  - state / info / status / volume read Kiln's own bookkeeping (updated every frame on the main thread), never game memory.
  * Handles
  *  - KilnSound ids are Kiln's (1..2^32-1, never reused within a process); the game's instance id behind a handle is
  *    generation-checked, so a stale handle never touches a reused game instance. A finished handle reads STOPPED for at
