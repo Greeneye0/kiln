@@ -108,15 +108,22 @@ public static class Arg
     public static ArgumentType Suggest(Func<string, CommandSource, IEnumerable<string>> suggest)
     {
         ArgumentNullException.ThrowIfNull(suggest);
-        return new SuggestArg(suggest, ModCalls.Caller ?? ModContext.OwnerOf(suggest));
+        return Suggesting("Arg.Suggest", suggest, quotable: false);
     }
 
     /// <summary>Like <see cref="Suggest"/>, also accepting quoted text with spaces.</summary>
     internal static ArgumentType SuggestString(Func<string, CommandSource, IEnumerable<string>> suggest)
     {
         ArgumentNullException.ThrowIfNull(suggest);
-        return new SuggestArg(suggest, ModCalls.Caller ?? ModContext.OwnerOf(suggest), quotable: true);
+        return Suggesting("Arg.SuggestString", suggest, quotable: true);
     }
+
+    // The argument suggests for the calling mod (or, outside a mod's callback, for the mod the delegate belongs to). A late
+    // call of an unloaded mod gets one that suggests nothing and holds nothing of the mod.
+    private static SuggestArg Suggesting(string api, Func<string, CommandSource, IEnumerable<string>> suggest, bool quotable) =>
+        ModCalls.TryCaller(api, out var caller)
+            ? new SuggestArg(suggest, caller ?? ModContext.OwnerOf(suggest), quotable)
+            : new SuggestArg(static (_, _) => [], null, quotable);
 
     /// <summary>One online player: name (exact, else a unique prefix, any case), entity id, <c>@s</c> (the player
     /// running the command), <c>@p</c> (the nearest player), <c>@r</c> (a random player), or any player selector that

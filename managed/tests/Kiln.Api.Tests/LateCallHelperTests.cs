@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // The shared late-call check (Kiln.TestKit/Shared/LateCalls.cs, Kiln 1.0 R5) every converted service's test makes: what it
 // finds and what it lets pass, on two small services written here (one as R2-R4 convert a service, one as services read
-// their caller today), and one proof use on a real member (Chat.Styles.Prefix, fixed for the dead instance in cc5d7460f6).
+// their caller today), and one proof use on a real member (Chat.Styles.Prefix, converted with Kiln.Chat's caller helper).
 using Kiln.TestKit;
 using Xunit;
 
@@ -143,7 +143,7 @@ public sealed class LateCallHelperTests : KilnTest
     // ---- a proof use on a real member ----
 
     [Fact]
-    public void Chat_Styles_Prefix_does_nothing_for_its_dead_instance_and_R2_closes_the_null_caller()
+    public void Chat_Styles_Prefix_does_nothing_for_a_late_call_in_any_shape()
     {
         var old = NewMod("loot-mod");
         As(old, () => Chat.Styles.Prefix(ChatText.Of("[Old] ")));
@@ -151,14 +151,14 @@ public sealed class LateCallHelperTests : KilnTest
         var next = NewMod("loot-mod");
         As(next, () => Chat.Styles.Prefix(ChatText.Of("[Next] ")));
         (string?, string?) Prefixes() => (Chat.PrefixOf("loot-mod")?.Plain, Chat.PrefixOf("kiln")?.Plain);
-        // the prefix is kept by the mod's id, which the next load holds: the old instance's late call must not touch it
-        LateCalls.LateCall(old, () => Chat.Styles.Prefix(ChatText.Of("[Late] ")), Prefixes,
-            LateCallShapes.OnTick | LateCallShapes.DeadOnWorker);
+        // the prefix is kept by the mod's id, which the next load holds: the old instance's late call must not touch it, and
+        // the mod's own thread (no mod on it, the dead mod's flow) must not set Kiln's either (R2 converted ModCalls.Caller)
+        LateCalls.LateCall(old, () => Chat.Styles.Prefix(ChatText.Of("[Late] ")), Prefixes);
         Assert.Equal(("[Next] ", (string?)null), Prefixes());
-        // Today Kiln.Chat's caller helper (ModCalls.Caller) reads the raw field, so the mod's own thread sets Kiln's prefix.
-        // R2 converts that helper: this assertion then fails, and the call above takes every shape.
-        var failed = Assert.Throws<LateCallException>(() =>
-            LateCalls.LateCall(old, () => Chat.Styles.Prefix(ChatText.Of("[Late] ")), Prefixes, LateCallShapes.NullUnderFlow));
-        Assert.Contains("after ([Next] , [Late] )", failed.Message);
+        // a late read answers "none", not Kiln's own prefix
+        As(null, () => Chat.Styles.Prefix(ChatText.Of("[Kiln] ")));
+        var read = new List<string?>();
+        LateCalls.LateCall(old, () => { lock (read) read.Add(Chat.Styles.PrefixOf()?.Plain); });
+        Assert.Equal([null, null, null], read);
     }
 }

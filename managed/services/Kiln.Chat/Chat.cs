@@ -239,6 +239,12 @@ public static unsafe partial class Chat
 
     private static readonly object Lock = new();
     private static readonly List<(ChatMessageHandler Handler, ModContext? Owner, int Faults)> Handlers = new();
+
+    /// <summary>How many <see cref="Received"/> handlers are held (tests).</summary>
+    internal static int ReceivedHandlerCount
+    {
+        get { lock (Lock) return Handlers.Count; }
+    }
     private static bool _subscribed;
 
     static Chat()
@@ -268,9 +274,11 @@ public static unsafe partial class Chat
         add
         {
             if (value is null) return;
-            var owner = ModCalls.Caller;
-            ModCalls.Watch(owner);
-            lock (Lock) Handlers.Add((value, owner, 0));
+            // A late call (code of a mod that already unloaded) adds nothing; an unload racing the add takes it back.
+            if (!ModCalls.TryCaller("Chat.Received", out var owner)) return;
+            if (!ModCalls.Register(owner,
+                    () => { lock (Lock) Handlers.Add((value, owner, 0)); },
+                    () => { lock (Lock) Handlers.RemoveAll(h => ReferenceEquals(h.Owner, owner)); })) return;
             EnsureSubscribed();
         }
         remove

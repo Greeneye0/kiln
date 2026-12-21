@@ -273,8 +273,9 @@ public sealed class ClickAction
         var span = ttl ?? DefaultTtl;
         if (span < TimeSpan.FromSeconds(1) || span.TotalSeconds > ushort.MaxValue)
             throw new ArgumentOutOfRangeException(nameof(ttl), span, "1 second to 65535 seconds (18 hours)");
-        var mod = ModCalls.Caller;
-        ModCalls.Watch(mod);
+        // A late call of an unloaded mod gets an action that does nothing when clicked (and keeps nothing of the mod).
+        if (!ModCalls.TryCaller("ClickAction.Callback", out var mod) || !ModCalls.Watch(mod))
+            return new ClickAction(static _ => { }, uses, (ushort)Math.Ceiling(span.TotalSeconds), null);
         return new ClickAction(onClick, uses, (ushort)Math.Ceiling(span.TotalSeconds), mod);
     }
 

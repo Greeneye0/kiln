@@ -10,8 +10,16 @@ internal static class ModCalls
     private static readonly List<Action<ModContext>> RetireHandlers = new();
     private static readonly object Lock = new();
 
-    /// <summary>The mod whose code is calling right now (null outside mod code).</summary>
+    /// <summary>The mod whose code is calling right now (null outside mod code), read raw: a late call of an unloaded mod
+    /// still reads that mod (or null under its flow). Left only for the command registrations (<see cref="Commands"/>
+    /// <c>Register</c>, <c>Unregister</c>, <c>SetAdminCheck</c>, <c>RegisterAll</c>), whose late-call handling is still to
+    /// come in Commands itself. Everything else reads the caller with <see cref="TryCaller"/>.</summary>
     public static ModContext? Caller => ModContext.CurrentMod;
+
+    /// <summary>The calling mod (null: Kiln's own call), unless the call is late (code of a mod that already unloaded):
+    /// then false, logged once per mod and <paramref name="api"/>, and the member does nothing
+    /// (<see cref="ModContext.TryCaller"/>).</summary>
+    public static bool TryCaller(string api, out ModContext? caller) => ModContext.TryCaller(api, out caller);
 
     /// <summary>Registers a cleanup that runs for every mod that retires after <see cref="Watch"/>.</summary>
     public static void OnRetire(Action<ModContext> cleanup)
@@ -19,28 +27,51 @@ internal static class ModCalls
         lock (Lock) RetireHandlers.Add(cleanup);
     }
 
-    /// <summary>Makes sure <paramref name="mod"/>'s unload runs the cleanups.</summary>
-    public static void Watch(ModContext? mod)
+    /// <summary>Makes sure <paramref name="mod"/>'s unload runs the cleanups. False when the mod is gone (it retired):
+    /// then nothing is watched and the caller backs out of what it was about to register, since a cleanup subscribed now
+    /// would never run. True for null (Kiln's own call: nothing to clean up). Any thread.</summary>
+    public static bool Watch(ModContext? mod)
     {
-        if (mod is null) return;
+        if (mod is null) return true;
+        // Check and subscribe under one lock: a second caller that finds the mod watched knows its cleanup is subscribed.
+        // (Lock, then the mod's retire lock inside TryOnRetiring: Retire never holds that one while a cleanup runs.)
         lock (Lock)
         {
-            if (!Watched.Add(mod)) return;
+            if (Watched.Contains(mod)) return true;
+            if (!mod.TryOnRetiring(() => RunRetireHandlers(mod))) return false;
+            Watched.Add(mod);
+            return true;
         }
-        mod.Retiring += () =>
+    }
+
+    /// <summary>Registers what <paramref name="add"/> adds for <paramref name="mod"/>: for Kiln's own call (null) it just
+    /// runs; for a mod it watches the mod and adds through <see cref="ModContext.TryRegister(Action, Action, Action)"/>, so an
+    /// unload racing the call runs <paramref name="undo"/> and leaves nothing behind. <paramref name="undo"/> takes back
+    /// what <paramref name="add"/> added (it may run besides the retire handlers: both must be safe together). False: the
+    /// mod is gone and nothing was added.</summary>
+    public static bool Register(ModContext? mod, Action add, Action undo)
+    {
+        if (mod is null)
         {
-            Action<ModContext>[] handlers;
-            lock (Lock)
-            {
-                Watched.Remove(mod);
-                handlers = RetireHandlers.ToArray();
-            }
-            foreach (var h in handlers)
-            {
-                try { h(mod); }
-                catch (Exception e) { Backend.Current.Log(0, LogLevel.Error, $"kiln.chat: cleanup for {mod.Info.Id} threw: {e}"); }
-            }
-        };
+            add();
+            return true;
+        }
+        return Watch(mod) && mod.TryRegister(add, undo);
+    }
+
+    private static void RunRetireHandlers(ModContext mod)
+    {
+        Action<ModContext>[] handlers;
+        lock (Lock)
+        {
+            Watched.Remove(mod);
+            handlers = RetireHandlers.ToArray();
+        }
+        foreach (var h in handlers)
+        {
+            try { h(mod); }
+            catch (Exception e) { Backend.Current.Log(0, LogLevel.Error, $"kiln.chat: cleanup for {mod.Info.Id} threw: {e}"); }
+        }
     }
 
     /// <summary>Runs <paramref name="action"/> as code of <paramref name="mod"/> (null = Kiln itself). Exceptions are

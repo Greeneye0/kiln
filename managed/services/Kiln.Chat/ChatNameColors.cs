@@ -81,12 +81,9 @@ public static unsafe partial class Chat
         public static void NameColor(PlayerRef player, TextColor color)
         {
             if (player.IsNone) throw new ArgumentException("no player", nameof(player));
-            var mod = ModCalls.Caller;
-            if (mod is not null)
-            {
-                if (!mod.Alive) return;
-                ModCalls.Watch(mod);
-            }
+            // A late call (code of a mod that already unloaded) changes nothing; Set checks again under the lock the
+            // retire handler takes.
+            if (!ModCalls.TryCaller("Chat.Styles.NameColor", out var mod) || !ModCalls.Watch(mod)) return;
             ChatNameColorsServer.Set(mod, player, color);
         }
 
@@ -126,7 +123,7 @@ internal static class ChatNameColorsServer
         lock (Gate)
         {
             // The retire handler takes this lock too: an async call racing unload cannot add state after cleanup.
-            if (owner is { Alive: false }) return;
+            if (owner is { Gone: true }) return;
             var mod = owner?.Info.Id ?? "kiln";
             if (!_retiring)
             {

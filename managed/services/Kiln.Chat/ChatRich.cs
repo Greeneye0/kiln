@@ -37,7 +37,7 @@ public static unsafe partial class Chat
     /// (<see cref="ServerLineStyle.Spoken"/> lines are always plain).</summary>
     private static bool RichAllowed => (ChatConfig.Rich ?? true) && ServerLines == ServerLineStyle.Notice;
 
-    private static ChatLineCategory CategoryOfCaller() => ModCalls.Caller is null ? ChatLineCategory.System : ChatLineCategory.Mod;
+    private static ChatLineCategory CategoryOf(ModContext? caller) => caller is null ? ChatLineCategory.System : ChatLineCategory.Mod;
 
     /// <summary>Sends a rich server line to one player: a player whose Kiln client draws rich lines sees its colours,
     /// styles, images, hover and clicks; anyone else (vanilla clients, other loaders, Kilns without rich chat) gets
@@ -53,7 +53,8 @@ public static unsafe partial class Chat
         var t = Require();
         Services.RequireTickThread("Chat.TellRich");
         if (player.IsNone) return false;
-        return SendRich(t, player, text, CategoryOfCaller());
+        if (!ModCalls.TryCaller("Chat.TellRich", out var caller)) return false;  // a late call of an unloaded mod sends nothing
+        return SendRich(t, player, text, CategoryOf(caller), caller?.Info.Id);
     }
 
     /// <summary>A command's rich reply (category "command reply"): <see cref="TellRich(EntityId, ChatText)"/>.</summary>
@@ -61,12 +62,12 @@ public static unsafe partial class Chat
     {
         var t = Require();
         Services.RequireTickThread("CommandContext.Reply");
-        return !player.IsNone && SendRich(t, player, text, ChatLineCategory.CommandReply, serverPrefix);
+        if (player.IsNone || !ModCalls.TryCaller("CommandContext.ReplyRich", out var caller)) return false;
+        return SendRich(t, player, text, ChatLineCategory.CommandReply, caller?.Info.Id, serverPrefix);
     }
 
-    internal static bool SendRich(Table* t, EntityId player, ChatText text, ChatLineCategory category, bool serverPrefix = true)
+    internal static bool SendRich(Table* t, EntityId player, ChatText text, ChatLineCategory category, string? owner, bool serverPrefix = true)
     {
-        var owner = ModCalls.Caller?.Info.Id;
         if (ServerLines == ServerLineStyle.Spoken)
             return Spoken(t, player, ChatRichSend.Compose(text, owner, serverPrefix).Plain, serverPrefix ? ServerPrefix : "");
         var sent = ChatRichSend.Tell(new NativeOut(t), ChatRichSend.NetRichOut.Instance, player, text, category, owner, RichAllowed,
@@ -105,7 +106,8 @@ public static unsafe partial class Chat
         ArgumentNullException.ThrowIfNull(text);
         var t = Require();
         Services.RequireTickThread("Chat.BroadcastRich");
-        var owner = ModCalls.Caller?.Info.Id;
+        if (!ModCalls.TryCaller("Chat.BroadcastRich", out var caller)) return 0;  // a late call of an unloaded mod sends nothing
+        var owner = caller?.Info.Id;
         var players = Players.Where(p => !p.Entity.IsNone).ToList();
         var richPeers = RichAllowed && Tagged(t) != null &&
                         players.Any(p => (ChatRichSend.NetRichOut.Instance.Features(p.Entity) & ChatClientFeatures.Rich) != 0);
@@ -122,11 +124,11 @@ public static unsafe partial class Chat
             }
             return total;
         }
-        var category = CategoryOfCaller();
+        var category = CategoryOf(caller);
         var n = 0;
         foreach (var p in players)
         {
-            if (SendRich(t, p.Entity, text, category)) n++;
+            if (SendRich(t, p.Entity, text, category, owner)) n++;
         }
         return n;
     }
@@ -160,15 +162,15 @@ public static unsafe partial class Chat
         /// <seealso cref="PrefixOf"/>
         public static void Prefix(ChatText? prefix)
         {
-            var mod = ModCalls.Caller;
+            // A late call of an unloaded mod (its dead instance, or its own thread with no mod on it) changes nothing: its
+            // prefix went with it, and the prefix is keyed by the mod's id, which the next load holds.
+            if (!ModCalls.TryCaller("Chat.Styles.Prefix", out var mod) || !ModCalls.Watch(mod)) return;
             var key = mod?.Info.Id ?? "kiln";
-            if (mod is { Alive: false }) return;  // a late call of an unloaded mod: its prefix went with it
-            if (mod is not null) ModCalls.Watch(mod);
             lock (PrefixLock)
             {
-                // The retire handler takes this lock after the mod stops being alive: a call racing the unload adds nothing
-                // after the cleanup (the prefix is keyed by the mod's id, so the mod loaded again would get it).
-                if (mod is { Alive: false }) return;
+                // The retire handler takes this lock after the mod is gone: a call racing the unload adds nothing after the
+                // cleanup.
+                if (mod is { Gone: true }) return;
                 if (prefix is null) ModPrefixes.Remove(key);
                 else ModPrefixes[key] = prefix;
             }
@@ -183,7 +185,8 @@ public static unsafe partial class Chat
         [AnyThread]
         public static ChatText? PrefixOf()
         {
-            var key = ModCalls.Caller?.Info.Id ?? "kiln";
+            if (!ModCalls.TryCaller("Chat.Styles.PrefixOf", out var mod)) return null;  // a late call: the mod's prefix went with it
+            var key = mod?.Info.Id ?? "kiln";
             lock (PrefixLock) return ModPrefixes.TryGetValue(key, out var own) ? own : null;
         }
     }

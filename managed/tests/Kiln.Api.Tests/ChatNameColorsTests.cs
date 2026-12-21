@@ -95,6 +95,16 @@ public sealed class ChatNameColorsTests : KilnTest
     }
 
     [Fact]
+    public void A_late_call_of_an_unloaded_mod_sets_no_name_colour_not_even_as_Kiln()
+    {
+        var mod = NewMod("ranks");
+        As(mod, () => Chat.Styles.NameColor(Ada, TextColor.Gold));
+        // the dead instance, and the mod's own thread with no mod on it (which used to set Kiln's colour, for good)
+        Kiln.TestKit.LateCalls.LateCall(mod, () => Chat.Styles.NameColor(Ada, TextColor.Red), () => Chat.Styles.NameColorOf(Ada));
+        Assert.Equal(TextColor.Inherit, Chat.Styles.NameColorOf(Ada));
+    }
+
+    [Fact]
     public void The_table_lists_the_connected_players_with_a_colour()
     {
         Chat.Styles.NameColor(Ada, TextColor.Gold);

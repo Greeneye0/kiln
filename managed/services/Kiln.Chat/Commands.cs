@@ -771,8 +771,9 @@ public static class Commands
         string? description = null, Action? removed = null)
     {
         ArgumentNullException.ThrowIfNull(build);
-        var caller = ModCalls.Caller;
-        ModCalls.Watch(caller);
+        // A late call of an unloaded mod holds nothing: its hold would never be released.
+        if (!ModCalls.TryCaller("Commands.RegisterShared", out var caller) || !ModCalls.Watch(caller))
+            return new CommandRegistration(new CommandInfo(name, [], "", description ?? "", permission, ModCalls.OwnerName(null)), static () => { });
         CommandRegistration? held;
         lock (Lock)
             held = HoldLocked(name, caller);
