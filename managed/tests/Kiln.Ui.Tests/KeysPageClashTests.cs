@@ -184,6 +184,7 @@ public sealed unsafe class KeysPageClashTests : IDisposable
         _focusButton = null;
         _lastButton = null;
         _tick = null;
+        _drawing = null;
         Checks.Clear();
         try { Directory.Delete(_tempRoot, true); }
         catch (IOException) { }
@@ -405,6 +406,7 @@ public sealed unsafe class KeysPageClashTests : IDisposable
     {
         _lastButton = Str(id);
         if (_recording) Calls.Add("button " + _lastButton);
+        _drawing?.Invoke(_lastButton);
         if (_clickButton is null || !_lastButton.Contains(_clickButton, StringComparison.Ordinal)) return 0;
         _clickButton = null;
         return WidgetsNative.Clicked;
@@ -412,6 +414,10 @@ public sealed unsafe class KeysPageClashTests : IDisposable
 
     // the side panel's button the player presses on the next frame (part of its id)
     private static string? _clickButton;
+
+    // runs as a button or a check box is drawn (its id), before the fake answers whether it was pressed: what another thread
+    // does at that moment of the render thread's frame
+    private static Action<string>? _drawing;
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static uint WidgetToggle(NativeStr id, NativeStr label, byte* v, uint flags, NativeStr error) => 0;
@@ -421,6 +427,7 @@ public sealed unsafe class KeysPageClashTests : IDisposable
     {
         _lastButton = Str(id);
         if (_recording) Calls.Add("check " + _lastButton);
+        _drawing?.Invoke(_lastButton);
         Checks[_lastButton] = (*v != 0, Str(label));
         CheckRects[_lastButton] = _placed;
         if (_tick is null || !_lastButton.Contains(_tick, StringComparison.Ordinal)) return 0;
@@ -1060,6 +1067,8 @@ public sealed unsafe class KeysPageClashTests : IDisposable
         {
             _recording = false;
             _clickButton = null;
+            _drawing = null;
+            page.StepForTests = null;
             _focusSelectableId = null;
             UiEngine.ResetCaptureForTests();
             FakeUiTable.MenuOpen = false;
@@ -1070,8 +1079,11 @@ public sealed unsafe class KeysPageClashTests : IDisposable
     {
         Calls.Clear();
         DrawPage(page, 0);
-        return Calls.Where(c => c.StartsWith("button ", StringComparison.Ordinal)).Select(c => c[(c.LastIndexOf("##", StringComparison.Ordinal) + 2)..]).ToList();
+        return ButtonsIn(Calls);
     }
+
+    private static List<string> ButtonsIn(List<string> calls) =>
+        calls.Where(c => c.StartsWith("button ", StringComparison.Ordinal)).Select(c => c[(c.LastIndexOf("##", StringComparison.Ordinal) + 2)..]).ToList();
 
     [Fact]
     public void A_captured_key_is_only_proposed_until_the_player_confirms_it() => Asking("Ask Demo", (page, b) =>
@@ -1437,8 +1449,7 @@ public sealed unsafe class KeysPageClashTests : IDisposable
     public void A_press_for_a_capture_replaced_meanwhile_asks_nothing() => Asking("Ask Late", (page, b) =>
     {
         var first = page.Capture;
-        var firstBox = (UiEngine.CaptureBox)typeof(UiEngine)
-            .GetField("_box", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!.GetValue(null)!;
+        var firstBox = Box();
         page.StartCapture(page.Action(b.Id)!, KeyDevice.Keyboard);  // the cell chosen again
         DrawPage(page, 0);
         first.Arm(b.Id, KeyDevice.Keyboard);  // the old capture still had the press it was taking when the new one came
@@ -1459,6 +1470,255 @@ public sealed unsafe class KeysPageClashTests : IDisposable
         Assert.True(page.Back(new ShellPageContext(new ShellNav())));
         Assert.DoesNotContain(ConfirmButton, DrawnButtons(page));
         Assert.Equal("F9", b.Key.ToString());
+    });
+
+    // the page's capture box as UiEngine holds it: what the window thread's press goes to
+    private static UiEngine.CaptureBox Box() => (UiEngine.CaptureBox)typeof(UiEngine).GetField("_box", Static)!.GetValue(null)!;
+
+    // Two threads' steps in one given order, a letter each: a thread waits for its step's turn, takes the step, and says it is
+    // done. A step out of its turn, or one that never comes (10 s), fails the test instead of hanging it.
+    private sealed class Turns(string order)
+    {
+        private readonly object _gate = new();
+        private int _at;
+
+        public void Wait(char step)
+        {
+            lock (_gate)
+                while (_at >= order.Length || order[_at] != step)
+                    if (_at >= order.Length || !Monitor.Wait(_gate, 10_000))
+                        throw new TimeoutException($"step {step} of {order} never got its turn (at {_at})");
+        }
+
+        public void Done(char step)
+        {
+            lock (_gate)
+            {
+                if (_at >= order.Length || order[_at] != step) throw new InvalidOperationException($"step {step} of {order} done out of its turn (at {_at})");
+                _at++;
+                Monitor.PulseAll(_gate);
+            }
+        }
+
+        public bool Finished
+        {
+            get { lock (_gate) return _at == order.Length; }
+        }
+    }
+
+    // The page's hand-over points (PageKeys.StepForTests) as steps: the window thread's press has taken its key (B), put its
+    // question up (E); the render thread has replaced or ended the capture (R). Each waits there for the next step's turn.
+    private static void Hand(Turns turns, string point)
+    {
+        switch (point)
+        {
+            case "asking": turns.Done('B'); turns.Wait('E'); break;
+            case "asked": turns.Done('E'); turns.Wait('C'); break;
+            case "replaced": turns.Done('R'); turns.Wait('D'); break;
+        }
+    }
+
+    // K pressed for the page's capture on a thread of its own (the window thread): B, E, and its look at the capture (C)
+    private static Thread PressOnWindowThread(Turns turns, Action<Exception> failed)
+    {
+        var box = Box();
+        var press = new Thread(() =>
+        {
+            try
+            {
+                turns.Wait('B');
+                box.Take(0x4B, 0, KeyMods.None, true, -1, false);
+                turns.Done('C');
+            }
+            catch (Exception e)
+            {
+                failed(e);
+            }
+        }) { IsBackground = true, Name = "window thread (test)" };
+        press.Start();
+        return press;
+    }
+
+    // The test above, step by step in every order the two threads can take: the window thread's press for the old capture
+    // (B, E, C) and the render thread choosing the cell again (R: the capture replaced; D: the question dropped, the new
+    // capture armed). Nothing is asked in any order.
+    [Theory]
+    [InlineData("BECRD")]
+    [InlineData("BERCD")]
+    [InlineData("BERDC")]
+    [InlineData("BRECD")]
+    [InlineData("BREDC")]
+    [InlineData("BRDEC")]
+    public void A_press_and_the_cell_chosen_again_ask_nothing_in_any_order(string order) => Asking("Ask Race", (page, b) =>
+    {
+        var turns = new Turns(order);
+        Exception? failed = null;
+        page.StepForTests = point => Hand(turns, point);
+        var press = PressOnWindowThread(turns, e => failed = e);
+        turns.Wait('R');
+        page.StartCapture(page.Action(b.Id)!, KeyDevice.Keyboard);
+        turns.Done('D');
+        Assert.True(press.Join(TimeSpan.FromSeconds(30)));
+        page.StepForTests = null;
+        Assert.Null(failed);
+        Assert.True(turns.Finished);
+        Assert.Null(page.AskedForTests);
+        Assert.True(page.Capture.Armed);
+        Assert.True(page.Back(new ShellPageContext(new ShellNav())));
+        Assert.DoesNotContain(ConfirmButton, DrawnButtons(page));
+        Assert.Equal("F9", b.Key.ToString());
+    });
+
+    // Cancel rebind clicked as a key goes down: the render thread's frame up to the click (P), then the capture ended and
+    // replaced (R), the question dropped and the frame done (D), against the press (B, E, C). In any order nothing is asked,
+    // and the page has stopped listening: the player chose Cancel.
+    [Theory]
+    [InlineData("PBECRD")]
+    [InlineData("PBERCD")]
+    [InlineData("PBERDC")]
+    [InlineData("PBRECD")]
+    [InlineData("PBREDC")]
+    [InlineData("PBRDEC")]
+    public void A_press_and_Cancel_rebind_ask_nothing_in_any_order(string order) => Asking("Ask Cancel Race", (page, b) =>
+    {
+        var turns = new Turns(order);
+        Exception? failed = null;
+        page.StepForTests = point => Hand(turns, point);
+        var clicked = false;
+        _drawing = id =>
+        {
+            if (clicked || !id.Contains("kiln.keys.cancel", StringComparison.Ordinal)) return;
+            clicked = true;
+            turns.Done('P');
+            turns.Wait('R');
+            _clickButton = "kiln.keys.cancel";
+        };
+        var press = PressOnWindowThread(turns, e => failed = e);
+        turns.Wait('P');
+        DrawPage(page, 0);
+        turns.Done('D');
+        Assert.True(press.Join(TimeSpan.FromSeconds(30)));
+        _drawing = null;
+        page.StepForTests = null;
+        Assert.Null(failed);
+        Assert.True(turns.Finished);
+        Assert.True(clicked);
+        Assert.Null(page.AskedForTests);
+        Assert.False(page.Capture.Armed);
+        var buttons = DrawnButtons(page);
+        Assert.DoesNotContain(KeepButton, buttons);
+        Assert.DoesNotContain(ConfirmButton, buttons);
+        Assert.Equal("F9", b.Key.ToString());
+    });
+
+    // The window thread's press may land while the render thread draws a frame, after the frame's look at the question: the
+    // side panel shows that question at once (never the plain buttons for a frame, with Unbind where Cancel stood), and it
+    // takes the focus on the next frame, checked as every question is.
+    [Fact]
+    public void A_question_asked_during_a_frame_shows_at_once_and_takes_the_focus_on_the_next() => Asking("Ask Midframe", (page, b) =>
+    {
+        var pressed = false;
+        _drawing = id =>
+        {
+            if (pressed || !id.Contains(ConflictsBox, StringComparison.Ordinal)) return;
+            pressed = true;
+            Assert.True(PressKey(0x4B));  // K, as the book's filters are drawn
+        };
+        List<string> Frame()
+        {
+            Calls.Clear();
+            DrawPageAt(page, 1920, 1080, 1, 1, 0, navVisible: true, device: ShellDevice.Gamepad);
+            return [.. Calls];
+        }
+        static bool Focused(List<string> calls) => calls.FindIndex(c => c.Contains(KeepButton, StringComparison.Ordinal)) is > 0 and var i && calls[i - 1] == "focus";
+        var during = Frame();
+        Assert.True(pressed);
+        Assert.Equal([KeepButton, ConfirmButton], ButtonsIn(during));
+        Assert.False(Focused(during));
+        _drawing = null;
+        Assert.True(Focused(Frame()));
+        Assert.Equal("F9", b.Key.ToString());
+    });
+
+    // Two answers in one frame (a click on one, Enter on the other): the first answers, the second finds no question
+    [Fact]
+    public void Two_answers_in_one_frame_answer_once() => Asking("Ask Both", (page, b) =>
+    {
+        PressKey(0x4B);
+        DrawPage(page, 0);
+        UiEngine.ResetCaptureForTests();
+        _clickButton = KeepButton;
+        _drawing = id =>
+        {
+            if (id.Contains(ConfirmButton, StringComparison.Ordinal)) _clickButton = ConfirmButton;
+        };
+        DrawPage(page, 0);
+        _drawing = null;
+        Assert.Null(_clickButton);  // both drawn and pressed
+        Assert.Equal("F9", b.Key.ToString());
+        Assert.Null(page.AskedForTests);
+    });
+
+    // A click answers the question its panel showed: another one asked between the panel's read and the click stays, for its
+    // own answer
+    [Fact]
+    public void Confirm_answers_only_the_question_it_was_drawn_for() => Asking("Ask Swap", (page, b) =>
+    {
+        PressKey(0x4B);
+        DrawPage(page, 0);
+        UiEngine.ResetCaptureForTests();
+        _drawing = id =>
+        {
+            if (!id.Contains(ConfirmButton, StringComparison.Ordinal)) return;
+            _drawing = null;
+            page.AskForTests(page.Action(b.Id)!, KeyDevice.Keyboard, KeyChord.Parse("L"));
+            _clickButton = ConfirmButton;
+        };
+        DrawPage(page, 0);
+        Assert.Null(_clickButton);
+        Assert.Equal("F9", b.Key.ToString());
+        Assert.Contains(DrawPage(page, 0).Texts, t => t.Text == "Change F9 to L?");
+    });
+
+    // A mod's code may change or drop its binding on its own thread as the player confirms: the answer is the later word for
+    // the binding asked about, and nothing at all for one that went or was registered again (keybinds.json keeps no key for
+    // it; the page's answer is checked by the binding's registration under the bindings' lock)
+    [Theory]
+    [InlineData("changed")]
+    [InlineData("unloaded")]
+    [InlineData("registered again")]
+    public void A_binding_changed_or_gone_as_the_player_confirms(string what) => Asking("Ask Mod", (page, b) =>
+    {
+        var token = page.Action(b.Id)!.BindingToken;
+        PressKey(0x4B);
+        DrawPage(page, 0);
+        UiEngine.ResetCaptureForTests();
+        _drawing = id =>
+        {
+            if (!id.Contains(ConfirmButton, StringComparison.Ordinal)) return;
+            _drawing = null;
+            switch (what)
+            {
+                case "changed": Assert.True(KeyBindings.Rebind(b.Id, "F10")); break;
+                case "unloaded": b.Dispose(); break;
+                default:
+                    b.Dispose();
+                    Register(b.Id, "F9", "Open the map", "Ask Mod");
+                    break;
+            }
+            _clickButton = ConfirmButton;
+        };
+        DrawPage(page, 0);
+        Assert.Null(_clickButton);
+        if (what == "changed")
+        {
+            Assert.Equal("K", b.Key.ToString());
+            return;
+        }
+        Assert.False(KeyBindings.RebindSoon(b.Id, KeyChord.Parse("K"), token: token));  // the answer's write, however late
+        Assert.Equal(what == "unloaded" ? null : "F9", KeyBindings.Find(b.Id)?.Key.ToString());
+        var saved = (Dictionary<string, string>)typeof(KeyBindings).GetField("_saved", Static)!.GetValue(null)!;
+        Assert.False(saved.ContainsKey(b.Id));
     });
 
     [Fact]

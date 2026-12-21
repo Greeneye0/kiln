@@ -637,8 +637,10 @@ public static partial class KeyBindings
     /// <summary>The Kiln menu's Keys page (0.2.0-dev.32.2): <see cref="Rebind(string, KeyChord)"/> with the key in use at
     /// once and keybinds.json written on a worker (<see cref="SaveSoon"/>), so neither a press on the window thread nor a
     /// click on the render thread waits for the disk. <paramref name="pad"/>: the column None unbinds (the controller's, or
-    /// the keyboard's); null unbinds the entire action, as <see cref="Rebind(string, KeyChord)"/> does.</summary>
-    internal static bool RebindSoon(string id, KeyChord key, bool? pad = null) => Set(id, key, pad, saveNow: false);
+    /// the keyboard's); null unbinds the entire action, as <see cref="Rebind(string, KeyChord)"/> does. <paramref name="token"/>
+    /// (not 0): only that registration of the binding is changed, checked under the bindings' lock (one that went or was
+    /// registered again since the page read it gets nothing).</summary>
+    internal static bool RebindSoon(string id, KeyChord key, bool? pad = null, long token = 0) => Set(id, key, pad, saveNow: false, token: token);
 
     /// <summary><see cref="Reset"/> as <see cref="RebindSoon"/> does it.</summary>
     internal static void ResetSoon(string id) => ResetCore(id, saveNow: false);

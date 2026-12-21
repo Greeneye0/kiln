@@ -478,6 +478,7 @@ internal sealed class PageKeys : IKilnPage
         // Each window callback keeps the action and capture it was armed with. A late press can't take a newer row's key.
         Capture.Cancel();
         var capture = Capture = new KeyCapture();
+        StepForTests?.Invoke("replaced");
         // a question goes with a new capture; dropped after the capture is replaced, so that a press the old capture took on the
         // window thread just now either sees the new one and drops its own question (Ask), or has asked already and is dropped here
         _asked = null;
@@ -506,6 +507,12 @@ internal sealed class PageKeys : IKilnPage
     private bool _focusAsked;             // the next draw of its buttons gives the safe one the focus
     private bool _showAsked;              // and the one after it shows that focus: ImGui gives Enter only to one it shows
 
+    /// <summary>Tests: runs at the points where the window thread's press and the render thread's capture hand over
+    /// ("asking": a press's capture took its key and the question is not up yet; "asked": it is up and the press has not yet
+    /// checked its capture; "replaced": a capture was replaced or ended and its question not yet dropped), so a test can put
+    /// the other thread's step exactly there.</summary>
+    internal Action<string>? StepForTests;
+
     // The key captured for that slot as a question; null for the same key again, which changes nothing, so nothing is asked.
     private static KeyChange? ChangeOf(KeyAction action, KeyDevice device, int index, KeyChord chord)
     {
@@ -514,13 +521,16 @@ internal sealed class PageKeys : IKilnPage
     }
 
     // The captured key becomes a question (the window thread's press, or the render thread's look at a shoulder button let go).
-    // A press for a capture the page has replaced meanwhile (StartCapture: the player chose the cell again) asks nothing: its
-    // question would stand for a key nobody is choosing any more, and could come up after the new capture was cancelled.
-    // The exchange is a full fence: either the new capture is seen here, or StartCapture's drop of the question comes after.
+    // A press for a capture the page has replaced or ended meanwhile (StartCapture: the player chose the cell again;
+    // StopCapture: Cancel rebind, Back, a filter, the search) asks nothing: its question would stand for a key nobody is
+    // choosing any more, and could come up after that capture was cancelled. The exchange is a full fence: either the new
+    // capture is seen here, or the render thread's drop of the question comes after.
     private void Ask(KeyAction action, KeyChord chord, KeyCapture capture)
     {
         if (ChangeOf(action, capture.Device, capture.Index, chord) is not { } q) return;
+        StepForTests?.Invoke("asking");
         Interlocked.Exchange(ref _asked, q);
+        StepForTests?.Invoke("asked");
         if (!ReferenceEquals(Capture, capture)) Interlocked.CompareExchange(ref _asked, null, q);
     }
 
@@ -576,6 +586,11 @@ internal sealed class PageKeys : IKilnPage
     private void StopCapture(bool restoreCell = true)
     {
         Capture.Cancel();
+        // as StartCapture: a press the ended capture took on the window thread just now (Cancel rebind clicked as a key went
+        // down) sees the capture replaced and drops its own question, or has asked already and is dropped here
+        Capture = new KeyCapture();
+        StepForTests?.Invoke("replaced");
+        _asked = null;
         _captureAction = null;
         if (UiEngine.CaptureId == BoxId) UiEngine.ArmCapture(null);
         _restoreCell = restoreCell;
@@ -623,7 +638,7 @@ internal sealed class PageKeys : IKilnPage
         var slot = action.Slot(q.Device, q.Index);
         if (slot is not null && !action.OneKey
             ? KeyBindings.EditSlot(id, slot.Id, chord, saveNow: false, action.BindingToken)
-            : KeyBindings.RebindSoon(id, chord))
+            : KeyBindings.RebindSoon(id, chord, token: action.BindingToken))
             Hud.Toast(KilnText.T("keyspage.toast.bound", ("action", action.Name), ("key", shown)), ToastKind.Success, 2.5);
         else if (id == KeyBindings.MenuId)
             Hud.Toast(KilnText.T(chord.IsPad ? "keys.toast.pad_menu" : "keys.toast.wheel_menu", ("key", shown)), ToastKind.Warning, 4);
@@ -1398,9 +1413,11 @@ internal sealed class PageKeys : IKilnPage
         var a = Find(_selected);
         var listening = Capture.Armed ? Find(Capture.Id) : null;
         // the question is read once for the frame (the window thread may ask another meanwhile): what the panel says, its
-        // buttons and what they answer are about the same one
-        var asked = listening is null ? _asked : null;
-        if (asked is not null && a is null) asked = null;
+        // buttons and what they answer are about the same one. Read here with the capture, not taken from TickAsked: a capture
+        // the window thread ended since shows its question now (checked and focused on the next frame), never the plain
+        // buttons for a frame with Unbind where Cancel stood. Only under its own action (a click on a name this frame chose
+        // another, whose name heads the panel).
+        var asked = listening is null && _asked is { } q && a?.Id == q.Action.Id ? q : null;
         string heading, text;
         if (listening is not null)
         {
@@ -1748,7 +1765,7 @@ internal sealed class PageKeys : IKilnPage
         if (Capture.Armed) StopCapture();
         if (column is { } device && a.Slot(device, index) is { } slot)
             KeyBindings.EditSlot(a.Id, slot.Id, KeyChord.None, saveNow: false, a.BindingToken);
-        else KeyBindings.RebindSoon(a.Id, KeyChord.None, column is null ? null : column == KeyDevice.Controller);
+        else KeyBindings.RebindSoon(a.Id, KeyChord.None, column is null ? null : column == KeyDevice.Controller, a.BindingToken);
         UiGameLook.PlaySound(UiSound.Confirm);
     }
 
