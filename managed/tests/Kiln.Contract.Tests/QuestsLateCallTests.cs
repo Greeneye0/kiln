@@ -87,7 +87,7 @@ public sealed class QuestsLateCallTests : ContractTest
         }
     }
 
-    private static QuestDefinition Hunt(string id) => new()
+    private static QuestDefinition Hunt(string id, string creature = "kiln-test-wolf") => new()
     {
         Id = id,
         Scope = QuestScope.World,
@@ -96,10 +96,18 @@ public sealed class QuestsLateCallTests : ContractTest
             new QuestStep
             {
                 Id = "only", Objectives = { new QuestObjective { Kind = QuestObjectiveKind.Custom } },
-                Spawns = { new QuestSpawn { Template = "kiln-test-wolf", Count = 2 } },
+                Spawns = { new QuestSpawn { Template = creature, Count = 2 } },
             },
         },
     };
+
+    // Defines quest as mod's, as its OnLoad does.
+    private static void DefineAs(ModContext mod, QuestDefinition quest)
+    {
+        HostAccess.Current = mod;
+        try { Quests.Define(quest); }
+        finally { HostAccess.Current = null; }
+    }
 
     // R3a review: a hot reload of a quest mod (its unload, then its next load's Define of the same quest) ended the step's
     // encounters with the definition, removing their creatures, and nothing showed the step again until the player came
@@ -190,6 +198,138 @@ public sealed class QuestsLateCallTests : ContractTest
             book.Quests.Remove(quest.FullId);
             HostAccess.Current = null;
         }
+    }
+
+    // R3a second review: the creature a step's spawn was still making when its quest was removed (Fill awaits the game's spawn)
+    // went into the removed encounter, which nothing lists or ends: it stayed in the world with no quest, and the next
+    // definition's encounter, missing it, spawned another. 33.23 kept that encounter going, so the creature was its. It goes to
+    // the encounter that took the step over now, and that encounter checks its creatures once the spawn is done.
+    [Fact]
+    public void A_spawn_still_running_when_its_quest_is_removed_hands_its_creature_to_the_next_definition()
+    {
+        var first = NewMod("reload-filling", 923);
+        var quest = Hunt("reload-filling-hunt");
+        DefineAs(first, quest);
+        var book = Quests.BookOf(QuestHolder.World);
+        var record = new QuestRecord { StepId = "only" };
+        book.Quests[quest.FullId] = record;
+        var wolf = new EntityId(92301);
+        QuestPlaces.AddEncounterForTests(quest, quest.Steps[0], 0, QuestHolder.World, record, wolf);   // owes 2, holds 1
+        var spawning = new TaskCompletionSource<EntityId>();
+        QuestPlaces.SpawnForTests = _ => spawning.Task;
+        try
+        {
+            var fill = QuestPlaces.FillForTests(quest, QuestHolder.World);  // the second wolf: still spawning
+            first.Retire();                                                  // a hot reload: the unload, then the next load
+            var again = Hunt("reload-filling-hunt");
+            DefineAs(NewMod("reload-filling", 924), again);
+            QuestPlaces.SweepParked();                                       // the next tick: taken over while it spawns
+            Assert.Equal(new[] { wolf }, QuestPlaces.AliveOf(again.FullId, "only", QuestHolder.World.Key));
+            var late = new EntityId(92302);
+            spawning.SetResult(late);
+            QuestTick.Drain();                                               // the spawn's continuation, on the tick
+            Assert.True(fill.IsCompletedSuccessfully);
+            Assert.Equal(new[] { wolf, late }, QuestPlaces.AliveOf(again.FullId, "only", QuestHolder.World.Key));
+            Assert.False(QuestPlaces.Holds(quest));
+        }
+        finally
+        {
+            QuestPlaces.SpawnForTests = null;
+            book.Quests.Remove(quest.FullId);
+            HostAccess.Current = null;
+        }
+    }
+
+    // R3a second review: a step of the removed definition shown afterwards (an action sequence of the gone mod still running
+    // moves the step on, or a Show that was looking for the place resumes) started waiting or an encounter with that definition,
+    // holding it (and the mod's code) again. It is parked instead, for the next definition to show.
+    [Fact]
+    public void A_step_of_a_removed_quest_shown_afterwards_is_parked_and_holds_nothing_of_it()
+    {
+        var first = NewMod("reload-shown", 925);
+        var quest = Hunt("reload-shown-hunt");
+        DefineAs(first, quest);
+        var book = Quests.BookOf(QuestHolder.World);
+        var record = new QuestRecord { StepId = "only" };
+        book.Quests[quest.FullId] = record;
+        try
+        {
+            first.Retire();
+            QuestPlaces.EnterStep(quest, QuestHolder.World, record, quest.Steps[0]);
+            for (var i = 0; i < 3; i++) QuestTick.Drain();
+            Assert.False(QuestPlaces.Holds(quest));
+            Assert.Contains(QuestPlaces.ParkedOf(quest.FullId), p => p is { Holder: "world", Step: "only", Spawn: -1 });
+        }
+        finally
+        {
+            book.Quests.Remove(quest.FullId);
+            HostAccess.Current = null;
+        }
+    }
+
+    // R3a second review: a hot reload whose step now spawns another creature took the old creatures over as the new spawn's.
+    // The encounter starts over with the new creature instead (the old ones are removed).
+    [Fact]
+    public void A_hot_reload_that_changes_a_spawns_creature_starts_its_encounter_over()
+    {
+        var first = NewMod("reload-creature", 926);
+        var quest = Hunt("reload-creature-hunt");
+        DefineAs(first, quest);
+        var book = Quests.BookOf(QuestHolder.World);
+        var record = new QuestRecord { StepId = "only" };
+        book.Quests[quest.FullId] = record;
+        QuestPlaces.AddEncounterForTests(quest, quest.Steps[0], 0, QuestHolder.World, record, new EntityId(92601));
+        try
+        {
+            first.Retire();
+            var again = Hunt("reload-creature-hunt", "kiln-test-bear");
+            DefineAs(NewMod("reload-creature", 927), again);
+            QuestPlaces.SweepParked();
+            Assert.Equal(0, QuestPlaces.EncountersOf(again));
+            Assert.Empty(QuestPlaces.AliveOf(again.FullId, "only", QuestHolder.World.Key));
+            Assert.Empty(QuestPlaces.ParkedOf(again.FullId));
+        }
+        finally
+        {
+            book.Quests.Remove(quest.FullId);
+            HostAccess.Current = null;
+        }
+    }
+
+    // R3a second review: TryRegister's undo (the mod went while its definition was added) runs on the caller's thread, which
+    // can be the mod's own worker while the tick runs its unload. Letting go of the places there read and changed the tick's
+    // lists from that thread (a "collection was modified" throw on it, or a torn list). The undo leaves them to the next tick.
+    [Fact]
+    public void A_definition_undone_on_the_callers_thread_lets_go_of_its_places_at_the_next_tick()
+    {
+        Quests.EnsureStarted();
+        var mod = NewMod("undo-quests", 928);
+        var quest = Hunt("undo-hunt");
+        QuestDefinition? answer = null;
+        Exception? threw = null;
+        var worker = new Thread(() =>
+        {
+            HostAccess.Current = mod;
+            try { answer = Quests.Define(quest); }
+            catch (Exception e) { threw = e; }
+            finally { HostAccess.Current = null; }
+        });
+        lock (Quests.Gate)  // the add waits here, once Define subscribed its cleanup
+        {
+            worker.Start();
+            Assert.True(SpinWait.SpinUntil(() => mod.RetiringHandlers > 0, 10_000));
+            mod.Retire();   // the unload: its cleanup finds nothing added yet
+            // an encounter of the definition the tick made meanwhile: only the undo can let go of it
+            QuestPlaces.AddEncounterForTests(quest, quest.Steps[0], 0, QuestHolder.World, new QuestRecord { StepId = "only" }, new EntityId(92801));
+        }
+        Assert.True(worker.Join(10_000));
+        Assert.Null(threw);
+        Assert.Same(quest, answer);
+        Assert.Null(Quests.Find(quest.FullId));
+        Assert.Equal(1, QuestPlaces.EncountersOf(quest));  // the worker left the tick's lists alone
+        QuestTick.Drain();                                  // the next tick
+        Assert.Equal(0, QuestPlaces.EncountersOf(quest));
+        QuestPlaces.SweepParked();
     }
 
     [Fact]

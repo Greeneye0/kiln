@@ -196,7 +196,10 @@ public static partial class Quests
         Validate(q);
         EnsureStarted();
         var entry = new Entry(q, owner, fromJson);
-        if (!QuestsInternals.Register(owner, () => { lock (Gate) Registry[q.FullId] = entry; }, () => Remove(entry))) return q;
+        QuestPlaces.Defined(q);
+        // the undo runs on the caller's thread (its mod went while the definition was added): the places it held are the
+        // tick's, so it lets go of them at the next tick (QuestTick); the unload's own removal runs on the tick
+        if (!QuestsInternals.Register(owner, () => { lock (Gate) Registry[q.FullId] = entry; }, () => Remove(entry), () => Remove(entry, onTick: false))) return q;
         if (owner is not null) CodeOwners.AddOrUpdate(q, owner);
         QuestObjectives.Rebuild();
         if (!fromJson) NativeExport.Changed(q.ModId);
@@ -204,12 +207,14 @@ public static partial class Quests
         return q;
     }
 
-    private static void Remove(Entry e)
+    private static void Remove(Entry e, bool onTick = true)
     {
         lock (Gate)
             if (Registry.TryGetValue(e.Def.FullId, out var cur) && ReferenceEquals(cur, e))
                 Registry.Remove(e.Def.FullId);
-        QuestPlaces.Removed(e.Def);  // its encounters hold the definition (and the mod's code in it): they let go of it
+        // its encounters hold the definition (and the mod's code in it): they let go of it (QuestPlaces is the tick thread's)
+        if (onTick) QuestPlaces.Removed(e.Def);
+        else QuestTick.Post(() => QuestPlaces.Removed(e.Def));
         QuestObjectives.Rebuild();
         QuestsInternals.Info($"quest {e.Def.FullId} removed (its mod unloaded)");
     }
@@ -1063,15 +1068,16 @@ internal static class QuestsInternals
 
     /// <summary>Adds a registration of <paramref name="mod"/> that its unload removes with <paramref name="remove"/>, race-free
     /// (<see cref="ModContext.TryRegister(Action, Action, Action)"/>): false, and nothing stays, when the mod is gone. A null
-    /// mod (Kiln's own) adds for good.</summary>
-    public static bool Register(ModContext? mod, Action add, Action remove)
+    /// mod (Kiln's own) adds for good. <paramref name="undo"/> (default <paramref name="remove"/>) takes the add back when the
+    /// mod went while it was added; it runs on the caller's thread, the removal at the unload on the tick.</summary>
+    public static bool Register(ModContext? mod, Action add, Action remove, Action? undo = null)
     {
         if (mod is null)
         {
             add();
             return true;
         }
-        return mod.TryRegister(add, remove, remove);
+        return mod.TryRegister(add, undo ?? remove, remove);
     }
 
     public static void RunAs(ModContext? mod, Action action)
