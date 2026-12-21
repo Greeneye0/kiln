@@ -224,6 +224,7 @@ test("the Deck: R2's Switch off and Switch on report in a dialog whose OK keeps 
   const enabled = async () => (await profileMods(page)).kiln.filter((m) => m.enabled).map((m) => m.id).sort();
   const idle = () => expect.poll(async () => page.evaluate(async () => (await import("/src/pages/profiles/useProfileEdit.ts")).profileQueueState("ember-run").idle)).toBe(true);
   await page.goto("/?deck=steamdeck#/deck/mods");
+  await page.locator(".k-splash").waitFor({ state: "detached" });
   await expect(page.getByText(/12 mods on, 15 off/)).toBeVisible({ timeout: 10_000 });
   const before = await enabled();
   const two = ["more-hotbars", "new-items"]; // both on in Ember run

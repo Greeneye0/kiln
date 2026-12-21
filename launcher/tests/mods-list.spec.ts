@@ -55,6 +55,8 @@ test("the main screen lists every mod of every kind, and the count covers them a
 });
 
 test("switching a mod off and on changes the loaded profile, and survives a reload", async ({ page }) => {
+  // three page loads: on win1 at 16 workers one takes 10-24 s (2 s on an idle PC), so 60 s is not enough there
+  test.slow();
   // the mock keeps its state over a reload (set before the first load: one page load fewer than setting it after)
   await page.addInitScript(() => sessionStorage.setItem("kiln.mock.persist", "1"));
   await desktop(page);
@@ -400,6 +402,7 @@ test("Load order and Engines are reached from the list", async ({ page }) => {
 
 test("the Deck's Mods screen lists every kind with a switch and counts them all", async ({ page }) => {
   await page.goto("/?deck=steamdeck#/deck/mods");
+  await page.locator(".k-splash").waitFor({ state: "detached" }); // the page has loaded; then 10 s for the list
   const mods = page.getByRole("list", { name: "Mods" });
   await expect(page.getByText(/12 mods on, 15 off/)).toBeVisible({ timeout: 10_000 });
   for (const id of ["mod-kiln-new-items", "mod-shroudforge-better-chests", "mod-eml-loot-tables-x", "mod-enshwick-you.lanterns", "mod-ember-private-chests", "found-mods/HoardersHelper"])

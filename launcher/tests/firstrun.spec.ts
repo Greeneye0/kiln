@@ -85,6 +85,8 @@ async function installOnPlay(page: Page) {
 }
 
 test("first run: finds the game, Install Kiln on Play, drop a mod into My mods, Undo", async ({ page }) => {
+  // the whole first run in one test, two page loads' worth of work: 32 s with 5 workers on PC, past 60 s on win1 at 16
+  test.slow();
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(String(e)));
   page.on("console", (m) => { if (m.type() === "error" && !m.location().url.includes("/assets-local/")) errors.push(m.text()); });
