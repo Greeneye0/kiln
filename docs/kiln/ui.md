@@ -1792,7 +1792,8 @@ Left and right mouse buttons remain unavailable as bindings.
   The side panel's buttons stand from its foot up, so a press that changes them puts another button where the pressed one
   stood: Unbind where Cancel or **Cancel rebind** stood, Reset where Unbind stood and Unbind where Reset stood. For half a
   second (real time, also at a low frame rate or while the game is paused) after a press on one of them, all but the raw
-  ID's, the panel takes no other press, so the second click of a double-click presses nothing. The rows' cells are not held.
+  ID's, the panel takes no other click, so the second click of a double-click presses nothing. Enter and a controller's A
+  are not held (they press the focused button, and one that comes up has no focus), and neither are the rows' cells.
   The same key again asks nothing, and unbinding and the resets work as before. `KeyBindings.Rebind` and the other calls
   from code never ask. The section's plain Keys tab (without `kiln.ui.widgets`) asks too: the question stands under the
   action's name with Cancel and Confirm, apart from Reset and Unbind, and without the other actions of the new key. There
