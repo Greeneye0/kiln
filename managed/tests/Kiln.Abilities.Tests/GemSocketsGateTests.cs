@@ -66,8 +66,10 @@ public sealed class GemSocketsGateTests
         var mod = Mod(1);
         var answers = new List<GemSocketsSetup>();
         void Call() { var r = Gems.AllowSockets(GemSocketKinds.Rings, 0.5); lock (answers) answers.Add(r); }
+#pragma warning disable KILNX031  // RegistryContextException (experimental): Registries' refusal of a retired mod before 1.0
         LateCalls.LateCall(mod, Call, () => Gems.SocketKinds, LateCallShapes.OnTick | LateCallShapes.DeadOnWorker,
             refused: static e => e is RegistryContextException);
+#pragma warning restore KILNX031
         Assert.All(answers, r =>
         {
             Assert.Equal((GemSocketKinds.Rings, false, false), (r.Kinds, r.Server, r.ForgeLists));
