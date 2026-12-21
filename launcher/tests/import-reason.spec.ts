@@ -101,10 +101,15 @@ test("long file names wrap without clipping in toasts and Details, and localized
   await longDlg.getByRole("button", { name: "OK" }).click();
 
   try {
+    // at a phone's width (toast 294 px) the zh line is past the toast's four lines whatever the CJK font: at 1280 it fits
+    // in four on the runners and there is no "显示全部" to test
+    await page.setViewportSize({ width: 390, height: 844 });
     await page.evaluate(async (reason) => {
       const { detailsAction, leftOutLine, staysIfDetails, summarize } = await import("/src/shell/importResult.tsx");
-      const { setLanguage } = await import("/src/i18n/index.ts");
+      const { ensureLanguage, setLanguage } = await import("/src/i18n/index.ts");
       const { toast } = await import("/src/ui/Toast.tsx");
+      // locale tables load on demand (12d5f937e7): the toast's line is a string made now, so zh-CN must be in first
+      await ensureLanguage("zh-CN");
       setLanguage("zh-CN");
       const zhSum = summarize({
         imported: [],
