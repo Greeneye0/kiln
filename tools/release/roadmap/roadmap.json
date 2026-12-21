@@ -8566,6 +8566,13 @@
           "text": "CreatureCommands.ControlTarget's docs say the creature holds the target only while its current action runs, and Items.SetBuffDuration's say it works on gear and eternal spells, not food stacks.",
           "area": "api",
           "kind": "improved"
+        },
+        {
+          "title": "FlightPose says the pose a player flies with",
+          "text": "Rules.Of(player).FlightPose and /creative effect say Superman for a player whose game can't show Levitate yet, which is the pose that player actually flies with.",
+          "area": "api",
+          "kind": "fix",
+          "gamePending": true
         }
       ]
     },
