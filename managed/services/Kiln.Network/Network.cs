@@ -598,12 +598,15 @@ public static class Network
 
     /// <summary>A value exchanged in the handshake (e.g. a content hash); the other side sees it in
     /// <see cref="NetPeer.Properties"/>. The provider runs when the handshake is built. Read back what is kept for a key,
-    /// whose it is and (for your own) the provider, with <see cref="HandshakeProperty"/>. A mod's keys go when it unloads. A
-    /// late call (code of a mod that already unloaded, from its own thread, a timer or an await that resumes after the
-    /// unload) sets nothing (since 1.0; before, with no mod on the thread, its provider was kept as Kiln's own and ran in
-    /// every handshake after the unload).</summary>
+    /// whose it is and (for your own) the provider, with <see cref="HandshakeProperty"/>. A mod's keys go when it unloads,
+    /// also a key it sets from its own thread, a timer or an await (since 1.0; before, such a key was kept as Kiln's own,
+    /// read back as Kiln's and never removed). A late call (code of a mod that already unloaded, from its own thread, a timer
+    /// or an await that resumes after the unload) sets nothing (since 1.0; before, with no mod on the thread, its provider
+    /// was kept as Kiln's own and ran in every handshake after the unload).</summary>
     /// <seealso cref="HandshakeProperty"/>
-    public static void SetHandshakeProperty(string key, Func<string> provider) => NetEngine.SetProperty(key, provider);
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]  // the calling assembly names the mod
+    public static void SetHandshakeProperty(string key, Func<string> provider) =>
+        NetEngine.SetProperty(key, provider, System.Reflection.Assembly.GetCallingAssembly());
 
     /// <summary>
     /// The handshake property <see cref="SetHandshakeProperty"/> keeps for <paramref name="key"/>: the one this side's handshake

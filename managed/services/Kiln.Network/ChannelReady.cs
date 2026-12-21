@@ -18,7 +18,7 @@ internal static class NetChannelReady
     public static void Add(NetChannel channel, Action<NetPeer>? handler)
     {
         // a late call (code of a mod that already unloaded) adds nothing: not as that mod, not as Kiln's own
-        if (handler is null || channel.Closed || !NetModCalls.TryCaller("NetChannel.Ready", out var owner)) return;
+        if (handler is null || channel.Closed || !NetModCalls.TryCaller("NetChannel.Ready", out var owner, code: handler)) return;
         NetModCalls.Register(owner,
             () =>
             {

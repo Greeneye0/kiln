@@ -17,12 +17,13 @@ internal static class NetModCalls
 
     /// <summary>The calling mod (null: Kiln's own call), unless the call is late (code of a mod that already unloaded: its
     /// thread, a timer, or an await that resumes after the unload): then false, logged once per mod and <paramref name="api"/>,
-    /// and the member does nothing (<see cref="ModContext.TryCaller"/>).</summary>
-    /// <remarks>The seam for the live-mod half (the 1.0 late-call plan's decision 3, lane R6): a LIVE mod's call with no mod
-    /// on the thread (its own thread or task, under its live flow) reads null here, so what it registers is kept as Kiln's
-    /// own, as before 1.0's late-call work. R6 resolves that caller here (its flow or its calling code) so every member below
-    /// files it under the mod; nothing else in Kiln.Network needs to change for it.</remarks>
-    public static bool TryCaller(string api, out ModContext? caller) => ModContext.TryCaller(api, out caller);
+    /// and the member does nothing (<see cref="ModContext.TryCaller(string, System.Reflection.Assembly?, out ModContext?, Delegate?, LateCallKind)"/>).
+    /// A LIVE mod's call with no mod on the thread (its own thread, a timer, an await) is that mod's (1.0, the late-call plan's
+    /// decision 3, R6): the mod of <paramref name="code"/> (the handler it hands over), of <paramref name="calling"/> (a member
+    /// that takes its calling assembly) or, off the tick thread, the mod its logical thread descends from. So every member
+    /// below files it under the mod, and the mod's unload removes it; before 1.0 it was kept as Kiln's own for good.</summary>
+    public static bool TryCaller(string api, out ModContext? caller, System.Reflection.Assembly? calling = null, Delegate? code = null) =>
+        ModContext.TryCaller(api, calling, out caller, code);
 
     public static void OnRetire(Action<ModContext> cleanup)
     {
@@ -80,7 +81,9 @@ internal static class NetModCalls
     /// and reported as false.</summary>
     public static bool Invoke(ModContext? mod, Action action, string what)
     {
-        if (mod is not null && !mod.Alive) return false;
+        // a gone mod's code never runs: one that unloaded, or a boot author's whose OnBoot returned (its load context is
+        // unloaded then; before 1.0 its handler still ran here)
+        if (ModContext.Skips(what, mod)) return false;
         using var admission = ModAttribution.Admit(mod);
         if (admission.Refused) return false;
         var previousMod = ModAttribution.Capture();
@@ -121,7 +124,7 @@ internal sealed class OwnedHandlers<T> where T : Delegate
     /// <param name="api">The member as the late-call log line names it (<c>Network.ServerReady</c>).</param>
     public void Add(T? handler, string api)
     {
-        if (handler is null || !NetModCalls.TryCaller(api, out var owner)) return;
+        if (handler is null || !NetModCalls.TryCaller(api, out var owner, code: handler)) return;
         // undo: the mod went gone while it was added, so none of its handlers stays (what its retire handler does as well)
         NetModCalls.Register(owner,
             () => { lock (_lock) _items = [.. _items, (handler, owner)]; },
