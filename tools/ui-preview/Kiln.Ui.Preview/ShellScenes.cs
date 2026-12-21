@@ -96,6 +96,10 @@ internal static unsafe class ShellScenes
         ["keys-changed"] = new(1920, 1080, r => PlatesSystemPages.KeysFiltered(r, true, false, true)),
         ["keys-changed-max"] = new(1920, 1080, r => PlatesSystemPages.KeysFiltered(r, true, false, true)) { UiScale = 1.5f, TextScale = 1.4f },
         ["keys-conflicts"] = new(1920, 1080, r => PlatesSystemPages.KeysFiltered(r, false, true, false)),
+        // actions that say when they work (kiln#332), and at the largest sizes
+        ["keys-context"] = new(1920, 1080, PlatesSystemPages.KeysContext),
+        ["keys-context-large"] = new(1920, 1080, PlatesSystemPages.KeysContext) { UiScale = 1.5f },
+        ["keys-context-max"] = new(1920, 1080, PlatesSystemPages.KeysContext) { UiScale = 1.5f, TextScale = 1.4f },
         // a captured key is asked about: one another mod uses, a controller combination, and at the largest sizes
         ["keys-asked"] = new(1920, 1080, r => PlatesSystemPages.KeysAsked(r, "J")),
         ["keys-asked-pad"] = new(1920, 1080, r => PlatesSystemPages.KeysAsked(r, "Pad:LB+X")) { Input = "xbox" },

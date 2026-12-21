@@ -245,6 +245,37 @@ public sealed unsafe class PadBindingTests : IDisposable
     }
 
     [Fact]
+    public void A_context_label_changes_neither_which_binding_fires_nor_what_counts_as_a_conflict()
+    {
+        var mode = new KeyContext { Active = "map" };
+        using var map = Register("map.tab", "Tab");
+        using var find = Register("find.tab", "Tab");
+        using var global = Register("other.tab", "Tab");
+        map.SetContext(mode, "map");
+        find.SetContext(mode, "find");
+        var page = new PageKeys();
+
+        (int, int, int, string) PressAndClashes()
+        {
+            Assert.True(Send(9));
+            Send(9, down: false);
+            var clashes = KeysModel.Clashes(page.ShownForTests);
+            return (map.TakePresses(), find.TakePresses(), global.TakePresses(), string.Join(" ", new[] { map, find, global }.Select(b =>
+                b.Id + ":" + string.Join(",", KeysModel.SharedWith(page.Action(b.Id)!, clashes).Select(a => a.Id)))));
+        }
+
+        var plain = PressAndClashes();
+        Assert.Equal((1, 0, 1), (plain.Item1, plain.Item2, plain.Item3));
+        // one label on two exclusive actions and on the global one, then words that contradict the selector
+        map.ContextLabel = find.ContextLabel = global.ContextLabel = "World map";
+        Assert.Equal(plain, PressAndClashes());
+        map.ContextLabel = "While Find is open";
+        find.ContextLabel = "World map";
+        global.ContextLabel = null;
+        Assert.Equal(plain, PressAndClashes());
+    }
+
+    [Fact]
     public void Pin_and_filter_share_a_modifier_but_only_the_current_click_target_runs()
     {
         var target = new KeyContext();

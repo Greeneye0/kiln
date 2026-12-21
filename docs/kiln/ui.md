@@ -1705,6 +1705,12 @@ b.Help = UiText.Of(("en", "Double-tap during gameplay to reveal nearby objects f
 b.Consume = false;
 b.WhileCapturing = true;
 
+// Two actions on one key: say when each of them works. The Keys page shows it beside the description.
+var loop = KeyBindings.Register("airtime.loop", "MouseMiddle", Loop, "Loop or corkscrew");
+loop.ContextLabel = UiText.Of(("en", "While gliding"), ("de", "Beim Gleiten"));
+var copy = KeyBindings.Register("map.copy", "MouseMiddle", CopyCoordinates, "Copy coordinates at cursor");
+copy.ContextLabel = "World map";
+
 // Keep the same action IDs when migrating from Register. Do this once at registration.
 var search = KeyBindings.RegisterSlots("map.search", "Shift+F",
     new Dictionary<string, string> { ["controller"] = "Pad:LS+X" }, SearchMap, "Search map");
@@ -1768,6 +1774,13 @@ Left and right mouse buttons remain unavailable as bindings.
   existing inspector layout unchanged. Help wraps into the remaining space above device guidance, raw ID, conflicts and
   foot buttons, ellipsizes first when space is tight, omits itself when no room remains, and yields to keyboard and
   controller capture prompts.
+- **When a shortcut works (`KeyBinding.ContextLabel`)**: optional short `UiText?`, "While gliding" or "World map". The Keys
+  page shows it muted after the binding's `Description`, in the inspector, and where another action shares the key ("Shared
+  with The Worst Map Mod: Copy coordinates at cursor (World map)"), and the page's search finds it: a term that is in a label
+  leaves the actions with that label. In a narrow row the description is cut first; where the label would keep only a few
+  letters (a large Kiln size) it leaves the row, and the row's tip shows both whole. It is text for the player only: which
+  binding fires, what counts as a conflict and `keybinds.json` don't read it, so it doesn't replace `SetContext`, and it works
+  without one. Set it at any time and from any thread, an open page shows the change; `null` or blank text shows none.
 - **What the player confirms**: a key pressed on the Keys page is saved only after a second step. The side panel shows the
   action, its old and its new key ("Change F9 to K?") and the actions that use the new key already, with **Cancel** and
   **Confirm**. Cancel has the focus, so Enter or A keeps the old key; Esc and B do too. The press that was captured never

@@ -731,6 +731,7 @@
     "keep_key": "キャンセル",
     "shared_with": "{owner} と共有: {action}",
     "owner_action": "{owner}: {action}",
+    "action_context": "{action}（{context}）",
     "shared_more": {
       "other": "{owner} と共有: {action}（+{count} 件）"
     },

@@ -742,6 +742,7 @@
     "keep_key": "Abbrechen",
     "shared_with": "Geteilt mit {owner}: {action}",
     "owner_action": "{owner}: {action}",
+    "action_context": "{action} ({context})",
     "shared_more": {
       "one": "Geteilt mit {owner}: {action} (+{count} weitere)",
       "other": "Geteilt mit {owner}: {action} (+{count} weitere)"

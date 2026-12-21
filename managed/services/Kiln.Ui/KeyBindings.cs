@@ -406,6 +406,20 @@ public sealed partial class KeyBinding : IDisposable
         set => Volatile.Write(ref _help, value);
     }
 
+    private UiText? _contextLabel;
+
+    /// <summary>Optional short text that says when this shortcut works ("While gliding", "World map"). The Keys page shows it
+    /// beside <see cref="Description"/>, in the inspector and where another action shares the key, and its search finds it. For
+    /// the player's eyes only: which binding fires, what counts as a conflict and keybinds.json do not read it, and it needs no
+    /// <see cref="SetContext"/>. A plain string is the text for every language; use <see cref="UiText.Of"/> for per-language
+    /// text. Set it again at any time, or to <c>null</c> (or blank text) to show none. Any thread.</summary>
+    [AnyThread]
+    public UiText? ContextLabel
+    {
+        get => Volatile.Read(ref _contextLabel);
+        set => Volatile.Write(ref _contextLabel, value);
+    }
+
     /// <summary>Groups bindings in the Kiln menu (default: the mod's name).</summary>
     public string Category { get; internal set; }
 

@@ -758,6 +758,7 @@
     "keep_key": "Отмена",
     "shared_with": "Совпадает с {owner}: {action}",
     "owner_action": "{owner}: {action}",
+    "action_context": "{action} ({context})",
     "shared_more": {
       "one": "Совпадает с {owner}: {action} (+ещё {count})",
       "few": "Совпадает с {owner}: {action} (+ещё {count})",
