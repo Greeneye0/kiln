@@ -8470,6 +8470,33 @@
           "area": "content",
           "kind": "fix",
           "gamePending": true
+        },
+        {
+          "title": "The Keys page fits at large UI scales",
+          "text": "The Keys page's side panel buttons, the reset question and the \"Press a key\" line no longer overlap its text at 150 % UI scale or with large text.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "A double-click on the Keys page changes a key once",
+          "text": "A double-click on Cancel, Unbind or Reset no longer changes the key a second time. Thanks to Maskinen (pull request 378) for finding it.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Cancelled tasks count as cancelled",
+          "text": "A mod's cancelled task is no longer sometimes counted as faulted in Kiln's task statistics.",
+          "area": "api",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "The launcher no longer says it is busy when it isn't",
+          "text": "Restoring game data, running the Doctor and backing up, saving or restoring a save no longer fail now and then with a message that another one is already running.",
+          "area": "launcher",
+          "kind": "fix"
         }
       ]
     },
