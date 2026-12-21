@@ -202,6 +202,12 @@ result until that world ends.
   values (a clone's own fields, a pack's change) and its field edits are in the copy. Every list it refers to is brought into the
   copy, so a list a rule made longer reads right there; one whose list can't be read is refused with the list's name
   (`gate:refused:`).
+- Since 1.0 a field edit and its give-backs (`ReflectedResource.Set` and the indexer, `ReflectedResource.Restore`,
+  `ReflectedResource.RestoreAll`, and `Overrides.RestoreAll` for fields) take kiln.content's store lock, which a pack section's
+  handlers ([below](#pack-sections-of-other-services)) run under. A section's handler must not wait for a thread that is changing
+  fields (a lock that thread holds while it calls `Set`, say): the two would wait for each other for ever. A field change made
+  inside an `Overrides.Claim`'s apply or restore while a section on another thread waits for `Overrides` is refused instead
+  ([typed-fields](../modding/typed-fields.md)).
 
 ## Clones (`"add"`)
 Since 0.2.0-dev.32 every clone a mod makes (this section's `"add"` lists, `define()`, `Content.<Section>.Define`, Kiln.Blocks'
@@ -550,7 +556,8 @@ Content.RegisterSection("creatures",
   (the content sync's layer on a client).
 - `revert(owner, source)`: a pack file is no longer applied at a re-application; `revert(owner, null)`: the owner went
   away (mod unload, `Content.Revert`); `revert("", null)`: the world resets.
-- Both run on the tick thread, inside kiln.content's application, in pack order. Sections that arrive before their
+- Both run on the tick thread, inside kiln.content's application (under its store lock: see
+  [field edits](#field-edits-and-data-rules-on-one-resource)), in pack order. Sections that arrive before their
   service registers are kept and applied at registration (managed services load after the world's packs); for
   known sections (`creatures` → Kiln.Creatures, `abilities` → Kiln.Abilities, `structures` → Kiln.Build since
   0.2.0-dev.32.16) Kiln.Content starts that service's

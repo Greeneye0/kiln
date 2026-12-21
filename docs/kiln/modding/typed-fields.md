@@ -203,6 +203,11 @@ sword.Restore("maxStackSize");                      // the original comes back; 
 - Two mods can change **different fields** of one resource: the game gets both, and each mod takes out only its own.
 - Two mods that want **the same field**: the first keeps it. The second gets `OverrideStatus.Conflict`, nothing changes, and its log has
   a warning that names both mods. The indexer (`sword["x"] = 1`) throws `InvalidOperationException` with the same message.
+- **Inside an `Overrides.Claim`'s apply or restore** (since 1.0), a write or a give-back (`Set`, `Restore`, `RestoreAll`,
+  `Overrides.RestoreAll`) is refused while kiln.content runs a data pack's section on another thread that waits for `Overrides`:
+  the two would wait for each other for ever. The write answers `OverrideStatus.Unavailable` (a give-back: false or 0), nothing
+  changes, and the log has one warning that names the mod, the resource, the field and why. The indexer throws
+  `InvalidOperationException` with that message, as for any refusal.
 - A resource **a mod registered** (`Assets.Register`, `assets.json`), yours or another mod's, is changed the same way, once it is
   registered. When that mod is reloaded, or loaded again for the next world a client hosts, the changes go onto the bytes it
   registers then. Other bytes it registers at any other time are hidden until every field claim on the resource is given back. When
@@ -235,9 +240,9 @@ Overrides.Release("mymod:spawn-rate");     // or Overrides.RestoreAll(); the unl
 ```
 Use one name for one thing, the same in every mod that may want it. `restore` runs when you release the claim or your mod unloads.
 Apply and restore callbacks run as their owner and are serialized with claim changes. Keep them short; do not wait for
-another thread that is changing claims. A retired mod cannot acquire a new claim. A field you change inside them (since 1.0) is
-refused with `Unavailable`, nothing changed, while kiln.content runs a data pack's section on another thread that waits for
-`Overrides`: the two would wait for each other for ever.
+another thread that is changing claims. A retired mod cannot acquire a new claim. A field you change or give back inside them
+(since 1.0) is refused with `Unavailable` (a give-back: false or 0), nothing changed and one warning logged, while kiln.content
+runs a data pack's section on another thread that waits for `Overrides`: the two would wait for each other for ever.
 
 **Threads.** A change belongs to the mod whose code makes it. A resource you get (`ReflectedResources.Get`, `All`,
 `FindByField`) remembers your mod, so you may write through it from any thread and the claim is still yours. On a thread where

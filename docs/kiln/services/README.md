@@ -298,8 +298,11 @@ names through it, so the copy holds what that asset serves, as before, and reads
 ([gamedata.md](gamedata.md#field-edits-and-data-rules-on-one-resource)). `hold`, `try_hold` and `release` take and leave
 kiln.content's store lock, and `held` says whether this thread holds it: a pack section's code (`Content.RegisterSection`) runs
 under it and may call `Overrides`, and a mod's code under `Overrides`' lock (a `Claim`'s apply or restore) may take it, so
-`Overrides` holds both on every path that puts through the table and never waits for one while it holds the other. They take the
-lock as a read does: the Gate's Content writes that wait on the thread are not landed by a field edit.
+`Overrides` holds both on every path that puts through the table and never waits for one while it holds the other, with two
+exceptions: code that already holds the store lock (a pack section's) waits for `Overrides`' lock and says so (a counter), and a
+field change inside a `Claim`'s apply or restore waits for the store lock only while no thread that holds it waits for
+`Overrides`; otherwise the change is refused. They take the lock as a read does: the Gate's Content writes that wait on the thread
+are not landed by a field edit.
 
 This is a reach rule, not a sandbox: it keeps tables that hand out game addresses or Kiln's own lock primitives away from
 plugins and from stale or foreign service DLLs. It is no defence against arbitrary native code already in the process,

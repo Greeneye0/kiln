@@ -21,9 +21,10 @@
  * hold() or try_hold() before its own and lets it go with release() (put and remove then take it again, recursively). A mod's own
  * code may run under Overrides' lock (an Overrides.Claim's apply or restore) and take the store lock too (a Content write), so
  * Overrides never waits for one of the two while it holds the other, except while held() says kiln.content's code holds the store
- * lock on this thread (Kiln.Api's Overrides.cs). The lock is taken as a read takes it: the Gate's Content writes that wait on the
- * thread (code_frontend.h) are not landed by hold, put or remove. `why` (optional, NUL-terminated, cut to why_cap) says what went
- * wrong.
+ * lock on this thread, and inside an apply or restore, where a field change waits for the store lock (try_hold) only while no
+ * thread that holds it waits for Overrides' lock, and is refused otherwise (Kiln.Api's Overrides.cs). The lock is taken as a read
+ * takes it: the Gate's Content writes that wait on the thread (code_frontend.h) are not landed by hold, put or remove. `why`
+ * (optional, NUL-terminated, cut to why_cap) says what went wrong.
  */
 #ifndef KILN_RESOURCE_RULES_H
 #define KILN_RESOURCE_RULES_H

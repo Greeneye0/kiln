@@ -401,7 +401,10 @@ public static unsafe partial class Content
     /// is no longer applied at a re-application (owner, source), an owner that went away (owner, null), and the world
     /// reset ("", null). Both run on the tick thread (the active world's thread) inside kiln.content's pack
     /// application, in pack order. Registered after the packs applied, the waiting sections are applied at once.
-    /// Exceptions become pack errors. Do not call <see cref="Apply"/> from a handler.
+    /// Exceptions become pack errors. Do not call <see cref="Apply"/> from a handler. Both run under kiln.content's store lock,
+    /// which a field edit on another thread (<c>ReflectedResource.Set</c>, <c>Restore</c>, <c>RestoreAll</c>) takes since 1.0:
+    /// a handler must not wait for a thread that is changing fields (docs/kiln/services/gamedata.md, "Field edits and data rules
+    /// on one resource").
     /// </summary>
     [RequiresCapability("kiln.gamedata")]
     public static void RegisterSection(string name, Func<ContentSectionCall, ContentSectionResult> apply, Action<string, string?> revert)
