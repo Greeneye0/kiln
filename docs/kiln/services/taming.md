@@ -165,7 +165,11 @@ A step's cost is exact and receipted ([item-costs.md](item-costs.md)): `Progress
   a minute; the end of the hold or of the world forfeits it (`TamingRefundsForfeitedEvent`, its `Cause` one of the
   constants `TamingRefundsForfeitedEvent.Expired` and `.WorldEnded`). Held refunds live in a store, Kiln.Taming's own in
   the running server process (a restart forfeits them; dev.32 round 3's Gate save backs the store with the world's
-  save). A paid receipt is still given back at most once, whichever path or id asks (kiln.item_costs keeps its own
+  save). With the Gate's save, a world session reads its saved holds back for its first 120 seconds of world time (the
+  Gate hands the list back at a turn after the world loads, which can come after Kiln.Taming has written the list in
+  that session): what the save brings is kept and written again with the holds of that session. A hold of an attempt
+  this server process has held before (given back, forfeited at a world's end, or still held) is never taken from a list
+  again, and neither is an element of another taming mod's definition. A paid receipt is still given back at most once, whichever path or id asks (kiln.item_costs keeps its own
   record of every paid receipt, and a hold never has two tries running). A tool's durability is not given back
   in a later session: the tool is another item entity then (the receipt says `StaleSelection`).
 - **Not promised:** crash atomicity across the inventory and the pet record. A committed receipt means the inventory

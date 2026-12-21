@@ -169,6 +169,7 @@ internal static class TamingRuntime
     private static TamingGateStore GateStore(GameTamingWorld world) => new()
     {
         Now = () => world.Now,
+        Epoch = () => world.WorldEpoch,
         Mods = () => Current?.DefinitionMods ?? [],
         Read = mod => TamingGate.Read(mod),
         Write = (mod, json) => Contexts.TryGetValue(mod, out var ctx) && TamingGate.Write(ctx, mod, json),
