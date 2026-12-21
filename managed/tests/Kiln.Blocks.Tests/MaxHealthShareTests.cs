@@ -29,6 +29,11 @@ public sealed class MaxHealthShareTests : IDisposable
 
     private static readonly DamageBlock Gas = new() { Poison = 6, MaxHealthShare = new DamageShares { Poison = 0.02f }, MaxHealthCap = 80 };
 
+    // the first-hit test's rank answer, built once with the class (mhs-order-3324). The game's rank read returns a rank through
+    // RankOfTemplate, which the warm-up runs on a catalog template; this test has no catalog, so a stand-in that built a
+    // CreatureRank? at the hit compiled Nullable<CreatureRank>'s constructor inside the count when no earlier test had built one.
+    private static readonly CreatureRank? BossRank = CreatureRank.Boss;
+
     // ---- the arithmetic ------------------------------------------------------------------------------------------------
 
     [Fact]
@@ -396,8 +401,8 @@ public sealed class MaxHealthShareTests : IDisposable
         try
         {
             MaxHealthShares.ReadCatalog = static () => { };
-            // this test's own rank read: no other test has compiled it
-            MaxHealthShares.RankOf = static e => e.Value == 9000 ? CreatureRank.Boss : null;
+            // this test's own rank read: no other test has compiled it (the warm-up does; its answer is BossRank)
+            MaxHealthShares.RankOf = static e => e.Value == 9000 ? BossRank : null;
             var id = MaxHealthShares.Add(Spec(Gas with { Boss = new MaxHealthPart { MaxHealthCap = 40 } }));
             MaxHealthShares.ResetTickForTest();
             MaxHealthShares.Tick(1);
