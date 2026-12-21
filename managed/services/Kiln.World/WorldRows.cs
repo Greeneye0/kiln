@@ -58,6 +58,8 @@ internal static class WorldStartup
     {
         TransformScale.Start();
         WorldRows.Rows.Ensure();
+        // EntityRef's serial for the entities the identity sources leave at stamp 0: kiln.world's incarnations (1.0)
+        IdentitySources.Incarnations = WorldIncarnationStamps.Instance;
         ServiceTick.Add("kiln.world program budget", static (in TickInfo t) => ProgramBudgetWatch.Tick(t.Step));
     }
 }

@@ -67,6 +67,7 @@
     "kiln.tools.payment": "an owner label",
     "kiln.tools.presentation": "an owner label",
     "kiln.world.exchanges": "an owner label",
+    "kiln.world.entity_ref": "an owner label (OwnerCreate) for the reader of EntityRef's incarnation serials (Kiln.World EntityIncarnations.cs)",
     "kiln.network": "Kiln.Network's log name",
     "kiln.taming.view": "a network handshake property",
     "kiln.ui.backpack_scroll": "the name hashed for a UI state-block key",

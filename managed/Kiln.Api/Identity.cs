@@ -9,8 +9,10 @@ namespace Kiln;
 /// <see cref="Of"/> for a non-none id and <see cref="IsAlive"/> on a non-none ref throw
 /// <see cref="KilnUnavailableException"/> (<c>identity.entities</c>).</remarks>
 /// <param name="Id">The entity id.</param>
-/// <param name="Serial">An opaque spawn stamp from the entity source; 0 when the entity has none (then
-/// <see cref="IsAlive"/> can only check that the id exists).</param>
+/// <param name="Serial">An opaque serial from Kiln's identity sources: a player's session, an item's stamp, the entity's
+/// spawn stamp, or (since 1.0) kiln.world's incarnation of the id for an entity none of those stamps, such as a prop a
+/// player placed or an entity the save loaded. 0 when Kiln could not tell the entity apart when it was captured (then
+/// <see cref="IsAlive"/> can only check that the id exists): see <see cref="HasSerial"/>.</param>
 public readonly record struct EntityRef(EntityId Id, ulong Serial)
 {
     /// <summary>The capability that captures and checks entity serials.</summary>
@@ -23,8 +25,14 @@ public readonly record struct EntityRef(EntityId Id, ulong Serial)
     /// non-zero serial, and record equality also compares that serial.</summary>
     public bool IsNone => Id.IsNone;
 
-    /// <summary>True when the ref carries a spawn serial. False: <see cref="IsAlive"/> can only check that the id
-    /// exists, not that it is still the same entity.</summary>
+    /// <summary>True when the ref carries a serial. False: <see cref="IsAlive"/> can only check that the id exists, not
+    /// that it is still the same entity.</summary>
+    /// <remarks>Since 1.0 a ref from <see cref="Of"/> carries a serial for every server-world entity that kiln.world's
+    /// entity lifetime ledger saw born (capability <c>world.entity_incarnation</c>): props players place, entities the
+    /// save loaded, the game's creatures, besides the players, items and spawns that had one before. It is still 0 on a
+    /// game build without that capability or while it is off, for an entity that was there before Kiln's hooks went in,
+    /// for one whose incarnation the ledger forgot (it forgets every one when it cannot account for a birth or a
+    /// retirement), when the ledger stayed busy through every retry of the capture, and in a client-only process.</remarks>
     public bool HasSerial => Serial != 0;
 
     /// <summary>The entity id, for every API that takes an <see cref="EntityId"/>.</summary>
@@ -32,6 +40,10 @@ public readonly record struct EntityRef(EntityId Id, ulong Serial)
 
     /// <summary>Captures the entity's current serial. <see cref="None"/> for <see cref="EntityId.None"/> and for an id
     /// that does not exist.</summary>
+    /// <remarks>The serial is the player's session, the item's stamp or the entity's spawn stamp when it has one, as
+    /// before 1.0; for any other server-world entity it is kiln.world's incarnation of the id in this world, and 0 where
+    /// kiln.world cannot give one (<see cref="HasSerial"/>). Reading the incarnation never throws and never waits: a
+    /// ledger that stays busy through a few bounded tries gives a ref without a serial, as before 1.0.</remarks>
     /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
     /// <exception cref="KilnUnavailableException">No entity source is registered (<c>identity.entities</c>).</exception>
     [TickThreadOnly]
@@ -39,13 +51,20 @@ public readonly record struct EntityRef(EntityId Id, ulong Serial)
     {
         Game.AssertTickThread();
         if (entity.IsNone) return None;
-        return IdentitySources.TryGetSerial(entity, out var serial) ? new EntityRef(entity, serial) : None;
+        return IdentitySources.TryCapture(entity, out var serial) ? new EntityRef(entity, serial) : None;
     }
 
     /// <summary>True while the id still belongs to the spawn this ref captured. False for <see cref="None"/>, for an id
     /// that no longer exists, and when the id now carries another serial. Without a serial (<see cref="HasSerial"/>
     /// false, <see cref="Serial"/> 0) true means no more than "an entity with this id exists";
     /// <see cref="HasSerial"/> is the way to tell.</summary>
+    /// <remarks>For a ref whose serial is kiln.world's incarnation (an entity no other source stamps; see
+    /// <see cref="HasSerial"/>), false also once the id has another incarnation: the entity was destroyed and the id
+    /// given to a new one, a server world stopped and another one (a restart, a hosted game's next world) has the id, or
+    /// the game made the entity again under the same id (an area that unloads and loads back makes its entities again).
+    /// While kiln.world cannot say which incarnation the id has now (the ledger is off or busy through every retry, or it
+    /// forgot the id), such a ref is still false in another world than the one it was captured in, and otherwise answers
+    /// as a ref without a serial does: true while an entity with this id exists. It never throws for that.</remarks>
     /// <exception cref="InvalidOperationException">Not on the tick thread (not thrown for <see cref="None"/>).</exception>
     /// <exception cref="KilnUnavailableException">No entity source is registered (<c>identity.entities</c>);
     /// not thrown when <see cref="IsNone"/> is true.</exception>
@@ -56,8 +75,7 @@ public readonly record struct EntityRef(EntityId Id, ulong Serial)
         {
             if (IsNone) return false;
             Game.AssertTickThread();
-            if (!IdentitySources.TryGetSerial(Id, out var current)) return false;
-            return Serial == 0 || current == Serial;
+            return IdentitySources.IsCurrent(Id, Serial);
         }
     }
 
@@ -248,26 +266,56 @@ internal interface IEntityStampSource
     EntitySerialAnswer Query(EntityId entity, out ulong stamp);
 }
 
+/// <summary>kiln.world's entity incarnations (<c>world.entity_incarnation</c>) as <see cref="EntityRef"/> reads them: the
+/// serial of an entity the sources leave without a stamp. Filled by Kiln.World. Called on the tick thread only.</summary>
+internal interface IEntityIncarnationSource
+{
+    /// <summary>The server-world entity's incarnation stamp now (<see cref="IdentitySources.IncarnationStamp"/>: its world
+    /// session and its incarnation), 0 when kiln.world has no answer for it: the capability is off, there is no server
+    /// world, the id has no incarnation (born before the hooks, or forgotten), or the ledger stayed busy through every
+    /// try. Never throws and never waits for that.</summary>
+    ulong StampOf(EntityId entity);
+
+    /// <summary>The server world's session now (the one <see cref="StampOf"/> puts in a stamp), 0 when kiln.world cannot
+    /// tell (no server world, its reads off). It needs no incarnation: a ref of another world is told apart by it while the
+    /// ledger has no answer. Never throws.</summary>
+    ulong Session();
+}
+
 /// <summary>The identity seams, set by services (and tests), the way <c>Backend.Current</c> is.</summary>
 /// <remarks>Entity serials come from <see cref="Entities"/> when it is set (it answers alone: tests), otherwise from the
 /// sources of <see cref="SetEntitySource"/>, asked in the order of <see cref="EntitySourceOrder"/>. The first answer
 /// that is not <see cref="EntitySerialAnswer.NotMine"/> is final. No source registered, or every source says NotMine:
 /// <see cref="KilnUnavailableException"/> (<c>identity.entities</c>). A source that throws ends the call; the next
-/// source is not asked.</remarks>
+/// source is not asked. Since 1.0 <see cref="EntityRef.Of"/> gives an entity the sources answer Alive with stamp 0
+/// kiln.world's incarnation stamp (<see cref="Incarnations"/>, a place of its own after the sources'), and
+/// <see cref="EntityRef.IsAlive"/> checks such a stamp against kiln.world's incarnation of the id now
+/// (<see cref="TryCapture"/>, <see cref="IsCurrent"/>). <see cref="TryGetSerial"/> stays the sources' answer alone.</remarks>
 internal static class IdentitySources
 {
-    /// <summary>Bits 60-63 of a stamp hold its place + 1, so stamps of different places never compare equal.</summary>
+    /// <summary>Bits 60-63 of a stamp hold its place + 1, so stamps of different places never compare equal: 1 to 3 the
+    /// sources (<see cref="EntitySourceOrder"/>), 4 kiln.world's incarnations (<see cref="IncarnationStamp"/>).</summary>
     private const int PlaceShift = 60;
 
     /// <summary>The largest value <see cref="Stamp"/> takes (bits 0-59).</summary>
     internal const ulong MaxStampValue = (1UL << PlaceShift) - 1;
 
     private const int PlaceCount = 3;
+
+    /// <summary>Bits 60-63 of an incarnation stamp: the place after the sources' (place 3, + 1).</summary>
+    private const ulong IncarnationMark = (ulong)(PlaceCount + 1) << PlaceShift;
+
+    /// <summary>Bits 32-59 of an incarnation stamp: the low 28 bits of the server world's session.</summary>
+    private const ulong SessionMask = (1UL << 28) - 1;
     private static readonly object Gate = new();
     private static IEntityStampSource?[] _sources = new IEntityStampSource?[PlaceCount];
 
     public static IEntitySerialSource? Entities { get; set; }
     public static IPlayerRefSource? Players { get; set; }
+
+    /// <summary>kiln.world's incarnations (Kiln.World sets it at its start; tests save and restore it). Null: refs of
+    /// entities the sources leave at stamp 0 carry no serial, as before 1.0.</summary>
+    public static IEntityIncarnationSource? Incarnations { get; set; }
 
     /// <summary>Puts a source at its place in the order (null removes it). Any thread; a service's startup type calls
     /// it.</summary>
@@ -296,6 +344,53 @@ internal static class IdentitySources
             throw new ArgumentOutOfRangeException(nameof(value), value, "a stamp value is 1 to 2^60 - 1");
         return ((ulong)(index + 1) << PlaceShift) | value;
     }
+
+    /// <summary>A stamp in kiln.world's incarnation place: bits 60-63 = 4, bits 32-59 = the low 28 bits of the server
+    /// world's session, bits 0-31 = the id's incarnation. Never equal to a source's stamp (another place), and never
+    /// equal across two worlds of a process (another session; kiln.world's incarnations are not repeated in a process
+    /// either).</summary>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="incarnation"/> is 0.</exception>
+    public static ulong IncarnationStamp(ulong session, uint incarnation)
+    {
+        if (incarnation == 0) throw new ArgumentOutOfRangeException(nameof(incarnation), incarnation, "an incarnation is never 0");
+        return IncarnationMark | (session & SessionMask) << 32 | incarnation;
+    }
+
+    /// <summary>True for a stamp of kiln.world's incarnation place (<see cref="IncarnationStamp"/>).</summary>
+    internal static bool IsIncarnationStamp(ulong stamp) => (stamp & ~MaxStampValue) == IncarnationMark && (uint)stamp != 0;
+
+    /// <summary>What <see cref="EntityRef.Of"/> captures: the sources' answer (<see cref="TryGetSerial"/>), and for an
+    /// entity they leave at stamp 0 kiln.world's incarnation stamp (0 when it has none). Tick thread.</summary>
+    /// <exception cref="KilnUnavailableException">As <see cref="TryGetSerial"/>; never for the incarnation.</exception>
+    internal static bool TryCapture(EntityId entity, out ulong serial)
+    {
+        if (!TryGetSerial(entity, out serial)) return false;
+        if (serial == 0 && Entities is null && Incarnations is { } ledger) serial = Checked(ledger.StampOf(entity));
+        return true;
+    }
+
+    /// <summary>What <see cref="EntityRef.IsAlive"/> answers for a non-none ref: false when the sources say the id does not
+    /// exist; true for serial 0; for an incarnation stamp, whether kiln.world gives the id the same stamp now, and when it
+    /// gives none (it cannot say), false for a stamp of another world session than the one running and otherwise true
+    /// (the id exists, as for serial 0); for any other serial, the sources' stamp now equals it. Tick thread.</summary>
+    /// <exception cref="KilnUnavailableException">As <see cref="TryGetSerial"/>; never for the incarnation.</exception>
+    internal static bool IsCurrent(EntityId entity, ulong serial)
+    {
+        if (!TryGetSerial(entity, out var current)) return false;
+        if (serial == 0) return true;
+        if (Entities is null && IsIncarnationStamp(serial))
+        {
+            if (Incarnations is not { } ledger) return true;
+            var now = Checked(ledger.StampOf(entity));
+            if (now != 0) return now == serial;
+            var session = ledger.Session();
+            return session == 0 || (session & SessionMask) == (serial >> 32 & SessionMask);
+        }
+        return current == serial;
+    }
+
+    // An incarnation source's answer outside its place is no answer (never a stamp of another place).
+    private static ulong Checked(ulong stamp) => IsIncarnationStamp(stamp) ? stamp : 0;
 
     /// <summary>The place a stamp belongs to; null for 0 and for a value no place makes.</summary>
     internal static EntitySourceOrder? PlaceOf(ulong stamp)

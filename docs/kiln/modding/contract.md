@@ -90,6 +90,23 @@ spawned, a chest it watches, an item) holds a number, not an entity. The ref typ
   spawned at run time, by the game or by Kiln), else the kiln.spawn tracker serial of a record re-found after a
   restart, else 0. **Players** (Kiln.Players): player slots (ids 1 to 1023), stamped per session, so the next player
   in the same slot is another entity.
+- **Since 1.0, kiln.world's incarnation** for an entity those sources leave at 0 (a prop a player placed; a prop,
+  station or NPC the save loaded): `EntityRef.Of` captures kiln.world's incarnation of the id with the server
+  world's session (capability `world.entity_incarnation`, [docs/re/entity-lifetime.md](../../re/entity-lifetime.md)).
+  kiln.world gives an id a new incarnation at every birth, so `IsAlive` turns false once the prop is dismantled and its
+  id goes to the next thing placed, once another world (the next one a host loads) has the id, and once the game makes
+  the entity again, even under the same id (an area that unloads and loads back makes its entities again: capture the
+  ref again with `Of`).
+  Its serials never compare equal to the sources' (a place of its own) nor across two worlds. Entities that already had
+  a serial keep exactly the one they had. `GateKey.Of(EntityRef)` keys such a ref by its id alone (`e:<id>`), as before
+  1.0 ([services/gate.md](../services/gate.md)).
+- **Where a ref still has no serial.** On a game build without `world.entity_incarnation` or while it is off, for an
+  entity that was in the world before Kiln's hooks went in, for one whose incarnation kiln.world forgot (it forgets all of
+  them when it cannot account for a birth or a retirement), in a client-only process, and when kiln.world's ledger stayed
+  busy through every one of `Of`'s few bounded tries. Then `Of` gives serial 0, as before 1.0, and never throws for it.
+  The same goes for `IsAlive` on a ref that has an incarnation: while kiln.world cannot say which incarnation the id has
+  now (off, busy, forgotten), it answers as a ref without a serial does, true while an entity with this id exists, except
+  that a ref of another world session is false. `Of` and `IsAlive` stay tick-thread only; neither waits.
 - **`ItemInstanceRef(EntityRef Entity, ItemId Item)`**: one particular item in the world: its entity and its type.
   It is not an item type (that is `ItemId`) and not Kiln.Blocks' `ItemRef` (which names an item for a recipe).
   `IsAlive` says nothing more than its entity's `IsAlive` does.
@@ -120,8 +137,9 @@ service tick, so in `OnLoad` `EntityRef.Of` for a non-none id and `IsAlive` on a
 which the world runs they answer (lab: step 272-274 after a start, the first tick callback a mod gets with
 `Spawn.WorldRunning` true). Without Kiln.Spawn (or on a game build where kiln.spawn is off) every entity that is not an
 item entity throws; without kiln.items v4 (`items.instances` off) item entities are answered by kiln.spawn's source with
-weaker serials. A ref has no serial (`HasSerial` false: `IsAlive` only says that the id exists) for an entity the save
-loaded that has no `SpawnTime`: in the lab world (ids 1 to 2681 after a start) 232 of 1,518 entities, all of them
+weaker serials. The sources leave an entity the save loaded that has no `SpawnTime` at 0; before 1.0 its ref had no
+serial (`HasSerial` false: `IsAlive` only says that the id exists), and since 1.0 it carries kiln.world's incarnation
+where `world.entity_incarnation` is on (above). In the lab world (ids 1 to 2681 after a start) those were 232 of 1,518 entities, all of them
 `Scatter_*` (83), `Prop_*` (78), `DefaultInventory` (48, the linked 8-slot inventories of chests and stations),
 stations and factories (`T1_*`, `Craftingstation`, 12), NPCs (6) and a few more props; 1,219 had a `SpawnTime` (every
 entity streamed in or spawned at run time, by the game or by Kiln) and 67 item entities had kiln.items' stamp. A record

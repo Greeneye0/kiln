@@ -445,14 +445,14 @@ enum: Derived, Game, Catalog, Mod
 ## EntityRef — An entity as it was when it was captured: its id and the spawn serial it had then.
 - `EntityRef()`
 - `EntityRef(EntityId Id, ulong Serial)`
-- `HasSerial { get; } -> bool` — True when the ref carries a spawn serial.
+- `HasSerial { get; } -> bool` — True when the ref carries a serial.
 - `Id { get; init; } -> EntityId` — The entity id.
 - `static implicit operator EntityId(EntityRef r) -> EntityId` — The entity id, for every API that takes an `EntityId`.
 - `IsAlive { get; } -> bool` — True while the id still belongs to the spawn this ref captured.
 - `IsNone { get; } -> bool` — True when this refers to no entity.
 - `static readonly None -> EntityRef` — No entity.
 - `static Of(EntityId entity) -> EntityRef` — Captures the entity's current serial.
-- `Serial { get; init; } -> ulong` — An opaque spawn stamp from the entity source; 0 when the entity has none (then `EntityRef.IsAlive` can only check...
+- `Serial { get; init; } -> ulong` — An opaque serial from Kiln's identity sources: a player's session, an item's stamp, the entity's spawn stamp, or...
 
 ## EventEntityKey `0.2.4` — Which life of an entity id an event is about.
 - `EventEntityKey()`

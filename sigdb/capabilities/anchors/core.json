@@ -4,8 +4,8 @@
   "comment": "Written by tools/capdeps/capdeps.py --anchor. Each citation of sigdb/capabilities/core.json -> a snippet of the code it cites (on its first line; with an offset: that many lines below it). sigdb/capabilities/README.md, Anchors.",
   "anchors": {
     "docs/re/creative-mode-146.md:1": "# Creative Mode (Nexus",
-    "managed/Kiln.Api/Identity.cs:17": "internal const string Capability = \"identity.entities",
-    "managed/Kiln.Api/Identity.cs:133": "internal const string Capability = \"identity.players",
+    "managed/Kiln.Api/Identity.cs:19": "internal const string Capability = \"identity.entities",
+    "managed/Kiln.Api/Identity.cs:151": "internal const string Capability = \"identity.players",
     "managed/services/Kiln.Blocks/Npc/Speech/SpeechNative.cs:17": "public const string FarewellCapability",
     "managed/services/Kiln.Blocks/ServerUi/ServerUiChannel.cs:184-209": "internal static void ReportClientRows",
     "managed/services/Kiln.Blocks/ServerUi/ServerUiChannel.cs:184-213": "internal static void ReportClientRows",

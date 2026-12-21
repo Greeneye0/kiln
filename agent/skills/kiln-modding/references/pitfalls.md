@@ -69,7 +69,8 @@
 |---|---|---|
 | A managed service's capability (`items.moves`) in the manifest's `features` | refused: the service registers its row only after manifests are checked | sigdb features and `kiln.<service>` only; `Capabilities.Is(name)` at run time for the rest |
 | Trusting `[RequiresCapability]` to guard a call | it checks nothing at run time; the member's own code throws `KilnUnavailableException` | `Capabilities.Is` / `Why` before the call (dev.27+: KILN121 says where) |
-| Taking `EntityRef.IsAlive` as "the same entity" for a world entity loaded from the save | no `SpawnTime`, serial 0: `IsAlive` only says the id exists | check `HasSerial` |
+| Taking `EntityRef.IsAlive` as "the same entity" for a ref without a serial | `HasSerial` false (no `world.entity_incarnation`, an entity from before Kiln's hooks, a busy ledger at `Of`): `IsAlive` only says the id exists | check `HasSerial` |
+| Keeping a prop's or station's `EntityRef` across an area that unloads, or comparing `EntityRef.Of(id) == kept` | since 1.0 such refs carry kiln.world's incarnation: a reloaded entity is a new one (`IsAlive` false), and `Of` gives serial 0 while the ledger is busy | `kept.IsAlive`; capture again with `EntityRef.Of` when it turns false |
 | `EntityRef.Of` / `PlayerRef.Of` in `OnLoad` | the identity sources start at the first tick: unavailable | `ServerStartedEvent` or later |
 | `x == EntityRef.None` | false for a none id with a serial (record equality) | `x.IsNone` |
 | Catching only `KilnUnavailableException` on a dev.26 runtime | dev.26 services still threw their own exception for an off capability | catch `NotSupportedException` (its base) when the mod must run on dev.26 |

@@ -1305,7 +1305,7 @@
         ]
       },
       "evidence": [
-        "managed/Kiln.Api/Identity.cs:17",
+        "managed/Kiln.Api/Identity.cs:19",
         "managed/services/Kiln.Players/PlayerIdentity.cs:59"
       ],
       "confidence": "guess",
@@ -1325,7 +1325,7 @@
         ]
       },
       "evidence": [
-        "managed/Kiln.Api/Identity.cs:133",
+        "managed/Kiln.Api/Identity.cs:151",
         "managed/services/Kiln.Players/PlayerIdentity.cs:56"
       ],
       "confidence": "guess",

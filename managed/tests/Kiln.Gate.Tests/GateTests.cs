@@ -245,6 +245,25 @@ public sealed class GateTests : IDisposable
     }
 
     [Fact]
+    public void AnEntityRefWithKilnWorldsIncarnationKeysTheEntityNowAsBefore10()
+    {
+        // 1.0 (v1-entityref-alive): EntityRef.Of gives an entity no source stamps (a placed prop, a save-loaded creature)
+        // kiln.world's incarnation stamp. The native binders (entity_stamp.h) check players' and spawn stamps only and
+        // would refuse that b, so the key stays the one such a ref had before 1.0, when its serial was 0: the entity now.
+        var prop = new EntityRef(new EntityId(5000), IdentitySources.IncarnationStamp(7, 41));
+        Assert.True(prop.HasSerial);
+        var k = GateKey.Of(prop);
+        Assert.Equal((GateKeyKind.Entity, 5000ul, 0ul), (k.Kind, k.A, k.B));
+        Assert.Equal(GateKey.Of(new EntityId(5000)), k);
+        Assert.Equal("creatureState[e:5000].health", Health.RefOf(k));
+        // the sources' stamps and kiln.world's raw generations are kept whole, as before
+        var spawn = IdentitySources.Stamp(EntitySourceOrder.Spawn, 41);
+        Assert.Equal(spawn, GateKey.Of(new EntityRef(new EntityId(5000), spawn)).B);
+        Assert.Equal(3ul, GateKey.Of(new EntityRef(new EntityId(5000), 3)).B);
+        Assert.Equal(4ul << 60, GateKey.Of(new EntityRef(new EntityId(5000), 4ul << 60)).B);  // no incarnation: not one of its stamps
+    }
+
+    [Fact]
     public async Task AWriteIsQueuedWithItsOwnerAndItsResultArrivesAsANotice()
     {
         var t = Gate.Write(Health, GateKey.Of(new EntityRef(new EntityId(4711), 3)), 120, source: "my-mod heal");
