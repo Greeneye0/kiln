@@ -135,10 +135,14 @@ internal static partial class KilnApis
         "M:Kiln.Arsenals.Define(System.String,Kiln.ArsenalSpec)", // Arsenals.Define(string, ArsenalSpec): via Arsenals.Write(Guid, ArsenalSpec, Creatures.OwnerKey, string, string)
         "M:Kiln.Arsenals.Extend(System.Guid,Kiln.ArsenalSpec)", // Arsenals.Extend(Guid, ArsenalSpec): via Arsenals.Write(Guid, ArsenalSpec, Creatures.OwnerKey, string, string)
         "M:Kiln.Arsenals.Extend(System.String,Kiln.ArsenalSpec)", // Arsenals.Extend(string, ArsenalSpec): via Arsenals.Extend(Guid, ArsenalSpec)
+        "M:Kiln.Arsenals.FindAction(System.String)", // Arsenals.FindAction(string): Services.RequireTickThread
+        "M:Kiln.Arsenals.FindCondition(System.String)", // Arsenals.FindCondition(string): Services.RequireTickThread
         "M:Kiln.Arsenals.Info(System.Guid)", // Arsenals.Info(Guid): via Creatures.Tick(string)
         "M:Kiln.Arsenals.JobHandler(System.UInt32,System.IntPtr,System.IntPtr)", // Arsenals.JobHandler(uint, nint, nint): via Creatures.Tick(string)
         "M:Kiln.Arsenals.Refresh", // Arsenals.Refresh(): via Creatures.Tick(string)
         "M:Kiln.Arsenals.SelfTest", // Arsenals.SelfTest(): via Creatures.Tick(string)
+        "M:Kiln.Arsenals.get_Actions", // Arsenals.Actions.get: Services.RequireTickThread
+        "M:Kiln.Arsenals.get_Conditions", // Arsenals.Conditions.get: Services.RequireTickThread
         "M:Kiln.AttachmentHandle.End", // AttachmentHandle.End(): via Attachments.HandleOperation(AttachmentHandle, AttachmentOffset?, bool)
         "M:Kiln.AttachmentHandle.Update(Kiln.AttachmentOffset)", // AttachmentHandle.Update(AttachmentOffset): via Attachments.HandleOperation(AttachmentHandle, AttachmentOffset?, bool)
         "M:Kiln.AttachmentHandle.get_Current", // AttachmentHandle.Current.get: via Attachments.HandleOperation(AttachmentHandle, AttachmentOffset?, bool)
