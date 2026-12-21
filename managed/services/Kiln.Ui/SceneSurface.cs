@@ -218,6 +218,16 @@ public sealed unsafe class SurfaceDraw : IDisposable
             Reason = (uint)SurfaceDrawReason.NoBackend, WhyNot = (uint)SurfaceDrawOutcome.Ended };
     }
 
+    /// <summary>A late call's draw (since 1.0): Ended because its mod unloaded, as the unload ends a draw it made; no native
+    /// record, never submitted, not kept.</summary>
+    internal static SurfaceDraw OfUnloadedMod(SceneSurface surface, SurfacePass pass)
+    {
+        var d = new SurfaceDraw(null, surface, pass, null, UiModCalls.Unloaded);
+        d._info.State = (uint)SurfaceDrawState.Ended;
+        d._info.Reason = (uint)SurfaceDrawReason.OwnerUnloaded;
+        return d;
+    }
+
     /// <summary>The surface's name (<see cref="SceneSurface.DisplayName"/>). Never null. Since 0.2.0-dev.33.3.</summary>
     public string DisplayName { get { lock (_lock) return _surface.DisplayName; } }
     /// <summary>Where it draws (the last <see cref="Update"/>'s). Never null. Since 0.2.0-dev.33.3.</summary>
@@ -608,8 +618,9 @@ public static partial class Render
     /// <summary>Draws <paramref name="surface"/> with <paramref name="pass"/> for the calling mod (since 0.2.0-dev.33.3), at
     /// every frame until the result is disposed. Never null: where scene surfaces do not work it is Unavailable and
     /// <see cref="SurfaceDraw.Detail"/> says why. Overrides (<see cref="OverrideSurface"/>) edit the pass first. A late call
-    /// (your mod has unloaded: its own thread, a timer or an await that resumes after the unload) gets an Unavailable draw whose
-    /// Detail is "the mod has unloaded" (since 1.0). Any thread.</summary>
+    /// (your mod has unloaded: its own thread, a timer or an await that resumes after the unload) gets a draw that has already
+    /// Ended, with the reason OwnerUnloaded (its Detail "the mod has unloaded"), that Kiln neither keeps nor submits (since 1.0).
+    /// Any thread.</summary>
     /// <param name="surface">Where the picture shows.</param>
     /// <param name="pass">How it draws (<see cref="SurfacePass.Default"/>: the whole picture, tested against the scene depth).</param>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
@@ -621,8 +632,8 @@ public static partial class Render
     {
         CheckSurface(surface, pass);
         SceneSurfaces.RequireNotEditing();
-        // a late call: an Unavailable draw Kiln does not keep or submit, not even as Kiln's own
-        if (!UiModCalls.TryCaller("Render.DrawSurface", out var owner)) return new SurfaceDraw(null, surface, pass, null, UiModCalls.Unloaded);
+        // a late call: an Ended draw (OwnerUnloaded) Kiln does not keep or submit, not even as Kiln's own
+        if (!UiModCalls.TryCaller("Render.DrawSurface", out var owner)) return SurfaceDraw.OfUnloadedMod(surface, pass);
         UiModCalls.RequireAlive(owner);
         UiCaps.Rows.Ensure();
         var table = UiNative.Available ? RenderNative.TS : null;

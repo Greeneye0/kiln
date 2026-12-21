@@ -172,6 +172,16 @@ public sealed unsafe class RenderTexture : IDisposable
         Image = new UiImage { Handle = image, Width = width, Height = height, KilnOwned = true };
     }
 
+    /// <summary>A late call's texture (since 1.0): Ended because its mod unloaded, as the unload ends a texture it made; no
+    /// native texture, never drawn, not kept.</summary>
+    internal static RenderTexture OfUnloadedMod(int width, int height, string displayName)
+    {
+        var t = new RenderTexture(null, 0, width, height, displayName, null, UiModCalls.Unloaded);
+        t._info.State = (uint)RenderTextureState.Ended;
+        t._info.Reason = (uint)RenderTextureReason.OwnerUnloaded;
+        return t;
+    }
+
     /// <summary>The name given at creation, or "Render texture WxH". Never null. Since 0.2.0-dev.32.14.</summary>
     public string DisplayName { get; }
     /// <summary>Width in pixels (1..4096), fixed at creation. Since 0.2.0-dev.32.14.</summary>
@@ -412,7 +422,8 @@ public static partial class Render
     /// calling mod (since 0.2.0-dev.32.14). Never null: where render textures do not work it is Unavailable, past a limit
     /// (16 a mod, 64 in all, 128 MiB a mod, 512 MiB in all) Failed, and <see cref="RenderTexture.Detail"/> says why.
     /// Dispose it when done; the mod's unload does too. A late call (your mod has unloaded: its own thread, a timer or an await that resumes after the unload)
-    /// gets an Unavailable texture whose Detail is "the mod has unloaded" (since 1.0). Any thread.</summary>
+    /// gets a texture that has already Ended, with the reason OwnerUnloaded (its Detail "the mod has unloaded"), and that Kiln
+    /// does not keep (since 1.0). Any thread.</summary>
     /// <param name="width">Width in pixels, 1..4096.</param>
     /// <param name="height">Height in pixels, 1..4096.</param>
     /// <param name="displayName">A name for logs and tools; null: "Render texture WxH".</param>
@@ -423,8 +434,8 @@ public static partial class Render
     {
         RenderTexture.ValidateSize(width, height);
         var name = string.IsNullOrWhiteSpace(displayName) ? $"Render texture {width}x{height}" : displayName;
-        // a late call: an Unavailable texture Kiln does not keep, not even as Kiln's own
-        if (!UiModCalls.TryCaller("Render.CreateTexture", out var owner)) return new RenderTexture(null, 0, width, height, name, null, UiModCalls.Unloaded);
+        // a late call: an Ended texture (OwnerUnloaded) Kiln does not keep, not even as Kiln's own
+        if (!UiModCalls.TryCaller("Render.CreateTexture", out var owner)) return RenderTexture.OfUnloadedMod(width, height, name);
         UiModCalls.RequireAlive(owner);
         UiCaps.Rows.Ensure();
         var table = UiNative.Available ? RenderNative.T6 : null;

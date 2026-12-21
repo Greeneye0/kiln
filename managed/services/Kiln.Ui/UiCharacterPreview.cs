@@ -42,6 +42,16 @@ public sealed unsafe class UiCharacterPreview : IDisposable
         _info = new() { Size = (uint)sizeof(PreviewNative.Info), State = (uint)UiCharacterPreviewState.Unavailable,
             Reason = 1, Width = (uint)width, Height = (uint)height };
     }
+
+    /// <summary>A late call's preview (since 1.0): Ended with reason 4 (owner revoked), as the unload ends a preview it made;
+    /// no native preview, never drawn, not kept.</summary>
+    internal static UiCharacterPreview OfUnloadedMod(int width, int height, EntityId? subject)
+    {
+        var p = new UiCharacterPreview(null, 0, width, height, null, UiModCalls.Unloaded, subject);
+        p._info.State = (uint)UiCharacterPreviewState.Ended;
+        p._info.Reason = 4;
+        return p;
+    }
     private PreviewNative.Info Read()
     {
         lock (_lock)
@@ -173,8 +183,8 @@ public static unsafe partial class Ui
     /// older runtime or contract-only build returns an Unavailable preview, never an engine pointer. Drawing it draws
     /// nothing until a backend produces a frame. Dispose it when finished; mod unload also disposes it. Create, resize,
     /// inspect and dispose may be called on any thread; engine work belongs to the backend's main-loop stage. A late call
-    /// (your mod has unloaded: its own thread, a timer or an await that resumes after the unload) gets an Unavailable preview whose
-    /// detail is "the mod has unloaded" (since 1.0). Since 0.2.0-dev.32.2.</summary>
+    /// (your mod has unloaded: its own thread, a timer or an await that resumes after the unload) gets a preview that has already
+    /// Ended, with reason 4 (owner revoked) and the detail "the mod has unloaded" (since 1.0). Since 0.2.0-dev.32.2.</summary>
     public static UiCharacterPreview CreateCharacterPreview(int width, int height) => CreatePreview(null, width, height);
 
     /// <summary>Client support for previews of equipped characters. A particular entity still needs to be present
@@ -188,7 +198,8 @@ public static unsafe partial class Ui
     /// skeleton causes <see cref="UiCharacterPreviewState.Failed"/>. A despawn, reused id, changed generation
     /// or template, loss of equipment components, or changed client binding ends the preview.
     /// Each dimension must be 1..4096. Dispose when finished. A late call (your mod has unloaded: its own thread, a timer or an await that resumes after the unload)
-    /// gets an Unavailable preview whose detail is "the mod has unloaded" (since 1.0). Since 0.2.0-dev.33.7.</summary>
+    /// gets a preview that has already Ended, with reason 4 (owner revoked) and the detail "the mod has unloaded" (since 1.0).
+    /// Since 0.2.0-dev.33.7.</summary>
     /// <exception cref="ArgumentOutOfRangeException">The entity id is zero or a dimension is outside 1..4096.</exception>
     public static UiCharacterPreview CreateEntityPreview(EntityId subject, int width, int height)
     {
@@ -199,9 +210,9 @@ public static unsafe partial class Ui
     private static UiCharacterPreview CreatePreview(EntityId? subject, int width, int height)
     {
         UiCharacterPreview.ValidateSize(width, height);
-        // a late call: an Unavailable preview Kiln does not keep, not even as Kiln's own
+        // a late call: an Ended preview (owner revoked) Kiln does not keep, not even as Kiln's own
         if (!UiModCalls.TryCaller(subject is null ? "Ui.CreateCharacterPreview" : "Ui.CreateEntityPreview", out var owner))
-            return new UiCharacterPreview(null, 0, width, height, null, UiModCalls.Unloaded, subject);
+            return UiCharacterPreview.OfUnloadedMod(width, height, subject);
         UiModCalls.RequireAlive(owner);
         UiCaps.Rows.Ensure();
         var table = PreviewNative.T;
