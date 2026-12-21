@@ -16,7 +16,8 @@
 // taking it for OK. An Undo action is marked (`undoAction(onClick)`, ToastAction.undo); a notice that has one shows a
 // plain OK first, its primary button, which only closes it (`close`: onClosed runs). The other buttons follow in their
 // order, and Undo goes last, quiet (ghost). Same in the folded "Earlier" notices and the Deck's notice dialog. OK adds
-// nothing to a card's life: 8 s with buttons, or the caller's ms. A notice without Undo is drawn as before.
+// nothing to a card's life: 8 s with buttons, or the caller's ms. Three or more buttons with that OK go on the row
+// under the title even without a detail, and wrap there. A notice without Undo is drawn as before.
 import { X } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type ReactNode } from "react";
 import { create } from "zustand";
@@ -33,16 +34,16 @@ export interface ToastAction {
   undo?: true;
 }
 
-/** (33.25, HTR) The Undo button of a notice ("Undo", or the caller's own label): the card adds a primary OK before it. */
+/** (33.25, HTR) The Undo button of a notice (common.undo, or the caller's own label): the card adds a primary OK before
+ *  it. */
 export const undoAction = (onClick: () => void, label: string = t("common.undo")): ToastAction => ({ label, onClick, undo: true });
 
-/** A button a card draws: OK (only closes), one of its actions, or its quiet Undo. `run`: what a click does. */
+/** A button a card draws: OK (`ok`: only closes), one of its actions, or its quiet Undo. `run`: what a click does. */
 export interface ToastButton {
   key: string;
   label: string;
   className: string;
   ok?: true;
-  undo?: true;
   run: () => void;
 }
 
@@ -55,7 +56,7 @@ export function toastButtons(item: Pick<ToastItem, "id" | "actions">, close: (id
   const ordered = undo ? [...actions.filter((a) => !a.undo), ...actions.filter((a) => a.undo)] : actions;
   const out: ToastButton[] = ordered.map((a, i) => ({
     key: `${i}:${a.label}`, label: a.label, className: a.undo ? "k-btn k-btn-s k-btn-ghost k-toast-undo" : "k-btn k-btn-s",
-    ...(a.undo ? { undo: true as const } : {}), run: () => { close(item.id); a.onClick(); },
+    run: () => { close(item.id); a.onClick(); },
   }));
   if (undo) out.unshift({ key: "ok", label: t("common.ok"), className: "k-btn k-btn-s k-btn-primary k-toast-ok", ok: true, run: () => close(item.id) });
   return out;
@@ -337,22 +338,24 @@ function Detail({ children, foot }: { children: ReactNode; foot?: ReactNode }) {
  *  Exported for the unit tests. */
 export function ToastCard({ item, gone, close }: { item: ToastItem; gone?: { delay: number }; close: (id: number) => void }) {
   const t = useT();
-  const actions = !!item.actions?.length && (
+  const buttons = toastButtons(item, close);
+  const actions = buttons.length > 0 && (
     <div className="k-toast-actions">
-      {toastButtons(item, close).map((b) => (
+      {buttons.map((b) => (
         <button key={b.key} type="button" className={b.className} onClick={b.run}>{b.label}</button>
       ))}
     </div>
   );
-  // (O3) with a detail, the buttons go on their own row under it: the title gets the card's whole width
-  const below = !!item.detail;
+  // (O3) with a detail, the buttons go on their own row under it: the title gets the card's whole width. (33.25) So do
+  // three or more with the OK an Undo brings (OK · Load it · Undo), which would leave the title a sliver beside them.
+  const below = !!item.detail || (!!buttons[0]?.ok && buttons.length > 2);
   const live = gone ? { className: "k-toast-gone", "data-leaving": "", "aria-hidden": true, inert: "", style: { ["--k-leave-delay" as string]: `${gone.delay}ms` } }
     : { className: `k-toast k-toast-${item.kind}`, role: item.kind === "err" ? "alert" : "status" };
   return (
     <div {...(live as Record<string, unknown>)} data-kind={item.kind} data-toast-id={item.id}>
       <div className="k-toast-body">
         <div className="k-toast-title">{item.title}{times(item)}</div>
-        {item.detail && <Detail foot={below ? actions : undefined}>{item.detail}</Detail>}
+        {item.detail ? <Detail foot={below ? actions : undefined}>{item.detail}</Detail> : below && <div className="k-toast-foot">{actions}</div>}
       </div>
       {!below && actions}
       <button type="button" className="k-toast-close" aria-label={t("common.dismiss")} title={t("common.dismiss")} onClick={() => close(item.id)}><X size={14} /></button>

@@ -101,6 +101,16 @@ test("Undo is never the only labelled button, with the card's detail (buttons un
   for (const i of items()) expect(buttons(i).map((x) => x.label)).toEqual(["OK", "Undo"]);
 });
 
+test("OK and two more buttons go on the row under the title even without a detail; fewer, or no Undo, stay beside it", () => {
+  const f = () => {};
+  toast.ok("Added Shaper to Ember run", undefined, { actions: [{ label: "Load it", onClick: f }, undoAction(f)] });
+  toast.ok("Switched off 2 mods", undefined, { actions: [undoAction(f)] });
+  toast.ok("Added Night Owl, switched off", undefined, { actions: [{ label: "Show", onClick: f }, { label: "Details", onClick: f }, { label: "Load it", onClick: f }] });
+  const foot = items().map((i) => renderToStaticMarkup(<ToastCard item={i} close={() => {}} />).includes('class="k-toast-foot"'));
+  expect(foot).toEqual([true, false, false]);
+  expect(buttons(items()[0]).map((x) => x.label)).toEqual(["OK", "Load it", "Undo"]);
+});
+
 test("the folded Earlier notices follow the same rule: OK first, Undo quiet; OK closes one without its Undo", () => {
   const ran: string[] = [];
   for (let i = 0; i < 10; i++)
@@ -142,21 +152,67 @@ test("undoAction: the common Undo label by default, a caller's own label kept, m
   expect(undoAction(f, "Put it back")).toEqual({ label: "Put it back", onClick: f, undo: true });
 });
 
-// every Undo a notice offers goes through the marker (undoAction): an Undo spelled as a plain action would be drawn
-// alone again, loud, the way HTR nearly clicked it
+// Every Undo a notice offers goes through the marker (undoAction): an Undo spelled as a plain action would be drawn
+// alone again, loud, the way HTR nearly clicked it. Checked by the words, not one way of writing the action: every
+// i18n key that names an Undo button (its English text is "Undo", or "Undo move" under restoreDataOffer.undo) and the word
+// itself, wherever src uses them, are either inside an undoAction(...) call on that line or in a place listed here that
+// is not a notice. A label kept in a variable first is caught where the variable gets the key.
+const NOT_NOTICES: Record<string, number> = {
+  "ui/Toast.tsx": 1, // undoAction's own default label
+  "pages/settings/sections/Online.tsx": 1, // an inline link inside a sentence
+  "pages/mods/MainList.tsx": 1, // the list's .k-mods-undo strip
+  "deck/screens/Catalog.tsx": 1, // the added dialog: OK first (primary, focused), Undo last
+  "crucible/DeckCrucible.tsx": 1, // the done dialog: OK first (primary), Undo last
+  "crucible/Update.tsx": 1, // the update modal: Close and Undo
+  "components/RestoreDataOffer.tsx": 1, // "Undo move" in the banner that explains the move
+  "pages/DoctorPage.tsx": 2, // the "Undo this repair?" confirm's Undo and the history row
+  "pages/doctor/WindowsSection.tsx": 2, // the same for Windows changes
+};
+
+/** How many times `text` uses one of `words` outside an undoAction(...) call on the same line. */
+function bareUndos(text: string, words: string[]): number {
+  let n = 0;
+  for (const line of text.split("\n"))
+    for (const w of words)
+      for (let at = line.indexOf(w); at >= 0; at = line.indexOf(w, at + w.length)) if (line.lastIndexOf("undoAction(", at) < 0) n++;
+  return n;
+}
+
+test("the guard below catches an Undo however its action is written, and passes the marker", () => {
+  const words = [`"common.undo"`, `"servers.mods.undo"`, `"Undo"`];
+  expect(bareUndos(`const l = t("common.undo");\ntoast.ok("x", undefined, { actions: [{ onClick: f, label: l }] });`, words)).toBe(1);
+  expect(bareUndos(`toast.ok("x", undefined, { actions: [{ onClick: f,\n  label: tr("common.undo") }] });`, words)).toBe(1);
+  expect(bareUndos(`actions: [{ label: "Undo", onClick: f }]`, words)).toBe(1);
+  expect(bareUndos(`actions: [undoAction(f), undoAction(g, t("servers.mods.undo"))]`, words)).toBe(0);
+});
+
 test("no toast action spells an Undo without the marker", () => {
   const src = join(import.meta.dir, "..", "src");
+  const en = JSON.parse(readFileSync(join(src, "i18n", "en.json"), "utf8")) as Record<string, unknown>;
+  const keys: string[] = [];
+  const walkKeys = (o: unknown, at: string) => {
+    if (o && typeof o === "object") for (const [k, v] of Object.entries(o)) walkKeys(v, at ? `${at}.${k}` : k);
+    // a button's words: "Undo", or a short label under an `undo` key ("Undo move"); not "Undo failed", "Undo this
+    // repair?" or a sentence that mentions undoing
+    else if (o === "Undo" || (at.endsWith(".undo") && typeof o === "string" && o.split(" ").length <= 3)) keys.push(at);
+  };
+  walkKeys(en, "");
+  expect(keys).toContain("common.undo");
+  expect(keys).toContain("servers.mods.undo");
+  const words = [...keys.map((k) => `"${k}"`), `"Undo"`, `'Undo'`, `>Undo<`];
   const files: string[] = [];
   const walk = (d: string) => {
     for (const n of readdirSync(d)) {
       const p = join(d, n);
-      if (statSync(p).isDirectory()) walk(p);
-      else if (/\.tsx?$/.test(n)) files.push(p);
+      if (statSync(p).isDirectory()) { if (p !== join(src, "i18n")) walk(p); }
+      else if (/\.(tsx?|jsx?)$/.test(n)) files.push(p);
     }
   };
   walk(src);
-  const bare = files.flatMap((f) => readFileSync(f, "utf8").split("\n").map((l, i) => [f, i + 1, l] as const))
-    .filter(([, , l]) => /\{\s*label:\s*t\("[\w.]*\.undo"\)/.test(l))
-    .map(([f, n]) => `${f.slice(src.length + 1)}:${n}`);
-  expect(bare).toEqual([]);
+  const bare: Record<string, number> = {};
+  for (const f of files) {
+    const n = bareUndos(readFileSync(f, "utf8"), words);
+    if (n) bare[f.slice(src.length + 1).replaceAll("\\", "/")] = n;
+  }
+  expect(bare).toEqual(NOT_NOTICES);
 });
