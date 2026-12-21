@@ -8597,7 +8597,7 @@
         "after",
         "cancel"
       ],
-      "doc": "Executes one scheduled ECS program slice (native/services/world/wraps.cpp). Hooked lazily via detour_typed_checked at priority 1000 to record the engine slice pointer in TLS for WhenArchetype filters.",
+      "doc": "Executes one scheduled ECS program slice (native/services/world/wraps.cpp). The runner has one typed hook, shared through gate-function subscriptions: kiln.world's checked on_runner_before/on_runner_after at priority 1000 (label 'world/slice-record') keep the engine's slice record on a per-thread nesting stack for WhenArchetype filters, and kiln.types' runner_before/runner_after at priority 0 (label 'types/ProgramRunner') skip switched-off systems and time slices.",
       "params": [
         {
           "name": "storage",
@@ -8621,7 +8621,7 @@
         }
       ],
       "returns": "void",
-      "notes": "Installed lazily in Pre via detour_typed_checked (label 'world/slice-record'); wraps call_original_frame in runner_scope and returns KILN_TYPED_SKIP. Also hooked by kiln.types and kiln-set."
+      "notes": "kiln.world subscribes lazily in Pre (KILN_GF_SUB_CHECKED; up to 8 tries, 16 Pres apart) and unsubscribes after 256 Pres with no archetype stage; where the link is refused, only server slices keep the entity-map fallback. kiln.types proves and parks its subscriptions at boot, then arms them only while a system is switched off or the profiler runs. Reserved: kiln-set and hosted loaders may not place raw hooks on it (native/plugins/compat/game_functions_compat.h). kiln.log: 'hooks: typed link \"types.programRunner\" on rva ...'."
     },
     {
       "id": "abilities.spawnFromImpact",
