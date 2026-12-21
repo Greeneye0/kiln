@@ -8463,6 +8463,13 @@
           "area": "api",
           "kind": "fix",
           "gamePending": true
+        },
+        {
+          "title": "Sound and music fades are real fades",
+          "text": "A mod's sound that turns its volume up or down over time, and music that fades in, now changes gradually. The game had been ignoring the fade, so the volume jumped at once.",
+          "area": "content",
+          "kind": "fix",
+          "gamePending": true
         }
       ]
     },
