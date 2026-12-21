@@ -69,17 +69,17 @@ public sealed unsafe class HudPanelConsumerTests : IDisposable
     }
 
     // A late call is code of a mod that already unloaded (its thread, a timer, an await) that still calls Kiln. Its retired
-    // instance is refused as before ("the mod is unloading"); with no mod on its thread it used to add a HUD line, a frame
-    // handler and a config page as Kiln's own, which no unload takes away.
+    // instance is refused exactly as before ("the mod is unloading"); with no mod on its thread it used to add a HUD line, a
+    // frame handler and a config page as Kiln's own, which no unload takes away: now it adds nothing and throws nothing.
     [Fact]
     public void A_late_call_of_an_unloaded_mod_adds_no_hud_line_frame_handler_or_config_page()
     {
         var mod = Mod("hud-late", 0x5c01);
         Action<UiDraw> draw = _ => { };
         (int, int, int) State() => (UiEngine.HudLines().Length, UiEngine.FrameHandlers.Count, UiEngine.ConfigPageCount);
-        Kiln.TestKit.LateCalls.LateCall(mod, () => Hud.Show("hud-late-line", "late"), State, refused: Kiln.TestKit.LateCalls.IsUnloadingRefusal);
-        Kiln.TestKit.LateCalls.LateCall(mod, () => Ui.Frame += draw, State, refused: Kiln.TestKit.LateCalls.IsUnloadingRefusal);
-        Kiln.TestKit.LateCalls.LateCall(mod, () => Ui.AddConfigPage("hud-late", draw), State, refused: Kiln.TestKit.LateCalls.IsUnloadingRefusal);
+        UiLateExact.KeepsItsThrow(mod, () => Hud.Show("hud-late-line", "late"), State);
+        UiLateExact.KeepsItsThrow(mod, () => Ui.Frame += draw, State);
+        UiLateExact.KeepsItsThrow(mod, () => Ui.AddConfigPage("hud-late", draw), State);
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]

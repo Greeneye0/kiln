@@ -189,16 +189,16 @@ public sealed unsafe class WorldOutlineTests : IDisposable
     }
 
     // A late call is code of a mod that already unloaded (its thread, a timer, an await) that still calls Kiln. Its dead
-    // instance is refused as before ("the mod is unloading"); with no mod on its thread it used to outline as Kiln's own
-    // and to clear Kiln's own outlines.
+    // instance's Outline is refused exactly as before ("the mod is unloading"); with no mod on its thread it used to outline as
+    // Kiln's own and to clear Kiln's own outlines: now neither does anything or throws. ClearOutlines throws in no shape.
     [Fact]
     public void A_late_call_of_an_unloaded_mod_outlines_nothing_and_clears_nothing_of_kiln()
     {
         using var kilnOwn = Ui.World.Outline(Chest);   // Kiln's own (no mod)
         var mod = NewMod(95);
         (int, int, int) State() => (FakeRender.Added.Count, FakeRender.Cleared.Count, WorldOutlines.LiveCount);
-        Kiln.TestKit.LateCalls.LateCall(mod, () => Ui.World.Outline(Chest), State, refused: Kiln.TestKit.LateCalls.IsUnloadingRefusal);
-        Kiln.TestKit.LateCalls.LateCall(mod, () => Ui.World.ClearOutlines(), State, refused: Kiln.TestKit.LateCalls.IsUnloadingRefusal);
+        UiLateExact.KeepsItsThrow(mod, () => Ui.World.Outline(Chest), State);
+        UiLateExact.ThrowsNothing(mod, () => Ui.World.ClearOutlines(), State);
         Assert.Equal((1, 0, 1), State());
     }
 
