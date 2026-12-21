@@ -264,7 +264,7 @@ public static unsafe class GameInput
     /// <summary>Whether <paramref name="action"/> was held at the last sample.</summary>
     /// <remarks>The game's own sample of the local player's keys and controller, taken before any handler or
     /// <see cref="GameInputPlayer"/> writes its input into that step, so a play's steps are never in it (read those with
-    /// <see cref="GameInputPlayer.IsHeld"/>; <c>player.IsHeld(action) || GameInput.IsHeld(action)</c> is either). Fresh
+    /// <see cref="GameInputPlayer.IsHeld"/>; <c>player.IsHeld(action) || GameInput.IsHeld(action)</c> covers both). Fresh
     /// within 250 ms in the live client world; false otherwise, and false where <see cref="Available"/> is false. Any
     /// thread; never throws.</remarks>
     public static bool IsHeld(GameAction action) => TryLast(out var s) && (s.Held & GameInputNative.Bit(action)) != 0;
@@ -929,7 +929,8 @@ public sealed unsafe class GameInputPlayer : IDisposable
     /// than the game's hold time adds the hold input (its heavy attack). The answer comes at the up sample. Read back whether
     /// this player still keeps it down with <see cref="IsHeld"/>. <see cref="GameInput.IsHeld"/> and
     /// <see cref="GameInput.WasPressed"/> read the game's own sample of the keys, taken before any player's steps are
-    /// written, so this press is not in them; <c>player.IsHeld(action) || GameInput.IsHeld(action)</c> is either.</remarks>
+    /// written, so this press is not in them; <c>player.IsHeld(action) || GameInput.IsHeld(action)</c> covers
+    /// both.</remarks>
     /// <param name="action">The action.</param>
     /// <param name="samples">Samples it stays down: 1 to 36000 (about 10 minutes).</param>
     /// <returns>The step's answer: <see cref="GameInputResult.Ok"/> when every sample was written and the game sent it.</returns>
@@ -1006,7 +1007,7 @@ public sealed unsafe class GameInputPlayer : IDisposable
     /// sample (false while it waits its turn) and up at its up sample, a release or a closed gate. The keys and other
     /// players are not counted. <see cref="GameInput.IsHeld"/> is the game's own sample of the keys, taken before any
     /// player's steps are written, so it does not count this player's steps either; <c>player.IsHeld(action) ||
-    /// GameInput.IsHeld(action)</c> is either. Another player's steps are in neither.
+    /// GameInput.IsHeld(action)</c> covers both. Another player's steps are in neither.
     /// False for a value outside <see cref="GameAction"/>, after <see cref="Dispose"/>, where the row
     /// <c>client.game_input</c> is off and on a Kiln before 0.2.0-dev.33.23. Any thread; never throws.</remarks>
     /// <param name="action">The action.</param>
