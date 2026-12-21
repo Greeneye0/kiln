@@ -54,7 +54,7 @@ public sealed class SeatsAttachmentsAnimationsLateCallTests : ContractTest
 
         // Watch answers a watch of nothing (no throw): it never calls, and disposing it does nothing
         var watches = Watches();
-        LateCalls.LateCall(old, () => Attachments.Watch(_ => true).Dispose(), () => Watches());
+        LateCalls.LateCall(old, () => Attachments.Watch(_ => true).Dispose(), () => Watches(), refused: _ => false);
         Assert.Equal(watches, Watches());
     }
 
