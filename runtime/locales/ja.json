@@ -730,6 +730,10 @@
     "confirm": "確定",
     "keep_key": "キャンセル",
     "cancel": "変更をキャンセル",
+    "add_key": "2つ目のキーを追加",
+    "add_button": "2つ目のボタンを追加",
+    "remove_key": "このキーを削除",
+    "remove_button": "このボタンを削除",
     "shared_with": "{owner} と共有: {action}",
     "owner_action": "{owner}: {action}",
     "action_context": "{action}（{context}）",
@@ -738,6 +742,8 @@
     },
     "keyboard_only": "キーボードのみ",
     "refused": {
+      "same_key": "そのキーはすでにこの操作に割り当てられています。別のキーを押してください。",
+      "same_button": "そのボタンはすでにこの操作に割り当てられています。別のボタンを押してください。",
       "emf_input": "マウスかコントローラーのボタンでした：このキーはキーボードのキー1つです。",
       "emf_chord": "モッドのキーは単独のキーです：Ctrl、Shift、Alt は使えません。",
       "emf_key": "モッドはそのキーを使えません。別のキーを押してください。"

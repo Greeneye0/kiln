@@ -739,6 +739,10 @@
     "confirm": "Confirmer",
     "keep_key": "Annuler",
     "cancel": "Annuler le changement",
+    "add_key": "Ajouter une deuxième touche",
+    "add_button": "Ajouter un deuxième bouton",
+    "remove_key": "Retirer cette touche",
+    "remove_button": "Retirer ce bouton",
     "shared_with": "Partagée avec {owner} : {action}",
     "owner_action": "{owner} : {action}",
     "action_context": "{action} ({context})",
@@ -748,6 +752,8 @@
     },
     "keyboard_only": "Clavier seulement",
     "refused": {
+      "same_key": "Cette touche déclenche déjà cette action. Appuyez sur une autre.",
+      "same_button": "Ce bouton déclenche déjà cette action. Appuyez sur un autre.",
       "emf_input": "C'était un bouton de la souris ou de la manette : cette touche est une seule touche du clavier.",
       "emf_chord": "La touche d'un mod est une touche seule : sans Ctrl, Maj ni Alt.",
       "emf_key": "Le mod ne peut pas utiliser cette touche. Appuie sur une autre."

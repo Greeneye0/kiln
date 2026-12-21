@@ -741,6 +741,10 @@
     "confirm": "Bestätigen",
     "keep_key": "Abbrechen",
     "cancel": "Änderung abbrechen",
+    "add_key": "Zweite Taste hinzufügen",
+    "add_button": "Zweite Controller-Taste hinzufügen",
+    "remove_key": "Diese Taste entfernen",
+    "remove_button": "Diese Controller-Taste entfernen",
     "shared_with": "Geteilt mit {owner}: {action}",
     "owner_action": "{owner}: {action}",
     "action_context": "{action} ({context})",
@@ -750,6 +754,8 @@
     },
     "keyboard_only": "Nur Tastatur",
     "refused": {
+      "same_key": "Diese Taste löst die Aktion schon aus. Drücke eine andere.",
+      "same_button": "Diese Controller-Taste löst die Aktion schon aus. Drücke eine andere.",
       "emf_input": "Das war eine Maus- oder Controller-Taste: Diese Taste ist eine einzelne Tastaturtaste.",
       "emf_chord": "Die Taste einer Mod ist eine einzelne Taste: ohne Strg, Umschalt oder Alt.",
       "emf_key": "Die Mod kann diese Taste nicht verwenden. Drücke eine andere."

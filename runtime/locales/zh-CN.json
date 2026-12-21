@@ -730,6 +730,10 @@
     "confirm": "确认",
     "keep_key": "取消",
     "cancel": "取消更改",
+    "add_key": "添加第二个按键",
+    "add_button": "添加第二个按钮",
+    "remove_key": "移除此按键",
+    "remove_button": "移除此按钮",
     "shared_with": "与 {owner} 共用：{action}",
     "owner_action": "{owner}：{action}",
     "action_context": "{action}（{context}）",
@@ -738,6 +742,8 @@
     },
     "keyboard_only": "仅键盘",
     "refused": {
+      "same_key": "该按键已能触发此操作。请按其他按键。",
+      "same_button": "该按钮已能触发此操作。请按其他按钮。",
       "emf_input": "刚才按的是鼠标或手柄按钮：此按键是键盘上的单个按键。",
       "emf_chord": "模组的按键是单个按键：不能搭配 Ctrl、Shift 或 Alt。",
       "emf_key": "模组无法使用该按键。请按其他键。"

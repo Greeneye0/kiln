@@ -127,7 +127,8 @@ internal sealed class PageKeys : IKilnPage
 
             CellText[] Cells(KeyDevice device, string suffix)
             {
-                var result = new CellText[a.Count(device)];
+                // and one more for the cell a second key is added in (SecondCell)
+                var result = new CellText[a.Count(device) + (a.FreeSecond(device) is null ? 0 : 1)];
                 for (var i = 0; i < result.Length; ++i)
                 {
                     var chord = a.On(device, i);
@@ -251,7 +252,7 @@ internal sealed class PageKeys : IKilnPage
         _groups = KeysModel.Build(all, texts, menuKey, KilnText.T("keyspage.kiln"), KilnText.T("keyspage.menu"), emf);
         if (_confirmGroup is not null && (!_groups.Any(g => g.Name == _confirmGroup && g.CanReset) || GroupOf(_selected)?.Name != _confirmGroup))
             _confirmGroup = null;
-        if (Find(_selected) is not { } selected || _index >= selected.Count(_column)) _index = 0;
+        if (Find(_selected) is not { } selected || _index >= CellsOf(selected, _column)) _index = 0;
         _clashes = KeysModel.Clashes(_groups);
         _anyDiffers = _groups.Any(g => g.Actions.Any(a => a.AnyDiffers));
         Reshow();
@@ -397,7 +398,11 @@ internal sealed class PageKeys : IKilnPage
     }
 
     /// <summary>Another section, or the menu closed: a captured key nobody confirmed goes, the old one stays.</summary>
-    public void Hidden() => _asked = null;
+    public void Hidden()
+    {
+        _asked = null;
+        Capture.Settle();
+    }
 
     public bool Back(ShellPageContext ctx)
     {
@@ -472,9 +477,33 @@ internal sealed class PageKeys : IKilnPage
 
     // ---- capture ----
 
+    // the new second key's cell the capture was armed on: its column, and the cell the player came from
+    private (string Id, KeyDevice Device, int From)? _second;
+    private bool _focusListening;  // the next draw of that new cell gives it the focus: it was not on the page before
+
+    // The new second key's cell, under its column's listed ones: from "Add a second key" while it listens and while its key is
+    // asked about. A binding that has its second key meanwhile lists it (FreeSecond is null then).
+    private bool SecondCell(KeyAction a, KeyDevice d) =>
+        _second is { } s && s.Id == a.Id && s.Device == d && Capture.Waiting && Capture.Index == a.Count(d) && a.FreeSecond(d) is not null;
+
+    private int CellsOf(KeyAction a, KeyDevice d) => a.Count(d) + (SecondCell(a, d) ? 1 : 0);
+
+    // The keys in the column's other cells: the action has them already, so a capture refuses them. The cell's own key again
+    // changes nothing and is not one of them.
+    private static KeyChord[] OtherKeys(KeyAction a, KeyDevice device, int index)
+    {
+        var own = a.On(device, index);
+        var others = new List<KeyChord>();
+        for (var i = 0; i < a.Count(device); i++)
+            if (i != index && a.On(device, i) is { IsNone: false } key && key != own) others.Add(key);
+        return [.. others];
+    }
+
+    // index: a listed slot of the column, or its count for a new second key
     internal void StartCapture(KeyAction a, KeyDevice device, int index = 0)
     {
-        if (!a.Accepts(device) || (uint)index >= a.Count(device)) return;
+        var second = index == a.Count(device) && a.FreeSecond(device) is not null;
+        if (!a.Accepts(device) || ((uint)index >= a.Count(device) && !second)) return;
         // Each window callback keeps the action and capture it was armed with. A late press can't take a newer row's key.
         Capture.Cancel();
         var capture = Capture = new KeyCapture();
@@ -482,13 +511,20 @@ internal sealed class PageKeys : IKilnPage
         // a question goes with a new capture; dropped after the capture is replaced, so that a press the old capture took on the
         // window thread just now either sees the new one and drops its own question (Ask), or has asked already and is dropped here
         _asked = null;
-        capture.Arm(a.Id, device, single: a.Emf is not null, modifierOnly: a.ClickModifier, index: index);
+        capture.Arm(a.Id, device, single: a.Emf is not null, modifierOnly: a.ClickModifier, index: index,
+            others: OtherKeys(a, device, index));
+        var from = index;
+        if (second)
+            from = _selected == a.Id && _column == device && (uint)_index < (uint)index ? _index
+                : _second is { } was && was.Id == a.Id && was.Device == device ? was.From : 0;
+        _second = second ? (a.Id, device, from) : null;
+        _focusListening = second;
         _selected = a.Id;
         _column = device;
         _index = index;
         _captureAction = a;
         _holdFrames = 2;
-        _captureCell = CellKey(a.Id, device, index);
+        _captureCell = CellKey(a.Id, device, from);  // where Cancel goes back to: the new cell goes with the capture
         UiEngine.ArmCapture(new UiEngine.CaptureBox(BoxId, (vk, scan, mods, down, controller, disconnected) =>
             Take(capture, a, vk, scan, mods, down, controller, disconnected)));
         UiGameLook.PlaySound(UiSound.Click);
@@ -544,6 +580,9 @@ internal sealed class PageKeys : IKilnPage
             : ReferenceEquals(Interlocked.CompareExchange(ref _asked, null, shown), shown) ? shown : null;
         if (q is null) return;
         _restoreCell = true;
+        // a confirmed second key's cell stays, so the focus goes back to it; else to the cell the player came from
+        if (change && _second is { } s && s.Id == q.Action.Id && s.Device == q.Device) _captureCell = CellKey(q.Action.Id, q.Device, q.Index);
+        Capture.Settle();
         if (change) Apply(q);
         else UiGameLook.PlaySound(UiSound.Cancel);
     }
@@ -563,6 +602,7 @@ internal sealed class PageKeys : IKilnPage
             !Available(q.Action) || Find(q.Action.Id)?.On(q.Device, q.Index) != q.Old)
         {
             Interlocked.CompareExchange(ref _asked, null, q);
+            Capture.Settle();
             _askedSeen = null;
             _focusAsked = _showAsked = false;
             return;
@@ -635,7 +675,8 @@ internal sealed class PageKeys : IKilnPage
             if (action.BindingToken != 0 && current.Token != action.BindingToken) return;
         }
         var shown = chord.IsPad ? KeysModel.PadWords(chord) : KeyLayout.Show(chord);
-        var slot = action.Slot(q.Device, q.Index);
+        // a cell past the column's slots adds the second key: never the action's own key
+        var slot = action.Slot(q.Device, q.Index) ?? (q.Index == action.Count(q.Device) ? action.FreeSecond(q.Device) : null);
         if (slot is not null && !action.OneKey
             ? KeyBindings.EditSlot(id, slot.Id, chord, saveNow: false, action.BindingToken)
             : KeyBindings.RebindSoon(id, chord, token: action.BindingToken))
@@ -693,10 +734,14 @@ internal sealed class PageKeys : IKilnPage
         }
         if (!Capture.Armed && _captureAction is not null)
         {
-            _restoreCell = !_searchTyping;
+            // a new second key's cell that got a key is still there: the question's buttons take the focus, not the old cell
+            _restoreCell = !_searchTyping && !(Capture.Waiting && Capture.Index >= _captureAction.Count(Capture.Device));
             _captureAction = null;
         }
         TickAsked();
+        // the new cell went (Cancel, the question's Cancel): the panel is the column's cell the player came from
+        if (Find(_selected) is { } shown && _index >= CellsOf(shown, _column))
+            _index = _second is { } s && s.Id == shown.Id && s.From < CellsOf(shown, _column) ? s.From : 0;
         if (Capture.Armed) _holdFrames = 2;
         else if (_holdFrames > 0) _holdFrames--;
         else return;
@@ -1019,7 +1064,8 @@ internal sealed class PageKeys : IKilnPage
         var rowText = TextOf(a);
         var shared = rowText.Shared;
         var clashing = shared.Count > 0;
-        var count = Math.Max(a.Count(KeyDevice.Keyboard), a.Count(KeyDevice.Controller));
+        int keys = CellsOf(a, KeyDevice.Keyboard), pads = CellsOf(a, KeyDevice.Controller);
+        var count = Math.Max(keys, pads);
         var step = d.U(RowHeightUnits(false, PageSettings.Grow(d.T)));
         var h = d.U(RowHeightUnits(clashing, PageSettings.Grow(d.T))) + (count - 1) * step;
         var visible = y + h > view0 && y < view1;
@@ -1036,9 +1082,9 @@ internal sealed class PageKeys : IKilnPage
         for (var i = 0; i < count; ++i)
         {
             var top = cy0 + i * step;
-            if (i < a.Count(KeyDevice.Keyboard))
+            if (i < keys)
                 focused |= Cell(d, a, KeyDevice.Keyboard, i, key0, top, key1, top + cellH, visible, first && i == 0, clashing, pulse);
-            if (i < a.Count(KeyDevice.Controller))
+            if (i < pads)
                 focused |= Cell(d, a, KeyDevice.Controller, i, ctrl0, top, ctrl1, top + cellH, visible, false, clashing, pulse);
         }
         _onCell |= focused;
@@ -1120,7 +1166,9 @@ internal sealed class PageKeys : IKilnPage
         var key = text.Focus;
         var accepts = a.Accepts(device);
         var selectable = accepts || (keyboard && a.Emf is not null);  // inspect a locked setting to learn why
-        var focusNow = _pendingFocus == key || d.Ctx.WantsFocus(key) || (_restoreCell && _captureCell == key) ||
+        var focusNew = _focusListening && Capture.Armed && Capture.Id == a.Id && Capture.Device == device && Capture.Index == index;
+        if (focusNew) _focusListening = false;
+        var focusNow = focusNew || _pendingFocus == key || d.Ctx.WantsFocus(key) || (_restoreCell && _captureCell == key) ||
                        (first && keyboard && d.Ctx.WantsDefaultFocus());
         if (_pendingFocus == key) _pendingFocus = null;
         if (_restoreCell && _captureCell == key && !Capture.Armed) _restoreCell = false;
@@ -1345,6 +1393,10 @@ internal sealed class PageKeys : IKilnPage
         return rows;
     }
 
+    // The conflicts section's caption with its gaps, and one of its rows' height (UI units).
+    private static float ConflictsHead(SystemDraw d) => d.U(16 + 10) + d.Line(GameTextStyle.UiCaption, 16);
+    private const int ClashRowUnits = 42;
+
     // How many wrapped lines of optional help fit without pushing device guidance, raw ID, conflicts or the foot (its buttons
     // and the owner's reset question: bottomRoom is above them) out of the space they already occupy.
     private static int HelpLines(SystemDraw d, float width, float y, float bottomRoom, float reserve, string? rawId, float rawH,
@@ -1367,8 +1419,8 @@ internal sealed class PageKeys : IKilnPage
         var rawFitsWithoutHelp = rawId is not null && afterY + rawH <= bottomRoom;
         if (rawId is not null) afterY += rawSection;
 
-        var dividerH = d.U(16 + 10) + d.Line(GameTextStyle.UiCaption, 16);
-        var clashRowH = d.U(42);
+        var dividerH = ConflictsHead(d);
+        var clashRowH = d.U(ClashRowUnits);
         var conflictsNeeded = 0f;
         if (afterY + dividerH + clashRowH <= bottomRoom)
         {
@@ -1420,7 +1472,8 @@ internal sealed class PageKeys : IKilnPage
         else if (a is not null)
         {
             heading = a.Name;
-            var defaultKey = a.OneKey ? a.Default : a.Slot(_column, _index)?.Default ?? a.Default;
+            // a new second key's cell (past the column's slots) has no default
+            var defaultKey = a.OneKey ? a.Default : a.Slot(_column, _index)?.Default ?? (_index < a.Count(_column) ? a.Default : KeyChord.None);
             var def = a.Emf is { } row ? EmfKeys.Show(row.Default)
                 : defaultKey.IsNone ? KilnText.T("keyspage.unbound") : defaultKey.IsPad ? KeysModel.PadWords(defaultKey) : KeyLayout.Show(defaultKey);
             text = KilnText.T(a.Menu ? "keyspage.info.menu_line" : a.Emf is not null ? "keyspage.info.emf_line" : "keyspage.info.line", ("owner", a.Group), ("default", def));
@@ -1432,15 +1485,20 @@ internal sealed class PageKeys : IKilnPage
         }
         var caption = KilnText.T("keyspage.info.caption");
         var buttons = InfoButtons(a, listening, asked);
-        var foot = FootOf(d, r, caption, heading, buttons.Count, Ask(d, r, listening, asked));
+        var rawId = _raw ? (listening ?? a)?.Id : null;
+        var rawH = d.Measure("A", GameTextStyle.UiSecondary, 17).H;
+        // "Add a second key" is one button more than before 1.0: where the full buttons would push the raw ID or the
+        // conflicts' first line off the panel for it, they are the compact ones
+        var keep = buttons.Contains(KeysButton.AddKey)
+            ? d.U(12 + SystemDraw.InfoSectionGap) + (rawId is null ? 0 : rawH + d.U(8)) + ConflictsHead(d) + d.U(ClashRowUnits)
+            : 0;
+        var foot = FootOf(d, r, caption, heading, buttons.Count, Ask(d, r, listening, asked), keep);
         var y = d.InfoTop(r, InfoIcon, caption, heading, foot.Motif);
         // what the inspector says stays over its foot (the buttons, and the question over them: a new key's or the owner's
         // reset; a large Kiln size or text scale, a long translation): each paragraph takes the lines that fit above it (cut
         // with "…") and the room the raw ID's line needs when it is asked for, the clashes only the room left
         var bottomRoom = d.FootBottom(r) - buttons.Count * foot.Step - foot.AskHeight;
         if (foot.AskLines > 0) bottomRoom -= d.U(12);  // a question stands apart from what is over it, as over its answers
-        var rawId = _raw ? (listening ?? a)?.Id : null;
-        var rawH = d.Measure("A", GameTextStyle.UiSecondary, 17).H;
         var reserve = rawId is null ? 0 : d.U(12 + SystemDraw.InfoSectionGap) + rawH;
         int FitLines(int most, GameTextStyle style, float size, float gap) => Math.Min(most, d.LinesIn(bottomRoom - reserve - y, style, size, gap));
         y += d.Paragraph(x0, y, width, text, GameTextStyle.UiBody, 24, UiToken.Sub, maxLines: FitLines(4, GameTextStyle.UiBody, 24, 1.36f),
@@ -1492,7 +1550,7 @@ internal sealed class PageKeys : IKilnPage
             y += rawH + d.U(8);
         }
         // the clashes: of the action shown, or all of them (their caption only where a line of them fits under it)
-        if (y + d.U(16 + 10 + 42) + d.Line(GameTextStyle.UiCaption, 16) > bottomRoom)
+        if (y + ConflictsHead(d) + d.U(ClashRowUnits) > bottomRoom)
         {
             DrawButtons(d, r, x0, a, listening, asked, buttons, foot);
             return;
@@ -1507,7 +1565,7 @@ internal sealed class PageKeys : IKilnPage
         // 42-unit budget used by HelpLines so adding owners never displaces another clash.
         var tall = d.Line(GameTextStyle.UiSecondary, 16) + d.Line(GameTextStyle.UiControl, 22) + d.U(10);
         var stack = y + rows.Count * tall <= bottomRoom;
-        var rowHeight = stack ? tall : d.U(42);
+        var rowHeight = stack ? tall : d.U(ClashRowUnits);
         foreach (var (x, k) in rows)
         {
             if (y + rowHeight > bottomRoom) break;
@@ -1538,7 +1596,9 @@ internal sealed class PageKeys : IKilnPage
     // no question, a line of the body's text kept over them: what to press, while the page listens) keeps the full buttons
     // and the motif where it fits under the heading; else the motif (only a picture) is left out, and the buttons are the
     // compact ones where the full ones still do not fit. The question then keeps the lines that fit (cut with "…").
-    private static Foot FootOf(SystemDraw d, PageRect r, string caption, string heading, int count, (string Text, int Lines) ask)
+    // keep: the room to leave under the body's first line besides (the raw ID and the conflicts, with "Add a second key").
+    private static Foot FootOf(SystemDraw d, PageRect r, string caption, string heading, int count, (string Text, int Lines) ask,
+        float keep)
     {
         var (_, th) = d.Measure("A", GameTextStyle.UiBody, 22);
         var askLine = th * 1.3f;  // the question's line (DrawButtons)
@@ -1549,7 +1609,7 @@ internal sealed class PageKeys : IKilnPage
         // the body's first line (the action's owner and default, or what to press); the question goes before it
         var bodyLine = ask.Lines > 0 ? 0 : grow * d.Line(GameTextStyle.UiBody, 24);
         var full = new Foot(d.U(d.T.Metric(UiMetric.ButtonHeight) + 15), d.U(15), false, true, ask.Text, ask.Lines, ask.Lines * askLine);
-        float Top(Foot f) => d.InfoBodyTop(r, caption, heading, f.Motif) + tail + bodyLine;
+        float Top(Foot f) => d.InfoBodyTop(r, caption, heading, f.Motif) + tail + bodyLine + keep;
         // over FootBottom: the buttons (no gap under the last one), and the question with a button's gap under it
         float Height(Foot f) => count * f.Step - f.Gap + (f.AskLines > 0 ? f.Gap + f.AskHeight : 0);
         bool Fits(Foot f) => count == 0 || Top(f) + Height(f) <= d.FootBottom(r);
@@ -1558,6 +1618,10 @@ internal sealed class PageKeys : IKilnPage
         if (Fits(plain)) return plain;
         var compact = plain with { Step = d.U(UiKit.CompactButtonHeightUnits + 10), Gap = d.U(10), Compact = true };
         if (Fits(compact)) return compact;
+        // five buttons at the largest sizes (with no question): the body's line gives way first; where even the compact ones
+        // still reach the heading, they stand closer together
+        if (ask.Lines == 0 && Top(compact) - keep - bodyLine + Height(compact) > d.FootBottom(r))
+            return compact with { Step = d.U(UiKit.CompactButtonHeightUnits + 5), Gap = d.U(5) };
         var room = d.FootBottom(r) - count * compact.Step - Top(compact);
         var lines = Math.Clamp((int)MathF.Floor(room / askLine), 0, ask.Lines);
         return compact with { AskLines = lines, AskHeight = lines * askLine };
@@ -1632,8 +1696,8 @@ internal sealed class PageKeys : IKilnPage
 
     // The side panel's buttons for the action shown (top to bottom; KeysModel.InfoButtons).
     private IReadOnlyList<KeysButton> InfoButtons(KeyAction? a, KeyAction? listening, KeyChange? asked) =>
-        KeysModel.InfoButtons(a, _column, listening, _confirmGroup is not null, a is not null && GroupOf(a.Id) is { CanReset: true }, _index,
-            asked: asked is not null);
+        KeysModel.InfoButtons(a, listening is null ? _column : Capture.Device, listening, _confirmGroup is not null,
+            a is not null && GroupOf(a.Id) is { CanReset: true }, listening is null ? _index : Capture.Index, asked: asked is not null);
 
     // "Change F9 to K?", the keys as their cells show them
     private static string Question(KeyChange q)
@@ -1651,8 +1715,8 @@ internal sealed class PageKeys : IKilnPage
     /// <summary>How long after a press on one of the side panel's buttons the panel takes no other press, in milliseconds
     /// (Windows' default double-click time). The buttons stand from the panel's foot up, so a press that changes them puts
     /// another one where the pressed one stood: Unbind where Cancel or Cancel rebind stood, Reset (or the owner's reset) where
-    /// Unbind stood, Unbind where Reset stood, Keep where the owner's reset stood. The second click of a double-click is not
-    /// meant for it. Measured on <see cref="Environment.TickCount64"/>: real time, the same at any frame rate and while the
+    /// Unbind stood, Unbind where Reset stood, Keep where the owner's reset stood, "Add a second key" where Cancel stood and
+    /// Cancel where it stood. The second click of a double-click is not meant for it. Measured on <see cref="Environment.TickCount64"/>: real time, the same at any frame rate and while the
     /// game is paused. Only the pointer is held: Enter and a controller's A press the button with the focus, and a button
     /// that comes up has none (an answer sends it back to the cell, as Reset and Unbind do on a controller; the owner's
     /// reset gives it to Keep, the safe answer). Only a click on a button that reaches into the place the pressed one stood
@@ -1754,13 +1818,15 @@ internal sealed class PageKeys : IKilnPage
             {
                 // the listening column's key, else the selected cell's; a one-key action has one key, on either column
                 KeyDevice? column = one.OneKey ? null : listening is not null ? Capture.Device : _column;
+                var index = listening is null ? _index : Capture.Index;
+                var second = column is { } shown && one.Slot(shown, index) is { Second: true };  // the second key goes whole
                 var label = column switch
                 {
-                    KeyDevice.Keyboard => KilnText.T("keyspage.unbind_keyboard"),
-                    KeyDevice.Controller => KilnText.T("keyspage.unbind_controller"),
+                    KeyDevice.Keyboard => KilnText.T(second ? "keyspage.remove_key" : "keyspage.unbind_keyboard"),
+                    KeyDevice.Controller => KilnText.T(second ? "keyspage.remove_button" : "keyspage.unbind_controller"),
                     _ => KilnText.T("keyspage.unbind"),
                 };
-                return (label + "##kiln.keys.unbind", UiButtonKind.Secondary, () => Unbind(one, column, listening is null ? _index : Capture.Index), false);
+                return (label + "##kiln.keys.unbind", UiButtonKind.Secondary, () => Unbind(one, column, index), false);
             }
             case KeysButton.KeepKey:
                 return (KilnText.T("keyspage.keep_key") + "##kiln.keys.keepkey", UiButtonKind.Secondary, () => Answer(false, asked), focusKeep);
@@ -1774,6 +1840,12 @@ internal sealed class PageKeys : IKilnPage
                 }, focusKeep);
             case KeysButton.ResetGroup when _confirmGroup is { } group:
                 return (KilnText.T("keyspage.reset_group") + "##kiln.keys.resetgroup", UiButtonKind.Destructive, () => ResetGroup(group), false);
+            case KeysButton.AddKey when a is not null && a.FreeSecond(_column) is not null:
+            {
+                var column = _column;
+                var label = KilnText.T(column == KeyDevice.Controller ? "keyspage.add_button" : "keyspage.add_key");
+                return (label + "##kiln.keys.addkey", UiButtonKind.Secondary, () => StartCapture(a, column, a.Count(column)), false);
+            }
             case KeysButton.Reset when a is not null:
                 return (KilnText.T("keyspage.reset") + "##kiln.keys.reset", UiButtonKind.Secondary, () =>
                 {
@@ -1783,7 +1855,7 @@ internal sealed class PageKeys : IKilnPage
                     }
                     else if (!a.OneKey && a.Slot(_column, _index) is { } slot)
                         KeyBindings.EditSlot(a.Id, slot.Id, null, saveNow: false, a.BindingToken);
-                    else KeyBindings.ResetSoon(a.Id);
+                    else KeyBindings.ResetSoon(a.Id, a.BindingToken);
                     UiGameLook.PlaySound(UiSound.Confirm);
                 }, false);
             case KeysButton.ResetOwner when a is not null && GroupOf(a.Id) is { CanReset: true } g:
@@ -1805,7 +1877,16 @@ internal sealed class PageKeys : IKilnPage
     {
         if (a.Menu || a.Emf is not null) return;
         if (Capture.Armed) StopCapture();
-        if (column is { } device && a.Slot(device, index) is { } slot)
+        if (column is { } device && a.Slot(device, index) is { Second: true } extra)
+        {
+            // the second key is removed by resetting its slot (its default is no key; no "None" is written), and its cell
+            // goes with it: the focus goes to the column's first
+            KeyBindings.EditSlot(a.Id, extra.Id, null, saveNow: false, a.BindingToken);
+            _index = 0;
+            _restoreCell = false;
+            _pendingFocus = CellKey(a.Id, device, 0);
+        }
+        else if (column is { } own && a.Slot(own, index) is { } slot)
             KeyBindings.EditSlot(a.Id, slot.Id, KeyChord.None, saveNow: false, a.BindingToken);
         else KeyBindings.RebindSoon(a.Id, KeyChord.None, column is null ? null : column == KeyDevice.Controller, a.BindingToken);
         UiGameLook.PlaySound(UiSound.Confirm);
@@ -1825,7 +1906,7 @@ internal sealed class PageKeys : IKilnPage
                 if (!ResetEmf(row)) return;
                 queued = true;
             }
-            else KeyBindings.ResetSoon(a.Id);
+            else KeyBindings.ResetSoon(a.Id, a.BindingToken);
         }
         UiGameLook.PlaySound(UiSound.Confirm);
         if (!queued) Hud.Toast(KilnText.T("keyspage.toast.reset", ("owner", group)), ToastKind.Success, 2.5);

@@ -6,6 +6,7 @@
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.Json.Nodes;
 using Kiln.FakeUi;
 using Xunit;
 
@@ -614,7 +615,7 @@ public sealed unsafe class KeysPageClashTests : IDisposable
             var calls = Frame();
             Assert.Contains("kiln.keys.reset", calls.First(FirstButton));
             Assert.NotEqual("focus", Before(calls, FirstButton));
-            Assert.Equal([KeysButton.Reset, KeysButton.Unbind, KeysButton.ResetOwner, KeysButton.Raw],
+            Assert.Equal([KeysButton.Reset, KeysButton.Unbind, KeysButton.AddKey, KeysButton.ResetOwner, KeysButton.Raw],
                 KeysModel.InfoButtons(page.Action(b.Id), KeyDevice.Controller, null, false, true));
             // Right there: the first button takes the focus
             calls = Frame(UiKey.GamepadDpadRight);
@@ -1135,13 +1136,14 @@ public sealed unsafe class KeysPageClashTests : IDisposable
         Assert.False(page.Back(ctx));
     });
 
-    // Unbind comes up where Cancel stood: the second click of a double-click on Cancel unbound the key (seen in the game)
+    // "Add a second key" comes up where Cancel stood (Unbind did before 1.0, and the second click of a double-click on Cancel
+    // unbound the key, seen in the game): that second click is held
     [Theory]
     [InlineData(KeepButton)]
     [InlineData("kiln.keys.cancel")]  // "Cancel rebind", while the page listens
     public void The_second_click_of_a_double_click_presses_nothing_that_came_up_under_it(string first) => Asking("Ask Twice", (page, b) =>
     {
-        const string unbind = "kiln.keys.unbind";
+        const string under = "kiln.keys.addkey";
         if (first == KeepButton)
         {
             PressKey(0x4B);
@@ -1150,15 +1152,16 @@ public sealed unsafe class KeysPageClashTests : IDisposable
         _clickButton = first;
         DrawPage(page, 0);
         Assert.Null(_clickButton);
-        Assert.Contains(unbind, DrawnButtons(page));
-        _clickButton = unbind;
+        Assert.Equal(under, DrawnButtons(page)[^2]);  // where the pressed one stood, counted from the panel's foot
+        _clickButton = under;
         DrawPage(page, 0);
         Assert.Null(_clickButton);  // it was pressed
-        Assert.Equal("F9", b.Key.ToString());
+        Assert.False(page.Capture.Armed);
         page.ForgetPressForTests();  // a click of its own, later
-        _clickButton = unbind;
+        _clickButton = under;
         DrawPage(page, 0);
-        Assert.Equal("None", b.Key.ToString());
+        Assert.True(page.Capture.Armed);
+        Assert.Equal("F9", b.Key.ToString());
     });
 
     // The buttons stand from the panel's foot up: unbinding a key puts Reset where Unbind stood, and resetting an unbound key
@@ -1167,7 +1170,7 @@ public sealed unsafe class KeysPageClashTests : IDisposable
     [Fact]
     public void A_double_click_on_Unbind_or_Reset_presses_only_that_button() => Asking("Ask Double", (page, b) =>
     {
-        const string unbind = "kiln.keys.unbind", reset = "kiln.keys.reset", owner = "kiln.keys.resetowner", raw = "kiln.keys.raw";
+        const string unbind = "kiln.keys.unbind", reset = "kiln.keys.reset", add = "kiln.keys.addkey", owner = "kiln.keys.resetowner", raw = "kiln.keys.raw";
         var other = Register("ask.o." + Guid.NewGuid().ToString("N"), "F8", "Open the log", "Ask Double");
         Assert.True(KeyBindings.Rebind(other.Id, "F11"));
         page.RefreshForTests();
@@ -1179,16 +1182,16 @@ public sealed unsafe class KeysPageClashTests : IDisposable
         }
         Click("kiln.keys.cancel");      // the page stops listening
         page.ForgetPressForTests();
-        Assert.Equal([unbind, owner, raw], DrawnButtons(page));
+        Assert.Equal([unbind, add, owner, raw], DrawnButtons(page));
         Click(unbind);
         Assert.Equal("None", b.Key.ToString());
-        Assert.Equal([reset, owner, raw], DrawnButtons(page));
+        Assert.Equal([reset, add, owner, raw], DrawnButtons(page));
         Click(reset);                   // the second click
         Assert.Equal("None", b.Key.ToString());
         page.ForgetPressForTests();     // a click of its own, later
         Click(reset);
         Assert.Equal("F9", b.Key.ToString());
-        Assert.Equal([unbind, owner, raw], DrawnButtons(page));
+        Assert.Equal([unbind, add, owner, raw], DrawnButtons(page));
         Click(unbind);                  // the second click
         Assert.Equal("F9", b.Key.ToString());
         page.ForgetPressForTests();
@@ -1777,7 +1780,7 @@ public sealed unsafe class KeysPageClashTests : IDisposable
     [Fact]
     public void A_quick_click_on_another_side_panel_button_is_a_press_of_its_own() => Asking("Ask Quick", (page, b) =>
     {
-        const string unbind = "kiln.keys.unbind", reset = "kiln.keys.reset", owner = "kiln.keys.resetowner", raw = "kiln.keys.raw";
+        const string unbind = "kiln.keys.unbind", reset = "kiln.keys.reset", add = "kiln.keys.addkey", owner = "kiln.keys.resetowner", raw = "kiln.keys.raw";
         var other = Register("ask.q." + Guid.NewGuid().ToString("N"), "F8", "Open the log", "Ask Quick");
         Assert.True(KeyBindings.Rebind(other.Id, "F11"));
         page.RefreshForTests();
@@ -1789,10 +1792,10 @@ public sealed unsafe class KeysPageClashTests : IDisposable
         }
         Click("kiln.keys.cancel");
         page.ForgetPressForTests();
-        Assert.Equal([unbind, owner, raw], DrawnButtons(page));
+        Assert.Equal([unbind, add, owner, raw], DrawnButtons(page));
         Click(unbind);
         Assert.Equal("None", b.Key.ToString());
-        Assert.Equal([reset, owner, raw], DrawnButtons(page));
+        Assert.Equal([reset, add, owner, raw], DrawnButtons(page));
         Click(owner);                   // at once
         Assert.Equal(["kiln.keys.keep", "kiln.keys.resetgroup"], DrawnButtons(page));
         Assert.Equal("None", b.Key.ToString());
@@ -1939,10 +1942,11 @@ public sealed unsafe class KeysPageClashTests : IDisposable
     // keyboard, the owner's Reset, Show raw ID) ran over the heading and out of the panel (one point oh's #371 review,
     // keys-changed-max.png). Each one now stays inside the panel's padding, under the heading's last line and over its foot.
     [Theory]
-    [InlineData(1.0f, 1.0f)]
-    [InlineData(1.5f, 1.0f)]
-    [InlineData(1.5f, 1.4f)]
-    public void The_side_panels_buttons_stay_in_the_panel_under_its_heading(float scale, float textScale)
+    [InlineData(1920f, 1080f, 1.0f, 1.0f)]
+    [InlineData(1920f, 1080f, 1.5f, 1.0f)]
+    [InlineData(1920f, 1080f, 1.5f, 1.4f)]
+    [InlineData(1280f, 720f, 1.5f, 1.4f)]
+    public void The_side_panels_buttons_stay_in_the_panel_under_its_heading(float screenW, float screenH, float scale, float textScale)
     {
         var b = Register("foot." + Guid.NewGuid().ToString("N"), "J", "Open workshop orders", "Busy Hands Workshop");
         Assert.True(KeyBindings.Rebind(b.Id, "Ctrl+J"));
@@ -1951,15 +1955,17 @@ public sealed unsafe class KeysPageClashTests : IDisposable
         {
             page.SearchForTests("Busy Hands Workshop");
             _focusSelectableId = "##kiln.keys." + b.Id + ".k";
-            DrawPageAt(page, 1920, 1080, scale, textScale, 0, navVisible: true);
-            var (_, texts) = DrawPageAt(page, 1920, 1080, scale, textScale, 0, navVisible: true);
-            var s = ShellLayout.Fit(1920, 1080, scale);
-            var info = SystemSplit.Of(ShellLayout.Compute(1920, 1080, scale, UiGameLook.Tokens).Content, s).Info;
+            DrawPageAt(page, screenW, screenH, scale, textScale, 0, navVisible: true);
+            var (_, texts) = DrawPageAt(page, screenW, screenH, scale, textScale, 0, navVisible: true);
+            var s = ShellLayout.Fit(screenW, screenH, scale);
+            var info = SystemSplit.Of(ShellLayout.Compute(screenW, screenH, scale, UiGameLook.Tokens).Content, s).Info;
             float x0 = info.X + 35 * s, x1 = info.Right - 35 * s, foot = info.Bottom - UiKit.InspectorFoot * s;
             var heading = texts.Where(t => t.Style == (uint)GameTextStyle.UiWindowTitle && t.X >= info.X).ToArray();
             Assert.NotEmpty(heading);
             var under = heading.Max(t => t.Y) + 43 * UiKit.LineEm * textScale * s;  // the heading's last line's bottom
-            Assert.Equal(4, ButtonPlaces.Count);  // Reset to default, Unbind keyboard, Reset <owner>, Show raw ID
+            Assert.Equal(5, ButtonPlaces.Count);  // Reset to default, Unbind keyboard, Add a second key, Reset <owner>, Show raw ID
+            // every label is cut with "…" where the panel is narrow (FitButton)
+            Assert.StartsWith("Add a second", ButtonPlaces[2].Label, StringComparison.Ordinal);
             var top = float.MinValue;
             foreach (var (label, x, y, width, compact) in ButtonPlaces)
             {
@@ -2542,5 +2548,254 @@ public sealed unsafe class KeysPageClashTests : IDisposable
         {
             KilnText.Directory = prevDir;
         }
+    }
+
+    // A second key per action (Kiln 1.0). The calls of one frame with a controller's or the keyboard's focus shown.
+    private static List<string> FrameCalls(PageKeys page, UiKey? pressed = null, ShellDevice device = ShellDevice.Keyboard)
+    {
+        Calls.Clear();
+        FakeUiTable.Pressed.Clear();
+        if (pressed is { } k) FakeUiTable.Pressed.Add(k);
+        DrawPageAt(page, 1920, 1080, 1, 1, 0, navVisible: true, device: device);
+        FakeUiTable.Pressed.Clear();
+        return [.. Calls];
+    }
+
+    private static string CallBefore(List<string> calls, Func<string, bool> what)
+    {
+        var i = calls.FindIndex(c => what(c));
+        Assert.True(i >= 0, "not drawn");
+        return i > 0 ? calls[i - 1] : "";
+    }
+
+    // The new cell takes the focus as it starts to listen. Escape and "Cancel rebind" end it: the cell goes, the focus is
+    // back on the cell the player came from (the second declared one here), and nothing is written.
+    [Theory]
+    [InlineData("escape")]
+    [InlineData("cancel")]
+    public void Cancelling_a_second_key_takes_its_cell_away_and_returns_the_focus(string how)
+    {
+        var id = "second.cancel." + Guid.NewGuid().ToString("N");
+        var b = KeyBindings.RegisterSlots(id, "F9", new Dictionary<string, string> { ["keyboard.num"] = "NumpadAdd" }, null,
+            "Zoom", "Cancel Second Mod");
+        _bindings.Add(b);
+        var page = new PageKeys();
+        var from = "##kiln.keys." + id + ".k.1";
+        var added = "##kiln.keys." + id + ".k.2";
+        FakeUiTable.MenuOpen = true;
+        try
+        {
+            page.SearchForTests("Cancel Second Mod");
+            _recording = true;
+            _focusSelectableId = from;
+            FrameCalls(page);
+            Assert.DoesNotContain("cell " + added, FrameCalls(page));
+            _clickButton = "kiln.keys.addkey";
+            FrameCalls(page);
+            Assert.Null(_clickButton);
+            _focusSelectableId = null;
+            var calls = FrameCalls(page);
+            Assert.True(page.Capture.Armed);
+            Assert.Equal(2, page.Capture.Index);
+            Assert.Equal("focus", CallBefore(calls, c => c == "cell " + added));
+            if (how == "escape") Assert.True(PressKey(0x1B));
+            else
+            {
+                _clickButton = "kiln.keys.cancel";
+                FrameCalls(page);
+                Assert.Null(_clickButton);
+            }
+            calls = FrameCalls(page);
+            Assert.False(page.Capture.Armed);
+            Assert.DoesNotContain("cell " + added, calls);
+            Assert.Equal("focus", CallBefore(calls, c => c == "cell " + from));
+            Assert.DoesNotContain(b.Assignments, a => a.Id == "keyboard.extra");
+        }
+        finally
+        {
+            _recording = false;
+            _focusSelectableId = null;
+            FakeUiTable.MenuOpen = false;
+        }
+    }
+
+    // With a controller: Right from the Controller cell reaches the panel's buttons, "Add a second button" listens in a new
+    // Controller cell which takes the focus, and B goes back to the cell the player came from with nothing written.
+    [Fact]
+    public void A_controller_adds_a_second_button_from_the_side_panel_and_B_goes_back()
+    {
+        var b = Register("second.b." + Guid.NewGuid().ToString("N"), "F9", "Pad test", "Pad Second Mod");
+        Assert.True(KeyBindings.Rebind(b.Id, "Pad:Y"));
+        var page = new PageKeys();
+        var padCell = "##kiln.keys." + b.Id + ".c";
+        var added = padCell + ".1";
+        FakeUiTable.MenuOpen = true;
+        try
+        {
+            page.SearchForTests("Pad Second Mod");
+            _recording = true;
+            static bool FirstButton(string c) => c.StartsWith("button ", StringComparison.Ordinal);
+            _focusSelectableId = padCell;
+            FrameCalls(page, device: ShellDevice.Gamepad);
+            var calls = FrameCalls(page, UiKey.GamepadDpadRight, ShellDevice.Gamepad);
+            Assert.Equal("focus", CallBefore(calls, FirstButton));
+            _focusSelectableId = null;
+            _focusButton = "kiln.keys.addkey";
+            FrameCalls(page, device: ShellDevice.Gamepad);
+            _clickButton = "kiln.keys.addkey";
+            FrameCalls(page, device: ShellDevice.Gamepad);
+            Assert.Null(_clickButton);
+            _focusButton = null;
+            Assert.True(page.Capture.Armed);
+            Assert.Equal((KeyDevice.Controller, 1), (page.Capture.Device, page.Capture.Index));
+            calls = FrameCalls(page, device: ShellDevice.Gamepad);
+            Assert.Equal("focus", CallBefore(calls, c => c == "cell " + added));
+            Assert.True(PressKey(PadKeys.B));
+            calls = FrameCalls(page, device: ShellDevice.Gamepad);
+            Assert.False(page.Capture.Armed);
+            Assert.DoesNotContain("cell " + added, calls);
+            Assert.Equal("focus", CallBefore(calls, c => c == "cell " + padCell));
+            Assert.DoesNotContain(b.Assignments, a => a.Id == "controller.extra");
+        }
+        finally
+        {
+            _recording = false;
+            _focusSelectableId = null;
+            _focusButton = null;
+            FakeUiTable.MenuOpen = false;
+        }
+    }
+
+    // On the second key's cell the panel's Unbind reads "Remove this key" (or "button"), and there is no Reset (its default
+    // is no key) and no "Add". Pressing it resets the slot (no "None" is written to keybinds.json), the cell goes and the focus
+    // is on the column's first cell; the second click of a double-click on it presses nothing that came up under it.
+    [Theory]
+    [InlineData(false, "Mouse4", "Remove this key")]
+    [InlineData(true, "Pad:X", "Remove this button")]
+    public void Remove_on_a_second_keys_cell_takes_the_key_and_its_cell_away(bool pad, string key, string label)
+    {
+        var device = pad ? KeyDevice.Controller : KeyDevice.Keyboard;
+        var b = Register("second.remove." + Guid.NewGuid().ToString("N"), "F9", "Dash", "Remove Second Mod");
+        var slot = device == KeyDevice.Keyboard ? "keyboard.extra" : "controller.extra";
+        Assert.True(KeyBindings.RebindSlot(b.Id, slot, key));
+        JsonNode? Saved()
+        {
+            KeyBindings.Save();
+            return JsonNode.Parse(File.ReadAllText(KeyBindings.FilePath!))!["slots"]?[b.Id]?[slot];
+        }
+        Assert.Equal(key, (string?)Saved());
+        var page = new PageKeys();
+        var column = "##kiln.keys." + b.Id + (device == KeyDevice.Keyboard ? ".k" : ".c");
+        var added = column + ".1";
+        try
+        {
+            page.SearchForTests("Remove Second Mod");
+            _recording = true;
+            _focusSelectableId = added;
+            DrawPage(page, 0);
+            Calls.Clear();
+            DrawPage(page, 0);
+            Assert.Contains("cell " + added, Calls);
+            var buttons = ButtonsIn(Calls);
+            Assert.DoesNotContain("kiln.keys.reset", buttons);
+            Assert.DoesNotContain("kiln.keys.addkey", buttons);
+            Assert.Contains(ButtonPlaces, p => p.Label.Split("##")[0] == label);
+            _focusSelectableId = null;
+            _clickButton = "kiln.keys.unbind";
+            DrawPage(page, 0);
+            Assert.Null(_clickButton);
+            Assert.Null(Saved());
+            Assert.DoesNotContain(b.Assignments, s => s.Id == slot);
+            // the next frame: the cell is gone, the focus is on the column's first cell, and a second click where "Remove" stood
+            // (Unbind came up there for the keyboard) presses nothing
+            _clickButton = "kiln.keys.unbind";
+            Calls.Clear();
+            DrawPage(page, 0);
+            Assert.Equal("focus", CallBefore(Calls, c => c == "cell " + column));
+            Assert.DoesNotContain("cell " + added, Calls);
+            Assert.Equal(device == KeyDevice.Keyboard, _clickButton is null);  // a controller column left empty has no Unbind
+            Assert.Equal("F9", b.KeyboardKey.ToString());
+        }
+        finally
+        {
+            _recording = false;
+            _focusSelectableId = null;
+            _clickButton = null;
+        }
+    }
+
+    // The page's Reset (a one-key action's) and the owner's reset name the registration the page read: one that went and
+    // came back between that and the press (a mod reloaded) is not reset.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_reset_pressed_for_a_binding_registered_again_since_resets_nothing(bool chat)
+    {
+        var id = chat ? ChatLogKey.Id : "token." + Guid.NewGuid().ToString("N");
+        var had = KeyBindings.Find(ChatLogKey.Id);  // Kiln's own: left as it was, other tests register it themselves
+        KeyBinding Again() => chat ? ChatLogKey.Register() : Register(id, "F9", "Token test", "Token Mod");
+        var b = Again();
+        Assert.True(KeyBindings.Rebind(id, "F10"));
+        var page = new PageKeys();
+        try
+        {
+            page.SearchForTests(chat ? KilnText.T("keyspage.kiln") : "Token Mod");
+            _focusSelectableId = "##kiln.keys." + id + ".k";
+            DrawPage(page, 0);
+            var reset = "##kiln.keys.reset";
+            if (!chat)
+            {
+                _clickButton = "kiln.keys.resetowner";
+                DrawPage(page, 0);
+                Assert.Null(_clickButton);
+                reset = "##kiln.keys.resetgroup";
+            }
+            KeyBinding? again = null;
+            _drawing = button =>
+            {
+                if (again is not null || !button.EndsWith(reset, StringComparison.Ordinal)) return;
+                b.Dispose();
+                again = Again();
+            };
+            page.ForgetPressForTests();
+            _clickButton = reset;
+            DrawPage(page, 0);
+            Assert.Null(_clickButton);  // pressed
+            Assert.NotNull(again);
+            Assert.NotSame(b, again);
+            Assert.Equal("F10", again.Key.ToString());
+        }
+        finally
+        {
+            _drawing = null;
+            _focusSelectableId = null;
+            _clickButton = null;
+            KeyBindings.Reset(id);
+            if (chat && had is null) KeyBindings.Find(id)?.Dispose();
+        }
+    }
+
+    // The second key counts like any key: on another action's it clashes (its own cell says with whom), and "Conflicts only"
+    // and "Non-default only" keep its row.
+    [Fact]
+    public void A_second_key_on_another_actions_key_clashes_and_the_filters_keep_it()
+    {
+        var a = Register("second.clash.a." + Guid.NewGuid().ToString("N"), "F9", "Clash one", "Clash Second Mod");
+        var b = Register("second.clash.b." + Guid.NewGuid().ToString("N"), "F8", "Clash two", "Clash Second Mod");
+        Assert.True(KeyBindings.RebindSlot(a.Id, "keyboard.extra", "F8"));
+        var page = new PageKeys();
+        page.SearchForTests("Clash Second Mod");
+        DrawPage(page, 0);
+        var texts = DrawPage(page, 0).Texts;
+        Assert.Contains(texts, t => t.Text.Contains("Clash two", StringComparison.Ordinal) && t.Text.Contains("Shared with", StringComparison.Ordinal));
+        var row = page.Action(a.Id)!;
+        var clashes = KeysModel.Clashes(page.ShownForTests);
+        Assert.Equal([b.Id], KeysModel.SharedOn(row, KeyDevice.Keyboard, clashes, 1).Select(x => x.Id));
+        Assert.Empty(KeysModel.SharedOn(row, KeyDevice.Keyboard, clashes, 0));
+        page.FilterForTests(conflictsOnly: true, changedOnly: false);
+        Assert.Contains(page.ShownForTests.SelectMany(g => g.Actions), x => x.Id == a.Id);
+        page.FilterForTests(conflictsOnly: false, changedOnly: true);
+        Assert.Equal([a.Id], page.ShownForTests.SelectMany(g => g.Actions).Select(x => x.Id));
+        page.FilterForTests(false, false);
     }
 }

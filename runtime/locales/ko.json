@@ -730,6 +730,10 @@
     "confirm": "확인",
     "keep_key": "취소",
     "cancel": "변경 취소",
+    "add_key": "두 번째 키 추가",
+    "add_button": "두 번째 버튼 추가",
+    "remove_key": "이 키 제거",
+    "remove_button": "이 버튼 제거",
     "shared_with": "함께 사용 중: {owner}: {action}",
     "owner_action": "{owner}: {action}",
     "action_context": "{action} ({context})",
@@ -738,6 +742,8 @@
     },
     "keyboard_only": "키보드 전용",
     "refused": {
+      "same_key": "그 키는 이미 이 동작을 실행합니다. 다른 키를 누르세요.",
+      "same_button": "그 버튼은 이미 이 동작을 실행합니다. 다른 버튼을 누르세요.",
       "emf_input": "마우스 또는 컨트롤러 버튼이었습니다. 이 키는 키보드 키 하나입니다.",
       "emf_chord": "모드의 키는 단독 키입니다. Ctrl, Shift, Alt와 함께 쓸 수 없습니다.",
       "emf_key": "모드가 그 키를 쓸 수 없습니다. 다른 키를 누르세요."
