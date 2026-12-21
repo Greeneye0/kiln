@@ -719,7 +719,7 @@ Each row's name is a public constant of `Pets` (`Capabilities.Is(Pets.SummonCapa
   the held refunds, a removed mod's revert of them (by mod name and only that mod's own list ops: after one and two hot
   reloads, with two mods and a Keep mod, an element put back once, over a saved 0.1.0 list), the 64 KiB bound at a write
   and at a put-back, a second world in the same process starting with none of the first world's rows (a late call of an
-  older session clears nothing, a refused write leaves no row), a write past the 65,536 elements kept for removals (it
+  older session clears nothing and reads, writes or publishes nothing in the newer world, a refused write leaves no row), a write past the 65,536 elements kept for removals (it
   goes, one kiln.log line per mod, what was kept before is still put back), noted requests, and
   the Gate requests' checks, take, answer and drops, under the real Gate core).
 - Gate requests, managed: `PetsGateTests.cs` (`PetsGateRequestTests`: a taken request run as the owner's request, a

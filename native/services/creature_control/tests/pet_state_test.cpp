@@ -613,9 +613,20 @@ void test_new_world_starts_fresh() {
     // a call that read the session before the newer one began (a reader on another thread) comes late: sessions only go
     // forward, so it starts nothing anew, and the newer world keeps its rows
     g_epoch = 8;
-    f.refunds(kAttempt);
+    const std::string late_read = f.refunds(kAttempt);
     g_epoch = 9;
     check(f.refunds(kAttempt) == nlohmann::json::parse(kList).dump(), "a late call of an older session clears nothing: " + f.refunds(kAttempt));
+    // ...and it is a call of a world that ended: it reads nothing of the newer world, and its write or published pet never
+    // goes into the newer world's rows (where they would stay for that world)
+    check(late_read == "[]", "a late read of an older session reads none of the newer world's list: " + late_read);
+    g_epoch = 8;
+    const uint64_t late = f.list(tamer, kAttempt, R"({"clear":true})");
+    f.turn();
+    const bool published = f.b.publish(std::string(R"({"pets":[{"id":")") + kPet + R"(","level":3}]})", &why);
+    g_epoch = 9;
+    check(res(*f.g, late).outcome == KILN_GATE_REFUSED && f.refunds(kAttempt) == nlohmann::json::parse(kList).dump(),
+          "a late write of an older session is refused and the newer world keeps its list: " + f.refunds(kAttempt));
+    check(published && f.read("level", kPet).type == 99, "a late document of an older session goes nowhere: no pet in the newer world");
 }
 
 // ---- 1.0, R2-4 F3: the list the session's load handed back, kept per row for Kiln.Taming (kiln.internal.pets.state) ----

@@ -161,7 +161,7 @@ public:
         if (!j.is_object()) return fail(why, "not a JSON object");
         const uint64_t world = world_now();
         std::lock_guard l(mu_);
-        same_world(world);
+        if (!same_world(world)) return true;  // a document of a world that ended goes nowhere
         auto rows = [&](const char* list, auto&& each) -> bool {
             auto it = j.find(list);
             if (it == j.end()) return true;
@@ -446,13 +446,17 @@ private:
     // them and the list the world's load handed back (saved_list). The binder lives as long as the process, so a host that leaves its world and hosts another, or the same one again,
     // starts them anew at the first call of the new session, as the Gate's own cells (world_stopping) and the taming watch do:
     // the new world reads only what its own save hands back (BIND_F_SAVED, a turn of that session) and what is published in it.
-    // Session 0 (no world for a moment) changes nothing, and neither does an older session than the rows' (sessions only go
-    // forward: a call on another thread that read the session before the newer one began). Under mu_
-    void same_world(uint64_t world) {
+    // Session 0 (no world for a moment) changes nothing. An older session than the rows' (sessions only go forward: a call on
+    // another thread that read the session before the newer one began) is a call of a world that ended: false, and the
+    // caller neither changes nor reads the newer world's rows (a late write or publish would carry the ended world's list
+    // or pets into it). Under mu_
+    bool same_world(uint64_t world) {
         const uint64_t was = world_.load(std::memory_order_relaxed);
-        if (world <= was) return;
+        if (world < was) return !world;
+        if (world == was) return true;
         if (was) rows_.clear();
         world_.store(world, std::memory_order_relaxed);
+        return true;
     }
 
     // ---- taming.heldRefunds: each mod's list ops, per element (its JSON text), for that mod's removal ----
@@ -701,7 +705,7 @@ private:
         if (!key || !out || field >= b.names_.size()) return KILN_ERR_INVALID_ARGUMENT;
         const uint64_t world = b.world_now();
         std::lock_guard l(b.mu_);
-        b.same_world(world);
+        if (!b.same_world(world)) return KILN_ERR_NOT_FOUND;  // a world that ended: nothing of it is here
         auto it = b.rows_.find(key->a);
         if (it == b.rows_.end()) return KILN_ERR_NOT_FOUND;
         const Row& r = it->second;
@@ -728,8 +732,7 @@ private:
         const uint64_t world = b.world_now();
         {
             std::lock_guard l(b.mu_);
-            b.same_world(world);
-            auto it = b.rows_.find(key->a);
+            auto it = b.same_world(world) ? b.rows_.find(key->a) : b.rows_.end();  // a world that ended: none of it here
             text = it == b.rows_.end() || it->second.refunds.empty() ? "[]" : it->second.refunds;
         }
         *len = text.size();
@@ -784,7 +787,10 @@ private:
         const uint64_t world = b.world_now();  // a saved list too: it is the new world's, after that world's rows start anew
         Logged note;
         std::lock_guard l(b.mu_);
-        b.same_world(world);
+        if (!b.same_world(world)) {  // a late write of a world that ended: never into the newer world's rows
+            refuse(out, "gate:no_key: the server world this write was for has ended");
+            return KILN_OK;
+        }
         if (!b.rows_.count(key->a) && b.rows_.size() >= kMaxRows) {
             refuse(out, "gate:queue_full: more than 65,536 pets and attempts");
             return KILN_OK;
@@ -852,7 +858,8 @@ private:
         if (!c.w.ticket) return c.refuse("gate:refused: a Kiln.Pets request through the Gate needs the Gate's ticket");
         {
             std::lock_guard l(b.mu_);
-            b.same_world(epoch);  // a pet of the world before is no pet of this one
+            if (!b.same_world(epoch))  // a pet of the world before is no pet of this one
+                return c.refuse("gate:no_world: the server world this request was for has ended");
         }
         std::string pet, why;
         nlohmann::json request;
