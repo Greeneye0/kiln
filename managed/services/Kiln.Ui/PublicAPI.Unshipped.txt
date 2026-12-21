@@ -1,3 +1,4 @@
 #nullable enable
 Kiln.KeyBinding.ContextLabel.get -> Kiln.UiText?
 Kiln.KeyBinding.ContextLabel.set -> void
+Kiln.KeyContext.Follows.get -> string?

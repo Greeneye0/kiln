@@ -31,11 +31,27 @@ public sealed class KeyContext
 {
     private string? _active;
 
-    /// <summary>Which value can fire now, or null to activate none. Compared ordinally. Any thread.</summary>
+    /// <summary>The value Kiln sets <see cref="Active"/> from: the name a data pack writes in its key's <c>context.of</c>
+    /// ("game.screen"), a config entry's in full ("config.&lt;config id&gt;/&lt;path&gt;"). Null for a context made in code.
+    /// Since 1.0.</summary>
+    public string? Follows { get; internal init; }
+
+    /// <summary>Which value can fire now, or null to activate none. Compared ordinally. Any thread. Kiln sets it for a context
+    /// that <see cref="Follows"/> a value, each time that value changes; what a mod sets there holds until then.</summary>
     public string? Active
     {
         get => Volatile.Read(ref _active);
         set => Volatile.Write(ref _active, value);
+    }
+
+    /// <summary>Sets <see cref="Active"/> from what this context follows, if that changed (any thread); null for one made in code.</summary>
+    internal Action? Refresh { get; init; }
+
+    /// <summary>What a key press goes by: the followed value as it is now, not as it was at the last tick (a paused world has none).</summary>
+    internal string? AtPress()
+    {
+        Refresh?.Invoke();
+        return Active;
     }
 }
 

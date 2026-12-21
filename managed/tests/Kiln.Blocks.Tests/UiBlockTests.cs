@@ -1323,6 +1323,37 @@ public sealed class UiBlockTests : IDisposable
     }
 
     [Fact]
+    public void A_blocks_description_follows_the_games_language()
+    {
+        var screens = Type.GetType("Kiln.Ui+Screens, Kiln.Ui")!.GetField("_current", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
+        var before = screens.GetValue(null);
+        void Language(uint id) => screens.SetValue(null, new System.Runtime.CompilerServices.StrongBox<GameScreen>(
+            new GameScreen(GameUiState.Play, HudScreen.InGame, ScreenKind.InGame, 0, null, id, 1)));
+        var backend = new KilnUiBackend();
+        KeyBinding Bind(string name, UiText? description, out IDisposable? handle)
+        {
+            var block = new KeyBindingBlock { Key = "F8", Description = description, Does = new UiAction { Toast = "ping" } };
+            var plan = new KeyPlan(Mod, name, $"{Mod}:{name}-{Guid.NewGuid():N}", block, KeyChord.Parse("F8"), new ToastPlan("ping"));
+            handle = backend.BindKey(plan, "Test Mod", () => { });
+            return Assert.IsType<KeyBinding>(KeyBindings.Find(plan.Id));
+        }
+        try
+        {
+            Language(1);  // en-us
+            var both = Bind("dive", UiText.Of(("en", "Dive bomb"), ("de", "Sturzflug")), out var a);
+            var one = Bind("zoom", "Zoom", out var b);
+            var none = Bind("plain", null, out var c);
+            using (a) using (b) using (c)
+            {
+                Assert.Equal(["Dive bomb", "Zoom", "plain"], new[] { both.Description, one.Description, none.Description });
+                Language(3);  // de-de: the player changed the game's language
+                Assert.Equal(["Sturzflug", "Zoom", "plain"], new[] { both.Description, one.Description, none.Description });
+            }
+        }
+        finally { screens.SetValue(null, before); }
+    }
+
+    [Fact]
     public void A_context_label_is_in_the_lowered_json_unless_it_is_blank()
     {
         var mod = NewMod();

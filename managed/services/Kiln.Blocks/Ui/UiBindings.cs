@@ -119,7 +119,11 @@ internal static class UiConfigs
 }
 
 /// <summary>A read-only value of the running game. Each is safe to read from any thread, and costs a native read at most.</summary>
-internal sealed record GameValue(string Name, UiValueType Type, string Doc, Func<object?> Read);
+internal sealed record GameValue(string Name, UiValueType Type, string Doc, Func<object?> Read)
+{
+    /// <summary>Every text the value can be, for one that is a name out of a list.</summary>
+    public Func<IReadOnlyList<string>>? Options { get; init; }
+}
 
 internal static class UiGameValues
 {
@@ -132,10 +136,10 @@ internal static class UiGameValues
     [
         new("fps", UiValueType.Number, "frames per second the game presents, measured over at least half a second", Fps),
         new("frameMs", UiValueType.Number, "milliseconds the overlay's last frame took on the CPU", () => Safe(() => Ui.Status.FrameMs, 0.0)),
-        new("state", UiValueType.Text, "what runs here: Menu, Hosting (this game hosts the world), Remote (it joined one), DedicatedServer", () => Safe(() => Client.Available ? Client.State.ToString() : "Menu", "Menu")),
+        new("state", UiValueType.Text, "what runs here: Menu, Hosting (this game hosts the world), Remote (it joined one), DedicatedServer", () => Safe(() => Client.Available ? Client.State.ToString() : "Menu", "Menu")) { Options = Enum.GetNames<ClientState> },
         new("inGame", UiValueType.Bool, "playing, hosting or joined", () => Safe(() => Client.Available && Client.InGame, false)),
-        new("screen", UiValueType.Text, "the game screen that is open: InGame, PauseMenu, MainMenu, Inventory, Map, Crafting, ... (docs/kiln/ui.md ScreenKind)", () => Safe(() => Ui.Screens.Current.Kind.ToString(), "None")),
-        new("language", UiValueType.Text, "the game's text language: en-us, de-de, ...", () => Safe(() => GameLanguage.Current, "en-us")),
+        new("screen", UiValueType.Text, "the game screen that is open: InGame, PauseMenu, MainMenu, Inventory, Map, Crafting, ... (docs/kiln/ui.md ScreenKind)", () => Safe(() => Ui.Screens.Current.Kind.ToString(), "None")) { Options = Enum.GetNames<ScreenKind> },
+        new("language", UiValueType.Text, "the game's text language: en-us, de-de, ...", () => Safe(() => GameLanguage.Current, "en-us")) { Options = static () => GameLanguage.All },
         new("clock", UiValueType.Text, "the computer's time, HH:mm", () => DateTime.Now.ToString("HH:mm", CultureInfo.InvariantCulture)),
     ];
 
@@ -486,6 +490,9 @@ internal sealed class UiCondition
         }
         return c;
     }
+
+    /// <summary>What <c>name == lit</c> compares <paramref name="binding"/> with, or a <see cref="FormatException"/>: not of its type.</summary>
+    internal static object EqualTo(UiBinding binding, string lit) => Literal(binding, $"{binding.Name} == {lit}", "==", lit);
 
     private static object Literal(UiBinding binding, string term, string op, string lit)
     {

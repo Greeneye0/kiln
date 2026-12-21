@@ -381,7 +381,7 @@ public sealed partial class KeyBinding : IDisposable
         Defaults = defaults ?? KeyBindings.DefineSlots(defaultKey, null);
         _keys = KeySlots.Of(defaultKey) with { Items = Array.AsReadOnly(Defaults) };
         OnPress = onPress;
-        Description = description;
+        _description = new Words(description, null, null);
         Category = category;
         Owner = owner;
     }
@@ -389,8 +389,30 @@ public sealed partial class KeyBinding : IDisposable
     /// <summary>The id the binding was registered under ("mymod.toggle").</summary>
     public string Id { get; }
     /// <summary>What the key does, as the Keys page shows it. Kiln's own bindings set it again when the language of
-    /// Kiln's texts changes (internal set, any thread).</summary>
-    public string Description { get; internal set; }
+    /// Kiln's texts changes (internal set, any thread). A data pack's description in several languages reads in the game's
+    /// current one.</summary>
+    public string Description
+    {
+        get
+        {
+            var words = Volatile.Read(ref _description);
+            if (words.Texts is not { } texts) return words.Shown;
+            var language = GameLanguage.Current;
+            if (string.Equals(words.Language, language, StringComparison.Ordinal)) return words.Shown;
+            var now = new Words(texts.For(language), texts, language);
+            // a text set meanwhile stays: only the words this read began with are replaced
+            Interlocked.CompareExchange(ref _description, now, words);
+            return now.Shown;
+        }
+        internal set => Volatile.Write(ref _description, new Words(value, null, null));
+    }
+
+    /// <summary>The description in several languages: <see cref="Description"/> then follows the game's language.</summary>
+    internal UiText DescriptionText { set => Volatile.Write(ref _description, new Words("", value, null)); }
+
+    // Shown is Texts in Language, kept because the Keys page reads every binding's description each frame. Replaced whole.
+    private sealed record Words(string Shown, UiText? Texts, string? Language);
+    private Words _description;
 
     private UiText? _help;
 
