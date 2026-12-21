@@ -797,6 +797,38 @@ public sealed unsafe class KeysPageHelpTests : IDisposable
         Assert.True(b.KeyboardKey.IsNone, "a click straight after Show raw ID counts");
     }
 
+    // The guard holds only a click where the pressed button stood: a quick click on another of the panel's buttons (Unbind,
+    // then at once the owner's reset under where it stood) is a press of its own
+    [Fact]
+    public void A_quick_click_on_another_side_panel_button_is_a_press_of_its_own()
+    {
+        var b = Register("quick.ur." + Guid.NewGuid().ToString("N"), "F9", "Open the map quick", "Quick");
+        var c = Register("quick.uc." + Guid.NewGuid().ToString("N"), "F8", "Close the map quick", "Quick");
+        Assert.True(KeyBindings.Rebind(b.Id, "F10"));
+        Assert.True(KeyBindings.Rebind(c.Id, "F11"));  // the owner keeps a changed key: its Reset stays
+        var page = new PageKeys();
+        page.SearchForTests("Quick");
+        long now = 0;
+        page.ClockForTests = () => now;
+        var cell = "##kiln.keys." + b.Id + ".k";
+        var before = Draw(page, cell, mouse: true).Buttons;  // Reset to default, Unbind, the owner's Reset, Show raw ID
+        Assert.Contains(before, id => id.EndsWith("##kiln.keys.resetowner", StringComparison.Ordinal));
+        _clickButtonId = "kiln.keys.unbind";
+        Draw(page, cell, mouse: true);
+        Assert.Null(_clickButtonId);
+        Assert.True(b.KeyboardKey.IsNone, "Unbind unbinds");
+        Assert.Contains(Draw(page, cell, mouse: true).Buttons, id => id.EndsWith("##kiln.keys.resetowner", StringComparison.Ordinal));
+        now += 100;  // at once
+        _clickButtonId = "kiln.keys.resetowner";
+        Draw(page, cell, mouse: true);
+        Assert.Null(_clickButtonId);  // it reached the button
+        var asked = Draw(page, cell, mouse: true).Buttons;
+        Assert.Contains(asked, id => id.EndsWith("##kiln.keys.keep", StringComparison.Ordinal));
+        Assert.Contains(asked, id => id.EndsWith("##kiln.keys.resetgroup", StringComparison.Ordinal));
+        Assert.True(b.KeyboardKey.IsNone);
+        Assert.Equal("F11", c.KeyboardKey.ToString());
+    }
+
     // Enter and a controller's A press only the button with the focus, and a button that comes up has none (Cancel and the
     // answers send it back to the cell, Unbind and Reset too on a controller): the guard holds only the pointer, so a quick
     // press from the keys or a controller is never lost

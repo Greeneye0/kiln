@@ -1299,9 +1299,11 @@ internal sealed class PageKeys : IKilnPage
     // Maskinen; Reset to default where Unbind was, Unbind where Reset was, Keep where the owner's Reset was), and the second
     // click of a double-click is not meant for them. Only the pointer is held: Enter and a controller's A press the button
     // with the focus, and a button that comes up has none (Cancel and the answers send it back to the cell, Unbind and Reset
-    // too on a controller; the owner's Reset gives it to Keep, the safe answer).
+    // too on a controller; the owner's Reset gives it to Keep, the safe answer). Only a click where the pressed button stood
+    // is held (_pressedY, the top of its place): a quick click on another of the buttons is a press of its own.
     private const int DoubleClickMs = 500;  // Windows' own default
     private long _pressedAt = long.MinValue / 2;
+    private float _pressedY;
 
     /// <summary>Tests: the clock of the double-click guard (Environment.TickCount64 when null).</summary>
     internal Func<long>? ClockForTests;
@@ -1336,11 +1338,14 @@ internal sealed class PageKeys : IKilnPage
             var (fitted, width) = FitButton(d, label, room);
             var pressed = ui.ActionButton(fitted, kind, new UiWidgetOptions { DefaultFocus = focus, Compact = foot.Compact, Width = width });
             _onButtons |= ui.LastWidget.Focused;
+            var at = y;
             y += step;
             if (!pressed) continue;
             var now = ClockForTests?.Invoke() ?? Environment.TickCount64;
-            if (!d.Ctx.NavVisible && now - _pressedAt < DoubleClickMs) continue;  // the second click of a double-click
-            if (b is not KeysButton.Raw) _pressedAt = now;
+            // the second click of a double-click: another button came up where this one stood (the pointer only, and only in
+            // that place: the buttons stand one under another, so the place is the height they stand at)
+            if (!d.Ctx.NavVisible && now - _pressedAt < DoubleClickMs && MathF.Abs(at - _pressedY) < step / 2) continue;
+            if (b is not KeysButton.Raw) (_pressedAt, _pressedY) = (now, at);
             act();
             // a controller's press that takes its button away (Reset, Unbind, the owner's question answered) would leave the
             // focus on nothing: it goes back to the cell
