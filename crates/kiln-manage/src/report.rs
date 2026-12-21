@@ -4445,6 +4445,20 @@ pub fn build(input: &ReportInput) -> Report {
                      The mods themselves are not affected. Another program that hooks the game's graphics (ReShade, an overlay, another loader's in-game window) \
                      next to Kiln does this; Kiln 0.2.0-dev.24 and later take the device over when the PC has one graphics device."));
             }
+            if let Some(words) = &st.world_writes_off {
+                cx.find("world-writes-off", Level::Problem, format!(
+                    "Kiln's own world write program did not start at the last start, so World.Write was off: mods that change creatures, items or \
+                     other things in the world through it did not work (kiln.log: {words})."));
+            }
+            if !st.world_programs_refused.is_empty() {
+                const NAMED: usize = 8;
+                let named = st.world_programs_refused.iter().take(NAMED).map(String::as_str).collect::<Vec<_>>().join(", ");
+                let more = st.world_programs_refused.len().saturating_sub(NAMED);
+                let more = if more > 0 { format!(" and {more} more") } else { String::new() };
+                cx.find("world-programs-full", Level::Warning, format!(
+                    "Kiln's 64 world program slots were full at the last start, so these programs of mods did not start: {named}{more}. \
+                     Parts of those mods did not work. Switch off mods you do not need."));
+            }
         }
     } else {
         let _ = writeln!(ls, "kiln.log:      none");

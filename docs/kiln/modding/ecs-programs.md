@@ -44,7 +44,8 @@ fields and repeated access names are refused. The schema is [kiln-programs.schem
 read/write slots 42, other-template slots 9, other accessors 92, total event inputs/outputs 24). Programs share the
 world service's 64 slots (32 before 0.2.0-dev.29) with Kiln's own services, and the game's remaining scheduler capacity
 (its table of 896, which kiln.world checks live before each registration); mods' declarations leave the last 8 slots to
-Kiln's services, and refusals appear in `kiln.log`. kiln.log "kiln.world program slots: 21 of 64 taken, … by Kiln's
+Kiln's services, and one slot is always kept for Kiln's write program (`kiln_world_writes`), so `World.Write` works with
+a full table too. Refusals appear in `kiln.log` and in a support report. kiln.log "kiln.world program slots: 21 of 64 taken, … by Kiln's
 services and loaders, … by mods' declarations: kiln_world, …, writer x1" names who holds each slot.
 
 Access lists are `tpl`, `tplOptional`, `read`, `readOptional`, `write`, `writeOptional`, `singletonsRead`,
