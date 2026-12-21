@@ -326,7 +326,7 @@ public static partial class Quests
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ArgumentNullException.ThrowIfNull(action);
-        if (!QuestsInternals.TryCaller("Quests.RegisterAction", out var mod)) return;
+        if (!QuestsInternals.TryCaller("Quests.RegisterAction", out var mod, action)) return;
         // the unload removes this registration only: a later one under the name (another mod's, even with the same cached
         // delegate of a static method) stays
         QuestsInternals.Register(mod, () => { lock (Gate) NamedActions[name] = (action, mod); },
@@ -342,7 +342,7 @@ public static partial class Quests
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ArgumentNullException.ThrowIfNull(predicate);
-        if (!QuestsInternals.TryCaller("Quests.RegisterPredicate", out var mod)) return;
+        if (!QuestsInternals.TryCaller("Quests.RegisterPredicate", out var mod, predicate)) return;
         QuestsInternals.Register(mod, () => { lock (Gate) NamedPredicates[name] = (predicate, mod); },
             () => { lock (Gate) if (NamedPredicates.TryGetValue(name, out var p) && ReferenceEquals(p.Owner, mod) && ReferenceEquals(p.Check, predicate)) NamedPredicates.Remove(name); });
     }
@@ -438,9 +438,15 @@ public static partial class Quests
     // weak: a definition its mod's unload dropped takes its owner with it once nothing runs it any more
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<QuestDefinition, ModContext> CodeOwners = new();
 
+    // The predicate a condition runs: none of a gone mod's (a boot author's after its OnBoot, whose registrations stay; a
+    // retired one's before its cleanup), logged once, so the condition reads as one nothing registered, as FindPredicate
+    // reads it (R6: before, its code ran; a named action of a gone mod already ran none, CallAs)
     internal static Func<QuestContext, bool>? NamedPredicate(string name)
     {
-        lock (Gate) return NamedPredicates.TryGetValue(name, out var p) ? p.Check : null;
+        (Func<QuestContext, bool> Check, ModContext? Owner) p;
+        lock (Gate)
+            if (!NamedPredicates.TryGetValue(name, out p)) return null;
+        return ModContext.Skips("Quests.RegisterPredicate", p.Owner) ? null : p.Check;
     }
 
     // ---------------------------------------------------------------------------------------- JSON of the mods -----
@@ -1067,8 +1073,17 @@ internal static class QuestsInternals
     }
 
     /// <summary>The calling mod (null: Kiln's own call), or false when the call is a late call of an unloaded mod: then it
-    /// logs once and the member does nothing (<see cref="ModContext.TryCaller"/>).</summary>
-    public static bool TryCaller(string api, out ModContext? mod) => ModContext.TryCaller(api, out mod);
+    /// logs once and the member does nothing (<see cref="ModContext.TryCaller(string, out ModContext?, LateCallKind)"/>).
+    /// A LIVE mod's call with no mod on the thread (its own thread, a timer, an await; off the tick thread) is that mod's:
+    /// the mod of <paramref name="code"/> when given (the action or predicate it hands over), else its flow (1.0, the
+    /// late-call plan's decision 3, R6), so its unload removes what it registered and reads show it as the mod's; before, it
+    /// was Kiln's own, never removed.</summary>
+    public static bool TryCaller(string api, out ModContext? mod, Delegate? code = null) => ModContext.TryCaller(api, null, out mod, code);
+
+    /// <summary><see cref="TryCaller"/> for a member that gives the retired instance's own call (Kiln running the mod's code
+    /// as it unloads) 0.2.0-dev.33.23's checks (DECISIONS "Late calls R6", rule (b)): true with that instance; the member
+    /// makes its checks, then does nothing, logged once (<c>ModContext.LateCall</c>).</summary>
+    public static bool TryCallerOrRetired(string api, out ModContext? mod) => ModContext.TryCallerOrRetired(api, null, out mod);
 
     /// <summary>Adds a registration of <paramref name="mod"/> that its unload removes with <paramref name="remove"/>, race-free
     /// (<see cref="ModContext.TryRegister(Action, Action, Action)"/>): false, and nothing stays, when the mod is gone. A null

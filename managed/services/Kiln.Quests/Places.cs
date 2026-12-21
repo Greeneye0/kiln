@@ -505,8 +505,15 @@ internal static class QuestPlaces
 
     private static void Park(ParkedStep p)
     {
-        // one entry a quest, step, holder and spawn (an unload, a load and an unload again before a tick)
-        Parked.RemoveAll(x => x.Quest == p.Quest && x.Step == p.Step && x.Holder.Key == p.Holder.Key && x.Spawn == p.Spawn);
+        // one entry a quest, step, holder and spawn (an unload, a load and an unload again before a tick): the entry it
+        // replaces takes its creatures with it (those the new one does not hold), so none is left that nothing would remove
+        // (R6, the R3a review 3 note on Park's de-duplication)
+        foreach (var x in Parked.Where(x => x.Quest == p.Quest && x.Step == p.Step && x.Holder.Key == p.Holder.Key && x.Spawn == p.Spawn).ToArray())
+        {
+            x.Alive.RemoveAll(p.Alive.Contains);
+            RemoveCreatures(x, "its step was parked again before the next quests tick");
+            Parked.Remove(x);
+        }
         Parked.Add(p);
     }
 
@@ -567,9 +574,13 @@ internal static class QuestPlaces
         }
     }
 
+    /// <summary>Tests: every creature a parked step's removal asked the game to remove, when not null.</summary>
+    internal static List<EntityId>? RemovedForTests;
+
     private static void RemoveCreatures(ParkedStep p, string why)
     {
         if (p.Alive.Count == 0) return;
+        RemovedForTests?.AddRange(p.Alive);
         var left = 0;
         foreach (var id in p.Alive)
         {
@@ -591,6 +602,10 @@ internal static class QuestPlaces
 
     /// <summary>Tests: an encounter or a waiting step holds <paramref name="q"/>.</summary>
     internal static bool Holds(QuestDefinition q) => EncountersOf(q) > 0 || Waiting.Any(w => ReferenceEquals(w.Q, q));
+
+    /// <summary>Tests: the failed spawn attempts <paramref name="holder"/>'s encounters of <paramref name="q"/> count.</summary>
+    internal static int AttemptsOf(QuestDefinition q, QuestHolder holder) =>
+        Encounters.Where(e => ReferenceEquals(e.Quest, q) && e.Holder.Key == holder.Key).Sum(e => e.Attempts);
 
     /// <summary>Tests: <paramref name="holder"/>'s encounter of <paramref name="q"/> waits for a spawn (it neither checks nor
     /// fills meanwhile).</summary>
@@ -690,6 +705,7 @@ internal static class QuestPlaces
     {
         if (e.Busy) return;
         e.Busy = true;
+        var failed = false;
         try
         {
             var missing = Owed(e) - e.Alive.Count;
@@ -729,6 +745,7 @@ internal static class QuestPlaces
         catch (Exception x) when (x is not OutOfMemoryException)
         {
             e.Attempts++;
+            failed = true;
             e.NextCheck = Environment.TickCount64 + VerifyAfterMs;
             QuestsInternals.Error($"{e.Holder.Key} {e.Quest.FullId} step {e.Step.Id}: {e.Spec.Template} could not spawn: {x.Message}");
         }
@@ -736,12 +753,16 @@ internal static class QuestPlaces
         {
             e.Busy = false;
             // parked while it spawned (a hot reload, or more than one before it ended): every encounter that took it over
-            // waited for it, and the one holding the step now checks its creatures from now on
+            // waited for it, and the one holding the step now checks its creatures from now on. A failed attempt counts there
+            // too (each copied the count when it took over or was parked), as it did on 33.23's one encounter (R6, the R3a
+            // review 4 note on Fill's catch)
             for (var p = e.ParkedAs; p is not null; p = p.TakenBy?.ParkedAs)
             {
                 p.Filling = false;
+                if (failed) p.Attempts++;
                 if (p.TakenBy is { } next)
                 {
+                    if (failed) next.Attempts++;
                     next.Busy = false;
                     next.NextCheck = Environment.TickCount64 + VerifyAfterMs;
                     next.StableSince = Environment.TickCount64;

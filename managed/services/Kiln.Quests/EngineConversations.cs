@@ -60,14 +60,20 @@ public static class Dialogues
     // ------------------------------------------------------------------------------------------- definitions ------
 
     /// <summary>Registers a dialogue as the calling mod's (it goes away when the mod unloads). Throws
-    /// <see cref="ArgumentException"/> when a node it refers to does not exist.</summary>
+    /// <see cref="ArgumentException"/> when a node it refers to does not exist. A late call (code of a mod that already
+    /// unloaded: its thread, a timer, an await) registers nothing; code Kiln runs for a mod as it unloads gets the throw,
+    /// then registers nothing (since 1.0).</summary>
     public static DialogueDefinition Define(DialogueDefinition dialogue)
     {
         ArgumentNullException.ThrowIfNull(dialogue);
-        if (!QuestsInternals.TryCaller("Dialogues.Define", out var mod)) return dialogue;
+        // the retired instance's own call (Kiln running its code as it unloads) makes 0.2.0-dev.33.23's check of the
+        // definition, throwing as there, then registers nothing, logged once (R6, For R6 C18, rule (b): 33.23 registered a
+        // dialogue nothing removed)
+        if (!QuestsInternals.TryCallerOrRetired("Dialogues.Define", out var mod)) return dialogue;
         dialogue.ModId = mod?.Info.Id ?? dialogue.ModId;
         var problems = Check(dialogue);
         if (problems.Count > 0) throw new ArgumentException(string.Join("; ", problems));
+        if (ModContext.LateCall("Dialogues.Define", mod)) return dialogue;
         Quests.EnsureStarted();
         if (!QuestsInternals.Register(mod, () => { lock (Quests.Gate) Quests.DialogueRegistry[dialogue.FullId] = (dialogue, mod, false); },
                 () => { lock (Quests.Gate) Quests.DialogueRegistry.Remove(dialogue.FullId); }))
