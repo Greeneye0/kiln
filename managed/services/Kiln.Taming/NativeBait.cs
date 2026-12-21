@@ -161,10 +161,21 @@ internal static class NativeBaitRuntime
                 Owner = owner, Creature = target, Body = body, Bait = bait, Favourite = s.BaitTemplate,
                 Epoch = epoch, Binding = binding, PlacedAt = now,
             };
+            var gone = false;
             lock (Gate)
             {
                 Pending.Add(p);
-                if (owner is ModContext mod && WatchedMods.TryAdd(mod, new object())) mod.Retiring += () => Retire(mod);
+                // the mod's unload ends its placements; refused when the mod went meanwhile (nothing is subscribed on it then)
+                if (owner is ModContext mod && WatchedMods.TryAdd(mod, new object()) && !mod.TryOnRetiring(() => Retire(mod)))
+                {
+                    WatchedMods.Remove(mod);
+                    gone = true;
+                }
+            }
+            if (gone)
+            {
+                Cancel(p, "Unloaded", "the mod unloaded while its bait was placed");  // the unclaimed spawn goes with it
+                return p.Done.Task;
             }
             World.PublishBait(bait, s.BaitTemplate, where);
             // The handler may unload, change worlds, destroy or replace either entity. Never credit a callback.

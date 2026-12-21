@@ -433,4 +433,25 @@ public sealed class NativeAttributionTests : IDisposable
         }
         finally { ModContext.CurrentMod = was; }
     }
+
+    // A late call (code of a mod that already unloaded: its thread, a timer, an await) hooked the id with the gone mod's
+    // hook: its code stayed referenced, its taming went to it, and the next load of the mod was refused ("hooked already").
+    [Fact]
+    public void A_late_call_of_an_unloaded_mod_hooks_nothing_and_leaves_the_id_to_the_next_load()
+    {
+        var old = new ModContext(new ModInfo("late-hook", "late-hook", "1.0.0", Path.GetTempPath()), new Logger(0), Path.GetTempPath()) { Owner = 0x7d01 };
+        Kiln.TestKit.LateCalls.LateCall(old, () => NativeTaming.Hook("late-hook:fox", new NativeTamingHook { Progress = _ => { } }).Dispose(),
+            () => NativeTamingRuntime.HookOf("late-hook:fox") is null);
+        Kiln.TestKit.LateCalls.LateCall(old, () => _ = NativeTaming.Hook("late-hook:fox", new NativeTamingHook { Progress = _ => { } }),
+            () => NativeTamingRuntime.HookOf("late-hook:fox") is null);
+        Assert.Null(NativeTamingRuntime.HookOf("late-hook:fox"));
+        var next = new ModContext(new ModInfo("late-hook", "late-hook", "1.0.0", Path.GetTempPath()), new Logger(0), Path.GetTempPath()) { Owner = 0x7d02 };
+        var was = ModContext.CurrentMod;
+        ModContext.CurrentMod = next;
+        try { _ = NativeTaming.Hook("late-hook:fox", new NativeTamingHook { Progress = _ => { } }); }
+        finally { ModContext.CurrentMod = was; }
+        Assert.NotNull(NativeTamingRuntime.HookOf("late-hook:fox"));
+        next.Retire();
+        Assert.Null(NativeTamingRuntime.HookOf("late-hook:fox"));
+    }
 }

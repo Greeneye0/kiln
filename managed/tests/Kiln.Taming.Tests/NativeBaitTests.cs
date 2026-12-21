@@ -668,4 +668,40 @@ public sealed class NativeBaitTests : IDisposable
         _ = NativeTaming.PlaceBait(Dog, distance: 1);
         Assert.Equal(-1 + NativeBaitRuntime.Lift, Assert.Single(_w.Spawned).At.Y, 3);
     }
+
+    // A late call (code of a mod after it was gone) places no bait. Here a boot author whose OnBoot ended: its context still
+    // reads as live to the placement's own check, so a bait was placed for a mod that nothing would ever unload.
+    [Fact]
+    public void A_late_call_of_a_boot_author_whose_OnBoot_ended_places_no_bait()
+    {
+        var mod = HostAccess.CreateContext(new ModInfo("taming-late-boot", "lab", "1", "."), 125, ".");
+        mod.EndBoot();
+        NativeBaitRuntime.Owner = () => ModContext.CurrentMod;
+        var before = ModContext.CurrentMod;
+        ModContext.CurrentMod = mod;
+        try
+        {
+            var t = NativeTaming.PlaceBait(Dog, new WorldPosition(13, 5, 20));
+            Assert.True(t.IsCompletedSuccessfully && t.Result.IsNone);
+        }
+        finally { ModContext.CurrentMod = before; }
+        Assert.Empty(_w.Spawned);
+        Assert.Equal(0, NativeBaitRuntime.Count);
+        Assert.Equal(0, mod.RetiringHandlers);
+    }
+
+    // A placement whose mod is gone by the time it is kept (its unload began while the bait was spawned) subscribed a
+    // cleanup that never ran and stayed pending. It ends at once now, and its unclaimed bait goes.
+    [Fact]
+    public void A_placement_whose_mod_is_gone_by_the_time_it_is_kept_ends_at_once_and_subscribes_nothing()
+    {
+        var mod = HostAccess.CreateContext(new ModInfo("taming-gone-bait", "lab", "1", "."), 126, ".");
+        mod.EndBoot();  // gone, yet live to Place's first check: the window a racing unload opens
+        var state = NativeTamingRuntime.Read(Dog, placement: true)!;
+        var t = NativeBaitRuntime.Place(mod, state, new WorldPosition(13, 5, 20), 0);
+        Assert.True(t.IsCompletedSuccessfully && t.Result.IsNone);
+        Assert.Equal(0, mod.RetiringHandlers);
+        Assert.Equal(0, NativeBaitRuntime.Count);
+        Assert.Equal(Placed(_w), Assert.Single(_w.Destroyed));
+    }
 }

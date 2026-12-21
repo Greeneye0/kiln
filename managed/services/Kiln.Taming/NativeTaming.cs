@@ -270,7 +270,8 @@ public static class NativeTaming
     /// <returns>The placed entity once the live animal selects it. Selection does not guarantee pursuit or eating.
     /// Returns none if placement fails, the bait goes away, or the animal does not choose it within the observation
     /// window. Kiln logs the reason and removes only its own unclaimed pending spawn. A pickup or another animal
-    /// taking the bait never costs a player an item. A selected bait stays in the game even on mod unload.</returns>
+    /// taking the bait never costs a player an item. A selected bait stays in the game even on mod unload. A late call (code
+    /// of the mod after it unloaded: from a thread, a timer or an await) places nothing and returns none (since 1.0).</returns>
     /// <exception cref="ArgumentException">The creature is no tameable wild animal with a bait.</exception>
     /// <exception cref="ArgumentOutOfRangeException">A coordinate or the distance in use is invalid.</exception>
     /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
@@ -289,6 +290,9 @@ public static class NativeTaming
     [RequiresCapability("taming.native_bait")]
     public static Task<EntityId> PlaceBait(EntityId creature, WorldPosition? at = null, double distance = 2.5)
     {
+        // a late call (code of the mod after it unloaded: its thread, a timer, an await) places nothing: none, before the tick
+        // check, so it never throws there
+        if (!ModContext.TryCaller("NativeTaming.PlaceBait", out _)) return Task.FromResult(EntityId.None);
         Services.RequireTickThread("NativeTaming.PlaceBait");
         NativeTamingRuntime.Require("NativeTaming.PlaceBait");
         var owner = NativeBaitRuntime.Owner();
@@ -376,7 +380,9 @@ public static class NativeTaming
     /// tames it, after the event (<see cref="NativeTamingProgressEvent"/>, <see cref="NativeBaitEatenEvent"/>,
     /// <see cref="NativeTamedEvent"/>), and the hook decides what becomes of the tamed animal
     /// (<see cref="NativeTamedOutcome"/>; default: the game's farm animal stays). One hook per id: the most specific one
-    /// applies (an exact id before the longest prefix). The hook goes with the returned handle or the mod's unload. A mod's
+    /// applies (an exact id before the longest prefix). The hook goes with the returned handle or the mod's unload. A late call
+    /// (code of the mod after it unloaded: from a thread, a timer or an await) hooks nothing and returns a handle that does
+    /// nothing (since 1.0). A mod's
     /// creature runs the game's taming when its body is a tameable wild animal's (its template's Wildlife, the creatures
     /// registry's <c>tameable</c>); an enemy's body has no such program.</summary>
     /// <exception cref="ArgumentException">Not a creature id (<c>mod:name</c>, lower case), or no hook.</exception>
@@ -386,10 +392,13 @@ public static class NativeTaming
     {
         ArgumentNullException.ThrowIfNull(hook);
         ArgumentException.ThrowIfNullOrWhiteSpace(creature);
+        // a late call (code of the mod after it unloaded: its thread, a timer, an await) hooks nothing and keeps nothing of the
+        // mod: a handle that does nothing, before the tick check, so it never throws there
+        if (!ModContext.TryCaller("NativeTaming.Hook", out var mod)) return NativeTamingRuntime.NoHook;
         Services.RequireTickThread("NativeTaming.Hook");
         if (creature != creature.ToLowerInvariant() || !creature.Contains(':') || creature.IndexOf('*') is var star && star >= 0 && star != creature.Length - 1)
             throw new ArgumentException($"\"{creature}\" is not a creature id (my-mod:fox, game:animal_wildlife_dog_*; lower case)", nameof(creature));
-        return NativeTamingRuntime.AddHook(creature, hook, ModContext.CurrentMod);
+        return NativeTamingRuntime.AddHook(creature, hook, mod);
     }
 }
 
@@ -784,23 +793,35 @@ internal static class NativeTamingRuntime
         }
     }
 
+    /// <summary>A late call's answer (<see cref="NativeTaming.Hook"/>): hooks nothing, and disposing it does nothing.</summary>
+    internal static readonly IDisposable NoHook = new NoHookHandle();
+
+    private sealed class NoHookHandle : IDisposable
+    {
+        public void Dispose() { }
+    }
+
     internal static IDisposable AddHook(string creature, NativeTamingHook hook, ModContext? mod)
     {
-        HookEntry entry;
-        lock (Hooks)
-        {
-            if (Hooks.FirstOrDefault(h => h.Creature == creature) is { } held)
-                throw new InvalidOperationException($"NativeTaming.Hook: {creature} is hooked already (by {held.Mod?.Info.Id ?? "kiln"}); one hook per creature id");
-            entry = new HookEntry(creature, hook, mod);
-            // another mod's hook that matches some of the same creatures: the more specific one gets them, so the other
-            // mod no longer hears of those (one hook per creature); said here, naming both
-            foreach (var other in Hooks.Where(h => h.Mod != mod && Overlap(h.Creature, creature)))
-                Log($"Kiln.Taming: NativeTaming.Hook {creature} ({ModInvoke.Name(mod)}) and {other.Creature} ({ModInvoke.Name(other.Mod)}) " +
-                    "match some of the same creatures: the more specific id gets their taming, the other hook no longer does");
-            Hooks.Add(entry);
-        }
+        var entry = new HookEntry(creature, hook, mod);
         var handle = new HookHandle(entry);
-        if (mod is not null) mod.Retiring += handle.Dispose;
+        void Add()
+        {
+            lock (Hooks)
+            {
+                if (Hooks.FirstOrDefault(h => h.Creature == creature) is { } held)
+                    throw new InvalidOperationException($"NativeTaming.Hook: {creature} is hooked already (by {held.Mod?.Info.Id ?? "kiln"}); one hook per creature id");
+                // another mod's hook that matches some of the same creatures: the more specific one gets them, so the other
+                // mod no longer hears of those (one hook per creature); said here, naming both
+                foreach (var other in Hooks.Where(h => h.Mod != mod && Overlap(h.Creature, creature)))
+                    Log($"Kiln.Taming: NativeTaming.Hook {creature} ({ModInvoke.Name(mod)}) and {other.Creature} ({ModInvoke.Name(other.Mod)}) " +
+                        "match some of the same creatures: the more specific id gets their taming, the other hook no longer does");
+                Hooks.Add(entry);
+            }
+        }
+        if (mod is null) Add();  // Kiln's own: until its handle is disposed
+        // the mod's unload takes it away; refused (nothing hooked, nothing of the mod kept) when the mod went meanwhile
+        else if (!mod.TryRegister(Add, handle.Dispose, handle.Dispose)) return NoHook;
         return handle;
     }
 
