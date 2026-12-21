@@ -263,6 +263,7 @@ bool list_with(uintptr_t header, const std::vector<SharedConfig>& adds, const ui
     if (els.size() == n) return true;  // the list below holds them all already
     uintptr_t arr = 0;
     if (const auto it = g_list_copies.find(key); it != g_list_copies.end()) {
+        if (!it->second) return *why = "the configs are out of reach", false;  // refused once: not made again at every evaluation
         arr = it->second;
     } else {
         auto* p = static_cast<uint8_t*>(near_alloc(header, els.size() * 12));
@@ -271,7 +272,10 @@ bool list_with(uintptr_t header, const std::vector<SharedConfig>& adds, const ui
         for (size_t i = 0; i < els.size(); ++i) {
             const uintptr_t el = arr + i * 12;
             const int64_t r = els[i].data ? static_cast<int64_t>(els[i].data) - static_cast<int64_t>(el + 4) : 0;
-            if (r < INT32_MIN || r > INT32_MAX) return *why = "the configs are out of reach", false;
+            if (r < INT32_MIN || r > INT32_MAX) {
+                g_list_copies.emplace(std::move(key), 0);
+                return *why = "the configs are out of reach", false;
+            }
             const int32_t r32 = static_cast<int32_t>(r);
             std::memcpy(p + i * 12, &els[i].hash, 4), std::memcpy(p + i * 12 + 4, &r32, 4), std::memcpy(p + i * 12 + 8, &els[i].size, 4);
         }
@@ -408,14 +412,17 @@ bool add_config(KilnOwner owner, uint64_t seq, uint32_t section, const GEntry& e
     original_bytes(at, f.bytes, orig);  // the config's own value (the exemplar's): an op is computed on it, as on a game value
     bool reset = false;
     if (!parse_leaf(f, value, orig, b, &reset, err)) return false;
-    if (reset) {  // {"reset": true} on an added config: this owner's adds of that array come off
-        drop_adds(owner, header);
-        return true;
-    }
     const std::string prefix = r.path.substr(0, r.path.size() - (config_name(r.add_id).size() + (r.add_rest.empty() ? 0 : r.add_rest.size() + 1)));
     std::string ppath = prefix;
     if (!ppath.empty() && ppath.back() == '.') ppath.pop_back();
     const std::string hpath = ppath + (ppath.empty() ? "" : ".") + array;
+    // {"reset": true} on a config the list does not hold yet (before a flush), as after a flush (apply_value): on the config, this owner's
+    // add of it comes off with its values, its other adds to the list stay; on a field of it, that value alone. Never added: nothing
+    if (reset) {
+        if (sub != "value") return store_drop(owner, at), true;
+        if (remove_config(owner, header, r.add_id)) return put_list(owner, seq, section, e, header, hpath, r.add_configs, array, source, err);
+        return true;
+    }
     auto& mine = g_added[{owner, header}];
     auto a = std::find_if(mine.begin(), mine.end(), [&](const Added& x) { return x.id == r.add_id; });
     const bool fresh = a == mine.end();
@@ -832,7 +839,9 @@ uint32_t apply_value(KilnOwner owner, uint64_t seq, uint32_t section, const GEnt
                 a->leaves.push_back(at);
             }
             if (relist) {
-                leaf.reset();  // the list moves: not a leaf value
+                // the config in the list already, now this owner's add too: a leaf value when the list the game reads stays as it
+                // is (the store tells, store_put_eval_below). Taken off, or a "match the server" (a plain list): the list moves
+                if (reset || g_added_exact.count({owner, h})) leaf.reset();
                 uintptr_t configs = 0;
                 const char* array = "";
                 std::string ap = list_path(h, &configs, &array);
@@ -2042,6 +2051,16 @@ uint32_t gd_export(gjson& doc, uint32_t kinds) {
         gjson adds = clones_export(sec);
         if (!adds.empty()) doc[section_name(sec)]["add"] = std::move(adds);
     }
+    // The values of the configs packs and code added (one element per list and config): the export of their list below sends each
+    // config in it with its value, one field counted once; one in no list the game reads is not sent
+    std::unordered_set<uintptr_t> listed_values;
+    for (const auto& [k, sc] : g_shared) {
+        const TType* vt = type_hash(sc.hash);
+        vt = vt ? vt->resolved() : nullptr;
+        const TField* vf = vt ? vt->field("value") : nullptr;
+        Field lf;
+        if (vf && leaf_of(vf->type(), &lf)) listed_values.insert(sc.data + vf->offset + lf.offset);
+    }
     store_for_each([&](uintptr_t addr, const Slot& s) {
         if (s.kind < GD_KIND_BASE || s.sub == kSubOrder) return;
         auto it = g_info.find(addr);
@@ -2051,6 +2070,7 @@ uint32_t gd_export(gjson& doc, uint32_t kinds) {
         if (sec == KILN_GD_TEMPLATES && drop_table_ref(si.f)) return;  // server-only, including a clone's effective overrides
         const GEntry* e = greg(sec).get(s.id);
         if (std::memcmp(s.current, s.original, s.n) == 0) return;
+        if (s.sub < 0 && listed_values.count(addr)) return;
         // what follows another field (Impact.programId after Impact.program): applying the field brings it, and a pack cannot set it itself
         if (s.sub < 0 && identity_field(last_name(si.path))) return;
         // a tooltip row that follows a config: the config brings it on the receiver, to the row with its locaId wherever that row is
