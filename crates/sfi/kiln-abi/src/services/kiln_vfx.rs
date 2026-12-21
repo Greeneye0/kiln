@@ -112,4 +112,6 @@ pub struct KilnVfxApi {
     pub define_vfx_result: Option<unsafe extern "C" fn(KilnOwner, KilnStr, KilnStr, u32, *mut KilnDefinitionReply, *mut core::ffi::c_char, usize, *mut usize) -> KilnResult>,
     pub vfx_registration: Option<unsafe extern "C" fn(KilnOwner, *const u8, *mut KilnDefinitionReply, *mut core::ffi::c_char, usize, *mut usize) -> KilnResult>,
     pub r#move: Option<unsafe extern "C" fn(KilnVfx, *const KilnVec3, *const f32) -> KilnResult>,
+    pub get_param: Option<unsafe extern "C" fn(KilnVfx, u32, u32, *mut core::ffi::c_void, usize) -> KilnResult>,
+    pub get_block: Option<unsafe extern "C" fn(KilnVfx, *mut u32) -> KilnResult>,
 }
