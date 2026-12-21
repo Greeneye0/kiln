@@ -243,6 +243,16 @@ against 26430253's, the same offsets and slot types).
 - **The consumer** `0xb7f90` runs when `PlayerInput.fromClient.inventoryStockCycleAction`'s version (+0xa0: `fromClient`
   at +8 and the action at +0x98) differs from `ServerConsumedPlayerInput.consumedInventoryStockCycleAction` (+0x3c).
   **[refl]** **[dis]**
+- **Only for a player ready for gameplay.** Its one caller is the program `player_control_action_sequence` (`0xca800`,
+  the call at `0xcbabf`), which first tests the actor's effective state (`0x3c620`, `BaseActor.currentState` +0xbf8)
+  for `StateFlag.IsReadyForGameplay` (50, `mov dl, 0x32` at `0xcbaa9`) and skips the consumer without it (`0xcbab2`).
+  `actor_is_ready_for_gameplay` sets that flag only when the player's client says it is ready
+  (`PlayerInput.fromClientIsReadyForGameplay`) and the terrain at the character is loaded (docs/re/player-state.md, "A
+  character with no client"). So a spawned `1_Player` with no client never runs a choice: the version stays pending and
+  the slot unchanged (the 33.23 end-phase lab on 7011a758c7: posted by Kiln, never equipped, never consumed). A lab uses a
+  lab bot with `LabBots.SetReady` instead (mods/tests/ammo-select-test). Equipment changes (`changeEquipmentAction`) are
+  another program, `equipment_actions`, which does not read `Actor` and runs for a spawned character too. **[dis]**
+  **[refl]**
 - **It reads the item** (`selectedItemId`, +0xa4; `0xb8016`), finds it (`0x94ceb0`; unknown: ignored) and takes its
   equipment slot type (`items/CfgInfo.equipSlot`, +0x104). `0x947b90` gives the slot of a slot type (Arrow `0xe`, Spell
   `0xf`, FishingBait `0x10`, TerrainMaterial `0x11`, BlueprintMaterial_Default `0x12`, BlueprintMaterial_Roof `0x13`,
