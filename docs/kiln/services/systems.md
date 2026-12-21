@@ -9,7 +9,7 @@ world. Since 0.2.0-dev.29.
 |---|---|
 | `systems.wraps` | wraps work on this build; unavailable while native SET is loaded (reason `policy`) |
 | `systems.wraps.typed` | typed wraps (`Systems.Wrap<T>` with a view of Kiln.Game's `Ecs.Programs`); follows `systems.wraps` (each wrap checks its view's contract against the live descriptor) |
-| `systems.wraps.client` | wraps on the client world's programs (`WrapOptions.World = WorldKind.Client`), in a game client; `wrong-side` on a dedicated server. On since 0.2.0-dev.29 (held in dev.28), not yet confirmed in a real game: guided check `06a-wraps.client` |
+| `systems.wraps.client` | wraps on the client world's programs (`WrapOptions.World = WorldKind.Client`), in a game client; `wrong-side` on a dedicated server. On since 0.2.0-dev.29 (held in dev.28); run in a real game on client 27410447 with 0.2.0-dev.33.22, where `06a-wraps.client-exit` passed and `06a-wraps.client` and `-client-stop` failed on the first slice's budget only ([Limits](#limits)) |
 | `systems.wraps.prediction` | wraps on the programs the prediction storage runs (`WrapOptions.World = WorldKind.Prediction`, since 0.2.0-dev.29.18, mod API 0.2.10): on where `systems.wraps.client` is, off where it is off, with the same reason. Not yet run in a real game ([below](#the-prediction-storage-worldkindprediction-since-020-dev2918)) |
 | `systems.define` | `Systems.Define`: a program of the mod's own over a `[Query]` struct, reserved at boot (kiln.world's own programs, `world.programs`) |
 | `systems.threads` | the server world's players mask can be read (what puts program slices on the game's workers) |
@@ -386,6 +386,8 @@ keep memory the plugin frees itself alive.
   (its contract), untyped wraps go on. No typed property for `Dynamic*` components, singletons and other-entity lists;
   no typed view for the 15 programs with `other_write_unser`, `all_read` or `all_write` (their untyped `EntityView` works
   since 0.2.0-dev.32.3).
-- Proven on a dedicated server with no player, serial and with the lab parallel switch; a real player's worker split,
-  client-world wraps and what a player sees of a wrap's writes have not run in a real game (guided checks
-  `06a-wraps.client`, `06a-wraps.waterworks`).
+- Proven on a dedicated server with no player, serial and with the lab parallel switch. In a real game (client 27410447,
+  0.2.0-dev.33.22, a hosted local world) client-world and hosted-world wraps ran on the game's 7 workers, stayed through two
+  leaves and rejoins and through the exit, and left on Dispose: guided check `06a-wraps.client-exit` passed;
+  `06a-wraps.client` and `06a-wraps.client-stop` failed on one line only, the budget: a new wrap's first slice took over
+  1 ms on each worker (GitHub issue 369). What a player sees of a wrap's writes has not run (`06a-wraps.waterworks`).

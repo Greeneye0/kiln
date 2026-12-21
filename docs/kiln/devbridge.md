@@ -73,7 +73,9 @@ late, like `wait`'s and `screenshot`'s; other commands are answered meanwhile.
 - **Availability.** The bridge requires both developer switches, a game client with a local player state source
   (`kiln.client`), and `KilnApi::feature("qualified/devbridge.load_world")`. The qualification in
   `sigdb/symbols/client.d/menu-start.json` pins the executable and captured constants for clients 27234833
-  (`598f0973...`) and 27410447 (`189a2b13...`). Both checks are static. A live offline start still needs a client check.
+  (`598f0973...`) and 27410447 (`189a2b13...`). Both checks are static. An offline start ran in the game on 27410447
+  (0.2.0-dev.33.22: slot 1 with a local character, 26 s from the main menu into the world); on 27234833 it still needs a
+  client check.
   On other builds the bridge skips the menu hooks and reads, and `hello` omits `load_world`. A valid request then gets
   `{"ok":false,"code":"unavailable","error":"load_world is off on this build"}`.
 - **Request.** Use a local world `slot` from 1 to 10 and a local `character` slot from 1 to 16. An optional nonempty

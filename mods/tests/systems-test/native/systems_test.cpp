@@ -814,8 +814,9 @@ bool cost_phase(uint64_t n) {
 
 // ---- link-only boot (dev.29, round 7): kiln/control/systems-test-link-only and no kiln-types.dll. Nothing else runs: a
 // Before on the busiest of a few programs reads its slice's archetype, so kiln.world puts its slice-record link on the
-// runner with the checked install as the first detour there (kiln.log: "hooks: typed link \"world/slice-record\" on rva
-// ... (... 1 on target, new detour)"), and the reads must succeed.
+// runner with the checked install as the first detour there (kiln.world subscribes as "world/slice-record" to the runner's
+// one hook; kiln.log: "hooks: typed link \"types.programRunner\" on rva ... (... 1 on target, new detour)"), and the reads
+// must succeed.
 bool g_link_only = false;
 void link_only_phase(uint64_t n) {
     auto& c = g_cost;
