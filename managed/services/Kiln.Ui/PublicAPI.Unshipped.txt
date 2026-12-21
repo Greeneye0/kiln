@@ -47,3 +47,4 @@ static Kiln.GameInputAmmo.extension(Kiln.GameInput!).AmmoOf(Kiln.AmmoKinds kind)
 static Kiln.GameInputAmmo.get_Ammo() -> Kiln.PlayerAmmo!
 static Kiln.GameInputAmmo.get_Ammo(Kiln.GameInputPlayer! play) -> Kiln.PlayerAmmo!
 ~override Kiln.AmmoEntry.Equals(object obj) -> bool
+[KILNX033]static Kiln.UiGameLook.ArtPaths(string? prefix = null) -> System.Collections.Generic.IReadOnlyList<string!>!
