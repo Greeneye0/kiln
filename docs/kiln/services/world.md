@@ -564,13 +564,16 @@ if (W->register_program(owner, &d, &g_prog) == KILN_OK)
 - **Slots**: `program_slot(handle, kind, name)` gives the qword index into the iterator; it is computed from the
   descriptor at registration, in name order. The engine orders TPL/READ/WRITE/OTHER slots by the world's type index,
   and type-index order is **not** name order in general (the game numbers its component types in an order of its own;
-  `Durability` and `WeaponGemSlot` disagree with name order on both server builds). kiln.world checks your program's
+  `Durability` and `WeaponGemSlot` disagree with name order on both server builds, and the `Dynamic...` half of a
+  component stands under the component's own name: `DynamicAggro` #7, `AnimalSaved` #12, `CurrentTransform` #129 on
+  client 27410447). kiln.world checks your program's
   name-order slots against the world's type indices when the world registers it and refuses the program if any differ,
   because you may already hold a slot number from `program_slot`. kiln.log names the group, each component with its
   engine index and the ones that move (`program X refused: ... other_write: Durability #5, Fuel #10, Health #40*,
   WeaponGemSlot #30*`); list names whose indices follow name order, or split the program. `program_info.iter_size` is
   the iterator size. kiln.world also compares the engine's group counts with its own on every update. (Kiln's own
-  tracked-write program is not held to name order: see "Tracked writes for native services".)
+  tracked-write program is not held to name order: see "Tracked writes for native services". Nor are kiln-emf's
+  programs, so EMF mods' programs follow each world's type order: [EMF parity](../emf-parity.md).)
 - **Inside the update** (game worker thread, in parallel with every program you do not conflict with): only touch what
   you declared. `mark_written(ctx, &it[slot])` before writing through a WRITE slot; `read_other(ctx, it[slot], entity,
   &size)` for OTHER_READ; `queue_add` / `queue_remove` (kind 3 / 4 records, applied at the end of the step; an existing

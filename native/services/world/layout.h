@@ -199,28 +199,31 @@ inline std::string order_conflicts(const ProgramLayout& p, const std::vector<std
 }
 
 // Kiln's own programs: laid out by name at registration; the engine lays them out by type index. Both must agree: a raw
-// consumer may already hold a slot number program_slot gave before the world (the raw-layout guard).
-inline bool validate(ProgramLayout& p, uintptr_t world, std::string& why) {
+// consumer may already hold a slot number program_slot gave before the world (the raw-layout guard). `hint` is part of
+// the reason of a refusal over the order: what the program can do about it (before the list, which may be cut in kiln.log).
+inline bool validate(ProgramLayout& p, uintptr_t world, std::string& why, const char* hint = "") {
     if (!resolve_indices(p, world, why)) return false;
     // The engine orders TPL/READ/WRITE/OTHER slots by type index; we laid them out by name. They must agree.
     const auto provisional = slots_of(p);
     layout(p, [&](int list, size_t i) { return static_cast<uint32_t>(p.lists[list].index[i]); });
     if (slots_of(p) != provisional) {
         const auto engine = slots_of(p);
-        why = "the engine's type order differs from name order for these components (name order, engine type index; * moves "
-              "in the engine's order): " + order_conflicts(p, provisional, engine);
+        why = std::string("the engine's type order differs from name order for these components") + hint +
+              " (name order, engine type index; * moves in the engine's order): " + order_conflicts(p, provisional, engine);
         layout(p, [&](int list, size_t i) { return qualified(p.lists[list].names[i]); });
         return false;
     }
     return true;
 }
 
-// ---- a Kiln-owned program laid out by each world's type indices (since 0.2.0-dev.32.11, lane world-writes-slots) ----
-// The tracked writer (writes.cpp) never hands a slot out before the world: it looks its slots up at its first update in
-// that world. So it is not held to name order (validate). Each server world's registration lays it out by THAT world's
-// type indices (the engine's own order, layout()) and keeps every name's slot for that world (WorldSlots); the first
-// update checks each accessor the engine put in the iterator against it (writer_slots.h). A name the world lacks, or two
-// names of one sorted group on one engine index, is refused before the engine sees the descriptor.
+// ---- a program laid out by each world's type indices (KILN_INTERNAL_PROGRAM_WORLD_SLOTS_33X in
+// kiln_world_slots_internal.h; Kiln's tracked writer since 0.2.0-dev.32.11, lane world-writes-slots; kiln-emf's programs
+// since kiln#376) ----
+// Such a program never holds a slot before the world: program_slot answers -1 until a world registered it. So it is not
+// held to name order (validate). Each world's registration lays it out by THAT world's type indices (the engine's own
+// order, layout()) and keeps every name's slot for that world (WorldSlots); the tracked writer's first update also checks
+// each accessor the engine put in the iterator against it (writer_slots.h). A name the world lacks, or two names of one
+// sorted group on one engine index, is refused before the engine sees the descriptor.
 struct SlotEntry {
     int list = 0;         // ListId / ExtraListId
     std::string name;     // as listed
@@ -230,9 +233,10 @@ struct SlotEntry {
     int32_t slot = -1;    // the iterator qword
 };
 struct WorldSlots {
-    uintptr_t world = 0;  // the server world this layout is for (0: none)
+    uintptr_t world = 0;  // the world this layout is for (0: none)
     uint32_t iter_qwords = 0;
     std::vector<SlotEntry> entries;
+    std::string moved;  // the groups this world orders differently from their names (order_conflicts; "": none)
 };
 
 inline bool engine_slots(ProgramLayout& p, uintptr_t world, WorldSlots& out, std::string& why) {
@@ -251,7 +255,10 @@ inline bool engine_slots(ProgramLayout& p, uintptr_t world, WorldSlots& out, std
                 return false;
             }
     }
+    layout(p, [&](int list, size_t i) { return qualified(p.lists[list].names[i]); });
+    const auto by_name = slots_of(p);
     layout(p, [&](int list, size_t i) { return static_cast<uint32_t>(p.lists[list].index[i]); });
+    out.moved = order_conflicts(p, by_name, slots_of(p));
     const uintptr_t registry = registry_of(world);
     for (int id = 0; id < L_LISTS; ++id) {
         const List& l = p.lists[id];
@@ -273,11 +280,9 @@ inline bool engine_slots(ProgramLayout& p, uintptr_t world, WorldSlots& out, std
     return true;
 }
 
-// programs.cpp: a server-only program of kiln.world's own laid out by each world's type indices (engine_slots), not held
-// to name order. Before the first server world registers. False for a handle that is not such a program.
-bool program_set_engine_slots(KilnHandle program);
-// The slots of `program`'s registration into `world` (engine_slots); false when it is not registered there (another
-// world registered since, or none did): a world change invalidates them. Any thread.
+// programs.cpp: the slots of a world-slots server program's registration into `world` (engine_slots); false
+// when it is not registered there (another world registered since, or none did): a world change invalidates them. Any
+// thread.
 bool program_world_slots(KilnHandle program, uintptr_t world, WorldSlots* out);
 
 // The group counts the engine computed for a job's iterator (docs/re/world.md "job"); a layout must match them.

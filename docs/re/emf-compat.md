@@ -298,7 +298,19 @@ point.
   - `register_program(_def)` = a `kiln.world` SYSTEM|HOST_ONLY program in `each` mode. The mod's
     `fn(program_context)` runs inside it on a worker thread. With `EMF_WORLD_CLIENT` it is a SYSTEM program through
     `register_program_world` (HOST_ONLY is for server programs).
-  - `program_singleton` / `program_read_other` read the iterator slots.
+  - EMF mods' programs follow each world's type order (0.2.0-dev.33.24, kiln#376 by Maskinen). kiln-emf registers
+    them, and the relays below, with kiln.world's Kiln-internal world-slots bit
+    (`native/services/world/kiln_world_slots_internal.h`, `KILN_INTERNAL_PROGRAM_WORLD_SLOTS_33X`; no public flag on
+    33.x), only where kiln.world reports its capability (`KILN_INTERNAL_WORLD_CAP_WORLD_SLOTS_33X`): an older
+    kiln.world refuses the bit, so there the programs and the relays keep name order, as before.
+  - `program_singleton` / `program_read_other` read the iterator slots, asked for at each call. With the bit these are
+    the running world's own, so a mod may list components whose type order is not their name order, as in EMF. Up to
+    0.2.0-dev.33.23 kiln.world refused such a program at the world's start and it never ran: `CurrentTransform` with
+    `DynamicAggro` for one (type indices 129 and 7; the game sorts a component's `Dynamic...` half under the
+    component's own name). On the PR's branch (1.0's code) a probe program with those two, `Durability` and `Health`
+    ran in a hosted server world, in two client worlds one after the other (client 27410447) and on a dedicated server
+    (27410843), and `program_read_other` gave the component `get_component` gives every time. The 33.x port has host
+    tests only so far (`world/tests/programs_test.cpp`: that probe's program, as kiln-emf registers it).
   - `emit_event` = the game's emitter through the job in the events-out slot, as `kiln.gameplay` does
     (`gameplay/JobEventBuffer`, `JobProgramId`, `EmitEvent`, and `ProgramTime` for the timestamp). The size comes from
     reflection; 256 bytes or more is refused.
@@ -312,11 +324,14 @@ point.
   - The world refuses a whole program over one unknown event name. So only the types in the game's own list
     (`kiln.types`, without the two base types `Event` and `GameEvent`, which no world registers) share a program; any
     other name keeps one of its own, `emf_ev_<Event>`. Without `kiln.types` every type has a program of its own.
-  - kiln.world lays event slots out in name order and refuses the program if the world's type order differs
-    (`program emf_ev refused: the engine's type order differs from name order ...` in kiln.log, with the types). A
-    game build that changes that order would stop every event of the shared program, not only the moved ones.
-    Throwaway programs that listed all 130 event types in name order were accepted in a hosted server world and a
-    client world (client 27410447) and on a dedicated server (27410843).
+  - The relays are laid out by each world's own type order (the world-slots bit above, where kiln.world has it), so a
+    game build that orders its event types differently from their names costs no event: a relay asks `program_slot`
+    in its first update of every world and forgets the slots at that world's `KILN_WORLD_STOPPING`, and kiln.log names
+    the build and the moved types once (`program emf_ev: on this game build ...`). Up to 0.2.0-dev.33.23 kiln.world
+    laid event slots out in name order and refused the program if the world's type order differed, which would have
+    stopped every event of the shared program. No such build is known: throwaway programs that listed all 130 event
+    types in name order were accepted in a hosted server world and a client world (client 27410447) and on a
+    dedicated server (27410843).
   - The record stride is the event's reflected size. EMF refuses sizes that are not a multiple of 8; kiln-emf takes
     any size from 1 to 2047 bytes (12-byte events included).
   - Queue layout: `combat/evq.*` constants, the walk `kiln.combat` uses.

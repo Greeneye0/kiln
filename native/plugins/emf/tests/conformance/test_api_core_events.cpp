@@ -130,17 +130,27 @@ KilnResult KILN_CALL w_register_program(KilnOwner owner, const KilnProgramDesc* 
 KilnResult KILN_CALL w_register_program_world(KilnOwner owner, uint32_t, const KilnProgramDesc* d, KilnHandle* out) {
     return add_registered(owner, true, d, out);
 }
-// the iterator: [0] ctx, then the singletons, the other reads, the other writes, the events in, the events out
+// the iterator: [0] ctx, then the singletons, the other reads, the other writes, the events in, the events out. As
+// kiln.world: a program with the world-slots bit (KILN_INTERNAL_PROGRAM_WORLD_SLOTS_33X, Kiln-internal on 33.x) has no
+// slots while no world has it (g_world_up), and that world's own type order while one does (g_events_reversed: its event
+// types are not in name order).
+bool g_world_up = false, g_events_reversed = false;
+// kiln.world's capability word: KILN_INTERNAL_WORLD_CAP_WORLD_SLOTS_33X as on 33.24; 0 for an older kiln.world, which
+// refuses the bit
+uint32_t g_world_caps = KILN_INTERNAL_WORLD_CAP_WORLD_SLOTS_33X;
+uint32_t KILN_CALL w_capabilities() { return g_world_caps; }
 int32_t KILN_CALL w_program_slot(KilnHandle h, int32_t kind, KilnStr name) {
     if (h == 0 || h > g_registered.size()) return -1;
     const Registered& r = g_registered[h - 1];
+    if ((r.flags & KILN_INTERNAL_PROGRAM_WORLD_SLOTS_33X) && !g_world_up) return -1;
     const std::vector<std::string>* lists[] = {&r.singletons, &r.other_read, &r.other_write, &r.events_in, &r.events_out};
     const int32_t kinds[] = {KILN_SLOT_SINGLETON, KILN_SLOT_OTHER_READ, KILN_SLOT_OTHER_WRITE, KILN_SLOT_EVENT_IN, KILN_SLOT_EVENT_OUT};
     int32_t base = 1;
     for (int i = 0; i < 5; ++i) {
         if (kinds[i] == kind)
             for (size_t k = 0; k < lists[i]->size(); ++k)
-                if ((*lists[i])[k] == std::string(name.ptr, name.len)) return base + static_cast<int32_t>(k);
+                if ((*lists[i])[k] == std::string(name.ptr, name.len))
+                    return base + static_cast<int32_t>(kind == KILN_SLOT_EVENT_IN && g_events_reversed ? lists[i]->size() - 1 - k : k);
         base += static_cast<int32_t>(lists[i]->size());
     }
     return -1;
@@ -299,6 +309,8 @@ struct Fixture {
         g_lines.clear();
         g_registered.clear();
         g_register_ok = true;
+        g_world_up = g_events_reversed = false;
+        g_world_caps = KILN_INTERNAL_WORLD_CAP_WORLD_SLOTS_33X;
         g_other = {};
         g_emit = {};
         g_type_sizes.clear();
@@ -323,6 +335,7 @@ struct Fixture {
         g_kworld.register_program = &w_register_program;
         g_kworld.register_program_world = &w_register_program_world;
         g_kworld.program_slot = &w_program_slot;
+        g_kworld.capabilities = &w_capabilities;
         g_kworld.read_other = &w_read_other;
         g_kworld.write_other = &w_write_other;
         S.world = &g_kworld;
@@ -345,7 +358,10 @@ struct Fixture {
     }
     void sized(const char* event, uint32_t size) { g_type_sizes[fnv1a(std::string("keen::ecs::") + event)] = size; }
     // the world sets up its programs: everything asked for so far is handed to kiln.world
-    void ready() { events_on_ready(); }
+    void ready() {
+        events_on_ready();
+        g_world_up = true;
+    }
     const Registered* program(const char* name) const {
         for (const Registered& r : g_registered)
             if (r.name == name) return &r;
@@ -696,7 +712,7 @@ TEST_CASE("kiln-emf's relay: one program reads every event type of the game's li
         if (!relay) return;
         CK((relay->events_in == std::vector<std::string>{"EntityDiedEvent", "HitEvent", "PickupEvent"}));
         CK(!relay->client && relay->owner == 7);
-        CK(relay->flags == (KILN_PROGRAM_SYSTEM | KILN_PROGRAM_HOST_ONLY));
+        CK(relay->flags == (KILN_PROGRAM_SYSTEM | KILN_PROGRAM_HOST_ONLY | KILN_INTERNAL_PROGRAM_WORLD_SLOTS_33X));
         CK(events_relay_registered("HitEvent") && events_relay_registered("PickupEvent"));
         CK(!events_relay_registered("LoginEvent"));
         Queue died, hit, pickup;
@@ -782,6 +798,91 @@ TEST_CASE("kiln-emf's relay: 24 event types to a program, at 24, 25, 48 and 49 t
     }
 }
 
+TEST_CASE("kiln-emf's relay: its slots are each world's own, so a build that orders its event types differently loses none") {
+    in_child("relay world order", [](ChildChecks& ck) {
+        Fixture f;
+        g_event_names = {"keen::ecs::HitEvent", "keen::ecs::PickupEvent"};
+        for (const char* n : {"HitEvent", "PickupEvent"}) {
+            f.sized(n, 24);
+            CK(ask(&f.table, EMF_WORLD_SERVER, n, 0));
+        }
+        f.ready();
+        CK(events_relay_registered("HitEvent") && events_relay_registered("PickupEvent"));
+        Queue hit, pickup;
+        hit.fill(1, 24, 200);
+        pickup.fill(1, 24, 300);
+        const uint64_t h = reinterpret_cast<uint64_t>(hit.q), p = reinterpret_cast<uint64_t>(pickup.q);
+        g_events_reversed = true;  // the first world: PickupEvent before HitEvent
+        for (int step = 0; step < 2; ++step) {
+            f.run("emf_ev", {0, p, h});
+            events_after_step(nullptr, EMF_WORLD_SERVER);
+        }
+        CK(g_got["HitEvent"].size() == 2 && g_got["HitEvent"][1].value == 200);
+        CK(g_got["PickupEvent"].size() == 2 && g_got["PickupEvent"][1].value == 300);
+        g_world_up = false;
+        events_world_stopping();
+        g_world_up = true;
+        g_events_reversed = false;  // the next world, in name order
+        f.run("emf_ev", {0, h, p});
+        events_after_step(nullptr, EMF_WORLD_SERVER);
+        CK(g_got["HitEvent"].size() == 3 && g_got["HitEvent"][2].value == 200);
+        CK(g_got["PickupEvent"].size() == 3 && g_got["PickupEvent"][2].value == 300);
+    });
+}
+
+TEST_CASE("kiln-emf's relays on a host: a world's stop makes only that world's relay ask for its slots again") {
+    in_child("relay hosted stops", [](ChildChecks& ck) {
+        Fixture f;
+        g_side = KILN_SIDE_CLIENT;  // a host: the server world and a client world in one process
+        g_event_names = {"keen::ecs::HitEvent", "keen::ecs::PickupEvent"};
+        g_kworld.unbind_program_world = [](KilnHandle) -> KilnResult { return KILN_OK; };
+        static KilnCapsApi caps{};
+        caps.header.size = sizeof caps;
+        caps.find = [](KilnStr, KilnCapRow* row) -> KilnResult { return row->state = KILN_CAP_AVAILABLE, KILN_OK; };
+        static const auto with_types = g_kapi.service;
+        g_kapi.service = [](KilnStr n, uint32_t v) -> const void* {
+            return std::string_view(n.ptr, n.len) == KILN_CAPS_SERVICE ? &caps : with_types(n, v);
+        };
+        for (const char* n : {"HitEvent", "PickupEvent"}) {
+            f.sized(n, 24);
+            CK(ask(&f.table, EMF_WORLD_SERVER, n, 0));
+        }
+        CK(f.table.on_event(EMF_WORLD_CLIENT, "HitEvent", 0, &keep, const_cast<char*>("client HitEvent")));
+        CK(f.table.on_event(EMF_WORLD_CLIENT, "PickupEvent", 0, &keep, const_cast<char*>("client PickupEvent")));
+        f.ready();
+        CK(f.program("emf_ev") && f.program("emf_evc"));
+        Queue hit, pickup;
+        hit.fill(1, 24, 200);
+        pickup.fill(1, 24, 300);
+        const uint64_t h = reinterpret_cast<uint64_t>(hit.q), p = reinterpret_cast<uint64_t>(pickup.q);
+        auto step = [](const Fixture& fx, const char* relay, uint8_t kind, std::vector<uint64_t> iter) {
+            fx.run(relay, std::move(iter));
+            events_after_step(nullptr, kind);
+        };
+        // both worlds order PickupEvent before HitEvent
+        g_events_reversed = true;
+        step(f, "emf_ev", EMF_WORLD_SERVER, {0, p, h});
+        step(f, "emf_evc", EMF_WORLD_CLIENT, {0, p, h});
+        // the client world stops and the next one is in name order. kiln.world now answers name order for every program,
+        // but the server world goes on in its own: its relay keeps the slots it asked for and must not ask again.
+        events_world_stopping(EMF_WORLD_CLIENT);
+        g_events_reversed = false;
+        step(f, "emf_ev", EMF_WORLD_SERVER, {0, p, h});
+        step(f, "emf_evc", EMF_WORLD_CLIENT, {0, h, p});
+        // then the server world stops; the next one is in name order too
+        events_world_stopping();
+        step(f, "emf_ev", EMF_WORLD_SERVER, {0, h, p});
+        auto all = [](const std::vector<Got>& got, size_t n, uint32_t value) {
+            if (got.size() != n) return false;
+            for (const Got& g : got)
+                if (g.value != value) return false;
+            return true;
+        };
+        CK(all(g_got["HitEvent"], 3, 200) && all(g_got["PickupEvent"], 3, 300));
+        CK(all(g_got["client HitEvent"], 2, 200) && all(g_got["client PickupEvent"], 2, 300));
+    });
+}
+
 TEST_CASE("kiln-emf's relay: one event type that cannot be read does not stop the others") {
     in_child("relay one bad type", [](ChildChecks& ck) {
         Fixture f;
@@ -829,7 +930,8 @@ TEST_CASE("kiln-emf's relay: the client world has its own, and a refused relay i
         CK(g_registered.size() == 3);
         const Registered *server = f.program("emf_ev"), *client = f.program("emf_evc"), *own = f.program("emf_evc_NoSuchEvent");
         CK(server && !server->client && server->events_in.size() == 2);
-        CK(client && client->client && client->events_in.size() == 2 && client->flags == KILN_PROGRAM_SYSTEM);
+        CK(client && client->client && client->events_in.size() == 2 &&
+           client->flags == (KILN_PROGRAM_SYSTEM | KILN_INTERNAL_PROGRAM_WORLD_SLOTS_33X));
         CK(own && own->client);
     });
     in_child("relay refused", [](ChildChecks& ck) {
@@ -925,8 +1027,38 @@ TEST_CASE("api v8: register_program_def takes singletons and other_read; a v3-si
         if (r) {
             CK(r->singletons == std::vector<std::string>{"g38_items::ItemRegistry"});
             CK((r->other_read == std::vector<std::string>{"PlayerInput", "CurrentTransform"}));
+            // as in EMF, a mod's names need not follow the game's type order: each call asks for its slot in this world
+            CK((r->flags & KILN_INTERNAL_PROGRAM_WORLD_SLOTS_33X) != 0);
         }
         CK(f.program("old") != nullptr && f.program("old")->singletons.empty() && f.program("old")->other_read.empty());
+    });
+}
+
+TEST_CASE("kiln-emf on an older kiln.world (no world-slots capability): its programs keep name order and still run") {
+    in_child("older world", [](ChildChecks& ck) {
+        Fixture f;
+        g_world_caps = 0;  // an older kiln.world (33.23): it would refuse the world-slots bit as an unsupported flag
+        g_event_names = {"keen::ecs::HitEvent", "keen::ecs::PickupEvent"};
+        for (const char* n : {"HitEvent", "PickupEvent"}) {
+            f.sized(n, 24);
+            CK(ask(&f.table, EMF_WORLD_SERVER, n, 0));
+        }
+        const char* singletons[] = {"g38_items::ItemRegistry", nullptr};
+        const char* other[] = {"PlayerInput", "CurrentTransform", nullptr};
+        const EmfProgramDef def = v8_def(singletons, other);
+        CK(f.table.register_program_def(&def));
+        f.ready();
+        const Registered *relay = f.program("emf_ev"), *mod = f.program("v8prog");
+        CK(relay && relay->flags == (KILN_PROGRAM_SYSTEM | KILN_PROGRAM_HOST_ONLY));
+        CK(mod && mod->flags == (KILN_PROGRAM_SYSTEM | KILN_PROGRAM_HOST_ONLY));
+        CK(events_relay_registered("HitEvent") && events_relay_registered("PickupEvent"));
+        Queue hit, pickup;
+        hit.fill(1, 24, 200);
+        pickup.fill(1, 24, 300);
+        f.run("emf_ev", {0, reinterpret_cast<uint64_t>(hit.q), reinterpret_cast<uint64_t>(pickup.q)});
+        events_after_step(nullptr, EMF_WORLD_SERVER);
+        CK(g_got["HitEvent"].size() == 1 && g_got["HitEvent"][0].value == 200);
+        CK(g_got["PickupEvent"].size() == 1 && g_got["PickupEvent"][0].value == 300);
     });
 }
 
