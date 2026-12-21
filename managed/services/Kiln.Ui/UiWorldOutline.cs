@@ -396,7 +396,11 @@ public static partial class Ui
         /// <summary>Takes every outline of your mod away (their handles end with <see cref="OutlineReason.Removed"/>).
         /// Never throws. Since 0.2.0-dev.30.3 (mod API 0.2.13).</summary>
         [ClientOnly, AnyThread]
-        public static void ClearOutlines() => WorldOutlines.ClearOf(UiModCalls.Caller, OutlineReason.Removed);
+        public static void ClearOutlines()
+        {
+            // a late call clears nothing: Kiln's own outlines (no mod) are not its
+            if (ModContext.TryCaller("Ui.World.ClearOutlines", out var mod)) WorldOutlines.ClearOf(mod, OutlineReason.Removed);
+        }
     }
 }
 
@@ -424,6 +428,14 @@ internal static unsafe class WorldOutlines
                 : Capabilities.Why(RenderNative.Service));
         var mod = UiModCalls.Caller;
         UiModCalls.RequireAlive(mod);
+        // a late call (code of an unloaded mod, or no mod under its flow): no outline, not even as Kiln's own. The handle
+        // it gets has ended as the outlines of an unloading mod end.
+        if (ModContext.LateCall("Ui.World.Outline", mod))
+        {
+            var none = new WorldOutline(0, entity, options, mod);
+            none.End(OutlineReason.ModUnloaded);
+            return none;
+        }
         RenderNative.Outline o = new()
         {
             Size = (uint)sizeof(RenderNative.Outline), Rgba = options.Color.Rgba, Priority = options.Priority,
@@ -452,8 +464,7 @@ internal static unsafe class WorldOutlines
         var outline = new WorldOutline(h, entity, options, mod);
         Live[outline] = 0;
         if (options.ThroughWalls) ThroughWalls.Started();
-        Watch(mod);
-        if (mod is { Alive: false }) Remove(outline, OutlineReason.ModUnloaded);  // it unloaded in between
+        if (!Watch(mod) || mod is { Gone: true }) Remove(outline, OutlineReason.ModUnloaded);  // it unloaded in between
         return outline;
     }
 
@@ -531,16 +542,22 @@ internal static unsafe class WorldOutlines
         }
     }
 
-    private static void Watch(ModContext? mod)
+    // The mod's unload ends its outlines. False when the mod is gone (the check and the subscription are under this lock).
+    private static bool Watch(ModContext? mod)
     {
-        if (mod is null) return;
+        if (mod is null) return true;
         lock (Watched)
-            if (!Watched.Add(mod)) return;
-        mod.Retiring += () =>
         {
-            ClearOf(mod, OutlineReason.ModUnloaded);
-            lock (Watched) Watched.Remove(mod);
-        };
+            if (Watched.Contains(mod)) return true;
+            if (!mod.TryOnRetiring(() =>
+                {
+                    lock (Watched) Watched.Remove(mod);
+                    ClearOf(mod, OutlineReason.ModUnloaded);
+                }))
+                return false;
+            Watched.Add(mod);
+            return true;
+        }
     }
 
     /// <summary>Outlines held now (tests).</summary>

@@ -10,6 +10,12 @@ internal static class UiModCalls
 
     public static ModContext? Caller => ModContext.CurrentMod;
 
+    /// <summary>A late call of <paramref name="api"/> (<see cref="ModContext.LateCall"/>, logged once) that
+    /// <see cref="RequireAlive"/> does not refuse: no mod on the thread and the flow of a mod that unloaded (it would act as
+    /// Kiln's own), or a boot author's code after its OnBoot. The member then adds nothing. A retired mod's own call still
+    /// gets the existing "the mod is unloading".</summary>
+    internal static bool Late(string api, ModContext? mod) => mod is not { Alive: false } && ModContext.LateCall(api, mod);
+
     /// <summary>The native owner id of a mod (0 = Kiln's own).</summary>
     public static ulong OwnerId(ModContext? mod) => mod?.Owner ?? 0;
 
@@ -18,24 +24,27 @@ internal static class UiModCalls
         if (mod is { Alive: false }) throw new InvalidOperationException("the mod is unloading");
     }
 
+    /// <summary>Retires what <paramref name="mod"/> holds in Kiln.Ui when it unloads (<see cref="UiEngine.Retire"/>). A gone
+    /// mod gets no subscription (<see cref="ModContext.TryOnRetiring"/>): one that retired is retired again at once, for
+    /// what its caller just added.</summary>
     public static void Watch(ModContext? mod)
     {
         if (mod is null) return;
         lock (Lock)
         {
-            if (mod.Alive && Watched.Add(mod))
-            {
-                mod.UnloadStarting += () => UiEngine.HudUnloadStarting(mod);
-                mod.Retiring += () =>
+            if (!Watched.Contains(mod) && mod.TryOnRetiring(() =>
                 {
                     lock (Lock) Watched.Remove(mod);
                     UiEngine.Retire(mod);
-                };
+                }))
+            {
+                Watched.Add(mod);
+                mod.UnloadStarting += () => UiEngine.HudUnloadStarting(mod);
             }
         }
         if (!mod.Alive)
         {
-            // Retirement may have taken its callback snapshot before the hook above was installed.
+            // It retired before this call or while it ran: what the caller added is taken away again.
             lock (Lock) Watched.Remove(mod);
             UiEngine.Retire(mod);
         }
@@ -89,7 +98,7 @@ internal static unsafe partial class UiEngine
     private static HudLine[] _hud = [];
     private static (string ModId, Action<UiDraw> Draw, ModContext? Owner, Handle H)[] _configPages = [];
     private static readonly List<ToastItem> Toasts = new();
-    internal static readonly OwnedList<Action<UiDraw>> FrameHandlers = new();
+    internal static readonly OwnedList<Action<UiDraw>> FrameHandlers = new("Ui.Frame");
     private static readonly Dictionary<object, int> Faults = new(ReferenceEqualityComparer.Instance);
     private static readonly UiDraw Draw = new();
     private static uint _lastDemand = uint.MaxValue, _lastCapture = uint.MaxValue, _lastHover = uint.MaxValue;
@@ -337,6 +346,9 @@ internal static unsafe partial class UiEngine
     public static HudLine AddHud(string id, HudAnchor anchor)
     {
         var owner = UiModCalls.Caller;
+        // a late call (code of a mod that unloaded): a line that is never listed, so it never shows (and never takes over
+        // the line of that id the next load of the mod holds)
+        if (UiModCalls.Late("Hud.Show", owner)) return new HudLine(id, anchor, null) { Disposed = true };
         HudLine line;
         lock (Lock)
         {
@@ -356,6 +368,12 @@ internal static unsafe partial class UiEngine
     internal static HudLine[] HudLines()
     {
         lock (Lock) return _hud;
+    }
+
+    /// <summary>How many config pages are listed (tests).</summary>
+    internal static int ConfigPageCount
+    {
+        get { lock (Lock) return _configPages.Length; }
     }
 
     public static HudLine? FindHud(string id)
@@ -469,6 +487,7 @@ internal static unsafe partial class UiEngine
     public static IDisposable AddConfigPage(string modId, Action<UiDraw> draw)
     {
         var owner = UiModCalls.Caller;
+        if (UiModCalls.Late("Ui.AddConfigPage", owner)) return new Handle(static () => { });  // a late call adds nothing
         UiModCalls.Watch(owner);
         Handle? h = null;
         h = new Handle(() =>
@@ -1736,17 +1755,20 @@ internal static unsafe partial class UiEngine
 }
 
 /// <summary>Delegates owned by mods, for the render thread (snapshot iteration).</summary>
-internal sealed class OwnedList<T> where T : Delegate
+/// <param name="api">The member that adds to it, as a late call's log line names it (<c>Ui.Frame</c>).</param>
+internal sealed class OwnedList<T>(string api) where T : Delegate
 {
     private readonly object _lock = new();
     private (T Fn, ModContext? Owner)[] _items = [];
 
     public int Count => _items.Length;
 
+    /// <summary>Adds <paramref name="fn"/> for the calling mod; a late call (code of a mod that unloaded) adds nothing.</summary>
     public void Add(T? fn)
     {
         if (fn is null) return;
         var owner = UiModCalls.Caller;
+        if (UiModCalls.Late(api, owner)) return;
         UiModCalls.Watch(owner);
         lock (_lock)
         {

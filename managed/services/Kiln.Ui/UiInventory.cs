@@ -290,7 +290,7 @@ internal static unsafe class UiInventoryBridge
     private static long _next;
     // marks: (mod, item) -> mark; rules per mod
     private static readonly ConcurrentDictionary<(ModContext? Mod, uint Item), SlotMark> Marks = new();
-    private static readonly OwnedList<Func<VisibleSlot, SlotMark?>> Rules = new();
+    private static readonly OwnedList<Func<VisibleSlot, SlotMark?>> Rules = new("Ui.Inventory.MarkWhen");
     private static readonly HashSet<ModContext> Watched = new(ReferenceEqualityComparer.Instance);
     private static int _drawing;
     private static readonly Action<UiDraw> DrawFn = DrawMarks;
@@ -334,11 +334,7 @@ internal static unsafe class UiInventoryBridge
         }
         sub.Handle = r.Handle;
         var reg = new Registration(id, mod);
-        if (mod is not null)
-        {
-            mod.Retiring += reg.Dispose;
-            if (!mod.Alive) reg.Dispose();
-        }
+        if (mod is not null && !mod.TryOnRetiring(reg.Dispose)) reg.Dispose();  // it unloaded meanwhile
         return reg;
     }
 
@@ -428,11 +424,7 @@ internal static unsafe class UiInventoryBridge
         var id = Interlocked.Increment(ref _next);
         PadSubs[id] = new PadSub { Chord = pad, Take = take, Handler = handler, Mod = mod };
         var reg = new PadRegistration(id, mod);
-        if (mod is not null)
-        {
-            mod.Retiring += reg.Dispose;
-            if (!mod.Alive) reg.Dispose();
-        }
+        if (mod is not null && !mod.TryOnRetiring(reg.Dispose)) reg.Dispose();  // it unloaded meanwhile
         return reg;
     }
 
@@ -517,8 +509,10 @@ internal static unsafe class UiInventoryBridge
         RequireMarks();
         var mod = UiModCalls.Caller;
         UiModCalls.RequireAlive(mod);
-        Watch(mod);
-        Marks[(mod, item.Value)] = mark;
+        // a late call (code of an unloaded mod, or no mod under its flow) marks nothing, not even as Kiln's own
+        if (ModContext.LateCall("Ui.Inventory.Mark", mod)) return;
+        var key = (mod, item.Value);
+        if (!Hold(mod, () => Marks[key] = mark, () => Marks.TryRemove(key, out _))) return;
         EnsureDrawing();
     }
 
@@ -530,16 +524,21 @@ internal static unsafe class UiInventoryBridge
             throw new KilnUnavailableException(Ui.Inventory.MarkCapability, "kiln.ui.inventory is not there (an older kiln-core)");
     }
 
+    // a late call reads and changes nothing: Kiln's own marks (no mod) are not its
     internal static SlotMark? MarkOf(EntityId item) =>
-        Marks.TryGetValue((UiModCalls.Caller, item.Value), out var mark) ? mark : null;
+        ModContext.TryCaller("Ui.Inventory.MarkOf", out var mod) && Marks.TryGetValue((mod, item.Value), out var mark) ? mark : null;
 
     internal static void Unmark(EntityId item)
     {
-        Marks.TryRemove((UiModCalls.Caller, item.Value), out _);
+        if (!ModContext.TryCaller("Ui.Inventory.Unmark", out var mod)) return;
+        Marks.TryRemove((mod, item.Value), out _);
         StopDrawingIfIdle();
     }
 
-    internal static void ClearMarks() => ClearMarksOf(UiModCalls.Caller);
+    internal static void ClearMarks()
+    {
+        if (ModContext.TryCaller("Ui.Inventory.ClearMarks", out var mod)) ClearMarksOf(mod);
+    }
 
     private static void ClearMarksOf(ModContext? mod)
     {
@@ -553,8 +552,10 @@ internal static unsafe class UiInventoryBridge
         ArgumentNullException.ThrowIfNull(rule);
         RequireMarks();
         var mod = UiModCalls.Caller;
-        Watch(mod);
-        Rules.Add(rule);
+        UiModCalls.RequireAlive(mod);  // as the rule list refuses it: now before anything is watched
+        // a late call: no rule, not even as Kiln's own (its handle disposes nothing)
+        if (ModContext.LateCall("Ui.Inventory.MarkWhen", mod) || !Watch(mod)) return new RuleHandle(rule);
+        Rules.Add(rule);  // its owner is checked again under the list's lock, which the unload's removal takes too
         EnsureDrawing();
         return new RuleHandle(rule);
     }
@@ -568,21 +569,42 @@ internal static unsafe class UiInventoryBridge
         }
     }
 
-    private static void Watch(ModContext? mod)
+    // The mod's unload clears its marks and rules. False when the mod is gone: then nothing of it may be added (the check and
+    // the subscription are under this lock, so a mod that is not refused here has its cleanup run after it).
+    private static bool Watch(ModContext? mod)
     {
-        if (mod is null) return;
+        if (mod is null) return true;
         lock (Watched)
-            if (!Watched.Add(mod)) return;
-        mod.Retiring += () =>
         {
-            ClearMarksOf(mod);
-            Rules.RemoveOwnedBy(mod);
-            lock (Watched) Watched.Remove(mod);
-            StopDrawingIfIdle();
-        };
+            if (Watched.Contains(mod)) return true;
+            if (!mod.TryOnRetiring(() =>
+                {
+                    lock (Watched) Watched.Remove(mod);
+                    ClearMarksOf(mod);
+                    Rules.RemoveOwnedBy(mod);
+                    StopDrawingIfIdle();
+                }))
+                return false;
+            Watched.Add(mod);
+            return true;
+        }
+    }
+
+    // Adds what the mod's unload clears (Watch), race-free: false, and nothing stays, when the mod is gone.
+    private static bool Hold(ModContext? mod, Action add, Action undo)
+    {
+        if (mod is null)
+        {
+            add();
+            return true;
+        }
+        return Watch(mod) && mod.TryRegister(add, undo);
     }
 
     private static bool Idle => Marks.IsEmpty && Rules.Count == 0;
+
+    /// <summary>How many mark rules there are (tests).</summary>
+    internal static int RuleCount => Rules.Count;
 
     private static void EnsureDrawing()
     {

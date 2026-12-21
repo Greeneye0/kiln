@@ -147,7 +147,7 @@ internal static unsafe class UiInventoryScreens
     private static int _ids;
     private static readonly object Lock = new();
     private static Panel[] _panels = [];
-    internal static readonly OwnedList<Action<InventoryScreen?, InventoryScreen?>> Handlers = new();
+    internal static readonly OwnedList<Action<InventoryScreen?, InventoryScreen?>> Handlers = new("Ui.Inventory.ScreenChanged");
     private static StrongBox<InventoryScreen?> _current = new(null);
     private static readonly HashSet<ModContext> Watched = new(ReferenceEqualityComparer.Instance);
 
@@ -167,10 +167,16 @@ internal static unsafe class UiInventoryScreens
         UiEngine.EnsureStarted();
         var owner = UiModCalls.Caller;
         UiModCalls.RequireAlive(owner);
+        // a late call (code of an unloaded mod, or no mod under its flow): no panel, not even as Kiln's own
+        if (ModContext.LateCall("Ui.Inventory.AddPanel", owner)) return new UiEngine.Handle(static () => { });
         UiModCalls.Watch(owner);
-        Watch(owner);
         var p = new Panel(title, draw, options, owner);
-        lock (Lock) _panels = [.. _panels, p];
+        void Add()
+        {
+            lock (Lock) _panels = [.. _panels, p];
+        }
+        if (owner is null) Add();
+        else if (!Watch(owner) || !owner.TryRegister(Add, () => Remove(p))) return new UiEngine.Handle(static () => { });
         UiEngine.Recount();
         return new UiEngine.Handle(() => Remove(p));
     }
@@ -182,16 +188,22 @@ internal static unsafe class UiInventoryScreens
         UiEngine.Recount();
     }
 
-    private static void Watch(ModContext? mod)
+    // The mod's unload removes its panels and handlers. False when the mod is gone: then nothing of it may be added (the
+    // check and the subscription are under this lock).
+    private static bool Watch(ModContext mod)
     {
-        if (mod is null) return;
         lock (Watched)
-            if (!Watched.Add(mod)) return;
-        mod.Retiring += () =>
         {
-            RemoveOwnedBy(mod);
-            lock (Watched) Watched.Remove(mod);
-        };
+            if (Watched.Contains(mod)) return true;
+            if (!mod.TryOnRetiring(() =>
+                {
+                    lock (Watched) Watched.Remove(mod);
+                    RemoveOwnedBy(mod);
+                }))
+                return false;
+            Watched.Add(mod);
+            return true;
+        }
     }
 
     internal static void RemoveOwnedBy(ModContext mod)

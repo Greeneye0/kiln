@@ -16,4 +16,8 @@
     <ProjectReference Include="../../services/Kiln.Combat/Kiln.Combat.csproj" />
     <ProjectReference Include="../../services/Kiln.Ui/Kiln.Ui.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- the late-call tests' shared helper (Kiln 1.0) -->
+    <Compile Include="../../Kiln.TestKit/Shared/LateCalls.cs" Link="Shared/LateCalls.cs" />
+  </ItemGroup>
 </Project>

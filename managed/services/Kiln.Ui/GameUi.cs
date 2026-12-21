@@ -416,8 +416,8 @@ public static class Screens
 {
     private static StrongBox<GameScreen> _current = new(GameScreen.None);  // replaced whole: readers never see a torn value
     private static ulong _screenHandle, _tickHandle;
-    private static readonly OwnedList<Action<GameScreen, GameScreen>> Handlers = new();
-    private static readonly OwnedList<Action<GameScreen>> TickHandlers = new();
+    private static readonly OwnedList<Action<GameScreen, GameScreen>> Handlers = new("Ui.Screens.Changed");
+    private static readonly OwnedList<Action<GameScreen>> TickHandlers = new("Ui.Screens.UiTick");
 
     /// <summary>The screen kiln.ui reads from the game's UI (any thread). <see cref="GameScreen.None"/> when not available.</summary>
     [AnyThread]

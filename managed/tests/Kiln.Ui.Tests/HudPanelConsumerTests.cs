@@ -68,6 +68,20 @@ public sealed unsafe class HudPanelConsumerTests : IDisposable
         finally { HostAccess.Current = previous; }
     }
 
+    // A late call is code of a mod that already unloaded (its thread, a timer, an await) that still calls Kiln. Its retired
+    // instance is refused as before ("the mod is unloading"); with no mod on its thread it used to add a HUD line, a frame
+    // handler and a config page as Kiln's own, which no unload takes away.
+    [Fact]
+    public void A_late_call_of_an_unloaded_mod_adds_no_hud_line_frame_handler_or_config_page()
+    {
+        var mod = Mod("hud-late", 0x5c01);
+        Action<UiDraw> draw = _ => { };
+        (int, int, int) State() => (UiEngine.HudLines().Length, UiEngine.FrameHandlers.Count, UiEngine.ConfigPageCount);
+        Kiln.TestKit.LateCalls.LateCall(mod, () => Hud.Show("hud-late-line", "late"), State);
+        Kiln.TestKit.LateCalls.LateCall(mod, () => Ui.Frame += draw, State);
+        Kiln.TestKit.LateCalls.LateCall(mod, () => Ui.AddConfigPage("hud-late", draw), State);
+    }
+
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static byte BeginWindow(NativeStr title, byte* open, uint flags) =>
         title.ToString().StartsWith("Arrange hints", StringComparison.Ordinal) ? (byte)1 : (byte)0;

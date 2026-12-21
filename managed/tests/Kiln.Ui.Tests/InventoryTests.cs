@@ -318,6 +318,23 @@ public sealed unsafe class InventoryTests : IDisposable
         Assert.Contains(500UL, FakeInventory.Unsubscribed);
     }
 
+    // A late call is code of a mod that already unloaded (its thread, a timer, an await) that still calls Kiln. Its dead
+    // instance is refused as before ("the mod is unloading"); with no mod on its thread it used to act as Kiln's own.
+    [Fact]
+    public void A_late_call_of_an_unloaded_mod_marks_nothing_and_clears_nothing_of_kiln()
+    {
+        var mod = HostAccess.CreateContext(new ModInfo("inventory-late", "Late", "1.0.0", Path.GetTempPath()), 73, Path.GetTempPath());
+        var kilnOwn = new SlotMark(Color.Green);
+        Ui.Inventory.Mark(new EntityId(911), kilnOwn);   // Kiln's own (no mod)
+        int Marks() => UiInventoryBridge.ByItem().Count;
+        Kiln.TestKit.LateCalls.LateCall(mod, () => Ui.Inventory.Mark(new EntityId(910), new SlotMark(Color.Red)), Marks);
+        Kiln.TestKit.LateCalls.LateCall(mod, () => Ui.Inventory.MarkWhen(_ => new SlotMark(Color.Red)), () => UiInventoryBridge.RuleCount);
+        Kiln.TestKit.LateCalls.LateCall(mod, () => Ui.Inventory.Unmark(new EntityId(911)), Marks);
+        Kiln.TestKit.LateCalls.LateCall(mod, () => Ui.Inventory.ClearMarks(), Marks);
+        Assert.Equal(kilnOwn, Ui.Inventory.MarkOf(new EntityId(911)));
+        Ui.Inventory.ClearMarks();
+    }
+
     [Fact]
     public void Hovered_is_the_slot_under_the_cursor_or_null()
     {
