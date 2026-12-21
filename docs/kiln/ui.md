@@ -381,7 +381,7 @@ if (ui.BeginTableWith("cats",
 }
 ```
 
-### Sortable table headers
+### Sortable table headers (since 1.0)
 A table's columns can sort: `UiTableOptions.Sortable` gives the headers Dear ImGui's sort arrows — the player clicks one
 to sort the table by that column and clicks it again to reverse the direction. The rows are yours to sort:
 `ui.TableSort()` answers the table's current sort between the table's begin and end, and you order your rows by it.

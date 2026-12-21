@@ -103,10 +103,10 @@ Since 0.2.0-dev.33.3 they behave as follows as well:
 
 Table columns (fixed or stretched widths, no-resize, header alignment, no header row) are the 0.2.0-dev.33.2 API:
 `UiTableColumn`, `UiTableOptions`, `ui.BeginTableWith` and `ui.CellAlign` ([ui.md](../ui.md#table-columns-since-020-dev332)).
-Sortable headers build on the same calls: `UiTableOptions.Sortable` and `UiTableColumn.Sortable` set Dear ImGui's sort
-flags, and the optional `table_sort_specs` slot answers `ui.TableSort()` with the current sort; the rows stay the
-mod's to sort, and a kiln.ui without the slot draws the table without sort headers
-([ui.md](../ui.md#sortable-table-headers)).
+Sortable headers (since 1.0) build on the same calls: `UiTableOptions.Sortable` and `UiTableColumn.Sortable` set Dear
+ImGui's sort flags, and the optional `table_sort_specs` slot answers `ui.TableSort()` with the current sort; the rows
+stay the mod's to sort, and a kiln.ui without the slot draws the table without sort headers
+([ui.md](../ui.md#sortable-table-headers-since-10)).
 
 ### Capability rows
 
