@@ -573,7 +573,19 @@ if (W->register_program(owner, &d, &g_prog) == KILN_OK)
   WeaponGemSlot #30*`); list names whose indices follow name order, or split the program. `program_info.iter_size` is
   the iterator size. kiln.world also compares the engine's group counts with its own on every update. (Kiln's own
   tracked-write program is not held to name order: see "Tracked writes for native services". Nor are kiln-emf's
-  programs, so EMF mods' programs follow each world's type order: [EMF parity](../emf-parity.md).)
+  programs, so EMF mods' programs follow each world's type order: [EMF parity](../emf-parity.md). Nor is a mod's own
+  `kiln.programs.json` declaration that runs in one world of the process (`"world"` `server`, `client` or `prediction`,
+  and `both` where only one of its worlds is reserved, as on a dedicated server) and that a C# mod binds: Kiln.Api's
+  binding asks its slots in the first call of each world (keyed by the call's `game_world_session`) and reads nothing in
+  a call that has no layout (the mod log says so once per binding); mod code is unchanged, and a declaration whose names
+  already follow the type order gets the same slots as before. A native plugin that binds a declaration
+  (`bind_program`, `bind_program_world`) gets what it got before, whether it asks `program_slot` or not: the name-order
+  slots at any time and this check, with the same refusals and reasons (a server bind after a world refused it gets
+  `KILN_ERR_UNAVAILABLE`; a client world that runs when the bind comes refuses it for that world). kiln.world tells the
+  bindings apart by their owner: Kiln.Api binds with the owner Kiln.Host made for the C# mod. A `both` declaration reserved for both worlds
+  (a game client, a mod for both sides) is one program for two worlds with one layout: it keeps name order, and when a
+  world refuses it for that, the reason says to declare it once with `"world": "server"` and once with `"client"` (a
+  native plugin's binding of it gets the reason as before).)
 - **Inside the update** (game worker thread, in parallel with every program you do not conflict with): only touch what
   you declared. `mark_written(ctx, &it[slot])` before writing through a WRITE slot; `read_other(ctx, it[slot], entity,
   &size)` for OTHER_READ; `queue_add` / `queue_remove` (kind 3 / 4 records, applied at the end of the step; an existing
