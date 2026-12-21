@@ -118,6 +118,7 @@ test("editing a source preserves its tag pattern, asset and channel", async ({ p
   await dialog.getByLabel("Versions", { exact: true }).selectOption("prerelease");
   await dialog.getByRole("button", { name: "Save and check" }).click();
   await expect(dialog).toContainText("set by you");
+  await expect(dialog.getByRole("button", { name: "Save and check" })).toBeEnabled();  // the dialog ignores Escape while it saves
   await page.keyboard.press("Escape");
   dialog = await openUpdates(page, "New Items");
   await expect(dialog.getByLabel("Release tag")).toHaveValue("mods/new-items/v{version}");
