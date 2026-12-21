@@ -205,7 +205,7 @@ internal sealed class BuffHitTriggers(IHitTriggerNatives natives)
         IReadOnlyList<(uint Id, TimeSpan? Remaining)>? buffs = null;
         foreach (var t in list)
         {
-            if (t.Owner is { } owner && ModContext.LateCall("Abilities.OnHitDealtWhile", owner)) continue;  // a gone mod runs none of its code
+            if (ModContext.Skips("Abilities.OnHitDealtWhile", t.Owner)) continue;  // a gone mod runs none of its code
             if (kiln && !t.Options.CountKilnHits) continue;
             if (t.Options.Attacks != AttackCategories.None && (e.Attacks & t.Options.Attacks) == 0) continue;
             buffs ??= natives.Buffs(holder);

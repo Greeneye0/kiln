@@ -1022,7 +1022,7 @@ internal static class QuestsInternals
     public static Task CallAs(ModContext? mod, Func<Task> run)
     {
         // a quest that runs on after its mod unloaded (or a late registration that left an action) runs none of its code
-        if (mod is not null && ModContext.LateCall("Quests.RegisterAction", mod))
+        if (ModContext.Skips("Quests.RegisterAction", mod))
             return Task.FromException(new InvalidOperationException($"{mod.Info.Id} has unloaded."));
         using var admission = ModAttribution.Admit(mod);
         if (admission.Refused) return Task.FromException(new InvalidOperationException("Quest action owner is unavailable."));

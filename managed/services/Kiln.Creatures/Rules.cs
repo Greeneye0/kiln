@@ -1624,7 +1624,7 @@ internal static unsafe class RulePump
     {
         var fn = s.Fn;
         if (fn == null) return false;
-        if (s.Mod is not null && ModContext.LateCall("Arsenals.Condition", s.Mod)) return false;  // a gone mod's code never runs again
+        if (ModContext.Skips("Arsenals.Condition", s.Mod)) return false;  // a gone mod's code never runs again
         var outer = ModAttribution.Capture();
         using var admission = ModAttribution.Admit(s.Mod);
         if (admission.Refused) return false;
@@ -1645,7 +1645,7 @@ internal static unsafe class RulePump
     private static void RunAction(uint id, EntityId e)
     {
         if (!ActionsById.TryGetValue(id, out var a) || a.Fn is not { } fn) return;
-        if (a.Mod is not null && ModContext.LateCall("Arsenals.Action", a.Mod)) return;  // a gone mod's code never runs again
+        if (ModContext.Skips("Arsenals.Action", a.Mod)) return;  // a gone mod's code never runs again
         var outer = ModAttribution.Capture();
         using var admission = ModAttribution.Admit(a.Mod);
         if (admission.Refused) return;
@@ -1697,7 +1697,7 @@ internal static unsafe class RulePump
         {
             var (h, _) = Picks[e];
             Picks[e] = (h, now + (long)(h.PickEvery * 1000));
-            if (h.Owner.Mod is not null && ModContext.LateCall("AttackControl", h.Owner.Mod)) continue;  // a gone mod's code never runs again
+            if (ModContext.Skips("AttackControl", h.Owner.Mod)) continue;  // a gone mod's code never runs again
             var o = new CreaturesNative.AttackOverride { Size = (uint)sizeof(CreaturesNative.AttackOverride), Forced = -1, Allow = ~0u };
             var outer = ModAttribution.Capture();
             using var admission = ModAttribution.Admit(h.Owner.Mod);

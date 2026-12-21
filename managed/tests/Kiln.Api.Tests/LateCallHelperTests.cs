@@ -161,4 +161,23 @@ public sealed class LateCallHelperTests : KilnTest
         LateCalls.LateCall(old, () => { lock (read) read.Add(Chat.Styles.PrefixOf()?.Plain); });
         Assert.Equal([null, null, null], read);
     }
+
+    // R3a (the R2 review's N2/F4): a dispatcher's skip and a call that answers a handle that still reads have their own lines;
+    // "was called ..., so it did nothing" was wrong for both. A dispatcher never skips code no mod owns.
+    [Fact]
+    public void A_dispatchers_skip_and_a_handle_that_still_reads_log_their_own_line_once()
+    {
+        var mod = NewMod("brazier");
+        Assert.False(ModContext.Skips("Test.Handler", mod));  // a live mod's code runs
+        Assert.False(ModContext.Skips("Test.Handler", null));  // and Kiln's own, always
+        mod.Retire();
+        Assert.True(ModContext.Skips("Test.Handler", mod));
+        Assert.True(ModContext.Skips("Test.Handler", mod));
+        Assert.True(ModContext.LateCall("Test.Of", mod, LateCallKind.StillReads));
+        Assert.True(ModContext.LateCall("Test.Handler", mod));  // the same name as a call: its own line
+        Assert.True(Backend.Logged("brazier: its Test.Handler was skipped: Kiln runs no code of a mod that has unloaded"));
+        Assert.True(Backend.Logged("brazier: Test.Of was called after the mod unloaded: what it answered still reads, and nothing changes through it"));
+        Assert.True(Backend.Logged("brazier: Test.Handler was called after the mod unloaded, so it did nothing"));
+        lock (Backend.Lines) Assert.Single(Backend.Lines, l => l.Contains("its Test.Handler was skipped", StringComparison.Ordinal));  // once
+    }
 }

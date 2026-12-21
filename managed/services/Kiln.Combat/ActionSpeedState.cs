@@ -704,7 +704,7 @@ internal static unsafe class ActionSpeedState
                 var ev = new ActionSpeedChanged(new EntityId(e), (ActionKind)k, now);
                 foreach (var (fn, mod) in handlers)
                 {
-                    if (mod is not null && ModContext.LateCall("ActionSpeed.Changed", mod)) continue;  // a gone mod runs none of its code
+                    if (ModContext.Skips("ActionSpeed.Changed", mod)) continue;  // a gone mod runs none of its code
                     using var admission = ModAttribution.Admit(mod);
                     if (admission.Refused) continue;
                     var outer = ModAttribution.Capture();

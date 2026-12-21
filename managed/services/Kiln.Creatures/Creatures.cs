@@ -211,7 +211,7 @@ public static unsafe partial class Creatures
     // ------------------------------------------------------------------------------------------------ entities ----
 
     /// <summary>A handle on one creature (any entity id; check <see cref="CreatureRef.Exists"/>).</summary>
-    public static CreatureRef Of(EntityId entity) => new(entity, OwnerKey.Caller("Creatures.Of"));
+    public static CreatureRef Of(EntityId entity) => new(entity, OwnerKey.Caller("Creatures.Of", LateCallKind.StillReads));
 
     /// <summary>Creatures (enemy AI, villagers and animals of the catalog) within <paramref name="radius"/> metres of
     /// <paramref name="center"/>, nearest first. Tick thread.</summary>
@@ -270,9 +270,9 @@ public static unsafe partial class Creatures
         /// for Kiln's own call outside a mod. A late call (code of a mod that already unloaded: its dead instance, or its
         /// own thread, timer or await with no mod on it) gets a key marked <see cref="Late"/>: every change made through it
         /// does nothing (<see cref="TryOwner"/>), and nothing is subscribed on the retired mod.</summary>
-        public static OwnerKey Caller(string api)
+        public static OwnerKey Caller(string api, LateCallKind kind = LateCallKind.DidNothing)
         {
-            if (!ModContext.TryCaller(api, out var mod)) return new OwnerKey(0, mod, mod?.Info.Id ?? "", Late: true);
+            if (!ModContext.TryCaller(api, out var mod, kind)) return new OwnerKey(0, mod, mod?.Info.Id ?? "", Late: true);
             if (mod is null) return default;
             if (!Watch(mod)) return new OwnerKey(0, mod, mod.Info.Id, Late: true);  // it went meanwhile
             return new OwnerKey(mod.Owner, mod, mod.Info.Id);

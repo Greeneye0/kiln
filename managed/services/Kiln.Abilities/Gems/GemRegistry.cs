@@ -723,7 +723,7 @@ internal static class GemRegistry
         lock (Lock) ByItem.TryGetValue(worn.Socket.Gem.Value, out e);
         if (e?.Def.Trigger is not { } trigger || trigger.Kind != p.Kind || e.Def.OnTrigger is not { } handler) return 0;
         if (trigger.EnemiesOnly && p.Kind != GemTriggerKind.Passive && !hit.Enemy) return 0;
-        if (ModContext.LateCall("GemDefinition.OnTrigger", e.Mod)) return 0;  // a mod that unloaded runs none of its code
+        if (ModContext.Skips("GemDefinition.OnTrigger", e.Mod)) return 0;  // a mod that unloaded runs none of its code
         using var admission = ModAttribution.Admit(e.Mod);
         if (admission.Refused) return 0;
         if (p.Kind == GemTriggerKind.Passive && !PassiveDue((player.Value, worn.Socket.Gem.Value, worn.Socket.Carrier.Entity.Id.Value), trigger.Interval))

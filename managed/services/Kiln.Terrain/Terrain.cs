@@ -240,7 +240,7 @@ public static class Terrain
         {
             handlers = _changed;
             foreach (var (owner, handler) in OwnedHandlers)
-                if (ModContext.LateCall("Terrain.Changed", owner)) (gone ??= []).UnionWith(handler.GetInvocationList());
+                if (ModContext.Skips("Terrain.Changed", owner)) (gone ??= []).UnionWith(handler.GetInvocationList());
         }
         if (handlers is null) return;
         foreach (var h in handlers.GetInvocationList())

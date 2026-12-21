@@ -229,21 +229,34 @@ public sealed class ModContext
     /// exception faults a task nobody observes or ends the process. Any thread.</summary>
     /// <param name="api">The member as the log says it: <c>Hud.Show</c>.</param>
     /// <param name="caller">The calling mod as the service resolved it (null: none on this thread).</param>
-    internal static bool LateCall(string api, ModContext? caller)
+    /// <param name="kind">How the log line reads: the call did nothing (the default), or it answered something that still
+    /// reads (<see cref="LateCallKind.StillReads"/>). A dispatcher asks <see cref="Skips"/> instead.</param>
+    internal static bool LateCall(string api, ModContext? caller, LateCallKind kind = LateCallKind.DidNothing)
     {
         if (!IsLateCall(caller)) return false;
-        ModAttribution.LogLate(api, caller);
+        ModAttribution.LogLate(api, caller, kind);
         return true;
     }
+
+    /// <summary>A dispatcher's check before it runs code a mod left with Kiln (a handler, a callback, a rule, a stored
+    /// delegate): true when <paramref name="owner"/> is <see cref="Gone"/>, and then it logs once per mod instance and
+    /// <paramref name="api"/> that Kiln skipped it (<see cref="LateCallKind.Skipped"/>: the mod made no call). Never true for a
+    /// null owner: code no mod owns is Kiln's own, and a dispatcher never skips it. Any thread.</summary>
+    /// <param name="api">What was skipped, as the log says it: <c>Terrain.Changed</c>.</param>
+    /// <param name="owner">The mod the code belongs to (null: none).</param>
+    internal static bool Skips(string api, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] ModContext? owner) => owner is not null && LateCall(api, owner, LateCallKind.Skipped);
 
     /// <summary><see cref="LateCall"/> for the mod whose callback runs on this thread
     /// (<see cref="CurrentMod"/>): false (log once, do nothing) for a late call, else true with <paramref name="caller"/> that
     /// mod (null for Kiln's own call). The replacement for a raw <c>ModContext.CurrentMod</c> read in a service's caller
     /// helper.</summary>
-    internal static bool TryCaller(string api, out ModContext? caller)
+    /// <param name="api">The member as the log says it.</param>
+    /// <param name="caller">The calling mod (set also when false).</param>
+    /// <param name="kind">How the log line reads (<see cref="LateCall"/>).</param>
+    internal static bool TryCaller(string api, out ModContext? caller, LateCallKind kind = LateCallKind.DidNothing)
     {
         caller = CurrentMod;
-        return !LateCall(api, caller);
+        return !LateCall(api, caller, kind);
     }
 
     /// <summary>The mod whose code calls an any-thread read, as <c>Markers.Get</c>, <c>Camera.InfoOf</c> and
@@ -590,4 +603,21 @@ public sealed class ModContext
         Messages.Clear();
         lock (PendingLock) Pending.Clear();
     }
+}
+
+/// <summary>How the log line of a late call reads (<see cref="ModContext.LateCall"/>): what the late code got, so its author
+/// is told what happened. Once per mod instance, API and kind.</summary>
+internal enum LateCallKind
+{
+    /// <summary>The mod's call did nothing: "<c>{api} was called after the mod unloaded, so it did nothing</c>".</summary>
+    DidNothing,
+
+    /// <summary>A dispatcher skipped code the mod left with Kiln (<see cref="ModContext.Skips"/>): "<c>its {api} was skipped:
+    /// Kiln runs no code of a mod that has unloaded</c>". The mod made no call.</summary>
+    Skipped,
+
+    /// <summary>The mod's call answered something that still reads (a handle); each change through it does nothing and logs
+    /// under its own member: "<c>{api} was called after the mod unloaded: what it answered still reads, and nothing changes
+    /// through it</c>".</summary>
+    StillReads,
 }

@@ -420,18 +420,29 @@ internal static class ModAttribution
     /// can find the thread, timer or await that outlived the unload. Never throws.</summary>
     /// <param name="api">The member as the log says it.</param>
     /// <param name="caller">The late caller; null: the gone mod of this logical thread's flow.</param>
-    internal static void LogLate(string api, ModContext? caller)
+    /// <param name="kind">How the line reads: the call did nothing, a dispatcher skipped the mod's code, or the call answered
+    /// something that still reads.</param>
+    internal static void LogLate(string api, ModContext? caller, LateCallKind kind = LateCallKind.DidNothing)
     {
         try
         {
             var token = caller is not null ? TokenOf(caller) : Flowed.Value;
             if (token is null) return;
-            if (!LoggedLate.GetValue(token, static _ => new ConcurrentDictionary<string, byte>(StringComparer.Ordinal)).TryAdd(api, 0)) return;
-            var how = caller is { BootEnded: true } || (caller is null && token.BootEnded) ? "after its OnBoot returned" : "after the mod unloaded";
+            var key = kind == LateCallKind.DidNothing ? api : $"{api}#{kind}";
+            if (!LoggedLate.GetValue(token, static _ => new ConcurrentDictionary<string, byte>(StringComparer.Ordinal)).TryAdd(key, 0)) return;
+            var boot = caller is { BootEnded: true } || (caller is null && token.BootEnded);
+            var how = boot ? "after its OnBoot returned" : "after the mod unloaded";
             var id = caller?.Info.Id ?? token.Id;
-            Backend.Current.Log(0, LogLevel.Warn,
-                $"{id}: {api} was called {how}, so it did nothing. Code of the mod outlived it (a thread, a timer, a Task.Run " +
-                "or an await); stop it in OnUnload (docs/kiln/modding/lifecycle.md). Logged once per API.");
+            const string outlived = "Code of the mod outlived it (a thread, a timer, a Task.Run or an await); stop it in OnUnload " +
+                                    "(docs/kiln/modding/lifecycle.md). Logged once per API.";
+            Backend.Current.Log(0, LogLevel.Warn, kind switch
+            {
+                LateCallKind.Skipped =>
+                    $"{id}: its {api} was skipped: Kiln runs no code of a mod {(boot ? "whose OnBoot returned" : "that has unloaded")}. " +
+                    "Logged once per API.",
+                LateCallKind.StillReads => $"{id}: {api} was called {how}: what it answered still reads, and nothing changes through it. {outlived}",
+                _ => $"{id}: {api} was called {how}, so it did nothing. {outlived}",
+            });
         }
         catch
         {

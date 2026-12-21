@@ -205,7 +205,7 @@ internal static class VillagerAttackChoices
 
     private static VillagerAttackChoice Run(Reg r, VillagerAttackAsk ask)
     {
-        if (r.Mod is not null && ModContext.LateCall("VillagerAttacks.Choose", r.Mod)) return VillagerAttackChoice.Default;  // a gone mod's code never runs again
+        if (ModContext.Skips("VillagerAttacks.Choose", r.Mod)) return VillagerAttackChoice.Default;  // a gone mod's code never runs again
         var outer = ModAttribution.Capture();
         using var admission = ModAttribution.Admit(r.Mod);
         if (admission.Refused) return VillagerAttackChoice.Default;
