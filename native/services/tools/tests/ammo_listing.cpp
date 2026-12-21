@@ -16,10 +16,10 @@ static KilnResult KILN_CALL measured_constant(KilnStr name,int64_t* out) {
     const auto i=measured.find(std::string(name.ptr,name.len));
     if(i==measured.end())return catalog_fixture_constant(name,out);*out=i->second;return KILN_OK;
 }
-static uint32_t listing_generation=7,listing_player=123;
+static uint32_t listing_generation=7,listing_player=123;static uint64_t listing_steps=55;
 static KilnResult KILN_CALL listing_state(KilnClientState* out) {
     *out={};out->size=sizeof *out;out->side=KILN_SIDE_CLIENT;out->session=KILN_SESSION_HOST;
-    out->client_session=9;out->generation=listing_generation;out->local_player=listing_player;out->client_steps=55;return KILN_OK;
+    out->client_session=9;out->generation=listing_generation;out->local_player=listing_player;out->client_steps=listing_steps;return KILN_OK;
 }
 static bool KILN_CALL listing_thread() {return true;}
 static int nothing_held(uint32_t,uint32_t) {return 0;}
@@ -83,10 +83,11 @@ int main() {
     CHECK(ammo::list(KUA_STOCK_BAIT,&other)==KILN_OK&&other.stock==KUA_STOCK_BAIT&&other.active==KUA_STOCK_ARROW&&
           other.count==1&&other.rows[0].item==601&&other.rows[0].count==12&&other.valid==0&&other.revision==out.revision);
     CHECK(ammo::list(KUA_STOCK_ROOF,&other)==KILN_OK&&other.stock==KUA_STOCK_ROOF&&other.count==0&&other.total==0);
-    // The same build again: the same revision. A shot arrow (a count): a new one.
+    // The same build again, a step later: the same revision, the new build's step. A shot arrow (a count): a new one.
     const uint64_t first=out.revision;
-    selector(groups,access_ptr,0);
-    CHECK(ammo::list(KUA_STOCK_ACTIVE,&out)==KILN_OK&&out.revision==first);
+    listing_steps=56;selector(groups,access_ptr,0);
+    CHECK(ammo::list(KUA_STOCK_ACTIVE,&out)==KILN_OK&&out.revision==first&&out.step==56&&out.count==3);
+    listing_steps=55;
     arrows[0].count=19;selector(groups,access_ptr,0);
     CHECK(ammo::list(KUA_STOCK_ACTIVE,&out)==KILN_OK&&out.revision>first&&out.rows[0].count==19);
     // The head alone, a cheap poll: no row is written.

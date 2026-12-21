@@ -423,7 +423,10 @@ void observe(const Frame& frame,SelectorGroup* groups,void* access) noexcept try
         g.count=n;g.total=uint32_t(count);g.selected=uint32_t(std::min<uint64_t>(selected,UINT32_MAX));g.valid=valid!=0;g.readable=true;
     }
     std::lock_guard lock(listing_mutex);
-    next.revision=listing.revision&&listing.same(next)?listing.revision:++listing_revisions;
+    // The game builds the list every frame and it rarely changes: then only the step moves (no 15 KB copy under the lock
+    // list() readers take).
+    if(listing.revision&&listing.same(next)){listing.step=next.step;return;}
+    next.revision=++listing_revisions;
     listing=next;
 }
 catch(...) {}
