@@ -7206,7 +7206,8 @@
         "one": "{count} avviso chiuso",
         "other": "{count} avvisi chiusi"
       },
-      "closeAllCount": "Chiudi tutti ({count})"
+      "closeAllCount": "Chiudi tutti ({count})",
+      "earlierButton": "{button}: {title}"
     },
     "banner": {
       "hide": "Nascondi",

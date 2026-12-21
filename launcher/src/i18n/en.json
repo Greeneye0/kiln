@@ -7461,7 +7461,8 @@
         "one": "Closed {count} notice",
         "other": "Closed {count} notices"
       },
-      "closeAllCount": "Close all ({count})"
+      "closeAllCount": "Close all ({count})",
+      "earlierButton": "{button}: {title}"
     },
     "banner": {
       "hide": "Hide",

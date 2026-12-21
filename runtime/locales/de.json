@@ -727,22 +727,83 @@
     }
   },
   "keyspage": {
+    "title": "Tastenbelegung",
     "search": "Nach Mod-Namen suchen",
     "no_match": "Keine Mod passt zur Suche.",
+    "caption": "Aktionsbelegungen",
+    "kiln": "Kiln",
+    "menu": "Kiln-Menü öffnen",
+    "col": {
+      "action": "Aktion",
+      "keyboard": "Tastatur",
+      "controller": "Controller"
+    },
     "shared_with": "Geteilt mit {owner}: {action}",
     "owner_action": "{owner}: {action}",
     "shared_more": {
       "one": "Geteilt mit {owner}: {action} (+{count} weitere)",
       "other": "Geteilt mit {owner}: {action} (+{count} weitere)"
     },
+    "unbound": "Nicht belegt",
+    "listening": "Warte auf Eingabe…",
+    "pause_menu": "Pausenmenü",
     "keyboard_only": "Nur Tastatur",
+    "foot": {
+      "idle": "Wähle eine Belegung, um sie zu ändern."
+    },
+    "hint": {
+      "cancel": "Abbrechen",
+      "rebind": "Neu belegen"
+    },
+    "info": {
+      "caption": "Belegungsdetails",
+      "rebind": "Aktion neu belegen",
+      "press_key": "Drücke eine Tastaturtaste für „{action}“.",
+      "press_modifier": "Drücke für „{action}“ Strg, Umschalt oder Alt und lass die Taste wieder los. Der Linksklick ist fest belegt.",
+      "press_pad": "Drücke eine Controller-Taste für „{action}“.",
+      "one_key": "Das Chatprotokoll öffnet sich mit einer einzigen Taste: Die neue ersetzt {key}.",
+      "pad_combo": "Halte auf einem Controller {held} und drücke dann {button}.",
+      "line": "{owner} · Standard: {default}",
+      "menu_line": "{owner} · Standard: {default}. Mit einem Controller öffnet sich das Kiln-Menü über das Pausenmenü.",
+      "emf_line": "{owner} · Standard: {default}. Eine Tastaturtaste, gespeichert in den Einstellungen der Mod.",
+      "shared": "Geteilte Belegungen",
+      "shared_text": "Aktionen mit derselben Taste lösen zusammen aus. Wähle eine, um sie zu ändern.",
+      "conflict": "Konflikt"
+    },
+    "no_clash": "Keine Überschneidungen",
     "refused": {
+      "modifier": "Lass alle Tasten los und tippe dann nur Strg, Umschalt oder Alt.",
+      "want_keyboard": "Das war eine Controller-Taste: Diese Spalte nimmt eine Tastaturtaste oder eine Maustaste.",
+      "want_pad": "Das war eine Taste: Diese Spalte nimmt eine Controller-Taste.",
+      "chat_log_mouse": "Das war die Maus: Das Chatprotokoll öffnet sich über eine Tastaturtaste (oder eine Controller-Taste in der Spalte Controller).",
       "emf_input": "Das war eine Maus- oder Controller-Taste: Diese Taste ist eine einzelne Tastaturtaste.",
       "emf_chord": "Die Taste einer Mod ist eine einzelne Taste: ohne Strg, Umschalt oder Alt.",
       "emf_key": "Die Mod kann diese Taste nicht verwenden. Drücke eine andere."
     },
-    "info": {
-      "emf_line": "{owner} · Standard: {default}. Eine Tastaturtaste, gespeichert in den Einstellungen der Mod."
+    "cancel": "Neubelegung abbrechen",
+    "unbind": "Aktion lösen",
+    "unbind_keyboard": "Tastaturtaste lösen",
+    "unbind_controller": "Controller-Taste lösen",
+    "reset": "Auf Standard zurücksetzen",
+    "reset_owner": "Tasten von {owner} zurücksetzen",
+    "reset_group_ask": "Alle Tasten von {owner} auf ihren Standard zurücksetzen?",
+    "keep": "Tasten behalten",
+    "reset_group": "Tasten zurücksetzen",
+    "show_raw": "# Rohe ID zeigen",
+    "hide_raw": "Rohe ID ausblenden",
+    "toast": {
+      "bound": "{action}: {key}",
+      "reset": "{owner}: Tasten auf Standard zurückgesetzt"
+    },
+    "pad": {
+      "up": "Steuerkreuz oben",
+      "down": "Steuerkreuz unten",
+      "left": "Steuerkreuz links",
+      "right": "Steuerkreuz rechts",
+      "ls": "Linken Stick drücken",
+      "rs": "Rechten Stick drücken",
+      "start": "Menü",
+      "back": "Ansicht"
     }
   },
   "network": {

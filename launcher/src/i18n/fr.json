@@ -5961,7 +5961,8 @@
         "one": "{count} notification fermée",
         "other": "{count} notifications fermées"
       },
-      "closeAllCount": "Tout fermer ({count})"
+      "closeAllCount": "Tout fermer ({count})",
+      "earlierButton": "{button} : {title}"
     }
   },
   "api": {

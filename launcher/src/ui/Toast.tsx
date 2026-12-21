@@ -18,8 +18,10 @@
 // order, and Undo goes last, quiet (ghost). Same in the folded "Earlier" notices and the Deck's notice dialog. OK adds
 // nothing to a card's life: 8 s with buttons, or the caller's ms. Three or more buttons with that OK go on the row
 // under the title even without a detail, and wrap there. A notice without Undo is drawn as before.
+// (33.25) In the folded "Earlier" list every entry has its own OK and Undo: a screen reader hears each button with its
+// notice's title ("OK: Updated Shaper"), the visible labels stay as they are.
 import { X } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type ReactNode } from "react";
+import { isValidElement, useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type ReactNode } from "react";
 import { create } from "zustand";
 import { toKilnError, type PlacementCleanup } from "../api/shared";
 import { t, useT } from "../i18n";
@@ -160,6 +162,22 @@ const same = (a: Pick<ToastItem, "kind" | "title" | "detail">, b: Pick<ToastItem
 
 const times = (i: ToastItem) => ((i.count ?? 1) > 1 ? t("ui.toast.times", { count: i.count }) : "");
 
+/** The words of a notice's title (a string, or elements around strings), for an accessible name: "" when it has none. */
+export function titleText(node: ReactNode): string {
+  if (node == null || typeof node === "boolean") return "";
+  if (typeof node === "string" || typeof node === "number" || typeof node === "bigint") return String(node);
+  if (Array.isArray(node)) return node.map(titleText).join("");
+  if (isValidElement<{ children?: ReactNode }>(node)) return titleText(node.props.children);
+  return "";
+}
+
+/** (33.25) The accessible name of a button of a folded notice: its label and the notice's title ("OK: Updated Shaper").
+ *  Without words in the title, none (the label is the name). */
+export function earlierButtonName(label: string, title: ReactNode): string | undefined {
+  const words = titleText(title).replace(/\s+/g, " ").trim();
+  return words ? t("ui.toast.earlierButton", { button: label, title: words }) : undefined;
+}
+
 /** The folded notices, each with its title, detail and buttons. */
 function Earlier({ items }: { items: ToastItem[] }) {
   useT();
@@ -172,7 +190,7 @@ function Earlier({ items }: { items: ToastItem[] }) {
           {!!i.actions?.length && (
             <span className="k-toast-actions">
               {toastButtons(i, (id) => useToasts.getState().close(id)).map((b) => (
-                <button key={b.key} type="button" className={b.className} onClick={b.run}>{b.label}</button>
+                <button key={b.key} type="button" className={b.className} aria-label={earlierButtonName(b.label, i.title)} onClick={b.run}>{b.label}</button>
               ))}
             </span>
           )}

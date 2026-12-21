@@ -6348,7 +6348,8 @@
       "closedAll": {
         "other": "已关闭 {count} 条通知"
       },
-      "closeAllCount": "全部关闭（{count}）"
+      "closeAllCount": "全部关闭（{count}）",
+      "earlierButton": "{button}：{title}"
     },
     "banner": {
       "hide": "收起",

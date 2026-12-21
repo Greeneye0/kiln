@@ -716,21 +716,82 @@
     }
   },
   "keyspage": {
+    "title": "キー割り当て",
     "search": "モッド名で検索",
     "no_match": "検索に一致するモッドはありません。",
+    "caption": "操作の割り当て",
+    "kiln": "Kiln",
+    "menu": "Kiln メニューを開く",
+    "col": {
+      "action": "操作",
+      "keyboard": "キーボード",
+      "controller": "コントローラー"
+    },
     "shared_with": "{owner} と共有: {action}",
     "owner_action": "{owner}: {action}",
     "shared_more": {
       "other": "{owner} と共有: {action}（+{count} 件）"
     },
+    "unbound": "未割り当て",
+    "listening": "入力待ち…",
+    "pause_menu": "ポーズメニュー",
     "keyboard_only": "キーボードのみ",
+    "foot": {
+      "idle": "変更する割り当てを選んでください。"
+    },
+    "hint": {
+      "cancel": "キャンセル",
+      "rebind": "割り当て直す"
+    },
+    "info": {
+      "caption": "割り当ての詳細",
+      "rebind": "操作を割り当て直す",
+      "press_key": "「{action}」に割り当てるキーボードのキーを押してください。",
+      "press_modifier": "「{action}」には Ctrl、Shift、Alt のいずれかを押して離してください。左クリックは固定です。",
+      "press_pad": "「{action}」に割り当てるコントローラーのボタンを押してください。",
+      "one_key": "チャットログを開くキーは1つです：新しいキーが {key} に置き換わります。",
+      "pad_combo": "コントローラーでは {held} を押したまま {button} を押します。",
+      "line": "{owner} · 既定: {default}",
+      "menu_line": "{owner} · 既定: {default}。コントローラーでは Kiln メニューはポーズメニューから開きます。",
+      "emf_line": "{owner} · 既定: {default}。キーボードのキー1つで、モッドの設定に保存されます。",
+      "shared": "共有している割り当て",
+      "shared_text": "同じキーを使う操作は一緒に実行されます。変更するものを1つ選んでください。",
+      "conflict": "競合"
+    },
+    "no_clash": "競合なし",
     "refused": {
+      "modifier": "すべてのキーを離してから、Ctrl、Shift、Alt のいずれかだけを押してください。",
+      "want_keyboard": "それはコントローラーのボタンでした：この列にはキーボードのキーかマウスのボタンを割り当てます。",
+      "want_pad": "それはキーでした：この列にはコントローラーのボタンを割り当てます。",
+      "chat_log_mouse": "それはマウスでした：チャットログはキーボードのキー（または「コントローラー」列ではコントローラーのボタン）で開きます。",
       "emf_input": "マウスかコントローラーのボタンでした：このキーはキーボードのキー1つです。",
       "emf_chord": "モッドのキーは単独のキーです：Ctrl、Shift、Alt は使えません。",
       "emf_key": "モッドはそのキーを使えません。別のキーを押してください。"
     },
-    "info": {
-      "emf_line": "{owner} · 既定: {default}。キーボードのキー1つで、モッドの設定に保存されます。"
+    "cancel": "割り当てをキャンセル",
+    "unbind": "操作の割り当てを解除",
+    "unbind_keyboard": "キーボードのキーを解除",
+    "unbind_controller": "コントローラーのボタンを解除",
+    "reset": "既定に戻す",
+    "reset_owner": "{owner} のキーをリセット",
+    "reset_group_ask": "{owner} のすべてのキーを既定に戻しますか？",
+    "keep": "キーを残す",
+    "reset_group": "キーをリセット",
+    "show_raw": "# 内部 ID を表示",
+    "hide_raw": "内部 ID を隠す",
+    "toast": {
+      "bound": "{action}: {key}",
+      "reset": "{owner}: キーを既定に戻しました"
+    },
+    "pad": {
+      "up": "十字キー上",
+      "down": "十字キー下",
+      "left": "十字キー左",
+      "right": "十字キー右",
+      "ls": "左スティック押し込み",
+      "rs": "右スティック押し込み",
+      "start": "メニュー",
+      "back": "ビュー"
     }
   },
   "network": {

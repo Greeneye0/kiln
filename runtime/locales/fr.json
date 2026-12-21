@@ -725,22 +725,83 @@
     }
   },
   "keyspage": {
+    "title": "Affectation des touches",
     "search": "Rechercher par nom de mod",
     "no_match": "Aucun mod ne correspond à la recherche.",
+    "caption": "Affectations des actions",
+    "kiln": "Kiln",
+    "menu": "Ouvrir le menu Kiln",
+    "col": {
+      "action": "Action",
+      "keyboard": "Clavier",
+      "controller": "Manette"
+    },
     "shared_with": "Partagée avec {owner} : {action}",
     "owner_action": "{owner} : {action}",
     "shared_more": {
       "one": "Partagée avec {owner} : {action} (+{count} de plus)",
       "other": "Partagée avec {owner} : {action} (+{count} de plus)"
     },
+    "unbound": "Non affectée",
+    "listening": "En attente…",
+    "pause_menu": "Menu pause",
     "keyboard_only": "Clavier seulement",
-    "refused": {
-      "emf_input": "C'était un bouton de la souris ou de la manette : cette touche est une seule touche du clavier.",
-      "emf_chord": "La touche d'un mod est une touche seule : sans Ctrl, Maj ni Alt.",
-      "emf_key": "Le mod ne peut pas utiliser cette touche. Appuie sur une autre."
+    "foot": {
+      "idle": "Sélectionnez une affectation pour la modifier."
+    },
+    "hint": {
+      "cancel": "Annuler",
+      "rebind": "Réaffecter"
     },
     "info": {
-      "emf_line": "{owner} · Par défaut : {default}. Une touche du clavier, gardée dans les réglages du mod."
+      "caption": "Détails de l'affectation",
+      "rebind": "Réaffecter l'action",
+      "press_key": "Appuyez sur une touche du clavier à affecter à « {action} ».",
+      "press_modifier": "Pour « {action} », appuyez sur Ctrl, Maj ou Alt, puis relâchez la touche. Le clic gauche ne change pas.",
+      "press_pad": "Appuyez sur un bouton de la manette à affecter à « {action} ».",
+      "one_key": "Le journal du chat s'ouvre avec une seule touche : la nouvelle remplace {key}.",
+      "pad_combo": "Sur une manette, maintenez {held}, puis appuyez sur {button}.",
+      "line": "{owner} · Par défaut : {default}",
+      "menu_line": "{owner} · Par défaut : {default}. Avec une manette, le menu Kiln s'ouvre depuis le menu pause.",
+      "emf_line": "{owner} · Par défaut : {default}. Une touche du clavier, gardée dans les réglages du mod.",
+      "shared": "Affectations partagées",
+      "shared_text": "Les actions qui partagent une touche se déclenchent ensemble. Choisissez-en une pour la modifier.",
+      "conflict": "Conflit"
+    },
+    "no_clash": "Aucun conflit",
+    "refused": {
+      "modifier": "Relâchez toutes les touches, puis appuyez seulement sur Ctrl, Maj ou Alt.",
+      "want_keyboard": "C'était un bouton de manette : cette colonne prend une touche du clavier ou un bouton de la souris.",
+      "want_pad": "C'était une touche : cette colonne prend un bouton de manette.",
+      "chat_log_mouse": "C'était la souris : le journal du chat s'ouvre avec une touche du clavier (ou un bouton de manette dans la colonne Manette).",
+      "emf_input": "C'était un bouton de la souris ou de la manette : cette touche est une seule touche du clavier.",
+      "emf_chord": "La touche d'un mod est une touche seule : sans Ctrl, Maj ni Alt.",
+      "emf_key": "Le mod ne peut pas utiliser cette touche. Appuyez sur une autre."
+    },
+    "cancel": "Annuler la réaffectation",
+    "unbind": "Retirer l'affectation",
+    "unbind_keyboard": "Retirer la touche du clavier",
+    "unbind_controller": "Retirer le bouton de la manette",
+    "reset": "Rétablir la valeur par défaut",
+    "reset_owner": "Réinitialiser les touches de {owner}",
+    "reset_group_ask": "Remettre chaque touche de {owner} à sa valeur par défaut ?",
+    "keep": "Garder les touches",
+    "reset_group": "Réinitialiser les touches",
+    "show_raw": "# Afficher l'ID brut",
+    "hide_raw": "Masquer l'ID brut",
+    "toast": {
+      "bound": "{action} : {key}",
+      "reset": "{owner} : touches remises par défaut"
+    },
+    "pad": {
+      "up": "Croix haut",
+      "down": "Croix bas",
+      "left": "Croix gauche",
+      "right": "Croix droite",
+      "ls": "Clic du stick gauche",
+      "rs": "Clic du stick droit",
+      "start": "Menu",
+      "back": "Affichage"
     }
   },
   "network": {

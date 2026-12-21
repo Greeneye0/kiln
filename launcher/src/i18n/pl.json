@@ -7500,7 +7500,8 @@
         "many": "Zamknięto {count} powiadomień",
         "other": "Zamknięto {count} powiadomień"
       },
-      "closeAllCount": "Zamknij wszystkie ({count})"
+      "closeAllCount": "Zamknij wszystkie ({count})",
+      "earlierButton": "{button}: {title}"
     },
     "banner": {
       "hide": "Ukryj",
