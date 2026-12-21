@@ -339,6 +339,7 @@ public sealed unsafe class UiTokenOverride
 
     /// <summary>Sets a colour token.</summary>
     /// <returns>This override, to chain calls.</returns>
+    /// <seealso cref="TryGetColor"/>
     public UiTokenOverride SetColor(UiToken token, Color color)
     {
         var i = (int)token;
@@ -350,6 +351,7 @@ public sealed unsafe class UiTokenOverride
 
     /// <summary>Sets one of Kiln's type styles (<c>GameTextStyle.Ui*</c>); other styles are ignored.</summary>
     /// <returns>This override, to chain calls.</returns>
+    /// <seealso cref="TryGetType"/>
     public UiTokenOverride SetType(GameTextStyle style, UiTypeToken type)
     {
         var i = (int)style - UiGameLook.FirstTypeStyle;
@@ -366,6 +368,7 @@ public sealed unsafe class UiTokenOverride
 
     /// <summary>Sets a size, in UI units (0 or more).</summary>
     /// <returns>This override, to chain calls.</returns>
+    /// <seealso cref="TryGetMetric"/>
     public UiTokenOverride SetMetric(UiMetric metric, float units)
     {
         var i = (int)metric;
@@ -377,6 +380,7 @@ public sealed unsafe class UiTokenOverride
 
     /// <summary>Sets a motion token. The player's reduced motion still wins.</summary>
     /// <returns>This override, to chain calls.</returns>
+    /// <seealso cref="TryGetMotion"/>
     public UiTokenOverride SetMotion(UiMotion motion, float value)
     {
         var i = (int)motion;
@@ -384,6 +388,72 @@ public sealed unsafe class UiTokenOverride
         Native.MotionMask |= 1u << i;
         Native.Motion[i] = value;
         return this;
+    }
+
+    // ---- reading this override back (since 1.0): what each Set put in it, not the tokens in effect (UiGameLook.Tokens) ----
+
+    /// <summary>The colour <see cref="SetColor"/> gave <paramref name="token"/> in this override, the last one set. False when
+    /// this override sets none for it (the token keeps Kiln's design there), or for a token outside Kiln's list. Since 1.0.</summary>
+    /// <seealso cref="SetColor"/>
+    public bool TryGetColor(UiToken token, out Color color)
+    {
+        var i = (int)token;
+        if ((uint)i >= ThemeNative.Colors || (Native.ColorMask & (1ul << i)) == 0)
+        {
+            color = default;
+            return false;
+        }
+        color = Color.FromRgba(Native.Colors[i]);
+        return true;
+    }
+
+    /// <summary>The type <see cref="SetType"/> gave <paramref name="style"/> in this override, the last one set. False when this
+    /// override sets none for it, or for a style that is not one of Kiln's (<c>GameTextStyle.Ui*</c>, which SetType ignores).
+    /// Since 1.0.</summary>
+    /// <seealso cref="SetType"/>
+    public bool TryGetType(GameTextStyle style, out UiTypeToken type)
+    {
+        var i = (int)style - UiGameLook.FirstTypeStyle;
+        if (i < 0 || i >= ThemeNative.TypeStyles || (Native.TypeMask & (1u << i)) == 0)
+        {
+            type = default;
+            return false;
+        }
+        ThemeNative.TypeToken t;
+        fixed (byte* p = Native.Type) t = ((ThemeNative.TypeToken*)p)[i];
+        type = new UiTypeToken(t.Size, t.Tracking, t.LineHeight, (UiFace)t.Face, t.Uppercase != 0, (UiToken)t.Color);
+        return true;
+    }
+
+    /// <summary>The size <see cref="SetMetric"/> gave <paramref name="metric"/> in this override, in UI units, the last one set.
+    /// False when this override sets none for it, or for a metric outside Kiln's list. Since 1.0.</summary>
+    /// <seealso cref="SetMetric"/>
+    public bool TryGetMetric(UiMetric metric, out float units)
+    {
+        var i = (int)metric;
+        if ((uint)i >= ThemeNative.Metrics || (Native.MetricMask & (1u << i)) == 0)
+        {
+            units = 0;
+            return false;
+        }
+        units = Native.Metrics[i];
+        return true;
+    }
+
+    /// <summary>The value <see cref="SetMotion"/> gave <paramref name="motion"/> in this override, the last one set (the player's
+    /// reduced motion still wins when it is drawn). False when this override sets none for it, or for a motion outside Kiln's
+    /// list. Since 1.0.</summary>
+    /// <seealso cref="SetMotion"/>
+    public bool TryGetMotion(UiMotion motion, out float value)
+    {
+        var i = (int)motion;
+        if ((uint)i >= ThemeNative.Motions || (Native.MotionMask & (1u << i)) == 0)
+        {
+            value = 0;
+            return false;
+        }
+        value = Native.Motion[i];
+        return true;
     }
 }
 

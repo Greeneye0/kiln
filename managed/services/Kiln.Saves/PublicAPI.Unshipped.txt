@@ -42,3 +42,5 @@ override Kiln.CarriedItemStatus.ToString() -> string!
 static Kiln.CarriedItemStatus.operator !=(Kiln.CarriedItemStatus? left, Kiln.CarriedItemStatus? right) -> bool
 static Kiln.CarriedItemStatus.operator ==(Kiln.CarriedItemStatus? left, Kiln.CarriedItemStatus? right) -> bool
 static Kiln.InstanceData.CarriedStatus(Kiln.EntityId player) -> Kiln.CarriedItemStatus!
+static Kiln.OwnedEntityRecords.Bodies.get -> System.Collections.Generic.IReadOnlyList<Kiln.OwnedEntityBodyDefinition!>!
+static Kiln.OwnedEntityRecords.Body(string! id) -> Kiln.OwnedEntityBodyDefinition?

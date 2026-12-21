@@ -413,6 +413,7 @@ public static unsafe class Sound
     /// settings: the replacement's SoundContainerResource bytes are served for the cue (Kiln.Assets override, owned by
     /// the calling mod). Applies when the game next loads the cue; for cues the game has loaded already, put the
     /// override in assets.json instead (boot time). False when kiln.assets is off or the replacement is unknown.</summary>
+    /// <seealso cref="ReplacementOf"/>
     public static bool Replace(SoundId cue, SoundId replacement)
     {
         if (!Assets.Available || cue.IsNone || replacement.IsNone) return false;
@@ -422,9 +423,21 @@ public static unsafe class Sound
         // INT3 (G12's seam): the asset registry names the replacement: the cue's entry lists this reference in usedBy (the
         // layer itself stays the immediate one above, as before the Gate; a Gate write would wait for a world's turn)
         Assets.DeclareReference(ReplaceReference(cue, replacement, ModContext.CurrentMod?.Info.Id));
+        SoundReplacements.Note(cue, replacement);
         AudioLog.Info($"cue {cue} now plays {replacement}'s takes ({bytes.Length} B container)");
         return true;
     }
+
+    /// <summary>The cue the calling mod's <see cref="Replace"/> made <paramref name="cue"/> play, or null: it replaced nothing there,
+    /// <see cref="Restore"/> undid it, kiln.assets is off (Replace answered false), or a late call of a mod that has unloaded (its
+    /// overrides were reverted with it). The caller's own, as Replace and Restore act on the calling mod's override: another
+    /// mod's replacement of the same cue reads in that mod, and one that lies above this mod's is not seen here. A replacement made
+    /// another way (an <c>assets.json</c> override, or <see cref="Assets"/> directly) is not one of Replace's. Any thread.
+    /// Since 1.0.</summary>
+    /// <seealso cref="Replace"/>
+    /// <seealso cref="Restore"/>
+    [AnyThread]
+    public static SoundId? ReplacementOf(SoundId cue) => SoundReplacements.Of(cue);
 
     /// <summary>The asset registry reference of a <see cref="Replace"/> (kiln_assets.h ref_declare), or "" without a mod.</summary>
     internal static string ReplaceReference(SoundId cue, SoundId replacement, string? mod)
@@ -446,10 +459,12 @@ public static unsafe class Sound
     internal static string ReplaceReferenceId(SoundId cue, string mod) => mod + ":sound/replace." + cue.Cue.ToString("N");
 
     /// <summary>Undoes <see cref="Replace"/> for <paramref name="cue"/> (the calling mod's override).</summary>
+    /// <seealso cref="ReplacementOf"/>
     public static void Restore(SoundId cue)
     {
         if (!Assets.Available || cue.IsNone) return;
         Assets.RemoveResource(new AssetKey(cue.Cue, AudioCore.ContainerType));
+        SoundReplacements.Forget(cue);
         if (ModContext.CurrentMod?.Info.Id is { Length: > 0 } mod) Assets.RemoveReference(ReplaceReferenceId(cue, mod));
     }
 

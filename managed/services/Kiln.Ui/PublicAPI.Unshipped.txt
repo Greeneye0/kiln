@@ -3,3 +3,7 @@ Kiln.KeyBinding.Context.get -> Kiln.KeyContext?
 Kiln.KeyBinding.ContextLabel.get -> Kiln.UiText?
 Kiln.KeyBinding.ContextLabel.set -> void
 Kiln.KeyBinding.ContextValue.get -> string?
+[KILNX033]Kiln.UiTokenOverride.TryGetColor(Kiln.UiToken token, out Kiln.Color color) -> bool
+[KILNX033]Kiln.UiTokenOverride.TryGetMetric(Kiln.UiMetric metric, out float units) -> bool
+[KILNX033]Kiln.UiTokenOverride.TryGetMotion(Kiln.UiMotion motion, out float value) -> bool
+[KILNX033]Kiln.UiTokenOverride.TryGetType(Kiln.GameTextStyle style, out Kiln.UiTypeToken type) -> bool

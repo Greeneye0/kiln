@@ -307,6 +307,49 @@ public sealed unsafe class ThemeTests : IDisposable
         Assert.Equal((0f, 0f), ui.MeasureStyledText("x", GameTextStyle.UiBody));
     }
 
+    // since 1.0: each Set of the override builder reads back from the builder, the last value set, and only what was set
+    [Fact]
+    public void Override_builder_reads_back_what_each_set_gave()
+    {
+        var o = new UiTokenOverride();
+        Assert.False(o.TryGetColor(UiToken.Gold, out var none));
+        Assert.Equal(default, none);
+        Assert.False(o.TryGetType(GameTextStyle.UiBody, out var noType));
+        Assert.Equal(default, noType);
+        Assert.False(o.TryGetMetric(UiMetric.PanelPadding, out var noMetric));
+        Assert.Equal(0f, noMetric);
+        Assert.False(o.TryGetMotion(UiMotion.OpenMs, out var noMotion));
+        Assert.Equal(0f, noMotion);
+
+        var body = new UiTypeToken(28, 0.01f, 1.3f, UiFace.Italic, false, UiToken.Sub);
+        o.SetColor(UiToken.Gold, new Color(0xed, 0x85, 0x4a, 0x80))
+            .SetColor(UiToken.Gold, new Color(0xed, 0x85, 0x4a))  // the last one set
+            .SetType(GameTextStyle.UiBody, body)
+            .SetType(GameTextStyle.UiCaption, new UiTypeToken(12, 0, 1.1f, UiFace.Bold, true, UiToken.Ink))
+            .SetType(GameTextStyle.Title, new UiTypeToken(1, 0, 1, UiFace.Bold, true, UiToken.Ink))  // not a Kiln style: ignored
+            .SetMetric(UiMetric.PanelPadding, 12)
+            .SetMotion(UiMotion.OpenMs, 0);
+        Assert.True(o.TryGetColor(UiToken.Gold, out var gold));
+        Assert.Equal(new Color(0xed, 0x85, 0x4a), gold);
+        Assert.False(o.TryGetColor(UiToken.Ink, out _));  // a token this override leaves alone
+        Assert.True(o.TryGetType(GameTextStyle.UiBody, out var t));
+        Assert.Equal(body, t);
+        Assert.True(o.TryGetType(GameTextStyle.UiCaption, out var caption));
+        Assert.Equal(new UiTypeToken(12, 0, 1.1f, UiFace.Bold, true, UiToken.Ink), caption);
+        Assert.False(o.TryGetType(GameTextStyle.Title, out _));  // SetType ignored it
+        Assert.False(o.TryGetType(GameTextStyle.UiControl, out _));
+        Assert.True(o.TryGetMetric(UiMetric.PanelPadding, out var pad));
+        Assert.Equal(12f, pad);
+        Assert.True(o.TryGetMotion(UiMotion.OpenMs, out var open));
+        Assert.Equal(0f, open);  // a value of 0 that was set reads true
+        // outside Kiln's lists: false, never an index past the arrays
+        Assert.False(o.TryGetColor((UiToken)999, out _));
+        Assert.False(o.TryGetColor((UiToken)(-1), out _));
+        Assert.False(o.TryGetMetric((UiMetric)999, out _));
+        Assert.False(o.TryGetMotion((UiMotion)999, out _));
+        Assert.False(o.TryGetType((GameTextStyle)999, out _));
+    }
+
     [Fact]
     public void Override_builder_sets_masks_and_values()
     {

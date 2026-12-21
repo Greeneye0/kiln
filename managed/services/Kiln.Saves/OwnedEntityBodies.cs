@@ -28,12 +28,42 @@ public static partial class OwnedEntityRecords
 {
     /// <summary>Registers a body's template and bounds for this mod load. A record can request this body while the
     /// character is online and the loaded definition supports its payload version.</summary>
+    /// <seealso cref="Body"/>
+    /// <seealso cref="Bodies"/>
     [ServerOnly, TickThreadOnly]
     public static void DefineBody(OwnedEntityBodyDefinition definition)
     {
         ArgumentNullException.ThrowIfNull(definition);
         var mod = WorldStore.CallerMod("OwnedEntityRecords.DefineBody");
         OwnedEntityRuntime.Define(mod, definition);
+    }
+
+    /// <summary>The body <see cref="DefineBody"/> registered under <paramref name="id"/> in this mod load, as it was given; null
+    /// when the calling mod defined none by that ID. The caller's own, as each mod sees records for its own definitions: another
+    /// mod's body reads null here. Null as well for a late call of a mod that has unloaded (its definitions went with it). Since
+    /// 1.0.</summary>
+    /// <seealso cref="DefineBody"/>
+    [ServerOnly, TickThreadOnly]
+    public static OwnedEntityBodyDefinition? Body(string id)
+    {
+        ArgumentNullException.ThrowIfNull(id);
+        if (!ModContext.TryCaller("OwnedEntityRecords.Body", out var mod) || mod is null) return null;
+        Services.RequireTickThread("OwnedEntityRecords.Body");
+        return OwnedEntityRuntime.BodyOf(mod, id);
+    }
+
+    /// <summary>Every body <see cref="DefineBody"/> registered for the calling mod in this mod load, as given, by ID (ordinal).
+    /// The caller's own, as <see cref="Body"/>; empty for a late call of a mod that has unloaded. Since 1.0.</summary>
+    /// <seealso cref="DefineBody"/>
+    [ServerOnly, TickThreadOnly]
+    public static IReadOnlyList<OwnedEntityBodyDefinition> Bodies
+    {
+        get
+        {
+            if (!ModContext.TryCaller("OwnedEntityRecords.Bodies", out var mod) || mod is null) return [];
+            Services.RequireTickThread("OwnedEntityRecords.Bodies");
+            return OwnedEntityRuntime.BodiesOf(mod);
+        }
     }
 
     /// <summary>Restores the current record at the supplied feet position in the overworld, or returns its existing

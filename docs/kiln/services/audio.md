@@ -88,6 +88,12 @@ Voiceover.Stop();
   (`WorldEnded`). Music and Ui sounds go on into the menu.
 - **Mod unload**: its sounds stop (50 ms fade), its subtitle lines go, its `Replace` overrides are removed by
   Kiln.Assets.
+- **Replace read back** (since 1.0): `Sound.ReplacementOf(cue)` is the cue the calling mod's `Sound.Replace` made `cue` play, or
+  null: it replaced nothing there, `Restore` undid it, kiln.assets is off (`Replace` answered false), or a late call of a mod that
+  has unloaded. It is the caller's own, as `Replace` and `Restore` act on the calling mod's override: another mod's replacement of
+  the same cue reads in that mod, and one layered above this mod's isn't seen here (the asset registry, `Assets.Registry`, names
+  the winner). A replacement made another way (an `assets.json` override, or Kiln.Assets directly) isn't one of `Replace`'s. Any
+  thread.
 - **Fail soft**: no kiln.audio (dedicated server, unknown build, symbols missing) → `Sound.Status` null, client calls
   return `SoundHandle.None`; an unknown cue ends `Failed`/`StartFailed`.
 

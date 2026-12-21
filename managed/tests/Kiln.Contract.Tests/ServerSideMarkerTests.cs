@@ -37,8 +37,12 @@ public sealed class ServerSideMarkerTests
     {
         // sweep s6: the record service and the server's input reads carried only [TickThreadOnly]; the bodies already had both.
         AssertServerTick(
-            (typeof(OwnedEntityRecords), ["For", "Find", "Create", "Update", "Delete", "DefineBody", "Restore"]),
+            (typeof(OwnedEntityRecords), ["For", "Find", "Create", "Update", "Delete", "DefineBody", "Restore", "Body"]),
             (typeof(PlayerStates), ["InputSessionOf", "InputOf"]));
+        // DefineBody's list read (since 1.0) is a property, marked as its call
+        var bodies = typeof(OwnedEntityRecords).GetProperty(nameof(OwnedEntityRecords.Bodies))!;
+        Assert.True(Attribute.IsDefined(bodies, typeof(ServerOnlyAttribute)), "OwnedEntityRecords.Bodies lacks [ServerOnly]");
+        Assert.True(Attribute.IsDefined(bodies, typeof(TickThreadOnlyAttribute)), "OwnedEntityRecords.Bodies lacks [TickThreadOnly]");
     }
 
     private static void AssertServerTick(params (Type Type, string[] Names)[] calls)

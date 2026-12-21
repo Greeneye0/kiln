@@ -41,6 +41,13 @@ internal static class OwnedEntityRuntime
         };
     }
 
+    // OwnedEntityRecords.Body and Bodies (since 1.0, tick thread): the calling mod's own definitions, as given.
+    internal static OwnedEntityBodyDefinition? BodyOf(ModContext mod, string id) =>
+        Definitions.TryGetValue(id, out var def) && ReferenceEquals(def.Mod, mod) ? def.Spec : null;
+
+    internal static IReadOnlyList<OwnedEntityBodyDefinition> BodiesOf(ModContext mod) =>
+        Definitions.Values.Where(d => ReferenceEquals(d.Mod, mod)).Select(d => d.Spec).OrderBy(d => d.Id, StringComparer.Ordinal).ToArray();
+
     internal static OwnedEntityRestoreResult Restore(OwnedEntityRecord record, WorldPosition feet)
     {
         if (!Definitions.TryGetValue(record.Definition, out var def) || !def.Mod.Alive ||
