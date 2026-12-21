@@ -168,6 +168,20 @@ void KILN_CALL t_table_headers_row() { IN_FRAME(); ImGui::TableHeadersRow(); }
 void KILN_CALL t_table_next_row() { IN_FRAME(); ImGui::TableNextRow(); }
 bool KILN_CALL t_table_next_column() { IN_FRAME(false); return ImGui::TableNextColumn(); }
 void KILN_CALL t_end_table() { IN_FRAME(); ImGui::EndTable(); }
+// A sortable table's current sort (ImGui's TableGetSortSpecs): the sorted column and its direction, and whether the
+// sort changed since the last call (ImGui's SpecsDirty, cleared here: the next call answers 0 until it changes again).
+bool KILN_CALL t_table_sort_specs(KilnUiTableSort* out) {
+    IN_FRAME(false);
+    if (!out || out->size < sizeof(KilnUiTableSort)) return false;
+    ImGuiTableSortSpecs* specs = ImGui::TableGetSortSpecs();
+    if (!specs || specs->SpecsCount <= 0) return false;
+    const ImGuiTableColumnSortSpecs& s = specs->Specs[0];
+    out->column = s.ColumnIndex >= 0 ? static_cast<uint32_t>(s.ColumnIndex) : 0;
+    out->direction = s.SortDirection == ImGuiSortDirection_Descending ? KILN_UI_SORT_DESCENDING : KILN_UI_SORT_ASCENDING;
+    out->changed = specs->SpecsDirty ? 1u : 0u;
+    specs->SpecsDirty = false;
+    return true;
+}
 bool KILN_CALL t_begin_tab_bar(KilnStr id) { IN_FRAME(false); return ImGui::BeginTabBar(z(id)); }
 bool KILN_CALL t_begin_tab_item(KilnStr l) { IN_FRAME(false); return ImGui::BeginTabItem(z(l)); }
 void KILN_CALL t_end_tab_item() { IN_FRAME(); ImGui::EndTabItem(); }
