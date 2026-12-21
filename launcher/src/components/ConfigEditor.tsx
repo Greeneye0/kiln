@@ -18,6 +18,18 @@ import { Badge, Banner, Button, Card, EmptyState, IconButton, Segmented, SchemaF
 import { useMarkUnsaved } from "../shell/unsaved";
 import { useLeaveGuard } from "../shell/leaveGuard";
 
+/** "Open config folder" (kiln#349): it names only whose configs, and the backend works out the folder and refuses one that
+ *  is not on this PC (config_open_folder); a refusal says what failed, then why (as the server's Open folder does). Above
+ *  the list here; in the head of a running server's Configs page (ServerConfigsPage, review of kiln#390). */
+export function ConfigFolderButton({ target, className }: { target: ConfigTarget; className?: string }) {
+  const t = useT();
+  return (
+    <Button size="s" className={className} onClick={() => void api.configOpenFolder(target).catch((e) => toast.error(e, t("servers.folder.openFailed")))}>
+      {t("configEditor.openFolder")}
+    </Button>
+  );
+}
+
 /** `initial`: the file, or the mod id whose file, to open first (the main list's Configs). */
 export function ConfigEditor({ target, readOnly, initial }: { target: ConfigTarget; readOnly?: boolean; initial?: string }) {
   const t = useT();
@@ -53,12 +65,8 @@ export function ConfigEditor({ target, readOnly, initial }: { target: ConfigTarg
 
   if (files.isLoading) return <Skeleton lines={4} />;
   if (files.error) return <EmptyState icon={<FileCog />} title={t("configEditor.unavailable")} hint={errorText(files.error)} />;
-  // the list's width (240 px): a long translation takes two lines; a refusal says what failed, then why (as Open folder does)
-  const openFolder = (
-    <Button size="s" className="k-config-folder" onClick={() => void api.configOpenFolder(target).catch((e) => toast.error(e, t("servers.folder.openFailed")))}>
-      {t("configEditor.openFolder")}
-    </Button>
-  );
+  // the list's width (240 px): a long translation takes two lines
+  const openFolder = <ConfigFolderButton target={target} className="k-config-folder" />;
   if (!list.length) return <EmptyState icon={<FileCog />} title={t("configEditor.empty")} hint={t("configEditor.emptyHint")} action={openFolder} />;
   const row = (f: ConfigFileInfo) => (
     <div key={f.file} role="option" aria-selected={sel === f.file} tabIndex={0} className={"k-list-item clickable" + (sel === f.file ? " selected" : "") + (f.orphaned ? " k-config-orphan" : "")}
