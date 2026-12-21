@@ -24,8 +24,8 @@ public static partial class Replication
     /// layout of the extension counts as not having it.</param>
     /// <returns>The extension. It is removed when its mod unloads, or when it is disposed. A late call (code of a mod that
     /// already unloaded: its own thread, a timer, or an await that resumes after the unload) registers nothing and takes no
-    /// name: it gets an extension that is not registered (<see cref="ReplicatedExtension.IsRegistered"/> false), as one whose
-    /// mod unloaded (since 1.0).</returns>
+    /// name: it gets an extension that is not registered (<see cref="ReplicatedExtension.IsRegistered"/> false) whose
+    /// <see cref="ReplicatedExtension{T}.On{TComponent}"/> adds nothing and does not throw (since 1.0).</returns>
     /// <exception cref="ArgumentException"><typeparamref name="T"/> breaks the rule above, the name is malformed or taken
     /// by another extension of this process, the version is out of range, or 1,024 extensions are registered.</exception>
     /// <remarks>The definition is kept whether or not values can travel here: capability <c>repl.sidecar</c> says whether
@@ -77,9 +77,9 @@ internal static partial class Sidecars
         if (!ModContext.TryCaller("Replication.Extension", out var mod))
         {
             // A late call (code of a mod that already unloaded): nothing is registered and the name stays free for the next
-            // load. Its extension is as one whose mod unloaded: not registered, On throws ObjectDisposedException, TryGet
-            // answers false. Before 1.0 it took the name for good (nothing ran its Dispose), and the next load's call threw.
-            var late = new ReplicatedExtension<T>(name, version, size, hash, null);
+            // load. Its extension is not registered: TryGet answers false and On adds nothing (MadeLate: no throw where before
+            // 1.0 On worked). Before 1.0 it took the name for good (nothing ran its Dispose), and the next load's call threw.
+            var late = new ReplicatedExtension<T>(name, version, size, hash, null) { MadeLate = true };
             late.MarkUnregistered();
             return late;
         }
@@ -95,7 +95,8 @@ internal static partial class Sidecars
         }
         if (mod is not null && !mod.TryOnRetiring(ext.Dispose))
         {
-            Unregister(ext);  // it went gone meanwhile: the name is free again
+            ext.MadeLate = true;  // it went gone meanwhile: as a late call's, the name is free again and On adds nothing
+            Unregister(ext);
             return ext;
         }
         Started();

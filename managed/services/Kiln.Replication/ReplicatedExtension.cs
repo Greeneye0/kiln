@@ -88,6 +88,11 @@ public abstract class ReplicatedExtension
     /// <paramref name="value"/> empty: the value went.</summary>
     internal abstract void RaiseChanged(EntityId entity, uint createTick, ReadOnlySpan<byte> value, NetPeer? peer);
 
+    /// <summary>A late call got it (<see cref="Sidecars.Register{T}"/>: code of a mod that already unloaded): it was never
+    /// registered, and its <see cref="ReplicatedExtension{T}.On{TComponent}"/> adds nothing rather than throw as for one
+    /// disposed. Before 1.0 that call registered the extension and On added the provider.</summary>
+    internal bool MadeLate { get; set; }
+
     /// <summary>Marks it gone (dispose, its mod's unload); its view empties.</summary>
     internal void MarkUnregistered()
     {
@@ -275,7 +280,9 @@ public sealed class ReplicatedExtension<T> : ReplicatedExtension, IDisposable wh
     /// <remarks>On a game client that does not host, the provider is kept and never called (only a server computes
     /// values), so one OnLoad can serve both sides.</remarks>
     /// <exception cref="ArgumentNullException"><paramref name="provider"/> is null.</exception>
-    /// <exception cref="ObjectDisposedException">The extension was disposed or its mod unloaded.</exception>
+    /// <exception cref="ObjectDisposedException">The extension was disposed or its mod unloaded. Not for the extension a late
+    /// call got from <see cref="Replication.Extension{T}"/>: its On adds nothing and returns a handle that stands for nothing
+    /// (logged once).</exception>
     /// <exception cref="KilnUnavailableException"><c>repl.sidecar</c> is off on this server (its tracking or kiln.net's
     /// transport).</exception>
     [ServerOnly]
@@ -284,6 +291,13 @@ public sealed class ReplicatedExtension<T> : ReplicatedExtension, IDisposable wh
     public IDisposable On<TComponent>(ExtensionProvider<T> provider) where TComponent : unmanaged, IGameComponent<TComponent>
     {
         ArgumentNullException.ThrowIfNull(provider);
+        // The extension of a late call was never registered: its On does nothing either, never a new throw on the mod's own
+        // thread (before 1.0 that extension was registered and On added the provider)
+        if (MadeLate)
+        {
+            _ = ModContext.TryCaller("ReplicatedExtension.On", out _);  // logs the late call once
+            return Replication.NoHandle;
+        }
         ObjectDisposedException.ThrowIf(!IsRegistered, this);
         Sidecars.RequireProviders();
         return AddProvider(TComponent.Hash, TComponent.Name, provider);
@@ -293,39 +307,53 @@ public sealed class ReplicatedExtension<T> : ReplicatedExtension, IDisposable wh
     {
         // a late call (code of a mod that already unloaded) adds no provider, which nothing would take out again
         if (!ModContext.TryCaller("ReplicatedExtension.On", out var caller)) return Replication.NoHandle;
-        var mod = caller ?? Owner;
-        var entry = new SidecarProvider(componentHash, componentName, entity =>
-        {
-            var v = default(T);
-            if (!provider(entity, ref v)) return null;
-            var into = new byte[Size];
-            MemoryMarshal.Write(into, in v);
-            return into;
-        }, mod);
+        var entry = new SidecarProvider(componentHash, componentName, Provide(provider, Size), caller ?? Owner);
         var registration = new ProviderRegistration(this, entry);
-        void Add()
-        {
-            lock (_gate) Volatile.Write(ref _providers, [.. _providers, entry]);
-            Sidecars.ProvidersChanged(this);
-        }
         // The calling mod's unload takes its provider out, also from another mod's extension (before 1.0 only the extension's
-        // own mod's unload did, so a provider of another mod stayed, with its code, until that extension went).
-        if (caller is null) Add();
-        else caller.TryRegister(Add, registration.Dispose, registration.Dispose);
+        // own mod's unload did, so a provider of another mod stayed, with its code, until that extension went). Its cleanup
+        // holds the extension weakly, and the provider none of it: an extension of another mod that unloads first (its Changed
+        // handlers, its owner) is never kept alive by this mod's cleanup.
+        if (caller is null) Insert(entry);
+        else caller.TryRegister(() => Insert(entry), registration.Dispose, RemoveLater(new(this), entry));
         return registration;
+    }
+
+    // Static, so that what they make captures only their parameters (never the extension).
+    private static Func<EntityId, byte[]?> Provide(ExtensionProvider<T> provider, int size) => entity =>
+    {
+        var v = default(T);
+        if (!provider(entity, ref v)) return null;
+        var into = new byte[size];
+        MemoryMarshal.Write(into, in v);
+        return into;
+    };
+
+    private static Action RemoveLater(WeakReference<ReplicatedExtension<T>> ext, SidecarProvider entry) => () =>
+    {
+        if (ext.TryGetTarget(out var e)) e.RemoveProvider(entry);
+    };
+
+    private void Insert(SidecarProvider entry)
+    {
+        lock (_gate) Volatile.Write(ref _providers, [.. _providers, entry]);
+        Sidecars.ProvidersChanged(this);
+    }
+
+    // Takes the provider out (its handle's Dispose, its mod's unload). Idempotent.
+    private void RemoveProvider(SidecarProvider entry)
+    {
+        lock (_gate)
+        {
+            if (entry.Removed) return;
+            entry.Removed = true;
+            Volatile.Write(ref _providers, Array.FindAll(_providers, p => !ReferenceEquals(p, entry)));
+        }
+        Sidecars.ProvidersChanged(this);
     }
 
     private sealed class ProviderRegistration(ReplicatedExtension<T> ext, SidecarProvider entry) : IDisposable
     {
-        private int _done;
-
-        public void Dispose()
-        {
-            if (Interlocked.Exchange(ref _done, 1) != 0) return;
-            entry.Removed = true;
-            lock (ext._gate) Volatile.Write(ref ext._providers, Array.FindAll(ext._providers, p => !ReferenceEquals(p, entry)));
-            Sidecars.ProvidersChanged(ext);
-        }
+        public void Dispose() => ext.RemoveProvider(entry);
     }
 
     /// <summary>

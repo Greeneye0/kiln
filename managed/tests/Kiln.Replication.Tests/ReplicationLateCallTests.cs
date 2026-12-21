@@ -5,6 +5,7 @@
 // the call ran as Kiln.Replication's own owner. Also the two plain unload leaks the sweep found: a provider a mod adds to
 // another mod's (or Kiln's) extension, and the handlers of Replication.Touched and Replication.Injected, now go with the
 // mod that added them.
+using System.Runtime.CompilerServices;
 using Kiln;
 using Kiln.TestKit;
 using Xunit;
@@ -61,7 +62,12 @@ public sealed class ReplicationLateCallTests : IDisposable
         Assert.Equal(3, made.Count);
         Assert.All(made, e => Assert.False(e.IsRegistered));            // as an extension whose mod unloaded
         Assert.All(made, e => Assert.False(e.TryGet(new EntityId(1), out _)));
-        Assert.All(made, e => Assert.Throws<ObjectDisposedException>(() => e.On<FakeFuel>((EntityId _, ref Water _) => true)));
+        // R3a review: its On threw ObjectDisposedException, a new throw on the late thread (before 1.0 the late call registered
+        // the extension and On added the provider); it adds nothing now and returns a handle that stands for nothing
+        LateCalls.LateCall(mod, () => made[0].On<FakeFuel>((EntityId _, ref Water _) => true).Dispose(),
+            () => (Registered(_name), made[0].Providers.Count));
+        Assert.All(made, e => Assert.Same(Replication.NoHandle, As(mod, () => e.On<FakeFuel>((EntityId _, ref Water _) => true))));
+        Assert.All(made, e => Assert.Empty(e.Providers));
 
         var next = NewMod("late-ext", 7302);                              // the next load takes the name
         var ext = As(next, () => Replication.Extension<Water>(_name, 1));
@@ -130,6 +136,130 @@ public sealed class ReplicationLateCallTests : IDisposable
     }
 
     private static Delegate[] Handlers(Delegate? handlers) => handlers?.GetInvocationList() ?? [];
+
+    // ---- the unload leaks, checked by collection: what a mod's handler captures (here an object standing for the mod's code
+    // and state) must be collectable once the mod unloaded, so nothing of Kiln's holds the handler any more. ----
+
+    private static bool Collected(WeakReference captured)
+    {
+        for (var i = 0; i < 10 && captured.IsAlive; i++)
+        {
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            GC.Collect();
+        }
+        return !captured.IsAlive;
+    }
+
+    // The two leaks R3a closed: before 1.0 a mod's handlers of Replication.Touched and Injected stayed for the process, and
+    // so did a provider it added to Kiln's own extension (only the extension's own mod's unload took providers out), with
+    // what they capture.
+    [Fact]
+    public void After_its_unload_nothing_holds_a_mods_handlers_of_Touched_and_Injected_or_its_provider_on_kilns_extension()
+    {
+        var ext = Replication.Extension<Water>(_name, 1);                  // Kiln's own (no mod on the thread)
+        _dispose.Add(ext);
+        var mod = NewMod("repl-weak", 7311);
+        var captured = HandleAndProvide(mod, ext);
+        Assert.Equal(1, ProviderCount(ext));                               // (in a helper: a Debug temp of Providers would hold it)
+        mod.Retire();
+        Assert.Empty(ext.Providers);
+        Assert.True(Collected(captured));
+        Assert.True(ext.IsRegistered);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static int ProviderCount(ReplicatedExtension<Water> ext) => ext.Providers.Count;
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static WeakReference HandleAndProvide(ModContext mod, ReplicatedExtension<Water> ext)
+    {
+        var state = new object();
+        As(mod, () =>
+        {
+            Replication.Touched += _ => GC.KeepAlive(state);
+            Replication.Injected += _ => GC.KeepAlive(state);
+            return ext.On<FakeFuel>((EntityId _, ref Water _) =>
+            {
+                GC.KeepAlive(state);
+                return false;
+            });
+        });
+        return new WeakReference(state);
+    }
+
+    // R3a review: the cleanup that takes a mod's provider out of another mod's extension held that extension strongly (and
+    // so did the provider, through the extension's Size). When the extension's mod unloaded first, the cleanup of the mod
+    // still loaded kept the extension, and through its Changed handlers the unloaded mod's code, until it unloaded too.
+    [Fact]
+    public void After_its_unload_a_mods_extension_is_not_held_by_a_provider_of_a_mod_still_loaded()
+    {
+        var owner = NewMod("repl-weak-owner", 7312);
+        var guest = NewMod("repl-weak-guest", 7313);                       // loaded for the whole test
+        var captured = OwnAndShare(owner, guest, _name);
+        Assert.True(Registered(_name));
+        owner.Retire();
+        Assert.False(Registered(_name));
+        Assert.Equal(1, guest.RetiringHandlers);                           // its cleanup is still there, and harmless
+        Assert.True(Collected(captured));
+        guest.Retire();
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static WeakReference OwnAndShare(ModContext owner, ModContext guest, string name)
+    {
+        var state = new object();
+        var ext = As(owner, () => Replication.Extension<Water>(name, 1));
+        As(owner, () =>
+        {
+            ext.Changed += _ => GC.KeepAlive(state);
+            return 0;
+        });
+        As(guest, () => ext.On<FakeFuel>((EntityId _, ref Water _) => false));
+        return new WeakReference(state);
+    }
+
+    private static int _shared;
+    private static void Shared(TouchResult _) => Interlocked.Increment(ref _shared);
+
+    // R3a review: the unload took a mod's handlers out by value (one Delegate.Remove a add), so after the mod's own -= its
+    // unload took out another mod's equal delegate (here b's Shared). It takes out exactly the entries that mod still holds;
+    // the rest stay, and run in the order they were added.
+    [Fact]
+    public void An_unload_takes_out_exactly_its_mods_handlers_and_never_another_mods_equal_one()
+    {
+        var a = NewMod("repl-exact-a", 7308);
+        var b = NewMod("repl-exact-b", 7309);
+        var order = new List<string>();
+        Action<TouchResult> mine = _ => order.Add("a");
+        Action<TouchResult> theirs = _ => order.Add("b");
+        As(b, () => { Replication.Touched += Shared; return 0; });
+        As(a, () =>
+        {
+            Replication.Touched += Shared;
+            Replication.Touched += mine;
+            Replication.Touched -= Shared;                                // a plain event's -=: the last equal one, a's
+            return 0;
+        });
+        As(b, () => { Replication.Touched += theirs; return 0; });
+        try
+        {
+            Assert.Equal(new Delegate[] { (Action<TouchResult>)Shared, mine, theirs }, Handlers(Replication.TouchedHandlers.Handlers));
+            var shared = Volatile.Read(ref _shared);
+            Replication.TouchedHandlers.Handlers?.Invoke(new TouchResult(true, null));
+            Assert.Equal(new[] { "a", "b" }, order);
+            Assert.Equal(shared + 1, Volatile.Read(ref _shared));
+            a.Retire();
+            Assert.Equal(new Delegate[] { (Action<TouchResult>)Shared, theirs }, Handlers(Replication.TouchedHandlers.Handlers));
+            b.Retire();
+            Assert.Empty(Handlers(Replication.TouchedHandlers.Handlers));
+        }
+        finally
+        {
+            a.Retire();
+            b.Retire();
+        }
+    }
 
     // On the test kit's kiln.repl: the dead instance used to hand its revoked owner to kiln.repl (a hold of the counters, a
     // watch slot), and with no mod on the thread the call ran as Kiln.Replication's own owner, for the rest of the session.
