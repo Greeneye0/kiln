@@ -105,11 +105,16 @@ struct Program : ProgramLayout {  // name, lists, singleton masks, group counts:
     // KILN_PROGRAM_WORLD_SLOTS (never in `flags`, which are the engine's): laid out by each world's type indices at its
     // registration, not held to name order (layout.h, engine_slots). A program of one world only, so one layout is
     // enough: world_slots is that registration's, empty while the program is in no world (g_mutex). A client-table side's
-    // slots change only while no call of it can run (its session is 0 and calls_in reads 0).
+    // slots change only while no call of it can run: its session is 0 and calls_in reads 0, or a native plugin binds it
+    // while its gate is shut (not open, no call inside: native_name_order).
     bool engine_slots = false;
     // g_mutex: a mod's declaration (engine_slots by Kiln's choice, mod_layout) that a native plugin bound: it keeps name
     // order and the raw-layout guard from then on, as every declaration did before 1.0 (native_name_order).
     bool native_bound = false;
+    // g_mutex: per world kind, whether the last binding of the declaration there was a native plugin's (bind_program:
+    // [KILN_WORLD_SERVER]; bind_program_world: its kind). A refusal over the type order then gives the native binder's
+    // hint (order_hint), also for a declaration for two worlds, which keeps name order whoever binds it.
+    bool native_binding[KILN_WORLD_KINDS] = {};
     // g_mutex: a server world laid this declaration out in an order other than name order (engine_slots), where before
     // 1.0 it was refused, for good. A native plugin's bind_program is then refused as it was (native_name_order).
     bool name_order_refused = false;
@@ -547,15 +552,19 @@ void say_moved(Program& p, uint32_t kind) {  // g_mutex held
          world_name(kind), moved.c_str());
 }
 
-// What a program refused over the type order can do (validate's hint; g_mutex held): a native one can take the flag, a
-// mod's declaration is in name order only when a native plugin bound it or it is for two worlds.
-const char* order_hint(const Program& p) {
-    return p.reserved_mod.empty() ? kOrderHint : p.native_bound ? kNativeHint : kBothHint;
+// What a program refused over the type order in a world of `kind` can do (validate's hint; g_mutex held): a native one
+// can take the flag; a mod's declaration is in name order only when a native plugin bound it or it is for two worlds,
+// and a native plugin's binding there gets the native binder's hint, for two worlds too (splitting the declaration would
+// not change a native binding's order).
+const char* order_hint(const Program& p, uint32_t kind) {
+    if (p.reserved_mod.empty()) return kOrderHint;
+    return p.native_bound || p.native_binding[kind] ? kNativeHint : kBothHint;
 }
 
-// The reason validate() gives a program in name order where `slots`' world orders its types otherwise (g_mutex held).
-std::string order_refusal(const Program& p, const WorldSlots& slots) {
-    return std::string("the engine's type order differs from name order for these components") + order_hint(p) +
+// The reason validate() gives a program in name order where `slots`' world (of `kind`) orders its types otherwise
+// (g_mutex held).
+std::string order_refusal(const Program& p, uint32_t kind, const WorldSlots& slots) {
+    return std::string("the engine's type order differs from name order for these components") + order_hint(p, kind) +
            " (name order, engine type index; * moves in the engine's order): " + slots.moved;
 }
 
@@ -584,7 +593,7 @@ void register_into(uintptr_t world) {
             // its layout while this world sets up (validate() lays it out again by type index for the comparison).
             ProgramLayout copy;
             if (p->worlds != kWorldBitServer) copy = static_cast<const ProgramLayout&>(*p);
-            if (!validate(p->worlds != kWorldBitServer ? copy : *p, world, why, order_hint(*p))) {
+            if (!validate(p->worlds != kWorldBitServer ? copy : *p, world, why, order_hint(*p, KILN_WORLD_SERVER))) {
                 p->state.store(KILN_PROGRAM_REFUSED);
                 KW_E("program %s refused: %s", p->name.c_str(), why.c_str());
                 continue;
@@ -711,6 +720,7 @@ struct RegisterStep {
     enum Result { REGISTERED, REFUSED, FULL, ENGINE_REFUSED, MISMATCH, ENGINE_FAULT };
     Program* p = nullptr;
     Side* s = nullptr;
+    uint32_t kind = 0;  // the side's (KILN_WORLD_CLIENT or KILN_WORLD_PREDICTION)
     uintptr_t world = 0;
     Result result = REFUSED;
     std::string why;
@@ -726,7 +736,7 @@ void register_step(void* raw) {
     const auto count_at = reinterpret_cast<const uint16_t*>(r.world + L.programs_count);
     r.copy = static_cast<const ProgramLayout&>(*r.p);
     if (!(r.p->engine_slots ? engine_slots(r.copy, r.world, r.slots, r.why)
-                            : validate(r.copy, r.world, r.why, order_hint(*r.p)))) {
+                            : validate(r.copy, r.world, r.why, order_hint(*r.p, r.kind)))) {
         r.result = RegisterStep::REFUSED;
         return;
     }
@@ -792,6 +802,7 @@ void register_into_client(uintptr_t world) {
             RegisterStep step;
             step.p = p;
             step.s = &s;
+            step.kind = kind;
             step.world = world;
             unsigned long code = 0;
             if (!seh_call(&register_step, &step, &code)) {
@@ -1276,7 +1287,7 @@ bool native_name_order(Program& p, uint32_t kind) {
     if (!laid_out || other_order) layout(p, [&](int list, size_t i) { return qualified(p.lists[list].names[i]); });
     // The client world that runs now laid it out in another order: before 1.0 it refused the program, so does it now
     // (refuse_side: no call starts there; the next client world validates it in name order).
-    if (other_order) refuse_side(&p, p.side[kind], kind, order_refusal(p, was));
+    if (other_order) refuse_side(&p, p.side[kind], kind, order_refusal(p, kind, was));
     return true;
 }
 
@@ -1655,6 +1666,7 @@ KilnResult KILN_CALL bind_program(KilnOwner owner, KilnStr mod, KilnStr key, Kil
         if (p->state.load() != KILN_PROGRAM_ACTIVE && p->state.load() != KILN_PROGRAM_PENDING) return KILN_ERR_UNAVAILABLE;
         // a native plugin's binding: name order and the raw-layout guard, as before 1.0 (refused where it was refused)
         if (!kiln_api && !native_name_order(*p, KILN_WORLD_SERVER)) return KILN_ERR_UNAVAILABLE;
+        p->native_binding[KILN_WORLD_SERVER] = !kiln_api;
         p->owner = owner; p->each = each; p->user = user;
         *out = static_cast<KilnHandle>(p->slot + 1);
         return KILN_OK;
@@ -1988,6 +2000,7 @@ KilnResult KILN_CALL bind_program_world(KilnOwner owner, KilnStr mod, KilnStr ke
         }
         // a native plugin's binding: name order and the raw-layout guard, as before 1.0 (a client world that runs now in
         // another order refuses the program, as it did then; the binding stays for later client worlds)
+        p->native_binding[kind] = !kiln_api;
         if (!kiln_api) native_name_order(*p, kind);
         s.owner.store(owner);
         s.each.store(each);

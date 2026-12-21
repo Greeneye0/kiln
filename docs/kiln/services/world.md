@@ -594,7 +594,7 @@ if (W->register_program(owner, &d, &g_prog) == KILN_OK)
   each world's order registers itself with it. kiln.world tells the bindings apart by their owner: Kiln.Api binds with
   the owner Kiln.Host made for the C# mod. A `both` declaration reserved for both worlds (a game client, a mod for both sides) is one program
   for two worlds with one layout: it keeps name order, and when a world refuses it for that, the reason says to declare
-  it once with `"world": "server"` and once with `"client"`.
+  it once with `"world": "server"` and once with `"client"` (a native plugin's binding of it gets the reason above).
 
   ```c
   d.flags = KILN_PROGRAM_SYSTEM | KILN_PROGRAM_HOST_ONLY | KILN_PROGRAM_WORLD_SLOTS;   /* SYSTEM: one update per step */
