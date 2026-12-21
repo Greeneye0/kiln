@@ -384,26 +384,26 @@ if (ui.BeginTableWith("cats",
 ### Sortable table headers
 A table's columns can sort: `UiTableOptions.Sortable` gives the headers Dear ImGui's sort arrows — the player clicks one
 to sort the table by that column and clicks it again to reverse the direction. The rows are yours to sort:
-`ui.TableSortSpecs()` answers the table's current sort between the table's begin and end, and you order your rows by it.
+`ui.TableSort()` answers the table's current sort between the table's begin and end, and you order your rows by it.
 
 | Member | What it does |
 |---|---|
 | `UiTableOptions.Sortable` | sortable headers; default false. Sorting uses Dear ImGui's header row, so every header must be left (`UiTableColumn.HeaderAlign`): a table whose header is not left has Kiln's own plain-cell row, which carries no sort |
 | `UiTableColumn.Sortable` | false: the player cannot sort by this column (an actions column, say) — its header carries no arrow and clicking it does nothing; true by default |
-| `ui.TableSortSpecs()` | the current sort as a `UiTableSort` (`Column`, `Direction`, `Changed`), null when the table has no sort now. `Column`: the sorted column's index in the columns the table was begun with. `Direction`: `UiSortDirection.Ascending` or `.Descending`. `Changed`: true on the frame the sort changed — the player clicked a header, or this is the table's first sort: sort your rows then, or keep the sorted order |
+| `ui.TableSort()` | the current sort as a `UiTableSort` (`Column`, `Direction`, `Changed`), null when the table has no sort now. `Column`: the sorted column's index in the columns the table was begun with. `Direction`: `UiSortDirection.Ascending` or `.Descending`. `Changed`: true on the frame the sort changed — the player clicked a header, or this is the table's first sort: sort your rows then, or keep the sorted order |
 
-Call `TableSortSpecs()` once per frame, between `BeginTableWith` and `EndTable` of a sortable table: the answer clears
+Call `TableSort()` once per frame, between `BeginTableWith` and `EndTable` of a sortable table: the answer clears
 Dear ImGui's dirty flag, so the next frame answers `Changed = false` until the sort changes again. Until the first header
-click the table has no sort and `TableSortSpecs()` answers null: the rows keep whatever order you give them until then.
+click the table has no sort and `TableSort()` answers null: the rows keep whatever order you give them until then.
 A kiln.ui without the sort slot (an older kiln-ui.dll) answers no sort at all: a table asked to sort is then drawn
-without sort headers rather than with headers that sort nothing, and `TableSortSpecs()` answers null.
+without sort headers rather than with headers that sort nothing, and `TableSort()` answers null.
 
 ```csharp
 if (ui.BeginTableWith("cats", new UiTableOptions { Sortable = true },
         new UiTableColumn("Name"),
         new UiTableColumn("Cost", 60, UiColumnSizing.Fixed)))
 {
-    var sort = ui.TableSortSpecs();
+    var sort = ui.TableSort();
     if (sort is { } s && s.Changed)                            // the player clicked a header: order the rows by it
         _sorted = s.Column == 0 ? _cats.OrderBy(c => c.Name).ToArray()
                                 : _cats.OrderBy(c => c.Cost).ToArray();

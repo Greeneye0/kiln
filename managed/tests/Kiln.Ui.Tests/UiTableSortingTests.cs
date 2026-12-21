@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
-// UiDraw.BeginTableWith's sorting and ui.TableSortSpecs(): a UiTableOptions.Sortable table gets Dear ImGui's sortable bit
+// UiDraw.BeginTableWith's sorting and ui.TableSort(): a UiTableOptions.Sortable table gets Dear ImGui's sortable bit
 // only when kiln.ui has the table_sort_specs slot (an older kiln-ui.dll draws the table without sort headers rather than
-// with headers that sort nothing), a UiTableColumn.Sortable false column gets ImGui's NoSort, and TableSortSpecs answers
+// with headers that sort nothing), a UiTableColumn.Sortable false column gets ImGui's NoSort, and TableSort answers
 // the slot's sort (column, direction, changed) or null when the table has no sort now. No game: a fake kiln.ui table
 // with the tail records the calls and answers the sort; a second class runs the same calls on a fake without the tail.
 using System.Runtime.CompilerServices;
@@ -117,28 +117,28 @@ public sealed unsafe class UiTableSortingTests : IDisposable
     }
 
     [Fact]
-    public void TableSortSpecs_answers_the_slots_sort()
+    public void TableSort_answers_the_slots_sort()
     {
         _sortAnswer = new UiNative.TableSortInfo
         {
             Size = (uint)sizeof(UiNative.TableSortInfo), Column = 2, Direction = UiNative.SortDescending, Changed = 1,
         };
-        Assert.Equal(new UiTableSort(2, UiSortDirection.Descending, true), _ui.TableSortSpecs());
+        Assert.Equal(new UiTableSort(2, UiSortDirection.Descending, true), _ui.TableSort());
         _sortAnswer.Direction = UiNative.SortAscending;
         _sortAnswer.Changed = 0;
-        Assert.Equal(new UiTableSort(2, UiSortDirection.Ascending, false), _ui.TableSortSpecs());
+        Assert.Equal(new UiTableSort(2, UiSortDirection.Ascending, false), _ui.TableSort());
     }
 
     [Fact]
-    public void TableSortSpecs_is_null_when_the_table_has_no_sort_now()
+    public void TableSort_is_null_when_the_table_has_no_sort_now()
     {
         _sortAnswered = false;  // ImGui answers no specs: no header clicked, or a table that is not sortable
-        Assert.Null(_ui.TableSortSpecs());
+        Assert.Null(_ui.TableSort());
     }
 }
 
 /// <summary>The same calls on a fake kiln.ui table without the sort tail (an older kiln-ui.dll): a table asked to sort is
-/// drawn without the sortable bit, and TableSortSpecs answers null.</summary>
+/// drawn without the sortable bit, and TableSort answers null.</summary>
 [Collection(UiSerial.Name)]
 public sealed unsafe class UiTableSortingOldKilnTests : IDisposable
 {
@@ -185,6 +185,6 @@ public sealed unsafe class UiTableSortingOldKilnTests : IDisposable
     {
         Assert.True(_ui.BeginTableWith("cats", new UiTableOptions { Sortable = true }, new UiTableColumn("Name")));
         Assert.Equal($"table cats 1 {TableFlags}", Calls[0]);  // no sortable bit: the headers would sort nothing
-        Assert.Null(_ui.TableSortSpecs());
+        Assert.Null(_ui.TableSort());
     }
 }

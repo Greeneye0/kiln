@@ -45,7 +45,7 @@ public sealed record UiTableOptions
     public bool HeaderRow { get; init; } = true;
 
     /// <summary>Sortable headers: the player clicks one to sort the table by it and clicks it again to reverse the direction
-    /// (Dear ImGui's own sortable table). Read the sort with <see cref="UiDraw.TableSortSpecs"/> between the table's begin and
+    /// (Dear ImGui's own sortable table). Read the sort with <see cref="UiDraw.TableSort"/> between the table's begin and
     /// end and order your rows by it — the rows are yours to sort, Kiln only draws the headers. False (the default): the headers
     /// do not sort. Sorting uses Dear ImGui's header row, so every header must be left (<see cref="UiTableColumn.HeaderAlign"/>):
     /// a table whose header is not left has Kiln's own plain-cell row, which carries no sort. A kiln.ui without the sort slot
@@ -53,7 +53,7 @@ public sealed record UiTableOptions
     public bool Sortable { get; init; }
 }
 
-/// <summary>Which way a sortable table's column sorts (<see cref="UiDraw.TableSortSpecs"/>).</summary>
+/// <summary>Which way a sortable table's column sorts (<see cref="UiDraw.TableSort"/>).</summary>
 public enum UiSortDirection
 {
     /// <summary>0 to 9, A to Z.</summary>
@@ -62,7 +62,7 @@ public enum UiSortDirection
     Descending = 2,
 }
 
-/// <summary>A sortable table's current sort (<see cref="UiDraw.TableSortSpecs"/>).</summary>
+/// <summary>A sortable table's current sort (<see cref="UiDraw.TableSort"/>).</summary>
 /// <param name="Column">The sorted column's index, in the <see cref="UiTableColumn"/> order the table was begun with.</param>
 /// <param name="Direction">Which way the column sorts.</param>
 /// <param name="Changed">True on the frame the sort changed — the player clicked a header, or this is the table's first sort:
@@ -83,7 +83,7 @@ public sealed unsafe partial class UiDraw
 
     /// <summary><see cref="BeginTableWith(string, UiTableColumn[])"/> with <paramref name="options"/> (null: the defaults), for a table
     /// without Kiln's header row (<see cref="UiTableOptions.HeaderRow"/> false) or with sortable headers
-    /// (<see cref="UiTableOptions.Sortable"/>, the sort read with <see cref="TableSortSpecs"/>).</summary>
+    /// (<see cref="UiTableOptions.Sortable"/>, the sort read with <see cref="TableSort"/>).</summary>
     /// <remarks>Since 0.2.0-dev.33.2 (GitHub issue 276).</remarks>
     /// <exception cref="ArgumentNullException">The columns, or one of them, are null.</exception>
     public bool BeginTableWith(string id, UiTableOptions? options, params UiTableColumn[] columns)
@@ -151,7 +151,7 @@ public sealed unsafe partial class UiDraw
     /// <see cref="UiTableSort.Column"/> and <see cref="UiTableSort.Direction"/> — the rows are yours to sort. Null: no current
     /// table, a table that is not sortable, no sort yet (no header clicked), or a kiln.ui without the slot (an older kiln-ui.dll:
     /// a table asked to sort is then drawn without sort headers at all).</summary>
-    public UiTableSort? TableSortSpecs()
+    public UiTableSort? TableSort()
     {
         var f = UiNative.TableSortSpecsSlot;
         if (f == null) return null;

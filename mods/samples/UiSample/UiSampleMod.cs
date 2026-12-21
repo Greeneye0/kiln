@@ -108,13 +108,13 @@ public sealed class UiSampleMod : Mod
         if (_showTable)
         {
             // UiTableOptions.Sortable gives the headers Dear ImGui's sort arrows: the player clicks one to sort the
-            // table by it and clicks it again to reverse the direction. The rows are the mod's to sort: TableSortSpecs
+            // table by it and clicks it again to reverse the direction. The rows are the mod's to sort: TableSort
             // answers the current sort (null until the first header click), and the rows are ordered by it when it
             // changed. Sorting uses Dear ImGui's header row, so every header is left.
             if (ui.BeginTableWith("sample", new UiTableOptions { Sortable = true },
                     new UiTableColumn("Widget"), new UiTableColumn("Count", 56, UiColumnSizing.Fixed)))
             {
-                var sort = ui.TableSortSpecs();
+                var sort = ui.TableSort();
                 if (sort is { } s && s.Changed)
                 {
                     var rows = s.Column == 0

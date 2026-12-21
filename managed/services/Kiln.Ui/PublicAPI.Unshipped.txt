@@ -2,7 +2,7 @@
 Kiln.KeyBinding.ContextLabel.get -> Kiln.UiText?
 Kiln.KeyBinding.ContextLabel.set -> void
 Kiln.KeyContext.Follows.get -> string?
-Kiln.UiDraw.TableSortSpecs() -> Kiln.UiTableSort?
+Kiln.UiDraw.TableSort() -> Kiln.UiTableSort?
 Kiln.UiSortDirection
 Kiln.UiSortDirection.Ascending = 1 -> Kiln.UiSortDirection
 Kiln.UiSortDirection.Descending = 2 -> Kiln.UiSortDirection

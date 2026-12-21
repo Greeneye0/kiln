@@ -78,7 +78,7 @@ if (ui.BeginTableWith("cats", new UiTableOptions { Sortable = true },
         new UiTableColumn("Name"),
         new UiTableColumn("Cost", 60, UiColumnSizing.Fixed)))
 {
-    var sort = ui.TableSortSpecs();
+    var sort = ui.TableSort();
     if (sort is { } s && s.Changed)                            // the player clicked a header: order the rows by it
         _sorted = s.Column == 0 ? _cats.OrderBy(c => c.Name).ToArray()
                                 : _cats.OrderBy(c => c.Cost).ToArray();
