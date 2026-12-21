@@ -659,6 +659,32 @@ void edit_in_a_replaced_list() {
     sees(view(served(k2)), 20.f, 3, 100, "the rule's list is served");
 }
 
+// An edit made before the world, in a list a rule then replaces: it lies under the rule (condition 3), and the rule's list was
+// made from the copy that holds it, so nothing is said about it. Another field's edit during the world keeps it; the next world
+// the same.
+void earlier_edit_in_a_list_a_rule_replaces() {
+    const KilnAssetKey k = key_of(22);
+    game(k);
+    Edits e(k);
+    check(edit(e, 36, 0.9f) != 0, "configs[0].value before the world: " + e.why);
+    auto packs = [&] { rule_add_config(kRuleList, served(k), 3, 0.75f); };
+    world_start(packs);
+    View v = view(served(k));
+    sees(v, 10.f, 3, 100, "the rule's list, made over the edit");
+    eq(v.configs[0].second, 0.9f, "the edit, in the rule's list");
+    check(edit(e, 24, int32_t{150}) != 0, "another field during the world: " + e.why);
+    v = view(served(k));
+    sees(v, 10.f, 3, 150, "after the second edit");
+    eq(v.configs[0].second, 0.9f, "the earlier edit stays in the rule's list");
+    check(logged("which a data rule replaced") == 0, "nothing said: the rule worked on the edit");
+    world_stop();
+    world_start(packs);
+    v = view(served(k));
+    sees(v, 10.f, 3, 150, "world 2");
+    eq(v.configs[0].second, 0.9f, "world 2: the edit, in the rule's list");
+    check(logged("which a data rule replaced") == 0, "world 2: nothing said");
+}
+
 // The last edit given back: rules on a block of ours stay until the world ends; else the override goes now.
 void last_edit_given_back() {
     const KilnAssetKey k = key_of(12);
@@ -824,6 +850,7 @@ const Case kCases[] = {
     {"no record, no cost", no_record_no_cost, true},
     {"a reader holds the old block", reader_holds_the_old_block, false},
     {"an edit in a replaced list", edit_in_a_replaced_list, true},
+    {"an earlier edit in a list a rule replaces", earlier_edit_in_a_list_a_rule_replaces, true},
     {"the last edit given back", last_edit_given_back, false},
     {"read without rules", read_without_rules, true},
     {"another override keeps precedence", another_override_keeps_precedence, false},

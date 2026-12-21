@@ -404,10 +404,12 @@ const Replaced* lies_in(const Composition& c, const Edit& e) {
     return nullptr;
 }
 
-// An accepted edit a rule's list replaced: it changes nothing the game reads. Said once per list and resource.
+// An accepted edit made while the world runs that a rule's list replaced: it changes nothing the game reads. Said once per list
+// and resource. An edit made before the world lies under the rules (condition 3): the rule's list was made over the copy that
+// holds it, so the rule decided what became of it, and nothing is said.
 void warn_replaced(Record& r, const Composition& c) {
     for (const Edit& e : r.edits)
-        if (const Replaced* x = lies_in(c, e); x && r.warned.insert(x->name).second)
+        if (const Replaced* x = e.during ? lies_in(c, e) : nullptr; x && r.warned.insert(x->name).second)
             LOGW("resource rules: %s: a field edit lies in the list '%s', which a data rule replaced: the game reads the rule's list, "
                  "so the edit has no effect there until the rule goes or the world ends",
                  key_text(r.key).c_str(), x->name.c_str());
