@@ -2902,4 +2902,48 @@ public sealed unsafe class KeysPageClashTests : IDisposable
             _focusButton = null;
         }
     }
+
+    // The side panel's five buttons at the largest sizes fitted under a heading of two lines with less than a pixel to spare,
+    // and only pushed together. The inspector's caption line gives way first (as its picture does before), and the buttons
+    // keep their distance from each other and from the heading.
+    [Theory]
+    [InlineData(1920f, 1080f, 1.5f, 1.4f, false)]
+    [InlineData(1366f, 768f, 1.5f, 1.4f, false)]
+    [InlineData(1280f, 720f, 1.5f, 1.4f, false)]
+    [InlineData(1920f, 1080f, 1.5f, 1.0f, true)]
+    [InlineData(1920f, 1080f, 1.0f, 1.4f, true)]
+    public void Five_buttons_keep_their_distance_and_the_caption_goes_only_where_they_need_its_room(float screenW, float screenH,
+        float scale, float textScale, bool caption)
+    {
+        var b = Register("room." + Guid.NewGuid().ToString("N"), "J", "Open workshop orders", "Busy Hands Workshop");
+        Assert.True(KeyBindings.Rebind(b.Id, "Ctrl+J"));
+        var page = new PageKeys();
+        try
+        {
+            page.SearchForTests("Busy Hands Workshop");
+            _focusSelectableId = "##kiln.keys." + b.Id + ".k";
+            DrawPageAt(page, screenW, screenH, scale, textScale, 0, navVisible: true);
+            var (_, texts) = DrawPageAt(page, screenW, screenH, scale, textScale, 0, navVisible: true);
+            var s = ShellLayout.Fit(screenW, screenH, scale);
+            var info = SystemSplit.Of(ShellLayout.Compute(screenW, screenH, scale, UiGameLook.Tokens).Content, s).Info;
+            var under = texts.Where(t => t.Style == (uint)GameTextStyle.UiWindowTitle && t.X >= info.X).Max(t => t.Y) +
+                        43 * UiKit.LineEm * textScale * s;
+            Assert.Equal(5, ButtonPlaces.Count);
+            var room = (ButtonPlaces[0].Y - under) / s;
+            // the head's own 12, and some to spare where the caption went
+            Assert.True(room >= (caption ? 12 : 12 + 4), $"{room:0.0} units between the heading and the buttons");
+            var height = ButtonPlaces[0].Compact ? 40 : 49;
+            for (var i = 1; i < ButtonPlaces.Count; i++)
+            {
+                var gap = (ButtonPlaces[i].Y - ButtonPlaces[i - 1].Y) / s - height;
+                Assert.True(gap >= 9.9f, $"{gap:0.0} units between {ButtonPlaces[i - 1].Label} and {ButtonPlaces[i].Label}");
+            }
+            var said = KilnText.T("keyspage.info.caption").ToUpper(System.Globalization.CultureInfo.CurrentCulture);
+            Assert.Equal(caption, texts.Any(t => t.X >= info.X && t.Text == said));
+        }
+        finally
+        {
+            _focusSelectableId = null;
+        }
+    }
 }

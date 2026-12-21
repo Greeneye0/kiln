@@ -1493,7 +1493,7 @@ internal sealed class PageKeys : IKilnPage
             ? d.U(12 + SystemDraw.InfoSectionGap) + (rawId is null ? 0 : rawH + d.U(8)) + ConflictsHead(d) + d.U(ClashRowUnits)
             : 0;
         var foot = FootOf(d, r, caption, heading, buttons.Count, Ask(d, r, listening, asked), keep);
-        var y = d.InfoTop(r, InfoIcon, caption, heading, foot.Motif);
+        var y = d.InfoTop(r, InfoIcon, foot.Caption ? caption : null, heading, foot.Motif);
         // what the inspector says stays over its foot (the buttons, and the question over them: a new key's or the owner's
         // reset; a large Kiln size or text scale, a long translation): each paragraph takes the lines that fit above it (cut
         // with "…") and the room the raw ID's line needs when it is asked for, the clashes only the room left
@@ -1575,9 +1575,9 @@ internal sealed class PageKeys : IKilnPage
     }
 
     // The side panel's foot: each button's step (its height and the gap under it), whether the buttons are the compact ones,
-    // whether the inspector keeps its motif over the heading, and the question over the buttons (a new key's, or the owner's
-    // reset: its text, the lines of it shown and their height; none when nothing is asked).
-    private readonly record struct Foot(float Step, float Gap, bool Compact, bool Motif, string Ask, int AskLines, float AskHeight);
+    // whether the inspector keeps its motif and its caption over the heading, and the question over the buttons (a new key's,
+    // or the owner's reset: its text, the lines of it shown and their height; none when nothing is asked).
+    private readonly record struct Foot(float Step, float Gap, bool Compact, bool Motif, bool Caption, string Ask, int AskLines, float AskHeight);
 
     // The question over the two answers, and how many lines it wraps to across the panel's text: a new key's ("Change F9 to
     // K?") over Keep and Confirm, or the owner's reset ("Put every key of … back to its default?") over Keep and Reset; none
@@ -1608,8 +1608,8 @@ internal sealed class PageKeys : IKilnPage
         var tail = (grow - 1f) * d.Line(GameTextStyle.UiWindowTitle, 43);
         // the body's first line (the action's owner and default, or what to press); the question goes before it
         var bodyLine = ask.Lines > 0 ? 0 : grow * d.Line(GameTextStyle.UiBody, 24);
-        var full = new Foot(d.U(d.T.Metric(UiMetric.ButtonHeight) + 15), d.U(15), false, true, ask.Text, ask.Lines, ask.Lines * askLine);
-        float Top(Foot f) => d.InfoBodyTop(r, caption, heading, f.Motif) + tail + bodyLine + keep;
+        var full = new Foot(d.U(d.T.Metric(UiMetric.ButtonHeight) + 15), d.U(15), false, true, true, ask.Text, ask.Lines, ask.Lines * askLine);
+        float Top(Foot f) => d.InfoBodyTop(r, f.Caption ? caption : null, heading, f.Motif) + tail + bodyLine + keep;
         // over FootBottom: the buttons (no gap under the last one), and the question with a button's gap under it
         float Height(Foot f) => count * f.Step - f.Gap + (f.AskLines > 0 ? f.Gap + f.AskHeight : 0);
         bool Fits(Foot f) => count == 0 || Top(f) + Height(f) <= d.FootBottom(r);
@@ -1619,9 +1619,15 @@ internal sealed class PageKeys : IKilnPage
         var compact = plain with { Step = d.U(UiKit.CompactButtonHeightUnits + 10), Gap = d.U(10), Compact = true };
         if (Fits(compact)) return compact;
         // five buttons at the largest sizes (with no question): the body's line gives way first; where even the compact ones
-        // still reach the heading, they stand closer together
-        if (ask.Lines == 0 && Top(compact) - keep - bodyLine + Height(compact) > d.FootBottom(r))
-            return compact with { Step = d.U(UiKit.CompactButtonHeightUnits + 5), Gap = d.U(5) };
+        // still reach the heading, the caption does too (as the motif, it says nothing of the action), and only where that is
+        // not enough either do the buttons stand closer together
+        if (ask.Lines == 0)
+        {
+            bool Clear(Foot f) => Top(f) - keep - bodyLine + Height(f) <= d.FootBottom(r);
+            if (Clear(compact)) return compact;
+            var bare = compact with { Caption = false };
+            return Clear(bare) ? bare : bare with { Step = d.U(UiKit.CompactButtonHeightUnits + 5), Gap = d.U(5) };
+        }
         var room = d.FootBottom(r) - count * compact.Step - Top(compact);
         var lines = Math.Clamp((int)MathF.Floor(room / askLine), 0, ask.Lines);
         return compact with { AskLines = lines, AskHeight = lines * askLine };
