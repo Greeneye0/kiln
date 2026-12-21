@@ -590,16 +590,18 @@ public static class Network
     public static void ReloadConfig() => NetEngine.ReloadConfig();
 
     /// <summary>A value exchanged in the handshake (e.g. a content hash); the other side sees it in
-    /// <see cref="NetPeer.Properties"/>. The provider runs when the handshake is built. Read back the provider kept for a key
-    /// with <see cref="HandshakeProperty"/>.</summary>
+    /// <see cref="NetPeer.Properties"/>. The provider runs when the handshake is built. Read back what is kept for a key,
+    /// whose it is and (for your own) the provider, with <see cref="HandshakeProperty"/>.</summary>
     /// <seealso cref="HandshakeProperty"/>
     public static void SetHandshakeProperty(string key, Func<string> provider) => NetEngine.SetProperty(key, provider);
 
     /// <summary>
-    /// The provider <see cref="SetHandshakeProperty"/> keeps for <paramref name="key"/>: the one this side's handshake runs for
-    /// that key when it is built (a client's HELLO, a server's WELCOME), or null when there is none. Keys are kept by key alone, as
-    /// <see cref="SetHandshakeProperty"/> takes them: the provider set last for the key, by this mod, another mod or Kiln itself
-    /// (compare it with your own to see whether yours is in force). The read never runs the provider.
+    /// The handshake property <see cref="SetHandshakeProperty"/> keeps for <paramref name="key"/>: the one this side's handshake
+    /// sends for that key when it is built (a client's HELLO, a server's WELCOME), or null when there is none. Keys are kept by
+    /// key alone, as <see cref="SetHandshakeProperty"/> takes them: the entry is the one set last for the key, by this mod,
+    /// another mod or Kiln itself. <see cref="HandshakePropertyInfo.Mod"/> and <see cref="HandshakePropertyInfo.Mine"/> say
+    /// whose it is. The provider comes back (<see cref="HandshakePropertyInfo.Provider"/>) only to the mod that set it, as
+    /// another mod's code is never handed out, and the read never runs it.
     /// <para>Null: nothing set the key; the mod that set it unloaded (its keys go with it); or a late call (code of a mod that
     /// already unloaded). Kiln's own handshake values that do not go through <see cref="SetHandshakeProperty"/> (its boot
     /// content, world table, animation and language checks, such as <c>kiln.boot</c> and <c>kiln.language</c>) are not in it,
@@ -607,19 +609,21 @@ public static class Network
     /// <para>Both sides, before a world too. Any thread. Since 1.0.</para>
     /// </summary>
     /// <param name="key">The key as given to <see cref="SetHandshakeProperty"/>.</param>
+    /// <returns>A snapshot: read again for a newer one.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="key"/> is null.</exception>
     /// <seealso cref="SetHandshakeProperty"/>
     /// <seealso cref="NetPeer.Properties"/>
     /// <example><code>
-    /// Func&lt;string&gt; hash = () =&gt; contentHash;
-    /// Network.SetHandshakeProperty("mymod:hash", hash);
-    /// bool mine = Network.HandshakeProperty("mymod:hash") == hash;  // false once another mod set the key
+    /// Network.SetHandshakeProperty("mymod:hash", () =&gt; contentHash);
+    /// // false once another mod or Kiln set the key; HandshakeProperty("mymod:hash")?.Mod then says whose it is
+    /// bool mine = Network.HandshakeProperty("mymod:hash")?.Mine == true;
     /// </code></example>
     [AnyThread]
-    public static Func<string>? HandshakeProperty(string key)
+    public static HandshakePropertyInfo? HandshakeProperty(string key)
     {
         ArgumentNullException.ThrowIfNull(key);
-        return ModContext.TryCaller("Network.HandshakeProperty", out _) ? NetEngine.PropertyOf(key) : null;
+        if (!ModContext.TryCaller("Network.HandshakeProperty", out var caller) || NetEngine.PropertyOf(key) is not { } kept) return null;
+        return HandshakePropertyInfo.Of(key, kept.Provider, kept.Owner, caller);
     }
 
     /// <summary>The current transport and traffic counters.</summary>

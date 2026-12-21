@@ -209,11 +209,11 @@ internal static class NetEngine
         }
     }
 
-    /// <summary>The provider <see cref="SetProperty"/> keeps for <paramref name="key"/> (null: none), whoever set it: the one
-    /// <see cref="PropertyValues"/> runs for that key (Network.HandshakeProperty, since 1.0).</summary>
-    public static Func<string>? PropertyOf(string key)
+    /// <summary>The provider <see cref="SetProperty"/> keeps for <paramref name="key"/> and who set it (a null owner: Kiln's own
+    /// code), or null when none: the one <see cref="PropertyValues"/> runs for that key (Network.HandshakeProperty, since 1.0).</summary>
+    public static (Func<string> Provider, ModContext? Owner)? PropertyOf(string key)
     {
-        lock (Lock) return Properties.TryGetValue(key, out var p) ? p.Provider : null;
+        lock (Lock) return Properties.TryGetValue(key, out var p) ? p : null;
     }
 
     private static Dictionary<string, string> PropertyValues(bool hello = false)

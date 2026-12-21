@@ -1,5 +1,24 @@
 #nullable enable
+Kiln.HandshakePropertyInfo
+Kiln.HandshakePropertyInfo.<Clone>$() -> Kiln.HandshakePropertyInfo!
+Kiln.HandshakePropertyInfo.DisplayName.get -> string!
+Kiln.HandshakePropertyInfo.DisplayName.init -> void
+Kiln.HandshakePropertyInfo.Equals(Kiln.HandshakePropertyInfo? other) -> bool
+Kiln.HandshakePropertyInfo.HandshakePropertyInfo() -> void
+Kiln.HandshakePropertyInfo.Key.get -> string!
+Kiln.HandshakePropertyInfo.Key.init -> void
+Kiln.HandshakePropertyInfo.Mine.get -> bool
+Kiln.HandshakePropertyInfo.Mine.init -> void
+Kiln.HandshakePropertyInfo.Mod.get -> string?
+Kiln.HandshakePropertyInfo.Mod.init -> void
+Kiln.HandshakePropertyInfo.Provider.get -> System.Func<string!>?
+Kiln.HandshakePropertyInfo.Provider.init -> void
 Kiln.SteamMessageLease.AcceptedIds.get -> System.Collections.Generic.IReadOnlyList<ulong>!
 Kiln.SteamMessageLease.AcceptMode.get -> Kiln.SteamAcceptMode
+override Kiln.HandshakePropertyInfo.Equals(object? obj) -> bool
+override Kiln.HandshakePropertyInfo.GetHashCode() -> int
+override Kiln.HandshakePropertyInfo.ToString() -> string!
+static Kiln.HandshakePropertyInfo.operator !=(Kiln.HandshakePropertyInfo? left, Kiln.HandshakePropertyInfo? right) -> bool
+static Kiln.HandshakePropertyInfo.operator ==(Kiln.HandshakePropertyInfo? left, Kiln.HandshakePropertyInfo? right) -> bool
 static Kiln.NetEntityHolds.HoldOf(Kiln.EntityId entity) -> System.Collections.Generic.IReadOnlyList<Kiln.EntityId>?
-static Kiln.Network.HandshakeProperty(string! key) -> System.Func<string!>?
+static Kiln.Network.HandshakeProperty(string! key) -> Kiln.HandshakePropertyInfo?
