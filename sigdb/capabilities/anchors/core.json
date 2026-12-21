@@ -558,7 +558,7 @@
     "native/core/tests/map_native_sigdb_test.py:120-138": "# 2. FogDiscover, its",
     "native/core/tests/ui_map_native_test.inc:1": "// SPDX-License-Identifier",
     "native/plugins/compat/original_code_service.h:1-12": "// SPDX-License-Identifier",
-    "native/services/camera/camera.cpp:380": "const bool observer =",
+    "native/services/camera/camera.cpp:389": "const bool observer =",
     "native/services/items/pide.cpp:66": "constexpr uint32_t kWeaponGemSlot",
     "native/services/items/pide.cpp:66-76": "constexpr uint32_t kWeaponGemSlot",
     "native/services/items/pide.cpp:71": "constexpr uint8_t kWeapons",
