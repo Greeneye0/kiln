@@ -97,6 +97,7 @@ public sealed class KeyRemapTests : IDisposable
             Assert.Equal("F2", _binding.Key.ToString());
         }
         Ask(0x4B);
+        UiEngine.ForgetCaptureEndForTests();
         Row("Cancel");
         Gone("Cancel");
         Ask(0x4B);
@@ -215,6 +216,8 @@ public sealed class KeyRemapTests : IDisposable
         Row("F2###key");           // the same frame's ImGui navigation presses the focused button with it
         Assert.Null(Remapping.GetValue(null));  // the rebind does not wait again
         Row("Confirm");            // nor is it an answer
+        Row("Cancel");             // either one
+        Assert.Contains("Change F2 to Enter?", Row());
         Assert.Equal("F2", _binding.Key.ToString());
         Assert.False(Press(0x28));  // Down, to move on: not the binding
         UiEngine.ForgetCaptureEndForTests();  // the moment that press counts for has passed
