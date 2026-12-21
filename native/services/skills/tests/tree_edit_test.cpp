@@ -1098,6 +1098,85 @@ int main() {
               "sb_edge with sb_first is");
     }
 
+    std::puts("== a game tree another mod made bigger than 256 nodes (kiln#395)");
+    {
+        // 310 game nodes in one chain, each with its own name, text and icon tags; the ones past position 255 levelled at
+        // level slot 255; an attribute node with configs past position 255
+        constexpr uint32_t kBase = 310, kFirst = 0x10000, kCfgNode = 300;
+        const size_t links = 16 + kBase * kNode, lists = links + (kBase - 1) * kLink, cfg = lists + 2 * (kBase - 1) * 4;
+        std::vector<uint8_t> big(cfg + 2 * 12 + 0x50 + 0x5c + 8, 0);
+        blob(big, 0, 16, kBase), blob(big, 8, links, kBase - 1);
+        size_t at = lists;
+        for (uint32_t i = 0; i < kBase; ++i) {
+            const size_t n = 16 + i * kNode;
+            w32(big, n + F::id, kFirst + i);
+            big[n + F::type] = i == 0 ? kRoot : static_cast<uint8_t>(1 + i % 3);
+            big[n + F::cls] = static_cast<uint8_t>(i % 4);
+            const float x = 100.0f * static_cast<float>(i), y = 50.0f;
+            std::memcpy(big.data() + n + F::pos, &x, 4), std::memcpy(big.data() + n + F::pos + 4, &y, 4);
+            w32(big, n + F::name, 0xa0000000u + i), w32(big, n + F::desc, 0xb0000000u + i), w32(big, n + F::perlvl, 0xc0000000u + i);
+            w32(big, n + F::ability_id, 0xd0000000u + i), w32(big, n + F::icon_in, 0xe0000000u + i), w32(big, n + F::icon_act, 0xf0000000u + i);
+            const uint16_t cost = static_cast<uint16_t>(1 + i % 3);
+            std::memcpy(big.data() + n + F::cost, &cost, 2);
+            if (i >= 256 && i % 4 == 0) big[n + F::max_level] = 3, big[n + F::level_index] = 255;
+            if (i) {
+                const size_t l = links + (i - 1) * kLink;
+                w32(big, l, 0x20000 + i), w32(big, l + 4, kFirst + i - 1), w32(big, l + 8, kFirst + i);
+                w32(big, at, 0x20000 + i), blob(big, n + F::in, at, 1), at += 4;
+            }
+            if (i + 1 < kBase) w32(big, at, 0x20000 + i + 1), blob(big, n + F::out, at, 1), at += 4;
+        }
+        const size_t h = cfg, p1 = cfg + 24, p2 = p1 + 0x50, cn = 16 + kCfgNode * kNode;
+        w32(big, h, 0x7319886bu), w32(big, h + 4, static_cast<uint32_t>(p1 - (h + 4))), w32(big, h + 8, 0x50);
+        w32(big, h + 12, kCfgAttributeRef), w32(big, h + 16, static_cast<uint32_t>(p2 - (h + 16))), w32(big, h + 20, 0x5c);
+        w32(big, p1 + 0x24, kConfigAmount), w32(big, p1 + 0x4c, 1);
+        w32(big, p2 + 0x24, kConfigAttribute), std::memcpy(big.data() + p2 + 0x4c, kInt, 16);
+        big[cn + F::type] = kAttribute, std::memcpy(big.data() + cn + F::impact, kAttributeProgram, 16);
+        blob(big, cn + F::cfg_simple, h, 2);
+
+        // the Kiln mod: 23 nodes (one also hangs on a game node past 255), and an edit of another game node past 255
+        std::vector<Def> mod = section_of(23, {{3, kFirst + 270}}, "kiln");
+        std::vector<Def*> defs;
+        for (Def& d : mod) defs.push_back(&d);
+        constexpr uint32_t kEdited = kFirst + 280;
+        EditDef rename = edit(R"({"node":"0x10118","displayName":"Overflow","description":"Past the first 256."})", "kiln");
+        std::vector<EditDef*> eds{&rename};
+        Built b = build(big.data(), big.size(), defs, false, true, true, nullptr, &eds);
+        const bool all_in = std::all_of(mod.begin(), mod.end(), [](const Def& d) { return d.state == kInTree && d.shadow; });
+        check(all_in && b.shadow.size() == 23 && r32(b.bytes, 4) == kBase + 23 && rename.state == kInTree,
+              "333 nodes: the 23 mod nodes are shadow nodes, the edit is in");
+        check(b.level_max == 255 && b.free_levels == 0, "the game's nodes keep level slot 255; no slot is free for Kiln's");
+
+        // every game node past 255 (and below): the same position in the tree, the same 140 bytes but the list headers
+        // (which move) and the edited node's text tags; every list and config array reads the same
+        const size_t nodes = static_cast<size_t>(static_cast<int32_t>(r32(b.bytes, 0)));
+        uint8_t g[16];
+        edit_guid(kEdited, g);
+        uint32_t changed = 0, lists_changed = 0;
+        for (uint32_t i = 0; i < kBase; ++i) {
+            const size_t so = 16 + i * kNode, no = nodes + i * kNode;
+            std::vector<uint8_t> a(big.begin() + so, big.begin() + so + kNode), c(b.bytes.begin() + no, b.bytes.begin() + no + kNode);
+            if (kFirst + i == kEdited) {
+                if (r32(c, F::name) != text_tag(g, 0) || r32(c, F::desc) != text_tag(g, 1)) ++changed;
+                for (size_t f : {F::name, F::desc, F::perlvl}) w32(a, f, 0), w32(c, f, 0);
+            }
+            for (size_t f : F::kBlobArrays) {
+                const uint32_t want_n = r32(big, so + f + 4), got_n = r32(b.bytes, no + f + 4);
+                const size_t want = so + f + static_cast<int32_t>(r32(big, so + f)), got = no + f + static_cast<int32_t>(r32(b.bytes, no + f));
+                // no list grows: the mod's link from node 270 stays out of that game node's own list (kiln#355)
+                if (got_n != want_n || (want_n && got != want)) ++lists_changed;
+                w32(a, f, 0), w32(a, f + 4, 0), w32(c, f, 0), w32(c, f + 4, 0);
+            }
+            if (a != c) ++changed;
+        }
+        check(changed == 0, "every game node keeps its icons, texts and level data byte for byte (" + std::to_string(changed) + " differ)");
+        check(lists_changed == 0, "every game node's lists and configs still point at its own data");
+        check(std::equal(big.begin() + 16, big.end(), b.bytes.begin() + 16), "the game's own bytes are unchanged");
+        check(b.edit_texts.size() == 1 && b.edit_texts[0].first == kEdited, "the edited node past 255 is named by the edit's text");
+        const json vr = verify(big.data(), big.size(), b.bytes.data(), b.bytes.size(), &b.edited);
+        check(vr["ok"].get<bool>(), "verify: " + vr.dump());
+    }
+
     std::puts("== nothing to do");
     {
         Built b = build(v.data(), v.size(), none, false, true, false, nullptr, nullptr);

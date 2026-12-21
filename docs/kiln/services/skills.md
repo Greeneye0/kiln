@@ -895,6 +895,12 @@ The host emulator (`native/services/skills/tests/test_page_overflow.cpp`) compar
 264 drawn nodes and their links, and exercises hover, learning and refunds on selected nodes beyond slot 256. In-game
 confirmation is pending. The game's request to centre the page on opening still finds only the first 256 nodes.
 
+**A game tree another mod made bigger than 256 nodes** (kiln#395; not yet seen in a real game). Kiln builds on such a
+tree: every game node goes into Kiln's copy byte for byte, whatever its position, and every node a mod adds is a shadow
+node (the other mod's limit is not Kiln's to fill). One thing is open: a player saw some nodes past the first 256 lose
+their picture on this page while a Kiln skills mod was installed. Kiln's copy does not explain it, the cause is not
+known, and kiln.log warns when it serves such a tree.
+
 ### The purchase burst on the node bought: `skills.purchase_burst` (since 0.2.0-dev.33.17)
 KR-G3ZC, found by Goose (author of Flameborn Skills). When a node is bought, the SKILLS page flashes a short highlight
 (0.5 s) over it. The game draws that flash off the node: `skills/TreePageDrawNode` reads the entry's canvas-local

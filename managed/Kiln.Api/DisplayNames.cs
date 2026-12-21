@@ -514,10 +514,42 @@ public static class DisplayNames
             : Pick(GameText(GameNameTags.Buffs.Tag(id), language), GameBuffNames.English(id), null, $"buff_{id:x8}");
 
     /// <summary>A skill node's name (SkillNodeId <paramref name="id"/>): the game's text of its name tag
-    /// (<c>SkillTreeResource.nodes[].name</c>), else <paramref name="debugName"/> derived, else "Skill 81d8b64f" (the
-    /// catalog's <c>skill_&lt;id&gt;</c>).</summary>
-    internal static (string Name, DisplayNameSource Source) SkillNode(uint id, string? debugName = null, string? language = null) =>
-        Pick(GameText(GameNameTags.Skills.Tag(id), language), null, null, debugName, $"skill_{id:x8}");
+    /// (<c>SkillTreeResource.nodes[].name</c>), else Kiln's own text of that tag (<see cref="DisplayNameSource.Mod"/>: a
+    /// mod's node, or a game node a <c>GameTree.Edit</c> renamed: the served tree names a tag the game's tables do not
+    /// hold, kiln#395), else <paramref name="debugName"/> derived, else "Skill 81d8b64f" (the catalog's
+    /// <c>skill_&lt;id&gt;</c>).</summary>
+    internal static (string Name, DisplayNameSource Source) SkillNode(uint id, string? debugName = null, string? language = null)
+    {
+        var tag = GameNameTags.Skills.Tag(id);
+        var game = GameText(tag, language);
+        return Pick(game, null, game is null ? OwnText(tag, language) : null, debugName, $"skill_{id:x8}");
+    }
+
+    private static Func<uint, string?, string?>? _own;
+
+    // Kiln.Content's Texts.Own, found by reflection as English is: the text Kiln itself gives a tag it made, in the language
+    // the name is asked in. Any thread, either side; null for the game's tags and without Kiln.Content.
+    private static string? OwnText(uint tag, string? language)
+    {
+        if (tag == 0) return null;
+        try
+        {
+            if (Volatile.Read(ref _own) is not { } own)
+            {
+                var method = Type.GetType("Kiln.Texts, Kiln.Content")?.GetMethod("Own",
+                    System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static, [typeof(uint), typeof(string)]);
+                if (method is null) return null;
+                Volatile.Write(ref _own, own = method.CreateDelegate<Func<uint, string?, string?>>());
+            }
+            return own(tag, GameTextStore.Resolve(language));
+        }
+        catch (Exception e) when (e is InvalidOperationException or ArgumentException or NotSupportedException or KilnUnavailableException
+                                      or TypeLoadException or System.IO.FileNotFoundException or System.IO.FileLoadException
+                                      or MemberAccessException or BadImageFormatException)
+        {
+            return null;
+        }
+    }
 
     // ---- a resource's own name (perks) -----------------------------------------------------------------------------
 

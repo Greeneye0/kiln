@@ -449,6 +449,32 @@ public sealed unsafe class ContentTextTests : FakeTableTest
     }
 
     [Fact]
+    public void A_skill_node_named_by_a_text_of_Kilns_own_shows_that_text()
+    {
+        // kiln#395: a GameTree.Edit's name (and a mod node's own) is a text Kiln gives a tag of its own, which the served tree
+        // names and the game's tables do not hold: the node's DisplayName is that text, not one made from its id
+        Own.Clear();
+        _t->OwnText = &FakeOwnText;
+        DisplayNames.EnglishOverride = _ => null;
+        GameNameTags.Skills.UseForTests(new() { [0xa002] = 0x7001, [0xa003] = 0x7002 });
+        try
+        {
+            Own[(0x7001, "")] = "<b>Arcane Overflow</b>";
+            Own[(0x7001, "fr-fr")] = "Flot arcanique";
+            Assert.Equal(("Arcane Overflow", DisplayNameSource.Mod), DisplayNames.SkillNode(0xa002));
+            Assert.Equal(("Flot arcanique", DisplayNameSource.Mod), DisplayNames.SkillNode(0xa002, null, "fr-fr"));
+            // a tag no one has a text for, and a node the tree does not know
+            Assert.Equal(("Skill 0000a003", DisplayNameSource.Derived), DisplayNames.SkillNode(0xa003));
+            Assert.Equal(("Skill 0000a004", DisplayNameSource.Derived), DisplayNames.SkillNode(0xa004));
+        }
+        finally
+        {
+            GameNameTags.Skills.ResetForTests();
+            DisplayNames.EnglishOverride = null;
+        }
+    }
+
+    [Fact]
     public void An_older_table_has_no_own_text()
     {
         _t->Header = new ServiceHeader { Size = (uint)Marshal.OffsetOf<ContentNative.Table>(nameof(ContentNative.Table.OwnText)), Version = 4 };

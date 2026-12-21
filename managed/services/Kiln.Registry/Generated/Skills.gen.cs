@@ -17,7 +17,7 @@ public sealed partial class SkillNodeEntry : IRegistryEntry
     /// <summary>The registry's name.</summary>
     public string Registry => "skills";
 
-    /// <summary>The name players see for this entry, never null or empty (since 0.2.0-dev.32): the game's text of the node's name, else one made from its id (game:skill_4475e8dd is "Skill 4475e8dd"); a node a mod adds has a name made from its id. <see cref="DisplayNameSource"/> says where it comes from (docs/kiln/modding/display-names.md). Any thread; never waits.</summary>
+    /// <summary>The name players see for this entry, never null or empty (since 0.2.0-dev.32): the game's text of the node's name, else the text a mod gave it (a node a mod adds, or one a GameTree.Edit renamed), else one made from its id (game:skill_4475e8dd is "Skill 4475e8dd"). <see cref="DisplayNameSource"/> says where it comes from (docs/kiln/modding/display-names.md). Any thread; never waits.</summary>
     public string DisplayName => RegistryDisplayNames.Of(Registry, Id).Name;
 
     /// <summary>Where <see cref="DisplayName"/> comes from. Since 0.2.0-dev.32.</summary>
