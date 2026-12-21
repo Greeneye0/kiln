@@ -200,12 +200,12 @@ internal static class AbilityRuntime
 
     // A revive from a program (since 0.2.0-dev.33.23): Players.Revive, credited to the program's caster. It answers for
     // itself: a player who is not downed (any living friend in the area) is a result, not an error.
-    private static void Revive(EntityId who, float share, EntityId root)
+    private static void Revive(EntityId who, float share, EntityId reviver)
     {
         if (who.IsNone) return;
         try
         {
-            var by = root == who ? EntityId.None : root;
+            var by = reviver == who ? EntityId.None : reviver;
             if (ReviveOverride is { } stand) stand(who, share, by);
             else _ = Players.Revive(who, share, by);
         }
