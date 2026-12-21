@@ -45,28 +45,43 @@ public sealed unsafe class WithheldExperienceTests
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int GuardOld(ulong owner, uint player, uint* ids, uint count) => KnowledgeNative.Unavailable;
 
-    private static void With(Action body, Func<EntityId, ulong?>? stamps = null)
+    // experience_guard_get (kiln.knowledge 1.0): the guard's ids of (owner, player), the first cap of them
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int GuardGet(ulong owner, uint player, uint* dst, uint cap, uint* count)
+    {
+        var ids = Guarded.TryGetValue((owner, player), out var held) ? held : [];
+        *count = (uint)ids.Length;
+        var n = Math.Min(cap, (uint)ids.Length);
+        for (var i = 0; i < n; i++) dst[i] = ids[i];
+        return n < ids.Length ? KnowledgeNative.BufferTooSmall : KnowledgeNative.Ok;
+    }
+
+    // read: a kiln.knowledge 1.0 with experience_guard_get; else an older one, which Kiln keeps a copy for
+    private static void With(Action body, Func<EntityId, ulong?>? stamps = null, bool read = false)
     {
         var field = typeof(KnowledgeNative).GetField("_table", BindingFlags.NonPublic | BindingFlags.Static)!;
         var saved = field.GetValue(null);
-        var t = (KnowledgeNative.GuardTable*)NativeMemory.AllocZeroed((nuint)sizeof(KnowledgeNative.GuardTable));
+        var size = read ? sizeof(KnowledgeNative.GuardGetTable) : sizeof(KnowledgeNative.GuardTable);
+        var g = (KnowledgeNative.GuardGetTable*)NativeMemory.AllocZeroed((nuint)size);
+        var t = &g->V3317.V3214;
         (_guard, _inGame) = (true, true);
         Guarded.Clear();
         WithheldIds.Clear();
         WithheldIds.StampSeam = stamps ?? (_ => 0);
         try
         {
-            t->V3214.V3213.V29.V1.Header.Size = (uint)sizeof(KnowledgeNative.GuardTable);
+            t->V3214.V3213.V29.V1.Header.Size = (uint)size;
             t->V3214.V3213.ShareStatusFn = &Status;
             t->V3214.V3213.ExperienceGuard = &GuardOld;
             t->ExperienceGuardEx = &GuardEx;
+            if (read) g->ExperienceGuardGet = &GuardGet;
             field.SetValue(null, Pointer.Box(t, typeof(KnowledgeNative.Table*)));
             body();
         }
         finally
         {
             field.SetValue(null, saved);
-            NativeMemory.Free(t);
+            NativeMemory.Free(g);
             WithheldIds.StampSeam = null;
             WithheldIds.Clear();
         }
@@ -154,6 +169,57 @@ public sealed unsafe class WithheldExperienceTests
             a.Retire();   // the unload: kiln.knowledge drops the owner's ids, and so does the copy
             Assert.Equal(1, WithheldIds.Count);
             Assert.Equal([0x20u], As(b, () => Player.WithheldExperience));
+        });
+    }
+
+    [Fact]
+    public void The_guard_read_sits_where_kiln_knowledge_appends_it()
+    {
+        Assert.Equal(368, sizeof(KnowledgeNative.GuardGetTable));   // kiln_knowledge.h: 368 bytes since 1.0
+        KnowledgeNative.GuardGetTable t = default;
+        Assert.Equal(360, (int)((byte*)&t.ExperienceGuardGet - (byte*)&t));
+    }
+
+    [Fact]
+    public void Kiln_knowledge_answers_from_its_guard_also_when_kiln_players_could_not_tell_the_player()
+    {
+        // the ids were set while kiln.players had no stamp for the player (not in game for it yet, or off): a copy cannot see
+        // the leave while another player's ids stay guarded; kiln.knowledge's own read of its guard can
+        With(() =>
+        {
+            Player.WithholdExperience([0x10u, 0x10u]);
+            Assert.Equal([0x10u], Player.WithheldExperience);
+            Assert.Equal(0, WithheldIds.Count);   // nothing kept: kiln.knowledge answers
+
+            Guarded.Remove((0, 1));        // the player left: kiln.knowledge dropped their ids
+            Guarded[(99, 2)] = [0x55u];    // another player's stay
+            Assert.Empty(Player.WithheldExperience);
+
+            // more ids than the first ask has room for
+            var many = Enumerable.Range(1, 40).Select(i => (uint)(41 - i)).ToArray();
+            Player.WithholdExperience(many);
+            Assert.Equal(many.Order().ToArray(), Player.WithheldExperience);
+
+            Assert.Empty(Knowledge.World.WithheldExperience);
+            Assert.Empty(Knowledge.For(new EntityId(2)).WithheldExperience);   // only this mod's (Kiln's own code here)
+        }, read: true);
+    }
+
+    [Fact]
+    public void A_late_call_of_an_unloaded_mod_keeps_no_copy()
+    {
+        var a = new ModContext(new ModInfo("withheld-probe-late", "Late", "1.0.0", ""), new Logger(203), "") { Owner = 203 };
+        With(() =>
+        {
+            As(a, () => Player.WithholdExperience([0x10u]));
+            a.Retire();
+            Assert.Equal(0, WithheldIds.Count);
+
+            // an await of the unloaded mod resumes after its unload, and this kiln.knowledge takes the set (its owner's
+            // retirement has not reached it yet): the copy keeps nothing, and the retired mod is not watched for good
+            As(a, () => Player.WithholdExperience([0x20u]));
+            Assert.Equal(0, WithheldIds.Count);
+            Assert.Empty(As(a, () => Player.WithheldExperience));
         });
     }
 

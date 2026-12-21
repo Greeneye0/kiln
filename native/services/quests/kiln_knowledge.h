@@ -817,8 +817,16 @@ typedef struct KilnKnowledgeApi {
                                        uint64_t* out_id);                                                         /* +336 */
     KilnResult(KILN_CALL* local_read)(uint64_t id, uint8_t* states, uint32_t cap, KilnKnowledgeLocalInfo* out); /* +344 */
     KilnResult(KILN_CALL* local_unwatch)(uint64_t id);                                                            /* +352 */
-} KilnKnowledgeApi; /* 360 bytes since 0.2.0-dev.33.17 (336 since 0.2.0-dev.32.14, 320 since 0.2.0-dev.32.13, 264 since
-                       0.2.0-dev.29, 240 before) */
+
+    /* Appended in 1.0 (check header.size covers it before calling it): experience_guard_get, the ids `owner` withholds
+     * the XP of for `player`, as the guard holds them now: what its last accepted experience_guard set, sorted, each once.
+     * *count = how many (0: none: never set, released, or the guard dropped them: the player left, the world stopped, a
+     * fault turned the guard off, the owner unloaded). BUFFER_TOO_SMALL: more than cap, the first cap written; out may
+     * be null with cap 0. INVALID_ARGUMENT: player 0 or above 64, count null, or out null with cap > 0. Any thread. */
+    KilnResult(KILN_CALL* experience_guard_get)(KilnOwner owner, KilnEntity player, uint32_t* out, uint32_t cap,
+                                                uint32_t* count);                                               /* +360 */
+} KilnKnowledgeApi; /* 368 bytes since 1.0 (360 since 0.2.0-dev.33.17, 336 since 0.2.0-dev.32.14, 320 since
+                       0.2.0-dev.32.13, 264 since 0.2.0-dev.29, 240 before) */
 
 #ifdef __cplusplus
 }

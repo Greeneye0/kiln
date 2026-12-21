@@ -366,6 +366,61 @@ void owner_cleanup() {
     revoke = false;
     world_reset();
 }
+// experience_guard_get (1.0, KnowledgeScope.WithheldExperience): an owner's ids for a player as the guard holds them, and
+// none once the guard dropped them (a release, a leave, the world's stop, the owner's unload, a fault).
+void guard_get_reads_the_guard() {
+    Block block;
+    Registry reg;
+    setup(block, reg);
+    CHECK(kTable.header.size == sizeof(KilnKnowledgeApi) && kTable.experience_guard_get == &t_experience_guard_get);
+    uint32_t out[4] = {}, n = 99;
+    auto read = [&](KilnOwner owner, KilnEntity player) {
+        out[0] = out[1] = out[2] = out[3] = 0;
+        n = 99;
+        return t_experience_guard_get(owner, player, out, 4, &n);
+    };
+    CHECK(read(7, 1) == KILN_OK && n == 0);  // nothing set
+    const uint32_t ids[4] = {0x30, 0x10, 0x30, 0x20}, other = 0x40;
+    CHECK(t_experience_guard(7, 1, ids, 4) == KILN_OK);
+    CHECK(read(7, 1) == KILN_OK && n == 3 && out[0] == 0x10 && out[1] == 0x20 && out[2] == 0x30);  // sorted, each once
+    CHECK(read(8, 1) == KILN_OK && n == 0);  // another owner's
+    CHECK(read(7, 2) == KILN_OK && n == 0);  // another player's
+    // too small: how many there are, and the first cap
+    CHECK(t_experience_guard_get(7, 1, nullptr, 0, &n) == KILN_ERR_BUFFER_TOO_SMALL && n == 3);
+    out[0] = out[1] = out[2] = 0;
+    CHECK(t_experience_guard_get(7, 1, out, 2, &n) == KILN_ERR_BUFFER_TOO_SMALL && n == 3 && out[0] == 0x10 &&
+          out[1] == 0x20 && out[2] == 0);
+    // bad arguments
+    CHECK(t_experience_guard_get(7, 0, out, 4, &n) == KILN_ERR_INVALID_ARGUMENT && n == 0);
+    CHECK(t_experience_guard_get(7, 65, out, 4, &n) == KILN_ERR_INVALID_ARGUMENT);
+    CHECK(t_experience_guard_get(7, 1, nullptr, 4, &n) == KILN_ERR_INVALID_ARGUMENT);
+    CHECK(t_experience_guard_get(7, 1, out, 4, nullptr) == KILN_ERR_INVALID_ARGUMENT);
+    // a refusal changes nothing
+    block.valid = 0;
+    CHECK(t_experience_guard(7, 1, &other, 1) == KILN_ERR_UNAVAILABLE);
+    block.valid = 1;
+    CHECK(read(7, 1) == KILN_OK && n == 3);
+    // a release
+    CHECK(t_experience_guard(7, 1, nullptr, 0) == KILN_OK && read(7, 1) == KILN_OK && n == 0);
+    // the player left (Post saw the block go): gone, also while another player's ids are held
+    CHECK(t_experience_guard(7, 1, &other, 1) == KILN_OK && read(7, 1) == KILN_OK && n == 1 && out[0] == 0x40);
+    guard_player_left(1);
+    CHECK(read(7, 1) == KILN_OK && n == 0);
+    // the world stopped
+    CHECK(t_experience_guard(7, 1, &other, 1) == KILN_OK);
+    guard_player_left(0);
+    CHECK(read(7, 1) == KILN_OK && n == 0);
+    // the owner unloaded: only its ids go
+    CHECK(t_experience_guard(7, 1, &other, 1) == KILN_OK && t_experience_guard(8, 1, ids, 2) == KILN_OK);
+    CHECK(retiring != nullptr);
+    if (retiring) retiring(7, retiring_user);
+    CHECK(read(7, 1) == KILN_OK && n == 0);
+    CHECK(read(8, 1) == KILN_OK && n == 2 && out[0] == 0x10 && out[1] == 0x30);
+    // a fault turned the guard off: every id went
+    guard_off("guard_get_reads_the_guard");
+    CHECK(read(8, 1) == KILN_OK && n == 0);
+    world_reset();
+}
 void left_before_first_shadow() {
     Block block;
     Registry reg;
@@ -1588,6 +1643,7 @@ int main() {
     quest_fixture::use();  // the game's quest layouts, as every supported build has them (knowledge.cpp reads by them)
     xp_bounds_and_refusal();
     owner_cleanup();
+    guard_get_reads_the_guard();
     single_block_record();
     left_before_first_shadow();
     admission_world_lifetime();

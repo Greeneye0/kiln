@@ -2954,6 +2954,25 @@ KilnResult KILN_CALL t_experience_guard_ex(KilnOwner owner, KilnEntity player, c
     return rc;
 }
 
+// since 1.0 (the do/get audit, KnowledgeScope.WithheldExperience): the owner's ids for one player as the guard holds them
+// now. experience_guard_set keeps each list sorted and distinct, and every path that drops ids (a release, guard_player_left
+// at a leave and at the world's stop, guard_off at a fault, share_owner_retiring) erases the (owner, player) list, so the
+// list is the answer. Any thread: g_guard_mu.
+KilnResult KILN_CALL t_experience_guard_get(KilnOwner owner, KilnEntity player, uint32_t* out, uint32_t cap,
+                                            uint32_t* count) {
+    if (!count) return KILN_ERR_INVALID_ARGUMENT;
+    *count = 0;
+    if (player == 0 || player > 64 || (cap && !out)) return KILN_ERR_INVALID_ARGUMENT;
+    std::lock_guard lock(g_guard_mu);
+    const auto it = g_guard_sets.find({owner, player});
+    if (it == g_guard_sets.end()) return KILN_OK;
+    const auto n = static_cast<uint32_t>(it->second.size());
+    *count = n;
+    const uint32_t copy = n < cap ? n : cap;
+    if (copy) std::memcpy(out, it->second.data(), copy * sizeof(uint32_t));
+    return copy < n ? KILN_ERR_BUFFER_TOO_SMALL : KILN_OK;
+}
+
 // The native rows of shared progression (sigdb/capabilities/quests.json): quests.catch_up and quests.experience_guard.
 void report_share_rows() {
     static const KilnCapsApi* c = static_cast<const KilnCapsApi*>(g_api->service(kstr(KILN_CAPS_SERVICE), 1));
@@ -3010,6 +3029,7 @@ const KilnKnowledgeApi kTable = {
     &t_experience_guard,  // since 0.2.0-dev.32.13
     &t_list_states, &t_experience_guard_ex,  // since 0.2.0-dev.32.14
     &t_local_watch, &local_read, &local_unwatch,  // since 0.2.0-dev.33.17
+    &t_experience_guard_get,  // since 1.0
 };
 static_assert(offsetof(KilnKnowledgeApi, flame_result) == 232 && offsetof(KilnKnowledgeApi, roster_world) == 240 &&
                   offsetof(KilnKnowledgeApi, roster_budget) == 248 && offsetof(KilnKnowledgeApi, npc_unlock_at) == 256,
@@ -3023,11 +3043,13 @@ static_assert(sizeof(KilnKnowledgeApi) >= 336 && offsetof(KilnKnowledgeApi, list
                   offsetof(KilnKnowledgeApi, experience_guard_ex) == 328 && sizeof(KilnKnowledgeListState) == 12 &&
                   offsetof(KilnKnowledgeListState, new_mask) == 10,
               "kiln.knowledge appends list_states at 320 and experience_guard_ex at 328 (0.2.0-dev.32.14)");
-static_assert(sizeof(KilnKnowledgeApi) == 360 && offsetof(KilnKnowledgeApi, local_watch) == 336 &&
+static_assert(sizeof(KilnKnowledgeApi) >= 360 && offsetof(KilnKnowledgeApi, local_watch) == 336 &&
                   offsetof(KilnKnowledgeApi, local_read) == 344 && offsetof(KilnKnowledgeApi, local_unwatch) == 352 &&
                   sizeof(KilnKnowledgeLocalInfo) == 40 && offsetof(KilnKnowledgeLocalInfo, revision) == 24 &&
                   offsetof(KilnKnowledgeLocalInfo, passes) == 32,
               "kiln.knowledge appends the joined-client journal at 336 (0.2.0-dev.33.17)");
+static_assert(sizeof(KilnKnowledgeApi) == 368 && offsetof(KilnKnowledgeApi, experience_guard_get) == 360,
+              "kiln.knowledge appends experience_guard_get at 360 (1.0)");
 static_assert(sizeof(KilnNpcUnlockReply) == 40 && offsetof(KilnNpcUnlockReply, revision) == 32, "KilnNpcUnlockReply layout");
 
 // ------------------------------------------------------------------------------------------- setup ------------

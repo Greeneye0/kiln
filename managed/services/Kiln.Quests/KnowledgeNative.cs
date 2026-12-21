@@ -341,6 +341,20 @@ internal static unsafe class KnowledgeNative
     internal static LocalTable* Local(Table* t) =>
         sizeof(LocalInfo) == 40 && GuardEx(t) != null && t->Header.Size >= (uint)sizeof(LocalTable) ? (LocalTable*)t : null;
 
+    /// <summary>The table with experience_guard_get appended in 1.0 (at 360): the ids an owner withholds the XP of for a
+    /// player, as the guard holds them (<see cref="KnowledgeScope.WithheldExperience"/>). Null from <see cref="GuardGet"/>
+    /// on an older kiln.knowledge.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct GuardGetTable
+    {
+        public LocalTable V3317;
+        public delegate* unmanaged[Cdecl]<ulong, uint, uint*, uint, uint*, int> ExperienceGuardGet;
+    }
+
+    /// <summary>experience_guard_get, or null when kiln.knowledge is missing or older than 1.0.</summary>
+    internal static GuardGetTable* GuardGet(Table* t) =>
+        Local(t) != null && t->Header.Size >= (uint)sizeof(GuardGetTable) ? (GuardGetTable*)t : null;
+
     internal const int Ok = 0, InvalidArgument = 1, NotFound = 2, Unavailable = 3, WrongThread = 4, BufferTooSmall = 5,
         Revoked = 6, Internal = 7;
 
