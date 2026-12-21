@@ -59,6 +59,24 @@ public sealed class NativeBaitTests : IDisposable
         Kiln.Backend.Current = _was;
     }
 
+    // Inside a GameSystems.Hook callback the world is mid-step and a placement answers none (Kiln.Spawn warns about spawns
+    // there). The reason PlaceBait logs then names the hook, not "the server or its entity identity service is unavailable"
+    // while a server world runs and the row says available.
+    [Fact]
+    public void A_placement_in_a_system_hook_callback_logs_the_hook_as_its_reason()
+    {
+        var depth = typeof(GameSystems).GetField("_hookDepth",
+            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+        depth.SetValue(null, 1);   // [ThreadStatic]: this thread is in a hook callback
+        try
+        {
+            Assert.False(new GameNativeTamingWorld().BaitReady(DogBait, out var why));
+            Assert.Contains("GameSystems.Hook callback", why);
+            Assert.DoesNotContain("unavailable", why);
+        }
+        finally { depth.SetValue(null, 0); }
+    }
+
     // one look of the watch, after the game's clock moved on
     private void Step(double seconds = 0.5)
     {

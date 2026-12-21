@@ -465,7 +465,7 @@ internal sealed class GameNativeTamingWorld : INativeTamingWorld
 
     public bool BaitReady(Guid template, out string? why)
     {
-        why = "the server or its entity identity service is unavailable";
+        why = GameSystems.InHookCallback ? "called in a GameSystems.Hook callback, mid-step: post it with Scheduler.Post" : "the server or its entity identity service is unavailable";
         if (!Lifecycle.IsServerRunning || GameSystems.InHookCallback || !Spawn.WorldRunning ||
             !CanIdentify || !WorldConcurrent.IsAvailable || !Capabilities.Is("spawn.world") || !Capabilities.Is("spawn.destroy") ||
             !Capabilities.Is("spawn.create") || !Capabilities.Is("identity.entities") || !Capabilities.Is("world.find")) return false;
