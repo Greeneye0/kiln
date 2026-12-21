@@ -124,7 +124,12 @@ public sealed class LateCallHelperTests : KilnTest
             LateCalls.LateCall(mod, () => throw new InvalidOperationException("X must be called from a mod (on the tick thread or in OnLoad)"), State));
         // the pre-1.0 "is unloading" only where a test names it (a member that documents it)
         Assert.Throws<LateCallException>(() => LateCalls.LateCall(mod, () => throw new InvalidOperationException("the mod is unloading"), State));
-        LateCalls.LateCall(mod, () => throw new InvalidOperationException("the mod is unloading"), State, refused: LateCalls.IsUnloadingRefusal);
+        LateCalls.LateCall(mod, () => throw new InvalidOperationException("the mod is unloading"), State,
+            LateCallShapes.OnTick | LateCallShapes.DeadOnWorker, refused: LateCalls.IsUnloadingRefusal);
+        // and only from a shape with the retired instance on the thread: with no mod on it nothing is unloading
+        var unloading = Assert.Throws<LateCallException>(() =>
+            LateCalls.LateCall(mod, () => throw new InvalidOperationException("the mod is unloading"), State, refused: LateCalls.IsUnloadingRefusal));
+        Assert.StartsWith("NullUnderFlow: the late call of thrower threw InvalidOperationException: the mod is unloading", unloading.Message);
         var failed = Assert.Throws<LateCallException>(() => LateCalls.LateCall(mod, () => throw new NullReferenceException("oops"), State));
         Assert.StartsWith("OnTick: the late call of thrower threw NullReferenceException: oops", failed.Message);
         // a test that pins "silent" refuses every throw

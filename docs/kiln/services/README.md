@@ -375,7 +375,9 @@ nothing the next load of the same mod id would see. The helpers are internal to 
   as the dead instance on the tick, as the dead instance on a worker and with no mod on a worker under the mod's flow,
   and fails when the state changed, a cleanup was subscribed on the retired mod, or the call threw anything but the kept
   "has unloaded" refusal (an `InvalidOperationException` that says so). A member whose documented throw comes first (a
-  tick-only member's "tick thread" on a worker, "the mod is unloading") names it with `refused:`. `managed/tests/Kiln.Contract.Tests/LateCallRatchetTests.cs` counts each service file's raw caller reads,
+  tick-only member's "tick thread" on a worker, "the mod is unloading") names it with `refused:`;
+  `LateCalls.IsUnloadingRefusal` passes "is unloading" only where the dead instance is on the thread, never with no mod
+  on it. `managed/tests/Kiln.Contract.Tests/LateCallRatchetTests.cs` counts each service file's raw caller reads,
   `ModAttribution` uses and `Retiring +=` against `LateCallRatchet.tsv` beside it: lower the rows of a file you convert in
   the same commit, and raise one only for plumbing that cannot use the helpers (an entry that sets the thread's mod, a
   dispatcher), saying why.
