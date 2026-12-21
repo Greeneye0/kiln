@@ -316,6 +316,95 @@ public partial class ReflectedResourceTests
         claimer.Retire();
     }
 
+    // Coordinator, December 20 (REVIEW-B3 H'): every field change refused inside a Claim's apply (a Set, a Restore, a resource's
+    // RestoreAll, Overrides.RestoreAll) answers as a refusal of Set does and leaves one warning in kiln.log that names the resource,
+    // the field and the reason; nothing changes. A give-back of a field the mod does not hold answers false, unlogged, as always.
+    [Fact]
+    public void Field_changes_refused_inside_a_claim_each_log_one_line_naming_the_resource_and_the_field()
+    {
+        using var rules = new FakeRules(_game, Backend) { StoreWait = TimeSpan.FromSeconds(3) };
+        var claimer = NewMod("claimer");
+        var shield = As(claimer, () => Res(Shield));
+        Assert.True(As(claimer, () => shield.Set("stack", 7)).Ok);
+        var puts = rules.Puts.Count;
+        var inApply = new ManualResetEventSlim();
+        OverrideResult? claim = null, set = null;
+        bool restored = true, notHeld = true;
+        int resourceAll = -1, all = -1;
+        var other = new Thread(() => claim = As(claimer, () => Overrides.Claim("claimer:buff", () =>
+        {
+            inApply.Set();
+            set = shield.Set("weight", 9f);
+            restored = shield.Restore("stack");
+            notHeld = shield.Restore("rarity");
+            resourceAll = shield.RestoreAll();
+            all = Overrides.RestoreAll();                                          // its fields stay; "claimer:buff" is given back
+        }, () => { })));
+        using (rules.SectionRuns())                                                // this thread: a section's code, under the store lock
+        {
+            other.Start();
+            Assert.True(inApply.Wait(TimeSpan.FromSeconds(10)));
+            Res(Sword).Original("stack");                                           // Overrides' Gate: the Claim holds it
+        }
+        Assert.True(other.Join(TimeSpan.FromSeconds(20)));
+        Assert.False(rules.StoreWaitTimedOut, "a change in a Claim's apply waited for the store lock a pack section held while it waited for Overrides");
+        Assert.True(claim!.Ok, claim.Message);
+        Assert.Equal(OverrideStatus.Unavailable, set!.Status);
+        Assert.StartsWith($"weight of Test::Item {Shield} was not changed for mod 'claimer': ", set.Message);
+        Assert.False(restored);
+        Assert.False(notHeld);
+        Assert.Equal(0, resourceAll);
+        Assert.Equal(1, all);
+        string[] lines;
+        lock (Backend.Lines) lines = Backend.Lines.Where(l => l.Contains("waits for Overrides", StringComparison.Ordinal)).ToArray();
+        Assert.Equal(4, lines.Length);                                             // one per refused change, none for "rarity"
+        Assert.Equal($"Warn: overrides: {set.Message}", lines[0]);
+        Assert.All(lines[1..], l => Assert.StartsWith($"Warn: overrides: stack of Test::Item {Shield} was not given back: another thread runs", l));
+        Assert.Equal(7L, Res(Shield)["stack"]);                                     // nothing changed
+        Assert.Equal(puts, rules.Puts.Count);
+        Assert.Empty(rules.Removes);
+        Assert.Equal("stack = 7", Assert.Single(Overrides.Active).Detail);
+        claimer.Retire();
+    }
+
+    // The same for Kiln's own Rebase, if a ModReloadedEvent is raised inside a Claim's apply: the claims on the resource a mod
+    // registered again stay on the bytes from before (as before 1.0, where a field claim hid what the mod registered), named.
+    [Fact]
+    public void A_rebase_refused_inside_a_claim_names_the_fields_it_leaves()
+    {
+        using var rules = new FakeRules(_game, Backend) { StoreWait = TimeSpan.FromSeconds(3) };
+        var maker = NewMod("maker");
+        var editor = NewMod("editor");
+        _game.Register(1, Made, MadeItem());
+        As(editor, () => Edit(false, "stack", 20));
+        maker.Retire();
+        _game.Revoke(1);
+        maker = NewMod("maker");
+        _game.Register(2, Made, MadeItem(12, "Again"));
+        var puts = rules.Puts.Count;
+        var inApply = new ManualResetEventSlim();
+        OverrideResult? claim = null;
+        var other = new Thread(() => claim = As(editor, () => Overrides.Claim("editor:reload", () =>
+        {
+            inApply.Set();
+            Events.Post(new ModReloadedEvent("maker", "1.1.0", true, []));
+        }, () => { })));
+        using (rules.SectionRuns())
+        {
+            other.Start();
+            Assert.True(inApply.Wait(TimeSpan.FromSeconds(10)));
+            Res(Sword).Original("stack");
+        }
+        Assert.True(other.Join(TimeSpan.FromSeconds(20)));
+        Assert.False(rules.StoreWaitTimedOut);
+        Assert.True(claim!.Ok, claim.Message);
+        Assert.True(Backend.Logged($"Warn: overrides: stack of Test::Item {Made} stays on the bytes from before the resource was registered again: another thread runs"));
+        Assert.Equal(puts, rules.Puts.Count);
+        Assert.Empty(rules.Removes);
+        editor.Retire();
+        maker.Retire();
+    }
+
     private sealed partial class FakeGame
     {
         /// <summary>An override of another owner (a data rule's bytes, say), as kiln.assets serves it.</summary>

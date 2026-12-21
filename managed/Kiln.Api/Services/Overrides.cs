@@ -157,6 +157,15 @@ public static class Overrides
         "another thread runs kiln.content's code (a data pack's section) under its store lock and waits for Overrides, which this " +
         "thread holds while an Overrides.Claim's apply or restore runs; nothing was changed (change the field outside the apply or restore)";
 
+    // The fields a refused give-back leaves as they are ("stack of Test::Item <guid>, ..."): the claims of who (all, or on one
+    // resource), or, for Rebase, every claim on a resource a mod registered again. Empty: nothing would have changed. A refusal comes
+    // only while this thread holds Gate (EnterFields), so Resources is read safely here.
+    private static string FieldsLeft(Func<ResourceId, ResourceState, FieldClaim, bool> which) =>
+        string.Join(", ", Resources.SelectMany(r => r.Value.Claims.Where(c => which(r.Key, r.Value, c))
+            .Select(c => $"{c.Path} of {r.Key.Describe(r.Value.Type)}")));
+
+    private static string NotGivenBack(string fields) => $"{fields} {(fields.Contains(", ") ? "were" : "was")} not given back: {FieldsRefused}";
+
     private sealed record Holder(string Mod, ModContext? Context);
     private sealed record GenericClaim(Holder Holder, string Target, Action Restore, long Seq);
     private sealed record FieldClaim(Holder Holder, string Path, int Offset, int Size, byte[] Bytes, string Value, long Seq);
@@ -223,6 +232,11 @@ public static class Overrides
     /// <paramref name="apply"/> does not run. Claiming a target you hold runs <paramref name="apply"/> again and keeps the
     /// first <paramref name="restore"/> (it knows the original). If <paramref name="apply"/> throws, the claim is dropped and
     /// <paramref name="restore"/> is not called, so make <paramref name="apply"/> all or nothing.
+    /// A field change made in <paramref name="apply"/> or <paramref name="restore"/> (<see cref="ReflectedResource.Set"/>,
+    /// <see cref="ReflectedResource.Restore(string)"/>, <see cref="ReflectedResource.RestoreAll"/>, <see cref="RestoreAll"/>) is
+    /// refused while kiln.content runs a data pack's section on another thread that waits for <see cref="Overrides"/>: the two
+    /// would wait for each other for ever. It answers <see cref="OverrideStatus.Unavailable"/> (a give-back: false or 0), changes
+    /// nothing, and logs one warning that names the resource, the field and the reason. Since 1.0.
     /// </summary>
     /// <param name="target">What is claimed.</param>
     /// <param name="apply">Makes the change.</param>
@@ -284,7 +298,8 @@ public static class Overrides
     }
 
     /// <summary>Gives back every claim this mod holds, newest first: resource fields get what the game had, and each
-    /// <see cref="Claim"/>'s restore runs. Returns how many claims were given back. The unload does this by itself.</summary>
+    /// <see cref="Claim"/>'s restore runs. Returns how many claims were given back. The unload does this by itself. Inside a
+    /// <see cref="Claim"/>'s apply or restore the fields can stay, as <see cref="Claim"/> says (logged).</summary>
     public static int RestoreAll() => ReleaseHeldBy(Who(what: "Overrides.RestoreAll"), unloading: false);
 
     /// <summary>The id of the mod that holds <paramref name="target"/> (a <see cref="Claim"/> name), or null.</summary>
@@ -320,7 +335,7 @@ public static class Overrides
         // code is the mod's and runs without the store lock
         if (holdsFields)
             using (var locks = EnterFields())
-                if (locks.Refused) problems.Add($"its fields stay changed for now: {FieldsRefused}");
+                if (locks.Refused) problems.Add(NotGivenBack(FieldsLeft((_, _, c) => c.Holder == who)));
                 else
                     foreach (var (id, st) in Resources.ToList())
                     {
@@ -566,7 +581,9 @@ public static class Overrides
         {
             if (locks.Refused)
             {
-                Backend.Current.Log(0, LogLevel.Warn, $"overrides: the field changes on resources a mod registered again keep the bytes from before: {FieldsRefused}");
+                if (FieldsLeft((r, _, _) => ResourceStore.IsNew(r)) is { Length: > 0 } left)
+                    Backend.Current.Log(0, LogLevel.Warn,
+                        $"overrides: {left} {(left.Contains(", ") ? "stay" : "stays")} on the bytes from before the resource was registered again: {FieldsRefused}");
                 return;
             }
             foreach (var (id, st) in Resources.Where(r => ResourceStore.IsNew(r.Key)).ToList())
@@ -617,13 +634,14 @@ public static class Overrides
         var removed = 0;
         using (var locks = EnterFields())                              // kiln.content's store lock and Gate
         {
-            if (locks.Refused)
-            {
-                Say(who, LogLevel.Warn, $"overrides: {path} of {id.Describe(type)} was not given back: {FieldsRefused}");
-                return false;
-            }
             if (!Resources.TryGetValue(id, out var st)) return false;
             var spot = ResourceLayout.Locate(st.Original, type, path);
+            if (locks.Refused)
+            {
+                if (st.Claims.Any(c => c.Holder == who && Overlaps(c, spot.Offset, spot.Type.Size)))
+                    Say(who, LogLevel.Warn, "overrides: " + NotGivenBack($"{path} of {id.Describe(type)}"));
+                return false;
+            }
             removed = st.Claims.RemoveAll(c => c.Holder == who && Overlaps(c, spot.Offset, spot.Type.Size));
             if (removed == 0) return false;
             if (Recompose(id, st) is { } problem && problem != NotServed) Say(who, LogLevel.Warn, $"overrides: {path} of {id.Describe(type)}: {problem}");
@@ -641,7 +659,7 @@ public static class Overrides
         {
             if (locks.Refused)
             {
-                Say(who, LogLevel.Warn, $"overrides: {id.Describe(null)} was not given back: {FieldsRefused}");
+                if (FieldsLeft((r, _, c) => r == id && c.Holder == who) is { Length: > 0 } left) Say(who, LogLevel.Warn, "overrides: " + NotGivenBack(left));
                 return 0;
             }
             if (!Resources.TryGetValue(id, out var st)) return 0;

@@ -170,8 +170,9 @@ public sealed class ReflectedResource
         ResourceStore.Read(_id) ?? throw new KeyNotFoundException($"{this} is not served any more");
 
     /// <summary>The value at <paramref name="path"/>, as <see cref="ReflectedResource"/> describes. Set: a checked write
-    /// that goes through <see cref="Set"/>; throws <see cref="InvalidOperationException"/> when another mod holds the field.
-    /// When the mod that made the resource is gone, the change is logged as not made, without an exception.</summary>
+    /// that goes through <see cref="Set"/>; throws <see cref="InvalidOperationException"/> with its message when it is refused
+    /// (another mod holds the field, say). When the mod that made the resource is gone, the change is logged as not made,
+    /// without an exception.</summary>
     public object? this[string path]
     {
         get
@@ -322,16 +323,20 @@ public sealed class ReflectedResource
     /// Changes one field (copy-on-write: the game gets the resource with your value in it). The value is checked like a
     /// <see cref="ReflectedValue"/> write; it throws <see cref="ArgumentException"/> and changes nothing when it does not
     /// fit. When another mod already changed this field the result is <see cref="OverrideStatus.Conflict"/>: nothing changes
-    /// and a warning names both mods in the log.
+    /// and a warning names both mods in the log. Inside an <see cref="Overrides.Claim"/>'s apply or restore, while kiln.content
+    /// runs a data pack's section on another thread that waits for <see cref="Overrides"/>, the result is
+    /// <see cref="OverrideStatus.Unavailable"/>: nothing changes, and a warning names the resource, the field and why (since 1.0).
     /// </summary>
     /// <exception cref="InvalidOperationException">Called on a background thread for a handle that no mod's code got (see
     /// <see cref="ReflectedResources"/>).</exception>
     public OverrideResult Set(string path, object? value) => Overrides.SetField(_id, Type, path, value, _mod);
 
-    /// <summary>Gives the field back what it had before this mod changed it. False when this mod holds no change there.</summary>
+    /// <summary>Gives the field back what it had before this mod changed it. False when this mod holds no change there, or when
+    /// the give-back is refused inside an <see cref="Overrides.Claim"/>'s apply or restore, as <see cref="Set"/> says (logged).</summary>
     public bool Restore(string path) => Overrides.RestoreField(_id, Type, path, _mod);
 
-    /// <summary>Undoes every change this mod made to this resource. Returns how many fields were given back.</summary>
+    /// <summary>Undoes every change this mod made to this resource. Returns how many fields were given back: 0 also when the
+    /// give-back is refused inside an <see cref="Overrides.Claim"/>'s apply or restore, as <see cref="Set"/> says (logged).</summary>
     public int RestoreAll() => Overrides.RestoreResource(_id, _mod);
 
     /// <summary>The id of the mod that changed the field at <paramref name="path"/> through <see cref="Overrides"/>, or null.</summary>

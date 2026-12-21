@@ -9,8 +9,11 @@
 // Lock order: kiln.content's store lock, then Overrides' Gate. A pack section's code (Content.RegisterSection) runs under the
 // store lock and may call Overrides (ReflectedResource.Original, Set); put and remove take the store lock; a mod's own code under
 // Gate (an Overrides.Claim's apply or restore) may take it too (a Content write, a field change). So every Overrides path that puts
-// through kiln.content holds both and never waits for one while it holds the other (Overrides.EnterFields). The lock is taken as a
-// read takes it: the Gate's Content writes waiting on the thread land where they did before 1.0, not at a field change.
+// through kiln.content holds both and never waits for one while it holds the other (Overrides.EnterFields), with two exceptions:
+// a thread whose kiln.content code already holds the store lock (a pack section's) waits for Gate and says so, and a field change
+// inside an apply or restore waits for the store lock only while no thread that holds it waits for Gate, else it is refused. The
+// lock is taken as a read takes it: the Gate's Content writes waiting on the thread land where they did before 1.0, not at a field
+// change.
 using System.Runtime.InteropServices;
 
 namespace Kiln;
