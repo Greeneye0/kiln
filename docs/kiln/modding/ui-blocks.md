@@ -56,6 +56,7 @@ A value is a name. Three places take one: a row's `bind`, a `{name}` inside a te
 | `game.state` | `Menu`, `Hosting` (this game hosts the world), `Remote` (it joined one), `DedicatedServer` |
 | `game.inGame` | true while playing, hosting or joined |
 | `game.screen` | The game screen that is open: `InGame`, `PauseMenu`, `MainMenu`, `Inventory`, `Map`, `Crafting`, ... ([../ui.md](../ui.md), `ScreenKind`): how the menu was opened, not the tab it shows |
+| `game.menuTab` (since 1.0) | The tab the game's menu with tabs shows, however it was opened: `Map`, `Journal`, `Crafting`, `Inventory` (the Backpack tab), `Character`, `Skills`, `Social`, or `Other` for one Kiln does not name. The same in every language. Without that menu, and on a dedicated server, it is not there: an empty text, and in a condition `game.menuTab` and `game.menuTab == Map` do not hold, `!game.menuTab` and `game.menuTab != Map` do. A key's `context` cannot wait for it to be missing: `"is": "None"` is refused. C#: [`Map.State.Tab`](../services/map.md) |
 | `game.language` | The game's text language: `en-us`, `de-de`, ... |
 | `game.clock` | The computer's time, `HH:mm` |
 
@@ -240,8 +241,8 @@ Blocks.Define("highlight", new KeyBindingBlock
   key, or one with Ctrl or Alt, has neither problem.
 - **`game.screen` is the screen the player opened, not the tab on it.** Opened with the map key it is `Map`, and stays `Map` while the
   player looks at the Journal or Backpack tab. The menu reopened on its last tab (`I`) is `Inventory`, also when that tab is the map. So
-  `pin` fires on every tab of a menu that was opened as the map. A C# mod can ask for the tab
-  ([`Map.State`](../services/map.md)).
+  `pin` fires on every tab of a menu that was opened as the map. For the map itself, say `{ "of": "game.menuTab", "is": "Map" }`. `pin`
+  and `push` then follow two values, and the Keys page calls their key shared, though they can't fire together.
 - **A value that cannot be read now** (no world yet, nothing published, the config is gone) is no value: the key does not fire.
 - Kiln looks at the value once a tick, and at a `game.*` or `config.*` value again at each press. So a key is right in the pause menu of
   an offline world too, where nothing ticks.

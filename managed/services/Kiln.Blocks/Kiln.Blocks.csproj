@@ -48,6 +48,8 @@
     <ProjectReference Include="../Kiln.Quests/Kiln.Quests.csproj" Private="false" />
     <ProjectReference Include="../Kiln.Build/Kiln.Build.csproj" Private="false" />
     <ProjectReference Include="../Kiln.Ui/Kiln.Ui.csproj" Private="false" />
+    <!-- game.menuTab: the tab the game's in-game menu shows (Map.State.Tab, read alone by MapControl.ReadTab) -->
+    <ProjectReference Include="../Kiln.Map/Kiln.Map.csproj" Private="false" />
     <ProjectReference Include="../Kiln.Chat/Kiln.Chat.csproj" Private="false" />
     <ProjectReference Include="../Kiln.PlayerAnim/Kiln.PlayerAnim.csproj" Private="false" />
     <!-- Affixes keep an item's rolls as item data (InstanceData) and read the server's copies in a player's game. -->
