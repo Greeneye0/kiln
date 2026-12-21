@@ -73,8 +73,8 @@ internal static unsafe class UiGemForgeBridge
     }
     internal static GemForgeCandidatesResult Read()
     {
-        // a late call reads nothing, not as Kiln's own
-        if (!ModContext.TryCaller("Ui.Values.GemForgeCandidates", out var caller)) return No(UiModCalls.Unloaded);
+        // a late call reads nothing, not as Kiln's own; a retired mod's own call still gets native's "the mod is unloading"
+        if (!UiModCalls.TryCaller("Ui.Values.GemForgeCandidates", out var caller)) return No(UiModCalls.Unloaded);
         var t = Table();
         var owner = UiValueBridge.OwnerOf(caller);
         ulong session = 0, frame = 0;

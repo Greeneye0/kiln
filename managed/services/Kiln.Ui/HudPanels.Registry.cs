@@ -36,8 +36,9 @@ internal static partial class HudPanels
 
     internal static HudPanel Register(string id, HudPanelOptions options)
     {
-        // a late call registers nothing: the inert handle of an overlay that is not here, where it threw "from live mod code"
-        if (!ModContext.TryCaller("Hud.Panel", out var caller) || !Available) return new(new("", id ?? ""), "", new() { Width = 1, Height = 1 });
+        // a late call registers nothing: the inert handle of an overlay that is not here, where it threw "from live mod code";
+        // a retired mod's own call still throws that (RequireOwner)
+        if (!UiModCalls.TryCaller("Hud.Panel", out var caller) || !Available) return new(new("", id ?? ""), "", new() { Width = 1, Height = 1 });
         var owner = RequireOwner(caller);
         return Add(new(owner.Info.Id, id), owner.Info.Name, options, owner, 0);
     }
@@ -142,8 +143,8 @@ internal static partial class HudPanels
 
     internal static HudArrangement? Begin()
     {
-        // a late call begins nothing (null), where it threw "from live mod code"
-        if (!ModContext.TryCaller("Hud.BeginArrangement", out var caller) || !Available) return null;
+        // a late call begins nothing (null), where it threw "from live mod code"; a retired mod's own call still throws that
+        if (!UiModCalls.TryCaller("Hud.BeginArrangement", out var caller) || !Available) return null;
         var owner = RequireOwner(caller);
         HudArrangement lease;
         lock (Gate)

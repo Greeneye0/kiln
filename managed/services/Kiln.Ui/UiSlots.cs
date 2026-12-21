@@ -122,8 +122,8 @@ internal static unsafe class UiSlotsBridge
 
     internal static VisibleSlotsResult Read()
     {
-        // a late call reads nothing, not as Kiln's own
-        if (!ModContext.TryCaller("Ui.Values.Slots", out var caller)) return new VisibleSlotsResult(false, UiModCalls.Unloaded, null);
+        // a late call reads nothing, not as Kiln's own; a retired mod's own call still gets native's "the mod is unloading"
+        if (!UiModCalls.TryCaller("Ui.Values.Slots", out var caller)) return new VisibleSlotsResult(false, UiModCalls.Unloaded, null);
         UiValueBridge.RequireCapability(Ui.Values.SlotsCapability);
         var t = UiValuesNative.T;
         if (t == null) throw new KilnUnavailableException(Ui.Values.SlotsCapability, Capabilities.Why(UiValuesNative.Service));
