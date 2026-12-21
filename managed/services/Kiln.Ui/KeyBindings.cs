@@ -379,7 +379,7 @@ public sealed partial class KeyBinding : IDisposable
         Id = id;
         Default = defaultKey;
         Defaults = defaults ?? KeyBindings.DefineSlots(defaultKey, null);
-        _keys = KeySlots.Of(defaultKey) with { Items = Array.AsReadOnly(Defaults) };
+        _keys = KeySlots.Of(defaultKey) with { Items = KeyBindings.Listed(Defaults) };
         OnPress = onPress;
         _description = new Words(description, null, null);
         Category = category;
@@ -612,7 +612,8 @@ public static partial class KeyBindings
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
         if ((additional is not null || clickModifier) && (OneKey(id) || id == MenuId))
             throw new ArgumentException("This built-in binding only accepts its original key.", nameof(id));
-        var defaults = DefineSlots(chord, additional, clickModifier || window);
+        // every action but a click modifier and the chat log's one key gets the player's second key (1.0)
+        var defaults = DefineSlots(chord, additional, clickModifier || window, second: !clickModifier && !OneKey(id));
         // a late call registers nothing, not even as Kiln's own: a binding never listed (so it never fires, never takes a key
         // from another binding and never reaches keybinds.json), disposed already; checked before anything is started or read
         var api = clickModifier ? "KeyBindings.RegisterClickModifier" : window ? "KeyBindings.RegisterWindowKey"
@@ -690,10 +691,11 @@ public static partial class KeyBindings
     /// registered again since the page read it gets nothing).</summary>
     internal static bool RebindSoon(string id, KeyChord key, bool? pad = null, long token = 0) => Set(id, key, pad, saveNow: false, token: token);
 
-    /// <summary><see cref="Reset"/> as <see cref="RebindSoon"/> does it.</summary>
-    internal static void ResetSoon(string id) => ResetCore(id, saveNow: false);
+    /// <summary><see cref="Reset"/> as <see cref="RebindSoon"/> does it, <paramref name="token"/> too (not 0: only that
+    /// registration of the binding is reset, checked under the bindings' lock).</summary>
+    internal static void ResetSoon(string id, long token = 0) => ResetCore(id, saveNow: false, token);
 
-    private static void ResetCore(string id, bool saveNow)
+    private static void ResetCore(string id, bool saveNow, long token = 0)
     {
         if (id == MenuId)
         {
@@ -703,7 +705,7 @@ public static partial class KeyBindings
         Load();
         lock (Lock)
         {
-            if (Find(id) is not { } b) return;
+            if (Find(id) is not { } b || (token != 0 && b.Token != token)) return;
             _saved.Remove(id);
             _savedPad.Remove(id);
             _choices.Remove(id);
