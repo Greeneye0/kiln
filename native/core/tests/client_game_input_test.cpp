@@ -1336,6 +1336,73 @@ void test_play_hold() {
     gi::unsubscribe(sp);
 }
 
+// v4 play_held (since 0.2.0-dev.33.23, GameInputPlayer.IsHeld): what this play keeps down at its last sample, a do's get.
+void test_play_held() {
+    bound_play();
+    g_done = Done{};
+    visit();
+    const KilnHandle play = new_play();
+    uint32_t down = 0xffffffffu;
+    const auto held = [&](KilnHandle h) {
+        down = 0xffffffffu;
+        return gi::play_held(client(), h, &down);
+    };
+    check(gi::play_held(client(), play, nullptr) == KILN_ERR_INVALID_ARGUMENT, "held: out NULL");
+    check(held(play) == KILN_OK && down == 0, "held: a new play keeps nothing down", hex(down));
+    queue(play, step_of(KILN_GAME_STEP_HOLD, P), 1);
+    check(held(play) == KILN_OK && down == 0, "held: a queued hold is not down before its first sample", hex(down));
+    g_game->set_digital(0);
+    visit();
+    message_now();
+    check(held(play) == KILN_OK && down == A(P), "held: a hold is down from its first sample", hex(down));
+    queue(play, step_of(KILN_GAME_STEP_PRESS, JU, 2), 2);
+    g_game->set_digital(0);
+    visit();
+    message_now();
+    check(held(play) == KILN_OK && down == (A(P) | A(JU)), "held: a press is down for its samples", hex(down));
+    g_game->set_digital(0);
+    visit();
+    message_now();
+    g_game->set_digital(0);
+    visit();  // the press's up sample
+    message_now();
+    check(held(play) == KILN_OK && down == A(P) && g_done.results.size() == 1 && g_done.tags[0] == 2,
+          "held: a press is up after its up sample; the hold goes on", hex(down));
+    g_game->set_digital(B(30));  // the player's own block is not this play's
+    visit();
+    message_now();
+    check(held(play) == KILN_OK && down == A(P), "held: the keys' own actions are not the play's", hex(down));
+    const KilnHandle other = new_play();
+    queue(other, step_of(KILN_GAME_STEP_HOLD, SN), 3);
+    g_game->set_digital(0);
+    visit();
+    message_now();
+    check(held(play) == KILN_OK && down == A(P), "held: another play's hold is not this one's", hex(down));
+    check(held(other) == KILN_OK && down == A(SN), "held: each play its own", hex(down));
+    queue(play, step_of(KILN_GAME_STEP_RELEASE, P), 4);
+    g_game->set_digital(0);
+    visit();
+    message_now();
+    check(held(play) == KILN_OK && down == 0, "held: a release lets it go", hex(down));
+    gi::publish_gate({true, true, 5, false, true});  // the map
+    g_game->set_digital(0);
+    visit();
+    check(held(other) == KILN_OK && down == 0, "held: a closed gate lets go of everything", hex(down));
+    gi::publish_gate(kOpen);
+    gi::unsubscribe(other);
+    check(held(other) == KILN_ERR_NOT_FOUND && down == 0, "held: an ended play: NOT_FOUND, nothing down");
+    check(held(12345) == KILN_ERR_NOT_FOUND && down == 0, "held: not a play: NOT_FOUND");
+    KilnHandle sub = 0;
+    Seen seen;
+    gi::subscribe(client(), kOwner, &on_sample, &seen, &sub);
+    check(held(sub) == KILN_ERR_NOT_FOUND, "held: a subscription is not a play");
+    gi::unsubscribe(sub);
+    const gi::Env server{false, true, 3, &alive};
+    down = 7;
+    check(gi::play_held(server, play, &down) == KILN_ERR_UNAVAILABLE && down == 0, "held: a server has none");
+    gi::unsubscribe(play);
+}
+
 void test_play_stick() {
     bound_play();
     g_done = Done{};
@@ -2423,6 +2490,7 @@ int main() {
     test_play_refusals();
     test_play_press();
     test_play_hold();
+    test_play_held();
     test_play_stick();
     test_play_select();
     test_play_ammo();

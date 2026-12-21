@@ -1526,6 +1526,22 @@ KilnResult play_step(const Env& env, KilnHandle handle, const KilnGameInputStep*
     return KILN_OK;
 }
 
+KilnResult play_held(const Env& env, KilnHandle handle, uint32_t* out_down) {
+    if (!out_down) return KILN_ERR_INVALID_ARGUMENT;
+    *out_down = 0;
+    if (!env.client_side || !env.hooks) return KILN_ERR_UNAVAILABLE;
+    if (!g_bound.load(std::memory_order_acquire)) return KILN_ERR_NOT_FOUND;  // no play is bound without the hooks
+    std::unique_lock<std::mutex> lock;
+    if (!t_dispatching) lock = std::unique_lock(g_list_mu);  // from inside a callback the list is this thread's
+    const Slot* sl = find_locked(handle);
+    if (!sl || sl->kind != Kind::Play || sl->dead) return KILN_ERR_NOT_FOUND;
+    uint32_t down = 0;
+    for (uint32_t a = 0; a < KILN_GAME_ACTION_COUNT; ++a)
+        if (sl->play.chans[a].down) down |= 1u << a;
+    *out_down = down;
+    return KILN_OK;
+}
+
 KilnResult repeat(const Env& env, KilnOwner owner, uint32_t action, uint32_t interval_ms, KilnGameInputCondFn cond,
                   void* user, KilnHandle* out) {
     if (out) *out = 0;

@@ -1600,7 +1600,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_client_game_input::KilnGameInputResult, last_step) == 28);
     assert!(core::mem::offset_of!(crate::services::kiln_client_game_input::KilnGameInputResult, first_sequence) == 32);
     assert!(core::mem::offset_of!(crate::services::kiln_client_game_input::KilnGameInputResult, last_sequence) == 40);
-    assert!(core::mem::size_of::<crate::services::kiln_client_game_input::KilnClientGameInputApi>() == 72);
+    assert!(core::mem::size_of::<crate::services::kiln_client_game_input::KilnClientGameInputApi>() == 80);
     assert!(core::mem::align_of::<crate::services::kiln_client_game_input::KilnClientGameInputApi>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_client_game_input::KilnClientGameInputApi, header) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_client_game_input::KilnClientGameInputApi, last) == 8);
@@ -1611,6 +1611,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_client_game_input::KilnClientGameInputApi, subscribe2) == 48);
     assert!(core::mem::offset_of!(crate::services::kiln_client_game_input::KilnClientGameInputApi, play) == 56);
     assert!(core::mem::offset_of!(crate::services::kiln_client_game_input::KilnClientGameInputApi, play_step) == 64);
+    assert!(core::mem::offset_of!(crate::services::kiln_client_game_input::KilnClientGameInputApi, play_held) == 72);
     assert!(core::mem::size_of::<crate::services::kiln_client_skill_input::KilnSkillInputRequest>() == 16);
     assert!(core::mem::align_of::<crate::services::kiln_client_skill_input::KilnSkillInputRequest>() == 4);
     assert!(core::mem::offset_of!(crate::services::kiln_client_skill_input::KilnSkillInputRequest, size) == 0);
@@ -8757,7 +8758,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_tools::KilnToolPresentationStatus, identity) == 7);
     assert!(core::mem::offset_of!(crate::services::kiln_tools::KilnToolPresentationStatus, reason) == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_tools::KilnToolPresentationStatus, reserved) == 12);
-    assert!(core::mem::size_of::<crate::services::kiln_tools::KilnToolsApi>() == 64);
+    assert!(core::mem::size_of::<crate::services::kiln_tools::KilnToolsApi>() == 72);
     assert!(core::mem::align_of::<crate::services::kiln_tools::KilnToolsApi>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_tools::KilnToolsApi, header) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_tools::KilnToolsApi, status) == 8);
@@ -8767,6 +8768,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_tools::KilnToolsApi, remove_family) == 40);
     assert!(core::mem::offset_of!(crate::services::kiln_tools::KilnToolsApi, material_snapshot) == 48);
     assert!(core::mem::offset_of!(crate::services::kiln_tools::KilnToolsApi, presentation_status) == 56);
+    assert!(core::mem::offset_of!(crate::services::kiln_tools::KilnToolsApi, hotbar_slot) == 64);
     assert!(core::mem::size_of::<crate::services::kiln_toolwear::KilnToolWearChange>() == 88);
     assert!(core::mem::align_of::<crate::services::kiln_toolwear::KilnToolWearChange>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_toolwear::KilnToolWearChange, size) == 0);

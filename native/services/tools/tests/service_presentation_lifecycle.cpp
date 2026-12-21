@@ -468,11 +468,18 @@ int main(int argc,char** argv) {
         }
     }
     if(scenario=="foreign-late")CHECK(proof_reads==1);
+    // kiln.tools' hotbar_slot through the service's own table. The held observer runs where the client presentation
+    // installs (a build qualified for tools.presentation, verified, hooks on) and has read nothing yet: NOT_FOUND. An
+    // ammo-only client (an intermediate build), an offline build or safe idle has no observer: UNAVAILABLE.
+    const bool held_running=pres_qualified&&!offline_build&&!hooks_off;
+    uint32_t hotbar=7;CHECK(::table.header.size>=offsetof(KilnToolsApi,hotbar_slot)+sizeof(void*)&&::table.hotbar_slot);
+    CHECK(::table.hotbar_slot(&hotbar)==(held_running?KILN_ERR_NOT_FOUND:KILN_ERR_UNAVAILABLE)&&hotbar==UINT32_MAX);
     const auto installed=events.size();info.on_unload(nullptr);
     CHECK(events.size()==installed+1&&events.back()=="close and drain");CHECK(!hook_retirements&&!owner_retirements&&observer_tick&&observer_world);
     drained=true;info.on_unload(nullptr);
     CHECK(hook_retirements==1&&owner_retirements==1&&!observer_tick&&!observer_world);
     CHECK(position("held Post stopped")<position("presentation hooks retired"));
+    hotbar=7;CHECK(::table.hotbar_slot(&hotbar)==KILN_ERR_UNAVAILABLE&&hotbar==UINT32_MAX); // the observer stopped
     CHECK(position("presentation owner retired")<position("stop history"));
     CHECK(position("stop history")<position("stop payment")&&position("stop payment")<position("stop carve")&&position("stop carve")<position("stop impact"));
     std::cout<<"service presentation lifecycle: "<<checks<<" checks passed\n";
