@@ -3408,6 +3408,12 @@ struct Gate::Impl {
         if (any) {
             journal_touch(W, c, current);
             std::lock_guard l(W.tmx);
+            // a ONCE row's before and after are the values beneath the holds (an owned-effects field's rows take its receipts'
+            // values instead): the first write of the turn over what the holds composed over when they made the field's value,
+            // and the last one's own result where the holds changed it. Its removal then puts back what was beneath it, as if
+            // the write had never happened, whether the holds stay, go in the same look or went before (v1-gate-once-hold)
+            const bool under = !owned && beneath && c.held_made;
+            bool first_row = true;
             for (W1& x : ws) {
                 if (!x.ok) continue;
                 std::optional<OwnerRow> prior;
@@ -3427,15 +3433,17 @@ struct Gate::Impl {
                 // the value beneath this owner's first write: same-turn writes journal as if one came after the other. An
                 // orphan the mod takes again (its reloaded instance in the grace, a late load over a restored row) keeps its
                 // before: the row stays the mod's, and its real removal puts back the value before the mod's first write
-                if (r.writes == 0) r.before = x.below;
-                r.after = &x == last_write ? out : x.v;
+                if (r.writes == 0) r.before = first_row && under ? c.unheld : x.below;
+                first_row = false;
+                const Value shown = &x == last_write ? out : x.v;
+                r.after = &x == last_write && !owned && !same(hv, v) ? x.v : shown;
                 r.flags = x.e->flags;
                 r.value = x.e->value, r.op = x.e->wop, r.step = W.step, r.wall_us = W.turn_wall;
                 r.removal = x.e->removal, r.source = x.e->source, r.owner = x.e->owner;
                 if (r.orphan) take_orphan(W, r.orphan, r.deadline);
                 r.released = false;  // the mod's value now, no longer what a released hold left
                 ++r.writes;
-                ring_push(c, W.step, KILN_GATE_ONCE, x.o().label, x.below, r.after, effect ? effect->revision : 0);
+                ring_push(c, W.step, KILN_GATE_ONCE, x.o().label, x.below, shown, effect ? effect->revision : 0);
             }
             c.last = out, c.has_last = true, c.touched = W.step;
             c.published = out, c.has_published = true;
@@ -3528,7 +3536,12 @@ struct Gate::Impl {
         c.asked = asked, c.kept_value = kept_v, c.has_kept = true, c.kept_step = W.step;
         if (c.has_left && same(c.left, asked)) {
             c.left = kept_v;
-            if (c.has_unheld) c.held_made = !same(kept_v, c.unheld);
+            if (c.has_unheld) {
+                // no hold changed what was asked: the kept value is beneath them too, as compose_cell's CLAMPED (held_made
+                // says the holds made the field's value; a ONCE row's removal compares beneath them only then)
+                if (same(c.unheld, asked)) c.unheld = kept_v;
+                c.held_made = !same(kept_v, c.unheld);
+            }
         }
         if (c.has_last && same(c.last, asked)) c.last = kept_v;
         for (OwnerRow& row : c.rows)
@@ -4995,9 +5008,14 @@ struct Gate::Impl {
             }
         } else {
             Value cur{};
-            if (alive(b, c.gkey) != 1 || bread(b, c.gkey, &cur) != KILN_OK) {
+            // compare-before-write: while the field still holds what Kiln left and the holds made it, the row is compared
+            // beneath them (its after is the value beneath the holds, compose_cell), else with the field itself. What a hold
+            // left when it ended while its key was away (released) is the field's own value, compared with the field
+            const bool live = alive(b, c.gkey) == 1 && bread(b, c.gkey, &cur) == KILN_OK;
+            const bool under = live && !r.released && cfg.holds && c.has_left && c.has_unheld && c.held_made && same(cur, c.left);
+            if (!live) {
                 outcome = "dropped";
-            } else if (same(cur, r.after)) {
+            } else if (under ? same(c.unheld, r.after) : same(cur, r.after)) {
                 // compare-before-write: the field still holds this mod's value. The value beneath it comes back,
                 // under the holds that stay (they still apply over it)
                 const Value target = apply_holds(c, r.before, nullptr);

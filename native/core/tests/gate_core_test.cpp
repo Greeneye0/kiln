@@ -3820,6 +3820,239 @@ void test_unwind_newest_first() {
     }
 }
 
+// A ONCE written under another mod's hold, and what removals leave (v1-gate-once-hold, the coordinator's rule): after any
+// set of removals in one turn, live or with the key away, the field ends where the remaining live rows put it over the
+// game's own value, as if the removed mods' writes had never happened; KEEP keeps its value, and a field the game changed
+// is left as it is. Before: the ONCE's row took the held value as its before (and its after), so removing it with the hold
+// left the ONCE's value in the field though its mod was gone, and removing it alone left the held value beneath the hold
+void test_once_under_hold() {
+    auto row = [](Fixture& f, const std::string& mod, uint64_t e, const std::string& what) {
+        return has(report(*f.g), R"("mod":")" + mod + R"(","ref":"creatureState[e:)" + std::to_string(e) + R"(.1].health","outcome":")" + what);
+    };
+    auto settle = [](Fixture& f) {
+        for (int i = 0; i < 40; ++i) f.turn();
+    };
+    auto hp = [](Fixture& f, uint64_t e) { return " (" + std::to_string(f.cr.get(e).health) + ")"; };
+    struct Case {
+        const char* what;
+        uint32_t hold;  // a's hold: MIN lo or MAX hi
+        int64_t bound;
+        uint32_t op;  // b's ONCE under it
+        int64_t arg;
+        int64_t live, b_gone, a_gone;  // the field with both, with a's hold alone, with b's ONCE alone
+    };
+    // the game's value is 100. A relative op computes on the field's value at its turn (the held one): b's ADD 50 over the
+    // held 900 is 950, and a hold that never changed that value leaves it when it goes (as before)
+    const Case cases[] = {
+        {"SET 500 under MIN 900", KILN_GATE_MIN, 900, KILN_GATE_OP_SET, 500, 900, 900, 500},
+        {"ADD 50 under MIN 900", KILN_GATE_MIN, 900, KILN_GATE_OP_ADD, 50, 950, 900, 950},
+        {"MUL 3 under MAX 200", KILN_GATE_MAX, 200, KILN_GATE_OP_MUL, 3, 200, 100, 300},
+    };
+    const char* seqs[] = {"both removed in one turn, a revoked first", "both removed in one turn, b revoked first", "b removed, then a",
+                          "a removed, then b"};
+    for (const Case& k : cases)
+        for (int s = 0; s < 4; ++s)
+            for (const bool away : {false, true}) {
+                const std::string at = std::string(" [") + k.what + ", " + seqs[s] + (away ? ", the first removal while away]" : ", live]");
+                Fixture f;
+                const KilnOwner a = f.mod("a"), b = f.mod("b");
+                if (k.hold == KILN_GATE_MIN) f.hold(a, 0, 1, KILN_GATE_MIN, vi(k.bound));
+                else f.hold(a, 0, 1, KILN_GATE_MAX, KilnContentValue{}, vi(k.bound));
+                f.turn();
+                f.put(b, 0, 1, vi(k.arg), k.op);
+                f.turn();
+                check(f.cr.get(1).health == k.live, "once under hold: both live" + at + hp(f, 1));
+                if (away) f.cr.away.insert(1);
+                if (s == 0) f.core.revoke(a), f.core.revoke(b);
+                else if (s == 1) f.core.revoke(b), f.core.revoke(a);
+                else f.core.revoke(s == 2 ? b : a);
+                settle(f);
+                if (away) {
+                    f.cr.away.erase(1);
+                    settle(f);
+                }
+                if (s >= 2) {
+                    const int64_t want = s == 2 ? k.b_gone : k.a_gone;
+                    check(f.cr.get(1).health == want, "once under hold: one removed" + at + ": " + std::to_string(want) + hp(f, 1));
+                    f.core.revoke(s == 2 ? a : b);
+                    settle(f);
+                }
+                check(f.cr.get(1).health == 100 && !row(f, "b", 1, "drifted") && f.g->stats(KILN_WORLD_SERVER).orphans == 0,
+                      "once under hold: both gone, the game's value" + at + hp(f, 1));
+            }
+    {   // two ONCEs of one turn under the hold (b's SET 500, then c's ADD 50): all three removed in one turn
+        Fixture f;
+        const KilnOwner a = f.mod("a"), b = f.mod("b"), c = f.mod("c");
+        f.hold(a, 0, 2, KILN_GATE_MIN, vi(900));
+        f.turn();
+        f.put(b, 0, 2, vi(500));
+        f.put(c, 0, 2, vi(50), KILN_GATE_OP_ADD);
+        f.turn();
+        check(f.cr.get(2).health == 900, "once under hold: two ONCEs of one turn under MIN 900" + hp(f, 2));
+        f.core.revoke(a), f.core.revoke(b), f.core.revoke(c);
+        settle(f);
+        check(f.cr.get(2).health == 100, "once under hold: ... all three removed in one turn: 100" + hp(f, 2));
+    }
+    {   // ... removed one by one, newest first: c (the hold stays: 900), a (b's 500 over the game's value), b (100)
+        Fixture f;
+        const KilnOwner a = f.mod("a"), b = f.mod("b"), c = f.mod("c");
+        f.hold(a, 0, 2, KILN_GATE_MIN, vi(900));
+        f.turn();
+        f.put(b, 0, 2, vi(500));
+        f.put(c, 0, 2, vi(50), KILN_GATE_OP_ADD);
+        f.turn();
+        f.core.revoke(c);
+        settle(f);
+        check(f.cr.get(2).health == 900, "once under hold: two ONCEs of one turn, c removed: the hold over b's 500" + hp(f, 2));
+        f.core.revoke(a);
+        settle(f);
+        check(f.cr.get(2).health == 500, "once under hold: ... then a: b's 500" + hp(f, 2));
+        f.core.revoke(b);
+        settle(f);
+        check(f.cr.get(2).health == 100, "once under hold: ... then b: 100" + hp(f, 2));
+    }
+    for (const bool away : {false, true}) {  // one mod's hold, then its own ONCE under it: the mod removed
+        Fixture f;
+        const KilnOwner a = f.mod("a");
+        f.hold(a, 0, 3, KILN_GATE_MIN, vi(900));
+        f.turn();
+        f.put(a, 0, 3, vi(500));
+        f.turn();
+        if (away) f.cr.away.insert(3);
+        f.core.revoke(a);
+        settle(f);
+        if (away) {
+            f.cr.away.erase(3);
+            settle(f);
+        }
+        check(f.cr.get(3).health == 100 && !row(f, "a", 3, "drifted"),
+              std::string("once under hold: a mod's hold and its own ONCE under it, the mod removed") + (away ? " while away" : "") + hp(f, 3));
+    }
+    {   // KEEP in the chain: x's ONCE 300 (KEEP) before the hold, a's MIN 900, b's ONCE 500 under it: all removed, x's 300 stays
+        Fixture f;
+        const KilnOwner x = f.mod("x"), a = f.mod("a"), b = f.mod("b");
+        f.put(x, 0, 4, vi(300), KILN_GATE_OP_SET, KILN_GATE_REMOVAL_KEEP);
+        f.turn();
+        f.hold(a, 0, 4, KILN_GATE_MIN, vi(900));
+        f.turn();
+        f.put(b, 0, 4, vi(500));
+        f.turn();
+        f.core.revoke(x), f.core.revoke(a), f.core.revoke(b);
+        settle(f);
+        check(f.cr.get(4).health == 300 && row(f, "x", 4, "kept"), "once under hold: a KEEP ONCE beneath both: its 300 stays" + hp(f, 4));
+    }
+    {   // the hold KEEP, the ONCE under it REVERT: the hold's value stays as plain game data
+        Fixture f;
+        const KilnOwner a = f.mod("a"), b = f.mod("b");
+        f.hold(a, 0, 5, KILN_GATE_MIN, vi(900), KilnContentValue{}, KILN_GATE_REMOVAL_KEEP);
+        f.turn();
+        f.put(b, 0, 5, vi(500));
+        f.turn();
+        f.core.revoke(a), f.core.revoke(b);
+        settle(f);
+        check(f.cr.get(5).health == 900, "once under hold: the hold KEEP, the ONCE REVERT: the kept 900 stays" + hp(f, 5));
+    }
+    {   // the hold REVERT, the ONCE under it KEEP: the ONCE's value stays
+        Fixture f;
+        const KilnOwner a = f.mod("a"), b = f.mod("b");
+        f.hold(a, 0, 6, KILN_GATE_MIN, vi(900));
+        f.turn();
+        f.put(b, 0, 6, vi(500), KILN_GATE_OP_SET, KILN_GATE_REMOVAL_KEEP);
+        f.turn();
+        f.core.revoke(a), f.core.revoke(b);
+        settle(f);
+        check(f.cr.get(6).health == 500 && row(f, "b", 6, "kept"), "once under hold: the hold REVERT, the ONCE KEEP: the ONCE's 500 stays" + hp(f, 6));
+    }
+    for (const int64_t game : {950, 300}) {
+        // the game changes the field after b's ONCE (950: above the hold; 300: the hold lifts it to 900 again, the game's 300
+        // beneath it): both removed, the game's value stays, never b's
+        Fixture f;
+        const KilnOwner a = f.mod("a"), b = f.mod("b");
+        f.hold(a, 0, 7, KILN_GATE_MIN, vi(900));
+        f.turn();
+        f.put(b, 0, 7, vi(500));
+        f.turn();
+        f.cr.set_health(7, game);
+        f.turn();
+        check(f.cr.get(7).health == std::max<int64_t>(game, 900), "once under hold: the game's change, the hold checked" + hp(f, 7));
+        f.core.revoke(a), f.core.revoke(b);
+        settle(f);
+        check(f.cr.get(7).health == game && row(f, "b", 7, "drifted"),
+              "once under hold: the game changed it to " + std::to_string(game) + ", both removed: the game's value" + hp(f, 7));
+    }
+    {   // the game lowers it to 300 (the hold lifts it to 900), then b alone is removed: the hold stays (900, b drifted); then
+        // a: the game's 300
+        Fixture f;
+        const KilnOwner a = f.mod("a"), b = f.mod("b");
+        f.hold(a, 0, 8, KILN_GATE_MIN, vi(900));
+        f.turn();
+        f.put(b, 0, 8, vi(500));
+        f.turn();
+        f.cr.set_health(8, 300);
+        f.turn();
+        f.core.revoke(b);
+        settle(f);
+        check(f.cr.get(8).health == 900 && row(f, "b", 8, "drifted"), "once under hold: the game's 300 beneath, b removed: the hold's 900" + hp(f, 8));
+        f.core.revoke(a);
+        settle(f);
+        check(f.cr.get(8).health == 300, "once under hold: ... then a: the game's 300, not b's 500 nor the hold's 900" + hp(f, 8));
+    }
+    // a row restored from the save in the chain: x's saved ONCE (100 -> 500, the game's save holds 500), then a's MIN 900 and
+    // b's SET 600 under it this session. The save keeps all three records. All three removed in one turn: 100; after a
+    // restart with all three mods gone, the records unwind at the load the same way; after a restart with all three loaded,
+    // the restored records are removed in one turn: 100
+    const char* how[] = {"removed in this session", "a restart, all three gone", "a restart, all three loaded, then removed"};
+    for (int m = 0; m < 3; ++m) {
+        const std::string at = std::string(" [") + how[m] + "]";
+        Fixture f;
+        f.g->world_stopping(KILN_WORLD_SERVER);
+        f.g->world_started(KILN_WORLD_SERVER, 2);
+        for (uint64_t e = 1; e <= 8; ++e) f.cr.spawn(e);
+        const KilnOwner x = f.mod("x"), a = f.mod("a"), b = f.mod("b");
+        KilnGateOwnerInfo info{};
+        info.size = sizeof info;
+        f.g->owner_info(x, &info);  // x is loaded
+        f.cr.set_health(5, 500);    // the game's own save holds x's value
+        kiln::gate::Record r;
+        r.world_kind = 0, r.field = f.cr.field(0), r.key = Creatures::key(5), r.registry = "creatureState", r.field_name = "health";
+        r.mod = "x", r.generation = 1, r.base = vi(100), r.last = vi(500);
+        std::string why;
+        check(f.g->restore(r, &why) == KILN_OK, "once under hold: x's saved ONCE restored" + at);
+        f.turn();
+        f.hold(a, 0, 5, KILN_GATE_MIN, vi(900));
+        f.turn();
+        f.put(b, 0, 5, vi(600));
+        f.turn();
+        check(f.cr.get(5).health == 900, "once under hold: restored x, a's MIN 900, b's 600 under it" + at + hp(f, 5));
+        std::vector<kiln::gate::Record> saved;
+        f.g->for_each_record(KILN_WORLD_SERVER, true, [&](const kiln::gate::Record& s) { saved.push_back(s); });
+        std::string got;
+        for (const auto& s : saved) got += s.mod + (s.hold ? "(hold " : "(") + std::to_string(s.base.i) + "->" + std::to_string(s.last.i) + ") ";
+        check(saved.size() == 3 && saved[0].hold && saved[0].mod == "a" && saved[1].mod == "x" && saved[2].mod == "b" &&
+                  saved[2].base.i == 500 && saved[2].last.i == 600,
+              "once under hold: the save keeps the hold and both ONCEs, b's beneath the hold: " + got + at);
+        if (m == 0) {
+            f.core.revoke(x), f.core.revoke(a), f.core.revoke(b);
+            settle(f);
+        } else {
+            f.g->world_stopping(KILN_WORLD_SERVER);
+            f.g->world_started(KILN_WORLD_SERVER, 3);
+            if (m == 1) {
+                for (const auto& s : saved) f.g->remove_absent(s);
+                f.turn();
+            } else {
+                for (const auto& s : saved) f.g->restore(s, &why);
+                f.turn();
+                check(f.cr.get(5).health == 900, "once under hold: the records restored, the hold re-armed" + at + hp(f, 5));
+                f.core.revoke(x), f.core.revoke(a), f.core.revoke(b);
+                settle(f);
+            }
+        }
+        check(f.cr.get(5).health == 100 && !row(f, "x", 5, "drifted") && !row(f, "b", 5, "drifted"),
+              "once under hold: the restored row, the hold and the ONCE under it all gone: 100" + at + hp(f, 5));
+    }
+}
+
 // INT3 (core leftover b): a write its binder finishes later (PENDING), of which the game keeps another value (CLAMPED, its own
 // bounds): complete() puts the kept value into the cell, so a hold neither counts a game change nor sends its value again at
 // every check, and a ONCE's removal compares against the value the field holds (reverted, never drifted)
@@ -3990,6 +4223,7 @@ int main() {
     test_released_away();
     test_released_away_waits();
     test_unwind_newest_first();
+    test_once_under_hold();
     test_int3_complete_kept();
     test_g5b_loaders();
     test_review_hold_value_beneath();

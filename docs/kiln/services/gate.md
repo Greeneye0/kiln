@@ -92,7 +92,9 @@ absolute value that is not whole is `gate:not_exact`. Two owners writing one fie
 in that order, both results carry `KILN_GATE_RESULT_SAME_TURN`, and the report's `sameTurn` names winner and loser. They are
 journaled as if one came after the other: each owner's revert target is the value beneath its write. The holds compose over
 the value beneath them, which the Gate keeps per field (the turn's ONCE result, the game's last change, or the value they
-composed over before), never over their own result: a hold that goes takes its clamp with it.
+composed over before), never over their own result: a hold that goes takes its clamp with it. A ONCE written while holds
+make the field's value is journaled beneath them too: its before is the value they composed over, its after its own result
+(a SET 500 under a min 900 hold of a field the game has at 100: 100 and 500, while the field shows 900).
 
 **Transactions:** writes with `txn` set wait for `txn_commit` and then apply in one turn, all or nothing. A refusal refuses
 them all. A binder refusal halfway rolls back the cells already written, and the rollback leaves no trace: no journal row,
@@ -134,8 +136,8 @@ never one per hit. The operator's switch `"gate": {"holds": false}` turns re-app
 
 A record for a (field, key) exists only once a mod has written or held it (D10). It holds the value before the first touch
 (`base`), the value Kiln last wrote (`last`), one row per mod (kind, op, value, the value before and after its write, step,
-removal choice), the last 8 events, and the game's coalesced changes. `journal_json(ref)` reads it; for a definitions ref it
-is the binder's own (kiln.content's store slot and layers). Bounds are 262,144 records and 64 MiB per world. When the journal
+removal choice; under holds that made the field's value, the values beneath them), the last 8 events, and the game's
+coalesced changes. `journal_json(ref)` reads it; for a definitions ref it is the binder's own (kiln.content's store slot and layers). Bounds are 262,144 records and 64 MiB per world. When the journal
 is full, closed records (no hold, the value no longer the mod's) are compacted, then the oldest are dropped and counted
 (`journalDropped`) until an eighth of the bounds is free again (one pass for many new records). A record with a hold is
 never dropped. A field the Gate touched but keeps nothing of (its writes were refused or dropped) has no record and no
@@ -155,6 +157,14 @@ When an owner is revoked (mod unload, hot reload, failed start), its queued writ
   released; the field gets back the value beneath the holds (a write the hold clamped, the game's last change it undid,
   else the value before it) and the holds that stay are recomposed over it, but only if the field still holds what the
   holds left. A value no hold changed (another mod's write within a max) stays;
+- **writes under holds**: after any set of removals in one turn, live or while the key is away, the field ends where the
+  holds and ONCE writes that stay put it over the game's own value, as if the removed mods' writes had never happened. With
+  the game at 100, mod A's min 900 hold and mod B's SET 500 under it: B removed, 900 (A's hold over 100); A removed, 500;
+  both, together or one after the other, 100. A KEEP write or hold keeps its value, and a field the game changed since
+  is left as it is (`drifted`). A relative op computes on the field's value at its turn, the held one: B's ADD 50 there
+  gives 950, which stays when A alone goes (A's hold never changed it), and goes back to 100 with B. Not for `ai.target`
+  (its rows follow its binder's receipts): a write under a pin removed with it still leaves its selection, from which the
+  game's AI chooses on;
 - **lists** (D11): a list write is put back by its binder (`BIND_REVERT` of the list field for that owner: the binder keeps
   each owner's list ops as its layers). A binder that cannot says why, and the row reads `kept: <reason>`. A binder that puts
   it back later (the game applies it in a later step) answers `PENDING`, and the row reads `pending` until it did. After a
