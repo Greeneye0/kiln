@@ -619,11 +619,24 @@ public static class Network
     /// bool mine = Network.HandshakeProperty("mymod:hash")?.Mine == true;
     /// </code></example>
     [AnyThread]
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]  // GetCallingAssembly: the code that reads (Mine)
     public static HandshakePropertyInfo? HandshakeProperty(string key)
     {
         ArgumentNullException.ThrowIfNull(key);
-        if (!ModContext.TryCaller("Network.HandshakeProperty", out var caller) || NetEngine.PropertyOf(key) is not { } kept) return null;
+        if (!HandshakeReader(System.Reflection.Assembly.GetCallingAssembly(), out var caller) || NetEngine.PropertyOf(key) is not { } kept) return null;
         return HandshakePropertyInfo.Of(key, kept.Provider, kept.Owner, caller);
+    }
+
+    // The mod whose code reads, as Markers.Get and Camera.InfoOf find it: its tick frame (TryCaller), else the mod whose load
+    // context holds the calling code (its own thread or task, where no mod is on the thread). False for a late call, from
+    // either: the read answers null.
+    private static bool HandshakeReader(System.Reflection.Assembly calling, out ModContext? mod)
+    {
+        const string api = "Network.HandshakeProperty";
+        if (!ModContext.TryCaller(api, out mod)) return false;
+        if (mod is not null) return true;
+        mod = ModContext.OwnerOfAssembly(calling);
+        return !ModContext.LateCall(api, mod);
     }
 
     /// <summary>The current transport and traffic counters.</summary>

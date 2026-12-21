@@ -18,7 +18,8 @@ public sealed record HandshakePropertyInfo
     public string? Mod { get; init; }
 
     /// <summary>The mod whose code reads it set it (the same mod load; a mod loaded again starts without the old load's
-    /// keys). False outside mod code.</summary>
+    /// keys). On any thread: the mod's tick, its own code on a thread of its own, or a task it started. False outside mod
+    /// code.</summary>
     public bool Mine { get; init; }
 
     /// <summary>The provider <see cref="Network.SetHandshakeProperty"/> was given, which the handshake runs each time it is

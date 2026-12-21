@@ -64,9 +64,10 @@ ch.SendTo(player, msg); ch.SendTo(peer, msg); ch.SendToAll(msg, except: peer); c
   for content hashes and config sync; the other side reads them in `NetPeer.Properties`.
   `Network.HandshakeProperty(key)` (since 1.0) reads back what is kept for a key as a `HandshakePropertyInfo`. Keys are
   kept by key alone, so the entry is whoever set the key last: this mod, another mod or Kiln. `Mod` names the mod (null
-  for Kiln) and `Mine` says whether it is yours. `Provider` is your own provider, and only yours: another mod's or
-  Kiln's code is never handed out. The read never runs a provider. It is null when nothing set the key, when the mod
-  that set it unloaded, and for a late call from a mod that already unloaded.
+  for Kiln) and `Mine` says whether it is yours, from any thread of your code (your tick, a thread or a task of your
+  own). `Provider` is your own provider, and only yours: another mod's or Kiln's code is never handed out. The read
+  never runs a provider. It is null when nothing set the key, when the mod that set it unloaded, and for a late call
+  from a mod that already unloaded.
 
 ## Join handshake and mod sync
 1. The client's transport comes up (its GameClient has a socket for channel 12 toward the server). One second later

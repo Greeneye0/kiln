@@ -141,11 +141,68 @@ public sealed class HandshakePropertyTests : IDisposable
         Assert.Same(bos, As(_bo, () => NetworkApi.HandshakeProperty(key))!.Provider);  // the live mod still reads it
     }
 
+    // [AnyThread]: a mod's own code on a thread of its own, with nothing flowed to it (no tick frame, no task of the mod's),
+    // reads its key Mine and gets its provider back. The calling code's load context names the mod (ModContext.OwnerOfAssembly),
+    // as for Camera.InfoOf and Markers.Get. The same code in no mod's load context reads Mine false with no provider, and once
+    // the mod unloaded, its code still running on such a thread makes a late call and reads null.
+    [Fact]
+    public void AModsOwnCodeOnAThreadOfItsOwnReadsItsKeyMine()
+    {
+        const string key = Prefix + "own-thread";
+        Func<string> adas = () => "ada", bos = () => "bo";
+        As(_ada, () => NetworkApi.SetHandshakeProperty(key, adas));
+        As(_bo, () => NetworkApi.SetHandshakeProperty(key + ".bo", bos));
+        var alc = new System.Runtime.Loader.AssemblyLoadContext("handshake-property-mod", isCollectible: true);
+        try
+        {
+            var code = alc.LoadFromAssemblyPath(typeof(HandshakeBareThreadReads).Assembly.Location);
+            ModContext.Remember(code, _ada);
+            var read = code.GetType(typeof(HandshakeBareThreadReads).FullName!)!.GetMethod(nameof(HandshakeBareThreadReads.Read))!;
+
+            var own = (HandshakePropertyInfo?)read.Invoke(null, [key]);
+            Assert.Equal(("ada-mod", true), (own?.Mod, own?.Mine == true));
+            Assert.Same(adas, own!.Provider);
+            var others = (HandshakePropertyInfo?)read.Invoke(null, [key + ".bo"]);  // another mod's key, from ada's thread
+            Assert.Equal(("bo-mod", false), (others?.Mod, others?.Mine == true));
+            Assert.Null(others!.Provider);
+
+            var outside = HandshakeBareThreadReads.Read(key)!;                     // the same code in no mod's load context
+            Assert.Equal(("ada-mod", false), (outside.Mod, outside.Mine));
+            Assert.Null(outside.Provider);
+
+            _ada.Retire();                                                       // its thread outlives it: a late call
+            Assert.Null(read.Invoke(null, [key + ".bo"]));
+            Assert.Same(bos, As(_bo, () => NetworkApi.HandshakeProperty(key + ".bo"))!.Provider);
+        }
+        finally { alc.Unload(); }
+    }
+
+    [Fact]
+    public void TheDisplayNameNamesTheModByItsNameElseItsId()
+    {
+        var named = HostAccess.CreateContext(new ModInfo("ada-named", "Ada's Hashes", "1.0.0", Path.GetTempPath()), 7104, Path.GetTempPath());
+        var unnamed = HostAccess.CreateContext(new ModInfo("ada-unnamed", "", "1.0.0", Path.GetTempPath()), 7105, Path.GetTempPath());
+        try
+        {
+            As(named, () => NetworkApi.SetHandshakeProperty(Prefix + "named", () => "n"));
+            As(unnamed, () => NetworkApi.SetHandshakeProperty(Prefix + "unnamed", () => "u"));
+            Assert.Equal("Ada's Hashes: " + Prefix + "named", As(_bo, () => NetworkApi.HandshakeProperty(Prefix + "named"))!.DisplayName);
+            Assert.Equal("ada-unnamed: " + Prefix + "unnamed", As(_bo, () => NetworkApi.HandshakeProperty(Prefix + "unnamed"))!.DisplayName);
+        }
+        finally
+        {
+            named.Retire();
+            unnamed.Retire();
+        }
+    }
+
     [Fact]
     public void ANullKeyThrows()
     {
         Assert.Throws<ArgumentNullException>(() => As(_ada, () => NetworkApi.HandshakeProperty(null!)));
-        Assert.NotNull(typeof(NetworkApi).GetMethod(nameof(NetworkApi.HandshakeProperty))!.GetCustomAttribute<AnyThreadAttribute>());
+        var read = typeof(NetworkApi).GetMethod(nameof(NetworkApi.HandshakeProperty))!;
+        Assert.NotNull(read.GetCustomAttribute<AnyThreadAttribute>());
+        Assert.True(read.MethodImplementationFlags.HasFlag(MethodImplAttributes.NoInlining));  // GetCallingAssembly names the reader
     }
 
     [Fact]
@@ -154,5 +211,24 @@ public sealed class HandshakePropertyTests : IDisposable
         Assert.Equal("Kiln", new HandshakePropertyInfo { Key = "k" }.DisplayName);
         Assert.Equal("Kiln", new HandshakePropertyInfo { Key = "k", DisplayName = "" }.DisplayName);
         Assert.Equal("Kiln", new HandshakePropertyInfo { Key = "k", DisplayName = null! }.DisplayName);
+    }
+}
+
+/// <summary>Network.HandshakeProperty on a thread of its own with nothing flowed to it.
+/// <see cref="HandshakePropertyTests.AModsOwnCodeOnAThreadOfItsOwnReadsItsKeyMine"/> also loads this assembly again in a
+/// collectible load context that names a mod, and calls it there: that copy's read is the mod's own code.</summary>
+public static class HandshakeBareThreadReads
+{
+    public static HandshakePropertyInfo? Read(string key)
+    {
+        HandshakePropertyInfo? seen = null;
+        Thread thread;
+        using (ExecutionContext.SuppressFlow())
+        {
+            thread = new Thread(() => seen = NetworkApi.HandshakeProperty(key));
+            thread.Start();
+        }
+        thread.Join();
+        return seen;
     }
 }
