@@ -239,7 +239,7 @@ public sealed unsafe class GameEventLookupTests : IDisposable
     // 0.2.0-dev.33.23 answers again, which R3c had turned into the late answer: on the tick it posts for its owner and
     // answers true, a null field list throws, and on a worker the tick-thread refusal comes first.
     [Fact]
-    public void A_late_call_posts_nothing_and_the_retired_instances_own_call_gets_its_33_23_answers()
+    public void A_late_call_posts_nothing_and_the_retired_instances_own_call_gets_33_23s_checks_then_posts_nothing()
     {
         var tail = (TypesNative.TableTail*)Alloc(sizeof(TypesNative.TableTail));
         tail->Base = *(TypesNative.Table*)_backend.Types;
@@ -273,7 +273,8 @@ public sealed unsafe class GameEventLookupTests : IDisposable
             () => _posts, Kiln.TestKit.LateCallShapes.DeadOnWorker, refused: TickRefusal);
         Assert.Equal(0, _posts);
 
-        // on the tick: 33.23's checks throw, and a post goes through for its owner
+        // on the tick: 33.23's checks throw as there; past them it posts nothing and answers false, logged once (DECISIONS R6
+        // rule (b), as Mods.Send)
         var outer = ModContext.CurrentMod;
         ModContext.CurrentMod = old;
         try
@@ -281,14 +282,24 @@ public sealed unsafe class GameEventLookupTests : IDisposable
             Assert.Throws<ArgumentNullException>(() => GameEvents.Post("AreaDepositEvent", null!));
             Assert.Throws<ArgumentNullException>(() => GameEvents.Post(deposit, null!));
             Assert.Throws<ArgumentException>(() => GameEvents.Post("NoSuchEvent", new Dictionary<string, object?>()));
-            Assert.True(GameEvents.Post("AreaDepositEvent", new Dictionary<string, object?> { ["amount"] = 12 }));
-            Assert.True(GameEvents.Post(deposit, new Dictionary<string, object?> { ["amount"] = 13 }));
+            Assert.False(GameEvents.Post("AreaDepositEvent", new Dictionary<string, object?> { ["amount"] = 12 }));
+            Assert.False(GameEvents.Post(deposit, new Dictionary<string, object?> { ["amount"] = 13 }));
         }
         finally
         {
             ModContext.CurrentMod = outer;
         }
-        Assert.Equal((2, 13, 9904ul), (_posts, _postValue, _postOwner));
+        Assert.Equal(0, _posts);
+        // a live mod's post still goes through for its owner
+        var live = HostAccess.CreateContext(new ModInfo("poster", "poster", "1.0.0", Path.GetTempPath()), 9905, Path.GetTempPath());
+        ModContext.CurrentMod = live;
+        try { Assert.True(GameEvents.Post(deposit, new Dictionary<string, object?> { ["amount"] = 14 })); }
+        finally
+        {
+            ModContext.CurrentMod = outer;
+            live.Retire();
+        }
+        Assert.Equal((1, 14, 9905ul), (_posts, _postValue, _postOwner));
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]

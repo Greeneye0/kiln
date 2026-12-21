@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MIT
-// R6 (DECISIONS 12-21 1:53 PM, "the retired instance keeps its 33.23 throw everywhere"): Kiln.Api's own members that R1-R3
-// moved behind ModContext.TryCaller give the retired instance's own call (Kiln running the mod's code as it unloads, the
-// instance on the thread) its 0.2.0-dev.33.23 answer again; the late shapes (its own thread, a timer, an await, a boot
-// author after OnBoot) keep the "did nothing" answer. GameEvents.Post's shapes: GameEventLookupTests.
+// R6 (DECISIONS 12-21 1:53 PM, "the retired instance keeps its 33.23 throw everywhere", and 4:01 PM rule (b)): Kiln.Api's
+// own members that R1-R3 moved behind ModContext.TryCaller give the retired instance's own call (Kiln running the mod's code
+// as it unloads, the instance on the thread) 0.2.0-dev.33.23's checks and their throws again, and then do nothing, logged
+// once; the late shapes (its own thread, a timer, an await, a boot author after OnBoot) keep the "did nothing" answer.
+// GameEvents.Post's shapes: GameEventLookupTests; GameSystems.SetEnabled past its checks: ReflectedSafetyTests.
 using Kiln.TestKit;
 using Xunit;
 
@@ -26,6 +27,7 @@ public sealed class RetiredInstanceApiTests : KilnTest
             LateCallShapes.OnTick | LateCallShapes.DeadOnWorker, refused: static e => e is ArgumentException { Message: "no system named 'fall_damage_infliction'" });
         Assert.Throws<ArgumentException>(() => As(old, () => GameSystems.SetEnabled("fall_damage_infliction", false)));
         Assert.Equal(0, As(old, GameSystems.TurnAllOn));
+        Assert.True(Backend.Logged("old-switcher: GameSystems.TurnAllOn was called after the mod unloaded, so it did nothing"));
         // its own thread, a timer, an await: nothing, no throw, logged once
         LateCalls.LateCall(old, () => GameSystems.SetEnabled("fall_damage_infliction", false), LateCallShapes.NullUnderFlow, refused: static _ => false);
         LateCalls.LateCall(old, () => Assert.Equal(0, GameSystems.TurnAllOn()), LateCallShapes.NullUnderFlow, refused: static _ => false);

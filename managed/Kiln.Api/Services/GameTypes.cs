@@ -594,14 +594,15 @@ public static unsafe class GameSystems
     {
         Services.RequireTickThread("GameSystems.SetEnabled");
         // a late call of a mod that unloaded switches nothing (not even as Kiln's own, which no unload releases). The retired
-        // instance's own call (Kiln runs its code as it unloads) gets its 0.2.0-dev.33.23 answer: the name and service
-        // throws below, and kiln.types' own answer for its owner (a switch until the owner is revoked, which releases a
-        // revoked owner's switches itself; then KILN_ERR_REVOKED, the NotSupportedException below)
+        // instance's own call (Kiln runs its code as it unloads) reaches 0.2.0-dev.33.23's checks, each throwing as there (the
+        // tick check above, the name, the service), and then switches nothing, logged once (DECISIONS R6 rule (b): its
+        // switch would be released with its revoked owner anyway; kiln.types' own refusals are not reproduced)
         if (!ModContext.TryCallerOrRetired("GameSystems.SetEnabled", out var mod)) return;
         var s = Find(name) ?? throw new ArgumentException($"no system named '{name}'");
         var table = Table;
         if (table == null) throw new NotSupportedException("kiln.types is not running");
-        if (!TrackOwner(mod) && mod is not { Alive: false }) return;
+        if (ModContext.LateCall("GameSystems.SetEnabled", mod)) return;  // the retired instance, after the checks
+        if (!TrackOwner(mod)) return;
         var r = table->SystemSetEnabled(OwnerOf(mod), (uint)s.Index, enabled);
         if (r != 0) throw new NotSupportedException($"systems cannot be switched on this build ({r})");
     }
@@ -612,7 +613,8 @@ public static unsafe class GameSystems
     public static int TurnAllOn()
     {
         Services.RequireTickThread("GameSystems.TurnAllOn");
-        if (!ModContext.TryCallerOrRetired("GameSystems.TurnAllOn", out _)) return 0;  // the retired instance: SetEnabled's 33.23 answers
+        // the retired instance: after the tick check (its only 33.23 check that could throw), nothing, logged once
+        if (!ModContext.TryCallerOrRetired("GameSystems.TurnAllOn", out var mod) || ModContext.LateCall("GameSystems.TurnAllOn", mod)) return 0;
         var n = 0;
         foreach (var s in All.Where(s => !s.Enabled))
         {
@@ -814,8 +816,8 @@ public static unsafe class GameEvents
     /// handles it at the start of the next step. False when its queue is full this step. Throws for an unknown type,
     /// a type the world has no stream for, or a value that does not fit. The name is resolved once per process. A late
     /// call (code of a mod that already unloaded: from a thread, a timer or an await) posts nothing and answers false,
-    /// before any check (since 1.0). Code Kiln runs for a mod as it unloads gets the answers it got in 0.2.0-dev.33.23,
-    /// including the tick-thread refusal and the throws above.</summary>
+    /// before any check (since 1.0). Code Kiln runs for a mod as it unloads gets 0.2.0-dev.33.23's checks and their throws
+    /// (the tick-thread refusal, the type, the values, no server world), then posts nothing and answers false.</summary>
     public static bool Post(string type, IReadOnlyDictionary<string, object?> fields)
     {
         if (!ModContext.TryCallerOrRetired("GameEvents.Post", out var caller)) return false;
@@ -828,8 +830,8 @@ public static unsafe class GameEvents
 
     /// <summary><see cref="Post(string, IReadOnlyDictionary{string, object})"/> for a type resolved once. Throws
     /// <see cref="ArgumentException"/> when <paramref name="type"/> is not an ECS event type. A late call posts nothing and
-    /// answers false (since 1.0); code Kiln runs for a mod as it unloads gets its 0.2.0-dev.33.23 answers. Since
-    /// 0.2.0-dev.30.3 (mod API 0.2.13).</summary>
+    /// answers false (since 1.0); code Kiln runs for a mod as it unloads gets 0.2.0-dev.33.23's checks and their throws,
+    /// then posts nothing and answers false. Since 0.2.0-dev.30.3 (mod API 0.2.13).</summary>
     public static bool Post(GameType type, IReadOnlyDictionary<string, object?> fields)
     {
         if (!ModContext.TryCallerOrRetired("GameEvents.Post", out var caller)) return false;
@@ -842,7 +844,9 @@ public static unsafe class GameEvents
     }
 
     // caller: the calling mod, as ModContext.TryCallerOrRetired read it (null: Kiln's own): its owner is what Services.CallerOwner
-    // answers for the same thread, so a live mod's post is recorded for it as before
+    // answers for the same thread, so a live mod's post is recorded for it as before. The retired instance (code Kiln runs for
+    // it as it unloads) gets every check 33.23 made before the post and then posts nothing (DECISIONS R6 rule (b), as
+    // Mods.Send); kiln.types' own refusals are not reproduced
     private static bool PostOf(TypesNative.Table* tbl, GameType t, IReadOnlyDictionary<string, object?> fields, ModContext? caller)
     {
         if (t.Size <= 0 || t.Size >= 0x100) throw new ArgumentException($"{t} is too big to post");
@@ -850,6 +854,7 @@ public static unsafe class GameEvents
         foreach (var (k, val) in fields) v[k] = val;
         var world = ReflectedValue.World is var w && w != null ? w->ServerWorld() : 0;
         if (world == 0) throw new InvalidOperationException("no server world");
+        if (ModContext.LateCall("GameEvents.Post", caller)) return false;  // the retired instance, after the checks
         var bytes = v.Bytes;
         int r;
         var tail = (TypesNative.TableTail*)tbl;
