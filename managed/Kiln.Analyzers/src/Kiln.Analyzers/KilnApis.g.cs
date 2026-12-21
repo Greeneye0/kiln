@@ -773,9 +773,9 @@ internal static partial class KilnApis
         "M:Kiln.Nearby.Within(System.Collections.Generic.IEnumerable{Kiln.EntityId},Kiln.WorldPosition,System.Double)", // Nearby.Within(IEnumerable<EntityId>, WorldPosition, double): via Nearby.Filter(IEnumerable<EntityId>, WorldPosition, double, EntityId)
         "M:Kiln.NetChannel.SendNear``1(Kiln.WorldPosition,System.Double,``0,Kiln.NetPeer)", // NetChannel.SendNear<T>(WorldPosition, double, T, NetPeer?): Services.RequireTickThread
         "M:Kiln.NetEntityHolds.Hold(Kiln.EntityId,System.Collections.Generic.IReadOnlyCollection{Kiln.EntityId})", // NetEntityHolds.Hold(EntityId, IReadOnlyCollection<EntityId>?): via NetHolds.Require(string)
+        "M:Kiln.NetEntityHolds.HoldOf(Kiln.EntityId)", // NetEntityHolds.HoldOf(EntityId): via NetHolds.Require(string)
         "M:Kiln.NetEntityHolds.IsHeld(Kiln.EntityId)", // NetEntityHolds.IsHeld(EntityId): via NetHolds.Require(string)
         "M:Kiln.NetEntityHolds.Release(Kiln.EntityId)", // NetEntityHolds.Release(EntityId): via NetHolds.Require(string)
-        "M:Kiln.NetEntityHolds.SeenBy(Kiln.EntityId)", // NetEntityHolds.SeenBy(EntityId): via NetHolds.Require(string)
         "M:Kiln.Network.Kick(Kiln.NetPeer,System.String)", // Network.Kick(NetPeer, string): Game.AssertTickThread
         "M:Kiln.Network.LabStandIn(Kiln.NetPeer,Kiln.EntityId)", // Network.LabStandIn(NetPeer, EntityId): Game.AssertTickThread
         "M:Kiln.NoClip.Of(Kiln.EntityId)", // NoClip.Of(EntityId): Game.AssertTickThread
