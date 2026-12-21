@@ -573,3 +573,8 @@ enum: Unavailable, Stale, Fresh
 - `Name { get; } -> string` — The player's name, "" when unknown.
 - `Player { get; } -> PlayerRef` — The player (Steam id 0 when the connection named only an account).
 - `Reason { get; } -> string` — What the player was told.
+
+## PlayerLeftEvent — A player left (disconnect, kick, shutdown).
+- `Player { get; } -> Player` — The player who left, as they were last seen in game.
+- `Sequence { get; } -> ulong` — kiln.players' running event number.
+- `Step { get; } -> ulong` — The server-world step of the leave.

@@ -437,3 +437,6 @@ enum: None, VeryLight, Light, Medium, Heavy, Boss `0.2.56`, LongStun `0.2.56`, T
 - `static implicit operator ItemRef(BlockHandle handle) -> ItemRef` — The item that `Blocks.Define` returned, as the game's debug name (`BlockHandle.GameName`).
 - `static implicit operator ItemRef(string value) -> ItemRef` — An item by name: a `GameItems` constant, or the block name of an item this mod defines.
 - `Value { get; init; } -> string` — The item as written: a `GameItems` constant, an item of this mod by its block name, or (made from a handle) the...
+
+## ITweakable — A block that lets its author go below it: game fields it does not cover, set on what it made.
+- `Tweak { get; } -> FieldValues` — The game fields to set on what the block made.

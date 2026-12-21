@@ -1,8 +1,5 @@
 # Blocks (Kiln.Blocks): core, part 2 of 2
 
-## ITweakable — A block that lets its author go below it: game fields it does not cover, set on what it made.
-- `Tweak { get; } -> FieldValues` — The game fields to set on what the block made.
-
 ## Knockback — How far a hit pushes its target: the game's push-back strength, by its number.
 enum: None, Small, Normal, Big, VeryBig, VerySmall, PullSmall, PullNormal
 
