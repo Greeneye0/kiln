@@ -984,7 +984,8 @@ void craft_tabs() {
     // the menu as written: the game's two tabs, then Spells (four headings, no unnamed list) and Extra (its own list)
     const auto groups = kc::blob_at(reinterpret_cast<uintptr_t>(&c.tree[1]));
     check(groups.count == 4, "four tabs: the game's two, then Kiln's two");
-    const auto group = [&](uint32_t i) { return groups.data + i * 0x38ull; };
+    // the tabs as the header shows them now (each rebuild writes a new copy: never the first one's)
+    const auto group = [&](uint32_t i) { return kc::blob_at(reinterpret_cast<uintptr_t>(&c.tree[1])).data + i * 0x38ull; };
     const auto sets_of = [&](uint32_t i) { return kc::blob_at(group(i) + 0x30); };
     const auto recipes_of = [&](uint32_t i, uint32_t k) {
         const auto e = kc::blob_at(sets_of(i).data + k * 0x28ull + 0x20);
