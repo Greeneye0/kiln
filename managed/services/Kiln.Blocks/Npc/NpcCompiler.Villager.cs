@@ -229,7 +229,7 @@ internal static partial class NpcCompiler
         return new()
         {
             Name = free, When = RuleMode.OnEnterState, Every = 0,
-            If = [Is.InState(EnemyState.WaitAfterFlee)], Do = [Act.Game("TriggerStateConditionAction", ("condition", "IsFinished"))],
+            If = [Is.InState([EnemyState.WaitAfterFlee])], Do = [Act.Game("TriggerStateConditionAction", ("condition", "IsFinished"))],
         };
     }
 
