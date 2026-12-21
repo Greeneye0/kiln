@@ -1175,6 +1175,26 @@ public sealed unsafe class KeysPageClashTests : IDisposable
         Assert.Equal("F11", other.Key.ToString());
     });
 
+    // Enter and a controller's A press the button with the focus, and a button that comes up has none: the guard holds only
+    // the pointer, so a quick press from the keys or a controller is never lost
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Keys_and_a_controller_are_not_held_after_an_answer(bool pad) => Asking("Ask Nav", (page, b) =>
+    {
+        var device = pad ? ShellDevice.Gamepad : ShellDevice.Keyboard;
+        PressKey(0x4B);
+        UiEngine.ResetCaptureForTests();
+        _clickButton = KeepButton;
+        DrawPageAt(page, 1920, 1080, 1, 1, 0, navVisible: true, device: device);
+        Assert.Null(_clickButton);
+        Assert.Equal("F9", b.Key.ToString());
+        _clickButton = "kiln.keys.unbind";
+        DrawPageAt(page, 1920, 1080, 1, 1, 0, navVisible: true, device: device);
+        Assert.Null(_clickButton);
+        Assert.Equal("None", b.Key.ToString());
+    });
+
     [Theory]
     [InlineData(ConfirmButton)]
     [InlineData(KeepButton)]
