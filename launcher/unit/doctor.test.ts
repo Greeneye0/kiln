@@ -550,6 +550,32 @@ describe("Kiln Doctor", () => {
     }
   });
 
+  test("(33.25, KR-2QZ6) a loop after a Steam check Kiln asked for but did not see finish never says the check ran", () => {
+    const english = flatten(en);
+    const t = (key: string, ...values: unknown[]) => fill(english[key], values as Record<string, unknown>[], "en");
+    const loop = (args: Record<string, string>) => ({
+      id: "game-data-not-steam", check: "game-data" as const, level: "warning" as const, title: "Backend title", text: "Backend English",
+      args: { reason: "verifyLoop", mismatch: "size", file: "enshrouded.kfc", size: "9437201", steamSize: "9437184", mods: "mod-a", verifyAt: "2026-12-21T14:50:00Z", ...args },
+      fix: { kind: "advice" as const, changes: [], lines: [], undo: false, gameClosed: false, token: "", steps: ["Backend step 1", "Backend step 2", "Backend step 3"] },
+    });
+    const waiting = doctorWords(t, loop({ verifyState: "waiting" }));
+    expect(waiting.title).toBe(english["doctor.finding.game-data.verifyLoopWaitingTitle"]);
+    expect(waiting.text).toContain("hasn't seen that check finish");
+    expect(waiting.text).toContain(new Date("2026-12-21T14:50:00Z").toLocaleString());
+    expect(waiting.text).not.toContain(english["doctor.finding.game-data.verifyLoop"]);
+    expect(waiting.text).not.toContain("already ran");
+    expect(waiting.text).toContain("mod-a");
+    expect(waiting.text).not.toContain("{");
+    // a record Kiln saw finish, or a backend before 33.25 (no state): Steam's check ran, as before
+    for (const args of [{ verifyState: "done" }, {}]) {
+      const done = doctorWords(t, loop(args));
+      expect(done.title).toBe(english["doctor.finding.game-data.verifyLoopTitle"]);
+      expect(done.text).toContain(english["doctor.finding.game-data.verifyLoop"]);
+    }
+    // the steps stay the same: the state changes only what the finding says happened
+    expect(doctorSteps(t, loop({ verifyState: "waiting" }))).toEqual(doctorSteps(t, loop({ verifyState: "done" })));
+  });
+
   test("(33.23) a world loaded without mod content: the steps are each locale's own, also when kiln.log ends before the copy's answer", () => {
     const dir = new URL("../src/i18n/", import.meta.url);
     for (const name of readdirSync(dir).filter((n) => n.endsWith(".json"))) {
