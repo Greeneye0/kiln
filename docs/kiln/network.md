@@ -453,6 +453,7 @@ replication queue (sigdb feature `net.withhold`).
 | `NetEntityHolds.Hold(entity, seenBy)` | holds `entity` back from every player's game but the host's and `seenBy`'s (player entities; null or empty: nobody's). Replaces this mod's earlier hold of it. `NetHoldResult`: `Ok`, or not with the `Reason` (1024 entities are held already; kiln.net refused it) |
 | `NetEntityHolds.Release(entity)` | lets this mod's hold go; true when it held it |
 | `NetEntityHolds.IsHeld(entity)` | some mod holds it |
+| `NetEntityHolds.SeenBy(entity)` | since 1.0, reads back this mod's own hold: the players its last `Hold` that was in place names, in id order (empty: kept from every game but the host's); null when this mod does not hold it. Another mod's hold of the entity is not in it |
 
 How it works: when the game queues the entity for a player (it comes into the player's range, or it changes), kiln.net
 keeps it back if the entity or a parent is held from that player's slot, and remembers it. Once nothing holds it from
@@ -584,6 +585,10 @@ for (var r = lease.Receive(4100, buffer); r.Ok; r = lease.Receive(4100, buffer))
 - **Sessions.** Steam accepts a session with a peer this process sent to first. To hear from a peer that writes first,
   open one lease with `answerSessions` and set its accept policy (`None`, `Any`, `Listed` with up to 256 Steam ids), or
   accept a pending request with `lease.Accept(steamId)`. One session-answering lease at most; closing it sets `None`.
+  `lease.AcceptMode` and `lease.AcceptedIds` (since 1.0) read the lease's policy back: the mode and the `Listed` ids (a
+  copy, in the order given) of the last `SetAcceptPolicy` kiln.net kept. `None` and empty before any, on a lease without
+  `answerSessions`, and once the lease is closed. A `SteamNotReady` answer kept nothing (the policy from before stays); a
+  `Fault` after kiln.net wrote the policy keeps it. Whether Steam's callback answers now is `SteamMessages.Status`.
 - **Sizes.** Send 0..524,288 bytes (`MaxMessageBytes`; more throws). `Receive` takes at most one message per call into
   your buffer; one bigger than the buffer is taken and `Dropped`, so a `MaxMessageBytes` buffer never drops for size.
   Nothing is buffered by Kiln: a message waits in Steam's queue until a `Receive` on its channel takes it.

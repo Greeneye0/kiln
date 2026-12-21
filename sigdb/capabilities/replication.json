@@ -40,8 +40,8 @@
       ],
       "evidence": [
         "managed/services/Kiln.Replication/ReplicationCapabilities.cs:90-92",
-        "managed/services/Kiln.Replication/Remap.cs:457-502",
-        "managed/services/Kiln.Replication/Remap.cs:214-225",
+        "managed/services/Kiln.Replication/Remap.cs:467-512",
+        "managed/services/Kiln.Replication/Remap.cs:224-235",
         "native/services/repl/remap.cpp:1-14"
       ],
       "confidence": "checked",

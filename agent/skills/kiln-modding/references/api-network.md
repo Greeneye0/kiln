@@ -30,6 +30,13 @@ Steam is ready; `Open` works then). **A mod opts in with `"steamMessages": true`
 (`ModInfo.SteamMessages`); without it `Open` throws `InvalidOperationException`. A lease is the mod's own: kiln.net
 checks the mod's owner on every lease call and closes its leases when it unloads.** Prefer channels. Treat every message as untrusted. Page:
 `docs/kiln/services/net-steam-messages.md`; wiki `steam-messages`.
+Since 1.0, `lease.AcceptMode` and `lease.AcceptedIds` read the policy back (the mode and `Listed` ids kiln.net kept;
+`None` and empty before any, without `answerSessions`, or once closed).
+Entity holds (`NetEntityHolds`, server, tick thread; `docs/kiln/network.md` "Entity holds"): `Hold(entity, seenBy)` keeps
+an entity out of every game but the host's and `seenBy`'s, `Release`, `IsHeld`; since 1.0 `SeenBy(entity)` reads this
+mod's own hold back (its players in id order; null: it holds none).
+Item remap (`Replication`, server, tick thread; `docs/kiln/services/replication.md`): `RemapItems(PeerSelector)` hides
+Kiln-only items from more peers; since 1.0 `Remaps()` lists the calling mod's selectors still in force, in call order.
 
 ## Client
 `Client.State` (`Menu`, `DedicatedServer`, `Hosting`, `Remote`), `Client.IsClient`, `IsHosting`, `LocalPlayer`,

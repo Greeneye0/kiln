@@ -416,6 +416,15 @@ public sealed unsafe class SteamMessageLease : IDisposable
     private ulong _handle;
     private readonly ModContext _mod;
     private readonly Action _retire;
+    private KeptPolicy _policy = KeptPolicy.None;  // what kiln.net keeps for this lease (AcceptMode, AcceptedIds)
+
+    // One accept policy as SetAcceptPolicy gave it; the ids are SetAcceptPolicy's own copy, never changed.
+    private sealed class KeptPolicy(SteamAcceptMode mode, ulong[] ids)
+    {
+        public static readonly KeptPolicy None = new(SteamAcceptMode.None, []);
+        public SteamAcceptMode Mode { get; } = mode;
+        public IReadOnlyList<ulong> Ids { get; } = Array.AsReadOnly(ids);
+    }
 
     internal SteamMessageLease(ulong handle, ushort first, ushort last, bool sessions, ModContext mod)
     {
@@ -438,6 +447,33 @@ public sealed unsafe class SteamMessageLease : IDisposable
 
     /// <summary>False once the lease was disposed or its mod unloaded.</summary>
     public bool IsOpen => Interlocked.Read(ref _handle) != 0;
+
+    /// <summary>Whom this lease accepts when a Steam user asks for a session: the mode of the last
+    /// <see cref="SetAcceptPolicy"/> that kiln.net kept. <see cref="SteamAcceptMode.None"/> before any, on a lease opened
+    /// without <c>answerSessions</c>, and once the lease is closed (closing sets None). Since 1.0.</summary>
+    /// <remarks>
+    /// <para>A call that answered <see cref="SteamMessagesRefusal.SteamNotReady"/> changed nothing, so this keeps the mode
+    /// from before; so does a refusal for a closed lease or the game's exit. <see cref="SteamAcceptMode.None"/> is kept
+    /// at once, also when Steam is not ready. A <see cref="SteamMessagesRefusal.Fault"/> that came after kiln.net wrote
+    /// the policy (a None, or an Any or Listed once Steam was ready) keeps it too, since kiln.net now holds it.</para>
+    /// <para>It is what this lease set, not whether Steam's session callback answers now: that is
+    /// <see cref="SteamMessagesStatus.Flags"/>' <see cref="SteamMessagesFlags.SessionsAnswered"/>
+    /// (<see cref="SteamMessages.Status"/>).</para>
+    /// <para>Any thread. <see cref="AcceptMode"/> and <see cref="AcceptedIds"/> are two reads: a
+    /// <see cref="SetAcceptPolicy"/> on another thread can land between them.</para>
+    /// </remarks>
+    /// <seealso cref="SetAcceptPolicy"/>
+    /// <seealso cref="AcceptedIds"/>
+    public SteamAcceptMode AcceptMode => IsOpen ? Volatile.Read(ref _policy).Mode : SteamAcceptMode.None;
+
+    /// <summary>The Steam ids this lease's <see cref="SteamAcceptMode.Listed"/> policy names, as the last
+    /// <see cref="SetAcceptPolicy"/> that kiln.net kept gave them (a copy, in the order given). Empty with any other mode,
+    /// before any policy, and once the lease is closed. Since 1.0.</summary>
+    /// <remarks>Kept together with <see cref="AcceptMode"/>, by the same rules. <see cref="SteamMessagesStatus.ListedIds"/>
+    /// is how many ids the policy in force names. Any thread.</remarks>
+    /// <seealso cref="SetAcceptPolicy"/>
+    /// <seealso cref="AcceptMode"/>
+    public IReadOnlyList<ulong> AcceptedIds => IsOpen ? Volatile.Read(ref _policy).Ids : KeptPolicy.None.Ids;
 
     internal string ModId => _mod.Info.Id;
 
@@ -568,7 +604,8 @@ public sealed unsafe class SteamMessageLease : IDisposable
     /// <summary>Sets whom this lease accepts when a Steam user asks for a session. <see cref="SteamAcceptMode.None"/> is
     /// in force at once; <see cref="SteamAcceptMode.Any"/> and <see cref="SteamAcceptMode.Listed"/> only once Steam is
     /// ready (else <see cref="SteamMessagesRefusal.SteamNotReady"/> and nothing changed: call again later). The first
-    /// policy that is not None registers Steam's session callback, once per process. Closing the lease sets None.</summary>
+    /// policy that is not None registers Steam's session callback, once per process. Closing the lease sets None.
+    /// <see cref="AcceptMode"/> and <see cref="AcceptedIds"/> read the policy back.</summary>
     /// <param name="mode">Whom to accept.</param>
     /// <param name="steamIds">With <see cref="SteamAcceptMode.Listed"/>: up to <see cref="SteamMessages.MaxListedIds"/>
     /// nonzero Steam ids (copied). Empty or null with the other modes.</param>
@@ -579,6 +616,8 @@ public sealed unsafe class SteamMessageLease : IDisposable
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="mode"/> is not a mode, or there are more than
     /// <see cref="SteamMessages.MaxListedIds"/> ids.</exception>
     /// <exception cref="ArgumentException">Ids with a mode other than Listed, or an id of 0.</exception>
+    /// <seealso cref="AcceptMode"/>
+    /// <seealso cref="AcceptedIds"/>
     public SteamPolicyResult SetAcceptPolicy(SteamAcceptMode mode, IReadOnlyCollection<ulong>? steamIds = null)
     {
         if (mode > SteamAcceptMode.Listed) throw new ArgumentOutOfRangeException(nameof(mode), mode, "not an accept mode");
@@ -607,6 +646,10 @@ public sealed unsafe class SteamMessageLease : IDisposable
             rc = t->SteamMaintain(_mod.Owner, h, &policy, &status);
         }
         var now = SteamMessages.ToStatus(status, null);
+        // Kept for AcceptMode and AcceptedIds when kiln.net now holds it: it writes a None before any Steam call, an Any or
+        // Listed once Steam is ready (a fault after that, registering Steam's callback, leaves it written). Recording only.
+        if ((rc is SteamNative.Ok or SteamNative.Internal) && (mode == SteamAcceptMode.None || now.SteamReady))
+            Volatile.Write(ref _policy, new KeptPolicy(mode, ids));
         return rc switch
         {
             SteamNative.Ok when mode == SteamAcceptMode.None || now.SteamReady => new SteamPolicyResult(true, null, SteamMessagesRefusal.None, now),

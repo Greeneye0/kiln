@@ -407,6 +407,88 @@ public sealed unsafe class SteamMessagesTests : IDisposable
         Assert.True(lease.SetAcceptPolicy(SteamAcceptMode.Listed, Enumerable.Range(1, SteamMessages.MaxListedIds).Select(i => (ulong)i).ToArray()).Ok);
     }
 
+    // Kiln 1.0, contract section 5 ("every do has a get"): AcceptMode and AcceptedIds read back what SetAcceptPolicy set.
+    [Fact]
+    public void AcceptMode_and_AcceptedIds_read_back_the_policy_kiln_net_kept()
+    {
+        var lease = OpenLease(sessions: true);
+        Assert.Equal(SteamAcceptMode.None, lease.AcceptMode);   // nothing set yet
+        Assert.Empty(lease.AcceptedIds);
+
+        var given = new ulong[] { 33, 11, 22 };
+        Assert.True(lease.SetAcceptPolicy(SteamAcceptMode.Listed, given).Ok);
+        Assert.Equal(SteamAcceptMode.Listed, lease.AcceptMode);
+        Assert.Equal(new ulong[] { 33, 11, 22 }, lease.AcceptedIds);   // as given, in the order given
+        given[0] = 99;                                                    // the do copied its ids
+        Assert.Equal(new ulong[] { 33, 11, 22 }, lease.AcceptedIds);
+        Assert.True(((ICollection<ulong>)lease.AcceptedIds).IsReadOnly);
+
+        FakeSteamTable.StatusFlags = 0;   // Steam not ready: an Any changes nothing, a None is in force at once
+        Assert.Equal(SteamMessagesRefusal.SteamNotReady, lease.SetAcceptPolicy(SteamAcceptMode.Any).Refusal);
+        Assert.Equal((SteamAcceptMode.Listed, 3), (lease.AcceptMode, lease.AcceptedIds.Count));
+        Assert.True(lease.SetAcceptPolicy(SteamAcceptMode.None).Ok);
+        Assert.Equal(SteamAcceptMode.None, lease.AcceptMode);
+        Assert.Empty(lease.AcceptedIds);
+
+        FakeSteamTable.StatusFlags = 1;
+        Assert.True(lease.SetAcceptPolicy(SteamAcceptMode.Any).Ok);
+        Assert.Equal(SteamAcceptMode.Any, lease.AcceptMode);
+        Assert.Empty(lease.AcceptedIds);
+    }
+
+    [Fact]
+    public void A_refused_accept_policy_reads_as_what_kiln_net_holds()
+    {
+        var lease = OpenLease(sessions: true);
+        Assert.True(lease.SetAcceptPolicy(SteamAcceptMode.Any).Ok);
+
+        // a fault before kiln.net wrote it (Steam faulted: the answer's status is not ready): the Any stays
+        FakeSteamTable.MaintainRc = SteamNative.Internal;
+        FakeSteamTable.StatusFlags = 0;
+        Assert.Equal(SteamMessagesRefusal.Fault, lease.SetAcceptPolicy(SteamAcceptMode.Listed, [5]).Refusal);
+        Assert.Equal(SteamAcceptMode.Any, lease.AcceptMode);
+        // a fault after kiln.net wrote it (Steam ready, its callback could not be registered): kiln.net holds the Listed
+        FakeSteamTable.StatusFlags = 1;
+        Assert.Equal(SteamMessagesRefusal.Fault, lease.SetAcceptPolicy(SteamAcceptMode.Listed, [5, 6]).Refusal);
+        Assert.Equal(SteamAcceptMode.Listed, lease.AcceptMode);
+        Assert.Equal(new ulong[] { 5, 6 }, lease.AcceptedIds);
+        // a None is written before any Steam call: a fault after it leaves None
+        FakeSteamTable.StatusFlags = 0;
+        Assert.Equal(SteamMessagesRefusal.Fault, lease.SetAcceptPolicy(SteamAcceptMode.None).Refusal);
+        Assert.Equal(SteamAcceptMode.None, lease.AcceptMode);
+
+        FakeSteamTable.StatusFlags = 1;
+        FakeSteamTable.MaintainRc = 0;
+        Assert.True(lease.SetAcceptPolicy(SteamAcceptMode.Listed, [7]).Ok);
+        FakeSteamTable.MaintainRc = SteamNative.Unavailable;   // the game is exiting: nothing changed
+        Assert.Equal(SteamMessagesRefusal.ClosedForExit, lease.SetAcceptPolicy(SteamAcceptMode.Any).Refusal);
+        FakeSteamTable.MaintainRc = SteamNative.NotFound;      // kiln.net has no such lease: nothing written
+        Assert.Equal(SteamMessagesRefusal.LeaseClosed, lease.SetAcceptPolicy(SteamAcceptMode.Any).Refusal);
+        Assert.Equal(SteamAcceptMode.Listed, lease.AcceptMode);
+        Assert.Equal(new ulong[] { 7 }, lease.AcceptedIds);
+    }
+
+    [Fact]
+    public void A_closed_lease_and_a_lease_without_sessions_read_None()
+    {
+        var plain = OpenLease(1, 1);
+        Assert.Equal(SteamAcceptMode.None, plain.AcceptMode);
+        Assert.Empty(plain.AcceptedIds);
+
+        var lease = OpenLease(2, 2, sessions: true);
+        Assert.True(lease.SetAcceptPolicy(SteamAcceptMode.Listed, [8, 9]).Ok);
+        lease.Dispose();   // closing sets None
+        Assert.Equal(SteamAcceptMode.None, lease.AcceptMode);
+        Assert.Empty(lease.AcceptedIds);
+        Assert.Equal(SteamMessagesRefusal.LeaseClosed, lease.SetAcceptPolicy(SteamAcceptMode.Any).Refusal);
+        Assert.Equal(SteamAcceptMode.None, lease.AcceptMode);
+
+        var again = OpenLease(3, 3, sessions: true);
+        Assert.True(again.SetAcceptPolicy(SteamAcceptMode.Any).Ok);
+        _mod.Retire();     // the mod unloads: its leases close
+        Assert.Equal(SteamAcceptMode.None, again.AcceptMode);
+    }
+
     [Fact]
     public void The_surface_declares_its_thread()
     {

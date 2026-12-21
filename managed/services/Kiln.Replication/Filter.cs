@@ -90,8 +90,9 @@ public static partial class Replication
     /// send them becomes the item's look-alike (its declared <c>VanillaLook</c>) or an empty slot (the id with its count
     /// and item entity).
     /// </summary>
-    /// <returns>Dispose it to stop (Kiln's own rule stays).</returns>
+    /// <returns>Dispose it to stop (Kiln's own rule stays). <see cref="Remaps"/> lists the mod's selectors in force.</returns>
     /// <exception cref="KilnUnavailableException"><c>repl.itemremap</c> is off.</exception>
+    /// <seealso cref="Remaps"/>
     [ServerOnly]
     [TickThreadOnly]
     [RequiresCapability(ReplicationCaps.ItemRemap)]
@@ -102,6 +103,28 @@ public static partial class Replication
         if ((ReplNetNative.Capabilities() & ReplNetNative.CapRemap) == 0)
             throw ReplicationCaps.Off(ReplicationCaps.ItemRemap, "kiln.repl.net has no item remap here");
         return ItemRemap.AddSelector(peers);
+    }
+
+    /// <summary>
+    /// The calling mod's item remaps in force: the <see cref="PeerSelector"/> of each <see cref="RemapItems"/> call whose
+    /// handle is not disposed, in the order the calls were made (the instances given; <see cref="PeerSelector.Description"/>
+    /// says what each picks). The same selector given twice is in it twice. Empty when the mod has none. Since 1.0.
+    /// </summary>
+    /// <remarks>
+    /// <para>The mod's own calls only, as each handle is its own: another mod's selectors and Kiln's own rule (the peers
+    /// the remap always covers) are not in it. Code outside a mod reads the calls made outside a mod. A selector is a rule,
+    /// not a list of peers: <see cref="PeerSelector.Matches(NetPeer)"/> says whether it picks a peer now.</para>
+    /// <para>A mod's remaps go when it unloads. Where <c>repl.itemremap</c> is off, <see cref="RemapItems"/> throws, so
+    /// this answers empty; it never throws for the capability. <see cref="RemapStats"/> says what the remap did.</para>
+    /// </remarks>
+    /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
+    /// <seealso cref="RemapItems"/>
+    [ServerOnly]
+    [TickThreadOnly]
+    public static IReadOnlyList<PeerSelector> Remaps()
+    {
+        Services.RequireTickThread("Replication.Remaps");
+        return ItemRemap.SelectorsOf(ModContext.CurrentMod);
     }
 
     /// <summary>What the item remap did since the server started.</summary>

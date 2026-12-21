@@ -42,15 +42,25 @@ internal static unsafe class ItemRemap
     /// <summary>Kiln's own rule plus the mods' (RemapItems).</summary>
     internal static IDisposable AddSelector(PeerSelector peers)
     {
-        var selection = new Selection(peers);
+        var selection = new Selection(peers, ModContext.CurrentMod);
         lock (Gate) Selectors.Add(selection);
-        if (ModContext.CurrentMod is { } mod) mod.Retiring += selection.Dispose;
+        if (selection.Mod is { } mod) mod.Retiring += selection.Dispose;
         return selection;
     }
 
-    private sealed class Selection(PeerSelector peers) : IDisposable
+    /// <summary>The selectors of <paramref name="mod"/>'s RemapItems calls still in force, in call order (null: the calls
+    /// made outside a mod). Replication.Remaps.</summary>
+    internal static IReadOnlyList<PeerSelector> SelectorsOf(ModContext? mod)
+    {
+        lock (Gate) return Selectors.Where(s => ReferenceEquals(s.Mod, mod)).Select(s => s.Peers).ToList();
+    }
+
+    private sealed class Selection(PeerSelector peers, ModContext? mod) : IDisposable
     {
         public PeerSelector Peers { get; } = peers;
+
+        /// <summary>The mod whose RemapItems call this is; null outside a mod.</summary>
+        public ModContext? Mod { get; } = mod;
 
         public void Dispose()
         {

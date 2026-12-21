@@ -1,1 +1,2 @@
 #nullable enable
+static Kiln.Replication.Remaps() -> System.Collections.Generic.IReadOnlyList<Kiln.PeerSelector!>!

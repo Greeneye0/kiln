@@ -493,12 +493,13 @@
         "NetEntityHolds.Hold",
         "NetEntityHolds.Release",
         "NetEntityHolds.IsHeld",
+        "NetEntityHolds.SeenBy",
         "KilnNetHoldsApi.status",
         "KilnNetHoldsApi.hold",
         "KilnNetHoldsApi.release"
       ],
       "evidence": [
-        "managed/services/Kiln.Network/EntityHolds.cs:234-257",
+        "managed/services/Kiln.Network/EntityHolds.cs:260-283",
         "native/services/net/net.cpp:1951-1992",
         "native/services/net/net.cpp:357-382",
         "native/services/net/holds.h:69-112"

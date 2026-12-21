@@ -104,6 +104,55 @@ public sealed class EntityHoldsTests
         Assert.False(book2.IsHeld(Altar));
     }
 
+    // Kiln 1.0, contract section 5 ("every do has a get"): NetEntityHolds.SeenBy reads back the calling mod's own Hold.
+    [Fact]
+    public void HoldOfReadsBackEachModsOwnHold()
+    {
+        var t = new Target();
+        var book = new NetHoldBook(t);
+        Assert.Null(book.HoldOf("mod-a", Chest));                  // nothing held yet
+        book.Hold("mod-a", Chest, [Cy, Ann]);
+        book.Hold("mod-b", Chest, [Bo, Ann]);
+        Assert.Equal(new[] { Ann, Cy }, book.HoldOf("mod-a", Chest));   // the mod's own players, in id order
+        Assert.Equal(new[] { Ann, Bo }, book.HoldOf("mod-b", Chest));
+        Assert.Equal(new[] { Ann }, book.SeenBy(Chest));           // who sees it: every mod's names together
+        Assert.Null(book.HoldOf("mod-c", Chest));                  // a mod that does not hold it
+        Assert.Null(book.HoldOf("mod-a", Altar));
+
+        var before = book.HoldOf("mod-a", Chest);
+        book.Hold("mod-a", Chest, []);                             // replaces the mod's hold: kept from everyone
+        Assert.Empty(book.HoldOf("mod-a", Chest)!);
+        Assert.Equal(new[] { Ann, Cy }, before);                   // an earlier read is a copy
+
+        t.Rc = 3;                                                  // a refused hold changes nothing
+        Assert.False(book.Hold("mod-a", Chest, [Bo]).Ok);
+        Assert.Empty(book.HoldOf("mod-a", Chest)!);
+        Assert.False(book.Hold("mod-a", Altar, [Bo]).Ok);
+        Assert.Null(book.HoldOf("mod-a", Altar));
+        t.Rc = 0;
+
+        Assert.True(book.Release("mod-a", Chest));
+        Assert.Null(book.HoldOf("mod-a", Chest));
+        Assert.Equal(new[] { Ann, Bo }, book.HoldOf("mod-b", Chest));
+        book.Hold("mod-a", Altar, [Ann]);
+        book.ReleaseAll("mod-b");                                  // mod-b unloaded
+        Assert.Null(book.HoldOf("mod-b", Chest));
+        Assert.Equal(new[] { Ann }, book.HoldOf("mod-a", Altar));
+        book.Clear();                                              // the server world stopped
+        Assert.Null(book.HoldOf("mod-a", Altar));
+    }
+
+    [Fact]
+    public void SeenByDeclaresTheThreadAndCapabilityOfHold()
+    {
+        var seenBy = typeof(NetEntityHolds).GetMethod(nameof(NetEntityHolds.SeenBy))!;
+        var hold = typeof(NetEntityHolds).GetMethod(nameof(NetEntityHolds.Hold))!;
+        Assert.True(Attribute.IsDefined(seenBy, typeof(TickThreadOnlyAttribute)));
+        Assert.True(Attribute.IsDefined(hold, typeof(TickThreadOnlyAttribute)));
+        Assert.Equal(NetEntityHolds.Capability, seenBy.GetCustomAttributes(typeof(RequiresCapabilityAttribute), false)
+            .Cast<RequiresCapabilityAttribute>().Single().Name);
+    }
+
     [Fact]
     public void BadArgumentsAreRefusedBeforeAnyTableIsRead()
     {
