@@ -101,7 +101,14 @@ public sealed class TextsLabTestMod : Mod
             Same(entry.DisplayNameIn(null), "Frost Ward", "status DisplayNameIn(null): the server's language");
             Same(entry.DisplayName, "Frost Ward", "status DisplayName");
 
+            // A mod's new item answers its texts once the world runs; before that Items.DisplayNameIn gives null (an older
+            // gap, not this lane's: on the 33.24 list). The lab reads them in the running world, where players see them.
             var item = new ItemId(_spell.Id);
+            Info($"before the world runs: spell Items.DisplayNameIn(fr-fr) = {Items.DisplayNameIn(item, "fr-fr") ?? "null"}, (en-us) = {Items.DisplayNameIn(item, "en-us") ?? "null"}");
+            for (var i = 0; i < 120 * 30 && !Lifecycle.IsServerRunning; i++) await Context.Scheduler.NextTick();
+            var waited = 0;
+            for (; waited < 30 * 30 && Items.DisplayNameIn(item, "en-us") is null; waited++) await Context.Scheduler.NextTick();
+            Info($"the server runs: {Lifecycle.IsServerRunning}; the spell's English name answered after {waited} more tick(s)");
             Same(Items.DisplayNameIn(item, "fr-fr"), "Éclat de givre", "spell Items.DisplayNameIn(fr-fr)");
             Same(Items.DescriptionIn(item, "fr-fr"), "Un éclat de glace.", "spell Items.DescriptionIn(fr-fr)");
             Same(Items.DisplayNameIn(item, "de-de"), "Frostsplitter", "spell Items.DisplayNameIn(de-de)");
