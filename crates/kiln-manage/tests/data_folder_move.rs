@@ -1353,6 +1353,246 @@ fn only_the_two_lock_files_are_locks_at_the_top() {
     assert!(!fx.dirs.root.join("quick.lock").exists(), "and goes with the old copy");
 }
 
+/// kiln#381: the launcher's lock files are the empty `*.lock` files directly in its lock folders (`df::LOCK_FOLDERS`:
+/// those held for a moment too, the Doctor's `doctor/servers/<id>.lock`, `state/start-times.lock`, ...) and at the top
+/// `.studio-settings.lock` and the web panel's two: never copied, counted as locks, gone with the old copy (one in a
+/// folder the launcher does not know stays with that folder). A mod's or a player's `*.lock` anywhere else, an empty one
+/// too, and one with bytes in it in a lock folder, is data: copied, and proved and removed with the old copy.
+#[test]
+fn only_the_launchers_lock_folders_hold_its_lock_files() {
+    for (how, facts) in [("copies", Facts::all_clear()), ("links", linking())] {
+        let fx = Fixture::build(&format!("lock-folders-{how}"));
+        let root = fx.dirs.root.clone();
+        let locks = [
+            "doctor/servers/3f2a9c.lock",
+            "state/start-times.lock",
+            "installs/g-1.notices-seen.lock",
+            "library/kiln-kept.lock",
+            "updates/.lock",
+            "nexus/catalog.lock",
+            ".studio-settings.lock",
+            "web-panel-origins.json.lock",
+            "web-panel-settings.json.lock",
+        ];
+        for l in locks {
+            put(&root, l, b"");
+        }
+        put(&root, "doctor/servers/3f2a9c.json", b"{}");
+        let mods_data = format!("profiles/{}/data/SomeMod/world.lock", fx.active);
+        let mods_config = format!("profiles/{}/config/SomeMod.lock", fx.active);
+        let data: [(&str, &[u8]); 4] =
+            [(mods_data.as_str(), b""), (mods_config.as_str(), b""), ("nexus/downloads/part.lock", b""), ("nexus/notes.lock", b"the player's")];
+        for (d, bytes) in data {
+            put(&root, d, bytes);
+        }
+        let inv = df::inventory(&root, &fx.env).unwrap();
+        let to = fx.base.join("moved");
+        let r = mv(&fx, &to, &facts, &MoveOptions::default()).unwrap_or_else(|e| panic!("{how}: the move failed: {e:?}"));
+        let record: dfm::FileRecord = serde_json::from_slice(&std::fs::read(root.join(df::FILE_RECORD)).unwrap()).unwrap();
+        // (Windows: `state\` in the default root is Kiln's own state folder, which never moves at all)
+        for l in locks.into_iter().filter(|l| cfg!(unix) || !l.starts_with("state/")) {
+            assert!(!to.join(l).exists(), "{how}: {l} is not copied");
+            assert!(!record.files.iter().any(|f| f.path == l), "{how}: {l} is not in the record");
+            assert!(inv.locks.iter().any(|x| x == l), "{how}: {l} is a lock file: {:?}", inv.locks);
+        }
+        assert_eq!(std::fs::read(to.join("doctor/servers/3f2a9c.json")).unwrap(), b"{}", "{how}: the rest of the folder moves");
+        for (d, bytes) in data {
+            assert_eq!(std::fs::read(to.join(d)).unwrap(), bytes, "{how}: {d} is copied");
+            assert!(record.files.iter().any(|f| f.path == d), "{how}: {d} is in the record");
+            assert!(!inv.locks.iter().any(|x| x == d), "{how}: {d} is no lock file of the launcher's");
+            assert!(!root.join(d).exists(), "{how}: {d} goes with the old copy, proved as any file");
+        }
+        let c = r.cleanup.unwrap();
+        assert!(c.done, "{how}: {c:?}");
+        let kept: BTreeSet<PathBuf> = c.kept.iter().map(|k| k.path.clone()).collect();
+        assert_eq!(kept, BTreeSet::from([fx.unknown.clone(), root.join("doctor")]), "{how}: {c:?}");
+        for l in locks.into_iter().filter(|l| cfg!(unix) || !l.starts_with("state/")) {
+            // gone with the old copy, but in a folder the launcher does not know (`doctor/`)
+            assert_eq!(root.join(l).exists(), l.starts_with("doctor/"), "{how}: {l}");
+        }
+        dfm::acknowledge(&fx.env).unwrap();
+    }
+}
+
+/// The lock files a running launcher holds below its data folder's own folders, by folder and name (kiln#381).
+#[cfg(feature = "http")] // the kiln:// links (`crucible`): zip and http
+const HELD_LOCKS: [&str; 4] = ["crucible/instance.lock", "nexus/instance.lock", "cooktools/29adc2cea347ff5d.lock", "state/render-startup.lock"];
+
+/// Takes the locks a running launcher holds while its data folder moves: the kiln:// links' single instance as the
+/// launcher takes it (`crucible::links::acquire_instance`, for the whole session), and the other files of
+/// [`HELD_LOCKS`] locked as their owners lock them (Nexus links' instance, the cook tools' unpack, the Linux
+/// renderer's start). Held until the values are dropped.
+#[cfg(feature = "http")]
+fn hold_launcher_locks(dirs: &DataDirs) -> (kiln_manage::crucible::links::Instance, Vec<std::fs::File>) {
+    let crucible = kiln_manage::crucible::links::acquire_instance(dirs).unwrap().expect("no other launcher holds it");
+    let others = HELD_LOCKS[1..]
+        .iter()
+        .map(|rel| {
+            put(&dirs.root, rel, b"");
+            let f = std::fs::OpenOptions::new().read(true).write(true).open(dirs.root.join(rel)).unwrap();
+            f.try_lock().unwrap();
+            f
+        })
+        .collect();
+    (crucible, others)
+}
+
+/// kiln#381, the player's move: on Windows, the launcher's kiln:// links lock held (only it: the cook tools' unpack lock
+/// was free, its copy the last step before the failure), the data folder copied to another drive. Before 0.2.0-dev.33.25:
+/// "Kiln cannot read …\Kiln\crucible\instance.lock: … (os error 33) (another program may hold it open)".
+#[test]
+#[cfg(feature = "http")]
+fn the_players_move_with_the_kiln_links_lock_held() {
+    let fx = Fixture::build("held-crucible");
+    put(&fx.dirs.root, "cooktools/29adc2cea347ff5d.lock", b"");
+    let running = kiln_manage::crucible::links::acquire_instance(&fx.dirs).unwrap().expect("no other launcher holds it");
+    let to = fx.base.join("moved");
+    let r = mv(&fx, &to, &Facts::all_clear(), &MoveOptions::default()).unwrap_or_else(|e| panic!("the move failed: {e:?}"));
+    assert!(!to.join("crucible/instance.lock").exists(), "the held lock is not copied");
+    assert!(!to.join("cooktools/29adc2cea347ff5d.lock").exists(), "nor the free one");
+    assert!(r.cleanup.unwrap().done);
+    drop(running);
+    dfm::acknowledge(&fx.env).unwrap();
+}
+
+/// kiln#381: Windows refuses reading a file another handle has locked (ERROR_LOCK_VIOLATION, os error 33), and the
+/// running launcher holds `crucible/instance.lock` for its whole session, so every move on Windows failed: "Kiln
+/// cannot read …\crucible\instance.lock … (os error 33) (last step: copying cooktools/<hash>.lock)". The move never
+/// copies or reads the lock files the launcher holds (`crucible/instance.lock`, `nexus/*.lock`, the cook tools'
+/// `cooktools/<copy id>.lock`, the renderer's `state/render-startup.lock`), the inventory counts them as locks, the rest
+/// of those folders moves, and a `*.lock` the launcher does not make there is copied as any file. After the switch the
+/// new place holds no lock file of the old process: the launcher still running holds its own in the old place, a
+/// kiln:// link started meanwhile finds no launcher in the new one, and the restarted launcher takes the lock there.
+#[test]
+#[cfg(feature = "http")]
+fn the_locks_a_running_launcher_holds_never_move() {
+    use kiln_manage::crucible::links::{self, Found};
+    // copies (another volume: the player's move, `copy_hashed` read the lock) and hard links (each file read first)
+    for (how, facts) in [("copies", Facts::all_clear()), ("links", linking())] {
+        let fx = Fixture::build(&format!("held-locks-{how}"));
+        let root = fx.dirs.root.clone();
+        put(&root, "crucible/inbox/0000000000001-0badc0de.link", b"kiln://mod?url=https://example.com/a.kiln");
+        put(&root, "cooktools/29adc2cea347ff5d/.complete", b"97\n");
+        // `*.lock` files the launcher does not make there: a player's
+        put(&root, "crucible/notes.lock", b"the player's");
+        put(&root, "cooktools/readme.lock", b"the player's");
+        let held = hold_launcher_locks(&fx.dirs);
+        let inv = df::inventory(&root, &fx.env).unwrap();
+        let to = fx.base.join("moved");
+        let r = mv(&fx, &to, &facts, &MoveOptions::default()).unwrap_or_else(|e| panic!("{how}: the move failed: {e:?}"));
+
+        // never copied, never in the record, counted as locks (Windows: `state\` in the default root is Kiln's own state
+        // folder, which never moves at all)
+        let record: dfm::FileRecord = serde_json::from_slice(&std::fs::read(root.join(df::FILE_RECORD)).unwrap()).unwrap();
+        for l in HELD_LOCKS {
+            assert!(!to.join(l).exists(), "{how}: {l} is not copied");
+            assert!(!record.files.iter().any(|f| f.path == l), "{how}: {l} is not in the record");
+            if cfg!(unix) || !l.starts_with("state/") {
+                assert!(inv.locks.iter().any(|x| x == l), "{how}: {l} is a lock file: {:?}", inv.locks);
+            }
+        }
+        assert!(!inv.locks.iter().any(|x| x.ends_with("notes.lock") || x.ends_with("readme.lock")), "a player's *.lock is no lock: {:?}", inv.locks);
+        // the rest of those folders moved, a player's `*.lock` with it
+        assert_eq!(std::fs::read(to.join("crucible/inbox/0000000000001-0badc0de.link")).unwrap(), b"kiln://mod?url=https://example.com/a.kiln");
+        assert_eq!(std::fs::read(to.join("cooktools/29adc2cea347ff5d/.complete")).unwrap(), b"97\n");
+        assert_eq!(std::fs::read(to.join("crucible/notes.lock")).unwrap(), b"the player's");
+        assert_eq!(std::fs::read(to.join("cooktools/readme.lock")).unwrap(), b"the player's");
+
+        // the old copy: the lock files of the launcher's own folders go with it, unread (Nexus's, the renderer's); the
+        // folders the launcher does not know stay whole, as every such entry does
+        let c = r.cleanup.unwrap();
+        assert!(c.done, "{how}: {c:?}");
+        let kept: BTreeSet<PathBuf> = c.kept.iter().map(|k| k.path.clone()).collect();
+        assert_eq!(kept, BTreeSet::from([fx.unknown.clone(), root.join("cooktools"), root.join("crucible")]), "{how}: {c:?}");
+        assert!(!root.join("nexus/instance.lock").exists(), "{how}");
+        if cfg!(unix) {
+            assert!(!root.join("state/render-startup.lock").exists(), "{how}");
+        }
+
+        // one launcher per data folder after the switch: until its restart the running launcher holds its lock in the old
+        // place; nothing holds one in the new place, so a kiln:// link started meanwhile opens a launcher there
+        let new = DataDirs::at(&to);
+        assert!(matches!(links::find_instance(&fx.dirs).unwrap(), Found::Running), "{how}: the running launcher's lock is its own");
+        assert!(matches!(links::find_instance(&new).unwrap(), Found::Free(None)), "{how}: no lock file of the old process in the new place");
+        drop(held); // the restart
+        let restarted = links::acquire_instance(&new).unwrap().expect("the restarted launcher takes the lock in the new place");
+        assert!(matches!(links::find_instance(&new).unwrap(), Found::Running), "{how}: a kiln:// link started now hands over to it");
+        drop(restarted);
+        dfm::acknowledge(&fx.env).unwrap();
+    }
+}
+
+/// kiln#381: a move that stopped after its copy while the launcher holds its locks: the partial copy holds none of them,
+/// and its removal never reads the held ones. A partial copy an older launcher's move left (before 0.2.0-dev.33.25 it
+/// copied `crucible/instance.lock`, the cook tools' locks and the renderer's, by copy or by hard link) holds them as
+/// the old folder does: an empty copy of an empty file goes, proved by the sizes with the old folder's never read
+/// (Windows: os error 33), a hard link by its identity. A lock file with bytes, or one the old folder does not have, is
+/// not the launcher's: it stays, named, and once it is gone the rest goes.
+#[test]
+#[cfg(feature = "http")]
+fn a_partial_copy_never_holds_or_reads_the_launchers_locks() {
+    let fx = Fixture::build("held-locks-partial");
+    let root = fx.dirs.root.clone();
+    let _held = hold_launcher_locks(&fx.dirs);
+    // an older build's cook tools lock (each build has its own copy id) and the Doctor's: free
+    put(&root, "cooktools/00000000deadbeef.lock", b"");
+    put(&root, "doctor/servers/3f2a9c.lock", b"");
+    // a mod's empty `*.lock`: data
+    let mods = format!("profiles/{}/data/SomeMod/world.lock", fx.active);
+    put(&root, &mods, b"");
+    let to = fx.base.join("moved");
+    let e = mv(&fx, &to, &linking(), &inject(Inject::StopAfter(Step::Copy))).unwrap_err();
+    assert!(matches!(dfm::pending(&fx.env).unwrap(), Pending::Uncommitted { .. }), "the copy ran to its end: {e:?}");
+    for l in HELD_LOCKS.iter().chain(&["cooktools/00000000deadbeef.lock", "doctor/servers/3f2a9c.lock"]) {
+        assert!(!to.join(l).exists(), "{l} is not copied");
+    }
+    assert!(to.join("crucible").is_dir(), "the folder the lock is in is copied");
+    assert!(to.join(&mods).is_file(), "a mod's *.lock is copied");
+
+    // what an older launcher's move left there. Linux: the held kiln:// links lock itself by hard link (that move read
+    // it first, which Linux allows) and the renderer's by copy. Windows never copied a held lock (os error 33): the
+    // kiln:// links lock by copy, from a start that had not taken it. Both: a free lock by hard link. (Windows:
+    // `state\` in the default root never moves.)
+    if cfg!(unix) {
+        std::fs::hard_link(root.join("crucible/instance.lock"), to.join("crucible/instance.lock")).unwrap();
+        put(&to, "state/render-startup.lock", b"");
+    } else {
+        put(&to, "crucible/instance.lock", b"");
+    }
+    std::fs::hard_link(root.join("cooktools/00000000deadbeef.lock"), to.join("cooktools/00000000deadbeef.lock")).unwrap();
+    put(&to, "doctor/servers/3f2a9c.lock", b"");
+    // not the launcher's: bytes in it, or no such lock file in the old folder
+    put(&to, "nexus/instance.lock", b"not a lock file of the launcher's");
+    put(&to, "cooktools/0123456789abcdef.lock", b"");
+    let c = dfm::remove_partial_copy(&fx.env).unwrap();
+    assert!(!c.done, "{c:?}");
+    let kept: BTreeSet<(PathBuf, &str)> = c.kept.iter().map(|k| (k.path.clone(), k.reason.as_str())).collect();
+    assert_eq!(
+        kept,
+        BTreeSet::from([
+            (to.join("nexus/instance.lock"), dfm::partial_reason::NEVER_COPIED),
+            (to.join("cooktools/0123456789abcdef.lock"), dfm::partial_reason::NO_SUCH_FILE),
+        ]),
+        "{c:?}"
+    );
+    for l in ["crucible/instance.lock", "cooktools/00000000deadbeef.lock", "state/render-startup.lock", "doctor/servers/3f2a9c.lock"] {
+        assert!(!to.join(l).exists(), "{l}: the older move's copy goes");
+    }
+    assert!(!to.join(&mods).exists(), "the copy of a mod's *.lock goes, proved as any file");
+    // the old folder's files stay as they were, the held one still held
+    for l in HELD_LOCKS.iter().chain(&["cooktools/00000000deadbeef.lock", "doctor/servers/3f2a9c.lock", mods.as_str()]) {
+        assert!(root.join(l).is_file(), "{l} stays in the old folder");
+    }
+    assert!(matches!(kiln_manage::crucible::links::find_instance(&fx.dirs).unwrap(), kiln_manage::crucible::links::Found::Running), "still held");
+
+    std::fs::remove_file(to.join("nexus/instance.lock")).unwrap();
+    std::fs::remove_file(to.join("cooktools/0123456789abcdef.lock")).unwrap();
+    let c = dfm::remove_partial_copy(&fx.env).unwrap();
+    assert!(c.done && c.kept.is_empty(), "{c:?}");
+    assert!(!to.exists(), "the partial copy is gone");
+    assert_eq!(dfm::pending(&fx.env).unwrap(), Pending::Nothing);
+}
+
 /// Another data folder's profile in a game is said in the game's status, not shown as loaded, and a save backup taken
 /// then is not filed under this folder's profile of the same id.
 #[test]

@@ -1098,6 +1098,106 @@ mod win {
         assert!(r.cleanup.unwrap().done);
     }
 
+    /// The lock files the other launcher of `a_move_while_another_process_holds_the_launchers_locks` holds besides the
+    /// kiln:// links' `crucible/instance.lock` (the Doctor's server repair, the modpack studio's settings, the cook
+    /// tools' unpack: each held for a moment, by a task or a call a move waits for or refuses; held here all the time).
+    #[cfg(feature = "http")]
+    const CHILD_LOCKS: [&str; 3] = ["doctor/servers/3f2a9c.lock", ".studio-settings.lock", "cooktools/29adc2cea347ff5d.lock"];
+
+    /// The other launcher of `a_move_while_another_process_holds_the_launchers_locks`: takes the kiln:// links' single
+    /// instance in the data folder at `KILN_LINKS_CHILD_ROOT` as a launcher does (for its whole session) and locks the
+    /// files of [`CHILD_LOCKS`] as their owners do, then holds them until told to stop (signals in
+    /// `KILN_LINKS_CHILD_SIGNALS`, outside the data folder).
+    #[test]
+    #[cfg(feature = "http")]
+    #[ignore = "started by a_move_while_another_process_holds_the_launchers_locks"]
+    fn launcher_locks_holder_child() {
+        let (Some(root), Some(signals)) =
+            (std::env::var_os("KILN_LINKS_CHILD_ROOT").map(PathBuf::from), std::env::var_os("KILN_LINKS_CHILD_SIGNALS").map(PathBuf::from))
+        else {
+            return;
+        };
+        let links = kiln_manage::crucible::links::acquire_instance(&DataDirs::at(&root)).unwrap().expect("no other launcher holds it");
+        let others: Vec<std::fs::File> = CHILD_LOCKS
+            .iter()
+            .map(|rel| {
+                put(&root, rel, b"");
+                let f = std::fs::OpenOptions::new().read(true).write(true).open(root.join(rel)).unwrap();
+                f.try_lock().unwrap();
+                f
+            })
+            .collect();
+        std::fs::write(signals.join("child.ready"), b"").unwrap();
+        wait_for(&signals.join("child.release"), "the release");
+        drop(others);
+        drop(links);
+    }
+
+    /// kiln#381, the player's move on Windows: another process (the running launcher) holds the kiln:// links' single
+    /// instance, `crucible/instance.lock`, for its whole session, and with it the lock files a task holds for a moment
+    /// ([`CHILD_LOCKS`]). Windows refuses reading a file another process has locked (ERROR_LOCK_VIOLATION, os error 33);
+    /// before 0.2.0-dev.33.25 every move failed: "Kiln cannot read …\Kiln\crucible\instance.lock … (os error 33)". The
+    /// move by copy (another drive) and by hard links goes through: the locks are never read nor copied, the rest of
+    /// their folders moves, the old copy goes (`.studio-settings.lock` too, held: Windows removes a file another handle
+    /// holds open with delete sharing), the folders the launcher does not know stay whole with their held locks, and the
+    /// other process still holds the kiln:// links in the old folder; once it quits, the new place is free.
+    #[test]
+    #[cfg(feature = "http")]
+    fn a_move_while_another_process_holds_the_launchers_locks() {
+        use kiln_manage::crucible::links::{self, Found};
+        seen();
+        for force_copy in [true, false] {
+            let fx = Fixture::build(&format!("held-by-process-{force_copy}"));
+            let root = fx.dirs.root.clone();
+            put(&root, "crucible/inbox/0000000000001-0badc0de.link", b"kiln://mod?url=https://example.com/a.kiln");
+            put(&root, "doctor/servers/3f2a9c.json", b"{}");
+            let mut child = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--ignored", "--exact", "win::launcher_locks_holder_child", "--nocapture"])
+                .env("KILN_LINKS_CHILD_ROOT", &root)
+                .env("KILN_LINKS_CHILD_SIGNALS", &fx.base)
+                .spawn()
+                .unwrap();
+            wait_for(&fx.base.join("child.ready"), "the other process");
+            // held by the other process: this one cannot read it (the player's os error 33), and a kiln:// link finds it
+            let read = std::fs::read(root.join("crucible/instance.lock"));
+            let found = links::find_instance(&fx.dirs);
+            let to = fx.base.join("moved");
+            let r = mv(&fx.env, &to, &MoveOptions { force_copy, inject: None }, &mut NoProgress);
+            let still = links::find_instance(&fx.dirs);
+            std::fs::write(fx.base.join("child.release"), b"").unwrap();
+            let st = child.wait().unwrap();
+            assert!(st.success(), "{force_copy}: {st:?}");
+            assert_eq!(read.unwrap_err().raw_os_error(), Some(33), "{force_copy}: Windows refuses reading a locked file");
+            assert!(matches!(found.unwrap(), Found::Running), "{force_copy}");
+            let r = r.unwrap_or_else(|e| panic!("{force_copy}: the move failed: {e:?}"));
+            assert!(matches!(still.unwrap(), Found::Running), "{force_copy}: the other process still holds it in the old folder");
+
+            for l in std::iter::once("crucible/instance.lock").chain(CHILD_LOCKS) {
+                assert!(!to.join(l).exists(), "{force_copy}: {l} is not copied");
+            }
+            assert_eq!(std::fs::read(to.join("crucible/inbox/0000000000001-0badc0de.link")).unwrap(), b"kiln://mod?url=https://example.com/a.kiln");
+            assert_eq!(std::fs::read(to.join("doctor/servers/3f2a9c.json")).unwrap(), b"{}");
+            let c = r.cleanup.unwrap();
+            assert!(c.done, "{force_copy}: {c:?}");
+            let kept: BTreeSet<PathBuf> = c.kept.iter().map(|k| k.path.clone()).collect();
+            assert_eq!(
+                kept,
+                BTreeSet::from([fx.unknown.clone(), root.join("crucible"), root.join("cooktools"), root.join("doctor")]),
+                "{force_copy}: {c:?}"
+            );
+            assert!(!root.join(".studio-settings.lock").exists(), "{force_copy}: the held lock at the top goes with the old copy");
+            for l in ["crucible/instance.lock", "doctor/servers/3f2a9c.lock", "cooktools/29adc2cea347ff5d.lock"] {
+                assert!(root.join(l).is_file(), "{force_copy}: {l} stays with its folder");
+            }
+            // one launcher per data folder: the restarted launcher takes the lock in the new place
+            let new = DataDirs::at(&to);
+            assert!(matches!(links::find_instance(&new).unwrap(), Found::Free(None)), "{force_copy}: no lock of the old process in the new place");
+            let restarted = links::acquire_instance(&new).unwrap().expect("the restarted launcher takes the lock in the new place");
+            drop(restarted);
+            dfm::acknowledge(&fx.env).unwrap();
+        }
+    }
+
     /// The old copy is never removed through a junction between the two places: a committed move whose removal is
     /// pending (the process "died" after the activation), then the old root replaced by a junction to the new place
     /// (nothing at all is removed, the result says why: `pending` is unclear), or the old folder's `library` alone
