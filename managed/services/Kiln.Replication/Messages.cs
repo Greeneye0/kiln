@@ -159,7 +159,9 @@ public static partial class Replication
     /// Hooks the game's messages on <paramref name="channel"/>: <paramref name="handler"/> sees every message this process
     /// sends and/or receives there and may pass, drop or rewrite it. The hooks go in while one exists.
     /// </summary>
-    /// <returns>Dispose it to remove the hook; it also goes when your mod unloads.</returns>
+    /// <returns>Dispose it to remove the hook; it also goes when your mod unloads. A late call (code of a mod that already
+    /// unloaded: its own thread, a timer, or an await that resumes after the unload) hooks nothing and gets a handle that
+    /// stands for nothing (since 1.0).</returns>
     /// <exception cref="ArgumentException">Channels 4 and 5 (entities: use <see cref="Filter{TComponent}"/>), 12 (Kiln's own), 14, 17;
     /// no direction.</exception>
     /// <exception cref="KilnUnavailableException"><c>repl.messages</c> (that direction) is off.</exception>
@@ -168,6 +170,7 @@ public static partial class Replication
     public static unsafe IDisposable OnMessage(GameChannel channel, MessageDirection direction, MessageHandler handler)
     {
         ArgumentNullException.ThrowIfNull(handler);
+        if (!TryCaller("Replication.OnMessage", out var mod)) return NoHandle;
         if (channel is GameChannel.EcsClient or GameChannel.EcsPrediction or GameChannel.Debug or GameChannel.VoiceChat or GameChannel.TwitchDrop
             || (byte)channel > 24)
             throw new ArgumentException($"channel {channel} cannot be hooked", nameof(channel));
@@ -179,7 +182,7 @@ public static partial class Replication
         var box = new MessageHost.Box { Handler = handler, Channel = channel };
         box.Self = GCHandle.Alloc(box);
         ulong h = 0;
-        var rc = t->MessageHook(OwnerOfCaller(), (byte)channel, (uint)direction, &MessageHost.Trampoline, (void*)GCHandle.ToIntPtr(box.Self), &h);
+        var rc = t->MessageHook(OwnerOf(mod), (byte)channel, (uint)direction, &MessageHost.Trampoline, (void*)GCHandle.ToIntPtr(box.Self), &h);
         if (rc != ReplNative.Ok)
         {
             box.Self.Free();
@@ -188,8 +191,8 @@ public static partial class Replication
             throw new ArgumentException($"kiln.repl.net refused the hook ({rc}): 64 hooks are in place", nameof(handler));
         }
         box.Handle = h;
-        if (ModContext.CurrentMod is { } mod) mod.Retiring += box.Dispose;
         MessageHost.Track(box);
+        if (mod is not null && !mod.TryOnRetiring(box.Dispose)) box.Dispose();  // it went gone meanwhile: the hook goes
         return box;
     }
 
@@ -230,12 +233,20 @@ public static partial class Replication
             ReplNative.Unavailable => new InjectResult(false, "the session refused it"),
             _ => new InjectResult(false, $"kiln.repl.net refused it ({rc})"),
         } with { Channel = channel, Peer = peer };
-        Injected?.Invoke(result);
+        InjectedHandlers.Handlers?.Invoke(result);
         return result;
     }
 
-    /// <summary>Raised on the tick thread for every <see cref="Inject"/>, with its result.</summary>
-    public static event Action<InjectResult>? Injected;
+    /// <summary>Raised on the tick thread for every <see cref="Inject"/>, with its result. A mod's handlers go when it unloads
+    /// (since 1.0; before, they stayed for the process); one added by a late call (code of a mod that already unloaded: its
+    /// own thread, a timer, or an await) is not added.</summary>
+    public static event Action<InjectResult>? Injected
+    {
+        add => InjectedHandlers.Add(value);
+        remove => InjectedHandlers.Remove(value);
+    }
+
+    internal static readonly OwnedEvent<Action<InjectResult>> InjectedHandlers = new("Replication.Injected");
 
     /// <summary>Decodes a game message with the game's own codec.</summary>
     /// <exception cref="FormatException">The game's decoder refused the bytes.</exception>

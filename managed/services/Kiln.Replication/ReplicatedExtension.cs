@@ -268,7 +268,10 @@ public sealed class ReplicatedExtension<T> : ReplicatedExtension, IDisposable wh
     /// several providers, the first registered whose component the entity has gives the value.
     /// </summary>
     /// <typeparam name="TComponent">A game component (a Kiln.Game type, such as <c>Kiln.Ecs.Fuel</c>).</typeparam>
-    /// <returns>Dispose it to remove the provider (the values it gave are cleared on the clients).</returns>
+    /// <returns>Dispose it to remove the provider (the values it gave are cleared on the clients). It also goes when the mod
+    /// that added it unloads, whichever mod's extension it is on (since 1.0). A late call (code of a mod that already
+    /// unloaded: its own thread, a timer, or an await that resumes after the unload) adds nothing and gets a handle that
+    /// stands for nothing.</returns>
     /// <remarks>On a game client that does not host, the provider is kept and never called (only a server computes
     /// values), so one OnLoad can serve both sides.</remarks>
     /// <exception cref="ArgumentNullException"><paramref name="provider"/> is null.</exception>
@@ -288,7 +291,9 @@ public sealed class ReplicatedExtension<T> : ReplicatedExtension, IDisposable wh
 
     internal IDisposable AddProvider(uint componentHash, string componentName, ExtensionProvider<T> provider)
     {
-        var mod = ModContext.CurrentMod ?? Owner;
+        // a late call (code of a mod that already unloaded) adds no provider, which nothing would take out again
+        if (!ModContext.TryCaller("ReplicatedExtension.On", out var caller)) return Replication.NoHandle;
+        var mod = caller ?? Owner;
         var entry = new SidecarProvider(componentHash, componentName, entity =>
         {
             var v = default(T);
@@ -297,9 +302,17 @@ public sealed class ReplicatedExtension<T> : ReplicatedExtension, IDisposable wh
             MemoryMarshal.Write(into, in v);
             return into;
         }, mod);
-        lock (_gate) Volatile.Write(ref _providers, [.. _providers, entry]);
-        Sidecars.ProvidersChanged(this);
-        return new ProviderRegistration(this, entry);
+        var registration = new ProviderRegistration(this, entry);
+        void Add()
+        {
+            lock (_gate) Volatile.Write(ref _providers, [.. _providers, entry]);
+            Sidecars.ProvidersChanged(this);
+        }
+        // The calling mod's unload takes its provider out, also from another mod's extension (before 1.0 only the extension's
+        // own mod's unload did, so a provider of another mod stayed, with its code, until that extension went).
+        if (caller is null) Add();
+        else caller.TryRegister(Add, registration.Dispose, registration.Dispose);
+        return registration;
     }
 
     private sealed class ProviderRegistration(ReplicatedExtension<T> ext, SidecarProvider entry) : IDisposable

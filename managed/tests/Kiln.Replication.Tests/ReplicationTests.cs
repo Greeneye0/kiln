@@ -390,7 +390,7 @@ public sealed class ReplicationTests
         // Replication.WatchReceived's own path: the kit's mods are server-side mods, so its row says wrong side
         using var w = kiln.Run(() =>
         {
-            var watch = ReplWatch.Start(Replication.OwnerOfCaller(), null, Entity, 0xFFFFFFFF, null, 2 /* KILN_REPL_RECEIVE */);
+            var watch = ReplWatch.Start(Replication.OwnerOf(ModContext.CurrentMod), null, Entity, 0xFFFFFFFF, null, 2 /* KILN_REPL_RECEIVE */);
             watch.Sent += seen.Add;
             watch.Received += seen.Add;
             watch.Ended += seen.Add;
@@ -417,7 +417,7 @@ public sealed class ReplicationTests
     {
         using var kiln = Started(out _);
         var e = Assert.Throws<KilnUnavailableException>(() => kiln.Run(() =>
-            ReplWatch.Start(Replication.OwnerOfCaller(), null, Entity, 0xFFFFFFFF, null, 2 /* KILN_REPL_RECEIVE */)));
+            ReplWatch.Start(Replication.OwnerOf(ModContext.CurrentMod), null, Entity, 0xFFFFFFFF, null, 2 /* KILN_REPL_RECEIVE */)));
         Assert.Equal("repl.client", e.Capability);
     }
 }

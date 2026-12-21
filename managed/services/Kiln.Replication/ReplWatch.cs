@@ -101,9 +101,13 @@ public sealed unsafe class ReplWatch : IDisposable
             };
         }
         w._handle = handle;
-        if (mod is not null) mod.Retiring += w.Dispose;
+        if (mod is not null && !mod.TryOnRetiring(w.Dispose)) w.Dispose();  // it went gone meanwhile: nothing is left watching
         return w;
     }
+
+    /// <summary>The watch a late call gets (code of a mod that already unloaded): not active, never raises an event, holds no
+    /// slot; disposing it does nothing.</summary>
+    internal static ReplWatch Inert(EntityId entity, NetPeer? peer) => new(0, null, entity, peer) { _disposed = 1 };
 
     /// <summary>Every live watch's handler runs here (kiln.repl's Pre, tick or main thread).</summary>
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]

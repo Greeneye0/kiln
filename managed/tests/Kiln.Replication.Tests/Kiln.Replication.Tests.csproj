@@ -29,4 +29,8 @@
     <!-- kiln.types in the kit (RemapSlotTests: the item remap's sites on the game's reflected layouts) -->
     <ProjectReference Include="../../Kiln.Game/Kiln.Game.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- the late-call check (ReplicationLateCallTests), shared by source; Kiln.Api's internals: its InternalsVisibleTo line -->
+    <Compile Include="../../Kiln.TestKit/Shared/LateCalls.cs" Link="Shared/LateCalls.cs" />
+  </ItemGroup>
 </Project>

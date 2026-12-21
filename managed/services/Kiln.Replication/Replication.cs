@@ -32,14 +32,18 @@ public static partial class Replication
     /// <returns>One row per peer and channel that has been sent anything. A lab's fake player without a bound lab peer
     /// and a hosted world's own client have a null <see cref="ReplPeerStats.Peer"/>.</returns>
     /// <exception cref="KilnUnavailableException"><c>repl.observe</c> is off on this game build.</exception>
+    /// <remarks>A late call (code of a mod that already unloaded: its own thread, a timer, or an await that resumes after the
+    /// unload) turns nothing on and answers an empty list (since 1.0; before, with no mod on the thread, it turned the counters
+    /// on as Kiln's own, for the rest of the session).</remarks>
     [ServerOnly]
     [TickThreadOnly]
     [RequiresCapability(ReplicationCaps.Observe)]
     public static IReadOnlyList<ReplPeerStats> Stats()
     {
+        if (!TryCaller("Replication.Stats", out var mod)) return [];
         Services.RequireTickThread("Replication.Stats");
         RequireObserve();
-        return StatsFor(OwnerOfCaller(), ModContext.CurrentMod);
+        return StatsFor(OwnerOf(mod), mod);
     }
 
     /// <summary>
@@ -51,15 +55,17 @@ public static partial class Replication
     /// <exception cref="KilnUnavailableException"><c>repl.client</c> is off: not a game client, or this game build's
     /// receive side is not supported.</exception>
     /// <exception cref="InvalidOperationException">Not on the game's main thread.</exception>
+    /// <remarks>A late call (code of a mod that already unloaded: its own thread, a timer, or an await that resumes after the
+    /// unload) turns nothing on and answers an empty list (since 1.0).</remarks>
     [ClientOnly]
     [RequiresCapability(ReplicationCaps.Client)]
     public static IReadOnlyList<ReplPeerStats> ReceivedStats()
     {
+        if (!TryCaller("Replication.ReceivedStats", out var mod)) return [];
         ReplicationCaps.Rows.Ensure();
         if ((ReplNative.Capabilities() & ReplNative.CapClient) == 0 || !Capabilities.Is(ReplicationCaps.Client))
             throw ReplicationCaps.Off(ReplicationCaps.Client, "the receive side runs on a game client");
-        var owner = OwnerOfCaller();
-        var mod = ModContext.CurrentMod;
+        var owner = OwnerOf(mod);
         lock (Gate)
         {
             if (!ReceiveOwners.Contains(owner))
@@ -69,7 +75,9 @@ public static partial class Replication
                 if (rc == ReplNative.Unavailable) throw ReplicationCaps.Off(ReplicationCaps.Client, "kiln.repl could not hook the game's message store");
                 if (rc != ReplNative.Ok) throw new InvalidOperationException($"kiln.repl refused the counters ({rc})");
                 ReceiveOwners.Add(owner);
-                if (mod is not null && mod.Owner == owner) mod.Retiring += () => { lock (Gate) ReceiveOwners.Remove(owner); };
+                // kiln.repl lets go of a mod's hold when its owner is revoked; this list follows (a mod gone meanwhile: at once)
+                if (mod is not null && mod.Owner == owner && !mod.TryOnRetiring(() => { lock (Gate) ReceiveOwners.Remove(owner); }))
+                    ReceiveOwners.Remove(owner);
             }
         }
         var rcRows = ReplNative.PeerStatsAll(out var rows);
@@ -121,16 +129,19 @@ public static partial class Replication
     /// <paramref name="peer"/> is not connected.</exception>
     /// <exception cref="InvalidOperationException">64 watches are on already.</exception>
     /// <exception cref="KilnUnavailableException"><c>repl.observe</c> is off on this game build.</exception>
+    /// <remarks>A late call (code of a mod that already unloaded: its own thread, a timer, or an await that resumes after the
+    /// unload) watches nothing: its watch is not active (<see cref="ReplWatch.IsActive"/> false) and never raises an event
+    /// (since 1.0; before, with no mod on the thread, it watched as Kiln's own until the entity went).</remarks>
     [ServerOnly]
     [TickThreadOnly]
     [RequiresCapability(ReplicationCaps.Observe)]
     public static ReplWatch Watch(EntityId entity, NetPeer? peer = null)
     {
+        if (!TryCaller("Replication.Watch", out var mod)) return ReplWatch.Inert(entity, peer);
         Services.RequireTickThread("Replication.Watch");
         if (entity.IsNone) throw new ArgumentException("no entity", nameof(entity));
         RequireObserve();
-        return ReplWatch.Start(OwnerOfCaller(), ModContext.CurrentMod, entity, peer?.Id ?? ReplNative.AllMachines, peer,
-            ReplNative.Send);
+        return ReplWatch.Start(OwnerOf(mod), mod, entity, peer?.Id ?? ReplNative.AllMachines, peer, ReplNative.Send);
     }
 
     /// <summary>
@@ -141,16 +152,19 @@ public static partial class Replication
     /// <exception cref="ArgumentException"><paramref name="entity"/> is <see cref="EntityId.None"/>.</exception>
     /// <exception cref="KilnUnavailableException"><c>repl.client</c> is off: not a game client, or this game build's
     /// receive side is not supported.</exception>
+    /// <remarks>A late call (code of a mod that already unloaded: its own thread, a timer, or an await that resumes after the
+    /// unload) watches nothing: its watch is not active and never raises an event (since 1.0).</remarks>
     [ClientOnly]
     [TickThreadOnly]
     [RequiresCapability(ReplicationCaps.Client)]
     public static ReplWatch WatchReceived(EntityId entity)
     {
+        if (!TryCaller("Replication.WatchReceived", out var mod)) return ReplWatch.Inert(entity, null);
         if (entity.IsNone) throw new ArgumentException("no entity", nameof(entity));
         ReplicationCaps.Rows.Ensure();
         if ((ReplNative.Capabilities() & ReplNative.CapClient) == 0 || !Capabilities.Is(ReplicationCaps.Client))
             throw ReplicationCaps.Off(ReplicationCaps.Client, "the receive side runs on a game client");
-        return ReplWatch.Start(OwnerOfCaller(), ModContext.CurrentMod, entity, ReplNative.AllMachines, null, ReplNative.Receive);
+        return ReplWatch.Start(OwnerOf(mod), mod, entity, ReplNative.AllMachines, null, ReplNative.Receive);
     }
 
     // ---- Kiln's own surfaces (commands, the menu, Kiln.Admin) ----
@@ -166,8 +180,9 @@ public static partial class Replication
                 if (rc == ReplNative.Unavailable) throw ReplicationCaps.Off(ReplicationCaps.Observe, "kiln.repl refused the stats");
                 if (rc != ReplNative.Ok) throw new InvalidOperationException($"kiln.repl refused the stats ({rc})");
                 StatsOwners.Add(owner);
-                // kiln.repl lets go of a mod's hold when the mod's owner is revoked; this list follows
-                if (mod is not null && mod.Owner == owner) mod.Retiring += () => { lock (Gate) StatsOwners.Remove(owner); };
+                // kiln.repl lets go of a mod's hold when the mod's owner is revoked; this list follows (a mod gone meanwhile: at once)
+                if (mod is not null && mod.Owner == owner && !mod.TryOnRetiring(() => { lock (Gate) StatsOwners.Remove(owner); }))
+                    StatsOwners.Remove(owner);
             }
         }
         var rcRows = ReplNative.PeerStatsAll(out var rows);
@@ -213,8 +228,25 @@ public static partial class Replication
         }
     }
 
-    /// <summary>The native owner of the calling mod, or Kiln's own for code that runs outside a mod.</summary>
-    internal static ulong OwnerOfCaller() => ModContext.CurrentMod is { Owner: not 0 } mod ? mod.Owner : ServiceOwner;
+    /// <summary>The calling mod (null outside a mod; <see cref="OwnerOf"/> gives its native owner, Kiln.Replication's own
+    /// for code that runs outside a mod), unless the call is late: code of a mod that already unloaded (its own thread, a timer, or an await that resumes
+    /// after the unload). Then false, logged once per mod and <paramref name="api"/>, and the member answers its "did nothing"
+    /// value. Before 1.0 such a call with no mod on the thread ran as Kiln.Replication's own owner, and one with the gone
+    /// instance on the thread handed that mod's revoked owner to kiln.repl.</summary>
+    internal static bool TryCaller(string api, out ModContext? mod) => ModContext.TryCaller(api, out mod);
+
+    /// <summary>The native owner of <paramref name="mod"/> as <see cref="TryCaller"/> read it, or Kiln.Replication's own for
+    /// code that runs outside a mod.</summary>
+    internal static ulong OwnerOf(ModContext? mod) => mod is { Owner: not 0 } m ? m.Owner : ServiceOwner;
+
+    /// <summary>The handle a late call gets where a member returns one to dispose: it stands for nothing, so disposing it
+    /// does nothing.</summary>
+    internal static readonly IDisposable NoHandle = new NothingHeld();
+
+    private sealed class NothingHeld : IDisposable
+    {
+        public void Dispose() { }
+    }
 
     internal static void RequireObserve()
     {

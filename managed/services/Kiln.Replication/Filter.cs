@@ -25,7 +25,8 @@ public static partial class Replication
     /// entity names them in <see cref="FilterOptions.Sources"/>; anything else calls <see cref="Touch"/>.</para>
     /// </remarks>
     /// <returns>Dispose it to remove the filter (the next send has the game's value again); it also goes when your mod
-    /// unloads.</returns>
+    /// unloads. A late call (code of a mod that already unloaded: its own thread, a timer, or an await that resumes after the
+    /// unload) adds no filter and gets a handle that stands for nothing (since 1.0).</returns>
     /// <exception cref="ArgumentException">The component does not travel on the selected channels, the prediction channel
     /// without <see cref="FilterOptions.AllowPrediction"/>, more than 8 sources, an unknown source.</exception>
     /// <exception cref="KilnUnavailableException"><c>repl.filter</c> is off (or <c>repl.touch</c>, with sources on the
@@ -36,6 +37,7 @@ public static partial class Replication
     public static IDisposable Filter<TComponent>(PeerSelector peers, ComponentFilter<TComponent> filter, FilterOptions? options = null)
         where TComponent : unmanaged, IGameComponent<TComponent>
     {
+        if (!TryCaller("Replication.Filter", out var mod)) return NoHandle;
         Services.RequireTickThread("Replication.Filter");
         ArgumentNullException.ThrowIfNull(peers);
         ArgumentNullException.ThrowIfNull(filter);
@@ -45,7 +47,7 @@ public static partial class Replication
         if ((options.Channels & ReplChannels.Prediction) != 0 && !options.AllowPrediction)
             throw new ArgumentException("a filter on the prediction channel needs AllowPrediction", nameof(options));
         if (options.Sources.Count > 8) throw new ArgumentException("at most 8 sources", nameof(options));
-        return FilterHost.Add(OwnerOfCaller(), ModContext.CurrentMod, ComponentHashOf<TComponent>.Hash, TComponent.QualifiedName,
+        return FilterHost.Add(OwnerOf(mod), mod, ComponentHashOf<TComponent>.Hash, TComponent.QualifiedName,
             Unsafe.SizeOf<TComponent>(), peers, filter, FilterHost.InvokerOf<TComponent>(), options);
     }
 
@@ -77,12 +79,20 @@ public static partial class Replication
                 ReplNetNative.TouchNoCarrier => new TouchResult(false, "no carrier component") { Entity = entity },
                 _ => new TouchResult(false, "entity gone") { Entity = entity },
             };
-        Touched?.Invoke(result);
+        TouchedHandlers.Handlers?.Invoke(result);
         return result;
     }
 
-    /// <summary>Raised on the tick thread for every <see cref="Touch"/>, with its result.</summary>
-    public static event Action<TouchResult>? Touched;
+    /// <summary>Raised on the tick thread for every <see cref="Touch"/>, with its result. A mod's handlers go when it unloads
+    /// (since 1.0; before, they stayed for the process); one added by a late call (code of a mod that already unloaded: its
+    /// own thread, a timer, or an await) is not added.</summary>
+    public static event Action<TouchResult>? Touched
+    {
+        add => TouchedHandlers.Add(value);
+        remove => TouchedHandlers.Remove(value);
+    }
+
+    internal static readonly OwnedEvent<Action<TouchResult>> TouchedHandlers = new("Replication.Touched");
 
     /// <summary>
     /// Hides Kiln-only items from the peers <paramref name="peers"/> selects, besides the ones Kiln always hides them
@@ -91,8 +101,8 @@ public static partial class Replication
     /// and item entity).
     /// </summary>
     /// <returns>Dispose it to stop (Kiln's own rule stays). <see cref="Remaps"/> lists the mod's selectors in force. A late
-    /// call of a mod that already unloaded (an await that resumes after the unload) remaps nothing; its handle stops
-    /// nothing.</returns>
+    /// call of a mod that already unloaded (its own thread, a timer, or an await that resumes after the unload) remaps
+    /// nothing; its handle stops nothing.</returns>
     /// <exception cref="KilnUnavailableException"><c>repl.itemremap</c> is off.</exception>
     /// <seealso cref="Remaps"/>
     [ServerOnly]
@@ -100,11 +110,12 @@ public static partial class Replication
     [RequiresCapability(ReplicationCaps.ItemRemap)]
     public static IDisposable RemapItems(PeerSelector peers)
     {
-        Services.RequireTickThread("Replication.RemapItems");
         ArgumentNullException.ThrowIfNull(peers);
+        if (!TryCaller("Replication.RemapItems", out var mod)) return ItemRemap.NotInForce(peers);
+        Services.RequireTickThread("Replication.RemapItems");
         if ((ReplNetNative.Capabilities() & ReplNetNative.CapRemap) == 0)
             throw ReplicationCaps.Off(ReplicationCaps.ItemRemap, "kiln.repl.net has no item remap here");
-        return ItemRemap.AddSelector(peers);
+        return ItemRemap.AddSelector(peers, mod);
     }
 
     /// <summary>
@@ -278,7 +289,7 @@ internal static unsafe class FilterHost
             Live.Add(box);
             _tick ??= ServiceTick.Add("kiln replication filters", static (in TickInfo _) => OnTick());
         }
-        if (mod is not null) mod.Retiring += box.Dispose;
+        if (mod is not null && !mod.TryOnRetiring(box.Dispose)) box.Dispose();  // it went gone meanwhile: the filter goes
         return box;
     }
 
