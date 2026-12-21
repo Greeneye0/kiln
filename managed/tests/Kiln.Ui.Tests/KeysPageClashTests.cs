@@ -1133,9 +1133,44 @@ public sealed unsafe class KeysPageClashTests : IDisposable
         DrawPage(page, 0);
         Assert.Null(_clickButton);  // it was pressed
         Assert.Equal("F9", b.Key.ToString());
-        page.ForgetAnswerForTests();  // a click of its own, later
+        page.ForgetPressForTests();  // a click of its own, later
         _clickButton = unbind;
         DrawPage(page, 0);
+        Assert.Equal("None", b.Key.ToString());
+    });
+
+    // The buttons stand from the panel's foot up: unbinding a key at its default puts Reset where Unbind stood, and resetting
+    // an unbound key puts Unbind where Reset stood. The second click of a double-click on either pressed the other, and the
+    // key was back as it had been.
+    [Fact]
+    public void A_double_click_on_Unbind_or_Reset_presses_only_that_button() => Asking("Ask Double", (page, b) =>
+    {
+        const string unbind = "kiln.keys.unbind", reset = "kiln.keys.reset";
+        static int FromFoot(List<string> buttons, string id) => buttons.Count - buttons.IndexOf(id);
+        void Click(string id)
+        {
+            _clickButton = id;
+            DrawPage(page, 0);
+            Assert.Null(_clickButton);  // drawn and pressed
+        }
+        Click("kiln.keys.cancel");      // the page stops listening
+        page.ForgetPressForTests();
+        var before = DrawnButtons(page);
+        Assert.DoesNotContain(reset, before);
+        Click(unbind);
+        Assert.Equal("None", b.Key.ToString());
+        var after = DrawnButtons(page);
+        Assert.Equal(FromFoot(before, unbind), FromFoot(after, reset));
+        Click(reset);                   // the second click
+        Assert.Equal("None", b.Key.ToString());
+        page.ForgetPressForTests();     // a click of its own, later
+        Click(reset);
+        Assert.Equal("F9", b.Key.ToString());
+        Assert.Equal(FromFoot(after, reset), FromFoot(DrawnButtons(page), unbind));
+        Click(unbind);                  // the second click
+        Assert.Equal("F9", b.Key.ToString());
+        page.ForgetPressForTests();
+        Click(unbind);
         Assert.Equal("None", b.Key.ToString());
     });
 

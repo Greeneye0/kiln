@@ -1597,13 +1597,18 @@ internal sealed class PageKeys : IKilnPage
     private static float QuestionHeight(SystemDraw d, string text, float width) =>
         d.Wrap(text, GameTextStyle.UiBody, 22, width).Length * d.Measure("A", GameTextStyle.UiBody, 22).H * 1.3f;
 
-    // When a press here last ended a capture or answered a question (Environment.TickCount64): other buttons come up where the
-    // pressed one stood, Unbind among them, and the second click of a double-click is not meant for them.
-    private const int DoubleClickMs = 500;  // Windows' own default
-    private long _answeredAt = long.MinValue / 2;
+    /// <summary>How long after a press on one of the side panel's buttons the panel takes no other press, in milliseconds
+    /// (Windows' default double-click time). The buttons stand from the panel's foot up, so a press that changes them puts
+    /// another one where the pressed one stood: Unbind where Cancel or Cancel rebind stood, Reset where Unbind stood, Unbind
+    /// where Reset stood, Keep where the owner's reset stood. The second click of a double-click is not meant for it. Measured
+    /// on <see cref="Environment.TickCount64"/>: real time, the same at any frame rate and while the game is paused.</summary>
+    private const int DoubleClickMs = 500;
 
-    /// <summary>Tests: the last answer is long ago.</summary>
-    internal void ForgetAnswerForTests() => _answeredAt = long.MinValue / 2;
+    // When a press here last changed the panel's buttons (Environment.TickCount64; render thread only)
+    private long _pressedAt = long.MinValue / 2;
+
+    /// <summary>Tests: the last press on the side panel is long ago.</summary>
+    internal void ForgetPressForTests() => _pressedAt = long.MinValue / 2;
 
     private void DrawButtons(SystemDraw d, PageRect r, float x0, KeyAction? a, KeyAction? listening, KeyChange? asked,
         IReadOnlyList<KeysButton> buttons)
@@ -1646,9 +1651,11 @@ internal sealed class PageKeys : IKilnPage
             if (!pressed) continue;
             // the press that was captured reaches ImGui too (Enter, Space, a controller's A): it never answers its own question
             if (b is KeysButton.KeepKey or KeysButton.ConfirmKey && UiEngine.CaptureJustEnded(BoxId)) continue;
+            // the second click of a double-click: another button came up where this one stood (DoubleClickMs)
             var now = Environment.TickCount64;
-            if (now - _answeredAt < DoubleClickMs) continue;
-            if (b is KeysButton.Cancel or KeysButton.KeepKey or KeysButton.ConfirmKey or KeysButton.Keep or KeysButton.ResetGroup) _answeredAt = now;
+            if (now - _pressedAt < DoubleClickMs) continue;
+            // every press but the raw ID's changes the buttons (an answer, Cancel rebind, Unbind, Reset, the owner's reset)
+            if (b is not KeysButton.Raw) _pressedAt = now;
             act();
             // a controller's press that takes its button away (Reset, Unbind, the owner's question answered) would leave the
             // focus on nothing: it goes back to the cell
