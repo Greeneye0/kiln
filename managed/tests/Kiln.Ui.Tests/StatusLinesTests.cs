@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 using System.Runtime.CompilerServices;
+using Kiln.TestKit;
 using Xunit;
 
 namespace Kiln.Ui.Tests;
@@ -44,6 +45,38 @@ public class StatusLinesTests : IDisposable
     }
 
     private static void As(ModContext? mod, Action body) => As(mod, () => { body(); return 0; });
+
+    // A late call (Kiln 1.0): code of a mod that already unloaded (its thread, a timer, an await). With no mod on its thread
+    // it wrote or removed Kiln's own line of that id before 1.0, a line no unload takes back; now Add answers a line listed
+    // nowhere, Set null and Remove false, each logged, and nothing changes. The retired instance's own Add and Set keep the
+    // "the mod is unloading" refusal they had, and its Remove finds no line of its own.
+    [Fact]
+    public void A_late_call_adds_changes_and_removes_nothing()
+    {
+        var kiln = StatusLines.Set("late.status", "Kiln's own");  // no mod on the thread
+        static string Now() => string.Join("|", StatusLines.All().Select(s => s.ModId + ":" + string.Join("/", s.Lines)));
+        Assert.Equal("kiln:Kiln's own", Now());
+        var answers = new List<object?>();
+        void Late(string id, Func<object?> call) => LateCalls.LateCall(NewMod(id), () => { var r = call(); lock (answers) answers.Add(r); }, Now,
+            LateCallShapes.NullUnderFlow, refused: static _ => false);
+        Late("sl-late-add", () => StatusLines.Add(() => "late", "late.status"));
+        Late("sl-late-set", () => StatusLines.Set("late.status", "late"));
+        Late("sl-late-clear", () => StatusLines.Set("late.status", null));
+        Late("sl-late-remove", () => StatusLines.Remove("late.status"));
+        Assert.Collection(answers,
+            r => Assert.True(r is StatusLine { Text.Count: 0 }),
+            Assert.Null,
+            Assert.Null,
+            r => Assert.Equal(false, r));
+        static bool Unloading(Exception e) => e is InvalidOperationException { Message: "the mod is unloading" };
+        const LateCallShapes retired = LateCallShapes.OnTick | LateCallShapes.DeadOnWorker;
+        LateCalls.LateCall(NewMod("sl-dead-add"), () => StatusLines.Add(() => "late", "late.status"), Now, retired, Unloading);
+        LateCalls.LateCall(NewMod("sl-dead-set"), () => StatusLines.Set("late.status", "late"), Now, retired, Unloading);
+        LateCalls.LateCall(NewMod("sl-dead-remove"), () => { if (StatusLines.Remove("late.status")) throw new InvalidOperationException("removed"); },
+            Now, retired, static _ => false);
+        Assert.Equal("kiln:Kiln's own", Now());
+        kiln!.Dispose();
+    }
 
     [Fact]
     public void A_source_runs_only_when_someone_looks()

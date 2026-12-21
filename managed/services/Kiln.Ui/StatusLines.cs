@@ -74,31 +74,38 @@ public static class StatusLines
     private sealed record Cached(long At, long Generation, IReadOnlyList<ModStatus> Value);
 
     /// <summary>Adds a line whose text <paramref name="source"/> computes whenever someone looks. <paramref name="id"/> names
-    /// it within the calling mod (a second call with the same id replaces the source); without one a line of its own is made.</summary>
+    /// it within the calling mod (a second call with the same id replaces the source); without one a line of its own is made.
+    /// A late call (your mod has unloaded: its own thread, a timer or an await that resumes after the unload) adds nothing,
+    /// not even as Kiln's own: it answers a line that is listed nowhere and never runs <paramref name="source"/> (since 1.0).</summary>
     public static StatusLine Add(Func<string?> source, string? id = null)
     {
         ArgumentNullException.ThrowIfNull(source);
-        return Upsert(id, source, null);
+        if (!UiModCalls.TryCaller("StatusLines.Add", out var owner)) return Unlisted(owner, id);
+        return Upsert("StatusLines.Add", owner, id, source, null) ?? Unlisted(owner, id);
     }
 
     /// <summary>Sets the text of line <paramref name="id"/> of the calling mod, creating it (it stays until changed). An empty
-    /// or null text removes the line. Any thread.</summary>
+    /// or null text removes the line. Any thread. A late call (your mod has unloaded) sets and removes nothing and answers
+    /// null (since 1.0).</summary>
     [AnyThread]
     public static StatusLine? Set(string id, string? text)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
+        if (!UiModCalls.TryCaller("StatusLines.Set", out var owner)) return null;
         if (string.IsNullOrEmpty(text))
         {
-            Remove(id);
+            RemoveOf(owner, id);
             return null;
         }
-        return Upsert(id, null, text);
+        return Upsert("StatusLines.Set", owner, id, null, text);
     }
 
-    /// <summary>Removes the calling mod's line <paramref name="id"/>; false when it has none.</summary>
-    public static bool Remove(string id)
+    /// <summary>Removes the calling mod's line <paramref name="id"/>; false when it has none, and for a late call (your mod
+    /// has unloaded; since 1.0), which removes nothing.</summary>
+    public static bool Remove(string id) => UiModCalls.TryCaller("StatusLines.Remove", out var owner) && RemoveOf(owner, id);
+
+    private static bool RemoveOf(ModContext? owner, string id)
     {
-        var owner = ModContext.CurrentMod;
         var modId = owner?.Info.Id ?? "kiln";
         lock (Lock)
         {
@@ -181,31 +188,38 @@ public static class StatusLines
 
     // ---------------------------------------------------------------------------------------------- internals ----
 
-    private static StatusLine Upsert(string? id, Func<string?>? source, string? text)
+    // A late call's line: listed nowhere (no source, no text), so it is never read; disposing it removes nothing.
+    private static StatusLine Unlisted(ModContext? caller, string? id) => new(caller?.Info.Id ?? "", null, id ?? "", null, null, 0);
+
+    // The caller's line, made or changed; null when the caller's boot ended since its late check (the late answer, logged).
+    private static StatusLine? Upsert(string api, ModContext? owner, string? id, Func<string?>? source, string? text)
     {
-        var owner = ModContext.CurrentMod;
         if (owner is { Alive: false }) throw new InvalidOperationException("the mod is unloading");
         var modId = owner?.Info.Id ?? "kiln";
         lock (Lock)
         {
             if (owner is { Alive: false }) throw new InvalidOperationException("the mod is unloading");
-            Watch(owner);
-            id ??= "line" + (_sequence + 1);
-            if (id.Length > 64) throw new ArgumentException("a status line's id is at most 64 characters", nameof(id));
-            var existing = _lines.FirstOrDefault(l => ReferenceEquals(l.Owner, owner) && l.ModId == modId && l.Id == id);
-            if (existing is not null)
+            if (Watch(owner))
             {
-                existing.Source = source;
-                existing.Pushed = text;
-                existing.Failing = false;
+                id ??= "line" + (_sequence + 1);
+                if (id.Length > 64) throw new ArgumentException("a status line's id is at most 64 characters", nameof(id));
+                var existing = _lines.FirstOrDefault(l => ReferenceEquals(l.Owner, owner) && l.ModId == modId && l.Id == id);
+                if (existing is not null)
+                {
+                    existing.Source = source;
+                    existing.Pushed = text;
+                    existing.Failing = false;
+                    Invalidate();
+                    return existing;
+                }
+                var line = new StatusLine(modId, owner, id, source, text, ++_sequence);
+                _lines = [.. _lines, line];
                 Invalidate();
-                return existing;
+                return line;
             }
-            var line = new StatusLine(modId, owner, id, source, text, ++_sequence);
-            _lines = [.. _lines, line];
-            Invalidate();
-            return line;
         }
+        ModContext.LateCall(api, owner);  // its boot ended since the check: logged outside the lock
+        return null;
     }
 
     internal static void Remove(StatusLine line)
@@ -217,10 +231,11 @@ public static class StatusLines
         }
     }
 
-    // Under Lock.
-    private static void Watch(ModContext? mod)
+    // Under Lock. False for a boot author whose boot ended since the caller's late check (any thread may call Set): it gets
+    // no line its unload would never take back. One that retired meanwhile keeps the refusal it had before 1.0.
+    private static bool Watch(ModContext? mod)
     {
-        if (mod is null || !Watched.Add(mod)) return;
+        if (mod is null || Watched.Contains(mod)) return true;
         Action retire = () =>
         {
             lock (Lock)
@@ -230,13 +245,13 @@ public static class StatusLines
                 Invalidate();
             }
         };
-        mod.Retiring += retire;
-        if (!mod.Alive)
+        if (mod.TryOnRetiring(retire))
         {
-            mod.Retiring -= retire;
-            Watched.Remove(mod);
-            throw new InvalidOperationException("the mod is unloading");
+            Watched.Add(mod);
+            return true;
         }
+        if (!mod.Alive) throw new InvalidOperationException("the mod is unloading");
+        return false;
     }
 
     internal static IReadOnlyList<string> Read(StatusLine line)
