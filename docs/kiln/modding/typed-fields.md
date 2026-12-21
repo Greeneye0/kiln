@@ -235,7 +235,9 @@ Overrides.Release("mymod:spawn-rate");     // or Overrides.RestoreAll(); the unl
 ```
 Use one name for one thing, the same in every mod that may want it. `restore` runs when you release the claim or your mod unloads.
 Apply and restore callbacks run as their owner and are serialized with claim changes. Keep them short; do not wait for
-another thread that is changing claims. A retired mod cannot acquire a new claim.
+another thread that is changing claims. A retired mod cannot acquire a new claim. A field you change inside them (since 1.0) is
+refused with `Unavailable`, nothing changed, while kiln.content runs a data pack's section on another thread that waits for
+`Overrides`: the two would wait for each other for ever.
 
 **Threads.** A change belongs to the mod whose code makes it. A resource you get (`ReflectedResources.Get`, `All`,
 `FindByField`) remembers your mod, so you may write through it from any thread and the claim is still yours. On a thread where

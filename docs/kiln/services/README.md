@@ -287,7 +287,7 @@ other published names `api_service_managed_host` lists (`native/core/src/api.cpp
 only as the published table of a Kiln service owner.
 
 Another table of kiln-content.dll is read by Kiln.Api and by kiln-assets.dll: `kiln.internal.resource_rules` (since 1.0,
-`native/services/content/include/kiln_resource_rules.h`, v1, 56 bytes). It composes a resource's field edits
+`native/services/content/include/kiln_resource_rules.h`, v1, 72 bytes). It composes a resource's field edits
 (`Overrides`, `ReflectedResource.Set`) with the data rules on that resource. `read` gives the resource's bytes without what
 data rules changed in them, with every list, text, optional and variant they refer to inside them; a list that can't be read is
 `KILN_ERR_INVALID_ARGUMENT`, its name in the message. `put` serves those bytes with the edits for an owner and keeps a record that
@@ -295,9 +295,11 @@ follows the rules while the world runs; `remove` ends it. Kiln.Api (`ResourceRul
 served bytes, without the table or when it says `KILN_ERR_UNAVAILABLE`. `copy` gives what a resource serves now, the rules'
 values and edits in, with its lists brought in the same way: the Gate binder of kiln-assets.dll reads an asset an `override`
 names through it, so the copy holds what that asset serves, as before, and reads right at its own address
-([gamedata.md](gamedata.md#field-edits-and-data-rules-on-one-resource)). `hold` and `release` take and leave kiln.content's store
-lock: a pack section's code (`Content.RegisterSection`) runs under it and may call `Overrides`, so `Overrides` takes it before its
-own lock on every path that puts through the table.
+([gamedata.md](gamedata.md#field-edits-and-data-rules-on-one-resource)). `hold`, `try_hold` and `release` take and leave
+kiln.content's store lock, and `held` says whether this thread holds it: a pack section's code (`Content.RegisterSection`) runs
+under it and may call `Overrides`, and a mod's code under `Overrides`' lock (a `Claim`'s apply or restore) may take it, so
+`Overrides` holds both on every path that puts through the table and never waits for one while it holds the other. They take the
+lock as a read does: the Gate's Content writes that wait on the thread are not landed by a field edit.
 
 This is a reach rule, not a sandbox: it keeps tables that hand out game addresses or Kiln's own lock primitives away from
 plugins and from stale or foreign service DLLs. It is no defence against arbitrary native code already in the process,
