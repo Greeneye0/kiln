@@ -591,8 +591,11 @@ void events_on_ready() {
             const KilnResult rc = client ? S.world->register_program_world(g_owner, KILN_WORLD_CLIENT, &d, &relay->program)
                                          : S.world->register_program(g_owner, &d, &relay->program);
             if (rc != KILN_OK) {
+                // named by its program: a shared relay's refusal is in kiln.log under that name, not the event's
                 for (const EventType* t : relay->types)
-                    for (auto& r : t->regs) refuse(r->mod, "on_event", ("kiln.world refused the program for " + t->name).c_str());
+                    for (auto& r : t->regs)
+                        refuse(r->mod, "on_event",
+                               ("kiln.world refused program " + relay->name + " for " + t->name + " (kiln.log says why)").c_str());
                 continue;
             }
             for (EventType* t : relay->types) {

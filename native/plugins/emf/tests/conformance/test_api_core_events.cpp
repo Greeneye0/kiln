@@ -644,7 +644,8 @@ TEST_CASE("api v4: on_event subscribes through the relay, and is refused (logged
         CK(logged("on_event (prediction world) unsupported"));  // EMF: "on_event('HitEvent') refused"
         CK(!api->on_event(EMF_WORLD_SERVER, nullptr, 0, cb, nullptr));
         f.ready();
-        // the relay: one program per event type, with the type as its one event in (the server world's, host only)
+        // the relay without kiln.types (no list of the game's event types): one program per event type, with the type as
+        // its one event in (the server world's, host only), as before kiln#364
         const Registered* relay = f.program("emf_ev_EntityDiedEvent");
         CK(relay != nullptr);
         if (relay) {
@@ -748,6 +749,39 @@ TEST_CASE("kiln-emf's relay: more event types than one program can read go to a 
     });
 }
 
+TEST_CASE("kiln-emf's relay: 24 event types to a program, at 24, 25, 48 and 49 types") {
+    // kiln-emf's own listeners have no cap of their own, so they can ask for more types than EMF's 24
+    struct Want {
+        int types;
+        std::vector<size_t> sizes;  // emf_ev, emf_ev_2, ...
+    };
+    for (const Want& w : {Want{24, {24}}, Want{25, {24, 1}}, Want{48, {24, 24}}, Want{49, {24, 24, 1}}}) {
+        in_child(("relay boundary " + std::to_string(w.types)).c_str(), [&w](ChildChecks& ck) {
+            Fixture f;
+            std::vector<std::string> names;
+            for (int i = 0; i < w.types; ++i) names.push_back(format("Event%02d", i));
+            for (const auto& n : names) g_event_names.push_back("keen::ecs::" + n);
+            for (const auto& n : names) CK(events_add_internal(n.c_str(), 0, &keep, nullptr));
+            f.ready();
+            CK(g_registered.size() == w.sizes.size());
+            size_t first = 0;
+            for (size_t k = 0; k < w.sizes.size(); ++k) {
+                const std::string pname = k == 0 ? "emf_ev" : "emf_ev_" + std::to_string(k + 1);
+                const Registered* r = f.program(pname.c_str());
+                CK(r != nullptr);
+                if (!r) continue;
+                // in name order, each type in exactly one program
+                const std::vector<std::string> want(names.begin() + first, names.begin() + first + w.sizes[k]);
+                CK(r->events_in == want);
+                first += w.sizes[k];
+            }
+            CK(first == names.size());
+            CK(!f.program(("emf_ev_" + std::to_string(w.sizes.size() + 1)).c_str()));  // no empty program after the last
+            CK(events_relay_registered(names.back().c_str()));
+        });
+    }
+}
+
 TEST_CASE("kiln-emf's relay: one event type that cannot be read does not stop the others") {
     in_child("relay one bad type", [](ChildChecks& ck) {
         Fixture f;
@@ -804,8 +838,8 @@ TEST_CASE("kiln-emf's relay: the client world has its own, and a refused relay i
         for (const char* n : {"HitEvent", "PickupEvent"}) CK(ask(&f.table, EMF_WORLD_SERVER, n, 0));
         g_register_ok = false;
         f.ready();
-        CK(logged("on_event refused: kiln.world refused the program for HitEvent"));
-        CK(logged("on_event refused: kiln.world refused the program for PickupEvent"));
+        CK(logged("on_event refused: kiln.world refused program emf_ev for HitEvent (kiln.log says why)"));
+        CK(logged("on_event refused: kiln.world refused program emf_ev for PickupEvent (kiln.log says why)"));
         CK(!events_relay_registered("HitEvent"));
     });
 }
