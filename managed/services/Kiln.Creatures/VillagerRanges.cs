@@ -66,7 +66,12 @@ public sealed partial class Villager
     {
         Check(bed, nameof(bed));
         Check(work, nameof(work));
-        if (!Creatures.TryOwner(Creatures.OwnerKey.Caller("Villager.SetRanges"), "Villager.SetRanges", out var owner)) return;
+        // a late call: nothing (the retired instance's own call: the tick check 33.23's first write made, then nothing)
+        if (!Creatures.TryOwner(Creatures.OwnerKey.Caller("Villager.SetRanges", retiredChecks: true), "Villager.SetRanges", out var owner, () =>
+            {
+                if (bed is not null || work is not null) Creatures.RequireTick("Ai.Set");
+            }))
+            return;
         var ai = new AiAccess(Entity, owner);
         Villagers.RangeLayers.Wrote(Entity, owner);  // an older world's ranges of this mod on this entity id come off first
         try
@@ -89,7 +94,9 @@ public sealed partial class Villager
     [RequiresCapability("kiln.creatures")]
     public void ResetRanges()
     {
-        if (!Creatures.TryOwner(Creatures.OwnerKey.Caller("Villager.ResetRanges"), "Villager.ResetRanges", out var owner)) return;
+        if (!Creatures.TryOwner(Creatures.OwnerKey.Caller("Villager.ResetRanges", retiredChecks: true), "Villager.ResetRanges", out var owner,
+                static () => Creatures.RequireTick("Ai.Reset")))
+            return;
         var ai = new AiAccess(Entity, owner);
         ai.Reset(BedPath);
         ai.Reset(WorkPath);

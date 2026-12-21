@@ -69,7 +69,7 @@ public readonly unsafe struct CreatureRef
         }
         set
         {
-            if (Creatures.IsLate(_owner, "CreatureRef.AiEnabled")) return;  // a late call of an unloaded mod: nothing
+            if (Creatures.IsLate(_owner, "CreatureRef.AiEnabled", () => Creatures.Tick("CreatureRef.AiEnabled"))) return;  // a late call of an unloaded mod: nothing
             var t = Creatures.Tick("CreatureRef.AiEnabled");
             var o = Creatures.RequireOwner(_owner, "CreatureRef.AiEnabled");
             Creatures.Check(t->AiSwitch(o.Native, Entity.Value, value ? 1u : 0u), $"entity {Entity}: AI switch");
@@ -104,7 +104,7 @@ public readonly unsafe struct CreatureRef
     [TickThreadOnly]
     public void SetPhase(Guid phase)
     {
-        if (Creatures.IsLate(_owner, "CreatureRef.SetPhase")) return;  // a late call of an unloaded mod: nothing
+        if (Creatures.IsLate(_owner, "CreatureRef.SetPhase", () => Creatures.Tick("CreatureRef.SetPhase"))) return;  // a late call of an unloaded mod: nothing
         var t = Creatures.Tick("CreatureRef.SetPhase");
         Creatures.Check(t->RulesPhaseSet(Entity.Value, RuleIds.Fnv(phase)), $"entity {Entity}: phase");
         Creatures.Changed(Entity, "Phase");
@@ -117,7 +117,7 @@ public readonly unsafe struct CreatureRef
     [TickThreadOnly]
     public void PreferTarget(EntityId target, double seconds = 5, float threat = 5000f)
     {
-        if (Creatures.IsLate(_owner, "CreatureRef.PreferTarget")) return;  // a late call of an unloaded mod: nothing
+        if (Creatures.IsLate(_owner, "CreatureRef.PreferTarget", () => Creatures.Tick("CreatureRef.PreferTarget"))) return;  // a late call of an unloaded mod: nothing
         var t = Creatures.Tick("CreatureRef.PreferTarget");
         var o = Creatures.RequireOwner(_owner, "CreatureRef.PreferTarget");
         Command.Attack(target, threat);
@@ -131,7 +131,7 @@ public readonly unsafe struct CreatureRef
     [TickThreadOnly]
     public void ReleaseTarget()
     {
-        if (Creatures.IsLate(_owner, "CreatureRef.ReleaseTarget")) return;
+        if (Creatures.IsLate(_owner, "CreatureRef.ReleaseTarget", () => Creatures.Tick("CreatureRef.ReleaseTarget"))) return;
         var t = Creatures.Tick("CreatureRef.ReleaseTarget");
         var o = Creatures.RequireOwner(_owner, "CreatureRef.ReleaseTarget");
         Creatures.Check(t->TargetPrefer(o.Native, Entity.Value, 0, 0), $"entity {Entity}: target");
@@ -158,14 +158,26 @@ public readonly unsafe struct CreatureRef
     [TickThreadOnly]
     public void ForgetTarget(EntityId target)
     {
-        if (Creatures.IsLate(_owner, "CreatureRef.ForgetTarget")) return;
+        if (Creatures.IsLate(_owner, "CreatureRef.ForgetTarget", () =>
+            {
+                Creatures.Tick("CreatureRef.ForgetTarget");
+                RequireForgettable(target);
+            }))
+            return;
         var t = Creatures.Tick("CreatureRef.ForgetTarget");
         var o = Creatures.RequireOwner(_owner, "CreatureRef.ForgetTarget");
+        var f = RequireForgettable(target);
+        Creatures.Check(f->TargetForget(o.Native, Entity.Value, target.Value), $"entity {Entity}: forget {target}");
+        Creatures.Changed(Entity, "Target");
+    }
+
+    // ForgetTarget's checks before it acts (its target; a kiln.creatures that has the call), also for the retired instance.
+    private static TargetForgetNative.Table* RequireForgettable(EntityId target)
+    {
         if (target.IsNone) throw new ArgumentException("CreatureRef.ForgetTarget: a target, not EntityId.None", nameof(target));
         var f = TargetForgetNative.T;
         if (f == null) throw CreaturesCaps.Older("CreatureRef.ForgetTarget: this kiln.creatures is older than the call (since 0.2.0-dev.33.2)");
-        Creatures.Check(f->TargetForget(o.Native, Entity.Value, target.Value), $"entity {Entity}: forget {target}");
-        Creatures.Changed(Entity, "Target");
+        return f;
     }
 
     /// <summary>The enemy AI state (Invalid without enemy AI).</summary>
@@ -290,7 +302,7 @@ public readonly unsafe struct CreatureRef
     internal void SetRaw(uint field, uint index, CreaturesNative.Value v, string what)
     {
         // the public setters' write: a late call of an unloaded mod changes nothing (Kiln's own cleanups use ResetField)
-        if (Creatures.IsLate(_owner, $"CreatureRef.{what}")) return;
+        if (Creatures.IsLate(_owner, $"CreatureRef.{what}", static () => Creatures.Tick("CreatureRef"))) return;
         var t = Creatures.Tick("CreatureRef");
         var o = Creatures.RequireOwner(_owner, what);
         Creatures.Check(t->Set(o.Native, Entity.Value, field, index, &v), $"entity {Entity}: {what}");
@@ -433,7 +445,7 @@ public readonly unsafe struct CreatureRef
     [RequiresCapability("kiln.creatures")]
     public int Reset()
     {
-        if (Creatures.IsLate(_owner, "CreatureRef.Reset")) return 0;  // a late call of an unloaded mod: nothing
+        if (Creatures.IsLate(_owner, "CreatureRef.Reset", static () => Creatures.Tick("CreatureRef.Reset"))) return 0;  // a late call of an unloaded mod: nothing
         var t = Creatures.Tick("CreatureRef.Reset");
         var o = Creatures.RequireOwner(_owner, "Reset");
         uint a = 0, b = 0;
@@ -466,7 +478,7 @@ public readonly unsafe struct CreatureRef
     [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
     public void ForceReady(bool on = true)
     {
-        if (Creatures.IsLate(_owner, "CreatureRef.ForceReady")) return;
+        if (Creatures.IsLate(_owner, "CreatureRef.ForceReady", static () => Creatures.Tick("CreatureRef.ForceReady"))) return;
         var t = Creatures.Tick("CreatureRef.ForceReady");
         var o = Creatures.RequireOwner(_owner, "ForceReady");
         Creatures.Check(t->SetReady(o.Native, Entity.Value, on ? 1u : 0u), $"entity {Entity}: force ready");
@@ -507,7 +519,7 @@ public readonly unsafe struct CreatureRef
         [RequiresCapability("kiln.creatures")]
         public void Reset(DamageKind kind)
         {
-            if (Creatures.IsLate(_c._owner, "CreatureRef.Resistance.Reset")) return;  // a late call of an unloaded mod: nothing
+            if (Creatures.IsLate(_c._owner, "CreatureRef.Resistance.Reset", static () => Creatures.Tick("CreatureRef.Reset"))) return;  // a late call of an unloaded mod: nothing
             _c.ResetField(CreaturesNative.Resist, (uint)kind);
         }
     }
@@ -612,7 +624,12 @@ public readonly unsafe struct CreatureRef
 
         private void Set<T>(T? value, Func<ulong, EntityId, T?, bool> store, string what) where T : struct
         {
-            if (Creatures.IsLate(_c._owner, $"CreatureRef.{what}")) return;  // a late call of an unloaded mod: nothing
+            if (Creatures.IsLate(_c._owner, $"CreatureRef.{what}", () =>
+                {
+                    Services.RequireTickThread($"CreatureRef.{what}");
+                    if (value is not null && !_c.Exists) throw new KeyNotFoundException($"entity {_c.Entity}: {what}: no such creature");
+                }))
+                return;  // a late call of an unloaded mod: nothing
             Services.RequireTickThread($"CreatureRef.{what}");
             var o = Creatures.RequireOwner(_c._owner, $"CreatureRef.{what}");
             if (value is not null && !_c.Exists) throw new KeyNotFoundException($"entity {_c.Entity}: {what}: no such creature");
@@ -652,7 +669,7 @@ public readonly unsafe struct CreatureRef
         [RequiresCapability("kiln.creatures")]
         public void Reset()
         {
-            if (Creatures.IsLate(_c._owner, "CreatureRef.Features.Reset")) return;  // a late call of an unloaded mod: nothing
+            if (Creatures.IsLate(_c._owner, "CreatureRef.Features.Reset", static () => Creatures.Tick("CreatureRef.Reset"))) return;  // a late call of an unloaded mod: nothing
             _c.ResetField(CreaturesNative.FeaturesOn, 0);
             _c.ResetField(CreaturesNative.FeaturesOff, 0);
         }
@@ -705,7 +722,12 @@ public readonly unsafe struct AiAccess
     [RequiresCapability("kiln.creatures")]
     public void Set(string path, string value)
     {
-        if (Creatures.IsLate(_owner, "Ai.Set")) return;  // a late call of an unloaded mod: nothing
+        if (Creatures.IsLate(_owner, "Ai.Set", () =>
+            {
+                Creatures.Tick("Ai.Set");
+                _ = Split(path);
+            }))
+            return;  // a late call of an unloaded mod: nothing
         var t = Creatures.Tick("Ai.Set");
         var o = Creatures.RequireOwner(_owner, "Ai.Set");
         var (c, p) = Split(path);
@@ -769,7 +791,7 @@ public readonly unsafe struct AiAccess
     [RequiresCapability("kiln.creatures")]
     public int Reset(string? pathOrComponent = null)
     {
-        if (Creatures.IsLate(_owner, "Ai.Reset")) return 0;
+        if (Creatures.IsLate(_owner, "Ai.Reset", static () => Creatures.Tick("Ai.Reset"))) return 0;
         var t = Creatures.Tick("Ai.Reset");
         var o = Creatures.RequireOwner(_owner, "Ai.Reset");
         string c = "", p = "";
@@ -807,7 +829,7 @@ public readonly unsafe struct CreatureCommands
     private bool Send(uint kind, EntityId target, float value = 0, uint pool = 0,
         [System.Runtime.CompilerServices.CallerMemberName] string member = "")
     {
-        if (Creatures.IsLate(_owner, "CreatureCommands." + member)) return false;
+        if (Creatures.IsLate(_owner, "CreatureCommands." + member, static () => Creatures.Tick("Creature command"))) return false;
         var t = Creatures.Tick("Creature command");
         var c = new CreaturesNative.Command
         {
@@ -861,14 +883,20 @@ public readonly unsafe struct CreatureCommands
     [RequiresCapability("kiln.creatures")]
     public void Stay()
     {
-        if (Creatures.IsLate(_owner, "CreatureCommands.Stay")) return;  // a late call of an unloaded mod: nothing
+        var e = _e;
+        var owner = _owner;
+        // a late call of an unloaded mod: nothing (the retired instance's own call: 33.23's read of the creature first)
+        if (Creatures.IsLate(_owner, "CreatureCommands.Stay", () => RequireInspect(e, owner))) return;
         var c = new CreatureRef(_e, _owner);
-        var info = c.Inspect();
-        if (info is null) throw new KeyNotFoundException($"entity {_e}: no such entity");
+        var info = RequireInspect(_e, _owner);
         if (!info.Guard.IsNone) StopGuarding(info.Guard);
         Guarding.Stop(_e, EntityId.None);  // Kiln's order too (the game may have dropped its guard target already)
         if (World.TryGetPosition(_e, out var p)) c.Home = p;
     }
+
+    // Stay's read before it acts (as in 33.23): the creature as it is now; one not in the world throws.
+    private static CreatureInfo RequireInspect(EntityId e, Creatures.OwnerKey owner) =>
+        new CreatureRef(e, owner).Inspect() ?? throw new KeyNotFoundException($"entity {e}: no such entity");
 
     /// <summary>Move toward a position: its home zone moves there (roaming / return home walk it over). Not a
     /// direct path command: the enemy AI has none.</summary>

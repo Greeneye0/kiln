@@ -47,20 +47,32 @@ public sealed class CreaturesLateSpawnTests
         using var variant = As(other, () => CreatureVariants.Register(new CreatureVariant { Id = "late-spawn-other:alpha", Base = "Enemy_Test_Base", Level = 4 }));
         var old = TestMod("late-spawn");
         var answers = new List<EntityId>();
-        // on the harness's tick thread: the OnTick shape is a dead mod's code on the tick, which passes the tick check
+        // on the harness's tick thread: the OnTick shape is the retired instance on the tick (Kiln running its code as it
+        // unloads), which passes the tick check and spawns nothing (33.23 spawned there); NullUnderFlow is its own thread, a
+        // timer or an await: nothing, no throw. DeadOnWorker, the retired instance on a worker: 33.23's tick refusal.
+        var refusals = new List<string>();
         kiln.Run(() =>
         {
             foreach (var what in new[] { "Enemy_Test_Base", "late-spawn-other:alpha" })
                 foreach (var despawn in new[] { true, false })
+                {
                     LateCalls.LateCall(old, () =>
                     {
                         var spawn = Creatures.Spawn(what, At, options: new CreatureSpawnOptions { DespawnOnUnload = despawn });
                         Assert.True(spawn.IsCompletedSuccessfully);
                         lock (answers) answers.Add(spawn.Result);
-                    }, () => kiln.Spawned.Calls.Count());
+                    }, () => kiln.Spawned.Calls.Count(), LateCallShapes.OnTick | LateCallShapes.NullUnderFlow, refused: static _ => false);
+                    LateCalls.LateCall(old, () => Creatures.Spawn(what, At, options: new CreatureSpawnOptions { DespawnOnUnload = despawn }),
+                        () => kiln.Spawned.Calls.Count(), LateCallShapes.DeadOnWorker,
+                        refused: static e => e is InvalidOperationException { Message: "Creatures.Spawn must be called on the tick thread (use Scheduler.Post)" });
+                    refusals.Add(RetiredInstance.Try(() => RetiredInstance.OnWorker(old, () =>
+                        $"{Creatures.Spawn(what, At, options: new CreatureSpawnOptions { DespawnOnUnload = despawn }).Status}")));
+                }
         });
-        Assert.Equal(12, answers.Count);
+        Assert.Equal(8, answers.Count);
         Assert.All(answers, a => Assert.Equal(EntityId.None, a));
+        Assert.Equal(Enumerable.Repeat("InvalidOperationException: Creatures.Spawn must be called on the tick thread (use Scheduler.Post)", 4), refusals);
+        Assert.Equal(0, kiln.Spawned.Calls.Count());
         other.Retire();
     }
 

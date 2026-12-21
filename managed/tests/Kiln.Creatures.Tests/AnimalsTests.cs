@@ -675,6 +675,53 @@ public sealed class AnimalsTests : IDisposable
         Assert.Null(Animals.AutoRepairAfter);
     }
 
+    // The retired instance's own call (Kiln running the mod's code as it unloads, the instance on the thread; review3 For R6
+    // B10): 0.2.0-dev.33.23 made AutoRepair's checks (the tick thread and the animals rows: UseWrite, UseRead) and then asked
+    // for repairs, which its unload, already past, never took back. 1.0 makes the same checks, each throwing as there, and
+    // then asks for nothing, logged once (DECISIONS "Late calls R6", rule (b)).
+    [Fact]
+    public void The_retired_instances_AutoRepair_gets_33_23s_checks_and_throws_and_then_asks_for_nothing()
+    {
+        var old = new ModContext(new ModInfo("retired-repair", "retired-repair", "1.0.0", Path.GetTempPath()), new Logger(0), Path.GetTempPath()) { Owner = 0x7b02 };
+        old.Retire();
+        var onTick = new LogBackend(tick: true);
+        var offTick = new LogBackend(tick: false);
+        var outer = ModContext.CurrentMod;
+        ModContext.CurrentMod = old;
+        string Try(Func<string> call)
+        {
+            try { return call(); }
+            catch (Exception e) { return $"{e.GetType().Name}: {e.Message}"; }
+        }
+        List<string> answers = [];
+        try
+        {
+            Backend.Current = onTick;
+            answers.Add(Try(() => { Animals.AutoRepair(TimeSpan.FromSeconds(30)).Dispose(); return $"repair {Animals.AutoRepairAfter?.ToString() ?? "off"}"; }));
+            Backend.Current = offTick;
+            answers.Add(Try(() => { Animals.AutoRepair(TimeSpan.FromSeconds(30)).Dispose(); return $"repair {Animals.AutoRepairAfter?.ToString() ?? "off"}"; }));
+        }
+        finally
+        {
+            ModContext.CurrentMod = outer;
+            Backend.Current = new TickBackend();
+        }
+        Assert.Equal(["repair off", "InvalidOperationException: Animals.AutoRepair must be called on the tick thread (use Scheduler.Post)"], answers);
+        Assert.Null(Animals.AutoRepairAfter);
+        Assert.Single(onTick.Lines, l => l.Contains("retired-repair: Animals.AutoRepair was called after the mod unloaded, so it did nothing", StringComparison.Ordinal));
+        Assert.Empty(offTick.Lines);
+    }
+
+    private sealed class LogBackend(bool tick) : IKilnBackend
+    {
+        public readonly List<string> Lines = [];
+        public string Version => "test";
+        public bool IsTickThread => tick;
+        public bool HasFeature(string name) => false;
+        public nint Service(string name, uint minVersion) => 0;
+        public void Log(ulong owner, LogLevel level, string text) { lock (Lines) Lines.Add(text); }
+    }
+
     [Fact]
     public void AutoRepair_is_off_until_asked_and_resets_an_animal_whose_feeder_search_waits_on_one_query()
     {
