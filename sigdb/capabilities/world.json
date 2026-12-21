@@ -79,7 +79,7 @@
         {
           "symbol": "world/RegisterAllPrograms",
           "mode": "steer",
-          "at": "native/services/world/programs.cpp:1016"
+          "at": "native/services/world/programs.cpp:1029"
         },
         {
           "symbol": "types/ProgramRunner",
@@ -178,7 +178,7 @@
           "literals": [
             "native/services/world/world_internal.h:60 EngineDesc 0x188 (program descriptor layout compiled in; only flags/interval/names offsets are checked against sigdb)"
           ],
-          "at": "native/services/world/programs.cpp:926-935"
+          "at": "native/services/world/programs.cpp:939-948"
         }
       ],
       "api": [
@@ -674,7 +674,7 @@
       "evidence": [
         "sigdb/symbols/server.d/world.json:543",
         "native/services/world/world.cpp:84",
-        "native/services/world/programs.cpp:972-983"
+        "native/services/world/programs.cpp:985-996"
       ],
       "confidence": "checked",
       "note": "Reads the event type map of a world to list its event types; read only."
@@ -743,7 +743,7 @@
         {
           "symbol": "world/RegisterAllPrograms",
           "mode": "steer",
-          "at": "native/services/world/programs.cpp:1016"
+          "at": "native/services/world/programs.cpp:1029"
         }
       ],
       "writes": [
@@ -761,9 +761,9 @@
           ],
           "literals": [
             "native/services/world/world_internal.h:60 EngineDesc 0x188 (program descriptor layout compiled in; only flags/interval/names offsets are checked against sigdb)",
-            "native/services/world/programs.cpp:851 world+0 finalized byte (table closed)"
+            "native/services/world/programs.cpp:864 world+0 finalized byte (table closed)"
           ],
-          "at": "native/services/world/programs.cpp:926-935"
+          "at": "native/services/world/programs.cpp:939-948"
         }
       ],
       "api": [
@@ -773,8 +773,8 @@
       "evidence": [
         "native/services/world/world.cpp:183",
         "native/services/world/world.cpp:136-143",
-        "native/services/world/programs.cpp:844-933",
-        "native/services/world/programs.cpp:1016",
+        "native/services/world/programs.cpp:857-946",
+        "native/services/world/programs.cpp:1029",
         "native/services/world/world_internal.h:46-63"
       ],
       "confidence": "checked",
@@ -809,17 +809,17 @@
           ],
           "literals": [
             "native/services/world/world_internal.h:60 EngineDesc 0x188 (program descriptor layout compiled in; only flags/interval/names offsets are checked against sigdb)",
-            "native/services/world/programs.cpp:851 world+0 finalized byte"
+            "native/services/world/programs.cpp:864 world+0 finalized byte"
           ],
-          "at": "native/services/world/programs.cpp:881-891"
+          "at": "native/services/world/programs.cpp:894-904"
         }
       ],
       "api": [
         "EcsPrograms.ClientWorldCapability"
       ],
       "evidence": [
-        "native/services/world/programs.cpp:1746-1750",
-        "native/services/world/programs.cpp:881-891",
+        "native/services/world/programs.cpp:1778-1782",
+        "native/services/world/programs.cpp:894-904",
         "managed/Kiln.Api/EcsPrograms.cs:63"
       ],
       "confidence": "checked"
@@ -852,11 +852,11 @@
             "world/record.remove_size"
           ],
           "literals": [
-            "native/services/world/programs.cpp:1376 command kind 3 = add component",
-            "native/services/world/programs.cpp:1389 command kind 4 = remove component",
-            "native/services/world/programs.cpp:1360 kind 0x11 fatal, record size 16..0x8000"
+            "native/services/world/programs.cpp:1408 command kind 3 = add component",
+            "native/services/world/programs.cpp:1421 command kind 4 = remove component",
+            "native/services/world/programs.cpp:1392 kind 0x11 fatal, record size 16..0x8000"
           ],
-          "at": "native/services/world/programs.cpp:1372-1394"
+          "at": "native/services/world/programs.cpp:1404-1426"
         }
       ],
       "api": [
@@ -865,10 +865,10 @@
         "KilnWorldApi.queue_remove"
       ],
       "evidence": [
-        "native/services/world/programs.cpp:1363",
+        "native/services/world/programs.cpp:1395",
         "native/services/world/world.cpp:114-119",
-        "native/services/world/programs.cpp:1358-1394",
-        "native/services/world/programs.cpp:1363"
+        "native/services/world/programs.cpp:1390-1426",
+        "native/services/world/programs.cpp:1395"
       ],
       "confidence": "checked",
       "note": "Record bytes Kiln fills at captured offsets; the command kind numbers are compiled in."
@@ -958,7 +958,7 @@
         "KilnWorldApi.read_other"
       ],
       "evidence": [
-        "native/services/world/programs.cpp:1421-1430",
+        "native/services/world/programs.cpp:1453-1462",
         "native/services/world/world.cpp:116",
         "native/services/world/writes.cpp:107-121"
       ],
@@ -1158,7 +1158,7 @@
       "evidence": [
         "managed/services/Kiln.World/WorldCapabilities.cs:50-86",
         "native/services/world/writes.cpp:95-155",
-        "native/services/world/programs.cpp:1452-1456",
+        "native/services/world/programs.cpp:1484-1488",
         "native/services/world/world.cpp:88-92"
       ],
       "confidence": "checked",
@@ -1229,7 +1229,7 @@
           "via": [
             "world/MarkWritten"
           ],
-          "at": "native/services/world/programs.cpp:1413"
+          "at": "native/services/world/programs.cpp:1445"
         },
         {
           "what": "the same mark from a wrap stage's typed view",
@@ -1243,8 +1243,8 @@
         "KilnWorldApi.mark_written"
       ],
       "evidence": [
-        "native/services/world/programs.cpp:1403-1410",
-        "native/services/world/programs.cpp:1397-1412",
+        "native/services/world/programs.cpp:1435-1442",
+        "native/services/world/programs.cpp:1429-1444",
         "native/services/world/wraps.cpp:1640-1649"
       ],
       "confidence": "checked",
