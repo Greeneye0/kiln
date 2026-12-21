@@ -21,8 +21,11 @@ public sealed class UiKeyContextTests : IDisposable
         public IReadOnlyList<ConfigEntry> Entries => entries;
         /// <summary>Runs between reading a value and handing it back: a test holds a read there.</summary>
         public Action? Reading { get; set; }
+        /// <summary>Runs before reading a value: a test holds a read that has begun but not read yet there.</summary>
+        public Action? BeforeReading { get; set; }
         public object? Get(string path)
         {
+            BeforeReading?.Invoke();
             var v = Values.TryGetValue(path, out var x) ? x : throw new KeyNotFoundException(path);
             Reading?.Invoke();
             return v;
@@ -319,6 +322,35 @@ public sealed class UiKeyContextTests : IDisposable
         _config.Values["tool.on"] = false;
         UiRuntime.Pump();
         Assert.False(Fires(on));
+    }
+
+    // Batch 6b: the other order of the race above. The tick takes its turn and waits before it reads; the key is pressed (the
+    // press reads false and writes it); then the setting changes back and the tick reads that. The tick's read began first
+    // but read the newer value: Active ends on it, not on the press's older one, with no tick after (a paused world).
+    [Fact]
+    public void A_tick_that_began_before_a_press_but_read_after_a_later_change_leaves_the_newest_value()
+    {
+        var on = Bind(Key("config.tool.on", true)).Key;
+        Assert.True(Fires(on));
+        using var begun = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        var armed = 1;
+        _config.BeforeReading = () =>
+        {
+            if (Interlocked.Exchange(ref armed, 0) == 0) return;
+            begun.Set();  // the tick has taken its turn and not read yet
+            release.Wait(TimeSpan.FromSeconds(10));
+        };
+        var tick = Task.Run(UiKeyContexts.Update);
+        Assert.True(begun.Wait(TimeSpan.FromSeconds(10)));
+        _config.Values["tool.on"] = false;
+        Assert.False(Press(on));  // the press reads false and writes it
+        Assert.Equal("false", on.Scope!.Context.Active);
+        _config.Values["tool.on"] = true;
+        release.Set();
+        Assert.True(tick.Wait(TimeSpan.FromSeconds(10)));
+        Assert.Equal("true", on.Scope!.Context.Active);  // RED before: "false" until the next tick or press
+        Assert.True(Fires(on));
     }
 
     [Fact]

@@ -114,21 +114,31 @@ internal static class UiKeyContexts
     private static void Look(Followed f)
     {
         if (f.Plan.Of.World != UiWorldFields.None) Ask(f);
+        // A read that a later one overtook and that read something else may have read after it (it took its turn, then
+        // waited before reading while the value changed): one more read, begun after that newer one wrote, reads it again.
+        if (!LookOnce(f)) LookOnce(f);
+    }
+
+    // False when a read that began later had already written and this one read another value.
+    private static bool LookOnce(Followed f)
+    {
         var plan = f.Plan;
         var turn = Interlocked.Increment(ref f.Reads);
         var raw = Read(f.Mod, plan.Of);  // outside the lock: a config or a world read takes its own
         lock (Gate)
         {
+            if (f.Keys == 0) return true;
             // The tick and a press read at the same time: the read that began later is the newer value, so one that began
             // earlier and ends last (the tick's, overtaken by a press on the key's thread) does not write its older value.
-            if (f.Keys == 0 || turn < f.Applied) return;
+            if (turn < f.Applied) return Equals(raw, f.Raw);
             f.Applied = turn;
-            if (raw != null && raw.Equals(f.Raw)) return;
+            if (raw != null && raw.Equals(f.Raw)) return true;
             f.Raw = raw;
             var now = Canonical(plan.Of, raw, plan.Options);
-            if (now == f.Written) return;
+            if (now == f.Written) return true;
             f.Written = now;
             f.Context.SetFollowed(now);
+            return true;
         }
     }
 
