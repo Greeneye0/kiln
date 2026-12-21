@@ -2009,4 +2009,47 @@ public sealed unsafe class KeysPageHelpTests : IDisposable
         Assert.Null(page.AskedForTests);
         Assert.Equal("F9", b.KeyboardKey.ToString());
     }
+
+    // A click on the new "Listening…" cell cancels it and takes it away, and the next action's row moves up to where it
+    // stood: the second click of a double-click there started a capture for that other action.
+    [Fact]
+    public void The_second_click_of_a_double_click_on_the_new_second_cell_starts_no_capture_of_the_row_that_moved_up()
+    {
+        var a = Register("second.twice.a." + Guid.NewGuid().ToString("N"), "F9", "Alpha", "Twice Second Mod");
+        var b = Register("second.twice.b." + Guid.NewGuid().ToString("N"), "F8", "Beta", "Twice Second Mod");
+        var page = new PageKeys();
+        page.SearchForTests("Twice Second Mod");
+        long now = 0;
+        page.ClockForTests = () => now;
+        string first = "##kiln.keys." + a.Id + ".k", added = first + ".1", next = "##kiln.keys." + b.Id + ".k";
+        void CancelByClick()
+        {
+            now += 1000;
+            Draw(page, mouse: true);
+            page.StartCapture(page.Action(a.Id)!, KeyDevice.Keyboard, 1);
+            Draw(page, mouse: true);
+            _clickButtonId = added;
+            Draw(page, mouse: true);
+            Assert.Null(_clickButtonId);  // the listening cell was there to click
+            Assert.False(page.Capture.Armed);
+            Draw(page, mouse: true);
+            Assert.DoesNotContain(added, SelectableIds);
+        }
+        CancelByClick();
+        now += 300;
+        _clickButtonId = next;  // the second click
+        Draw(page, mouse: true);
+        Assert.Null(_clickButtonId);  // it reached the cell
+        Assert.False(page.Capture.Armed, $"the second click listens for {page.Capture.Id}");
+        now += 250;  // a click of its own, later
+        _clickButtonId = next;
+        Draw(page, mouse: true);
+        Assert.Equal((true, b.Id), (page.Capture.Armed, page.Capture.Id));
+
+        CancelByClick();
+        now += 300;
+        _clickButtonId = first;  // a quick click on a cell that stood elsewhere is a press of its own
+        Draw(page, mouse: true);
+        Assert.Equal((true, a.Id, 0), (page.Capture.Armed, page.Capture.Id, page.Capture.Index));
+    }
 }

@@ -1207,9 +1207,19 @@ internal sealed class PageKeys : IKilnPage
         // click that stops listening (the capture keeps waiting for the other device's press, as the inspector says)
         if (clicked && accepts && !d.Ctx.ModalUp && !UiEngine.CaptureJustEnded(BoxId) && !(listening && Capture.RefusedJustNow))
         {
-            _selected = a.Id;
-            if (listening) StopCapture();
-            else StartCapture(a, device, index);
+            var now = ClockForTests?.Invoke() ?? Environment.TickCount64;
+            if (listening)
+            {
+                _selected = a.Id;
+                // the new second cell goes, and the rows under it move up
+                if (SecondCell(a, device)) (_cellGoneAt, _cellGoneDevice, _cellGoneTop, _cellGoneBottom) = (now, device, y0, y1);
+                StopCapture();
+            }
+            else if (d.Ctx.NavVisible || now - _cellGoneAt >= DoubleClickMs || device != _cellGoneDevice || y0 >= _cellGoneBottom || y1 <= _cellGoneTop)
+            {
+                _selected = a.Id;
+                StartCapture(a, device, index);
+            }
         }
         if (!visible) return item.Focused;
         var hovered = item.Hovered && selectable;
@@ -1748,6 +1758,13 @@ internal sealed class PageKeys : IKilnPage
     // of the place it stood in (render thread only)
     private long _pressedAt = long.MinValue / 2;
     private float _pressedTop, _pressedBottom;
+
+    // When a click on the new "Listening…" cell of a second key ended its capture, and that cell's column, top and bottom: the
+    // cell goes and the next row moves up under the pointer, so the second click of a double-click would start a capture for
+    // another action. Held as the panel's buttons are: the pointer only, and only a cell that reaches into that place.
+    private long _cellGoneAt = long.MinValue / 2;
+    private KeyDevice _cellGoneDevice;
+    private float _cellGoneTop, _cellGoneBottom;
 
     /// <summary>Tests: the last press on the side panel is long ago.</summary>
     internal void ForgetPressForTests() => _pressedAt = long.MinValue / 2;
