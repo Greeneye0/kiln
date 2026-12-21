@@ -154,8 +154,9 @@ internal static class UiGameValues
         catch (Exception e) when (e is not OutOfMemoryException) { return fallback; }
     }
 
-    // null without the menu (and where Kiln cannot read it): a value that is not there, so a key that waits for a tab does not fire
-    private static string? MenuTab() => Map.State.Tab is not MapMenuTab.None and var tab ? tab.ToString() : null;
+    // null without the menu (and where Kiln cannot read it): a value that is not there, so a key that waits for a tab does not fire.
+    // Map.State.Tab, read alone: Map.State would also start the map's clicks and, while the map shows, read its view.
+    private static string? MenuTab() => MapControl.ReadTab() is not MapMenuTab.None and var tab ? tab.ToString() : null;
 
     private static object? Fps()
     {

@@ -28,6 +28,8 @@
     <InternalsVisibleTo Include="Kiln.Map.Tests" />
     <!-- game.menuTab's tests set the screen state (MapNative.StateOverride) -->
     <InternalsVisibleTo Include="Kiln.Blocks.Tests" />
+    <!-- game.menuTab reads the menu's tab alone (MapControl.ReadTab), without starting the map's clicks -->
+    <InternalsVisibleTo Include="Kiln.Blocks" />
     <!-- Kiln.Admin's world_ground op runs FindGroundAsync's search (MapGroundFinder) for a map spot -->
     <InternalsVisibleTo Include="Kiln.Admin" />
   </ItemGroup>

@@ -61,6 +61,7 @@ public sealed class UiKeyContextTests : IDisposable
         UiConfigs.Find = static id => Config.Find(id) is { } f ? new RealConfig(f) : null;
         Screens.SetValue(null, _screens);
         MapNative.StateOverride = null;
+        MapNative.ViewOverride = null;
         MapRuntime.IsClientOverride = null;
     }
 
@@ -370,6 +371,23 @@ public sealed class UiKeyContextTests : IDisposable
         Assert.Equal("Journal", tab.Read());
         MapRuntime.IsClientOverride = static () => false;  // a dedicated server
         Assert.Null(tab.Read());
+    }
+
+    [Fact]
+    public void Reading_the_menus_tab_starts_no_map_clicks_and_reads_no_view()
+    {
+        // the menu shows its map tab: Map.State would read the map's view at each read, and start the map's press listener
+        var views = 0;
+        MapNative.ViewOverride = () => { Interlocked.Increment(ref views); return null; };
+        MapRuntime.IsClientOverride = static () => true;
+        MapNative.StateOverride = static () =>
+            new MapStateData(MapNative.StateOpen | MapNative.StateMenu, 1, 1, 1, MapNative.ScreenMenuTab, (uint)MapMenuTab.Map, 0, 0, "");
+        var map = Bind(Key("game.menuTab", "Map")).Key;
+        UiRuntime.Pump();
+        Assert.True(Press(map));
+        Assert.Equal("Map", UiGameValues.Find("menuTab")!.Read());
+        Assert.Equal(0, views);
+        Assert.False(MapRuntime.ClientStarted);
     }
 
     [Fact]
