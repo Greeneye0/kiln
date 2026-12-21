@@ -377,6 +377,8 @@ public static class CreatureVariants
         var mod = ModContext.CurrentMod;
         if (!TryResolveBase(e)) throw new SpawnException($"variant {e.Variant.Id}: base template '{e.Variant.Base}' is not loaded", 2);
         // by name: kiln.spawn finds kiln.content clones by name as soon as they are registered
+        // Spawn.Entity completes before it returns (Task.FromResult), so this runs in the same call and is never a
+        // dropped continuation; Creatures.Spawn promises as much. If that ever changes, tracking must move before the await.
         var id = await Spawn.Entity(e.BaseName, pos, yaw, new SpawnOptions { Tag = o.Tag, Flags = o.Flags });
         if (o.DespawnOnUnload && mod != null && !TrackDespawn(mod, id)) return id;  // the mod is gone: no layers for it
         ApplyTo(id, e, natural: false);
@@ -386,7 +388,7 @@ public static class CreatureVariants
     internal static async Task<EntityId> SpawnPlain(string template, WorldPosition position, float yaw, CreatureSpawnOptions o)
     {
         var mod = ModContext.CurrentMod;
-        var id = await Spawn.Entity(template, position, yaw, new SpawnOptions { Tag = o.Tag, Flags = o.Flags });
+        var id = await Spawn.Entity(template, position, yaw, new SpawnOptions { Tag = o.Tag, Flags = o.Flags });  // completes at once (SpawnVariant)
         if (o.DespawnOnUnload && mod != null) TrackDespawn(mod, id);
         return id;
     }

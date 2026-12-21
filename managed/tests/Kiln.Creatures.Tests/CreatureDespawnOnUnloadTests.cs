@@ -83,6 +83,32 @@ public sealed class CreatureDespawnOnUnloadTests
     }
 
     [Fact]
+    public void A_hot_reload_takes_the_old_loads_creatures_and_leaves_the_new_loads_to_its_own_unload()
+    {
+        using var kiln = Start();
+        var mod = kiln.Load<CreatureSpawnCommandTests.EmptyTestMod>(new ModManifest("despawn-reload"));
+        kiln.Step();
+        var oldContext = mod.Context;
+        var old = Spawned(kiln.As(mod, () => Creatures.Spawn("Animal_Wolf_T1", At)));
+
+        kiln.Reload(mod, checkCollected: false);
+        kiln.Step();
+        Assert.NotSame(oldContext, mod.Context);
+        Assert.DoesNotContain(old, kiln.Spawned.All.Select(s => s.Entity));
+
+        // same mod id, new instance: it subscribes its own cleanup and the old one's is spent
+        var fresh = Spawned(kiln.As(mod, () => Creatures.Spawn("Enemy_Vukah_Melee", At)));
+        kiln.Step();
+        Assert.Contains(fresh, kiln.Spawned.All.Select(s => s.Entity));
+
+        kiln.Unload(mod, checkCollected: false);
+        kiln.Step();
+        Assert.Empty(kiln.Spawned.All);
+        Assert.Equal(1, Destroys(kiln, old));
+        Assert.Equal(1, Destroys(kiln, fresh));
+    }
+
+    [Fact]
     public void A_mod_that_also_uses_Creatures_Of_gets_each_creature_destroyed_once()
     {
         using var kiln = Start();
