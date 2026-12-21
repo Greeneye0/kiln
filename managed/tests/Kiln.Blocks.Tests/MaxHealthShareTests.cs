@@ -29,6 +29,11 @@ public sealed class MaxHealthShareTests : IDisposable
 
     private static readonly DamageBlock Gas = new() { Poison = 6, MaxHealthShare = new DamageShares { Poison = 0.02f }, MaxHealthCap = 80 };
 
+    // the first-hit test's rank answer, built once with the class (mhs-order-3324). The game's rank read returns a rank through
+    // RankOfTemplate, which the warm-up runs on a catalog template; this test has no catalog, so a stand-in that built a
+    // CreatureRank? at the hit compiled Nullable<CreatureRank>'s constructor inside the count when no earlier test had built one.
+    private static readonly CreatureRank? BossRank = CreatureRank.Boss;
+
     // ---- the arithmetic ------------------------------------------------------------------------------------------------
 
     [Fact]
@@ -396,8 +401,8 @@ public sealed class MaxHealthShareTests : IDisposable
         try
         {
             MaxHealthShares.ReadCatalog = static () => { };
-            // this test's own rank read: no other test has compiled it
-            MaxHealthShares.RankOf = static e => e.Value == 9000 ? CreatureRank.Boss : null;
+            // this test's own rank read: no other test has compiled it (the warm-up does; its answer is BossRank)
+            MaxHealthShares.RankOf = static e => e.Value == 9000 ? BossRank : null;
             var id = MaxHealthShares.Add(Spec(Gas with { Boss = new MaxHealthPart { MaxHealthCap = 40 } }));
             MaxHealthShares.ResetTickForTest();
             MaxHealthShares.Tick(1);
@@ -409,10 +414,14 @@ public sealed class MaxHealthShareTests : IDisposable
             {
                 Size = (uint)sizeof(AbilitiesNative.NativeCall), Argc = (uint)MaxHealthShares.NativeArgs.Length, Args = args, OutError = 0xFF,
             };
+            // the call as the dispatcher hands it to the handler, built before the count (mhs-order-3324): in the game SyncDispatch
+            // builds it, and the warm-up compiled SyncDispatch whole (a Release build inlines this constructor there, so no hit
+            // compiles it). Inside the count, the constructor compiled here in every test order where no earlier test had built a
+            // NativeCall: the 33.24 check's "1 method(s)". The dispatcher half: The_warm_up_runs_the_handler_through_the_dispatcher.
+            var call = new NativeCall(&c, null, sync: true);
             // the hit as the game makes it (in this method: a helper would be compiled in it): the handler on the program's call,
             // then the share's work on the hit's setup, a boss's
             var before = System.Runtime.JitInfo.GetCompiledMethodCount(currentThread: true);
-            var call = new NativeCall(&c, null, sync: true);
             MaxHealthShares.Call(ref call);
             MaxHealthShares.Fill(hit, damage, 9000, 100_000, id);
             var compiled = System.Runtime.JitInfo.GetCompiledMethodCount(currentThread: true) - before;
@@ -424,6 +433,26 @@ public sealed class MaxHealthShareTests : IDisposable
             MaxHealthShares.ReadCatalog = was;
             MaxHealthShares.ResetTickForTest();
         }
+    }
+
+    [Fact]
+    public void The_warm_up_runs_the_handler_through_the_dispatcher()
+    {
+        // mhs-order-3324: the first-hit test counts from the handler on. Before it, the warm-up goes through SyncDispatch, the
+        // dispatcher the core calls, to the handler, once, on a call of the native's arguments with none connected.
+        var calls = 0;
+        int argc = -1, connected = 0;
+        AbilitiesDispatch.Warm((ref NativeCall call) =>
+        {
+            calls++;
+            argc = call.ArgCount;
+            for (var i = 0; i < call.ArgCount; i++)
+                if (call.IsConnected(i)) connected++;
+            return 1;
+        }, MaxHealthShares.NativeArgs.Length);
+        Assert.Equal(1, calls);
+        Assert.Equal(MaxHealthShares.NativeArgs.Length, argc);
+        Assert.Equal(0, connected);
     }
 
     [Fact]
