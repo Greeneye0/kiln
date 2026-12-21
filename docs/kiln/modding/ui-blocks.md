@@ -56,7 +56,7 @@ A value is a name. Three places take one: a row's `bind`, a `{name}` inside a te
 | `game.state` | `Menu`, `Hosting` (this game hosts the world), `Remote` (it joined one), `DedicatedServer` |
 | `game.inGame` | true while playing, hosting or joined |
 | `game.screen` | The game screen that is open: `InGame`, `PauseMenu`, `MainMenu`, `Inventory`, `Map`, `Crafting`, ... ([../ui.md](../ui.md), `ScreenKind`): how the menu was opened, not the tab it shows |
-| `game.menuTab` (since 1.0) | The tab the game's menu with tabs shows, however it was opened: `Map`, `Journal`, `Crafting`, `Inventory` (the Backpack tab), `Character`, `Skills`, `Social`, or `Other` for one Kiln does not name. The same in every language. Without that menu it is not there: an empty text, and a condition that names it does not hold (but `!=` does) |
+| `game.menuTab` (since 1.0) | The tab the game's menu with tabs shows, however it was opened: `Map`, `Journal`, `Crafting`, `Inventory` (the Backpack tab), `Character`, `Skills`, `Social`, or `Other` for one Kiln does not name. The same in every language. Without that menu, and on a dedicated server, it is not there: an empty text, and in a condition `game.menuTab` and `game.menuTab == Map` do not hold, `!game.menuTab` and `game.menuTab != Map` do. A key's `context` cannot wait for it to be missing: `"is": "None"` is refused. C#: [`Map.State.Tab`](../services/map.md) |
 | `game.language` | The game's text language: `en-us`, `de-de`, ... |
 | `game.clock` | The computer's time, `HH:mm` |
 

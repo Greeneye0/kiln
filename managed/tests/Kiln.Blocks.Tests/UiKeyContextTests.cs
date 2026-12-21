@@ -365,11 +365,15 @@ public sealed class UiKeyContextTests : IDisposable
     public void The_menus_tab_reads_as_nothing_in_a_text_and_a_condition_without_a_menu()
     {
         var tab = UiGameValues.Find("menuTab")!;
+        string[] conditions = ["game.menuTab", "game.menuTab == Map", "!game.menuTab", "game.menuTab != Map"];
+        bool Holds(string c) => UiCondition.Parse(c, s => UiBindings.Resolve(Mod, s)).Test(UiBindings.Read);
         Tab(0);
         Assert.Null(tab.Read());
         Assert.Equal("", UiBindings.Text(tab.Read(), null));
+        Assert.Equal([false, false, true, true], conditions.Select(Holds));
         Tab(2);
         Assert.Equal("Journal", tab.Read());
+        Assert.Equal([true, false, false, true], conditions.Select(Holds));
         MapRuntime.IsClientOverride = static () => false;  // a dedicated server
         Assert.Null(tab.Read());
     }
