@@ -7,7 +7,10 @@
 //    attempts that changed); kiln.pets never calls managed code;
 //  - keeps taming.heldRefunds itself (a LIST field, KILN_GATE_F_RESTORE): Kiln.Taming writes it through the Gate (list ops
 //    {"set": [...]} / {"clear": true}), the Gate saves it with the world (G1b's gate/ bundles) and hands it back at the
-//    next load (BIND_ONCE | BIND_F_SAVED, the whole list); Kiln.Taming reads it back with read_json;
+//    next load (BIND_ONCE | BIND_F_SAVED, the whole list); Kiln.Taming reads it back with read_json. A removed mod's revert
+//    (BIND_REVERT) takes back that mod's own list ops: by mod name, not by owner, as the Gate's own list row is (a hot
+//    reload gives the mod a new owner, whose removal takes back what the old one changed too), and only its ops, so what
+//    other mods changed later stays (gate_players' ledger per element, ../players/gate_ledger.h);
 //  - counts Kiln.Pets' requests (summon, dismiss, command, revive, release) as noted actions of the asking mod
 //    (kiln.pets state_noted: G10's action records, never journaled);
 //  - since 1.0, serves the same five as Gate requests: each handler checks the call at the turn (its key names one pet,
@@ -19,6 +22,7 @@
 // and action callbacks on the server tick thread at the turn; take, answer and pre on the server tick thread, outside the
 // turn. No Gate call is made under the binder's mutex.
 #pragma once
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstdint>
@@ -29,6 +33,7 @@
 #include <mutex>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -36,6 +41,7 @@
 #include "../../core/src/gate_actions.h"
 #include "../../core/src/gate_internal.h"
 #include "../../core/src/gate_schema.g.h"
+#include "../players/gate_ledger.h"
 #include "nlohmann/json.hpp"
 
 namespace kcc::petstate {
@@ -177,7 +183,8 @@ public:
                 uint64_t a = 0;
                 if (id.is_string() && key_of_text(id.get<std::string>(), &a)) {
                     auto it = rows_.find(a);
-                    if (it != rows_.end() && it->second.refunds.empty()) rows_.erase(it);  // a held refund outlives its attempt
+                    // a held refund outlives its attempt, and so do the mods' list ops a removal takes back
+                    if (it != rows_.end() && it->second.refunds.empty() && it->second.layers.empty()) rows_.erase(it);
                     else if (it != rows_.end()) it->second.pet = it->second.attempt = it->second.has_id = it->second.clash = false;
                 }
             }
@@ -311,11 +318,17 @@ public:
     size_t taken() const { return taken_count_.load(std::memory_order_acquire); }
 
 private:
+    // one element of the held refunds: how many the list holds, before the first mod's op and after each (gate_players' ledger)
+    using Ledger = kiln::gate_players::ledger::Entry;
     struct Row {
         bool pet = false, attempt = false;
         int64_t summoned = 0, order = 0, downed = 0, level = 1, health = 0, health_max = 0, progress = 0, steps = 0;
-        std::string refunds;                       // taming.heldRefunds: the list (JSON array text); "" = []
-        std::map<KilnOwner, std::string> before;  // each owner's list before its first op (its revert)
+        std::string refunds;  // taming.heldRefunds: the list (JSON array text); "" = []
+        // the mods' list ops of it, for their removals: each mod's layer (by mod name), and for each element (its JSON text)
+        // a mod's op changed, how many the list held before the first such op and each mod's change of that count since.
+        // An element no mod's removal would change is not kept
+        std::map<std::string, uint64_t> layers;
+        std::map<std::string, Ledger> held;
         // the full 128-bit id published under this key (a pet's or an attempt's); clash: another id folded to it too
         uint64_t lo = 0, hi = 0;
         bool has_id = false, clash = false;
@@ -341,6 +354,7 @@ private:
     };
     static constexpr size_t kMaxRows = 65536;
     static constexpr size_t kMaxList = 64 * 1024;
+    static constexpr size_t kMaxHeld = 65536;       // elements of one list whose mods' ops are kept for their removals
     static constexpr size_t kMaxWaiting = 65536;    // requests waiting for or held by Kiln.Pets, as the Gate's world queue
     static constexpr uint64_t kTakePres = 600;      // Pres a request waits for Kiln.Pets to take it (it takes at every tick)
     static constexpr std::chrono::minutes kTakenKeep{11};  // after the Gate's 10 minutes a pending call is UNCERTAIN there
@@ -351,6 +365,110 @@ private:
         if (row.has_id && (row.lo != lo || row.hi != hi)) row.clash = true;
         if (!row.has_id) row.lo = lo, row.hi = hi, row.has_id = true;
     }
+    // The mod an owner is, as gate_players' mod_of (a revoked owner's mod is still known). Without the Gate's owner_info (a core
+    // that serves no requests: serve() was not called) each owner is its own, as before 1.0. A Gate call: never under mu_
+    std::string mod_of(KilnOwner owner) {
+        const KilnGateInternalApi* g = nullptr;
+        {
+            std::lock_guard l(mu_);
+            g = gate_;
+        }
+        KilnGateOwnerInfo i{};
+        i.size = sizeof i;
+        const KilnResult rc = g && g->owner_info ? g->owner_info(owner, &i) : KILN_ERR_UNAVAILABLE;
+        i.mod[sizeof i.mod - 1] = '\0';
+        return (rc == KILN_OK || rc == KILN_ERR_REVOKED) && i.mod[0] ? std::string(i.mod) : "owner " + std::to_string(owner);
+    }
+
+    // ---- taming.heldRefunds: each mod's list ops, per element (its JSON text), for that mod's removal ----
+    // a list (JSON array text, "" = []) -> how many of each element (its text as nlohmann writes it: an object's members by name)
+    static std::map<std::string, uint32_t> counts(const std::string& list) {
+        std::map<std::string, uint32_t> n;
+        if (list.empty()) return n;
+        const nlohmann::json j = nlohmann::json::parse(list, nullptr, false);
+        if (j.is_array())
+            for (const auto& e : j) ++n[e.dump()];
+        return n;
+    }
+    // no mod's removal would change the element (whichever of its mods' ops are left out, the count stays): not kept. Up to 8
+    // mods on one element, as the ledger's own merging asks
+    static bool settled(const Ledger& e) {
+        std::vector<uint64_t> mods;
+        for (const Ledger::Op& o : e.ops)
+            if (o.layer && std::find(mods.begin(), mods.end(), o.layer) == mods.end()) mods.push_back(o.layer);
+        if (mods.size() > 8) return false;
+        for (uint32_t out = 1; out < 1u << mods.size(); ++out) {
+            Ledger less = e;
+            for (size_t i = 0; i < mods.size(); ++i)
+                if (out >> i & 1) less.drop(mods[i]);
+            if (less.due() != e.due()) return false;
+        }
+        return true;
+    }
+    // A mod's op that makes the list `next`: what it changed of each element's count, as the mod's. false: more than kMaxHeld
+    // elements would be kept (nothing changed)
+    bool by(Row& r, const std::string& mod, const std::string& next) {
+        const auto was = counts(r.refunds), now = counts(next);
+        std::vector<std::tuple<std::string, uint32_t, uint32_t>> moved;  // the element, how many before and after
+        for (const auto& [e, n] : was)
+            if (auto it = now.find(e); it == now.end() || it->second != n) moved.emplace_back(e, n, it == now.end() ? 0 : it->second);
+        for (const auto& [e, n] : now)
+            if (!was.count(e)) moved.emplace_back(e, 0, n);
+        size_t fresh = 0;
+        for (const auto& m : moved) fresh += r.held.count(std::get<0>(m)) ? 0 : 1;
+        if (r.held.size() + fresh > kMaxHeld) return false;
+        auto [at, made] = r.layers.try_emplace(mod, 0);
+        if (made) at->second = ++layer_ids_;  // the mod's first op here (a removal with none answers "changed nothing")
+        for (const auto& [e, before, after] : moved) {
+            auto [h, fresh_one] = r.held.try_emplace(e);
+            if (fresh_one) h->second.base = h->second.value = before;
+            namespace lg = kiln::gate_players::ledger;
+            h->second.by(at->second, ++ledger_seq_, after > before ? lg::raise(after - before, lg::kMost) : lg::lower(before - after, lg::kMost));
+            h->second.value = after;
+            if (settled(h->second)) r.held.erase(h);
+        }
+        return true;
+    }
+    // A change no mod's removal takes back (a saved list the Gate hands back at a load or puts back after a restart, a write of
+    // no owner): each kept element holds what it says, under the mods' ops that were there
+    static void own(Row& r, const std::string& next) {
+        const auto now = counts(next);
+        for (auto it = r.held.begin(); it != r.held.end();) {
+            const auto n = now.find(it->first);
+            it->second.seen(n == now.end() ? 0 : n->second);
+            it = settled(it->second) ? r.held.erase(it) : std::next(it);
+        }
+    }
+    // A removed mod's revert: its ops left out of every element it changed, and the list made what is left (an element it took
+    // goes back at the end, one it gave goes: its last copy). false: the list would be more than kMaxList (nothing changed)
+    static bool drop(Row& r, uint64_t layer, std::string* why) {
+        nlohmann::json list = r.refunds.empty() ? nlohmann::json::array() : nlohmann::json::parse(r.refunds, nullptr, false);
+        if (!list.is_array()) list = nlohmann::json::array();
+        std::map<std::string, Ledger> held = r.held;
+        for (auto it = held.begin(); it != held.end();) {
+            Ledger& e = it->second;
+            if (e.has(layer)) {
+                const uint32_t was = e.value;
+                e.drop(layer);
+                e.value = e.due();
+                for (uint32_t n = e.value; n < was; ++n)
+                    for (size_t k = list.size(); k-- > 0;)
+                        if (list[k].dump() == it->first) {
+                            list.erase(k);
+                            break;
+                        }
+                for (uint32_t n = was; n < e.value; ++n) list.push_back(nlohmann::json::parse(it->first));
+            }
+            it = settled(e) ? held.erase(it) : std::next(it);
+        }
+        std::string text = list.empty() ? std::string() : list.dump();
+        if (text.size() > kMaxList)
+            return fail(why, "gate:range: with what the mod took put back, the held refunds would be more than 64 KiB of JSON");
+        r.refunds = std::move(text);
+        r.held = std::move(held);
+        return true;
+    }
+
     bool revoked(KilnOwner owner) const {
         if (!gate_ || !gate_->owner_info) return false;
         KilnGateOwnerInfo info{};
@@ -547,6 +665,8 @@ private:
         }
         const std::string_view json(w->json.ptr ? w->json.ptr : "", w->json.len);
         const bool saved = (w->flags & KILN_GATE_BIND_F_SAVED) != 0;
+        // whose op: the owner's mod (owner_info is a Gate call: before the lock). A saved list and a write of no owner are no mod's
+        const std::string mod = w->owner && !saved ? b.mod_of(w->owner) : std::string();
         std::lock_guard l(b.mu_);
         if (!b.rows_.count(key->a) && b.rows_.size() >= kMaxRows) {
             refuse(out, "gate:queue_full: more than 65,536 pets and attempts");
@@ -564,7 +684,12 @@ private:
                     refuse(out, "gate:range: the held refunds are more than 64 KiB of JSON");
                     return KILN_OK;
                 }
-                if (w->owner && !saved && !r.before.count(w->owner)) r.before[w->owner] = r.refunds;
+                if (mod.empty()) {
+                    own(r, next);
+                } else if (!b.by(r, mod, next)) {
+                    refuse(out, "gate:queue_full: more than 65,536 elements of these held refunds are kept for mods' removals");
+                    return KILN_OK;
+                }
                 r.refunds = std::move(next);
                 break;
             case KILN_GATE_BIND_REVERT:
@@ -573,12 +698,17 @@ private:
                         refuse(out, why.c_str());
                         return KILN_OK;
                     }
+                    own(r, next);
                     r.refunds = std::move(next);
-                } else if (auto it = r.before.find(w->owner); it != r.before.end()) {
-                    r.refunds = it->second;
-                    r.before.erase(it);
+                } else if (auto it = mod.empty() ? r.layers.end() : r.layers.find(mod); it != r.layers.end()) {
+                    // the mod's removal (the Gate's row is the mod's whichever of its owners wrote: a reload re-owns it)
+                    if (!drop(r, it->second, &why)) {
+                        refuse(out, why.c_str());
+                        return KILN_OK;
+                    }
+                    r.layers.erase(it);  // the same mod back later starts ops of its own
                 } else {
-                    refuse(out, "gate:read_only: this owner changed nothing here");
+                    refuse(out, "gate:read_only: this mod changed nothing here");
                     return KILN_OK;
                 }
                 break;
@@ -646,6 +776,7 @@ private:
     std::deque<Wait> ready_;                     // waiting for Kiln.Pets to take them, oldest first
     std::unordered_map<uint64_t, Wait> taken_;   // by ticket: handed out, waiting for Kiln.Pets' answer
     uint64_t next_id_ = 0;
+    uint64_t layer_ids_ = 0, ledger_seq_ = 0;  // taming.heldRefunds: the mods' layers, and their ops' order (under mu_)
     std::atomic<size_t> waiting_{0}, taken_count_{0};
     std::atomic<uint64_t> pres_{0}, last_take_{0}, step_{0};
     std::atomic<bool> taker_{false};

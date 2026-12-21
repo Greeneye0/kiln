@@ -151,6 +151,25 @@ struct Fixture {
 
 const std::string kList = R"([{"item":"game:food_t2_dog_bait","taken":2,"owner":"0110000100abcdef.1f3e","definition":"tamer:hound","secondsLeft":3550}])";
 
+// a list's elements as a sorted bag (each element's JSON text): a put-back refund goes at the end, the list's order means nothing
+std::vector<std::string> bag(const std::string& list) {
+    std::vector<std::string> out;
+    const nlohmann::json j = nlohmann::json::parse(list, nullptr, false);
+    if (!j.is_array()) return {"<not a list: " + list + ">"};
+    for (const auto& e : j) out.push_back(e.dump());
+    std::sort(out.begin(), out.end());
+    return out;
+}
+// a mod's new owner introduced to the Gate (Kiln.Host's owner_info when it makes it)
+void introduce(Fixture& f, KilnOwner o) {
+    KilnGateOwnerInfo info{};
+    info.size = sizeof info;
+    f.g->owner_info(o, &info);
+}
+void turns(Fixture& f, int n) {
+    for (int i = 0; i < n; ++i) f.turn();
+}
+
 void test_publish_and_read() {
     Fixture f;
     check(f.registered, "kiln.pets' petState kind registers with the Gate");
@@ -248,6 +267,176 @@ void test_restart_restores() {
     d.g->remove_absent(gone);
     for (int i = 0; i < 2; ++i) d.turn();
     check(d.refunds(kAttempt) == "[]", "an uninstalled mod's held refunds revert to the saved base ([])");
+}
+
+// ---- the held refunds by mod, each mod's own ops (REVIEW-3 of the player Gate, "Other lanes") ----
+// They were kept per KilnOwner: the list before an owner's first op. A hot reload gives the mod a new owner and the Gate's list
+// row goes to it (gate.md, reload grace), so the mod's later real removal found nothing of the new owner's and the old
+// instance's list stayed, or, when the new instance wrote too, came back to the list before the new instance's first op. And a
+// revert put back the whole list before that owner's first op, so other mods' later changes went with it.
+
+const std::string kA = R"({"item":"0x0000a001","taken":1})", kB = R"({"item":"0x0000b002","taken":2})",
+                  kC = R"({"item":"0x0000c003","taken":3})";
+std::string set_of(std::initializer_list<std::string> e) {
+    std::string s = R"({"set":[)";
+    for (const std::string& x : e) s += (s.back() == '[' ? "" : ",") + x;
+    return s + "]}";
+}
+std::string list_of(std::initializer_list<std::string> e) {
+    std::string s = "[";
+    for (const std::string& x : e) s += (s.size() == 1 ? "" : ",") + x;
+    return s + "]";
+}
+
+void test_reload_then_removal() {
+    Fixture f;
+    f.serve();  // the binder asks the Gate which mod an owner is (owner_info)
+    const KilnOwner o1 = f.core.make("mod:tamer");
+    const uint64_t t = f.list(o1, kAttempt, set_of({kA}), KILN_GATE_REMOVAL_REVERT);
+    f.turn();
+    check(res(*f.g, t).outcome == KILN_GATE_APPLIED && bag(f.refunds(kAttempt)) == bag(list_of({kA})), "the mod's list is written");
+    // a hot reload: the old instance goes, the new one appears and writes nothing
+    f.g->mod_reload(ks("tamer"), KILN_GATE_RELOAD_BEGIN);
+    f.core.revoke(o1);
+    f.turn();
+    const KilnOwner o2 = f.core.make("mod:tamer");
+    introduce(f, o2);
+    f.g->mod_reload(ks("tamer"), KILN_GATE_RELOAD_END);
+    turns(f, 4);
+    check(bag(f.refunds(kAttempt)) == bag(list_of({kA})), "the reload keeps the list (the Gate's row goes to the new owner)");
+    // the mod's real removal
+    f.core.revoke(o2);
+    turns(f, 4);
+    check(f.refunds(kAttempt) == "[]", "after a hot reload the mod's real removal reverts what the old instance changed: " + f.refunds(kAttempt));
+    check(!has(report(*f.g), "changed nothing"), "the removal is reported reverted, not kept");
+}
+
+void test_reload_new_instance_writes() {
+    Fixture f;
+    f.serve();
+    const KilnOwner o1 = f.core.make("mod:tamer");
+    f.list(o1, kAttempt, set_of({kA}), KILN_GATE_REMOVAL_REVERT);
+    f.turn();
+    f.g->mod_reload(ks("tamer"), KILN_GATE_RELOAD_BEGIN);
+    f.core.revoke(o1);
+    f.turn();
+    const KilnOwner o2 = f.core.make("mod:tamer");
+    introduce(f, o2);
+    const uint64_t t = f.list(o2, kAttempt, set_of({kA, kB}), KILN_GATE_REMOVAL_REVERT);  // the new instance writes in the reload
+    f.turn();
+    f.g->mod_reload(ks("tamer"), KILN_GATE_RELOAD_END);
+    turns(f, 4);
+    check(res(*f.g, t).outcome == KILN_GATE_APPLIED && bag(f.refunds(kAttempt)) == bag(list_of({kA, kB})),
+          "the new instance's list is written");
+    f.core.revoke(o2);
+    turns(f, 4);
+    check(f.refunds(kAttempt) == "[]",
+          "the real removal puts back the list before the mod's first op (the old instance's), not before the new instance's: " +
+              f.refunds(kAttempt));
+}
+
+void test_two_mods_revert() {
+    {
+        // alpha gives a, beta gives b later: alpha's removal takes a and leaves b; beta's then takes b
+        Fixture f;
+        f.serve();
+        const KilnOwner a = f.core.make("mod:alpha"), b = f.core.make("mod:beta");
+        f.list(a, kAttempt, set_of({kA}), KILN_GATE_REMOVAL_REVERT);
+        f.turn();
+        f.list(b, kAttempt, set_of({kA, kB}), KILN_GATE_REMOVAL_REVERT);
+        f.turn();
+        f.core.revoke(a);
+        turns(f, 4);
+        check(bag(f.refunds(kAttempt)) == bag(list_of({kB})),
+              "one mod's removal takes back its own ops only: another mod's later change stays (" + f.refunds(kAttempt) + ")");
+        f.core.revoke(b);
+        turns(f, 4);
+        check(f.refunds(kAttempt) == "[]", "...and the other's removal then takes back its own: " + f.refunds(kAttempt));
+    }
+    {
+        // the other order: beta goes first, alpha's a stays; then alpha's removal takes it
+        Fixture f;
+        f.serve();
+        const KilnOwner a = f.core.make("mod:alpha"), b = f.core.make("mod:beta");
+        f.list(a, kAttempt, set_of({kA}), KILN_GATE_REMOVAL_REVERT);
+        f.turn();
+        f.list(b, kAttempt, set_of({kA, kB}), KILN_GATE_REMOVAL_REVERT);
+        f.turn();
+        f.core.revoke(b);
+        turns(f, 4);
+        check(bag(f.refunds(kAttempt)) == bag(list_of({kA})), "the later mod's removal leaves the earlier one's list: " + f.refunds(kAttempt));
+        f.core.revoke(a);
+        turns(f, 4);
+        check(f.refunds(kAttempt) == "[]", "...and its removal then reverts to the list before both: " + f.refunds(kAttempt));
+    }
+    {
+        // beta takes out what alpha gave: alpha's removal leaves it out, and beta's removal does not give back alpha's element
+        Fixture f;
+        f.serve();
+        const KilnOwner a = f.core.make("mod:alpha"), b = f.core.make("mod:beta");
+        f.list(a, kAttempt, set_of({kA, kC}), KILN_GATE_REMOVAL_REVERT);
+        f.turn();
+        f.list(b, kAttempt, set_of({kC}), KILN_GATE_REMOVAL_REVERT);
+        f.turn();
+        f.core.revoke(a);
+        turns(f, 4);
+        check(f.refunds(kAttempt) == "[]", "alpha's removal takes c; a stays out (beta took it): " + f.refunds(kAttempt));
+        f.core.revoke(b);
+        turns(f, 4);
+        check(f.refunds(kAttempt) == "[]", "beta's removal gives back nothing of a removed mod's: " + f.refunds(kAttempt));
+    }
+    {
+        // beta takes out an element that was there before any mod: its removal puts that one back, alpha's later one stays
+        Fixture f;
+        f.serve();
+        const KilnOwner a = f.core.make("mod:alpha"), b = f.core.make("mod:beta"), base = f.core.make("mod:first");
+        f.list(base, kAttempt, set_of({kA}), KILN_GATE_REMOVAL_KEEP);  // kept at its removal: plain data from then on
+        f.turn();
+        f.core.revoke(base);
+        turns(f, 4);
+        f.list(b, kAttempt, R"({"clear":true})", KILN_GATE_REMOVAL_REVERT);
+        f.turn();
+        f.list(a, kAttempt, set_of({kC}), KILN_GATE_REMOVAL_REVERT);
+        f.turn();
+        f.core.revoke(b);
+        turns(f, 4);
+        check(bag(f.refunds(kAttempt)) == bag(list_of({kA, kC})), "beta's removal puts back what it took, alpha's c stays: " + f.refunds(kAttempt));
+    }
+}
+
+// A saved taming.heldRefunds as a 0.1.0 world's gate/ bundle has it (the record by field name and ids.lock id 9, the whole
+// list, Kiln.Taming's element shape): it loads as before, and the loaded mod's ops of the new session revert to it
+void test_saved_010_list_loads() {
+    const std::string saved010 =
+        R"([{"item":"0x1a2b3c4d","taken":2,"requested":2,"kind":"StackTake","request":"11111111-2222-4333-8444-555555555555",)"
+        R"("attempt":"c0ffee00-1111-4222-8333-444455556666","steamId":76561198000000001,"character":"99999999-8888-4777-8666-555555555555",)"
+        R"("definition":"tamer:hound","secondsLeft":3550.5}])";
+    Fixture f;
+    f.serve();
+    f.g->set_mod_order(ks(R"([{"mod":"tamer","gate":1,"state":"loaded"}])"));
+    const KilnOwner o = f.core.make("mod:tamer");
+    introduce(f, o);
+    kiln::gate::Record r;
+    r.world_kind = KILN_WORLD_SERVER;
+    r.field = f.field("taming.heldRefunds");
+    r.key = Fixture::key(kAttempt);
+    r.registry = "petState", r.field_name = "taming.heldRefunds", r.lock_id = 9;
+    r.mod = "tamer", r.label = "tamer";
+    r.removal = KILN_GATE_REMOVAL_REVERT;
+    r.base_json = "[]", r.last_json = saved010;
+    r.since = 1;
+    std::string why;
+    check(f.g->restore(r, &why) == KILN_OK, "a 0.1.0 record of the held refunds is restored (" + why + ")");
+    f.turn();
+    check(f.refunds(kAttempt) == nlohmann::json::parse(saved010).dump(), "the saved 0.1.0 list loads as it was: " + f.refunds(kAttempt));
+    // the loaded mod's op of this session, then its real removal: what it changed in this session goes, the loaded list stays
+    const nlohmann::json loaded = nlohmann::json::parse(saved010);
+    const uint64_t t = f.list(o, kAttempt, set_of({loaded[0].dump(), kB}), KILN_GATE_REMOVAL_REVERT);
+    f.turn();
+    check(res(*f.g, t).outcome == KILN_GATE_APPLIED && bag(f.refunds(kAttempt)).size() == 2, "the loaded mod adds one");
+    f.core.revoke(o);
+    turns(f, 4);
+    check(f.refunds(kAttempt) == loaded.dump(), "its removal takes back this session's op, the loaded list stays: " + f.refunds(kAttempt));
 }
 
 void test_noted_requests() {
@@ -514,6 +703,10 @@ int main() {
     test_publish_and_read();
     test_held_refunds();
     test_restart_restores();
+    test_reload_then_removal();
+    test_reload_new_instance_writes();
+    test_two_mods_revert();
+    test_saved_010_list_loads();
     test_noted_requests();
     test_gate_request_applied();
     test_gate_request_refused_and_dropped();

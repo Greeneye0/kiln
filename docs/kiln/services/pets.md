@@ -697,7 +697,9 @@ Each row's name is a public constant of `Pets` (`Capabilities.Is(Pets.SummonCapa
   `Kiln.Saves.Tests/ServiceCharactersTests.cs`.
 - Native, host: `native/services/creature_control/tests/run.sh` (`pets_test.cpp`: rows, death and hit policies, pairs,
   withdrawal, worker reads under ASan and UBSan); `tests/test-pet-state.sh` (`pet_state_test.cpp`: petState's reads,
-  the held refunds, noted requests, and the Gate requests' checks, take, answer and drops, under the real Gate core).
+  the held refunds, a removed mod's revert of them (by mod name and only that mod's own list ops: after a hot reload, with
+  two mods, over a saved 0.1.0 list), noted requests, and the Gate requests' checks, take, answer and drops, under the
+  real Gate core).
 - Gate requests, managed: `PetsGateTests.cs` (`PetsGateRequestTests`: a taken request run as the owner's request, a
   repeated request id, also by a second mod, refusals, costs, the world ending, never noted; and the tick's `Serve`
   against a native table of the test's: each taken request answered once, a veto or a fault in one, requests of one pet in
