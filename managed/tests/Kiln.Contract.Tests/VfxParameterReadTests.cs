@@ -453,6 +453,35 @@ public sealed unsafe class VfxParameterReadTests : FakeTableTest
         foreach (var h in new[] { one, two, late }) Vfx.Stop(h);
     }
 
+    // Review (v1-vfx-review): an unloading mod's stops are Kiln's own burst, as Kiln.Audio's. They go out from the next server tick, at
+    // most StopsPerTick a tick (kiln.net's queue of refused frames holds 8192 for every client together), and the unload's cleanup
+    // never throws, also off the tick thread (before, each stop needed the tick thread there and threw, and the loops played on).
+    [Fact]
+    public void An_unloading_mod_stops_its_relayed_loops_a_bounded_number_a_tick_also_off_the_tick_thread()
+    {
+        NoVfx();
+        Swap(typeof(VfxRelay), "_channel", VfxRelay.Register(new NetChannel(VfxRelay.ChannelName, VfxRelay.ChannelVersion, false, null, 65536)));
+        var p = new VfxParams().Set("Duration", 2f);
+        var loops = Enumerable.Range(0, VfxRelay.StopsPerTick + 10).Select(_ => Vfx.PlayAt(Fx, Here, parameters: p, lifetime: Vfx.UntilStopped)).ToList();
+        var shot = Vfx.PlayAt(Fx, Here, parameters: p);  // ends by itself: its record goes, no stop
+        Backend.TickThread = false;
+        try
+        {
+            Mod.Retire();  // Kiln's cleanup off the tick thread: no throw, and nothing goes out in the unload's own call
+        }
+        finally
+        {
+            Backend.TickThread = true;
+        }
+        Assert.All(loops, h => Assert.False(Vfx.TryGet(h, "Duration", out float _)));
+        Assert.False(Vfx.TryGet(shot, "Duration", out float _));
+        Assert.Equal(loops.Count, VfxRelay.QueuedStops);  // one stop for each loop, none for the one-shot
+        VfxRelay.Flush();
+        Assert.Equal(10, VfxRelay.QueuedStops);  // StopsPerTick in one tick
+        VfxRelay.Flush();
+        Assert.Equal(0, VfxRelay.QueuedStops);
+    }
+
     [Fact]
     public void A_relayed_set_or_stop_that_throws_off_the_tick_thread_changes_nothing_the_reads_see()
     {

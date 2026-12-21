@@ -40,7 +40,8 @@ Vfx.Preload(Boom);                                                              
   within `radius` metres (0 = 120, negative = all), and a host's own client plays them too, once: it drops the copy the relay sends its own player. The
   handle is remote: it can be stopped and set, and `Vfx.TryGet` reads what the server sent it (since 1.0); it can't be observed otherwise.
   When the mod unloads, the server tells the clients to stop its effects that run until stopped. Before 1.0 a dedicated server missed
-  this and the clients played them on.
+  this and the clients played them on. The stops go out from the next server tick, at most 256 a tick, as Kiln.Audio's do: kiln.net
+  holds 8,192 frames for all clients together. A host's own copies stop at once.
   Vanilla clients see nothing, and a joiner doesn't see what started before. For what every player must see, start the effect from data: an entity, a
   sequence or a buff.
 - **Entity ids.** On a joined client, ids aren't proven to match the server's. `PlayOn` sends id and position, and the client attaches only if its entity of that id

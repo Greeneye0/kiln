@@ -36,7 +36,14 @@ internal static class VfxRelay
     private static readonly Dictionary<uint, VfxHandle> Received = new();    // client: server token -> local VFX
     private static readonly Dictionary<uint, ModContext?> Loops = new();     // server: tokens with no end of their own, by owner
     private static readonly Dictionary<uint, Sent_> Tokens = new();          // server: what Vfx.TryGet reads of a relayed effect (since 1.0)
+    private static readonly Queue<uint> UnloadStops = new();  // server: an unloaded mod's relayed loops, StopsPerTick a tick
+    private static IDisposable? _tick;
     private static long _sent, _received, _seq;
+
+    /// <summary>How many stops of an unloaded mod's relayed effects go out per server tick. A mod that left thousands of effects
+    /// running until stopped must not send all their stops in one step: kiln.net's queue of frames the game refuses for now holds
+    /// 8192 for all clients together, and other mods' messages wait in it too (as Kiln.Audio's relay).</summary>
+    internal const int StopsPerTick = 256;
 
     /// <summary>Server: a relayed effect while the server can know it plays, with the last value it gave under each name (the play's
     /// parameters, then each <see cref="Vfx.Set(VfxHandle,string,float)"/>) for <see cref="Vfx.TryGet(VfxHandle,string,out float)"/>.
@@ -101,16 +108,8 @@ internal static class VfxRelay
             ModContext.CurrentMod = null;
             try
             {
-                _channel = Network.Channel(ChannelName, ChannelVersion, required: false)
-                    .Register<PlayMsg>(MsgPlay, EncodePlay, DecodePlay, static (m, ctx) => { if (!FromOwnServer()) OnPlay(m, ctx); }, NetDirection.ToClient)
-                    .Register<StopMsg>(MsgStop, static (m, w) => w.UInt32(m.Token).Bool(m.Immediate),
-                        static (ref NetReader r) => new StopMsg(r.UInt32(), r.Bool()), static (m, ctx) => { if (!FromOwnServer()) OnStop(m, ctx); },
-                        NetDirection.ToClient)
-                    .Register<ParamMsg>(MsgParam, static (m, w) => WriteParam(w.UInt32(m.Token), m.Param),
-                        static (ref NetReader r) => new ParamMsg(r.UInt32(), ReadParam(ref r)), static (m, ctx) => { if (!FromOwnServer()) OnParam(m, ctx); },
-                        NetDirection.ToClient)
-                    .Register<MoveMsg>(MsgMove, EncodeMove, DecodeMove, static (m, ctx) => { if (!FromOwnServer()) OnMove(m, ctx); },
-                        NetDirection.ToClient);
+                _channel = Register(Network.Channel(ChannelName, ChannelVersion, required: false));
+                _tick ??= ServiceTick.Add("kiln vfx relay", static (in TickInfo _) => Flush());
             }
             catch (Exception e)
             {
@@ -122,6 +121,18 @@ internal static class VfxRelay
             }
         }
     }
+
+    /// <summary>kiln:vfx's messages, on the channel <see cref="Start"/> opens (tests: on one of their own).</summary>
+    internal static NetChannel Register(NetChannel ch) => ch
+        .Register<PlayMsg>(MsgPlay, EncodePlay, DecodePlay, static (m, ctx) => { if (!FromOwnServer()) OnPlay(m, ctx); }, NetDirection.ToClient)
+        .Register<StopMsg>(MsgStop, static (m, w) => w.UInt32(m.Token).Bool(m.Immediate),
+            static (ref NetReader r) => new StopMsg(r.UInt32(), r.Bool()), static (m, ctx) => { if (!FromOwnServer()) OnStop(m, ctx); },
+            NetDirection.ToClient)
+        .Register<ParamMsg>(MsgParam, static (m, w) => WriteParam(w.UInt32(m.Token), m.Param),
+            static (ref NetReader r) => new ParamMsg(r.UInt32(), ReadParam(ref r)), static (m, ctx) => { if (!FromOwnServer()) OnParam(m, ctx); },
+            NetDirection.ToClient)
+        .Register<MoveMsg>(MsgMove, EncodeMove, DecodeMove, static (m, ctx) => { if (!FromOwnServer()) OnMove(m, ctx); },
+            NetDirection.ToClient);
 
     private static NetWriter WriteQuat(NetWriter w, Quaternion q) => w.Single(q.X).Single(q.Y).Single(q.Z).Single(q.W);
     private static Quaternion ReadQuat(ref NetReader r) => new(r.Single(), r.Single(), r.Single(), r.Single());
@@ -342,25 +353,54 @@ internal static class VfxRelay
         return local.IsNone ? VfxMoveResult.Unavailable : here;
     }
 
-    /// <summary>A mod unloads: its loops on clients stop too; nothing else would ever end them.</summary>
+    /// <summary>A mod unloads: its loops on clients stop too; nothing else would ever end them. A host's own copies stop at once;
+    /// the clients' stops go out from the next server tick (<see cref="Flush"/>), at most <see cref="StopsPerTick"/> a tick.
+    /// Kiln's cleanup, not the mod's call: any thread, and it never throws.</summary>
     public static void Retire(ModContext mod)
     {
-        List<uint> tokens;
-        lock (Lock)
-        {
-            tokens = Loops.Where(kv => ReferenceEquals(kv.Value, mod)).Select(kv => kv.Key).ToList();
-            foreach (var t in tokens) Loops.Remove(t);
-            // its records go at once, also of one-shots that may still play: TryGet reads false for them from now on
-            foreach (var t in Tokens.Where(kv => ReferenceEquals(kv.Value.Owner, mod)).Select(kv => kv.Key).ToList()) Tokens.Remove(t);
-        }
-        if (tokens.Count == 0) return;
         try
         {
-            foreach (var t in tokens) Stop(new VfxHandle(t), false);
+            var locals = new List<VfxHandle>();
+            lock (Lock)
+            {
+                foreach (var t in Loops.Where(kv => ReferenceEquals(kv.Value, mod)).Select(kv => kv.Key).ToList())
+                {
+                    Loops.Remove(t);
+                    if (HostLocal.Remove(t, out var local)) locals.Add(local);
+                    if (_channel is not null) UnloadStops.Enqueue(t);
+                }
+                // its records go at once, also of one-shots that may still play: TryGet reads false for them from now on
+                foreach (var t in Tokens.Where(kv => ReferenceEquals(kv.Value.Owner, mod)).Select(kv => kv.Key).ToList()) Tokens.Remove(t);
+            }
+            foreach (var local in locals) Vfx.Stop(local);
         }
         catch (Exception e)
         {
-            VfxLog.Warn($"{mod.Info.Id} unloaded: its relayed loops could not be stopped here: {e.Message}");
+            VfxLog.Warn($"{mod.Info.Id} unloaded: its relayed loops could not all be stopped: {e.Message}");
+        }
+    }
+
+    /// <summary>The service tick (tick thread): at most <see cref="StopsPerTick"/> of the stops unloaded mods left.</summary>
+    internal static void Flush()
+    {
+        if (_channel is not { } ch) return;
+        for (var i = 0; i < StopsPerTick; i++)
+        {
+            uint token;
+            lock (Lock)
+            {
+                if (!UnloadStops.TryDequeue(out token)) return;
+            }
+            Interlocked.Add(ref _sent, ch.SendToAll(new StopMsg(token, false)));
+        }
+    }
+
+    /// <summary>Tests: the unloaded mods' stops still to go out.</summary>
+    internal static int QueuedStops
+    {
+        get
+        {
+            lock (Lock) return UnloadStops.Count;
         }
     }
 
