@@ -94,6 +94,14 @@ inline uint8_t next_state(uint8_t cur, uint8_t game, bool ours, bool armed, bool
 // keeps coming back after that is someone else's (another mod putting the state there every step), and a take-off that
 // another party decided (the state decision turning another state into BuildingFlying while the character's rules do
 // not fly it) is someone else's at once. The building spark is another entity: never Kiln's.
+//
+// The numbers (estimates until a real game counts them: kiln.log's lines say how many ticks after the end each record
+// came back): a correction of a copy from the server arrives within the round trip to the server, a few ticks on a host
+// and well under a second on a joined game. 600 ticks is a few seconds (a host counts its server world's ticks and its
+// client's, a dedicated server its own, a joined game its client's), several times that, and short enough that a flight
+// another mod starts later is not touched. A correction is expected to put back one record per copy, about a dozen at
+// most at a high ping; 64 is several times that, and bounds what a mod that writes the flying state itself, every step,
+// right after Kiln's flight ended, loses: 64 steps (about a second) before Kiln leaves its flight alone.
 constexpr uint64_t kEndTicks = 600;
 constexpr uint32_t kEndTakes = 64;
 

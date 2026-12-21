@@ -470,11 +470,20 @@ int main() {
         check(step(srv) == kFall, "end window: Kiln's flight ends with its rule");
         for (int i = 0; i < 10; ++i) f::refresh();
         srv[0x59] = kFly;
-        check(step(srv) == kFall, "end window: put back a few ticks later, it ends again");
+        check(step(srv) == kFall && f::g_taken_after.load() == 10 && f::g_taken_thread.load() == 1,
+              "end window: put back a few ticks later, it ends again (the log line's ticks after the end and thread)");
+        for (uint64_t i = 0; i < fm::kEndTicks; ++i) f::refresh();
+        srv[0x59] = kFly;
+        check(step(srv) == kFall && f::g_left_why.load() == 0, "end window: put back on the window's last tick, it ends again");
         for (uint64_t i = 0; i <= fm::kEndTicks; ++i) f::refresh();
         srv[0x59] = kFly;
         check(step(srv) == kFly && !f::flown_recently(3, srv),
               "end window: a flying state that turns up after the window is not Kiln's (left alone)");
+        check(f::g_left_why.load() == f::kLate && f::g_left_entity.load() == 3 && f::g_left_after.load() == fm::kEndTicks + 1,
+              "end window: the log hears of the first flight left alone after the window, and when it came");
+        step(srv);
+        check(f::g_left_why.load() == f::kLate && f::g_left_after.load() == fm::kEndTicks + 1,
+              "end window: and of no later one in that world");
         // a flying state written back step after step (another party forcing it): ended a bounded number of times
         fresh();
         set_rule(3, &fly); step(srv);
@@ -485,6 +494,8 @@ int main() {
             if (step(srv) != kFly) ++ended;
         }
         check(ended == fm::kEndTakes, "end window: a flying state forced back every step is ended kEndTakes times, then left alone");
+        check(f::g_left_why.load() == f::kSpent && f::g_left_entity.load() == 3,
+              "end window: the log hears that the last record Kiln takes back was taken");
         srv[0x59] = kFly;
         check(step(srv) == kFly, "end window: and stays the other party's");
         // Kiln's next take-off makes the end of that flight Kiln's again
@@ -506,6 +517,42 @@ int main() {
         check(step(pred) == kFly && step(pred) == kFly && !f::flown_recently(3, pred),
               "their take-off: its flight is left alone, not ended or adopted");
         check(spark_flies(), "end window: the building spark keeps its own flight throughout");
+    }
+    {
+        // inside the window: the rule comes back (a second Fly), a teleport, a world that stops or starts
+        alignas(16) uint8_t moved[128]{};
+        fresh();
+        set_rule(3, &fly); step(srv); step(pred);
+        set_rule(3, nullptr); step(srv); step(pred);
+        set_rule(3, &fly);
+        pred[0x59] = kFly;
+        check(step(pred) == kFly && f::flown_recently(3, pred),
+              "in the window, the rule back: a copy put back in the flying state flies on as Kiln's flight");
+        set_rule(3, nullptr);
+        check(step(pred) == kFall && step(srv) == kFall, "in the window, the rule back: it ends with that rule");
+        std::memcpy(moved, pred, sizeof moved); moved[0x59] = kFly;
+        check(step(moved) == kFall, "in the window, a teleport: the copy put back at the record's new place ends too");
+        f::world(KILN_WORLD_STARTED, KILN_WORLD_SERVER, 1, true);
+        f::world(KILN_WORLD_STARTED, KILN_WORLD_PREDICTION, 1, true);
+        pred[0x59] = kFly;
+        check(step(pred) == kFall, "in the window, a host's worlds start (nothing forgotten): put back, it ends again");
+        f::world(KILN_WORLD_STOPPING, KILN_WORLD_SERVER, 1, true);
+        pred[0x59] = kFly;
+        check(step(pred) == kFly && !f::flown_recently(3, pred),
+              "in the window, the world stops: the next world's flying state is not Kiln's (its records die with the world)");
+        // the log: one line a tick for the first few records taken back of a world, then none
+        fresh();
+        set_rule(3, &fly); step(srv);
+        set_rule(3, nullptr); step(srv);
+        for (int i = 0; i < 20; ++i) {
+            srv[0x59] = kFly;
+            step(srv);
+            f::report_taken();
+        }
+        check(f::g_taken.load() == 20 && f::g_taken_told.load() == f::kMovesTold,
+              "the log: the records taken back get a line for the first few of a world only");
+        f::report_left(); f::report_left();
+        check(f::g_left_why.load() == 0 && !f::g_left_told.load(), "the log: no flight left alone, no line about one");
     }
     set_rule(3, nullptr);
     f::reset(); frame[1] = dyn; it[1] = dyn; dyn[0x59] = fm::kFalling; c.rax = fm::kFalling;
@@ -535,6 +582,8 @@ int main() {
     {
         // Creative Mode's flight beside Kiln's (since 0.2.0-dev.32.37 nothing stands aside for it as a whole): a player
         // whose Kiln rules no longer fly them lands from Kiln's flight, and a flight Kiln did not start is left alone
+        // (here Kiln never took the player off since the last reset, so no end of a flight is Kiln's to take back; the
+        // end window's cases are above)
         const uint32_t was = rule.flags;
         rule.flags = 0;
         set_rule(e, &rule);

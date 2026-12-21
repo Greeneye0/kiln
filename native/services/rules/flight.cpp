@@ -109,7 +109,8 @@ struct Stats {
 // address that is not one of its own, is that flight's record moved: it takes the place of the entity's record seen
 // least recently (a host's other world sees its own record every step; a paused one takes its place back when it
 // resumes). Without this, a teleport left the character in the sticky BuildingFlying state with no hook to end it: no
-// walking and no animation, with collision back. An entity whose Kiln flight is over has nothing that could have moved.
+// walking and no animation, with collision back. An entity whose Kiln flight is over has nothing that could have moved
+// (the end of a flight, where the game puts the flying state back afterwards, is take_back's below).
 constexpr int kRecent = 64;
 std::atomic<bool> g_flew{false};
 std::atomic<uintptr_t> g_player_dyn[1024][2]{};
@@ -140,10 +141,21 @@ constexpr int kOwedExtra = 32;
 Owed g_owed_extra[kOwedExtra];
 std::atomic<unsigned> g_owed_next{0};
 std::atomic<uint64_t> g_ticks{0};  // refresh(): the server's and the client's ticks
-// the records taken back, and the last one, for the log (refresh() reports them once a tick)
+// the records taken back, and the last one, for the log (refresh() reports them once a tick): its thread (a host's server
+// world and its prediction step on threads of their own) and how many ticks after the end of the flight it came
 std::atomic<uint64_t> g_taken{0};
 std::atomic<uint32_t> g_taken_entity{0};
 std::atomic<uintptr_t> g_taken_dyn{0};
+std::atomic<uint32_t> g_taken_thread{0};
+std::atomic<uint64_t> g_taken_after{0};
+// The first end of a world that Kiln no longer takes back, for the log (refresh() reports it once): kLate, a flying
+// state of a character Kiln flew that turned up more than kEndTicks after the end; kSpent, the last of the kEndTakes
+// records of a take-off taken back (a later one is left alone). Either way a flight that stays on after that is not
+// Kiln's to end, and the line says why.
+constexpr uint32_t kLate = 1, kSpent = 2;
+std::atomic<bool> g_left_claimed{false}, g_left_told{false};
+std::atomic<uint32_t> g_left_why{0}, g_left_entity{0}, g_left_thread{0};
+std::atomic<uint64_t> g_left_after{0};
 
 uint64_t stamp() { return g_seen.fetch_add(1, std::memory_order_relaxed) + 1; }
 
@@ -263,6 +275,15 @@ void disown(uint32_t e) {
     if (Owed* o = owed(e, false)) o->takes.store(0, std::memory_order_relaxed);
 }
 
+// The first end a world leaves alone, for the log (report_left).
+void left_alone(uint32_t why, uint32_t e, uint64_t after) {
+    if (g_left_claimed.load(std::memory_order_relaxed) || g_left_claimed.exchange(true)) return;
+    g_left_entity.store(e, std::memory_order_relaxed);
+    g_left_after.store(after, std::memory_order_relaxed);
+    g_left_thread.store(GetCurrentThreadId(), std::memory_order_relaxed);
+    g_left_why.store(why, std::memory_order_release);
+}
+
 // `dyn`, a record of `e` in BuildingFlying that Kiln has no record of, is Kiln's flight when the end of Kiln's flight of
 // `e` is still Kiln's (flight_math.h end_owed): the game put the state back after Kiln ended it, or it is another copy
 // of the character whose record Kiln lost (a hosting game has two).
@@ -270,13 +291,22 @@ bool take_back(uint32_t e, const void* dyn) {
     Owed* o = owed(e, false);
     if (!o) return false;
     const uint64_t now = g_ticks.load(std::memory_order_relaxed);
+    const uint64_t until = o->until.load(std::memory_order_relaxed);
+    const uint64_t after = now + flight_math::kEndTicks - until;  // ticks since the end (until != 0)
     uint32_t takes = o->takes.load(std::memory_order_relaxed);
     do {
-        if (!flight_math::end_owed(takes, o->until.load(std::memory_order_relaxed), now)) return false;
+        if (!flight_math::end_owed(takes, until, now)) {
+            // takes left but the window is over: a flight of a character Kiln flew, later than Kiln takes one back
+            if (takes && until && now > until) left_alone(kLate, e, after);
+            return false;
+        }
     } while (!o->takes.compare_exchange_weak(takes, takes - 1, std::memory_order_relaxed));
+    if (takes == 1) left_alone(kSpent, e, after);
     note_flying(e, dyn);
     g_taken_entity.store(e, std::memory_order_relaxed);
     g_taken_dyn.store(reinterpret_cast<uintptr_t>(dyn), std::memory_order_relaxed);
+    g_taken_thread.store(GetCurrentThreadId(), std::memory_order_relaxed);
+    g_taken_after.store(after, std::memory_order_relaxed);
     g_taken.fetch_add(1, std::memory_order_relaxed);
     return true;
 }
@@ -304,10 +334,26 @@ void report_taken() {
     const uint64_t n = g_taken.load(std::memory_order_relaxed);
     uint64_t told = g_taken_told.load(std::memory_order_relaxed);
     if (n == told || told >= kMovesTold || !g_taken_told.compare_exchange_strong(told, n)) return;
-    logf(KILN_LOG_INFO, "character flight: entity %u is in the flying state at a locomotion record Kiln had no record of (0x%llx) "
-         "soon after its flight ended: still Kiln's flight (the game put the state back, or another copy of the character), "
-         "so it ends or flies on by the character's rules (%llu taken%s)", g_taken_entity.load(),
-         (unsigned long long)g_taken_dyn.load(), (unsigned long long)n, n >= kMovesTold ? "; further ones without a line" : "");
+    logf(KILN_LOG_INFO, "character flight: entity %u is in the flying state at a locomotion record Kiln had no record of (0x%llx, "
+         "thread %u) %llu tick(s) after its flight ended: still Kiln's flight (the game put the state back, or another copy of "
+         "the character), so it ends or flies on by the character's rules (%llu taken%s)", g_taken_entity.load(),
+         (unsigned long long)g_taken_dyn.load(), g_taken_thread.load(), (unsigned long long)g_taken_after.load(),
+         (unsigned long long)n, n >= kMovesTold ? "; further ones without a line" : "");
+}
+
+void report_left() {
+    const uint32_t why = g_left_why.load(std::memory_order_acquire);
+    if (!why || g_left_told.load(std::memory_order_relaxed) || g_left_told.exchange(true)) return;
+    if (why == kLate)
+        logf(KILN_LOG_INFO, "character flight: entity %u is in the flying state at a locomotion record Kiln has no record of "
+             "(thread %u) %llu ticks after its flight ended, later than Kiln takes a flight back (%llu ticks): left alone "
+             "(another mod's flight, or the flying state put back late; the first of this world)", g_left_entity.load(),
+             g_left_thread.load(), (unsigned long long)g_left_after.load(), (unsigned long long)flight_math::kEndTicks);
+    else
+        logf(KILN_LOG_INFO, "character flight: entity %u came back in the flying state %u times after its flight ended (thread %u, "
+             "%llu ticks after the end), as many as Kiln takes back per take-off: further ones are left alone (another mod "
+             "keeps the state there; the first of this world)", g_left_entity.load(), (unsigned)flight_math::kEndTakes,
+             g_left_thread.load(), (unsigned long long)g_left_after.load());
 }
 
 bool flight_possible() {
@@ -584,6 +630,9 @@ void reset() {
     for (auto& o : g_owed_extra) { o.id.store(0); o.takes.store(0); o.until.store(0); }
     g_taken.store(0);
     g_taken_told.store(0);
+    g_left_why.store(0);
+    g_left_claimed.store(false);
+    g_left_told.store(false);
 }
 
 void refresh() {
@@ -591,6 +640,7 @@ void refresh() {
     if (!g_api) return;
     report_moves();
     report_taken();
+    report_left();
     if (g_pinned.load(std::memory_order_relaxed) && !g_pinned_told.exchange(true))
         logf(KILN_LOG_INFO, "character flight: the mover steers with the body's default row (the game's sneak and strafing rows "
              "are not used while Kiln flies a character)");
