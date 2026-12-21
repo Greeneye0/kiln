@@ -907,7 +907,7 @@ typedef struct KilnWorldApi {
      * world, or a client world for a client or prediction program (register_program_world). It holds from that world's
      * registration until its KILN_WORLD_STOPPING; before, after and in a world that refused the program every name
      * answers -1. So ask in your update (once per world is enough: forget the slots at KILN_WORLD_STOPPING), never at
-     * registration. */
+     * registration. A kiln.programs.json declaration you bind (bind_program) has its own rule: see there. */
     int32_t(KILN_CALL* program_slot)(KilnHandle program, int32_t kind, KilnStr name);
     KilnResult(KILN_CALL* program_info)(KilnHandle program, KilnWorldProgramInfo* out);
 
@@ -979,9 +979,11 @@ typedef struct KilnWorldApi {
     KilnResult(KILN_CALL* unregister_program)(KilnHandle program);
     /* v2: bind the inert descriptor reserved from <mod>/kiln.programs.json at boot. Same lists survive callback
      * unload/reload; edited/new declarations need a restart. Mod identity and key are copied. Tick thread only.
-     * Since 1.0 (KILN_WORLD_CAP_WORLD_SLOTS) a declaration that runs in one world of this process is reserved with
-     * KILN_PROGRAM_WORLD_SLOTS: program_slot answers the slots of the world that runs it, so ask in the update, once per
-     * world. A "both" declaration on a game client is one program for two worlds and keeps name order. */
+     * Since 1.0 (KILN_WORLD_CAP_WORLD_SLOTS) a declaration that runs in one world of this process is laid out by the
+     * type order of each world that runs it: ask program_slot in the update, once per world, and a world whose order is
+     * not name order runs it too. Asked anywhere else while no world has laid it out (at bind, as before 1.0), it answers
+     * the name-order slot, and the declaration then keeps name order and the raw-layout guard, as before (kiln.log says
+     * so once). A "both" declaration on a game client is one program for two worlds and keeps name order. */
     KilnResult(KILN_CALL* bind_program)(KilnOwner owner, KilnStr mod_id, KilnStr key, KilnProgramEachFn each,
                                        void* user, KilnHandle* out);
     /* KILN_WORLD_CAP_*; any thread. Check this as well as the table extent. */
@@ -1261,7 +1263,8 @@ typedef struct KilnWorldApi {
      * each / update (KILN_WORLD_SERVER: each only, and it is bind_program). The callback runs on the client world's
      * workers or the main thread (prediction: the main thread), from the client world that runs now (when it
      * registered the program) and in every later one, until unbind_program_world or the owner's revocation. Its slots
-     * follow each world's type order as bind_program's do (since 1.0; "both": name order).
+     * follow each world's type order as bind_program's do, with the same rule for an ask outside the update (since 1.0;
+     * "both": name order).
      * Thread: the world's own thread outside its step (the client and prediction kinds: the game's main thread, also
      * in the main menu and in kiln_plugin_main / on_ready; KILN_WORLD_SERVER: the tick thread).
      * KILN_ERR_NOT_FOUND: no such reservation for that world; KILN_ERR_INVALID_ARGUMENT: another binding holds it, or

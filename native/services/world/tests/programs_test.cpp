@@ -639,11 +639,22 @@ int main() {
         const KilnStr agree_mod[]={kstr("HitEvent"),kstr("PickupEvent")};
         const KilnProgramDesc declared_same=desc("mod_same_order",agree_mod,2,0);
         check(reserve_program("some-mod","same",&declared_same)==KILN_OK,"and a mod's declaration in the world's order");
+        // Two more that a binder asks program_slot of before a world, from outside their calls (a native plugin binding
+        // kiln.programs.json, as the header allowed before 1.0): they keep name order and the raw-layout guard
+        const KilnProgramDesc held_events=desc("mod_held",in,3,0),held_same=desc("mod_held_same",agree_mod,2,0);
+        check(reserve_program("some-mod","held",&held_events)==KILN_OK && reserve_program("some-mod","held_same",&held_same)==KILN_OK,
+              "and two declarations a native binder holds");
+        // a "both" declaration on a dedicated server: only its server world is reserved, so it is laid out per world too,
+        // and its boot snapshot still says "both"
+        const KilnProgramDesc both_dedicated=desc("mod_both_dedicated",agree_mod,2,0);
+        check(reserve_program_world("some-mod","both_dedicated",&both_dedicated,kWorldBitServer,kWorldBitServer|kWorldBitClient)==KILN_OK,
+              "and a both declaration where only the server world is reserved");
         auto reserved=[&](const char* key) {
             for (Program* q : g_programs) if (q->reserved_key==key) return static_cast<KilnHandle>(q->slot+1);
             return KilnHandle{0};
         };
-        const KilnHandle hm=reserved("events"),hms=reserved("same");
+        const KilnHandle hm=reserved("events"),hms=reserved("same"),hh=reserved("held"),hhs=reserved("held_same"),
+                         hbd=reserved("both_dedicated");
         auto snapshot=[&](const char* key) {
             uint32_t n=0;
             program_reservation(kstr("some-mod"),kstr(key),nullptr,0,&n);
@@ -655,6 +666,9 @@ int main() {
               g_programs[hm-1]->desc.flags==(KILN_PROGRAM_SYSTEM|KILN_PROGRAM_HOST_ONLY) &&
               snapshot("events").find("flags=00000014\ninterval=1\n")!=std::string::npos,
               "a mod's declaration for one world is laid out per world; its engine descriptor and boot snapshot hold no new bit");
+        check(hbd && g_programs[hbd-1]->engine_slots && g_programs[hbd-1]->desc.flags==(KILN_PROGRAM_SYSTEM|KILN_PROGRAM_HOST_ONLY) &&
+              snapshot("both_dedicated").find("eventsIn=HitEvent,PickupEvent\neventsOut=\nflags=00000014\ninterval=1\nworld=both\n")!=std::string::npos,
+              "a both declaration on a dedicated server: per world, its snapshot as before 1.0 (\"both\", no new bit)");
         // without the flag, in an order the world shares (HitEvent #10, PickupEvent #20): as before 1.0, name-order slots
         // before, in and after every world, and the engine's descriptor as it was
         const KilnStr agree[]={kstr("HitEvent"),kstr("PickupEvent")};
@@ -662,8 +676,22 @@ int main() {
         KilnHandle hs=0;
         check(register_program(5,&same,&hs,false)==KILN_OK,"a plain program whose names follow the world's order");
         auto slot=[&](KilnHandle h,const char* n) {return program_slot(h,KILN_SLOT_EVENT_IN,kstr(n));};
+        // as Kiln.Api asks: inside the program's own call (t_prog), where -1 is "no layout now" and holds nothing
+        auto in_call=[&](KilnHandle h,const char* n) {
+            Program* const was=t_prog;
+            t_prog=g_programs[h-1];
+            const int32_t s=slot(h,n);
+            t_prog=was;
+            return s;
+        };
         check(slot(hp,"HitEvent")==2 && slot(ho,"HitEvent")==-1,"before a world: provisional slots by name, or none with the flag");
-        check(slot(hm,"HitEvent")==-1 && slot(hms,"HitEvent")==-1,"a mod's declaration has no slots before a world either");
+        check(in_call(hm,"HitEvent")==-1 && in_call(hms,"HitEvent")==-1 && g_programs[hm-1]->engine_slots &&
+              g_programs[hms-1]->engine_slots,"a mod's declaration has no slots before a world either, asked in its call");
+        last_info.clear();
+        check(slot(hh,"HitEvent")==2 && slot(hh,"DiedEvent")==1 && slot(hh,"PickupEvent")==3 && slot(hhs,"HitEvent")==1 &&
+              slot(hhs,"PickupEvent")==2 && !g_programs[hh-1]->engine_slots && g_programs[hh-1]->held_name_order &&
+              !g_programs[hhs-1]->engine_slots && count(last_info,"so it keeps name order")==2,
+              "asked outside its call before a world: the name-order slots, as before 1.0, and name order from then on");
         check(g_programs[ho-1]->desc.flags==(KILN_PROGRAM_SYSTEM|KILN_PROGRAM_HOST_ONLY),"the engine's descriptor never holds Kiln's own bit");
         last_error.clear();last_info.clear();
         const uintptr_t first=world(0);
@@ -673,9 +701,17 @@ int main() {
         check(st(hm)==KILN_PROGRAM_ACTIVE && last_error.find("program mod_declaration refused")==std::string::npos &&
               slot(hm,"HitEvent")==1 && slot(hm,"PickupEvent")==2 && slot(hm,"DiedEvent")==3,
               "a mod's declaration out of the world's order registers, with this world's slots (RED before 1.0: refused)");
+        check(st(hh)==KILN_PROGRAM_REFUSED && last_error.find("program mod_held refused")!=std::string::npos &&
+              last_error.find("its binder asked program_slot outside the program's update")!=std::string::npos &&
+              slot(hh,"HitEvent")==2,
+              "a declaration its binder held in name order: refused where the order differs, as before 1.0, and says why");
+        check(st(hhs)==KILN_PROGRAM_ACTIVE && slot(hhs,"HitEvent")==1 && slot(hhs,"PickupEvent")==2,
+              "and one whose names follow the world's order runs with the slots its binder already holds");
         check(st(hms)==KILN_PROGRAM_ACTIVE && slot(hms,"HitEvent")==slot(hs,"HitEvent") && slot(hms,"PickupEvent")==slot(hs,"PickupEvent") &&
               slot(hms,"HitEvent")==1 && slot(hms,"PickupEvent")==2,
               "a mod's declaration in the world's order: the slots name order gives, as before 1.0");
+        check(st(hbd)==KILN_PROGRAM_ACTIVE && slot(hbd,"HitEvent")==slot(hs,"HitEvent") && slot(hbd,"PickupEvent")==slot(hs,"PickupEvent"),
+              "and so does a both declaration on a dedicated server");
         check(st(ho)==KILN_PROGRAM_ACTIVE,"the flagged one is registered in the same world");
         check(st(hs)==KILN_PROGRAM_ACTIVE && slot(hs,"HitEvent")==1 && slot(hs,"PickupEvent")==2 &&
               g_programs[hs-1]->desc.flags==(KILN_PROGRAM_SYSTEM|KILN_PROGRAM_HOST_ONLY) &&
@@ -691,7 +727,9 @@ int main() {
               "an unknown name still refuses a flagged program, and it has no slots");
         stops(first);
         check(slot(ho,"HitEvent")==-1 && st(ho)==KILN_PROGRAM_PENDING,"the world stopped: no slots until the next one");
-        check(slot(hm,"HitEvent")==-1 && slot(hms,"HitEvent")==-1,"nor for a mod's declaration: its binding asks again in the next world");
+        check(in_call(hm,"HitEvent")==-1 && in_call(hms,"HitEvent")==-1 && g_programs[hm-1]->engine_slots,
+              "nor for a mod's declaration: its binding asks again in the next world");
+        check(slot(hhs,"HitEvent")==1 && slot(hhs,"PickupEvent")==2,"a held declaration keeps its name-order slots after the stop");
         check(slot(hs,"HitEvent")==1 && slot(hs,"PickupEvent")==2 && slot(hp,"HitEvent")==2,
               "without the flag a program keeps answering its name-order slots after the stop, as before 1.0");
         // the same order again: nothing new to say; then an order by name: other slots, nothing moved

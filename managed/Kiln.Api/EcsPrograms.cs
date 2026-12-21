@@ -424,12 +424,26 @@ public static unsafe class EcsPrograms
         /// or the next one began to register while the call still ran). Never cached.</summary>
         internal const int NoLayout = -2;
 
-        // The world the slots are for now: its session (any thread, lock-free), or 0 without per-world slots.
-        private ulong CurrentWorld() => _worldSession == null ? 0 : _worldSession(_sessionKind);
+        // The world the slots are for now: its session (any thread, lock-free), or 0 without per-world slots. A call
+        // reads it once, when it starts (EcsProgramContext), not at every name it looks up.
+        internal ulong CurrentWorld() => _worldSession == null ? 0 : _worldSession(_sessionKind);
 
-        internal Entry Lookup(int kind, string name)
+        private int _noLayoutLogged;
+
+        // A call that had no layout for a declared name read nothing: said once per binding, so that a program that
+        // reads nothing in a world that runs is never silent (the expected case is a call racing its world's stop).
+        internal void SayNoLayout(string name)
         {
-            var world = kind == HashKind ? 0 : CurrentWorld();  // a component hash is the same in every world
+            if (Interlocked.Exchange(ref _noLayoutLogged, 1) == 0)
+                Mod.Log.Info($"ECS program '{Key}' ({World} world): a call ran while kiln.world had no layout for it (its world was " +
+                             $"stopping or changing), so it read nothing for '{name}' and its binding stays bound; said once per binding");
+        }
+
+        /// <summary>The entry of a declared name for the call's world (<paramref name="world"/>: its session when the call
+        /// started, <see cref="CurrentWorld"/>).</summary>
+        internal Entry Lookup(int kind, string name, ulong world)
+        {
+            if (kind == HashKind) world = 0;  // a component hash is the same in every world
             var entries = Volatile.Read(ref _entries);
             foreach (var e in entries)
                 if (e.Kind == kind && e.World == world && (ReferenceEquals(e.Name, name) || e.Name == name)) return e;
@@ -617,8 +631,9 @@ public readonly unsafe ref struct EcsProgramContext
     private readonly EcsPrograms.Binding _binding;
     private readonly void* _context;
     private readonly ulong* _iterator;
+    private readonly ulong _world;  // the world session this call started in (per-world slots), else 0
     internal EcsProgramContext(EcsPrograms.Binding binding, void* context, ulong* iterator, uint entity)
-    { _binding = binding; _context = context; _iterator = iterator; Entity = new EntityId(entity); }
+    { _binding = binding; _context = context; _iterator = iterator; Entity = new EntityId(entity); _world = binding.CurrentWorld(); }
     /// <summary>The entity the callback runs for; none for a system program.</summary>
     public EntityId Entity { get; }
     /// <summary>The world this call runs in: <see cref="WorldKind.Server"/>, or for a client binding
@@ -641,8 +656,12 @@ public readonly unsafe ref struct EcsProgramContext
     private EcsPrograms.Binding.Entry? Declared(int kind, string name)
     {
         ArgumentException.ThrowIfNullOrEmpty(name);
-        var entry = _binding.Lookup(kind, name);
-        if (entry.Slot == EcsPrograms.Binding.NoLayout) return null;
+        var entry = _binding.Lookup(kind, name, _world);
+        if (entry.Slot == EcsPrograms.Binding.NoLayout)
+        {
+            _binding.SayNoLayout(name);
+            return null;
+        }
         if (entry.Slot < 0) throw new ArgumentException($"'{name}' was not declared in access list {kind}", nameof(name));
         return entry;
     }
@@ -785,7 +804,7 @@ public readonly unsafe ref struct EcsProgramContext
     private uint ComponentHash(string name)
     {
         ArgumentNullException.ThrowIfNull(name);
-        return unchecked((uint)_binding.Lookup(EcsPrograms.Binding.HashKind, name).Slot);
+        return unchecked((uint)_binding.Lookup(EcsPrograms.Binding.HashKind, name, 0).Slot);
     }
 }
 

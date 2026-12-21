@@ -52,6 +52,9 @@ constexpr const char* kOrderHint = ", and the program is registered without KILN
 constexpr const char* kBothHint = ", and the declaration is for two worlds (\"world\": \"both\"), which share one layout in "
                                   "name order: declare it once for \"server\" and once for \"client\" to have each follow its "
                                   "world's type order";
+// ... and one a binder took out of the world's order (hold_name_order): it asked program_slot before a world laid it out.
+constexpr const char* kHeldHint = ", and its binder asked program_slot outside the program's update before a world laid it "
+                                  "out, so it keeps name order: ask program_slot in the update to have each world's type order";
 constexpr uint32_t kEngineSkipped = 0x20;  // entry flag set at finalize: a required singleton is missing
 constexpr uint32_t kClientFlag = 0x1;      // descriptor flag: a client-world program (the client world runs only these)
 constexpr uint32_t kEngineBit = 0x40;      // an engine bit the prediction storage's rule names (chapter 14 section 1)
@@ -102,6 +105,10 @@ struct Program : ProgramLayout {  // name, lists, singleton masks, group counts:
     // enough: world_slots is that registration's, empty while the program is in no world (g_mutex). A client-table side's
     // slots change only while no call of it can run (its session is 0 and calls_in reads 0).
     bool engine_slots = false;
+    // g_mutex: a mod's declaration (engine_slots by Kiln's choice, mod_layout) whose binder asked program_slot outside the
+    // program's own calls while no world had laid it out: it keeps name order and the raw-layout guard from then on
+    // (hold_name_order), as every declaration did before 1.0.
+    bool held_name_order = false;
     WorldSlots world_slots;
     std::string moved_said;  // g_mutex: the types kiln.log last named as out of name order (say_moved)
     std::string reserved_mod, reserved_key, reservation; // immutable, captured before engine normalization/pruning
@@ -536,6 +543,12 @@ void say_moved(Program& p, uint32_t kind) {  // g_mutex held
          world_name(kind), moved.c_str());
 }
 
+// What a program refused over the type order can do (validate's hint; g_mutex held): a native one can take the flag, a
+// mod's declaration is in name order only when it is for two worlds or its binder held it there.
+const char* order_hint(const Program& p) {
+    return p.reserved_mod.empty() ? kOrderHint : p.held_name_order ? kHeldHint : kBothHint;
+}
+
 void register_into(uintptr_t world) {
     std::lock_guard lock(g_mutex);
     const auto count_at = reinterpret_cast<const uint16_t*>(world + L.programs_count);
@@ -559,7 +572,7 @@ void register_into(uintptr_t world) {
             // its layout while this world sets up (validate() lays it out again by type index for the comparison).
             ProgramLayout copy;
             if (p->worlds != kWorldBitServer) copy = static_cast<const ProgramLayout&>(*p);
-            if (!validate(p->worlds != kWorldBitServer ? copy : *p, world, why, p->reserved_mod.empty() ? kOrderHint : kBothHint)) {
+            if (!validate(p->worlds != kWorldBitServer ? copy : *p, world, why, order_hint(*p))) {
                 p->state.store(KILN_PROGRAM_REFUSED);
                 KW_E("program %s refused: %s", p->name.c_str(), why.c_str());
                 continue;
@@ -701,7 +714,7 @@ void register_step(void* raw) {
     const auto count_at = reinterpret_cast<const uint16_t*>(r.world + L.programs_count);
     r.copy = static_cast<const ProgramLayout&>(*r.p);
     if (!(r.p->engine_slots ? engine_slots(r.copy, r.world, r.slots, r.why)
-                            : validate(r.copy, r.world, r.why, r.p->reserved_mod.empty() ? kOrderHint : kBothHint))) {
+                            : validate(r.copy, r.world, r.why, order_hint(*r.p)))) {
         r.result = RegisterStep::REFUSED;
         return;
     }
@@ -1219,6 +1232,18 @@ KilnResult register_program(KilnOwner owner, const KilnProgramDesc* d, KilnHandl
     return register_program_in(owner, d, out, internal, kWorldBitServer);
 }
 
+// A mod's declaration back in name order (program_slot; g_mutex held, the program in no world, so no call of it runs and
+// none reads its layout): laid out by name again (a world laid it out by type index), validated against each later world
+// with the raw-layout guard, as before 1.0. Once in kiln.log; it is never laid out per world again in this process.
+void hold_name_order(Program& p) {
+    p.engine_slots = false;
+    p.held_name_order = true;
+    layout(p, [&](int list, size_t i) { return qualified(p.lists[list].names[i]); });
+    KW_I("program %s (%s/%s): program_slot was asked outside its update before a world laid it out, so it keeps name order "
+         "and is refused by a world whose type order differs; ask program_slot in the update to follow each world's order",
+         p.name.c_str(), p.reserved_mod.c_str(), p.reserved_key.c_str());
+}
+
 int32_t program_slot(KilnHandle h, int32_t kind, KilnStr name) {
     Program* p = by_handle(h);
     if (!p) return -1;
@@ -1237,7 +1262,14 @@ int32_t program_slot(KilnHandle h, int32_t kind, KilnStr name) {
         default: return -1;
     }
     std::lock_guard lock(g_mutex);
-    if (p->engine_slots && !p->world_slots.world) return -1;  // in no world: it has no layout now
+    if (p->engine_slots && !p->world_slots.world) {  // in no world: it has no layout now
+        // A mod's declaration has the flag by Kiln's choice (mod_layout), not by its binder's. A binder that asks outside
+        // the program's own calls while no world laid it out may keep the number, as the raw-layout guard assumes (a
+        // native plugin that binds kiln.programs.json and asks at bind, which the header allowed before 1.0): it gets the
+        // name-order slot, and the declaration keeps name order and the guard from now on. Kiln.Api asks only in a call.
+        if (p->reserved_mod.empty() || t_prog == p) return -1;
+        hold_name_order(*p);
+    }
     for (int id : ids) {
         if (id < 0) continue;
         const List& l = p->lists[id];

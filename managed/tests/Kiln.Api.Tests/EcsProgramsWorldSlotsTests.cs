@@ -101,20 +101,24 @@ public sealed unsafe class EcsProgramsWorldSlotsTests : KilnTest
     }
 
     [Theory]
-    [InlineData(Programs | WorldSlots)]
-    [InlineData(Programs)]
-    public void A_declaration_already_in_type_order_uses_the_same_slots_with_and_without_the_capability(uint caps)
+    [InlineData(Programs | WorldSlots, WorldKind.Server)]
+    [InlineData(Programs, WorldKind.Server)]
+    [InlineData(Programs | WorldSlots, WorldKind.Client)]
+    [InlineData(Programs, WorldKind.Client)]
+    [InlineData(Programs | WorldSlots, WorldKind.Prediction)]
+    [InlineData(Programs, WorldKind.Prediction)]
+    public void A_declaration_already_in_type_order_uses_the_same_slots_with_and_without_the_capability(uint caps, WorldKind world)
     {
         _native.Caps = caps;
         var calls = new List<Call>();
-        var binding = Bind(WorldKind.Server, calls);
+        var binding = Bind(world, calls);
         for (var round = 0; round < 2; ++round)
         {
-            _native.Start(WorldKind.Server, WorldB, transform: 30 + round, aggro: 4);
+            _native.Start(world, WorldB, transform: 30 + round, aggro: 4);
             _native.Run("aggro");
             Assert.Equal(new Call(30 + round, 4, true, true), calls[^1]);
             Assert.Equal((31 + round, 5), (_native.Value("AggroTarget"), _native.Value("Health")));
-            _native.Stop(WorldKind.Server);
+            _native.Stop(world);
         }
         // the slots asked answer the names' order (slot 1..4) either way; only how often they are asked differs
         Assert.All(_native.SlotAsks, a => Assert.Equal(WorldB[(a.Kind, a.Name)], a.Answer));
@@ -159,11 +163,14 @@ public sealed unsafe class EcsProgramsWorldSlotsTests : KilnTest
         _native.Run("aggro", WorldA);  // a call while the program has no layout (its world stopped): every name answers -1
         Assert.Equal(new Call(0, 0, false, false), calls[^1]);
         Assert.False(binding.Failed);
+        _native.Run("aggro", WorldA);  // and again: said once per binding, never silent
         _native.Layout = WorldA;  // registered in the same session (before its start): the -1 was not kept
         _native.Run("aggro");
         Assert.Equal(new Call(100, 7, true, true), calls[^1]);
-        Assert.Equal([true, true], undeclared);
+        Assert.Equal([true, true, true], undeclared);
         Assert.False(binding.Failed);
+        lock (Backend.Lines)
+            Assert.Single(Backend.Lines, l => l.Contains("ECS program 'aggro' (Server world): a call ran while kiln.world had no layout", StringComparison.Ordinal));
         binding.Dispose();
     }
 

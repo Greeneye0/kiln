@@ -583,10 +583,14 @@ if (W->register_program(owner, &d, &g_prog) == KILN_OK)
   not stop you. Kiln's own tracked-write program and kiln-emf's programs use it, and since 1.0 so does every mod
   declaration in `kiln.programs.json` that runs in one world of the process (`"world"` `server`, `client` or
   `prediction`, and `both` where only one of its worlds is reserved, as on a dedicated server): its binding
-  (`bind_program`, `bind_program_world`, managed `EcsPrograms`) gets the slots of the world that runs it. The managed
-  context asks them in the first call of each world (it keys them by `game_world_session`) and reads nothing in a call
-  that has no layout; mod code is unchanged, and a declaration whose names already follow the type order gets the same
-  slots as before. A `both` declaration reserved for both worlds (a game client, a mod for both sides) is one program
+  (`bind_program`, `bind_program_world`, managed `EcsPrograms`) gets the slots of the world that runs it when it asks in
+  the program's update. The managed context asks in the first call of each world (it keys them by the call's
+  `game_world_session`, read when the call starts) and reads nothing in a call that has no layout (the mod log says so
+  once per binding); mod code is unchanged, and a declaration whose names already follow the type order gets the same
+  slots as before. A binder that asks `program_slot` anywhere else while no world has laid the declaration out (a native
+  plugin that asks at bind, as before 1.0) gets the name-order slot, and the declaration keeps name order and the
+  raw-layout guard from then on, as before; kiln.log says so once, and a world that refuses it over the order says to
+  ask in the update. A `both` declaration reserved for both worlds (a game client, a mod for both sides) is one program
   for two worlds with one layout: it keeps name order, and when a world refuses it for that, the reason says to declare
   it once with `"world": "server"` and once with `"client"`.
 

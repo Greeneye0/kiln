@@ -509,10 +509,34 @@ int main(int argc, char** argv) {
         KilnProgramDesc mod_client = with_events("kiln_managed_cw_client", 0, in, 3);
         KilnProgramDesc mod_predicted = with_events("kiln_managed_cw_prediction", 0, in, 3);
         KilnProgramDesc mod_both = with_events("kiln_managed_cw_both", 0, in, 3);
+        KilnProgramDesc mod_held = with_events("kiln_managed_cw_held", 0, in, 3);
         check(reserve_program_world("writer", "cw_client", &mod_client, kWorldBitClient) == KILN_OK &&
                   reserve_program_world("writer", "cw_prediction", &mod_predicted, kWorldBitPrediction) == KILN_OK &&
-                  reserve_program_world("writer", "cw_both", &mod_both, kWorldBitServer | kWorldBitClient) == KILN_OK,
+                  reserve_program_world("writer", "cw_both", &mod_both, kWorldBitServer | kWorldBitClient) == KILN_OK &&
+                  reserve_program_world("writer", "cw_held", &mod_held, kWorldBitClient) == KILN_OK,
               "world slots: a mod's client, prediction and both declarations reserve");
+        // Working mods see no change: a client and a prediction declaration whose names follow the client world's type
+        // order (HitEvent #10, PickupEvent #20), next to a plain client program with the same names (no flag, as before 1.0)
+        const KilnStr agree[] = {kstr("HitEvent"), kstr("PickupEvent")};
+        KilnProgramDesc mod_same = with_events("kiln_managed_cw_same", 0, agree, 2);
+        KilnProgramDesc mod_same_prediction = with_events("kiln_managed_cw_same_prediction", 0, agree, 2);
+        KilnProgramDesc plain_same = with_events("cw_plain_same", 0, agree, 2);
+        KilnHandle hps = 0;
+        check(reserve_program_world("writer", "cw_same", &mod_same, kWorldBitClient) == KILN_OK &&
+                  reserve_program_world("writer", "cw_same_prediction", &mod_same_prediction, kWorldBitPrediction) == KILN_OK &&
+                  register_program_world(5, KILN_WORLD_CLIENT, &plain_same, &hps) == KILN_OK,
+              "world slots: declarations in the client world's order, and a plain program with the same names");
+        auto reservation_of = [](const char* key) {
+            uint32_t n = 0;
+            program_reservation(kstr("writer"), kstr(key), nullptr, 0, &n);
+            std::string text(n, '\0');
+            program_reservation(kstr("writer"), kstr(key), text.data(), n, &n);
+            return text;
+        };
+        check(reservation_of("cw_same").find("eventsIn=HitEvent,PickupEvent\neventsOut=\nflags=00000004\ninterval=1\nworld=client\n") !=
+                      std::string::npos &&
+                  reservation_of("cw_same_prediction").find("flags=00000004\ninterval=1\nworld=prediction\n") != std::string::npos,
+              "world slots: their boot reservations read as before 1.0 (no new bit), so DeclarationChanged compares equal");
         Seen seen_mod, seen_mod_prediction;
         KilnHandle bmc = 0, bmp = 0;
         check(bind_program_world(11, kstr("writer"), kstr("cw_client"), KILN_WORLD_CLIENT, look, nullptr, &seen_mod, &bmc) == KILN_OK &&
@@ -521,10 +545,28 @@ int main(int argc, char** argv) {
               "world slots: their callbacks bind");
         seen_mod.program = bmc & 0xFFu;  // the program's handle, as Kiln.Api asks program_slot with it
         seen_mod_prediction.program = bmp & 0xFFu;
-        const KilnHandle hmb = [] { for (Program* q : g_programs) if (q->reserved_key == "cw_both") return KilnHandle(q->slot + 1); return KilnHandle(0); }();
+        auto reserved = [](const char* key) {
+            for (Program* q : g_programs) if (q->reserved_key == key) return KilnHandle(q->slot + 1);
+            return KilnHandle(0);
+        };
+        const KilnHandle hmb = reserved("cw_both"), hmh = reserved("cw_held");
+        // as Kiln.Api asks: inside the program's own call (t_prog), where -1 is "no layout now" and holds nothing
+        auto hit_in_call = [&](KilnHandle h) {
+            Program* const was = t_prog;
+            t_prog = g_programs[h - 1];
+            const int32_t s = hit(h);
+            t_prog = was;
+            return s;
+        };
         check(g_programs[seen_mod.program - 1]->engine_slots && g_programs[seen_mod_prediction.program - 1]->engine_slots &&
-                  !g_programs[hmb - 1]->engine_slots && hit(seen_mod.program) == -1 && hit(hmb) == 2,
+                  !g_programs[hmb - 1]->engine_slots && hit_in_call(seen_mod.program) == -1 &&
+                  hit_in_call(seen_mod_prediction.program) == -1 && g_programs[seen_mod.program - 1]->engine_slots && hit(hmb) == 2,
               "world slots: the one-world declarations have no slots before a world; both has its name-order slots");
+        // a binder that asks before a world from outside the program's calls (a native plugin, as before 1.0): the
+        // name-order slot, and the declaration keeps name order and the raw-layout guard
+        check(g_programs[hmh - 1]->engine_slots && hit(hmh) == 2 && !g_programs[hmh - 1]->engine_slots &&
+                  g_programs[hmh - 1]->held_name_order,
+              "world slots: a client declaration asked outside its call before a world: name order from then on, as before 1.0");
         on_world(client.at());
         std::string w;
         check(state_of(hp, KILN_WORLD_CLIENT, &w) == KILN_PROGRAM_REFUSED && w.find("KILN_PROGRAM_WORLD_SLOTS") != std::string::npos,
@@ -560,9 +602,25 @@ int main(int argc, char** argv) {
         check(state_of(hmb, KILN_WORLD_CLIENT, &w) == KILN_PROGRAM_REFUSED && w.find("\"world\": \"both\"") != std::string::npos &&
                   w.find("DiedEvent #30*, HitEvent #10*, PickupEvent #20*") != std::string::npos,
               "world slots: a both declaration keeps one name-order layout; refused here, the reason says what helps");
+        check(state_of(hmh, KILN_WORLD_CLIENT, &w) == KILN_PROGRAM_REFUSED &&
+                  w.find("its binder asked program_slot outside the program's update") != std::string::npos && hit(hmh) == 2,
+              "world slots: the held client declaration is refused where the order differs, as before 1.0, and says why");
+        {
+            const KilnHandle hms = reserved("cw_same"), hmsp = reserved("cw_same_prediction");
+            auto pickup = [](KilnHandle h) { return program_slot(h, KILN_SLOT_EVENT_IN, kstr("PickupEvent")); };
+            check(state_of(hms, KILN_WORLD_CLIENT) == KILN_PROGRAM_ACTIVE && state_of(hmsp, KILN_WORLD_PREDICTION) == KILN_PROGRAM_ACTIVE &&
+                      state_of(hps, KILN_WORLD_CLIENT) == KILN_PROGRAM_ACTIVE && hit(hps) == 1 && pickup(hps) == 2 &&
+                      hit_in_call(hms) == hit(hps) && pickup(hms) == pickup(hps) && hit_in_call(hmsp) == hit(hps) &&
+                      pickup(hmsp) == pickup(hps) && g_programs[hms - 1]->engine_slots,
+                  "world slots: a mod's client and prediction declarations in the world's order get the plain program's slots");
+            check(g_programs[hms - 1]->side[KILN_WORLD_CLIENT].desc.flags == g_programs[hps - 1]->side[KILN_WORLD_CLIENT].desc.flags,
+                  "world slots: and the same engine descriptor flags");
+        }
         client_stops(client.at());
         check(hit(seen.program) == -1 && hit(seen_prediction.program) == -1, "world slots: none once the client world stopped");
-        check(hit(seen_mod.program) == -1 && hit(seen_mod_prediction.program) == -1, "world slots: nor a mod's declarations");
+        check(hit_in_call(seen_mod.program) == -1 && hit_in_call(seen_mod_prediction.program) == -1 &&
+                  g_programs[seen_mod.program - 1]->engine_slots && g_programs[seen_mod_prediction.program - 1]->engine_slots,
+              "world slots: nor a mod's declarations, asked in their calls");
         on_world(client2.at());  // the next client world, in another order
         run(seen.program, client2.storage());
         check(seen.calls == 2 && seen.died == 1 && seen.pickup == 2 && seen.hit == 3 && hit(seen_prediction.program) == 3,
