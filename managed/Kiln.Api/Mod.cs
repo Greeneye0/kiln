@@ -462,8 +462,9 @@ public sealed class ModContext
     /// under the lock <see cref="TryOnRetiring"/> checks and subscribes under. Here: (a) gone? refuse; (b) <see cref="TryOnRetiring"/>; (c)
     /// <paramref name="add"/>; (d) a full fence; (e) gone? undo. Then either (e) sees (1), and the caller undoes, or (1) comes
     /// after (d), so every handler Retire runs in (2) runs after (c) and sees the entry; with the fences on both sides the
-    /// two cannot both miss each other (a store-then-load pair on each side). (b) succeeding means the handler runs in (2);
-    /// failing means (1) already happened.</para>
+    /// two cannot both miss each other (a store-then-load pair on each side). (b) succeeding means the handler runs in (2),
+    /// unless (e) saw (1) and removed it before a round took it (then <paramref name="undo"/> alone runs); failing means (1)
+    /// already happened.</para>
     /// <para>So <paramref name="add"/>, <paramref name="undo"/> and the mod's cleanup must agree on shared state (the service's
     /// lock, or a concurrent collection), as any state they share already must, and <paramref name="undo"/> and the cleanup
     /// must be idempotent with each other: when the unload races the add, both may run. A cleanup the service subscribed
