@@ -127,6 +127,7 @@ public sealed unsafe class KeysPageClashTests : IDisposable
         WidgetsNative.ResetForTests();
         KilnText.ResetForTests();
         KilnShell.ResetForTests();
+        UiEngine.ResetCaptureForTests();  // no capture an earlier test ended just now (CaptureJustEnded keeps clicks off a row)
 
         Rects.Clear();
         Texts.Clear();
@@ -365,7 +366,13 @@ public sealed unsafe class KeysPageClashTests : IDisposable
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static void WidgetPlace(float x0, float y0, float x1, float y1) => _lastButton = null;
+    private static void WidgetPlace(float x0, float y0, float x1, float y1)
+    {
+        _lastButton = null;
+        _placed = (x0, y0, x1, y1);
+    }
+
+    private static (float X0, float Y0, float X1, float Y1) _placed;  // the next widget's rectangle (PlaceNextWidget)
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int GetWidgetState(WidgetsNative.State* s)
@@ -409,6 +416,7 @@ public sealed unsafe class KeysPageClashTests : IDisposable
         _lastButton = Str(id);
         if (_recording) Calls.Add("check " + _lastButton);
         Checks[_lastButton] = (*v != 0, Str(label));
+        CheckRects[_lastButton] = _placed;
         if (_tick is null || !_lastButton.Contains(_tick, StringComparison.Ordinal)) return 0;
         _tick = null;
         *v = (byte)(*v == 0 ? 1 : 0);
@@ -417,6 +425,7 @@ public sealed unsafe class KeysPageClashTests : IDisposable
 
     // the page's check boxes as drawn last (by id: on, label), and the one the player clicks on the next frame (part of its id)
     private static readonly Dictionary<string, (bool On, string Label)> Checks = [];
+    private static readonly Dictionary<string, (float X0, float Y0, float X1, float Y1)> CheckRects = [];
     private static string? _tick;
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
@@ -446,8 +455,12 @@ public sealed unsafe class KeysPageClashTests : IDisposable
     private static uint WidgetSearch(NativeStr id, byte* buf, nuint cap, NativeStr placeholder, uint flags, NativeStr error)
     {
         _lastButton = null;
+        if (Str(id) == "##kiln.keys.search") (_searchHint, _searchField) = (Str(placeholder), _placed);
         return 0;
     }
+
+    private static string? _searchHint;  // the Keys page's search field's hint as drawn last, and the field
+    private static (float X0, float Y0, float X1, float Y1) _searchField;
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static uint WidgetTabs(NativeStr id, NativeStr* labels, uint count, int* sel, uint flags, NativeStr error) => 0;
@@ -908,7 +921,8 @@ public sealed unsafe class KeysPageClashTests : IDisposable
     {
         Assert.Equal("No shortcuts share a key.", PageKeys.EmptyText("", true, false));
         Assert.Equal("Every shortcut is at its default.", PageKeys.EmptyText(" ", false, true));
-        Assert.Equal("No shortcuts match the search and the filters.", PageKeys.EmptyText("", true, true));
+        Assert.Equal("No shortcuts match both filters.", PageKeys.EmptyText("", true, true));  // no search to name
+        Assert.Equal("No shortcuts match the search and the filters.", PageKeys.EmptyText("x", true, true));
         Assert.Equal("No mods match that search.", PageKeys.EmptyText("x", false, false));
     }
 
@@ -957,20 +971,81 @@ public sealed unsafe class KeysPageClashTests : IDisposable
     [Fact]
     public void The_filters_stand_beside_the_title_and_on_a_line_of_their_own_where_they_do_not_fit()
     {
-        // widths in units: the page's line, the title, the two boxes
-        var beside = PageKeys.FilterPlaces(861, 300, 170, 190);
-        Assert.False(beside.OwnLine);
+        // widths in units: the page's line, the title, the two boxes with their words, and with their shorter words
+        var beside = PageKeys.FilterPlaces(861, 300, 170, 190, 120, 110);
+        Assert.False(beside.OwnLine || beside.Stacked || beside.Short);
         Assert.Equal(861, beside.Changed + 190, 2);                       // up to the line's right end
         Assert.True(beside.Conflicts >= 300 + 24);                        // clear of the title
         Assert.True(beside.Conflicts + 170 < beside.Changed);
-        var under = PageKeys.FilterPlaces(861, 500, 170, 190);
+        var under = PageKeys.FilterPlaces(861, 500, 170, 190, 120, 110);
         Assert.True(under.OwnLine);
+        Assert.False(under.Stacked || under.Short);
         Assert.Equal(0, under.Conflicts);
         Assert.True(under.Conflicts + 170 < under.Changed && under.Changed + 190 <= 861);
-        var tight = PageKeys.FilterPlaces(400, 300, 260, 240);            // longer words than the line: each its half, cut
-        Assert.True(tight.OwnLine);
-        Assert.True(tight.ConflictsWidth < 260 && tight.ChangedWidth < 240);
-        Assert.True(tight.Conflicts + tight.ConflictsWidth < tight.Changed && tight.Changed + tight.ChangedWidth <= 400);
+    }
+
+    // The largest Kiln size with a large text scale (and a long translation) cut both boxes' words ("Conflicts o…",
+    // "Non-defa…"): where they do not fit side by side the boxes take their shorter words, where even those do not, they stand
+    // one under the other; a word is cut only where it is longer than the whole line.
+    [Fact]
+    public void Filters_too_long_for_their_line_take_shorter_words_or_stand_one_under_the_other_and_are_never_cut()
+    {
+        var brief = PageKeys.FilterPlaces(400, 300, 230, 260, 150, 140);
+        Assert.True(brief.OwnLine && brief.Short);
+        Assert.False(brief.Stacked);
+        Assert.Equal((150f, 140f), (brief.ConflictsWidth, brief.ChangedWidth));  // whole
+        Assert.True(brief.ConflictsWidth < brief.Changed && brief.Changed + brief.ChangedWidth <= 400);
+        var stacked = PageKeys.FilterPlaces(300, 300, 230, 260, 170, 160);      // the shorter ones side by side: 344
+        Assert.True(stacked.OwnLine && stacked.Stacked);
+        Assert.False(stacked.Short);                                             // each line has room for the words
+        Assert.Equal((0f, 230f, 0f, 260f), (stacked.Conflicts, stacked.ConflictsWidth, stacked.Changed, stacked.ChangedWidth));
+        var narrow = PageKeys.FilterPlaces(200, 300, 230, 260, 170, 160);
+        Assert.True(narrow.Stacked && narrow.Short);
+        Assert.Equal((170f, 160f), (narrow.ConflictsWidth, narrow.ChangedWidth));
+        var cut = PageKeys.FilterPlaces(150, 300, 230, 260, 170, 160);          // only a word longer than the line
+        Assert.Equal((150f, 150f), (cut.ConflictsWidth, cut.ChangedWidth));
+    }
+
+    [Theory]
+    [InlineData(1920, 1080, 1f, 1f)]
+    [InlineData(1920, 1080, 1.5f, 1f)]
+    [InlineData(1920, 1080, 1.5f, 1.4f)]
+    [InlineData(1280, 720, 1.5f, 1.4f)]
+    [InlineData(1024, 768, 1.5f, 1.4f)]
+    public void The_filters_words_are_never_cut_at_any_size(float width, float height, float scale, float textScale)
+    {
+        var page = new PageKeys();
+        Checks.Clear();
+        CheckRects.Clear();
+        DrawPageAt(page, width, height, scale, textScale, 0);
+        var labels = Checks.Where(c => c.Key.Contains(ConflictsBox) || c.Key.Contains(ChangedBox)).Select(c => c.Value.Label).ToArray();
+        Assert.Equal(2, labels.Length);
+        Assert.All(labels, l => Assert.DoesNotContain("…", l));
+        Assert.Contains(labels, l => l is "Conflicts only" or "Conflicts");
+        Assert.Contains(labels, l => l is "Non-default only" or "Changed");
+        // side by side or one under the other, never over each other
+        var (a, b) = (CheckRects.Single(c => c.Key.Contains(ConflictsBox)).Value, CheckRects.Single(c => c.Key.Contains(ChangedBox)).Value);
+        Assert.True(a.X1 <= b.X0 || a.Y1 <= b.Y0, $"{a} and {b}");
+    }
+
+    // kiln.ui draws an empty search field's hint whole, past the field's end ("Search by mod name" ran into the sort selector
+    // at the largest Kiln size): the page cuts it to the field (its magnifier and padding: 55 units of it)
+    [Theory]
+    [InlineData(1920, 1080, 1f)]
+    [InlineData(1920, 1080, 1.5f)]
+    [InlineData(1024, 768, 1.5f)]
+    public void The_search_hint_is_cut_to_its_field(float width, float height, float scale)
+    {
+        var page = new PageKeys();
+        _searchHint = null;
+        DrawPageAt(page, width, height, scale, 1f, 0);
+        Assert.NotNull(_searchHint);
+        var room = (_searchField.X1 - _searchField.X0) / _scale - 55;
+        var size = UiGameLook.Tokens.TypeOf(GameTextStyle.UiPlaceholder).Size;  // the fake's measure: 0.45 of the size a character
+        if (size <= 0) size = 18;
+        Assert.True(_searchHint!.Length * size * 0.45f <= room + 0.5f, $"\"{_searchHint}\" in {room} units");
+        if ("Search by mod name".Length * size * 0.45f <= room) Assert.Equal("Search by mod name", _searchHint);
+        else Assert.EndsWith("…", _searchHint);
     }
 
     // The sort selector's open list takes the arrows and Enter, and it is no text field: a capture that was listening would take

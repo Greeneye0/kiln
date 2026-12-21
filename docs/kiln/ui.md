@@ -1774,6 +1774,10 @@ Left and right mouse buttons remain unavailable as bindings.
   each other and with the search, keep the mods' headings, and last for the session. A conflict with a mod the search hides
   still counts. A cell whose key is not its default has a round gold mark in its corner; a conflict is the ember cell and the
   line "Shared with ...". With "Non-default only" on, a row leaves the list as soon as all its keys are the defaults again.
+  The boxes stand beside the title, or under the search where the title leaves no room; where their words do not fit side by
+  side there (the largest Kiln size with a large text scale, a long translation) they say "Conflicts" and "Changed", and where
+  even those do not fit they stand one under the other. An action the page is asked to show (its route's `binding:<id>`)
+  always shows: the search and the filters are cleared for it.
 - Keys are written like `F8`, `Ctrl+K`, `Shift+Alt+F2`, `Insert`, `Numpad5`, `Backquote`, `None`.
 - **Every key has a name** (0.2.0-dev.28): what the Keys page shows and keybinds.json stores always reads back at the next
   start. Besides the names above: `PrintScreen`, `LeftWin`, `ContextMenu`, `LeftShift` … `RightAlt`, the media and browser

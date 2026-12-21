@@ -35,6 +35,9 @@ internal sealed class PageKeys : IKilnPage
     // the search over the list (the Commands page's: 30 units in, 47 tall, 108 down under a head that ends at 111) and the gap
     // under it; its focus key for the shell
     private const float SearchX = 30, SearchH = 47, SearchLift = 3, SearchGap = 8;
+    // what of the search field is no room for its hint (kiln.ui's search: 14 in, the 15-unit magnifier, 12 to the text, which
+    // starts 3 back and 3 on; 14 at its right end)
+    private const float SearchHintChrome = 14 + 15 + 12 - 3 + 3 + 14;
     internal const string SearchFocus = "keys.search";
     // the filters' check boxes (kiln.ui's: a 24-unit box, 5 units around it, 9 to its label): beside the title, or on a line
     // of their own under the search (FilterPlaces); their focus keys
@@ -649,16 +652,31 @@ internal sealed class PageKeys : IKilnPage
         }
     }
 
-    /// <summary>Where the filters' check boxes stand on the page's line, in units from its left end: at the right end beside
-    /// the title (<paramref name="title"/> wide) when both fit there whole, else on a line of their own from its left; words
-    /// longer than that line are cut, each box to its half.</summary>
-    internal static (bool OwnLine, float Conflicts, float ConflictsWidth, float Changed, float ChangedWidth) FilterPlaces(float line,
-        float title, float conflicts, float changed)
+    /// <summary>Where the filters' check boxes stand (<see cref="FilterPlaces"/>): beside the title or on a line of their own
+    /// (OwnLine), there side by side or one under the other (Stacked), with their shorter words (Short); each box's place and
+    /// width in units from the page line's left end (a stacked box's place is on its own line).</summary>
+    internal readonly record struct FilterPlace(bool OwnLine, bool Stacked, bool Short, float Conflicts, float ConflictsWidth,
+        float Changed, float ChangedWidth);
+
+    /// <summary>Where the filters' check boxes stand on the page's line (<paramref name="line"/> units), each box as wide as
+    /// its words and its box (<paramref name="conflicts"/> and <paramref name="changed"/>, or the shorter words'
+    /// <paramref name="conflictsShort"/> and <paramref name="changedShort"/>): at the line's right end beside the title
+    /// (<paramref name="title"/> wide) when both fit there whole; else on a line of their own from its left, with their words
+    /// or, where those do not fit side by side (the largest Kiln size with a large text scale, a long translation), with the
+    /// shorter ones; else one under the other, each with the words that fit the line. Only a word longer than the whole line
+    /// is cut.</summary>
+    internal static FilterPlace FilterPlaces(float line, float title, float conflicts, float changed, float conflictsShort,
+        float changedShort)
     {
         if (title + 24 + conflicts + FilterGap + changed <= line)
-            return (false, line - changed - FilterGap - conflicts, conflicts, line - changed, changed);
-        if (conflicts + FilterGap + changed > line) conflicts = changed = Math.Max(0, (line - FilterGap) / 2);
-        return (true, 0, conflicts, conflicts + FilterGap, changed);
+            return new(false, false, false, line - changed - FilterGap - conflicts, conflicts, line - changed, changed);
+        if (conflicts + FilterGap + changed <= line) return new(true, false, false, 0, conflicts, conflicts + FilterGap, changed);
+        if (conflictsShort + FilterGap + changedShort <= line)
+            return new(true, false, true, 0, conflictsShort, conflictsShort + FilterGap, changedShort);
+        var brief = conflicts > line || changed > line;
+        return brief
+            ? new(true, true, true, 0, Math.Min(conflictsShort, line), 0, Math.Min(changedShort, line))
+            : new(true, true, false, 0, conflicts, 0, changed);
     }
 
     // The filters over the list (#334, #336), beside the title or under the search; answers where the list may start.
@@ -666,15 +684,20 @@ internal sealed class PageKeys : IKilnPage
     {
         var searchBottom = searchTop + d.U(SearchH);
         string conflicts = KilnText.T("keyspage.only_conflicts"), changed = KilnText.T("keyspage.only_changed");
+        string conflictsShort = KilnText.T("keyspage.only_conflicts_short"), changedShort = KilnText.T("keyspage.only_changed_short");
         float Width(string label) => d.Measure(label, GameTextStyle.UiControl).W / d.S + FilterChrome;
         var caps = title.ToUpper(System.Globalization.CultureInfo.CurrentCulture);
-        var at = FilterPlaces(b.Width / d.S - 2 * SearchX, d.Measure(caps, GameTextStyle.UiScreenTitle, 46).W / d.S, Width(conflicts), Width(changed));
+        var at = FilterPlaces(b.Width / d.S - 2 * SearchX, d.Measure(caps, GameTextStyle.UiScreenTitle, 46).W / d.S, Width(conflicts),
+            Width(changed), Width(conflictsShort), Width(changedShort));
+        if (at.Short) (conflicts, changed) = (conflictsShort, changedShort);
         // beside the title: level with it (UiKit.BookHead's place for a counter)
         var top = at.OwnLine ? searchBottom + d.U(FilterLineGap)
             : b.Y + d.U(26 + 4) + (d.Line(GameTextStyle.UiScreenTitle, 46) - d.U(FilterH)) / 2;
+        var changedTop = at.Stacked ? top + d.U(FilterH + FilterLineGap) : top;
         var left = b.X + d.U(SearchX);
-        var flipped = Filter("##kiln.keys.conflicts", conflicts, ConflictsFocus, ref _conflictsOnly, at.Conflicts, at.ConflictsWidth);
-        flipped |= Filter("##kiln.keys.changed", changed, ChangedFocus, ref _changedOnly, at.Changed, at.ChangedWidth);
+        // "###": the id is the box's alone, whichever words it shows (long, short, cut, another language), so the focus stays
+        var flipped = Filter("###kiln.keys.conflicts", conflicts, ConflictsFocus, ref _conflictsOnly, at.Conflicts, at.ConflictsWidth, top);
+        flipped |= Filter("###kiln.keys.changed", changed, ChangedFocus, ref _changedOnly, at.Changed, at.ChangedWidth, changedTop);
         _toFilter = false;
         if (flipped)
         {
@@ -682,26 +705,28 @@ internal sealed class PageKeys : IKilnPage
             Reshow();
             _toTop = true;
         }
-        return at.OwnLine ? top + d.U(FilterH) : searchBottom;
+        return at.OwnLine ? changedTop + d.U(FilterH) : searchBottom;
 
-        bool Filter(string id, string label, string focus, ref bool on, float x, float width)
+        bool Filter(string id, string label, string focus, ref bool on, float x, float width, float y)
         {
             if (d.Ctx.WantsFocus(focus) || (_toFilter && on))
             {
                 d.Ui.FocusKeyboardHere();
                 _toFilter = false;
             }
-            d.Ui.PlaceNextWidget(left + d.U(x), top, left + d.U(x + width), top + d.U(FilterH));
+            d.Ui.PlaceNextWidget(left + d.U(x), y, left + d.U(x + width), y + d.U(FilterH));
             var changedNow = d.Ui.CheckOption(d.Fit(label, GameTextStyle.UiControl, 0, d.U(width - FilterChrome) + 1) + id, ref on);
             if (d.Ui.LastWidget.Focused) d.Ctx.Focused(focus);
             return changedNow;
         }
     }
 
-    /// <summary>What an empty list says: the search found no mod, no shortcut is what the filter lists, or none is both.</summary>
+    /// <summary>What an empty list says: the search found no mod, no shortcut is what the one filter lists, none is both
+    /// filters', or none is the search's and the filters'.</summary>
     internal static string EmptyText(string search, bool conflictsOnly, bool changedOnly) => KilnText.T(
         !conflictsOnly && !changedOnly ? "keyspage.no_match"
-        : !string.IsNullOrWhiteSpace(search) || (conflictsOnly && changedOnly) ? "keyspage.no_filtered"
+        : !string.IsNullOrWhiteSpace(search) ? "keyspage.no_filtered"
+        : conflictsOnly && changedOnly ? "keyspage.no_both"
         : conflictsOnly ? "keyspage.no_conflicts" : "keyspage.no_changed");
 
     // The mark of a key that is not its default (MarkUnits), its top left corner at (x, y): on a dark ring, so it shows on an
@@ -725,9 +750,13 @@ internal sealed class PageKeys : IKilnPage
         var ctx = d.Ctx;
         var sortLeft = x1 - _sort.Width(ui, d.S, x1 - x0);
         if (ctx.WantsFocus(SearchFocus)) ui.FocusKeyboardHere();
-        ui.PlaceNextWidget(x0, top, sortLeft - d.U(ModListSort.Gap), top + d.U(SearchH));
+        var fieldRight = sortLeft - d.U(ModListSort.Gap);
+        ui.PlaceNextWidget(x0, top, fieldRight, top + d.U(SearchH));
         var term = _search;
-        if (ui.SearchField("##kiln.keys.search", ref term, KilnText.T("keyspage.search")))
+        // kiln.ui draws an empty field's hint whole, past the field's end: it is cut to the field (at the largest Kiln size it
+        // ran into the sort selector)
+        var hint = d.Fit(KilnText.T("keyspage.search"), GameTextStyle.UiPlaceholder, 0, fieldRight - x0 - d.U(SearchHintChrome));
+        if (ui.SearchField("##kiln.keys.search", ref term, hint))
         {
             _search = term;
             Reshow();
