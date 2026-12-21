@@ -111,6 +111,40 @@ public sealed class VillagerAttackChoiceTests : IDisposable
         Kiln.TestKit.LateCalls.LateCall(old, () => _ = VillagerAttacks.Choose(_ => VillagerAttackChoice.Default), () => VillagerAttackChoices.Count);
     }
 
+    // The dispatcher (the late-call plan's R4): a chooser whose mod is gone with its registration still listed (a boot
+    // author's OnBoot returned: nothing unregisters what it registered) never runs again, and Kiln's own chooser and a live
+    // mod's are asked as before, in their order.
+    [Fact]
+    public void A_gone_mods_chooser_is_never_asked_and_the_others_keep_their_order()
+    {
+        var boot = Mod("choose-boot", 0x7a02);
+        var live = Mod("choose-live", 0x7a03);
+        var asked = new List<string>();
+        using var a = Choose(_ =>
+        {
+            asked.Add("kiln");
+            return null;
+        });
+        using var b = Choose(_ =>
+        {
+            asked.Add("boot");
+            return VillagerAttackChoice.Handled(TimeSpan.FromSeconds(1));
+        }, boot);
+        using var c = Choose(_ =>
+        {
+            asked.Add("live");
+            return null;
+        }, live);
+        boot.EndBoot();
+        Assert.Equal(3, VillagerAttackChoices.Count);  // still listed: only its code is skipped
+        Fighting(Archer, Sword);
+        Tick(1000);
+        VillagerAttackChoices.Asked(Archer.Value, Sword);
+        Assert.Equal(["kiln", "live"], asked);
+        Assert.Equal("allow 200 all", _fake.Calls[^1]);  // nobody chose: his own attack, not the gone mod's Handled
+        live.Retire();
+    }
+
     private void Fighting(EntityId v, Guid arsenal, ModInfo? owner = null) => _fake.Fighting[v] = (arsenal, owner);
 
     private void Tick(long ms)
