@@ -1,6 +1,6 @@
 {
   "catalog": false,
-  "description": "blocks-ui: the UI sections' schema (KL102, KL105, KL107 ...), and KL314 for a window, an ability or an effect a button or a key names that is nothing or the wrong kind.",
+  "description": "blocks-ui: the UI sections' schema (KL102, KL105, KL107 ...), and KL314 for a window, an ability or an effect a button or a key names that is nothing or the wrong kind. A key's contextLabel takes a string or an object of languages, not a number (KL101) or an empty object (KL108).",
   "diagnostics": [
     {
       "code": "KL314",
@@ -88,6 +88,22 @@
       "file": "blocks/ui.json",
       "line": 29,
       "message": "missing \"does\"",
+      "severity": "error"
+    },
+    {
+      "code": "KL101",
+      "col": 47,
+      "file": "blocks/ui.json",
+      "line": 32,
+      "message": "expected a string or an object, found an integer",
+      "severity": "error"
+    },
+    {
+      "code": "KL108",
+      "col": 45,
+      "file": "blocks/ui.json",
+      "line": 33,
+      "message": "an empty object: give at least one key",
       "severity": "error"
     }
   ]

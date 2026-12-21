@@ -83,7 +83,8 @@ internal sealed class PageKeys : IKilnPage
     private int _builtCount = -1;
     private long _builtStamp;
     private string _builtLanguage = "";
-    private (long Token, UiText? Help)[] _builtBindings = [];
+    private (long Token, UiText? Help, UiText? Label)[] _builtBindings = [];
+    private (long Token, UiText? Help, UiText? Label)[] _reading = [];  // this frame's one read of each binding (Refresh)
     // what each row draws every frame, made when the bindings change (no string building per frame): its controls' ids and
     // focus keys, its key's face in words, the actions it shares its key with
     private Dictionary<string, RowText> _text = new(StringComparer.Ordinal);
@@ -121,7 +122,8 @@ internal sealed class PageKeys : IKilnPage
             Shared = KeysModel.SharedWith(a, clashes);
             SharedLine = KeysModel.SharedLine(Shared);
             // the inspector's clash row cut short shows "<owner>: <action>" whole on hover, in the texts' language
-            OwnerAndName = a.Group.Length == 0 ? a.Name : KilnText.T("keyspage.owner_action", ("owner", a.Group), ("action", a.Name));
+            Named = KeysModel.Named(a);
+            OwnerAndName = a.Group.Length == 0 ? Named : KilnText.T("keyspage.owner_action", ("owner", a.Group), ("action", Named));
 
             CellText[] Cells(KeyDevice device, string suffix)
             {
@@ -141,6 +143,7 @@ internal sealed class PageKeys : IKilnPage
         public readonly IReadOnlyList<KeyAction> Shared;
         public readonly string InspectHit;
         public readonly string SharedLine;
+        public readonly string Named;
         public readonly string OwnerAndName;
         public CellText At(KeyDevice device, int index = 0) => (device == KeyDevice.Keyboard ? _keyboard : _controller)[index];
     }
@@ -202,11 +205,18 @@ internal sealed class PageKeys : IKilnPage
         var language = GameLanguage.Current;
         var stamp = 17L;
         var sameBindings = all.Count == _builtBindings.Length && string.Equals(_builtLanguage, language, StringComparison.Ordinal);
+        // a mod may set Help and ContextLabel from any thread: each is read once here, and the check, the stamp and the rows
+        // made below all use that one read (never a second one that a set in between would make differ); the array is kept for
+        // the next frame and becomes _builtBindings only when the rows are made again
+        if (_reading.Length != all.Count) _reading = new (long Token, UiText? Help, UiText? Label)[all.Count];
+        var read = _reading;
         for (var i = 0; i < all.Count; i++)
         {
             var b = all[i];
             var h = b.Help;
-            if (sameBindings && (_builtBindings[i].Token != b.Token || !ReferenceEquals(_builtBindings[i].Help, h)))
+            var label = b.ContextLabel;
+            read[i] = (b.Token, h, label);
+            if (sameBindings && (_builtBindings[i].Token != b.Token || !ReferenceEquals(_builtBindings[i].Help, h) || !ReferenceEquals(_builtBindings[i].Label, label)))
                 sameBindings = false;
             stamp = stamp * 31 + b.Token.GetHashCode();
             stamp = stamp * 31 + b.Id.GetHashCode();
@@ -218,6 +228,7 @@ internal sealed class PageKeys : IKilnPage
             stamp = stamp * 31 + (b.Description?.GetHashCode() ?? 0);
             stamp = stamp * 31 + (b.Category?.GetHashCode() ?? 0);
             stamp = stamp * 31 + System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(h);
+            stamp = stamp * 31 + System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(label);
         }
         for (var i = 0; i < emf.Count; i++)
         {
@@ -232,17 +243,12 @@ internal sealed class PageKeys : IKilnPage
         _builtCount = all.Count + emf.Count;
         _builtStamp = stamp;
         _builtLanguage = language;
-        var builtBindings = new (long Token, UiText? Help)[all.Count];
-        var helps = new string?[all.Count];
+        var texts = new (string? Help, string? Label)[all.Count];
         for (var i = 0; i < all.Count; i++)
-        {
-            var b = all[i];
-            var h = b.Help;
-            builtBindings[i] = (b.Token, h);
-            helps[i] = KeysModel.HelpOf(h, language);
-        }
-        _builtBindings = builtBindings;
-        _groups = KeysModel.Build(all, helps, menuKey, KilnText.T("keyspage.kiln"), KilnText.T("keyspage.menu"), emf);
+            texts[i] = (KeysModel.HelpOf(read[i].Help, language), KeysModel.LabelOf(read[i].Label, language));
+        _builtBindings = read;
+        _reading = [];
+        _groups = KeysModel.Build(all, texts, menuKey, KilnText.T("keyspage.kiln"), KilnText.T("keyspage.menu"), emf);
         if (_confirmGroup is not null && (!_groups.Any(g => g.Name == _confirmGroup && g.CanReset) || GroupOf(_selected)?.Name != _confirmGroup))
             _confirmGroup = null;
         if (Find(_selected) is not { } selected || _index >= selected.Count(_column)) _index = 0;
@@ -268,12 +274,16 @@ internal sealed class PageKeys : IKilnPage
     }
 
     // Under a filter a change can take the selected action's row from the list (its last conflict is gone, its keys are the
-    // defaults again). A keyboard's or a controller's focus was on that row or on its side panel's buttons, and would be on
-    // nothing: it goes to the next row that is left, or to the filter when none is. The mouse needs no focus: only the wish to
-    // give it back to the row's cell ends (it would take the focus when the row shows again).
+    // defaults again), and under a search too (its mod changed or cleared the context label the term found, kiln#332). A
+    // keyboard's or a controller's focus was on that row or on its side panel's buttons, and would be on nothing: it goes to
+    // the next row that is left, or to the filter when none is (the first one when only the search is on: never into the
+    // search box, whose text field would take the keyboard). The mouse needs no focus: only the wish to give it back to the
+    // row's cell ends (it would take the focus when the row shows again). A term the player types changes the list in the
+    // same frame as its sorted copy (Search), so this never follows the player's own typing.
     private void FollowFilter(ShellPageContext ctx)
     {
-        if (ReferenceEquals(_sortedFrom, _shown) || !(_conflictsOnly || _changedOnly) || Capture.Armed) return;
+        if (ReferenceEquals(_sortedFrom, _shown) || !(_conflictsOnly || _changedOnly || !string.IsNullOrWhiteSpace(_search)) ||
+            Capture.Armed) return;
         if (_selected is not { } id || Shows(_shown, id) || !Shows(_sorted, id)) return;
         var wanted = _onCell || _onButtons || _pendingFocus is not null || _restoreCell;
         _pendingFocus = null;
@@ -796,6 +806,7 @@ internal sealed class PageKeys : IKilnPage
         var changedTop = at.Stacked ? top + d.U(FilterH + FilterLineGap) : top;
         var left = b.X + d.U(SearchX);
         // "###": the id is the box's alone, whichever words it shows (long, short, cut, another language), so the focus stays
+        var noneOn = !_conflictsOnly && !_changedOnly;
         var flipped = Filter("###kiln.keys.conflicts", conflicts, ConflictsFocus, ref _conflictsOnly, at.Conflicts, at.ConflictsWidth, top);
         flipped |= Filter("###kiln.keys.changed", changed, ChangedFocus, ref _changedOnly, at.Changed, at.ChangedWidth, changedTop);
         _toFilter = false;
@@ -809,7 +820,8 @@ internal sealed class PageKeys : IKilnPage
 
         bool Filter(string id, string label, string focus, ref bool on, float x, float width, float y)
         {
-            if (d.Ctx.WantsFocus(focus) || (_toFilter && on))
+            // the row that had the focus left the list (FollowFilter): the box that is on takes it, the first one when none is
+            if (d.Ctx.WantsFocus(focus) || (_toFilter && (on || (noneOn && focus == ConflictsFocus))))
             {
                 d.Ui.FocusKeyboardHere();
                 _toFilter = false;
@@ -838,7 +850,8 @@ internal sealed class PageKeys : IKilnPage
         d.Ui.DrawRect(UiLayer.Window, x, y, x + w, y + w, d.C(UiToken.CaptionGold), w / 2);
     }
 
-    // The search over the list: the mods whose name has the term (any case) stay, each with its bindings; empty shows every one.
+    // The search over the list: the mods whose name has the term (any case) stay, each with its bindings, and of the other mods
+    // the bindings whose context label has it (KeysModel.Filter, kiln#332); empty shows every one.
     // Esc in the box clears a term and then leaves the box (kiln.ui's search field), and while it has the keyboard the shell's
     // keys wait (Draw): what is typed is text, never a binding's key (UiEngine.Key lets no press through to bindings or a
     // capture while a text field has the keyboard), and a capture that was listening ends instead of taking the first letter.
@@ -1026,9 +1039,8 @@ internal sealed class PageKeys : IKilnPage
         var (_, nh) = d.Measure(a.Name, GameTextStyle.UiBody, 23);
         var cy = y + h / 2;
         var ink = a.Enabled ? UiToken.Ink : UiToken.Muted;
-        var shown = d.Fit(a.Name, GameTextStyle.UiBody, 23, nameRoom);
         var ny = clashing ? cy - nh + d.U(2) : cy - nh / 2;
-        d.Text(nx, ny, shown, GameTextStyle.UiBody, 23, ink);
+        var nameWhole = NameAndContext(d, a, nx, ny, nameRoom, GameTextStyle.UiBody, 23, ink);
         var sx = x0 + d.U(26);
         var sy = cy + d.U(4);
         var sharedLine = rowText.SharedLine;
@@ -1047,12 +1059,35 @@ internal sealed class PageKeys : IKilnPage
         var rowFocus = focused && d.Ctx.NavVisible;
         if (rowHover || rowFocus)
         {
-            if (shown != a.Name && (shownShared == sharedLine || !rowHover || hoverY < cy))
-                d.Tip(nx, ny, a.Name, x1);
+            if (!nameWhole && (shownShared == sharedLine || !rowHover || hoverY < cy))
+                d.Tip(nx, ny, rowText.Named, x1);
             else if (clashing && shownShared != sharedLine)
                 d.Tip(sx, sy, sharedLine, x1);
         }
         return y + h;
+    }
+
+    // An action's name and, muted beside it, when it works (KeyBinding.ContextLabel). Where they do not both fit the name is cut
+    // and the label stays, but it takes no more than half the room from a name that needs it; where that leaves it only a few
+    // letters (a large Kiln size) the name keeps the room and the label waits for the row's tip. True when both are whole.
+    private static bool NameAndContext(SystemDraw d, KeyAction a, float x, float y, float room, GameTextStyle style, float size, UiToken ink)
+    {
+        string? context = null;
+        if (a.ContextLabel is { } whole)
+        {
+            var both = Math.Max(0, room - d.U(10));
+            var most = Math.Max(both / 2, both - d.Measure(a.Name, style, size).W);
+            context = d.Fit(whole, GameTextStyle.UiSecondary, 17, most);
+            if (context != whole && most < d.U(110) * PageSettings.Grow(d.T)) context = null;
+            else room = Math.Max(0, both - d.Measure(context, GameTextStyle.UiSecondary, 17).W);
+        }
+        var name = d.Fit(a.Name, style, size, room);
+        d.Text(x, y, name, style, size, ink);
+        if (context is null) return name == a.Name && a.ContextLabel is null;
+        var (nw, nh) = d.Measure(name, style, size);
+        var lh = d.Measure(context, GameTextStyle.UiSecondary, 17).H;
+        d.Text(x + nw + d.U(10), y + (nh - lh) / 2, context, GameTextStyle.UiSecondary, 17, UiToken.Muted);
+        return name == a.Name && context == a.ContextLabel;
     }
 
     private static void DiamondOutline(SystemDraw d, float cx, float cy, float size, Color c)
@@ -1404,15 +1439,19 @@ internal sealed class PageKeys : IKilnPage
         var rows = asked is not null ? UsedByNew(asked) : ClashRows(listening ?? a);
         // optional binding help (kiln#297): wraps into remaining room above guidance, raw ID, conflicts and buttons, ellipsizes
         // first, and omits itself when there is no room; capture prompts take precedence
-        if (listening is null && asked is null && a is { Help: { } help })
+        // (when the shortcut works, kiln#332, stands over it by the same rules)
+        if (listening is null && asked is null && a is not null)
         {
-            var helpLines = HelpLines(d, width, y, bottomRoom, reserve, rawId, rawH, how, rows.Count, _confirmGroup);
-            if (helpLines > 0)
-            {
-                var grow = PageSettings.Grow(d.T);
-                y += d.Paragraph(x0, y, width, help, HelpStyle, HelpSize, UiToken.Ink, maxLines: helpLines, lineGap: HelpLineGap * grow) +
-                     (grow - 1f) * d.Line(HelpStyle, HelpSize) + d.U(HelpGap);
-            }
+            if (a.ContextLabel is { } context) Optional(context, UiToken.Muted, 2);
+            if (a.Help is { } help) Optional(help, UiToken.Ink, int.MaxValue);
+        }
+        void Optional(string said, UiToken ink, int most)
+        {
+            var lines = Math.Min(most, HelpLines(d, width, y, bottomRoom, reserve, rawId, rawH, how, rows.Count, _confirmGroup));
+            if (lines <= 0) return;
+            var grow = PageSettings.Grow(d.T);
+            y += d.Paragraph(x0, y, width, said, HelpStyle, HelpSize, ink, maxLines: lines, lineGap: HelpLineGap * grow) +
+                 (grow - 1f) * d.Line(HelpStyle, HelpSize) + d.U(HelpGap);
         }
         // a controller combination is "hold the first, press the last" (Pad:RT+RB fires on RB with RT held, not on RT with RB
         // held: Steam Deck report, 0.2.0-dev.32.38): said for the action shown
@@ -1499,10 +1538,10 @@ internal sealed class PageKeys : IKilnPage
         var ownerWidth = stack ? room : Math.Min(ow, room * 0.42f);
         var offset = stack ? 0 : ownerWidth + d.U(10);
         var owner = d.Fit(a.Group, GameTextStyle.UiSecondary, 16, ownerWidth);
-        var action = d.Fit(a.Name, GameTextStyle.UiControl, 22, Math.Max(0, room - offset));
         d.Text(x0, stack ? y + d.U(4) : cy - oh / 2, owner, GameTextStyle.UiSecondary, 16, UiToken.Gold);
-        d.Text(x0 + offset, stack ? y + d.U(5) + oh : cy - nh / 2, action, GameTextStyle.UiControl, 22, UiToken.Sub);
-        if ((owner != a.Group || action != a.Name) && d.Ui.Pointer is { } p &&
+        var actionWhole = NameAndContext(d, a, x0 + offset, stack ? y + d.U(5) + oh : cy - nh / 2, Math.Max(0, room - offset),
+            GameTextStyle.UiControl, 22, UiToken.Sub);
+        if ((owner != a.Group || !actionWhole) && d.Ui.Pointer is { } p &&
             p.X >= x0 && p.X < right && p.Y >= y && p.Y < y + h)
             d.Tip(x0, y, TextOf(a).OwnerAndName, x1);
         d.Rule(x0, x1, y + h - d.U(1), UiToken.Rule, 0.4f);

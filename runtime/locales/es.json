@@ -727,7 +727,7 @@
     }
   },
   "keyspage": {
-    "search": "Buscar por nombre de mod",
+    "search": "Buscar mods y etiquetas",
     "no_match": "Ningún mod coincide con la búsqueda.",
     "only_conflicts": "Solo conflictos",
     "only_changed": "Solo modificadas",
@@ -742,6 +742,7 @@
     "keep_key": "Cancelar",
     "shared_with": "Compartida con {owner}: {action}",
     "owner_action": "{owner}: {action}",
+    "action_context": "{action} ({context})",
     "shared_more": {
       "one": "Compartida con {owner}: {action} (+{count} más)",
       "other": "Compartida con {owner}: {action} (+{count} más)"

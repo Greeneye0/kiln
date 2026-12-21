@@ -1131,7 +1131,7 @@
   },
   "keyspage": {
     "title": "Funkcje przycisków",
-    "search": "Szukaj według nazwy modu",
+    "search": "Szukaj modów i etykiet",
     "no_match": "Żaden mod nie pasuje do wyszukiwania.",
     "only_conflicts": "Tylko konflikty",
     "only_changed": "Tylko zmienione",
@@ -1154,6 +1154,7 @@
     },
     "shared_with": "Wspólne z {owner}: {action}",
     "owner_action": "{owner}: {action}",
+    "action_context": "{action} ({context})",
     "shared_more": {
       "one": "Wspólne z {owner}: {action} (+jeszcze {count})",
       "few": "Wspólne z {owner}: {action} (+jeszcze {count})",

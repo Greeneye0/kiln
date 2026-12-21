@@ -727,7 +727,7 @@
     }
   },
   "keyspage": {
-    "search": "Nach Mod-Namen suchen",
+    "search": "Mods und Bezeichnungen suchen",
     "no_match": "Keine Mod passt zur Suche.",
     "only_conflicts": "Nur Konflikte",
     "only_changed": "Nur geänderte",
@@ -742,6 +742,7 @@
     "keep_key": "Abbrechen",
     "shared_with": "Geteilt mit {owner}: {action}",
     "owner_action": "{owner}: {action}",
+    "action_context": "{action} ({context})",
     "shared_more": {
       "one": "Geteilt mit {owner}: {action} (+{count} weitere)",
       "other": "Geteilt mit {owner}: {action} (+{count} weitere)"

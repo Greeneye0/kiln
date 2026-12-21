@@ -165,6 +165,30 @@ internal static unsafe class PlatesSystemPages
         }
     });
 
+    /// <summary>Actions that say when they work (KeyBinding.ContextLabel): two on the middle mouse button and two on one stick
+    /// press, one with a long description, beside actions without a label; the first one is selected.</summary>
+    public static void KeysContext(PlateRun r)
+    {
+        KeysFiltered(r, changed: false, conflictsOnly: false, changedOnly: false);
+        static KeyBinding Add(string id, string key, string name, string owner, UiText? when, string? pad = null)
+        {
+            var b = KeyBindings.Find(id) ?? (pad is null ? KeyBindings.Register(id, key, null, name, owner)
+                : KeyBindings.RegisterSlots(id, key, new Dictionary<string, string> { ["controller"] = pad }, null, name, owner));
+            b.ContextLabel = when;
+            return b;
+        }
+        var loop = Add("air-time.loop", "MouseMiddle", "Loop or corkscrew", "Air Time", UiText.Of(("en", "While gliding"), ("de", "Beim Gleiten")));
+        loop.Help = "Hold it for a corkscrew, tap it for a loop.";
+        Add("air-time.boost", "Shift+W", "Boost in flight", "Air Time", "While gliding", "Pad:LS");
+        Add("air-time.log", "None", "Open the flight log", "Air Time", null);
+        Add("ashen-map.copy", "MouseMiddle", "Copy the coordinates at the mouse cursor to the clipboard", "Ashen Map", "World map");
+        Add("ashen-map.recenter", "Home", "Recenter", "Ashen Map", "World map", "Pad:LS");
+        if (KilnShell.Provided(ShellSection.Keys) is not PageKeys k) return;
+        k.RefreshForTests();
+        k.Open("binding:" + loop.Id, null!);
+        for (var i = 0; i < 6; i++) r.Frame();
+    }
+
     /// <summary>A captured key that is asked about: the altar ledger's F6 becomes <paramref name="key"/> (J: another mod's key
     /// already; a controller combination for its empty Controller cell).</summary>
     public static void KeysAsked(PlateRun r, string key)

@@ -23,6 +23,8 @@ Kiln.JobTask.Radius.get -> double
 Kiln.JobTask.Radius.init -> void
 Kiln.JobTask.Station.get -> string!
 Kiln.JobTask.Station.init -> void
+Kiln.KeyBindingBlock.ContextLabel.get -> Kiln.UiText?
+Kiln.KeyBindingBlock.ContextLabel.init -> void
 Kiln.MaterialBlock.ShaderConstants.get -> System.Collections.Generic.IReadOnlyList<float>?
 Kiln.MaterialBlock.ShaderConstants.init -> void
 Kiln.MaterialKind.Transparent = 7 -> Kiln.MaterialKind

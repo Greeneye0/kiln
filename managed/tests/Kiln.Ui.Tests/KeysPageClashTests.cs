@@ -871,6 +871,62 @@ public sealed unsafe class KeysPageClashTests : IDisposable
         }
     }
 
+    // kiln#332: under a search alone, a mod that changes or clears the context label the term found takes its row from the
+    // list. A controller's focus on that row goes on to the next row still there; with no row left, to the first filter box
+    // (never into the search's text field, which would take the keyboard), once, and the box stays as it was.
+    [Fact]
+    public void Under_a_search_a_row_whose_context_label_changed_hands_the_focus_on()
+    {
+        var n = Guid.NewGuid().ToString("N");
+        var a = Register("ctxleave.a." + n, "F9", "First", "Label Leave Demo");
+        var b = Register("ctxleave.b." + n, "F8", "Second", "Label Leave Demo");
+        a.ContextLabel = b.ContextLabel = "While gliding " + n;
+        var page = new PageKeys();
+        page.SearchForTests("gliding " + n);
+        // (each frame here opens the page anew, so the first row's Keyboard cell has the default focus: the Controller cells tell)
+        List<string> Frame()
+        {
+            Calls.Clear();
+            DrawPageAt(page, 1920, 1080, 1, 1, 0, navVisible: true, device: ShellDevice.Gamepad);
+            return [.. Calls];
+        }
+        static bool FocusOn(List<string> calls, string what)
+        {
+            var i = calls.FindIndex(c => c.Contains(what, StringComparison.Ordinal));
+            Assert.True(i >= 0, what + " is not drawn");
+            return i > 0 && calls[i - 1] == "focus";
+        }
+        try
+        {
+            _recording = true;
+            Frame();
+            Assert.Equal(["First", "Second"], FilterRows(page));
+            _focusSelectableId = "##kiln.keys." + a.Id + ".c";
+            Frame();
+            _focusSelectableId = null;
+            a.ContextLabel = "World map";
+            var calls = Frame();
+            Assert.Equal(["Second"], FilterRows(page));
+            Assert.True(FocusOn(calls, "cell ##kiln.keys." + b.Id + ".c"));
+            _focusSelectableId = "##kiln.keys." + b.Id + ".c";
+            Assert.False(FocusOn(Frame(), "cell ##kiln.keys." + b.Id + ".c"));  // once
+            b.ContextLabel = null;
+            _focusSelectableId = null;
+            calls = Frame();
+            Assert.Empty(FilterRows(page));
+            Assert.True(FocusOn(calls, "##" + ConflictsBox));
+            Assert.False(FocusOn(calls, "##" + ChangedBox));
+            Assert.False(FocusOn(Frame(), "##" + ConflictsBox));  // once
+            Assert.Contains(Checks, c => c.Key.Contains(ConflictsBox) && !c.Value.On);
+            Assert.Contains(Checks, c => c.Key.Contains(ChangedBox) && !c.Value.On);
+        }
+        finally
+        {
+            _recording = false;
+            _focusSelectableId = null;
+        }
+    }
+
     [Fact]
     public void With_the_mouse_a_row_that_leaves_the_list_moves_no_focus()
     {
@@ -1383,7 +1439,7 @@ public sealed unsafe class KeysPageClashTests : IDisposable
         Assert.True(a.X1 <= b.X0 || a.Y1 <= b.Y0, $"{a} and {b}");
     }
 
-    // kiln.ui draws an empty search field's hint whole, past the field's end ("Search by mod name" ran into the sort selector
+    // kiln.ui draws an empty search field's hint whole, past the field's end ("Search by mod name", as it was, ran into the sort selector
     // at the largest Kiln size): the page cuts it to the field (its magnifier and padding: 55 units of it)
     [Theory]
     [InlineData(1920, 1080, 1f)]
@@ -1399,7 +1455,7 @@ public sealed unsafe class KeysPageClashTests : IDisposable
         var size = UiGameLook.Tokens.TypeOf(GameTextStyle.UiPlaceholder).Size;  // the fake's measure: 0.45 of the size a character
         if (size <= 0) size = 18;
         Assert.True(_searchHint!.Length * size * 0.45f <= room + 0.5f, $"\"{_searchHint}\" in {room} units");
-        if ("Search by mod name".Length * size * 0.45f <= room) Assert.Equal("Search by mod name", _searchHint);
+        if ("Search mods and labels".Length * size * 0.45f <= room) Assert.Equal("Search mods and labels", _searchHint);
         else Assert.EndsWith("…", _searchHint);
     }
 

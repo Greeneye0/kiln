@@ -1135,7 +1135,7 @@
   },
   "keyspage": {
     "title": "Key bindings",
-    "search": "Search by mod name",
+    "search": "Search mods and labels",
     "no_match": "No mods match that search.",
     "only_conflicts": "Conflicts only",
     "only_changed": "Non-default only",
@@ -1158,6 +1158,7 @@
     },
     "shared_with": "Shared with {owner}: {action}",
     "owner_action": "{owner}: {action}",
+    "action_context": "{action} ({context})",
     "shared_more": {
       "one": "Shared with {owner}: {action} (+{count} more)",
       "other": "Shared with {owner}: {action} (+{count} more)"

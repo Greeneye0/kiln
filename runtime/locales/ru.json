@@ -743,7 +743,7 @@
     }
   },
   "keyspage": {
-    "search": "Поиск по названию мода",
+    "search": "Поиск по модам и меткам",
     "no_match": "Ни один мод не подходит под запрос.",
     "only_conflicts": "Только конфликты",
     "only_changed": "Только изменённые",
@@ -758,6 +758,7 @@
     "keep_key": "Отмена",
     "shared_with": "Совпадает с {owner}: {action}",
     "owner_action": "{owner}: {action}",
+    "action_context": "{action} ({context})",
     "shared_more": {
       "one": "Совпадает с {owner}: {action} (+ещё {count})",
       "few": "Совпадает с {owner}: {action} (+ещё {count})",

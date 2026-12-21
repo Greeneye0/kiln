@@ -1103,7 +1103,7 @@
   },
   "keyspage": {
     "title": "Assegnazioni comandi",
-    "search": "Cerca per nome della mod",
+    "search": "Cerca mod ed etichette",
     "no_match": "Nessuna mod corrisponde alla ricerca.",
     "only_conflicts": "Solo conflitti",
     "only_changed": "Solo modificate",
@@ -1126,6 +1126,7 @@
     },
     "shared_with": "Condivisa con {owner}: {action}",
     "owner_action": "{owner}: {action}",
+    "action_context": "{action} ({context})",
     "shared_more": {
       "one": "Condivisa con {owner}: {action} (+{count} altra)",
       "other": "Condivisa con {owner}: {action} (+altre {count})"

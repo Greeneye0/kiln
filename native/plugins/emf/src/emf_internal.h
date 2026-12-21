@@ -402,7 +402,7 @@ bool events_add_internal(const char* name, uint32_t expected_size, EmfWorldEvent
 // the game's queue alone, so a listener nobody uses costs one call per step (on_hit, api_hits.cpp)
 bool events_add_internal_gated(const char* name, uint32_t expected_size, EmfWorldEventCallback cb, void* user,
                                bool (*wanted)());
-// after events_on_ready: the server world's relay of `name` is a registered kiln.world program with its queue slot
+// after events_on_ready: the server world's relay of `name` is a registered kiln.world program
 bool events_relay_registered(const char* name);
 // v31 on_hit (api_hits.cpp): after load_mods and before events_on_ready, then right after events_on_ready
 void hits_on_ready(bool any_mod_loaded);

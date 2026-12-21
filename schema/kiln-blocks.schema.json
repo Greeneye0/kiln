@@ -5548,6 +5548,10 @@
           "$ref": "#/$defs/uiText",
           "description": "Optional help text shown in the Keys page's Binding Inspector while this binding is selected."
         },
+        "contextLabel": {
+          "$ref": "#/$defs/uiText",
+          "description": "When the key works, in a few words (\"While gliding\", \"World map\"): the Keys page shows it beside the description and where another action shares the key, and its search finds it. Text for the player only: it changes nothing about when the key fires. Since 1.0."
+        },
         "category": {
           "type": "string",
           "minLength": 1,

@@ -16347,7 +16347,7 @@
           "size": 72
         }
       },
-      "sha256": "9ee2f6df585a9e34b7ee82c49e86d8210faeca42336ee363c252351592b045e3"
+      "sha256": "047a7a6b0de2e960b6ecb2459341a62f22b246ab526bf30355478b0e8945bd20"
     },
     "native/core/abi/services/kiln_world_area.h": {
       "function_macros": [],
@@ -16973,7 +16973,7 @@
     "src/services/kiln_villager_guard.rs": "39c3f91855060f8606774b295f836fbd190c2e68a8db4a2996b51e867127417d",
     "src/services/kiln_visuals.rs": "8d24229ade71cbeba9667616fc6ed22437b786df1a294eca19ed000216df8b94",
     "src/services/kiln_window_clock.rs": "0fedf0f1d97e6aa1959ec46a483181fb930a6f83025a813c31b77bd820a8fa71",
-    "src/services/kiln_world.rs": "fc15135f989454ef07033599658cd9a0fa5b3bf1da08d003c8ed2db2e81511ec",
+    "src/services/kiln_world.rs": "802d77b4b75c9c5baf0420a3d594b43f05b1cc61bae8cc7062cf0ac647da28ee",
     "src/services/kiln_world_area.rs": "dd53fafd521a4c1e9e8de84f1c1c9e4e5c724c10de8c32772911aa5dc8697f30",
     "src/services/kiln_world_budget.rs": "b196426492d0525df1317c08e4927f3f3ff35817990bed8f2b58c02d174bab98",
     "src/services/kiln_worldtables.rs": "71deaafe8bee9c6daee605c8bcf85bf06c3af797424ffe2edce9e3e893d029bf",
