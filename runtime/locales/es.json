@@ -729,6 +729,12 @@
   "keyspage": {
     "search": "Buscar por nombre de mod",
     "no_match": "Ningún mod coincide con la búsqueda.",
+    "only_conflicts": "Solo conflictos",
+    "only_changed": "Solo modificadas",
+    "no_conflicts": "Ninguna asignación comparte tecla.",
+    "no_changed": "Todas las asignaciones tienen su valor predeterminado.",
+    "no_filtered": "Ninguna asignación coincide con la búsqueda y los filtros.",
+    "not_default": "No es la predeterminada",
     "shared_with": "Compartida con {owner}: {action}",
     "owner_action": "{owner}: {action}",
     "shared_more": {

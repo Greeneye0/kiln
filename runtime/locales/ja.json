@@ -718,6 +718,12 @@
   "keyspage": {
     "search": "モッド名で検索",
     "no_match": "検索に一致するモッドはありません。",
+    "only_conflicts": "競合のみ",
+    "only_changed": "変更済みのみ",
+    "no_conflicts": "同じキーを使う割り当てはありません。",
+    "no_changed": "すべての割り当てが既定のままです。",
+    "no_filtered": "検索とフィルターに一致する割り当てはありません。",
+    "not_default": "既定から変更",
     "shared_with": "{owner} と共有: {action}",
     "owner_action": "{owner}: {action}",
     "shared_more": {

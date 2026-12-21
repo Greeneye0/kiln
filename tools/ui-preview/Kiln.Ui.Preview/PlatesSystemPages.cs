@@ -135,7 +135,11 @@ internal static unsafe class PlatesSystemPages
 
     /// <summary>The shell scenes keys-many and keys-many-large (not a plate): Kiln's own three bindings as a player sees them
     /// (the menu's key, Commands, the Systems window), the preview's sample mods' and seven more, three actions sharing F6.</summary>
-    public static void KeysMany(PlateRun r) => Shell(r, ShellSection.Keys, _ =>
+    public static void KeysMany(PlateRun r) => KeysFiltered(r, changed: false, conflictsOnly: false, changedOnly: false);
+
+    /// <summary>The same bindings with the page's filters; <paramref name="changed"/>: four of them with a key that is not
+    /// the default (the mark in the cell), one of those a cleared one and one in a slot that has no default.</summary>
+    public static void KeysFiltered(PlateRun r, bool changed, bool conflictsOnly, bool changedOnly) => Shell(r, ShellSection.Keys, _ =>
     {
         static void Add(string id, string key, string name, string? owner)
         {
@@ -150,7 +154,15 @@ internal static unsafe class PlatesSystemPages
         Add("dressed-to-kill.holster", "H", "Holster weapon", "Dressed to Kill");
         Add("dressed-to-kill.outfit", "Pad:Up", "Swap outfit", "Dressed to Kill");
         Add("flamebound-ledger.open", "L", "Open the storage terminal", "Flamebound Ledger");
-        if (KilnShell.Provided(ShellSection.Keys) is PageKeys k) k.RefreshForTests();
+        foreach (var (id, key) in ((string, string)[])[("busy-hands.orders", "Ctrl+J"), ("hearth-home.ledger", "F7"),
+                     ("dressed-to-kill.holster", "None"), ("flamebound-ledger.open", "Pad:LB+X")])
+            if (changed) KeyBindings.Rebind(id, key);
+            else KeyBindings.Reset(id);
+        if (KilnShell.Provided(ShellSection.Keys) is PageKeys k)
+        {
+            k.RefreshForTests();
+            k.FilterForTests(conflictsOnly, changedOnly);
+        }
     });
 
     // ---- 04 Server, 14 Server setup ----

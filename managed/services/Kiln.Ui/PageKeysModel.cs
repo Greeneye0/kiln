@@ -69,6 +69,25 @@ internal sealed record KeyAction(string Id, string Name, string Group, KeyChord 
         KeyboardSlots.Length > 0 ? KeyboardSlots.Any(s => s.IsOverridden) || ControllerSlots.Any(s => s.IsOverridden) :
         Key != DefaultOn(KeyDevice.Keyboard) || Pad != DefaultOn(KeyDevice.Controller);
 
+    /// <summary>This one slot's key is not its default (a cleared default and a filled empty slot too): what the page marks and
+    /// "Non-default only" lists. Not <see cref="KeyAssignment.IsOverridden"/>, which stays for a player's choice of the default
+    /// key itself (<see cref="Changed"/>: what a reset takes back).</summary>
+    public bool Differs(KeyDevice d, int index = 0) =>
+        Emf is { } e ? d == KeyDevice.Keyboard && e.Changed : On(d, index) != DefaultOn(d, index);
+
+    /// <summary>Any of the action's slots <see cref="Differs(KeyDevice, int)"/>.</summary>
+    public bool AnyDiffers
+    {
+        get
+        {
+            for (var i = 0; i < Count(KeyDevice.Keyboard); i++)
+                if (Differs(KeyDevice.Keyboard, i)) return true;
+            for (var i = 0; i < Count(KeyDevice.Controller); i++)
+                if (Differs(KeyDevice.Controller, i)) return true;
+            return false;
+        }
+    }
+
     /// <summary>The column may be captured into (the menu's key is never a controller button).</summary>
     public bool Accepts(KeyDevice d) => Emf is { } e ? d == KeyDevice.Keyboard && e.Locked is null : !((Menu || ClickModifier || Window is not null) && d == KeyDevice.Controller);
 }
@@ -181,6 +200,40 @@ internal static partial class KeysModel
         var t = term?.Trim();
         if (string.IsNullOrEmpty(t)) return groups;
         return groups.Where(g => g.Name.Contains(t, StringComparison.OrdinalIgnoreCase)).ToArray();
+    }
+
+    /// <summary>The groups the search leaves (<see cref="Filter(IReadOnlyList{KeyGroup}, string)"/>), each with the rows the
+    /// page's filters leave: with <paramref name="conflictsOnly"/> the actions that share a key (<paramref name="clashes"/>:
+    /// the whole page's, so a clash with a mod the search hides counts), with <paramref name="changedOnly"/> those with a key
+    /// that is not its default (<see cref="KeyAction.AnyDiffers"/>), with both those that are both. A group without a row
+    /// goes.</summary>
+    public static IReadOnlyList<KeyGroup> Filter(IReadOnlyList<KeyGroup> groups, string? term, bool conflictsOnly, bool changedOnly,
+        IReadOnlyDictionary<KeyChord, IReadOnlyList<KeyAction>> clashes)
+    {
+        var found = Filter(groups, term);
+        if (!conflictsOnly && !changedOnly) return found;
+        var left = new List<KeyGroup>();
+        foreach (var g in found)
+        {
+            var rows = g.Actions.Where(a => (!changedOnly || a.AnyDiffers) && (!conflictsOnly || SharedWith(a, clashes).Count > 0)).ToArray();
+            if (rows.Length > 0) left.Add(new KeyGroup(g.Name, rows));
+        }
+        return left;
+    }
+
+    /// <summary>Where the focus goes when the row <paramref name="id"/> left the list (its key is the default again under
+    /// "Non-default only"): the next row of the list as it was (<paramref name="before"/>) that is still <paramref
+    /// name="shown"/>, else the nearest one over it; null when no row is left.</summary>
+    public static string? NextShown(IReadOnlyList<KeyGroup> before, IReadOnlyList<KeyGroup> shown, string id)
+    {
+        var there = shown.SelectMany(g => g.Actions).Select(a => a.Id).ToHashSet(StringComparer.Ordinal);
+        var ids = before.SelectMany(g => g.Actions).Select(a => a.Id).ToArray();
+        var at = Array.IndexOf(ids, id);
+        for (var i = at + 1; i < ids.Length; i++)
+            if (there.Contains(ids[i])) return ids[i];
+        for (var i = at - 1; i >= 0; i--)
+            if (there.Contains(ids[i])) return ids[i];
+        return null;
     }
 
     /// <summary>The key columns' widths in UI units (plate 03: 146 and 135, never narrower), grown to the widest key cap

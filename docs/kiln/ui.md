@@ -1768,6 +1768,12 @@ Left and right mouse buttons remain unavailable as bindings.
   existing inspector layout unchanged. Help wraps into the remaining space above device guidance, raw ID, conflicts and
   foot buttons, ellipsizes first when space is tight, omits itself when no room remains, and yields to keyboard and
   controller capture prompts.
+- **What the player can filter**: two check boxes at the top of the Keys page, "Conflicts only" (the actions that share a key
+  with another one, on the keyboard, the mouse or a controller) and "Non-default only" (the actions with a key that is not its
+  default: a cleared default and a filled empty slot count, the default key chosen by hand does not). They work together with
+  each other and with the search, keep the mods' headings, and last for the session. A conflict with a mod the search hides
+  still counts. A cell whose key is not its default has a round gold mark in its corner; a conflict is the ember cell and the
+  line "Shared with ...". With "Non-default only" on, a row leaves the list as soon as all its keys are the defaults again.
 - Keys are written like `F8`, `Ctrl+K`, `Shift+Alt+F2`, `Insert`, `Numpad5`, `Backquote`, `None`.
 - **Every key has a name** (0.2.0-dev.28): what the Keys page shows and keybinds.json stores always reads back at the next
   start. Besides the names above: `PrintScreen`, `LeftWin`, `ContextMenu`, `LeftShift` … `RightAlt`, the media and browser

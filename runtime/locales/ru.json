@@ -745,6 +745,12 @@
   "keyspage": {
     "search": "Поиск по названию мода",
     "no_match": "Ни один мод не подходит под запрос.",
+    "only_conflicts": "Только конфликты",
+    "only_changed": "Только изменённые",
+    "no_conflicts": "Нет назначений с общей клавишей.",
+    "no_changed": "Все назначения стоят по умолчанию.",
+    "no_filtered": "Ничего не подходит под поиск и фильтры.",
+    "not_default": "Не по умолчанию",
     "shared_with": "Совпадает с {owner}: {action}",
     "owner_action": "{owner}: {action}",
     "shared_more": {

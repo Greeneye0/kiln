@@ -3,7 +3,8 @@
 // key; the others in the sort selector's order, names A to Z at first: ModListSort), a Keyboard and a Controller column,
 // the actions that share a key naming who they clash with and pulsing warm ember (listed in full in the inspector too),
 // rebinding by press (the column says which device it listens for), reset per
-// slot and per owner (asked first), unbind. PageKeysModel handles capture and KeyBindings owns keybinds.json.
+// slot and per owner (asked first), unbind. A key that is not its default has a mark in its cell, and two check boxes leave
+// only the clashing or only the changed actions. PageKeysModel handles capture and KeyBindings owns keybinds.json.
 // Without kiln.ui.widgets the legacy Keys tab shows instead. Render thread only (the capture's
 // presses arrive on the window thread through UiEngine's capture box). An EMF mod's key setting is a row of its own
 // (EmfKeys.cs): one keyboard key, the Controller column says so, no unbind, and a change goes through the setting's channel as
@@ -35,6 +36,14 @@ internal sealed class PageKeys : IKilnPage
     // under it; its focus key for the shell
     private const float SearchX = 30, SearchH = 47, SearchLift = 3, SearchGap = 8;
     internal const string SearchFocus = "keys.search";
+    // the filters' check boxes (kiln.ui's: a 24-unit box, 5 units around it, 9 to its label): beside the title, or on a line
+    // of their own under the search (FilterPlaces); their focus keys
+    private const float FilterChrome = 43, FilterH = 34, FilterGap = 14, FilterLineGap = 6;
+    private const string ConflictsFocus = "keys.conflicts", ChangedFocus = "keys.changed";
+    /// <summary>The mark of a key that is not its default: a round gold spot in its cell's corner, this wide in UI units (a
+    /// clash is the ember cell and the diamond beside the name).</summary>
+    internal const float MarkUnits = 9;
+    private const float MarkInset = 5;
 
     /// <summary>A binding's row height in UI units: one line, or a second one under the name (a shared key), at the
     /// player's text scale <paramref name="grow"/>.</summary>
@@ -43,7 +52,10 @@ internal sealed class PageKeys : IKilnPage
     private readonly SystemDraw _d = new();
     internal KeyCapture Capture { get; private set; } = new();
     private IReadOnlyList<KeyGroup> _groups = [];
-    private IReadOnlyList<KeyGroup> _shown = [];  // the groups the search leaves (all of them when it is empty)
+    private IReadOnlyList<KeyGroup> _shown = [];  // the groups the search and the filters leave (all of them without either)
+    private bool _conflictsOnly, _changedOnly;    // the filters (for the session)
+    private bool _anyDiffers;                     // a key of the page is not its default (the foot explains the mark)
+    private bool _onCell, _toFilter;              // a cell had the focus on the last frame; the ticked filter takes it on this one
     private readonly ModListSort _sort = new(ModsSort.NameAz);  // the groups' order (for the session)
     private IReadOnlyList<KeyGroup>? _sortedFrom;  // the shown groups _sorted was made of (null: make it again)
     private IReadOnlyList<KeyGroup> _sorted = [];  // the shown groups in the sort's order (the body draws these)
@@ -230,12 +242,47 @@ internal sealed class PageKeys : IKilnPage
             _confirmGroup = null;
         if (Find(_selected) is not { } selected || _index >= selected.Count(_column)) _index = 0;
         _clashes = KeysModel.Clashes(_groups);
-        _shown = KeysModel.Filter(_groups, _search);
+        _anyDiffers = _groups.Any(g => g.Actions.Any(a => a.AnyDiffers));
+        Reshow();
         var text = new Dictionary<string, RowText>(StringComparer.Ordinal);
         foreach (var g in _groups)
             foreach (var a in g.Actions)
                 text.TryAdd(a.Id, new RowText(a, _clashes));
         _text = text;
+    }
+
+    // the rows the search and the filters leave
+    private void Reshow() => _shown = KeysModel.Filter(_groups, _search, _conflictsOnly, _changedOnly, _clashes);
+
+    private static bool Shows(IReadOnlyList<KeyGroup> groups, string id)
+    {
+        foreach (var g in groups)
+            foreach (var a in g.Actions)
+                if (a.Id == id) return true;
+        return false;
+    }
+
+    // Under a filter a change can take the selected action's row from the list (its last conflict is gone, its keys are the
+    // defaults again). A keyboard's or a controller's focus was on that row or on its side panel's buttons, and would be on
+    // nothing: it goes to the next row that is left, or to the filter when none is. The mouse needs no focus: only the wish to
+    // give it back to the row's cell ends (it would take the focus when the row shows again).
+    private void FollowFilter(ShellPageContext ctx)
+    {
+        if (ReferenceEquals(_sortedFrom, _shown) || !(_conflictsOnly || _changedOnly) || Capture.Armed) return;
+        if (_selected is not { } id || Shows(_shown, id) || !Shows(_sorted, id)) return;
+        var wanted = _onCell || _onButtons || _pendingFocus is not null || _restoreCell;
+        _pendingFocus = null;
+        _restoreCell = false;
+        if (!wanted || !(ctx.NavVisible || ctx.Device == ShellDevice.Gamepad)) return;
+        if (Find(KeysModel.NextShown(_sorted, _shown, id)) is not { } next)
+        {
+            _toFilter = true;
+            return;
+        }
+        if (!next.Accepts(_column)) _column = KeyDevice.Keyboard;
+        _selected = next.Id;
+        _index = 0;
+        _pendingFocus = CellKey(next.Id, _column);
     }
 
     /// <summary>Tests and the preview: the bindings read again now.</summary>
@@ -245,12 +292,19 @@ internal sealed class PageKeys : IKilnPage
         Refresh();
     }
 
+    /// <summary>The preview: the filters as their check boxes would have them.</summary>
+    internal void FilterForTests(bool conflictsOnly, bool changedOnly)
+    {
+        (_conflictsOnly, _changedOnly) = (conflictsOnly, changedOnly);
+        Reshow();
+    }
+
     /// <summary>Tests: the search term as the box would have it (the list it leaves), and the box having the keyboard or not.</summary>
     internal void SearchForTests(string term, bool typing = false)
     {
         Refresh();
         _search = term;
-        _shown = KeysModel.Filter(_groups, term);
+        Reshow();
         _searchTyping = typing;
     }
 
@@ -297,6 +351,7 @@ internal sealed class PageKeys : IKilnPage
         var d = _d.Begin(ui, ctx);
         Refresh();
         Tick(ctx);
+        FollowFilter(ctx);
         var split = SystemSplit.Of(ctx.Content, d.S);
         _stick = StickPush(ctx.Device == ShellDevice.Gamepad);
         _inspectClick = null;
@@ -359,11 +414,12 @@ internal sealed class PageKeys : IKilnPage
         Refresh();
         var id = target["binding:".Length..];
         if (Find(id) is null) return false;
-        if (_search.Length > 0 && !_shown.Any(g => g.Actions.Any(a => a.Id == id)))
+        if (!Shows(_shown, id))
         {
-            // never hidden by a term; no scroll to the top: the focus brings the cell into view
+            // never hidden by a term or a filter; no scroll to the top: the focus brings the cell into view
             _search = "";
-            _shown = _groups;
+            _conflictsOnly = _changedOnly = false;
+            Reshow();
         }
         _selected = id;
         _column = KeyDevice.Keyboard;
@@ -564,23 +620,97 @@ internal sealed class PageKeys : IKilnPage
         if (!ui.BeginGamePanel("##kiln.keys.book", UiPanelStyle.Book)) return;
         try
         {
-            var headBottom = d.Head(b, KilnText.T("keyspage.title"), null);
+            var title = KilnText.T("keyspage.title");
+            var headBottom = d.Head(b, title, null);
             var searchTop = headBottom - d.U(SearchLift);
+            var bodyTop = Filters(d, b, title, searchTop) + d.U(SearchGap);
             Search(d, b.X + d.U(SearchX), b.Right - d.U(SearchX), searchTop);
-            var bodyTop = searchTop + d.U(SearchH + SearchGap);
             var footH = d.U(58);
             var footTop = b.Bottom - footH;
             Body(d, new PageRect(b.X + d.U(1), bodyTop, b.Width - d.U(2), Math.Max(d.U(40), footTop - bodyTop)));
             d.Rule(b.X + d.U(30), b.Right - d.U(30), footTop, UiToken.Rule, 0.8f);
             // the foot's line (the inspector and the hint bar say what a capture waits for)
             var foot = KilnText.T("keyspage.foot.idle");
-            var (_, fh) = d.Measure(foot, GameTextStyle.UiSecondary, 17);
+            var (fw, fh) = d.Measure(foot, GameTextStyle.UiSecondary, 17);
             d.Text(b.X + d.U(30), footTop + (footH - fh) / 2, foot, GameTextStyle.UiSecondary, 17, UiToken.Muted);
+            // and what the mark in a cell means, on its right, while there is one (left out where the line has no room for it)
+            var mark = KilnText.T("keyspage.not_default");
+            var mw = d.Measure(mark, GameTextStyle.UiSecondary, 17).W;
+            var mx = b.Right - d.U(30) - mw;
+            if (_anyDiffers && mx - d.U(MarkUnits + 8 + 24) >= b.X + d.U(30) + fw)
+            {
+                Mark(d, mx - d.U(MarkUnits + 8), footTop + (footH - d.U(MarkUnits)) / 2);
+                d.Text(mx, footTop + (footH - fh) / 2, mark, GameTextStyle.UiSecondary, 17, UiToken.Muted);
+            }
         }
         finally
         {
             ui.EndGamePanel();
         }
+    }
+
+    /// <summary>Where the filters' check boxes stand on the page's line, in units from its left end: at the right end beside
+    /// the title (<paramref name="title"/> wide) when both fit there whole, else on a line of their own from its left; words
+    /// longer than that line are cut, each box to its half.</summary>
+    internal static (bool OwnLine, float Conflicts, float ConflictsWidth, float Changed, float ChangedWidth) FilterPlaces(float line,
+        float title, float conflicts, float changed)
+    {
+        if (title + 24 + conflicts + FilterGap + changed <= line)
+            return (false, line - changed - FilterGap - conflicts, conflicts, line - changed, changed);
+        if (conflicts + FilterGap + changed > line) conflicts = changed = Math.Max(0, (line - FilterGap) / 2);
+        return (true, 0, conflicts, conflicts + FilterGap, changed);
+    }
+
+    // The filters over the list (#334, #336), beside the title or under the search; answers where the list may start.
+    private float Filters(SystemDraw d, PageRect b, string title, float searchTop)
+    {
+        var searchBottom = searchTop + d.U(SearchH);
+        string conflicts = KilnText.T("keyspage.only_conflicts"), changed = KilnText.T("keyspage.only_changed");
+        float Width(string label) => d.Measure(label, GameTextStyle.UiControl).W / d.S + FilterChrome;
+        var caps = title.ToUpper(System.Globalization.CultureInfo.CurrentCulture);
+        var at = FilterPlaces(b.Width / d.S - 2 * SearchX, d.Measure(caps, GameTextStyle.UiScreenTitle, 46).W / d.S, Width(conflicts), Width(changed));
+        // beside the title: level with it (UiKit.BookHead's place for a counter)
+        var top = at.OwnLine ? searchBottom + d.U(FilterLineGap)
+            : b.Y + d.U(26 + 4) + (d.Line(GameTextStyle.UiScreenTitle, 46) - d.U(FilterH)) / 2;
+        var left = b.X + d.U(SearchX);
+        var flipped = Filter("##kiln.keys.conflicts", conflicts, ConflictsFocus, ref _conflictsOnly, at.Conflicts, at.ConflictsWidth);
+        flipped |= Filter("##kiln.keys.changed", changed, ChangedFocus, ref _changedOnly, at.Changed, at.ChangedWidth);
+        _toFilter = false;
+        if (flipped)
+        {
+            if (Capture.Armed) StopCapture(restoreCell: false);  // its row may go: no key is taken for a row nobody sees
+            Reshow();
+            _toTop = true;
+        }
+        return at.OwnLine ? top + d.U(FilterH) : searchBottom;
+
+        bool Filter(string id, string label, string focus, ref bool on, float x, float width)
+        {
+            if (d.Ctx.WantsFocus(focus) || (_toFilter && on))
+            {
+                d.Ui.FocusKeyboardHere();
+                _toFilter = false;
+            }
+            d.Ui.PlaceNextWidget(left + d.U(x), top, left + d.U(x + width), top + d.U(FilterH));
+            var changedNow = d.Ui.CheckOption(d.Fit(label, GameTextStyle.UiControl, 0, d.U(width - FilterChrome) + 1) + id, ref on);
+            if (d.Ui.LastWidget.Focused) d.Ctx.Focused(focus);
+            return changedNow;
+        }
+    }
+
+    /// <summary>What an empty list says: the search found no mod, no shortcut is what the filter lists, or none is both.</summary>
+    internal static string EmptyText(string search, bool conflictsOnly, bool changedOnly) => KilnText.T(
+        !conflictsOnly && !changedOnly ? "keyspage.no_match"
+        : !string.IsNullOrWhiteSpace(search) || (conflictsOnly && changedOnly) ? "keyspage.no_filtered"
+        : conflictsOnly ? "keyspage.no_conflicts" : "keyspage.no_changed");
+
+    // The mark of a key that is not its default (MarkUnits), its top left corner at (x, y): on a dark ring, so it shows on an
+    // ember cell too.
+    private static void Mark(SystemDraw d, float x, float y)
+    {
+        float w = d.U(MarkUnits), ring = d.U(2);
+        d.Ui.DrawRect(UiLayer.Window, x - ring, y - ring, x + w + ring, y + w + ring, d.C(UiToken.PanelDark), w / 2 + ring);
+        d.Ui.DrawRect(UiLayer.Window, x, y, x + w, y + w, d.C(UiToken.CaptionGold), w / 2);
     }
 
     // The search over the list: the mods whose name has the term (any case) stay, each with its bindings; empty shows every one.
@@ -600,7 +730,7 @@ internal sealed class PageKeys : IKilnPage
         if (ui.SearchField("##kiln.keys.search", ref term, KilnText.T("keyspage.search")))
         {
             _search = term;
-            _shown = KeysModel.Filter(_groups, term);
+            Reshow();
             _toTop = true;  // a new search starts at its first match
         }
         var st = ui.LastWidget;
@@ -664,7 +794,7 @@ internal sealed class PageKeys : IKilnPage
             if (_shown.Count == 0)
             {
                 y += d.U(CaptionOver);
-                d.Text(x0 + d.U(10), y, d.Fit(KilnText.T("keyspage.no_match"), GameTextStyle.UiBody, 22, x1 - x0 - d.U(10)), GameTextStyle.UiBody, 22, UiToken.Muted);
+                d.Text(x0 + d.U(10), y, d.Fit(EmptyText(_search, _conflictsOnly, _changedOnly), GameTextStyle.UiBody, 22, x1 - x0 - d.U(10)), GameTextStyle.UiBody, 22, UiToken.Muted);
                 y += d.Line(GameTextStyle.UiBody, 22);
             }
             foreach (var g in _sorted)
@@ -745,6 +875,7 @@ internal sealed class PageKeys : IKilnPage
             d.Rect(x0, y, x0 + d.U(3), y + h, d.C(UiToken.Ember, 0.72f + 0.28f * pulse));
         }
         var focused = false;
+        if (first) _onCell = false;
         for (var i = 0; i < count; ++i)
         {
             var top = cy0 + i * step;
@@ -753,6 +884,7 @@ internal sealed class PageKeys : IKilnPage
             if (i < a.Count(KeyDevice.Controller))
                 focused |= Cell(d, a, KeyDevice.Controller, i, ctrl0, top, ctrl1, top + cellH, visible, false, clashing, pulse);
         }
+        _onCell |= focused;
         if (!visible) return y + h;
         d.Rule(x0, x1, y + h - d.U(1), UiToken.Rule, 0.6f);
         if (clashing) d.Rect(x0, y, x1, y + h, d.C(UiToken.Ember, 0.28f + 0.36f * pulse), Math.Max(1, d.U(1)));
@@ -850,6 +982,7 @@ internal sealed class PageKeys : IKilnPage
         if (listening) DashedBox(d, x0, y0, x1, y1, d.C(UiToken.Gold));
         else if (clashingCell) d.Rect(x0, y0, x1, y1, d.C(UiToken.Ember, 0.65f + 0.35f * pulse), Math.Max(1, d.U(1.5f)));
         else d.Rect(x0, y0, x1, y1, d.C(UiToken.FieldEdge), d.U(1));
+        if (selectable && !listening && a.Differs(device, index)) Mark(d, x1 - d.U(MarkInset + MarkUnits), y0 + d.U(MarkInset));
         if (item.Focused) d.Focus(x0, y0, x1, y1);
         var cx = (x0 + x1) / 2;
         var cy = (y0 + y1) / 2;
