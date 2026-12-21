@@ -53,9 +53,9 @@ export function ConfigEditor({ target, readOnly, initial }: { target: ConfigTarg
 
   if (files.isLoading) return <Skeleton lines={4} />;
   if (files.error) return <EmptyState icon={<FileCog />} title={t("configEditor.unavailable")} hint={errorText(files.error)} />;
-  // a refusal says what failed, then why (as the server's Open folder does)
+  // the list's width (240 px): a long translation takes two lines; a refusal says what failed, then why (as Open folder does)
   const openFolder = (
-    <Button size="s" onClick={() => void api.configOpenFolder(target).catch((e) => toast.error(e, t("servers.folder.openFailed")))}>
+    <Button size="s" className="k-config-folder" onClick={() => void api.configOpenFolder(target).catch((e) => toast.error(e, t("servers.folder.openFailed")))}>
       {t("configEditor.openFolder")}
     </Button>
   );
