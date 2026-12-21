@@ -43,6 +43,16 @@ public sealed class KeyContext
         get => Volatile.Read(ref _active);
         set => Volatile.Write(ref _active, value);
     }
+
+    /// <summary>Sets <see cref="Active"/> from what this context follows, if that changed (any thread); null for one made in code.</summary>
+    internal Action? Refresh { get; init; }
+
+    /// <summary>What a key press goes by: the followed value as it is now, not as it was at the last tick (a paused world has none).</summary>
+    internal string? AtPress()
+    {
+        Refresh?.Invoke();
+        return Active;
+    }
 }
 
 internal sealed record KeyScope(KeyContext Context, string Value)

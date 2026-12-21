@@ -2,7 +2,8 @@
 // The contexts of data packs' keys (KeyBindingBlock.Context). A pack has no code to set KeyContext.Active, so Kiln follows the
 // value its key names: one KeyContext per value, shared by every key that names it (a game.* value's by every pack's), its
 // Active the value now in one written form (Canonical), which is what a key's `is` was compiled to. UiRuntime's tick writes
-// Active when the value changes, and only then: what a mod's code set there meanwhile stays until that.
+// Active when the value changes, and only then: what a mod's code set there meanwhile stays until that. A key press looks too:
+// the pause menu of an offline world and the main menu have no ticks.
 using System.Globalization;
 
 namespace Kiln;
@@ -12,11 +13,18 @@ internal static class UiKeyContexts
     // A demand the world collector refused (a mod at its budget) is asked again after this long.
     private const long AskAgainMs = 1000;
 
-    private sealed class Followed(string mod, KeyContextPlan plan)
+    private sealed class Followed
     {
-        public readonly string Mod = mod;
-        public readonly KeyContext Context = new() { Follows = plan.Of.Name };
-        public KeyContextPlan Plan = plan;  // the last key's: a reload may bring another config
+        public Followed(string mod, KeyContextPlan plan)
+        {
+            Mod = mod;
+            Plan = plan;
+            Context = new() { Follows = plan.Of.Name, Refresh = () => AtPress(this) };
+        }
+
+        public readonly string Mod;
+        public readonly KeyContext Context;
+        public KeyContextPlan Plan;  // the last key's: a reload may bring another config
         public int Keys;
         public object? Raw;       // the value as last read, to tell "nothing changed" without writing it
         public string? Written;   // what it was then
@@ -89,6 +97,14 @@ internal static class UiKeyContexts
     internal static void Update()
     {
         foreach (var f in _live) Look(f);
+    }
+
+    // The window's thread. Every game.* value may be read on any thread (kiln.ui's status and screen, kiln.client's and
+    // kiln.map's state are copies), and a config's entry is what a window's frame reads on the render thread. The other sources
+    // (mod.*, world.*, stats.*) change on a tick only, so the tick's look is enough.
+    private static void AtPress(Followed f)
+    {
+        if (!f.Plan.Of.Strict) Look(f);
     }
 
     private static void Look(Followed f)

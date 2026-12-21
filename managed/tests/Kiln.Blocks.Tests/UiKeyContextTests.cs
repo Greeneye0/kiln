@@ -215,6 +215,69 @@ public sealed class UiKeyContextTests : IDisposable
         Assert.Null(new KeyContext().Follows);
     }
 
+    /// <summary>Presses F8 as the game's window does and says whether the key fired.</summary>
+    private static bool Press(KeyBinding key)
+    {
+        const uint f8 = 0x77;
+        key.TakePresses();
+        UiEngine.Key(new UiNative.Key { Vk = f8, Down = 1 }, 0);
+        UiEngine.Key(new UiNative.Key { Vk = f8 }, 0);
+        return key.TakePresses() == 1;
+    }
+
+    [Fact]
+    public void A_press_reads_the_value_again_since_a_paused_world_has_no_ticks()
+    {
+        var play = Bind(Key("game.screen", "InGame")).Key;
+        var pause = Bind(Key("game.screen", "PauseMenu")).Key;
+        var on = Bind(Key("config.tool.on", true)).Key;
+        Assert.Equal([true, false, true], new[] { play, pause, on }.Select(Press));
+        // the pause menu opens and the player changes a setting in Kiln's menu: nothing ticks
+        Screen(ScreenKind.PauseMenu);
+        _config.Values["tool.on"] = false;
+        Assert.Equal([false, true, false], new[] { play, pause, on }.Select(Press));
+        Screen(ScreenKind.InGame);
+        Assert.Equal([true, false, false], new[] { play, pause, on }.Select(Press));
+    }
+
+    [Fact]
+    public void A_press_in_the_main_menu_after_a_world_goes_by_the_menu()
+    {
+        var play = Bind(Key("game.screen", "InGame")).Key;
+        var menu = Bind(Key("game.screen", "MainMenu")).Key;
+        UiRuntime.Pump();  // the world's last tick
+        Assert.Equal([true, false], new[] { play, menu }.Select(Press));
+        Screens.SetValue(null, new StrongBox<GameScreen>(new GameScreen(GameUiState.PreGame, default, ScreenKind.MainMenu, 0, null, 1, 2)));
+        Assert.Equal([false, true], new[] { play, menu }.Select(Press));
+    }
+
+    [Fact]
+    public void A_press_keeps_what_a_mod_set_while_the_value_is_the_same()
+    {
+        var play = Bind(Key("game.screen", "InGame")).Key;
+        play.Scope!.Context.Active = "Map";
+        Assert.False(Press(play));
+        Assert.Equal("Map", play.Scope.Context.Active);
+        Screen(ScreenKind.Map);
+        Assert.False(Press(play));
+        Screen(ScreenKind.InGame);
+        Assert.True(Press(play));
+    }
+
+    [Fact]
+    public void A_press_does_not_read_a_value_that_changes_on_a_tick_only()
+    {
+        var reads = 0;
+        UiWorldSource.Demand = static (_, _) => new UiDemandRegistration(true, null, 1, null);
+        UiWorldSource.Read = () => { reads++; return new UiWorldReadResult(false, "NoWorld", null); };
+        var key = Bind(Key("world.local.available", true)).Key;
+        reads = 0;
+        Press(key);
+        Assert.Equal(0, reads);
+        UiRuntime.Pump();
+        Assert.NotEqual(0, reads);
+    }
+
     [Fact]
     public void Every_kind_of_config_value_is_followed()
     {
