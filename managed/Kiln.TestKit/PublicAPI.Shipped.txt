@@ -1012,6 +1012,7 @@ Kiln.TestKit.FakeWorldWrite.Status.init -> void
 Kiln.TestKit.FakeWorldWrite.Step.get -> ulong
 Kiln.TestKit.FakeWorldWrite.Step.init -> void
 Kiln.TestKit.HarnessAmmoList
+Kiln.TestKit.HarnessAmmoList.Hold(Kiln.AmmoKinds kind, Kiln.ItemId item, params Kiln.AmmoListRow[]! gameRows) -> void
 Kiln.TestKit.HarnessAmmoList.Hold(Kiln.AmmoListKind kind, Kiln.ItemId weapon, params Kiln.AmmoListRow[]! gameRows) -> void
 Kiln.TestKit.HarnessAmmoList.KnownItems(Kiln.AmmoListKind kind, params Kiln.ItemId[]! items) -> void
 Kiln.TestKit.HarnessAmmoList.ModeOf(Kiln.AmmoListKind kind) -> Kiln.AmmoListMode?
@@ -1021,11 +1022,13 @@ Kiln.TestKit.HarnessAmmoList.Player.get -> Kiln.EntityId
 Kiln.TestKit.HarnessAmmoList.Player.set -> void
 Kiln.TestKit.HarnessAmmoList.Provided(Kiln.AmmoListKind kind) -> System.Collections.Generic.IReadOnlyList<Kiln.AmmoListRow>!
 Kiln.TestKit.HarnessAmmoList.Publishes.get -> int
+Kiln.TestKit.HarnessAmmoList.Select(Kiln.AmmoKinds kind, Kiln.ItemId item) -> void
 Kiln.TestKit.HarnessAmmoList.Select(Kiln.AmmoListKind kind, Kiln.ItemId item) -> void
 Kiln.TestKit.HarnessAmmoList.Selected(Kiln.AmmoListKind kind) -> Kiln.ItemId?
 Kiln.TestKit.HarnessAmmoList.Session.get -> uint
 Kiln.TestKit.HarnessAmmoList.SetGameRows(Kiln.AmmoListKind kind, params Kiln.AmmoListRow[]! gameRows) -> void
 Kiln.TestKit.HarnessAmmoList.Shown(Kiln.AmmoListKind kind) -> System.Collections.Generic.IReadOnlyList<Kiln.AmmoListRow>!
+Kiln.TestKit.HarnessAmmoList.Unhold(Kiln.AmmoKinds kind) -> void
 Kiln.TestKit.HarnessAmmoList.Unhold(Kiln.AmmoListKind kind) -> void
 Kiln.TestKit.HarnessAssets
 Kiln.TestKit.HarnessAssets.AddGameBlob(byte[]! bytes) -> string!
@@ -1090,11 +1093,13 @@ Kiln.TestKit.HarnessClientStations.SetRecipe(uint recipe, System.TimeSpan durati
 Kiln.TestKit.HarnessClientStations.SpeedFactor.get -> float
 Kiln.TestKit.HarnessClientStations.SpeedFactor.set -> void
 Kiln.TestKit.HarnessCombat
+Kiln.TestKit.HarnessCombat.GiveUp(Kiln.EntityId player, int health, Kiln.WorldPosition to = default(Kiln.WorldPosition)) -> void
 Kiln.TestKit.HarnessCombat.Health(Kiln.EntityId entity) -> Kiln.TestKit.FakeHealth?
 Kiln.TestKit.HarnessCombat.Hit(Kiln.EntityId target, int amount, Kiln.EntityId attacker = default(Kiln.EntityId), Kiln.EntityId source = default(Kiln.EntityId)) -> ulong
 Kiln.TestKit.HarnessCombat.HitWithImpact(Kiln.EntityId target, int amount, Kiln.EntityId attacker, Kiln.EntityId source, uint impactId) -> ulong
 Kiln.TestKit.HarnessCombat.Hits.get -> System.Collections.Generic.IReadOnlyList<Kiln.TestKit.FakeHit!>!
 Kiln.TestKit.HarnessCombat.Respawn(Kiln.EntityId entity, int health) -> void
+Kiln.TestKit.HarnessCombat.Revive(Kiln.EntityId player, int health, Kiln.EntityId reviver = default(Kiln.EntityId)) -> void
 Kiln.TestKit.HarnessCombat.SetHealth(Kiln.EntityId entity, int current, int max) -> void
 Kiln.TestKit.HarnessComponentChanges
 Kiln.TestKit.HarnessComponentChanges.PresentPairs.get -> int

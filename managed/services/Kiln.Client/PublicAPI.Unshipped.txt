@@ -1,4 +1,1 @@
 #nullable enable
-Kiln.GameInputRefusal.NotListed = 12 -> Kiln.GameInputRefusal
-Kiln.GameInputPlayer.IsHeld(Kiln.GameAction action) -> bool
-static Kiln.GameInput.HotbarSlot.get -> int?

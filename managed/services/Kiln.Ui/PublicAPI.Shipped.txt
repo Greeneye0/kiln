@@ -1,4 +1,16 @@
 #nullable enable
+Kiln.AmmoEntry
+Kiln.AmmoEntry.AmmoEntry() -> void
+Kiln.AmmoEntry.AmmoEntry(int Index, Kiln.ItemId Item, int Count) -> void
+Kiln.AmmoEntry.Count.get -> int
+Kiln.AmmoEntry.Count.init -> void
+Kiln.AmmoEntry.Deconstruct(out int Index, out Kiln.ItemId Item, out int Count) -> void
+Kiln.AmmoEntry.DisplayName.get -> string!
+Kiln.AmmoEntry.Equals(Kiln.AmmoEntry other) -> bool
+Kiln.AmmoEntry.Index.get -> int
+Kiln.AmmoEntry.Index.init -> void
+Kiln.AmmoEntry.Item.get -> Kiln.ItemId
+Kiln.AmmoEntry.Item.init -> void
 Kiln.AmmoListContext
 Kiln.AmmoListContext.GameLists(Kiln.ItemId item) -> bool
 Kiln.AmmoListContext.GameRows.get -> System.Collections.Generic.IReadOnlyList<Kiln.AmmoListRow>!
@@ -91,9 +103,46 @@ Kiln.Color.Rgba.get -> uint (forwarded, contained in Kiln.Api)
 Kiln.Color.WithAlpha(byte a) -> Kiln.Color (forwarded, contained in Kiln.Api)
 Kiln.CraftingMenuAddition
 Kiln.CraftingMenuAddition.CraftingMenuAddition() -> void
+Kiln.CraftingMenuAddition.DisplayName.get -> string!
 Kiln.CraftingMenuAddition.Dispose() -> void
+Kiln.CraftingMenuAddition.InTab.get -> Kiln.CraftingMenuAddition?
 Kiln.CraftingMenuAddition.IsTab.get -> bool
+Kiln.CraftingMenuAddition.Label.get -> Kiln.UiText!
+Kiln.CraftingMenuAddition.Recipes.get -> System.Collections.Generic.IReadOnlyList<uint>!
 Kiln.CraftingMenuAddition.Workshop.get -> uint
+Kiln.CraftingMenuSubcategory
+Kiln.CraftingMenuSubcategory.<Clone>$() -> Kiln.CraftingMenuSubcategory!
+Kiln.CraftingMenuSubcategory.CraftingMenuSubcategory(int Index, System.Guid Id, Kiln.GameLabel! Label, string? Mod) -> void
+Kiln.CraftingMenuSubcategory.Deconstruct(out int Index, out System.Guid Id, out Kiln.GameLabel! Label, out string? Mod) -> void
+Kiln.CraftingMenuSubcategory.DisplayName.get -> string!
+Kiln.CraftingMenuSubcategory.Equals(Kiln.CraftingMenuSubcategory? other) -> bool
+Kiln.CraftingMenuSubcategory.Id.get -> System.Guid
+Kiln.CraftingMenuSubcategory.Id.init -> void
+Kiln.CraftingMenuSubcategory.Index.get -> int
+Kiln.CraftingMenuSubcategory.Index.init -> void
+Kiln.CraftingMenuSubcategory.Label.get -> Kiln.GameLabel!
+Kiln.CraftingMenuSubcategory.Label.init -> void
+Kiln.CraftingMenuSubcategory.Mod.get -> string?
+Kiln.CraftingMenuSubcategory.Mod.init -> void
+Kiln.CraftingMenuTab
+Kiln.CraftingMenuTab.<Clone>$() -> Kiln.CraftingMenuTab!
+Kiln.CraftingMenuTab.CraftingMenuTab(uint Workshop, int Index, System.Guid Group, Kiln.GameLabel! Label, string? Mod, System.Collections.Generic.IReadOnlyList<Kiln.CraftingMenuSubcategory!>! Subcategories) -> void
+Kiln.CraftingMenuTab.Deconstruct(out uint Workshop, out int Index, out System.Guid Group, out Kiln.GameLabel! Label, out string? Mod, out System.Collections.Generic.IReadOnlyList<Kiln.CraftingMenuSubcategory!>! Subcategories) -> void
+Kiln.CraftingMenuTab.DisplayName.get -> string!
+Kiln.CraftingMenuTab.Equals(Kiln.CraftingMenuTab? other) -> bool
+Kiln.CraftingMenuTab.Group.get -> System.Guid
+Kiln.CraftingMenuTab.Group.init -> void
+Kiln.CraftingMenuTab.Index.get -> int
+Kiln.CraftingMenuTab.Index.init -> void
+Kiln.CraftingMenuTab.IsGame.get -> bool
+Kiln.CraftingMenuTab.Label.get -> Kiln.GameLabel!
+Kiln.CraftingMenuTab.Label.init -> void
+Kiln.CraftingMenuTab.Mod.get -> string?
+Kiln.CraftingMenuTab.Mod.init -> void
+Kiln.CraftingMenuTab.Subcategories.get -> System.Collections.Generic.IReadOnlyList<Kiln.CraftingMenuSubcategory!>!
+Kiln.CraftingMenuTab.Subcategories.init -> void
+Kiln.CraftingMenuTab.Workshop.get -> uint
+Kiln.CraftingMenuTab.Workshop.init -> void
 Kiln.CraftingPanelAnchor
 Kiln.CraftingPanelAnchor.Bottom = 2 -> Kiln.CraftingPanelAnchor
 Kiln.CraftingPanelAnchor.Left = 1 -> Kiln.CraftingPanelAnchor
@@ -406,6 +455,11 @@ Kiln.GameHudResult.Ok.get -> bool
 Kiln.GameHudResult.Ok.init -> void
 Kiln.GameHudResult.Reason.get -> string!
 Kiln.GameHudResult.Reason.init -> void
+Kiln.GameInputAmmo
+Kiln.GameInputAmmo.extension(Kiln.GameInput!)
+Kiln.GameInputAmmo.extension(Kiln.GameInputPlayer!)
+Kiln.GameInputAmmo.extension(Kiln.GameInputPlayer!).Ammo.get -> Kiln.PlayerAmmo!
+Kiln.GameInputAmmo.extension(Kiln.GameInputPlayer!).SelectAmmoItem(Kiln.ItemId item) -> System.Threading.Tasks.Task<Kiln.GameInputResult!>!
 Kiln.GameLanguage
 Kiln.GameScreen
 Kiln.GameScreen.CoversWorld.get -> bool
@@ -1068,6 +1122,19 @@ Kiln.PadTouch.Sequence.get -> ulong
 Kiln.PadTouch.Sequence.init -> void
 Kiln.PadTouch.TimeMs.get -> ulong
 Kiln.PadTouch.TimeMs.init -> void
+Kiln.PlayerAmmo
+Kiln.PlayerAmmo.Contains(Kiln.ItemId item) -> bool
+Kiln.PlayerAmmo.Count.get -> int
+Kiln.PlayerAmmo.GetEnumerator() -> System.Collections.Generic.IEnumerator<Kiln.AmmoEntry>!
+Kiln.PlayerAmmo.Held.get -> Kiln.ItemId
+Kiln.PlayerAmmo.IndexOf(Kiln.ItemId item) -> int
+Kiln.PlayerAmmo.Kind.get -> Kiln.AmmoKinds
+Kiln.PlayerAmmo.Known.get -> bool
+Kiln.PlayerAmmo.Revision.get -> ulong
+Kiln.PlayerAmmo.Selected.get -> Kiln.AmmoEntry?
+Kiln.PlayerAmmo.SelectedIndex.get -> int
+Kiln.PlayerAmmo.Truncated.get -> bool
+Kiln.PlayerAmmo.this[int index].get -> Kiln.AmmoEntry
 Kiln.PlayerBar
 Kiln.PlayerBar.Focus = 3 -> Kiln.PlayerBar
 Kiln.PlayerBar.Health = 0 -> Kiln.PlayerBar
@@ -3609,6 +3676,7 @@ Kiln.WorldOutline.State.get -> Kiln.OutlineState
 [KILNX033]static Kiln.UiBody.operator ==(Kiln.UiBody left, Kiln.UiBody right) -> bool
 [KILNX033]static Kiln.UiGameLook.Art(Kiln.UiArt art) -> Kiln.UiGameArt?
 [KILNX033]static Kiln.UiGameLook.ArtAt(string! path) -> Kiln.UiGameArt?
+[KILNX033]static Kiln.UiGameLook.ArtPaths(string? prefix = null) -> System.Collections.Generic.IReadOnlyList<string!>!
 [KILNX033]static Kiln.UiGameLook.Available.get -> bool
 [KILNX033]static Kiln.UiGameLook.PadGlyph(Kiln.UiPadFamily family, Kiln.UiPadButton button) -> Kiln.UiGameArt?
 [KILNX033]static Kiln.UiGameLook.PlaySound(Kiln.UiSound sound) -> bool
@@ -3703,6 +3771,8 @@ const Kiln.UiWheel.HoldCtrl = 17 -> uint
 const Kiln.UiWheel.HoldShift = 16 -> uint
 const Kiln.UiWheel.MaxEntries = 64 -> int
 const Kiln.UiWheel.PageEntries = 8 -> int
+override Kiln.AmmoEntry.GetHashCode() -> int
+override Kiln.AmmoEntry.ToString() -> string!
 override Kiln.AmmoListOptions.Equals(object? obj) -> bool
 override Kiln.AmmoListOptions.GetHashCode() -> int
 override Kiln.AmmoListOptions.ToString() -> string!
@@ -3711,6 +3781,12 @@ override Kiln.AmmoListPick.GetHashCode() -> int
 override Kiln.AmmoListPick.ToString() -> string!
 override Kiln.AmmoListRow.GetHashCode() -> int
 override Kiln.Color.GetHashCode() -> int (forwarded, contained in Kiln.Api)
+override Kiln.CraftingMenuSubcategory.Equals(object? obj) -> bool
+override Kiln.CraftingMenuSubcategory.GetHashCode() -> int
+override Kiln.CraftingMenuSubcategory.ToString() -> string!
+override Kiln.CraftingMenuTab.Equals(object? obj) -> bool
+override Kiln.CraftingMenuTab.GetHashCode() -> int
+override Kiln.CraftingMenuTab.ToString() -> string!
 override Kiln.CraftingPanelOptions.Equals(object? obj) -> bool
 override Kiln.CraftingPanelOptions.GetHashCode() -> int
 override Kiln.CraftingPanelOptions.ToString() -> string!
@@ -3757,6 +3833,7 @@ override Kiln.PadState.GetHashCode() -> int
 override Kiln.PadTouch.Equals(object? obj) -> bool
 override Kiln.PadTouch.GetHashCode() -> int
 override Kiln.PadTouch.ToString() -> string!
+override Kiln.PlayerAmmo.ToString() -> string!
 override Kiln.RenderCaptureArea.GetHashCode() -> int
 override Kiln.RenderStats.GetHashCode() -> int
 override Kiln.RenderTextureStats.GetHashCode() -> int
@@ -3868,6 +3945,8 @@ override Kiln.WorldFaceOptions.Equals(object? obj) -> bool
 override Kiln.WorldFaceOptions.GetHashCode() -> int
 override Kiln.WorldFaceOptions.ToString() -> string!
 override Kiln.WorldFaceStats.GetHashCode() -> int
+static Kiln.AmmoEntry.operator !=(Kiln.AmmoEntry left, Kiln.AmmoEntry right) -> bool
+static Kiln.AmmoEntry.operator ==(Kiln.AmmoEntry left, Kiln.AmmoEntry right) -> bool
 static Kiln.AmmoListOptions.operator !=(Kiln.AmmoListOptions? left, Kiln.AmmoListOptions? right) -> bool
 static Kiln.AmmoListOptions.operator ==(Kiln.AmmoListOptions? left, Kiln.AmmoListOptions? right) -> bool
 static Kiln.AmmoListPick.operator !=(Kiln.AmmoListPick? left, Kiln.AmmoListPick? right) -> bool
@@ -3879,6 +3958,10 @@ static Kiln.BuildCursor.Begin(Kiln.BuildCursorOptions? options = null) -> Kiln.B
 static Kiln.Color.FromRgba(uint rgba) -> Kiln.Color (forwarded, contained in Kiln.Api)
 static Kiln.Color.operator !=(Kiln.Color left, Kiln.Color right) -> bool (forwarded, contained in Kiln.Api)
 static Kiln.Color.operator ==(Kiln.Color left, Kiln.Color right) -> bool (forwarded, contained in Kiln.Api)
+static Kiln.CraftingMenuSubcategory.operator !=(Kiln.CraftingMenuSubcategory? left, Kiln.CraftingMenuSubcategory? right) -> bool
+static Kiln.CraftingMenuSubcategory.operator ==(Kiln.CraftingMenuSubcategory? left, Kiln.CraftingMenuSubcategory? right) -> bool
+static Kiln.CraftingMenuTab.operator !=(Kiln.CraftingMenuTab? left, Kiln.CraftingMenuTab? right) -> bool
+static Kiln.CraftingMenuTab.operator ==(Kiln.CraftingMenuTab? left, Kiln.CraftingMenuTab? right) -> bool
 static Kiln.CraftingPanelOptions.operator !=(Kiln.CraftingPanelOptions? left, Kiln.CraftingPanelOptions? right) -> bool
 static Kiln.CraftingPanelOptions.operator ==(Kiln.CraftingPanelOptions? left, Kiln.CraftingPanelOptions? right) -> bool
 static Kiln.CraftingScreen.operator !=(Kiln.CraftingScreen left, Kiln.CraftingScreen right) -> bool
@@ -3889,6 +3972,12 @@ static Kiln.GameCompassPlace.operator !=(Kiln.GameCompassPlace left, Kiln.GameCo
 static Kiln.GameCompassPlace.operator ==(Kiln.GameCompassPlace left, Kiln.GameCompassPlace right) -> bool
 static Kiln.GameHudResult.operator !=(Kiln.GameHudResult left, Kiln.GameHudResult right) -> bool
 static Kiln.GameHudResult.operator ==(Kiln.GameHudResult left, Kiln.GameHudResult right) -> bool
+static Kiln.GameInputAmmo.AmmoOf(Kiln.AmmoKinds kind) -> Kiln.PlayerAmmo!
+static Kiln.GameInputAmmo.SelectAmmoItem(this Kiln.GameInputPlayer! play, Kiln.ItemId item) -> System.Threading.Tasks.Task<Kiln.GameInputResult!>!
+static Kiln.GameInputAmmo.extension(Kiln.GameInput!).Ammo.get -> Kiln.PlayerAmmo!
+static Kiln.GameInputAmmo.extension(Kiln.GameInput!).AmmoOf(Kiln.AmmoKinds kind) -> Kiln.PlayerAmmo!
+static Kiln.GameInputAmmo.get_Ammo() -> Kiln.PlayerAmmo!
+static Kiln.GameInputAmmo.get_Ammo(Kiln.GameInputPlayer! play) -> Kiln.PlayerAmmo!
 static Kiln.GameLanguage.Current.get -> string!
 static Kiln.GameLanguage.KeyOf(uint languageId) -> string!
 static Kiln.GameScreen.operator !=(Kiln.GameScreen left, Kiln.GameScreen right) -> bool
@@ -3903,6 +3992,7 @@ static Kiln.GpuFrameClock.operator !=(Kiln.GpuFrameClock left, Kiln.GpuFrameCloc
 static Kiln.GpuFrameClock.operator ==(Kiln.GpuFrameClock left, Kiln.GpuFrameClock right) -> bool
 static Kiln.Hud.Available.get -> bool
 static Kiln.Hud.BeginArrangement() -> Kiln.HudArrangement?
+static Kiln.Hud.Find(string! id) -> Kiln.HudLine?
 static Kiln.Hud.IsArranging.get -> bool
 static Kiln.Hud.Panel(string! id, Kiln.HudPanelOptions! options) -> Kiln.HudPanel!
 static Kiln.Hud.Panels.get -> System.Collections.Generic.IReadOnlyList<Kiln.HudPanelSnapshot!>!
@@ -4043,10 +4133,12 @@ static Kiln.Ui.Confirm(string! title, string! body, string! yes, string! no, Sys
 static Kiln.Ui.ConfirmUnavailableReason.get -> string!
 static Kiln.Ui.Crafting.AddPanel(Kiln.UiText! title, System.Action<Kiln.UiDraw!, Kiln.CraftingScreen>! draw, Kiln.CraftingPanelOptions? options = null) -> System.IDisposable!
 static Kiln.Ui.Crafting.AddSubcategory(uint workshop, int tab, Kiln.UiText! label, System.Collections.Generic.IEnumerable<uint>! recipes) -> Kiln.CraftingMenuAddition?
+static Kiln.Ui.Crafting.AddSubcategoryTo(Kiln.CraftingMenuAddition! tab, Kiln.UiText! label, System.Collections.Generic.IEnumerable<uint>! recipes) -> Kiln.CraftingMenuAddition?
 static Kiln.Ui.Crafting.AddTab(uint workshop, Kiln.UiText! label, System.Collections.Generic.IEnumerable<uint>! recipes, int iconFromTab = -1) -> Kiln.CraftingMenuAddition?
 static Kiln.Ui.Crafting.Current.get -> Kiln.CraftingScreen?
 static Kiln.Ui.Crafting.Describe(uint workshop = 0) -> string!
 static Kiln.Ui.Crafting.MenuAvailable.get -> bool
+static Kiln.Ui.Crafting.Tabs(uint workshop, string? language = null) -> System.Collections.Generic.IReadOnlyList<Kiln.CraftingMenuTab!>!
 static Kiln.Ui.CreateCharacterPreview(int width, int height) -> Kiln.UiCharacterPreview!
 static Kiln.Ui.CreateEntityPreview(Kiln.EntityId subject, int width, int height) -> Kiln.UiCharacterPreview!
 static Kiln.Ui.DamageNumbers.Available.get -> bool
@@ -4077,12 +4169,14 @@ static Kiln.Ui.FindWindow(string! modId, string! placementId) -> Kiln.UiWindowHa
 static Kiln.Ui.Frame -> System.Action<Kiln.UiDraw!>?
 static Kiln.Ui.GameCompass.Available.get -> bool
 static Kiln.Ui.GameCompass.Clear() -> void
+static Kiln.Ui.GameCompass.Get(string! id) -> Kiln.GameCompassMark?
 static Kiln.Ui.GameCompass.Remove(string! id) -> bool
 static Kiln.Ui.GameCompass.Set(string! id, Kiln.GameCompassMark! mark) -> Kiln.GameHudResult
 static Kiln.Ui.GameCompass.TryPlace(Kiln.RenderFrameEvent! frame, Kiln.WorldPosition position, out Kiln.GameCompassPlace place) -> bool
 static Kiln.Ui.GameCompass.UnavailableReason.get -> string!
 static Kiln.Ui.GameHints.Available.get -> bool
 static Kiln.Ui.GameHints.Clear() -> void
+static Kiln.Ui.GameHints.Get(string! id) -> Kiln.GameHint?
 static Kiln.Ui.GameHints.Remove(string! id) -> bool
 static Kiln.Ui.GameHints.Set(string! id, Kiln.GameHint! hint) -> Kiln.GameHudResult
 static Kiln.Ui.GameHints.UnavailableReason.get -> string!
@@ -4095,6 +4189,7 @@ static Kiln.Ui.GameHud.UnavailableReason.get -> string!
 static Kiln.Ui.GameScreenRows.Available.get -> bool
 static Kiln.Ui.GameScreenRows.CapabilityOf(Kiln.HudScreen screen) -> string!
 static Kiln.Ui.GameScreenRows.Clear() -> void
+static Kiln.Ui.GameScreenRows.Get(string! id) -> Kiln.GameScreenRow?
 static Kiln.Ui.GameScreenRows.IsAvailable(Kiln.HudScreen screen) -> bool
 static Kiln.Ui.GameScreenRows.Remove(string! id) -> bool
 static Kiln.Ui.GameScreenRows.Screens.get -> System.Collections.Generic.IReadOnlyList<Kiln.GameScreenRowSupport!>!
@@ -4106,6 +4201,7 @@ static Kiln.Ui.Inventory.AddPanel(Kiln.UiText! title, System.Action<Kiln.UiDraw!
 static Kiln.Ui.Inventory.ClearMarks() -> void
 static Kiln.Ui.Inventory.Hovered.get -> Kiln.VisibleSlot?
 static Kiln.Ui.Inventory.Mark(Kiln.EntityId item, Kiln.SlotMark mark) -> void
+static Kiln.Ui.Inventory.MarkOf(Kiln.EntityId item) -> Kiln.SlotMark?
 static Kiln.Ui.Inventory.MarkWhen(System.Func<Kiln.VisibleSlot!, Kiln.SlotMark?>! rule) -> System.IDisposable!
 static Kiln.Ui.Inventory.OnClick(Kiln.SlotClickOptions! options, System.Action<Kiln.SlotClick!>! handler) -> System.IDisposable!
 static Kiln.Ui.Inventory.Screen.get -> Kiln.InventoryScreen?
@@ -4125,6 +4221,7 @@ static Kiln.Ui.MenuOpen.set -> void
 static Kiln.Ui.Menus.Add(Kiln.MenuLocation where, Kiln.UiText! text, System.Action! onClick, int order = 0) -> Kiln.MenuEntry?
 static Kiln.Ui.Menus.AddToBoth(Kiln.UiText! text, System.Action! onClick, int order = 0) -> (Kiln.MenuEntry? Main, Kiln.MenuEntry? Pause)
 static Kiln.Ui.Menus.Available.get -> bool
+static Kiln.Ui.Menus.KilnEntryVisible.get -> bool
 static Kiln.Ui.Menus.KilnEntryVisible.set -> void
 static Kiln.Ui.OpenEntityScreen(Kiln.EntityId target, Kiln.EntityScreenKind screen, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Kiln.EntityScreenOpenResult!>!
 static Kiln.Ui.OpenEntityScreenSession(Kiln.EntityId target, Kiln.EntityScreenKind screen, System.Collections.Generic.IReadOnlyList<Kiln.EntityScreenNavEntry!>! entries, int selected = 0, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Kiln.EntityScreenSessionResult!>!
@@ -4303,6 +4400,7 @@ virtual Kiln.UiTooltipValuesProvider.Invoke(in Kiln.UiValueContext context, in K
 ~[KILNX033]override Kiln.UiWidgetInput.ToString() -> string
 ~[KILNX033]override Kiln.UiWidgetState.Equals(object obj) -> bool
 ~[KILNX033]override Kiln.UiWidgetState.ToString() -> string
+~override Kiln.AmmoEntry.Equals(object obj) -> bool
 ~override Kiln.AmmoListRow.Equals(object obj) -> bool
 ~override Kiln.AmmoListRow.ToString() -> string
 ~override Kiln.Color.Equals(object obj) -> bool (forwarded, contained in Kiln.Api)

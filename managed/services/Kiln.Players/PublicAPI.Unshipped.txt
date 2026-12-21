@@ -1,21 +1,2 @@
 #nullable enable
 [KILNX001]static Kiln.LabBots.JoinKeepingSaves(string! name, bool savedCharacter = false, Kiln.LabBotGroup group = Kiln.LabBotGroup.Admin, int groupIndex = 0) -> int
-static Kiln.Players.LanguageOf(Kiln.EntityId player) -> string?
-const Kiln.Players.ReviveCapability = "players.revive" -> string!
-Kiln.PlayerReviveResult
-Kiln.PlayerReviveResult.<Clone>$() -> Kiln.PlayerReviveResult!
-Kiln.PlayerReviveResult.DisplayName.get -> string!
-Kiln.PlayerReviveResult.Equals(Kiln.PlayerReviveResult? other) -> bool
-Kiln.PlayerReviveResult.Health.get -> int
-Kiln.PlayerReviveResult.HealthMax.get -> int
-Kiln.PlayerReviveResult.Ok.get -> bool
-Kiln.PlayerReviveResult.Player.get -> Kiln.EntityId
-Kiln.PlayerReviveResult.Reason.get -> string?
-override Kiln.PlayerReviveResult.Equals(object? obj) -> bool
-override Kiln.PlayerReviveResult.GetHashCode() -> int
-override Kiln.PlayerReviveResult.ToString() -> string!
-static Kiln.PlayerReviveResult.operator !=(Kiln.PlayerReviveResult? left, Kiln.PlayerReviveResult? right) -> bool
-static Kiln.PlayerReviveResult.operator ==(Kiln.PlayerReviveResult? left, Kiln.PlayerReviveResult? right) -> bool
-static Kiln.Players.IsDowned(Kiln.EntityId player) -> bool
-static Kiln.Players.Revive(Kiln.EntityId player, float healthShare, Kiln.EntityId reviver = default(Kiln.EntityId)) -> System.Threading.Tasks.Task<Kiln.PlayerReviveResult!>!
-static Kiln.Players.ReviveTargetOf(Kiln.EntityId reviver) -> Kiln.EntityId

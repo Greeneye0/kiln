@@ -1,12 +1,3 @@
 #nullable enable
-Kiln.VfxParams.Has(string! name) -> bool
-Kiln.VfxParams.TryGet(string! name, out Kiln.Color value) -> bool
-Kiln.VfxParams.TryGet(string! name, out System.Numerics.Quaternion value) -> bool
-Kiln.VfxParams.TryGet(string! name, out System.Numerics.Vector2 value) -> bool
-Kiln.VfxParams.TryGet(string! name, out System.Numerics.Vector3 value) -> bool
-Kiln.VfxParams.TryGet(string! name, out System.Numerics.Vector4 value) -> bool
-Kiln.VfxParams.TryGet(string! name, out bool value) -> bool
-Kiln.VfxParams.TryGet(string! name, out float value) -> bool
-Kiln.VfxParams.TryGet(string! name, out int value) -> bool
 static Kiln.ScreenEffects.ShownOf(Kiln.ScreenHandle h) -> float?
 static Kiln.ScreenEffects.StrengthOf(Kiln.ScreenHandle h) -> float?

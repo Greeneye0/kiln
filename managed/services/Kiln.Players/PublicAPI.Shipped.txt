@@ -788,6 +788,15 @@ Kiln.PlayerProgressionChangedEvent.Origin.get -> string!
 Kiln.PlayerProgressionChangedEvent.Player.get -> Kiln.EntityId
 Kiln.PlayerProgressionChangedEvent.Request.get -> ulong
 Kiln.PlayerProgressionChangedEvent.What.get -> string!
+Kiln.PlayerReviveResult
+Kiln.PlayerReviveResult.<Clone>$() -> Kiln.PlayerReviveResult!
+Kiln.PlayerReviveResult.DisplayName.get -> string!
+Kiln.PlayerReviveResult.Equals(Kiln.PlayerReviveResult? other) -> bool
+Kiln.PlayerReviveResult.Health.get -> int
+Kiln.PlayerReviveResult.HealthMax.get -> int
+Kiln.PlayerReviveResult.Ok.get -> bool
+Kiln.PlayerReviveResult.Player.get -> Kiln.EntityId
+Kiln.PlayerReviveResult.Reason.get -> string?
 Kiln.PlayerSkillsChangedEvent
 Kiln.PlayerSkillsChangedEvent.Entity.get -> Kiln.EntityId
 Kiln.PlayerSkillsChangedEvent.NewPointsSpent.get -> int
@@ -1775,6 +1784,7 @@ Kiln.UnlockedSkillNode.UnlockedSkillNode(uint Id, int Level, int MaxLevel, int C
 const Kiln.PlayerStates.GearVisibilityCapability = "players.gear_visibility" -> string!
 const Kiln.Players.DefaultAimRange = 50 -> double
 const Kiln.Players.MaxAimRange = 200 -> double
+const Kiln.Players.ReviveCapability = "players.revive" -> string!
 const Kiln.Progression.Diagnostics.AttrExperience = 2379078388 -> uint
 const Kiln.Progression.Diagnostics.AttrGranted = 494784770 -> uint
 const Kiln.Progression.Diagnostics.AttrLevel = 1917580648 -> uint
@@ -1837,6 +1847,9 @@ override Kiln.PlayerLeftEvent.ToString() -> string!
 override Kiln.PlayerLevelChangedEvent.ToString() -> string!
 override Kiln.PlayerProgression.ToString() -> string!
 override Kiln.PlayerProgressionChangedEvent.ToString() -> string!
+override Kiln.PlayerReviveResult.Equals(object? obj) -> bool
+override Kiln.PlayerReviveResult.GetHashCode() -> int
+override Kiln.PlayerReviveResult.ToString() -> string!
 override Kiln.PlayerSkillsChangedEvent.ToString() -> string!
 override Kiln.PlayerSlotRaw.GetHashCode() -> int
 override Kiln.PlayerStateChangedEvent.ToString() -> string!
@@ -1936,6 +1949,8 @@ static Kiln.PlayerItem.operator ==(Kiln.PlayerItem a, string? name) -> bool
 static Kiln.PlayerItem.operator ==(Kiln.PlayerItem a, uint id) -> bool
 static Kiln.PlayerItem.operator ==(string? name, Kiln.PlayerItem a) -> bool
 static Kiln.PlayerItem.operator ==(uint id, Kiln.PlayerItem a) -> bool
+static Kiln.PlayerReviveResult.operator !=(Kiln.PlayerReviveResult? left, Kiln.PlayerReviveResult? right) -> bool
+static Kiln.PlayerReviveResult.operator ==(Kiln.PlayerReviveResult? left, Kiln.PlayerReviveResult? right) -> bool
 static Kiln.PlayerSlotRaw.operator !=(Kiln.PlayerSlotRaw left, Kiln.PlayerSlotRaw right) -> bool
 static Kiln.PlayerSlotRaw.operator ==(Kiln.PlayerSlotRaw left, Kiln.PlayerSlotRaw right) -> bool
 static Kiln.PlayerStateInfo.operator !=(Kiln.PlayerStateInfo? left, Kiln.PlayerStateInfo? right) -> bool
@@ -1991,16 +2006,20 @@ static Kiln.Players.FindBySteamId(ulong steamId) -> Kiln.Player?
 static Kiln.Players.FindPerson(Kiln.PlayerRef person) -> Kiln.Player?
 static Kiln.Players.GroundAimPoint(Kiln.EntityId player, double maxRange = 50) -> Kiln.AimTarget?
 static Kiln.Players.InGameplayAvailable.get -> bool
+static Kiln.Players.IsDowned(Kiln.EntityId player) -> bool
 static Kiln.Players.IsInvisible(Kiln.EntityId player) -> bool
 static Kiln.Players.IsPlayer(Kiln.EntityId entity) -> bool
 static Kiln.Players.Joined -> System.Action<Kiln.Player!>!
 static Kiln.Players.JoinedOrPresent -> System.Action<Kiln.Player!>!
 static Kiln.Players.Kick(Kiln.PlayerRef player, string! reason) -> System.Threading.Tasks.Task<Kiln.KickResult!>!
+static Kiln.Players.LanguageOf(Kiln.EntityId player) -> string?
 static Kiln.Players.Left -> System.Action<Kiln.Player!>!
 static Kiln.Players.OnJumpSelecting(Kiln.JumpSelectingHandler! handler) -> System.IDisposable!
 static Kiln.Players.PositionOf(Kiln.EntityId entity) -> Kiln.WorldPosition?
 static Kiln.Players.PreferredRespawnAltar() -> Kiln.RespawnAltar?
 static Kiln.Players.RespawnPointOf(Kiln.EntityId player) -> Kiln.RespawnPoint?
+static Kiln.Players.Revive(Kiln.EntityId player, float healthShare, Kiln.EntityId reviver = default(Kiln.EntityId)) -> System.Threading.Tasks.Task<Kiln.PlayerReviveResult!>!
+static Kiln.Players.ReviveTargetOf(Kiln.EntityId reviver) -> Kiln.EntityId
 static Kiln.Players.SetInvisible(Kiln.EntityId player, bool invisible) -> void
 static Kiln.Players.SetRespawnAltar(Kiln.EntityId player, Kiln.EntityId altar) -> System.Threading.Tasks.Task<Kiln.RespawnChoiceResult!>!
 static Kiln.Players.Source.get -> Kiln.PlayerSource

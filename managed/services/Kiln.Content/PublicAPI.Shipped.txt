@@ -473,6 +473,7 @@ Kiln.GameDataEntry
 Kiln.GameDataEntry.Address.get -> ulong
 Kiln.GameDataEntry.Config(string! alias) -> Kiln.GameDataConfig!
 Kiln.GameDataEntry.DisplayName.get -> string!
+Kiln.GameDataEntry.DisplayNameIn(string? language) -> string!
 Kiln.GameDataEntry.DisplayNameSource.get -> Kiln.DisplayNameSource
 Kiln.GameDataEntry.Event(string! type, int k = 0) -> Kiln.GameDataEvent!
 Kiln.GameDataEntry.Fields(string? prefix = null, int limit = 0) -> System.Collections.Generic.IReadOnlyList<Kiln.GameDataField!>!

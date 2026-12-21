@@ -1,7 +1,13 @@
 #nullable enable
 Kiln.AmmoKinds
 Kiln.AmmoKinds.Arrow = 1 -> Kiln.AmmoKinds
+Kiln.AmmoKinds.BuildingMaterial = 16 -> Kiln.AmmoKinds
+Kiln.AmmoKinds.FishingBait = 4 -> Kiln.AmmoKinds
+Kiln.AmmoKinds.None = 0 -> Kiln.AmmoKinds
+Kiln.AmmoKinds.OvergrowthMaterial = 64 -> Kiln.AmmoKinds
+Kiln.AmmoKinds.RoofMaterial = 32 -> Kiln.AmmoKinds
 Kiln.AmmoKinds.Spell = 2 -> Kiln.AmmoKinds
+Kiln.AmmoKinds.TerrainMaterial = 8 -> Kiln.AmmoKinds
 Kiln.ClientEquip
 Kiln.ClientEquip.Cancel() -> bool
 Kiln.ClientEquip.From.get -> Kiln.SlotId
@@ -720,6 +726,7 @@ Kiln.GearState
 Kiln.GearState.<Clone>$() -> Kiln.GearState!
 Kiln.GearState.BaseLevel.get -> int
 Kiln.GearState.BaseLevel.init -> void
+Kiln.GearState.BuffDuration.get -> double?
 Kiln.GearState.ConfigOverrides.get -> System.Collections.Generic.IReadOnlyDictionary<uint, double>?
 Kiln.GearState.Deconstruct(out Kiln.ItemInstanceRef Item, out Kiln.ItemId Type, out Kiln.ItemRarity Rarity, out Kiln.ItemRarity TypeRarity, out Kiln.ItemRarity MaxRarity, out int Level, out int BaseLevel, out int Enhancements, out int Unlocked, out int MaxLevel, out bool HasSocket, out int? Durability, out int? DurabilityMax, out System.Collections.Generic.IReadOnlyList<Kiln.PerkSlot!>! Perks) -> void
 Kiln.GearState.Durability.get -> int?
@@ -1348,6 +1355,15 @@ Kiln.PlayerEquippingEvent.PlayerEquippingEvent(Kiln.DecisionId id, Kiln.EventEnt
 Kiln.PlayerEquippingEvent.PlayerKey.get -> Kiln.EventEntityKey
 Kiln.PlayerEquippingEvent.PriorCanceled.get -> bool
 Kiln.PlayerEquippingEvent.PriorCanceledBy.get -> string?
+Kiln.PlayerSelectingAmmoEvent
+Kiln.PlayerSelectingAmmoEvent.CanCancel.get -> bool
+Kiln.PlayerSelectingAmmoEvent.Carried.get -> int?
+Kiln.PlayerSelectingAmmoEvent.Involves(Kiln.EntityId entity) -> bool
+Kiln.PlayerSelectingAmmoEvent.Item.get -> Kiln.ItemId
+Kiln.PlayerSelectingAmmoEvent.ItemName.get -> string!
+Kiln.PlayerSelectingAmmoEvent.Kind.get -> Kiln.AmmoKinds
+Kiln.PlayerSelectingAmmoEvent.Player.get -> Kiln.EntityId
+Kiln.PlayerSelectingAmmoEvent.Previous.get -> Kiln.ItemId?
 Kiln.PlayerStorage
 Kiln.PlayerStorage.Activate(Kiln.EntityId player, int index) -> System.Threading.Tasks.Task<Kiln.EquipResult!>!
 Kiln.PlayerStorage.Client
@@ -1950,6 +1966,7 @@ override Kiln.OrphanTarget.ToString() -> string!
 override Kiln.PerkSlot.Equals(object? obj) -> bool
 override Kiln.PerkSlot.GetHashCode() -> int
 override Kiln.PerkSlot.ToString() -> string!
+override Kiln.PlayerSelectingAmmoEvent.ToString() -> string!
 override Kiln.PlayerStorage.ToString() -> string!
 override Kiln.PlayerStorageAmmoOptions.Equals(object? obj) -> bool
 override Kiln.PlayerStorageAmmoOptions.GetHashCode() -> int

@@ -32,8 +32,9 @@ var homes = _cfg.Value.MaxHomes;                    // always the current value 
 ```
 - Kinds: `Common` → `<configDir>/<modid>.json`, `Server` → `<modid>-server.json`, `Client` → `<modid>-client.json`;
   `Register<T>(kind, name)` for more files (`<modid>-<name>.json`).
-- `<configDir>` is `kiln/config`, or the active profile's `configDir` ([profiles.md](profiles.md)); `Config.Directory`
-  tells which. Never build the path yourself (and never derive other folders from it).
+- `<configDir>` is `kiln/config`, or the active profile's `configDir` ([profiles.md](profiles.md); the full paths for
+  players: [files.md](files.md)); `Config.Directory` tells which. Never build the path yourself (and never derive other
+  folders from it).
 - Types: bool, whole numbers, float/double/decimal, string, enums, `TimeSpan`, lists/arrays of those, nested classes.
   Attributes: `[Comment]`, `[Range]` (also DataAnnotations' `RangeAttribute`), `[RequiresRestart]`, `[Synced]`,
   `[Personal]` (below), `[ConfigKey("name")]`, `[ConfigIgnore]`. Keys are camelCase member names.

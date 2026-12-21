@@ -1,6 +1,137 @@
 {
   "released": [
     {
+      "version": "0.2.0-dev.33.23",
+      "date": "2026-12-21",
+      "title": "Placed things kept safe, revive and ammo lists",
+      "summary": "The last 0.2.0-dev.33 patch with new features: Kiln copies a world before a missing mod's placed things are lost, and mods can revive a downed friend, deal damage as a share of maximum health and read the arrow and spell list. Fixes from players' reports too.",
+      "patch": true,
+      "features": [
+        {
+          "title": "Chests placed from a mod are no longer lost without a warning",
+          "text": "If a world starts once without a mod, the chests placed from that mod were deleted at the next save. Kiln now copies the world before that save and says plainly which mod is missing and where the copy is; install the mod again and restore the copy from the launcher's Backups list.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Walls of fire that stand on the ground",
+          "text": "A spell's line zone can run across where you aim, centred on the spot, stay level when you look up or down, and follow the ground under each stretch, so a wall on a slope reaches whoever stands at either end. Thanks to sailia, whose Wall of Fire in More Spells is the first to use it.",
+          "area": "api",
+          "kind": "improved",
+          "gamePending": true
+        },
+        {
+          "title": "Damage as a share of maximum health",
+          "text": "Spell mods can deal poison, fire or any other kind of damage as a share of an enemy's maximum health, with a limit, and a lower one for bosses. Enemies' resistances apply and you see the game's own damage numbers. More Spells' gas spells are the first to use it. Thanks to sailia for the idea.",
+          "area": "api",
+          "kind": "new",
+          "gamePending": true
+        },
+        {
+          "title": "Revive a downed friend from a mod",
+          "text": "Mods can revive a downed player with part of their health, as when you hold Interact on them but without the wait, for example with a resurrection spell. It works for every player in the world, the host of a world you host too. Mods can also tell when a player goes down, is revived or gives up. Thanks to sailia for the idea, for More Spells.",
+          "area": "api",
+          "kind": "new",
+          "gamePending": true
+        },
+        {
+          "title": "Mods can read the arrow and spell list",
+          "text": "Mods can see every arrow, spell, bait or material the game lists for the item in hand, choose one by name, and stop a choice on the server. They can also read back the hotbar slot and the actions they hold.",
+          "area": "api",
+          "kind": "improved",
+          "gamePending": true
+        },
+        {
+          "title": "Mods can read back what they set",
+          "text": "Whatever a mod can set, it can now read back by the same key and in the same terms: permission groups, buff durations, hints, compass marks, HUD lines, inventory marks, effect parameters and more.",
+          "area": "api",
+          "kind": "improved",
+          "gamePending": true
+        },
+        {
+          "title": "Mods can list the game's UI art",
+          "text": "A mod can ask which of the game's UI pictures this game build has, such as its status and taming icons, instead of hardcoding a name that a game update can rename. Thanks to crypticjunk.",
+          "area": "api",
+          "kind": "new",
+          "gamePending": true
+        },
+        {
+          "title": "Mods can set how fast character flight goes up and down",
+          "text": "A mod can slow down or speed up climbing and sinking in character flight and NoClip, so a floating spell such as More Spells' Fly doesn't have to shoot up and down at 8 m/s. Flying across is unchanged.",
+          "area": "api",
+          "kind": "new",
+          "gamePending": true
+        },
+        {
+          "title": "Headings in a mod's crafting tab",
+          "text": "A mod's crafting tab can hold several lists, each with its own heading, as the game's tabs do, so a \"Spells\" tab can list its spells by school. A subcategory meant for a mod's tab no longer ends up in the wrong tab without a word: it lands where the mod asked, or the mod's log says why it can't. Thanks to sailia, for More Spells' spell tab.",
+          "area": "api",
+          "kind": "new",
+          "gamePending": true
+        },
+        {
+          "title": "Mod spells, buffs, perks and abilities in your language",
+          "text": "Mods can give their spells, eternal spells, buffs, perks and abilities a name and description in other languages, as they already could for items. Your game shows them in its language, and in English where a mod has none. A server mod can also answer each player in chat in the language of their game.",
+          "area": "api",
+          "kind": "new",
+          "gamePending": true
+        },
+        {
+          "title": "Water in your bases flows again after you've been away",
+          "text": "When the game resets an area about 30 minutes after everyone leaves, it gave up on water in your bases that couldn't start flowing at once, so that water stayed still until the world was loaded again. Kiln now lets the game try it again, on a dedicated server and in a world you host. This is a bug in the game itself.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "A locked mod hairstyle or beard at the barber needs its unlock",
+          "text": "In a world you host, a mod's hairstyle or beard the player picks at the barber now needs its unlock also when a mod's barber tab copies the current look into its draft, or the player picks it after the tab drafted. A refused pick is never given, and the rest of the draft still applies.",
+          "area": "content",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Mod marks no longer cover the game's item tooltip",
+          "text": "Marks a mod puts on inventory slots were drawn over the details panel of the item under the pointer, at a chest and on the Character screen. Kiln now leaves out the marks under it. Thanks to TerconTercon for the report.",
+          "area": "api",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Pets, server cameras, hot reloads and narrations are more reliable",
+          "text": "Every pet request gets an answer and frees the pet, a server mod hears when an outage ended its camera on a player's screen, a hot reload keeps the running version when the new one can never load, what a server sends as a player leaves reaches the player's game, and a stopped narration stays stopped.",
+          "area": "api",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "The tools that cook a mod's sounds, animations and models read its files as the game does",
+          "text": "Commas inside quotes, comments, a byte order mark and files saved in a Windows code page no longer garble or drop a mod's sounds, and recipes can be named by a path relative to the mod's folder.",
+          "area": "tools",
+          "kind": "fix"
+        },
+        {
+          "title": "A failed or cancelled cook keeps your changes",
+          "text": "If you save, add or delete one of your mod's files while the launcher is cooking it and the cook fails or is cancelled, your change now stays. Before, the launcher could put back the old files.",
+          "area": "tools",
+          "kind": "fix"
+        },
+        {
+          "title": "103 more launcher texts in French",
+          "text": "Thanks to alizaza51p-spec for the translation.",
+          "area": "launcher",
+          "kind": "improved"
+        },
+        {
+          "title": "Fixes from players' reports",
+          "text": "Bugs players report are fixed and shipped as soon as each fix is reviewed.",
+          "area": "core",
+          "kind": "fix"
+        }
+      ]
+    },
+    {
       "version": "0.2.0-dev.33.22",
       "date": "2026-12-20",
       "title": "The moved hotbar fix, shared pack updates and live fog for mods",
@@ -8259,139 +8390,8 @@
   ],
   "upcoming": [
     {
-      "version": "0.2.0-dev.33.23",
-      "status": "next",
-      "title": "Placed things kept safe, revive and ammo lists",
-      "summary": "The last 0.2.0-dev.33 patch with new features: Kiln copies a world before a missing mod's placed things are lost, and mods can revive a downed friend, deal damage as a share of maximum health and read the arrow and spell list. Fixes from players' reports too.",
-      "patch": true,
-      "features": [
-        {
-          "title": "Chests placed from a mod are no longer lost without a warning",
-          "text": "If a world starts once without a mod, the chests placed from that mod were deleted at the next save. Kiln now copies the world before that save and says plainly which mod is missing and where the copy is; install the mod again and restore the copy from the launcher's Backups list.",
-          "area": "core",
-          "kind": "fix",
-          "gamePending": true
-        },
-        {
-          "title": "Walls of fire that stand on the ground",
-          "text": "A spell's line zone can run across where you aim, centred on the spot, stay level when you look up or down, and follow the ground under each stretch, so a wall on a slope reaches whoever stands at either end. Thanks to sailia, whose Wall of Fire in More Spells is the first to use it.",
-          "area": "api",
-          "kind": "improved",
-          "gamePending": true
-        },
-        {
-          "title": "Damage as a share of maximum health",
-          "text": "Spell mods can deal poison, fire or any other kind of damage as a share of an enemy's maximum health, with a limit, and a lower one for bosses. Enemies' resistances apply and you see the game's own damage numbers. More Spells' gas spells are the first to use it. Thanks to sailia for the idea.",
-          "area": "api",
-          "kind": "new",
-          "gamePending": true
-        },
-        {
-          "title": "Revive a downed friend from a mod",
-          "text": "Mods can revive a downed player with part of their health, as when you hold Interact on them but without the wait, for example with a resurrection spell. It works for every player in the world, the host of a world you host too. Mods can also tell when a player goes down, is revived or gives up. Thanks to sailia for the idea, for More Spells.",
-          "area": "api",
-          "kind": "new",
-          "gamePending": true
-        },
-        {
-          "title": "Mods can read the arrow and spell list",
-          "text": "Mods can see every arrow, spell, bait or material the game lists for the item in hand, choose one by name, and stop a choice on the server. They can also read back the hotbar slot and the actions they hold.",
-          "area": "api",
-          "kind": "improved",
-          "gamePending": true
-        },
-        {
-          "title": "Mods can read back what they set",
-          "text": "Whatever a mod can set, it can now read back by the same key and in the same terms: permission groups, buff durations, hints, compass marks, HUD lines, inventory marks, effect parameters and more.",
-          "area": "api",
-          "kind": "improved",
-          "gamePending": true
-        },
-        {
-          "title": "Mods can list the game's UI art",
-          "text": "A mod can ask which of the game's UI pictures this game build has, such as its status and taming icons, instead of hardcoding a name that a game update can rename. Thanks to crypticjunk.",
-          "area": "api",
-          "kind": "new",
-          "gamePending": true
-        },
-        {
-          "title": "Mods can set how fast character flight goes up and down",
-          "text": "A mod can slow down or speed up climbing and sinking in character flight and NoClip, so a floating spell such as More Spells' Fly doesn't have to shoot up and down at 8 m/s. Flying across is unchanged.",
-          "area": "api",
-          "kind": "new",
-          "gamePending": true
-        },
-        {
-          "title": "Headings in a mod's crafting tab",
-          "text": "A mod's crafting tab can hold several lists, each with its own heading, as the game's tabs do, so a \"Spells\" tab can list its spells by school. A subcategory meant for a mod's tab no longer ends up in the wrong tab without a word: it lands where the mod asked, or the mod's log says why it can't. Thanks to sailia, for More Spells' spell tab.",
-          "area": "api",
-          "kind": "new",
-          "gamePending": true
-        },
-        {
-          "title": "Mod spells, buffs, perks and abilities in your language",
-          "text": "Mods can give their spells, eternal spells, buffs, perks and abilities a name and description in other languages, as they already could for items. Your game shows them in its language, and in English where a mod has none. A server mod can also answer each player in chat in the language of their game.",
-          "area": "api",
-          "kind": "new",
-          "gamePending": true
-        },
-        {
-          "title": "Water in your bases flows again after you've been away",
-          "text": "When the game resets an area about 30 minutes after everyone leaves, it gave up on water in your bases that couldn't start flowing at once, so that water stayed still until the world was loaded again. Kiln now lets the game try it again, on a dedicated server and in a world you host. This is a bug in the game itself.",
-          "area": "core",
-          "kind": "fix",
-          "gamePending": true
-        },
-        {
-          "title": "A locked mod hairstyle or beard at the barber needs its unlock",
-          "text": "In a world you host, a mod's hairstyle or beard the player picks at the barber now needs its unlock also when a mod's barber tab copies the current look into its draft, or the player picks it after the tab drafted. A refused pick is never given, and the rest of the draft still applies.",
-          "area": "content",
-          "kind": "fix",
-          "gamePending": true
-        },
-        {
-          "title": "Mod marks no longer cover the game's item tooltip",
-          "text": "Marks a mod puts on inventory slots were drawn over the details panel of the item under the pointer, at a chest and on the Character screen. Kiln now leaves out the marks under it. Thanks to TerconTercon for the report.",
-          "area": "api",
-          "kind": "fix",
-          "gamePending": true
-        },
-        {
-          "title": "Pets, server cameras, hot reloads and narrations are more reliable",
-          "text": "Every pet request gets an answer and frees the pet, a server mod hears when an outage ended its camera on a player's screen, a hot reload keeps the running version when the new one can never load, what a server sends as a player leaves reaches the player's game, and a stopped narration stays stopped.",
-          "area": "api",
-          "kind": "fix",
-          "gamePending": true
-        },
-        {
-          "title": "The tools that cook a mod's sounds, animations and models read its files as the game does",
-          "text": "Commas inside quotes, comments, a byte order mark and files saved in a Windows code page no longer garble or drop a mod's sounds, and recipes can be named by a path relative to the mod's folder.",
-          "area": "tools",
-          "kind": "fix"
-        },
-        {
-          "title": "A failed or cancelled cook keeps your changes",
-          "text": "If you save, add or delete one of your mod's files while the launcher is cooking it and the cook fails or is cancelled, your change now stays. Before, the launcher could put back the old files.",
-          "area": "tools",
-          "kind": "fix"
-        },
-        {
-          "title": "103 more launcher texts in French",
-          "text": "Thanks to alizaza51p-spec for the translation.",
-          "area": "launcher",
-          "kind": "improved"
-        },
-        {
-          "title": "Fixes from players' reports",
-          "text": "Bugs players report are fixed and shipped as soon as each fix is reviewed.",
-          "area": "core",
-          "kind": "fix"
-        }
-      ]
-    },
-    {
       "version": "0.2.0-dev.33.24",
-      "status": "planned",
+      "status": "next",
       "title": "Fixes as they are reviewed",
       "summary": "A fix patch: fixes from players' reports, shipped as each is reviewed. New features go to 1.0.",
       "patch": true,

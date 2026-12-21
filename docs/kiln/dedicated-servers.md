@@ -388,8 +388,8 @@ rented host that means working from a copy of the server folder, which we haven'
 
 ## Kiln's server settings (`kiln/config`)
 
-Kiln's own settings are JSON files in `kiln/config` (or the active profile's configDir). Each is optional: without it,
-or without a key, the default applies.
+Kiln's own settings are JSON files in the server folder's `kiln/config`. Each is optional: without it, or without a key,
+the default applies. (On a player's own game the folder is often another one: [files.md](files.md).)
 
 | File | Sets | Details |
 |---|---|---|

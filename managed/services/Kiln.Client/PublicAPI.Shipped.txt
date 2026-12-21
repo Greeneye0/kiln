@@ -119,6 +119,7 @@ Kiln.GameInputPlayer
 Kiln.GameInputPlayer.Dispose() -> void
 Kiln.GameInputPlayer.Hold(Kiln.GameAction action) -> System.Threading.Tasks.Task<Kiln.GameInputResult!>!
 Kiln.GameInputPlayer.Hold(Kiln.GameAction action, System.Numerics.Vector2 direction) -> System.Threading.Tasks.Task<Kiln.GameInputResult!>!
+Kiln.GameInputPlayer.IsHeld(Kiln.GameAction action) -> bool
 Kiln.GameInputPlayer.Options.get -> Kiln.GameInputOptions
 Kiln.GameInputPlayer.Press(Kiln.GameAction action, System.Numerics.Vector2 direction, int samples = 1) -> System.Threading.Tasks.Task<Kiln.GameInputResult!>!
 Kiln.GameInputPlayer.Press(Kiln.GameAction action, int samples = 1) -> System.Threading.Tasks.Task<Kiln.GameInputResult!>!
@@ -137,6 +138,7 @@ Kiln.GameInputRefusal.Gate = 1 -> Kiln.GameInputRefusal
 Kiln.GameInputRefusal.NoPlayer = 4 -> Kiln.GameInputRefusal
 Kiln.GameInputRefusal.None = 0 -> Kiln.GameInputRefusal
 Kiln.GameInputRefusal.NotDown = 10 -> Kiln.GameInputRefusal
+Kiln.GameInputRefusal.NotListed = 12 -> Kiln.GameInputRefusal
 Kiln.GameInputRefusal.Skipped = 2 -> Kiln.GameInputRefusal
 Kiln.GameInputRefusal.Unsupported = 7 -> Kiln.GameInputRefusal
 Kiln.GameInputRefusal.WorldEnded = 5 -> Kiln.GameInputRefusal
@@ -243,6 +245,7 @@ static Kiln.CrosshairHit.operator !=(Kiln.CrosshairHit left, Kiln.CrosshairHit r
 static Kiln.CrosshairHit.operator ==(Kiln.CrosshairHit left, Kiln.CrosshairHit right) -> bool
 static Kiln.GameInput.Available.get -> bool
 static Kiln.GameInput.HeldItem.get -> Kiln.ItemId?
+static Kiln.GameInput.HotbarSlot.get -> int?
 static Kiln.GameInput.IsHeld(Kiln.GameAction action) -> bool
 static Kiln.GameInput.OnSample(Kiln.GameInputHandler! handler) -> System.IDisposable!
 static Kiln.GameInput.OnSampleWith(Kiln.GameInputHandler! handler, Kiln.GameInputOptions options) -> System.IDisposable!
