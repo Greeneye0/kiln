@@ -21,4 +21,8 @@
     <ProjectReference Include="../../services/Kiln.Network/Kiln.Network.csproj" />
     <ProjectReference Include="../../services/Kiln.Client/Kiln.Client.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- the late-call check (Markers.Get, All, Sent and SuppressedSent of a gone mod read null or empty) -->
+    <Compile Include="../../Kiln.TestKit/Shared/LateCalls.cs" Link="Shared/LateCalls.cs" />
+  </ItemGroup>
 </Project>

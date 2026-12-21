@@ -72,6 +72,9 @@ bool anchors_follow(uint64_t serial, KilnVec3* position, uint32_t* reason);
 // leaf lock, which never calls out, so a store may call it under its own lock.
 uint32_t anchors_retain(KilnOwner owner, uint32_t world_kind, KilnMarkerAnchor lease, uint64_t* serial, char* why, size_t cap);
 void anchors_drop(uint64_t serial);
+// Since 1.0 (the reads): the entity of a watched incarnation (Record::follow), also after it ended while a record still
+// references it. Any thread, the anchors' leaf lock only; false for serial 0 or an unknown serial.
+bool anchors_entity(uint64_t serial, uint32_t* entity);
 
 // ---- S5, S6: surfaces (surfaces.cpp) ------------------------------------------------------------------------------------
 void surfaces_ready();                        // on_ready: kiln.render / kiln.ui, report markers.map, .compass, .world, .nameplates
@@ -96,6 +99,7 @@ KilnResult link_unsend(KilnOwner owner, KilnEntity recipient, KilnStr key, KilnM
 KilnResult link_clear_sent(KilnOwner owner, KilnEntity recipient, KilnMarkerResult* r);
 KilnResult link_suppress_sent(KilnOwner owner, KilnEntity recipient, KilnStr key, KilnMarkerResult* r);
 KilnResult link_release_owner(KilnOwner owner, bool retiring);  // sent layers and store binding together
+void link_read_sent(KilnOwner owner, KilnEntity recipient, std::vector<ReadRow>* out);  // since 1.0: Server::read_layer
 // The player's deletes of received records (GitHub issue 163; receiver.h): whether the server takes them now, and one.
 bool link_takes_deletes();
 bool link_player_delete(const std::string& ns, uint64_t remote_generation, const std::string& key, uint64_t wire_id, uint32_t player);

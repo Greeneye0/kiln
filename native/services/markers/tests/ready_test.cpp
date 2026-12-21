@@ -47,6 +47,7 @@ void anchors_release_owner(KilnOwner) {}
 bool anchors_follow(uint64_t, KilnVec3*, uint32_t*) { return false; }
 uint32_t anchors_retain(KilnOwner, uint32_t, KilnMarkerAnchor, uint64_t*, char*, size_t) { return KILN_MARKER_INVALID_ANCHOR; }
 void anchors_drop(uint64_t) {}
+bool anchors_entity(uint64_t, uint32_t*) { return false; }
 void surfaces_ready() {}
 void surfaces_world(const KilnWorldEvent&, std::vector<Note>*) {}
 void surfaces_client_post(std::vector<Note>*) {}

@@ -466,6 +466,72 @@ void Store::snapshot_client(std::vector<ClientRow>* out) const {
     }
 }
 
+// ---- reads (since 1.0) ----------------------------------------------------------------------------------------------------
+
+namespace {
+bool by_ns_key(const ReadRow& a, const ReadRow& b) { return std::tie(a.ns, a.key) < std::tie(b.ns, b.key); }
+}  // namespace
+
+bool Store::read_local(KilnOwner owner, std::string_view key, ReadRow* out) const {
+    std::lock_guard g(mu_);
+    if (retired_.count(owner)) return false;
+    const auto bit = bindings_.find(owner);
+    if (bit == bindings_.end()) return false;
+    const Binding& b = bit->second;
+    const auto it = b.local.find(key);
+    if (it == b.local.end()) return false;
+    out->source = KILN_MARKER_LOCAL;
+    out->recipient = 0;
+    out->flags = 0;
+    out->owner = owner;
+    out->generation = b.generation;
+    out->ns = ledger_[b.ledger].ns;
+    out->key = it->first;
+    out->text.assign(it->second.text.data(), it->second.text.size());
+    out->rec = it->second;
+    out->rec.text = {};
+    return true;
+}
+
+void Store::read_client(std::vector<ReadRow>* out) const {
+    out->clear();
+    size_t locals = 0;
+    {
+        std::lock_guard g(mu_);
+        out->reserve(local_total_ + received_total_);
+        for (const auto& [owner, b] : bindings_) {
+            if (retired_.count(owner)) continue;
+            for (const auto& [key, rec] : b.local) {
+                ReadRow row;
+                row.owner = owner;
+                row.generation = b.generation;
+                row.ns = ledger_[b.ledger].ns;
+                row.key = key;
+                row.text.assign(rec.text.data(), rec.text.size());
+                row.rec = rec;
+                row.rec.text = {};
+                out->push_back(std::move(row));
+            }
+        }
+        locals = out->size();
+        for (const auto& [k, rr] : received_) {
+            ReadRow row;
+            row.source = KILN_MARKER_RECEIVED;
+            row.flags = rr.followed ? static_cast<uint32_t>(KILN_MARKER_RECORD_FOLLOWS) : 0u;
+            row.generation = rr.virtual_generation;
+            row.ns = std::get<0>(k);
+            row.key = std::get<2>(k);
+            row.text.assign(rr.rec.text.data(), rr.rec.text.size());
+            row.rec = rr.rec;  // a followed one: x, y, z the last pose the server sent
+            row.rec.text = {};
+            row.rec.follow = 0;  // the server's incarnation is not this process's
+            out->push_back(std::move(row));
+        }
+    }
+    std::sort(out->begin(), out->begin() + static_cast<std::ptrdiff_t>(locals), &by_ns_key);
+    std::stable_sort(out->begin() + static_cast<std::ptrdiff_t>(locals), out->end(), &by_ns_key);
+}
+
 uint32_t Store::local_count() const {
     std::lock_guard g(mu_);
     return local_total_;

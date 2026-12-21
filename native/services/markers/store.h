@@ -102,6 +102,18 @@ struct ClientRow {
     uint64_t pose_prev_ms = 0, pose_last_ms = 0;
 };
 
+// One record as a read answers it (since 1.0; kiln_markers.h get_local, list_client, list_sent): a copy taken under the
+// store's or the link's lock, its text owned. The glue fills a KilnMarkerRecord from it.
+struct ReadRow {
+    uint32_t source = KILN_MARKER_LOCAL;  // KILN_MARKER_LOCAL, _SERVER_BROADCAST, _SERVER_TARGET or _RECEIVED
+    uint32_t recipient = 0;               // SERVER_TARGET: the player whose layer holds it
+    uint32_t flags = 0;                   // KILN_MARKER_RECORD_FOLLOWS, _SUPPRESSED
+    KilnOwner owner = 0;                  // the publisher's owner; 0 for a received record
+    uint64_t generation = 0;              // the publisher generation (received: the virtual publisher's)
+    std::string ns, key, text;
+    Record rec;                           // rec.text is not used (text holds its bytes); rec.follow the incarnation serial
+};
+
 // The spec's own rules (chapter 04 §4.5 schema) for any store (local or the server layers): nullptr when it is valid;
 // `out` then holds the normalized record (its text still the caller's bytes) and `key` the key.
 const char* validate_spec(const KilnMarkerSpec& s, Record* out, std::string_view* key);
@@ -191,6 +203,14 @@ public:
     uint64_t received_text_skips() const;
     // The store's clock (steady milliseconds; tests set their own).
     void set_clock(uint64_t (*clock)()) { clock_ = clock; }
+
+    // ---- reads (since 1.0; any thread, one hold of the lock, nothing called under it) ----
+    // The owner's local record of key: false when there is none (never set, removed, cleared, the world stopped) or the
+    // owner is not bound or was retired. The caller also hides an owner the core began to revoke (kiln::retire::gone).
+    bool read_local(KilnOwner owner, std::string_view key, ReadRow* out) const;
+    // Every local record (of every bound owner; by namespace, then key), then every received one (by namespace, then key;
+    // owner 0, FOLLOWS for a followed one, its position the last the server sent).
+    void read_client(std::vector<ReadRow>* out) const;
 
     // ---- for tests and logs ----
     // The client's rows now (local, then received), for the surfaces at a client Post.

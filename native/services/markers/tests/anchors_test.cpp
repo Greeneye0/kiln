@@ -878,6 +878,45 @@ void disarm_gate() {
 
 }  // namespace
 
+// Since 1.0 (the reads): a followed local record reads back its incarnation (the capture's incarnation) and that
+// incarnation's entity, also after the entity ended while the record still references it; nothing once it is freed.
+void read_follow() {
+    kmk_test::begin();
+    World h;
+    Arena arena;
+    Switches sw;
+    sw.local = true;
+    sw.world = true;
+    sw.anchors_client = true;
+    Store st(arena, sw);
+    st.world_started(KILN_WORLD_CLIENT);
+    h.w->world_started(KILN_WORLD_CLIENT, kClientStorage, 1);
+    st.set_follow(&acquire_cb, &release_cb, h.w.get());
+    CHECK_EQ(st.bind(7, KilnStr{"follow.mod", 10}), KILN_OK);
+    h.fw->put(kClientWorld, 90, 1, 2, 3);
+    auto a = cap(*h.w, 7, KILN_WORLD_CLIENT, 1, 90);
+    uint32_t entity = 0;
+    CHECK(h.w->entity_of(a.incarnation, &entity) && entity == 90u);  // the lease watches it
+    CHECK(!h.w->entity_of(0, &entity));
+    CHECK(!h.w->entity_of(a.incarnation + 1000, &entity));
+    StoreSpec sp("plate", a.anchor);
+    CHECK_EQ(set(st, 7, sp).status, KILN_MARKER_ACCEPTED);
+    CHECK_EQ(h.w->release(7, a.anchor), KILN_OK);  // the record keeps following
+    ReadRow row;
+    CHECK(st.read_local(7, "plate", &row));
+    CHECK(row.rec.follow == a.incarnation && row.rec.x == 0 && row.rec.y == 0 && row.rec.z == 0 && row.text == "Nameplate");
+    entity = 0;
+    CHECK(h.w->entity_of(row.rec.follow, &entity) && entity == 90u);
+    h.w->structural(kClientStorage, 90);  // destroyed: the incarnation ended, the record still references it
+    entity = 0;
+    CHECK(h.w->entity_of(row.rec.follow, &entity) && entity == 90u);
+    KilnMarkerResult rr{};
+    rr.size = sizeof rr;
+    CHECK_EQ(st.remove_local(7, KilnStr{"plate", 5}, &rr), KILN_OK);  // the last reference: the slot goes
+    CHECK(!h.w->entity_of(row.rec.follow, &entity));
+    kmk_test::end("1.0 reads: a followed record reads its incarnation and that incarnation's entity while it is referenced");
+}
+
 int main() {
     std::setvbuf(stdout, nullptr, _IOLBF, 0);  // every line out before a sanitizer stops the run
     serials_and_leases();
@@ -894,6 +933,7 @@ int main() {
     reader();
     store_follow();
     store_follow_limit();
+    read_follow();
     live_counts_per_kind();
     disarm_gate();
     return kmk_test::finish("anchors_test");

@@ -359,6 +359,15 @@ bool Watches::follow(uint64_t serial, KilnVec3* position, uint32_t* reason) cons
     return true;
 }
 
+bool Watches::entity_of(uint64_t serial, uint32_t* entity) const {
+    if (!serial) return false;
+    std::lock_guard g(mu_);
+    const auto it = by_serial_.find(serial);
+    if (it == by_serial_.end()) return false;
+    if (entity) *entity = slots_[it->second].entity;
+    return true;
+}
+
 bool Watches::lease(KilnOwner owner, KilnMarkerAnchor handle, ToRead* t, uint32_t* kind, uint64_t* epoch) const {
     std::lock_guard g(mu_);
     const auto it = by_handle_.find(handle);

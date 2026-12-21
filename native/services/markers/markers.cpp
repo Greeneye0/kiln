@@ -16,6 +16,7 @@
 // The table keeps its immediate behaviour and records each call with the Gate under its caller, on the kind of its layer.
 #include <windows.h>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstddef>
@@ -45,6 +46,7 @@
 #include "pins_gate.h"
 #include "pins_watch.h"
 #include "store.h"
+#include "text.h"
 #include "../owner_retire.h"
 
 namespace {
@@ -636,11 +638,95 @@ KilnResult KILN_CALL t_send_ex(KilnOwner owner, KilnEntity to, const KilnMarkerS
     return t_send(owner, to, &spec->base, r);
 }
 
+// ---- since 1.0: the records read back (kiln_markers.h get_local, list_client, list_sent) --------------------------------
+// Any thread: the store's or the link's lock, then the anchors' leaf lock for a followed record's entity; no game call, no
+// callback. A revoked owner reads as having nothing from the moment its revoke began (kiln::retire::gone), before the
+// release it starts has finished.
+
+template <size_t N>
+void copy_text(char (&to)[N], const std::string& from) {
+    std::memcpy(to, from.data(), std::min(from.size(), N - 1));  // the record was zeroed: NUL-terminated
+}
+
+// One read row as the caller's record, copied to `to` (size: what the caller set; the caller's tail past
+// sizeof(KilnMarkerRecord) stays; `to` may be any address of a list at the caller's stride).
+void fill_record(const kmk::ReadRow& row, uint32_t size, void* to) {
+    KilnMarkerRecord r{};
+    r.size = size;
+    r.source = row.source;
+    r.recipient = row.recipient;
+    r.flags = row.flags;
+    r.owner = row.owner;
+    r.publisher_generation = row.generation;
+    if (row.rec.follow) {  // a local or sent record that follows: its incarnation on this process's side, and its entity
+        r.flags |= KILN_MARKER_RECORD_FOLLOWS;
+        r.follow = row.rec.follow;
+        uint32_t entity = 0;
+        if (kmk::anchors_entity(row.rec.follow, &entity)) r.follow_entity = entity;
+    }
+    r.surfaces = row.rec.surfaces;
+    r.position = KilnVec3{row.rec.x, row.rec.y, row.rec.z};
+    r.height = row.rec.height;
+    r.max_distance = row.rec.max_distance;
+    r.icon_type = row.rec.icon;
+    r.rgba = row.rec.rgba;
+    r.priority = row.rec.priority;
+    r.map_label_mode = row.rec.label_mode;
+    r.text_style = row.rec.text_style;
+    r.show_icon = row.rec.show_icon;
+    r.appearance = row.rec.appearance;
+    r.bar = row.rec.bar;
+    r.image = row.rec.image;
+    r.shape = row.rec.shape;
+    copy_text(r.ns, row.ns);
+    copy_text(r.key, row.key);
+    copy_text(r.text, row.text);
+    std::memcpy(to, &r, sizeof r);
+}
+
+bool list_args_ok(const KilnMarkerRecord* out, uint32_t capacity, const uint32_t* count) {
+    return count && (!capacity || (out && out[0].size >= sizeof(KilnMarkerRecord)));
+}
+
+// The rows of owners that are not being revoked, at the caller's stride: *count all of them, min(capacity, *count) written.
+KilnResult copy_rows(std::vector<kmk::ReadRow>& rows, KilnMarkerRecord* out, uint32_t capacity, uint32_t* count) {
+    rows.erase(std::remove_if(rows.begin(), rows.end(), [](const kmk::ReadRow& r) { return r.owner && kiln::retire::gone(r.owner); }),
+               rows.end());
+    *count = static_cast<uint32_t>(rows.size());
+    if (!capacity) return KILN_OK;
+    const uint32_t stride = out[0].size;
+    auto* base = reinterpret_cast<uint8_t*>(out);
+    const uint32_t n = std::min<uint32_t>(capacity, *count);
+    for (uint32_t i = 0; i < n; ++i) fill_record(rows[i], stride, base + static_cast<size_t>(i) * stride);
+    return KILN_OK;
+}
+
+KilnResult KILN_CALL t_get_local(KilnOwner owner, KilnStr key, KilnMarkerRecord* out) {
+    if (!owner || !out || out->size < sizeof(KilnMarkerRecord) || !kmk::valid_identifier(key.ptr, key.len)) return KILN_ERR_INVALID_ARGUMENT;
+    kmk::ReadRow row;
+    if (kiln::retire::gone(owner) || !g_store.read_local(owner, std::string_view(key.ptr, key.len), &row)) return KILN_ERR_NOT_FOUND;
+    fill_record(row, out->size, out);
+    return KILN_OK;
+}
+KilnResult KILN_CALL t_list_client(KilnMarkerRecord* out, uint32_t capacity, uint32_t* count) {
+    if (!list_args_ok(out, capacity, count)) return KILN_ERR_INVALID_ARGUMENT;
+    std::vector<kmk::ReadRow> rows;
+    g_store.read_client(&rows);
+    return copy_rows(rows, out, capacity, count);
+}
+KilnResult KILN_CALL t_list_sent(KilnOwner owner, KilnEntity recipient, KilnMarkerRecord* out, uint32_t capacity, uint32_t* count) {
+    if (!owner || !list_args_ok(out, capacity, count)) return KILN_ERR_INVALID_ARGUMENT;
+    std::vector<kmk::ReadRow> rows;
+    if (!kiln::retire::gone(owner)) kmk::link_read_sent(owner, recipient, &rows);
+    return copy_rows(rows, out, capacity, count);
+}
+
 const KilnMarkersApi kTable = {{sizeof(KilnMarkersApi), KILN_MARKERS_VERSION},
                                &t_bind_owner, &t_release_owner, &t_catalog_count, &t_catalog_at, &t_catalog_resolve,
                                &t_world_epoch, &t_capture_anchor, &t_release_anchor, &t_set_local, &t_remove_local,
                                &t_clear_local, &t_send, &t_unsend, &t_clear_sent, &t_suppress_sent, &t_subscribe,
-                               &t_unsubscribe, &t_set_local_ex, &t_send_ex};
+                               &t_unsubscribe, &t_set_local_ex, &t_send_ex,
+                               &t_get_local, &t_list_client, &t_list_sent};  // since 1.0: the reads, appended
 
 
 void KILN_CALL on_ready(void*) {

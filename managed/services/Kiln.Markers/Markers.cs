@@ -67,6 +67,7 @@ public static unsafe partial class Markers
     /// <c>markers.map_text</c> for <see cref="MarkerMapLabel.NativeTooltip"/>: off on a game build whose map tooltip Kiln
     /// has not checked), is off.</exception>
     /// <exception cref="InvalidOperationException">Not called from a mod's code.</exception>
+    /// <seealso cref="Get"/>
     [ClientOnly, AnyThread, RequiresCapability("markers.local")]
     public static MarkerResult Set(MarkerSpec marker)
     {
@@ -122,6 +123,7 @@ public static unsafe partial class Markers
     /// <exception cref="ArgumentException"><paramref name="id"/> is not a key (1 to 64 of <c>A-Z a-z 0-9 _ . : -</c>).</exception>
     /// <exception cref="KilnUnavailableException"><c>markers.local</c> is off.</exception>
     /// <exception cref="InvalidOperationException">Not called from a mod's code.</exception>
+    /// <seealso cref="Get"/>
     [ClientOnly, AnyThread, RequiresCapability("markers.local")]
     public static MarkerResult Remove(string id)
     {
@@ -143,6 +145,8 @@ public static unsafe partial class Markers
     /// <returns><c>Ok</c>, or <c>NotReady</c>, <c>Full</c>.</returns>
     /// <exception cref="KilnUnavailableException"><c>markers.local</c> is off.</exception>
     /// <exception cref="InvalidOperationException">Not called from a mod's code.</exception>
+    /// <seealso cref="Get"/>
+    /// <seealso cref="All"/>
     [ClientOnly, AnyThread, RequiresCapability("markers.local")]
     public static MarkerResult Clear()
     {

@@ -40,6 +40,7 @@ public static unsafe partial class Markers
     /// off.</exception>
     /// <exception cref="InvalidOperationException">Not called from a mod's code, or not on the tick thread.</exception>
     /// <seealso cref="Changed"/>
+    /// <seealso cref="Sent"/>
     [ServerOnly, TickThreadOnly, RequiresCapability("markers.send")]
     public static MarkerResult Send(EntityId player, MarkerSpec marker)
     {
@@ -101,6 +102,8 @@ public static unsafe partial class Markers
     /// <exception cref="KilnUnavailableException"><c>markers.send</c> is off.</exception>
     /// <exception cref="InvalidOperationException">Not called from a mod's code, or not on the tick thread.</exception>
     /// <seealso cref="Changed"/>
+    /// <seealso cref="Sent"/>
+    /// <seealso cref="SuppressedSent"/>
     [ServerOnly, TickThreadOnly, RequiresCapability("markers.send")]
     public static MarkerResult Unsend(EntityId player, string id) => Keyed(player, id, nameof(Unsend));
 
@@ -117,6 +120,7 @@ public static unsafe partial class Markers
     /// <exception cref="KilnUnavailableException"><c>markers.send</c> is off.</exception>
     /// <exception cref="InvalidOperationException">Not called from a mod's code, or not on the tick thread.</exception>
     /// <seealso cref="Changed"/>
+    /// <seealso cref="SuppressedSent"/>
     [ServerOnly, TickThreadOnly, RequiresCapability("markers.send")]
     public static MarkerResult SuppressSent(EntityId player, string id)
     {
@@ -135,6 +139,8 @@ public static unsafe partial class Markers
     /// <exception cref="KilnUnavailableException"><c>markers.send</c> is off.</exception>
     /// <exception cref="InvalidOperationException">Not called from a mod's code, or not on the tick thread.</exception>
     /// <seealso cref="Changed"/>
+    /// <seealso cref="Sent"/>
+    /// <seealso cref="SuppressedSent"/>
     [ServerOnly, TickThreadOnly, RequiresCapability("markers.send")]
     public static MarkerResult ClearSent(EntityId player = default)
     {

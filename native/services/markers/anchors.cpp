@@ -684,6 +684,8 @@ void anchors_release_owner(KilnOwner owner) {
 
 bool anchors_follow(uint64_t serial, KilnVec3* position, uint32_t* reason) { return g_w.follow(serial, position, reason); }
 
+bool anchors_entity(uint64_t serial, uint32_t* entity) { return g_w.entity_of(serial, entity); }
+
 uint32_t anchors_retain(KilnOwner owner, uint32_t world_kind, KilnMarkerAnchor lease, uint64_t* serial, char* why, size_t cap) {
     if (world_kind != KILN_WORLD_SERVER && world_kind != KILN_WORLD_CLIENT) {
         if (serial) *serial = 0;

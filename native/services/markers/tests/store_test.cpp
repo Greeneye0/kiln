@@ -846,6 +846,113 @@ void player_deletes() {
     kmk_test::end("issue 163: a player's map Remove takes a local record (REMOVED, PLAYER_DELETED, the player) or the link's received one, once");
 }
 
+// Since 1.0 (kiln_markers.h get_local, list_client): what the local store holds reads back by the same key, as stored
+// (normalized), per owner; every local record of every publisher (by namespace, then key), then the received ones.
+void reads() {
+    kmk_test::begin();
+    H h;
+    CHECK_EQ(h.bind(1, "zeta_mod"), KILN_OK);
+    CHECK_EQ(h.bind(2, "alpha_mod"), KILN_OK);
+    ReadRow row;
+    CHECK(!h.store.read_local(1, "loot", &row));  // nothing set
+    CHECK(!h.store.read_local(9, "loot", &row));  // not bound
+    KilnMarkerSpecEx ex{};
+    Spec a("loot", "Loot here");
+    ex.base = *&a;
+    ex.base.size = sizeof ex;
+    ex.base.position = {-0.0, 820.5, 1500};
+    ex.base.height = 2.5f;
+    ex.base.max_distance = 300;
+    ex.base.rgba = 0x11223344u;
+    ex.base.priority = -7;
+    ex.base.text_style = 3;
+    ex.base.show_icon = 0;
+    ex.appearance = KILN_MARKER_APPEAR_DISTANCE | KILN_MARKER_APPEAR_BAR | KILN_MARKER_APPEAR_SHAPE;
+    ex.bar = 0.25f;
+    ex.shape = 2;
+    KilnMarkerResult r{};
+    r.size = sizeof r;
+    CHECK_EQ(h.store.set_local(1, &ex.base, &r), KILN_OK);
+    CHECK_EQ(r.status, KILN_MARKER_ACCEPTED);
+    uint64_t gen = 0;
+    CHECK(h.store.publisher(1, nullptr, &gen));
+    CHECK(h.store.read_local(1, "loot", &row));
+    CHECK(row.source == KILN_MARKER_LOCAL && row.recipient == 0u && row.flags == 0u && row.owner == 1u && row.generation == gen);
+    CHECK(row.ns == "zeta_mod" && row.key == "loot" && row.text == "Loot here");
+    CHECK(row.rec.surfaces == (KILN_MARKER_COMPASS | KILN_MARKER_WORLD) && row.rec.x == 0 && !std::signbit(row.rec.x) &&
+          row.rec.y == 820.5 && row.rec.z == 1500);
+    CHECK(row.rec.height == 2.5f && row.rec.max_distance == 300.0f && row.rec.rgba == 0x11223344u && row.rec.priority == -7);
+    CHECK(row.rec.icon == 0u && row.rec.label_mode == 0u && row.rec.text_style == 3u && row.rec.show_icon == 0u && row.rec.follow == 0u);
+    CHECK(row.rec.appearance == (KILN_MARKER_APPEAR_DISTANCE | KILN_MARKER_APPEAR_BAR | KILN_MARKER_APPEAR_SHAPE) &&
+          row.rec.bar == 0.25f && row.rec.shape == 2u && row.rec.image == 0u);
+    CHECK(!h.store.read_local(2, "loot", &row));  // another owner's key is not the caller's
+    // an update reads the new value; the old text's bytes are not the row's (it owns a copy)
+    a.text = "Moved";
+    a.s.show_icon = 1;  // the plain spec, its show_icon given (the helper's default is 0)
+    h.set(1, a);
+    CHECK(h.store.read_local(1, "loot", &row) && row.text == "Moved" && row.rec.appearance == 0u && row.rec.show_icon == 1u);
+    a.text.assign(9, 'x');
+    CHECK(row.text == "Moved");
+    // every publisher's records, by namespace then key (owner 2 binds after owner 1 but sorts first)
+    Spec b("b_key", "B"), c("a_key", "C");
+    h.set(2, b);
+    h.set(2, c);
+    std::vector<ReadRow> all;
+    h.store.read_client(&all);
+    CHECK_EQ(all.size(), 3u);
+    if (all.size() == 3) {
+        CHECK(all[0].ns == "alpha_mod" && all[0].key == "a_key" && all[0].owner == 2u && all[0].text == "C");
+        CHECK(all[1].ns == "alpha_mod" && all[1].key == "b_key");
+        CHECK(all[2].ns == "zeta_mod" && all[2].key == "loot" && all[2].owner == 1u);
+    }
+    // received records follow the local ones: owner 0, the virtual publisher, FOLLOWS and the last pose for a followed one
+    ReceivedRecord fixed, followed;
+    fixed.ns = "beta_srv";
+    fixed.remote_generation = 4;
+    fixed.key = "camp";
+    fixed.wire_id = 1;
+    fixed.revision = 1;
+    fixed.rec.surfaces = KILN_MARKER_COMPASS;
+    fixed.rec.x = 100, fixed.rec.y = 200, fixed.rec.z = 300;
+    fixed.rec.text = "Camp";
+    followed = fixed;
+    followed.ns = "a_srv";
+    followed.key = "boss";
+    followed.wire_id = 2;
+    followed.followed = true;
+    followed.rec.text = "Boss";
+    std::string why;
+    CHECK(h.store.received_apply(5, {fixed, followed}, {}, true, KILN_MARKER_SNAPSHOT, &why));
+    h.store.received_pose("a_srv", 4, "boss", 10, 20, 30, KILN_MARKER_READY);
+    h.store.read_client(&all);
+    CHECK_EQ(all.size(), 5u);
+    if (all.size() == 5) {
+        CHECK(all[2].source == KILN_MARKER_LOCAL);
+        const ReadRow& f = all[3];
+        CHECK(f.source == KILN_MARKER_RECEIVED && f.owner == 0u && f.ns == "a_srv" && f.key == "boss" && f.text == "Boss" && f.generation != 0u);
+        CHECK(f.flags == KILN_MARKER_RECORD_FOLLOWS && f.rec.follow == 0u && f.rec.x == 10 && f.rec.y == 20 && f.rec.z == 30);
+        const ReadRow& x = all[4];
+        CHECK(x.source == KILN_MARKER_RECEIVED && x.ns == "beta_srv" && x.key == "camp" && x.flags == 0u && x.rec.x == 100 && x.text == "Camp");
+    }
+    CHECK(!h.store.read_local(1, "camp", &row));  // get_local is local only
+    // a retired owner has nothing at once; a removed key, a cleared owner, a stopped world neither
+    CHECK_EQ(h.store.retire(2), KILN_OK);
+    CHECK(!h.store.read_local(2, "a_key", &row));
+    h.store.read_client(&all);
+    CHECK_EQ(all.size(), 3u);
+    h.remove(1, "loot");
+    CHECK(!h.store.read_local(1, "loot", &row));
+    h.set(1, a);
+    h.clear(1);
+    CHECK(!h.store.read_local(1, "loot", &row));
+    h.set(1, a);
+    h.store.world_stopping(KILN_WORLD_CLIENT);
+    CHECK(!h.store.read_local(1, "loot", &row));
+    h.store.read_client(&all);
+    CHECK_EQ(all.size(), 0u);
+    kmk_test::end("1.0 reads: get_local and list_client read the stored, normalized value per owner; local by namespace and key, then received");
+}
+
 int main() {
     spec_style_tail();
     m01_local_lifecycle();
@@ -861,5 +968,6 @@ int main() {
     subscriptions();
     threads();
     player_deletes();
+    reads();
     return kmk_test::finish("store_test");
 }

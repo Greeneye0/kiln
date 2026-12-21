@@ -92,6 +92,9 @@ public:
     // The follow state as of the last read (or the capture): KILN_MARKER_READY with *position, FOLLOW_MISSING,
     // BAD_POSITION, or ANCHOR_ENDED (terminal). False for serial 0 or an unknown serial (gone: treat as ended).
     bool follow(uint64_t serial, KilnVec3* position, uint32_t* reason) const;
+    // The incarnation's entity (since 1.0, the reads): also after it ended, while its slot is referenced. False for serial
+    // 0 or an unknown serial.
+    bool entity_of(uint64_t serial, uint32_t* entity) const;
     // A lease of the owner: its incarnation (slot, entity, serial), kind and epoch. False for an unknown or foreign handle.
     bool lease(KilnOwner owner, KilnMarkerAnchor handle, ToRead* t, uint32_t* kind, uint64_t* epoch) const;
 

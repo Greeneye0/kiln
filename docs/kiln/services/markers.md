@@ -431,4 +431,23 @@ No client rendering or joined-player test has run in this lane.
 
 What a mod sets here, it can read back by the same key (API contract, section 5; since 0.2.0-dev.33.23):
 
-- `Markers.Send`, `Markers.Unsend`, `Markers.SuppressSent` and `Markers.ClearSent` → the `Markers.Changed` event (each change, with its recipient). There is no read of a sent marker by its player and id yet (nor of a local one, `Markers.Set`); the Gate's `PlayerMarkers.Sent` only counts the sends a player got.
+- `Markers.Send`, `Markers.Unsend`, `Markers.SuppressSent` and `Markers.ClearSent` → the `Markers.Changed` event (each change, with its recipient). The Gate's `PlayerMarkers.Sent` only counts the sends a player got.
+- The stored markers (since 1.0; any thread): each read is a `MarkerInfo`, a snapshot of the value kiln.markers holds now:
+  its `Id`, `Owner` (the publisher's mod id), `Source`, `Recipient`, the `Spec` as stored (checked and normalized, a -0
+  as +0; the `ShowDistance`, `Bar` and `Shape` appearance too), `Follows` and `FollowedEntity` for a marker that follows
+  an entity, `PublisherGeneration`, `Mine` (the reading mod published it) and a `DisplayName` (its text, else its key).
+  - On a client, `Markers.Get(id)` is the calling mod's own local marker of that key (`Set`, `SetNameplate`), or null:
+    never set, removed, cleared, removed by the player's map Remove, the world ended. `Markers.All` lists every marker the
+    client holds: every mod's local markers by mod id then key, then the server's received ones (their `Position` is the
+    last one the server sent). A followed marker's `Spec.Follow` is the reading mod's own live lease on that entity while
+    it still holds one, else null; `FollowedEntity` says which entity either way.
+  - On a server, `Markers.Sent()` is the calling mod's broadcast layer and `Markers.Sent(player)` that player's own layer
+    on their current connection (what `Send` gave that player alone), by key. `Markers.SuppressedSent(player)` lists the
+    keys hidden from that player (`SuppressSent`, or the player's map Remove). What a player is shown is their own
+    value, nothing for a suppressed key, else the broadcast's.
+  - Nothing stored, `Get` and `All` without a client world (a dedicated server), `Sent` without a server world, Kiln's
+    own code for the per-mod reads, and a late call (the leftover code of a mod that unloaded) read null or empty; so does every read where kiln.markers is
+    older than 1.0.
+  - Native: `get_local`, `list_client` and `list_sent` fill a `KilnMarkerRecord` (392 bytes), appended to
+    `KilnMarkersApi` at offsets 160, 168 and 176 (table size 184; the version stays 1). A list writes up to its capacity
+    and answers the full count; a revoked owner reads nothing at once.

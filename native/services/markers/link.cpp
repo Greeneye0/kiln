@@ -205,6 +205,10 @@ bool link_player_delete(const std::string& ns, uint64_t remote_generation, const
     ensure();
     return g_receiver->player_delete(ns, remote_generation, key, wire_id, player);
 }
+void link_read_sent(KilnOwner owner, KilnEntity recipient, std::vector<ReadRow>* out) {
+    ensure();
+    g_server->read_layer(owner, recipient, out);
+}
 KilnResult link_release_owner(KilnOwner owner, bool retiring) {
     ensure();
     return g_server->release_owner(owner, retiring);

@@ -77,6 +77,11 @@ public:
     KilnResult clear_sent(KilnOwner owner, KilnEntity recipient, KilnMarkerResult* r);
     KilnResult suppress_sent(KilnOwner owner, KilnEntity recipient, KilnStr key, KilnMarkerResult* r);
     KilnResult release_owner(KilnOwner owner, bool retiring);
+    // Since 1.0 (kiln_markers.h list_sent; any thread, one hold of the lock): the owner's broadcast layer (recipient 0;
+    // SERVER_BROADCAST rows) or that player's own layer on their current connection (SERVER_TARGET, recipient the player;
+    // a suppression flagged SUPPRESSED with no value), by key. Empty when the owner is not bound, has no such layer, or
+    // the player is not connected.
+    void read_layer(KilnOwner owner, KilnEntity recipient, std::vector<ReadRow>* out);
 
     // Role
     KilnResult peer_up(const KilnMarkerPeer& peer) override;

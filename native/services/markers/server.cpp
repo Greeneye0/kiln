@@ -894,6 +894,60 @@ KilnResult Server::release_owner(KilnOwner owner, bool retiring) {
     return retiring ? store_.retire(owner) : store_.release(owner);
 }
 
+void Server::read_layer(KilnOwner owner, KilnEntity recipient, std::vector<ReadRow>* out) {
+    out->clear();
+    std::string ns;
+    uint64_t generation = 0;
+    if (!store_.publisher(owner, &ns, &generation)) return;  // the store's lock first, as unsend takes it
+    std::lock_guard g(mu_);
+    const auto pit = pubs_.find(owner);
+    if (pit == pubs_.end() || pit->second.generation != generation) return;
+    const Pub& p = pit->second;
+    auto row_of = [&](const std::string& key, const Spec1& s, uint32_t source, uint32_t to, uint32_t flags) {
+        ReadRow row;
+        row.source = source;
+        row.recipient = to;
+        row.flags = flags;
+        row.owner = owner;
+        row.generation = generation;
+        row.ns = ns;
+        row.key = key;
+        if (!(flags & KILN_MARKER_RECORD_SUPPRESSED)) {
+            row.text = s.text;
+            Record& r = row.rec;
+            r.surfaces = s.surfaces;
+            r.x = s.x, r.y = s.y, r.z = s.z;
+            r.height = s.height;
+            r.max_distance = s.max_distance;
+            r.icon = s.icon;
+            r.rgba = s.rgba;
+            r.priority = s.priority;
+            r.label_mode = s.label_mode;
+            r.text_style = s.text_style;
+            r.show_icon = s.show_icon;
+            r.appearance = s.appearance;
+            r.bar = s.bar;
+            r.shape = s.shape;
+            r.image = s.image;
+            r.follow = s.follow;
+        } else {  // a suppression has no value: every value field 0
+            row.rec.rgba = 0;
+            row.rec.show_icon = 0;
+        }
+        out->push_back(std::move(row));
+    };
+    if (!recipient) {
+        for (const auto& [key, s] : p.B) row_of(key, s, KILN_MARKER_SERVER_BROADCAST, 0, 0);
+        return;
+    }
+    const Link* to = target(recipient);
+    if (!to) return;
+    const auto layer = p.P.find(to->identity);
+    if (layer == p.P.end()) return;
+    for (const auto& [key, o] : layer->second)
+        row_of(key, o.spec, KILN_MARKER_SERVER_TARGET, recipient, o.suppress ? static_cast<uint32_t>(KILN_MARKER_RECORD_SUPPRESSED) : 0u);
+}
+
 void Server::release_layers(KilnOwner owner) {
     auto pit = pubs_.find(owner);
     if (pit == pubs_.end()) return;

@@ -43,6 +43,25 @@ internal static unsafe class FakeMarkers
     public static (uint Status, uint Committed, uint Queued, uint Refused, uint Affected, string Reason)? SendAnswer;
     private static readonly List<MarkersNative.Change> Queue = new();
     private static ulong _sequence;
+    // since 1.0, the reads: each local key's appearance tail (set_local_ex), each lease's (incarnation, entity), the
+    // received records list_client adds after the local ones, and the sent layers' rows list_sent answers (a null spec:
+    // a suppression). The layers' rules are tested natively (tests/link_test.cpp); here only what the wrapper makes of them.
+    public static readonly Dictionary<(ulong Owner, string Key), (uint Appearance, float Bar, uint Shape)> Looks = new();
+    public static readonly Dictionary<ulong, (ulong Incarnation, uint Entity)> Leases = new();
+    public static readonly List<(string Ns, FakeSpec Spec, bool Follows)> Received = new();
+    public static readonly List<(ulong Owner, uint Player, string Key, FakeSpec? Spec)> SentRows = new();
+    public static readonly List<string> Reads = new();
+
+    /// <summary>A kiln.markers of 1.0: the appearance tail and the reads (header.size 184).</summary>
+    public static void EnableReads()
+    {
+        EnableAppearance();
+        var rt = (MarkersNative.ReadTable*)Table;
+        rt->Prefix.Prefix.Header.Size = (uint)sizeof(MarkersNative.ReadTable);
+        rt->GetLocal = &GetLocal;
+        rt->ListClient = &ListClient;
+        rt->ListSent = &ListSent;
+    }
 
     public static void EnableAppearance()
     {
@@ -56,13 +75,15 @@ internal static unsafe class FakeMarkers
     {
         LastAppearance = *s;
         delegate* unmanaged[Cdecl]<ulong, MarkersNative.Spec*, MarkersNative.Result*, int> set = &SetLocal;
-        return set(owner, &s->Base, r);
+        var rc = set(owner, &s->Base, r);
+        if (rc == 0 && r->Committed != 0) Looks[(owner, Str(s->Base.Key))] = (s->Appearance, s->Bar, s->Shape);
+        return rc;
     }
 
     public static void Install(uint size = 0)
     {
         Free();
-        Table = (MarkersNative.Table*)NativeMemory.AllocZeroed((nuint)sizeof(MarkersNative.AppearanceTable));
+        Table = (MarkersNative.Table*)NativeMemory.AllocZeroed((nuint)sizeof(MarkersNative.ReadTable));
         Table->Header.Size = size != 0 ? size : (uint)sizeof(MarkersNative.Table);
         Table->Header.Version = 1;
         Table->BindOwner = &BindOwner;
@@ -86,6 +107,11 @@ internal static unsafe class FakeMarkers
         Table->ClearSent = &ClearSent;
         Table->SuppressSent = &SuppressSent;
         SendAnswer = null;
+        Looks.Clear();
+        Leases.Clear();
+        Received.Clear();
+        SentRows.Clear();
+        Reads.Clear();
         Calls.Clear();
         Specs.Clear();
         Records.Clear();
@@ -204,6 +230,7 @@ internal static unsafe class FakeMarkers
         if (Scripted(r, out var rc)) return rc;
         if (!Bound.ContainsKey(owner)) return 1;
         var key = (owner, spec.Key);
+        Looks.Remove(key);  // a plain set has no appearance tail (set_local_ex puts its own back)
         if (Records.TryGetValue(key, out var old) && old with { Owner = owner } == spec) return Answer(r, 0, 1, 0);
         var added = !Records.ContainsKey(key);
         Records[key] = spec;
@@ -344,8 +371,118 @@ internal static unsafe class FakeMarkers
         }
         r->Anchor = ++_handles;
         r->Incarnation = entity * 10ul;
+        Leases[r->Anchor] = (r->Incarnation, entity);
         r->Position = new MarkersNative.Vec3 { X = 1, Y = 2, Z = 3 };
         return 0;
+    }
+
+    // ---- since 1.0: the reads, as kiln.markers answers them ----
+
+    private static void Put(byte* to, int cap, string value)
+    {
+        var bytes = Encoding.UTF8.GetBytes(value);
+        var n = Math.Min(bytes.Length, cap - 1);
+        for (var i = 0; i < n; i++) to[i] = bytes[i];
+        to[n] = 0;
+    }
+
+    // One record (its size: the caller's) as the service fills it: a followed local record keeps its incarnation and that
+    // incarnation's entity, its position the origin.
+    private static void Fill(byte* to, uint size, uint source, uint recipient, ulong owner, string ns, FakeSpec s, bool suppressed, bool follows)
+    {
+        var r = default(MarkersNative.Record);
+        r.Size = size;
+        r.Source = source;
+        r.Recipient = recipient;
+        r.Owner = source == 3 ? 0 : owner;
+        r.PublisherGeneration = owner;
+        Put(r.Ns, 65, ns);
+        Put(r.Key, 65, s.Key);
+        if (suppressed)
+            r.Flags = MarkersNative.RecordSuppressed;
+        else
+        {
+            if (s.Follow != 0 && Leases.TryGetValue(s.Follow, out var lease))
+            {
+                r.Flags = MarkersNative.RecordFollows;
+                r.Follow = lease.Incarnation;
+                r.FollowEntity = lease.Entity;
+            }
+            else if (follows)
+            {
+                r.Flags = MarkersNative.RecordFollows;
+            }
+            var followed = (r.Flags & MarkersNative.RecordFollows) != 0 && source != 3;
+            r.Surfaces = s.Surfaces;
+            r.Position = followed ? default : new MarkersNative.Vec3 { X = s.X + 0.0, Y = s.Y + 0.0, Z = s.Z + 0.0 };
+            r.Height = s.Height;
+            r.MaxDistance = s.MaxDistance;
+            r.IconType = s.Icon;
+            r.Rgba = s.Rgba;
+            r.Priority = s.Priority;
+            r.MapLabelMode = s.MapLabel;
+            r.TextStyle = s.TextStyle;
+            r.ShowIcon = s.ShowIcon;
+            if (source == 0 && Looks.TryGetValue((owner, s.Key), out var look))
+            {
+                r.Appearance = look.Appearance;
+                r.Bar = (look.Appearance & 2) != 0 ? look.Bar : 0;
+                r.Shape = (look.Appearance & 4) != 0 ? look.Shape : 0;
+            }
+            Put(r.Text, 129, s.Text);
+        }
+        Buffer.MemoryCopy(&r, to, sizeof(MarkersNative.Record), sizeof(MarkersNative.Record));  // the caller's tail stays
+    }
+
+    private static int Copy(List<(uint Source, uint Recipient, ulong Owner, string Ns, FakeSpec Spec, bool Suppressed, bool Follows)> rows,
+        MarkersNative.Record* out_, uint capacity, uint* count)
+    {
+        if (count == null || (capacity != 0 && (out_ == null || out_->Size < (uint)sizeof(MarkersNative.Record)))) return 1;
+        *count = (uint)rows.Count;
+        if (capacity == 0) return 0;
+        var stride = out_->Size;
+        for (var i = 0; i < Math.Min(rows.Count, (int)capacity); i++)
+        {
+            var x = rows[i];
+            Fill((byte*)out_ + (long)i * stride, stride, x.Source, x.Recipient, x.Owner, x.Ns, x.Spec, x.Suppressed, x.Follows);
+        }
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int GetLocal(ulong owner, NativeStr k, MarkersNative.Record* r)
+    {
+        var key = Str(k);
+        Reads.Add($"get_local {owner} {key}");
+        if (owner == 0 || r == null || r->Size < (uint)sizeof(MarkersNative.Record) || key.Length == 0) return 1;
+        if (!Records.TryGetValue((owner, key), out var spec)) return 2;
+        Fill((byte*)r, r->Size, 0, 0, owner, Bound.TryGetValue(owner, out var ns) ? ns : "?", spec, false, false);
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int ListClient(MarkersNative.Record* out_, uint capacity, uint* count)
+    {
+        Reads.Add($"list_client {capacity}");
+        var rows = Records
+            .Select(e => (Source: 0u, Recipient: 0u, Owner: e.Key.Owner, Ns: Bound.TryGetValue(e.Key.Owner, out var ns) ? ns : "?", Spec: e.Value,
+                Suppressed: false, Follows: false))
+            .OrderBy(x => x.Ns, StringComparer.Ordinal).ThenBy(x => x.Spec.Key, StringComparer.Ordinal).ToList();
+        rows.AddRange(Received.Select(x => (Source: 3u, Recipient: 0u, Owner: 0ul, x.Ns, x.Spec, Suppressed: false, x.Follows)));
+        return Copy(rows, out_, capacity, count);
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int ListSent(ulong owner, uint player, MarkersNative.Record* out_, uint capacity, uint* count)
+    {
+        Reads.Add($"list_sent {owner} {player} {capacity}");
+        if (owner == 0) return 1;
+        var ns = Bound.TryGetValue(owner, out var n) ? n : "?";
+        var rows = SentRows.Where(x => x.Owner == owner && x.Player == player).OrderBy(x => x.Key, StringComparer.Ordinal)
+            .Select(x => (Source: player == 0 ? 1u : 2u, Recipient: player, Owner: owner, Ns: ns,
+                Spec: x.Spec ?? new FakeSpec(owner, 0, 0, x.Key, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, ""), Suppressed: x.Spec is null, Follows: false))
+            .ToList();
+        return Copy(rows, out_, capacity, count);
     }
 }
 

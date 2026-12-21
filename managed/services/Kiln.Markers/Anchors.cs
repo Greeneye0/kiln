@@ -18,17 +18,22 @@ public sealed class MarkerAnchor : IDisposable
 {
     private int _disposed;
 
-    internal MarkerAnchor(ulong handle, ulong owner, EntityId entity, uint worldKind, ulong worldEpoch)
+    internal MarkerAnchor(ulong handle, ulong owner, EntityId entity, uint worldKind, ulong worldEpoch, ulong incarnation = 0)
     {
         Handle = handle;
         Owner = owner;
         Entity = entity;
         WorldKind = worldKind;
         WorldEpoch = worldEpoch;
+        Incarnation = incarnation;
     }
 
     internal ulong Handle { get; }
     internal ulong Owner { get; }
+
+    /// <summary>The incarnation it is a lease on (KilnMarkerAnchorResult.incarnation): a read's stored marker follows the
+    /// same one when its KilnMarkerRecord.follow is this (since 1.0).</summary>
+    internal ulong Incarnation { get; }
     internal bool IsDisposed => Volatile.Read(ref _disposed) != 0;
 
     /// <summary>The entity at capture (diagnostic only: the lease follows that incarnation, not the id).</summary>
@@ -149,6 +154,7 @@ public static unsafe partial class Markers
     /// <exception cref="KilnUnavailableException"><c>markers.nameplates</c> is off (at once); a row that went off while the
     /// capture waited (the task faults with it).</exception>
     /// <exception cref="InvalidOperationException">Not called from a mod's code.</exception>
+    /// <seealso cref="Get"/>
     [ClientOnly, AnyThread, RequiresCapability("markers.nameplates")]
     public static Task<MarkerResult> SetNameplate(string id, EntityId entity, string text, float height = 2)
     {
@@ -369,7 +375,7 @@ internal static unsafe class MarkerAnchors
             case MarkersNative.Ok:
                 if (r->Status != MarkersNative.Accepted || r->Anchor == 0)
                     return new MarkerAnchorResult(false, reason.Length > 0 ? reason : $"status {r->Status}", null);
-                var anchor = new MarkerAnchor(r->Anchor, owner, new EntityId(r->Entity), r->WorldKind, r->WorldEpoch);
+                var anchor = new MarkerAnchor(r->Anchor, owner, new EntityId(r->Entity), r->WorldKind, r->WorldEpoch, r->Incarnation);
                 Register(anchor);
                 return new MarkerAnchorResult(true, null, anchor);
             case MarkersNative.InvalidArgument:
@@ -430,6 +436,23 @@ internal static unsafe class MarkerAnchors
         }
         if (found.IsDisposed) return null;
         return Epoch(found.WorldKind) == found.WorldEpoch ? found : null;
+    }
+
+    /// <summary>The owner's live, not disposed lease on <paramref name="incarnation"/> in a world that still runs; null when
+    /// it holds none (it disposed it, or set the marker with a lease it let go: SetNameplate's). For a read's
+    /// <see cref="MarkerSpec.Follow"/> (since 1.0).</summary>
+    internal static MarkerAnchor? FindIncarnation(ulong owner, ulong incarnation)
+    {
+        if (incarnation == 0) return null;
+        MarkerAnchor[] mine;
+        lock (Lock)
+        {
+            if (!Registry.TryGetValue(owner, out var held)) return null;
+            mine = held.Values.ToArray();
+        }
+        foreach (var a in mine)
+            if (a.Incarnation == incarnation && !a.IsDisposed && Epoch(a.WorldKind) == a.WorldEpoch) return a;
+        return null;
     }
 
     internal static int Registered(ulong owner)

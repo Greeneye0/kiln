@@ -38,8 +38,19 @@ KilnResult anchors_capture(KilnOwner, uint32_t, uint64_t, KilnEntity, KilnMarker
 KilnResult anchors_release(KilnOwner, KilnMarkerAnchor) { return KILN_ERR_UNAVAILABLE; }
 void anchors_release_owner(KilnOwner) {}
 bool anchors_follow(uint64_t, KilnVec3*, uint32_t*) { return false; }
-uint32_t anchors_retain(KilnOwner, uint32_t, KilnMarkerAnchor, uint64_t*, char*, size_t) { return KILN_MARKER_INVALID_ANCHOR; }
+// The reads' case (reads_*): leases 500 to 599 stand for live leases of any owner and world; incarnation = lease + 1000,
+// its entity = lease - 400. Every other lease is refused, as before.
+uint32_t anchors_retain(KilnOwner, uint32_t, KilnMarkerAnchor lease, uint64_t* serial, char*, size_t) {
+    if (lease < 500 || lease >= 600) return KILN_MARKER_INVALID_ANCHOR;
+    *serial = lease + 1000;
+    return KILN_MARKER_ACCEPTED;
+}
 void anchors_drop(uint64_t) {}
+bool anchors_entity(uint64_t serial, uint32_t* entity) {
+    if (serial < 1500 || serial >= 1600) return false;
+    *entity = static_cast<uint32_t>(serial - 1400);
+    return true;
+}
 void surfaces_ready() {}
 // A UI Remove waits for client Post. Like surfaces.cpp, identify the local
 // row by publisher generation and key, and discard the pick at teardown.
@@ -921,6 +932,204 @@ void recipient_identity() {
     kmk_test::end("gate.playerMarkers_recipient");
 }
 
+// ---- since 1.0: the reads through the table (get_local, list_client, list_sent) ---------------------------------------------
+KilnStr kstr(const char* k) { return KilnStr{k, std::strlen(k)}; }
+KilnMarkerRecord record_at(const std::vector<uint8_t>& buf, size_t offset) {
+    KilnMarkerRecord r{};
+    std::memcpy(&r, buf.data() + offset, sizeof r);
+    return r;
+}
+uint32_t follow_acquire(KilnOwner owner, uint32_t kind, KilnMarkerAnchor lease, uint64_t* serial, char* why, size_t cap, void*) {
+    return kmk::anchors_retain(owner, kind, lease, serial, why, cap);
+}
+void follow_release(uint64_t serial, void*) { kmk::anchors_drop(serial); }
+
+void reads_local() {
+    kmk_test::begin();
+    constexpr KilnOwner kReader = 40, kOther = 41, kLeaving = 42;
+    const KilnMarkersApi* m = F.markers;
+    CHECK(m->header.size == sizeof(KilnMarkersApi) && m->header.size >= offsetof(KilnMarkersApi, list_sent) + sizeof(m->list_sent));
+    CHECK(m->get_local && m->list_client && m->list_sent);
+    CHECK_EQ(m->bind_owner(kReader, kstr("mod.reader")), KILN_OK);
+    CHECK_EQ(m->bind_owner(kOther, kstr("mod.other")), KILN_OK);
+    CHECK_EQ(m->bind_owner(kLeaving, kstr("mod.leaving")), KILN_OK);
+    KilnMarkerRecord rec{};
+    rec.size = sizeof rec;
+    // the argument rule
+    CHECK_EQ(m->get_local(0, kstr("plate"), &rec), KILN_ERR_INVALID_ARGUMENT);
+    CHECK_EQ(m->get_local(kReader, kstr("bad key"), &rec), KILN_ERR_INVALID_ARGUMENT);
+    CHECK_EQ(m->get_local(kReader, KilnStr{nullptr, 0}, &rec), KILN_ERR_INVALID_ARGUMENT);
+    CHECK_EQ(m->get_local(kReader, kstr("plate"), nullptr), KILN_ERR_INVALID_ARGUMENT);
+    KilnMarkerRecord small{};
+    small.size = sizeof small - 8;
+    CHECK_EQ(m->get_local(kReader, kstr("plate"), &small), KILN_ERR_INVALID_ARGUMENT);
+    CHECK_EQ(m->get_local(kReader, kstr("plate"), &rec), KILN_ERR_NOT_FOUND);  // nothing set
+    // every field of set_local_ex reads back
+    KilnMarkerSpecEx ex{};
+    ex.base = base_spec("plate", "Reader");
+    ex.base.size = sizeof ex;
+    ex.base.surfaces = KILN_MARKER_COMPASS | KILN_MARKER_WORLD;
+    ex.base.position = KilnVec3{3670.25, -0.0, 1500};
+    ex.base.height = 2;
+    ex.base.max_distance = 50;
+    ex.base.rgba = 0xaabbccddu;
+    ex.base.priority = -3;
+    ex.base.text_style = 2;
+    ex.base.show_icon = 0;
+    ex.appearance = KILN_MARKER_APPEAR_BAR | KILN_MARKER_APPEAR_SHAPE;
+    ex.bar = 0.5f;
+    ex.shape = 1;
+    ex.image = 77;
+    KilnMarkerResult r{};
+    r.size = sizeof r;
+    CHECK_EQ(m->set_local_ex(kReader, &ex, &r), KILN_OK);
+    CHECK_EQ(r.status, KILN_MARKER_ACCEPTED);
+    uint64_t gen = 0;
+    CHECK(g_store.publisher(kReader, nullptr, &gen));
+    std::memset(&rec, 0xee, sizeof rec);
+    rec.size = sizeof rec;
+    CHECK_EQ(m->get_local(kReader, kstr("plate"), &rec), KILN_OK);
+    CHECK(rec.size == sizeof rec && rec.source == KILN_MARKER_LOCAL && rec.recipient == 0u && rec.flags == 0u && rec.owner == kReader);
+    CHECK(rec.publisher_generation == gen && rec.follow == 0u && rec.follow_entity == 0u && rec.reserved == 0u);
+    CHECK(rec.surfaces == (KILN_MARKER_COMPASS | KILN_MARKER_WORLD) && rec.position.x == 3670.25 && rec.position.y == 0 &&
+          !std::signbit(rec.position.y) && rec.position.z == 1500);
+    CHECK(rec.height == 2.0f && rec.max_distance == 50.0f && rec.icon_type == 0u && rec.rgba == 0xaabbccddu && rec.priority == -3);
+    CHECK(rec.map_label_mode == 0u && rec.text_style == 2u && rec.show_icon == 0u);
+    CHECK(rec.appearance == (KILN_MARKER_APPEAR_BAR | KILN_MARKER_APPEAR_SHAPE) && rec.bar == 0.5f && rec.shape == 1u && rec.image == 77u);
+    CHECK(std::strcmp(rec.ns, "mod.reader") == 0 && std::strcmp(rec.key, "plate") == 0 && std::strcmp(rec.text, "Reader") == 0);
+    // a newer caller's larger record: its size and its tail stay
+    struct Big {
+        KilnMarkerRecord r;
+        uint8_t tail[24];
+    } big;
+    std::memset(&big, 0x5a, sizeof big);
+    big.r.size = sizeof big;
+    CHECK_EQ(m->get_local(kReader, kstr("plate"), &big.r), KILN_OK);
+    CHECK(big.r.size == sizeof big && big.tail[0] == 0x5a && big.tail[23] == 0x5a && std::strcmp(big.r.text, "Reader") == 0);
+    CHECK_EQ(m->get_local(kOther, kstr("plate"), &rec), KILN_ERR_NOT_FOUND);  // the caller's own only
+    // a followed record: its incarnation and that incarnation's entity (the stand-in: lease 550 -> 1550, entity 150)
+    g_store.set_follow(&follow_acquire, &follow_release, nullptr);
+    g_switches.anchors_client = true;
+    KilnMarkerSpec fs = base_spec("nameplate", "Name");
+    fs.surfaces = KILN_MARKER_WORLD;
+    fs.follow = 550;
+    CHECK_EQ(m->set_local(kReader, &fs, &r), KILN_OK);
+    CHECK_EQ(r.status, KILN_MARKER_ACCEPTED);
+    CHECK_EQ(m->get_local(kReader, kstr("nameplate"), &rec), KILN_OK);
+    CHECK(rec.flags == KILN_MARKER_RECORD_FOLLOWS && rec.follow == 1550u && rec.follow_entity == 150u && rec.position.x == 0);
+    // list_client: every publisher's local records, by namespace then key, then the received ones
+    KilnMarkerSpec o = base_spec("a", "Other");
+    CHECK_EQ(m->set_local(kOther, &o, &r), KILN_OK);
+    KilnMarkerSpec z = base_spec("z", "Leaving");
+    CHECK_EQ(m->set_local(kLeaving, &z, &r), KILN_OK);
+    uint32_t count = 99;
+    CHECK_EQ(m->list_client(nullptr, 1, &count), KILN_ERR_INVALID_ARGUMENT);
+    CHECK_EQ(m->list_client(&rec, 1, nullptr), KILN_ERR_INVALID_ARGUMENT);
+    CHECK_EQ(m->list_client(&small, 1, &count), KILN_ERR_INVALID_ARGUMENT);
+    CHECK_EQ(m->list_client(nullptr, 0, &count), KILN_OK);
+    const uint32_t all = count;
+    CHECK(all >= 4u);
+    std::vector<uint8_t> buf(400 * std::max<size_t>(all + 1, 3), 0x77);
+    const uint32_t stride = 400;
+    std::memcpy(buf.data(), &stride, sizeof stride);
+    CHECK_EQ(m->list_client(reinterpret_cast<KilnMarkerRecord*>(buf.data()), 2, &count), KILN_OK);
+    CHECK_EQ(count, all);  // the full count, two written
+    CHECK(record_at(buf, 0).size == 400u && record_at(buf, 400).size == 400u && buf[392] == 0x77 && buf[799] == 0x77 && buf[800] == 0x77);
+    CHECK_EQ(m->list_client(reinterpret_cast<KilnMarkerRecord*>(buf.data()), all + 1, &count), KILN_OK);
+    CHECK_EQ(count, all);
+    std::vector<std::string> mine;
+    bool ordered = true, received_last = true, seen_received = false;
+    std::pair<std::string, std::string> last_local;
+    for (uint32_t i = 0; i < count; ++i) {
+        const KilnMarkerRecord x = record_at(buf, size_t{i} * stride);
+        const std::string id = std::string(x.ns) + "/" + x.key;
+        if (x.source == KILN_MARKER_LOCAL) {
+            received_last &= !seen_received;
+            const std::pair<std::string, std::string> here{x.ns, x.key};
+            ordered &= last_local.first.empty() || here > last_local;
+            last_local = here;
+        } else {
+            seen_received = true;
+            CHECK(x.source == KILN_MARKER_RECEIVED && x.owner == 0u);
+        }
+        if (x.owner == kReader || x.owner == kOther || x.owner == kLeaving) mine.push_back(id);
+    }
+    CHECK(ordered && received_last);
+    const std::vector<std::string> want = {"mod.leaving/z", "mod.other/a", "mod.reader/nameplate", "mod.reader/plate"};
+    CHECK(mine == want);
+    // a revoked owner has nothing from the moment its revoke began, before its release ran
+    kiln::retire::mark(kLeaving);
+    CHECK_EQ(m->get_local(kLeaving, kstr("z"), &rec), KILN_ERR_NOT_FOUND);
+    CHECK_EQ(m->list_client(nullptr, 0, &count), KILN_OK);
+    CHECK_EQ(count, all - 1);
+    g_retiring(kLeaving, nullptr);
+    CHECK_EQ(m->list_client(nullptr, 0, &count), KILN_OK);
+    CHECK_EQ(count, all - 1);
+    // removed: nothing
+    CHECK_EQ(m->remove_local(kReader, kstr("plate"), &r), KILN_OK);
+    CHECK_EQ(m->get_local(kReader, kstr("plate"), &rec), KILN_ERR_NOT_FOUND);
+    kmk_test::end("gate.reads_local: get_local and list_client through the table (arguments, every field, stride, order, revoke)");
+}
+
+void reads_sent() {
+    kmk_test::begin();
+    constexpr KilnOwner kSender = 43;
+    const KilnMarkersApi* m = F.markers;
+    CHECK_EQ(m->bind_owner(kSender, kstr("mod.sender")), KILN_OK);
+    uint32_t count = 99;
+    KilnMarkerRecord rows[4] = {};
+    rows[0].size = sizeof rows[0];
+    CHECK_EQ(m->list_sent(0, 0, rows, 4, &count), KILN_ERR_INVALID_ARGUMENT);
+    CHECK_EQ(m->list_sent(kSender, 0, rows, 4, nullptr), KILN_ERR_INVALID_ARGUMENT);
+    CHECK_EQ(m->list_sent(kSender, 0, nullptr, 4, &count), KILN_ERR_INVALID_ARGUMENT);
+    CHECK_EQ(m->list_sent(kSender, 0, rows, 4, &count), KILN_OK);
+    CHECK_EQ(count, 0u);
+    KilnMarkerResult r{};
+    r.size = sizeof r;
+    KilnMarkerSpec b = base_spec("b", "Broadcast");
+    CHECK_EQ(m->send(kSender, 0, &b, &r), KILN_OK);
+    CHECK_EQ(r.committed, 1u);
+    KilnMarkerSpec t = base_spec("t", "Target");
+    t.priority = 4;
+    CHECK_EQ(m->send(kSender, 100, &t, &r), KILN_OK);
+    CHECK_EQ(r.committed, 1u);
+    KilnMarkerSpec f = base_spec("f", "Follows");
+    f.surfaces = KILN_MARKER_WORLD;
+    f.follow = 560;  // the stand-in: incarnation 1560, entity 160
+    CHECK_EQ(m->send(kSender, 100, &f, &r), KILN_OK);
+    CHECK_EQ(r.committed, 1u);
+    CHECK_EQ(m->suppress_sent(kSender, 100, kstr("b"), &r), KILN_OK);
+    CHECK_EQ(r.committed, 1u);
+    CHECK_EQ(m->list_sent(kSender, 0, rows, 4, &count), KILN_OK);
+    CHECK_EQ(count, 1u);
+    CHECK(rows[0].source == KILN_MARKER_SERVER_BROADCAST && rows[0].recipient == 0u && rows[0].owner == kSender && rows[0].flags == 0u &&
+          std::strcmp(rows[0].key, "b") == 0 && std::strcmp(rows[0].text, "Broadcast") == 0 && std::strcmp(rows[0].ns, "mod.sender") == 0);
+    rows[0].size = sizeof rows[0];
+    CHECK_EQ(m->list_sent(kSender, 100, rows, 4, &count), KILN_OK);
+    CHECK_EQ(count, 3u);
+    if (count == 3) {
+        CHECK(std::strcmp(rows[0].key, "b") == 0 && rows[0].flags == KILN_MARKER_RECORD_SUPPRESSED && rows[0].surfaces == 0u &&
+              rows[0].text[0] == 0 && rows[0].rgba == 0u && rows[0].show_icon == 0u && rows[0].source == KILN_MARKER_SERVER_TARGET &&
+              rows[0].recipient == 100u);
+        CHECK(std::strcmp(rows[1].key, "f") == 0 && rows[1].flags == KILN_MARKER_RECORD_FOLLOWS && rows[1].follow == 1560u &&
+              rows[1].follow_entity == 160u && rows[1].position.x == 0);
+        CHECK(std::strcmp(rows[2].key, "t") == 0 && rows[2].flags == 0u && rows[2].priority == 4 && rows[2].position.x == 3670 &&
+              rows[2].recipient == 100u && std::strcmp(rows[2].text, "Target") == 0);
+    }
+    CHECK_EQ(m->list_sent(kSender, 99, rows, 4, &count), KILN_OK);  // not connected
+    CHECK_EQ(count, 0u);
+    CHECK_EQ(m->list_sent(kSender, 100, nullptr, 0, &count), KILN_OK);
+    CHECK_EQ(count, 3u);
+    // a revoked owner's layers read as empty at once
+    kiln::retire::mark(kSender);
+    CHECK_EQ(m->list_sent(kSender, 100, nullptr, 0, &count), KILN_OK);
+    CHECK_EQ(count, 0u);
+    g_retiring(kSender, nullptr);
+    CHECK_EQ(m->list_sent(kSender, 0, nullptr, 0, &count), KILN_OK);
+    CHECK_EQ(count, 0u);
+    kmk_test::end("gate.reads_sent: list_sent through the table (the broadcast, a player's layer with its suppression, a follow, revoke)");
+}
+
 }  // namespace
 
 int main() {
@@ -934,5 +1143,7 @@ int main() {
     replace_server_world();
     replace_client_world();
     send_across_server_worlds();
+    reads_local();
+    reads_sent();
     return kmk_test::finish("gate_test");
 }

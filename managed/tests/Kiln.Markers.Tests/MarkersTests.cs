@@ -44,6 +44,19 @@ public sealed class AbiTests
         Assert.Equal(121, (int)Marshal.OffsetOf<MarkersNative.Change>(nameof(MarkersNative.Change.Key)));
         Assert.Equal(32, (int)Marshal.OffsetOf<MarkersNative.Icon>(nameof(MarkersNative.Icon.Key)));
         Assert.Equal(175, (int)Marshal.OffsetOf<MarkersNative.Icon>(nameof(MarkersNative.Icon.TextureName)));
+        // 1.0: the read record and the three read slots appended after send_ex (kiln_markers.h)
+        Assert.Equal(392, sizeof(MarkersNative.Record));
+        Assert.Equal(184, sizeof(MarkersNative.ReadTable));
+        Assert.Equal(160, (int)Marshal.OffsetOf<MarkersNative.ReadTable>(nameof(MarkersNative.ReadTable.GetLocal)));
+        Assert.Equal(168, (int)Marshal.OffsetOf<MarkersNative.ReadTable>(nameof(MarkersNative.ReadTable.ListClient)));
+        Assert.Equal(176, (int)Marshal.OffsetOf<MarkersNative.ReadTable>(nameof(MarkersNative.ReadTable.ListSent)));
+        foreach (var (field, at) in new[]
+                 {
+                     ("Flags", 12), ("Owner", 16), ("PublisherGeneration", 24), ("Follow", 32), ("FollowEntity", 40), ("Surfaces", 44),
+                     ("Position", 48), ("Height", 72), ("IconType", 80), ("Priority", 88), ("ShowIcon", 100), ("Appearance", 104),
+                     ("Bar", 108), ("Image", 112), ("Shape", 120), ("Ns", 128), ("Key", 193), ("Text", 258),
+                 })
+            Assert.Equal((field, at), (field, (int)Marshal.OffsetOf<MarkersNative.Record>(field)));
     }
 }
 

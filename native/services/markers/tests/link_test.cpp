@@ -2390,6 +2390,86 @@ void schema_change_replaces_queued_controls() {
     kmk_test::end("link.schema_change_replaces_queued_welcome_and_heartbeat");
 }
 
+// Since 1.0 (kiln_markers.h list_sent): the owner's broadcast layer and each player's own layer read back by key; a
+// suppression is flagged and has no value; a layer ends with its player's connection, every layer with the release.
+void read_layers() {
+    kmk_test::begin();
+    World w;
+    Proc& p = w.client();
+    Proc& q = w.client();
+    w.net.join(&p, 0x81, 101);
+    Conn& qc = w.net.join(&q, 0x82, 102);
+    w.net.settle();
+    std::vector<ReadRow> rows;
+    auto layer = [&](KilnEntity to, KilnOwner owner = 5) {
+        w.srv.server->read_layer(owner, to, &rows);
+        return rows.size();
+    };
+    CHECK_EQ(layer(0), 0u);
+    CHECK_EQ(layer(101), 0u);
+    Spec A("k", "A"), B("k", "B"), C("other", "C", KILN_MARKER_WORLD);
+    A.s.height = 1.5f;
+    A.s.priority = 9;
+    A.s.rgba = 0x10203040u;
+    A.s.show_icon = 1;  // the helper's default is 0
+    w.send(0, A);
+    w.send(0, C);
+    w.send(101, B);
+    uint64_t gen = 0;
+    CHECK(w.srv.store.publisher(5, nullptr, &gen));
+    CHECK_EQ(layer(0), 2u);
+    if (rows.size() == 2) {
+        const ReadRow& a = rows[0];
+        CHECK(a.key == "k" && a.text == "A" && a.source == KILN_MARKER_SERVER_BROADCAST && a.recipient == 0u && a.flags == 0u);
+        CHECK(a.owner == 5u && a.ns == "author" && a.generation == gen);
+        CHECK(a.rec.surfaces == (KILN_MARKER_COMPASS | KILN_MARKER_WORLD) && a.rec.x == 3670 && a.rec.y == 820 && a.rec.z == 1500);
+        CHECK(a.rec.height == 1.5f && a.rec.priority == 9 && a.rec.rgba == 0x10203040u && a.rec.show_icon == 1u && a.rec.follow == 0u);
+        CHECK(rows[1].key == "other" && rows[1].text == "C" && rows[1].rec.surfaces == KILN_MARKER_WORLD);
+    }
+    CHECK_EQ(layer(101), 1u);  // that player's own values only (the broadcast is layer 0)
+    if (rows.size() == 1)
+        CHECK(rows[0].key == "k" && rows[0].text == "B" && rows[0].source == KILN_MARKER_SERVER_TARGET && rows[0].recipient == 101u && !rows[0].flags);
+    CHECK_EQ(layer(102), 0u);  // no layer of its own: it sees the broadcast
+    CHECK_EQ(layer(999), 0u);  // not connected
+    CHECK_EQ(layer(0, 6), 0u);  // not bound
+    // suppressions: B is replaced by one, "other" gets one; the broadcast layer is unchanged
+    w.suppress(101, "k");
+    w.suppress(101, "other");
+    CHECK_EQ(layer(101), 2u);
+    if (rows.size() == 2) {
+        const ReadRow& k = rows[0];
+        CHECK(k.key == "k" && k.flags == KILN_MARKER_RECORD_SUPPRESSED && k.source == KILN_MARKER_SERVER_TARGET && k.recipient == 101u);
+        CHECK(k.text.empty() && k.rec.surfaces == 0u && k.rec.rgba == 0u && k.rec.show_icon == 0u && k.rec.x == 0 && k.rec.priority == 0);
+        CHECK(rows[1].key == "other" && rows[1].flags == KILN_MARKER_RECORD_SUPPRESSED);
+    }
+    CHECK_EQ(layer(0), 2u);
+    // unsend lifts a suppression; clear empties the layer
+    w.unsend(101, "other");
+    CHECK_EQ(layer(101), 1u);
+    w.clear(101);
+    CHECK_EQ(layer(101), 0u);
+    // a followed record keeps its incarnation, its position 0
+    g_follow_on = true;
+    g_follow[77] = {{100, 50, 100}, KILN_MARKER_READY};
+    Spec f("f", "F", KILN_MARKER_WORLD);
+    f.s.follow = 77;
+    w.send(102, f);
+    CHECK_EQ(layer(102), 1u);
+    if (rows.size() == 1) CHECK(rows[0].rec.follow == 77u && rows[0].rec.x == 0 && rows[0].recipient == 102u);
+    // a layer ends with its player's connection
+    w.net.leave(qc);
+    w.net.settle();
+    CHECK_EQ(layer(102), 0u);
+    // the release: nothing is left, and an unbound owner has no layer
+    w.send(101, B);
+    CHECK_EQ(layer(101), 1u);
+    CHECK_EQ(w.srv.server->release_owner(5, false), KILN_OK);
+    CHECK_EQ(layer(0), 0u);
+    CHECK_EQ(layer(101), 0u);
+    g_follow_on = false;
+    kmk_test::end("link.read_layers: list_sent reads the broadcast and a player's own layer by key, suppressions flagged without a value");
+}
+
 int main(int argc, char** argv) {
     g_verbose = argc > 1 && std::strcmp(argv[1], "-v") == 0;
     g_digest_hex = synthetic_catalog()->digest_hex();
@@ -2436,5 +2516,6 @@ int main(int argc, char** argv) {
     server_turnover_during_map_delete();
     bridge_rules();
     hello_backs_off();
+    read_layers();
     return kmk_test::finish("link_test");
 }

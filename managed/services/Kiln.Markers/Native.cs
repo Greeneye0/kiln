@@ -144,6 +144,51 @@ internal static unsafe class MarkersNative
         public delegate* unmanaged[Cdecl]<ulong, uint, SpecEx*, Result*, int> SendEx;
     }
 
+    // ---- since 1.0: the records read back (kiln_markers.h KilnMarkerRecord, get_local, list_client, list_sent) ----
+
+    // KilnMarkerRecord.flags
+    public const uint RecordFollows = 1, RecordSuppressed = 2;
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Record
+    {
+        public uint Size, Source, Recipient, Flags;
+        public ulong Owner, PublisherGeneration, Follow;
+        public uint FollowEntity, Surfaces;
+        public Vec3 Position;
+        public float Height, MaxDistance;
+        public uint IconType, Rgba;
+        public int Priority;
+        public uint MapLabelMode, TextStyle, ShowIcon, Appearance;
+        public float Bar;
+        public ulong Image;
+        public uint Shape, Reserved;
+        public fixed byte Ns[65];
+        public fixed byte Key[65];
+        public fixed byte Text[129];
+    }
+
+    /// <summary>The table with the 1.0 reads appended after <see cref="AppearanceTable"/>.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct ReadTable
+    {
+        public AppearanceTable Prefix;
+        public delegate* unmanaged[Cdecl]<ulong, NativeStr, Record*, int> GetLocal;
+        public delegate* unmanaged[Cdecl]<Record*, uint, uint*, int> ListClient;
+        public delegate* unmanaged[Cdecl]<ulong, uint, Record*, uint, uint*, int> ListSent;
+    }
+
+    /// <summary>The table when its header.size covers the reads (a kiln.markers of 1.0 or later), else null: an older one
+    /// has no read.</summary>
+    public static ReadTable* Reads
+    {
+        get
+        {
+            var t = T;
+            return t != null && t->Header.Size >= sizeof(ReadTable) ? (ReadTable*)t : null;
+        }
+    }
+
     internal static bool HasAppearance(MarkerSpec marker) => marker.ShowDistance || marker.Bar.HasValue || marker.Shape.HasValue;
     internal static SpecEx Extend(Spec spec, MarkerSpec marker) => new()
     {
