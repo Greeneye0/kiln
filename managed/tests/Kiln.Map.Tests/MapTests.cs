@@ -684,6 +684,32 @@ public sealed class ActionTests : MapTestBase
         Assert.Equal(MapActionStatus.Refused, nobody.Status);
     }
 
+    // R3a: CallerId read the caller raw and checked only Alive. A boot author's code after its OnBoot returned (gone, still
+    // "alive") declared an action that no unload removed and subscribed a cleanup that never runs; the retired instance on its
+    // own thread was told "is unloading", and a gone mod's thread with no mod on it "must be called from a mod's code". Every
+    // late shape is now refused as "has unloaded" before anything is declared or sent (the throw both members document).
+    [Fact]
+    public void ALateCallOfAnUnloadedModDeclaresAndSendsNothing()
+    {
+        MapMenuModel.TestCaller = null;
+        static bool HasUnloaded(Exception e) => e is InvalidOperationException && e.Message.Contains("has unloaded", StringComparison.Ordinal);
+        var boot = HostAccess.CreateContext(new ModInfo("bootmap", "bootmap", "1.0.0", "."), 0x3a8, ".");
+        boot.EndBoot();
+        var outer = ModContext.CurrentMod;
+        ModContext.CurrentMod = boot;
+        try
+        {
+            Assert.True(HasUnloaded(Assert.Throws<InvalidOperationException>(() => MapActions.Handle("late", MapPermission.AnyPlayer, _ => MapActionResult.Done()))));
+            Assert.Null(MapActionServer.Find("bootmap", "late"));
+            Assert.Equal(0, boot.RetiringHandlers);
+        }
+        finally { ModContext.CurrentMod = outer; }
+        var mod = HostAccess.CreateContext(new ModInfo("latemap", "latemap", "1.0.0", "."), 0x3a9, ".");
+        Kiln.TestKit.LateCalls.LateCall(mod, () => MapActions.Handle("late", MapPermission.AnyPlayer, _ => MapActionResult.Done()),
+            () => (MapActionServer.Find("latemap", "late") is null, T.Sent.Count), refused: HasUnloaded);
+        Kiln.TestKit.LateCalls.LateCall(mod, () => MapActions.Run("late", Click()), () => T.Sent.Count, refused: HasUnloaded);
+    }
+
     [Fact]
     public void DeclaringTwiceOrABadIdIsAnArgumentError()
     {

@@ -239,7 +239,8 @@ public static partial class MapActions
     /// when the mod unloads or the returned handle is disposed. A dedicated server, or the hosting client's server
     /// world. Read it back with <see cref="FindHandler"/>.</summary>
     /// <exception cref="ArgumentException">A bad id, or the mod already declared it.</exception>
-    /// <exception cref="InvalidOperationException">Not called from a mod's code.</exception>
+    /// <exception cref="InvalidOperationException">Not called from a mod's code, or a late call: code of a mod that already
+    /// unloaded (its thread, a timer, an await that resumed after the unload; logged once), which declares nothing.</exception>
     /// <seealso cref="FindHandler"/>
     /// <seealso cref="Handlers"/>
     [ServerOnly, AnyThread]
@@ -328,7 +329,8 @@ public static partial class MapActions
     /// context. Game client only. The task always completes (never throws for the server's answers): ok, refused or
     /// failed.</summary>
     /// <exception cref="ArgumentException">A bad id, or an argument longer than <see cref="MaxArgumentBytes"/>.</exception>
-    /// <exception cref="InvalidOperationException">Not called from a mod's code.</exception>
+    /// <exception cref="InvalidOperationException">Not called from a mod's code, or a late call: code of a mod that already
+    /// unloaded (its thread, a timer, an await that resumed after the unload; logged once), which sends nothing.</exception>
     [ClientOnly, AnyThread]
     public static Task<MapActionResult> Run(string id, MapClick click, string? argument = null)
     {

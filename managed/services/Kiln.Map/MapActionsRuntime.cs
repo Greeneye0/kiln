@@ -147,33 +147,42 @@ internal static class MapActionServer
     /// <summary>The margin <see cref="MapActionRequest.TimeLeft"/> keeps for the way here and back.</summary>
     internal const int DeadlineMarginMs = 1000;
 
-    internal static string CallerId(string api)
+    /// <summary>The calling mod's id. Kiln's own call outside a mod throws "must be called from a mod's code"; a late call (code of
+    /// a mod that already unloaded: its thread, a timer, an await; logged once) throws "has unloaded" before anything is declared
+    /// or sent. Before 1.0 that was "is unloading" for the retired instance on its own thread only: a boot author's code after its
+    /// OnBoot declared an action no unload removed, and a gone mod's thread with no mod on it was told it was not mod code.</summary>
+    internal static string CallerId(string api) => Caller(api).Id;
+
+    // The calling mod's id and context (null: the test seam's caller), as CallerId.
+    private static (string Id, ModContext? Mod) Caller(string api)
     {
-        if (MapMenuModel.TestCaller is { } t) return t.Id;
-        var mod = ModContext.CurrentMod ?? throw new InvalidOperationException($"MapActions.{api} must be called from a mod's code");
-        if (!mod.Alive) throw new InvalidOperationException($"MapActions.{api}: the mod {mod.Info.Id} is unloading");
-        return mod.Info.Id;
+        if (MapMenuModel.TestCaller is { } t) return (t.Id, null);
+        if (!ModContext.TryCaller($"MapActions.{api}", out var mod)) throw Late(api);
+        if (mod is null) throw new InvalidOperationException($"MapActions.{api} must be called from a mod's code");
+        return (mod.Info.Id, mod);
     }
+
+    private static InvalidOperationException Late(string api) =>
+        new($"MapActions.{api}: the calling mod has unloaded (a late call), so nothing was {(api == "Run" ? "sent" : "declared")}");
 
     internal static IDisposable Add(string id, MapPermission permission, Func<MapActionRequest, Task<MapActionResult>> handler)
     {
         MapActions.ValidateId(id, nameof(id));
         ArgumentNullException.ThrowIfNull(permission);
-        var modId = CallerId("Handle");
-        var owner = MapMenuModel.TestCaller is null ? ModContext.CurrentMod : null;
+        var (modId, owner) = Caller("Handle");
         var a = new Action_ { Mod = modId, Id = id, Permission = permission, Handler = handler, Owner = owner };
         lock (Lock)
         {
             if (Actions.ContainsKey((modId, id))) throw new ArgumentException($"{modId} already declared the map action {id}", nameof(id));
+            // watched before it is offered: TryOnRetiring refuses a mod that went since Caller (its cleanup would never run)
+            if (owner is not null && !Watched.Contains(owner))
+            {
+                if (!owner.TryOnRetiring(() => RemoveOwnedBy(owner))) throw Late("Handle");
+                Watched.Add(owner);
+            }
             Actions[(modId, id)] = a;
         }
         MapOfferServer.Changed();  // an offer of this action can go out now
-        if (owner is not null)
-        {
-            bool watch;
-            lock (Lock) watch = Watched.Add(owner);
-            if (watch) owner.Retiring += () => RemoveOwnedBy(owner);
-        }
         MapRuntime.EnsureStarted();
         return new Handle(a);
     }
