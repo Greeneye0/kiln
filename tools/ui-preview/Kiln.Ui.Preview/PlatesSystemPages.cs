@@ -165,6 +165,26 @@ internal static unsafe class PlatesSystemPages
         }
     });
 
+    /// <summary>A captured key that is asked about: the altar ledger's F6 becomes <paramref name="key"/> (J: another mod's key
+    /// already; a controller combination for its empty Controller cell).</summary>
+    public static void KeysAsked(PlateRun r, string key)
+    {
+        KeysFiltered(r, changed: false, conflictsOnly: false, changedOnly: false);
+        if (KilnShell.Provided(ShellSection.Keys) is not PageKeys k || k.Action("flame-altars.ledger") is not { } a) return;
+        var chord = KeyChord.Parse(key);
+        k.Open("binding:" + a.Id, null!);  // its row has the focus, as after the click that started the capture
+        for (var i = 0; i < 4; i++) r.Frame();
+        if (chord.IsPad)
+        {
+            // the capture was the Controller cell's: the focus there (one Right from the Keyboard cell), or the next frame
+            // selects the Keyboard cell again and the question goes as for any other cell chosen
+            Plates.Key(ImGuiKeyRight, 1); r.Frame(); Plates.Key(ImGuiKeyRight, 0);
+            for (var i = 0; i < 3; i++) r.Frame();
+        }
+        k.AskForTests(a, chord.IsPad ? KeyDevice.Controller : KeyDevice.Keyboard, chord);
+        for (var i = 0; i < 4; i++) r.Frame();
+    }
+
     // ---- 04 Server, 14 Server setup ----
 
     public static void Server(PlateRun r) => Shell(r, ShellSection.Server, _ => _picked = null);
@@ -181,7 +201,7 @@ internal static unsafe class PlatesSystemPages
         r.Settle(4);
     }
 
-    private const int ImGuiKeyUp = 515, ImGuiKeyDown = 516;
+    private const int ImGuiKeyRight = 514, ImGuiKeyUp = 515, ImGuiKeyDown = 516;
 
     // ---- 05 Conflicts ----
 

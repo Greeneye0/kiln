@@ -1142,6 +1142,8 @@
     "no_filtered": "Żaden skrót nie pasuje do wyszukiwania i filtrów.",
     "no_both": "Żaden skrót nie pasuje do obu filtrów.",
     "not_default": "Inne niż domyślne",
+    "confirm": "Potwierdź",
+    "keep_key": "Anuluj",
     "caption": "Przypisania akcji",
     "kiln": "Kiln",
     "menu": "Otwórz menu Kiln",
@@ -1181,7 +1183,9 @@
       "emf_line": "{owner} · Domyślnie: {default}. Jeden klawisz klawiatury, zapisany w ustawieniach moda.",
       "shared": "Wspólne przypisania",
       "shared_text": "Akcje z tym samym klawiszem uruchamiają się razem. Wybierz jedną, aby ją zmienić.",
-      "conflict": "Konflikt"
+      "conflict": "Konflikt",
+      "change": "Zmienić {from} na {to}?",
+      "bind": "Przypisać {to}? Na razie nic tu nie przypisano."
     },
     "no_clash": "Brak konfliktów",
     "refused": {

@@ -727,6 +727,8 @@
     "no_filtered": "没有符合搜索和筛选条件的快捷键。",
     "no_both": "没有同时符合两个筛选条件的快捷键。",
     "not_default": "非默认",
+    "confirm": "确认",
+    "keep_key": "取消",
     "shared_with": "与 {owner} 共用：{action}",
     "owner_action": "{owner}：{action}",
     "shared_more": {
@@ -739,7 +741,9 @@
       "emf_key": "模组无法使用该按键。请按其他键。"
     },
     "info": {
-      "emf_line": "{owner} · 默认：{default}。键盘上的单个按键，保存在模组的设置中。"
+      "emf_line": "{owner} · 默认：{default}。键盘上的单个按键，保存在模组的设置中。",
+      "change": "将 {from} 更改为 {to}？",
+      "bind": "绑定到 {to}？此处目前未绑定。"
     }
   },
   "network": {

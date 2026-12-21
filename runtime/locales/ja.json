@@ -727,6 +727,8 @@
     "no_filtered": "検索とフィルターに一致する割り当てはありません。",
     "no_both": "両方のフィルターに一致する割り当てはありません。",
     "not_default": "既定から変更",
+    "confirm": "確定",
+    "keep_key": "キャンセル",
     "shared_with": "{owner} と共有: {action}",
     "owner_action": "{owner}: {action}",
     "shared_more": {
@@ -739,7 +741,9 @@
       "emf_key": "モッドはそのキーを使えません。別のキーを押してください。"
     },
     "info": {
-      "emf_line": "{owner} · 既定: {default}。キーボードのキー1つで、モッドの設定に保存されます。"
+      "emf_line": "{owner} · 既定: {default}。キーボードのキー1つで、モッドの設定に保存されます。",
+      "change": "{from} を {to} に変更しますか？",
+      "bind": "{to} を割り当てますか？今は何も割り当てられていません。"
     }
   },
   "network": {

@@ -847,6 +847,7 @@ public sealed unsafe class KeysPageHelpTests : IDisposable
         page.StartCapture(row, KeyDevice.Keyboard, 1);
         FakeUiTable.MenuOpen = true;
         UiEngine.Key(new UiNative.Key { Vk = 0x75, Down = 1, Captured = 1 });
+        page.Answer(true);
         Assert.Equal("F6", zoom.Assignments[1].Key.ToString());
         Assert.Equal("RightBracket", zoom.KeyboardKey.ToString());
         (_, info, _, _, _) = Draw(page, cell);
@@ -1234,8 +1235,9 @@ public sealed unsafe class KeysPageHelpTests : IDisposable
         }
         finally { HostAccess.Current = _previousHost; }
 
-        // A late key press for owner A's capture must NOT rebind owner B's replacement.
+        // A late key press for owner A's capture must NOT rebind owner B's replacement, even confirmed.
         UiEngine.Key(new UiNative.Key { Size = 24, Vk = 0x4B, Down = 1, Captured = 1 }); // K
+        page.Answer(true);
         Assert.Equal("J", second.Key.ToString());
 
         // Drawing the open page must cancel any stale capture, reflect owner B, and omit owner A's help.

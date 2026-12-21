@@ -1114,6 +1114,8 @@
     "no_filtered": "Nessuna assegnazione corrisponde alla ricerca e ai filtri.",
     "no_both": "Nessuna assegnazione corrisponde a entrambi i filtri.",
     "not_default": "Diversa dal predefinito",
+    "confirm": "Conferma",
+    "keep_key": "Annulla",
     "caption": "Assegnazioni delle azioni",
     "kiln": "Kiln",
     "menu": "Apri il menu di Kiln",
@@ -1151,7 +1153,9 @@
       "emf_line": "{owner} · Predefinito: {default}. Un tasto della tastiera, salvato nelle impostazioni della mod.",
       "shared": "Assegnazioni condivise",
       "shared_text": "Le azioni che condividono un tasto scattano insieme. Scegline una per cambiarla.",
-      "conflict": "Conflitto"
+      "conflict": "Conflitto",
+      "change": "Cambiare {from} in {to}?",
+      "bind": "Assegnare {to}? Qui per ora non è assegnato nulla."
     },
     "no_clash": "Nessun conflitto",
     "refused": {

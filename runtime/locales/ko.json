@@ -727,6 +727,8 @@
     "no_filtered": "검색과 필터에 맞는 단축키가 없습니다.",
     "no_both": "두 필터에 모두 맞는 단축키가 없습니다.",
     "not_default": "기본값이 아님",
+    "confirm": "확인",
+    "keep_key": "취소",
     "shared_with": "함께 사용 중: {owner}: {action}",
     "owner_action": "{owner}: {action}",
     "shared_more": {
@@ -739,7 +741,9 @@
       "emf_key": "모드가 그 키를 쓸 수 없습니다. 다른 키를 누르세요."
     },
     "info": {
-      "emf_line": "{owner} · 기본값: {default}. 키보드 키 하나이며 모드의 설정에 저장됩니다."
+      "emf_line": "{owner} · 기본값: {default}. 키보드 키 하나이며 모드의 설정에 저장됩니다.",
+      "change": "{from}에서 {to}(으)로 변경할까요?",
+      "bind": "{to}(으)로 지정할까요? 지금은 지정된 키가 없습니다."
     }
   },
   "network": {

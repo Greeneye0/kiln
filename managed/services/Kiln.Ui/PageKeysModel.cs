@@ -347,6 +347,21 @@ internal static partial class KeysModel
         return shared;
     }
 
+    /// <summary>Who uses <paramref name="chord"/> already, if <paramref name="a"/> took it: the other actions a press of it
+    /// would fire too, each with its own key.</summary>
+    public static List<(KeyAction Action, KeyChord Key)> UsedBy(IReadOnlyList<KeyGroup> groups, KeyAction a, KeyChord chord)
+    {
+        // the action with that key alone, beside everyone else's keys
+        var taken = a with
+        {
+            Key = chord.IsPad ? KeyChord.None : chord, Pad = chord.IsPad ? chord : KeyChord.None, KeyboardSlots = [], ControllerSlots = [],
+        };
+        var all = groups.Select(g => new KeyGroup(g.Name, g.Actions.Select(x => x.Id == a.Id ? taken : x).ToArray()));
+        var clash = ClashKey(taken, chord);
+        return SharedOn(taken, chord.IsPad ? KeyDevice.Controller : KeyDevice.Keyboard, Clashes(all))
+            .Select(x => (x, KeyOf(x, clash, taken.AnyModifiers))).ToList();
+    }
+
     public static IReadOnlyList<KeyAction> SharedWith(KeyAction a, IReadOnlyDictionary<KeyChord, IReadOnlyList<KeyAction>> clashes) =>
         SharedOn(a, KeyDevice.Keyboard, clashes).Union(SharedOn(a, KeyDevice.Controller, clashes)).ToArray();
 
@@ -424,6 +439,10 @@ internal enum KeysButton
     Cancel,
     /// <summary>Unbind the column's key (the listening column's, or the selected cell's); both for a one-key action.</summary>
     Unbind,
+    /// <summary>"Change F9 to K?": the old key stays.</summary>
+    KeepKey,
+    /// <summary>"Change F9 to K?": the captured key is taken.</summary>
+    ConfirmKey,
     /// <summary>"Put every key of the owner back?": keep them.</summary>
     Keep,
     /// <summary>"Put every key of the owner back?": reset them.</summary>
@@ -439,15 +458,17 @@ internal enum KeysButton
 internal static partial class KeysModel
 {
     /// <summary>The side panel's buttons, top to bottom (the controller's focus goes down them in this order): while a column
-    /// listens (<paramref name="listening"/>) Cancel and its Unbind; while the owner's reset is asked
+    /// listens (<paramref name="listening"/>) Cancel and its Unbind; while a captured key is asked about
+    /// (<paramref name="asked"/>) Cancel and Confirm; while the owner's reset is asked
     /// (<paramref name="confirming"/>) Keep and Reset; else, for the selected action and the column of its cell
     /// (<paramref name="column"/>), Reset when a key differs from its default, Unbind when that column has a key (any column
     /// of a one-key action), the owner's reset when <paramref name="ownerCanReset"/>, and the raw ID.</summary>
     public static IReadOnlyList<KeysButton> InfoButtons(KeyAction? selected, KeyDevice column, KeyAction? listening, bool confirming,
-        bool ownerCanReset, int? index = null)
+        bool ownerCanReset, int? index = null, bool asked = false)
     {
         if (listening is not null)
             return listening.Menu || listening.Emf is not null ? [KeysButton.Cancel] : [KeysButton.Cancel, KeysButton.Unbind];
+        if (asked) return [KeysButton.KeepKey, KeysButton.ConfirmKey];
         if (confirming) return [KeysButton.Keep, KeysButton.ResetGroup];
         if (selected is not { } a) return [];
         var list = new List<KeysButton>(4);
