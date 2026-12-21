@@ -688,6 +688,8 @@ public sealed class CapabilitiesTests : KilnTest
         // reported meanwhile by code that is not this test's. A second event of items.moves would still fail, by name.
         Assert.Equal(["items.moves: Unavailable/Unknown -> Pending/Session (capabilities)", "items.moves: Pending/Session -> Available/None (capabilities)"],
             _changes.Where(c => c.Name == "items.moves").Select(Shown));
+        // and the refused report posted nothing (what the count of 2 also said)
+        Assert.DoesNotContain(_changes, c => c.Name == "kiln.items");
     }
 
     private static string Shown(CapabilityChangedEvent c) =>
