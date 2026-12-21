@@ -1721,6 +1721,47 @@ public sealed unsafe class KeysPageClashTests : IDisposable
         Assert.False(saved.ContainsKey(b.Id));
     });
 
+    // Unbind as the binding's mod registers it again: the page's row is the old registration, so the new one keeps its key
+    // and keybinds.json gets nothing for it (the press passes the row's registration, checked under the bindings' lock)
+    [Fact]
+    public void Unbind_for_a_binding_registered_again_as_the_player_clicks_changes_nothing() => Asking("Ask Unbind", (page, b) =>
+    {
+        _drawing = id =>
+        {
+            if (!id.Contains("kiln.keys.unbind", StringComparison.Ordinal)) return;
+            _drawing = null;
+            b.Dispose();
+            Register(b.Id, "F9", "Open the map", "Ask Unbind");
+        };
+        _clickButton = "kiln.keys.unbind";
+        DrawPage(page, 0);
+        Assert.Null(_clickButton);  // drawn and pressed
+        Assert.Equal("F9", KeyBindings.Find(b.Id)?.Key.ToString());
+        var saved = (Dictionary<string, string>)typeof(KeyBindings).GetField("_saved", Static)!.GetValue(null)!;
+        Assert.False(saved.ContainsKey(b.Id));
+    });
+
+    // The side panel draws a question only under its own action: another action's cell chosen this frame heads the panel,
+    // which shows that one's buttons (no Confirm for the first one's question)
+    [Fact]
+    public void A_question_is_drawn_only_under_its_own_action() => Asking("Ask Other", (page, b) =>
+    {
+        var other = Register("ask.o." + Guid.NewGuid().ToString("N"), "F8", "Open the log", "Ask Other");
+        page.RefreshForTests();
+        PressKey(0x4B);
+        Assert.Contains(DrawPage(page, 0).Texts, t => t.Text == "Change F9 to K?");
+        UiEngine.ResetCaptureForTests();
+        _focusSelectableId = "##kiln.keys." + other.Id + ".k";
+        _clickButton = ConfirmButton;
+        var drawn = DrawPage(page, 0);
+        _focusSelectableId = null;
+        Assert.DoesNotContain(drawn.Texts, t => t.Text == "Change F9 to K?");
+        Assert.Equal(ConfirmButton, _clickButton);  // not drawn
+        _clickButton = null;
+        Assert.Equal("F9", b.Key.ToString());
+        Assert.Equal("F8", other.Key.ToString());
+    });
+
     // The guard holds only a click where the pressed button stood: a quick click on another of the panel's buttons (Unbind,
     // then at once the owner's reset above where it stood) is a press of its own
     [Fact]
