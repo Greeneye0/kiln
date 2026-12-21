@@ -397,7 +397,7 @@ public sealed class PathTests
                 ModContext.CurrentMod = mod;
                 try
                 {
-                    var firstOwner = PathPump.OwnerOfCaller();
+                    Assert.True(PathPump.TryOwnerOfCaller("test", out var firstOwner));
                     Assert.NotEqual(mod.Owner, firstOwner);
                     var first = Queries.FindPath(new QueryPathRequest(anchor, From, To));
                     Events.Post(new ServerStoppingEvent(ServiceTick.Step, "world-stopping"));
@@ -405,7 +405,8 @@ public sealed class PathTests
                     Assert.Equal(QueryPathStatus.WorldClosed, first.Result.Status);
                     Assert.Equal(0, kiln.Queries.OpenPaths);
                     Lifecycle.Phase = ServerPhase.Booting;
-                    Assert.NotEqual(firstOwner, PathPump.OwnerOfCaller());
+                    Assert.True(PathPump.TryOwnerOfCaller("test", out var secondOwner));
+                    Assert.NotEqual(firstOwner, secondOwner);
                 }
                 finally { ModContext.CurrentMod = null; }
             });
@@ -538,5 +539,39 @@ public sealed class PathTests
         kiln.Queries.PathSteps = 1;
         var task = kiln.Run(() => Queries.FindPath(new QueryPathRequest(anchor, From, To), cancel.Token));
         Assert.Equal(QueryPathStatus.Cancelled, Wait(kiln, task).Status);
+    }
+
+    // A late call (code of a mod that already unloaded: its thread, a timer, an await) used to make a fresh lease for the
+    // gone mod, subscribe its retire on it (never run) and queue the search; with no mod on its thread it asked as Kiln's own.
+    [Fact]
+    public void A_late_call_of_an_unloaded_mod_asks_for_no_path_and_answers_OwnerRetired()
+    {
+        var (kiln, anchor) = Started();
+        using var _ = kiln;
+        var old = HostAccess.CreateContext(new ModInfo("path-late-test", "Path late test", "1", ""), Backend.Current.OwnerCreate("path-late-test"), "");
+        var request = new QueryPathRequest(anchor, From, To);
+        var answers = new System.Collections.Concurrent.ConcurrentQueue<(bool Ok, string? Reason, QueryPathStatus Status)>();
+        var state = () => (kiln.Queries.PathRequests.Count, kiln.Queries.OpenPaths);
+        kiln.Run(() =>
+        {
+            LateCalls.LateCall(old, () =>
+            {
+                var t = Queries.RequestPath(request);
+                answers.Enqueue((t.Ok, t.Reason, t.Completion.Result.Status));
+            }, state);
+            LateCalls.LateCall(old, () => answers.Enqueue((false, "OwnerRetired", Queries.FindPath(request).Result.Status)), state);
+            LateCalls.LateCall(old, () =>
+            {
+                var r = Queries.CanReach(request).Result;
+                answers.Enqueue((r.Ok, r.Reason, r.Status));
+            }, state);
+            LateCalls.LateCall(old, () =>
+            {
+                var c = Queries.CancelPath(7);
+                answers.Enqueue((c.Ok, c.Reason, QueryPathStatus.OwnerRetired));
+            }, state);
+        });
+        Assert.Equal(12, answers.Count);
+        Assert.All(answers, a => Assert.Equal((false, "OwnerRetired", QueryPathStatus.OwnerRetired), a));
     }
 }

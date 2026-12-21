@@ -18,6 +18,8 @@
     <ProjectReference Include="../../services/Kiln.World/Kiln.World.csproj" />
     <ProjectReference Include="../../services/Kiln.Spawn/Kiln.Spawn.csproj" />
     <ProjectReference Include="../../Kiln.TestKit/Kiln.TestKit.csproj" />
+    <!-- the shared late-call check (Kiln 1.0): internal to Kiln.TestKit, so linked here -->
+    <Compile Include="../../Kiln.TestKit/Shared/LateCalls.cs" Link="Shared/LateCalls.cs" />
     <!-- kiln.types in the kit (the door tests find ServerToggleState and BlockWater by name) -->
     <ProjectReference Include="../../Kiln.Game/Kiln.Game.csproj" />
   </ItemGroup>

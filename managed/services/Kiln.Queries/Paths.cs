@@ -13,7 +13,9 @@ public static unsafe partial class Queries
     /// later with a copy of the route as it was then. Nothing is moved. The native queue no longer imposes a deadline
     /// in mod API 0.2.47; cancel requests whose answer is no longer needed (older runtimes time out after 10 s and 150 steps).
     /// A refusal (the anchor has no SpawnTime marker, an endpoint is outside the world's grid, an older runtime's queue is full) is a
-    /// ticket with <c>Ok = false</c>.</summary>
+    /// ticket with <c>Ok = false</c>. A late call (code of the mod after it unloaded: from a thread, a timer or an await) asks
+    /// nothing: <c>Ok = false</c>,
+    /// <see cref="QueryPathStatus.OwnerRetired"/> (since 1.0).</summary>
     /// <exception cref="ArgumentException">Numbers that are no request: not finite, more than <see cref="MaxPathDistance"/>
     /// apart, a space outside 0..16 m, iterations outside 1..65535, no anchor.</exception>
     /// <exception cref="KilnUnavailableException"><c>queries.path</c> is off.</exception>
@@ -33,28 +35,38 @@ public static unsafe partial class Queries
     }
 
     /// <summary>Cancels a request of the calling mod that has not ended. One that is unknown, another mod's or already
-    /// ended answers <c>Ok = false</c>, <c>UnknownRequest</c>.</summary>
+    /// ended answers <c>Ok = false</c>, <c>UnknownRequest</c>. A late call (code of the mod after it unloaded: from a thread, a
+    /// timer or an await) answers <c>Ok = false</c>, <c>OwnerRetired</c>: its requests ended
+    /// with the unload (since 1.0).</summary>
     [ServerOnly, TickThreadOnly, RequiresCapability("queries.path")]
     public static QueryCancelResult CancelPath(ulong request)
     {
+        // a late call (code of the mod after it unloaded: its thread, a timer, an await) cancels nothing, before the tick check
+        if (!ModContext.TryCaller("Queries.CancelPath", out _)) return new QueryCancelResult(false, "OwnerRetired", request);
         Services.RequireTickThread("Queries.CancelPath");
         if (request == 0) throw new ArgumentException("Queries.CancelPath: request 0", nameof(request));
         QueriesCaps.Rows.Ensure();
         var t = QueriesNative.T;
         if (t == null) throw ServiceCaps.Unavailable(QueriesCaps.Path);
-        return PathPump.Cancel(t, PathPump.OwnerOfCaller(), request);
+        if (!PathPump.TryOwnerOfCaller("Queries.CancelPath", out var owner)) return new QueryCancelResult(false, "OwnerRetired", request);  // it went meanwhile
+        return PathPump.Cancel(t, owner, request);
     }
 
     /// <summary>Whether <c>To</c> can be walked to from <c>From</c>: the same search as <see cref="FindPath"/>, its route
     /// thrown away. Repeated calls without a cancellable token share a search for one step; cancellable calls own
-    /// separate searches so that cancelling one does not cancel another.</summary>
+    /// separate searches so that cancelling one does not cancel another. A late call (code of the mod after it unloaded: from a
+    /// thread, a timer or an await) asks nothing: <c>Ok = false</c>,
+    /// <see cref="QueryPathStatus.OwnerRetired"/> (since 1.0).</summary>
     [ServerOnly, TickThreadOnly, RequiresCapability("queries.reachability")]
     public static Task<QueryReachabilityResult> CanReach(QueryPathRequest request, CancellationToken cancellationToken = default)
     {
+        // a late call (code of the mod after it unloaded: its thread, a timer, an await) asks nothing, before the tick check
+        if (!ModContext.TryCaller("Queries.CanReach", out _)) return Task.FromResult(LateReach);
         Services.RequireTickThread("Queries.CanReach");
         RequirePath(request, "Queries.CanReach");
         QueriesCaps.Require(QueriesCaps.Reachability);
-        var key = PathPump.ReachKey(request);
+        if (!PathPump.TryOwnerOfCaller("Queries.CanReach", out var owner)) return Task.FromResult(LateReach);  // it went meanwhile
+        var key = PathPump.ReachKey(owner, request);
         // Each cancellable call owns its cancellation; sharing its search would cancel an unrelated caller too.
         if (!cancellationToken.CanBeCanceled && PathPump.Cached(key) is { } known) return known;
         var ticket = Submit(request, QueriesCaps.Reachability, "Queries.CanReach");
@@ -63,6 +75,9 @@ public static unsafe partial class Queries
         if (ticket.Ok && !cancellationToken.CanBeCanceled) PathPump.Cache(key, task);
         return task;
     }
+
+    // a late call's answer: as a request of a retired mod ends
+    private static QueryReachabilityResult LateReach => new(false, "OwnerRetired", false, QueryPathStatus.OwnerRetired, null);
 
     /// <summary>What a path result says about reaching the target. A route that arrives: yes. One that ends elsewhere, or no
     /// route: no. Anything else: not known.</summary>
@@ -86,12 +101,15 @@ public static unsafe partial class Queries
 
     private static QueryPathTicket Submit(QueryPathRequest request, string capability, string api)
     {
+        // a late call (code of the mod after it unloaded: its thread, a timer, an await) asks nothing: the refusal a request
+        // of a retired mod ends with, before the tick check, so it never throws there
+        if (!ModContext.TryCaller(api, out _)) return Refused(QueryPathStatus.OwnerRetired, "OwnerRetired");
         Services.RequireTickThread(api);
         RequirePath(request, api);
         QueriesCaps.Require(capability);
         if (!Capabilities.Is(QueriesCaps.Path)) throw ServiceCaps.Unavailable(capability);
         var t = QueriesNative.T;
-        var owner = PathPump.OwnerOfCaller();
+        if (!PathPump.TryOwnerOfCaller(api, out var owner)) return Refused(QueryPathStatus.OwnerRetired, "OwnerRetired");  // it went meanwhile
         var native = new QueriesNative.PathRequest
         {
             Size = (uint)sizeof(QueriesNative.PathRequest), Anchor = request.Anchor.Value, From = new(request.From), To = new(request.To),

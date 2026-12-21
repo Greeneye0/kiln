@@ -242,7 +242,7 @@ Kiln.Players/Players.cs	2	0	1
 Kiln.Players/Progression.cs	1	0	0
 Kiln.Players/RespawnChoice.cs	2	0	0
 Kiln.Players/RespawnChoiceReplies.cs	2	0	0
-Kiln.Queries/PathPump.cs	3	1	1
+Kiln.Queries/PathPump.cs	2	1	0
 Kiln.Quests/Engine.cs	1	4	0
 Kiln.Quests/KnowledgeSettings.cs	1	0	0
 Kiln.Quests/LocalJournal.cs	1	1	0

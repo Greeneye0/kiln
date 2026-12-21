@@ -41,25 +41,38 @@ internal static unsafe class PathPump
     private static ulong _serviceOwner;
     private static (long Session, long Registry) _serviceAt;
 
-    /// <summary>A private lease for the calling mod instance and server session; ambient service calls have their own.</summary>
-    internal static ulong OwnerOfCaller()
+    /// <summary>A private lease for the calling mod instance and server session; ambient service calls have their own. False
+    /// for a late call (code of a mod that already unloaded: its thread, a timer, an await; logged once): no lease is made for
+    /// it, nothing is subscribed on the retired mod, and the member answers <see cref="QueryPathStatus.OwnerRetired"/>.</summary>
+    /// <param name="api">The member as the late-call line names it.</param>
+    internal static bool TryOwnerOfCaller(string api, out ulong owner)
     {
+        owner = 0;
+        if (!ModContext.TryCaller(api, out var mod)) return false;
         lock (Gate)
         {
             var (_, session, registry) = Now();
-            var mod = ModContext.CurrentMod;
             if (mod != null)
             {
                 if (ModLeases.TryGetValue(mod, out var lease))
                 {
-                    if (lease.Session == session && lease.Registry == registry) return lease.Owner;
+                    if (lease.Session == session && lease.Registry == registry)
+                    {
+                        owner = lease.Owner;
+                        return true;
+                    }
                     RetireOwner(lease.Owner);
                     End(p => p.Owner == lease.Owner, QueryPathStatus.WorldClosed, "WorldClosed", notify: true);
                 }
-                var owner = Backend.Current.OwnerCreate("queries:" + mod.Info.Id);
+                // the instance's unload retires its lease; refused when it went meanwhile, and then no lease is made for it
+                if (!Watched.Contains(mod))
+                {
+                    if (!mod.TryOnRetiring(() => Retire(mod))) return false;
+                    Watched.Add(mod);
+                }
+                owner = Backend.Current.OwnerCreate("queries:" + mod.Info.Id);
                 ModLeases[mod] = (owner, session, registry);
-                if (Watched.Add(mod)) mod.Retiring += () => Retire(mod);
-                return owner;
+                return true;
             }
             if (_serviceOwner != 0 && _serviceAt != (session, registry)) RetireOwner(_serviceOwner);
             if (_serviceOwner == 0 || _serviceAt != (session, registry))
@@ -67,7 +80,8 @@ internal static unsafe class PathPump
                 _serviceOwner = Backend.Current.OwnerCreate("queries:service");
                 _serviceAt = (session, registry);
             }
-            return _serviceOwner;
+            owner = _serviceOwner;
+            return true;
         }
     }
 
@@ -140,11 +154,11 @@ internal static unsafe class PathPump
     // ---- reachability's one-step cache ----
     internal readonly record struct ReachKeyT(ulong Owner, uint Anchor, long Fx, long Fy, long Fz, long Tx, long Ty, long Tz, double H, double V, uint Iterations, bool Fallback);
 
-    internal static ReachKeyT ReachKey(QueryPathRequest r)
+    internal static ReachKeyT ReachKey(ulong owner, QueryPathRequest r)
     {
         ArgumentNullException.ThrowIfNull(r);
         static long Q(double v) => double.IsFinite(v) ? (long)Math.Round(Math.Clamp(v, -1e9, 1e9) * 2) : long.MinValue;   // half metres
-        return new ReachKeyT(OwnerOfCaller(), r.Anchor.Value, Q(r.From.X), Q(r.From.Y), Q(r.From.Z), Q(r.To.X), Q(r.To.Y), Q(r.To.Z), r.HorizontalSpace, r.VerticalSpace, r.MaxIterations, r.ClosestFallback);
+        return new ReachKeyT(owner, r.Anchor.Value, Q(r.From.X), Q(r.From.Y), Q(r.From.Z), Q(r.To.X), Q(r.To.Y), Q(r.To.Z), r.HorizontalSpace, r.VerticalSpace, r.MaxIterations, r.ClosestFallback);
     }
 
     internal static Task<QueryReachabilityResult>? Cached(ReachKeyT key)
