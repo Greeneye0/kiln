@@ -9,11 +9,13 @@ use kiln_manage::{Error, ErrorCode};
 use std::path::PathBuf;
 
 /// The folder a target names: a profile's `config/`, a game's `kiln/config`, a server's `kiln/config`.
+/// A profile is named by its id, never by a path: `..`, a separator or an absolute path would leave `profiles/` (every
+/// config command, and "Open config folder", resolves its folder here), so only a profile id is looked up.
 pub fn config_dir(target: &ConfigTarget) -> Result<PathBuf, Error> {
     match target {
         ConfigTarget::Profile(id) => {
             let d = dirs()?;
-            if !d.profile(id).join("meta.json").is_file() {
+            if !kiln_manage::profile::is_profile_id(id) || !d.profile(id).join("meta.json").is_file() {
                 return Err(Error::not_found(format!("No profile '{id}'.")));
             }
             Ok(d.profile(id).join("config"))
@@ -587,5 +589,23 @@ mod open_folder_tests {
     fn a_profile_that_is_not_there_is_refused() {
         let e = tauri::async_runtime::block_on(config_open_folder(ConfigTarget::Profile("nobody".into()))).unwrap_err();
         assert_eq!(e.code, ErrorCode::NotFound, "{e:?}");
+    }
+
+    /// A profile is named by its id, never by a path (review of kiln#385): a folder outside `profiles/` that holds a
+    /// `meta.json` is no profile, whether the window names it with `..` or by its absolute path, so neither "Open config
+    /// folder" nor the other config commands reach it. Only the folder is resolved here: no file manager is started.
+    #[test]
+    fn a_path_in_place_of_a_profile_id_is_refused() {
+        let d = dirs().unwrap();
+        let name = format!("not-a-profile-{}", std::process::id());
+        let outside = d.root.join(&name);
+        std::fs::create_dir_all(outside.join("config")).unwrap();
+        std::fs::write(outside.join("meta.json"), "{}").unwrap();
+        let abs = outside.to_string_lossy().into_owned();
+        for id in [format!("../{name}"), format!("..\\{name}"), abs] {
+            let e = config_dir(&ConfigTarget::Profile(id.clone())).unwrap_err();
+            assert_eq!(e.code, ErrorCode::NotFound, "{id:?}: {e:?}");
+        }
+        let _ = std::fs::remove_dir_all(&outside);
     }
 }
