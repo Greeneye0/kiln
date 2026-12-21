@@ -12,7 +12,7 @@
     "managed/services/Kiln.Queries/DoorSight.cs:71-184": "internal static Answer",
     "managed/services/Kiln.Queries/Doors.cs:125-138": "private static (DoorLayout",
     "managed/services/Kiln.Queries/Doors.cs:161-181": "internal static string?",
-    "managed/services/Kiln.Queries/Paths.cs:60-71": "[ServerOnly, TickThreadOnly, RequiresCapability(\"queries.reachability",
+    "managed/services/Kiln.Queries/Paths.cs:62-73": "[ServerOnly, TickThreadOnly, RequiresCapability(\"queries.reachability",
     "managed/services/Kiln.Queries/Queries.cs:39-43": "[ServerOnly, TickThreadOnly, RequiresCapability(\"queries.ground",
     "managed/services/Kiln.Queries/Queries.cs:58-92": "[ServerOnly, TickThreadOnly, RequiresCapability(\"queries.line_of_sight",
     "managed/services/Kiln.Queries/Queries.cs:108-121": "private static VoxelSightResult",
