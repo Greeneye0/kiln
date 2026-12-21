@@ -8692,6 +8692,8 @@
         "standaloneEml": "{writer} modificou {file} na última inicialização sem manter o par de backups limpos do Kiln. Verificar os arquivos no Steam enquanto {writerFile} permanecer na pasta do jogo repetirá essa diferença na próxima inicialização. Continue usando {writerFile} sem repetir a verificação no Steam, ou mova {writerFile} para fora da pasta do jogo antes de verificar uma vez no Steam para o Kiln.",
         "verifyLoopTitle": "O Steam já verificou os arquivos do jogo, mas algo os altera de novo a cada inicialização",
         "verifyLoop": "A verificação de arquivos do Steam já foi feita para este jogo, mas os dados mudaram de novo. Outro carregador de mods ou outra ferramenta os reescreve toda vez que o jogo inicia, então verificar de novo no Steam não resolve.",
+        "verifyLoopWaitingTitle": "O Kiln pediu ao Steam para verificar os arquivos do jogo, mas eles mudaram de novo depois disso",
+        "verifyLoopWaiting": "O Kiln pediu ao Steam para verificar os arquivos do jogo em {verifyAt} e ainda não viu essa verificação terminar, mas os dados mudaram depois disso. Se outro carregador de mods ou outra ferramenta os reescreve toda vez que o jogo inicia, verificar de novo no Steam não resolve.",
         "verifyLoopLoaders": "O Kiln encontrou {staleBackupLoaders} e o backup antigo {staleBackupFiles}: tire o backup antigo da pasta do jogo e tire também esses carregadores ou desative-os antes de verificar de novo."
       },
       "outside-loader": {

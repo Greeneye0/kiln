@@ -2,6 +2,7 @@
 // (components/SfiWarningDialog.tsx) say the same thing.
 import type { DoctorFinding } from "../../api/commands";
 import { hasKey, type TFunction } from "../../i18n";
+import { fmtTime } from "../../ui/format";
 
 /** The kiln-files finding's case: another DLL at dinput8.dll, files missing, files changed, or both. */
 export function kilnFilesCase(f: DoctorFinding): "foreign" | "missing" | "changed" | "both" {
@@ -94,15 +95,14 @@ export function doctorWords(t: TFunction, f: DoctorFinding): { title: string; te
     // (0.2.0-dev.33.13) Steam's check already ran and the files changed again: steps, never another check. The size
     // line of the mismatch it replaces leads; Kiln's own find of the loader and its old backup follows, when it has one.
     // (33.25, KR-2QZ6) a request Kiln has not seen finish ("waiting") is no proof that Steam's check ran, so never the
-    // verifyLoop words: its own (verifyLoopWaitingTitle, verifyLoopWaiting) once every locale has them, until then the
-    // backend's English, which words it by the record's state
+    // verifyLoop words: its own (verifyLoopWaitingTitle, verifyLoopWaiting, with the request's time in the shown
+    // language's format). A launcher without them shows the backend's English, which words it by the record's state.
     const loop = f.args.verifyState === "waiting" ? "verifyLoopWaiting" : "verifyLoop";
     if (!hasKey(`${base}.${loop}Title`) || !hasKey(`${base}.${loop}`)) return { title: f.title || title, text: f.text || [text, mods].filter(Boolean).join(" ") };
     const { mismatch } = f.args;
     const detail = (mismatch === "size" || mismatch === "missing" || mismatch === "different") && hasKey(`${base}.${mismatch}`) ? t(`${base}.${mismatch}`, args) : "";
     const found = f.args.staleBackupLoaders && f.args.staleBackupFiles && hasKey(`${base}.verifyLoopLoaders`) ? t(`${base}.verifyLoopLoaders`, args) : "";
-    const at = f.args.verifyAt ? new Date(f.args.verifyAt) : null;
-    const loopArgs = { ...args, verifyAt: at && !Number.isNaN(at.getTime()) ? at.toLocaleString() : (f.args.verifyAt ?? "") };
+    const loopArgs = { ...args, verifyAt: f.args.verifyAt ? fmtTime(f.args.verifyAt) : "" };
     return { title: t(`${base}.${loop}Title`, loopArgs), text: [detail, t(`${base}.${loop}`, loopArgs), found, mods].filter(Boolean).join(" ") };
   }
   if (reason === "staleBackupAfterVerify") {

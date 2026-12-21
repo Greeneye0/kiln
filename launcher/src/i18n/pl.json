@@ -10529,6 +10529,8 @@
         "standaloneEml": "{writer} zmodyfikował {file} podczas ostatniego uruchomienia bez zachowania pełnej pary czystych kopii zapasowych Kiln. Weryfikacja plików w Steam, dopóki {writerFile} pozostaje w folderze gry, powtórzy tę rozbieżność przy kolejnym uruchomieniu. Nadal korzystaj z {writerFile} bez powtarzania weryfikacji w Steam albo przenieś {writerFile} poza folder gry przed jednorazową weryfikacją w Steam dla Kiln.",
         "verifyLoopTitle": "Steam już sprawdził pliki gry, ale coś zmienia je ponownie przy każdym uruchomieniu",
         "verifyLoop": "Sprawdzanie plików przez Steam zostało już wykonane dla tej gry, ale dane znów się zmieniły. Inny loader modów lub inne narzędzie zapisuje je od nowa przy każdym uruchomieniu gry, więc ponowne sprawdzenie w Steam tego nie naprawi.",
+        "verifyLoopWaitingTitle": "Kiln poprosił Steam o sprawdzenie plików gry, ale potem znów się zmieniły",
+        "verifyLoopWaiting": "Kiln poprosił Steam o sprawdzenie plików gry ({verifyAt}) i nie widział jeszcze, żeby to sprawdzanie się zakończyło, ale potem dane się zmieniły. Jeśli inny loader modów lub inne narzędzie zapisuje je od nowa przy każdym uruchomieniu gry, ponowne sprawdzenie w Steam tego nie naprawi.",
         "verifyLoopLoaders": "Kiln znalazł {staleBackupLoaders} i starą kopię zapasową {staleBackupFiles}: zanim ponownie sprawdzisz pliki, przenieś starą kopię poza folder gry, a te loadery też przenieś albo wyłącz."
       },
       "outside-loader": {

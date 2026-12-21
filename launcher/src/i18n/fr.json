@@ -8768,6 +8768,8 @@
         "standaloneEml": "{writer} a modifié {file} au dernier lancement sans conserver la paire de sauvegardes propres de Kiln. Vérifier les fichiers dans Steam tant que {writerFile} reste dans le dossier du jeu reproduira cet écart au lancement suivant. Continuez d'utiliser {writerFile} sans répéter la vérification Steam, ou déplacez {writerFile} hors du dossier du jeu avant de vérifier une fois dans Steam pour Kiln.",
         "verifyLoopTitle": "Steam a déjà vérifié les fichiers du jeu, mais quelque chose les modifie à chaque lancement",
         "verifyLoop": "La vérification des fichiers par Steam a déjà eu lieu pour ce jeu, mais les données ont de nouveau changé. Un autre chargeur de mods ou un autre outil les réécrit à chaque lancement du jeu : une nouvelle vérification dans Steam n'y changera rien.",
+        "verifyLoopWaitingTitle": "Kiln a demandé à Steam de vérifier les fichiers du jeu, mais ils ont de nouveau changé depuis",
+        "verifyLoopWaiting": "Kiln a demandé à Steam de vérifier les fichiers du jeu le {verifyAt} et n'a pas encore vu cette vérification se terminer, mais les données ont changé depuis. Si un autre chargeur de mods ou un autre outil les réécrit à chaque lancement du jeu, une nouvelle vérification dans Steam n'y changera rien.",
         "verifyLoopLoaders": "Kiln a trouvé {staleBackupLoaders} et l'ancienne sauvegarde {staleBackupFiles} : sortez l'ancienne sauvegarde du dossier du jeu, et sortez aussi ces chargeurs ou désactivez-les, avant de vérifier à nouveau."
       },
       "outside-loader": {

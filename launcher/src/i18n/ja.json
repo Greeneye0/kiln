@@ -8495,6 +8495,8 @@
         "standaloneEml": "前回の起動時に {writer} が Kiln のクリーンなバックアップ一式を保持せずに {file} をパッチしました。{writerFile} がゲームフォルダに残ったまま Steam で整合性を確認しても、次回起動時に同じ不一致が繰り返されます。{writerFile} を使い続ける場合は Steam の整合性確認を繰り返さないでください。Kiln に任せる場合は {writerFile} をゲームフォルダ外へ移動してから Steam で一度だけ整合性を確認してください。",
         "verifyLoopTitle": "Steam でゲームファイルの確認は済んでいますが、起動のたびに何かが再び書き換えています",
         "verifyLoop": "このゲームでは Steam のファイル確認がすでに実行されましたが、データファイルが再び変わっています。別の Mod ローダーかツールがゲームの起動のたびに書き換えているため、Steam でもう一度確認しても解決しません。",
+        "verifyLoopWaitingTitle": "Kiln は Steam にゲームファイルの確認を依頼しましたが、その後また変わっています",
+        "verifyLoopWaiting": "Kiln は {verifyAt} に Steam にゲームファイルの確認を依頼しましたが、その確認が終わったことをまだ確認できていません。その後、データファイルが変わっています。別の Mod ローダーかツールがゲームの起動のたびに書き換えている場合、Steam でもう一度確認しても解決しません。",
         "verifyLoopLoaders": "Kiln は {staleBackupLoaders} と古いバックアップ {staleBackupFiles} を見つけました。もう一度確認する前に、古いバックアップをゲームフォルダの外へ移動し、これらのローダーも移動するか無効にしてください。"
       },
       "outside-loader": {
