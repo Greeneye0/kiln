@@ -85,7 +85,7 @@ public static unsafe partial class CreatureControl
     public static FlightState StartFlight(ControlLeaseSnapshot authority)
     {
         ArgumentNullException.ThrowIfNull(authority);
-        if (!ModContext.TryCaller("CreatureControl.StartFlight", out _)) return LateFlight();  // a late call, before the tick check
+        if (!ModContext.TryCallerOrRetired("CreatureControl.StartFlight", out _)) return LateFlight();  // a late call, before the tick check
         Services.RequireTickThread("CreatureControl.StartFlight");
         return Capabilities.Is(Caps.FlightProfiles) ? StartFlightCore(authority, null, null) : UnavailableFlight();
     }
@@ -114,7 +114,7 @@ public static unsafe partial class CreatureControl
     public static FlightState StartMomentumFlight(ControlLeaseSnapshot authority)
     {
         ArgumentNullException.ThrowIfNull(authority);
-        if (!ModContext.TryCaller("CreatureControl.StartMomentumFlight", out _)) return LateFlight();  // a late call, before the tick check
+        if (!ModContext.TryCallerOrRetired("CreatureControl.StartMomentumFlight", out _)) return LateFlight();  // a late call, before the tick check
         Services.RequireTickThread("CreatureControl.StartMomentumFlight");
         return Capabilities.Is(Caps.FlightProfiles)
             ? StartFlightCore(authority, null, null, momentumDefaults: true) : UnavailableFlight();
@@ -132,8 +132,9 @@ public static unsafe partial class CreatureControl
             throw new ArgumentOutOfRangeException("profile", "flight limits must be finite and within their supported ranges");
         var api = momentum.HasValue || momentumDefaults ? "CreatureControl.StartMomentumFlight" : "CreatureControl.StartFlight";
         // a late call (code of the mod after it unloaded: its thread, a timer, an await) asks nothing, before the tick check
-        if (!ModContext.TryCaller(api, out var mod)) return LateFlight();
+        if (!ModContext.TryCallerOrRetired(api, out var mod)) return LateFlight();
         Services.RequireTickThread(api);
+        if (ModContext.LateCall(api, mod)) return LateFlight();  // the unloading instance's own call: checked as before, then asks nothing
 
         var table = FlightTable();
         if (table == null || table->Start == null || table->Drive == null || table->Inspect == null)
@@ -171,8 +172,9 @@ public static unsafe partial class CreatureControl
         if (!FiniteFlightVector(move) || !FiniteFlightVector(look))
             throw new ArgumentException("flight directions must be finite");
         // a late call (code of the mod after it unloaded: its thread, a timer, an await) drives nothing, before the tick check
-        if (!ModContext.TryCaller("CreatureControl.DriveFlight", out var mod)) return FlightResult.NoAuthority;
+        if (!ModContext.TryCallerOrRetired("CreatureControl.DriveFlight", out var mod)) return FlightResult.NoAuthority;
         Services.RequireTickThread("CreatureControl.DriveFlight");
+        if (ModContext.LateCall("CreatureControl.DriveFlight", mod)) return FlightResult.NoAuthority;
 
         var table = FlightTable();
         if (table == null || table->Drive == null) return FlightResult.Unavailable;
@@ -192,8 +194,9 @@ public static unsafe partial class CreatureControl
     public static FlightState InspectFlight(ControlLeaseSnapshot authority)
     {
         ArgumentNullException.ThrowIfNull(authority);
-        if (!ModContext.TryCaller("CreatureControl.InspectFlight", out var mod)) return LateFlight();  // a late call, before the tick check
+        if (!ModContext.TryCallerOrRetired("CreatureControl.InspectFlight", out var mod)) return LateFlight();  // a late call, before the tick check
         Services.RequireTickThread("CreatureControl.InspectFlight");
+        if (ModContext.LateCall("CreatureControl.InspectFlight", mod)) return LateFlight();
         var table = FlightTable();
         if (table == null || table->Inspect == null) return UnavailableFlight();
         var key = FlightKey(authority);
@@ -217,8 +220,9 @@ public static unsafe partial class CreatureControl
         ArgumentNullException.ThrowIfNull(authority);
         if (!double.IsFinite(site.X) || !double.IsFinite(site.Y) || !double.IsFinite(site.Z))
             throw new ArgumentException("landing coordinates must be finite", nameof(site));
-        if (!ModContext.TryCaller("CreatureControl.LandFlight", out var mod)) return LateFlight();  // a late call, before the tick check
+        if (!ModContext.TryCallerOrRetired("CreatureControl.LandFlight", out var mod)) return LateFlight();  // a late call, before the tick check
         Services.RequireTickThread("CreatureControl.LandFlight");
+        if (ModContext.LateCall("CreatureControl.LandFlight", mod)) return LateFlight();
         var table = CreatureControlNative.T;
         if (table == null || table->Header.Size < sizeof(CreatureControlNative.LandingTable)) return UnavailableFlight();
         var landing = (CreatureControlNative.LandingTable*)table;

@@ -78,8 +78,10 @@ public static unsafe partial class CreatureControl
     [RequiresCapability(Caps.Service)]
     public static ControlRequestId NewRequestId()
     {
-        // a late call (code of the mod after it unloaded: its thread, a timer, an await) takes nothing, before the tick check
-        if (!ModContext.TryCaller("CreatureControl.NewRequestId", out var mod)) return default;
+        // a late call (code of the mod after it unloaded: its thread, a timer, an await) takes nothing, before the tick check.
+        // The unloading instance's own call (a Retiring handler) takes its id as before: an id changes nothing in the
+        // world, and Acquire refuses that instance after its own checks
+        if (!ModContext.TryCallerOrRetired("CreatureControl.NewRequestId", out var mod)) return default;
         var t = Table("CreatureControl.NewRequestId");
         ulong id = 0;
         var rc = t->NextRequest(OwnerOf(mod), &id);
@@ -104,7 +106,7 @@ public static unsafe partial class CreatureControl
     {
         // a late call (code of the mod after it unloaded: its thread, a timer, an await) asks for nothing, first: the id 0
         // a late NewRequestId answers is no reason to throw from its thread
-        if (!ModContext.TryCaller("CreatureControl.Acquire", out var mod)) return Refused(LateReason);
+        if (!ModContext.TryCallerOrRetired("CreatureControl.Acquire", out var mod)) return Refused(LateReason);
         if (body.IsNone) throw new ArgumentException("no body", nameof(body));
         if (body.Id.Value < 1024 || body.Id.Value > 0x7fffffff)
             throw new ArgumentException($"entity {body.Id} is a player or a reserved id, not a body Kiln can control", nameof(body));
@@ -115,6 +117,7 @@ public static unsafe partial class CreatureControl
         if (requestId.Value == 0) throw new ArgumentException("request id 0", nameof(requestId));
         var t = Table("CreatureControl.Acquire");
         if (!Capabilities.Is(Caps.Operational)) throw Off(Caps.Operational, "the creature control broker cannot take new leases");
+        if (ModContext.LateCall("CreatureControl.Acquire", mod)) return Refused(LateReason);  // the unloading instance's own call: checked, asks nothing
         // the mod's unload releases its leases: subscribed before anything is asked (refused when it went meanwhile)
         if (mod is not null) lock (Gate) if (!WatchRetirement(mod)) return Refused(LateReason);
         return AcquireCore(t, OwnerOf(mod), mod, body, role, requestId);
@@ -297,8 +300,9 @@ public static unsafe partial class CreatureControl
         if (!double.IsFinite(timeoutSimSeconds) || timeoutSimSeconds < MinWait || timeoutSimSeconds > MaxWait)
             throw new ArgumentOutOfRangeException(nameof(timeoutSimSeconds), timeoutSimSeconds, "a wait is 0.01 to 10 simulation seconds");
         // a late call (code of the mod after it unloaded: its thread, a timer, an await) waits for nothing, before the tick check
-        if (!ModContext.TryCaller("CreatureControl.WaitActive", out var mod)) return Task.FromResult(LateLease);
+        if (!ModContext.TryCallerOrRetired("CreatureControl.WaitActive", out var mod)) return Task.FromResult(LateLease);
         var t = Table("CreatureControl.WaitActive");
+        if (ModContext.LateCall("CreatureControl.WaitActive", mod)) return Task.FromResult(LateLease);  // the unloading instance's own call
         var now = Query(t, lease.Value);
         if (now is null) return Task.FromResult(new ControlLeaseResult(false, "ExpiredHandle: no such lease", null));
         if (now.CanDrive) return Task.FromResult(new ControlLeaseResult(true, null, now));
@@ -343,8 +347,10 @@ public static unsafe partial class CreatureControl
     {
         if (lease.Value == 0) throw new ArgumentException("lease 0", nameof(lease));
         // a late call (code of the mod after it unloaded: its thread, a timer, an await) releases nothing, before the tick check
-        if (!ModContext.TryCaller("CreatureControl.Release", out var mod)) return Task.FromResult(LateLease);
+        if (!ModContext.TryCallerOrRetired("CreatureControl.Release", out var mod)) return Task.FromResult(LateLease);
         var t = Table("CreatureControl.Release");
+        // the unloading instance's own call: checked as before, then releases nothing (its unload releases its leases)
+        if (ModContext.LateCall("CreatureControl.Release", mod)) return Task.FromResult(LateLease);
         var owner = OwnerOf(mod);
         var rc = t->ReleaseControl(owner, lease.Value);
         var now = Query(t, lease.Value);
