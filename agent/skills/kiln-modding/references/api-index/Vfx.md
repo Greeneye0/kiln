@@ -91,9 +91,10 @@ enum: Root, Head, Chest, Pelvis, FootL, FootR, FootRL, FootRR, HandR, HandL, Kne
 - `const EntityParametersComponent = "VfxParametersOverwriteComponent" -> string` `0.2.56` — The per-entity component that overrides it: `useVfxDefaultParameters` (a bool at 0), then the block at 4.
 - `static GameLayouts { get; } -> IReadOnlyList<VfxLayout>` `0.2.56` — Every game VFX that takes parameters, in GUID order (about 1,400): for a picker, or to find a VFX by its...
 - `static GameLayoutsSource { get; } -> string` `0.2.56` — The game data the catalog of `Vfx.GameLayouts` was read from (its header line, with `svn=` its data build), and in a...
-- `static Info(VfxHandle h) -> VfxInfo?` — Details of a handle (client), null when unknown.
+- `static Info(VfxHandle h) -> VfxInfo?` — Details of a handle, null when unknown.
 - `static IsKnown(VfxId vfx) -> bool` — Client: the game has this VFX registered.
-- `static IsPlaying(VfxHandle h) -> bool` — True while the VFX is queued or held by the FxController (false once it ended, after `Vfx.Stop`, for unknown handles...
+- `static IsPlaying(VfxHandle h) -> bool` — True while the VFX is queued or held by the FxController (false once it ended, after `Vfx.Stop`, and for unknown...
+- `static IsPreloaded(VfxId vfx) -> bool` `upcoming` — Client: `Vfx.Preload` asked kiln.vfx to hold `vfx` in this session, and it took the request.
 - `static Layout(VfxId vfx) -> VfxLayout?` `0.2.56` — What `vfx` takes: its parameters, their types and places, its defaults and a name for players.
 - `static Move(VfxHandle h, WorldPosition to, Quaternion? rotation = null) -> VfxMoveResult` `0.2.40` — Moves an effect played at a position (`Vfx.PlayAt`, `Vfx.PlayFor`) to `to`, turned to `rotation` (null keeps its...
 - `static MoveAvailable { get; } -> bool` `0.2.40` — True where `Vfx.Move` can move effects: in a game client, when its kiln.vfx can (capability `vfx.move`, the game's...
@@ -107,7 +108,7 @@ enum: Root, Head, Chest, Pelvis, FootL, FootR, FootRL, FootRR, HandR, HandL, Kne
 - `static Set(VfxHandle h, string parameter, Vector3 value) -> void` — Sets a named parameter of a running VFX.
 - `static Set(VfxHandle h, string parameter, float value) -> void` — Sets a named parameter of a running VFX.
 - `static Set(VfxHandle h, string parameter, int value) -> void` — Sets a named parameter of a running VFX.
-- `static State(VfxHandle h) -> VfxState` — The handle's state (client).
+- `static State(VfxHandle h) -> VfxState` — The handle's state.
 - `static Status() -> VfxStatus` — kiln.vfx's and the relay's state.
 - `static StatusJson() -> string` — Diagnostics as JSON (status and recent handles, client).
 - `static Stop(VfxHandle h, bool immediate = false) -> void` — Stops a VFX (any thread on a client; tick thread for server handles).
@@ -150,7 +151,7 @@ enum: None, Finished, Stopped, EntityGone, UnknownVfx, StartFailed, TimedOut, Wo
 - `VfxHandle()`
 - `VfxHandle(uint Value)`
 - `IsNone { get; } -> bool` — True for `VfxHandle.None`.
-- `IsRemote { get; } -> bool` — A server-side handle (the VFX was relayed to Kiln clients): it can be stopped and set, not observed.
+- `IsRemote { get; } -> bool` — A server-side handle (the VFX was relayed to Kiln clients): it can be stopped, set and moved, and since 1.0 read...
 - `static readonly None -> VfxHandle` — No VFX: the default value, what a play that did not start returns.
 - `Value { get; init; } -> uint` — The handle's number; 0 is `VfxHandle.None`.
 
@@ -170,16 +171,20 @@ enum: None, Finished, Stopped, EntityGone, UnknownVfx, StartFailed, TimedOut, Wo
 - `static operator !=(VfxId left, VfxId right) -> bool`
 - `static operator ==(VfxId left, VfxId right) -> bool`
 
-## VfxInfo — Details of a VFX (client side).
+## VfxInfo — Details of a VFX.
 - `VfxInfo(VfxHandle Handle, VfxState State, VfxEndReason Reason, uint FxHandle, uint Instance, int Thread, EntityId Entity, bool Attached, bool Unmatched, TimeSpan? StartDelay, TimeSpan? Lifetime, WorldPosition Position)`
 - `Attached { get; init; } -> bool` — A `Vfx.PlayOn` took effect: the effect is attached to the entity.
 - `Entity { get; init; } -> EntityId` — The entity it was played on (`Vfx.PlayOn`); `EntityId.None` for a play at a position.
 - `FxHandle { get; init; } -> uint` — The game's FxController handle for it; 0 for none.
 - `Handle { get; init; } -> VfxHandle` — The handle asked about.
 - `Instance { get; init; } -> uint` — The game's VFX instance behind it; 0 for none yet (for example an attachment that is not resolved yet).
-- `Lifetime { get; init; } -> TimeSpan?` — The length the play settled on; `Vfx.UntilStopped` for a loop; null when it is not known (before it started).
-- `Position { get; init; } -> WorldPosition` — The position it plays at.
+- `Lifetime { get; init; } -> TimeSpan?` — The length the play settled on; `Vfx.UntilStopped` for a loop; null when it is not known (before it started; on the...
+- `Offset { get; init; } -> Offset?` `upcoming` — The offset given to `Vfx.PlayOn`, exactly as given (its rotation null when none was given); null for a play at a...
+- `Position { get; init; } -> WorldPosition` — The position it plays at: a play's, then the last `Vfx.Move`'s.
 - `Reason { get; init; } -> VfxEndReason` — Why it ended or never started; `VfxEndReason.None` while it has not ended.
+- `Rotation { get; init; } -> Quaternion?` `upcoming` — The rotation given to `Vfx.PlayAt`, then to the last `Vfx.Move` that gave one, exactly as given (the game plays it...
+- `Scale { get; init; } -> float?` `upcoming` — The scale given to `Vfx.PlayAt`, exactly as given (the game plays 0 or less as 1); 1 for `Vfx.PlayFor`; null for a...
+- `Slot { get; init; } -> Slot?` `upcoming` — The slot given to `Vfx.PlayOn`; null for a play at a position.
 - `StartDelay { get; init; } -> TimeSpan?` — Time from the request to the game's start of it; null until it started.
 - `State { get; init; } -> VfxState` — Where it stands.
 - `Thread { get; init; } -> int` — The id of the thread that made the game call.

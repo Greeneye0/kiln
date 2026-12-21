@@ -391,6 +391,8 @@ enum: Set, Removed, Moved, Gone
 - `Revision { get; init; } -> ulong` — The record's revision within this world, starting at 1.
 
 ## OwnedEntityRecords `0.2.58` — Character-owned entity records stored with this server world's saves.
+- `static Bodies { get; } -> IReadOnlyList<OwnedEntityBodyDefinition>` `upcoming` — Every body `OwnedEntityRecords.DefineBody` registered for the calling mod in this mod load, as given, by ID (ordinal).
+- `static Body(string id) -> OwnedEntityBodyDefinition?` `upcoming` — The body `OwnedEntityRecords.DefineBody` registered under `id` in this mod load, as it was given; null when the...
 - `static Create(CharacterKey owner, string definition, string displayName, uint payloadVersion, string payloadJson, bool desiredPresence) -> OwnedEntityChange` — Creates an independent record for a definition in the calling mod's namespace.
 - `static DefineBody(OwnedEntityBodyDefinition definition) -> void` — Registers a body's template and bounds for this mod load.
 - `static Delete(OwnedEntityRecord expected) -> OwnedEntityChange?` — Deletes the current revision in this world session.

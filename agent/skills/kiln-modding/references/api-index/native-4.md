@@ -410,7 +410,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_vfx.h `KilnVfxApi.stop` @24 — immediate 0: the game's stop.
 - kiln_vfx.h `KilnVfxApi.set_param` @32 — A named parameter of the effect: name_hash = FNV-1a of the name, type_id = keen::DsTypeId, at most 16 B.
 - kiln_vfx.h `KilnVfxApi.state` @40
-- kiln_vfx.h `KilnVfxApi.info` @48
+- kiln_vfx.h `KilnVfxApi.info` @48 — out->size set first.
 - kiln_vfx.h `KilnVfxApi.stop_owner` @56
 - kiln_vfx.h `KilnVfxApi.is_registered` @64 — 1 registered, 0 not, -1 the VFX system is not known or not ready yet
 - kiln_vfx.h `KilnVfxApi.preload` @72 — Holds a reference on the VFX, for the session, so its first real play does not start late.
