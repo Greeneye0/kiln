@@ -67,19 +67,31 @@ public sealed class RegistryChange
     private ulong _handle;
     internal RegistryChange(ModContext owner, RegistryCompletion value)
         => (_owner, _handle, Result) = (new(owner), value.Handle, RegistryChangeResult.From(value));
+    private readonly bool _inert;
     private RegistryChange(ModContext? owner, string reason)
-        => (_owner, Result) = (new(owner!), new(RegistryChangeOutcome.Refused, 0, 0, 0, 0, 0, reason));
-    // A late Registries.Change's answer: nothing applied, nothing to revert (handle 0), Refused with the reason.
+        => (_owner, Result, _inert) = (new(owner!), new(RegistryChangeOutcome.Refused, 0, 0, 0, 0, 0, reason), true);
+    // A late Registries.Change's answer: nothing applied, nothing to revert (handle 0), Refused with the reason. Inert: its
+    // Revert answers Result for every caller and never throws.
     internal static RegistryChange Late(ModContext? owner) => new(owner, Registries.UnloadedReason);
     /// <summary>The last copied outcome (safe to retain after a callback or unload).</summary>
     public RegistryChangeResult Result { get; private set; }
     /// <summary>Reverts on the active world's thread. Foreign bytes are skipped, and an expired handle is refused. A late call
     /// (code of a mod that already unloaded: its own thread, a timer or an await that resumed after it; a boot-time author's
-    /// code after its OnBoot) reverts nothing and returns <see cref="Result"/> (an unloaded mod's changes went with it).</summary>
+    /// code after its OnBoot) reverts nothing and returns <see cref="Result"/> (an unloaded mod's changes went with it). The
+    /// change a late <see cref="Registries.Change"/> answered reverts nothing either: it returns its <see cref="Result"/> for
+    /// every caller on every thread and never throws (since 1.0).</summary>
+    /// <exception cref="RegistryContextException">The change's mod retired; also the retired instance's own call on its own
+    /// change (its code that Kiln runs as it unloads), as before 1.0.</exception>
+    /// <exception cref="ArgumentException">The change belongs to another mod.</exception>
     [TickThreadOnly, RequiresCapability("kiln.registry.live")]
     public RegistryChangeResult Revert()
     {
-        if (!ModContext.TryCaller("RegistryChange.Revert", out var caller)) return Result;
+        if (_inert)
+        {
+            ModContext.LateCall("RegistryChange.Revert", _owner.TryGetTarget(out var gone) ? gone : null);  // logged once
+            return Result;
+        }
+        if (!ModContext.TryCallerOrRetired("RegistryChange.Revert", out var caller)) return Result;
         if (!_owner.TryGetTarget(out var owner) || !owner.Alive)
             throw new RegistryContextException(RegistryContextError.Unloaded, "the registry change's mod retired");
         if (caller is not null && !ReferenceEquals(caller, owner)) throw new ArgumentException("the change belongs to another mod");
@@ -130,7 +142,10 @@ public static partial class Registries
     /// <remarks>Subscribe in <c>OnLoad</c> (a handler added from a game-start author throws <see cref="RegistryContextException"/>). The
     /// handler runs on the tick thread, never on the loader thread that finished the application. Use it to read the settled
     /// data (<see cref="Read"/>) or to learn that a live <see cref="Change"/> may now apply. A late call (code of a mod that already
-    /// unloaded: its own thread, a timer or an await that resumed after it) subscribes and removes nothing.</remarks>
+    /// unloaded: its own thread, a timer or an await that resumed after it; a boot-time author's code after its OnBoot) subscribes
+    /// and removes nothing. The retired instance's own call (its code that Kiln runs as it unloads, after its OnUnload) answers
+    /// as before 1.0: a subscription throws <see cref="RegistryContextException"/> (the mod retired), and a removal takes its
+    /// handler off.</remarks>
     /// <example><code>
     /// Registries.Ready += ready =&gt; Log.Info($"registry generation {ready.Generation} is in force ({ready.Phase})");
     /// </code></example>
@@ -141,8 +156,8 @@ public static partial class Registries
         add
         {
             ArgumentNullException.ThrowIfNull(value);
-            if (!ModContext.TryCaller("Registries.Ready", out var caller)) return;
-            var mod = Live(caller);
+            if (!ModContext.TryCallerOrRetired("Registries.Ready", out var caller)) return;
+            var mod = Live(caller);  // the retired instance's own call: "the mod retired", as in 33.23
             if (RegistryContext.Current?.EntryPoint == RegistryEntryPoint.GameStart)
                 throw new RegistryContextException(RegistryContextError.ReadOnly, "register runtime ready handlers in OnLoad, not a game-start author");
             RegistryReady? last;
@@ -160,7 +175,7 @@ public static partial class Registries
         }
         remove
         {
-            if (value is null || !ModContext.TryCaller("Registries.Ready", out var owner)) return;
+            if (value is null || !ModContext.TryCallerOrRetired("Registries.Ready", out var owner)) return;
             lock (ReadyGate)
             {
                 Handlers.RemoveAll(x => x.Handler == value && ReferenceEquals(x.Owner, owner));
@@ -183,6 +198,8 @@ public static partial class Registries
     /// (<see cref="RegistryChange.Revert"/>). Check <see cref="RegistryChangeResult.Ok"/>: a partly applied change has refusals.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="edits"/> is null.</exception>
     /// <exception cref="InvalidOperationException">Called outside a loaded mod's callback.</exception>
+    /// <exception cref="RegistryContextException">The mod retired: the retired instance's own call (its code that Kiln runs as it
+    /// unloads, after its OnUnload), as before 1.0.</exception>
     /// <exception cref="KilnUnavailableException">The capability <c>kiln.registry.live</c> is off.</exception>
     /// <remarks>A change belongs to the mod that made it: only that mod's <see cref="RegistryChange.Revert"/> takes it back, and
     /// it goes when the mod unloads. With no world loaded nothing is applied and the outcome is
@@ -219,6 +236,8 @@ public static partial class Registries
     /// unloaded (its own thread, a timer or an await that resumed after it; a boot-time author's code after its OnBoot) queues
     /// nothing.</returns>
     /// <exception cref="InvalidOperationException">Called outside a loaded mod's callback.</exception>
+    /// <exception cref="RegistryContextException">The mod retired: the retired instance's own call (its code that Kiln runs as it
+    /// unloads, after its OnUnload), as before 1.0.</exception>
     /// <exception cref="KilnUnavailableException">The capability <c>kiln.registry.live</c> is off.</exception>
     /// <remarks>
     /// <para>What the pass reads: every callback reads the pre-pass values without the mod's own registry layers (the game's data and
@@ -267,6 +286,8 @@ public static partial class Registries
     /// every mod's edits in). Copy what you need out of it; the view expires when the reader returns.</param>
     /// <exception cref="ArgumentNullException"><paramref name="read"/> is null.</exception>
     /// <exception cref="InvalidOperationException">Called outside a loaded mod's callback.</exception>
+    /// <exception cref="RegistryContextException">The mod retired: the retired instance's own call (its code that Kiln runs as it
+    /// unloads, after its OnUnload), as before 1.0.</exception>
     /// <exception cref="KilnUnavailableException">The capability <c>kiln.registry</c> is off.</exception>
     /// <remarks>A late call (code of a mod that already unloaded: its own thread, a timer or an await that resumed after it; a
     /// boot-time author's code after its OnBoot) does not run the reader (since 1.0).</remarks>
@@ -289,11 +310,13 @@ public static partial class Registries
     // resumed after it; a boot-time author's code after its OnBoot), logged once: the member then does nothing and answers its
     // "nothing" (a refused result, a reader not run, false, a watch that never calls), never a throw (1.0, "Late calls never
     // get a new throw on a thread": a boot-time author's callback after OnBoot acted in 33.23). The gone mod, when one is on
-    // the thread, is in late. Kiln's own call (no mod, no gone mod's flow) still throws.
+    // the thread, is in late. Kiln's own call (no mod, no gone mod's flow) still throws, and so does the retired instance's own
+    // call (its code that Kiln runs as it unloads): RegistryContextException, the mod retired, as in 33.23 (1.0, "the retired
+    // instance keeps its 33.23 throw everywhere").
     private static ModContext? CallingMod(string api, out ModContext? late)
     {
         late = null;
-        if (ModContext.TryCaller(api, out var mod)) return Live(mod);
+        if (ModContext.TryCallerOrRetired(api, out var mod)) return Live(mod);
         late = mod;
         return null;
     }
