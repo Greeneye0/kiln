@@ -115,6 +115,7 @@ pub const NAMES: &[&str] = &[
     "library_rollback",
     "library_replace_dll",
     "config_list",
+    "config_open_folder",
     "config_read",
     "config_set",
     "config_write",
