@@ -437,7 +437,8 @@ public sealed class ModContext
     /// for the mod (the decision for 1.0: a late subscription never runs later, since running it later would remove state that
     /// a newer load of the same mod id holds). True means <paramref name="cleanup"/> runs in <see cref="Retire"/>, exactly once
     /// (unless removed with <c>Retiring -=</c>). Race-free against Retire on another thread: see <see cref="TryRegister(Action, Action, Action)"/> for
-    /// the ordering. Any thread.</summary>
+    /// the ordering. A boot author's context is never retired: what its OnBoot subscribes here stays stored and never runs,
+    /// as its registrations stay (see <see cref="BootEnded"/>). Any thread.</summary>
     internal bool TryOnRetiring(Action cleanup)
     {
         ArgumentNullException.ThrowIfNull(cleanup);
@@ -542,7 +543,23 @@ public sealed class ModContext
                 break;
             }
             foreach (Action cleanup in retiring.GetInvocationList())
-                try { cleanup(); } catch { /* one service's cleanup must not stop the others or the unload */ }
+            {
+                try { cleanup(); }
+                catch (Exception e)
+                {
+                    // one service's cleanup must not stop the others or the unload; it is Kiln's bug, so Kiln's line says it
+                    try
+                    {
+                        Backend.Current.Log(0, LogLevel.Warn,
+                            $"{Info.Id}: a cleanup at its unload threw {e.GetType().Name}: {e.Message} " +
+                            $"({cleanup.Method.DeclaringType?.FullName}.{cleanup.Method.Name}); the other cleanups ran");
+                    }
+                    catch
+                    {
+                        // a log line must not stop the unload
+                    }
+                }
+            }
         }
         // Retirement finishes polling. A completed step can capture a participant, its assembly
         // and the entire collectible load context even when only a stale ModContext is retained.

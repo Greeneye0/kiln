@@ -178,6 +178,36 @@ public sealed class LateCallTests : IDisposable
         Assert.DoesNotContain(Lines(), l => l.Text.Contains("could not tell", StringComparison.Ordinal));
     }
 
+    [Fact]
+    public async Task A_boot_authors_worker_is_named_as_such_after_its_context_is_collected()
+    {
+        var (weak, worker, go) = StartWorkerOfABootAuthor();
+        for (var i = 0; i < 10 && weak.IsAlive; i++)
+        {
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+        }
+        Assert.False(weak.IsAlive);
+        go.Set();
+        Assert.True(await worker);
+        var line = Assert.Single(Lines(), l => l.Text.Contains("Test.Late", StringComparison.Ordinal));
+        Assert.StartsWith("boot-collected: Test.Late was called after its OnBoot returned, so it did nothing", line.Text);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static (WeakReference, Task<bool>, ManualResetEventSlim) StartWorkerOfABootAuthor()
+    {
+        var boot = NewMod("boot-collected");
+        var go = new ManualResetEventSlim();
+        var worker = InFlowOf(boot, () => Task.Run(() =>
+        {
+            go.Wait();
+            return ModContext.LateCall("Test.Late", null);
+        }));
+        boot.EndBoot();
+        return (new WeakReference(boot), worker, go);
+    }
+
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static (WeakReference, Task<(ModContext?, bool, bool)>, ManualResetEventSlim) StartWorkerOfAModThatUnloads()
     {
@@ -267,6 +297,23 @@ public sealed class LateCallTests : IDisposable
         Assert.Equal(["first", "second", "third"], ran);
         Assert.False(tryDuring);
         Assert.Equal(0, mod.RetiringHandlers);
+    }
+
+    [Fact]
+    public void A_cleanup_that_throws_is_logged_and_the_others_still_run()
+    {
+        var mod = NewMod("faulty-cleanup");
+        var ran = new List<string>();
+        mod.Retiring += () => ran.Add("first");
+        mod.Retiring += () => throw new InvalidOperationException("the table is gone");
+        mod.Retiring += () => ran.Add("third");
+        mod.Retire();
+        Assert.Equal(["first", "third"], ran);
+        var line = Assert.Single(Lines());
+        Assert.Equal(0UL, line.Owner);
+        Assert.Equal(LogLevel.Warn, line.Level);
+        Assert.StartsWith("faulty-cleanup: a cleanup at its unload threw InvalidOperationException: the table is gone (", line.Text);
+        Assert.EndsWith("); the other cleanups ran", line.Text);
     }
 
     [Fact]
