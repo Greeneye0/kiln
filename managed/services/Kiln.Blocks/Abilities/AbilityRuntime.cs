@@ -17,6 +17,7 @@ internal static class AbilityRuntime
     private static readonly Dictionary<string, (uint Node, string Talent)> Gates = new(StringComparer.OrdinalIgnoreCase);
     private static IDisposable? _signals, _gates;
     private static volatile bool _revives;  // a program signals revives (EffectBlock.Revives)
+    private static readonly Dictionary<uint, (ulong Step, EntityId Who)> Revivers = new();  // by impact id: the caster signalled before its revives
 
     /// <summary>Registers an ability, in place of what the same block made before: a data file's block has no mod to take it away at a reload.</summary>
     public static AbilityHandle Register(AbilityDefinition d)
@@ -108,6 +109,11 @@ internal static class AbilityRuntime
         return SignalTags.Revive | (uint)Math.Clamp(Math.Round(share * 1000), 1, 1000);
     }
 
+    /// <summary>The tag a program signals, with its caster as its value, before its revives in the same step: the revive space with
+    /// no share. A signal carries no root that lasts: the server reads the root a step later from the program's entity, which a
+    /// one-shot delivery (an around, a cone) has destroyed by then (lab 12-20: the spell's revive named no reviver).</summary>
+    public static uint ReviverTag => SignalTags.Revive;
+
     /// <summary>The health share a revive tag carries; null for a tag of another space.</summary>
     public static float? ReviveShareOf(uint tag) =>
         (tag & 0xFFFF8000) != SignalTags.Revive || (tag & 0x7FFF) is 0 or > 1000 ? null : (tag & 0x7FFF) / 1000f;
@@ -130,9 +136,19 @@ internal static class AbilityRuntime
 
     internal static void OnSignal(ImpactSignalEvent e)  // internal: tests send signals
     {
+        if (e.Tag == ReviverTag)
+        {
+            lock (Gate)
+            {
+                Revivers[e.Impact.ImpactId] = (e.Step, e.AsEntity);
+                if (Revivers.Count > 64)
+                    foreach (var k in Revivers.Where(kv => kv.Value.Step + 4 < e.Step).Select(kv => kv.Key).ToList()) Revivers.Remove(k);
+            }
+            return;
+        }
         if (ReviveShareOf(e.Tag) is { } share)
         {
-            Revive(e.AsEntity, share, e.Impact.Root);
+            Revive(e.AsEntity, share, ReviverOf(e));
             return;
         }
         Cast? cast;
@@ -174,8 +190,16 @@ internal static class AbilityRuntime
         }
     }
 
-    // A revive from a program (since 0.2.0-dev.33.23): Players.Revive, credited to the program's root (the caster). It
-    // answers for itself: a player who is not downed (any living friend in the area) is a result, not an error.
+    /// <summary>Who a program's revive is credited to: the caster it signalled in the same step (<see cref="ReviverTag"/>), else its
+    /// root (none when the program's entity was gone when the signal was read).</summary>
+    private static EntityId ReviverOf(ImpactSignalEvent e)
+    {
+        lock (Gate)
+            return Revivers.TryGetValue(e.Impact.ImpactId, out var by) && by.Step == e.Step && !by.Who.IsNone ? by.Who : e.Impact.Root;
+    }
+
+    // A revive from a program (since 0.2.0-dev.33.23): Players.Revive, credited to the program's caster. It answers for
+    // itself: a player who is not downed (any living friend in the area) is a result, not an error.
     private static void Revive(EntityId who, float share, EntityId root)
     {
         if (who.IsNone) return;

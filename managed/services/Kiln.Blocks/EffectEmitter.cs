@@ -283,7 +283,11 @@ internal sealed partial class EffectEmitter
             if (e.Revives is { } revives)
             {
                 var tag = ReviveTagOf(revives, $"{path}.revives");
-                if (!_livingTargets) Signal(tag, t, $"revive{tag:x8}");
+                if (!_livingTargets)
+                {
+                    Signal(AbilityRuntime.ReviverTag, Caster, "reviver");  // who revives, first in the same step (a signal carries no root)
+                    Signal(tag, t, $"revive{tag:x8}");
+                }
             }
             if (hits) Hit(e, t, id, path);
             if (e.Heal is { } heal) Change("Health", Health, heal, t, id);
@@ -566,6 +570,7 @@ internal sealed partial class EffectEmitter
         _b.Call("isInState", null, _b.VByte("stateDead", ImpactType.StateFlag, StateDead), who);
         _b.IfFalse(next);
         filter?.Invoke(who, next);
+        Signal(AbilityRuntime.ReviverTag, Caster, "reviver");  // who revives, first in the same step (a signal carries no root)
         foreach (var tag in revives) Signal(tag, who, $"revive{tag:x8}");
         _b.Goto(next);
         _b.Mark(alive);
