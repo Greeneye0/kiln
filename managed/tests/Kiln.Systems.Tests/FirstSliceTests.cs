@@ -36,6 +36,11 @@ public sealed class FirstSliceTests
         ["typed view"] = _ => Typed().BeforeEach((ref FuelView v) => s_hits++),
         ["typed view, static method"] = _ => Typed().AfterEach(StaticTyped),
         ["AroundEach"] = _ => Typed().AroundEach((in FuelView v) => 7L, (ref FuelView v, in long before) => s_hits += before == 7 ? 1 : 0),
+        ["multicast"] = _ => Plain().Before(new SliceHandler(StaticSlice) + OtherSlice),
+        // what a handler reads through its view is Kiln's code too: the generic accessors in the component's own instantiation
+        ["entity view, reads"] = _ => Plain().BeforeEach((ref EntityView e) => s_hits += e.Has("CurrentTransform") && e.Read<long>("CurrentTransform") < 0 ? 2 : 1),
+        ["typed view, reads"] = _ => Typed().BeforeEach((ref FuelView v) => s_hits += v.Fuel[0] < 0 || (v.HasCurrentTransform && v.CurrentTransform < 0) ? 2 : 1),
+        ["AroundEach, reads"] = _ => Typed().AroundEach((in FuelView v) => v.Fuel[0], (ref FuelView v, in int before) => s_hits += v.Fuel[0] == before ? 1 : 2),
     };
 
     // Made while no world runs (a mod's load), or in play.
@@ -45,7 +50,7 @@ public sealed class FirstSliceTests
         {
             var cases = new TheoryData<string, bool>();
             foreach (var shape in Registrations.Keys) cases.Add(shape, false);
-            foreach (var shape in new[] { "lambda", "Replace", "entity view", "AroundEach" }) cases.Add(shape, true);
+            foreach (var shape in new[] { "lambda", "Replace", "entity view", "AroundEach", "typed view, reads" }) cases.Add(shape, true);
             return cases;
         }
     }
@@ -53,6 +58,7 @@ public sealed class FirstSliceTests
     private static ProgramWrap Plain() => Systems.Wrap("fuel_setup").Wrap!;
     private static ProgramWrap<FuelView> Typed() => Systems.Wrap<FuelView>().Wrap!;
     private static void StaticSlice(ref Slice s) => s_hits++;
+    private static void OtherSlice(ref Slice s) => s_hits += 2;
     private void InstanceSlice(ref Slice s) => s_hits += ++_seen > 0 ? 1 : 0;
     private void InstanceEntity(EntityId e) => s_hits += ++_seen > 0 ? 1 : 0;
     private static void GenericSlice<T>(ref Slice s) => s_hits += typeof(T).IsValueType ? 1 : 2;
@@ -76,6 +82,8 @@ public sealed class FirstSliceTests
         w.LayoutHas.Add(NameHash("keen::ecs::Fuel"));
         w.LayoutHas.Contains(0);  // the fake's own collections: not the slice's
         w.ArchetypeResults.TryDequeue(out _);
+        w.Marks.Add((0, 0, 0));
+        w.Marks.Clear();
         Registrations[shape](this);
         Assert.Equal(inPlay ? w.Wraps.Count : 0, held.Count);
         w.Session = 1;
@@ -121,7 +129,7 @@ public sealed class FirstSliceTests
     }
 
     [Fact]
-    public void A_handler_that_cannot_be_compiled_ahead_is_no_error_of_the_registration()
+    public void An_emitted_handler_runs_and_logs_nothing()
     {
         using var w = new FakeWorld();
         var code = new System.Reflection.Emit.DynamicMethod("emitted", null, [typeof(Slice).MakeByRefType()], typeof(FirstSliceTests).Module, skipVisibility: true);
@@ -137,6 +145,27 @@ public sealed class FirstSliceTests
         w.Call(w.Wraps[0]);
         Assert.Equal(before + 1, s_hits);
         Assert.Empty(FakeWorld.Logs);
+    }
+
+    [Fact]
+    public void A_handler_the_runtime_will_not_compile_is_said_once_and_its_stage_still_starts()
+    {
+        using var w = new FakeWorld();
+        var code = new System.Reflection.Emit.DynamicMethod("broken", null, [typeof(Slice).MakeByRefType()], typeof(FirstSliceTests).Module);
+        var il = code.GetILGenerator();
+        il.Emit(System.Reflection.Emit.OpCodes.Pop);  // nothing to pop: the JIT refuses it
+        il.Emit(System.Reflection.Emit.OpCodes.Ret);
+        var disabled = new List<WrapDisabledEvent>();
+        var wrap = Systems.Wrap("fuel_setup").Wrap!;
+        wrap.Disabled += disabled.Add;
+        wrap.Before(code.CreateDelegate<SliceHandler>());
+        Assert.Single(FakeWorld.Logs, l => l.Contains("fuel_setup: the stage is compiled in its first slices (InvalidProgramException", StringComparison.Ordinal));
+        ProgramWrap.Poll();
+        Assert.Equal(WrapState.Active, wrap.State);  // not Pending for good
+        w.Call(w.Wraps[0]);
+        ProgramWrap.Poll();
+        Assert.Contains(disabled, e => e.Reason.Contains("InvalidProgramException", StringComparison.Ordinal));
+        Assert.Single(FakeWorld.Logs, l => l.Contains("compiled in its first slices", StringComparison.Ordinal));
     }
 
     private static uint NameHash(string name)
@@ -187,24 +216,33 @@ public sealed class FirstSliceTests
             Wait(_marks++ == 0 ? First : Third);
         }
 
+        // A Debug build of Kiln.Systems calls kiln.world through a stub the runtime makes at a signature's first call; an
+        // optimized one, as the game's, has those calls inline (and so no stub to make).
+        private static readonly bool Unoptimized =
+            typeof(ProgramWrap).Assembly.GetCustomAttributes(typeof(DebuggableAttribute), false) is [DebuggableAttribute { IsJITOptimizerDisabled: true }];
+
         // Without the fake world's own entry points (the game's are native) and what measures here.
         internal List<string> SinceMark()
         {
             var (from, to) = _marks == 1 ? (nameof(First), (Action)Second) : (nameof(Third), Last);
             Wait(to);
-            return _names.SkipWhile(n => !n.EndsWith("." + from, StringComparison.Ordinal)).Skip(1)
-                .TakeWhile(n => !n.EndsWith("." + to.Method.Name, StringComparison.Ordinal))
+            return _names.SkipWhile(n => n != Marker(from)).Skip(1)
+                .TakeWhile(n => n != Marker(to.Method.Name))
                 .Where(n => !n.StartsWith("Kiln.SystemsTests.FakeWorld", StringComparison.Ordinal) && !n.EndsWith("." + nameof(RunSlice), StringComparison.Ordinal) &&
-                    !n.StartsWith($"{typeof(FirstSliceTests).FullName}+{nameof(JitLog)}", StringComparison.Ordinal))
+                    !n.StartsWith($"{typeof(FirstSliceTests).FullName}+{nameof(JitLog)}", StringComparison.Ordinal) &&
+                    !(Unoptimized && n == "dynamicClass.IL_STUB_PInvoke"))
                 .ToList();
         }
 
         private void Wait(Action marker)
         {
             marker();
-            var end = "." + marker.Method.Name;
-            Assert.True(SpinWait.SpinUntil(() => _names.Any(n => n.EndsWith(end, StringComparison.Ordinal)), 10_000), "the runtime's JIT events come");
+            var end = Marker(marker.Method.Name);
+            Assert.True(SpinWait.SpinUntil(() => _names.Any(n => n == end), 10_000), "the runtime's JIT events come");
         }
+
+        // a marker by its whole name: Enumerable.First is a ".First" too
+        private static string Marker(string name) => $"{typeof(JitLog).FullName}.{name}";
 
         [MethodImpl(MethodImplOptions.NoInlining)] private static void Before() { }
         [MethodImpl(MethodImplOptions.NoInlining)] private static void First() { }

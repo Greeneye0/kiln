@@ -165,7 +165,7 @@ internal static class View<T> where T : IGameProgram<T>, allows ref struct
 
     private static Binder Ready()
     {
-        FirstSlice.Compile(typeof(T));
+        FirstSlice.Compile(typeof(T), calls: FirstSlice.Calls);  // and the accessors its properties call, per component
         return T.Bind;
     }
 }

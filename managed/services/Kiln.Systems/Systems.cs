@@ -44,7 +44,9 @@ public enum WrapStage
 /// Dispose.</summary>
 public enum WrapState
 {
-    /// <summary>Waits for the target world's next step (or for the next world of that kind).</summary>
+    /// <summary>Waits for the target world's next step (or for the next world of that kind). A stage made after a world
+    /// started also waits until Kiln has compiled it, a few milliseconds, and leaves its slices to the game until then
+    /// (since 0.2.0-dev.33.24).</summary>
     Pending,
     /// <summary>In the program's chain.</summary>
     Active,
