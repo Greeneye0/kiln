@@ -300,7 +300,7 @@ internal static class Emitter
         foreach (var n in natives) EmitThunk(sb, n);
         sb.AppendLine("    }");
         sb.AppendLine("}");
-        return sb.ToString();
+        return sb.ToString().Replace("\r\n", "\n");  // the same text on every OS (the tests compare it with committed files)
     }
 
     // keen::impact::DamageSetup holds nine float32 and then wood, stone, metal and explosion as sint32 (since
