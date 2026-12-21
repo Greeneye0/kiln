@@ -86,7 +86,9 @@ public static partial class Abilities
         if (buff.IsNone) throw new ArgumentException("buff id 0 names no buff", nameof(buff));
         options ??= new HitDealtOptions();
         if (options.Hits is < 1) throw new ArgumentException($"Hits {options.Hits} is less than 1", nameof(options));
-        return HitTriggers.Add(buff, handler, options, ModContext.CurrentMod);
+        // a late call (code of a mod that unloaded): a handle that was never listed, so the handler never runs
+        if (!ModContext.TryCaller("Abilities.OnHitDealtWhile", out var mod)) return new BuffHitTriggers.Trigger(HitTriggers, buff, handler, options, null);
+        return HitTriggers.Add(buff, handler, options, mod);
     }
 
     internal static readonly BuffHitTriggers HitTriggers = new(new GameHitTriggerNatives());
@@ -158,12 +160,13 @@ internal sealed class BuffHitTriggers(IHitTriggerNatives natives)
     internal Trigger Add(BuffId buff, Action<BuffHitDealt> handler, HitDealtOptions options, ModContext? owner)
     {
         var t = new Trigger(this, buff, handler, options, owner);
-        if (owner is not null)
+        if (owner is null) lock (_gate) _list.Add(t);
+        else
         {
             t.OnRetire = () => Remove(t);
-            owner.Retiring += t.OnRetire;
+            // a mod gone meanwhile: the trigger is not listed (or taken out again), and its Dispose does nothing
+            if (!owner.TryRegister(() => { lock (_gate) _list.Add(t); }, () => Remove(t), t.OnRetire)) return t;
         }
-        lock (_gate) _list.Add(t);
         Sync();
         return t;
     }
@@ -202,6 +205,7 @@ internal sealed class BuffHitTriggers(IHitTriggerNatives natives)
         IReadOnlyList<(uint Id, TimeSpan? Remaining)>? buffs = null;
         foreach (var t in list)
         {
+            if (t.Owner is { } owner && ModContext.LateCall("Abilities.OnHitDealtWhile", owner)) continue;  // a gone mod runs none of its code
             if (kiln && !t.Options.CountKilnHits) continue;
             if (t.Options.Attacks != AttackCategories.None && (e.Attacks & t.Options.Attacks) == 0) continue;
             buffs ??= natives.Buffs(holder);

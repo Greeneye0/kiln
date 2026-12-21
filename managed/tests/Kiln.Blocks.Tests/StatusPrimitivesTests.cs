@@ -149,6 +149,26 @@ public sealed class StatusPrimitivesTests : IDisposable
         Assert.Equal((Wolf, 1, false), seen[^1]);
     }
 
+    // A mod that is gone (its boot ended: its registrations kept, its code no longer run) has its handler skipped, not run
+    // as Kiln; and a late registration of a mod that unloaded is never listed, nor its cleanup left on the retired mod.
+    [Fact]
+    public void A_hit_dealt_handler_of_a_mod_that_is_gone_runs_none_of_its_code_and_a_late_one_is_never_listed()
+    {
+        var n = new Natives();
+        n.Held[Player.Value] = [(0xabc, 900, TimeSpan.FromSeconds(10))];
+        var set = new BuffHitTriggers(n) { Subscribes = false };
+        var ran = 0;
+        var boot = HostAccess.CreateContext(new ModInfo("hit-boot", "Hit Boot", "1", "."), 0, ".");
+        set.Add(0xabc, _ => ran++, new HitDealtOptions(), boot);
+        boot.EndBoot();
+        set.OnDamaged(Hit(Player, Wolf, AttackCategories.Melee));
+        Assert.Equal(0, ran);
+
+        var gone = HostAccess.CreateContext(new ModInfo("hit-late", "Hit Late", "1", "."), 0, ".");
+        Kiln.TestKit.LateCalls.LateCall(gone, () => set.Add(0xabc, _ => ran++, new HitDealtOptions(), ModContext.CurrentMod!), () => set.Count,
+            Kiln.TestKit.LateCallShapes.OnTick | Kiln.TestKit.LateCallShapes.DeadOnWorker);  // the caller's own check is OnHitDealtWhile's
+    }
+
     [Fact]
     public void A_refresh_starts_over_and_without_hits_every_hit_counts()
     {

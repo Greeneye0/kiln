@@ -716,6 +716,7 @@ internal static unsafe class ModAttributeRegistry
         var v = new ModAttributeNative.Value { Size = (uint)sizeof(ModAttributeNative.Value) };
         if (t->Slots(entity, (uint)a.NativeIndex, &v) != ModAttributeNative.Ok) return;
         double result;
+        if (a.Owner is not null && ModContext.LateCall("ModAttributeOptions.Formula", a.Owner)) return;  // a gone mod runs none of its code: the slot keeps its value
         using var admission = ModAttribution.Admit(a.Owner);
         if (admission.Refused) return;
         var outer = ModAttribution.Capture();
