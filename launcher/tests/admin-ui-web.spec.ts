@@ -66,6 +66,21 @@ test("without the launcher: no transport choice when offline, no launcher restar
   expect(await w.tauriCalls()).toEqual([]);
 });
 
+// review of kiln#390: the launcher hands its running server's Configs page "Open config folder" (AdminConfigsPage's
+// `actions`, launcher code); a web page mounts the page without it (as Kilnwarden does), so it has no folder button and
+// loads nothing of the launcher.
+test("a web page's Configs page has no Open config folder", async ({ page }) => {
+  const w = await watch(page);
+  await kapServer(page);
+  await page.goto(`${HARNESS}#/servers/lab/configs`);
+  await expect(page.getByRole("heading", { name: "Configs" })).toBeVisible(LOAD);
+  await expect(page.getByRole("radio", { name: "Locked for players" })).toBeVisible(LOAD);  // the head, as the launcher's has it
+  await expect(page.getByRole("tab").first()).toBeVisible(LOAD);  // the server's config files
+  await expect(page.getByRole("button", { name: "Open config folder" })).toHaveCount(0);
+  expect(w.loaded.filter((u) => LAUNCHER_ONLY.test(u))).toEqual([]);
+  expect(await w.tauriCalls()).toEqual([]);
+});
+
 test("the launcher keeps its transport choice and its restart for a staged restore", async ({ page }) => {
   // the same pages in the launcher (browser mock): the Tauri transport's four kinds and the launcher's own restart
   await page.goto("/#/servers/offline/admin/players");
