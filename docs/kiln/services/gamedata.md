@@ -107,7 +107,9 @@ which only sizes the search for candidates; see [creatures.md](creatures.md), "S
     variable type, given the new id). Its value type is that config's (`PushBackForce` enum names, numbers, template
     names, ...). Several mods (or code) adding configs to one list: every one's adds reach the game, after the game's own
     configs, in data-pack load order (code after the packs); a mod that unloads takes only its own adds off. The same config
-    added by two is one config with the later one's value (a conflict, as for any field); the list itself is no conflict.
+    added by two is one config with the later one's value (a conflict, as for any field); the list itself is no conflict. The
+    registry (an item's `staminaCost`) adds a copy of its own after them: the game reads the last copy of a config, so a mod's add
+    of the same config there is set aside, and that list is listed in Conflicts.
 - **Read-only**: identity fields (`guid`, `configId`, `configGuid`, `objectId`, `buffTypeId`, `resourceId`, `itemId`,
   `programId`); BlobStrings (names). References (`TemplateReference`, `ObjectReference<…>`) are writable when Kiln can
   check the target: a loaded resource of that type, by GUID or by name (`"SpawnTemplate": "Explosion_Player_Spell_IceBolt_1"`),

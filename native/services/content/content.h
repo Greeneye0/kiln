@@ -334,7 +334,8 @@ bool store_put_eval(KilnOwner owner, uint64_t seq, uint32_t kind, uint32_t id, i
                     uint8_t n, LayerEval eval, const std::string& source);
 // The same for a value computed from the value below alone (a configs list that one owner's config adds append to,
 // gamedata_packs.cpp): a put or a drop of another field of its entry does not evaluate it again (a put or a drop on its own slot
-// does), so a leaf value put on its entry moves no path (store_layout_pending, EMBER #3).
+// does), so a leaf value put on its entry moves no path (store_layout_pending, EMBER #3). Put inside StoreLeafPuts, it is a leaf
+// itself when the slot keeps the value it holds. Conflicts: a layer with only these above it is none (its configs are kept).
 bool store_put_eval_below(KilnOwner owner, uint64_t seq, uint32_t kind, uint32_t id, int32_t field, int32_t sub, uintptr_t addr,
                           uint8_t n, LayerEval eval, const std::string& source);
 // A layer evaluated ahead (dev.32: a registry turn prepared off the world thread): as store_put_eval, with its evaluation shared
@@ -454,7 +455,8 @@ uint64_t store_value_revision();
 // +1 per flush with a refused write, any thread. Definition field memoization must retry after a failed batch.
 uint64_t store_failed_flush_revision();
 // Puts made on this thread while one lives are leaf values (a number, a flag, an enum, a reference or id: nothing a path through
-// memory is resolved by), so they leave store_layout_pending as it is (EMBER #3). A put with an evaluation is never one.
+// memory is resolved by), so they leave store_layout_pending as it is (EMBER #3). A put with an evaluation is never one, but for
+// store_put_eval_below's when the slot keeps the value it holds (a value of a config already in the list moves no path).
 struct StoreLeafPuts {
     StoreLeafPuts();
     ~StoreLeafPuts();

@@ -440,7 +440,15 @@ bool put_layer(KilnOwner owner, uint64_t seq, uint32_t kind, uint32_t id, int32_
     if (is_registry_layer_seq(seq)) s.registry = true;
     else s.old_changed = true, ++g_below_gen;
     g_eval_epoch.fetch_add(1, std::memory_order_release);
-    mark(addr, s, t_leaf_puts > 0 && !is_eval);
+    bool leaf = t_leaf_puts > 0 && !is_eval;
+    // A list evaluated from the value below alone (a config add's), put inside StoreLeafPuts: a leaf when the slot gives the value it
+    // holds, so a value of a config already in the list the game reads (the content sync's, another mod's) moves no path (EMBER #3)
+    if (t_leaf_puts > 0 && below_only && !s.foreign) {
+        uint8_t now[kSlotBytes] = {};
+        fold(s, now);
+        leaf = std::memcmp(now, s.current, n) == 0;
+    }
+    mark(addr, s, leaf);
     if (is_eval && !below_only) g_evals[{s.kind, s.id}].insert(addr);
     else {
         sync_eval_slot(addr, s);
@@ -1294,7 +1302,10 @@ TxnOutcome store_txn_rollback(uint64_t id, const std::function<void()>& settle, 
             for (const Layer& l : sl->second.layers)
                 if (l.owner == owner) mine = &l;
         if (st != t.slots.end()) {
-            if (!mine || mine->seq != st->second.layer.seq || std::memcmp(mine->bytes, st->second.layer.bytes, x.n) != 0) {
+            // an evaluated layer is the one it had when it is the same evaluation (its bytes follow the value below, which other
+            // owners may have changed meanwhile: a config add's list over a pack that went); memory is checked against the fold below
+            const Layer& had = st->second.layer;
+            if (!mine || mine->seq != had.seq || (had.eval ? mine->eval != had.eval : std::memcmp(mine->bytes, had.bytes, x.n) != 0)) {
                 bad(addr, "the owner's layer is not the one it had");
                 continue;
             }
@@ -1383,10 +1394,12 @@ static std::string layer_mod(const Layer& l) {
 // are one author's, the definition being the clone's starting value (a block writes none until a game VFX's name is known,
 // then a rule writes that VFX). Between other layers, a mod's own pack and code included, a disagreement is reported.
 namespace {
-// Every layer above layers[i], up to top, evaluated (it computes from the value below): what layers[i] gives is what they build on.
-bool kept_by_evals(const Slot& s, size_t i, size_t top) {
+// Every layer above layers[i], up to top, a config add's list (store_put_eval_below: the list below, then its own configs, one
+// element per config): what layers[i] gives is in the list the game reads. Not under a registry's list: the registry adds its own
+// copy of a config, and the game binds the last copy of an id, so a pack's add of the same config is set aside there (listed, as before).
+bool kept_by_adds(const Slot& s, size_t i, size_t top) {
     for (size_t k = i + 1; k < top; ++k)
-        if (!excluded(s, s.layers[k]) && !s.layers[k].eval) return false;
+        if (!excluded(s, s.layers[k]) && !s.layers[k].below_only) return false;
     return true;
 }
 }  // namespace
@@ -1415,9 +1428,9 @@ std::vector<Conflict> store_conflicts() {
             if (is_standin_seq(l.seq)) continue;
             if (l.owner == win.owner || std::memcmp(l.bytes, win.bytes, s.n) == 0) continue;
             if ((!l.mod.empty() || !win.mod.empty()) && !win_mod.empty() && layer_mod(l) == win_mod) continue;
-            // a configs list with only evaluated layers above it (config adds: each adds its configs after the list below,
-            // gamedata_packs.cpp and the registry's): its configs are in the list the game reads, none set aside
-            if (s.sub == kGdSubAdd && kept_by_evals(s, i, top)) continue;
+            // a configs list with only other owners' config adds above it (each adds its configs after the list below,
+            // gamedata_packs.cpp): its configs are in the list the game reads, none set aside
+            if (s.sub == kGdSubAdd && kept_by_adds(s, i, top)) continue;
             if (what.empty()) what = slot_what(s, &field, &f);
             out.push_back(Conflict{what, win.source, l.source, layer_value(s, f, win.bytes), layer_value(s, f, l.bytes)});
         }
