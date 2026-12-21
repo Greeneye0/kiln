@@ -6,6 +6,10 @@ pub const KILN_SCREEN_BACKDROP_BLUR: u32 = 1;
 pub const KILN_SCREEN_BACKDROP_DIM: u32 = 2;
 pub const KILN_SCREEN_BACKDROP_NONE: u32 = 0;
 pub const KILN_SCREEN_MAX_EFFECTS: u32 = 8;
+pub const KILN_SCREEN_PHASE_FADING_IN: u32 = 1;
+pub const KILN_SCREEN_PHASE_FADING_OUT: u32 = 3;
+pub const KILN_SCREEN_PHASE_HOLDING: u32 = 2;
+pub const KILN_SCREEN_PHASE_WAITING: u32 = 0;
 pub const KILN_SCREEN_SERVICE: &[u8] = b"kiln.screen\0";
 pub const KILN_SCREEN_VERSION: u32 = 1;
 
@@ -87,6 +91,16 @@ pub struct KilnScreenBackdropStatus {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnScreenEffectInfo {
+    pub size: u32,
+    pub strength: f32,
+    pub shown: f32,
+    pub phase: u32,
+    pub seconds_in: f64,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnScreenApi {
     pub header: KilnServiceHeader,
     pub status: Option<unsafe extern "C" fn(*mut KilnScreenStatus) -> KilnResult>,
@@ -97,4 +111,5 @@ pub struct KilnScreenApi {
     pub stop_owner: Option<unsafe extern "C" fn(KilnOwner, i32) -> u32>,
     pub backdrop: Option<unsafe extern "C" fn(KilnOwner, *const KilnScreenBackdrop) -> KilnResult>,
     pub backdrop_status: Option<unsafe extern "C" fn(*mut KilnScreenBackdropStatus) -> KilnResult>,
+    pub effect_info: Option<unsafe extern "C" fn(u32, *mut KilnScreenEffectInfo) -> KilnResult>,
 }

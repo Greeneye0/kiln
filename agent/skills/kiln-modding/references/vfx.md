@@ -16,6 +16,10 @@ https://frostdev.io/kiln/wiki/status.
 - A particle block needs `burst` or `rate`. Textures are PNGs in `vfx/`, power of two, 4 to 2048.
 - Attach with a `Vfx` field on an effect, area, on-hit, cast, delivery, projectile, prop or status: a block's name, `"other-mod:name"`, `"game:<name>"` or a GUID. From code: `Vfx.PlayAt`, `Vfx.PlayOn`, `Vfx.Stop`. dev.32.12+: `Vfx.Move(handle, position, rotation)` moves a playing `PlayAt`/`PlayFor` effect without a restart (a `VfxMoveResult`; `Attached` for `PlayOn`; `Invalid` for a non-finite position or one outside signed 32.32 metres; guard `Vfx.MoveAvailable`; not yet seen in a running game).
 
+## Screen effects
+- Tints, flashes and fades of the whole picture, also in Kiln.Vfx: a `ScreenEffectBlock`, or `ScreenEffects.Play` from code (server code: every Kiln client; `PlayFor`, `PlayNear`). Pages `docs/kiln/modding/screen-effects.md`, `docs/kiln/services/screen.md`.
+- `ScreenEffects.SetStrength(h, v)` follows a value while it plays; since 1.0 `ScreenEffects.StrengthOf(h)` reads it back (the play's strength until then, not faded; on a server the last value sent) and `ScreenEffects.ShownOf(h)` (client only) how much the last frame showed, the strength times its fade. Both any thread, null once it has ended or where kiln.screen is not here.
+
 ## The game's VFX
 - Never guess a name: `kiln catalog search fireball --section vfx`, then `kiln vfx info <name>` for its length and parameters.
 - VFX have no names of their own. A name is a template or sequence that uses it. Catalog entries without `byName` only have a label: write `"game:<guid>"`. `kiln lint` says when (KL323).

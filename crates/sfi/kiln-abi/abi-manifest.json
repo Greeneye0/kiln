@@ -10951,6 +10951,7 @@
           "fields": {
             "backdrop": 56,
             "backdrop_status": 64,
+            "effect_info": 72,
             "header": 0,
             "is_playing": 40,
             "play": 16,
@@ -10959,7 +10960,7 @@
             "stop": 24,
             "stop_owner": 48
           },
-          "size": 72
+          "size": 80
         },
         "KilnScreenBackdrop": {
           "align": 4,
@@ -11020,6 +11021,17 @@
           },
           "size": 100
         },
+        "KilnScreenEffectInfo": {
+          "align": 8,
+          "fields": {
+            "phase": 12,
+            "seconds_in": 16,
+            "shown": 8,
+            "size": 0,
+            "strength": 4
+          },
+          "size": 24
+        },
         "KilnScreenStatus": {
           "align": 8,
           "fields": {
@@ -11042,7 +11054,7 @@
           "size": 192
         }
       },
-      "sha256": "81111f171cdd848d3f0131c60aec9cc098d8942883aa4b3247ad652749e860aa"
+      "sha256": "6ec39ccda5928ec8325df9cc2d5977dcb8902fa382491ce2e3748cdcbab4f13f"
     },
     "native/core/abi/services/kiln_settings.h": {
       "function_macros": [],
@@ -16749,7 +16761,7 @@
   },
   "outputs": {
     "src/bindings.rs": "2e02272c81ca9711cd2b3e90ce3d23c5f88aa8ec30b7c8adb460fc61b44f316f",
-    "src/layout.rs": "c98961e0a193aabc2c39818ee1def021ef82084e3cf3eb83c55efe32b4f6e50f",
+    "src/layout.rs": "467c7cd5141f270c9f089058efa7fedb3692f819cbf6bfc1d53ebc5ad0e5ad82",
     "src/services/kiln_abilities.rs": "309c3821951700adea5884396ee67b1c26a872c5b5ffdd8809332eeafb608cf0",
     "src/services/kiln_action_speed.rs": "e85964d82278505ab6b9debd9f29e553a260cab6157a916b6e337c3105a83d7c",
     "src/services/kiln_assets.rs": "4bdaf9fca201118cf90cf8b8c93d0db7f7e46e855bf2ee08829c28057e3ea426",
@@ -16846,7 +16858,7 @@
     "src/services/kiln_routines.rs": "1a6cd3fab63e7f15348ae075d476765909e53d99206de06bc4f597241cc7ae2d",
     "src/services/kiln_rules.rs": "7bb5cd7c8f2cbc9fde64144074ebd1e94475db406023ee31e04215bf8322d687",
     "src/services/kiln_saves.rs": "5fd5115e53d4752eb34066f5ffde817ecaa7d3d252643a8baa0c1b8e7ecbfdbd",
-    "src/services/kiln_screen.rs": "032f65c777b06cad73efa46a9e2d7ca01ee41e65b6582507951b855bd387ae4b",
+    "src/services/kiln_screen.rs": "f6290027fb9a59cd16b219685ba2496110c2a5e6f65e1d7257e64144cd54e69b",
     "src/services/kiln_settings.rs": "c2b371407f1abf45cdc8e813343cd7d11b6933efbd63b83409e0ddefc4b87626",
     "src/services/kiln_skills_canvas.rs": "5de306161d84fb25ab302f3d20f7b6a2e929690b5f4186a6eec5ce52ffa9f9e8",
     "src/services/kiln_skills_client.rs": "77c319c395ef94591f37bfb76a007a25a5b8a3f8f971a9613fb01bf133de21ed",

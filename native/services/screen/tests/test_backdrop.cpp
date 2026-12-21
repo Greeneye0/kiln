@@ -3,6 +3,7 @@
 // sanitizers. The pixels on a GPU: test_gpu.py.
 #include <atomic>
 #include <cmath>
+#include <cstddef>
 #include <cstdio>
 #include <thread>
 #include <vector>
@@ -27,7 +28,9 @@ static float weight_at(Backdrop& b, double t, bool can_draw = true) {
 int main() {
     {
         const KilnScreenBackdrop d = kiln_screen_backdrop_defaults();
-        check(sizeof(KilnScreenBackdrop) == 80 && sizeof(KilnScreenBackdropStatus) == 176 && sizeof(KilnScreenApi) == 72, "the sizes the mirrors check");
+        check(sizeof(KilnScreenBackdrop) == 80 && sizeof(KilnScreenBackdropStatus) == 176 && sizeof(KilnScreenApi) == 80 &&
+                  offsetof(KilnScreenApi, backdrop) == 56 && offsetof(KilnScreenApi, effect_info) == 72 && sizeof(KilnScreenEffectInfo) == 24,
+              "the sizes the mirrors check (effect_info appended in 1.0)");
         check(d.mode == KILN_SCREEN_BACKDROP_BLUR && near(d.tint[0], 192 / 255.0f) && near(d.darken[3], 112 / 255.0f) && near(d.fade_in, 0.22f),
               "defaults: the game's frosted-glass tint and darkener, the design's 220 ms");
         const GpuLook g = to_gpu(d);

@@ -12,7 +12,7 @@ windows, blurred and dimmed like behind the game's own menus ([The backdrop](#th
 | Hook | kiln.ui's pre-overlay callback (`kiln_ui.h`: `subscribe_pre_overlay`, `set_pre_overlay_demand`, `add_swapchain_usage`) |
 | Managed | `managed/services/Kiln.Vfx/` (`ScreenEffects`, `ScreenEffect`, `ScreenColor`, `ScreenVignette`, `ScreenHandle`); the block is `ScreenEffectBlock` in Kiln.Blocks |
 | Network | Kiln channel `kiln:screen` v1, `required: false` |
-| Tests | `native/services/screen/tests/run.sh` (the effect list, the backdrop's requests), `tests/test_gpu.py` (the pass and the backdrop on a GPU), `mods/tests/screen-test` (blocks, programs, relay) |
+| Tests | `native/services/screen/tests/run.sh` (the effect list and its read back, the backdrop's requests), `tests/test_gpu.py` (the pass and the backdrop on a GPU), `mods/tests/screen-test` (blocks, programs, relay), `managed/tests/Kiln.Contract.Tests/ScreenEffectReadTests.cs` (the reads, client, server and host) |
 
 ## C#
 ```csharp
@@ -21,6 +21,8 @@ ScreenEffects.Stop(h);                                                          
 ScreenEffects.Play(new ScreenEffect { Fill = "#ffffff", Seconds = 0, FadeOut = 0.4f });          // a flash
 var cold = ScreenEffects.Play(new ScreenEffect { Temperature = -0.6f, Saturation = 0.7f, Vignette = 0.5f });
 ScreenEffects.SetStrength(cold, 0.3f);                                                            // follow a value while it plays
+ScreenEffects.StrengthOf(cold);                                                                   // 0.3: what it plays at, not faded; null once it has ended
+ScreenEffects.ShownOf(cold);                                                                      // client: how much the last frame showed (strength x its fade)
 ScreenEffects.PlayFor(player, effect);                                                            // server: that player's client
 ScreenEffects.PlayNear(position, 20, effect);                                                     // server: players within 20 m
 ```
@@ -46,6 +48,13 @@ refused (`ScreenHandle.None`, one log line).
 - **Server** (a dedicated server, or a hosting client's server-world tick thread): the effect goes over `kiln:screen` to Kiln clients, the whole effect in
   each message, so a client needs Kiln and not the mod. A hosting client plays its own player's, once. A joiner doesn't see what started before; a client stops
   what a server started when it leaves that server. Vanilla clients see nothing.
+- **Reading back** (since 1.0): `ScreenEffects.StrengthOf(h)` is the strength it plays at, its `Strength` (1 when left out) or the last
+  `SetStrength`, not faded. On a client it is kiln.screen's value, also while it fades out; for a handle from server code, the last value
+  the relay sent, while `IsPlaying` says it plays (not stopped, its length not run out). `ScreenEffects.ShownOf(h)` (client only) is how
+  much of it the last frame drawn showed: that strength times where its fade in or fade out stood, 0 before its first frame (its fade starts
+  at the first frame that draws it); for a handle from server code on a hosting client, the host's own copy. Both are any thread and read
+  null for `ScreenHandle.None`, a handle that never played, one that has ended, and where kiln.screen is not here (a dedicated server for
+  `ShownOf`, kiln-screen.dll missing or switched off, where `SetStrength` does nothing); neither throws.
 - **Blocks:** a status's screen effect plays on its player while it is applied, and an effect's on its target (or the players near the place): the
   program calls `kiln.Signal`, and the server relays. See [modding/screen-effects.md](../modding/screen-effects.md).
 
@@ -197,7 +206,18 @@ e.fill[0] = e.fill[1] = e.fill[2] = 1.0f; e.fill[3] = 0.8f; e.seconds = 0; e.fad
 uint32_t h = s->play(owner, &e);
 ```
 `status`, `play`, `stop`, `set_strength`, `is_playing`, `stop_owner` (call it when an owner goes away); `backdrop`, `backdrop_status`
-([The backdrop](#the-backdrop-since-020-dev322)). `kiln_screen.h` has the ranges.
+([The backdrop](#the-backdrop-since-020-dev322)); `effect_info` (below). `kiln_screen.h` has the ranges.
+
+`effect_info` (since 1.0, appended after the backdrop's slots) reads one effect back: `strength` (what it plays at: play's, or the last
+`set_strength`, clamped as they were; not faded), `shown` (how much of it the last frame drawn showed, the strength then times where its
+fade stood; 0 before its first frame), `phase` (`KILN_SCREEN_PHASE_WAITING`, `FADING_IN`, `HOLDING`, `FADING_OUT`, at that frame) and
+`seconds_in` (from its first frame to that one). `KILN_ERR_NOT_FOUND` once it has ended; one fading out still answers, as `is_playing` says 1.
+```c
+if (s->header.size >= offsetof(KilnScreenApi, effect_info) + sizeof(void*)) {
+    KilnScreenEffectInfo i = {sizeof i};
+    if (s->effect_info(h, &i) == KILN_OK && i.phase == KILN_SCREEN_PHASE_HOLDING) { /* i.strength, i.shown */ }
+}
+```
 
 kiln.ui's pre-overlay callback is open to other native services: `subscribe_pre_overlay(owner, fn, gone, user, &handle)`. `fn` gets the frame
 (`KilnUiPreOverlay`: device, queue, swapchain, image, the game's semaphores, format, colour space, usage) and either submits its own work, waiting on

@@ -7745,7 +7745,14 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_screen::KilnScreenBackdropStatus, gpu_ms) == 40);
     assert!(core::mem::offset_of!(crate::services::kiln_screen::KilnScreenBackdropStatus, reserved2) == 44);
     assert!(core::mem::offset_of!(crate::services::kiln_screen::KilnScreenBackdropStatus, reason) == 48);
-    assert!(core::mem::size_of::<crate::services::kiln_screen::KilnScreenApi>() == 72);
+    assert!(core::mem::size_of::<crate::services::kiln_screen::KilnScreenEffectInfo>() == 24);
+    assert!(core::mem::align_of::<crate::services::kiln_screen::KilnScreenEffectInfo>() == 8);
+    assert!(core::mem::offset_of!(crate::services::kiln_screen::KilnScreenEffectInfo, size) == 0);
+    assert!(core::mem::offset_of!(crate::services::kiln_screen::KilnScreenEffectInfo, strength) == 4);
+    assert!(core::mem::offset_of!(crate::services::kiln_screen::KilnScreenEffectInfo, shown) == 8);
+    assert!(core::mem::offset_of!(crate::services::kiln_screen::KilnScreenEffectInfo, phase) == 12);
+    assert!(core::mem::offset_of!(crate::services::kiln_screen::KilnScreenEffectInfo, seconds_in) == 16);
+    assert!(core::mem::size_of::<crate::services::kiln_screen::KilnScreenApi>() == 80);
     assert!(core::mem::align_of::<crate::services::kiln_screen::KilnScreenApi>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_screen::KilnScreenApi, header) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_screen::KilnScreenApi, status) == 8);
@@ -7756,6 +7763,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_screen::KilnScreenApi, stop_owner) == 48);
     assert!(core::mem::offset_of!(crate::services::kiln_screen::KilnScreenApi, backdrop) == 56);
     assert!(core::mem::offset_of!(crate::services::kiln_screen::KilnScreenApi, backdrop_status) == 64);
+    assert!(core::mem::offset_of!(crate::services::kiln_screen::KilnScreenApi, effect_info) == 72);
     assert!(core::mem::size_of::<crate::services::kiln_settings::KilnSettingValue>() == 24);
     assert!(core::mem::align_of::<crate::services::kiln_settings::KilnSettingValue>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_settings::KilnSettingValue, kind) == 0);

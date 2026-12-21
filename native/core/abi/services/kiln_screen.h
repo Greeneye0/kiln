@@ -100,6 +100,22 @@ typedef struct KilnScreenBackdropStatus {
     char reason[128];        /* why it cannot run, or why the blur does not; "" = both run */
 } KilnScreenBackdropStatus;
 
+/* effect_info's phase (since 1.0): where an effect's envelope stood at the last frame drawn */
+#define KILN_SCREEN_PHASE_WAITING 0u    /* no frame has drawn it yet: its clock starts at its first */
+#define KILN_SCREEN_PHASE_FADING_IN 1u
+#define KILN_SCREEN_PHASE_HOLDING 2u    /* at full: for its seconds, or until stopped */
+#define KILN_SCREEN_PHASE_FADING_OUT 3u /* stopped or run out, fading by its fade_out */
+
+/* One effect read back (effect_info, since 1.0). */
+typedef struct KilnScreenEffectInfo {
+    uint32_t size;      /* set to sizeof(KilnScreenEffectInfo) before calling */
+    float strength;     /* what it plays at, 0..1: its effect's strength or the last set_strength (clamped as they were), not faded */
+    float shown;        /* how much of it the last frame drawn showed, 0..1: the strength then times where its fade stood. 0 before
+                         * its first frame */
+    uint32_t phase;     /* KILN_SCREEN_PHASE_*, at the last frame drawn */
+    double seconds_in;  /* seconds from its first frame to the last frame drawn; 0 before its first */
+} KilnScreenEffectInfo;
+
 typedef struct KilnScreenApi {
     KilnServiceHeader header; /* { sizeof(KilnScreenApi), KILN_SCREEN_VERSION } */
     KilnResult(KILN_CALL* status)(KilnScreenStatus* out);
@@ -133,6 +149,13 @@ typedef struct KilnScreenApi {
      * backdrop_status: what the backdrop does (set out->size first). Any thread. */
     KilnResult(KILN_CALL* backdrop)(KilnOwner owner, const KilnScreenBackdrop* b);
     KilnResult(KILN_CALL* backdrop_status)(KilnScreenBackdropStatus* out);
+
+    /* ---- since 1.0 (appended; check header.size >= offsetof(KilnScreenApi, effect_info) + sizeof(void*)) ----
+     * effect_info: what an effect plays at (the get of play's strength and set_strength) and how much of it the last frame drawn
+     *   showed (set out->size first). Any thread. KILN_ERR_NOT_FOUND: no such effect, or it has ended (faded out, stopped at once,
+     *   its length and fade out run); one fading out still answers, as is_playing says 1. KILN_ERR_INVALID_ARGUMENT: out NULL or
+     *   out->size too small. */
+    KilnResult(KILN_CALL* effect_info)(uint32_t handle, KilnScreenEffectInfo* out);
 } KilnScreenApi;
 
 /* The game's frosted glass (its RenderSystemResource and menu bundle) with the approved design's saturation and edges. */

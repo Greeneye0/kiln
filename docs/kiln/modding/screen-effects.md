@@ -44,6 +44,10 @@ Every field is in [schemas/kiln-blocks.md](schemas/kiln-blocks.md#screeneffect).
 | `EffectBlock.Screen` | For the target, when it is a player, for its `seconds`; at a place, for the players within its `range`. It needs `seconds` |
 | `ScreenEffects.Play` from code | Client code: here. Server code: every Kiln client; `PlayFor(player, …)`, `PlayNear(at, radius, …)` |
 
+From code, `ScreenEffects.SetStrength(h, 0.3f)` changes its strength while it plays, and since 1.0 `ScreenEffects.StrengthOf(h)` reads it
+back (on a server, the last value sent); `ScreenEffects.ShownOf(h)` (client only) says how much the last frame showed, the strength times
+its fade. Both read null once it has ended.
+
 **What players need:** nothing for the screen effect itself (`clients: none`). Each play is sent with the whole effect to Kiln clients that should
 see it; a vanilla client just doesn't see it. The status or spell carrying it asks what it always asks.
 

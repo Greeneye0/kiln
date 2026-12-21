@@ -23,6 +23,13 @@ static float weight_at(Mixer& m, double t) {
     return m.compose(t, f) ? f.effects[0].shape[3] : 0.0f;
 }
 
+// effect_info's read, as the table gives it (since 1.0)
+static bool info_of(const Mixer& m, uint32_t h, KilnScreenEffectInfo* i) {
+    *i = KilnScreenEffectInfo{};
+    i->size = sizeof *i;
+    return m.info(h, i);
+}
+
 int main() {
     {
         KilnScreenEffect e = kiln_screen_effect_defaults();
@@ -121,6 +128,72 @@ int main() {
         check(near(srgb_to_linear(1), 1) && near(srgb_to_linear(0), 0) && near(srgb_to_linear(0.5f), 0.2140f, 0.001f), "sRGB to linear");
     }
     {
+        // effect_info (since 1.0): the strength it plays at, and how much of it the last frame showed
+        Mixer m;
+        KilnScreenEffect e = kiln_screen_effect_defaults();
+        e.strength = 0.6f;
+        e.fade_in = 1;
+        e.seconds = 1;
+        e.fade_out = 1;
+        const uint32_t h = m.play(1, e);
+        KilnScreenEffectInfo i;
+        check(info_of(m, h, &i) && near(i.strength, 0.6f), "info: the strength it was played with");
+        check(i.shown == 0 && i.phase == KILN_SCREEN_PHASE_WAITING && i.seconds_in == 0 && i.size == sizeof i, "info: before its first frame nothing shown, waiting");
+        check(m.set_strength(h, 0.5f) && info_of(m, h, &i) && near(i.strength, 0.5f) && i.shown == 0, "info: a set_strength reads back at once; shown waits for a frame");
+        weight_at(m, 10.0);
+        check(info_of(m, h, &i) && i.shown == 0 && i.phase == KILN_SCREEN_PHASE_FADING_IN && i.seconds_in == 0, "info: its first frame, fading in from 0");
+        check(near(weight_at(m, 10.5), 0.25f) && info_of(m, h, &i) && near(i.shown, 0.25f) && i.phase == KILN_SCREEN_PHASE_FADING_IN &&
+                  near(static_cast<float>(i.seconds_in), 0.5f),
+              "info: half way up, shown is the strength times the fade");
+        check(near(weight_at(m, 11.5), 0.5f) && info_of(m, h, &i) && near(i.shown, 0.5f) && i.phase == KILN_SCREEN_PHASE_HOLDING &&
+                  near(static_cast<float>(i.seconds_in), 1.5f),
+              "info: at full, shown is the strength");
+        check(m.set_strength(h, 0.8f) && info_of(m, h, &i) && near(i.strength, 0.8f) && near(i.shown, 0.5f), "info: a new strength at once, shown as the last frame drew it");
+        check(near(weight_at(m, 12.5), 0.4f) && info_of(m, h, &i) && near(i.shown, 0.4f) && near(i.strength, 0.8f) && i.phase == KILN_SCREEN_PHASE_FADING_OUT,
+              "info: fading out it still answers, its strength not faded");
+        weight_at(m, 13.0);
+        check(!info_of(m, h, &i) && !m.playing(h), "info: none once it has faded out");
+    }
+    {
+        Mixer m;
+        KilnScreenEffect e = kiln_screen_effect_defaults();
+        e.strength = 2;
+        const uint32_t h = m.play(1, e);
+        KilnScreenEffectInfo i;
+        check(info_of(m, h, &i) && i.strength == 1, "info: the strength as play clamped it");
+        check(m.set_strength(h, -1) && info_of(m, h, &i) && i.strength == 0, "info: and as set_strength clamped it");
+        check(m.set_strength(h, NAN) && info_of(m, h, &i) && i.strength == 0, "info: a NaN strength changes nothing");
+        check(near(weight_at(m, 0), 0) && info_of(m, h, &i) && i.shown == 0 && i.phase == KILN_SCREEN_PHASE_HOLDING, "info: no fade in: at full from its first frame; strength 0 shows nothing");
+        check(m.stop(h, true) && !info_of(m, h, &i), "info: none after an immediate stop");
+        check(!info_of(m, 9999, &i) && !info_of(m, 0, &i), "info: none for a handle that never played");
+    }
+    {
+        Mixer m;
+        KilnScreenEffect e = kiln_screen_effect_defaults();
+        e.fade_out = 2;
+        const uint32_t h = m.play(1, e);
+        KilnScreenEffectInfo i;
+        weight_at(m, 0);
+        check(m.stop(h, false) && info_of(m, h, &i) && i.phase == KILN_SCREEN_PHASE_HOLDING, "info: a stop shows from the next frame");
+        check(near(weight_at(m, 1), 1) && info_of(m, h, &i) && i.phase == KILN_SCREEN_PHASE_FADING_OUT && near(i.shown, 1), "info: that frame starts its fade out");
+        check(near(weight_at(m, 2), 0.5f) && info_of(m, h, &i) && near(i.shown, 0.5f) && near(i.strength, 1) && near(static_cast<float>(i.seconds_in), 2),
+              "info: half way down the fade out");
+        check(m.stop(h, true) && !info_of(m, h, &i), "info: an immediate stop while it fades out: none");
+        const uint32_t h2 = m.play(1, e);
+        check(m.stop(h2, false) && !info_of(m, h2, &i), "info: stopped before its first frame: none");
+    }
+    {
+        Mixer m;
+        KilnScreenEffect e = kiln_screen_effect_defaults();
+        e.seconds = 1;
+        const uint32_t h = m.play(1, e);
+        KilnScreenEffectInfo i;
+        weight_at(m, 0);
+        check(info_of(m, h, &i) && i.phase == KILN_SCREEN_PHASE_HOLDING, "info: at full for its seconds");
+        weight_at(m, 1);
+        check(!info_of(m, h, &i), "info: none once its length has run, with no fade out");
+    }
+    {
         // plays and stops from other threads against a render thread
         Mixer m;
         std::atomic<bool> stop{false};
@@ -143,6 +216,8 @@ int main() {
                     if (h) ++played;
                     m.set_strength(h, 0.5f);
                     m.playing(h);
+                    KilnScreenEffectInfo info;
+                    info_of(m, h, &info);
                     m.stop(h, (i & 1) != 0);
                 }
             });

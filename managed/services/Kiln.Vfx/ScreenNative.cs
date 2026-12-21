@@ -46,6 +46,47 @@ internal static unsafe class ScreenNative
 
     public static (int Effect, int Status, int Table) Sizes => (sizeof(Effect), sizeof(Status), sizeof(Table));
 
+    /// <summary>kiln_screen.h's KilnScreenEffectInfo (since 1.0), 24 bytes: one effect read back.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Info
+    {
+        public uint Size;
+        public float Strength, Shown;
+        public uint Phase;
+        public double SecondsIn;
+    }
+
+    /// <summary>The table with effect_info, appended in 1.0 after the backdrop's slots (Kiln.Ui's UiBackdrop mirrors those). <see cref="Table"/>
+    /// stays the v1 prefix every kiln.screen has; effect_info is used only when the header's size covers it (<see cref="EffectInfoFn"/>).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct InfoTable
+    {
+        public Table V1;
+        public void* Backdrop, BackdropStatus;
+        public delegate* unmanaged[Cdecl]<uint, Info*, int> EffectInfo;
+    }
+
+    /// <summary>kiln.screen's effect_info (since 1.0), or null: no kiln.screen here, or one older than that.</summary>
+    public static delegate* unmanaged[Cdecl]<uint, Info*, int> EffectInfoFn
+    {
+        get
+        {
+            var t = T;
+            if (t == null || sizeof(Info) != 24 || t->Header.Size < (uint)((int)Marshal.OffsetOf<InfoTable>(nameof(InfoTable.EffectInfo)) + sizeof(nint))) return null;
+            return ((InfoTable*)t)->EffectInfo;
+        }
+    }
+
+    /// <summary>What effect_info says of <paramref name="handle"/>, or null: no kiln.screen with effect_info here, no such effect, or it has
+    /// ended.</summary>
+    public static Info? ReadInfo(uint handle)
+    {
+        var f = EffectInfoFn;
+        if (f == null) return null;
+        var i = new Info { Size = (uint)sizeof(Info) };
+        return f(handle, &i) == 0 ? i : null;
+    }
+
     private static Table* _table;
     private static int _looked;
 

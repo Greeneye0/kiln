@@ -40,6 +40,9 @@ public:
     bool stop(uint32_t handle, bool immediate);
     bool set_strength(uint32_t handle, float strength);
     bool playing(uint32_t handle) const;
+    // effect_info (since 1.0): the strength it plays at, and its shown value, phase and time as the last compose left them. False: no
+    // such effect, or it has ended. Fills every field of out but its size.
+    bool info(uint32_t handle, KilnScreenEffectInfo* out) const;
     // who plays it (0: no such effect): the Gate records an old stop or strength under that owner (lane G15)
     KilnOwner owner_of(uint32_t handle) const;
     uint32_t stop_owner(KilnOwner owner, bool immediate);
@@ -62,6 +65,10 @@ private:
         bool fading = false;
         double fade_start = 0;
         float fade_from = 0;
+        // as the last compose left them, for info
+        float shown = 0;
+        uint32_t phase = KILN_SCREEN_PHASE_WAITING;
+        double seen = 0;
     };
     static float level(Live& l, double now, bool* done);
 

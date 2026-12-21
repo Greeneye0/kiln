@@ -73,6 +73,8 @@ public static unsafe class ScreenEffects
 
     /// <summary>Client: plays here. Server: on every Kiln client, and on the host's own screen.</summary>
     /// <exception cref="ArgumentException">A field is out of its range.</exception>
+    /// <seealso cref="StrengthOf"/>
+    /// <seealso cref="ShownOf"/>
     public static ScreenHandle Play(ScreenEffect effect)
     {
         Check(effect);
@@ -81,6 +83,8 @@ public static unsafe class ScreenEffects
 
     /// <summary>Server: on one player's Kiln client (the host's own screen when that player is the host). Client: plays only when
     /// <paramref name="player"/> is the local player.</summary>
+    /// <seealso cref="StrengthOf"/>
+    /// <seealso cref="ShownOf"/>
     public static ScreenHandle PlayFor(EntityId player, ScreenEffect effect)
     {
         Check(effect);
@@ -90,6 +94,8 @@ public static unsafe class ScreenEffects
 
     /// <summary>Server: on the Kiln clients whose player is within <paramref name="radius"/> metres of <paramref name="at"/>, when it starts. Tick
     /// thread. Client: plays here when the local player is that near, or its position isn't known.</summary>
+    /// <seealso cref="StrengthOf"/>
+    /// <seealso cref="ShownOf"/>
     public static ScreenHandle PlayNear(WorldPosition at, float radius, ScreenEffect effect)
     {
         Check(effect);
@@ -112,7 +118,10 @@ public static unsafe class ScreenEffects
         if (t != null) t->Stop(h.Value, immediate ? 1 : 0);
     }
 
-    /// <summary>Changes how much of it shows, 0 to 1, while it plays: for what follows a value, such as health.</summary>
+    /// <summary>Changes how much of it shows, 0 to 1, while it plays: for what follows a value, such as health. <see cref="StrengthOf"/> reads
+    /// it back.</summary>
+    /// <seealso cref="StrengthOf"/>
+    /// <seealso cref="ShownOf"/>
     public static void SetStrength(ScreenHandle h, float strength)
     {
         if (h.IsNone) return;
@@ -134,6 +143,38 @@ public static unsafe class ScreenEffects
         if ((h.Value & ScreenRelay.RemoteBit) != 0) return ScreenRelay.IsPlaying(h.Value);
         var t = ScreenNative.T;
         return t != null && t->IsPlaying(h.Value) == 1;
+    }
+
+    /// <summary>The strength it plays at, 0 to 1: its <see cref="ScreenEffect.Strength"/> (1 when left out), or the last
+    /// <see cref="SetStrength"/>. Not faded: how much of it shows is this times where its fade stands (<see cref="ShownOf"/>). Since 1.0.
+    /// <para>Client: kiln.screen's value; one fading out still answers. A relayed handle (from server code): the last value sent, while
+    /// <see cref="IsPlaying"/> says it plays (not stopped, its length not run out).</para>
+    /// <para>Null for <see cref="ScreenHandle.None"/>, a handle that never played, and one that has ended (faded out, stopped at once, its
+    /// length run out; a relayed one also once stopped). Null for a client's handle where kiln.screen is not here (kiln-screen.dll missing,
+    /// off by kiln/config/screen.json), where <see cref="SetStrength"/> does nothing. Never throws.</para></summary>
+    /// <seealso cref="SetStrength"/>
+    /// <seealso cref="Play"/>
+    [AnyThread]
+    public static float? StrengthOf(ScreenHandle h)
+    {
+        if (h.IsNone) return null;
+        if ((h.Value & ScreenRelay.RemoteBit) != 0) return ScreenRelay.StrengthOf(h.Value);
+        return ScreenNative.ReadInfo(h.Value)?.Strength;
+    }
+
+    /// <summary>How much of it the last frame drawn showed, 0 to 1: its strength then times where its fade in or fade out stood.
+    /// 0 before its first frame (an effect's fade starts at the first frame that draws it). Since 1.0.
+    /// <para>Client only: null on a dedicated server, where nothing is drawn. A relayed handle on a hosting client reads the copy on the host's
+    /// own screen (null when the host was not meant to see it). Null for <see cref="ScreenHandle.None"/>, a handle that never played, one
+    /// that has ended (as for <see cref="StrengthOf"/>), and where kiln.screen is not here. Never throws.</para></summary>
+    /// <seealso cref="StrengthOf"/>
+    /// <seealso cref="SetStrength"/>
+    [ClientOnly, AnyThread]
+    public static float? ShownOf(ScreenHandle h)
+    {
+        if (h.IsNone) return null;
+        if ((h.Value & ScreenRelay.RemoteBit) != 0) h = ScreenRelay.HostCopy(h.Value);
+        return h.IsNone ? null : ScreenNative.ReadInfo(h.Value)?.Shown;
     }
 
     /// <summary>What kiln.screen and the relay are doing. On a dedicated server <see cref="ScreenStatus.Native"/> is false.</summary>

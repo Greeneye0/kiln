@@ -18,11 +18,12 @@ internal static unsafe class ScreenRelay
     internal sealed record StopMsg(uint Token, bool Immediate);
     internal sealed record StrengthMsg(uint Token, float Strength);
 
-    private sealed class Sent_(ModContext? owner, double? ends)
+    private sealed class Sent_(ModContext? owner, double? ends, float strength)
     {
         public ModContext? Owner { get; } = owner;
         public double? Ends { get; } = ends;
         public ScreenHandle Host;
+        public float Strength = strength;  // the last strength sent: the effect's own, then each SetStrength (under Lock)
     }
 
     private static readonly object Lock = new();
@@ -127,7 +128,10 @@ internal static unsafe class ScreenRelay
         }
     }
 
-    private static double Now => Environment.TickCount64 / 1000.0;
+    /// <summary>Tests: the clock in seconds in place of the process's (null: the real one).</summary>
+    internal static double? NowOverride;
+
+    private static double Now => NowOverride ?? Environment.TickCount64 / 1000.0;
 
     public static ScreenHandle Play(ScreenEffect effect, byte to, EntityId player, WorldPosition at, float radius)
     {
@@ -135,7 +139,7 @@ internal static unsafe class ScreenRelay
         var owner = ScreenEffects.Caller();
         var token = NextToken();
         var fields = Fields(ScreenNative.From(effect));
-        var sent = new Sent_(owner, effect.Length is { } l ? Now + l : null);
+        var sent = new Sent_(owner, effect.Length is { } l ? Now + l : null, fields[1]);
         var n = 0;
         if (_channel is { } ch)
         {
@@ -181,7 +185,10 @@ internal static unsafe class ScreenRelay
     public static void SetStrength(uint token, float strength)
     {
         Sent_? s;
-        lock (Lock) Tokens.TryGetValue(token, out s);
+        lock (Lock)
+        {
+            if (Tokens.TryGetValue(token, out s)) s.Strength = strength;
+        }
         if (s?.Host is { IsNone: false } host) ScreenEffects.SetStrength(host, strength);
         if (_channel is { } ch)
         {
@@ -192,8 +199,22 @@ internal static unsafe class ScreenRelay
 
     public static bool IsPlaying(uint token)
     {
-        lock (Lock) return Tokens.TryGetValue(token, out var s) && (s.Ends is not { } end || end > Now);
+        lock (Lock) return Tokens.TryGetValue(token, out var s) && Plays(s);
     }
+
+    /// <summary>The last strength sent for it, while it plays (<see cref="IsPlaying"/>); else null.</summary>
+    public static float? StrengthOf(uint token)
+    {
+        lock (Lock) return Tokens.TryGetValue(token, out var s) && Plays(s) ? s.Strength : null;
+    }
+
+    /// <summary>The copy a hosting client plays on its own screen, while it plays; else none (a dedicated server, or not for the host).</summary>
+    public static ScreenHandle HostCopy(uint token)
+    {
+        lock (Lock) return Tokens.TryGetValue(token, out var s) && Plays(s) ? s.Host : ScreenHandle.None;
+    }
+
+    private static bool Plays(Sent_ s) => s.Ends is not { } end || end > Now;
 
     /// <summary>A mod unloads: what it started on clients stops too.</summary>
     public static void Retire(ModContext mod)

@@ -107,6 +107,19 @@ bool Mixer::playing(uint32_t handle) const {
     return std::any_of(live_.begin(), live_.end(), [&](const Live& l) { return l.handle == handle; });
 }
 
+bool Mixer::info(uint32_t handle, KilnScreenEffectInfo* out) const {
+    std::lock_guard<std::mutex> lk(mu_);
+    for (const Live& l : live_) {
+        if (l.handle != handle) continue;
+        out->strength = l.e.strength;
+        out->shown = l.shown;
+        out->phase = l.phase;
+        out->seconds_in = l.started ? l.seen - l.start : 0;
+        return true;
+    }
+    return false;
+}
+
 KilnOwner Mixer::owner_of(uint32_t handle) const {
     std::lock_guard<std::mutex> lk(mu_);
     for (const Live& l : live_)
@@ -180,6 +193,12 @@ uint32_t Mixer::compose(double now, GpuFrame& frame) {
             it = live_.erase(it);
             continue;
         }
+        // for info: what this frame shows of it and where its envelope stands
+        it->shown = weight;
+        it->seen = now;
+        if (it->fading) it->phase = KILN_SCREEN_PHASE_FADING_OUT;
+        else if (it->e.fade_in > 0 && now - it->start < it->e.fade_in) it->phase = KILN_SCREEN_PHASE_FADING_IN;
+        else it->phase = KILN_SCREEN_PHASE_HOLDING;
         if (weight > 0 && n < KILN_SCREEN_MAX_EFFECTS) frame.effects[n++] = to_gpu(it->e, weight);
         ++it;
     }

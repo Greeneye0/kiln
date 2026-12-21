@@ -72,7 +72,8 @@ public sealed unsafe class UiBackdropTests : IDisposable
     [Fact]
     public void TheMirrorIsKilnScreensLayout()
     {
-        // kiln_screen.h: KilnScreenBackdrop 80, KilnScreenBackdropStatus 176, KilnScreenApi 72 (screen.cpp asserts the same)
+        // kiln_screen.h: KilnScreenBackdrop 80, KilnScreenBackdropStatus 176, KilnScreenApi through backdrop_status 72 (all of it 80 since
+        // 1.0, effect_info appended: Kiln.Vfx reads that one); screen.cpp asserts the same
         Assert.Equal((80, 176, 72), UiBackdrop.Sizes);
         Assert.Equal(56, (int)Marshal.OffsetOf<UiBackdrop.Table>(nameof(UiBackdrop.Table.Backdrop)));
     }

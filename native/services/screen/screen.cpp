@@ -38,8 +38,9 @@
 namespace {
 
 constexpr uint32_t kTransferSrcUsage = 0x1;  // VK_IMAGE_USAGE_TRANSFER_SRC_BIT
-// Kiln.Vfx's mirror (ScreenNative.cs) checks the same sizes.
-static_assert(sizeof(KilnScreenEffect) == 100 && sizeof(KilnScreenStatus) == 192 && sizeof(KilnScreenApi) == 72);
+// Kiln.Vfx's mirror (ScreenNative.cs) checks the same sizes; effect_info since 1.0.
+static_assert(sizeof(KilnScreenEffect) == 100 && sizeof(KilnScreenStatus) == 192 && sizeof(KilnScreenApi) == 80);
+static_assert(sizeof(KilnScreenEffectInfo) == 24 && offsetof(KilnScreenApi, effect_info) == 72);
 // Kiln.Ui's mirror (UiBackdrop.cs) checks these.
 static_assert(sizeof(KilnScreenBackdrop) == 80 && sizeof(KilnScreenBackdropStatus) == 176 && offsetof(KilnScreenApi, backdrop) == 56);
 constexpr double kLingerSeconds = 3.0;       // so that a run of flashes doesn't rebuild the copy each time
@@ -190,6 +191,11 @@ KilnResult KILN_CALL t_set_strength(uint32_t handle, float strength) {
     return KILN_OK;
 }
 int32_t KILN_CALL t_is_playing(uint32_t handle) { return g_mixer.playing(handle) ? 1 : 0; }
+// the get of play's strength and set_strength (since 1.0); a read: nothing recorded with the Gate
+KilnResult KILN_CALL t_effect_info(uint32_t handle, KilnScreenEffectInfo* out) {
+    if (!out || out->size < sizeof(KilnScreenEffectInfo)) return KILN_ERR_INVALID_ARGUMENT;
+    return g_mixer.info(handle, out) ? KILN_OK : KILN_ERR_NOT_FOUND;
+}
 uint32_t KILN_CALL t_stop_owner(KilnOwner owner, int32_t immediate) {
     g_backdrop.let_go(owner, immediate != 0);
     const uint32_t n = g_mixer.stop_owner(owner, immediate != 0);
@@ -269,7 +275,7 @@ cg::Kind& gate_kind() {
 }
 
 const KilnScreenApi kTable = {{sizeof(KilnScreenApi), KILN_SCREEN_VERSION}, &t_status, &t_play, &t_stop, &t_set_strength, &t_is_playing, &t_stop_owner,
-                               &t_backdrop, &t_backdrop_status};
+                               &t_backdrop, &t_backdrop_status, &t_effect_info};
 
 std::string config_dir() {
     char b[1024];
