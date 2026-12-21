@@ -1797,7 +1797,8 @@ and includes empty slots. `RightBracket` is the ] key and `NumpadAdd` is NumPlus
 the action once per physical press. Distinct keys can be held together.
 
 **A second key (since 1.0).** Every action has two more slots, `keyboard.extra` and `controller.extra`, for a
-second key the player sets on the Keys page (Esc and Mouse4 on one action, say). A window key has `keyboard.extra`
+second key the player sets on the Keys page (Esc and Mouse4 on one action, say). Players add it with **Add a second
+key** (or **button**) in the page's side panel; your mod declares nothing. A window key has `keyboard.extra`
 only; a click modifier and the chat log's key have neither. Both are `None` by default, and `Assignments` lists one
 only while it holds a key, after all of the action's own slots (`keyboard.extra` first): no index of your own slots
 ever moves, and `Assignments[^1]` is a second key once the player sets one. `RebindSlot(id, "keyboard.extra", "Mouse4")`
