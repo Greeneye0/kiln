@@ -559,7 +559,10 @@ internal sealed record KeySlots(KeyChord Keyboard, KeyChord Pad)
     public IReadOnlyList<KeyAssignment> Items { get; init; } = [];
 }
 
-/// <summary>Key bindings: register, remap, persist (<c>&lt;configDir&gt;/keybinds.json</c>: kiln/config or the profile's configDir).</summary>
+/// <summary>Key bindings: register, remap, persist (<c>&lt;configDir&gt;/keybinds.json</c>: kiln/config or the profile's configDir).
+/// A late call (your mod has unloaded: its own thread, a timer or an await that resumes after the unload) to a Register
+/// member, <see cref="Rebind(string, KeyChord)"/> or <see cref="Reset"/> changes nothing: no binding is listed, none of the
+/// player's bindings changes and keybinds.json is not written (since 1.0).</summary>
 [ClientOnly]
 public static partial class KeyBindings
 {
@@ -575,7 +578,9 @@ public static partial class KeyBindings
     internal const string MenuId = "kiln.menu";
 
     /// <summary>Registers <paramref name="id"/> ("mymod.toggle") with <paramref name="defaultKey"/> ("F8", "Ctrl+K").
-    /// The player's choice from keybinds.json wins over the default. The binding belongs to the calling mod.</summary>
+    /// The player's choice from keybinds.json wins over the default. The binding belongs to the calling mod. A late call
+    /// (your mod has unloaded: its own thread, a timer or an await that resumes after the unload) registers nothing: the binding it gets
+    /// is not in <see cref="All"/> and never fires (since 1.0).</summary>
     public static KeyBinding Register(string id, string defaultKey, Action? onPress, string? description = null,
         string? category = null) => RegisterCore(id, KeyChord.Parse(defaultKey), null, onPress, description, category);
 
@@ -586,9 +591,17 @@ public static partial class KeyBindings
         if ((additional is not null || clickModifier) && (OneKey(id) || id == MenuId))
             throw new ArgumentException("This built-in binding only accepts its original key.", nameof(id));
         var defaults = DefineSlots(chord, additional, clickModifier || window);
+        // a late call registers nothing, not even as Kiln's own: a binding never listed (so it never fires, never takes a key
+        // from another binding and never reaches keybinds.json), disposed already; checked before anything is started or read
+        var api = clickModifier ? "KeyBindings.RegisterClickModifier" : window ? "KeyBindings.RegisterWindowKey"
+            : additional is not null ? "KeyBindings.RegisterSlots" : "KeyBindings.Register";
+        if (!ModContext.TryCaller(api, out var owner))
+            return new KeyBinding(id, chord, onPress, description ?? id, category ?? owner?.Info.Name ?? "Kiln", null, defaults)
+            {
+                ClickModifier = clickModifier, Consume = !clickModifier, WindowOnly = window, Disposed = true,
+            };
         UiEngine.EnsureStarted();
         Load();
-        var owner = UiModCalls.Caller;
         UiModCalls.Watch(owner);
         var b = new KeyBinding(id, chord, onPress, description ?? id, category ?? owner?.Info.Name ?? "Kiln", owner, defaults)
         {
@@ -623,16 +636,20 @@ public static partial class KeyBindings
     public static KeyBinding? Find(string id) => All.FirstOrDefault(b => b.Id == id);
 
     /// <summary>Sets the key of <paramref name="id"/> and saves keybinds.json. "None" unbinds. False for an unknown
-    /// key, and for the wheel on the Kiln menu's key (it would close the menu while you scroll it); the mouse buttons
+    /// key, for a late call (your mod has unloaded; since 1.0), and for the wheel on the Kiln menu's key (it would close the menu while you scroll it); the mouse buttons
     /// can open the menu. A "Pad:" chord sets the primary controller slot. Any other chord sets the primary keyboard
     /// or mouse slot. Other slots keep their assignments. "None" unbinds the entire action.</summary>
     public static bool Rebind(string id, string key) => KeyChord.TryParse(key, out var c) && Rebind(id, c);
 
     /// <summary>Sets the key of <paramref name="id"/> and saves keybinds.json, like <see cref="Rebind(string, string)"/> with a chord already parsed.</summary>
-    public static bool Rebind(string id, KeyChord key) => Set(id, key, null, saveNow: true);
+    public static bool Rebind(string id, KeyChord key) =>
+        ModContext.TryCaller("KeyBindings.Rebind", out _) && Set(id, key, null, saveNow: true);  // a late call: false, nothing saved
 
     /// <summary>Puts <paramref name="id"/> back on all its current defaults and saves keybinds.json.</summary>
-    public static void Reset(string id) => ResetCore(id, saveNow: true);
+    public static void Reset(string id)
+    {
+        if (ModContext.TryCaller("KeyBindings.Reset", out _)) ResetCore(id, saveNow: true);  // a late call resets and saves nothing
+    }
 
     /// <summary>The Kiln menu's Keys page (0.2.0-dev.32.2): <see cref="Rebind(string, KeyChord)"/> with the key in use at
     /// once and keybinds.json written on a worker (<see cref="SaveSoon"/>), so neither a press on the window thread nor a
