@@ -48,6 +48,9 @@ public sealed unsafe class FlightAndMoverTests
         public CreatureControlNative.BodyKey LastRetireBody;
         public int NextRetireRc = CreatureControlNative.Ok;
 
+        public int ReleaseBodyCalls;
+        public CreatureControlNative.BodyKey LastReleasedBody;
+
         public int StartCalls;
         public CreatureControlNative.FlightAuthority LastFlightAuthority;
         public bool LastStartHadProfile;
@@ -64,6 +67,22 @@ public sealed unsafe class FlightAndMoverTests
     }
 
     private static StubState? _stub;
+
+    // Kiln.CreatureControl's leases are static and its tick runs in every harness: a lease an earlier test left ends at the first
+    // step on this table, and its release and its body's go through these two. A null one there is a segfault, not a failed test.
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int StubReleaseControl(ulong owner, ulong lease) => CreatureControlNative.Ok;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int StubReleaseBody(ulong owner, CreatureControlNative.BodyKey body)
+    {
+        if (_stub is { } s)
+        {
+            s.ReleaseBodyCalls++;
+            s.LastReleasedBody = body;
+        }
+        return CreatureControlNative.Ok;
+    }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int StubQueryControl(ulong owner, ulong lease, CreatureControlNative.State* state)
@@ -178,6 +197,8 @@ public sealed unsafe class FlightAndMoverTests
         t.Flight.Mover.Ground.Base.Header = new ServiceHeader { Size = size, Version = CreatureControlNative.Version };
         t.Flight.Mover.Ground.Base.QueryControl = &StubQueryControl;
         t.Flight.Mover.Ground.Base.Notices = &StubNotices;
+        t.Flight.Mover.Ground.Base.ReleaseControl = &StubReleaseControl;
+        t.Flight.Mover.Ground.Base.ReleaseBody = &StubReleaseBody;
         t.Flight.Mover.Ground.DriveGround = &StubDriveGround;
         t.Flight.Mover.SpawnMover = &StubSpawnMover;
         t.Flight.Mover.RetireMover = &StubRetireMover;
@@ -377,6 +398,35 @@ public sealed unsafe class FlightAndMoverTests
             Assert.True(wait.IsCanceled);
             _stub.PendingMover = false;
             kiln.Step();
+        }
+        finally
+        {
+            CreatureControlNative.SwapTableForTest(prev.Table, prev.Overridden);
+            _stub = null;
+        }
+    }
+
+    [Fact]
+    public void A_lease_an_earlier_harness_left_gives_its_body_back_on_the_next_table()
+    {
+        ControlRequestResult left;
+        using (var earlier = BootHarness())
+        {
+            var body = new EntityRef(earlier.Entities.Create(new WorldPosition(10, 0, 10)), 0);
+            left = earlier.Run(() => CreatureControl.Acquire(body, ControlRole.PetFollow, CreatureControl.NewRequestId()));
+            Assert.True(left.Ok, left.Reason);
+            earlier.Step(3);
+        }
+        _stub = new StubState();
+        var table = MakeFullTable((uint)sizeof(CreatureControlNative.LandingTable));
+        var prev = CreatureControlNative.SwapTableForTest((CreatureControlNative.Table*)&table);
+        try
+        {
+            using var kiln = BootHarness();
+            Assert.Equal(1, _stub.ReleaseBodyCalls);
+            Assert.Equal(left.Initial!.Body.Entity.Value, _stub.LastReleasedBody.Entity);
+            kiln.Step(2);
+            Assert.Equal(1, _stub.ReleaseBodyCalls);
         }
         finally
         {
