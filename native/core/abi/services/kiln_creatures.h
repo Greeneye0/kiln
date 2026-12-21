@@ -167,8 +167,9 @@ enum {
 
 /* control_target (since 1.0): what a creature holds through KILN_CREATURE_CMD_CONTROL. */
 enum {
-    KILN_CREATURE_CT_HOLDS = 1u << 0,   /* the creature has the game's ControlCombatTarget (it can hold a target) */
-    KILN_CREATURE_CT_PENDING = 1u << 1, /* target is a command Kiln queued or sent that the game has not read yet */
+    KILN_CREATURE_CT_HOLDS = 1u << 0,   /* the creature has the game's ControlCombatTarget and Actor, the two components
+                                           control_combat_target iterates (it can hold a target) */
+    KILN_CREATURE_CT_PENDING = 1u << 1, /* target is a command Kiln queued or sent that the game's field does not show yet */
     KILN_CREATURE_CT_GONE = 1u << 2,    /* the held id names no entity any more (despawned): target reads 0 */
 };
 typedef struct KilnCreatureControlTarget {
@@ -650,16 +651,17 @@ typedef struct KilnCreaturesApi {
     /* Tick thread (since 1.0; CreatureRef.ControlledTarget): the target `entity` holds through KILN_CREATURE_CMD_CONTROL, the
      * game's own field (ControlCombatTarget.targetId, by the running game's reflection; no sigdb symbol). The game keeps it
      * only while the action the creature ran when the command landed keeps running (an idle creature: until it starts one).
-     * - A command queued here and not yet read by the game answers its target with KILN_CREATURE_CT_PENDING: from the
-     *   command call until the second run of the command program after the event went out (the game reads it in the step
-     *   after); a command whose event could not be sent drops it. The last command of a creature wins, as in the game.
-     * - target 0: it holds nothing (no command, the game let go, a release), or the creature has no ControlCombatTarget
-     *   (flags without KILN_CREATURE_CT_HOLDS: the game ignores the command there, and so does this read), or the held id
-     *   names no entity any more (KILN_CREATURE_CT_GONE). A dead target that is still there is answered.
+     * - A command queued here that the game's field does not show yet answers its target with KILN_CREATURE_CT_PENDING:
+     *   from the command call until the field names the same target (the game takes it in the step after the event went
+     *   out) or, at the latest, the second run of the command program after the send; a command whose event could not be
+     *   sent drops it. The last command of a creature wins, as in the game.
+     * - target 0: it holds nothing (no command, the game let go, a release), or the creature lacks ControlCombatTarget or
+     *   Actor (flags without KILN_CREATURE_CT_HOLDS: the game ignores the command there, and so does this read), or the held
+     *   id names no entity any more (KILN_CREATURE_CT_GONE). A dead target that is still there is answered.
      * - KILN_OK; KILN_ERR_INVALID_ARGUMENT (out NULL or out->size short); KILN_ERR_WRONG_THREAD; KILN_ERR_NOT_FOUND (no such
      *   entity, or no server world here: before a world loads, a joined client; the field is not replicated);
-     *   KILN_ERR_UNAVAILABLE (this build's reflection has no ControlCombatTarget.targetId, or kiln.types is not up yet: kiln.log
-     *   says which; asked again on the next call).
+     *   KILN_ERR_UNAVAILABLE (this build's reflection has no ControlCombatTarget.targetId, or no reflection at all: the
+     *   creatures.reflection feature; kiln.log says which, once; asked again on the next call).
      * Check header.size first. */
     KilnResult(KILN_CALL* control_target)(KilnEntity entity, KilnCreatureControlTarget* out);
 } KilnCreaturesApi;
@@ -669,8 +671,9 @@ static_assert(sizeof(KilnVillagerBrainsStatus) == 216, "KilnVillagerBrainsStatus
 static_assert(sizeof(KilnAnimStateStatus) == 200, "KilnAnimStateStatus (managed mirror: Kiln.Creatures/GameVillagerCombat.cs, VillagerAnimStateNative.Status)");
 static_assert(offsetof(KilnCreaturesApi, anim_state_set) == 392, "KilnCreaturesApi.anim_state_set (managed mirror: Kiln.Creatures/GameVillagerCombat.cs, VillagerAnimStateNative.Table)");
 static_assert(offsetof(KilnCreaturesApi, villager_return_to_post) == 416, "KilnCreaturesApi.villager_return_to_post (managed mirror: Kiln.Creatures/GameVillagerCombat.cs, VillagerPostNative.Table)");
-static_assert(offsetof(KilnCreaturesApi, target_forget) == 424, "KilnCreaturesApi.target_forget (managed mirror: Kiln.Creatures/GameVillagerCombat.cs, VillagerTargetForgetNative.Table)");
+static_assert(offsetof(KilnCreaturesApi, target_forget) == 424, "KilnCreaturesApi.target_forget (managed mirror: Kiln.Creatures/GameVillagerCombat.cs, TargetForgetNative.Table)");
 static_assert(offsetof(KilnCreaturesApi, control_target) == 432, "KilnCreaturesApi.control_target (managed mirror: Kiln.Creatures/ControlledTarget.cs, ControlTargetNative.Table)");
+static_assert(sizeof(KilnCreaturesApi) == 440, "KilnCreaturesApi ends after control_target (append rows after it; managed mirror: ControlTargetNative.Table)");
 static_assert(sizeof(KilnCreatureControlTarget) == 16, "KilnCreatureControlTarget (managed mirror: Kiln.Creatures/ControlledTarget.cs, ControlTargetNative.Out)");
 #endif
 

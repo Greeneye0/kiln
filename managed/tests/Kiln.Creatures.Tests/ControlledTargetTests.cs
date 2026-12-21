@@ -40,12 +40,12 @@ public sealed unsafe class ControlledTargetTests
         o->Flags = 0;
         if (NoComponent.Contains(e)) return CreaturesNative.Ok;  // the game ignores ControlTarget there: never pending
         o->Flags = ControlTargetNative.Holds;
-        if (Queued.TryGetValue(e, out var q))
+        o->Target = Field.GetValueOrDefault(e);
+        if (Queued.TryGetValue(e, out var q) && q != o->Target)  // pending while the game's field does not name it
         {
             o->Target = q;
             o->Flags |= ControlTargetNative.Pending;
         }
-        else o->Target = Field.GetValueOrDefault(e);
         if (o->Target != 0 && Despawned.Contains(o->Target))
         {
             o->Target = 0;
@@ -143,6 +143,32 @@ public sealed unsafe class ControlledTargetTests
             Assert.False(applied.Pending);
             Assert.Equal(pending with { Pending = false }, applied);  // the same answer, now from the game's field
         });
+    }
+
+    [Fact]
+    public void A_command_for_the_target_the_game_already_holds_is_not_pending()
+    {
+        WithFakeRow(kiln =>
+        {
+            var e = kiln.Entities.Create(new WorldPosition(10, 0, 10));
+            var target = kiln.Entities.Create(new WorldPosition(20, 0, 20));
+            Field[e.Value] = target.Value;
+            kiln.Run(() => Creatures.Of(e).Command.ControlTarget(target));
+            var read = kiln.Run(() => Creatures.Of(e).ControlledTarget);
+            Assert.NotNull(read);
+            Assert.Equal(target, read.Target);
+            Assert.False(read.Pending);  // the game's own field already names it
+        });
+    }
+
+    [Fact]
+    public void The_managed_row_matches_kiln_creatures_h()
+    {
+        // KilnCreaturesApi.control_target at 432, the table 440 bytes; KilnCreatureControlTarget 16 bytes (static_asserts there)
+        Assert.Equal(440, sizeof(ControlTargetNative.Table));
+        Assert.Equal(432, (int)Marshal.OffsetOf<ControlTargetNative.Table>(nameof(ControlTargetNative.Table.ControlTarget)));
+        Assert.Equal(16, sizeof(ControlTargetNative.Out));
+        Assert.Equal(8, (int)Marshal.OffsetOf<ControlTargetNative.Out>(nameof(ControlTargetNative.Out.Flags)));
     }
 
     [Fact]

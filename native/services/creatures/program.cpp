@@ -40,11 +40,12 @@ std::vector<KilnNpcCommand> g_npc_queue;
 std::atomic<uint64_t> g_sent{0}, g_marked{0}, g_mark_runs{0};
 std::atomic<int> g_mark_logs{0};
 
-// A creature's KILN_CREATURE_CMD_CONTROL that the game has not read yet (control_target answers it). Queued: the command
-// waits in g_queue; sent: its event went out in a run of cmd_each and control_combat_target reads it in the next step.
-// Dropped when its event could not be sent, at the second run after the send (one step later than the game's read, so
-// the order of the two programs inside that step does not matter), and at a server world's start or stop. The last
-// command of a creature wins, as the game's last event of a step does. Guarded by g_mu.
+// A creature's KILN_CREATURE_CMD_CONTROL that the game has not read yet (control_target answers it while the game's field
+// names another target). Queued: the command waits in g_queue; sent: its event went out in a run of cmd_each and
+// control_combat_target reads it in the next step (the game delivers a step's events before the next step's programs,
+// docs/re/gameplay.md 1). Dropped when its event could not be sent, at the second run after the send (one step later
+// than the game's read, so the order of the two programs inside that step does not matter), and at a server world's
+// start or stop. The last command of a creature wins, as the game's last event of a step does. Guarded by g_mu.
 struct ControlPending {
     KilnEntity target = 0;
     uint64_t seq = 0;   // g_control_seq at the command: a run settles only the commands queued before it took the queue
@@ -53,8 +54,8 @@ struct ControlPending {
 };
 std::unordered_map<KilnEntity, ControlPending> g_control;
 uint64_t g_control_seq = 0;
-// ControlCombatTarget.targetId's offset by the running game's reflection; -1 until it resolves (asked again on each read:
-// kiln.types may come up after the first). Tick thread only.
+// ControlCombatTarget.targetId's offset by the running game's reflection (refl.cpp's type_info, the creatures.reflection
+// feature); -1 until it resolves (asked again on each read, logged once). Tick thread only.
 int64_t g_control_offset = -1;
 bool g_control_logged = false;
 
@@ -295,7 +296,7 @@ int64_t control_offset() {
     if (!g_control_logged) {
         g_control_logged = true;
         KC_W("control_target: this build's reflection has no ControlCombatTarget.targetId (%s): CreatureRef.ControlledTarget "
-             "is unavailable until it does", err.empty() ? "kiln.types is not up" : err.c_str());
+             "is unavailable", err.empty() ? "no reason given" : err.c_str());
     }
     return -1;
 }
@@ -417,22 +418,23 @@ KilnResult KILN_CALL program_control_target(KilnEntity e, KilnCreatureControlTar
     if (off < 0) return KILN_ERR_UNAVAILABLE;
     KilnCreatureControlTarget r{};
     r.size = sizeof r;
-    uint32_t n = 0;
-    // the game ignores the command on a creature without the component (control_combat_target writes only its own), and so
-    // does this read: no pending answer there
-    if (auto* c = static_cast<uint8_t*>(component(e, H::ControlTarget, &n))) {
+    uint32_t n = 0, actor = 0;
+    // control_combat_target iterates only entities with Actor and ControlCombatTarget (its read and write lists): the game
+    // ignores the command on any other creature, and so does this read: no pending answer there
+    auto* c = static_cast<uint8_t*>(component(e, H::ControlTarget, &n));
+    if (c && component(e, H::Actor, &actor)) {
         if (static_cast<uint64_t>(off) + 4 > n) return KILN_ERR_UNAVAILABLE;
         r.flags |= KILN_CREATURE_CT_HOLDS;
-        bool pending = false;
+        if (!seh_read(c + off, &r.target, 4)) return KILN_ERR_UNAVAILABLE;
+        // a command the game's field does not show yet answers instead of the field; once the field names the same target
+        // the game holds it (it takes and holds an event's target in the same pass), so the field answers, not pending
         if (program_commands_active()) {  // a program kiln.world stopped sends nothing: its records would never settle
             std::lock_guard lock(g_mu);
-            if (const auto it = g_control.find(e); it != g_control.end()) {
+            if (const auto it = g_control.find(e); it != g_control.end() && it->second.target != r.target) {
                 r.target = it->second.target;
-                pending = true;
+                r.flags |= KILN_CREATURE_CT_PENDING;
             }
         }
-        if (pending) r.flags |= KILN_CREATURE_CT_PENDING;
-        else if (!seh_read(c + off, &r.target, 4)) return KILN_ERR_UNAVAILABLE;
         // the game keeps a despawned target's id until the controller's action changes: it names nothing (or, later, another
         // entity that took the id), so it reads none
         if (r.target && !entity_exists(r.target)) {

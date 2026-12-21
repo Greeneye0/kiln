@@ -260,17 +260,20 @@ kiln.gameplay's inject uses); their readers get them in the next sim step.
 | `Heal(seconds)` | `RestoreEnemyHealthEvent` → `enemy01_pre_update` | a hurt, ready creature's health did not change in 6 s; use `Combat.Heal` |
 | `ControlTarget(target)` | `RegisterControlledCombatTargetEvent` → `control_combat_target`: the creature becomes the controller of `target` for a short hold (below) | not yet observed live (1.0 end-phase lab); the game's code: [docs/re/creatures.md 2.7](../../re/creatures.md) |
 
-**`ControlTarget` is a short hold, not a combat target.** The game sends this event itself only from a player's grab or
-finisher-style attack: the player holds the enemy while that attack runs. It stores the target in the creature's own
-`ControlCombatTarget` and keeps it only while the action the creature was running when the event landed keeps running
-(an idle creature: until it starts one), so in a fight it lasts about one attack. While it holds, a target with enemy AI
-is in `EnemyState.ControlledByAttack`. `ControlTarget(EntityId.None)` releases. Creatures without the component
-(animals, wildlife, villagers and 13 enemy templates) ignore it; the call still succeeds, as it always has. Guard
-orders, `AiEnabled`, factions and companion status do not change the hold. To make a companion fight a target, use
-`Attack(target)` or `CreatureRef.PreferTarget` and read it back with `CreatureRef.Target`. Read the hold back with
-`CreatureRef.ControlledTarget` (since 1.0): a `ControlledTargetInfo` (the creature, the target, `Pending` while the game
-has not read the command yet, the target's `DisplayName`), or null when it holds none, the target despawned, the
-creature has no component, or no server world runs (a joined client: the field is host-only, the game does not send it).
+**`ControlTarget` is a short hold, not a combat target.** The game sends this event itself only from a player's own
+attacks (`player_control_action_sequence`): the player holds the enemy while that attack runs. It stores the target in
+the creature's own `ControlCombatTarget` and keeps it only while the action the creature was running when the event
+landed keeps running (an idle creature: until it starts one), so in a fight it lasts about one attack. While it holds, a
+target with enemy AI is in `EnemyState.ControlledByAttack`. `ControlTarget(EntityId.None)` releases. Creatures without
+the component, or without `Actor` beside it (animals, wildlife, villagers and 13 enemy templates), ignore it: the game's
+program iterates only the two together. The call still succeeds, as it always has. Guard orders, `AiEnabled`, factions
+and companion status do not change the hold. To make a companion fight a target, use `Attack(target)` or
+`CreatureRef.PreferTarget` and read it back with `CreatureRef.Target`. Read the hold back with
+`CreatureRef.ControlledTarget` (since 1.0): a `ControlledTargetInfo` (the creature, the target, `Pending` while the
+game's field does not show the command yet, the target's `DisplayName`), or null when it holds none, the target
+despawned, the creature cannot hold one, or no server world runs (a joined client: the field is host-only, the game does
+not send it). Where kiln.creatures cannot read it (missing, older than 1.0, a build without the field) it throws
+`KilnUnavailableException`, as `Inspect` does, rather than reading null.
 
 Villager commands (`NpcCommandEvent {Reset, GoToPosition}` → `npc_active_behavior`) take an `NpcId`, not an entity id:
 `Villagers` (`GoTo`, `Teleport`, `Stay`, `Follow`, `State`, `VillagerStateEvent`), table function `npc_command`. See [npcs.md](npcs.md).
@@ -671,9 +674,9 @@ post, a null post ends it: [villager-combat.md](villager-combat.md#native)). Sin
 binder, one claim under `owner`: [villager-combat.md](villager-combat.md#native); `CreatureRef.ForgetTarget`,
 `VillagerCombat.ClearTarget`). Since 1.0, appended after `target_forget` (check `header.size`): `control_target(entity,
 &out)` (tick; what the creature holds through `KILN_CREATURE_CMD_CONTROL`: `KilnCreatureControlTarget {size, target,
-flags}`, the game's `ControlCombatTarget.targetId` by reflection, or the command Kiln queued or sent that the game has
-not read yet (`KILN_CREATURE_CT_PENDING`); `KILN_CREATURE_CT_HOLDS` when the creature has the component; a despawned
-target reads 0 with `KILN_CREATURE_CT_GONE`; `NOT_FOUND` with no server world; `CreatureRef.ControlledTarget`).
+flags}`, the game's `ControlCombatTarget.targetId` by reflection, or the command Kiln queued or sent that the field does
+not show yet (`KILN_CREATURE_CT_PENDING`); `KILN_CREATURE_CT_HOLDS` when the creature has the component and `Actor`; a
+despawned target reads 0 with `KILN_CREATURE_CT_GONE`; `NOT_FOUND` with no server world; `CreatureRef.ControlledTarget`).
 Game-state functions return `KILN_ERR_WRONG_THREAD` off the tick thread. Native plugins:
 `api->service({"kiln.creatures", 14}, 1)` in `on_ready`.
 

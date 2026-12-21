@@ -9,7 +9,7 @@ namespace Kiln;
 /// <summary>
 /// What a creature holds through <see cref="CreatureCommands.ControlTarget"/>, as <see cref="CreatureRef.ControlledTarget"/>
 /// reads it: the target the game's <c>ControlCombatTarget</c> names now, or the command sent with ControlTarget that the
-/// game has not read yet (<see cref="Pending"/>). A snapshot of one read. Since 1.0.
+/// game's field does not show yet (<see cref="Pending"/>). A snapshot of one read. Since 1.0.
 /// </summary>
 public sealed record ControlledTargetInfo
 {
@@ -20,8 +20,10 @@ public sealed record ControlledTargetInfo
     /// holds nothing reads as null.</summary>
     public required EntityId Target { get; init; }
 
-    /// <summary>True when the hold is a ControlTarget the game has not read yet (it reads it in the next sim step: one or
-    /// two steps after the call); false when the game's own field holds <see cref="Target"/>.</summary>
+    /// <summary>True when the hold is a ControlTarget the game's field does not show yet: the game reads the command in the
+    /// sim step after Kiln sent it, two steps after the call. False when the game's own field holds <see cref="Target"/>.
+    /// A command the game does not take (rare: on a player, the player's own attack in the same step wins) stays pending
+    /// one step longer, then the game's field answers.</summary>
     public bool Pending { get; init; }
 
     private readonly string _name = "";

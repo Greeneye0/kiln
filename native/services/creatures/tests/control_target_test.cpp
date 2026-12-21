@@ -4,7 +4,8 @@
 // the read. The game's control_combat_target is played by step() below as docs/re/creatures.md 2.7 reads it: in the step
 // after an event went out, the last event of a controller writes its ControlCombatTarget.targetId; the field is cleared by
 // the test where the game clears it (the controller's action changed). The field sits at a shifted offset that only the
-// fake reflection names, so the read can only find it by reflection.
+// fake reflection names, so the read can only find it by reflection. The game's program iterates only entities with Actor
+// and ControlCombatTarget, and so does the fake.
 #include "../program.cpp"
 
 #include <cstdarg>
@@ -46,7 +47,9 @@ bool g_tick = true;
 uintptr_t g_world = 0x3000;
 struct Body {
     bool component = true;
+    bool actor = true;  // the Actor component (control_combat_target's read list)
     uint8_t cct[kSize] = {};
+    uint8_t actor_data[8] = {};
     uint32_t field() const {
         uint32_t v = 0;
         std::memcpy(&v, cct + kOff, 4);
@@ -63,7 +66,12 @@ bool entity_exists(KilnEntity e) { return e && g_world && (g_bodies.count(e) || 
 void* component(KilnEntity e, uint32_t hash, uint32_t* size) {
     if (size) *size = 0;
     const auto it = g_bodies.find(e);
-    if (!g_world || it == g_bodies.end() || hash != H::ControlTarget || !it->second.component) return nullptr;
+    if (!g_world || it == g_bodies.end()) return nullptr;
+    if (hash == H::Actor && it->second.actor) {
+        if (size) *size = sizeof it->second.actor_data;
+        return it->second.actor_data;
+    }
+    if (hash != H::ControlTarget || !it->second.component) return nullptr;
     if (size) *size = kSize;
     return it->second.cct;
 }
@@ -168,12 +176,13 @@ void kiln_run() {
     g_fail_at.clear();
 }
 
-// The game's control_combat_target: in the step after the events went out, the last one of each controller that has the
-// component writes its targetId (docs/re/creatures.md 2.7). Kiln's run and the game's program run in either order.
+// The game's control_combat_target: in the step after the events went out, the last one of each controller that has
+// Actor and the component writes its targetId (docs/re/creatures.md 2.7). Kiln's run and the game's program run in either
+// order.
 void game_run(const std::vector<Ev>& events) {
     for (const Ev& e : events) {
         auto it = g_bodies.find(e.attacker);
-        if (it != g_bodies.end() && it->second.component) it->second.set_field(e.target);
+        if (it != g_bodies.end() && it->second.component && it->second.actor) it->second.set_field(e.target);
     }
 }
 bool g_game_first = false;
@@ -209,7 +218,7 @@ bool holds(KilnEntity e, KilnEntity target, bool pending) {
     return true;
 }
 
-constexpr KilnEntity A = 100, B = 200, C = 300, D = 400, Villager = 500, Player = 7;
+constexpr KilnEntity A = 100, B = 200, C = 300, D = 400, Villager = 500, Spawner = 600, Player = 7;
 
 void reset() {
     std::lock_guard lock(g_mu);
@@ -233,11 +242,13 @@ void reset() {
     g_bodies[C];
     g_bodies[D];
     g_bodies[Villager].component = false;  // no ControlCombatTarget (villagers, animals, a few enemy templates)
+    g_bodies[Spawner].actor = false;       // the component but no Actor: the game's program never iterates it
     g_things.insert(Player);
 }
 
 // 1. A command reads back at once (pending) and stays the same answer while the game takes it over: pending until the
-//    second run after the send, the game's field from then on. Either order of the two programs inside a step.
+//    game's field names it (the step after the send), the game's field from then on; the record itself goes at the second
+//    run after the send. Either order of the two programs inside a step.
 void pending_then_applied(bool game_first) {
     reset();
     g_game_first = game_first;
@@ -250,7 +261,11 @@ void pending_then_applied(bool game_first) {
     CHECK(holds(A, B, true));
     step();                                           // the game reads it; Kiln's first run after the send
     CHECK(g_bodies[A].field() == B);
-    CHECK(holds(A, B, true));
+    CHECK(holds(A, B, false));                        // the game holds it: its own field answers, not Kiln's record
+    {
+        std::lock_guard lock(g_mu);
+        CHECK(g_control.size() == 1 && g_control[A].sent && g_control[A].runs == 1);
+    }
     step();                                           // the second run after the send: the record goes
     CHECK(holds(A, B, false));                        // the game's own field answers the same
     {
@@ -310,6 +325,35 @@ void without_the_component() {
     step();
     o = read(Villager, &rc);
     CHECK(rc == KILN_OK && o.target == 0 && o.flags == 0);
+
+    // the component without Actor (a spawner): the game's program never iterates it, so the command is never pending there
+    CHECK(control(Spawner, B) == KILN_OK);
+    o = read(Spawner, &rc);
+    CHECK(rc == KILN_OK && o.target == 0 && o.flags == 0);
+    step();
+    step();
+    CHECK(g_bodies[Spawner].field() == 0);
+    o = read(Spawner, &rc);
+    CHECK(rc == KILN_OK && o.target == 0 && o.flags == 0);
+}
+
+// 4b. A command for the target the game already holds answers the game's field at once (not pending); a different target
+//     is pending until the game's field names it, whatever it held before.
+void field_already_names_it() {
+    reset();
+    g_bodies[A].set_field(B);  // held from an earlier command
+    CHECK(control(A, B) == KILN_OK);
+    CHECK(holds(A, B, false));
+    CHECK(control(A, C) == KILN_OK);
+    CHECK(holds(A, C, true));
+    step();
+    CHECK(holds(A, C, true));  // the event went out; the game takes it in the next step
+    // the old hold ends before the game reads the new command (its action changed): still the command, pending
+    g_bodies[A].set_field(0);
+    CHECK(holds(A, C, true));
+    step();
+    CHECK(g_bodies[A].field() == C);
+    CHECK(holds(A, C, false));
 }
 
 // 5. The last command of a creature wins, as the game's last event of a step does; a command whose event could not be sent
@@ -323,7 +367,7 @@ void last_wins_and_failed_sends() {
     CHECK(g_last_step.size() == 2);
     step();
     CHECK(g_bodies[A].field() == C);
-    CHECK(holds(A, C, true));
+    CHECK(holds(A, C, false));
     step();
     CHECK(holds(A, C, false));
 
@@ -347,6 +391,7 @@ void last_wins_and_failed_sends() {
     CHECK(holds(A, B, true));  // the last event that went out, not the last command
     step();
     CHECK(g_bodies[A].field() == B);
+    CHECK(holds(A, B, false));
     step();
     CHECK(holds(A, B, false));
 }
@@ -432,7 +477,7 @@ void answers_without_a_value() {
     int lines = 0;
     for (const auto& l : g_logs) lines += l.find("no ControlCombatTarget.targetId") != std::string::npos;
     CHECK(lines == 1);
-    g_refl_type = true;  // kiln.types came up
+    g_refl_type = true;  // the reflection answers now
     g_bodies[A].set_field(B);
     CHECK(holds(A, B, false));
     const int asks = g_refl_asks;
@@ -475,6 +520,7 @@ int main() {
     release();
     despawned_target();
     without_the_component();
+    field_already_names_it();
     last_wins_and_failed_sends();
     command_during_a_run();
     world_change_and_inactive_program();

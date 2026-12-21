@@ -392,8 +392,13 @@ catalogs, the client 27410447's templates); not yet seen live. Addresses below a
   and joined clients never get the field (docs/re/network.md, "Where usage comes from").
 - **Kiln.** `KILN_CREATURE_CMD_CONTROL` emits the event with the creature as `attackerId`. `control_target` (since 1.0,
   `program.cpp`) reads `targetId` by reflection (component by name, `resolve_path("targetId")`, as `Inspect` reads
-  `SelectedTargets`), answers a command Kiln queued or sent that the game has not read yet (dropped at the second
-  command run after its send, or when its event could not be sent), and filters a target that no longer exists to 0.
+  `SelectedTargets`) on an entity with `Actor` and the component (what the program iterates), answers a command Kiln
+  queued or sent while the field names another target (the record goes at the second command run after its send, or when
+  its event could not be sent), and filters a target that no longer exists to 0. The game cannot let go inside that
+  window: events of step N are delivered before step N+1's programs (gameplay.md 1), and the pass that takes the target
+  stores the running action it then compares, so the field holds the target after step N+1 and can clear at N+2 at the
+  earliest, when the record is gone **[inferred]**. Only a command the game does not take (on a player, its own attack's
+  event of the same step coming last) reads pending one step longer.
   Live checks still open: the hold and `ControlledByAttack` on an idle and a fighting controller, the clear on the
   controller's next action, a despawned target, a creature without the component, and the type's replicated and
   saved bits (`World.WriteInfo("ControlCombatTarget")`).
