@@ -2,6 +2,7 @@
 // Compile the real manifest reader and ownership decision on the host; discard unused game-memory paths at link time.
 #include "../refs.cpp"
 #include "../held_warning.h"
+#include "moved_lists.h"  // an item's visual models list in near memory, noted for its header
 #include <array>
 #include <cstdarg>
 #include <map>
@@ -28,6 +29,15 @@ std::string lower(std::string s) {
 // What resolve() reaches on the host: no game memory (rd refuses), no assets service, no schema fields.
 uint32_t fnv1a(const void* data, size_t n) { uint32_t h=2166136261u; for(size_t i=0;i<n;++i)h=(h^static_cast<const uint8_t*>(data)[i])*16777619u; return h; }
 bool rd(uintptr_t, void*, size_t) { return false; }
+// Kiln's near memory for visualModels' list (visual_models_noted)
+alignas(16) uint8_t test_near[1024];
+size_t test_near_used = 0;
+void* near_alloc(uintptr_t, size_t n) {
+    if (n > sizeof test_near - test_near_used) return nullptr;
+    void* p = test_near + test_near_used;
+    test_near_used += (n + 15) & ~size_t(15);
+    return p;
+}
 const KilnAssetsApi* test_assets = nullptr;  // null: no assets service (every test but served_impact_programs)
 const KilnAssetsApi* assets_api() { return test_assets; }
 // The fields a case gives the item schema (perk_references); empty: none, as the other cases expect.
@@ -411,6 +421,31 @@ void perk_references() {
 #endif
 }
 
+// "visualModels": the item's per-body models, a list of its own built once in Kiln's near memory, is noted for the item's
+// equipment.visualModels header (moved_lists.h), so a view of the item's resource reads the list the header then names
+void visual_models_noted() {
+    using namespace kc;
+    test_fields.clear();
+    Field model;
+    model.path = "equipment.visualModel", model.type_name = "keen::ObjectReference<keen::RenderModelResource>", model.offset = 0x40;
+    model.bytes = 16, model.ref = true;
+    test_fields.push_back(model);
+    Schema s;
+    s.special["equipment.visualModels"] = 0x60;
+    alignas(16) static uint8_t item[0x80] = {};
+    const uintptr_t self = reinterpret_cast<uintptr_t>(item);
+    const ItemFind none = [](const std::string&) -> uintptr_t { return 0; };
+    Pools p;
+    const moved_lists::Recording moved;
+    KitbashOut ko;
+    visual_models(s, json::array({{{"mask", 1u}, {"model", "none"}}, {{"mask", 2u}, {"model", "none"}}}), none, p, &ko, self);
+    check(ko.problems.empty() && ko.blobs.size() == 1 && ko.blobs[0].data && ko.blobs[0].count == 2,
+          "two visual models: one list of the item's own in Kiln's near memory");
+    check(!ko.blobs.empty() && moved_lists::in_block(self + 0x60, ko.blobs[0].data, 2 * kEquipmentModelSize),
+          "that list is noted for the item's visualModels header (a view of the item's resource reads it)");
+    test_fields.clear();
+}
+
 // 0.2.0-dev.32.37: newcontent.cpp's held warning of a "perks" reference not there yet, on a fake clock: nothing before 20 s,
 // once at 20 s, never again; only "perks[...]" problems a retry may resolve are held.
 void held_warning() {
@@ -433,6 +468,7 @@ void held_warning() {
 int main(int argc, char** argv) {
     try {
         perk_references();
+        visual_models_noted();
         held_warning();
         table_references();
     pool_references_need_their_binding();

@@ -13,6 +13,7 @@
 #include "content.h"
 #if __has_include("gamedata.h")
 #include "gamedata.h"
+#include "resource_read.h"  // gd::note_moved_list: the lists moved into near memory
 #define KC_BARBER 1
 #endif
 
@@ -135,6 +136,7 @@ void barber_sync(const std::vector<BarberItem>& items) {
                 std::memcpy(e, p + static_cast<size_t>(add[i].first) * g_entry, g_entry);
                 std::memcpy(e + g_ref, add[i].second->guid, 16);
             }
+            gd::note_moved_list(reinterpret_cast<uintptr_t>(p), total * g_entry, l.header);
             arr = reinterpret_cast<uintptr_t>(p);
             n = static_cast<uint32_t>(total);
         }

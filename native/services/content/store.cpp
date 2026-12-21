@@ -14,6 +14,7 @@
 #include "content.h"
 #include "drop_walk.h"
 #include "pre_parts.h"
+#include "resource_read.h"  // gd::note_moved_list: a recipe list moved into near memory
 #if KC_GAMEDATA
 #include "gamedata.h"
 #endif
@@ -1500,6 +1501,7 @@ KilnResult recipe_list_header(const Entry& e, uint32_t which, const std::vector<
         *why = "no memory near the recipe data";
         return KILN_ERR_INTERNAL;
     }
+    gd::note_moved_list(reinterpret_cast<uintptr_t>(pool), buf.size(), header);
     std::memcpy(pool, buf.data(), buf.size());
     const intptr_t rel = reinterpret_cast<intptr_t>(pool) - static_cast<intptr_t>(header);
     if (rel > INT32_MAX || rel < INT32_MIN) {

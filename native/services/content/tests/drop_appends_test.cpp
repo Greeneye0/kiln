@@ -40,6 +40,7 @@ inline long long _InterlockedOr64(volatile long long* p, long long v) {
 
 #include "../newcontent.cpp"
 #include "../drop_walk.h"
+#include "moved_lists.h"  // the stacks list moved into near memory, noted for its header
 
 // ============================================================================================= the fake game =====
 namespace fake {
@@ -261,7 +262,10 @@ void selector_root() {
     check(kc::nc_drop_appends && kc::nc_drop_appends_refresh, "kiln.content's back-end for the registry's appended stacks is there");
     if (!kc::nc_drop_appends || !kc::nc_drop_appends_refresh) return;
     g_wanted = {item(SWORD, GSWORD), item(AXE, GAXE)};
+    const moved_lists::Recording moved;
     kc::nc_drop_appends_refresh(t);
+    check(moved_lists::covered(t.addr + L.group_stacks, L.stack_size),
+          "the root's new stacks list is noted for the root's stacks header (a view of the table reads it)");
     const uintptr_t header = t.addr + L.group_stacks;
     const uintptr_t list = header + at<int32_t>(header);
     check(at<uint32_t>(header + 4) == 4 && list != A(0x1100), "the root's stacks: a new list of the game's two and the two appended");

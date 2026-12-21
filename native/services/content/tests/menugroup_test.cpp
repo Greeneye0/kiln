@@ -36,6 +36,7 @@ inline long long _InterlockedOr64(volatile long long* p, long long v) {
 }
 
 #include "../newcontent.cpp"
+#include "moved_lists.h"  // the recipe id list moved into near memory, noted for its header
 
 // ============================================================================================= the fake game =====
 namespace fake {
@@ -437,7 +438,12 @@ void menu_order() {
             if (own(i) && ws.listed.count(ids[i])) expected.push_back(ids[i]);
         return fake::own_listed == expected;
     };
-    kc::menu_sync(ws);
+    {
+        const moved_lists::Recording moved;
+        kc::menu_sync(ws);
+        check(moved_lists::covered(reinterpret_cast<uintptr_t>(&menu.set.entries), 4),
+              "the subcategory's new id list is noted for its header (a view of the menu's configuration reads it)");
+    }
     check(vanilla(), "vanilla ids, then pack and code recipes in registration order (station fallbacks in their places), skipping unlisted "
                      "and Ui.Crafting recipes");
     check(own_menu(), "a station's own menu is asked for its recipes in registration order");

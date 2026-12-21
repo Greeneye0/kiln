@@ -50,6 +50,7 @@ bool store_put(KilnOwner, uint64_t, uint32_t, uint32_t, int32_t, int32_t, uintpt
     return true;
 }
 bool store_drop(KilnOwner, uintptr_t) { return false; }
+uint64_t next_code_seq() { static uint64_t seq = 0; return ++seq; }  // reorder's internal layer
 bool encode(const Field& f, const KilnContentValue& v, uint8_t* bytes, std::string*) {  // whole numbers only (the costs' Sint32 configs)
     const int64_t i = v.i;
     std::memcpy(bytes, &i, f.bytes);
@@ -91,6 +92,9 @@ using namespace kc;
 using namespace kc::gd;
 int checks = 0;
 void check(bool ok, const char* why) { ++checks; if (!ok) throw std::runtime_error(why); }
+// a check that goes on (the moved lists: a red run names every site that fails, not only the first); main fails when any did
+int failed_reads = 0;
+void expect(bool ok, const std::string& why) { ++checks; if (!ok) std::printf("gd-variant-slots-test: FAIL: %s\n", why.c_str()), ++failed_reads; }
 uintptr_t rec(const TType& t) { return reinterpret_cast<uintptr_t>(&t); }
 TType scalar, time_type, variant, array, configs, event, part, parts, sequence;
 void setup() {
@@ -338,11 +342,206 @@ void config_add_edges() {
     check(!config_add_bytes(res, 0x40, block, 24), "a resource that ends where the header starts");
     check(config_add_bytes(res + 0x40, 8, block, 24), "a span that is the header alone");
 }
+// The memory of the moved-list cases: live from the start to the end of the run, so no block an earlier case noted (blocks are never
+// forgotten, as in the game) can lie where these cases' resources and blocks are
+std::vector<uint8_t> g_moves_arena(2048), g_lists_arena(1024);
+// A view of a resource (kiln.registry.view: model_bytes.cpp over the resource's span), as pack_added_configs reads one
+kc::rbytes::Node view_of(uintptr_t at, const std::string& type) {
+    kc::rbytes::Node root;
+    std::string why;
+    check(kc::rbytes::root(reinterpret_cast<const void*>(at), static_cast<size_t>(resource_size), type, &root, &why), ("a view's root: " + why).c_str());
+    return root;
+}
+// the sequence of cases(): parts header +0, the part's events header +8, two PayUsageCost variants +16/+28, payloads +40/+64 with
+// these times (no configs)
+void two_events(std::vector<uint8_t>& b, int64_t first, int64_t second) {
+    put<int32_t>(b, 0, 8), put<uint32_t>(b, 4, 1);
+    put<int32_t>(b, 8, 8), put<uint32_t>(b, 12, 2);
+    for (size_t i = 0; i < 2; ++i) {
+        put<uint32_t>(b, 16 + i * 12, 1), put<int32_t>(b, 20 + i * 12, 20 + i * 12), put<uint32_t>(b, 24 + i * 12, 24);
+        put<int64_t>(b, 40 + i * 24, i ? second : first);
+    }
+}
+// A resource nothing moves costs nothing new: a time edit that leaves an ability's events in the game's order makes no copy, so
+// nothing is noted and a read outside a resource still takes no lock (no_blocks_no_lock). Runs while no block is noted
+void no_move_no_note() {
+    setup();
+    check(moved_list_note == &note_added_bytes, "kiln.gamedata gives every move site the notes its config adds make");
+    std::vector<uint8_t> arena(512);
+    resource = reinterpret_cast<uintptr_t>(arena.data()), resource_size = 88;
+    near_next = arena.data() + 256, near_end = arena.data() + 512;
+    two_events(arena, 650, 900);
+    GEntry sub; sub.id = 7, sub.addr = resource + 8; fixture_registry.entries = {sub};
+    reorder(resource + 8, 7);
+    check(near_next == arena.data() + 256 && g_added_bytes.empty() && !g_any_added_bytes.load(),
+          "events already in the game's order are not moved: no block, no note, reads outside a resource stay lock-free");
+    near_next = near_end = nullptr;
+    fixture_registry.entries = {};
+    resource = 0, resource_size = 0;
+}
+// The lists kiln.gamedata moves out of a resource into its near memory, each read by a view of that resource after the move, where
+// the game reads it: a time edit's sorted events (reorder), a pack's whole tooltip rows (rewrite_ui_values) and the registry's own
+// item config add (gd_item_config_add's element, in the list the registry's layer builds and notes as registry_live.cpp does).
+// Before, each list or element was "outside the resource" (READ-2 section 5; for items, P167's symptom)
+void gamedata_moves_read() {
+    setup();
+    originals.clear();
+    std::vector<uint8_t>& arena = g_moves_arena;
+    // a time edit's sorted events: the game's order is 900 then 650, the game reads them sorted from Kiln's copy
+    resource = reinterpret_cast<uintptr_t>(arena.data()), resource_size = 88;
+    near_next = arena.data() + 256, near_end = arena.data() + 512;
+    two_events(arena, 900, 650);
+    GEntry sub; sub.id = 7, sub.addr = resource + 8; fixture_registry.entries = {sub};
+    reorder(resource + 8, 7);
+    int32_t rel = 0;
+    std::memcpy(&rel, arena.data() + 8, 4);
+    check(resource + 8 + rel >= reinterpret_cast<uintptr_t>(arena.data() + 256), "a time edit's sorted events sit in Kiln's near memory");
+    {
+        const kc::rbytes::Node root = view_of(resource, sequence.name);
+        nlohmann::json j;
+        std::string why;
+        expect(kc::rbytes::column(root, "subSequences[0].events", "time.value", &j, &why) && j == nlohmann::json::parse("[650, 900]"),
+              ("a view reads a time edit's sorted events, in the game's new order: " + j.dump() + " " + why));
+    }
+    fixture_registry.entries = {};
+    // an item: its configs (simple +0: the game's one stamina-like cost at +40, 100; scaled +8: none) and its tooltip rows (+16: one
+    // row at +48), 64 bytes
+    TType u32 = {.name="keen::uint32", .size=4, .kind=K_U32};
+    TType s32 = {.name="keen::sint32", .size=4, .kind=K_S32};
+    TType whole = {.name="keen::impact::Sint32ImpactConfig", .brief="Sint32ImpactConfig", .hash=11, .size=8, .kind=K_STRUCT};
+    whole.fields = {{"configId", rec(u32), 0}, {"value", rec(s32), 4}};
+    TType row = {.name="keen::ImpactUiValue", .size=12, .kind=K_STRUCT};
+    row.fields = {{"locaId", rec(u32), 0}, {"value", rec(s32), 4}, {"format", rec(u32), 8}};
+    TType rows = {.name="rows", .size=8, .kind=K_BLOBARRAY, .inner_rec=rec(row)};
+    TType item = {.name="keen::ItemInfo", .hash=31, .size=24, .kind=K_STRUCT};
+    item.fields = {{"impactValues", rec(configs), 0}, {"uiValues", rec(rows), 16}};
+    types[11] = &whole, types[3] = &configs, types[31] = &item;
+    std::fill(arena.begin(), arena.end(), 0);
+    resource_size = 64;
+    near_next = arena.data() + 256, near_end = arena.data() + 1024;
+    put<int32_t>(arena, 0, 24), put<uint32_t>(arena, 4, 1);                                 // simple: one variant at +24
+    put<uint32_t>(arena, 24, 11), put<int32_t>(arena, 28, 40 - 28), put<uint32_t>(arena, 32, 8);  // its payload at +40
+    put<uint32_t>(arena, 40, 0x11111111u), put<int32_t>(arena, 44, 100);
+    put<int32_t>(arena, 16, 48 - 16), put<uint32_t>(arena, 20, 1);                          // uiValues: one row at +48
+    put<uint32_t>(arena, 48, 0x21), put<int32_t>(arena, 52, 100);
+    GEntry ge; ge.id = 9, ge.name = "Wand_T1", ge.addr = resource;
+    // a pack's whole rows (uiValues): two rows of its own instead of the game's one
+    {
+        Resolved r;
+        r.node = Node{&rows, resource + 16}, r.path = "uiValues";
+        std::string err;
+        check(rewrite_ui_values(5, 1, KILN_GD_ITEMS, ge, r, gjson::parse(R"([{"locaId": 34, "value": 5}, {"locaId": 35, "value": 6}])"),
+                                "rows-lab/content/items.json", &err),
+              ("a pack puts its rows in place: " + err).c_str());
+        const kc::rbytes::Node root = view_of(resource, item.name);
+        nlohmann::json j;
+        std::string why;
+        expect(kc::rbytes::column(root, "uiValues", "value", &j, &why) && j == nlohmann::json::parse("[5, 6]"),
+              ("a view reads a pack's rows where the game reads them: " + j.dump() + " " + why));
+    }
+    // the registry's own config add on the item (registry_live.cpp items: a config the item lacks): kiln.gamedata makes the element,
+    // the registry's layer the list (the game's config, then the element), noted as registry_live.cpp's cfg_list_eval notes it
+    {
+        const TType* was = fixture_registry.type;
+        fixture_registry.type = &item;
+        g_ex_scanned = true;
+        Exemplar ex;
+        ex.hash = 11, ex.size = 8, ex.bytes.assign(8, 0);
+        const uint32_t stamina = 0x727d7f78u;
+        std::memcpy(ex.bytes.data(), &stamina, 4);
+        g_ex[stamina] = ex;
+        Entry e;
+        e.id = 9, e.addr = resource;
+        GdConfigAdd add;
+        std::string why;
+        check(gd_item_config_add(e, "impactValues.0x727d7f78", 0, &add, &why) && add.header == resource && add.element,
+              ("the registry's element for a config the item lacks: " + why).c_str());
+        const int32_t mine = 25;
+        std::memcpy(reinterpret_cast<void*>(add.value_addr), &mine, 4);  // the registry's layer gives the value
+        auto* arr = static_cast<uint8_t*>(near_alloc(add.header, 24));
+        note_moved_list(reinterpret_cast<uintptr_t>(arr), 24, add.header);  // registry_live.cpp cfg_list_eval
+        const auto el = [&](size_t i, uintptr_t data) {
+            const uint32_t hash = 11, size = 8;
+            const int32_t r = static_cast<int32_t>(static_cast<intptr_t>(data) - static_cast<intptr_t>(reinterpret_cast<uintptr_t>(arr) + i * 12 + 4));
+            std::memcpy(arr + i * 12, &hash, 4), std::memcpy(arr + i * 12 + 4, &r, 4), std::memcpy(arr + i * 12 + 8, &size, 4);
+        };
+        el(0, resource + 40), el(1, add.element);
+        put<int32_t>(arena, 0, static_cast<int32_t>(reinterpret_cast<intptr_t>(arr) - static_cast<intptr_t>(resource))), put<uint32_t>(arena, 4, 2);
+        const kc::rbytes::Node root = view_of(resource, item.name);
+        std::unordered_map<std::string, uint32_t> held;
+        expect(kc::rbytes::kinds(root, "impactValues.simple", &held, &why) && held["keen::impact::Sint32ImpactConfig"] == 2,
+              ("a view's kinds of an item's configs after the registry's add: the game's and the registry's: " + why));
+        nlohmann::json j;
+        expect(kc::rbytes::column(root, "impactValues.simple", "value", &j, &why) && j == nlohmann::json::parse("[100, 25]"),
+              ("a view reads the item's own cost and the registry's added one (P167's symptom for items): " + j.dump() + " " + why));
+        g_ex.erase(stamina);
+        fixture_registry.type = was;
+    }
+    near_next = near_end = nullptr;
+    types.erase(11), types.erase(3), types.erase(31);
+    resource = 0, resource_size = 0;
+}
+// The other move sites (registry_live.cpp tooltip rows and skill links, store.cpp recipe stacks, barber.cpp, refs.cpp visual models,
+// newcontent.cpp drop stacks and menu ids) note their blocks through note_moved_list; their own tests check that each notes the
+// list its header names (moved_lists.h). Here such a block, noted through the same notes, is read by a view for each shape those
+// lists have (32-bit ids; rows of a struct), and a view still refuses a list that runs one element past its block, a header that
+// points before it, and the block from another resource whose header Kiln did not move
+void noted_lists_read() {
+    setup();
+    TType u32 = {.name="keen::uint32", .size=4, .kind=K_U32};
+    TType ids = {.name="ids", .size=8, .kind=K_BLOBARRAY, .inner_rec=rec(u32)};
+    TType stack = {.name="keen::Stack", .size=12, .kind=K_STRUCT};
+    stack.fields = {{"item", rec(u32), 0}, {"count", rec(u32), 4}, {"weight", rec(u32), 8}};
+    TType stacks = {.name="stacks", .size=8, .kind=K_BLOBARRAY, .inner_rec=rec(stack)};
+    TType lists = {.name="keen::Lists", .hash=41, .size=16, .kind=K_STRUCT};
+    lists.fields = {{"ids", rec(ids), 0}, {"stacks", rec(stacks), 8}};
+    types[41] = &lists;
+    // the resource: its two headers (16 bytes); Kiln's blocks at +256 (three ids) and +320 (two stacks); another resource at +512
+    std::vector<uint8_t>& arena = g_lists_arena;
+    const uintptr_t base = reinterpret_cast<uintptr_t>(arena.data());
+    resource = base, resource_size = 16;
+    put<uint32_t>(arena, 256, 7), put<uint32_t>(arena, 260, 8), put<uint32_t>(arena, 264, 9);
+    put<uint32_t>(arena, 320, 101), put<uint32_t>(arena, 324, 3), put<uint32_t>(arena, 332, 102), put<uint32_t>(arena, 336, 4);
+    note_moved_list(base + 256, 12, base + 0);
+    note_moved_list(base + 320, 24, base + 8);
+    const auto point = [&](size_t header, size_t data, uint32_t n) { put<int32_t>(arena, header, static_cast<int32_t>(data - header)), put<uint32_t>(arena, header + 4, n); };
+    point(0, 256, 3), point(8, 320, 2);
+    nlohmann::json j;
+    std::string why;
+    {
+        const kc::rbytes::Node root = view_of(base, lists.name);
+        check(kc::rbytes::column(root, "ids", "", &j, &why) && j == nlohmann::json::parse("[7, 8, 9]"),
+              ("a view reads a moved id list (links, a menu's recipes): " + j.dump() + " " + why).c_str());
+        check(kc::rbytes::column(root, "stacks", "count", &j, &why) && j == nlohmann::json::parse("[3, 4]"),
+              ("a view reads a moved list of rows (stacks, rows, styles, models): " + j.dump() + " " + why).c_str());
+        point(0, 256, 4);
+        check(!kc::rbytes::column(root, "ids", "", &j, &why) && why.find("outside the resource") != std::string::npos,
+              "a list that runs one element past its noted block is refused");
+        point(0, 252, 3);
+        check(!kc::rbytes::column(root, "ids", "", &j, &why) && why.find("outside the resource") != std::string::npos,
+              "a header that points just before a noted block is refused");
+        point(0, 256, 3);
+        check(kc::rbytes::column(root, "ids", "", &j, &why) && j.size() == 3, "the list again as Kiln moved it");
+    }
+    {  // another resource of the same type whose stacks header points at this one's block: Kiln noted it for this one's header
+        std::memcpy(arena.data() + 512, arena.data(), 16);
+        point(512 + 8, 320, 2);
+        put<int32_t>(arena, 512, 0), put<uint32_t>(arena, 516, 0);
+        const kc::rbytes::Node root = view_of(base + 512, lists.name);
+        check(!kc::rbytes::column(root, "stacks", "count", &j, &why) && why.find("outside the resource") != std::string::npos,
+              "a block noted for another resource's header stays out of reach");
+    }
+    types.erase(41);
+    resource = 0, resource_size = 0;
+}
 }
 int main() {
     try {
         no_blocks_no_lock();
+        no_move_no_note();
         config_add_edges();
-        cases(); duplicate_configs(); pack_added_configs(); std::printf("gd-variant-slots-test: %d checks passed\n", checks); return 0; }
+        cases(); duplicate_configs(); pack_added_configs(); gamedata_moves_read(); noted_lists_read();
+        if (failed_reads) { std::printf("gd-variant-slots-test: FAIL: %d moved list(s) not read\n", failed_reads); return 1; }
+        std::printf("gd-variant-slots-test: %d checks passed\n", checks); return 0; }
     catch (const std::exception& e) { std::printf("gd-variant-slots-test: FAIL: %s\n", e.what()); return 1; }
 }

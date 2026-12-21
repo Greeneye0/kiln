@@ -30,6 +30,7 @@
 #include "../drop_walk.h"
 #include "../store.cpp"
 #include "../registry_live.cpp"
+#include "moved_lists.h"  // the lists the layers move into near memory, noted for their headers
 
 namespace kc {
 const KilnApi* g_api = nullptr;
@@ -947,6 +948,7 @@ void enum_refusal_names_the_kiln_field() {
 // set values of every live kind: enum (Kiln name -> the game's), time, formula (power), recipe lists, drop-entry leaves
 void every_live_kind() {
     world();
+    const moved_lists::Recording moved;
     g_files = {{"m/content/a.json", R"({"registry": {"alter": [
         {"registry": "items", "select": {"id": "game:material_t1_wood_logs"}, "field": "rarity", "op": "epic"},
         {"registry": "items", "select": {"id": "game:sword_t2"}, "field": "power", "op": {"mul": 2}},
@@ -969,6 +971,7 @@ void every_live_kind() {
     const int32_t off = at<int32_t>(PLANK_AT + 0x40);
     const uint32_t n = at<uint32_t>(PLANK_AT + 0x44);
     check(n == 2, "two inputs now");
+    check(moved_lists::covered(A(PLANK_AT + 0x40), RL.in_stride), "the new inputs list is noted for the recipe's inputs header (a view reads it)");
     const size_t list = PLANK_AT + 0x40 + off;
     check(at<uint32_t>(list + RL.in_item) == WOOD && at<uint32_t>(list + RL.in_count) == 2, "first input unchanged");
     check(at<uint32_t>(list + RL.in_stride + RL.in_item) == STONE && at<uint32_t>(list + RL.in_stride + RL.in_count) == 3, "stone x3 appended");
@@ -1118,6 +1121,7 @@ std::string list_text(const std::vector<ListEl>& l) {
 }
 void item_config_adds() {
     world();
+    const moved_lists::Recording moved;
     const uint64_t simple0 = at<uint64_t>(WOOD_AT + kCfgSimple), rows0 = at<uint64_t>(WOOD_AT + kRowsAt);
     g_files = {{"m/content/a.json", R"({"registry": {"alter": [
         {"registry": "items", "select": {"id": "game:material_t1_wood_logs"}, "field": "bonus.mana", "op": 20},
@@ -1133,6 +1137,9 @@ void item_config_adds() {
     const std::vector<ListEl> want_rows = {{0x00aaaa01, 7}, {0xf38b388c, 25}, {0xda23cb46, 20}};
     check(wood_rows() == want_rows, "their tooltip rows added after the item's own, in the same order: " + list_text(wood_rows()));
     check(at<uint8_t>(WOOD_AT + kRowsAt + at<int32_t>(WOOD_AT + kRowsAt) + kRowSize + 12) == 1, "an added row takes the regmap row's isSigned");
+    // a view of the item's resource reads both moved lists (config_add_bytes): each is noted for the header that points at it
+    check(moved_lists::covered(A(WOOD_AT + kCfgSimple), 12), "the configs list the registry moved is noted for the item's configs header");
+    check(moved_lists::covered(A(WOOD_AT + kRowsAt), kRowSize), "the tooltip rows the registry moved are noted for the item's rows header");
     check(json_field({"items", "game:material_t1_wood_logs", "bonus.health"})["result"] == 25, "registry.json reports the added value");
     check(g_fake_added.size() == 2, "one element per config");
     std::string text;
@@ -3958,6 +3965,7 @@ void link_tree() {
 
 void skills_links_live() {
     world();
+    const moved_lists::Recording moved;
     gd_skill_lists = &fake_skill_lists;
     struct Unhook { ~Unhook() { gd_skill_lists = nullptr; } } unhook;
     link_tree();
@@ -3972,6 +3980,7 @@ void skills_links_live() {
     apply_registry_files(files);
     check(list_at(SKILL_AT + 0x7c).empty() && list_at(X_AT + 0x74) == std::vector<uint32_t>{L3},
           "cutter's link taken away live: out of SKILL's outgoing and X's incoming lists (X stays reached from the root)");
+    check(moved_lists::covered(A(X_AT + 0x74), 4), "X's incoming list, moved without the link, is noted for its header (a view reads it)");
     check(list_at(SKILL_AT + 0x74) == std::vector<uint32_t>{L1} && list_at(ROOT_AT + 0x7c) == std::vector<uint32_t>({L1, L3, L4}), "the other lists as they were");
     check(reported("saves: skills.links of game:skill_00000def: taking away its link with game:skill_8efcc472 cuts game:skill_00000def off every root"),
           "cutter2's removal would cut Y off every root: refused with the saves reason");

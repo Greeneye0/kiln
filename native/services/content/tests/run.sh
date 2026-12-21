@@ -101,6 +101,7 @@ bash "$here/store_layout_test.sh"  # EMBER #3: leaf puts and the layout flag; a 
 # the stamina impact templates' LifeTime (impactlife.h, kiln#116)
 bash "$here/impactlife_test.sh"
 bash "$here/menugroup_test.sh"
+bash "$here/barber_test.sh"  # the barber's lists of mods' styles, the moved list noted for its header
 bash "$here/text_test.sh"
 bash "$here/registry_game_text_test.sh"  # dev.33 F: a game entry's own texts (nc_registry_game_texts, the client world's sync)
 bash "$here/bootpack_test.sh"

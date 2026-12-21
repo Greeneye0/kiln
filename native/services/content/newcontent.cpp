@@ -71,6 +71,7 @@
 #include "shown_self.h"  // the game's shown-item swap: a copy of a building tool shows as itself (client hooks below)
 #include "text_names.h"  // text_language() / item_name(): the pool's languages and the item-name copy (since 0.2.0-dev.32.17)
 #include "refs.h"
+#include "resource_read.h"  // gd::note_moved_list: drop stacks and menu id lists moved into near memory
 #include "services/kiln_assets.h"
 #include "services/kiln_caps.h"  // the row content.text
 #include "services/kiln_client_game_input.h"  // null-item: released attacks while the held item is one this game lacks
@@ -2985,6 +2986,7 @@ uint32_t drops_for_table(const Entry& table, const std::vector<DropAdd>& adds) {
             if (root) reg_state(false, "no memory near the table for its new stacks", {});
             continue;
         }
+        gd::note_moved_list(reinterpret_cast<uintptr_t>(p), ncount * size_t(GL.stack_size), header);
         for (uint32_t i = 0; i < cnt; ++i) {
             const uintptr_t sa = odata + i * static_cast<uintptr_t>(GL.stack_size);
             rd(sa, p + i * GL.stack_size, GL.stack_size);
@@ -3587,6 +3589,7 @@ void menu_sync(const WorldState& ws) {
             const size_t n = m.orig.size() + add.size();
             auto* arr = static_cast<uint32_t*>(near_alloc(hdr, n * 4));
             if (!arr) continue;
+            gd::note_moved_list(reinterpret_cast<uintptr_t>(arr), n * 4, hdr);
             std::memcpy(arr, m.orig.data(), m.orig.size() * 4);
             std::memcpy(arr + m.orig.size(), add.data(), add.size() * 4);
             const int64_t off = static_cast<int64_t>(reinterpret_cast<uintptr_t>(arr)) - static_cast<int64_t>(hdr);

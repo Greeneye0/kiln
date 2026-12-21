@@ -81,6 +81,7 @@ void note_added_bytes(uintptr_t at, size_t n, uintptr_t header) {
     g_added_bytes[at] = AddedBlock{n, header};
     g_any_added_bytes.store(true, std::memory_order_release);  // before the header that points at the block is written
 }
+[[maybe_unused]] const bool g_moved_lists_noted = (moved_list_note = &note_added_bytes, true);  // every other list Kiln moves
 
 // sub-sequences whose event times were changed: events header -> (entry id)
 std::map<uintptr_t, uint32_t> g_touched;
@@ -390,6 +391,7 @@ bool rewrite_ui_values(KilnOwner owner, uint64_t seq, uint32_t section, const GE
             *err = "no memory near the entry";
             return false;
         }
+        note_added_bytes(reinterpret_cast<uintptr_t>(mem), static_cast<size_t>(n) * ui_t->size, header);
         list.data = reinterpret_cast<uintptr_t>(mem);
         list.capacity = n;
     }
@@ -515,6 +517,7 @@ void reorder(uintptr_t header, uint32_t id) {
     auto* arr = static_cast<uint8_t*>(near_alloc(header, n * 12));
     if (!arr) return;
     const uintptr_t abase = reinterpret_cast<uintptr_t>(arr);
+    note_added_bytes(abase, static_cast<size_t>(n) * 12, header);
     for (uint32_t i = 0; i < n; ++i) {
         const int64_t rel = static_cast<int64_t>(sorted[i].data) - static_cast<int64_t>(abase + i * 12 + 4);
         if (rel < INT32_MIN || rel > INT32_MAX) return;
@@ -1517,6 +1520,7 @@ bool gd_item_config_add(const Entry& e, const std::string& path, uint32_t row, G
     if (!el) {
         auto* p = static_cast<uint8_t*>(near_alloc(header, ex.size));
         if (!p) return *why = "no memory near the item's configs", false;
+        note_added_bytes(reinterpret_cast<uintptr_t>(p), ex.size, header);  // the registry's list (registry_live.cpp) points at it
         std::memcpy(p, ex.bytes.data(), ex.size);
         std::memset(p + value_at, 0, f.bytes);  // the item's own value: it has none (the registry's layer gives the value)
         if (const TField* cf = vt->field("configId"); cf && cf->offset + 4 <= ex.size) std::memcpy(p + cf->offset, &id, 4);

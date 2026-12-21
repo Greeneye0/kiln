@@ -34,6 +34,7 @@
 
 #include "kiln_manifest_json.hpp"
 #include "refs.h"
+#include "resource_read.h"  // gd::note_moved_list: an item's visual models list in near memory
 #include "services/kiln_assets.h"
 #include "services/kiln_profile.h"
 #include "services/kiln_spawn.h"
@@ -523,6 +524,7 @@ void visual_models(const Schema& s, const json& v, const ItemFind& find, const P
         void*& mem = built[{self, v.dump()}];
         if (!mem) {
             mem = near_alloc(self + header->second, rows.size());
+            gd::note_moved_list(reinterpret_cast<uintptr_t>(mem), rows.size(), self + header->second);
             if (mem) std::memcpy(mem, rows.data(), rows.size());
         }
         if (!mem) {

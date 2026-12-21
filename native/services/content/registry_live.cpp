@@ -7,6 +7,7 @@
 #include "fog_live.h"  // Kiln 1.0 live fog: game:fog's render route (fog_live.cpp on the client)
 #include "registry/declared.h"
 #include "registry/saves.h"
+#include "resource_read.h"  // gd::note_moved_list: the lists the layers below move into near memory
 
 #include <algorithm>
 #include <atomic>
@@ -1932,6 +1933,7 @@ LayerEval cfg_list_eval(uintptr_t h, uint8_t band, std::shared_ptr<Binding> owne
         if (const auto* hit = find_list_copy(h, band, key)) return std::memcpy(out, hit->data(), 8), true;
         auto* arr = static_cast<uint8_t*>(near_alloc(h, els.size() * 12));
         if (!arr) return fail(owner, *why = "no memory near the item's configs");
+        gd::note_moved_list(reinterpret_cast<uintptr_t>(arr), els.size() * 12, h);
         for (size_t i = 0; i < els.size(); ++i) {
             const uintptr_t el = reinterpret_cast<uintptr_t>(arr) + i * 12;
             const int64_t r = els[i].data ? static_cast<int64_t>(els[i].data) - static_cast<int64_t>(el + 4) : 0;
@@ -2012,6 +2014,7 @@ LayerEval row_list_eval(uintptr_t h, uint8_t band, std::shared_ptr<Binding> owne
         if (const auto* hit = find_list_copy(h, band, key)) return std::memcpy(out, hit->data(), 8), true;
         auto* mem = static_cast<uint8_t*>(near_alloc(h, rows.size()));
         if (!mem) return fail(owner, *why = "no memory near the item for its tooltip rows");
+        gd::note_moved_list(reinterpret_cast<uintptr_t>(mem), rows.size(), h);
         std::memcpy(mem, rows.data(), rows.size());
         const int64_t hr = static_cast<int64_t>(reinterpret_cast<uintptr_t>(mem)) - static_cast<int64_t>(h);
         if (hr < INT32_MIN || hr > INT32_MAX) return fail(owner, *why = "the item's tooltip rows are out of reach");
@@ -2977,6 +2980,7 @@ LayerEval link_list_eval(uintptr_t h) {
         const uint32_t n = static_cast<uint32_t>(kept.size());
         if (n) {
             auto* p = static_cast<uint8_t*>(near_alloc(h, n * 4));
+            gd::note_moved_list(reinterpret_cast<uintptr_t>(p), size_t(n) * 4, h);
             const int64_t rel = p ? reinterpret_cast<intptr_t>(p) - static_cast<intptr_t>(h) : 0;
             if (!p || rel < INT32_MIN || rel > INT32_MAX) return *why = "no memory near the skill tree for a node's links", false;
             std::memcpy(p, kept.data(), n * 4);
