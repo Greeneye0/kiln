@@ -189,6 +189,82 @@ public sealed unsafe class GateReloadTests : ModsFixture
         lock (host.Lines) Assert.DoesNotContain(host.Lines.Skip(lines), l => l.Contains("its new build is generation", StringComparison.Ordinal));
     }
 
+    private static int Ends(string mod)
+    {
+        lock (Calls) return Calls.Count(c => c.Mod == mod && c.Phase == KilnRegistryHostApi.GateReloadEnd);
+    }
+
+    // READ-NATIVE A3: an unload that throws after the Gate was told the reload began (a host-side throw; a mod's own exceptions
+    // in OnUnload are caught) still tells it the reload ended, once: the old owners' values go one grace later instead of
+    // staying "reloading" for the session. The shutdown after it sends no second END
+    [Fact]
+    public void An_unload_that_throws_after_the_reload_began_still_ends_it_once()
+    {
+        InstallHello();
+        var host = new FakeHost();
+        _host = host;
+        var table = TableV4();
+        host.Services["kiln.internal.registry"] = table;
+        try
+        {
+            using var mods = NewManager(host);
+            mods.LoadAll();
+            mods.Pre(Tick(1), []);
+            // the host fails at the end of the old copy's unload (its log line), after its owner was revoked
+            host.OnLine = line =>
+            {
+                if (line.StartsWith("mod hello unloaded", StringComparison.Ordinal)) throw new InvalidOperationException("host fault");
+            };
+            try { Assert.Throws<InvalidOperationException>(() => mods.Reload("hello", out _)); }
+            finally { host.OnLine = null; }
+            List<(string Mod, uint Phase, int Revoked)> calls;
+            lock (Calls) calls = [.. Calls];
+            Assert.True(calls.Count(c => c.Mod == "hello" && c.Phase == KilnRegistryHostApi.GateReloadBegin) == 1 && Ends("hello") == 1,
+                string.Join(", ", calls));
+            Assert.True(calls.FindIndex(c => c.Phase == KilnRegistryHostApi.GateReloadBegin) <
+                        calls.FindIndex(c => c.Phase == KilnRegistryHostApi.GateReloadEnd), string.Join(", ", calls));
+            mods.UnloadAll("test shutdown");
+            Assert.Equal(1, Ends("hello"));
+        }
+        finally
+        {
+            NativeMemory.Free((void*)table);
+        }
+    }
+
+    // A reload whose load still waits for its unload at shutdown: the shutdown sends its END, once, and the unload that
+    // finishes then loads nothing and sends no second one
+    [Fact]
+    public void A_reload_left_open_at_shutdown_ends_once()
+    {
+        InstallHello();
+        var host = new FakeHost();
+        _host = host;
+        var table = TableV4();
+        host.Services["kiln.internal.registry"] = table;
+        try
+        {
+            using var mods = NewManager(host);
+            mods.LoadAll();
+            mods.Pre(Tick(1), []);
+            var held = true;
+            mods.Find("hello")!.ModContext.UnloadStarting += () => held ? "fixture call" : null;
+            var r = mods.ReloadCore("hello");
+            Assert.True(r.Ok && r.Message.Contains("its unload waits", StringComparison.Ordinal), r.Message);
+            Assert.Equal(0, Ends("hello"));
+            held = false;
+            mods.UnloadAll("test shutdown");
+            Assert.Equal(1, Ends("hello"));
+            mods.Pre(Tick(2), []);
+            Assert.Equal(1, Ends("hello"));
+            Assert.Null(mods.Find("hello"));
+        }
+        finally
+        {
+            NativeMemory.Free((void*)table);
+        }
+    }
+
     [Fact]
     public void A_refused_reload_tells_the_gate_nothing_and_a_plain_unload_is_no_reload()
     {
