@@ -757,7 +757,7 @@
       "caption": "Détails de l'affectation",
       "rebind": "Réaffecter l'action",
       "press_key": "Appuyez sur une touche du clavier à affecter à « {action} ».",
-      "press_modifier": "Appuyez sur Ctrl, Maj ou Alt puis relâchez-la pour « {action} ». Le clic gauche reste fixe.",
+      "press_modifier": "Pour « {action} », appuyez sur Ctrl, Maj ou Alt, puis relâchez la touche. Le clic gauche ne change pas.",
       "press_pad": "Appuyez sur un bouton de la manette à affecter à « {action} ».",
       "one_key": "Le journal du chat s'ouvre avec une seule touche : la nouvelle remplace {key}.",
       "pad_combo": "Sur une manette, maintenez {held}, puis appuyez sur {button}.",
@@ -776,7 +776,7 @@
       "chat_log_mouse": "C'était la souris : le journal du chat s'ouvre avec une touche du clavier (ou un bouton de manette dans la colonne Manette).",
       "emf_input": "C'était un bouton de la souris ou de la manette : cette touche est une seule touche du clavier.",
       "emf_chord": "La touche d'un mod est une touche seule : sans Ctrl, Maj ni Alt.",
-      "emf_key": "Le mod ne peut pas utiliser cette touche. Appuie sur une autre."
+      "emf_key": "Le mod ne peut pas utiliser cette touche. Appuyez sur une autre."
     },
     "cancel": "Annuler la réaffectation",
     "unbind": "Retirer l'affectation",

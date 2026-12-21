@@ -1164,6 +1164,7 @@
       "caption": "Szczegóły przypisania",
       "rebind": "Zmień przypisanie akcji",
       "press_key": "Naciśnij klawisz na klawiaturze, aby przypisać go do „{action}”.",
+      "press_modifier": "Naciśnij i puść Ctrl, Shift lub Alt dla „{action}”. Lewe kliknięcie się nie zmienia.",
       "press_pad": "Naciśnij przycisk kontrolera, aby przypisać go do „{action}”.",
       "one_key": "Dziennik czatu otwiera się jednym klawiszem: nowy zastąpi {key}.",
       "pad_combo": "Na kontrolerze przytrzymaj {held}, a potem naciśnij {button}.",
@@ -1176,6 +1177,7 @@
     },
     "no_clash": "Brak konfliktów",
     "refused": {
+      "modifier": "Puść wszystkie klawisze, a potem naciśnij sam Ctrl, Shift lub Alt.",
       "want_keyboard": "To był przycisk kontrolera: ta kolumna przyjmuje klawisz klawiatury lub przycisk myszy.",
       "want_pad": "To był klawisz: ta kolumna przyjmuje przycisk kontrolera.",
       "chat_log_mouse": "To była mysz: dziennik czatu otwiera się klawiszem klawiatury (lub przyciskiem kontrolera w kolumnie Kontroler).",
