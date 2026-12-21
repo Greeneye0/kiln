@@ -67,6 +67,10 @@ public sealed class RegistryChange
     private ulong _handle;
     internal RegistryChange(ModContext owner, RegistryCompletion value)
         => (_owner, _handle, Result) = (new(owner), value.Handle, RegistryChangeResult.From(value));
+    private RegistryChange(ModContext? owner, string reason)
+        => (_owner, Result) = (new(owner!), new(RegistryChangeOutcome.Refused, 0, 0, 0, 0, 0, reason));
+    // A late Registries.Change's answer: nothing applied, nothing to revert (handle 0), Refused with the reason.
+    internal static RegistryChange Late(ModContext? owner) => new(owner, Registries.UnloadedReason);
     /// <summary>The last copied outcome (safe to retain after a callback or unload).</summary>
     public RegistryChangeResult Result { get; private set; }
     /// <summary>Reverts on the active world's thread. Foreign bytes are skipped, and an expired handle is refused. A late call
@@ -179,12 +183,14 @@ public static partial class Registries
     /// (<see cref="RegistryChange.Revert"/>). Check <see cref="RegistryChangeResult.Ok"/>: a partly applied change has refusals.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="edits"/> is null.</exception>
     /// <exception cref="InvalidOperationException">Called outside a loaded mod's callback.</exception>
-    /// <exception cref="RegistryContextException">The mod retired.</exception>
     /// <exception cref="KilnUnavailableException">The capability <c>kiln.registry.live</c> is off.</exception>
     /// <remarks>A change belongs to the mod that made it: only that mod's <see cref="RegistryChange.Revert"/> takes it back, and
     /// it goes when the mod unloads. With no world loaded nothing is applied and the outcome is
     /// <see cref="RegistryChangeOutcome.WorldRequired"/>; a call that makes no edit is <see cref="RegistryChangeOutcome.Refused"/>.
-    /// Fields that only apply at game start answer <see cref="RegistryChangeOutcome.RestartRequired"/>.</remarks>
+    /// Fields that only apply at game start answer <see cref="RegistryChangeOutcome.RestartRequired"/>. A late call (code of a
+    /// mod that already unloaded: its own thread, a timer or an await that resumed after it; a boot-time author's code after its
+    /// OnBoot) runs no edits and changes nothing: its result is <see cref="RegistryChangeOutcome.Refused"/>, "the mod has
+    /// unloaded" (since 1.0).</remarks>
     /// <example><code>
     /// RegistryChange change = Registries.Change(stage =&gt; stage.Items["game:material_t1_wood_logs"].MaxStack = 200);
     /// if (!change.Result.Ok) Log.Info($"not applied: {change.Result.Outcome}: {change.Result.Reason}");
@@ -197,7 +203,8 @@ public static partial class Registries
     [Experimental("KILNX031")]
     public static RegistryChange Change(Action<RegistryStage> edits)
     {
-        ArgumentNullException.ThrowIfNull(edits); var owner = CallingMod("Registries.Change");
+        ArgumentNullException.ThrowIfNull(edits);
+        if (CallingMod("Registries.Change", out var late) is not { } owner) return RegistryChange.Late(late);
         var run = RegistryRuntime.Manual ?? throw new KilnUnavailableException("kiln.registry.live");
         return new(owner, run(owner, context => edits(For(context))));
     }
@@ -209,9 +216,9 @@ public static partial class Registries
     /// the reason (also in kiln.log), when the mod declares no WorldLoad point (<see cref="RegistryEntryPointsAttribute"/>), the
     /// call is made inside an <see cref="Mod.OnRegistry"/> callback (ask when settings or game state change, never from the
     /// pass), or the live back-end is not there. Not Ok (the mod has unloaded) for a late call: code of a mod that already
-    /// unloaded (its own thread, a timer or an await that resumed after it) queues nothing.</returns>
+    /// unloaded (its own thread, a timer or an await that resumed after it; a boot-time author's code after its OnBoot) queues
+    /// nothing.</returns>
     /// <exception cref="InvalidOperationException">Called outside a loaded mod's callback.</exception>
-    /// <exception cref="RegistryContextException">The mod retired.</exception>
     /// <exception cref="KilnUnavailableException">The capability <c>kiln.registry.live</c> is off.</exception>
     /// <remarks>
     /// <para>What the pass reads: every callback reads the pre-pass values without the mod's own registry layers (the game's data and
@@ -244,8 +251,7 @@ public static partial class Registries
     [Experimental("KILNX031")]
     public static RegistryReauthorResult Reauthor()
     {
-        if (!ModContext.TryCaller("Registries.Reauthor", out var caller)) return new(false, "the mod has unloaded");
-        var owner = Live(caller);
+        if (CallingMod("Registries.Reauthor", out _) is not { } owner) return new(false, UnloadedReason);
         var run = RegistryRuntime.Reauthor ?? throw new KilnUnavailableException("kiln.registry.live");
         // inside a pass the request would queue the pass again from the pass itself (every tick, for a mod that asks in each
         // OnRegistry): it belongs where settings or game state change
@@ -262,6 +268,8 @@ public static partial class Registries
     /// <exception cref="ArgumentNullException"><paramref name="read"/> is null.</exception>
     /// <exception cref="InvalidOperationException">Called outside a loaded mod's callback.</exception>
     /// <exception cref="KilnUnavailableException">The capability <c>kiln.registry</c> is off.</exception>
+    /// <remarks>A late call (code of a mod that already unloaded: its own thread, a timer or an await that resumed after it; a
+    /// boot-time author's code after its OnBoot) does not run the reader (since 1.0).</remarks>
     /// <example><code>
     /// int stack = 0;
     /// Registries.Read(stage =&gt; stack = stage.Items["game:material_t1_wood_logs"].MaxStack);
@@ -271,15 +279,24 @@ public static partial class Registries
     public static void Read(Action<RegistryStage> read)
     {
         ArgumentNullException.ThrowIfNull(read);
-        (RegistryRuntime.Read ?? throw new KilnUnavailableException("kiln.registry"))(CallingMod("Registries.Read"), context => read(For(context)));
+        var run = RegistryRuntime.Read ?? throw new KilnUnavailableException("kiln.registry");
+        if (CallingMod("Registries.Read", out _) is { } mod) run(mod, context => read(For(context)));
     }
-    // A late call (code of a mod that already unloaded: its own thread, a timer or an await that resumed after it) is refused
-    // with RegistryContextException (Unloaded), logged once: Change and Read answer an object or run the reader, so they keep
-    // their documented "the mod retired" throw.
-    private static ModContext CallingMod(string api = "Registries") =>
-        ModContext.TryCaller(api, out var mod) ? Live(mod)
-            : throw new RegistryContextException(RegistryContextError.Unloaded,
-                $"{api}: the mod has unloaded; it is called by code of the mod that outlived it (a thread, a timer or an await)");
+
+    internal const string UnloadedReason = "the mod has unloaded";
+
+    // The calling mod, or null for a late call (code of a mod that already unloaded: its own thread, a timer or an await that
+    // resumed after it; a boot-time author's code after its OnBoot), logged once: the member then does nothing and answers its
+    // "nothing" (a refused result, a reader not run, false, a watch that never calls), never a throw (1.0, "Late calls never
+    // get a new throw on a thread": a boot-time author's callback after OnBoot acted in 33.23). The gone mod, when one is on
+    // the thread, is in late. Kiln's own call (no mod, no gone mod's flow) still throws.
+    private static ModContext? CallingMod(string api, out ModContext? late)
+    {
+        late = null;
+        if (ModContext.TryCaller(api, out var mod)) return Live(mod);
+        late = mod;
+        return null;
+    }
 
     private static ModContext Live(ModContext? mod)
     {
