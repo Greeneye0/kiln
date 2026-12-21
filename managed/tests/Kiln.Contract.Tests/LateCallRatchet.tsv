@@ -309,7 +309,6 @@ Kiln.Taming/NativeTaming.cs	1	0	1
 Kiln.Taming/Taming.cs	1	0	0
 Kiln.Taming/TamingGate.cs	0	1	0
 Kiln.Taming/TamingRuntime.cs	2	0	1
-Kiln.Terrain/Terrain.cs	2	0	1
 Kiln.Time/Time.cs	1	0	0
 Kiln.Time/TimeEvents.cs	1	0	0
 Kiln.Time/Weather.cs	1	0	1

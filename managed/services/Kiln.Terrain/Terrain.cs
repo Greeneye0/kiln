@@ -27,26 +27,37 @@ public static class Terrain
 
     internal static void ResetSession() => Session.Clear();
 
-    internal static void Watch(ModContext mod)
+    // The mod's unload retires its plans and its Changed handlers. False when the mod is gone: then nothing of it may be
+    // kept (the check and the subscription are under the same lock).
+    internal static bool Watch(ModContext mod)
     {
-        Watched.GetValue(mod, m =>
+        lock (Watched)
         {
-            var id = m.Info.Id;
-            m.Retiring += () =>
-            {
-                Session.Retire(id);
-                lock (EventGate)
+            if (Watched.TryGetValue(mod, out _)) return true;
+            var id = mod.Info.Id;
+            if (!mod.TryOnRetiring(() =>
                 {
-                    foreach (var owned in OwnedHandlers.Where(h => ReferenceEquals(h.Owner, m))) _changed -= owned.Handler;
-                    OwnedHandlers.RemoveAll(h => ReferenceEquals(h.Owner, m));
-                }
-            };
-            return new object();
-        });
+                    Session.Retire(id);
+                    lock (EventGate)
+                    {
+                        foreach (var owned in OwnedHandlers.Where(h => ReferenceEquals(h.Owner, mod))) _changed -= owned.Handler;
+                        OwnedHandlers.RemoveAll(h => ReferenceEquals(h.Owner, mod));
+                    }
+                }))
+                return false;
+            Watched.Add(mod, new object());
+            return true;
+        }
     }
 
     private static readonly object EventGate = new();
     private static Action<TerrainChangedEvent>? _changed;
+
+    /// <summary>How many Changed handlers there are (tests).</summary>
+    internal static int ChangedHandlers
+    {
+        get { lock (EventGate) return _changed?.GetInvocationList().Length ?? 0; }
+    }
     private static readonly List<(ModContext Owner, Action<TerrainChangedEvent> Handler)> OwnedHandlers = [];
 
     /// <summary>One batch of an overlay reached the world. Tick thread, after the write and the ledger update; once per
@@ -57,14 +68,17 @@ public static class Terrain
         add
         {
             if (value is null) return;
+            // a late call of a mod that unloaded subscribes nothing (not even as Kiln's own, which no unload removes)
+            if (!ModContext.TryCaller("Terrain.Changed", out var mod)) return;
             lock (EventGate)
             {
-                _changed += value;
-                if (ModContext.CurrentMod is { } mod)
+                // under the lock the unload's removal takes: a mod not gone here has that removal see the handler
+                if (mod is not null)
                 {
+                    if (mod.Gone || !Watch(mod)) return;
                     OwnedHandlers.Add((mod, value));
-                    Watch(mod);
                 }
+                _changed += value;
             }
         }
         remove
@@ -93,6 +107,7 @@ public static class Terrain
     public static Task<TerrainResult> Apply(TerrainPatch patch, TerrainApplyOptions? options = null)
     {
         var (engine, plan, o, edge) = Begin(patch, options, TerrainCaps.Overlays, "Terrain.Apply");
+        if (engine is null) return Task.FromResult(new TerrainResult(false, Unloaded, TerrainState.Refused, patch.Id, patch.Version, 0, 0, []));
         return engine.Apply(plan, o, edge);
     }
 
@@ -107,6 +122,8 @@ public static class Terrain
     public static Task<TerrainPlanReport> Inspect(TerrainPatch patch, TerrainApplyOptions? options = null)
     {
         var (engine, plan, o, edge) = Begin(patch, options, TerrainCaps.Library, "Terrain.Inspect");
+        if (engine is null)
+            return Task.FromResult(new TerrainPlanReport(false, Unloaded, plan.Region, plan.AddressedCells, 0, 0, 0, TerrainState.Refused, []));
         return engine.Inspect(plan, o, edge);
     }
 
@@ -121,7 +138,7 @@ public static class Terrain
         {
             TerrainCaps.Require(TerrainCaps.Overlays);
             Services.RequireTickThread("Terrain.Applied");
-            return new TerrainEngine(Backend("Terrain.Applied"), Session, null).Applied();
+            return Backend("Terrain.Applied") is { } backend ? new TerrainEngine(backend, Session, null).Applied() : [];
         }
     }
 
@@ -139,7 +156,7 @@ public static class Terrain
         if (!TerrainPlan.ValidId(id)) throw new ArgumentException("a plan id is 1 to 64 characters of a-z, 0-9, '.', '_', '-'", nameof(id));
         TerrainCaps.Require(TerrainCaps.Overlays);
         Services.RequireTickThread("Terrain.Forget");
-        return new TerrainEngine(Backend("Terrain.Forget"), Session, null).Forget(id);
+        return Backend("Terrain.Forget") is { } backend && new TerrainEngine(backend, Session, null).Forget(id);
     }
 
     /// <summary>Forget ownership, or explicitly refuse terrain restoration (original cells are not stored).</summary>
@@ -151,7 +168,9 @@ public static class Terrain
         if (!TerrainPlan.ValidId(id)) throw new ArgumentException("invalid plan id", nameof(id));
         TerrainCaps.Require(TerrainCaps.Overlays);
         Services.RequireTickThread("Terrain.Forget");
-        return new TerrainEngine(Backend("Terrain.Forget"), Session, null).Forget(id, restoreTerrain);
+        return Backend("Terrain.Forget") is { } backend
+            ? new TerrainEngine(backend, Session, null).Forget(id, restoreTerrain)
+            : new TerrainResult(false, Unloaded, TerrainState.Refused, id, 0, 0, 0, []);
     }
 
     /// <summary>A blast of the ground at <paramref name="center"/>: the game's own terraforming (its explosions' crater
@@ -184,7 +203,11 @@ public static class Terrain
     public static Task<TerrainDamageResult> Damage(WorldPosition center, float radius, TerrainStrength strength,
         TerrainDamageOptions? options = null) => Explosions.Damage(center, radius, strength, options);
 
-    private static (TerrainEngine, TerrainPlan, TerrainApplyOptions, int) Begin(TerrainPatch patch, TerrainApplyOptions? options, string capability, string api)
+    // what a late call (code of a mod that unloaded) gets: nothing was done
+    private const string Unloaded = "the mod has unloaded";
+
+    // The engine is null for a late call of a mod that unloaded (logged once): the member does nothing.
+    private static (TerrainEngine?, TerrainPlan, TerrainApplyOptions, int) Begin(TerrainPatch patch, TerrainApplyOptions? options, string capability, string api)
     {
         var o = options ?? new TerrainApplyOptions();
         var edge = TerrainPlan.BatchEdge(o.CellsPerTick);
@@ -192,29 +215,37 @@ public static class Terrain
         var plan = TerrainPlan.Lower(patch);
         TerrainCaps.Require(capability);
         Services.RequireTickThread(api);
-        return (new TerrainEngine(Backend(api), Session, Raise), plan, o, edge);
+        return (Backend(api) is { } backend ? new TerrainEngine(backend, Session, Raise) : null, plan, o, edge);
     }
 
-    private static ITerrainBackend Backend(string api)
+    // Null for a late call of a mod that unloaded (logged once).
+    private static ITerrainBackend? Backend(string api)
     {
+        if (!ModContext.TryCaller(api, out var mod)) return null;
         if (BackendFactory is { } f) return f();
-        var mod = ModContext.CurrentMod ?? throw new InvalidOperationException($"{api} needs a mod context (call it from mod code)");
+        if (mod is null) throw new InvalidOperationException($"{api} needs a mod context (call it from mod code)");
         if (_session != Lifecycle.ServerSession)
         {
             Session.Clear();
             _session = Lifecycle.ServerSession;
         }
-        Watch(mod);
-        return new BuildTerrainBackend(mod, Session.Budget);
+        return Watch(mod) ? new BuildTerrainBackend(mod, Session.Budget) : null;
     }
 
     private static void Raise(TerrainChangedEvent e)
     {
         Action<TerrainChangedEvent>? handlers;
-        lock (EventGate) handlers = _changed;
+        HashSet<Delegate>? gone = null;
+        lock (EventGate)
+        {
+            handlers = _changed;
+            foreach (var (owner, handler) in OwnedHandlers)
+                if (ModContext.LateCall("Terrain.Changed", owner)) (gone ??= []).UnionWith(handler.GetInvocationList());
+        }
         if (handlers is null) return;
         foreach (var h in handlers.GetInvocationList())
         {
+            if (gone?.Contains(h) == true) continue;  // a handler of a mod that unloaded: none of its code runs
             try { ((Action<TerrainChangedEvent>)h)(e); }
             catch (Exception ex) { Warn($"terrain: a Changed handler threw: {ex.Message}"); }
         }
