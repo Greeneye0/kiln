@@ -1706,6 +1706,9 @@ Hud.Show("mymod.status", () => $"temp {_temp:F1}", HudAnchor.TopRight, Color.Ora
 var line = Hud.Show("mymod.msg", "static text");  line.Text = "changed";  line.Dispose();
 Hud.Toast("Saved!", ToastKind.Success, seconds: 3);  // any thread
 ```
+`Hud.Remove(id)` removes only your mod's own line with that id (since 1.0: another mod's and Kiln's own stay), and a late
+call (your mod has unloaded) removes nothing. `line.Dispose()` and `Hud.Remove(line)` remove the line you hold.
+
 **Only while playing** (since 0.2.0-dev.32.2): set `line.PlayHudOnly = true` and the line is left out while one of the
 game's menus covers the world (map, inventory, crafting, chests, character, journal, skill tree, NPC dialog, pause and
 settings, the main menu, loading and cinematic screens); in the text chat, on a screen Kiln does not know and while the
