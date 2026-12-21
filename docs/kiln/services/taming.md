@@ -296,9 +296,13 @@ checks each animal's entity serial: kiln.world's incarnation of the id (`world.e
   drops no event for it. Once it reads a serial for an animal, it keeps that one.
 - A serial lives in one process's ledger and is never saved: after a load every animal has a new one. The watch starts
   anew with each world session anyway, and `TamedBy` is Kiln's memory of that session (the game keeps no tamer), so a
-  load changes nothing a mod could read before. Not yet tested on a live server: whether the game ever puts the same
-  animal into its entity map again within a session (a new serial for the same animal, which would read as a new
-  animal); kiln.world's ledger counted no such case in the dev.33 labs.
+  load changes nothing a mod could read before.
+- Within a session, an animal whose entity leaves the game's entity map and comes back (a dedicated server unloads a
+  256 m area once every player is far from it, and loads it again when one returns) has a new serial, so it reads as a
+  new animal. While anyone listens that is as before 1.0: a look that finds the id gone forgets it. Only while nobody
+  listens did the id alone carry `TamedBy` over, if the animal came back under the same id. Not yet tested on a live
+  server: whether it does, and whether the game ever updates a live animal's entry in place (kiln.world's ledger counted
+  no such in-place update in the dev.33 labs).
 
 **A mod's creature** (`NativeTaming.Hook(creature, hook)`). The events carry the animal's Kiln id
 (`CreatureId`: a mod's creature block, `my-mod:fox`, when the animal is one, else its creatures registry id). A hook on an

@@ -151,7 +151,7 @@ Kiln changes none of that.
   that takes a gone animal's id is new (no event from the old one's state; `TamedBy`, `LastStepBy` and `StepsBy` start
   empty; a farm animal first seen tamed gets no `NativeTamedEvent`, so a hook's `Tamed` never removes it). The same
   animal keeps `TamedBy` while nobody listens. Without a readable serial it goes by id, as before. `TamedBy` is the
-  session's memory, never saved.
+  session's memory, never saved, and an animal whose area the server unloads and loads again comes back as a new one.
 - `NativeTaming.PetStep(creature, player)` makes one step of the game's taming for a player in game (lab-proven on the
   server; a player who is not there is `OwnerOffline`); `PetStep(creature)` with nobody named stays experimental (KILNX002).
   `NativeTaming.Hook(creature, new NativeTamingHook { Progress, BaitEaten, Tamed })` hooks the game's taming of your

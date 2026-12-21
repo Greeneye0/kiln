@@ -647,8 +647,16 @@ id, as before.
 **Rebirths and streaming.** The ledger also mints a new serial when the state applier updates a record in place under an
 id that is still there (a "rebirth"). For the same animal that would read as a new animal: no event, `TamedBy` empty. All
 166 server-stop lines of kiln.world's ledger in the dev.33 lab logs under `dev33/out` (20 lab folders, dedicated servers;
-list in `dev33/out/v1-taming-identity/logs/ledger-rebirths-dev33-labs.txt`) count **0 rebirths**, births equal to
-retirements. Whether the server retires and makes again a live animal of the same id inside one session (an entity grid
-streamed out and back in while players are away, the grid deserializer's retirement, reason 4) was not observed: the open
-question for the end-phase lab. Before 1.0 the same case kept `TamedBy` only when no look fell between the two (a look
-that finds the id gone forgets it).
+list in `dev33/out/v1-taming-identity/logs/ledger-rebirths-dev33-labs.txt`) count **0 rebirths**. Their births equal
+their retirements, but that says nothing about streaming: a world stop retires every entity, and a retirement followed by
+a birth under the same id counts as one of each, not as a rebirth.
+
+The dedicated server does unload far areas within a session: `world/SceneCellUnload` unloads a 256 m cell once every
+corner is over 258 m from every player, and the keep-area lab saw 729 entities near the spawn fall to 22 a second after a
+lease ended with the bot 778 m away ([world.md](world.md), keeping a far area). An entity that comes back enters the
+entity map again through the emplace, the map's only insertion (streamed grids: the world update's grid deserializer and
+create-or-update, [collider-registration.md](collider-registration.md)), so it has a new serial: a returning animal reads
+as a new animal. While anyone listens that is as before 1.0 (a look
+that finds the id gone forgets it). Only through a time nobody listens did the id alone carry `TamedBy` over, and only if
+the animal came back under the same id. Open for the end-phase lab: whether a streamed animal keeps its id, and whether
+the server ever updates a live animal in place.

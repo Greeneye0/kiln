@@ -412,6 +412,13 @@ internal interface INativeTamingWorld
     WorldPosition? GroundBelow(WorldPosition from, double maxDown, out string? why);
     bool BaitReady(Guid template, out string? why);
     BaitIdentity Identity(EntityId entity);
+    /// <summary>The watch's serial of the entity: <see cref="Identity"/>, or default where it cannot be read, with no exception
+    /// for that (the watch reads it for every listed animal at every look).</summary>
+    BaitIdentity Serial(EntityId entity)
+    {
+        try { return Identity(entity); }
+        catch (Exception x) when (x is InvalidOperationException or NotSupportedException or ArgumentException) { return default; }
+    }
     EntityRef SpawnBait(Guid template, WorldPosition at, out string? why);
     void PublishBait(EntityRef bait, Guid template, WorldPosition at);
     bool BaitAlive(EntityRef bait);
@@ -501,6 +508,16 @@ internal sealed class GameNativeTamingWorld : INativeTamingWorld
         if (!read.IsOk || read.Value.IsNone || read.Value.Id != entity || read.Value.Session == 0)
             throw new InvalidOperationException($"cannot identify {entity} ({read.Status})");
         return new(entity, read.Value.Session, read.Value.Generation);
+    }
+
+    // Identity's read without its throw: where the row is off or the read fails, an exception for every listed animal at every
+    // look would allocate and unwind there
+    public BaitIdentity Serial(EntityId entity)
+    {
+        if (!CanIdentify || !Reader()) return default;
+        var read = WorldConcurrent.OpenForService(_reader, entity);
+        return read.IsOk && !read.Value.IsNone && read.Value.Id == entity && read.Value.Session != 0
+            ? new(entity, read.Value.Session, read.Value.Generation) : default;
     }
 
     public EntityRef SpawnBait(Guid template, WorldPosition at, out string? why)
@@ -681,12 +698,12 @@ internal static class NativeTamingRuntime
     // id is another animal. A serial Kiln cannot read (the row off, no reader, the ledger busy, an id born before the ledger
     // or one it forgot: generation 0) checks nothing, and the watch reads as before 1.0; it never drops an event for that.
 
-    /// <summary>The animal's serial now; default when it cannot be read.</summary>
+    /// <summary>The animal's serial now; default when it cannot be read, or when Kiln's read itself faults.</summary>
     internal static BaitIdentity SerialOf(EntityId e)
     {
         try
         {
-            var id = World.Identity(e);
+            var id = World.Serial(e);
             return id.Id == e && Known(id) ? id : default;
         }
         catch (Exception x) when (x is InvalidOperationException or NotSupportedException or ArgumentException) { return default; }

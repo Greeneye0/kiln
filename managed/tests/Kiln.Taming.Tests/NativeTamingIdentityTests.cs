@@ -278,4 +278,31 @@ public sealed class NativeTamingIdentityTests : IDisposable
         Assert.Empty(_w.Destroyed);
         Assert.Null(NativeTaming.Read(Dog)!.TamedBy);
     }
+
+    // ---- the cost of a look ----
+
+    // The watch reads the serial of every listed animal at every look. Where the game world cannot read it (the row
+    // world.entity_incarnation off: a game build sigdb has not qualified yet, or a stopped ledger) it answers none without
+    // an exception each: a throw per animal per look would allocate and unwind hundreds of times every 5 steps.
+    [Fact]
+    public void Where_the_game_world_cannot_read_a_serial_it_answers_none_without_an_exception()
+    {
+        NativeTamingRuntime.World = new GameNativeTamingWorld();
+        Assert.False(Capabilities.Is("world.entity_incarnation"));
+        var me = Environment.CurrentManagedThreadId;
+        var thrown = 0;
+        void Count(object? sender, System.Runtime.ExceptionServices.FirstChanceExceptionEventArgs e)
+        {
+            if (Environment.CurrentManagedThreadId == me) thrown++;
+        }
+        var serials = new List<BaitIdentity>();
+        AppDomain.CurrentDomain.FirstChanceException += Count;
+        try
+        {
+            for (var i = 0u; i < 100; i++) serials.Add(NativeTamingRuntime.SerialOf(new EntityId(3000 + i)));
+        }
+        finally { AppDomain.CurrentDomain.FirstChanceException -= Count; }
+        Assert.All(serials, s => Assert.Equal(default, s));
+        Assert.Equal(0, thrown);
+    }
 }

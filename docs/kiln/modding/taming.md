@@ -261,8 +261,9 @@ choice: these say who petted.
 animal's entity serial, so an animal that takes a gone animal's id is a new animal to it: no step, bait or tame from the
 old one's state, and `TamedBy` and `LastStepBy` start empty. A `NativeTamedEvent` (and your hook's `Tamed`) means the
 watch saw this animal tamed; a farm animal it first meets tamed gets none. The same animal keeps its `TamedBy` while
-nobody listens. Where the serial cannot be read, the watch goes by the id, as before. `TamedBy` is not saved: keep your
-own record if you need it after a restart. See [Which animal](../services/taming.md).
+nobody listens. Where the serial cannot be read, the watch goes by the id, as before. `TamedBy` is not saved, and an
+animal whose area the server unloads (every player far away) and loads again comes back as a new animal: keep your own
+record if you need it later. See [Which animal](../services/taming.md).
 
 **Your own creature.** `NativeTaming.Hook("my-mod:fox", new NativeTamingHook { Progress = ..., Tamed = ... })` routes the
 game's taming of your creature (a creature block on a tameable wild animal's body, or any creatures registry id or
