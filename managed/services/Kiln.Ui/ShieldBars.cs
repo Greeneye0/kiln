@@ -57,31 +57,38 @@ public static partial class Ui
 
         /// <summary>Shows a shield of <paramref name="amount"/> health points on <paramref name="entity"/>'s health bars,
         /// in <paramref name="color"/> (null: <see cref="DefaultColor"/>); 0 or less takes your mod's off. Replaces your
-        /// mod's earlier value for the entity. Display only. On a server it goes to every Kiln client. Any thread.</summary>
+        /// mod's earlier value for the entity. Display only. On a server it goes to every Kiln client. A late call
+        /// (your mod has unloaded: its own thread, a timer or an await that resumes after the unload) shows nothing (since 1.0). Any
+        /// thread.</summary>
         /// <exception cref="ArgumentException"><paramref name="entity"/> is <see cref="EntityId.None"/>.</exception>
         [AnyThread]
         public static void Set(EntityId entity, int amount, Color? color = null)
         {
             if (entity.IsNone) throw new ArgumentException("no entity", nameof(entity));
-            var mod = UiModCalls.Caller;
+            if (!UiModCalls.TryCaller("Ui.ShieldBars.Set", out var mod)) return;
             UiModCalls.RequireAlive(mod);
             UiModCalls.Watch(mod);
             ShieldBarsRuntime.WatchSession();  // the first mod update may precede the new world's first UI tick
             ShieldBarsRuntime.SetSource(ShieldBarsRuntime.SourceOf(mod), mod, entity.Value, amount, (color ?? DefaultColor).Rgba);
         }
 
-        /// <summary>Takes your mod's shield off <paramref name="entity"/> (others' stay). Any thread.</summary>
+        /// <summary>Takes your mod's shield off <paramref name="entity"/> (others' stay). A late call
+        /// (your mod has unloaded: its own thread, a timer or an await that resumes after the unload) takes nothing off, not even Kiln's own
+        /// (since 1.0). Any thread.</summary>
         [AnyThread]
         public static void Clear(EntityId entity)
         {
-            if (entity.IsNone) return;
-            var mod = UiModCalls.Caller;
+            if (entity.IsNone || !ModContext.TryCaller("Ui.ShieldBars.Clear", out var mod)) return;
             ShieldBarsRuntime.SetSource(ShieldBarsRuntime.SourceOf(mod), mod, entity.Value, 0, 0);
         }
 
-        /// <summary>Takes every shield your mod set off. Any thread.</summary>
+        /// <summary>Takes every shield your mod set off. A late call (your mod has unloaded: its own thread, a timer or an await that resumes after the unload)
+        /// takes nothing off, not even Kiln's own (since 1.0). Any thread.</summary>
         [AnyThread]
-        public static void ClearAll() => ShieldBarsRuntime.RemoveSource(ShieldBarsRuntime.SourceOf(UiModCalls.Caller));
+        public static void ClearAll()
+        {
+            if (ModContext.TryCaller("Ui.ShieldBars.ClearAll", out var mod)) ShieldBarsRuntime.RemoveSource(ShieldBarsRuntime.SourceOf(mod));
+        }
 
         /// <summary>The shield <paramref name="entity"/> shows on this side, in health points (every mod's and status's,
         /// and on a joined client its server's); 0 for none. Any thread.</summary>

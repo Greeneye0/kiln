@@ -260,8 +260,11 @@ public static partial class Ui
         /// <returns>A handle your mod owns: dispose it to show the part again (when nothing else hides it).</returns>
         /// <exception cref="ArgumentOutOfRangeException"><paramref name="part"/> is not one of the parts.</exception>
         /// <exception cref="KilnUnavailableException"><see cref="PartsAvailable"/> is false.</exception>
+        /// <remarks>A late call (your mod has unloaded: its own thread, a timer or an await that resumes after the unload) hides nothing and
+        /// returns a handle that does nothing. Since 1.0.</remarks>
         [AnyThread, RequiresCapability(Capability)]
-        public static IDisposable Hide(GameHudPart part) => GameHudParts.Hide(UiModCalls.Caller, part);
+        public static IDisposable Hide(GameHudPart part) =>
+            UiModCalls.TryCaller("Ui.GameHud.Hide", out var mod) ? GameHudParts.Hide(mod, part) : UiModCalls.Nothing();
     }
 
     /// <summary>A mod's entries in the game's own key-hint bar, the row of key caps and controller glyphs at the bottom of
@@ -295,8 +298,11 @@ public static partial class Ui
         /// <param name="id">Your mod's name for the entry (any text; another mod's ids are its own).</param>
         /// <param name="hint">The entry.</param>
         /// <exception cref="ArgumentNullException"><paramref name="id"/> or <paramref name="hint"/> is null.</exception>
+        /// <remarks>A late call (your mod has unloaded: its own thread, a timer or an await that resumes after the unload) keeps nothing and is
+        /// refused with the reason "the mod has unloaded". Since 1.0.</remarks>
         [AnyThread]
-        public static GameHudResult Set(string id, GameHint hint) => GameHintsRuntime.Set(UiModCalls.Caller, id, hint);
+        public static GameHudResult Set(string id, GameHint hint) =>
+            UiModCalls.TryCaller("Ui.GameHints.Set", out var mod) ? GameHintsRuntime.Set(mod, id, hint) : GameHudResult.No(UiModCalls.Unloaded);
 
         /// <summary>Your mod's entry <paramref name="id"/> as <see cref="Set"/> kept it, or null when there is none (never set,
         /// refused, removed, or your mod's entries were cleared). Another mod's entries are not seen. Any thread. Since
@@ -306,17 +312,26 @@ public static partial class Ui
         /// <example><code>
         /// if (Ui.GameHints.Get("dig") is null) Ui.GameHints.Set("dig", new GameHint("Dig") { Key = new KeyChord('G', KeyMods.None) });
         /// </code></example>
+        /// <remarks>A late call (your mod has unloaded: its own thread, a timer or an await that resumes after the unload) reads null. Since
+        /// 1.0.</remarks>
         [AnyThread]
-        public static GameHint? Get(string id) => GameHintsRuntime.Get(UiModCalls.Caller, id);
+        public static GameHint? Get(string id) => ModContext.TryCaller("Ui.GameHints.Get", out var mod) ? GameHintsRuntime.Get(mod, id) : null;
 
-        /// <summary>Takes your mod's entry <paramref name="id"/> away; false when there was none. Any thread.</summary>
+        /// <summary>Takes your mod's entry <paramref name="id"/> away; false when there was none. A late call
+        /// (your mod has unloaded: its own thread, a timer or an await that resumes after the unload) takes nothing away and answers false
+        /// (since 1.0). Any thread.</summary>
         /// <exception cref="ArgumentNullException"><paramref name="id"/> is null.</exception>
         [AnyThread]
-        public static bool Remove(string id) => GameHintsRuntime.Remove(UiModCalls.Caller, id);
+        public static bool Remove(string id) => ModContext.TryCaller("Ui.GameHints.Remove", out var mod) && GameHintsRuntime.Remove(mod, id);
 
-        /// <summary>Takes all of your mod's entries away (unloading the mod does too). Any thread.</summary>
+        /// <summary>Takes all of your mod's entries away (unloading the mod does too). A late call
+        /// (your mod has unloaded: its own thread, a timer or an await that resumes after the unload) takes nothing away (since 1.0). Any
+        /// thread.</summary>
         [AnyThread]
-        public static void Clear() => GameHintsRuntime.RemoveOwnedBy(UiModCalls.Caller);
+        public static void Clear()
+        {
+            if (ModContext.TryCaller("Ui.GameHints.Clear", out var mod)) GameHintsRuntime.RemoveOwnedBy(mod);
+        }
     }
 
     /// <summary>A mod's marks on the game's own compass, the strip of bearings at the top of the play HUD (Kiln's own compass
@@ -348,25 +363,37 @@ public static partial class Ui
         /// <param name="id">Your mod's name for the mark.</param>
         /// <param name="mark">The mark.</param>
         /// <exception cref="ArgumentNullException"><paramref name="id"/> or <paramref name="mark"/> is null.</exception>
+        /// <remarks>A late call (your mod has unloaded: its own thread, a timer or an await that resumes after the unload) keeps nothing and is
+        /// refused with the reason "the mod has unloaded". Since 1.0.</remarks>
         [AnyThread]
-        public static GameHudResult Set(string id, GameCompassMark mark) => GameCompassRuntime.Set(UiModCalls.Caller, id, mark);
+        public static GameHudResult Set(string id, GameCompassMark mark) =>
+            UiModCalls.TryCaller("Ui.GameCompass.Set", out var mod) ? GameCompassRuntime.Set(mod, id, mark) : GameHudResult.No(UiModCalls.Unloaded);
 
         /// <summary>Your mod's mark <paramref name="id"/> as <see cref="Set"/> kept it, or null when there is none (never set,
         /// refused, removed, or your mod's marks were cleared). Another mod's marks are not seen. Any thread. Since
         /// 0.2.0-dev.33.23.</summary>
         /// <param name="id">Your mod's name for the mark.</param>
         /// <exception cref="ArgumentNullException"><paramref name="id"/> is null.</exception>
+        /// <remarks>A late call (your mod has unloaded: its own thread, a timer or an await that resumes after the unload) reads null. Since
+        /// 1.0.</remarks>
         [AnyThread]
-        public static GameCompassMark? Get(string id) => GameCompassRuntime.Get(UiModCalls.Caller, id);
+        public static GameCompassMark? Get(string id) => ModContext.TryCaller("Ui.GameCompass.Get", out var mod) ? GameCompassRuntime.Get(mod, id) : null;
 
-        /// <summary>Takes your mod's mark <paramref name="id"/> away; false when there was none. Any thread.</summary>
+        /// <summary>Takes your mod's mark <paramref name="id"/> away; false when there was none. A late call
+        /// (your mod has unloaded: its own thread, a timer or an await that resumes after the unload) takes nothing away and answers false
+        /// (since 1.0). Any thread.</summary>
         /// <exception cref="ArgumentNullException"><paramref name="id"/> is null.</exception>
         [AnyThread]
-        public static bool Remove(string id) => GameCompassRuntime.Remove(UiModCalls.Caller, id);
+        public static bool Remove(string id) => ModContext.TryCaller("Ui.GameCompass.Remove", out var mod) && GameCompassRuntime.Remove(mod, id);
 
-        /// <summary>Takes all of your mod's marks away (unloading the mod does too). Any thread.</summary>
+        /// <summary>Takes all of your mod's marks away (unloading the mod does too). A late call
+        /// (your mod has unloaded: its own thread, a timer or an await that resumes after the unload) takes nothing away (since 1.0). Any
+        /// thread.</summary>
         [AnyThread]
-        public static void Clear() => GameCompassRuntime.RemoveOwnedBy(UiModCalls.Caller);
+        public static void Clear()
+        {
+            if (ModContext.TryCaller("Ui.GameCompass.Clear", out var mod)) GameCompassRuntime.RemoveOwnedBy(mod);
+        }
 
         /// <summary>Where <paramref name="position"/> sits on the game's compass in <paramref name="frame"/>, to draw a mark
         /// of your own there: false while marks cannot show, the camera is not known, or the bearing is past the compass's

@@ -287,7 +287,6 @@ Kiln.Time/Time.cs	1	0	0
 Kiln.Time/TimeEvents.cs	1	0	0
 Kiln.Time/Weather.cs	1	0	1
 Kiln.Ui/BuildCursor.cs	1	0	1
-Kiln.Ui/DamageNumbers.cs	0	0	1
 Kiln.Ui/EmfCanvases.cs	1	0	0
 Kiln.Ui/EmfHudLines.cs	1	0	0
 Kiln.Ui/GameHud.cs	1	0	0

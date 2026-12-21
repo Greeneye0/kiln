@@ -149,18 +149,25 @@ public static partial class Ui
         /// changes. Kept per mod (the most recent mod's applies) until <see cref="ClearTickSpacing"/> or the mod unloads.
         /// One plain tick per multiple: the widget has no major ticks. A spacing that would put more than 512 ticks on the
         /// bar (below max / 512) draws none (<see cref="PlayerBarAnchor.TickSpacing"/> 0): a finer step would stall the
-        /// game's tick loop. Any thread.</summary>
+        /// game's tick loop. A late call (your mod has unloaded: its own thread, a timer or an await that resumes after the unload)
+        /// sets nothing (since 1.0). Any thread.</summary>
         /// <exception cref="ArgumentOutOfRangeException"><paramref name="bar"/> is not defined, or
         /// <paramref name="spacing"/> is negative, NaN or infinite.</exception>
         /// <exception cref="KilnUnavailableException"><see cref="Available"/> is false.</exception>
         [ClientOnly, AnyThread, RequiresCapability(Capability)]
-        public static void SetTickSpacing(PlayerBar bar, float spacing) =>
-            PlayerBarsRuntime.SetTickSpacing(UiModCalls.Caller, bar, spacing);
+        public static void SetTickSpacing(PlayerBar bar, float spacing)
+        {
+            if (UiModCalls.TryCaller("Ui.PlayerBars.SetTickSpacing", out var mod)) PlayerBarsRuntime.SetTickSpacing(mod, bar, spacing);
+        }
 
         /// <summary>Drops your mod's tick spacing for <paramref name="bar"/>: another mod's, or the game's own, applies.
-        /// Any thread.</summary>
+        /// A late call (your mod has unloaded: its own thread, a timer or an await that resumes after the unload) drops nothing, not even
+        /// Kiln's own (since 1.0). Any thread.</summary>
         [ClientOnly, AnyThread]
-        public static void ClearTickSpacing(PlayerBar bar) => PlayerBarsRuntime.ClearTickSpacing(UiModCalls.Caller, bar);
+        public static void ClearTickSpacing(PlayerBar bar)
+        {
+            if (UiModCalls.TryCaller("Ui.PlayerBars.ClearTickSpacing", out var mod)) PlayerBarsRuntime.ClearTickSpacing(mod, bar);
+        }
 
         /// <summary>The tick spacing a mod set for <paramref name="bar"/> (the one that applies), or null when the game's own
         /// applies (<see cref="PlayerBarAnchor.GameTickSpacing"/>). Any thread.</summary>
@@ -170,10 +177,14 @@ public static partial class Ui
         /// <summary>Plays the HUD's own focus-full cue: queues the HUD event the game posts when focus reaches its max, so
         /// the focus bar plays its own focus-full sound in the next UI frame. Presentation only (no value changes); the
         /// bar's full look follows its value. A cue the HUD does not take within about 120 UI frames (no HUD) is dropped.
-        /// Any thread.</summary>
+        /// A late call (your mod has unloaded: its own thread, a timer or an await that resumes after the unload) plays nothing (since
+        /// 1.0). Any thread.</summary>
         /// <exception cref="KilnUnavailableException"><see cref="CueCapability"/> is off.</exception>
         [ClientOnly, AnyThread, RequiresCapability(CueCapability)]
-        public static void PlayFocusFullCue() => PlayerBarsRuntime.PlayFocusFullCue(UiModCalls.Caller);
+        public static void PlayFocusFullCue()
+        {
+            if (UiModCalls.TryCaller("Ui.PlayerBars.PlayFocusFullCue", out var mod)) PlayerBarsRuntime.PlayFocusFullCue(mod);
+        }
     }
 }
 

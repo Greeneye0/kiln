@@ -529,34 +529,45 @@ public static partial class Ui
         /// <summary>Gets or sets whether the game's own floating damage numbers are hidden globally while still
         /// firing <see cref="Subscribe"/> handlers and tracking <see cref="Live"/> snapshots. Setting throws
         /// <see cref="KilnUnavailableException"/> when <see cref="Available"/> is false. Unloading the mod that
-        /// enabled hiding reverts it. Any thread.</summary>
+        /// enabled hiding reverts it. A late set (your mod has unloaded: its own thread, a timer or an await that resumes after the unload)
+        /// changes nothing (since 1.0). Any thread.</summary>
         [ClientOnly, AnyThread]
         public static bool Hidden
         {
             get => DamageNumbersRuntime.GetHidden();
-            set => DamageNumbersRuntime.SetHidden(UiModCalls.Caller, value);
+            set
+            {
+                if (UiModCalls.TryCaller("Ui.DamageNumbers.Hidden", out var mod)) DamageNumbersRuntime.SetHidden(mod, value);
+            }
         }
 
         /// <summary>Gets or sets whether the game's floating hit-modifier labels (<see cref="DamageLabel"/>: Critical,
         /// Effective, Backstab Damage, Skillshot, Resisted) are hidden globally. Setting throws
         /// <see cref="KilnUnavailableException"/> when <see cref="LabelsAvailable"/> is false. Unloading the mod that
-        /// enabled hiding reverts it. Any thread.</summary>
+        /// enabled hiding reverts it. A late set (your mod has unloaded: its own thread, a timer or an await that resumes after the unload)
+        /// changes nothing (since 1.0). Any thread.</summary>
         [ClientOnly, AnyThread]
         public static bool LabelsHidden
         {
             get => DamageNumbersRuntime.GetLabelsHidden();
-            set => DamageNumbersRuntime.SetLabelsHidden(UiModCalls.Caller, value);
+            set
+            {
+                if (UiModCalls.TryCaller("Ui.DamageNumbers.LabelsHidden", out var mod)) DamageNumbersRuntime.SetLabelsHidden(mod, value);
+            }
         }
 
         /// <summary>Registers a per-number handler invoked once on the UI thread when each floating damage number
         /// first draws, in ascending <paramref name="order"/> (ties by registration order). Mutate <c>Text</c>,
         /// <c>Color</c> or <c>Hide</c> on the event. Dispose or unload your mod to unregister; five consecutive
-        /// exceptions stop the handler. Any thread.</summary>
+        /// exceptions stop the handler. A late call (your mod has unloaded: its own thread, a timer or an await that resumes after the unload)
+        /// registers nothing and returns a handle that does nothing (since 1.0). Any thread.</summary>
         [ClientOnly, AnyThread, RequiresCapability(Capability)]
         public static IDisposable Subscribe(Action<DamageNumberEvent> handler, int order = 0)
         {
             ArgumentNullException.ThrowIfNull(handler);
-            return DamageNumbersRuntime.Subscribe(UiModCalls.Caller ?? ModContext.OwnerOf(handler), handler, order);
+            return UiModCalls.TryCaller("Ui.DamageNumbers.Subscribe", handler, out var mod)
+                ? DamageNumbersRuntime.Subscribe(mod, handler, order)
+                : UiModCalls.Nothing();
         }
 
         /// <summary>Live floating damage numbers from the last completed game UI frame (screen position, age, scale,
@@ -958,11 +969,7 @@ internal static unsafe class DamageNumbersRuntime
         entry.Handle = handle;
         var reg = new Registration(id, mod, entry);
         entry.Registration = reg;
-        if (mod is not null)
-        {
-            mod.Retiring += reg.Dispose;
-            if (!mod.Alive) reg.Dispose();
-        }
+        if (mod is not null && !mod.TryOnRetiring(reg.Dispose)) reg.Dispose();  // it unloaded meanwhile: nothing stays
         if (!Entries.ContainsKey(id)) reg.Dispose();
         return reg;
     }
