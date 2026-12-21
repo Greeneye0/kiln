@@ -118,9 +118,13 @@ typedef struct KilnProgramDesc {
 /* program_slot kinds. The iterator is an array of qwords:
  *   [0] ctx | TPL | READ | WRITE (6 qwords each) | SINGLETON | OTHER_TPL | OTHER_READ, OTHER_WRITE | EVENT_IN |
  *   EVENT_OUT
- * Inside TPL, READ and WRITE the engine orders components by type index (ascending "keen::ecs::<name>", byte
- * compare), required and optional mixed; OTHER_TPL, OTHER_READ and OTHER_WRITE likewise each; singletons are in
- * descriptor order (read list, then write list). program_slot does this arithmetic for you. */
+ * Inside TPL, READ and WRITE the engine orders components by type index, required and optional mixed; OTHER_TPL,
+ * OTHER_READ and OTHER_WRITE likewise each; singletons are in descriptor order (read list, then write list). A type
+ * index is the world's order of its component types, which is not name order in general: kiln.world lays a program
+ * out in name order (ascending "keen::ecs::<name>", byte compare) and a world whose order differs refuses it, unless
+ * it is laid out per world (KILN_PROGRAM_WORLD_SLOTS, or since 1.0 a mod's declaration that runs in one world: see
+ * bind_program). program_slot does this arithmetic for you; for a program laid out per world its answer is one
+ * world's. */
 enum {
     KILN_SLOT_TPL = 0,         /* iter[slot] = template data of the current entity's archetype (NULL if optional+absent) */
     KILN_SLOT_READ = 1,        /* iter[slot] = the current entity's component (NULL if optional+absent) */
