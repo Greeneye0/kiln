@@ -148,7 +148,9 @@ When an owner is revoked (mod unload, hot reload, failed start), its queued writ
 - **revert** (the default, D11): a ONCE is put back to the value before that mod's write, but only if the field still holds
   the value Kiln wrote for it (compare-before-write). Otherwise the value stays and the report says `drifted` and who changed
   it if the journal knows. Rows of one field that come due together (mods removed in the same turn, or waiting for the same
-  key) are reverted newest write first, so each finds its own value and the field comes back to the game's. Under holds that
+  key) are reverted newest write first, so each finds its own value and the field comes back to the game's. A row restored
+  from the save is older than every write of this session, also when its key came back after another mod wrote the field
+  (the save keeps both, in that order). Under holds that
   stay, the reverted value lands beneath them (they still apply). A hold is
   released; the field gets back the value beneath the holds (a write the hold clamped, the game's last change it undid,
   else the value before it) and the holds that stay are recomposed over it, but only if the field still holds what the

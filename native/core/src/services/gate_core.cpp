@@ -744,6 +744,9 @@ struct Gate::Impl {
         // live owner, and is reverted when the key is back, whether or not the mod has an instance by then (a restored row
         // and a ONCE the mod wrote wait for the mod instead). Cleared when the mod's instance writes the row again
         bool released = false;
+        // made by restore_cell from a saved record, and no write of this session has touched it since: older than every
+        // write of this session whatever its last_order (a record whose key came back late lands after other mods' writes)
+        bool restored = false;
         uint64_t deadline = 0;
         std::string source;
         // a list row (kRowList) of a field saved with the world: the list before the owner's first op and after its last
@@ -3495,11 +3498,18 @@ struct Gate::Impl {
         return n;
     }
 
+    // the newer of two rows of one cell: a row of this session's writes before a restored one, else the later last_order
+    static bool newer_row(const OwnerRow& a, const OwnerRow& b) {
+        if (a.restored != b.restored) return b.restored;
+        return a.last_order > b.last_order;
+    }
+
     OwnerRow& row_of_locked(World& W, Cell& c, const OwnerSnap& o, uint32_t kind) {
         const uint64_t order = ++W.row_order;
         for (OwnerRow& r : c.rows) {
             if (r.mod != o.mod || r.kind != kind) continue;
             r.last_order = order;
+            r.restored = false;
             return r;
         }
         OwnerRow r;
@@ -4865,16 +4875,17 @@ struct Gate::Impl {
             const uint32_t how = h->removal;
             end_hold(W, *c, b, h, how, ref, live_of(h->mod) ? "not taken again after a reload" : "removed");
         }
-        // the rows of one cell due in this look unwind newest first (last_order), as raw rows do: each puts back the value
-        // beneath its own write (compare-before-write), so the stack comes down to the game's value. Oldest first, the older
-        // row found the newer one's value (drifted, left) and the newer one then put the older mod's value back for good.
-        // rows_out holds each cell's rows together (one pass per cell above)
+        // the rows of one cell due in this look unwind newest first (newer_row: last_order, a restored row before none of
+        // this session's), as raw rows do: each puts back the value beneath its own write (compare-before-write), so the
+        // stack comes down to the game's value. Oldest first, the older row found the newer one's value (drifted, left) and
+        // the newer one then put the older mod's value back for good. rows_out holds each cell's rows together (one pass per
+        // cell above)
         for (size_t i = 0; i < rows_out.size();) {
             size_t j = i + 1;
             while (j < rows_out.size() && rows_out[j].first == rows_out[i].first) ++j;
             std::stable_sort(rows_out.begin() + static_cast<std::ptrdiff_t>(i), rows_out.begin() + static_cast<std::ptrdiff_t>(j),
                              [](const std::pair<Cell*, size_t>& a, const std::pair<Cell*, size_t>& b) {
-                                 return a.first->rows[a.second].last_order > b.first->rows[b.second].last_order;
+                                 return newer_row(a.first->rows[a.second], b.first->rows[b.second]);
                              });
             i = j;
         }
@@ -5116,8 +5127,10 @@ struct Gate::Impl {
             OwnerSnap o;
             o.id = live_owner_of_locked_free(r.mod);
             o.mod = r.mod, o.label = r.label.empty() ? r.mod : r.label, o.gen = r.generation;
+            const size_t had = c.rows.size();
             if (b.flags & KILN_GATE_F_LIST) {  // a list row: its lists before and after, for the next save and a removal
                 OwnerRow& row = row_of_locked(W, c, o, kRowList);
+                row.restored = c.rows.size() != had;  // a new row: older than this session's writes (a mod's own row stays its)
                 row.flags = r.flags;
                 set_json(W, row.before_json, r.base_json);
                 set_json(W, row.after_json, r.last_json);
@@ -5128,6 +5141,7 @@ struct Gate::Impl {
                 return false;
             }
             OwnerRow& row = row_of_locked(W, c, o, KILN_GATE_ONCE);
+            row.restored = c.rows.size() != had;
             row.flags = r.flags;
             row.before = r.base, row.after = r.last, row.step = r.since, row.removal = r.removal, row.writes = 1;
             c.base = r.base, c.last = r.last, c.has_last = true, c.since = r.since;
@@ -6647,7 +6661,7 @@ void Gate::for_each_record(uint32_t world_kind, bool saved_only, const std::func
                 if (row.kind == KILN_GATE_ONCE) once.push_back(&row);
             }
             if (saved_only) {
-                std::sort(once.begin(), once.end(), [](const auto* a, const auto* b) { return a->last_order > b->last_order; });
+                std::sort(once.begin(), once.end(), [](const auto* a, const auto* b) { return Impl::newer_row(*a, *b); });
             }
             Value visible = c.has_left ? c.left : c.last;
             Value below_hold = c.unheld;

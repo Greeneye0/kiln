@@ -3788,6 +3788,36 @@ void test_unwind_newest_first() {
         check(f.cr.get(4).health == 100 && row(f, "x", 4, "reverted") && row(f, "y", 4, "reverted"),
               "unwind: two mods removed while away, the key back: 700 -> 500 -> 100");
     }
+    {
+        // a row restored from the save after another mod's write of this session on the same field (its key came back
+        // late): it is the older one whatever order they reached the cell in. The save keeps both (oldest first), and both
+        // removed in one turn unwind 900 -> 500 -> 100
+        Fixture f;
+        f.g->world_stopping(KILN_WORLD_SERVER);
+        f.g->world_started(KILN_WORLD_SERVER, 2);
+        for (uint64_t e = 1; e <= 8; ++e) f.cr.spawn(e);
+        const KilnOwner x = f.mod("x"), z = f.mod("z");
+        KilnGateOwnerInfo info{};
+        info.size = sizeof info;
+        f.g->owner_info(x, &info);  // x is loaded
+        f.cr.set_health(5, 500);    // the game's own save holds x's value
+        f.put(z, 0, 5, vi(900));
+        f.turn();
+        kiln::gate::Record r;
+        r.world_kind = 0, r.field = f.cr.field(0), r.key = Creatures::key(5), r.registry = "creatureState", r.field_name = "health";
+        r.mod = "x", r.generation = 1, r.base = vi(100), r.last = vi(500);
+        std::string why;
+        check(f.g->restore(r, &why) == KILN_OK, "unwind: a row restored after another mod's write of this session");
+        f.turn();
+        std::vector<kiln::gate::Record> saved;
+        f.g->for_each_record(KILN_WORLD_SERVER, true, [&](const kiln::gate::Record& s) { saved.push_back(s); });
+        check(saved.size() == 2 && saved[0].mod == "x" && saved[1].mod == "z",
+              "unwind: ... the save keeps both, the restored one first (" + std::to_string(saved.size()) + " records)");
+        f.core.revoke(x), f.core.revoke(z);
+        for (int i = 0; i < 40; ++i) f.turn();
+        check(f.cr.get(5).health == 100 && row(f, "x", 5, "reverted") && row(f, "z", 5, "reverted"),
+              "unwind: ... both removed in one turn: 900 -> 500 -> 100 (" + std::to_string(f.cr.get(5).health) + ")");
+    }
 }
 
 // INT3 (core leftover b): a write its binder finishes later (PENDING), of which the game keeps another value (CLAMPED, its own
