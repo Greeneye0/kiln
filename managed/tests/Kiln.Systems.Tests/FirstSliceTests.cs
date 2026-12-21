@@ -80,7 +80,7 @@ public sealed class FirstSliceTests
         var held = new List<Action>();
         FirstSlice.Elsewhere = held.Add;
         w.LayoutHas.Add(NameHash("keen::ecs::Fuel"));
-        w.LayoutHas.Contains(0);  // the fake's own collections: not the slice's
+        w.LayoutHas.Contains(NameHash("keen::ecs::Fuel"));  // the fake's own collections, a hit as in the slice: not the slice's
         w.ArchetypeResults.TryDequeue(out _);
         w.Marks.Add((0, 0, 0));
         w.Marks.Clear();
