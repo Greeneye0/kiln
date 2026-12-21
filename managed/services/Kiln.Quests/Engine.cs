@@ -196,10 +196,14 @@ public static partial class Quests
         Validate(q);
         EnsureStarted();
         var entry = new Entry(q, owner, fromJson);
-        QuestPlaces.Defined(q);
         // the undo runs on the caller's thread (its mod went while the definition was added): the places it held are the
-        // tick's, so it lets go of them at the next tick (QuestTick); the unload's own removal runs on the tick
-        if (!QuestsInternals.Register(owner, () => { lock (Gate) Registry[q.FullId] = entry; }, () => Remove(entry), () => Remove(entry, onTick: false))) return q;
+        // tick's, so it lets go of them at the next tick (QuestTick); the unload's own removal runs on the tick. Only a
+        // definition that is added shows again (QuestPlaces.Defined): one refused because its mod is gone stays let go of.
+        if (!QuestsInternals.Register(owner, () =>
+            {
+                QuestPlaces.Defined(q);
+                lock (Gate) Registry[q.FullId] = entry;
+            }, () => Remove(entry), () => Remove(entry, onTick: false))) return q;
         if (owner is not null) CodeOwners.AddOrUpdate(q, owner);
         QuestObjectives.Rebuild();
         if (!fromJson) NativeExport.Changed(q.ModId);

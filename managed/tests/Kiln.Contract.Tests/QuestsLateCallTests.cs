@@ -319,6 +319,37 @@ public sealed class QuestsLateCallTests : ContractTest
         }
     }
 
+    // R3a third review: Define marked its definition as shown again (QuestPlaces.Defined) before it asked whether the mod was
+    // still there. A Define of the same definition object that its mod's unload had let go of, refused because the mod went
+    // in between (TryCaller passed, the unload came, Register found the mod gone), took the mark away: a step of it shown
+    // afterwards held the definition (and the gone mod's code) again. Only a definition that is added is marked shown now.
+    [Fact]
+    public void A_definition_refused_because_its_mod_went_stays_let_go_of()
+    {
+        var mod = NewMod("refused-shown", 932);
+        var quest = Hunt("refused-shown-hunt");
+        DefineAs(mod, quest);
+        var book = Quests.BookOf(QuestHolder.World);
+        var record = new QuestRecord { StepId = "only" };
+        book.Quests[quest.FullId] = record;
+        try
+        {
+            mod.Retire();
+            // Define's add as it runs after TryCaller passed and the unload came: Register refuses (the mod is gone)
+            var add = typeof(Quests).GetMethod("Add", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+            Assert.Same(quest, add.Invoke(null, [quest, mod, false]));
+            Assert.Null(Quests.Find(quest.FullId));
+            QuestPlaces.EnterStep(quest, QuestHolder.World, record, quest.Steps[0]);
+            for (var i = 0; i < 3; i++) QuestTick.Drain();
+            Assert.False(QuestPlaces.Holds(quest));
+        }
+        finally
+        {
+            book.Quests.Remove(quest.FullId);
+            HostAccess.Current = null;
+        }
+    }
+
     // R3a second review: a hot reload whose step now spawns another creature took the old creatures over as the new spawn's.
     // The encounter starts over with the new creature instead (the old ones are removed).
     [Fact]
