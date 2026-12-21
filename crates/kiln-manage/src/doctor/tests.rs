@@ -1259,6 +1259,26 @@ fn hotfix9_quick_check_at_the_reported_client_sizes() {
     assert_eq!(found.args["file"], DATA_FILES[1]);
     assert_eq!(found.args["size"], "217948160");
     assert_eq!(found.args["steamSize"], "217018368");
+    // The bound alone would let a read or hash of these 208 MiB through on a fast machine (review). The same pair 48 GiB
+    // larger (sparse files, unix) would not: the check reads the header prefixes and the resources' sizes only.
+    #[cfg(unix)]
+    {
+        const MORE: u64 = 48 << 30;
+        let mut listed = header.clone();
+        listed[24..32].copy_from_slice(NEW_HEADER);
+        let resize = |more: u64| {
+            fx.steam_lists(&listed, 217_018_368 + more);
+            for (rel, bytes) in [(DATA_FILES[1], 217_948_160 + more), (BACKUP_FILES[1], 217_018_368 + more)] {
+                std::fs::OpenOptions::new().write(true).open(fx.game.join(rel)).unwrap().set_len(bytes).unwrap();
+            }
+        };
+        resize(MORE);
+        let big = quick::check(&fx.input(), quick::TEST_BUDGET);
+        eprintln!("Hotfix 9 mixed pair, 48 GiB more resources, took {} ms", big.ms);
+        assert!(big.ms < quick::TEST_CHEAP_MS, "{} ms", big.ms);
+        assert_eq!(big.findings.iter().find(|f| f.id == MIXED_ID).unwrap().args["size"], (217_948_160 + MORE).to_string());
+        resize(0);
+    }
     // A normal modded pair of the same build needs only the header prefixes.
     header[24..32].copy_from_slice(NEW_HEADER);
     fx.write(BACKUP_FILES[0], &header);
