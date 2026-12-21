@@ -70,9 +70,12 @@ public sealed partial class KeyBinding
 
     /// <summary>The selector the last <see cref="SetContext"/> restricted this action to (the same instance), or null: never
     /// restricted, or restricted again with null. Kept after <see cref="Dispose"/>. Any thread; a <see cref="SetContext"/> on
-    /// another thread at the same time can land between this read and <see cref="ContextValue"/>. Since 1.0.</summary>
+    /// another thread at the same time can land between this read and <see cref="ContextValue"/>. The words the Keys page
+    /// shows the player for when the action works are <see cref="ContextLabel"/>, which <see cref="SetContext"/> does not
+    /// set. Since 1.0.</summary>
     /// <seealso cref="SetContext"/>
     /// <seealso cref="ContextValue"/>
+    /// <seealso cref="ContextLabel"/>
     [AnyThread]
     public KeyContext? Context => Scope?.Context;
 
