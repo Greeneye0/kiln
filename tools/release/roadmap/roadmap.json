@@ -8497,6 +8497,13 @@
           "text": "Restoring game data, running the Doctor and backing up, saving or restoring a save no longer fail now and then with a message that another one is already running.",
           "area": "launcher",
           "kind": "fix"
+        },
+        {
+          "title": "A mod's first input step waits for the game",
+          "text": "A mod's first GameInput step after the game starts no longer fails with NoPlayer: it waits for the game's first input, about 1 s at most. Thanks to Maskinen (pull request 380).",
+          "area": "api",
+          "kind": "fix",
+          "gamePending": true
         }
       ]
     },
