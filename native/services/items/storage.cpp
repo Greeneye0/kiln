@@ -45,6 +45,15 @@ bool stage_point = false, post_point = false;
 uint32_t reason = KILN_CAP_REASON_SYMBOL_MISSING;
 std::string detail = "player storage is starting";
 uint64_t step = 0, restore_count = 0, capture_count = 0;
+// The connection (the player record's handle, new for every connection) whose join Kiln saw in each slot: its
+// character was read inside JoinApply, or joined from a world save (join_unread). 0: none.
+std::array<uint32_t, 16> seen_connection{};
+// The "why is this storage not ready" line (report_not_ready), per slot and connection.
+struct Waiting {
+    uint32_t connection = 0, lines = 0;
+    uint64_t since = 0, last = 0, said = 0;
+};
+std::array<Waiting, 16> waiting{};
 thread_local int read_slot = -1;
 constexpr size_t kJoinDepth = 4;
 struct JoinSlotFrame {
@@ -325,15 +334,24 @@ bool field(const char* type, const char* name, uint32_t* out, uint32_t wanted) {
     }
     return false;
 }
-bool identity(uint32_t slot, uint64_t* account, std::array<uint8_t, 16>* id) {
+const uint8_t* player_record(uint32_t slot) {
     if (!players_api || slot >= 16)
-        return false;
+        return nullptr;
     KilnPlayersStatus st{};
     st.size = sizeof st;
     if (players_api->status(&st) != KILN_OK || !st.records || !st.server_players)
-        return false;
-    auto p = reinterpret_cast<const uint8_t*>(st.server_players) + slot * player_stride;
-    return load(p, account_offset, account) && storage_copy(id->data(), p + id_offset, 16);
+        return nullptr;
+    return reinterpret_cast<const uint8_t*>(st.server_players) + slot * player_stride;
+}
+// The record's handle (+0), 0 when it cannot be read.
+uint32_t connection(uint32_t slot) {
+    uint32_t handle = 0;
+    auto p = player_record(slot);
+    return p && load(p, 0, &handle) ? handle : 0;
+}
+bool identity(uint32_t slot, uint64_t* account, std::array<uint8_t, 16>* id) {
+    auto p = player_record(slot);
+    return p && load(p, account_offset, account) && storage_copy(id->data(), p + id_offset, 16);
 }
 Player* player_entity(uint32_t entity) {
     for (auto& [s, p] : model.players)
@@ -511,6 +529,49 @@ void begin_save() {
     ticks.HighPart = time.dwHighDateTime;
     model.metadata(tag, static_cast<int64_t>(ticks.QuadPart / 10000ull - 11644473600000ull), guid);
 }
+// A character that has never been saved joins without being read: its client uploads only the creator's choices and
+// the server spawns it without characters/JoinApply, so there is no characters/Read (docs/re/player-storage.md). The
+// first world save captures it, and it is joined from that capture under its player record's identity. Only a
+// connection in game whose join Kiln did not see: everything else keeps what the model and the stored copy hold.
+// True when this capture joined the character; it stages nothing, the stored copy is restored first.
+bool join_unread(uint32_t slot, const void* character) {
+    const uint32_t handle = connection(slot);
+    {
+        std::lock_guard lock(storage_mu);
+        if (!enabled || !handle || seen_connection[slot] == handle)
+            return false;
+    }
+    KilnPlayer player{};
+    player.size = sizeof player;
+    if (players_api->get(slot + 1, &player) != KILN_OK || player.handle != handle || player.state != KILN_PLAYER_IN_GAME)
+        return false;
+    uint64_t w = 0, account = 0;
+    uint32_t witness_flags = 0;
+    std::array<uint8_t, 16> id{};
+    if (!character_witness(character, &w, main_baseline, &witness_flags) || !identity(slot, &account, &id) ||
+        id == std::array<uint8_t, 16>{})
+        return false; // the next world save tries again
+    std::lock_guard lock(storage_mu);
+    if (!enabled)
+        return false;
+    seen_connection[slot] = handle;
+    auto old = model.players.find(slot);
+    if (old != model.players.end()) {
+        const auto& was = old->second.witness;
+        if (!(was.flags & KIS_WITNESS_LEFT) && was.account == account && !std::memcmp(was.character, id.data(), 16))
+            return false; // this character's own live entry
+        // Another occupant's: as after a read, none of its holders reaches the new character.
+        for (const auto& [k, h] : old->second.holders)
+            garbage.push_back(h);
+    }
+    model.join(slot, account, id, w, step, witness_flags);
+    model.applied(slot, slot + 1);
+    items_log(KILN_LOG_INFO,
+              "player-storage: slot %u: the game read no saved character at this join (a new character has none until "
+              "its first save); its storage joins from this world save",
+              slot);
+    return true;
+}
 void on_capture_after(gf::characters::capture::AfterEvent& ev) {
     if (ev.cancelled())
         return;
@@ -519,10 +580,12 @@ void on_capture_after(gf::characters::capture::AfterEvent& ev) {
     if (!storage_copy(&result, ev.resultOut, sizeof result) || result.error || !storage_copy(&entity, ev.entityRef, sizeof entity) ||
         entity.id < 1 || entity.id > 16)
         return;
+    const uint32_t slot = entity.id - 1;
+    if (join_unread(slot, ev.character))
+        return;
     std::lock_guard lock(storage_mu);
     if (!enabled)
         return;
-    uint32_t slot = entity.id - 1;
     auto p = model.players.find(slot);
     if (p == model.players.end() || (p->second.witness.flags & KIS_WITNESS_LEFT))
         return; // left (or never read by this Kiln): no new pair for this slot
@@ -545,7 +608,9 @@ void after_read(int slot, const void* character) {
     std::array<uint8_t, 16> id{};
     const bool parsed = character_witness(character, &w, main_baseline, &witness_flags);
     const bool known = parsed && identity(static_cast<uint32_t>(slot), &account, &id);
+    const uint32_t handle = connection(static_cast<uint32_t>(slot));
     std::lock_guard lock(storage_mu);
+    seen_connection[static_cast<uint32_t>(slot)] = handle;
     auto old = model.players.find(static_cast<uint32_t>(slot));
     if (old != model.players.end()) {
         for (const auto& [k, h] : old->second.holders)
@@ -813,6 +878,92 @@ KilnResult public_state(KilnOwner owner, uint32_t handle, uint32_t entity, KilnS
     if (out->parked && h == p->holders.end())
         out->status = KIS_STATE_PARKED;
     return KILN_OK;
+}
+// What holds a registered storage back for the player in `slot`, in the words of report_not_ready's line; nullptr
+// when its holder is built. Reads only, allocates nothing.
+const char* not_ready(uint32_t slot, uint32_t handle, const std::string& key) {
+    if (!enabled)
+        return "player storage is off";
+    if (seen_connection[slot] != handle)
+        return "Kiln has not seen this player's character: the game read no saved character at the join (a new character "
+               "has none until its first save) and no world save has captured it since";
+    auto found = model.players.find(slot);
+    if (found == model.players.end() || (found->second.witness.flags & KIS_WITNESS_LEFT))
+        return "the character read at the join is not tied to this player: its record had no account or character id, or "
+               "Kiln dropped it as left";
+    const Player& p = found->second;
+    if (p.holders.count(key))
+        return nullptr;
+    if (!p.applied)
+        return "the game has not finished applying the character it read at the join";
+    if (!p.restored)
+        return model.bound() ? "kiln.saves has not handed over this character's stored copy (a Kiln.Saves line says why "
+                               "when it waits or fails)"
+                             : "kiln.saves has not attached to player storage, so nothing restores the stored copy";
+    if (p.locked)
+        return "this character's storage is read-only, its stored copy was written by a newer Kiln";
+    for (const auto& e : p.entries)
+        if (e.row.kind == KIS_ENTRY_PARKED && !e.records.empty() && key == e.row.key)
+            return e.row.reason >= KIS_PARK_HELD ? "its items are parked and held (/playerstorage list, release)"
+                                                 : "its items are parked";
+    uint8_t setup[84]{};
+    if (!component_copy(api->server_world(), kHashInventorySetup, p.witness.player, setup, sizeof setup) || !setup[83])
+        return "the player's inventory is not set up yet (InventorySetup is missing or not initialized)";
+    for (auto handle : {death_before_wrap, death_after_wrap}) {
+        KilnGameWrapInfo wrap{};
+        wrap.size = sizeof wrap;
+        if (!handle || !world_api || world_api->game_wrap_info(handle, &wrap) != KILN_OK || wrap.state != KILN_WRAP_ACTIVE)
+            return "the game program player_items_loot is not wrapped yet, so no storage is built";
+    }
+    if (!structural_access.storage)
+        return "the item program that gives the build its entity storage has not run";
+    for (const auto& [at, retry] : holder_retries)
+        if (at.first == slot && at.second == key)
+            return "its holder could not be created yet, one retry is pending";
+    return "its holder is not built yet";
+}
+constexpr uint64_t kNotReadyAfterMs = 30'000;
+constexpr uint32_t kNotReadyLines = 6; // per connection: a cause that comes and goes cannot fill the log
+// A registered storage that is not ready once its player has been in game 30 s gets one kiln.log line naming the
+// slot, the keys and why; another only when that changes (and held for two checks). Under storage_mu, about once a
+// second; it allocates only to write the line.
+void report_not_ready(uint64_t now) {
+    if (!players_api || model.registrations.empty())
+        return;
+    for (uint32_t slot = 0; slot < 16; ++slot) {
+        KilnPlayer player{};
+        player.size = sizeof player;
+        if (players_api->get(slot + 1, &player) != KILN_OK || player.state != KILN_PLAYER_IN_GAME)
+            continue;
+        auto& w = waiting[slot];
+        if (w.connection != player.handle)
+            w = {player.handle, 0, now, 0, 0};
+        uint64_t signature = 0;
+        for (const auto& [key, r] : model.registrations)
+            if (const char* why = not_ready(slot, player.handle, key))
+                signature = (signature ^ std::hash<std::string>{}(key) ^ reinterpret_cast<uintptr_t>(why)) *
+                            1099511628211ull;
+        const bool steady = signature == w.last;
+        w.last = signature;
+        if (!signature || !steady || signature == w.said || now - w.since < kNotReadyAfterMs || w.lines >= kNotReadyLines)
+            continue;
+        w.said = signature;
+        ++w.lines;
+        std::string text;
+        const char* group = nullptr; // keys held back by one cause are listed together
+        for (const auto& [key, r] : model.registrations)
+            if (const char* why = not_ready(slot, player.handle, key)) {
+                if (group)
+                    text += group == why ? std::string(", ") : std::string(": ") + group + "; ";
+                text += key;
+                group = why;
+            }
+        text += std::string(": ") + group;
+        if (!enabled)
+            text += " (" + detail + ")";
+        items_log(KILN_LOG_WARN, "player-storage: slot %u is in game and its storage is not ready: %s", slot,
+                  text.c_str());
+    }
 }
 KilnResult KILN_CALL register_storage(KilnOwner owner, const KilnStorageDef* d, uint32_t* out) {
     if (!d)
@@ -2098,6 +2249,8 @@ void storage_pre(uint64_t current) {
     deliver_returns();
     std::lock_guard lock(storage_mu);
     step = current;
+    if (current % 50 == 0)
+        report_not_ready(GetTickCount64());
     if (!enabled || !players_api)
         return;
     if (!baseline_authored && current % 50 == 1)
@@ -2231,6 +2384,8 @@ void storage_reset() {
     returns.clear();
     model.reset_session();
     holder_retries.clear();
+    seen_connection = {};
+    waiting = {};
     structural_access = {};
     refs.clear();
     parks.clear();

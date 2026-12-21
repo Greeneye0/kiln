@@ -1512,6 +1512,301 @@ void leave_timeout_tests() {
     kitems::players_api = nullptr;
     leaving_player_gone = false;
 }
+// The game's player records as identity() reads them (handle +0, account, character), and the players rows from them.
+constexpr size_t kRecStride = 0x148, kRecAccount = 0x48, kRecCharacter = 0x50;
+std::vector<uint8_t> player_records;
+uint32_t record_state[16]{};
+KilnResult KILN_CALL record_status(KilnPlayersStatus* out) {
+    out->records = 1;
+    out->server_players = reinterpret_cast<uintptr_t>(player_records.data());
+    return KILN_OK;
+}
+KilnResult KILN_CALL record_get(KilnEntity entity, KilnPlayer* out) {
+    uint32_t handle = 0;
+    if (entity && entity <= 16)
+        std::memcpy(&handle, player_records.data() + (entity - 1) * kRecStride, 4);
+    if (!handle)
+        return KILN_ERR_NOT_FOUND;
+    out->entity = entity;
+    out->slot = entity - 1;
+    out->handle = handle;
+    out->state = record_state[entity - 1];
+    return KILN_OK;
+}
+void connect_player(uint32_t slot, uint32_t handle, uint64_t account, uint8_t character) {
+    uint8_t* record = player_records.data() + slot * kRecStride;
+    std::memcpy(record, &handle, 4);
+    std::memcpy(record + kRecAccount, &account, 8);
+    std::memset(record + kRecCharacter, character, 16);
+    record_state[slot] = KILN_PLAYER_IN_GAME;
+}
+// characters/Capture as a world save calls it for the player in `slot`.
+void game_capture(uint32_t slot, const void* character) {
+    kitems::storage::Result8 result{};
+    EntityRef ref{};
+    ref.id = slot + 1;
+    uint64_t stack[3]{0, 0, reinterpret_cast<uint64_t>(&ref)};
+    KilnCallFrame frame{};
+    frame.gpr[0] = reinterpret_cast<uint64_t>(&result);
+    frame.gpr[1] = reinterpret_cast<uint64_t>(character);
+    frame.stack = stack;
+    KilnGameFuncCall call{};
+    call.size = sizeof call;
+    call.frame = &frame;
+    kiln::gate::functions::characters::capture::AfterEvent ev(&call);
+    kitems::on_capture_after(ev);
+}
+// characters/JoinApply with the characters/Read it makes: the join of a character that has a save.
+void game_join_apply(uint32_t slot, const void* character) {
+    kitems::storage::Result8 result{};
+    uint64_t stack[1]{};
+    KilnCallFrame join{};
+    join.gpr[0] = reinterpret_cast<uint64_t>(&result);
+    join.gpr[3] = slot;
+    join.stack = stack;
+    KilnCallFrame read{};
+    read.gpr[0] = reinterpret_cast<uint64_t>(&result);
+    read.gpr[1] = reinterpret_cast<uint64_t>(character);
+    KilnGameFuncCall join_call{}, read_call{};
+    join_call.size = read_call.size = sizeof join_call;
+    join_call.frame = &join;
+    read_call.frame = &read;
+    kiln::gate::functions::characters::joinApply::BeforeEvent before(&join_call);
+    kitems::on_join_apply_before(before);
+    kiln::gate::functions::characters::read::AfterEvent after_read_event(&read_call);
+    kitems::on_read_after(after_read_event);
+    kiln::gate::functions::characters::joinApply::AfterEvent after(&join_call);
+    kitems::on_join_apply_after(after);
+}
+// What kiln.saves sends for a character with no stored copy.
+KilnResult restore_new(uint32_t slot) {
+    const auto& witness = kitems::model.players.at(slot).witness;
+    auto doc = review_doc(witness.account, KIS_SOURCE_NEW, nullptr, 0, nullptr, 0);
+    std::memcpy(doc.character, witness.character, 16);
+    return kitems::restore(0, slot, witness.join, &doc);
+}
+// A brand-new character uploads only its creator choices, so the server spawns it without characters/JoinApply or
+// characters/Read (docs/re/player-storage.md). Its storage stayed Waiting for the whole session.
+void new_character_join_tests() {
+    using namespace kitems;
+    using namespace kitems::storage;
+    kitems::storage_reset();
+    kitems::model = Model{};
+    kitems::enabled = true;
+    CHECK(kitems::bind(0, &review_stage, &review_hints, nullptr) == KILN_OK);
+    KilnWorldApi world{};
+    world.header = {sizeof world, 1};
+    world.game_wrap_info = +[](KilnHandle, KilnGameWrapInfo* out) -> KilnResult {
+        out->state = KILN_WRAP_ACTIVE;
+        out->disabled = KILN_WRAP_OK;
+        return KILN_OK;
+    };
+    kitems::world_api = &world;
+    kitems::death_before_wrap = 1;
+    kitems::death_after_wrap = 2;
+    const auto f_cmap = kiln::gate::functions::items::componentMapFind::set_fake([](void*, const void*) -> void* {
+        static uint16_t index = 0;
+        return &index;
+    });
+    player_records.assign(16 * kRecStride, 0);
+    kitems::player_stride = kRecStride;
+    kitems::account_offset = kRecAccount;
+    kitems::id_offset = kRecCharacter;
+    fake_players.status = &record_status;
+    fake_players.get = &record_get;
+    kitems::players_api = &fake_players;
+    std::vector<uint8_t> character(0x5500); // an empty inventory, in the layout main() derived
+    const uint32_t lent = review_register(90, "mod:lent", 8);
+    auto status_of = [&](uint32_t player) {
+        KilnStorageState s{};
+        s.size = sizeof s;
+        CHECK(kitems::state(90, lent, player, &s) == KILN_OK);
+        return s.status;
+    };
+
+    std::puts("  new character: no JoinApply, joined from its first world save");
+    kitems::structural_access.storage = game_storage();
+    connect_player(0, 0x40, 55, 0xC1);
+    review_player(1);
+    kitems::post(nullptr, nullptr);
+    CHECK(status_of(1) == KIS_STATE_WAITING && kitems::model.players.empty());
+    game_capture(0, character.data());
+    CHECK(kitems::model.players.count(0));
+    if (kitems::model.players.count(0)) {
+        const auto& p = kitems::model.players.at(0);
+        CHECK(p.applied && !p.restored && p.witness.player == 1 && p.witness.account == 55 &&
+              p.witness.character[0] == 0xC1 && p.witness.character[15] == 0xC1 &&
+              !(p.witness.flags & KIS_WITNESS_LEFT));
+        const uint64_t join = p.witness.join;
+        CHECK(restore_new(0) == KILN_OK);
+        kitems::post(nullptr, nullptr);
+        CHECK(status_of(1) == KIS_STATE_READY);
+        const auto built = creates;
+        game_capture(0, character.data()); // the next world save: the same join, nothing built again
+        kitems::post(nullptr, nullptr);
+        CHECK(kitems::model.players.at(0).witness.join == join && creates == built && status_of(1) == KIS_STATE_READY);
+    }
+
+    std::puts("  saved character: joined by JoinApply, never again by a capture");
+    connect_player(1, 0x81, 66, 0xC2);
+    review_player(2);
+    game_join_apply(1, character.data());
+    CHECK(kitems::model.players.count(1) && kitems::model.players.at(1).applied);
+    const uint64_t read_join = kitems::model.players.at(1).witness.join;
+    game_capture(1, character.data());
+    CHECK(kitems::model.players.at(1).witness.join == read_join);
+    kitems::model.leave(1); // it left: a late capture of the same connection joins nothing
+    game_capture(1, character.data());
+    CHECK(kitems::model.players.at(1).witness.join == read_join &&
+          (kitems::model.players.at(1).witness.flags & KIS_WITNESS_LEFT));
+
+    std::puts("  a connection that is not in game is not joined from a capture");
+    connect_player(2, 0x42, 77, 0xC3);
+    record_state[2] = KILN_PLAYER_LEAVING;
+    game_capture(2, character.data());
+    CHECK(!kitems::model.players.count(2));
+    record_state[2] = KILN_PLAYER_JOINING;
+    game_capture(2, character.data());
+    CHECK(!kitems::model.players.count(2));
+
+    std::puts("  new character in a departed player's slot");
+    connect_player(1, 0xC1, 99, 0xC4);
+    game_capture(1, character.data());
+    CHECK(kitems::model.players.at(1).witness.account == 99 && kitems::model.players.at(1).witness.character[0] == 0xC4 &&
+          kitems::model.players.at(1).witness.join != read_join &&
+          !(kitems::model.players.at(1).witness.flags & KIS_WITNESS_LEFT));
+
+    std::puts("  new character in a slot whose last player was never marked left: nothing is inherited");
+    CHECK(kitems::model.players.at(0).holders.count("mod:lent"));
+    if (kitems::model.players.at(0).holders.count("mod:lent")) {
+        const uint32_t old_holder = kitems::model.players.at(0).holders.at("mod:lent").entity;
+        connect_player(0, 0x80, 111, 0xC5);
+        game_capture(0, character.data());
+        const auto& p = kitems::model.players.at(0);
+        CHECK(p.witness.account == 111 && p.holders.empty() && !p.restored && kitems::garbage_contains(old_holder));
+        CHECK(status_of(1) == KIS_STATE_WAITING);
+    }
+
+    std::puts("  the same character on a new connection keeps its live entry");
+    const uint64_t kept = kitems::model.players.at(0).witness.join;
+    connect_player(0, 0xC0, 111, 0xC5);
+    game_capture(0, character.data());
+    CHECK(kitems::model.players.at(0).witness.join == kept);
+
+    std::puts("  a record without a character id is not joined");
+    connect_player(3, 0x43, 122, 0);
+    game_capture(3, character.data());
+    CHECK(!kitems::model.players.count(3));
+
+    kitems::players_api = nullptr;
+    kitems::world_api = nullptr;
+    kitems::storage_reset();
+}
+// The one line that says why a storage is still not ready: after 30 s in game, then only when the cause changes.
+void not_ready_line_tests() {
+    using namespace kitems;
+    using namespace kitems::storage;
+    kitems::storage_reset();
+    kitems::model = Model{};
+    kitems::enabled = true;
+    CHECK(kitems::bind(0, &review_stage, &review_hints, nullptr) == KILN_OK);
+    KilnWorldApi world{};
+    world.header = {sizeof world, 1};
+    world.game_wrap_info = +[](KilnHandle, KilnGameWrapInfo* out) -> KilnResult {
+        out->state = KILN_WRAP_ACTIVE;
+        out->disabled = KILN_WRAP_OK;
+        return KILN_OK;
+    };
+    kitems::world_api = &world;
+    kitems::death_before_wrap = 1;
+    kitems::death_after_wrap = 2;
+    const auto f_cmap = kiln::gate::functions::items::componentMapFind::set_fake([](void*, const void*) -> void* {
+        static uint16_t index = 0;
+        return &index;
+    });
+    player_records.assign(16 * kRecStride, 0);
+    kitems::player_stride = kRecStride;
+    kitems::account_offset = kRecAccount;
+    kitems::id_offset = kRecCharacter;
+    fake_players.status = &record_status;
+    fake_players.get = &record_get;
+    kitems::players_api = &fake_players;
+    kitems::structural_access.storage = game_storage();
+    std::vector<uint8_t> character(0x5500);
+    size_t from = storage_logs.size();
+    std::string last;
+    auto said = [&] {
+        size_t n = 0;
+        for (size_t i = from; i < storage_logs.size(); ++i)
+            if (storage_logs[i].find("storage is not ready") != std::string::npos) {
+                ++n;
+                last = storage_logs[i];
+            }
+        return n;
+    };
+    auto says = [&](const char* text) { return last.find(text) != std::string::npos; };
+
+    connect_player(0, 0x40, 55, 0xC1);
+    review_player(1);
+    kitems::report_not_ready(500); // nothing registered
+    review_register(90, "mod:lent", 8);
+    review_register(90, "mod:bag", 8);
+    kitems::report_not_ready(1000);
+    kitems::report_not_ready(2000);
+    kitems::report_not_ready(30999);
+    CHECK(said() == 0);
+    kitems::report_not_ready(31000);
+    CHECK(said() == 1 && says("slot 0 ") && says("mod:bag, mod:lent: ") && says("has not seen this player's character"));
+    kitems::report_not_ready(60000);
+    kitems::report_not_ready(90000);
+    CHECK(said() == 1); // the same cause: quiet
+
+    game_capture(0, character.data()); // joined; kiln.saves has not restored yet
+    kitems::report_not_ready(91000);
+    CHECK(said() == 1); // a new cause is said once it holds for a second check
+    kitems::report_not_ready(92000);
+    CHECK(said() == 2 && says("kiln.saves has not handed over"));
+
+    CHECK(restore_new(0) == KILN_OK);
+    kitems::post(nullptr, nullptr);
+    kitems::report_not_ready(93000);
+    kitems::report_not_ready(94000);
+    CHECK(said() == 2); // ready: nothing to say
+
+    // A new connection starts its own 30 s, and nothing of the last one counts for it.
+    from = storage_logs.size();
+    connect_player(0, 0x80, 66, 0xC2);
+    kitems::report_not_ready(95000);
+    kitems::report_not_ready(96000);
+    CHECK(said() == 0);
+    kitems::report_not_ready(125000);
+    CHECK(said() == 1 && says("has not seen this player's character"));
+
+    record_state[0] = KILN_PLAYER_LEAVING;
+    kitems::enabled = false;
+    kitems::detail = "test: the structural hooks are gone";
+    kitems::report_not_ready(126000);
+    kitems::report_not_ready(127000);
+    CHECK(said() == 1); // not in game
+    record_state[0] = KILN_PLAYER_IN_GAME;
+    kitems::report_not_ready(128000);
+    kitems::report_not_ready(129000);
+    CHECK(said() == 2 && says("player storage is off") && says("(test: the structural hooks are gone)"));
+    kitems::enabled = true;
+
+    // At most six lines per connection, whatever the cause does.
+    for (uint64_t at = 130000; at < 170000; at += 4000) {
+        kitems::enabled = (at / 4000) % 2 == 0;
+        kitems::report_not_ready(at);
+        kitems::report_not_ready(at + 1000);
+    }
+    CHECK(said() == 6);
+    kitems::enabled = true;
+
+    kitems::players_api = nullptr;
+    kitems::world_api = nullptr;
+    kitems::storage_reset();
+}
 void init_caps_test() {
     fake_caps.header = {sizeof fake_caps, 1};
     fake_caps.report = &record_caps;
@@ -2113,6 +2408,10 @@ int main() {
     world_convention_tests();
     std::puts("storage native: leave_timeout_tests");
     leave_timeout_tests();
+    std::puts("storage native: new_character_join_tests");
+    new_character_join_tests();
+    std::puts("storage native: not_ready_line_tests");
+    not_ready_line_tests();
     std::puts("storage native: guard_ready_tests");
     guard_ready_tests();
     std::puts("storage native: init_caps_test");

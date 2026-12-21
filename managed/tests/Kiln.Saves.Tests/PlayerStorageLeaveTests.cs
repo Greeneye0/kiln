@@ -53,6 +53,61 @@ public sealed partial class PlayerStorageStoreTests
     }
 
     [Fact]
+    public void A_restore_still_waiting_after_30_seconds_says_what_it_waits_for_once()
+    {
+        using var h = new InstanceHarness();
+        var persist = new Persist();
+        var store = InstanceHarness.Store.Storage;
+        var ticks = typeof(CharacterSync).GetField("_ticks", Hidden)!;
+        var oldTicks = ticks.GetValue(null);
+        var hook = WorldStore.IoHook;
+        var backend = Backend.Current;
+        try
+        {
+            store.Native = persist;
+            store.Join(new CharacterKey(1, PlayerStorageDocumentTests.Character), new EntityId(1), "join", null, true);
+            h.Save(1);
+            WorldStore.IoHook = op =>
+            {
+                if (op == "list") throw new IOException("listing busy");
+            };
+            h.Restart(1, new FakeInstanceWorld(), tick: false);
+            Assert.True(InstanceHarness.Store.LoadDeferred);
+            store.Native = persist;
+            ticks.SetValue(null, 100UL);
+            using var hosted = new HostedSession();
+            var window = (StorageOfferWindow)hosted.Session.GetType().GetField("StorageWindow", Hidden)!.GetValue(hosted.Session)!;
+            window.Offer();
+            var tap = new LogTap(backend);
+            Backend.Current = tap;
+            var restore = typeof(CharacterSync).GetMethod("RestoreStorage", Hidden)!;
+            int Said()
+            {
+                lock (tap.Lines) return tap.Lines.Count(l => l.Contains("still not restored", StringComparison.Ordinal));
+            }
+            restore.Invoke(null, [hosted.Session]);
+            ticks.SetValue(null, 100UL + 30 * 25 - 1);
+            restore.Invoke(null, [hosted.Session]);
+            Assert.Equal(0, Said());
+            ticks.SetValue(null, 100UL + 30 * 25);
+            restore.Invoke(null, [hosted.Session]);
+            ticks.SetValue(null, 100UL + 60 * 25);
+            restore.Invoke(null, [hosted.Session]);
+            Assert.Equal(1, Said());
+            lock (tap.Lines)
+                Assert.Contains(tap.Lines, l => l.Contains("hosted player character", StringComparison.Ordinal)
+                    && l.Contains("the world's mod data is not read yet", StringComparison.Ordinal));
+        }
+        finally
+        {
+            Backend.Current = backend;
+            WorldStore.IoHook = hook;
+            ticks.SetValue(null, oldTicks);
+            store.Native = null;
+        }
+    }
+
+    [Fact]
     public void The_final_save_of_a_closing_hosted_world_reaches_the_players_sidecar()
     {
         // The game client closes its hosted world: Kiln.Saves closes the character sessions first, then drains the

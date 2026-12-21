@@ -100,7 +100,8 @@ internal static class CharacterSync
         public PartRule? ImportRule;
         public bool ProgressAllowed = true, StorageTrusted = true, StorageJoined;
         public readonly StorageOfferWindow StorageWindow = new(_ticks);
-        public string? StorageOffer;
+        public readonly ulong Since = _ticks;
+        public string? StorageOffer, StorageWaitSaid;
 
         /// <summary>What the client has (per its last ack), what went out last.</summary>
         public Dictionary<(string Mod, string Key), string> Acked = new();
@@ -380,7 +381,16 @@ internal static class CharacterSync
         if (s.StorageJoined || !s.StorageWindow.Decided || SavesRuntime.Store.Storage.Native is not { } native) return;
         if (native.WitnessOf(s.Entity) is not { } witness) return;
         try { SavesRuntime.Store.Storage.Join(s.Key, s.Entity, witness, s.StorageOffer, s.StorageTrusted, s.Local, s.Name); }
-        catch (StorageRestoreDeferredException) { return; } // the next service step tries again
+        catch (StorageRestoreDeferredException e)
+        {
+            // kiln.items' line names the storages that are not ready; after 30 s this one says what the restore waits for.
+            if (_ticks - s.Since >= 30 * 25 && s.StorageWaitSaid != e.Message)
+            {
+                s.StorageWaitSaid = e.Message;
+                SavesRuntime.Log(LogLevel.Warn, $"player-storage: {s}: the stored copy is still not restored: {e.Message}");
+            }
+            return; // the next service step tries again
+        }
         catch (Exception e) when (e is InvalidDataException or InvalidOperationException or FormatException or OverflowException
             or JsonException or ArgumentException or KeyNotFoundException)
         {
