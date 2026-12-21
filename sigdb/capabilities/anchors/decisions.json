@@ -3,7 +3,7 @@
   "area": "decisions",
   "comment": "Written by tools/capdeps/capdeps.py --anchor. Each citation of sigdb/capabilities/decisions.json -> a snippet of the code it cites (on its first line; with an offset: that many lines below it). sigdb/capabilities/README.md, Anchors.",
   "anchors": {
-    "native/services/creature_control/pets_service.cpp:183": "off = Caps->find(KilnStr",
+    "native/services/creature_control/pets_service.cpp:184": "off = Caps->find(KilnStr",
     "native/services/decisions/component_changes.cpp:7-10": {"text": "// It needs no game hook", "offset": 1},
     "native/services/decisions/component_changes.cpp:416-441": "g_caps = static_cast",
     "native/services/decisions/death.cpp:39": "constexpr uint8_t kStateDead",

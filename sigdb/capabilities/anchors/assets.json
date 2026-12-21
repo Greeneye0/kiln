@@ -45,7 +45,7 @@
     "native/services/assets/hooks.cpp:737-762": "BOOL WINAPI hk_CloseHandle(HANDLE h)",
     "native/services/assets/hooks.cpp:933-968": "std::atomic<bool> g_room_warned",
     "native/services/assets/hooks.cpp:943-949": "void on_populate_before",
-    "native/services/assets/hooks.cpp:1123-1141": "return b;",
+    "native/services/assets/hooks.cpp:1250-1265": "bool install_resource_hooks",
     "native/services/assets/hooks.cpp:1284-1371": {"text": "bool install_content_hooks", "offset": 3},
     "native/services/assets/hooks.cpp:1345-1347": "void* a = patch_iat(\"",
     "native/services/assets/hooks.cpp:1382": "void* d = g_GetProcAddress",

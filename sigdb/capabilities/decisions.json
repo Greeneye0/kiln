@@ -58,7 +58,7 @@
       "evidence": [
         "native/services/decisions/decisions.cpp:624-631",
         "native/services/decisions/death.cpp:275-301",
-        "native/services/creature_control/pets_service.cpp:183"
+        "native/services/creature_control/pets_service.cpp:184"
       ],
       "confidence": "checked",
       "note": "The native guard seam rides the death hook: a guard's skip is the same RIP change. Reported from the death producer's state."
