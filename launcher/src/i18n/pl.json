@@ -5875,6 +5875,7 @@
     "empty": "Brak konfiguracji",
     "emptyHint": "Mody zapisują swoją konfigurację i schemat przy pierwszym wczytaniu.",
     "files": "Pliki konfiguracji",
+    "openFolder": "Otwórz folder konfiguracji",
     "rawTip": "Brak zapisanego schematu: tylko surowa edycja",
     "raw": "surowy",
     "schemaSub": "{version} · schemat {ago}",

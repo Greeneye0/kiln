@@ -44,6 +44,17 @@ pub async fn config_list(target: ConfigTarget) -> Result<Vec<ConfigFileInfo>, Er
     .await
 }
 
+/// The Configs window's "Open config folder": the folder `config_list` lists, shown in the file manager as `app_open_path`
+/// shows one (one that is not there yet: its nearest folder). The window says whose, never a path.
+#[tauri::command]
+pub async fn config_open_folder(target: ConfigTarget) -> Result<(), Error> {
+    blocking(move || {
+        let dir = config_dir(&target)?;
+        crate::reveal::open(None, &dir.to_string_lossy(), crate::reveal::Ask::Show).map(|_| ())
+    })
+    .await
+}
+
 /// The Configs window's "Clear settings" (and "Clear all"): the files `config_list` marked `orphaned` go into
 /// `<data>/backups/mod-settings/config-<profile>-<time>/` with their schema snapshots (kiln_manage::mod_settings::clear_orphans).
 /// A profile's folder only. Refused whole (conflict) for a file whose mod is installed now, in the profile on or off, in the
@@ -564,5 +575,17 @@ mod developer_debugging_tests {
         let doc = kiln_set(&path, "client", "developer_debugging", None).unwrap();
         assert!(doc.values.get("developer_debugging").is_none());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(test)]
+mod open_folder_tests {
+    use super::*;
+
+    /// "Open config folder" of a profile that is gone opens nothing (not the nearest folder above it).
+    #[test]
+    fn a_profile_that_is_not_there_is_refused() {
+        let e = tauri::async_runtime::block_on(config_open_folder(ConfigTarget::Profile("nobody".into()))).unwrap_err();
+        assert_eq!(e.code, ErrorCode::NotFound, "{e:?}");
     }
 }

@@ -1399,6 +1399,12 @@ const newItemsSchema: SchemaSnapshot = {
 const configs = new Map<string, Map<string, MockFile>>();
 const targetKey = (t: ConfigTarget) => JSON.stringify(t);
 
+/** Where a target's configs are on disk (commands/config.rs `config_dir`): what "Open config folder" opens. */
+function configFolderPath(t: ConfigTarget): string {
+  if ("profile" in t) return `${mockDataDir()}/profiles/${t.profile}/config`;
+  const dir = "server" in t ? mockServers.get(t.server)?.inst.dir : games.find((g) => g.id === t.game)?.path;
+  return dir ? `${dir}/kiln/config` : reject("not_found", "That folder is not here.");
+}
 function configFolder(t: ConfigTarget): Map<string, MockFile> {
   const k = targetKey(t);
   let f = configs.get(k);
@@ -3174,6 +3180,7 @@ const handlers: Record<string, Handler> = {
     return [...configFolder(target).entries()].map(([file, f]): ConfigFileInfo =>
       ({ file, mod: f.mod, kind: f.kind, hasSchema: !!f.schema, modVersion: f.schema?.modVersion ?? null, modified: f.modified, orphaned: "profile" in target && mockOrphaned(installed, file, f.mod) }));
   },
+  config_open_folder: (a) => { openedPaths.push(configFolderPath(a.target as ConfigTarget)); return null; },
   config_read: (a) => { const f = configFolder(a.target as ConfigTarget).get(S(a.file)) ?? reject("not_found", `No config ${S(a.file)}.`); return doc(S(a.file), f); },
   config_set: (a) => {
     const folder = configFolder(a.target as ConfigTarget);

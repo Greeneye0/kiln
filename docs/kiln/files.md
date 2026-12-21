@@ -7,7 +7,7 @@ your game uses.
 
 - **Settings:** in the Kiln Launcher, open **Tools > Load order**, then the **Configs** tab. With a profile loaded, it
   lists the settings files your game uses, including Kiln's own such as `rules.json` and `rules/creative.json`, and you
-  can change them there.
+  can change them there. **Open config folder** above the list shows the folder they are in (since 1.0).
 - **Log:** in the launcher, open **Tools > Logs** and click **Open folder**.
 - In the launcher's Classic look there is no **Tools**: **Load order** is a link above the mod list on **Play**, and
   **Logs** is at the top.
