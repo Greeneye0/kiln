@@ -978,7 +978,10 @@ typedef struct KilnWorldApi {
      * After success no callback is in flight. Required before freeing callback/user memory or unloading code. */
     KilnResult(KILN_CALL* unregister_program)(KilnHandle program);
     /* v2: bind the inert descriptor reserved from <mod>/kiln.programs.json at boot. Same lists survive callback
-     * unload/reload; edited/new declarations need a restart. Mod identity and key are copied. Tick thread only. */
+     * unload/reload; edited/new declarations need a restart. Mod identity and key are copied. Tick thread only.
+     * Since 1.0 (KILN_WORLD_CAP_WORLD_SLOTS) a declaration that runs in one world of this process is reserved with
+     * KILN_PROGRAM_WORLD_SLOTS: program_slot answers the slots of the world that runs it, so ask in the update, once per
+     * world. A "both" declaration on a game client is one program for two worlds and keeps name order. */
     KilnResult(KILN_CALL* bind_program)(KilnOwner owner, KilnStr mod_id, KilnStr key, KilnProgramEachFn each,
                                        void* user, KilnHandle* out);
     /* KILN_WORLD_CAP_*; any thread. Check this as well as the table extent. */
@@ -1257,7 +1260,8 @@ typedef struct KilnWorldApi {
      * from <mod>/kiln.programs.json at boot with "world": "client", "both" (client side) or "prediction". Exactly one of
      * each / update (KILN_WORLD_SERVER: each only, and it is bind_program). The callback runs on the client world's
      * workers or the main thread (prediction: the main thread), from the client world that runs now (when it
-     * registered the program) and in every later one, until unbind_program_world or the owner's revocation.
+     * registered the program) and in every later one, until unbind_program_world or the owner's revocation. Its slots
+     * follow each world's type order as bind_program's do (since 1.0; "both": name order).
      * Thread: the world's own thread outside its step (the client and prediction kinds: the game's main thread, also
      * in the main menu and in kiln_plugin_main / on_ready; KILN_WORLD_SERVER: the tick thread).
      * KILN_ERR_NOT_FOUND: no such reservation for that world; KILN_ERR_INVALID_ARGUMENT: another binding holds it, or

@@ -46,8 +46,12 @@ constexpr uint32_t kAllowedFlags = KILN_PROGRAM_SYSTEM | KILN_PROGRAM_INIT | KIL
                                    KILN_PROGRAM_EXCLUSIVE | KILN_PROGRAM_CHUNKED | KILN_PROGRAM_PINNED |
                                    KILN_PROGRAM_BARRIER;
 // In the refusal of a program whose slots are in name order, in a world with another order: what a native program can do.
-// A mod's own declaration (kiln.programs.json) has no such flag, so its refusal does not name it.
 constexpr const char* kOrderHint = ", and the program is registered without KILN_PROGRAM_WORLD_SLOTS";
+// ... and what a mod's declaration can do. Since 1.0 a declaration for one world is reserved with the flag (mod_layout):
+// only one for two worlds ("both" on a game client) is laid out in name order, once for both, and can be refused so.
+constexpr const char* kBothHint = ", and the declaration is for two worlds (\"world\": \"both\"), which share one layout in "
+                                  "name order: declare it once for \"server\" and once for \"client\" to have each follow its "
+                                  "world's type order";
 constexpr uint32_t kEngineSkipped = 0x20;  // entry flag set at finalize: a required singleton is missing
 constexpr uint32_t kClientFlag = 0x1;      // descriptor flag: a client-world program (the client world runs only these)
 constexpr uint32_t kEngineBit = 0x40;      // an engine bit the prediction storage's rule names (chapter 14 section 1)
@@ -555,7 +559,7 @@ void register_into(uintptr_t world) {
             // its layout while this world sets up (validate() lays it out again by type index for the comparison).
             ProgramLayout copy;
             if (p->worlds != kWorldBitServer) copy = static_cast<const ProgramLayout&>(*p);
-            if (!validate(p->worlds != kWorldBitServer ? copy : *p, world, why, p->reserved_mod.empty() ? kOrderHint : "")) {
+            if (!validate(p->worlds != kWorldBitServer ? copy : *p, world, why, p->reserved_mod.empty() ? kOrderHint : kBothHint)) {
                 p->state.store(KILN_PROGRAM_REFUSED);
                 KW_E("program %s refused: %s", p->name.c_str(), why.c_str());
                 continue;
@@ -697,7 +701,7 @@ void register_step(void* raw) {
     const auto count_at = reinterpret_cast<const uint16_t*>(r.world + L.programs_count);
     r.copy = static_cast<const ProgramLayout&>(*r.p);
     if (!(r.p->engine_slots ? engine_slots(r.copy, r.world, r.slots, r.why)
-                            : validate(r.copy, r.world, r.why, r.p->reserved_mod.empty() ? kOrderHint : ""))) {
+                            : validate(r.copy, r.world, r.why, r.p->reserved_mod.empty() ? kOrderHint : kBothHint))) {
         r.result = RegisterStep::REFUSED;
         return;
     }
@@ -1516,12 +1520,25 @@ std::string reservation_text(const KilnProgramDesc* desc, uint32_t interval, uin
         snapshot += '\n';
     }
     char tail[64];
-    std::snprintf(tail, sizeof tail, "flags=%08x\ninterval=%u\n", desc->flags, interval);
+    // the declaration's flags: never Kiln's own layout bit (mod_layout), which no kiln.programs.json can name
+    std::snprintf(tail, sizeof tail, "flags=%08x\ninterval=%u\n", desc->flags & ~uint32_t{KILN_PROGRAM_WORLD_SLOTS}, interval);
     snapshot += tail;
     if (worlds != kWorldBitServer)
         snapshot += worlds == kWorldBitClient ? "world=client\n" : worlds == kWorldBitPrediction ? "world=prediction\n"
                     : worlds == (kWorldBitServer | kWorldBitClient) ? "world=both\n" : "world=other\n";
     return snapshot;
+}
+
+// A mod's declaration as kiln.world registers it (since 1.0, kiln#376's mechanism): one for a single world is laid out by
+// the type order of each world that registers it (KILN_PROGRAM_WORLD_SLOTS), so a world whose types are not in name order
+// (DynamicAggro #7, CurrentTransform #129) never refuses it for that. Nobody holds its slots before a world: only its
+// binding reaches it (Kiln.Api's EcsPrograms, which asks program_slot in the update and keeps the slots per world). A
+// declaration for two worlds ("both" on a game client) keeps one layout in name order: one program has one layout. Where
+// a world's order is name order, the slots are the ones name order gives.
+KilnProgramDesc mod_layout(const KilnProgramDesc* desc, uint32_t worlds) {
+    KilnProgramDesc d = *desc;
+    if (worlds && !(worlds & (worlds - 1))) d.flags |= KILN_PROGRAM_WORLD_SLOTS;
+    return d;
 }
 
 KilnResult reserve_program(const std::string& mod, const std::string& key, const KilnProgramDesc* desc) {
@@ -1531,7 +1548,8 @@ KilnResult reserve_program(const std::string& mod, const std::string& key, const
         return KILN_ERR_UNAVAILABLE;
     }
     KilnHandle handle = 0;
-    const auto result = register_program(g_owner, desc, &handle, false);
+    const KilnProgramDesc laid = mod_layout(desc, kWorldBitServer);
+    const auto result = register_program(g_owner, &laid, &handle, false);
     if (result != KILN_OK) return result;
     Program* p = by_handle(handle);
     std::string snapshot = reservation_text(desc, p->desc.interval, kWorldBitServer);
@@ -1794,7 +1812,8 @@ KilnResult reserve_program_world(const std::string& mod, const std::string& key,
         return KILN_ERR_UNAVAILABLE;
     }
     KilnHandle handle = 0;
-    const auto result = register_program_in(g_owner, desc, &handle, false, worlds);
+    const KilnProgramDesc laid = mod_layout(desc, worlds);
+    const auto result = register_program_in(g_owner, &laid, &handle, false, worlds);
     if (result != KILN_OK) return result;
     std::string snapshot = reservation_text(desc, 1, declared_worlds);  // the interval every Kiln program gets
     std::lock_guard lock(g_mutex);

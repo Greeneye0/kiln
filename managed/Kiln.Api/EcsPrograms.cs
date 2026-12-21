@@ -314,6 +314,41 @@ public static unsafe class EcsPrograms
         return 0;
     }
 
+    /// <summary>KILN_WORLD_CAP_WORLD_SLOTS (kiln_world.h, since 1.0): kiln.world lays a mod's declaration for one world out
+    /// by the type order of each world that registers it (KILN_PROGRAM_WORLD_SLOTS on its boot reservation), so a slot
+    /// is one world's. Kiln-internal: mods never see a slot.</summary>
+    internal const uint WorldSlotsCapability = 1u << 8;
+
+    // kiln.world's game_world_session where it lays declarations out by each world's type order, else null (an older
+    // kiln.world: one layout, in name order, for good).
+    private static delegate* unmanaged[Cdecl]<uint, ulong> WorldSessionOf(EcsWorldTable* table)
+    {
+        if (table == null || table->Capabilities == null || (table->Capabilities() & WorldSlotsCapability) == 0) return null;
+        var client = ClientTable;
+        return client == null ? null : client->GameWorldSession;
+    }
+
+    // The access lists' names by slot kind (KILN_SLOT_*); with, without and anyOf take no slot.
+    private static readonly Dictionary<string, int> SlotKinds = new(StringComparer.Ordinal)
+    {
+        ["tpl"] = 0, ["tplOptional"] = 0, ["read"] = 1, ["readOptional"] = 1, ["write"] = 2, ["writeOptional"] = 2,
+        ["singletonsRead"] = 3, ["singletonsWrite"] = 3, ["otherTpl"] = 4, ["otherRead"] = 5, ["otherWrite"] = 6,
+        ["eventsIn"] = 7, ["eventsOut"] = 8,
+    };
+
+    /// <summary>The (slot kind, name) pairs of a boot reservation's text (program_reservation), empty for null.</summary>
+    internal static HashSet<(int Kind, string Name)> DeclaredNames(string? reservation)
+    {
+        var names = new HashSet<(int, string)>();
+        foreach (var line in (reservation ?? "").Split('\n'))
+        {
+            var at = line.IndexOf('=');
+            if (at <= 0 || !SlotKinds.TryGetValue(line[..at], out var kind)) continue;
+            foreach (var name in line[(at + 1)..].Split(',', StringSplitOptions.RemoveEmptyEntries)) names.Add((kind, name));
+        }
+        return names;
+    }
+
     internal sealed class Binding(ModContext mod, string key, EcsProgramCallback callback, EcsWorldTable* table,
         WorldKind world = WorldKind.Server) : IDisposable
     {
@@ -322,6 +357,15 @@ public static unsafe class EcsPrograms
         internal readonly EcsProgramCallback Callback = callback;
         internal readonly EcsWorldTable* Native = table;
         internal readonly WorldKind World = world;
+        // Per-world slots (WorldSlotsCapability): the session of the world kind this binding's calls run in. A
+        // prediction program is registered and laid out with the client world's table, so it follows the client world.
+        private readonly delegate* unmanaged[Cdecl]<uint, ulong> _worldSession = WorldSessionOf(table);
+        private readonly uint _sessionKind = world == WorldKind.Server ? (uint)WorldKind.Server : (uint)WorldKind.Client;
+        // What the boot reservation declares, read when the binding is made (tick or main thread), only with per-world
+        // slots: a declared name whose slot is -1 is one this call's world has no layout for (Declared says null), an
+        // undeclared one throws as before. Empty when the reservation cannot be read: every -1 is then undeclared.
+        private readonly HashSet<(int Kind, string Name)>? _declared =
+            WorldSessionOf(table) == null ? null : DeclaredNames(Reservation(mod.Info.Id, key));
         internal GCHandle Root;
         internal ulong Handle;
         private int _failed;  // 1 once its callback threw: it runs no more until bound again
@@ -355,31 +399,44 @@ public static unsafe class EcsPrograms
         // What the callbacks looked up, per (kind, name): the native slot, the game type's size and the UTF-8 name. Resolved
         // on first use and published copy-on-write, so the per-entity path is a scan of a small array: no allocation, no
         // native lookup and no lock (workers that miss at the same time both resolve; one array wins, the result is equal).
+        // With per-world slots every slot entry is one world's (Entry.World, the world session it was asked in): a call
+        // uses only the entries of the world that runs now, so a slot of an earlier world is never used in a later one,
+        // and a new world's first lookup drops the others. Without them World is 0 and the array is what it was.
         private Entry[] _entries = [];
         private int _typesMissingLogged;
 
-        internal sealed class Entry(int kind, string name, byte[] utf8, int slot, int size)
+        internal sealed class Entry(int kind, string name, byte[] utf8, int slot, int size, ulong world = 0)
         {
             internal readonly int Kind = kind;
             internal readonly string Name = name;
             internal readonly byte[] Utf8 = utf8;
-            /// <summary>The access-list slot (or, for <see cref="HashKind"/>, the component hash); -1 when undeclared.</summary>
+            /// <summary>The access-list slot (or, for <see cref="HashKind"/>, the component hash); -1 when undeclared,
+            /// <see cref="NoLayout"/> when declared but the program has no layout in the world that runs now.</summary>
             internal readonly int Slot = slot;
             /// <summary>The game type's size; -1 when kiln.types does not know it (or is missing).</summary>
             internal readonly int Size = size;
+            /// <summary>The world session the slot was asked in (per-world slots), else 0.</summary>
+            internal readonly ulong World = world;
         }
 
         internal const int HashKind = -1;
+        /// <summary>A declared name's slot while the program has no layout: a call of a world that is gone (it stopped,
+        /// or the next one began to register while the call still ran). Never cached.</summary>
+        internal const int NoLayout = -2;
+
+        // The world the slots are for now: its session (any thread, lock-free), or 0 without per-world slots.
+        private ulong CurrentWorld() => _worldSession == null ? 0 : _worldSession(_sessionKind);
 
         internal Entry Lookup(int kind, string name)
         {
+            var world = kind == HashKind ? 0 : CurrentWorld();  // a component hash is the same in every world
             var entries = Volatile.Read(ref _entries);
             foreach (var e in entries)
-                if (e.Kind == kind && (ReferenceEquals(e.Name, name) || e.Name == name)) return e;
-            return Resolve(kind, name);
+                if (e.Kind == kind && e.World == world && (ReferenceEquals(e.Name, name) || e.Name == name)) return e;
+            return Resolve(kind, name, world);
         }
 
-        private Entry Resolve(int kind, string name)
+        private Entry Resolve(int kind, string name, ulong world)
         {
             var utf8 = Encoding.UTF8.GetBytes(name);
             int slot, size = -1;
@@ -392,6 +449,14 @@ public static unsafe class EcsPrograms
                     slot = ((delegate* unmanaged[Cdecl]<ulong, int, NativeStr, int>)Native->Prefix.ProgramSlot)(
                         World == WorldKind.Server ? Handle : Handle & 0xFFUL, kind, str);
             }
+            if (_worldSession != null && kind != HashKind)
+            {
+                // The slot is the world's that ran when it was asked; kept only when that world still runs. A declared
+                // name with no slot: no layout now (kiln.world answers -1 outside a world). Neither is cached.
+                var settled = CurrentWorld() == world;
+                if (!settled || (slot < 0 && _declared?.Contains((kind, name)) == true))
+                    return new Entry(kind, name, utf8, NoLayout, -1, world);
+            }
             if ((kind is 0 or 1 or 2) && slot >= 0)   // an undeclared name throws in Declared: nothing to size or warn about
             {
                 var type = GameTypes.Table == null ? null : GameTypes.Find(name);
@@ -401,13 +466,15 @@ public static unsafe class EcsPrograms
                         ? $"ECS program '{Key}': kiln.types is not running on this build, so TryRead/TryWrite always return false (TryReadOther/TryWriteOther still work)"
                         : $"ECS program '{Key}': kiln.types does not know component '{name}', so TryRead/TryWrite on it return false");
             }
-            var entry = new Entry(kind, name, utf8, slot, size);
+            var entry = new Entry(kind, name, utf8, slot, size, world);
             while (true)
             {
                 var current = Volatile.Read(ref _entries);
                 foreach (var e in current)
-                    if (e.Kind == kind && e.Name == name) return e;
-                if (Interlocked.CompareExchange(ref _entries, [.. current, entry], current) == current) return entry;
+                    if (e.Kind == kind && e.World == world && e.Name == name) return e;
+                // the entries of other worlds go (never with per-world slots off: every World is 0 then)
+                Entry[] next = [.. current.Where(e => e.World == world || e.Kind == HashKind), entry];
+                if (Interlocked.CompareExchange(ref _entries, next, current) == current) return entry;
             }
         }
         public void Dispose()
@@ -568,19 +635,22 @@ public readonly unsafe ref struct EcsProgramContext
         System.Runtime.CompilerServices.Unsafe.WriteUnaligned(ref a[0], after);
         raise(new EntityId(entity), component, b, a, _binding.Mod.Info.Id + "/program:" + _binding.Key, _binding.World);
     }
-    private EcsPrograms.Binding.Entry Declared(int kind, string name)
+    // A declared name's entry, or null when the program has no layout in the world that runs now (since 1.0 kiln.world
+    // lays a mod's declaration out by each world's type order and forgets it at the world's stop: a call of a world that
+    // is gone reads nothing, as for an absent component, and its binding stays bound). An undeclared name throws.
+    private EcsPrograms.Binding.Entry? Declared(int kind, string name)
     {
         ArgumentException.ThrowIfNullOrEmpty(name);
         var entry = _binding.Lookup(kind, name);
+        if (entry.Slot == EcsPrograms.Binding.NoLayout) return null;
         if (entry.Slot < 0) throw new ArgumentException($"'{name}' was not declared in access list {kind}", nameof(name));
         return entry;
     }
-    private int Slot(int kind, string name) => Declared(kind, name).Slot;
     /// <summary>Reads a declared read component of the current entity. Optional absent components return false.
     /// Set template for a tpl/tplOptional declaration. False on builds without kiln.types (logged once per program).</summary>
     public bool TryRead<T>(string component, out T value, bool template = false) where T : unmanaged
     {
-        var entry = Declared(template ? 0 : 1, component);
+        if (Declared(template ? 0 : 1, component) is not { } entry) { value = default; return false; }
         var data = (void*)_iterator[entry.Slot];
         if (data == null || entry.Size != sizeof(T)) { value = default; return false; }
         value = *(T*)data;
@@ -594,7 +664,7 @@ public readonly unsafe ref struct EcsProgramContext
     /// (logged once per program).</summary>
     public bool TryWrite<T>(string component, T value) where T : unmanaged
     {
-        var entry = Declared(2, component);
+        if (Declared(2, component) is not { } entry) return false;
         var data = (void*)_iterator[entry.Slot];
         if (data == null || entry.Size != sizeof(T)) return false;
         if (_binding.World == WorldKind.Server)
@@ -616,7 +686,7 @@ public readonly unsafe ref struct EcsProgramContext
     /// <exception cref="ArgumentException"><paramref name="component"/> is empty or not in the program's write lists.</exception>
     public bool TryReadWritable<T>(string component, out T value) where T : unmanaged
     {
-        var entry = Declared(2, component);
+        if (Declared(2, component) is not { } entry) { value = default; return false; }
         var data = (void*)_iterator[entry.Slot];
         if (data == null || entry.Size != sizeof(T)) { value = default; return false; }
         value = *(T*)data;
@@ -629,8 +699,9 @@ public readonly unsafe ref struct EcsProgramContext
     public bool TryReadOther<T>(EntityId entity, string component, out T value) where T : unmanaged
     {
         uint size = 0;
+        if (Declared(5, component) is not { } entry) { value = default; return false; }
         var read = (delegate* unmanaged[Cdecl]<void*, ulong, uint, uint*, void*>)_binding.Native->Prefix.ReadOther;
-        void* data = read(_context, _iterator[Slot(5, component)], entity.Value, &size);
+        void* data = read(_context, _iterator[entry.Slot], entity.Value, &size);
         if (data == null || size != sizeof(T)) { value = default; return false; }
         value = *(T*)data;
         return true;
@@ -642,9 +713,9 @@ public readonly unsafe ref struct EcsProgramContext
     public bool TryWriteOther<T>(EntityId entity, string component, T value) where T : unmanaged
     {
         uint size = 0;
-        var slot = Slot(6, component);
-        if (_binding.World != WorldKind.Server) return false;
-        void* data = _binding.Native->WriteOther(_context, _iterator[slot], entity.Value, &size);
+        var entry = Declared(6, component);
+        if (entry is null || _binding.World != WorldKind.Server) return false;
+        void* data = _binding.Native->WriteOther(_context, _iterator[entry.Slot], entity.Value, &size);
         if (data == null || size != sizeof(T)) return false;
         *(T*)data = value;
         return true;
@@ -661,7 +732,8 @@ public readonly unsafe ref struct EcsProgramContext
     /// <summary>A copy of each event in this declared input stream, in queue order. Multiple input types are allowed.</summary>
     public byte[][] ReadEvents(string name)
     {
-        var bytes = Declared(7, name).Utf8;
+        if (Declared(7, name) is not { } entry) return [];
+        var bytes = entry.Utf8;
         var result = new List<byte[]>();
         var root = GCHandle.Alloc(result);
         try
@@ -685,7 +757,8 @@ public readonly unsafe ref struct EcsProgramContext
     /// timestamps with program time. False when the per-step event buffer is full.</summary>
     public bool EmitEvent(string name, ReadOnlySpan<byte> data)
     {
-        var bytes = Declared(8, name).Utf8;
+        if (Declared(8, name) is not { } entry) return false;
+        var bytes = entry.Utf8;
         int result;
         fixed (byte* text = bytes, payload = data)
             result = _binding.Native->Emit(_context, new NativeStr { Ptr = text, Len = (nuint)bytes.Length }, payload, (uint)data.Length);

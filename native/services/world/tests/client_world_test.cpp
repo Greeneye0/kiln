@@ -504,6 +504,27 @@ int main(int argc, char** argv) {
               "world slots: client and prediction programs are accepted with the flag");
         auto hit = [](KilnHandle h) { return program_slot(h, KILN_SLOT_EVENT_IN, kstr("HitEvent")); };
         check(hit(seen.program) == -1 && hit(seen_prediction.program) == -1, "world slots: none before a client world");
+        // A mod's declarations (kiln.programs.json, since 1.0): one for the client world or the prediction storage alone is
+        // reserved per world (Kiln.Api's EcsPrograms asks its slots in the update), one for both worlds keeps name order.
+        KilnProgramDesc mod_client = with_events("kiln_managed_cw_client", 0, in, 3);
+        KilnProgramDesc mod_predicted = with_events("kiln_managed_cw_prediction", 0, in, 3);
+        KilnProgramDesc mod_both = with_events("kiln_managed_cw_both", 0, in, 3);
+        check(reserve_program_world("writer", "cw_client", &mod_client, kWorldBitClient) == KILN_OK &&
+                  reserve_program_world("writer", "cw_prediction", &mod_predicted, kWorldBitPrediction) == KILN_OK &&
+                  reserve_program_world("writer", "cw_both", &mod_both, kWorldBitServer | kWorldBitClient) == KILN_OK,
+              "world slots: a mod's client, prediction and both declarations reserve");
+        Seen seen_mod, seen_mod_prediction;
+        KilnHandle bmc = 0, bmp = 0;
+        check(bind_program_world(11, kstr("writer"), kstr("cw_client"), KILN_WORLD_CLIENT, look, nullptr, &seen_mod, &bmc) == KILN_OK &&
+                  bind_program_world(11, kstr("writer"), kstr("cw_prediction"), KILN_WORLD_PREDICTION, look, nullptr,
+                                     &seen_mod_prediction, &bmp) == KILN_OK,
+              "world slots: their callbacks bind");
+        seen_mod.program = bmc & 0xFFu;  // the program's handle, as Kiln.Api asks program_slot with it
+        seen_mod_prediction.program = bmp & 0xFFu;
+        const KilnHandle hmb = [] { for (Program* q : g_programs) if (q->reserved_key == "cw_both") return KilnHandle(q->slot + 1); return KilnHandle(0); }();
+        check(g_programs[seen_mod.program - 1]->engine_slots && g_programs[seen_mod_prediction.program - 1]->engine_slots &&
+                  !g_programs[hmb - 1]->engine_slots && hit(seen_mod.program) == -1 && hit(hmb) == 2,
+              "world slots: the one-world declarations have no slots before a world; both has its name-order slots");
         on_world(client.at());
         std::string w;
         check(state_of(hp, KILN_WORLD_CLIENT, &w) == KILN_PROGRAM_REFUSED && w.find("KILN_PROGRAM_WORLD_SLOTS") != std::string::npos,
@@ -526,12 +547,29 @@ int main(int argc, char** argv) {
         check(seen.calls == 1 && seen.hit == 1 && seen.pickup == 2 && seen.died == 3,
               "world slots: inside the client program's call, that world's type order");
         check(seen_prediction.calls == 1 && seen_prediction.hit == 1 && seen_prediction.died == 3, "world slots: and inside the prediction program's");
+        check(state_of(seen_mod.program, KILN_WORLD_CLIENT) == KILN_PROGRAM_ACTIVE &&
+                  state_of(seen_mod_prediction.program, KILN_WORLD_PREDICTION) == KILN_PROGRAM_ACTIVE,
+              "world slots: a mod's client and prediction declarations out of the world's order register (RED before 1.0: refused)");
+        check(g_programs[seen_mod.program - 1]->side[KILN_WORLD_CLIENT].desc.flags == (KILN_PROGRAM_SYSTEM | kClientFlag),
+              "world slots: a declaration's client descriptor never holds Kiln's own bit");
+        run(seen_mod.program, client.storage());
+        run(seen_mod_prediction.program, prediction.mem.data());
+        check(seen_mod.calls == 1 && seen_mod.hit == 1 && seen_mod.pickup == 2 && seen_mod.died == 3 && seen_mod_prediction.calls == 1 &&
+                  seen_mod_prediction.hit == 1 && seen_mod_prediction.died == 3,
+              "world slots: inside their calls, the client world's type order");
+        check(state_of(hmb, KILN_WORLD_CLIENT, &w) == KILN_PROGRAM_REFUSED && w.find("\"world\": \"both\"") != std::string::npos &&
+                  w.find("DiedEvent #30*, HitEvent #10*, PickupEvent #20*") != std::string::npos,
+              "world slots: a both declaration keeps one name-order layout; refused here, the reason says what helps");
         client_stops(client.at());
         check(hit(seen.program) == -1 && hit(seen_prediction.program) == -1, "world slots: none once the client world stopped");
+        check(hit(seen_mod.program) == -1 && hit(seen_mod_prediction.program) == -1, "world slots: nor a mod's declarations");
         on_world(client2.at());  // the next client world, in another order
         run(seen.program, client2.storage());
         check(seen.calls == 2 && seen.died == 1 && seen.pickup == 2 && seen.hit == 3 && hit(seen_prediction.program) == 3,
               "world slots: the next client world's own order");
+        run(seen_mod.program, client2.storage());
+        check(seen_mod.calls == 2 && seen_mod.died == 1 && seen_mod.pickup == 2 && seen_mod.hit == 3 && hit(seen_mod_prediction.program) == 3,
+              "world slots: a mod's declaration in the next client world: that world's order (two worlds, two layouts)");
         server.make(KILN_WORLD_SERVER, 758);
         on_world(server.at());  // a server world sets up while the client world runs
         check(hit(seen.program) == 3 && hit(seen_prediction.program) == 3, "world slots: a server world's setup leaves the client world's");

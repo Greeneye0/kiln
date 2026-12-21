@@ -571,7 +571,8 @@ if (W->register_program(owner, &d, &g_prog) == KILN_OK)
   because you may already hold a slot number from `program_slot`. kiln.log names the group, each component with its
   engine index and the ones that move (`program X refused: ... other_write: Durability #5, Fuel #10, Health #40*,
   WeaponGemSlot #30*`); list names whose indices follow name order, split the program, or take the world's own order
-  (next point). `program_info.iter_size` is the iterator size. kiln.world also compares the engine's group counts with
+  (next point; a mod's `kiln.programs.json` declaration for one world takes it since 1.0). `program_info.iter_size` is the
+  iterator size. kiln.world also compares the engine's group counts with
   its own on every update.
 - **Slots in the world's own order** (since 1.0): with `KILN_PROGRAM_WORLD_SLOTS` in `flags` the type order never refuses
   your program. Each world that registers it (a server world; a client world for a program of `register_program_world`) lays
@@ -579,7 +580,15 @@ if (W->register_program(owner, &d, &g_prog) == KILN_OK)
   `KILN_WORLD_STOPPING`. Before, after and in a world that refused the program every name answers -1. So ask inside your
   update, never at registration; once per world is enough. Take it when you do not choose the names yourself (a loader
   that runs other people's mods), when they cannot follow the type order, or when a game update that reorders them must
-  not stop you. Kiln's own tracked-write program and kiln-emf's programs use it.
+  not stop you. Kiln's own tracked-write program and kiln-emf's programs use it, and since 1.0 so does every mod
+  declaration in `kiln.programs.json` that runs in one world of the process (`"world"` `server`, `client` or
+  `prediction`, and `both` where only one of its worlds is reserved, as on a dedicated server): its binding
+  (`bind_program`, `bind_program_world`, managed `EcsPrograms`) gets the slots of the world that runs it. The managed
+  context asks them in the first call of each world (it keys them by `game_world_session`) and reads nothing in a call
+  that has no layout; mod code is unchanged, and a declaration whose names already follow the type order gets the same
+  slots as before. A `both` declaration reserved for both worlds (a game client, a mod for both sides) is one program
+  for two worlds with one layout: it keeps name order, and when a world refuses it for that, the reason says to declare
+  it once with `"world": "server"` and once with `"client"`.
 
   ```c
   d.flags = KILN_PROGRAM_SYSTEM | KILN_PROGRAM_HOST_ONLY | KILN_PROGRAM_WORLD_SLOTS;   /* SYSTEM: one update per step */

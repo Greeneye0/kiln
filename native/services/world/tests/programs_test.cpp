@@ -634,6 +634,27 @@ int main() {
               register_program(5,&unknown,&hu,false)==KILN_OK,"a program of each kind, for any owner");
         const KilnProgramDesc declared_events=desc("mod_declaration",in,3,0);
         check(reserve_program("some-mod","events",&declared_events)==KILN_OK,"and a mod's own declaration");
+        // A mod's declaration (kiln.programs.json; Kiln.Api's EcsPrograms binds it and asks its slots in the update), since
+        // 1.0 laid out by each server world's type order, and one whose names follow the world's order
+        const KilnStr agree_mod[]={kstr("HitEvent"),kstr("PickupEvent")};
+        const KilnProgramDesc declared_same=desc("mod_same_order",agree_mod,2,0);
+        check(reserve_program("some-mod","same",&declared_same)==KILN_OK,"and a mod's declaration in the world's order");
+        auto reserved=[&](const char* key) {
+            for (Program* q : g_programs) if (q->reserved_key==key) return static_cast<KilnHandle>(q->slot+1);
+            return KilnHandle{0};
+        };
+        const KilnHandle hm=reserved("events"),hms=reserved("same");
+        auto snapshot=[&](const char* key) {
+            uint32_t n=0;
+            program_reservation(kstr("some-mod"),kstr(key),nullptr,0,&n);
+            std::string t(n,'\0');
+            program_reservation(kstr("some-mod"),kstr(key),t.data(),n,&n);
+            return t;
+        };
+        check(hm && hms && g_programs[hm-1]->engine_slots && g_programs[hms-1]->engine_slots &&
+              g_programs[hm-1]->desc.flags==(KILN_PROGRAM_SYSTEM|KILN_PROGRAM_HOST_ONLY) &&
+              snapshot("events").find("flags=00000014\ninterval=1\n")!=std::string::npos,
+              "a mod's declaration for one world is laid out per world; its engine descriptor and boot snapshot hold no new bit");
         // without the flag, in an order the world shares (HitEvent #10, PickupEvent #20): as before 1.0, name-order slots
         // before, in and after every world, and the engine's descriptor as it was
         const KilnStr agree[]={kstr("HitEvent"),kstr("PickupEvent")};
@@ -642,14 +663,19 @@ int main() {
         check(register_program(5,&same,&hs,false)==KILN_OK,"a plain program whose names follow the world's order");
         auto slot=[&](KilnHandle h,const char* n) {return program_slot(h,KILN_SLOT_EVENT_IN,kstr(n));};
         check(slot(hp,"HitEvent")==2 && slot(ho,"HitEvent")==-1,"before a world: provisional slots by name, or none with the flag");
+        check(slot(hm,"HitEvent")==-1 && slot(hms,"HitEvent")==-1,"a mod's declaration has no slots before a world either");
         check(g_programs[ho-1]->desc.flags==(KILN_PROGRAM_SYSTEM|KILN_PROGRAM_HOST_ONLY),"the engine's descriptor never holds Kiln's own bit");
         last_error.clear();last_info.clear();
         const uintptr_t first=world(0);
         register_into(first);
         check(st(hp)==KILN_PROGRAM_REFUSED && last_error.find("events_in: DiedEvent #30*, HitEvent #10*, PickupEvent #20*")!=std::string::npos &&
               count(last_error,"registered without KILN_PROGRAM_WORLD_SLOTS")==1,"the plain one is refused, and the reason names the flag that helps");
-        check(last_error.find("program mod_declaration refused: the engine's type order differs from name order for these components (")!=std::string::npos,
-              "a mod's declaration has no such flag: its refusal does not name one");
+        check(st(hm)==KILN_PROGRAM_ACTIVE && last_error.find("program mod_declaration refused")==std::string::npos &&
+              slot(hm,"HitEvent")==1 && slot(hm,"PickupEvent")==2 && slot(hm,"DiedEvent")==3,
+              "a mod's declaration out of the world's order registers, with this world's slots (RED before 1.0: refused)");
+        check(st(hms)==KILN_PROGRAM_ACTIVE && slot(hms,"HitEvent")==slot(hs,"HitEvent") && slot(hms,"PickupEvent")==slot(hs,"PickupEvent") &&
+              slot(hms,"HitEvent")==1 && slot(hms,"PickupEvent")==2,
+              "a mod's declaration in the world's order: the slots name order gives, as before 1.0");
         check(st(ho)==KILN_PROGRAM_ACTIVE,"the flagged one is registered in the same world");
         check(st(hs)==KILN_PROGRAM_ACTIVE && slot(hs,"HitEvent")==1 && slot(hs,"PickupEvent")==2 &&
               g_programs[hs-1]->desc.flags==(KILN_PROGRAM_SYSTEM|KILN_PROGRAM_HOST_ONLY) &&
@@ -657,13 +683,15 @@ int main() {
               "without the flag: registered as before, its name-order slots, no line about moved types");
         check(slot(ho,"HitEvent")==1 && slot(ho,"PickupEvent")==2 && slot(ho,"DiedEvent")==3 && slot(ho,"OtherEvent")==-1,
               "program_slot answers in this world's type order; a name it did not declare is still -1");
-        check(count(last_info,"0123456789ab")==1 && last_info.find("program ordered: ")!=std::string::npos &&
+        check(count(last_info,"0123456789ab")==2 && last_info.find("program ordered: ")!=std::string::npos &&
+              last_info.find("program mod_declaration: ")!=std::string::npos &&
               last_info.find("events_in: DiedEvent #30*, HitEvent #10*, PickupEvent #20*")!=std::string::npos,
-              "kiln.log names the build and the types that moved");
+              "kiln.log names the build and the types that moved, once per program (the flagged one and the mod's declaration)");
         check(st(hu)==KILN_PROGRAM_REFUSED && slot(hu,"HitEvent")==-1 && last_error.find("events_in: unknown event 'NoSuchEvent'")!=std::string::npos,
               "an unknown name still refuses a flagged program, and it has no slots");
         stops(first);
         check(slot(ho,"HitEvent")==-1 && st(ho)==KILN_PROGRAM_PENDING,"the world stopped: no slots until the next one");
+        check(slot(hm,"HitEvent")==-1 && slot(hms,"HitEvent")==-1,"nor for a mod's declaration: its binding asks again in the next world");
         check(slot(hs,"HitEvent")==1 && slot(hs,"PickupEvent")==2 && slot(hp,"HitEvent")==2,
               "without the flag a program keeps answering its name-order slots after the stop, as before 1.0");
         // the same order again: nothing new to say; then an order by name: other slots, nothing moved
@@ -676,6 +704,8 @@ int main() {
         register_into(world(2));
         check(slot(ho,"DiedEvent")==1 && slot(ho,"HitEvent")==2 && slot(ho,"PickupEvent")==3 && last_info.find("0123456789ab")==std::string::npos,
               "a world in name order: its own slots, and no line about moved types");
+        check(st(hm)==KILN_PROGRAM_ACTIVE && slot(hm,"DiedEvent")==1 && slot(hm,"HitEvent")==2 && slot(hm,"PickupEvent")==3,
+              "a mod's declaration in a world of other type indices: that world's slots (two worlds, two layouts)");
         for (Program* p : g_programs) delete p;
         g_programs.clear();
         std::fill(std::begin(g_by_slot),std::end(g_by_slot),nullptr);
