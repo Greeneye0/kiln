@@ -1108,17 +1108,31 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
 
     private readonly List<WaitingUnload> _waitingUnloads = [];
     private readonly List<(HashSet<string> Ids, Action Then)> _afterUnloads = [];
-    // reloads whose load waits for an unload (_afterUnloads) and that the Gate was told began: id -> the mods it reloads
-    private readonly Dictionary<string, string[]> _gateReloads = new(StringComparer.Ordinal);
+    // reloads the Gate was told began and not yet told ended, one entry per BEGIN: reload -> the mods it reloads. Each gets
+    // its END once: from FinishReload, from an unload that threw, or at shutdown for one whose load never came
+    private readonly Dictionary<object, string[]> _gateReloads = [];
 
     // The Gate (review of G2): a hot reload's begin or end for these mods (RegistryHost.GateReload, through kiln-content)
     private void GateReload(IEnumerable<string> mods, uint phase) => RegistryHost.GateReload(_host.Service, mods, phase, _host.Log);
 
+    private object BeginGateReload(string[] mods)
+    {
+        var reload = new object();
+        _gateReloads.Add(reload, mods);
+        GateReload(mods, KilnRegistryHostApi.GateReloadBegin);
+        return reload;
+    }
+
+    // the reload's END, once: nothing for a reload that already ended, or none (null: the Gate was not told one began)
+    private void EndGateReload(object? reload)
+    {
+        if (reload is not null && _gateReloads.Remove(reload, out var mods)) GateReload(mods, KilnRegistryHostApi.GateReloadEnd);
+    }
+
     // reloads given up before their load (shutdown): the Gate hears they ended, so their old values go as an unload's
     private void EndAbandonedGateReloads()
     {
-        foreach (var mods in _gateReloads.Values) GateReload(mods, KilnRegistryHostApi.GateReloadEnd);
-        _gateReloads.Clear();
+        foreach (var reload in _gateReloads.Keys.ToList()) EndGateReload(reload);
     }
 
     /// <summary>How long the shutdown waits for a call still inside a mod's code before it skips that mod's OnUnload.</summary>
@@ -1440,7 +1454,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
         var cascade = new List<string>();
         Dictionary<string, ModCandidate>? packageSnapshots = null;
         LibraryReplacement? replacement = null;
-        var begun = false;  // the Gate was told this reload begins (its end follows in FinishReload)
+        object? gateReload = null;  // the Gate was told this reload begins (its end: EndGateReload, once)
         if (mod is not null)
         {
             var dependents = Dependents(id);
@@ -1500,13 +1514,15 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
             mod = null;
             // the Gate (review of G2): from here to FinishReload the old owners' Gate holds and one-time writes are a reload's, not
             // an unload's (RegistryHost.GateReload; the end comes with the new load, or when the reload is given up)
-            GateReload([id, .. cascade], KilnRegistryHostApi.GateReloadBegin);
-            begun = true;
+            gateReload = BeginGateReload([id, .. cascade]);
             if (replacement is not null) (_pendingLibraryUpdates ??= []).Add(replacement);
             try { Unload(id, ModState.Unloaded, "reloading", out _, out _); }
             catch
             {
                 if (replacement is not null) _pendingLibraryUpdates!.Remove(replacement);
+                // no load follows: the Gate hears the reload ended, so what the old owners left goes one grace later, as
+                // after a load that failed (else the mods stayed "reloading" for the session and nothing of theirs reverted)
+                EndGateReload(gateReload);
                 throw;
             }
             var waiting = new HashSet<string>(cascade.Prepend(id).Where(UnloadWaiting), StringComparer.Ordinal);
@@ -1514,8 +1530,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
             {
                 // the new load waits for the old one's unload: same id, same folder
                 var dirs = directories.ToList();
-                _afterUnloads.Add((waiting, () => FinishReload(id, dirs, cascade, reloading: true, packageSnapshots, replacement)));
-                _gateReloads[id] = [id, .. cascade];
+                _afterUnloads.Add((waiting, () => FinishReload(id, dirs, cascade, gateReload, packageSnapshots, replacement)));
                 return new ModOperationResult(true, $"reloading {id}: its unload waits for a call still inside " +
                     $"{string.Join(", ", waiting)}; it loads again when that call leaves", [id, .. cascade]);
             }
@@ -1531,7 +1546,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
             }
             WarnGenerationChange(directories, packageSnapshots);
         }
-        return FinishReload(id, directories, cascade, reloading: begun, packageSnapshots, replacement);
+        return FinishReload(id, directories, cascade, gateReload, packageSnapshots, replacement);
     }
 
     /// <summary>A reload's refusal before anything unloads: the new <c>kiln.mod.json</c> in one of <paramref name="directories"/>
@@ -1710,7 +1725,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException) { return false; }
     }
 
-    private ModOperationResult FinishReload(string id, List<string> directories, List<string> cascade, bool reloading,
+    private ModOperationResult FinishReload(string id, List<string> directories, List<string> cascade, object? gateReload,
         IReadOnlyDictionary<string, ModCandidate>? packageSnapshots = null, LibraryReplacement? replacement = null)
     {
         List<string> loaded;
@@ -1738,11 +1753,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
             _registryReload = false;
             if (replacement is not null) _pendingLibraryUpdates!.Remove(replacement);
             // the Gate: the reload is over (the new copies' owners exist now, or the load failed and the old values go)
-            if (reloading)
-            {
-                _gateReloads.Remove(id);
-                GateReload([id, .. cascade], KilnRegistryHostApi.GateReloadEnd);
-            }
+            EndGateReload(gateReload);
         }
         _records.RemoveAll(r => r.Mod is null && r.Manifest?.Id == id && Find(id) is not null && !Directory.Exists(r.Directory) && !File.Exists(r.Directory));
         // no row for a mod that neither runs nor is on disk, as for a removed package (PollPackageChanges) and at the next start
