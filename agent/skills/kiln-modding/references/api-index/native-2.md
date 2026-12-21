@@ -477,7 +477,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_map_actions.h `KilnMapActionsApi.dispatch` @32 `0.2.47` — Trusted host bridge, not a network endpoint.
 
 ## services/kiln_markers.h — service `kiln.markers`, `kiln.markers.bridge`
-### KilnMarkersApi — 160 bytes
+### KilnMarkersApi — 184 bytes
 - kiln_markers.h `KilnMarkersApi.bind_owner` @8 `0.2.17` — bind_owner: KILN_OK (also again with the same namespace); KILN_ERR_INVALID_ARGUMENT: owner 0, a namespace...
 - kiln_markers.h `KilnMarkersApi.release_owner` @16 `0.2.17`
 - kiln_markers.h `KilnMarkersApi.catalog_count` @24 `0.2.17` — The icon catalog: 0 and 0 while it warms up. catalog_at: KILN_ERR_NOT_FOUND past the end. catalog_resolve...
@@ -497,6 +497,9 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_markers.h `KilnMarkersApi.unsubscribe` @136 `0.2.17`
 - kiln_markers.h `KilnMarkersApi.set_local_ex` @144 `0.2.47` — Optional tail: atomic appearance-bearing counterparts.
 - kiln_markers.h `KilnMarkersApi.send_ex` @152 `0.2.47`
+- kiln_markers.h `KilnMarkersApi.get_local` @160 `upcoming` — Any thread: each takes the store's or the link's lock only, never calls a game function or a callback, and...
+- kiln_markers.h `KilnMarkersApi.list_client` @168 `upcoming`
+- kiln_markers.h `KilnMarkersApi.list_sent` @176 `upcoming`
 ### KilnMarkersBridgeApi — 48 bytes
 - kiln_markers.h `KilnMarkersBridgeApi.attach` @8 `0.2.17`
 - kiln_markers.h `KilnMarkersBridgeApi.peer_up` @16 `0.2.17`
