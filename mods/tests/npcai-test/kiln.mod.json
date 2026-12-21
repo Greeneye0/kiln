@@ -3,6 +3,11 @@
   "name": "Creature AI and behaviour lab test",
   "version": "0.1.0",
   "apiVersion": "0.1",
+  // A test fixture's deliberate exception to "leave kilnBuild out of a hand-written manifest": this stands for a build with the 1.0 SDK
+  // (kilnBuild.api 1.0.0) whose apiVersion floor is lower, so ModContext.BuiltForApi reads 1.0.0 and its creature blocks get Kiln's rule that
+  // ends WaitAfterFlee (docs/kiln/modding/npc-ai.md, "Running away"), and apiVersion 0.1 still loads on a Kiln whose mod API is 0.2.x.
+  // Until Kiln's own mod API is 1.0.0, kiln.log says once that the mod was built against a newer Kiln.
+  "kilnBuild": { "version": "1.0.0+20261220.0000000", "created": "2026-12-20T00:00:00Z", "api": "1.0.0" },
   "entryAssembly": "NpcAiTest.dll",
   "side": "server",
   "description": "Lab test of kiln.npcai and the AI and behaviour blocks: the world's faction table, a creature's own relations and its SenseFilter through the game's own checks, forced-ready creatures that find (or ignore) each other by themselves, and rules that summon, cast, heal, go immune and flee. PASS and FAIL lines in kiln.log."

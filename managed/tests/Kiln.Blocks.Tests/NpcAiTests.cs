@@ -12,17 +12,85 @@ namespace Kiln.BlockTests;
 public sealed class NpcAiTests : IDisposable
 {
     private readonly NpcFixtureScope _npc = new();
+    private readonly IModsBackend? _mods = ModsBackend.Current;
+    private readonly IKilnBackend _backend = Backend.Current;
+    private readonly ModList _list = new();
 
     public NpcAiTests()
     {
         NpcServerSide.OnTickThread = () => false;
         NpcServerSide.IsClient = () => true;
         NpcServerSide.ServerRunning = () => false;
+        ModsBackend.Current = _list;
     }
 
-    public void Dispose() => _npc.Dispose();
+    public void Dispose()
+    {
+        (ModsBackend.Current, Backend.Current) = (_mods, _backend);
+        foreach (var c in _list.Contexts) c.Retire();
+        _npc.Dispose();
+    }
 
-    private static ModBlocks Mod(string id) => new(id, 1);
+    // A mod with blocks, loaded with a context as Kiln.Host makes one: its ModContext.BuiltForApi is what ModApiBuiltFor.Of reads in its
+    // kiln.mod.json (kilnBuild.api, else the floor of apiVersion). A block finds its mod's by the mod list, also as a data file's block (Kiln's own
+    // work, no mod's code current). Made for mod API 1.0 unless a test says otherwise; null: neither reads.
+    private ModBlocks Mod(string id, string? builtFor = "1.0.0")
+    {
+        var info = new ModInfo(id, id, "1", "");
+        var context = HostAccess.CreateContext(info, (ulong)(9100 + _list.Contexts.Count), "");
+        context.BuiltForApi = builtFor is null ? null : Version.Parse(builtFor);
+        _list.Add(new ModEntry(id, id, "1", "", ModSide.Server, ModState.Loaded, null, [], 0, info), context);
+        return new(id, 1);
+    }
+
+    private sealed class ModList : IModsBackend
+    {
+        private readonly List<ModEntry> _entries = [];
+        public readonly List<ModContext> Contexts = [];
+
+        public void Add(ModEntry entry, ModContext context)
+        {
+            _entries.RemoveAll(e => e.Id == entry.Id);
+            _entries.Add(entry);
+            Contexts.Add(context);
+        }
+
+        public IReadOnlyList<ModEntry> All => _entries;
+        public ModSide Side => ModSide.Server;
+        public ModEntry? Get(string id) => _entries.Find(e => e.Id == id);
+        public ModStats Stats(string id) => default;
+        public bool Send(ModContext? sender, string targetId, string method, object? payload) => false;
+        public Task<ModOperationResult> Request(ModOperation op, string arg) => throw new NotSupportedException();
+        public void Request(ModOperation op, string arg, Action<ModOperationResult> done, ModContext? caller) => throw new NotSupportedException();
+    }
+
+    // What Kiln.Blocks says in kiln.log (BlocksBridge.Log), with everything else as the backend it stands in for.
+    private sealed class Said(IKilnBackend inner) : IKilnBackend
+    {
+        public readonly List<(LogLevel Level, string Text)> Lines = [];
+        public string Version => inner.Version;
+        public bool IsTickThread => inner.IsTickThread;
+        public bool HasFeature(string name) => inner.HasFeature(name);
+        public nint Service(string name, uint minVersion) => inner.Service(name, minVersion);
+        public bool OnServerWorldThread => inner.OnServerWorldThread;
+        public ulong OwnerCreate(string id) => inner.OwnerCreate(id);
+        public bool CanRevokeOwners => inner.CanRevokeOwners;
+        public void OwnerRevoke(ulong owner) => inner.OwnerRevoke(owner);
+        public void Log(ulong owner, LogLevel level, string text)
+        {
+            Lines.Add((level, text));
+            inner.Log(owner, level, text);
+        }
+    }
+
+    private Said Listen()
+    {
+        var said = new Said(Backend.Current);
+        Backend.Current = said;
+        return said;
+    }
+
+    private static string? AfterFleeOf(ModBlocks mod, string block) => (string?)mod.Lowered[block]["arsenal"]?["afterFlee"];
 
     private static readonly AIBlock Tuned = AIs.Vukah with
     {
@@ -117,9 +185,10 @@ public sealed class NpcAiTests : IDisposable
     public void After_running_away_a_creature_stops_waiting_and_can_fight_again()
     {
         var made = 0;
+        ModBlocks? last = null;
         List<JsonNode> Back(AIBlock ai, params RuleBlock[] rules)
         {
-            var mod = Mod($"ai-after-flee-{made++}");
+            var mod = last = Mod($"ai-after-flee-{made++}");
             Compiler.Define(mod, "runner", new CreatureBlock { Body = Bodies.Vukah, AI = ai, Behaviour = Behaviours.None with { Rules = [.. rules.Select(PartRef<RuleBlock> (r) => r)] } });
             return Rules(mod, "runner").AsArray().Where(r => r!["do"]!.ToJsonString().Contains("IsFinished", StringComparison.Ordinal)).Select(r => r!).ToList();
         }
@@ -131,12 +200,13 @@ public sealed class NpcAiTests : IDisposable
             Assert.Equal(("runner.afterFlee", "OnEnterState", 0d, 0d), ((string?)back["name"], (string?)back["on"], (double)back["every"]!, (double)back["cooldown"]!));
             Assert.Contains("WaitAfterFlee", Assert.Single(back["when"]!.AsArray())!.ToJsonString(), StringComparison.Ordinal);
         }
-        // a mod that ends the wait itself decides when; a rule that only does something then does not end it
+        // a mod that ends the wait itself decides when; so does one whose rule does something else while it waits (Kiln's would end the wait first)
         RuleBlock Waits(RuleAction then) => new() { When = [Is.InState(EnemyState.WaitAfterFlee), Is.HealthBelow(0.9)], Do = [then] };
         Assert.Equal("runner.rule0", (string?)Assert.Single(Back(below, Waits(Act.Game("TriggerStateConditionAction", ("condition", "IsFinished")))))["name"]);
-        Assert.Equal("runner.afterFlee", (string?)Assert.Single(Back(below, Waits(Act.Immune())))["name"]);
-        // nothing that makes it run: no rule
+        Assert.Empty(Back(below, Waits(Act.Immune())));
+        // nothing that makes it run: no rule, and Lowered says nothing of one
         Assert.Empty(Back(AIs.Vukah, new RuleBlock { When = [Is.InCombat], Do = [Act.Immune()] }));
+        Assert.Null(AfterFleeOf(last!, "runner"));
     }
 
     // The game keeps 32 rules for each creature. Running away is two of them (it starts, it stops waiting) and a target picker one. Kiln's second
@@ -167,6 +237,7 @@ public sealed class NpcAiTests : IDisposable
             Assert.Equal(rules + (flee ? 1 : 0) + (after ? 1 : 0), all.Count);
             Assert.Equal(after, all.Any(r => (string?)r!["name"] == "full.afterFlee"));
             Assert.Equal(flee && !after, mod.Warnings.Any(w => w.Contains("Kiln adds no rule that ends the game's WaitAfterFlee", StringComparison.Ordinal)));
+            Assert.Equal(flee ? after ? "ifRoom" : "full" : null, AfterFleeOf(mod, "full"));   // what Lowered says of it (a game client's: ifRoom until its world writes)
             return;
         }
         var e = Assert.Throws<BlockError>(() => Compiler.Define(mod, "full", block));
@@ -215,24 +286,68 @@ public sealed class NpcAiTests : IDisposable
         Assert.DoesNotContain(names, n => n!.StartsWith("full.afterFlee#", StringComparison.Ordinal));
     }
 
-    // A rule of the block's own keeps the name (and so the GUID) it had before 1.0 also where Kiln adds its rule, or where its own ends the wait:
-    // Kiln's takes a number
+    // A rule of the block's own keeps the name (and so the GUID) it had before 1.0 also where Kiln adds its rule: Kiln's takes a number. Where a rule
+    // of its own is on the wait (it ends it, or does something else then), Kiln adds none
     [Fact]
     public void A_rule_named_as_Kilns_keeps_its_name_and_Kilns_takes_a_number()
     {
         var made = 0;
-        List<string?> Names(RuleAction does)
+        List<string?> Names(RuleCondition condition, RuleAction does)
         {
             var mod = Mod($"ai-name-own-{made++}");
             Compiler.Define(mod, "full", new CreatureBlock
             {
                 Body = Bodies.Vukah, AI = AIs.Vukah with { Flee = new FleeBlock { Below = 0.3 } },
-                Behaviour = Behaviours.None with { Rules = [new RuleBlock { Name = "full.afterFlee", When = [Is.InState(EnemyState.WaitAfterFlee)], Do = [does] }] },
+                Behaviour = Behaviours.None with { Rules = [new RuleBlock { Name = "full.afterFlee", When = [condition], Do = [does] }] },
             });
             return Rules(mod, "full").AsArray().Select(r => (string?)r!["name"]).ToList();
         }
-        Assert.Equal(["full.afterFlee", "full.flee", "full.afterFlee#2"], Names(Act.Immune()));
-        Assert.Equal(["full.afterFlee", "full.flee"], Names(Act.Game("TriggerStateConditionAction", ("condition", "IsFinished"))));   // its own ends the wait
+        Assert.Equal(["full.afterFlee", "full.flee", "full.afterFlee#2"], Names(Is.HealthBelow(0.5), Act.Immune()));
+        Assert.Equal(["full.afterFlee", "full.flee"], Names(Is.InState(EnemyState.WaitAfterFlee), Act.Immune()));   // its own on the wait
+        Assert.Equal(["full.afterFlee", "full.flee"], Names(Is.InState(EnemyState.WaitAfterFlee), Act.Game("TriggerStateConditionAction", ("condition", "IsFinished"))));   // its own ends the wait
+    }
+
+    // The contract since design A (review 8, finding 2): any rule of the block's own whose conditions name WaitAfterFlee, not negated, keeps the wait
+    // to the mod, whatever it does there (ends it, heals, pauses, runs code): Kiln's rule, on entering the state, would end the wait before
+    // the mod's rule had it. A rule that names it negated (any state but the wait) does not, nor does one on other states only.
+    [Theory]
+    [InlineData("ends", false)]
+    [InlineData("heals", false)]
+    [InlineData("pauses", false)]
+    [InlineData("among", false)]
+    [InlineData("json", false)]
+    [InlineData("negated", true)]
+    [InlineData("other", true)]
+    public void A_rule_of_the_blocks_own_on_WaitAfterFlee_keeps_the_wait_to_the_mod(string rule, bool kilns)
+    {
+        var wait = Is.InState(EnemyState.WaitAfterFlee);
+        var mod = Mod($"ai-own-wait-{rule}");
+        var said = Listen();
+        if (rule == "json")
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse("""
+                { "body": "vukah", "ai": { "like": "vukah", "flee": { "below": 0.3 } },
+                  "behaviour": { "rules": [ { "when": [ { "state": ["WaitAfterFlee"] } ], "do": [ { "heal": 0.1 } ] } ] } }
+                """);
+            BlockJson.Make<CreatureBlock>(mod, "own", doc.RootElement);
+        }
+        else
+        {
+            RuleBlock own = rule switch
+            {
+                "ends" => new() { When = [wait], Do = [Act.Game("TriggerStateConditionAction", ("condition", "IsFinished"))] },
+                "heals" => new() { When = [wait, Is.HealthBelow(0.5)], Do = [Act.Heal(0.1)] },
+                "pauses" => new() { When = [wait], Do = [Act.Pause(1, 2)] },
+                "among" => new() { When = [Is.InState(EnemyState.Flee, EnemyState.WaitAfterFlee)], Do = [Act.Immune()] },
+                "negated" => new() { When = [Is.Game("StateConstrain", ("states", new[] { "WaitAfterFlee" }), ("negated", true))], Do = [Act.Immune()] },
+                _ => new() { When = [Is.InState(EnemyState.Flee)], Do = [Act.Immune()] },
+            };
+            Compiler.Define(mod, "own", new CreatureBlock { Body = Bodies.Vukah, AI = AIs.Vukah with { Flee = new FleeBlock { Below = 0.3 } }, Behaviour = Behaviours.None with { Rules = [own] } });
+        }
+        Assert.Equal(kilns, Rules(mod, "own").AsArray().Any(r => ((string?)r!["name"])!.StartsWith("own.afterFlee", StringComparison.Ordinal)));
+        Assert.Equal(kilns ? "ifRoom" : "ownRule", AfterFleeOf(mod, "own"));   // a game client's block (this class's default): ifRoom until its world writes
+        Assert.DoesNotContain(mod.Warnings, w => w.Contains("WaitAfterFlee", StringComparison.Ordinal));
+        Assert.DoesNotContain(said.Lines, l => l.Text.Contains("WaitAfterFlee", StringComparison.Ordinal));
     }
 
     private static PartRef<RuleBlock>[] Own(int n) => [.. Enumerable.Range(0, n).Select(PartRef<RuleBlock> (_) => new RuleBlock { When = [Is.HealthBelow(0.5)], Do = [Act.Immune()] })];
@@ -250,6 +365,7 @@ public sealed class NpcAiTests : IDisposable
         });
         var after = Assert.Single(Rules(mod, "full").AsArray(), r => ((string)r!["name"]!).StartsWith("full.afterFlee", StringComparison.Ordinal))!;
         Assert.True((bool?)after["ifRoom"]);
+        Assert.Equal("ifRoom", AfterFleeOf(mod, "full"));
         Assert.DoesNotContain(mod.Warnings, w => w.Contains("WaitAfterFlee", StringComparison.Ordinal));   // not decided yet
     }
 
@@ -304,6 +420,8 @@ public sealed class NpcAiTests : IDisposable
             // Lowered shows what was written, on a client too once its world has written it: the rule as it went in, or none
             Assert.Equal(after, Rules(mod, "full").AsArray().Any(r => (string?)r!["name"] == "full.afterFlee" && r!["ifRoom"] == null));
             Assert.DoesNotContain(Rules(mod, "full").AsArray(), r => r!["ifRoom"] != null);
+            Assert.Equal(after ? "in" : start == null ? "uncounted" : "full", AfterFleeOf(mod, "full"));
+            if (client) Assert.Equal("ifRoom", (string?)shown["arsenal"]!["afterFlee"]);   // the document read before it was written is left as it was
         }
         finally { (NpcCompiler.ArsenalsHere, NpcCompiler.StartRulesOf, NpcCompiler.WriteArsenal) = (here, startOf, write); }
     }
@@ -342,6 +460,7 @@ public sealed class NpcAiTests : IDisposable
             if (after) Assert.Empty(said);
             else Assert.Contains("another mod adds rules to the arsenal of Enemy_Vukah_Melee", Assert.Single(said), StringComparison.Ordinal);
             Assert.DoesNotContain(said, w => w.Contains("rules are full", StringComparison.Ordinal));
+            Assert.Equal(after ? "in" : "extended", AfterFleeOf(mod, "full"));
         }
         finally { (NpcCompiler.ArsenalsHere, NpcCompiler.StartRulesOf, NpcCompiler.WriteArsenal) = (here, startOf, write); }
     }
@@ -426,6 +545,7 @@ public sealed class NpcAiTests : IDisposable
             Assert.DoesNotContain(game.Layers, l => l.Kilns);
             Assert.Contains(mod.Warnings, w => w.Contains("full: ai.flee: another owner adds to its arsenal", StringComparison.Ordinal));
             Assert.DoesNotContain(Rules(mod, "full").AsArray(), r => ((string?)r!["name"])!.StartsWith("full.afterFlee", StringComparison.Ordinal));
+            Assert.Equal("others", AfterFleeOf(mod, "full"));
         }
         finally { (NpcCompiler.ArsenalsHere, NpcCompiler.StartRulesOf, NpcCompiler.WriteArsenal, NpcCompiler.LayersOn) = (here, startOf, write, layers); }
     }
@@ -627,6 +747,214 @@ public sealed class NpcAiTests : IDisposable
             Assert.Single(mod.Warnings, w => w.Contains("many: ai.flee: another owner adds to its arsenal", StringComparison.Ordinal));
         }
         finally { (NpcCompiler.ArsenalsHere, NpcCompiler.StartRulesOf, NpcCompiler.WriteArsenal, NpcCompiler.LayersOn) = (here, startOf, write, layers); }
+    }
+
+    // Design A (coordinator, December 20): Kiln adds its rule only to creature blocks of mods made for mod API 1.0 or later, as ModContext.BuiltForApi
+    // has it (ModApiBuiltFor.Of: kiln.mod.json's kilnBuild.api, else the floor of apiVersion), decided once where the block is defined. A data file's
+    // block (Kiln's own work) follows the mod whose data it is, a block from code the mod whose code defines it. A block of a mod made before 1.0
+    // gets no rule, no warning and one info line, and its Lowered says why.
+    [Theory]
+    [InlineData("kilnBuild.api 1.0.0 beside apiVersion 0.1 (a 1.0 build with a lower floor)", "1.0.0", true)]
+    [InlineData("apiVersion 1.0", "1.0.0", true)]
+    [InlineData("apiVersion 1.4", "1.4.0", true)]
+    [InlineData("apiVersion 0.2.69 (what the 33.x SDK writes)", "0.2.69", false)]
+    [InlineData("apiVersion 0.1", "0.1.0", false)]
+    [InlineData("neither reads", null, false)]
+    public void Kilns_rule_goes_only_into_blocks_of_mods_made_for_1_0(string manifest, string? builtFor, bool kilns)
+    {
+        var (here, startOf, write) = (NpcCompiler.ArsenalsHere, NpcCompiler.StartRulesOf, NpcCompiler.WriteArsenal);
+        var written = new List<ArsenalSpec>();
+        try
+        {
+            NpcCompiler.ArsenalsHere = () => true;
+            NpcCompiler.StartRulesOf = t => t == "Enemy_Vukah_Melee" ? (1, true) : null;
+            NpcCompiler.WriteArsenal = (_, spec, _, _, _) => written.Add(spec);
+            NpcServerSide.OnTickThread = () => true;
+            NpcServerSide.IsClient = () => false;
+            foreach (var fromCode in new[] { false, true })
+            {
+                var mod = Mod($"ai-made-{builtFor ?? "none"}-{manifest.Length}-{fromCode}", builtFor);
+                var said = Listen();
+                ModContext.CurrentMod = fromCode ? _list.Contexts[^1] : null;   // its OnLoad, or the data pass (Kiln's own work)
+                try
+                {
+                    Compiler.Define(mod, "runner", new CreatureBlock
+                    {
+                        Body = Bodies.Vukah, AI = AIs.Vukah with { Flee = new FleeBlock { Below = 0.3 } }, Behaviour = Behaviours.VukahMelee with { Rules = Own(3) },
+                    });
+                }
+                finally { ModContext.CurrentMod = null; }
+                var what = $"{manifest}, {(fromCode ? "from code" : "a data file's")}";
+                Assert.True(kilns == written[^1].Rules.Any(r => r.Name == "runner.afterFlee"), what);
+                Assert.True(kilns == Rules(mod, "runner").AsArray().Any(r => (string?)r!["name"] == "runner.afterFlee"), what);
+                Assert.Equal(kilns ? "in" : "notBuiltFor1.0", AfterFleeOf(mod, "runner"));
+                Assert.DoesNotContain(mod.Warnings, w => w.Contains("WaitAfterFlee", StringComparison.Ordinal));
+                var lines = said.Lines.Where(l => l.Text.Contains("WaitAfterFlee", StringComparison.Ordinal)).ToList();
+                if (kilns) Assert.Empty(lines);
+                else
+                {
+                    var line = Assert.Single(lines);
+                    Assert.Equal(LogLevel.Info, line.Level);
+                    Assert.Contains($"block creature runner: ai.flee: the mod is made for mod API {builtFor ?? "(not known)"}, before 1.0, so Kiln adds no rule", line.Text, StringComparison.Ordinal);
+                }
+                Backend.Current = _backend;
+            }
+        }
+        finally { (NpcCompiler.ArsenalsHere, NpcCompiler.StartRulesOf, NpcCompiler.WriteArsenal) = (here, startOf, write); }
+    }
+
+    // The arsenals Kiln's rule went into (NpcCompiler.KilnRuleIn), which its Arsenals.Writing hook looks in.
+    private static System.Collections.IDictionary KilnRuleIn() =>
+        (System.Collections.IDictionary)typeof(NpcCompiler).GetField("KilnRuleIn", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
+
+    // Rounds 4 to 8's threshold cases, for a block of a mod made before 1.0 (design A): its arsenal is written once, as before 1.0 (its own rules,
+    // running away's and the picker, no rule of Kiln's), nothing another owner adds to it is refused, no hook writes it again, no warning, one info
+    // line, and its Lowered is the one document it shows from the start. The Vukah's arsenal the behaviour starts from has 1 rule.
+    [Theory]
+    [InlineData(false, 1, true, 29, false, 0, 0)]   // 31: at 1.0, room for Kiln's rule
+    [InlineData(false, 1, true, 30, false, 0, 0)]   // 32: full
+    [InlineData(true, 1, true, 29, false, 0, 0)]    // a game client's block: its world writes the arsenal
+    [InlineData(true, -1, true, 10, false, 0, 0)]   // the arsenal it starts from can't be counted
+    [InlineData(false, 2, false, 20, false, 0, 0)]  // another mod adds to the arsenal it starts from
+    [InlineData(false, 1, true, 29, false, 1, 0)]   // another owner adds to the block's arsenal before the block's write
+    [InlineData(true, 1, true, 29, false, 1, 0)]
+    [InlineData(false, 1, true, 29, false, 0, 1)]   // after it: at 1.0 the hook writes it again
+    [InlineData(true, 1, true, 29, false, 0, 1)]
+    [InlineData(false, 1, true, 28, false, 1, 1)]   // two other owners, one on each side
+    [InlineData(false, 1, true, 28, true, 0, 1)]    // with a target picker
+    public void A_block_of_a_mod_made_before_1_0_loads_as_before_at_every_threshold(bool client, int start, bool exact, int own, bool picker, int before, int after)
+    {
+        var (here, startOf, write, layers) = (NpcCompiler.ArsenalsHere, NpcCompiler.StartRulesOf, NpcCompiler.WriteArsenal, NpcCompiler.LayersOn);
+        var game = new FakeWriter(start < 0 ? 1 : start);
+        var writes = 0;
+        void Other(int n)
+        {
+            var o = Creatures.OwnerKey.Named($"another-mod-{n}");
+            Arsenals.Writing?.Invoke(game.Id, o, "");   // as Arsenals.Write tells it
+            game.Write(game.Id, o.Native, "", 1, false);
+        }
+        try
+        {
+            NpcCompiler.ArsenalsHere = () => true;
+            NpcCompiler.StartRulesOf = t => t == "Enemy_Vukah_Melee" && start >= 0 ? (start, exact) : null;
+            NpcCompiler.WriteArsenal = (id, spec, owner, _, source) =>
+            {
+                writes++;
+                game.Write(id, owner.Native, source, spec.Rules.Count + (spec.PickTarget != null ? 1 : 0), spec.Rules.Any(r => r.Name?.StartsWith("full.afterFlee", StringComparison.Ordinal) == true));
+            };
+            NpcCompiler.LayersOn = _ => game.Layers.Select(l => (l.Owner, l.Source));
+            NpcServerSide.OnTickThread = () => !client;
+            NpcServerSide.IsClient = () => client;
+            var mod = Mod($"ai-before-{client}-{start}-{exact}-{own}-{picker}-{before}-{after}", "0.2.69");
+            var said = Listen();
+            for (var n = 0; n < before; n++) Other(n);
+            Compiler.Define(mod, "full", new CreatureBlock
+            {
+                Body = Bodies.Vukah, AI = AIs.Vukah with { Flee = new FleeBlock { Below = 0.3 }, PickTarget = picker ? _ => default : null },
+                Behaviour = Behaviours.VukahMelee with { Rules = Own(own) },
+            });
+            var (shown, shownText) = (mod.Lowered["full"], mod.Lowered["full"].ToJsonString());
+            if (client)
+            {
+                (NpcServerSide.OnTickThread, NpcServerSide.ServerRunning) = (() => true, () => true);   // the world it hosts runs
+                NpcServerSide.OnTick(1);
+            }
+            for (var n = before; n < before + after; n++) Other(n);
+            Assert.Equal(1, writes);   // no hook wrote it again
+            var mine = Assert.Single(game.Layers, l => l.Source == "blocks:full");
+            Assert.False(mine.Kilns);
+            Assert.Equal(own + 1 + (picker ? 1 : 0), mine.Rules);
+            Assert.Equal(game.Layers, game.Applied());   // nothing refused
+            Assert.True(1 + game.Layers.Sum(l => l.Rules) <= 32);
+            Assert.Same(shown, mod.Lowered["full"]);
+            Assert.Equal(shownText, shown.ToJsonString());
+            Assert.DoesNotContain(Rules(mod, "full").AsArray(), r => ((string?)r!["name"])!.StartsWith("full.afterFlee", StringComparison.Ordinal));
+            Assert.Equal("notBuiltFor1.0", AfterFleeOf(mod, "full"));
+            Assert.DoesNotContain(mod.Warnings, w => w.Contains("WaitAfterFlee", StringComparison.Ordinal));
+            Assert.Equal(LogLevel.Info, Assert.Single(said.Lines, l => l.Text.Contains("WaitAfterFlee", StringComparison.Ordinal)).Level);
+            Assert.False(KilnRuleIn().Contains(Guid.Parse((string)mod.Lowered["full"]["creature"]!["arsenal"]!)));
+        }
+        finally { (NpcCompiler.ArsenalsHere, NpcCompiler.StartRulesOf, NpcCompiler.WriteArsenal, NpcCompiler.LayersOn) = (here, startOf, write, layers); }
+    }
+
+    // Review 8: another owner can build on a block's arsenal without writing to it: an arsenal of its own that starts from the block's
+    // (ArsenalSpec.From with CreatureHandle.Arsenal, or a data pack's "from" with its GUID). kiln.creatures starts that arsenal from the block's
+    // as written, Kiln's rule and all (arsenal.cpp rebuild: a "from" with no game record is read as installed), and refuses its additions whole
+    // past 32 (apply_layer). The Vukah's 1, 29 rules of the block's own and Flee.Below made 31 before 1.0, and the other arsenal's 1 rule made 32.
+    // A block of a mod made before 1.0 gets no rule of Kiln's (design A), so that arsenal has the room it had.
+    [Fact]
+    public void An_arsenal_another_owner_starts_from_the_blocks_has_the_room_it_had_before()
+    {
+        var (from, kilns, writes) = StartsFrom("0.2.69", 29);
+        Assert.True(from + 1 <= 32,
+            $"the other owner's arsenal starts from {from} rules and adds 1: {from + 1}, so kiln.creatures refuses its additions whole; before 1.0 it made {from + 1 - (kilns ? 1 : 0)}");
+        Assert.False(kilns);   // a mod made before 1.0: no rule of Kiln's
+        Assert.Equal(1, writes);
+    }
+
+    // Known limit among mods made for 1.0 (design A; no baseline before 1.0): an arsenal another owner starts from a 1.0 block's starts from Kiln's
+    // rule too. Nothing writes to the block's arsenal, so Kiln's rule does not step back, and at exactly 32 with it the other arsenal's additions
+    // are refused whole. One rule fewer makes room: one fewer of the block's own (Kiln's rule still goes in), or of the other arsenal's additions.
+    [Theory]
+    [InlineData(29, false)]   // 1 + 29 + Flee.Below + Kiln's rule = 32, and the other arsenal's 1 makes 33
+    [InlineData(28, true)]    // one rule fewer of the block's own: 31 with Kiln's rule, and the other arsenal's 1 makes 32
+    public void Known_limit_an_arsenal_another_owner_starts_from_a_1_0_blocks_counts_Kilns_rule(int own, bool fits)
+    {
+        var (from, kilns, writes) = StartsFrom("1.0.0", own);
+        Assert.True(kilns);
+        Assert.Equal(1, writes);   // the hook saw no write to the block's arsenal
+        Assert.Equal(fits, from + 1 <= 32);
+    }
+
+    // A block with Flee.Below and own rules of its own on the Vukah's arsenal, written on a dedicated server through the real Arsenals.DefineFor; then
+    // another mod defines an arsenal of its own From the block's with 1 rule. What kiln.creatures starts that arsenal from (the Vukah's 1 and the
+    // block's arsenal as last written), whether Kiln's rule is in it, and how often the block's arsenal was written.
+    private (int From, bool Kilns, int Writes) StartsFrom(string builtFor, int own)
+    {
+        var (here, startOf, write) = (NpcCompiler.ArsenalsHere, NpcCompiler.StartRulesOf, NpcCompiler.WriteArsenal);
+        var other = HostAccess.CreateContext(new ModInfo("ai-starts-from", "ai-starts-from", "1.0.0", "no-such-folder"), 7302, "no-such-folder");
+        var written = new List<ArsenalSpec>();
+        var mod = Mod($"ai-from-{builtFor}-{own}", builtFor);
+        Guid? id = null, theirs = null;
+        try
+        {
+            NpcCompiler.ArsenalsHere = () => true;
+            NpcCompiler.StartRulesOf = t => t == "Enemy_Vukah_Melee" ? (1, true) : null;
+            NpcCompiler.WriteArsenal = (arsenal, spec, owner, m, source) => FakeArsenals.Run(() =>
+            {
+                written.Add(spec);
+                Arsenals.DefineFor(arsenal, spec, owner, m, source);
+            });
+            NpcServerSide.OnTickThread = () => true;
+            NpcServerSide.IsClient = () => false;
+            Compiler.Define(mod, "full", new CreatureBlock
+            {
+                Body = Bodies.Vukah, AI = AIs.Vukah with { Flee = new FleeBlock { Below = 0.3 } }, Behaviour = Behaviours.VukahMelee with { Rules = Own(own) },
+            });
+            id = Guid.Parse((string)mod.Lowered["full"]["creature"]!["arsenal"]!);
+            ModContext.CurrentMod = other;   // the other mod's code: an arsenal of its own that starts from the block's
+            try
+            {
+                FakeArsenals.Run(() => theirs = Arsenals.Define("elite", new ArsenalSpec
+                {
+                    From = id, Rules = [new ArsenalRule { Name = "theirs", If = [Is.HealthBelow(0.2)], Do = [Act.Immune()] }],
+                }).Id);
+            }
+            finally { ModContext.CurrentMod = null; }
+            var block = written[^1];
+            return (1 + block.Rules.Count + (block.PickTarget != null ? 1 : 0), block.Rules.Any(r => r.Name == "full.afterFlee"), written.Count);
+        }
+        finally
+        {
+            FakeArsenals.Run(() =>
+            {
+                foreach (var a in new[] { id, theirs })
+                    if (a is { } g)
+                        foreach (var h in Arsenals.HandlesOf(g)) Arsenals.Remove(h);
+            });
+            RulePump.Retire(other);
+            (NpcCompiler.ArsenalsHere, NpcCompiler.StartRulesOf, NpcCompiler.WriteArsenal) = (here, startOf, write);
+        }
     }
 
     // A game client's mod that loads again in the menu has its block's arsenal written twice when the world it hosts runs: the first load's write

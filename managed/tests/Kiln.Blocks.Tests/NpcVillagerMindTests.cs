@@ -366,11 +366,12 @@ public sealed class NpcVillagerMindTests : IDisposable
             Assert.Equal(("tobin.afterFlee", "OnEnterState", 0d, 0d), ((string?)back["name"], (string?)back["on"], (double)back["every"]!, (double)back["cooldown"]!));
             Assert.Contains("WaitAfterFlee", Assert.Single(back["when"]!.AsArray())!.ToJsonString());
         }
-        // a mod that ends the wait itself decides when; a rule that only does something then does not end it
+        // a mod that ends the wait itself decides when; so does one whose rule does something else while he waits (Kiln's would end the wait
+        // first): any rule of his own that names WaitAfterFlee, not negated, as for a creature block
         RuleBlock Waits(RuleAction then) => new() { When = [Is.InState(EnemyState.WaitAfterFlee), Is.HealthBelow(0.9)], Do = [then] };
         var own = Waits(Act.Game("TriggerStateConditionAction", ("condition", "IsFinished")));
         Assert.Equal("tobin.rule0", (string?)Assert.Single(Back(Mind(Lower(Tobin(below, new BehaviourBlock { Rules = [own] })))))["name"]);
-        Assert.Equal("tobin.afterFlee", (string?)Assert.Single(Back(Mind(Lower(Tobin(below, new BehaviourBlock { Rules = [Waits(Act.Immune())] })))))["name"]);
+        Assert.Empty(Back(Mind(Lower(Tobin(below, new BehaviourBlock { Rules = [Waits(Act.Immune())] })))));
         var elsewhere = new RuleBlock
         {
             When = [Is.Game("StateConstrain", ("states", new[] { "WaitAfterFlee" }), ("negated", true))], Do = [Act.Game("TriggerStateConditionAction", ("condition", "IsFinished"))],
@@ -380,16 +381,18 @@ public sealed class NpcVillagerMindTests : IDisposable
         Assert.Empty(Back(Mind(Lower(Tobin(behaviour: new BehaviourBlock { Rules = [new RuleBlock { When = [Is.InCombat], Do = [Act.Immune()] }] })))));
     }
 
-    // As for a creature block: a rule of his own called <block>.afterFlee keeps that name (and its id), and Kiln's takes a number
+    // As for a creature block: a rule of his own called <block>.afterFlee keeps that name (and its id), and Kiln's takes a number; one of his own on
+    // the wait keeps it to the mod, and Kiln adds none
     [Fact]
     public void A_rule_named_as_Kilns_way_back_keeps_its_name_and_Kilns_takes_a_number()
     {
-        List<string?> Names(RuleAction then) => Mind(Lower(Tobin(new AIBlock { Flee = new FleeBlock { Below = 0.3 } }, new BehaviourBlock
+        List<string?> Names(RuleCondition condition, RuleAction then) => Mind(Lower(Tobin(new AIBlock { Flee = new FleeBlock { Below = 0.3 } }, new BehaviourBlock
         {
-            Rules = [new RuleBlock { Name = "tobin.afterFlee", When = [Is.InState(EnemyState.WaitAfterFlee)], Do = [then] }],
+            Rules = [new RuleBlock { Name = "tobin.afterFlee", When = [condition], Do = [then] }],
         })))["rules"]!.AsArray().Select(r => (string?)r!["name"]).ToList();
-        Assert.Equal(["tobin.afterFlee", "tobin.flee", "tobin.afterFlee#2"], Names(Act.Immune()));
-        Assert.Equal(["tobin.afterFlee", "tobin.flee"], Names(Act.Game("TriggerStateConditionAction", ("condition", "IsFinished"))));   // his own ends the wait
+        Assert.Equal(["tobin.afterFlee", "tobin.flee", "tobin.afterFlee#2"], Names(Is.HealthBelow(0.5), Act.Immune()));
+        Assert.Equal(["tobin.afterFlee", "tobin.flee"], Names(Is.InState(EnemyState.WaitAfterFlee), Act.Immune()));   // his own on the wait
+        Assert.Equal(["tobin.afterFlee", "tobin.flee"], Names(Is.InState(EnemyState.WaitAfterFlee), Act.Game("TriggerStateConditionAction", ("condition", "IsFinished"))));   // his own ends the wait
     }
 
     [Fact]

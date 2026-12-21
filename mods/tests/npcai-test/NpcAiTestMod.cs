@@ -466,7 +466,8 @@ public sealed class NpcAiTestMod : Mod
         var rmax = cr.Inspect()?.HealthMax ?? 0;
         Combat.SetHealth(r, (int)(rmax * 0.2));
         var states = new Dictionary<EnemyState, int>();
-        // it runs 5 s at most, then comes WaitAfterFlee, which Kiln's rule ends with IsFinished; without the rule only a hit ends it
+        // it runs 5 s at most, then comes WaitAfterFlee, which Kiln's rule ends with IsFinished; without the rule only a hit ends it. The rule is
+        // there because this mod reads as made for mod API 1.0 (kiln.mod.json's kilnBuild.api): a mod made before 1.0 gets none
         for (var i = 0; i < 240 || i < 1200 && _endedWait == null; i++)
         {
             if (i < 240 && i % 40 == 0) cr.Command.Attack(o, 5000);

@@ -163,7 +163,7 @@ internal static partial class NpcCompiler
                 shown |= TurnsOn(act);
             });
             var below = fleeRules.Count > 0;
-            if (flees && !ownRules.Any(EndsFleeWait)) fleeRules.Add(AfterFlee(name, [.. ownRules, .. fleeRules]));
+            if (flees && !ownRules.Any(NamesFleeWait)) fleeRules.Add(AfterFlee(name, [.. ownRules, .. fleeRules]));
             if (ownRules.Count + fleeRules.Count > MaxArsenalRules)
                 throw new BlockError(ctx.Block, below ? "ai.flee.below" : "behaviour.rules",
                     $"his arsenal holds {MaxArsenalRules} rules (the game keeps that many per creature), the behaviour has {ownRules.Count}, and running away adds {fleeRules.Count}: " +
@@ -233,10 +233,10 @@ internal static partial class NpcCompiler
         };
     }
 
-    // A rule of the mod's own that ends that wait: the mod decides when.
-    private static bool EndsFleeWait(ArsenalRule r) =>
-        r.If.Any(c => Text(c.Json["type"]) == "StateConstrain" && c.Json["negated"]?.ToString() != "true" && c.Json["states"] is JsonArray states && states.Any(x => Text(x) == nameof(EnemyState.WaitAfterFlee))) &&
-        r.Do.Any(a => Text(a.Json["type"]) == "TriggerStateConditionAction" && Text(a.Json["condition"]) == "IsFinished");
+    // A rule of the mod's own on that wait (a StateConstrain that names WaitAfterFlee, not negated): the mod decides there, whether its rule
+    // ends the wait (IsFinished) or does something else while the creature waits, and Kiln adds none, which would end the wait before it.
+    private static bool NamesFleeWait(ArsenalRule r) =>
+        r.If.Any(c => Text(c.Json["type"]) == "StateConstrain" && c.Json["negated"]?.ToString() != "true" && c.Json["states"] is JsonArray states && states.Any(x => Text(x) == nameof(EnemyState.WaitAfterFlee)));
 
     private static string? Text(JsonNode? n) => n is JsonValue v && v.TryGetValue<string>(out var t) ? t : null;
 

@@ -21,7 +21,8 @@ public enum Relation
 }
 
 /// <summary>How a creature runs from a fight: below a share of its health, as far as the game's flee goes. The game's <c>fleeSetup</c> and its Flee state.
-/// When it has stopped running it goes on, to fight or home: Kiln adds the rule that ends the game's <c>WaitAfterFlee</c>, unless one of your rules does or its 32 rules have no room for it.</summary>
+/// For a mod made for mod API 1.0 or later, when it has stopped running it goes on, to fight or home: Kiln adds the rule that ends the game's <c>WaitAfterFlee</c>, unless one
+/// of your rules names that state or its 32 rules have no room for it. A mod made before 1.0 gets no such rule: the creature waits as the game has it.</summary>
 public sealed record FleeBlock
 {
     /// <summary>0..1: it runs once its health is at or below this share. Null: only when a rule says so (<c>Act.Flee()</c>).</summary>

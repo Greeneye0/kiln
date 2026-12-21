@@ -837,7 +837,7 @@ internal static partial class NpcCompiler
                 SayNoRoom(ctx.Mod, NoRoomText(ctx.Block, kiln.Field, no, kiln.Template));
                 put = null;
             }
-            kiln.Shown.Decided(put != null, shown: kiln.Later);
+            kiln.Shown.Decided(why, shown: kiln.Later);
         }
         try
         {
@@ -858,7 +858,8 @@ internal static partial class NpcCompiler
     }
 
     // The block arsenals Kiln's rule went into, with what to write there without it, and the mod it was written as (null: Kiln's own work, as a
-    // data file's block is).
+    // data file's block is). Only blocks of mods made for mod API 1.0 or later get the rule (MadeForAfterFlee), so a block of a mod made before
+    // is never here, and the hook below is added only with the first rule that goes in: until then an arsenal write costs nothing more.
     private sealed record KilnRuleWritten(ArsenalSpec Spec, Creatures.OwnerKey Owner, string ModId, string Source, ModBlocks Mod, string Block, AfterFleeRule Rule,
         ModContext? WrittenAs);
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, KilnRuleWritten> KilnRuleIn = new();
@@ -874,7 +875,7 @@ internal static partial class NpcCompiler
         if (!KilnRuleIn.TryRemove(new(id, w)) || w.Source == source) return;   // the block written again under a new owner: that write decides
         if (!LayersOn(id).Any(l => l.Owner == w.Owner.Native && l.Source == w.Source)) return;   // its mod has gone, and its additions with it
         SayNoRoom(w.Mod, NoRoomText(w.Block, w.Rule.Field, NoRoom.Others, w.Rule.Template));
-        w.Rule.Shown.Decided(false, shown: true);
+        w.Rule.Shown.Decided(NoRoom.Others, shown: true);
         // written as the block's own write was, not as the other owner's call it runs in: what the block's rules run by code (a cast, an effect,
         // its target picker) goes with its own mod, or none, and the other owner's unload later stops none of it
         var outer = ModAttribution.Capture();
@@ -949,19 +950,39 @@ internal static partial class NpcCompiler
         // the game's arsenal the behaviour starts from, counted here only where its arsenal is written now (a game client's OnLoad has no world)
         var start = bh.Template != null && writeNow ? StartRulesOf(bh.Template) : null;
         CheckRuleCount(ctx, bh, start is { Exact: true } exact ? exact.Rules : 0, outRules.Count, aiRules.Count, below, picker);
-        string? noRoom = null;
-        if (flees && !outRules.Any(EndsFleeWait))
+        string? noRoom = null, afterFlee = null;   // afterFlee: Lowered's arsenal.afterFlee, for a block that runs away
+        var field = below ? "ai.flee" : "behaviour.rules";
+        if (flees && outRules.Any(NamesFleeWait)) afterFlee = AfterFleeOwn;   // a rule of its own on WaitAfterFlee: the mod decides there
+        else if (flees && !MadeForAfterFlee(info.Context))
+        {
+            // A mod made before 1.0 keeps its block's arsenal as it loaded before 1.0, also what other owners build on it: no rule of Kiln's,
+            // no hook, and one info line. Decided here, once.
+            afterFlee = AfterFleeBefore;
+            var made = info.Context?.BuiltForApi;
+            var text = $"block {ctx.Block}: {field}: the mod is made for mod API {(made is { } v ? v.ToString() : "(not known)")}, before 1.0, so Kiln adds no rule that ends the game's WaitAfterFlee and its arsenal is as before 1.0. " +
+                       $"After running away the creature waits where it is until something hits it, as the game has it. A rule of your own on EnemyState.WaitAfterFlee ends the wait, or a build for mod API {AfterFleeSince} gets Kiln's rule";
+            var blocks = ctx.Mod;
+            low.AfterCommit(() => BlocksBridge.Log(LogLevel.Info, $"blocks: {blocks.Id}: {text}"));
+        }
+        else if (flees)
         {
             // Kiln's rule takes no place and no name a block had for its own before 1.0 (each of its rules is one): where the 32 are full, the
             // creature waits as the game has it. They count with the rules of the game's arsenal the behaviour starts from, and with what other
             // owners add to the block's arsenal; both are counted where the arsenal is written (DefineArsenal): a game client's block when a
             // server world writes it. What is known here already decides.
             var after = AfterFlee(name, [.. outRules, .. aiRules]);
-            var field = below ? "ai.flee" : "behaviour.rules";
             var others = outRules.Count + aiRules.Count + (picker ? 1 : 0);
             var why = bh.Template == null ? NoRoomFor((0, true), others) : writeNow ? NoRoomFor(start, others) : null;
-            if (why is { } no) noRoom = NoRoomText(ctx.Block, field, no, bh.Template);
-            else kiln = new AfterFleeRule(after, bh.Template, field, Later: !writeNow);
+            if (why is { } no)
+            {
+                noRoom = NoRoomText(ctx.Block, field, no, bh.Template);
+                afterFlee = AfterFleeOut(no);
+            }
+            else
+            {
+                kiln = new AfterFleeRule(after, bh.Template, field, Later: !writeNow);
+                afterFlee = writeNow ? AfterFleeIn : AfterFleeIfRoom;
+            }
         }
         if (noRoom != null) NoRoomAfterFlee(ctx, low, noRoom);
         outRules.AddRange(aiRules);   // npcai
@@ -989,6 +1010,7 @@ internal static partial class NpcCompiler
             ["rules"] = shownRules,
             ["pickAttack"] = pickAttack != null, ["pickTarget"] = pickTarget != null,
         };
+        if (afterFlee != null) low.Json["arsenal"]!["afterFlee"] = afterFlee;
         return new ArsenalSpec
         {
             From = bh.Template is { } t ? Arsenals.OfTemplate(t) : null,
@@ -1018,20 +1040,21 @@ internal static partial class NpcCompiler
     }
 
     /// <summary>Kiln's rule in the block's <c>Blocks.Lowered</c>, which shows it as written once it is decided: without its <c>ifRoom</c> mark where it
-    /// went in, and not at all where it did not (as where it is decided when the block is defined).</summary>
+    /// went in, and not at all where it did not (as where it is decided when the block is defined); <c>arsenal.afterFlee</c> says which, and why.</summary>
     private sealed class AfterFleeShown(ModBlocks mod, string block, JsonObject json, JsonObject rule)
     {
         private readonly object _gate = new();
 
-        /// <summary><paramref name="shown"/>: decided after the block's Define has shown its document (where a server world writes the arsenal
-        /// later, or another owner writes to it); otherwise while the Define runs on, before it is shown.</summary>
-        public void Decided(bool put, bool shown)
+        /// <summary><paramref name="why"/>: null where the rule went in. <paramref name="shown"/>: decided after the block's Define has shown its
+        /// document (where a server world writes the arsenal later, or another owner writes to it); otherwise while the Define runs on, before it
+        /// is shown.</summary>
+        public void Decided(NoRoom? why, bool shown)
         {
             lock (_gate)
             {
                 if (!shown)
                 {
-                    if (rule.Parent is JsonArray mine) Apply(mine, rule, put);   // not shown yet: nothing else has this document
+                    if (rule.Parent is JsonArray mine) Apply(json, mine, rule, why);   // not shown yet: nothing else has this document
                     return;
                 }
                 // Lowered may be read on any thread, so the decision comes as a new document. One the block's mod has made again since (it loaded
@@ -1042,17 +1065,39 @@ internal static partial class NpcCompiler
                 var next = (JsonObject)json.DeepClone();
                 var nextRules = (JsonArray)next["arsenal"]!["rules"]!;
                 var nextRule = (JsonObject)nextRules[at]!;
-                Apply(nextRules, nextRule, put);
+                Apply(next, nextRules, nextRule, why);
                 if (mod.Lowered.TryUpdate(block, next, json)) (json, rule) = (next, nextRule);
             }
         }
 
-        private static void Apply(JsonArray list, JsonObject entry, bool put)
+        private static void Apply(JsonObject doc, JsonArray list, JsonObject entry, NoRoom? why)
         {
-            if (put) entry.Remove("ifRoom");
+            if (why == null) entry.Remove("ifRoom");
             else list.Remove(entry);
+            if (doc["arsenal"] is JsonObject arsenal) arsenal["afterFlee"] = why is { } no ? AfterFleeOut(no) : AfterFleeIn;
         }
     }
+
+    // What a block's Lowered says of Kiln's rule that ends the wait after running away (arsenal.afterFlee), for a block that runs away: it went in
+    // (its entry is in arsenal.rules), it goes in where a server world writes the arsenal and the 32 have room then (ifRoom), or why there is none.
+    internal const string AfterFleeIn = "in", AfterFleeIfRoom = "ifRoom", AfterFleeOwn = "ownRule", AfterFleeBefore = "notBuiltFor1.0";
+
+    private static string AfterFleeOut(NoRoom why) => why switch
+    {
+        NoRoom.Full => "full",
+        NoRoom.Uncounted => "uncounted",
+        NoRoom.Extended => "extended",
+        _ => "others",
+    };
+
+    /// <summary>The mod API from which Kiln adds its rule that ends the wait after running away to a creature block. A block of a mod made for an
+    /// older one keeps its arsenal as it was before 1.0, and so does what other owners build on it (an arsenal that starts from it, an addition to
+    /// it): decided once, when the block is defined. The release prep bumps Kiln.Mods.ApiVersion to it; change this with it if that number moves.</summary>
+    internal static readonly Version AfterFleeSince = new(1, 0, 0);
+
+    /// <summary>The block's mod is made for mod API <see cref="AfterFleeSince"/> or later (<c>ModContext.BuiltForApi</c>: kilnBuild.api, else the
+    /// floor of apiVersion). Not known: no, as Kiln.Saves' Persist.Carried has it.</summary>
+    private static bool MadeForAfterFlee(ModContext? mod) => mod?.BuiltForApi is { } v && v >= AfterFleeSince;
 
     private enum NoRoom { Full, Uncounted, Extended, Others }
 
