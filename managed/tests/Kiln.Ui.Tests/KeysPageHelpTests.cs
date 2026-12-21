@@ -485,7 +485,8 @@ public sealed unsafe class KeysPageHelpTests : IDisposable
     private static int WidgetHintBar(WidgetsNative.Hint* hints, uint count) => 0;
 
     private static (List<DrawnText> Book, List<DrawnText> Info, List<string> Buttons, PageRect InfoRect, float Scale) Draw(
-        PageKeys page, string? focusCell = null, float width = 1920f, float height = 1080f, float scale = 1f, float textScale = 1f, bool mouse = false)
+        PageKeys page, string? focusCell = null, float width = 1920f, float height = 1080f, float scale = 1f, float textScale = 1f, bool mouse = false,
+        ShellDevice device = ShellDevice.Keyboard)
     {
         _focusSelectableId = focusCell;
         _textScale = textScale;
@@ -516,7 +517,7 @@ public sealed unsafe class KeysPageHelpTests : IDisposable
             Scale = layout.Scale,
             NavVisible = !mouse,
             NowMs = 0,
-            Device = ShellDevice.Keyboard,
+            Device = device,
         };
         ctx.BeginFrame(nav.TakeEntry());
         page.Draw(ui, ctx);
@@ -761,7 +762,7 @@ public sealed unsafe class KeysPageHelpTests : IDisposable
         _clickButtonId = "kiln.keys.unbind";
         Draw(page, cell, mouse: true);
         Assert.Null(_clickButtonId);
-        Assert.True(b.KeyboardKey.IsNone);
+        Assert.True(b.KeyboardKey.IsNone, "Unbind unbinds");
         var after = Draw(page, cell, mouse: true).Buttons;
         var under = Under(before, "kiln.keys.unbind", after);
         Assert.EndsWith("##kiln.keys.reset", under, StringComparison.Ordinal);  // Reset to default, not the owner's
@@ -769,7 +770,7 @@ public sealed unsafe class KeysPageHelpTests : IDisposable
         _clickButtonId = under;  // Unbind's second click
         Draw(page, cell, mouse: true);
         Assert.Null(_clickButtonId);  // it reached the button
-        Assert.True(b.KeyboardKey.IsNone);
+        Assert.True(b.KeyboardKey.IsNone, $"Unbind's second click pressed what came up under it: {b.KeyboardKey}");
         Assert.Equal(after, Draw(page, cell, mouse: true).Buttons);
 
         now += 1000;
@@ -793,7 +794,37 @@ public sealed unsafe class KeysPageHelpTests : IDisposable
         Assert.Null(_clickButtonId);
         _clickButtonId = "kiln.keys.unbind";
         Draw(page, cell, mouse: true);
-        Assert.True(b.KeyboardKey.IsNone);
+        Assert.True(b.KeyboardKey.IsNone, "a click straight after Show raw ID counts");
+    }
+
+    // Enter and a controller's A press only the button with the focus, and a button that comes up has none (Cancel and the
+    // answers send it back to the cell, Unbind and Reset too on a controller): the guard holds only the pointer, so a quick
+    // press from the keys or a controller is never lost
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Keys_and_a_controller_are_not_held_after_a_press(bool pad)
+    {
+        var b = Register("twice.nav." + Guid.NewGuid().ToString("N"), "F9", "Open the map twice", "Twice");
+        var page = new PageKeys();
+        page.ClockForTests = () => 0;  // every press in the same instant
+        var device = pad ? ShellDevice.Gamepad : ShellDevice.Keyboard;
+        var cell = "##kiln.keys." + b.Id + ".k";
+        Draw(page, cell, device: device);
+        page.StartCapture(page.Action(b.Id)!, KeyDevice.Keyboard);
+        Draw(page, cell, device: device);
+        _clickButtonId = "kiln.keys.cancel";
+        Draw(page, cell, device: device);
+        Assert.Null(_clickButtonId);
+        Assert.False(page.Capture.Armed);
+        _clickButtonId = "kiln.keys.unbind";
+        Draw(page, cell, device: device);
+        Assert.Null(_clickButtonId);
+        Assert.True(b.KeyboardKey.IsNone, $"Unbind straight after Cancel ({device}) was held: {b.KeyboardKey}");
+        _clickButtonId = Draw(page, cell, device: device).Buttons.Single(id => id.EndsWith("##kiln.keys.reset", StringComparison.Ordinal));
+        Draw(page, cell, device: device);
+        Assert.Null(_clickButtonId);
+        Assert.Equal("F9", b.KeyboardKey.ToString());
     }
 
     [Fact]

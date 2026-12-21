@@ -1297,7 +1297,9 @@ internal sealed class PageKeys : IKilnPage
     // When a press here last changed the side panel's buttons (Environment.TickCount64): every button but Show raw ID. Other
     // buttons come up where the pressed one stood (Unbind where Cancel was when the key has nothing to reset, kiln#378,
     // Maskinen; Reset to default where Unbind was, Unbind where Reset was, Keep where the owner's Reset was), and the second
-    // click of a double-click is not meant for them.
+    // click of a double-click is not meant for them. Only the pointer is held: Enter and a controller's A press the button
+    // with the focus, and a button that comes up has none (Cancel and the answers send it back to the cell, Unbind and Reset
+    // too on a controller; the owner's Reset gives it to Keep, the safe answer).
     private const int DoubleClickMs = 500;  // Windows' own default
     private long _pressedAt = long.MinValue / 2;
 
@@ -1337,7 +1339,7 @@ internal sealed class PageKeys : IKilnPage
             y += step;
             if (!pressed) continue;
             var now = ClockForTests?.Invoke() ?? Environment.TickCount64;
-            if (now - _pressedAt < DoubleClickMs) continue;
+            if (!d.Ctx.NavVisible && now - _pressedAt < DoubleClickMs) continue;  // the second click of a double-click
             if (b is not KeysButton.Raw) _pressedAt = now;
             act();
             // a controller's press that takes its button away (Reset, Unbind, the owner's question answered) would leave the
