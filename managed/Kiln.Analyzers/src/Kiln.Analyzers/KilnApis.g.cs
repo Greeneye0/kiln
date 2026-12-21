@@ -79,7 +79,7 @@ internal static partial class KilnApis
         "M:Kiln.ActionSpeed.SetItem(Kiln.ItemId,System.Double)", // ActionSpeed.SetItem(ItemId, double): via ActionSpeedState.WriteItem(string, ItemId, double?)
         "M:Kiln.ActorAnimations.OverrideLocomotion(Kiln.EntityId,System.Nullable{System.Guid},System.Nullable{System.Guid},System.Int32)", // ActorAnimations.OverrideLocomotion(EntityId, Guid?, Guid?, int): via ActorAnimations.OverrideLocomotionCore(EntityId, LocomotionStates, int, Func<bool>?)
         "M:Kiln.ActorAnimations.OverrideLocomotionStates(Kiln.EntityId,System.Nullable{System.UInt32},System.Nullable{System.UInt32},System.Int32)", // ActorAnimations.OverrideLocomotionStates(EntityId, uint?, uint?, int): via ActorAnimations.OverrideLocomotionCore(EntityId, LocomotionStates, int, Func<bool>?)
-        "M:Kiln.ActorAnimations.Play(Kiln.EntityId,System.String,System.Int32)", // ActorAnimations.Play(EntityId, string, int): via ActorAnimations.Caller()
+        "M:Kiln.ActorAnimations.Play(Kiln.EntityId,System.String,System.Int32)", // ActorAnimations.Play(EntityId, string, int): via ActorAnimations.LiveCaller(string)
         "M:Kiln.ActorAnimations.Release(Kiln.AnimationLease)", // ActorAnimations.Release(AnimationLease): Game.AssertTickThread
         "M:Kiln.ActorAnimations.SetLocomotion(Kiln.AnimationLease,System.Nullable{System.Guid},System.Nullable{System.Guid})", // ActorAnimations.SetLocomotion(AnimationLease, Guid?, Guid?): via ActorAnimations.SetLocomotionCore(AnimationLease, LocomotionStates)
         "M:Kiln.ActorAnimations.SetLocomotionStates(Kiln.AnimationLease,System.Nullable{System.UInt32},System.Nullable{System.UInt32})", // ActorAnimations.SetLocomotionStates(AnimationLease, uint?, uint?): via ActorAnimations.SetLocomotionCore(AnimationLease, LocomotionStates)
@@ -135,20 +135,20 @@ internal static partial class KilnApis
         "M:Kiln.Arsenals.Define(System.String,Kiln.ArsenalSpec)", // Arsenals.Define(string, ArsenalSpec): via Arsenals.Write(Guid, ArsenalSpec, Creatures.OwnerKey, string, string)
         "M:Kiln.Arsenals.Extend(System.Guid,Kiln.ArsenalSpec)", // Arsenals.Extend(Guid, ArsenalSpec): via Arsenals.Write(Guid, ArsenalSpec, Creatures.OwnerKey, string, string)
         "M:Kiln.Arsenals.Extend(System.String,Kiln.ArsenalSpec)", // Arsenals.Extend(string, ArsenalSpec): via Arsenals.Extend(Guid, ArsenalSpec)
-        "M:Kiln.Arsenals.FindAction(System.String)", // Arsenals.FindAction(string): Services.RequireTickThread
-        "M:Kiln.Arsenals.FindCondition(System.String)", // Arsenals.FindCondition(string): Services.RequireTickThread
+        "M:Kiln.Arsenals.FindAction(System.String)", // Arsenals.FindAction(string): via Arsenals.NamedReader(string, Assembly, out ModContext?)
+        "M:Kiln.Arsenals.FindCondition(System.String)", // Arsenals.FindCondition(string): via Arsenals.NamedReader(string, Assembly, out ModContext?)
         "M:Kiln.Arsenals.Info(System.Guid)", // Arsenals.Info(Guid): via Creatures.Tick(string)
         "M:Kiln.Arsenals.JobHandler(System.UInt32,System.IntPtr,System.IntPtr)", // Arsenals.JobHandler(uint, nint, nint): via Creatures.Tick(string)
         "M:Kiln.Arsenals.Refresh", // Arsenals.Refresh(): via Creatures.Tick(string)
         "M:Kiln.Arsenals.SelfTest", // Arsenals.SelfTest(): via Creatures.Tick(string)
-        "M:Kiln.Arsenals.get_Actions", // Arsenals.Actions.get: Services.RequireTickThread
-        "M:Kiln.Arsenals.get_Conditions", // Arsenals.Conditions.get: Services.RequireTickThread
+        "M:Kiln.Arsenals.get_Actions", // Arsenals.Actions.get: via Arsenals.NamedReader(string, Assembly, out ModContext?)
+        "M:Kiln.Arsenals.get_Conditions", // Arsenals.Conditions.get: via Arsenals.NamedReader(string, Assembly, out ModContext?)
         "M:Kiln.AttachmentHandle.End", // AttachmentHandle.End(): via Attachments.HandleOperation(AttachmentHandle, AttachmentOffset?, bool)
         "M:Kiln.AttachmentHandle.Update(Kiln.AttachmentOffset)", // AttachmentHandle.Update(AttachmentOffset): via Attachments.HandleOperation(AttachmentHandle, AttachmentOffset?, bool)
         "M:Kiln.AttachmentHandle.get_Current", // AttachmentHandle.Current.get: via Attachments.HandleOperation(AttachmentHandle, AttachmentOffset?, bool)
-        "M:Kiln.Attachments.Attach(Kiln.AttachmentRelation)", // Attachments.Attach(AttachmentRelation): via Attachments.Caller(string)
-        "M:Kiln.Attachments.Capture(Kiln.EntityRef)", // Attachments.Capture(EntityRef): via Attachments.Caller(string)
-        "M:Kiln.Attachments.Watch(System.Func{Kiln.AttachmentNotice,System.Boolean})", // Attachments.Watch(Func<AttachmentNotice, bool>): via Attachments.Caller(string)
+        "M:Kiln.Attachments.Attach(Kiln.AttachmentRelation)", // Attachments.Attach(AttachmentRelation): via Attachments.LiveCaller(string, string)
+        "M:Kiln.Attachments.Capture(Kiln.EntityRef)", // Attachments.Capture(EntityRef): via Attachments.LiveCaller(string, string)
+        "M:Kiln.Attachments.Watch(System.Func{Kiln.AttachmentNotice,System.Boolean})", // Attachments.Watch(Func<AttachmentNotice, bool>): via Attachments.LiveCaller(string, string)
         "M:Kiln.AttackControl.Allow(System.Int32[])", // AttackControl.Allow(params int[]): via AttackControl.Set(int, uint)
         "M:Kiln.AttackControl.Clear", // AttackControl.Clear(): via Creatures.Tick(string)
         "M:Kiln.AttackControl.Force(System.Guid)", // AttackControl.Force(Guid): via Arsenals.AttackIndexOf(EntityId, Guid)
@@ -996,9 +996,9 @@ internal static partial class KilnApis
         "M:Kiln.ReplicationLab.ForceRelevant(System.Int32,Kiln.EntityId)", // ReplicationLab.ForceRelevant(int, EntityId): Services.RequireTickThread
         "M:Kiln.ReplicationLab.LoopbackStats", // ReplicationLab.LoopbackStats(): Services.RequireTickThread
         "M:Kiln.ReplicationLab.RemoveFakePeers", // ReplicationLab.RemoveFakePeers(): Services.RequireTickThread
-        "M:Kiln.RideSeats.Board(Kiln.RideSeat,Kiln.EntityId)", // RideSeats.Board(RideSeat, EntityId): via RideSeats.Caller(bool)
-        "M:Kiln.RideSeats.End(Kiln.RideSessionId)", // RideSeats.End(RideSessionId): via RideSeats.Caller(bool)
-        "M:Kiln.RideSeats.Inspect(Kiln.RideSessionId)", // RideSeats.Inspect(RideSessionId): via RideSeats.Caller(bool)
+        "M:Kiln.RideSeats.Board(Kiln.RideSeat,Kiln.EntityId)", // RideSeats.Board(RideSeat, EntityId): via RideSeats.LiveCaller(string, out ModContext?, bool)
+        "M:Kiln.RideSeats.End(Kiln.RideSessionId)", // RideSeats.End(RideSessionId): via RideSeats.LiveCaller(string, out ModContext?, bool)
+        "M:Kiln.RideSeats.Inspect(Kiln.RideSessionId)", // RideSeats.Inspect(RideSessionId): via RideSeats.LiveCaller(string, out ModContext?, bool)
         "M:Kiln.Routines.Assign(Kiln.Villager,Kiln.BlockHandle{Kiln.RoutineBlock})", // Routines.Assign(Villager, BlockHandle<RoutineBlock>): via Routines.Table(string)
         "M:Kiln.Routines.ClearPlace(Kiln.Villager,System.String)", // Routines.ClearPlace(Villager, string): via Routines.Travel(string, string, uint)
         "M:Kiln.Routines.DefineStation(System.String,Kiln.RoutineStation)", // Routines.DefineStation(string, RoutineStation): via Routines.Travel(string, string, uint)
@@ -1022,7 +1022,7 @@ internal static partial class KilnApis
         "M:Kiln.RuleZones.Set(System.String,Kiln.RuleZone)", // RuleZones.Set(string, RuleZone): via RuleZoneRuntime.Require(string)
         "M:Kiln.RuleZones.get_All", // RuleZones.All.get: via RuleZoneRuntime.Require(string)
         "M:Kiln.Rules.Apply(Kiln.EntityId,Kiln.PlayerRules,System.Nullable{System.TimeSpan},System.String)", // Rules.Apply(EntityId, PlayerRules, TimeSpan?, string?): via Rules.Apply(RuleScope, PlayerRules, TimeSpan?, string?)
-        "M:Kiln.Rules.Apply(Kiln.RuleScope,Kiln.PlayerRules,System.Nullable{System.TimeSpan},System.String)", // Rules.Apply(RuleScope, PlayerRules, TimeSpan?, string?): via Rules.Apply(RuleScope, PlayerRules, TimeSpan?, string?, Action<RuleSet>?)
+        "M:Kiln.Rules.Apply(Kiln.RuleScope,Kiln.PlayerRules,System.Nullable{System.TimeSpan},System.String)", // Rules.Apply(RuleScope, PlayerRules, TimeSpan?, string?): via Rules.Apply(RuleScope, PlayerRules, TimeSpan?, string?, Action<RuleSet>?, ModContext?)
         "M:Kiln.Rules.Of(Kiln.EntityId)", // Rules.Of(EntityId): Game.AssertTickThread
         "M:Kiln.Rules.Simulate(Kiln.EntityId,System.Boolean)", // Rules.Simulate(EntityId, bool): Game.AssertTickThread
         "M:Kiln.Schematic.Capture(Kiln.CellBox,Kiln.CaptureOptions)", // Schematic.Capture(CellBox, CaptureOptions?): via Build.CornerOf(CellPos)
