@@ -70,6 +70,7 @@ struct Entry {
     bool stop_req = false, stop_immediate = false;
     bool move_req = false;  // a move (core_move) waits for the next update with an instance
     bool moved = false;     // moved since its start: a new instance of the entry gets the moved transform too
+    bool had_instance = false;  // an instance existed since the start: a fresh one after it is a new instance, not the first
     std::vector<ParamOp> params;  // the queue for the game: sent at the next update with an instance, then cleared
     // Kiln's copy of the 64-byte parameter block the effect plays with (get_param, get_block; since 1.0). Only Kiln writes the block
     // of an instance it played after the start (docs/re/vfx.md 2.6), so the copy is exact: start() sets it to the block it passes, or
@@ -313,6 +314,7 @@ void start(Game& game, const Frame& f, Entry& e) {
     ++g_played;
     if (attach) e.info_flags |= KILN_VFX_INFO_ATTACHED;
     game.lookup(f, fx, &e.instance);
+    e.had_instance = e.instance != 0;
     const bool info = g_logged_plays++ < kLogFirst;
     char with[64] = "";
     if (at_start) std::snprintf(with, sizeof with, ", %zu parameter(s) in its start block", at_start);
@@ -347,10 +349,11 @@ void update(Game& game, const Frame& f, Entry& e) {
         finish(e, KILN_VFX_STOPPED, KILN_VFX_END_NO_INSTANCE);
         return;
     }
-    // A new instance (the FxController made the entry one: a retried start, culling) starts from the entry's start block, so the values
+    // A new instance after an earlier one (the FxController made the entry another) starts from the entry's start block, so the values
     // the VFX took after the start are sent to it again (since 1.0; before, they were lost there). The queue then sends only what is
-    // not among them.
-    if (instance && fresh && !e.later.empty()) {
+    // not among them. A first instance (the start had none yet: an attachment resolved late) is no re-send: the queue still holds
+    // every value set since the start, as no instance took it.
+    if (instance && fresh && e.had_instance && !e.later.empty()) {
         for (const auto& p : e.later) game.set_param(f, instance, p.hash, p.type, p.data, p.size);
         std::erase_if(e.params, [&](const ParamOp& q) {
             return std::any_of(e.later.begin(), e.later.end(),
@@ -362,6 +365,7 @@ void update(Game& game, const Frame& f, Entry& e) {
         for (const auto& p : e.params) game.set_param(f, instance, p.hash, p.type, p.data, p.size);
         e.params.clear();
     }
+    if (instance) e.had_instance = true;
     // Vfx.Move: the game's VfxSetTransform once there is an instance. The FxController starts a new instance (a retried start)
     // from the entry's own transform, which Kiln does not write, so a new instance of a moved entry is moved again.
     if (instance && (e.move_req || (e.moved && fresh)) && !(e.info_flags & KILN_VFX_INFO_ATTACHED)) {

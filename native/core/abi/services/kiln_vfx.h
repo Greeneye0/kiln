@@ -233,7 +233,8 @@ typedef struct KilnVfxApi {
      * parameters or set_param gave it, else the VFX's default. kiln.vfx keeps its own copy of the 64-byte block each effect it played
      * plays with: the block it starts with (the play's values over the VFX's defaults), then each set_param value the VFX takes. Only
      * Kiln writes that block after the start (docs/re/vfx.md 2.6), and a new instance the game makes of the effect gets the later
-     * values again. size is the parameter's size in the VFX (4 for a float, 12 for three). While the effect is pending (not started
+     * values again. A set_param whose size is not the parameter's is not in the copy (the game copies it in as given, over what
+     * follows). size is the parameter's size in the VFX (4 for a float, 12 for three). While the effect is pending (not started
      * yet): the last value set_param gave under that name, type and size, as its block is not known before the start.
      * KILN_OK: out holds size bytes. KILN_ERR_NOT_FOUND: no such handle, it has ended or a stop was asked for, the VFX has no
      * parameter of that name, type and size, nothing set under it yet while pending, or kiln.vfx could not read the VFX's

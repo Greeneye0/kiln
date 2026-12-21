@@ -188,6 +188,14 @@ public:
                 std::memcpy(kv.second.block, kv.second.start, sizeof kv.second.block);  // from the entry's start block, not the old instance's
             }
     }
+    // as the FxController's retried start making an instance at last: every live FX without one gets its first, from its start block
+    void give_instances() {
+        for (auto& kv : fx_)
+            if (!kv.second.instance && !kv.second.dead) {
+                kv.second.instance = ++next_instance_;
+                std::memcpy(kv.second.block, kv.second.start, sizeof kv.second.block);
+            }
+    }
     bool instance_block(uint32_t instance, uint32_t out[16]) const {
         for (const auto& kv : fx_)
             if (kv.second.instance == instance && !kv.second.dead) {
@@ -321,6 +329,7 @@ void sim_last_move(uint32_t* instance, WorldTransform* t) {
 WorldTransform sim_last_start_transform() { return sim()->last_start_transform; }
 void sim_set_can_move(bool on) { sim()->can_move_ = on; }
 void sim_renew_instances() { sim()->renew_instances(); }
+void sim_give_instances() { sim()->give_instances(); }
 bool sim_instance_block(uint32_t instance, uint32_t out[16]) { return sim()->instance_block(instance, out); }
 FxParams sim_last_start_params() { return sim()->last_start; }
 

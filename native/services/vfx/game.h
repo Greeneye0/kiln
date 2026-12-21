@@ -29,6 +29,9 @@ void sim_last_move(uint32_t* instance, WorldTransform* t);
 WorldTransform sim_last_start_transform();
 void sim_set_can_move(bool on);
 void sim_renew_instances();
+// Every live FX without an instance gets its first one (the FxController's retried start succeeding at last, as an attachment that
+// resolves late), from its start block. Since 1.0.
+void sim_give_instances();
 // The 64-byte parameter block of a live simulated instance, as the game keeps it at slot+0x74 (since 1.0): it starts as the start block
 // (or the VFX's defaults), VfxSetParameter writes it by the game's rule, and a new instance starts from the start block again.
 bool sim_instance_block(uint32_t instance, uint32_t out[16]);

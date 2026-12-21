@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstdarg>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <fstream>
 #include <iterator>
@@ -316,6 +317,15 @@ static uint32_t fnv(const char* s) {
     return h;
 }
 static bool same_block(const uint32_t a[16], const uint32_t b[16]) { return std::memcmp(a, b, 64) == 0; }
+// the status JSON's "resent": how many new instances got the values set after their start again
+static unsigned long long resent_count() {
+    size_t n = 0;
+    core_status_json(nullptr, 0, &n);
+    std::vector<char> json(n + 1);
+    if (core_status_json(json.data(), json.size(), &n) != KILN_OK) return ~0ull;
+    const char* r = std::strstr(json.data(), "\"resent\":");
+    return r ? std::strtoull(r + 9, nullptr, 10) : ~0ull;
+}
 static float block_float(const uint32_t b[16], int byte) {
     float v;
     std::memcpy(&v, reinterpret_cast<const uint8_t*>(b) + byte, 4);
@@ -439,6 +449,35 @@ static void test_param_reads(const uint8_t known[16], const uint8_t known2[16]) 
     check(core_set_param(u, duration, kFloat, &r5, 4) == KILN_OK, "unreadable layout: Set still goes to the game");
     sim_resource_table(kSimKnown);
 
+    // a start without an instance yet (an attachment the game resolves late): the first instance gets what was set meanwhile once,
+    // from the queue, and that is no re-send; a new instance after it is one
+    ticks(1);  // what u still had queued goes now
+    KilnVfxPlay late{};
+    late.size = sizeof late;
+    late.flags = KILN_VFX_ON;
+    std::memcpy(late.vfx, known2, 16);
+    late.entity = kSimEntityNoSlot;
+    late.slot = 8;
+    late.lifetime_ns = -1;
+    const KilnVfx w = core_play(1, &late);
+    ticks(1);
+    check(core_state(w) == KILN_VFX_PLAYING && info(w).instance == 0, "first instance: the start has none yet");
+    check(core_set_param(w, color, kColor, green, 4) == KILN_OK && core_get_param(w, color, kColor, c, 4) == KILN_OK && std::memcmp(c, green, 4) == 0,
+          "first instance: a set while it waits reads back");
+    const unsigned long long resent0 = resent_count();
+    const uint64_t applied0 = sim_params_applied();
+    sim_give_instances();
+    ticks(1);
+    check(info(w).instance != 0 && sim_instance_block(info(w).instance, game) && core_get_block(w, blk) == KILN_OK && same_block(blk, game) &&
+              std::memcmp(reinterpret_cast<const uint8_t*>(game) + 8, green, 4) == 0,
+          "first instance: it has the value set while it waited (its block equals Kiln's copy)");
+    check(sim_params_applied() == applied0 + 1 && resent_count() == resent0, "first instance: the value goes once, and that is no re-send");
+    sim_renew_instances();
+    ticks(1);
+    check(sim_params_applied() == applied0 + 2 && resent_count() == resent0 + 1 && sim_instance_block(info(w).instance, game) &&
+              std::memcmp(reinterpret_cast<const uint8_t*>(game) + 8, green, 4) == 0,
+          "first instance: a new instance after it is a re-send, and gets the colour again");
+
     // threads: sets and reads from three threads while updates and new instances happen; a read never sees half a value
     {
         auto pt = at(known2, -1);
@@ -509,7 +548,7 @@ static void test_param_reads(const uint8_t known[16], const uint8_t known2[16]) 
         core_stop(t, 1);
     }
 
-    for (KilnVfx k : {b, h, z, u}) core_stop(k, 1);
+    for (KilnVfx k : {b, h, z, u, w}) core_stop(k, 1);
     ticks(1);
 }
 
