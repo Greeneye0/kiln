@@ -592,6 +592,11 @@ internal static class QuestPlaces
     /// <summary>Tests: an encounter or a waiting step holds <paramref name="q"/>.</summary>
     internal static bool Holds(QuestDefinition q) => EncountersOf(q) > 0 || Waiting.Any(w => ReferenceEquals(w.Q, q));
 
+    /// <summary>Tests: <paramref name="holder"/>'s encounter of <paramref name="q"/> waits for a spawn (it neither checks nor
+    /// fills meanwhile).</summary>
+    internal static bool FillingFor(QuestDefinition q, QuestHolder holder) =>
+        Encounters.Any(e => ReferenceEquals(e.Quest, q) && e.Holder.Key == holder.Key && e.Busy);
+
     internal static void AddEncounterForTests(QuestDefinition q, QuestStep step, QuestSpawn spec, QuestHolder h, QuestRecord rec) =>
         Encounters.Add(new Encounter { Key = $"{h.Key}|{q.FullId}.{step.Id}#test", Quest = q, Step = step, Spec = spec, Holder = h, Record = rec, Tag = "test" });
 
@@ -730,9 +735,10 @@ internal static class QuestPlaces
         finally
         {
             e.Busy = false;
-            if (e.ParkedAs is { } p)
+            // parked while it spawned (a hot reload, or more than one before it ended): every encounter that took it over
+            // waited for it, and the one holding the step now checks its creatures from now on
+            for (var p = e.ParkedAs; p is not null; p = p.TakenBy?.ParkedAs)
             {
-                // parked while it spawned: the encounter that took it over checks its creatures from now on
                 p.Filling = false;
                 if (p.TakenBy is { } next)
                 {
@@ -745,14 +751,18 @@ internal static class QuestPlaces
     }
 
     /// <summary>Where a creature <paramref name="e"/>'s Fill spawned goes: <paramref name="e"/> while it is listed; after its
-    /// quest was removed (<see cref="Removed"/>), its parked step, or the encounter of the next definition that took that over.
-    /// Null: the encounter ended (its step or quest is over, a parked step's creatures were removed, the world changed).</summary>
+    /// quest was removed (<see cref="Removed"/>), its parked step, or the encounter of the next definition that took that over,
+    /// following each takeover (a hot reload again while the Fill runs parks that encounter in its turn). Null: the encounter
+    /// ended (its step or quest is over, a parked step's creatures were removed, the world changed).</summary>
     private static List<EntityId>? SpawnsInto(Encounter e)
     {
-        if (Encounters.Contains(e)) return e.Alive;
-        if (e.ParkedAs is not { } p) return null;
-        if (p.TakenBy is { } next) return Encounters.Contains(next) ? next.Alive : null;
-        return p.Spawn >= 0 && Parked.Contains(p) ? p.Alive : null;
+        for (var at = e; ; )
+        {
+            if (Encounters.Contains(at)) return at.Alive;
+            if (at.ParkedAs is not { } p) return null;
+            if (p.TakenBy is not { } next) return p.Spawn >= 0 && Parked.Contains(p) ? p.Alive : null;
+            at = next;  // a new encounter each time: the chain only goes forward
+        }
     }
 
     private static void End(Encounter e, string why)

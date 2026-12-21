@@ -240,6 +240,58 @@ public sealed class QuestsLateCallTests : ContractTest
         }
     }
 
+    // R3a third review: a second hot reload while that spawn still ran parked the encounter that had taken the step over, and
+    // the third definition's took it over in turn, still waiting for the spawn. The spawn's end looked one takeover deep: it
+    // dropped the creature (the second encounter was no longer listed) and never told the third one, which then neither checked
+    // nor filled again for the rest of the session (33.23 kept the one encounter going). The creature follows every takeover
+    // now, and the encounter holding the step checks again.
+    [Fact]
+    public void A_spawn_running_across_two_hot_reloads_hands_its_creature_to_the_last_definition()
+    {
+        var first = NewMod("reload-twice", 929);
+        var quest = Hunt("reload-twice-hunt");
+        DefineAs(first, quest);
+        var book = Quests.BookOf(QuestHolder.World);
+        var record = new QuestRecord { StepId = "only" };
+        book.Quests[quest.FullId] = record;
+        var wolf = new EntityId(92901);
+        QuestPlaces.AddEncounterForTests(quest, quest.Steps[0], 0, QuestHolder.World, record, wolf);   // owes 2, holds 1
+        var spawning = new TaskCompletionSource<EntityId>();
+        QuestPlaces.SpawnForTests = _ => spawning.Task;
+        try
+        {
+            var fill = QuestPlaces.FillForTests(quest, QuestHolder.World);  // the second wolf: still spawning
+            first.Retire();                                                  // a hot reload
+            var second = NewMod("reload-twice", 930);
+            var again = Hunt("reload-twice-hunt");
+            DefineAs(second, again);
+            QuestPlaces.SweepParked();                                       // taken over while it spawns
+            second.Retire();                                                 // and another, before the spawn is done
+            var third = Hunt("reload-twice-hunt");
+            var last = NewMod("reload-twice", 931);
+            DefineAs(last, third);
+            QuestPlaces.SweepParked();
+            Assert.Equal(new[] { wolf }, QuestPlaces.AliveOf(third.FullId, "only", QuestHolder.World.Key));
+            Assert.True(QuestPlaces.FillingFor(third, QuestHolder.World));  // it waits for the spawn
+            var late = new EntityId(92902);
+            spawning.SetResult(late);
+            QuestTick.Drain();                                               // the spawn's continuation, on the tick
+            Assert.True(fill.IsCompletedSuccessfully);
+            Assert.Equal(new[] { wolf, late }, QuestPlaces.AliveOf(third.FullId, "only", QuestHolder.World.Key));
+            Assert.False(QuestPlaces.FillingFor(third, QuestHolder.World));  // and checks its creatures again
+            Assert.False(QuestPlaces.Holds(quest));
+            Assert.False(QuestPlaces.Holds(again));
+            last.Retire();
+            QuestPlaces.SweepParked();
+        }
+        finally
+        {
+            QuestPlaces.SpawnForTests = null;
+            book.Quests.Remove(quest.FullId);
+            HostAccess.Current = null;
+        }
+    }
+
     // R3a second review: a step of the removed definition shown afterwards (an action sequence of the gone mod still running
     // moves the step on, or a Show that was looking for the place resumes) started waiting or an encounter with that definition,
     // holding it (and the mod's code) again. It is parked instead, for the next definition to show.
