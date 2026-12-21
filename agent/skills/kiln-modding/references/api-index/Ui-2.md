@@ -168,6 +168,20 @@ enum: None, Up, Down, Left, Right, Start, Back, LeftStick, RightStick, LB, RB, A
 - `Sequence { get; init; } -> ulong` — Its place among every controller's touchpad changes: rising, never 0.
 - `TimeMs { get; init; } -> ulong` — When the controller's report was read, in milliseconds since Windows started (GetTickCount64): for how fast a finger...
 
+## PlayerAmmo `upcoming` — The list of ammunition the game shows for the local player's item in hand, in the game's own order: the arrows for a bow, the spells for a staff or wand, the bait for...
+- `Contains(ItemId item) -> bool` — Whether the list has a row of `item`.
+- `Count { get; } -> int` — The number of rows.
+- `GetEnumerator() -> IEnumerator<AmmoEntry>`
+- `Held { get; } -> ItemId` — The item in hand the list was built for (the bow, the staff); default when the hand is empty or not known.
+- `IndexOf(ItemId item) -> int` — The place of `item`'s row, or -1 when the list does not have it.
+- `Kind { get; } -> AmmoKinds` — Which list: one of `AmmoKinds`; `AmmoKinds.None` when the item in hand takes no list (a sword, empty hands) or the...
+- `Known { get; } -> bool` — False when Kiln has no list to give: the row `ui.ammo.list` is off (a dedicated server, an unmeasured game build...
+- `Revision { get; } -> ulong` — Changes whenever any list, the item in hand or the session changes; 0 when not `PlayerAmmo.Known`.
+- `Selected { get; } -> AmmoEntry?` — The row the game marks chosen (`PlayerAmmo.SelectedIndex`); null for none.
+- `SelectedIndex { get; } -> int` — The place of the row the game marks chosen, -1 for none: the item the weapon uses (the arrow on the string, the...
+- `this[int index] { get; } -> AmmoEntry` — The row at a place: what `play.SelectAmmo(index)` picks.
+- `Truncated { get; } -> bool` — The game lists more rows than the 128 here (every place `GameInputPlayer.SelectAmmo` reaches is here).
+
 ## PlayerBar `0.2.56` — One of the local player's own HUD bars.
 enum: Health, Mana, Stamina, Focus
 
@@ -531,19 +545,3 @@ enum: None, Closed, GameMenu, Death, World, Unloaded
 - `OnWheel { get; init; } -> Action<ToolInputWheel>?` — A taken notch of the wheel.
 - `Pointer { get; init; } -> bool` — The left and right mouse buttons over the game's view go to `ToolInputOptions.OnKey` (press, release, with...
 - `Wheel { get; init; } -> bool` — The wheel's notches go to `ToolInputOptions.OnWheel` (with the modifiers held), not to the game.
-
-## ToolInputSession `0.2.44` — A tool input session (`ToolInput.Begin`).
-- `Active { get; } -> bool` — It began and has not ended.
-- `DisplayName { get; } -> string` — Its name: `ToolInputOptions.DisplayName`, else the mod's id.
-- `Dispose() -> void` — Ends the session (`ToolInputEnd.Closed`); nothing after it.
-- `Ended { get; } -> ToolInputEnd` — Why it ended; `ToolInputEnd.None` while active or when it never began.
-- `IsDown(uint code) -> bool` — A key or button the session took (`ToolInputOptions.Keys`, `ToolInputOptions.Chords`, `ToolInputOptions.Pointer`) is...
-- `Ok { get; } -> bool` — The session began.
-- `Reason { get; } -> string?` — Why it did not begin; null when `ToolInputSession.Ok`.
-
-## ToolInputWheel `0.2.44` — One notch of the mouse wheel a session took (`ToolInputOptions.Wheel`).
-- `ToolInputWheel()`
-- `ToolInputWheel(int Delta, bool Horizontal, KeyMods Mods)`
-- `Delta { get; init; } -> int` — +1 for a notch up (or right, `Horizontal`), -1 for down (or left).
-- `Horizontal { get; init; } -> bool` — A tilt of the wheel (left or right) rather than a turn.
-- `Mods { get; init; } -> KeyMods` — Ctrl, Shift and Alt held at the notch.

@@ -632,3 +632,11 @@ enum: Set, SetBatch, ClearSlot, ClearEntity, ClearOwner
 - `static operator ==(TestKit.FakeVitals left, TestKit.FakeVitals right) -> bool`
 - `Stamina { get; init; } -> uint` — Current stamina.
 - `StaminaMax { get; init; } -> uint` — Maximum stamina.
+
+## TestKit.FakeVoxelAnswer `0.2.3` — What the fake answers a voxel ray: `FakeVoxelAnswer.Clear`, `FakeVoxelAnswer.Hit`, or `FakeVoxelAnswer.Refused` with one of the service's reasons (`NotLoaded`...
+- `static Clear { get; } -> TestKit.FakeVoxelAnswer` — Loaded, and nothing on the segment.
+- `Equals(TestKit.FakeVoxelAnswer other) -> bool`
+- `static Hit(WorldPosition at, uint material = 1, ushort voxel = 65281) -> TestKit.FakeVoxelAnswer` — The first voxel surface is at `at`.
+- `static operator !=(TestKit.FakeVoxelAnswer left, TestKit.FakeVoxelAnswer right) -> bool`
+- `static operator ==(TestKit.FakeVoxelAnswer left, TestKit.FakeVoxelAnswer right) -> bool`
+- `static Refused(string reason) -> TestKit.FakeVoxelAnswer` — Nothing is known, for `reason`: `NotLoaded`, `OutOfGrid`.

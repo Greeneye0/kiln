@@ -1,5 +1,12 @@
 # TestKit (Kiln.TestKit): part 3 of 3
 
+## TestKit.HarnessSpawn `0.2.2` — The fake kiln.spawn of a harness (`KilnHarness.Spawned`): Kiln.Spawn's own code (`Spawn`, `EntitySpawnedEvent`, `EntityDestroyedEvent`, `EntityRef` stamps) runs on...
+- `AddTemplate(string name, TemplateKind kind = TemplateKind.Creature, string displayName = "", Guid id = default(Guid)) -> Guid` — Says the game has a template loaded, so a mod can spawn it by name, display name or GUID (and `Spawn.Lookup`...
+- `All { get; } -> IReadOnlyList<TestKit.FakeSpawned>` — The entities Kiln.Spawn made that are still in the world, in the order they were spawned.
+- `Calls { get; } -> IReadOnlyList<TestKit.FakeSpawnCall>` — Every spawn, item drop, destroy and cleanup a mod asked for, in order, refused ones included.
+- `Of(string template) -> IReadOnlyList<TestKit.FakeSpawned>` — The live spawned entities of a template (by name, ignoring case).
+- `const PickupTemplate = "Base_LootPickup_Generic_Gravity" -> string` — The name of the game's generic item pickup, the template of every item drop.
+
 ## TestKit.HarnessSpecialAbility `0.2.56` — Scripted focus updates for `Abilities.SpecialAbility` on `KilnHarness.SpecialAbility`.
 - `HarnessSpecialAbility(TestKit.KilnHarness harness)`
 - `PendingFires { get; } -> int` — Fire requests waiting.
