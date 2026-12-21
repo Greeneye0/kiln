@@ -891,19 +891,19 @@ internal static partial class KilnApis
         "M:Kiln.Players.ReviveTargetOf(Kiln.EntityId)", // Players.ReviveTargetOf(EntityId): Services.RequireTickThread
         "M:Kiln.Players.SetRespawnAltar(Kiln.EntityId,Kiln.EntityId)", // Players.SetRespawnAltar(EntityId, EntityId): Services.RequireTickThread
         "M:Kiln.ProgramRegistration.Dispose", // ProgramRegistration.Dispose(): Services.RequireTickThread
-        "M:Kiln.ProgramWrap.After(Kiln.SliceHandler,System.Nullable{System.Int32})", // ProgramWrap.After(SliceHandler, int?): via ProgramWrap.Add(WrapStage, SliceHandler?, Delegate?, int?)
-        "M:Kiln.ProgramWrap.AfterEach(Kiln.EntityHandler,System.Nullable{System.Int32})", // ProgramWrap.AfterEach(EntityHandler, int?): via ProgramWrap.Add(WrapStage, SliceHandler?, Delegate?, int?)
-        "M:Kiln.ProgramWrap.AfterEach(Kiln.EntityViewHandler,System.Nullable{System.Int32})", // ProgramWrap.AfterEach(EntityViewHandler, int?): via ProgramWrap.Add(WrapStage, SliceHandler?, Delegate?, int?)
-        "M:Kiln.ProgramWrap.Before(Kiln.SliceHandler,System.Nullable{System.Int32})", // ProgramWrap.Before(SliceHandler, int?): via ProgramWrap.Add(WrapStage, SliceHandler?, Delegate?, int?)
-        "M:Kiln.ProgramWrap.BeforeEach(Kiln.EntityHandler,System.Nullable{System.Int32})", // ProgramWrap.BeforeEach(EntityHandler, int?): via ProgramWrap.Add(WrapStage, SliceHandler?, Delegate?, int?)
-        "M:Kiln.ProgramWrap.BeforeEach(Kiln.EntityViewHandler,System.Nullable{System.Int32})", // ProgramWrap.BeforeEach(EntityViewHandler, int?): via ProgramWrap.Add(WrapStage, SliceHandler?, Delegate?, int?)
+        "M:Kiln.ProgramWrap.After(Kiln.SliceHandler,System.Nullable{System.Int32})", // ProgramWrap.After(SliceHandler, int?): via ProgramWrap.Add(WrapStage, SliceHandler?, Delegate?, int?, Func<Delegate[]>?)
+        "M:Kiln.ProgramWrap.AfterEach(Kiln.EntityHandler,System.Nullable{System.Int32})", // ProgramWrap.AfterEach(EntityHandler, int?): via ProgramWrap.Add(WrapStage, SliceHandler?, Delegate?, int?, Func<Delegate[]>?)
+        "M:Kiln.ProgramWrap.AfterEach(Kiln.EntityViewHandler,System.Nullable{System.Int32})", // ProgramWrap.AfterEach(EntityViewHandler, int?): via ProgramWrap.Add(WrapStage, SliceHandler?, Delegate?, int?, Func<Delegate[]>?)
+        "M:Kiln.ProgramWrap.Before(Kiln.SliceHandler,System.Nullable{System.Int32})", // ProgramWrap.Before(SliceHandler, int?): via ProgramWrap.Add(WrapStage, SliceHandler?, Delegate?, int?, Func<Delegate[]>?)
+        "M:Kiln.ProgramWrap.BeforeEach(Kiln.EntityHandler,System.Nullable{System.Int32})", // ProgramWrap.BeforeEach(EntityHandler, int?): via ProgramWrap.Add(WrapStage, SliceHandler?, Delegate?, int?, Func<Delegate[]>?)
+        "M:Kiln.ProgramWrap.BeforeEach(Kiln.EntityViewHandler,System.Nullable{System.Int32})", // ProgramWrap.BeforeEach(EntityViewHandler, int?): via ProgramWrap.Add(WrapStage, SliceHandler?, Delegate?, int?, Func<Delegate[]>?)
         "M:Kiln.ProgramWrap.Dispose", // ProgramWrap.Dispose(): Services.RequireTickThread
         "M:Kiln.ProgramWrap.Replace(Kiln.SliceHandler)", // ProgramWrap.Replace(SliceHandler): Services.RequireTickThread
         "M:Kiln.ProgramWrap`1.After(Kiln.SliceHandler,System.Nullable{System.Int32})", // ProgramWrap<T>.After(SliceHandler, int?): via ProgramWrap.After(SliceHandler, int?)
-        "M:Kiln.ProgramWrap`1.AfterEach(Kiln.EntityHandler{`0},System.Nullable{System.Int32})", // ProgramWrap<T>.AfterEach(EntityHandler<T>, int?): via ProgramWrap.AfterEach(EntityViewHandler, int?)
+        "M:Kiln.ProgramWrap`1.AfterEach(Kiln.EntityHandler{`0},System.Nullable{System.Int32})", // ProgramWrap<T>.AfterEach(EntityHandler<T>, int?): via ProgramWrap.AddTyped(WrapStage, EntityViewHandler, int?, Func<Delegate[]>)
         "M:Kiln.ProgramWrap`1.AroundEach``1(Kiln.Capture{`0,``0},Kiln.Apply{`0,``0},System.Nullable{System.Int32})", // ProgramWrap<T>.AroundEach<TSnap>(Capture<T, TSnap>, Apply<T, TSnap>, int?): via ProgramWrap.Around(IAround, int?)
         "M:Kiln.ProgramWrap`1.Before(Kiln.SliceHandler,System.Nullable{System.Int32})", // ProgramWrap<T>.Before(SliceHandler, int?): via ProgramWrap.Before(SliceHandler, int?)
-        "M:Kiln.ProgramWrap`1.BeforeEach(Kiln.EntityHandler{`0},System.Nullable{System.Int32})", // ProgramWrap<T>.BeforeEach(EntityHandler<T>, int?): via ProgramWrap.BeforeEach(EntityViewHandler, int?)
+        "M:Kiln.ProgramWrap`1.BeforeEach(Kiln.EntityHandler{`0},System.Nullable{System.Int32})", // ProgramWrap<T>.BeforeEach(EntityHandler<T>, int?): via ProgramWrap.AddTyped(WrapStage, EntityViewHandler, int?, Func<Delegate[]>)
         "M:Kiln.ProgramWrap`1.Dispose", // ProgramWrap<T>.Dispose(): via ProgramWrap.Dispose()
         "M:Kiln.ProgramWrap`1.Replace(Kiln.SliceHandler)", // ProgramWrap<T>.Replace(SliceHandler): via ProgramWrap.Replace(SliceHandler)
         "M:Kiln.ProgressFact.Holds(Kiln.EntityId)", // ProgressFact.Holds(EntityId): Services.RequireTickThread
