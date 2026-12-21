@@ -26,7 +26,12 @@ async function open(page: Page, look: "new" | "classic", count: number, density?
     location.hash = "#/";
   }, count);
   await expect(rowAt(page, 0)).toBeVisible({ timeout: 10_000 });
+  await settle(page);
 }
+
+/** The rows' entrance (they rise in) and fades over: a point measured on a row is where the click lands. */
+const settle = (page: Page) => page.evaluate(() => Promise.all(document.getAnimations()
+  .filter((a) => Number.isFinite(Number(a.effect?.getComputedTiming().endTime))).map((a) => a.finished.catch(() => null))));
 
 const list = (page: Page) => page.locator("ul.k-mods-list");
 const rowAt = (page: Page, pos: number) => list(page).locator(`li.k-mod[data-pos="${pos}"]`);
@@ -55,6 +60,9 @@ const focus = (page: Page) => page.evaluate(() => {
 
 /** A real mouse click at a point of `row` where `pick` says the element under the pointer is right (scanned on a grid). */
 async function clickWhere(page: Page, row: Locator, pick: string) {
+  // the pointer over the row first: its checkbox shows on hover
+  await row.hover({ position: { x: 4, y: 4 } });
+  await settle(page);
   const at = await row.evaluate((li, how) => {
     const r = li.getBoundingClientRect();
     for (let y = r.top + 2; y < r.bottom - 1; y += 2) {
@@ -243,7 +251,8 @@ test.describe("Mods list: Up/Down after a mouse click (HadToRegister, 33.23)", (
   test("Classic: a click on the row, then Down/Up/Home/End go row by row, and Up/Down outside the list still scroll", async ({ page }) => {
     await open(page, "classic", 30);
     const size = await rowCount(page);
-    await clickWhere(page, rowAt(page, 2), "background");
+    // Classic rows show no bare background: the version text (no control) is the click outside the name
+    await clickWhere(page, rowAt(page, 2), "sub");
     await press(page, "ArrowDown", 3);
     await expect.poll(async () => (await focus(page)).pos).toBe(5);
     expect((await focus(page)).seen).toBe(true);

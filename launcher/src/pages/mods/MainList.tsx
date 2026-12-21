@@ -15,9 +15,9 @@ import { EmlRNotice } from "../../components/EmlRNotice";
 import { ShroudlinkNotice } from "../../components/ShroudlinkNotice";
 import { AcknowledgedClashesModal, ForeignClashNotice, useForeignClashes } from "../../components/ForeignClashNotice";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useVirtualizer } from "@tanstack/react-virtual";
+import { defaultRangeExtractor, useVirtualizer, type Range } from "@tanstack/react-virtual";
 import { ArrowUp, Check, MoreHorizontal, Plus, RefreshCw, Search, Settings as SettingsIcon, SlidersHorizontal, X } from "lucide-react";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode, type RefObject } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { flushSync } from "react-dom";
 import { useNavigate, useSearchParams, Link } from "react-router-dom";
 import * as api from "../../api/commands";
@@ -64,8 +64,8 @@ import { Badge, Button, ConfirmDanger, Menu, Modal, Select, WellInput, pickPaths
 import { formatLocale, useT } from "../../i18n";
 import { MoreDot, moreLabel, useBarGenie } from "./barMore";
 import { MOD_DETAILS_ID, ModDetails, type ModDetailsActions, type ModDetailsCompanion } from "./ModDetails";
-import { neighbourKey, nextDetailEscapeAction, resolveDetailRow, toggleDetailKey } from "./details";
-import { keepRowWhole, revealDetail, scrollParentOf } from "./detailsView";
+import { neighbourKey, nextDetailEscapeAction, resolveDetailRow, rowStep, toggleDetailKey } from "./details";
+import { keepsArrows, keepRowWhole, revealDetail, scrollParentOf } from "./detailsView";
 import { folderOffer, gameFolderFor, installedIn, type FolderOffer } from "./openFolder";
 import { useModFolders } from "../profiles/GameFolder";
 import { ROW_ESTIMATE, setDensity, useDensity } from "./density";
@@ -550,9 +550,10 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
     if (el.closest('[role="menu"], [role="dialog"]')) return;
     if (/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || el.isContentEditable) return;
     const inList = !!listEl.current?.contains(el);
+    const inDetail = !!el.closest(".k-mod-detail");
     if (e.key === "Escape" && !e.ctrlKey && !e.metaKey && !e.altKey) {
       const action = nextDetailEscapeAction({
-        inDetail: !!el.closest(".k-mod-detail"),
+        inDetail,
         inList,
         selecting,
         hasDetail: !!detailMod,
@@ -562,26 +563,30 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
       else if (action === "close") { e.preventDefault(); setDetailKey(null); }
       return;
     }
-    if (!inList) return;
-    if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === "a" || e.key === "A") && order.length) { e.preventDefault(); setSelection(game.id, owner, selectAll(order)); return; }
-    // Hearth Dusk: Up/Down (and Home/End) go from row to row on the same kind of control, and Tab past the last row
-    // the virtual list has drawn goes on into the next one (it is scrolled to first)
-    if (!newLook || e.ctrlKey || e.metaKey || e.altKey) return;
-    const li = el.closest<HTMLElement>("li.k-mod");
+    if (inList && (e.ctrlKey || e.metaKey) && !e.altKey && (e.key === "a" || e.key === "A") && order.length) { e.preventDefault(); setSelection(game.id, owner, selectAll(order)); return; }
+    // Up/Down (and Home/End) go from row to row on the same kind of control, in both looks (33.23: Classic too), and
+    // Tab past the last row the virtual list has drawn goes on into the next one (it is scrolled to first). From the
+    // details panel, a control with no arrows of its own (its buttons and links) hands them to the list: they go on
+    // from the row it shows. The panel follows the row they go to.
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const li = inList ? el.closest<HTMLElement>("li.k-mod") : null;
+    const fromDetail = !li && inDetail && !!detailMod && !keepsArrows(el);
+    if (!li && !fromDetail) return;
     // a row asked for and not drawn yet (keys faster than the virtual list draws): the keys go on from it, not from the
     // row that still has the focus, so none is lost
     const pending = e.key === "Tab" ? null : pendingRow.current;
-    const pos = pending ? pending.pos : li ? Number(li.dataset.pos) : Number.NaN;
-    if (!li || !Number.isFinite(pos)) return;
-    const sel = pending ? pending.sel : arrowCol.current?.el === el ? arrowCol.current.sel
+    const pos = pending ? pending.pos : li ? Number(li.dataset.pos) : shown.indexOf(detailMod!);
+    if (!Number.isFinite(pos) || pos < 0) return;
+    const sel = pending ? pending.sel : !li ? "button.k-mod-name" : arrowCol.current?.el === el ? arrowCol.current.sel
       : el.matches("button.k-mod-switch") ? "button.k-mod-switch" : el.matches("button.k-mod-check") ? "button.k-mod-check" : "button.k-mod-name";
-    if ((e.key === "ArrowDown" || e.key === "ArrowUp") && !e.shiftKey) {
-      const to = pos + (e.key === "ArrowDown" ? 1 : -1);
-      if (to >= 0 && to < shown.length) { e.preventDefault(); focusRow(to, sel); }
-    } else if ((e.key === "Home" || e.key === "End") && !e.shiftKey) {
+    const to = e.shiftKey ? null : rowStep(e.key, pos, shown.length);
+    if (to !== null) {
+      // held at the first and last row: the list does not scroll away from the row that has the keyboard
       e.preventDefault();
-      focusRow(e.key === "Home" ? 0 : shown.length - 1, sel);
-    } else if (e.key === "Tab" && virtualize) {
+      if (to !== pos || !li) focusRow(to, sel);
+      const next = shown[to];
+      if (detailMod && next && next.key !== detailMod.key) setDetailKey(next.key);
+    } else if (e.key === "Tab" && virtualize && li) {
       dropPendingRow();
       const stops = [...li.querySelectorAll<HTMLElement>("button, a[href], input, select, textarea, [tabindex]")]
         .filter((x) => x.tabIndex >= 0 && !(x as HTMLButtonElement).disabled && x.getClientRects().length > 0);
@@ -896,11 +901,25 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
   const foundStart = useMemo(() => shown.findIndex((r) => r.found), [shown]);
   // Classic rows wrap freely and rely on native tab order across the whole list.
   const virtualize = newLook && shown.length > VIRTUALIZE_FROM;
+  // (33.23) the row that has the keyboard stays drawn while the list scrolls away from it (the wheel, the scroll bar):
+  // a row the virtual list let go of would take the focus with it to the page, and Down would scroll the list again
+  const rowIndex = useMemo(() => new Map(shown.map((r, i) => [r.key, i])), [shown]);
+  const rowIndexRef = useRef(rowIndex);
+  rowIndexRef.current = rowIndex;
+  const keepFocusedRow = useCallback((range: Range) => {
+    const out = defaultRangeExtractor(range);
+    const at = document.activeElement;
+    const key = at && listEl.current?.contains(at)
+      ? at.closest("li.k-mod")?.querySelector<HTMLElement>("button.k-mod-name")?.dataset.modKey : undefined;
+    const i = key ? rowIndexRef.current.get(key) : undefined;
+    return i === undefined || out.includes(i) ? out : [...out, i].sort((a, b) => a - b);
+  }, []);
   const virtualizer = useVirtualizer({
     count: virtualize ? shown.length : 0,
     getScrollElement: () => listEl.current,
     estimateSize: () => ROW_ESTIMATE[density],
     overscan: 8,
+    rangeExtractor: keepFocusedRow,
     enabled: virtualize,
   });
   // the rows change height with the density: measured again (the rows on screen re-measure themselves)
@@ -947,6 +966,24 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
       else pendingRow.current = null; // never drawn: the keys go on from the focused row again
     };
     requestAnimationFrame(again);
+  };
+  /** (33.23, HadToRegister) A pointer's click anywhere on a row gives that row the keyboard, so Up/Down go on from it
+   *  at once. Only an element that can take the focus gets it from a click, and in WebKit (Linux and macOS) not even a
+   *  button: a click on the row's background, its text, its kind badge (or, in WebKit, its name) left the focus on
+   *  the page, and Down scrolled the list ("it seems to work randomly"). The clicked control takes it (as Chromium's
+   *  click gives it), else the row's name. Left alone: a click whose control already has the focus or handed it out of
+   *  the list (a menu, a dialog), one through React from a portal (not in the row's DOM), and text being selected. */
+  const claimRowFocus = (li: HTMLElement, target: HTMLElement) => {
+    if (!li.contains(target)) return;
+    const at = document.activeElement;
+    const kept = at && at !== document.body && at !== document.documentElement;
+    // a control of this row has it, or something outside the list took it (another row's control gives it up)
+    if (kept && (li.contains(at) || !listEl.current?.contains(at))) return;
+    if (window.getSelection()?.toString()) return;
+    const hit = target.closest<HTMLElement>("button, a[href]");
+    const to = hit && li.contains(hit) && hit.tabIndex >= 0 && !(hit as HTMLButtonElement).disabled
+      ? hit : li.querySelector<HTMLElement>("button.k-mod-name");
+    to?.focus({ preventScroll: true });
   };
   // (33.12 R3 §3.2) the Active Loadout's first showing in this session: the rows on screen rise in, 18 ms apart (the
   // first 10). Never again (a module flag), and not when the list opens scrolled or onto a mod the address asked for.
@@ -1026,6 +1063,7 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
         data-kind={r.kind ?? undefined}
         data-companion-key={comp?.key}
         onClick={(e) => {
+          claimRowFocus(e.currentTarget, e.target as HTMLElement);
           if ((e.target as HTMLElement).closest("button, a, input, select, textarea, [role='switch'], [role='checkbox'], [role='menu'], [role='menuitem'], [role='dialog'], [data-k-menu]")) return;
           if (typeof window !== "undefined" && window.getSelection()?.toString()) return;
           toggleDetail(r.key);
