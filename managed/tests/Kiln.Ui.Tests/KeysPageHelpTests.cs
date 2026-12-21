@@ -485,7 +485,8 @@ public sealed unsafe class KeysPageHelpTests : IDisposable
     private static int WidgetHintBar(WidgetsNative.Hint* hints, uint count) => 0;
 
     private static (List<DrawnText> Book, List<DrawnText> Info, List<string> Buttons, PageRect InfoRect, float Scale) Draw(
-        PageKeys page, string? focusCell = null, float width = 1920f, float height = 1080f, float scale = 1f, float textScale = 1f, bool mouse = false)
+        PageKeys page, string? focusCell = null, float width = 1920f, float height = 1080f, float scale = 1f, float textScale = 1f, bool mouse = false,
+        ShellDevice device = ShellDevice.Keyboard)
     {
         _focusSelectableId = focusCell;
         _textScale = textScale;
@@ -516,7 +517,7 @@ public sealed unsafe class KeysPageHelpTests : IDisposable
             Scale = layout.Scale,
             NavVisible = !mouse,
             NowMs = 0,
-            Device = ShellDevice.Keyboard,
+            Device = device,
         };
         ctx.BeginFrame(nav.TakeEntry());
         page.Draw(ui, ctx);
@@ -702,6 +703,130 @@ public sealed unsafe class KeysPageHelpTests : IDisposable
         Assert.NotNull(other);
     }
 
+    // Unbind comes up where Cancel stood when the key has nothing to reset: the second click of a double-click on Cancel
+    // unbound the key (kiln#378, Maskinen, seen in the game)
+    [Fact]
+    public void The_second_click_of_a_double_click_on_Cancel_presses_nothing_that_came_up_under_it()
+    {
+        var b = Register("twice." + Guid.NewGuid().ToString("N"), "F9", "Open the map twice", "Twice");
+        var page = new PageKeys();
+        long now = 0;
+        page.ClockForTests = () => now;
+        var cell = "##kiln.keys." + b.Id + ".k";
+        Draw(page, cell);
+        page.StartCapture(page.Action(b.Id)!, KeyDevice.Keyboard);
+        var listening = Draw(page, cell).Buttons;
+        Assert.Contains("kiln.keys.cancel", listening[0], StringComparison.Ordinal);
+        _clickButtonId = "kiln.keys.cancel";
+        Draw(page, cell, mouse: true);
+        Assert.Null(_clickButtonId);
+        Assert.False(page.Capture.Armed);
+        var after = Draw(page, cell, mouse: true).Buttons;
+        Assert.Equal(listening.Count, after.Count);  // the panel's buttons stand on its foot: the first is where Cancel was
+        Assert.Contains("kiln.keys.unbind", after[0], StringComparison.Ordinal);
+        now += 300;
+        _clickButtonId = "kiln.keys.unbind";  // the second click
+        Draw(page, cell, mouse: true);
+        Assert.Null(_clickButtonId);  // it reached the button
+        Assert.Equal("F9", b.KeyboardKey.ToString());
+        now += 250;  // a click of its own, later
+        _clickButtonId = "kiln.keys.unbind";
+        Draw(page, cell, mouse: true);
+        Assert.True(b.KeyboardKey.IsNone);
+    }
+
+    // The same for Unbind and Reset to default. A changed key's Unbind leaves Reset to default where Unbind stood (the owner's
+    // Reset stays under it), and while another key of the owner is changed, Reset to default leaves Unbind where it stood: the
+    // second click of a double-click on either undid it.
+    [Fact]
+    public void The_second_click_of_a_double_click_on_Unbind_or_Reset_presses_nothing_that_came_up_under_it()
+    {
+        var b = Register("twice.ur." + Guid.NewGuid().ToString("N"), "F9", "Open the map twice", "Twice");
+        var c = Register("twice.uc." + Guid.NewGuid().ToString("N"), "F8", "Close the map twice", "Twice");
+        Assert.True(KeyBindings.Rebind(b.Id, "F10"));
+        Assert.True(KeyBindings.Rebind(c.Id, "F11"));  // the owner keeps a changed key: its Reset stays
+        var page = new PageKeys();
+        page.SearchForTests("Twice");
+        long now = 0;
+        page.ClockForTests = () => now;
+        var cell = "##kiln.keys." + b.Id + ".k";
+        // the button that came up where `pressed` stood: the buttons stand on the panel's foot, so counted from the bottom
+        static string Under(List<string> before, string pressed, List<string> after)
+        {
+            var fromFoot = before.Count - before.FindIndex(id => id.Contains(pressed, StringComparison.Ordinal));
+            Assert.InRange(fromFoot, 1, after.Count);
+            return after[after.Count - fromFoot];
+        }
+
+        var before = Draw(page, cell, mouse: true).Buttons;  // Reset to default, Unbind, the owner's Reset, Show raw ID
+        _clickButtonId = "kiln.keys.unbind";
+        Draw(page, cell, mouse: true);
+        Assert.Null(_clickButtonId);
+        Assert.True(b.KeyboardKey.IsNone, "Unbind unbinds");
+        var after = Draw(page, cell, mouse: true).Buttons;
+        var under = Under(before, "kiln.keys.unbind", after);
+        Assert.EndsWith("##kiln.keys.reset", under, StringComparison.Ordinal);  // Reset to default, not the owner's
+        now += 300;
+        _clickButtonId = under;  // Unbind's second click
+        Draw(page, cell, mouse: true);
+        Assert.Null(_clickButtonId);  // it reached the button
+        Assert.True(b.KeyboardKey.IsNone, $"Unbind's second click pressed what came up under it: {b.KeyboardKey}");
+        Assert.Equal(after, Draw(page, cell, mouse: true).Buttons);
+
+        now += 1000;
+        before = after;
+        _clickButtonId = under;  // Reset to default, a click of its own
+        Draw(page, cell, mouse: true);
+        Assert.Equal("F9", b.KeyboardKey.ToString());
+        after = Draw(page, cell, mouse: true).Buttons;
+        under = Under(before, under, after);
+        Assert.Contains("kiln.keys.unbind", under, StringComparison.Ordinal);
+        now += 300;
+        _clickButtonId = under;  // Reset's second click
+        Draw(page, cell, mouse: true);
+        Assert.Null(_clickButtonId);
+        Assert.Equal("F9", b.KeyboardKey.ToString());
+
+        // Show raw ID moves no button: a click straight after it counts
+        now += 1000;
+        _clickButtonId = "kiln.keys.raw";
+        Draw(page, cell, mouse: true);
+        Assert.Null(_clickButtonId);
+        _clickButtonId = "kiln.keys.unbind";
+        Draw(page, cell, mouse: true);
+        Assert.True(b.KeyboardKey.IsNone, "a click straight after Show raw ID counts");
+    }
+
+    // Enter and a controller's A press only the button with the focus, and a button that comes up has none (Cancel and the
+    // answers send it back to the cell, Unbind and Reset too on a controller): the guard holds only the pointer, so a quick
+    // press from the keys or a controller is never lost
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Keys_and_a_controller_are_not_held_after_a_press(bool pad)
+    {
+        var b = Register("twice.nav." + Guid.NewGuid().ToString("N"), "F9", "Open the map twice", "Twice");
+        var page = new PageKeys();
+        page.ClockForTests = () => 0;  // every press in the same instant
+        var device = pad ? ShellDevice.Gamepad : ShellDevice.Keyboard;
+        var cell = "##kiln.keys." + b.Id + ".k";
+        Draw(page, cell, device: device);
+        page.StartCapture(page.Action(b.Id)!, KeyDevice.Keyboard);
+        Draw(page, cell, device: device);
+        _clickButtonId = "kiln.keys.cancel";
+        Draw(page, cell, device: device);
+        Assert.Null(_clickButtonId);
+        Assert.False(page.Capture.Armed);
+        _clickButtonId = "kiln.keys.unbind";
+        Draw(page, cell, device: device);
+        Assert.Null(_clickButtonId);
+        Assert.True(b.KeyboardKey.IsNone, $"Unbind straight after Cancel ({device}) was held: {b.KeyboardKey}");
+        _clickButtonId = Draw(page, cell, device: device).Buttons.Single(id => id.EndsWith("##kiln.keys.reset", StringComparison.Ordinal));
+        Draw(page, cell, device: device);
+        Assert.Null(_clickButtonId);
+        Assert.Equal("F9", b.KeyboardKey.ToString());
+    }
+
     [Fact]
     public void Clicking_an_action_inspects_its_conflicts_without_rebinding_and_keeps_selection()
     {
@@ -849,9 +974,12 @@ public sealed unsafe class KeysPageHelpTests : IDisposable
         (_, info, _, _, _) = Draw(page, cell);
         Assert.DoesNotContain("Another action", Join(info));
         Assert.True(page.Action(id)!.Slot(KeyDevice.Keyboard, 1)!.IsOverridden);
+        long now = 0;
+        page.ClockForTests = () => now;
         _clickButtonId = "kiln.keys.unbind";
         Draw(page, cell, 1280, 720, 1.5f, 1.4f);
         Assert.True(zoom.Assignments[1].Key.IsNone);
+        now += 1000;  // a press of its own, not a double-click's second
         _clickButtonId = "kiln.keys.reset";
         Draw(page, cell, 1280, 720, 1.5f, 1.4f);
         Assert.Equal("NumpadAdd", zoom.Assignments[1].Key.ToString());

@@ -52,6 +52,29 @@ public sealed class FixtureHygieneTests
 
     private static unsafe bool FakeTableAllocated => FakeUiTable.Table != null;
 
+    // KeysPageCaptureTests' Escape ends the Keys page's capture with a press, and UiEngine.CaptureJustEnded then holds for
+    // 300 ms: a test of another class that clicked a Keys row within them saw its click swallowed, in a full run only and by
+    // the order xunit happened to take (it follows the DLL's path). What xunit runs after every test clears it.
+    [Fact]
+    public void A_capture_a_test_ended_does_not_reach_the_next_test()
+    {
+        var keys = new SystemPagesTests.KeysPageCaptureTests();
+        try
+        {
+            keys.EscapeDuringACaptureCancelsItAndTheShellStaysWhereItIs();
+            Assert.True(UiEngine.CaptureJustEnded(PageKeys.BoxId, int.MaxValue), "the control: the Escape ended the capture");
+            var test = typeof(SystemPagesTests.KeysPageCaptureTests)
+                .GetMethod(nameof(SystemPagesTests.KeysPageCaptureTests.EscapeDuringACaptureCancelsItAndTheShellStaysWhereItIs))!;
+            new TestIsolationAttribute().After(test, null!);
+        }
+        finally
+        {
+            keys.Dispose();
+        }
+        Assert.False(UiEngine.CaptureJustEnded(PageKeys.BoxId, int.MaxValue), "the next test would see the ended capture");
+        Assert.False(UiEngine.WaitsForKey);
+    }
+
     [Fact]
     public unsafe void A_freed_fake_kiln_ui_hands_out_none_of_the_tables_its_tests_free()
     {

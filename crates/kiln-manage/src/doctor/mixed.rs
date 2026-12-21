@@ -5,6 +5,7 @@
 use super::*;
 use crate::engine_mods::refuse_symlink_path;
 use crate::hash::{sha256_file, sha256_hex};
+use crate::util::LockedFile;
 use std::fs::{self, File};
 use std::io::Read;
 
@@ -617,14 +618,15 @@ impl Plan {
     }
 }
 
-fn writer_lock_at(game: &Path, path: &Path, busy: &str) -> Result<File> {
+// (each lock unlocked when it is dropped, not only closed: see crate::util::LockedFile)
+fn writer_lock_at(game: &Path, path: &Path, busy: &str) -> Result<LockedFile> {
     refuse_symlink_path(game, path)?;
     let file = fs::OpenOptions::new().read(true).write(true).create(true).truncate(false).open(path)?;
     file.try_lock().map_err(|_| refused(busy))?;
-    Ok(file)
+    Ok(LockedFile(file))
 }
 
-fn guards(game: &Path) -> Result<Vec<File>> {
+fn guards(game: &Path) -> Result<Vec<LockedFile>> {
     let mut locks = vec![crate::restore_data::guard(game)?];
     if game_file(game, "shroudforge/config")?.is_some() {
         let cfg = regular_dir(game, "shroudforge/config")?;
@@ -641,7 +643,7 @@ fn guards(game: &Path) -> Result<Vec<File>> {
         {
             let folder = File::open(dir)?;
             folder.try_lock().map_err(|_| refused("The OnBoot game data is being prepared."))?;
-            locks.push(folder);
+            locks.push(LockedFile(folder));
         }
         #[cfg(windows)]
         {
