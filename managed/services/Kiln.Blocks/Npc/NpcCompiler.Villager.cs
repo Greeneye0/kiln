@@ -235,8 +235,66 @@ internal static partial class NpcCompiler
 
     // A rule of the mod's own on that wait (a StateConstrain that names WaitAfterFlee, not negated): the mod decides there, whether its rule
     // ends the wait (IsFinished) or does something else while the creature waits, and Kiln adds none, which would end the wait before it.
-    private static bool NamesFleeWait(ArsenalRule r) =>
-        r.If.Any(c => Text(c.Json["type"]) == "StateConstrain" && c.Json["negated"]?.ToString() != "true" && c.Json["states"] is JsonArray states && states.Any(x => Text(x) == nameof(EnemyState.WaitAfterFlee)));
+    // Read as kiln.creatures writes it, so every spelling the game takes counts: Is.InState and JSON's "state" and "not", and the game's own
+    // StateConstrain written out by hand (Is.Game, a data file's { "type": ... }).
+    private static bool NamesFleeWait(ArsenalRule r) => r.If.Any(c => OnFleeWait(c.Json));
+
+    // kiln.creatures' reading of a game constraint (arsenal.cpp encode_game_variant): no "kiln" kind; the type from "$type", else "type", with or
+    // without keen::enemy01::; the fields in "value" where that is an object, else beside the type, by name in any case (refl.cpp field_named).
+    // Each field's value as text (leaf_text), then as refl.cpp parses it: "negated" a bool (true, 1, yes, on in any case), "states" a StateMask
+    // (a whole number is the mask; else names in any case or numbers, between spaces, commas or |, each one added, or taken away after a -).
+    private static bool OnFleeWait(JsonObject c)
+    {
+        if (c.ContainsKey("kiln")) return false;
+        var type = c["$type"] is JsonValue d && d.TryGetValue<string>(out var dollar) ? dollar : Text(c["type"]);
+        if (type is not ("StateConstrain" or "keen::enemy01::StateConstrain")) return false;
+        var fields = c["value"] as JsonObject ?? c;
+        if (LeafText(GameField(fields, "negated"))?.Trim().ToLowerInvariant() is "true" or "1" or "yes" or "on") return false;
+        if (LeafText(GameField(fields, "states"))?.Trim() is not { } states) return false;
+        const int wait = (int)EnemyState.WaitAfterFlee;
+        if (Whole(states) is { } whole) return (whole >> wait & 1) != 0;
+        var mask = 0UL;
+        for (var i = 0; i < states.Length;)
+        {
+            if (states[i] is ' ' or ',' or '|') { i++; continue; }
+            var take = states[i] == '-';
+            if (states[i] is '+' or '-') i++;
+            var j = i;
+            while (j < states.Length && states[j] is not (' ' or ',' or '|' or '+' or '-')) j++;
+            var token = states[i..j];
+            var bit = string.Equals(token, nameof(EnemyState.WaitAfterFlee), StringComparison.OrdinalIgnoreCase) ? 1UL << wait : (ulong)(Whole(token) ?? 0);
+            mask = take ? mask & ~bit : mask | bit;
+            i = j;
+        }
+        return (mask >> wait & 1) != 0;
+    }
+
+    // A whole number as refl.cpp's parse_int reads it: an optional sign, then decimal digits or 0x and hexadecimal ones; null for anything else.
+    private static long? Whole(string text)
+    {
+        var t = text.Trim();
+        var at = t.Length > 0 && t[0] is '+' or '-' ? 1 : 0;
+        var hex = t.Length > at + 2 && t[at] == '0' && t[at + 1] is 'x' or 'X';
+        var digits = t[(at + (hex ? 2 : 0))..];
+        if (!ulong.TryParse(digits, hex ? System.Globalization.NumberStyles.AllowHexSpecifier : System.Globalization.NumberStyles.None,
+                System.Globalization.CultureInfo.InvariantCulture, out var v)) return null;
+        return at == 1 && t[0] == '-' ? -(long)v : (long)v;
+    }
+
+    // A game record's field by its name in any case; of two spellings the one kiln.creatures sets last, as its JSON keeps keys in byte order.
+    private static JsonNode? GameField(JsonObject o, string name) =>
+        o.Where(p => string.Equals(p.Key, name, StringComparison.OrdinalIgnoreCase)).OrderBy(p => p.Key, StringComparer.Ordinal).Select(p => p.Value).LastOrDefault();
+
+    // A field's value as kiln.creatures reads it before it parses it (arsenal.cpp leaf_text): a string as it is, a bool as true or false, a
+    // number as written, a list joined by |; null for anything else.
+    private static string? LeafText(JsonNode? n) => n switch
+    {
+        JsonValue v when v.TryGetValue<string>(out var s) => s,
+        JsonValue v when v.TryGetValue<bool>(out var b) => b ? "true" : "false",
+        JsonValue v => v.ToJsonString(),
+        JsonArray a => a.Count == 0 ? "0" : string.Join("|", a.Select(LeafText)),
+        _ => null,
+    };
 
     private static string? Text(JsonNode? n) => n is JsonValue v && v.TryGetValue<string>(out var t) ? t : null;
 

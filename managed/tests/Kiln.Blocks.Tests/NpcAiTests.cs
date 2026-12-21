@@ -310,6 +310,9 @@ public sealed class NpcAiTests : IDisposable
     // The contract since design A (review 8, finding 2): any rule of the block's own whose conditions name WaitAfterFlee, not negated, keeps the wait
     // to the mod, whatever it does there (ends it, heals, pauses, runs code): Kiln's rule, on entering the state, would end the wait before
     // the mod's rule had it. A rule that names it negated (any state but the wait) does not, nor does one on other states only.
+    // Every spelling of the game's StateConstrain that kiln.creatures writes counts the same (review 1 of design A): the states as one text, joined by
+    // |, in any case, or as the mask; the type as "$type", with keen::enemy01::, the fields in "value", by name in any case; "negated" as the text
+    // of a bool (1, yes). A state named and then taken away ("-WaitAfterFlee") is not on the wait.
     [Theory]
     [InlineData("ends", false)]
     [InlineData("heals", false)]
@@ -318,28 +321,52 @@ public sealed class NpcAiTests : IDisposable
     [InlineData("json", false)]
     [InlineData("negated", true)]
     [InlineData("other", true)]
+    [InlineData("text", false)]
+    [InlineData("joined", false)]
+    [InlineData("mask", false)]
+    [InlineData("jsonCase", false)]
+    [InlineData("jsonValue", false)]
+    [InlineData("negatedOne", true)]
+    [InlineData("jsonNegatedYes", true)]
+    [InlineData("jsonNot", true)]
+    [InlineData("takenAway", true)]
     public void A_rule_of_the_blocks_own_on_WaitAfterFlee_keeps_the_wait_to_the_mod(string rule, bool kilns)
     {
         var wait = Is.InState(EnemyState.WaitAfterFlee);
         var mod = Mod($"ai-own-wait-{rule}");
         var said = Listen();
-        if (rule == "json")
+        var when = rule switch
         {
-            using var doc = System.Text.Json.JsonDocument.Parse("""
+            "json" => """{ "state": ["WaitAfterFlee"] }""",
+            "jsonCase" => """{ "type": "StateConstrain", "states": ["waitAfterFlee"] }""",
+            "jsonValue" => """{ "$type": "keen::enemy01::StateConstrain", "value": { "States": "Flee, WaitAfterFlee" } }""",
+            "jsonNegatedYes" => """{ "type": "StateConstrain", "states": ["WaitAfterFlee"], "negated": "yes" }""",
+            "jsonNot" => """{ "not": { "state": ["WaitAfterFlee"] } }""",
+            _ => null,
+        };
+        if (when != null)
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse($$"""
                 { "body": "vukah", "ai": { "like": "vukah", "flee": { "below": 0.3 } },
-                  "behaviour": { "rules": [ { "when": [ { "state": ["WaitAfterFlee"] } ], "do": [ { "heal": 0.1 } ] } ] } }
+                  "behaviour": { "rules": [ { "when": [ {{when}} ], "do": [ { "heal": 0.1 } ] } ] } }
                 """);
             BlockJson.Make<CreatureBlock>(mod, "own", doc.RootElement);
         }
         else
         {
+            RuleCondition State(object states, params (string, object?)[] more) => Is.Game("StateConstrain", [("states", states), .. more]);
             RuleBlock own = rule switch
             {
                 "ends" => new() { When = [wait], Do = [Act.Game("TriggerStateConditionAction", ("condition", "IsFinished"))] },
                 "heals" => new() { When = [wait, Is.HealthBelow(0.5)], Do = [Act.Heal(0.1)] },
                 "pauses" => new() { When = [wait], Do = [Act.Pause(1, 2)] },
                 "among" => new() { When = [Is.InState(EnemyState.Flee, EnemyState.WaitAfterFlee)], Do = [Act.Immune()] },
-                "negated" => new() { When = [Is.Game("StateConstrain", ("states", new[] { "WaitAfterFlee" }), ("negated", true))], Do = [Act.Immune()] },
+                "negated" => new() { When = [State(new[] { "WaitAfterFlee" }, ("negated", true))], Do = [Act.Immune()] },
+                "text" => new() { When = [State("WaitAfterFlee")], Do = [Act.Immune()] },
+                "joined" => new() { When = [State("Flee|waitafterflee")], Do = [Act.Immune()] },
+                "mask" => new() { When = [State(1 << (int)EnemyState.WaitAfterFlee)], Do = [Act.Immune()] },
+                "negatedOne" => new() { When = [State(new[] { "WaitAfterFlee" }, ("negated", 1))], Do = [Act.Immune()] },
+                "takenAway" => new() { When = [State("WaitAfterFlee -WaitAfterFlee")], Do = [Act.Immune()] },
                 _ => new() { When = [Is.InState(EnemyState.Flee)], Do = [Act.Immune()] },
             };
             Compiler.Define(mod, "own", new CreatureBlock { Body = Bodies.Vukah, AI = AIs.Vukah with { Flee = new FleeBlock { Below = 0.3 } }, Behaviour = Behaviours.None with { Rules = [own] } });
