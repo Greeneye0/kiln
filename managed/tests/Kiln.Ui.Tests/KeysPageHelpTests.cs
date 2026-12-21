@@ -122,6 +122,9 @@ public sealed unsafe class KeysPageHelpTests : IDisposable
         KilnText.ResetForTests();
         KilnShell.ResetForTests();
         SetScreenLanguage(1); // en-us
+        // a press that ended a Keys page capture in an earlier test (another class, within its 300 ms: UiEngine.CaptureJustEnded)
+        // would keep this one's name clicks from selecting a row
+        UiEngine.ResetCaptureForTests();
 
         Texts.Clear();
         ButtonIds.Clear();

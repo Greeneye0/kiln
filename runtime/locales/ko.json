@@ -718,6 +718,15 @@
   "keyspage": {
     "search": "모드 이름으로 검색",
     "no_match": "검색과 일치하는 모드가 없습니다.",
+    "only_conflicts": "충돌만",
+    "only_changed": "변경된 항목만",
+    "only_conflicts_short": "충돌",
+    "only_changed_short": "변경됨",
+    "no_conflicts": "같은 키를 쓰는 단축키가 없습니다.",
+    "no_changed": "모든 단축키가 기본값입니다.",
+    "no_filtered": "검색과 필터에 맞는 단축키가 없습니다.",
+    "no_both": "두 필터에 모두 맞는 단축키가 없습니다.",
+    "not_default": "기본값이 아님",
     "shared_with": "함께 사용 중: {owner}: {action}",
     "owner_action": "{owner}: {action}",
     "shared_more": {

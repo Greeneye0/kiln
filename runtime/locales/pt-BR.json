@@ -727,6 +727,15 @@
   "keyspage": {
     "search": "Buscar por nome do mod",
     "no_match": "Nenhum mod corresponde à busca.",
+    "only_conflicts": "Só conflitos",
+    "only_changed": "Só alterados",
+    "only_conflicts_short": "Conflitos",
+    "only_changed_short": "Alterados",
+    "no_conflicts": "Nenhum atalho divide a mesma tecla.",
+    "no_changed": "Todos os atalhos estão no padrão.",
+    "no_filtered": "Nenhum atalho corresponde à busca e aos filtros.",
+    "no_both": "Nenhum atalho corresponde aos dois filtros.",
+    "not_default": "Diferente do padrão",
     "shared_with": "Compartilhado com {owner}: {action}",
     "owner_action": "{owner}: {action}",
     "shared_more": {
