@@ -453,6 +453,47 @@ public sealed class NpcAiTests : IDisposable
         finally { (NpcCompiler.ArsenalsHere, NpcCompiler.StartRulesOf, NpcCompiler.WriteArsenal) = (here, startOf, write); }
     }
 
+    // A boot author whose OnBoot ended is gone, but its context is never retired, so Blocks.Define's live check lets its late call through (code
+    // of it that outlived the boot: a timer, an await). Its owner key is a late call's (Native 0, "no owner"), and the block's arsenal was written
+    // under it: the writer takes owners by Native, so it removed and replaced Kiln's own additions to that arsenal. Nothing is written for it now;
+    // the same block of a live mod is written under its own owner.
+    [Fact]
+    public void A_late_creature_block_of_a_boot_author_whose_boot_ended_writes_no_arsenal()
+    {
+        var (here, startOf, write) = (NpcCompiler.ArsenalsHere, NpcCompiler.StartRulesOf, NpcCompiler.WriteArsenal);
+        var previous = ModContext.CurrentMod;
+        var written = new List<Creatures.OwnerKey>();
+        try
+        {
+            NpcCompiler.ArsenalsHere = () => true;
+            NpcCompiler.StartRulesOf = _ => (1, true);
+            NpcCompiler.WriteArsenal = (_, _, owner, _, _) => written.Add(owner);
+            NpcServerSide.OnTickThread = () => true;
+            NpcServerSide.IsClient = () => false;
+            var block = new CreatureBlock
+            {
+                Body = Bodies.Vukah, AI = AIs.Vukah with { Flee = new FleeBlock { Below = 0.3 } }, Behaviour = Behaviours.VukahMelee with { Rules = Own(3) },
+            };
+            var mod = Mod("ai-late-boot");
+            var boot = HostAccess.CreateContext(new ModInfo("ai-late-boot", "ai-late-boot", "1", ""), 0x9a01, "");
+            boot.EndBoot();
+            ModContext.CurrentMod = boot;
+            Compiler.Define(mod, "full", block);
+            Assert.Empty(written);
+
+            var live = HostAccess.CreateContext(new ModInfo("ai-live-boot", "ai-live-boot", "1", ""), 0x9a02, "");
+            ModContext.CurrentMod = live;
+            Compiler.Define(Mod("ai-live-boot"), "full", block);
+            Assert.Equal(0x9a02ul, Assert.Single(written).Native);
+            live.Retire();
+        }
+        finally
+        {
+            ModContext.CurrentMod = previous;
+            (NpcCompiler.ArsenalsHere, NpcCompiler.StartRulesOf, NpcCompiler.WriteArsenal) = (here, startOf, write);
+        }
+    }
+
     // Where another mod adds to the arsenal the behaviour starts from, the running game's count has its rules too, and the writer does not add
     // them to the block's: Kiln cannot tell the game's apart, so it adds no rule where they would fill the 32, and says that, not that the block's
     // rules are full.

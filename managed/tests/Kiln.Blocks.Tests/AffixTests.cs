@@ -136,6 +136,23 @@ public sealed partial class AffixTests : IDisposable
         DeleteBlockFolders();  // AffixBlockTests.cs
     }
 
+    // A late call (code of a mod that already unloaded: its thread, a timer, an await) of Affixes.Define, DefinePool and Load
+    // used to be refused on the tick by the block compiler ("must be called from live mod code") or, from a thread, by the tick
+    // check. They answer a handle, so the refusal stays (decision 1 for 1.0) and says that the mod has unloaded; nothing is
+    // defined and nothing is subscribed on the retired mod.
+    [Fact]
+    public void A_late_call_of_an_unloaded_mod_defines_no_affix_and_its_refusal_says_so()
+    {
+        var old = TestMods.Create("late-affix");
+        var state = () => (Affixes.Find("late-affix:grim") is null, Affixes.FindPool("late-affix:grims") is null);
+        var grim = new AffixBlock { Name = "Grim", Stat = Stat.Strength, Tiers = [new AffixTier { Min = 1, Max = 2 }] };
+        Kiln.TestKit.LateCalls.LateCall(old, () => Affixes.Define("grim", grim), state);
+        Kiln.TestKit.LateCalls.LateCall(old, () => Affixes.DefinePool("grims", new AffixPoolBlock { Affixes = [new AffixEntry { Affix = "late-affix:grim" }] }), state);
+        Kiln.TestKit.LateCalls.LateCall(old, () => Affixes.Load("{ \"format\": 1 }"), state);
+        var e = Assert.Throws<InvalidOperationException>(() => TestMods.As(old, () => Affixes.Define("grim", grim)));
+        Assert.Contains("has unloaded", e.Message);
+    }
+
     private AffixHandle Define(string name, AffixBlock block) => TestMods.As(_h.Mod, () => Affixes.Define(name, block));
     private AffixPoolHandle Pool(string name, AffixPoolBlock block, Action? define = null)
     {

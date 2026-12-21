@@ -647,16 +647,20 @@ internal static partial class NpcCompiler
         // The arsenal, the variant and the spawn rules are the server world's. On the tick thread (a server's OnLoad, a data file's block) they are
         // written now, and what the arsenal's writer refuses is refused by name before anything else of the block is registered. A game client runs
         // OnLoad off the tick thread and has no server world until it hosts one: there they wait for it (NpcServerSide).
-        if (spec != null && writeNow)
+        // A late call (code of a mod already gone: a boot author whose OnBoot ended passes Blocks.Define's live check) has a late owner key, whose
+        // Native 0 is "no owner": the arsenal and variant writers take owners by Native, so it would remove and write Kiln's own layers there. The
+        // server world gets nothing of it.
+        var late = owner.Late;
+        if (spec != null && writeNow && !late)
             DefineArsenal(ctx, info, spec, owner, mod, name, thrown: true, kiln);
-        else if (spec != null)
+        else if (spec != null && !late)
             NpcServerSide.Post(ctx.Mod, ctx.Block, () => DefineArsenal(ctx, info, spec, owner, mod, name, thrown: false, kiln));
         low.AfterCommit(() =>
         {
             NpcRuntime.Register(info);
             LootRuntime.Register(info.Variant, ctx.Mod.Id, name, drops);
             AiRuntime.Attach(info, ai);   // npcai: relations, sense filter (Ai/AiRuntime.cs)
-            NpcServerSide.Post(ctx.Mod, ctx.Block, () => Register(ctx, info, variant, spawns));
+            if (!late) NpcServerSide.Post(ctx.Mod, ctx.Block, () => Register(ctx, info, variant, spawns));
         });
         return new CreatureHandle(mod, name, templateGuid == Guid.Empty ? BlockIds.Derive(mod, "creature", key) : templateGuid, template, c, info)
         { AttachmentPoints = points, VisualBounds = body.VisualBounds, FlightStates = flight?.States };
@@ -685,6 +689,8 @@ internal static partial class NpcCompiler
         return gear.Count > 0 ? gear : null;
     }
 
+    // The calling mod's key when it defines its own block (a late call's is marked Late: see where it is used), else the named owner of the mod's
+    // blocks (a data file compiled on Kiln's own tick).
     private static Creatures.OwnerKey OwnerFor(BlockContext ctx) =>
         BlocksBridge.CallerModId == ctx.Mod.Id ? Creatures.OwnerKey.Caller("Blocks.Define") : Creatures.OwnerKey.Named($"blocks:{ctx.Mod.Id}");
 

@@ -195,10 +195,15 @@ internal static partial class AffixRuntime
 
     // ------------------------------------------------------------------------------------------- definitions ----
 
+    /// <summary>The calling mod, for a definition. A late call (code of the mod after it unloaded: its thread, a timer, an
+    /// await; logged once) defines nothing; the members answer a handle, so it keeps its refusal (decision 1 for 1.0),
+    /// which says that the mod has unloaded, before the tick check.</summary>
     internal static ModContext CallerMod(string api)
     {
+        if (!ModContext.TryCaller(api, out var mod))
+            throw new InvalidOperationException($"{api}: the mod has unloaded; it is called by code of the mod that outlived it (a thread, a timer or an await)");
         Services.RequireTickThread(api);
-        return ModContext.CurrentMod ?? throw new InvalidOperationException($"{api} must be called from a mod's code (OnLoad or its handlers)");
+        return mod ?? throw new InvalidOperationException($"{api} must be called from a mod's code (OnLoad or its handlers)");
     }
 
     /// <summary>"name" of the calling mod as "mod:name"; "mod:name" as it is.</summary>
@@ -219,7 +224,9 @@ internal static partial class AffixRuntime
     {
         lock (Gate)
             if (!Watched.Add(mod)) return;
-        mod.Retiring += () =>
+        // refused when the mod is gone: nothing is subscribed on it (it would never run); its blocks' reset forgets what it
+        // defined (Forget)
+        if (!mod.TryOnRetiring(() =>
         {
             var id = mod.Info.Id;
             lock (Gate)
@@ -229,7 +236,8 @@ internal static partial class AffixRuntime
                 foreach (var k in Pools.Where(d => d.Value.Mod == id).Select(d => d.Key).ToArray()) Pools.Remove(k);
             }
             _dirty = true;  // its affixes stop acting at the next pass
-        };
+        }))
+            lock (Gate) Watched.Remove(mod);
     }
 
     /// <summary>The live instance of the mod that defined something: its unload takes the mod's definitions. A data file

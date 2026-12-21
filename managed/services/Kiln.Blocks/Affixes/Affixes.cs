@@ -74,7 +74,8 @@ public static class Affixes
     /// <param name="block">The affix.</param>
     /// <exception cref="BlockError">The name or a field is wrong: which field and why; or the name is another kind of
     /// block of the mod.</exception>
-    /// <exception cref="InvalidOperationException">Not on the tick thread, or not from a mod's code.</exception>
+    /// <exception cref="InvalidOperationException">Not on the tick thread, or not from a mod's code; or a late call (code of the mod
+    /// after it unloaded: from a thread, a timer or an await), which defines nothing (it says that the mod has unloaded, since 1.0).</exception>
     [TickThreadOnly]
     public static AffixHandle Define(string name, AffixBlock block)
     {
@@ -89,7 +90,8 @@ public static class Affixes
     /// <param name="name">Unique among the mod's blocks, as an affix's name.</param>
     /// <param name="block">The pool.</param>
     /// <exception cref="BlockError">The name or a field is wrong, or it names an affix that is not defined.</exception>
-    /// <exception cref="InvalidOperationException">Not on the tick thread, or not from a mod's code.</exception>
+    /// <exception cref="InvalidOperationException">Not on the tick thread, or not from a mod's code; or a late call (code of the mod
+    /// after it unloaded: from a thread, a timer or an await), which defines nothing (it says that the mod has unloaded, since 1.0).</exception>
     [TickThreadOnly]
     public static AffixPoolHandle DefinePool(string name, AffixPoolBlock block)
     {
@@ -108,7 +110,8 @@ public static class Affixes
     /// </code></summary>
     /// <param name="json">The file's text.</param>
     /// <exception cref="BlockError">The text is not such a file, or a block in it is wrong.</exception>
-    /// <exception cref="InvalidOperationException">Not on the tick thread, or not from a mod's code.</exception>
+    /// <exception cref="InvalidOperationException">Not on the tick thread, or not from a mod's code; or a late call (code of the mod
+    /// after it unloaded: from a thread, a timer or an await), which defines nothing (it says that the mod has unloaded, since 1.0).</exception>
     [TickThreadOnly]
     public static AffixFile Load(string json)
     {

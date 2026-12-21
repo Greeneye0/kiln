@@ -631,6 +631,35 @@ public sealed class UiRichBlockTests : IDisposable
         }
     }
 
+    // From a thread or a timer the mod started (no mod on the thread, under its flow) a late call threw "called from a
+    // mod's code", and Publish threw where there is no overlay.
+    [Fact]
+    public void A_late_call_of_an_unloaded_mod_defines_publishes_and_reads_nothing_from_any_thread()
+    {
+        var old = HostAccess.CreateContext(new ModInfo(Mod, Mod, "1", ""), 0x55, "");
+        var gold = new UiDataSchema(UiDataShape.Scalar, ScalarType: UiScalarType.Int64);
+        var answers = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        var state = () => string.Join(",", UiDataRegistry.IdsOf(Mod));
+        try
+        {
+            Kiln.TestKit.LateCalls.LateCall(old, () =>
+            {
+                using var r = BlockUi.Bindings.Define("gold", gold);
+                answers.Enqueue($"define {r.Ok} {r.Reason?.Split(':')[0]}");
+            }, state);
+            Kiln.TestKit.LateCalls.LateCall(old, () =>
+            {
+                var r = BlockUi.Bindings.Publish("gold", new UiDataSnapshot.Scalar(new UiScalar.Int64(7)));
+                answers.Enqueue($"publish {r.IsCompletedSuccessfully && r.Result.Ok} {r.Result.Reason?.Split(':')[0]}");
+            }, state);
+            Kiln.TestKit.LateCalls.LateCall(old, () =>
+                answers.Enqueue($"read {BlockUi.Bindings.Schema("gold") is null} {BlockUi.Bindings.Defined.Count} {BlockUi.Bindings.Current("gold") is null}"), state);
+        }
+        finally { UiDataRegistry.Forget(Mod); }
+        Assert.Equal([.. Enumerable.Repeat($"define False {UiStateReasons.Unloaded}", 3), .. Enumerable.Repeat($"publish False {UiStateReasons.Unloaded}", 3),
+            .. Enumerable.Repeat("read True 0 True", 3)], answers);
+    }
+
     [Theory]
     [InlineData("b", "a", "a", "b")]       // a loop
     [InlineData("a", null, "a", "zz")]     // a missing parent

@@ -36,6 +36,20 @@ public sealed unsafe class FactionsPairTests : IDisposable
     }
 
     [UnmanagedCallersOnly]
+    private static int RelationSet(uint owner, byte a, byte b, uint relation)
+    {
+        Calls.Add($"relation_set {owner} {a} {b} {relation}");
+        return _answer;
+    }
+
+    [UnmanagedCallersOnly]
+    private static int OwnerRelease(uint owner)
+    {
+        Calls.Add($"owner_release {owner}");
+        return _answer;
+    }
+
+    [UnmanagedCallersOnly]
     private static int PairClear(uint owner, uint e)
     {
         Calls.Add($"pair_clear {owner} {e}");
@@ -52,6 +66,8 @@ public sealed unsafe class FactionsPairTests : IDisposable
         _fake->OwnerOpen = &OwnerOpen;
         _fake->PairSet = &PairSet;
         _fake->PairClear = &PairClear;
+        _fake->RelationSet = &RelationSet;
+        _fake->OwnerRelease = &OwnerRelease;
         TableField.SetValue(null, Pointer.Box(_fake, typeof(AiNative.Table*)));
         LookedField.SetValue(null, true);
     }
@@ -128,5 +144,20 @@ public sealed unsafe class FactionsPairTests : IDisposable
         TableField.SetValue(null, Pointer.Box(null, typeof(AiNative.Table*)));
         ModContext.CurrentMod = Mod();
         Assert.ThrowsAny<NotSupportedException>(() => Factions.RelatePair(new EntityId(10), new EntityId(20), Relation.Neutral));
+    }
+
+    // A late call (code of a mod that already unloaded: its thread, a timer, an await) used to set and give back relations under the gone
+    // mod's id (the owner a reload of the same mod gets), or, with no mod on its thread, to throw "call it from mod code".
+    [Fact]
+    public void A_late_call_of_an_unloaded_mod_sets_and_gives_back_nothing()
+    {
+        Install();
+        var old = Mod();
+        var calls = () => string.Join("|", Calls);
+        Kiln.TestKit.LateCalls.LateCall(old, () => Factions.RelatePair(new EntityId(10), new EntityId(20), Relation.Neutral, 30), calls);
+        Kiln.TestKit.LateCalls.LateCall(old, () => Factions.ResetPairs(new EntityId(10)), calls);
+        Kiln.TestKit.LateCalls.LateCall(old, () => Factions.Relate(Faction.Fogger, Faction.Vukah, Relation.Hostile), calls);
+        Kiln.TestKit.LateCalls.LateCall(old, () => Factions.Reset(), calls);
+        Assert.Empty(Calls);
     }
 }

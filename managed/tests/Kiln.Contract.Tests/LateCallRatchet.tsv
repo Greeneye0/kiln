@@ -41,9 +41,8 @@ Kiln.Audio/Sound.cs	3	0	0
 Kiln.Audio/Voiceover.cs	1	0	0
 Kiln.Blocks/Abilities/SummonLoot.cs	1	0	0
 Kiln.Blocks/Affixes/AffixApplier.cs	1	0	0
-Kiln.Blocks/Affixes/AffixRuntime.cs	3	1	1
+Kiln.Blocks/Affixes/AffixRuntime.cs	2	1	0
 Kiln.Blocks/BlockJson.cs	1	0	1
-Kiln.Blocks/BlockUi.Bindings.cs	3	0	0
 Kiln.Blocks/BlockUi.World.cs	1	0	0
 Kiln.Blocks/Blocks.GroundAim.cs	1	0	0
 Kiln.Blocks/Blocks.cs	2	0	0

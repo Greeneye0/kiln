@@ -43,7 +43,8 @@ public static unsafe class Factions
         }
     }
 
-    /// <summary>a toward b, and b toward a unless <paramref name="mutual"/> is false. <see cref="Relation.Game"/> gives the pair back to the game.</summary>
+    /// <summary>a toward b, and b toward a unless <paramref name="mutual"/> is false. <see cref="Relation.Game"/> gives the pair back to the game.
+    /// A late call (code of the mod after it unloaded: from a thread, a timer or an await) sets nothing (since 1.0).</summary>
     [TickThreadOnly]
     [RequiresCapability("kiln.npcai")]
     public static void Relate(Faction a, Faction b, Relation relation, bool mutual = true)
@@ -63,7 +64,8 @@ public static unsafe class Factions
     /// filter answers; two mods on one pair: the last set wins. Both need a faction (creatures and players): a pair with an entity that has none
     /// (a prop, a part) is kept but never answers. Server side and a world a client hosts; a joined client has no kiln.npcai (NotSupportedException).
     /// A villager who fights for a mod (<c>VillagerCombat</c>) and should leave a peaceful animal alone:
-    /// <c>Factions.RelatePair(villager, deer, Relation.Neutral, 30)</c>. Since 0.2.0-dev.33.2.
+    /// <c>Factions.RelatePair(villager, deer, Relation.Neutral, 30)</c>. Since 0.2.0-dev.33.2. A late call (code of the mod after it unloaded: from a
+    /// thread, a timer or an await) sets nothing (since 1.0).
     /// </summary>
     /// <exception cref="ArgumentException"><see cref="EntityId.None"/>, the same entity twice, or <paramref name="seconds"/> outside 0..86400.</exception>
     /// <exception cref="KeyNotFoundException">who or other is not in the world (not raised for <see cref="Relation.Game"/>).</exception>
@@ -78,9 +80,9 @@ public static unsafe class Factions
         if (who == other) throw new ArgumentException($"Factions.RelatePair: {who} toward itself");
         if (!Enum.IsDefined(relation)) throw new ArgumentOutOfRangeException(nameof(relation), relation, "Factions.RelatePair: not a Relation");
         if (!(seconds >= 0 && seconds <= 86400)) throw new ArgumentOutOfRangeException(nameof(seconds), seconds, "Factions.RelatePair: 0 to 86400 seconds (0: until given back)");
+        if (!TryCallerMod("Factions.RelatePair", out var mod)) return;  // a late call: nothing, before the tick check
         var t = Require("Factions.RelatePair");
         RequireTick("Factions.RelatePair");
-        var mod = CallerMod("Factions.RelatePair");
         AiRuntime.Watch(mod);
         AiNative.Check(t->PairSet(AiNative.Owner(mod), who.Value, other.Value, (uint)relation, (float)seconds), $"Factions.RelatePair({who}, {other}, {relation})");
         AiRuntime.Related(mod, who, other);
@@ -89,7 +91,8 @@ public static unsafe class Factions
     /// <summary>Gives back every pair the calling mod set for <paramref name="who"/> with <see cref="RelatePair(EntityId, EntityId, Relation, double)"/>
     /// (and its sense filters' answers for it): <paramref name="who"/>'s view of others, not others' views of it, nor another mod's pairs. The game,
     /// its own relations and the world's table answer again from the next step. <see cref="EntityId.None"/> or a gone entity: nothing to give back.
-    /// Since 0.2.0-dev.33.2.</summary>
+    /// Since 0.2.0-dev.33.2. A late call (code of the mod after it unloaded: from a thread, a timer or an await) gives back nothing: the unload gave
+    /// back the mod's pairs (since 1.0).</summary>
     /// <exception cref="NotSupportedException">kiln.npcai is not loaded here (a joined client, an unknown game build).</exception>
     /// <exception cref="InvalidOperationException">Off the tick thread, or not from mod code.</exception>
     [TickThreadOnly]
@@ -97,20 +100,21 @@ public static unsafe class Factions
     public static void ResetPairs(EntityId who)
     {
         if (who.IsNone) return;
+        if (!TryCallerMod("Factions.ResetPairs", out var mod)) return;  // a late call: nothing, before the tick check
         var t = Require("Factions.ResetPairs");
         RequireTick("Factions.ResetPairs");
-        var mod = CallerMod("Factions.ResetPairs");
         AiNative.Check(t->PairClear(AiNative.Owner(mod), who.Value), $"Factions.ResetPairs({who})");
     }
 
-    /// <summary>Gives every relation the calling mod set back to the game.</summary>
+    /// <summary>Gives every relation the calling mod set back to the game. A late call (code of the mod after it unloaded: from a thread, a timer
+    /// or an await) gives back nothing: the unload gave back the mod's relations (since 1.0).</summary>
     [TickThreadOnly]
     [RequiresCapability("kiln.npcai")]
     public static void Reset()
     {
+        if (!TryCallerMod("Factions.Reset", out var mod)) return;  // a late call: nothing, before the tick check
         var t = Require("Factions.Reset");
         RequireTick("Factions.Reset");
-        var mod = CallerMod("Factions.Reset");
         AiNative.Check(t->OwnerRelease(AiNative.Owner(mod)), "Factions.Reset");
         AiRuntime.Released(mod);
     }
@@ -197,9 +201,9 @@ public static unsafe class Factions
     private static void Set(Faction a, Faction b, Relation r)
     {
         if (a == Faction.None || b == Faction.None) throw new ArgumentException("Faction.None is not a faction");
+        if (!TryCallerMod("Factions.Relate", out var mod)) return;  // a late call: nothing, before the tick check
         var t = Require("Factions.Relate");
         RequireTick("Factions.Relate");
-        var mod = CallerMod("Factions.Relate");
         AiRuntime.Watch(mod);
         AiNative.Check(t->RelationSet(AiNative.Owner(mod), (byte)a, (byte)b, (uint)r), $"Factions.Relate({a}, {b}, {r})");
     }
@@ -215,5 +219,13 @@ public static unsafe class Factions
 
     private static void RequireTick(string api) => Game.AssertTickThread();
 
-    private static string CallerMod(string api) => BlocksBridge.CallerModId ?? throw new InvalidOperationException($"{api}: call it from mod code (relations belong to a mod)");
+    // The calling mod's id: relations belong to a mod (by id). False for a late call (code of a mod that already unloaded: its thread, a
+    // timer, an await; logged once): it sets and gives back nothing, and never writes under the id a reload of the mod owns now.
+    private static bool TryCallerMod(string api, out string mod)
+    {
+        mod = "";
+        if (!ModContext.TryCaller(api, out var caller)) return false;
+        mod = caller?.Info.Id ?? throw new InvalidOperationException($"{api}: call it from mod code (relations belong to a mod)");
+        return true;
+    }
 }
