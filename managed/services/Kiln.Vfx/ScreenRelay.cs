@@ -31,6 +31,10 @@ internal static unsafe class ScreenRelay
     private static uint _nextToken;
     private static readonly Dictionary<uint, Sent_> Tokens = new();               // server: what it started and hasn't stopped
     private static readonly Dictionary<uint, ScreenHandle> Received = new();      // client: server token -> what plays here
+    private static readonly Queue<uint> UnloadStops = new();                      // server: an unloaded mod's effects, StopsPerTick a tick
+
+    /// <summary>The most stops of unloaded mods' effects the relay sends in one server tick (as Kiln.Vfx's and Kiln.Audio's relays).</summary>
+    internal const int StopsPerTick = 256;
     private static long _sent, _received;
     private static IDisposable? _tick;
 
@@ -48,14 +52,12 @@ internal static unsafe class ScreenRelay
             ModContext.CurrentMod = null;
             try
             {
-                _channel = Network.Channel(ChannelName, ChannelVersion, required: false)
-                    .Register<PlayMsg>(MsgPlay, static (m, w) => WriteEffect(w.UInt32(m.Token), m.Effect), static (ref NetReader r) => new PlayMsg(r.UInt32(), ReadEffect(ref r)),
-                        static (m, ctx) => { if (!FromOwnServer()) OnPlay(m, ctx); }, NetDirection.ToClient)
-                    .Register<StopMsg>(MsgStop, static (m, w) => w.UInt32(m.Token).Bool(m.Immediate), static (ref NetReader r) => new StopMsg(r.UInt32(), r.Bool()),
-                        static (m, ctx) => { if (!FromOwnServer()) OnStop(m, ctx); }, NetDirection.ToClient)
-                    .Register<StrengthMsg>(MsgStrength, static (m, w) => w.UInt32(m.Token).Single(m.Strength), static (ref NetReader r) => new StrengthMsg(r.UInt32(), r.Single()),
-                        static (m, ctx) => { if (!FromOwnServer()) OnStrength(m, ctx); }, NetDirection.ToClient);
-                _tick ??= ServiceTick.Add("kiln screen relay", static (in TickInfo t) => Sweep(t.Step));
+                _channel = Register(Network.Channel(ChannelName, ChannelVersion, required: false));
+                _tick ??= ServiceTick.Add("kiln screen relay", static (in TickInfo t) =>
+                {
+                    Flush(StopsPerTick);
+                    Sweep(t.Step);
+                });
             }
             catch (Exception e)
             {
@@ -67,6 +69,15 @@ internal static unsafe class ScreenRelay
             }
         }
     }
+
+    /// <summary>kiln:screen's messages, on the channel <see cref="Start"/> opens (tests: on one of their own).</summary>
+    internal static NetChannel Register(NetChannel ch) => ch
+        .Register<PlayMsg>(MsgPlay, static (m, w) => WriteEffect(w.UInt32(m.Token), m.Effect), static (ref NetReader r) => new PlayMsg(r.UInt32(), ReadEffect(ref r)),
+            static (m, ctx) => { if (!FromOwnServer()) OnPlay(m, ctx); }, NetDirection.ToClient)
+        .Register<StopMsg>(MsgStop, static (m, w) => w.UInt32(m.Token).Bool(m.Immediate), static (ref NetReader r) => new StopMsg(r.UInt32(), r.Bool()),
+            static (m, ctx) => { if (!FromOwnServer()) OnStop(m, ctx); }, NetDirection.ToClient)
+        .Register<StrengthMsg>(MsgStrength, static (m, w) => w.UInt32(m.Token).Single(m.Strength), static (ref NetReader r) => new StrengthMsg(r.UInt32(), r.Single()),
+            static (m, ctx) => { if (!FromOwnServer()) OnStrength(m, ctx); }, NetDirection.ToClient);
 
     // ---- the wire: the native effect's fields, in the header's order ----
 
@@ -135,8 +146,11 @@ internal static unsafe class ScreenRelay
 
     public static ScreenHandle Play(ScreenEffect effect, byte to, EntityId player, WorldPosition at, float radius)
     {
+        // watched: its effects stop on the clients when it unloads. A late call of an unloaded mod relays nothing (no unload would stop
+        // it on the clients any more, and Tokens would keep the gone mod): docs/kiln/services/README.md, "Late calls"
+        if (!ScreenEffects.TryCaller(to switch { ToPlayer => "ScreenEffects.PlayFor", ToNear => "ScreenEffects.PlayNear", _ => "ScreenEffects.Play" },
+                out var owner)) return ScreenHandle.None;
         Start();
-        var owner = ScreenEffects.Caller();
         var token = NextToken();
         var fields = Fields(ScreenNative.From(effect));
         var sent = new Sent_(owner, effect.Length is { } l ? Now + l : null, fields[1]);
@@ -214,22 +228,61 @@ internal static unsafe class ScreenRelay
 
     private static bool Plays(Sent_ s) => s.Ends is not { } end || end > Now;
 
-    /// <summary>A mod unloads: what it started on clients stops too.</summary>
+    /// <summary>A mod unloads: what it started on clients stops too, by its fade out. A host's own copies stop at once; the clients'
+    /// stops go out from the next server tick, at most <see cref="StopsPerTick"/> a tick (a mod that started thousands sends no burst
+    /// in its unload's tick). When the server stops (or a hosted world ends) no tick follows: on the tick thread they go out at once,
+    /// with any still waiting (as Kiln.Vfx's and Kiln.Audio's relays). Kiln's cleanup, not the mod's call: any thread, and it never
+    /// throws.</summary>
     public static void Retire(ModContext mod)
     {
-        List<uint> mine;
-        lock (Lock) mine = Tokens.Where(kv => ReferenceEquals(kv.Value.Owner, mod)).Select(kv => kv.Key).ToList();
-        if (mine.Count == 0) return;
         try
         {
-            foreach (var t in mine) Stop(t, false);
+            var hosts = new List<ScreenHandle>();
+            lock (Lock)
+            {
+                foreach (var t in Tokens.Where(kv => ReferenceEquals(kv.Value.Owner, mod)).Select(kv => kv.Key).ToList())
+                {
+                    Tokens.Remove(t, out var s);
+                    if (s?.Host is { IsNone: false } host) hosts.Add(host);
+                    if (_channel is not null) UnloadStops.Enqueue(t);
+                }
+            }
+            foreach (var host in hosts) ScreenEffects.Stop(host, false);
+            // the server stops (its mods unload in its last step): no tick sends the queue later
+            if (Lifecycle.Phase == ServerPhase.Stopping && Game.IsTickThread) Flush(int.MaxValue);
         }
         catch (Exception e)
         {
-            ScreenLog.Warn($"{mod.Info.Id} unloaded: its relayed screen effects could not be stopped here: {e.Message}");
-            lock (Lock) foreach (var t in mine) Tokens.Remove(t);
+            ScreenLog.Warn($"{mod.Info.Id} unloaded: its relayed screen effects could not all be stopped: {e.Message}");
         }
     }
+
+    // The service tick (tick thread): at most `stops` of the stops unloaded mods left.
+    private static void Flush(int stops)
+    {
+        if (_channel is not { } ch) return;
+        for (var i = 0; i < stops; i++)
+        {
+            uint token;
+            lock (Lock)
+            {
+                if (!UnloadStops.TryDequeue(out token)) return;
+            }
+            Interlocked.Add(ref _sent, ch.SendToAll(new StopMsg(token, false)));
+        }
+    }
+
+    /// <summary>Tests: the unloaded mods' stops still to go out.</summary>
+    internal static int QueuedStops
+    {
+        get
+        {
+            lock (Lock) return UnloadStops.Count;
+        }
+    }
+
+    /// <summary>Tests: the service tick's flush.</summary>
+    internal static void FlushForTests() => Flush(StopsPerTick);
 
     private static void Sweep(ulong step)
     {

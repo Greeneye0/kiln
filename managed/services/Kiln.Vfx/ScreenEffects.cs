@@ -72,28 +72,33 @@ public static unsafe class ScreenEffects
     }
 
     /// <summary>Client: plays here. Server: on every Kiln client, and on the host's own screen.</summary>
+    /// <remarks>A late call (code of a mod that already unloaded: its thread, a timer, an await that resumed after the unload; logged
+    /// once) plays nothing, here or on a client, and answers <see cref="ScreenHandle.None"/>: no unload would stop it any more.</remarks>
     /// <exception cref="ArgumentException">A field is out of its range.</exception>
     /// <seealso cref="StrengthOf"/>
     /// <seealso cref="ShownOf"/>
     public static ScreenHandle Play(ScreenEffect effect)
     {
         Check(effect);
-        return VfxCore.ServerSide ? ScreenRelay.Play(effect, ScreenRelay.ToAll, EntityId.None, default, 0) : PlayLocal(effect, Owner());
+        if (VfxCore.ServerSide) return ScreenRelay.Play(effect, ScreenRelay.ToAll, EntityId.None, default, 0);
+        return TryCaller("ScreenEffects.Play", out var mod) ? PlayLocal(effect, mod?.Owner ?? 0) : ScreenHandle.None;
     }
 
     /// <summary>Server: on one player's Kiln client (the host's own screen when that player is the host). Client: plays only when
     /// <paramref name="player"/> is the local player.</summary>
+    /// <remarks>A late call (code of a mod that already unloaded) plays nothing: as <see cref="Play"/>.</remarks>
     /// <seealso cref="StrengthOf"/>
     /// <seealso cref="ShownOf"/>
     public static ScreenHandle PlayFor(EntityId player, ScreenEffect effect)
     {
         Check(effect);
         if (VfxCore.ServerSide) return ScreenRelay.Play(effect, ScreenRelay.ToPlayer, player, default, 0);
-        return player == Client.LocalPlayer ? PlayLocal(effect, Owner()) : ScreenHandle.None;
+        return player == Client.LocalPlayer && TryCaller("ScreenEffects.PlayFor", out var mod) ? PlayLocal(effect, mod?.Owner ?? 0) : ScreenHandle.None;
     }
 
     /// <summary>Server: on the Kiln clients whose player is within <paramref name="radius"/> metres of <paramref name="at"/>, when it starts. Tick
     /// thread. Client: plays here when the local player is that near, or its position isn't known.</summary>
+    /// <remarks>A late call (code of a mod that already unloaded) plays nothing: as <see cref="Play"/>.</remarks>
     /// <seealso cref="StrengthOf"/>
     /// <seealso cref="ShownOf"/>
     public static ScreenHandle PlayNear(WorldPosition at, float radius, ScreenEffect effect)
@@ -102,7 +107,8 @@ public static unsafe class ScreenEffects
         if (!(radius > 0)) throw new ArgumentOutOfRangeException(nameof(radius), radius, "a radius is more than 0 metres");
         if (VfxCore.ServerSide) return ScreenRelay.Play(effect, ScreenRelay.ToNear, EntityId.None, at, radius);
         var me = Client.HasLocalPlayer ? World.Position(Client.LocalPlayer) : null;
-        return me is not { } p || Distance(p, at) <= radius ? PlayLocal(effect, Owner()) : ScreenHandle.None;
+        return (me is not { } p || Distance(p, at) <= radius) && TryCaller("ScreenEffects.PlayNear", out var mod)
+            ? PlayLocal(effect, mod?.Owner ?? 0) : ScreenHandle.None;
     }
 
     /// <summary>Stops it, by its fade out unless <paramref name="immediate"/>. Any thread on a client; the tick thread for a relayed one.</summary>
@@ -224,30 +230,34 @@ public static unsafe class ScreenEffects
         return new ScreenHandle(t->Play(owner, &n));
     }
 
-    /// <summary>The calling mod's owner, watched so that its effects stop when it unloads.</summary>
-    private static ulong Owner()
+    /// <summary>The calling mod, watched so that its effects stop when it unloads (here and, for the relay, on the clients); null:
+    /// Kiln's own play. False for a late call (code of a mod that already unloaded: its thread, a timer, an await; logged once):
+    /// nothing is watched (a cleanup subscribed on the gone mod would never run) and the play shows nothing.</summary>
+    internal static bool TryCaller(string api, out ModContext? mod)
     {
-        var mod = ModContext.CurrentMod;
-        if (mod is null) return 0;
+        if (!ModContext.TryCaller(api, out mod)) return false;
+        if (mod is not { } caller) return true;
         lock (Lock)
         {
-            if (Watched.Add(mod))
-                mod.Retiring += () =>
-                {
-                    var t = ScreenNative.T;
-                    if (t != null && t->StopOwner(mod.Owner, 0) is var n and > 0) ScreenLog.Info($"{mod.Info.Id} unloaded: {n} screen effect(s) stopped");
-                    ScreenRelay.Retire(mod);
-                    lock (Lock) Watched.Remove(mod);
-                };
+            if (Watched.Contains(caller)) return true;
+            if (caller.TryOnRetiring(() => Retired(caller)))
+            {
+                Watched.Add(caller);
+                return true;
+            }
         }
-        return mod.Owner;
+        ModContext.LateCall(api, caller);  // it went meanwhile
+        mod = null;
+        return false;
     }
 
-    /// <summary>For the relay: the owner of a play from server code, watched the same way.</summary>
-    internal static ModContext? Caller()
+    // A mod unloads: what it plays here stops, and what the relay started on the clients.
+    private static void Retired(ModContext mod)
     {
-        Owner();
-        return ModContext.CurrentMod;
+        var t = ScreenNative.T;
+        if (t != null && t->StopOwner(mod.Owner, 0) is var n and > 0) ScreenLog.Info($"{mod.Info.Id} unloaded: {n} screen effect(s) stopped");
+        ScreenRelay.Retire(mod);
+        lock (Lock) Watched.Remove(mod);
     }
 }
 
