@@ -82,7 +82,7 @@
     "native/core/src/mod_values_host.h:1-12": "/* SPDX-License-Identifier",
     "native/core/src/mod_values_host.h:45": "#define KILN_MOD_VALUES_BACKEND_SERVICE",
     "native/core/src/owners_internal.h:1-12": "/* SPDX-License-Identifier",
-    "native/core/src/owners_internal.h:31": "#define KILN_OWNERS_INTERNAL_SERVICE",
+    "native/core/src/owners_internal.h:38": "#define KILN_OWNERS_INTERNAL_SERVICE",
     "native/core/src/services/boot_service.cpp:379-385": "if (o.open) return {\"",
     "native/core/src/services/boot_service.cpp:1257-1271": "if (!hooks) return {\"",
     "native/core/src/services/boot_service.cpp:1284": "if (!g_self) g_self =",

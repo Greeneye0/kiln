@@ -2145,7 +2145,7 @@
       "game": false,
       "evidence": [
         "native/core/src/owners_internal.h:1-12",
-        "native/core/src/owners_internal.h:31"
+        "native/core/src/owners_internal.h:38"
       ],
       "confidence": "checked",
       "note": "what the core knows of an owner (grants, liveness): Kiln bookkeeping"
