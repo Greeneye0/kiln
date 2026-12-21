@@ -79,7 +79,7 @@
         {
           "symbol": "world/RegisterAllPrograms",
           "mode": "steer",
-          "at": "native/services/world/programs.cpp:1055"
+          "at": "native/services/world/programs.cpp:1074"
         },
         {
           "symbol": "types/ProgramRunner",
@@ -178,7 +178,7 @@
           "literals": [
             "native/services/world/world_internal.h:60 EngineDesc 0x188 (program descriptor layout compiled in; only flags/interval/names offsets are checked against sigdb)"
           ],
-          "at": "native/services/world/programs.cpp:965-974"
+          "at": "native/services/world/programs.cpp:984-993"
         }
       ],
       "api": [
@@ -674,7 +674,7 @@
       "evidence": [
         "sigdb/symbols/server.d/world.json:543",
         "native/services/world/world.cpp:84",
-        "native/services/world/programs.cpp:1011-1022"
+        "native/services/world/programs.cpp:1030-1041"
       ],
       "confidence": "checked",
       "note": "Reads the event type map of a world to list its event types; read only."
@@ -743,7 +743,7 @@
         {
           "symbol": "world/RegisterAllPrograms",
           "mode": "steer",
-          "at": "native/services/world/programs.cpp:1055"
+          "at": "native/services/world/programs.cpp:1074"
         }
       ],
       "writes": [
@@ -761,9 +761,9 @@
           ],
           "literals": [
             "native/services/world/world_internal.h:60 EngineDesc 0x188 (program descriptor layout compiled in; only flags/interval/names offsets are checked against sigdb)",
-            "native/services/world/programs.cpp:890 world+0 finalized byte (table closed)"
+            "native/services/world/programs.cpp:909 world+0 finalized byte (table closed)"
           ],
-          "at": "native/services/world/programs.cpp:965-974"
+          "at": "native/services/world/programs.cpp:984-993"
         }
       ],
       "api": [
@@ -773,8 +773,8 @@
       "evidence": [
         "native/services/world/world.cpp:183",
         "native/services/world/world.cpp:136-143",
-        "native/services/world/programs.cpp:883-972",
-        "native/services/world/programs.cpp:1055",
+        "native/services/world/programs.cpp:902-991",
+        "native/services/world/programs.cpp:1074",
         "native/services/world/world_internal.h:46-63"
       ],
       "confidence": "checked",
@@ -809,17 +809,17 @@
           ],
           "literals": [
             "native/services/world/world_internal.h:60 EngineDesc 0x188 (program descriptor layout compiled in; only flags/interval/names offsets are checked against sigdb)",
-            "native/services/world/programs.cpp:890 world+0 finalized byte"
+            "native/services/world/programs.cpp:909 world+0 finalized byte"
           ],
-          "at": "native/services/world/programs.cpp:920-930"
+          "at": "native/services/world/programs.cpp:939-949"
         }
       ],
       "api": [
         "EcsPrograms.ClientWorldCapability"
       ],
       "evidence": [
-        "native/services/world/programs.cpp:1831-1835",
-        "native/services/world/programs.cpp:920-930",
+        "native/services/world/programs.cpp:1850-1854",
+        "native/services/world/programs.cpp:939-949",
         "managed/Kiln.Api/EcsPrograms.cs:63"
       ],
       "confidence": "checked"
@@ -852,11 +852,11 @@
             "world/record.remove_size"
           ],
           "literals": [
-            "native/services/world/programs.cpp:1455 command kind 3 = add component",
-            "native/services/world/programs.cpp:1468 command kind 4 = remove component",
-            "native/services/world/programs.cpp:1439 kind 0x11 fatal, record size 16..0x8000"
+            "native/services/world/programs.cpp:1474 command kind 3 = add component",
+            "native/services/world/programs.cpp:1487 command kind 4 = remove component",
+            "native/services/world/programs.cpp:1458 kind 0x11 fatal, record size 16..0x8000"
           ],
-          "at": "native/services/world/programs.cpp:1451-1473"
+          "at": "native/services/world/programs.cpp:1470-1492"
         }
       ],
       "api": [
@@ -865,10 +865,10 @@
         "KilnWorldApi.queue_remove"
       ],
       "evidence": [
-        "native/services/world/programs.cpp:1442",
+        "native/services/world/programs.cpp:1461",
         "native/services/world/world.cpp:114-119",
-        "native/services/world/programs.cpp:1437-1473",
-        "native/services/world/programs.cpp:1442"
+        "native/services/world/programs.cpp:1456-1492",
+        "native/services/world/programs.cpp:1461"
       ],
       "confidence": "checked",
       "note": "Record bytes Kiln fills at captured offsets; the command kind numbers are compiled in."
@@ -958,7 +958,7 @@
         "KilnWorldApi.read_other"
       ],
       "evidence": [
-        "native/services/world/programs.cpp:1500-1509",
+        "native/services/world/programs.cpp:1519-1528",
         "native/services/world/world.cpp:116",
         "native/services/world/writes.cpp:108-122"
       ],
@@ -1158,7 +1158,7 @@
       "evidence": [
         "managed/services/Kiln.World/WorldCapabilities.cs:50-86",
         "native/services/world/writes.cpp:96-156",
-        "native/services/world/programs.cpp:1531-1535",
+        "native/services/world/programs.cpp:1550-1554",
         "native/services/world/world.cpp:88-92"
       ],
       "confidence": "checked",
@@ -1229,7 +1229,7 @@
           "via": [
             "world/MarkWritten"
           ],
-          "at": "native/services/world/programs.cpp:1492"
+          "at": "native/services/world/programs.cpp:1511"
         },
         {
           "what": "the same mark from a wrap stage's typed view",
@@ -1243,8 +1243,8 @@
         "KilnWorldApi.mark_written"
       ],
       "evidence": [
-        "native/services/world/programs.cpp:1482-1489",
-        "native/services/world/programs.cpp:1476-1491",
+        "native/services/world/programs.cpp:1501-1508",
+        "native/services/world/programs.cpp:1495-1510",
         "native/services/world/wraps.cpp:1640-1649"
       ],
       "confidence": "checked",
