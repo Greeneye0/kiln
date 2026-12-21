@@ -94,7 +94,11 @@ void kiln_test_map_layer_slots(KilnMapApi* api) {
 }
 
 /* kiln.map v5's tail (dev.33, lane atlas): map canvases and pan limits. The version stays 4; callers check header.size. */
-KILN_TEST_ASSERT(KILN_MAP_V5_SIZE == 216u && sizeof(KilnMapApi) == KILN_MAP_V5_SIZE, "kiln.map v5 table");
+KILN_TEST_ASSERT(KILN_MAP_V5_SIZE == 216u && offsetof(KilnMapApi, pan_limit_info) == KILN_MAP_V5_SIZE, "kiln.map v5 table");
+/* since 1.0: pan_limit_info after the v5 tail */
+KILN_TEST_ASSERT(KILN_MAP_V6_SIZE == 224u && sizeof(KilnMapApi) == KILN_MAP_V6_SIZE, "kiln.map with pan_limit_info");
+KILN_TEST_ASSERT(sizeof(KilnMapPanLimitInfo) == 48 && offsetof(KilnMapPanLimitInfo, flags) == 4 &&
+                 offsetof(KilnMapPanLimitInfo, owner) == 8 && offsetof(KilnMapPanLimitInfo, bounds) == 16, "KilnMapPanLimitInfo");
 KILN_TEST_ASSERT(offsetof(KilnMapApi, canvas_create) == 160 && offsetof(KilnMapApi, canvas_update) == 168 &&
                  offsetof(KilnMapApi, canvas_destroy) == 176 && offsetof(KilnMapApi, canvas_info) == 184 &&
                  offsetof(KilnMapApi, pan_limit) == 192 && offsetof(KilnMapApi, pan_limit_remove) == 200 &&

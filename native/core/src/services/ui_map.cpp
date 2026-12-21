@@ -2035,8 +2035,10 @@ const KilnMapApi g_map_api = {{sizeof(KilnMapApi), KILN_MAP_VERSION}, &map_view,
                                &map_layer_supply, &map_layer_release_tile, &map_layer_clear, &map_layer_info,
                                // v5: map canvases (ui_map_canvas.cpp) and pan limits (ui_map_pan.cpp)
                                &map_canvas_create, &map_canvas_update, &map_canvas_destroy, &map_canvas_info,
-                               &map_pan_limit, &map_pan_limit_remove, &map_pan_info};
-static_assert(sizeof(KilnMapApi) == KILN_MAP_V5_SIZE, "every v5 slot is filled above");
+                               &map_pan_limit, &map_pan_limit_remove, &map_pan_info,
+                               // since 1.0: a pan limit read back (ui_map_pan.cpp)
+                               &map_pan_limit_info};
+static_assert(sizeof(KilnMapApi) == KILN_MAP_V6_SIZE, "every slot is filled above");
 
 }  // namespace
 

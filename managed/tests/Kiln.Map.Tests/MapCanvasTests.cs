@@ -27,6 +27,8 @@ internal static unsafe class FakeMapV5
     internal static readonly List<(ulong Owner, MapLayersNative.Bounds Bounds)> Limits = new();
     internal static readonly Dictionary<ulong, MapLayersNative.Bounds> LiveLimits = new();
     internal static readonly List<ulong> Removed = new();
+    internal static readonly Dictionary<ulong, ulong> LimitOwners = new();  // since 1.0: pan_limit_info's owner per limit
+    internal static uint LimitFlags;                                         // and its flags (KILN_MAP_PAN_LIMIT_*)
     internal static int CreateRc, UpdateRc, LimitRc, RemoveRc, InfoRc;
     internal static bool ShortInfo;
     internal static Action? Destroying, Removing;
@@ -40,6 +42,8 @@ internal static unsafe class FakeMapV5
     {
         Created.Clear(); Updates.Clear(); Destroyed.Clear(); Canvases.Clear(); InfoOf.Clear(); Limits.Clear(); LiveLimits.Clear();
         Removed.Clear();
+        LimitOwners.Clear();
+        LimitFlags = 0;
         ShortInfo = false;
         Destroying = Removing = null;
         CreateRc = UpdateRc = LimitRc = RemoveRc = InfoRc = MapNative.Ok;
@@ -48,8 +52,9 @@ internal static unsafe class FakeMapV5
         ServiceReason = PanReason = "";
         PanBounds = default;
         Next = 0;
-        Table = (MapNative.Table*)NativeMemory.AllocZeroed((nuint)sizeof(MapNative.Table));
-        Table->Header.Size = (uint)sizeof(MapNative.Table);
+        // the v5 table with 1.0's pan_limit_info after it (MapPanRead.Table); a test sets a smaller Header.Size for an older one
+        Table = (MapNative.Table*)NativeMemory.AllocZeroed((nuint)sizeof(MapPanRead.Table));
+        Table->Header.Size = (uint)sizeof(MapPanRead.Table);
         Table->Header.Version = 4;
         Table->CanvasCreate = &Create;
         Table->CanvasUpdate = &Update;
@@ -58,6 +63,7 @@ internal static unsafe class FakeMapV5
         Table->PanLimit = &Limit;
         Table->PanLimitRemove = &Remove;
         Table->PanInfo = &Pan;
+        ((MapPanRead.Table*)Table)->PanLimitInfo = &LimitInfo;
         MapCanvasNative.TableOverride = Table;
     }
 
@@ -153,6 +159,20 @@ internal static unsafe class FakeMapV5
         Limits.Add((owner, *b));
         *outHandle = Next = unchecked(Next + 1);
         LiveLimits[Next] = *b;
+        LimitOwners[Next] = owner;
+        return MapNative.Ok;
+    }
+
+    // since 1.0: what kiln.map holds for one limit (ui_map_pan.cpp map_pan_limit_info); a test ends a limit on the native
+    // side alone (another world, the owner's retirement) by taking it out of LiveLimits
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int LimitInfo(ulong h, MapPanRead.Info* i)
+    {
+        if (h == 0 || i == null || i->Size < 48) return MapNative.InvalidArgument;
+        if (!LiveLimits.TryGetValue(h, out var b)) return MapNative.NotFound;
+        i->Flags = LimitFlags;
+        i->Owner = LimitOwners[h];
+        i->Bounds = b;
         return MapNative.Ok;
     }
 

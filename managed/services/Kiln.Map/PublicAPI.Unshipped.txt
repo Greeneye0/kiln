@@ -5,3 +5,4 @@ static Kiln.MapActions.FindOfferProvider(string! mod, string! id) -> Kiln.NamedC
 static Kiln.MapActions.Handlers.get -> System.Collections.Generic.IReadOnlyList<Kiln.NamedCodeInfo!>!
 static Kiln.MapActions.OfferProviders.get -> System.Collections.Generic.IReadOnlyList<Kiln.NamedCodeInfo!>!
 static Kiln.MapActions.Offers.get -> System.Collections.Generic.IReadOnlyDictionary<string!, Kiln.MapOffer!>!
+static Kiln.Map.PanLimitOf(System.IDisposable! limit) -> Kiln.MapWorldBounds?

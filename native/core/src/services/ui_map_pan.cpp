@@ -293,6 +293,34 @@ KilnResult KILN_CALL map_pan_limit_remove(KilnHandle limit) {
     }
 }
 
+// since 1.0: what pan_limit set, by its handle (Map.PanLimitOf). Never another world's: the read prunes as remove does.
+KilnResult KILN_CALL map_pan_limit_info(KilnHandle limit, KilnMapPanLimitInfo* out) {
+    try {
+        if (!limit || !out || out->size < sizeof(KilnMapPanLimitInfo)) return KILN_ERR_INVALID_ARGUMENT;
+        std::lock_guard lk(pan_mu());
+        PanState& s = pan_state();
+        bool live = false;
+        const uint64_t world = pan_world_locked(s, &live);
+        for (const PanLimit& l : s.limits) {
+            if (l.handle != limit) continue;
+            // a retiring owner's limits are as good as gone (map_pan_owner_retired takes them next)
+            if (env().owner_alive && !env().owner_alive(l.owner)) return KILN_ERR_NOT_FOUND;
+            KilnMapPanLimitInfo r{};
+            r.size = sizeof r;
+            r.flags = world && !live ? KILN_MAP_PAN_LIMIT_NEXT_WORLD : 0u;
+            r.owner = l.owner;
+            r.bounds = l.bounds;
+            const uint32_t keep = out->size;
+            std::memcpy(out, &r, sizeof r);
+            out->size = keep;
+            return KILN_OK;
+        }
+        return KILN_ERR_NOT_FOUND;
+    } catch (...) {
+        return KILN_ERR_INTERNAL;
+    }
+}
+
 KilnResult KILN_CALL map_pan_info(KilnMapPanInfo* out) {
     try {
         if (!out || out->size < sizeof(KilnMapPanInfo)) return KILN_ERR_INVALID_ARGUMENT;

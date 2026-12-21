@@ -571,6 +571,7 @@ void table_and_plan() {
               t->canvas_update && t->canvas_destroy && t->canvas_info && t->pan_limit && t->pan_limit_remove &&
               t->pan_info,
           "the table has v5's slots (the version stays 4: callers check header.size)");
+    CHECK(t->header.size == KILN_MAP_V6_SIZE && t->pan_limit_info, "and 1.0's pan_limit_info after them");
     KilnHandle h = 0;
     KilnMapCanvasDesc d = desc("Minimap", {1000, 1000, 2000, 2000}, 1600, 40, 280, 280);
     fake::client_side = false;
@@ -1020,6 +1021,15 @@ KilnMapPanInfo pan_info(KilnResult* rc = nullptr) {
     return i;
 }
 
+// since 1.0: pan_limit_info
+KilnMapPanLimitInfo limit_info(KilnHandle h, KilnResult* rc = nullptr) {
+    KilnMapPanLimitInfo i{};
+    i.size = sizeof i;
+    const KilnResult r = map_table()->pan_limit_info(h, &i);
+    if (rc) *rc = r;
+    return i;
+}
+
 void pan() {
     reset();
     const KilnMapApi* t = map_table();
@@ -1042,6 +1052,39 @@ void pan() {
     CHECK(t->pan_limit(10, &east, &b) == KILN_OK && pan_info().bounds.min_x == 6000 && pan_info().bounds.max_x == 9000 &&
               pan_info().limits == 2,
           "a second owner's limit: the intersection");
+    // since 1.0: each limit reads back by its handle (pan_limit_info): its owner and its own bounds, not the intersection
+    KilnResult rc = KILN_ERR_INTERNAL;
+    KilnMapPanLimitInfo li = limit_info(a, &rc);
+    CHECK(rc == KILN_OK && li.size == sizeof li && li.owner == 9 && li.bounds.min_x == 1000 && li.bounds.max_x == 9000 &&
+              li.bounds.min_z == 1000 && li.bounds.max_z == 9000,
+          "pan_limit_info: a limit's owner and its own bounds");
+    li = limit_info(b, &rc);
+    CHECK(rc == KILN_OK && li.owner == 10 && li.bounds.min_x == 6000 && li.bounds.max_x == 10240,
+          "pan_limit_info: the other owner's limit");
+    struct Wide {  // a newer caller's longer record: its size and its tail stay
+        KilnMapPanLimitInfo info;
+        uint64_t tail;
+    } wide{};
+    wide.info.size = sizeof wide;
+    wide.tail = 0xFEED;
+    CHECK(t->pan_limit_info(a, &wide.info) == KILN_OK && wide.info.size == sizeof wide && wide.tail == 0xFEED &&
+              wide.info.owner == 9,
+          "pan_limit_info: a longer record keeps its size and tail");
+    KilnMapPanLimitInfo short_rec{};
+    short_rec.size = sizeof short_rec - 1;
+    CHECK(t->pan_limit_info(a, &short_rec) == KILN_ERR_INVALID_ARGUMENT && short_rec.owner == 0 &&
+              t->pan_limit_info(a, nullptr) == KILN_ERR_INVALID_ARGUMENT && limit_info(0, &rc).owner == 0 &&
+              rc == KILN_ERR_INVALID_ARGUMENT,
+          "pan_limit_info: a short or missing record, handle 0: INVALID_ARGUMENT, nothing written");
+    limit_info(a + b + 100, &rc);
+    CHECK(rc == KILN_ERR_NOT_FOUND, "pan_limit_info: an unknown handle: NOT_FOUND");
+    {
+        const auto alive = env().owner_alive;
+        env().owner_alive = [](KilnOwner o) { return o != 10; };
+        limit_info(b, &rc);
+        CHECK(rc == KILN_ERR_NOT_FOUND && limit_info(a).owner == 9, "pan_limit_info: a retiring owner's limit is gone at once");
+        env().owner_alive = alive;
+    }
     CHECK(t->pan_limit(11, &west, &c) == KILN_ERR_BUFFER_TOO_SMALL && c == 0 && pan_info().limits == 2,
           "a limit that does not meet the others is refused, nothing changes");
     CHECK(ctl::mid_at(kMerge) == nullptr, "nothing patched before kiln.ui's tick");
@@ -1074,8 +1117,12 @@ void pan() {
     CHECK(t->pan_limit_remove(b) == KILN_OK && t->pan_limit_remove(b) == KILN_ERR_NOT_FOUND &&
               pan_info().bounds.min_x == 1000,
           "remove: the other limit alone; twice: NOT_FOUND");
+    limit_info(b, &rc);
+    CHECK(rc == KILN_ERR_NOT_FOUND && limit_info(a).owner == 9, "pan_limit_info: a removed limit is gone, the other stays");
     map_owner_retired(9);
     CHECK(pan_info().state == KILN_MAP_PAN_IDLE && pan_info().limits == 0, "the owner retired: no limit, IDLE");
+    limit_info(a, &rc);
+    CHECK(rc == KILN_ERR_NOT_FOUND, "pan_limit_info: a retired owner's limit is gone");
     pan_view(g, 500, 10240 - 500);
     merge(g, kMenuRet);
     CHECK(at(g, 0x20) == 500, "no limit: the map moves freely");
@@ -1084,10 +1131,15 @@ void pan() {
     fake::client.local_player = 7;
     fake::client.session = 5;
     CHECK(t->pan_limit(9, &keep, &a) == KILN_OK && pan_info().limits == 1, "a limit set in world 5");
+    CHECK(limit_info(a).owner == 9 && limit_info(a).flags == 0, "pan_limit_info: world 5's limit acts in world 5");
     live_world = false;
     fake::client.local_player = 0;  // world 5 left: the main menu (kiln.client's session stays 5)
     CHECK(t->pan_limit(10, &east, &b) == KILN_OK && pan_info().limits == 1 && pan_info().bounds.min_x == 6000,
           "leaving world 5 drops its limit before the next menu registration");
+    li = limit_info(b);
+    limit_info(a, &rc);
+    CHECK(li.owner == 10 && (li.flags & KILN_MAP_PAN_LIMIT_NEXT_WORLD) && rc == KILN_ERR_NOT_FOUND,
+          "pan_limit_info: one set with no world waits for the next world; world 5's is gone");
     live_world = true;
     fake::client.local_player = 7;
     fake::client.session = 6;
@@ -1096,6 +1148,7 @@ void pan() {
     CHECK(t->pan_limit_remove(c) == KILN_OK && pan_info().limits == 1 && pan_info().bounds.min_x == 6000 &&
               pan_info().bounds.max_x == 10240 && t->pan_limit_remove(a) == KILN_ERR_NOT_FOUND,
           "world 6: world 5's limit is gone (NOT_FOUND), the one set with no world is world 6's");
+    CHECK(limit_info(b).owner == 10 && limit_info(b).flags == 0, "pan_limit_info: in world 6 it acts");
     pan_view(g, 500, 10240 - 500);
     merge(g, kMenuRet);
     CHECK(near(at(g, 0x20), 7000), "world 6's limit holds the map");
@@ -1105,6 +1158,11 @@ void pan() {
     CHECK(at(g, 0x20) == 500 && pan_info().state == KILN_MAP_PAN_IDLE && pan_info().limits == 0 &&
               t->pan_limit_remove(b) == KILN_ERR_NOT_FOUND,
           "world 7: world 6's limit is gone at its first map frame, the map moves freely");
+    // the read drops a past world's limits itself (before any map frame), as remove does
+    CHECK(t->pan_limit(9, &keep, &c) == KILN_OK && limit_info(c).owner == 9, "pan_limit_info: a limit set in world 7");
+    fake::client.session = 8;
+    limit_info(c, &rc);
+    CHECK(rc == KILN_ERR_NOT_FOUND && pan_info().limits == 0, "pan_limit_info: world 7's limit in world 8: NOT_FOUND");
     fake::client = was;
     // a write that fails turns limits off
     CHECK(t->pan_limit(9, &keep, &a) == KILN_OK, "a new limit");

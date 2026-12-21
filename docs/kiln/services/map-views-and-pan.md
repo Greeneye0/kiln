@@ -16,11 +16,13 @@ API (view, clicks, menu, control, fog, layers) is [map.md](map.md); the mod guid
 | Part | Where | What |
 |---|---|---|
 | `kiln.map` v5 | the same table's tail (`native/core/abi/services/kiln_map.h` "v5"; `KILN_MAP_V5_SIZE` 216, the version stays 4) | `canvas_create`, `canvas_update`, `canvas_destroy`, `canvas_info`, `pan_limit`, `pan_limit_remove`, `pan_info` |
+| `kiln.map`, since 1.0 | after v5 (`KILN_MAP_V6_SIZE` 224) | `pan_limit_info` |
 | the producer | `native/core/src/services/ui_map_canvas.cpp`, `ui_map_pan.cpp`, `ui_map_canvas_core.h` (the pure parts) | the HUD close link, the map view update link |
 | sigdb | `sigdb/symbols/client.d/map-canvas.json` (feature `map.canvas`), `map-pan.json` (`map.pan_bounds`) | qualified static for client 27234833 |
-| `Kiln.Map` | `managed/services/Kiln.Map/MapCanvas.cs`, `MapPan.cs`, `MapCanvasNative.cs` | `Map.DrawCanvas`, `MapCanvasView`, `MapCanvas`, `Map.LimitPan`, `Map.PanBounds` |
+| `Kiln.Map` | `managed/services/Kiln.Map/MapCanvas.cs`, `MapPan.cs`, `MapPanRead.cs`, `MapCanvasNative.cs` | `Map.DrawCanvas`, `MapCanvasView`, `MapCanvas`, `Map.LimitPan`, `Map.PanBounds`, `Map.PanLimitOf` |
 
-A caller checks `header.size >= KILN_MAP_V5_SIZE` before it reads a v5 slot (an older kiln-core's table is shorter).
+A caller checks `header.size >= KILN_MAP_V5_SIZE` before it reads a v5 slot, and `header.size >= KILN_MAP_V6_SIZE` before
+`pan_limit_info` (an older kiln-core's table is shorter).
 
 ## Map canvases
 
@@ -199,6 +201,11 @@ that axis. Zoom is not limited.
 - `pan_limit_remove(handle)` ends one limit; an owner's retirement ends all of its limits.
 - `pan_info(out)` (`KilnMapPanInfo`, 224 bytes): `state` OFF (with `reason`), IDLE (no limit) or ACTIVE; `limits` alive,
   `bounds` in force, `frames` checked and `moves` made.
+- `pan_limit_info(handle, out)` (since 1.0; `KilnMapPanLimitInfo`, 48 bytes; `out->size` set by the caller and kept): one
+  limit as kiln.map holds it now: its `owner`, its own `bounds` (not the intersection) and `flags`
+  (`KILN_MAP_PAN_LIMIT_NEXT_WORLD`: set with no world loaded, it acts from the next world entered). `NOT_FOUND` once it
+  ended: removed, its owner retired or retiring, or a world the player left for another (the read drops a past world's
+  limits first, as `pan_limit_remove` does). `INVALID_ARGUMENT`: handle 0, `out` NULL or `out->size` below 48.
 - `UNAVAILABLE` on a server or with `map.pan_bounds` off; `REVOKED` for a retiring owner; every slot on any thread.
 
 kiln.map links the point in the game's map view update where its own clamp, any zoom glide and the plain path meet, before
@@ -223,6 +230,7 @@ goes off, kiln.log says why).
 | `MapCanvasShape` (`Rectangle`, `Round`), `MapCanvas.RoundPieces` | value | `Shape = MapCanvasShape.Round` sets `KILN_MAP_CANVAS_ROUND` (0.2.0-dev.33.17, `KILNX002`). An older Kiln refuses the flag: the canvas is made and never draws, and its `Reason` says it needs 0.2.0-dev.33.17 |
 | `Map.LimitPan(MapWorldBounds) -> IDisposable` | any | throws `InvalidOperationException` for conflicting bounds or registration failure on an available service. An unavailable service returns an inert limit. Kiln logs the reason at registration and exposes current availability through `PanLimitsUnavailableReason` |
 | `Map.PanBounds` | any | the intersection in force, or null |
+| `Map.PanLimitOf(limit) -> MapWorldBounds?` (since 1.0) | any | the bounds of one of the calling mod's own `LimitPan` answers while kiln.map holds it (`pan_limit_info`, asked every time: kiln.map ends a limit on its own with a world change). Null once it ended (disposed, its mod unloaded, another world), for an inert limit, for another mod's limit or anything else, with a kiln-core older than 1.0, and for a late call (code of a mod that already unloaded), which never throws |
 | `Map.PanLimitsAvailable`, `PanLimitsUnavailableReason` | any | `map.pan_bounds` and kiln.map v5 here |
 
 A mod's unload disposes its canvases and limits. On a worker thread the owner is found as every any-thread API finds

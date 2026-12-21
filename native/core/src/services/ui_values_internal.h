@@ -375,6 +375,7 @@ KilnResult KILN_CALL map_canvas_info(KilnHandle canvas, KilnMapCanvasInfo* out);
 KilnResult KILN_CALL map_pan_limit(KilnOwner owner, const KilnMapWorldBounds* bounds, KilnHandle* out);
 KilnResult KILN_CALL map_pan_limit_remove(KilnHandle limit);
 KilnResult KILN_CALL map_pan_info(KilnMapPanInfo* out);
+KilnResult KILN_CALL map_pan_limit_info(KilnHandle limit, KilnMapPanLimitInfo* out);  // since 1.0, any thread
 const KilnUiHudLineApi* hudline_table();
 void KILN_CALL hudline_world_event(const KilnWorldEvent* event, void*);
 void hudline_reset_for_tests();

@@ -405,7 +405,11 @@ typedef struct KilnMapLayerInfo {
  * cursor, CENTER. Along an axis where the view is wider than the bounds, the bounds show centred. Zoom is not limited.
  * A limit lasts for the client world it was set in (one set with no world loaded: the next world entered); in another
  * world it is gone. Feature map.pan_bounds. */
-#define KILN_MAP_V5_SIZE 216u            /* sizeof(KilnMapApi) with the canvas and pan slots */
+#define KILN_MAP_V5_SIZE 216u            /* the table with the canvas and pan slots */
+
+/* ---- since 1.0: a pan limit read back (pan_limit_info); check header.size >= KILN_MAP_V6_SIZE (the version stays 4) ----
+ * What pan_limit set, by the same handle: its owner and bounds while it lasts. */
+#define KILN_MAP_V6_SIZE 224u            /* sizeof(KilnMapApi) with pan_limit_info */
 
 /* KilnMapCanvasDesc.flags */
 enum {
@@ -483,6 +487,20 @@ typedef struct KilnMapPanInfo {
     uint64_t moves;                     /*  56  of them, frames it moved the map */
     char reason[KILN_MAP_REASON];       /*  64  why state is OFF ("" otherwise); UTF-8, NUL-terminated */
 } KilnMapPanInfo;                       /* 224 bytes */
+
+/* KilnMapPanLimitInfo.flags (since 1.0) */
+enum {
+    KILN_MAP_PAN_LIMIT_NEXT_WORLD = 1u, /* set with no client world loaded: it acts from the next world entered */
+};
+
+/* One pan limit read back (since 1.0; pan_limit_info). */
+typedef struct KilnMapPanLimitInfo {
+    uint32_t size;                      /*   0  set by the caller: sizeof(KilnMapPanLimitInfo) */
+    uint32_t flags;                     /*   4  KILN_MAP_PAN_LIMIT_* */
+    KilnOwner owner;                    /*   8  the owner that set it */
+    KilnMapWorldBounds bounds;          /*  16  its bounds, as pan_limit took them (the map keeps to the intersection of
+                                         *      every live limit: pan_info) */
+} KilnMapPanLimitInfo;                  /*  48 bytes */
 
 typedef struct KilnMapApi {
     KilnServiceHeader header; /* { sizeof(KilnMapApi), KILN_MAP_VERSION } */
@@ -638,6 +656,13 @@ typedef struct KilnMapApi {
     KilnResult(KILN_CALL* pan_limit_remove)(KilnHandle limit);
     /* The limits in force. INVALID_ARGUMENT: out NULL or out->size below 224. Any thread. */
     KilnResult(KILN_CALL* pan_info)(KilnMapPanInfo* out);
+
+    /* ---- since 1.0 (check header.size >= KILN_MAP_V6_SIZE) ---- */
+    /* One pan limit as kiln.map holds it now: its owner, bounds and flags. Any thread: it takes the pan limits' lock only
+     * and copies. OK: *out filled (out->size kept). NOT_FOUND: no such limit now: unknown, ended with pan_limit_remove,
+     * its owner retired or is retiring, or it belonged to a world the player has left for another (the read drops a past
+     * world's limits first, as pan_limit_remove does). INVALID_ARGUMENT: limit 0, out NULL or out->size below 48. */
+    KilnResult(KILN_CALL* pan_limit_info)(KilnHandle limit, KilnMapPanLimitInfo* out);
 } KilnMapApi;
 
 #ifdef __cplusplus
@@ -666,8 +691,12 @@ static_assert(sizeof(KilnMapLayerInfo) == 344 && offsetof(KilnMapLayerInfo, gpu_
 static_assert(offsetof(KilnMapApi, fog_extent) == 88 && offsetof(KilnMapApi, layer_create) == 96 &&
               offsetof(KilnMapApi, layer_info) == 152 && offsetof(KilnMapApi, canvas_create) == KILN_MAP_V4_SIZE,
               "KilnMapApi v4 (160 bytes), then the v5 tail");
-static_assert(sizeof(KilnMapApi) == KILN_MAP_V5_SIZE && offsetof(KilnMapApi, canvas_info) == 184 &&
-              offsetof(KilnMapApi, pan_limit) == 192 && offsetof(KilnMapApi, pan_info) == 208, "KilnMapApi v5");
+static_assert(offsetof(KilnMapApi, canvas_info) == 184 && offsetof(KilnMapApi, pan_limit) == 192 &&
+              offsetof(KilnMapApi, pan_info) == 208 && offsetof(KilnMapApi, pan_limit_info) == KILN_MAP_V5_SIZE,
+              "KilnMapApi v5 (216 bytes), then 1.0's pan_limit_info");
+static_assert(sizeof(KilnMapApi) == KILN_MAP_V6_SIZE, "KilnMapApi ends after pan_limit_info (managed mirror: Kiln.Map/MapPanRead.cs)");
+static_assert(sizeof(KilnMapPanLimitInfo) == 48 && offsetof(KilnMapPanLimitInfo, owner) == 8 &&
+              offsetof(KilnMapPanLimitInfo, bounds) == 16, "pan limit info");
 static_assert(sizeof(KilnMapCanvasDesc) == 80 && offsetof(KilnMapCanvasDesc, display_name) == 8 &&
               offsetof(KilnMapCanvasDesc, world) == 24 && offsetof(KilnMapCanvasDesc, clip_x) == 56 &&
               offsetof(KilnMapCanvasDesc, clip_height) == 68 && offsetof(KilnMapCanvasDesc, reserved) == 72, "canvas desc");
