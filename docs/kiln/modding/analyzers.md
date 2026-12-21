@@ -962,7 +962,8 @@ guide: [registries/README.md](registries/README.md).
 ## KILNX033: the in-game UI rebuild
 **What.** The code uses the API of Kiln's in-game UI rebuilt in the game's own look (the guide:
 [game-look-ui.md](game-look-ui.md)). One id covers all of it: the foundation (`UiGameLook` with its tokens, the one UI
-scale `UiGameLook.Scale`, the game's UI art, `UiGameLook.ArtPaths` discovering the art paths a build declares (since the next release), menu sounds and controller glyphs; `UiTokens`, `UiTokenOverride`,
+scale `UiGameLook.Scale`, the game's UI art, the art paths a build declares (`UiGameLook.ArtPaths`; since
+0.2.0-dev.33.23), menu sounds and controller glyphs; `UiTokens`, `UiTokenOverride`,
 `UiDraw.TokenOverride`, `UiDraw.TokenLook`, `UiDraw.NineSlice`, `UiDraw.NineSliceImage`, `UiDraw.StyledText`,
 `UiDraw.MeasureStyledText`, the type styles `GameTextStyle.UiScreenTitle` to `GameTextStyle.UiPlaceholder`,
 `UiFont.GameItalic` / `GameBoldItalic`), the widget set on `UiDraw` (`ActionButton`, `Toggle`, `ValueSlider`, `ListRow`
@@ -981,7 +982,8 @@ typed configs' display tags for the Settings form (`[Swatch]`, `[ItemIcon]`, `Ra
 mod gets without opting in (its windows' new frame, the new toasts) is not
 behind the id.
 
-**Since when.** 0.2.0-dev.32.2; menu sections 0.2.0-dev.32.3; the UI kit 0.2.0-dev.32.9.
+**Since when.** 0.2.0-dev.32.2; menu sections 0.2.0-dev.32.3; the UI kit 0.2.0-dev.32.9; `UiGameLook.ArtPaths`
+0.2.0-dev.33.23 (mod API 0.2.71).
 
 **Fix.** Opt in once in the mod's project file:
 
