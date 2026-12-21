@@ -401,6 +401,7 @@ test("Load it while another profile is still loading is refused, and the first l
   // loaded runner, and Load it then simply loaded
   await page.evaluate(() => (window as unknown as PlanMock).__kilnMock.planCommand("profile_activate", { gate: "first-load" }));
   await vanilla.getByRole("button", { name: "Load" }).click();
+  await expect.poll(() => page.evaluate(async () => (await import("/src/api/oneActivation.ts")).useDirectActivations.getState().games["client-steam"] ?? false)).toBe(true);
   await added.getByRole("button", { name: "Load it" }).click();
   await expect(toastWith(page, "Could not load Ember run")).toContainText("Kiln is still loading a profile in this game. Try again when that is done.");
   await page.evaluate(() => (window as unknown as { __kilnMock: { openGate: (g: string) => void } }).__kilnMock.openGate("first-load"));
@@ -436,12 +437,16 @@ test("Make and add that fails after the profile was made keeps the drop, says so
 test("Play while a profile is still loading is refused with the same sentence, and a Load while Play starts too", async ({ page }) => {
   await start(page, null, "/settings/mods");
   const vanilla = page.getByRole("region", { name: "Profiles" }).getByRole("listitem").filter({ hasText: "Vanilla plus" });
-  await vanilla.getByRole("button", { name: "Load" }).click(); // the mock takes 1.5 s
+  // the Load waits at a gate until Play was refused (33.25: the mock's 1.5 s ran out first on a loaded runner)
+  await page.evaluate(() => (window as unknown as PlanMock).__kilnMock.planCommand("profile_activate", { gate: "first-load" }));
+  await vanilla.getByRole("button", { name: "Load" }).click();
+  await expect.poll(() => page.evaluate(async () => (await import("/src/api/oneActivation.ts")).useDirectActivations.getState().games["client-steam"] ?? false)).toBe(true);
   const play = await page.evaluate(async () => {
     const api = await import("/src/api/commands.ts");
     try { await api.launchPlay("client-steam", { mode: "profile" }); return "started"; } catch (e) { return (e as { message: string }).message; }
   });
   expect(play).toBe("Kiln is still loading a profile in this game. Try again when that is done.");
+  await page.evaluate(() => (window as unknown as { __kilnMock: { openGate: (g: string) => void } }).__kilnMock.openGate("first-load"));
   await expect(vanilla).toContainText("Loaded", { timeout: 10_000 });
   // the other way: a Load while Play's start runs
   await page.evaluate(() => (window as unknown as PlanMock).__kilnMock.planCommand("launch_play", { delay: 1500 }));
