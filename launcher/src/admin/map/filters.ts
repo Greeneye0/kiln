@@ -70,8 +70,14 @@ export function resetChestLv(): [number, number] {
  *  - At the minimum bound (`5`), starter chests with `0 < lv < 5` (levels 1 and 3 in Springlands) stay visible.
  *  - At the maximum bound (`50`), no upper cutoff applies. */
 export function isLevelFilteredOut(lv: number | null | undefined, chestLv: readonly [number, number]): boolean {
-  if (!lv || !Number.isFinite(lv) || lv <= 0) return false;
   const [lo, hi] = normalizeChestLv(chestLv);
+  return levelOutside(lv, lo, hi);
+}
+
+/** isLevelFilteredOut for bounds that are already normalized: the loops over every marker and chest call this, so one
+ *  slider step does not validate the range thousands of times. */
+export function levelOutside(lv: number | null | undefined, lo: number, hi: number): boolean {
+  if (!lv || !Number.isFinite(lv) || lv <= 0) return false;
   if (lo > CHEST_LV_MIN && lv < lo) return true;
   if (hi < CHEST_LV_MAX && lv > hi) return true;
   return false;
@@ -131,7 +137,7 @@ export function countMarkers(
   const catPts = new Array<number>(nCats).fill(0);
   const catPass = new Array<number>(nCats).fill(0);
   const foundSet = new Set(found);
-  const normLv = normalizeChestLv(chestLv);
+  const [lo, hi] = normalizeChestLv(chestLv);
 
   let shown = 0;
   let enabledTotal = 0;
@@ -144,7 +150,7 @@ export function countMarkers(
     if (ci < 0 || ci >= nCats) continue;
     catPts[ci]!++;
     const byFound = hideFound && foundSet.has(i);
-    const byLevel = isLevelFilteredOut(p[6], normLv);
+    const byLevel = levelOutside(p[6], lo, hi);
     const passes = !byFound && !byLevel;
     if (passes) catPass[ci]!++;
     if (vis?.[D.cats[ci]!.id]) {

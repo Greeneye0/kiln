@@ -11,7 +11,7 @@
 // the host has no map art and makes none itself, the art (relief, tiles, marker icons, markers) is its hosted copy at
 // the server's game build (AdminHost.mapArtRoot, 0.2.0-dev.33.18, ./artSource.ts); its own copy always wins.
 import { useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useMemo, useRef, useState, type ImgHTMLAttributes, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { startTransition, useCallback, useEffect, useMemo, useRef, useState, type ImgHTMLAttributes, type MutableRefObject, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
 import { create } from "zustand";
 import { adminHost, callAdmin, useAdminCall, useAdminQuery, useAdminState, useHasOp, type AdminPlayer, type AdminPos } from "../../api/admin";
@@ -139,7 +139,15 @@ function fmatch(q: string, ...texts: (string | undefined | null)[]) {
   }
   return false;
 }
-const fmtN = (n: number) => Number(n).toLocaleString(formatLocale() ?? "en-US");
+// one formatter per language: Number#toLocaleString with a locale makes a new Intl.NumberFormat at each call, which was
+// the costliest part of re-rendering the counts while the chest level slider moves
+const numberFormats = new Map<string, Intl.NumberFormat>();
+const fmtN = (n: number) => {
+  const loc = formatLocale() ?? "en-US";
+  let f = numberFormats.get(loc);
+  if (!f) numberFormats.set(loc, (f = new Intl.NumberFormat(loc)));
+  return f.format(Number(n));
+};
 const dist = (d: number) => (d >= 1000 ? tr("admin.map.km", { n: (d / 1000).toFixed(2) }) : tr("admin.map.metres", { n: Math.round(d) }));
 /** The compass direction from a to b (N, NE, ... NW). */
 function bearing(a: { x: number; z: number }, b: { x: number; z: number }): string {
@@ -218,8 +226,12 @@ export function MapView({ height, pick }: { height: number; pick?: (pos: PickedS
   const uiRef = useRef(ui);
   uiRef.current = ui;
   const setUi = useCallback((p: Partial<MapUi>) => setUiState((u) => ({ ...u, ...p })), []);
+  // the map's view changes at every zoom step and pan: kept here and saved with the rest, never as page state (each
+  // moveend re-rendered the whole page, its side panel and lists included)
+  const viewRef = useRef(ui.view);
+  const viewSave = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const saveUiNow = useCallback((value: MapUi) => {
-    try { localStorage.setItem(STORE, JSON.stringify(value)); } catch { /* full */ }
+    try { localStorage.setItem(STORE, JSON.stringify({ ...value, view: viewRef.current })); } catch { /* full */ }
   }, []);
   useEffect(() => {
     const timer = setTimeout(() => saveUiNow(ui), 200);
@@ -230,6 +242,7 @@ export function MapView({ height, pick }: { height: number; pick?: (pos: PickedS
     window.addEventListener("pagehide", flush);
     return () => {
       window.removeEventListener("pagehide", flush);
+      clearTimeout(viewSave.current);
       flush();
     };
   }, [saveUiNow]);
@@ -272,7 +285,7 @@ export function MapView({ height, pick }: { height: number; pick?: (pos: PickedS
   const finderRoots = `${rootOf(finderHost.mapFinderRoot?.()) ?? ""}\n${rootOf(finderHost.mapFinderIconsRoot?.()) ?? ""}`;
   const [markerLang, setMarkerLang] = useState<string | null>(null);
   const [loading, setLoading] = useState("");
-  const [coords, setCoords] = useState<Spot | null>(null);
+  const coordsSink = useRef<((c: Spot | null) => void) | null>(null);
   const [menu, setMenu] = useState<MenuState | null>(null);
   const [q, setQ] = useState("");
   const [findQ, setFindQ] = useState("");
@@ -353,12 +366,16 @@ export function MapView({ height, pick }: { height: number; pick?: (pos: PickedS
       closeMenu: () => { setMenu(null); useZoneDraftShape.getState().set(null); },
       draftRadius: setDraftRadius,
       draftBox: setDraftBox,
-      coords: setCoords,
+      coords: (c) => coordsSink.current?.(c),
       loading: setLoading,
-      view: (v) => setUi({ view: v }),
+      view: (v) => {
+        viewRef.current = v;
+        clearTimeout(viewSave.current);
+        viewSave.current = setTimeout(() => saveUiNow(uiRef.current), 200);
+      },
       stopFollow: () => { setUi({ follow: null }); },
       error: (m) => toastError({ message: m }),
-    }, { look: uiRef.current.look, view: uiRef.current.view, relief: !!art, readability: readabilityRef.current, remote: !!art && art.remote, localRoot: mapRoot() });
+    }, { look: uiRef.current.look, view: viewRef.current, relief: !!art, readability: readabilityRef.current, remote: !!art && art.remote, localRoot: mapRoot() });
     eng.current = e;
     const ro = new ResizeObserver(() => { e.map.invalidateSize(); e.game?.redraw(); });
     ro.observe(box.current);
@@ -843,12 +860,23 @@ export function MapView({ height, pick }: { height: number; pick?: (pos: PickedS
           <button title={t("admin.map.zoomOut")} onClick={() => eng.current?.map.zoomOut()}>−</button>
           <button title={t("admin.map.wholeWorld")} onClick={() => eng.current?.fit()}>⤢</button>
         </div>
-        {coords ? <div className="ka-map-coords"><span>X <b>{Math.round(coords.x)}</b></span><span>Z <b>{Math.round(coords.z)}</b></span>{coords.y != null ? <span>{rich("admin.map.heightReadout", { h: <b>≈{Math.round(coords.y)}</b> })}</span> : null}</div> : null}
+        <MapCoords sink={coordsSink} />
         {loading ? <div className="ka-map-loading">{loading}</div> : null}
         {menu ? <MenuBox menu={menu} close={closeMenu} /> : null}
       </div>
     </div>
   );
+}
+
+/** The pointer's coordinates in the map's corner: state of its own, so a mouse move redraws this line and not the page. */
+function MapCoords({ sink }: { sink: MutableRefObject<((c: Spot | null) => void) | null> }) {
+  const [coords, setCoords] = useState<Spot | null>(null);
+  useEffect(() => {
+    sink.current = setCoords;
+    return () => { sink.current = null; };
+  }, [sink]);
+  if (!coords) return null;
+  return <div className="ka-map-coords"><span>X <b>{Math.round(coords.x)}</b></span><span>Z <b>{Math.round(coords.z)}</b></span>{coords.y != null ? <span>{rich("admin.map.heightReadout", { h: <b>≈{Math.round(coords.y)}</b> })}</span> : null}</div>;
 }
 
 function MenuBox({ menu, close }: { menu: MenuState; close: () => void }) {
@@ -1031,8 +1059,34 @@ function ChestLevelSlider({
   const trackRef = useRef<HTMLDivElement>(null);
   const minRef = useRef<HTMLInputElement>(null);
   const maxRef = useRef<HTMLInputElement>(null);
-  const lvRef = useRef(chestLv);
-  lvRef.current = chestLv;
+  // while a thumb is dragged it follows the pointer from this component's own state; the map (filters, counts, the
+  // markers and the finder's chests) gets the range at most once per frame, as a transition, so the drag never waits
+  // for it
+  const [draft, setDraft] = useState<[number, number] | null>(null);
+  const shown = draft ?? chestLv;
+  const lvRef = useRef(shown);
+  lvRef.current = shown;
+  const sent = useRef<{ frame: number; next: [number, number] | null }>({ frame: 0, next: null });
+  const commit = useCallback((next: [number, number]) => {
+    const q = sent.current;
+    q.next = next;
+    if (q.frame) return;
+    q.frame = requestAnimationFrame(() => {
+      q.frame = 0;
+      const n = q.next;
+      q.next = null;
+      if (n) startTransition(() => onChange(n));
+    });
+  }, [onChange]);
+  const flush = useCallback(() => {
+    const q = sent.current;
+    if (q.frame) cancelAnimationFrame(q.frame);
+    q.frame = 0;
+    const n = q.next;
+    q.next = null;
+    if (n) onChange(n);
+  }, [onChange]);
+  useEffect(() => () => { if (sent.current.frame) cancelAnimationFrame(sent.current.frame); }, []);
   const dragRef = useRef<{
     id: number;
     which: "min" | "max" | "either";
@@ -1042,10 +1096,10 @@ function ChestLevelSlider({
   const [dragging, setDragging] = useState<"min" | "max" | null>(null);
 
   const span = CHEST_LV_MAX - CHEST_LV_MIN;
-  const a = (chestLv[0] - CHEST_LV_MIN) / span;
-  const b = (chestLv[1] - CHEST_LV_MIN) / span;
-  const readout = chestLv[0] === chestLv[1] ? String(chestLv[0]) : `${chestLv[0]}–${chestLv[1]}`;
-  const minOnTop = chestLv[0] > CHEST_LV_MAX - 4;
+  const a = (shown[0] - CHEST_LV_MIN) / span;
+  const b = (shown[1] - CHEST_LV_MIN) / span;
+  const readout = shown[0] === shown[1] ? String(shown[0]) : `${shown[0]}–${shown[1]}`;
+  const minOnTop = shown[0] > CHEST_LV_MAX - 4;
 
   const lvAt = (clientX: number, offsetPx: number) => {
     const rect = trackRef.current?.getBoundingClientRect();
@@ -1059,7 +1113,8 @@ function ChestLevelSlider({
     const next = which === "min" ? setChestLvMin(cur, targetLv) : setChestLvMax(cur, targetLv);
     if (next[0] !== cur[0] || next[1] !== cur[1]) {
       lvRef.current = next;
-      onChange(next);
+      setDraft(next);
+      commit(next);
     }
   };
 
@@ -1126,6 +1181,9 @@ function ChestLevelSlider({
     }
     dragRef.current = null;
     setDragging(null);
+    // the last position reaches the map now, and the thumbs go back to showing what the map has
+    flush();
+    setDraft(null);
   };
 
   const minPos = `calc(${CHEST_THUMB_R}px + ${a} * (100% - ${CHEST_THUMB_R * 2}px))`;
@@ -1164,7 +1222,7 @@ function ChestLevelSlider({
           min={CHEST_LV_MIN}
           max={CHEST_LV_MAX}
           step={CHEST_LV_STEP}
-          value={chestLv[0]}
+          value={shown[0]}
           onChange={(e) => onChange(setChestLvMin(lvRef.current, +e.target.value))}
         />
         <input
@@ -1175,7 +1233,7 @@ function ChestLevelSlider({
           min={CHEST_LV_MIN}
           max={CHEST_LV_MAX}
           step={CHEST_LV_STEP}
-          value={chestLv[1]}
+          value={shown[1]}
           onChange={(e) => onChange(setChestLvMax(lvRef.current, +e.target.value))}
         />
         <i className={"ka-map-lv-thumb min" + (minOnTop ? " top" : "")} aria-hidden="true" style={{ left: minPos }} />

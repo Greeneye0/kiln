@@ -19,6 +19,7 @@ import {
   isChestLvNarrowed,
   isLevelFilteredOut,
   isMarkerPointVisible,
+  levelOutside,
   normalizeChestLv,
   pickChestLvThumb,
   resetChestLv,
@@ -134,6 +135,16 @@ describe("level filtering predicate (isLevelFilteredOut)", () => {
     expect(isLevelFilteredOut(16, [18, 18])).toBe(true);
     expect(isLevelFilteredOut(18, [18, 18])).toBe(false);
     expect(isLevelFilteredOut(20, [18, 18])).toBe(true);
+  });
+
+  test("levelOutside (the per-marker hot path) agrees with isLevelFilteredOut for every level and every range", () => {
+    for (let lo = CHEST_LV_MIN; lo <= CHEST_LV_MAX; lo++) {
+      for (let hi = lo; hi <= CHEST_LV_MAX; hi++) {
+        for (const lv of [null, undefined, NaN, -3, 0, 1, 3, 4, 5, 6, 15, 16, 27, 48, 49, 50, 51, 60]) {
+          expect(levelOutside(lv, lo, hi)).toBe(isLevelFilteredOut(lv, [lo, hi]));
+        }
+      }
+    }
   });
 });
 
