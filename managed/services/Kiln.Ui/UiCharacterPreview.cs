@@ -31,6 +31,7 @@ public sealed unsafe class UiCharacterPreview : IDisposable
     private string _detail;
     private float _rotation;
     private bool _disposed;
+    private bool _late;  // a late call's (OfUnloadedMod): Ended for good, its members take their values and never throw for it
     internal ModContext? Owner { get; }
     internal bool Disposed => Volatile.Read(ref _disposed);
 
@@ -44,12 +45,15 @@ public sealed unsafe class UiCharacterPreview : IDisposable
     }
 
     /// <summary>A late call's preview (since 1.0): Ended with reason 4 (owner revoked), as the unload ends a preview it made;
-    /// no native preview, never drawn, not kept.</summary>
+    /// no native preview, never drawn, not kept. It stays so through every later member: <see cref="Rotation"/> and
+    /// <see cref="Resize"/> keep the value and never throw for its state (before 1.0 a late call got a preview Kiln kept,
+    /// whose rotation and size could be set), and <see cref="Dispose"/> keeps its reason and detail.</summary>
     internal static UiCharacterPreview OfUnloadedMod(int width, int height, EntityId? subject)
     {
         var p = new UiCharacterPreview(null, 0, width, height, null, UiModCalls.Unloaded, subject);
         p._info.State = (uint)UiCharacterPreviewState.Ended;
         p._info.Reason = 4;
+        p._late = true;
         return p;
     }
     private PreviewNative.Info Read()
@@ -100,7 +104,8 @@ public sealed unsafe class UiCharacterPreview : IDisposable
     /// Since 0.2.0-dev.32.30.</summary>
     /// <exception cref="ArgumentOutOfRangeException">The value is NaN or infinity.</exception>
     /// <exception cref="ObjectDisposedException">The preview was disposed.</exception>
-    /// <exception cref="InvalidOperationException">The preview has ended or failed.</exception>
+    /// <exception cref="InvalidOperationException">The preview has ended or failed (not one a late call got: it keeps the
+    /// value).</exception>
     public float Rotation
     {
         get { lock (_lock) return _rotation; }
@@ -112,6 +117,11 @@ public sealed unsafe class UiCharacterPreview : IDisposable
             {
                 ObjectDisposedException.ThrowIf(_disposed, this);
                 Refresh();
+                if (_late)
+                {
+                    _rotation = value;
+                    return;
+                }
                 if (_info.State is (uint)UiCharacterPreviewState.Ended or (uint)UiCharacterPreviewState.Failed)
                     throw new InvalidOperationException("the character preview has ended or failed");
                 if (_handle != 0 && PreviewNative.TrySetRotation(_table, _handle, value) is int rc && rc != 0)
@@ -122,7 +132,7 @@ public sealed unsafe class UiCharacterPreview : IDisposable
     }
 
     /// <summary>Queues a size (each dimension 1..4096). Last size wins at the next safe backend tick; an ended/failed
-    /// handle cannot be resized. Any thread. Since 0.2.0-dev.32.2.</summary>
+    /// handle cannot be resized (one a late call got keeps the size, since 1.0). Any thread. Since 0.2.0-dev.32.2.</summary>
     public void Resize(int width, int height)
     {
         ValidateSize(width, height);
@@ -130,7 +140,7 @@ public sealed unsafe class UiCharacterPreview : IDisposable
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
             Refresh();
-            if (_info.State is (uint)UiCharacterPreviewState.Ended or (uint)UiCharacterPreviewState.Failed)
+            if (!_late && _info.State is (uint)UiCharacterPreviewState.Ended or (uint)UiCharacterPreviewState.Failed)
                 throw new InvalidOperationException("the character preview has ended or failed");
             if (_handle != 0 && _table != null && _table->Resize(_handle, (uint)width, (uint)height) != 0)
                 throw new InvalidOperationException("the character preview could not be resized");
@@ -165,6 +175,7 @@ public sealed unsafe class UiCharacterPreview : IDisposable
             _disposed = true;
             if (_handle != 0 && _table != null) _table->Release(_handle);
             _handle = 0;
+            if (_late) return;  // a late call's: Ended, reason 4, "the mod has unloaded" stay
             _info.State = (uint)UiCharacterPreviewState.Ended; _info.Reason = 2;
             _detail = "the preview was released";
         }

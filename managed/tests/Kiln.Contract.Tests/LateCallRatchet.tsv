@@ -305,9 +305,7 @@ Kiln.Ui/ShieldBars.cs	1	0	0
 Kiln.Ui/ShroudForgeUi.cs	1	0	0
 Kiln.Ui/StatusLines.cs	2	2	1
 Kiln.Ui/ToolInput.cs	1	0	0
-Kiln.Ui/Ui.cs	1	0	0
 Kiln.Ui/UiBackdrop.cs	1	0	0
-Kiln.Ui/UiColorPicker.cs	1	0	0
 Kiln.Ui/UiEngine.cs	1	2	0
 Kiln.Ui/UiEntityScreensNet.cs	1	0	0
 Kiln.Ui/UiInventory.cs	1	0	0

@@ -98,6 +98,50 @@ public sealed class UiLateCallTests : IDisposable
     private static bool Null(object? r) => r is null;
     private static bool False(object? r) => r is false;
 
+    // A late call's render object: Ended, owner unloaded, "the mod has unloaded", and so through every later member, none of
+    // which throws for that state (before 1.0 a late call got a live object Kiln kept, whose members took their values).
+    private static bool LatePreview(object? r)
+    {
+        if (r is not UiCharacterPreview { State: UiCharacterPreviewState.Ended, Reason: 4u, Detail: Gone } p) return false;
+        p.Rotation = 1.5f;
+        p.Resize(32, 48);
+        var kept = p is { State: UiCharacterPreviewState.Ended, Reason: 4u, Detail: Gone, Rotation: 1.5f, Width: 32, Height: 48 };
+        p.Dispose();
+        return kept && p is { State: UiCharacterPreviewState.Ended, Reason: 4u, Detail: Gone };
+    }
+
+    private static bool LateTexture(object? r)
+    {
+        const RenderTextureReason unloaded = RenderTextureReason.OwnerUnloaded;
+        if (r is not RenderTexture { State: RenderTextureState.Ended, Reason: unloaded, Detail: Gone } t) return false;
+        RenderTextureReason[] answers =
+            [t.Capture(), t.CaptureEvery(TimeSpan.FromSeconds(1)), t.CaptureWorld(), t.CaptureWorldEvery(TimeSpan.FromSeconds(1))];
+        t.StopCapturing();
+        var kept = answers.All(a => a == unloaded) && t.ReadPixels() is null &&
+            t is { State: RenderTextureState.Ended, Reason: unloaded, Detail: Gone };
+        t.Dispose();
+        return kept && t is { State: RenderTextureState.Ended, Reason: unloaded, Detail: Gone };
+    }
+
+    private static bool LateSurfaceDraw(object? r)
+    {
+        const SurfaceDrawReason unloaded = SurfaceDrawReason.OwnerUnloaded;
+        if (r is not SurfaceDraw { State: SurfaceDrawState.Ended, Reason: unloaded, Detail: Gone } d) return false;
+        var kept = d.Update(Surface(), SurfacePass.Default) == unloaded && d is { State: SurfaceDrawState.Ended, Reason: unloaded, Detail: Gone };
+        d.Dispose();
+        return kept && d is { State: SurfaceDrawState.Ended, Reason: unloaded, Detail: Gone };
+    }
+
+    private static bool LateFaces(object? r)
+    {
+        const WorldFaceBatchReason unloaded = WorldFaceBatchReason.OwnerUnloaded;
+        if (r is not WorldFaceBatch { State: WorldFaceBatchState.Ended, Reason: unloaded, Detail: Gone } b) return false;
+        var kept = b.SetFaces([]) == unloaded && b.SetOptions(new WorldFaceOptions()) == unloaded &&
+            b is { State: WorldFaceBatchState.Ended, Reason: unloaded, Detail: Gone };
+        b.Dispose();
+        return kept && b is { State: WorldFaceBatchState.Ended, Reason: unloaded, Detail: Gone };
+    }
+
     // Named by value, not by the members 1.0 added, so this file builds against the code before them for its red run.
     private const string Gone = "the mod has unloaded";  // UiModCalls.Unloaded
     private const EntityScreenRefusal ModUnloaded = (EntityScreenRefusal)64;  // EntityScreenRefusal.ModUnloaded
@@ -159,16 +203,11 @@ public sealed class UiLateCallTests : IDisposable
             r => r is Task<EntityScreenOpenResult> { IsCompletedSuccessfully: true, Result: { Opened: false, Refusal: ModUnloaded } }),
         ("Ui.OpenEntityScreenSession", () => Ui.OpenEntityScreenSession(new EntityId(5), EntityScreenKind.NpcCrafting, [new EntityScreenNavEntry("Late")]),
             r => r is Task<EntityScreenSessionResult> { IsCompletedSuccessfully: true, Result: { Ok: false, Session: null, Open.Refusal: ModUnloaded } }),
-        ("Ui.CreateCharacterPreview", () => Ui.CreateCharacterPreview(64, 64),
-            r => r is UiCharacterPreview { State: UiCharacterPreviewState.Ended, Reason: 4u, Detail: Gone }),
-        ("Ui.CreateEntityPreview", () => Ui.CreateEntityPreview(new EntityId(5), 64, 64),
-            r => r is UiCharacterPreview { State: UiCharacterPreviewState.Ended, Reason: 4u, Detail: Gone }),
-        ("Render.CreateTexture", () => Render.CreateTexture(64, 64),
-            r => r is RenderTexture { State: RenderTextureState.Ended, Reason: RenderTextureReason.OwnerUnloaded, Detail: Gone }),
-        ("Render.DrawSurface", () => Render.DrawSurface(Surface(), SurfacePass.Default),
-            r => r is SurfaceDraw { State: SurfaceDrawState.Ended, Reason: SurfaceDrawReason.OwnerUnloaded, Detail: Gone }),
-        ("Render.CreateFaces", () => Render.CreateFaces([]),
-            r => r is WorldFaceBatch { State: WorldFaceBatchState.Ended, Reason: WorldFaceBatchReason.OwnerUnloaded, Detail: Gone }),
+        ("Ui.CreateCharacterPreview", () => Ui.CreateCharacterPreview(64, 64), LatePreview),
+        ("Ui.CreateEntityPreview", () => Ui.CreateEntityPreview(new EntityId(5), 64, 64), LatePreview),
+        ("Render.CreateTexture", () => Render.CreateTexture(64, 64), LateTexture),
+        ("Render.DrawSurface", () => Render.DrawSurface(Surface(), SurfacePass.Default), LateSurfaceDraw),
+        ("Render.CreateFaces", () => Render.CreateFaces([]), LateFaces),
         ("Render.OverrideSurface", () => Render.OverrideSurface((surface, pass) => pass), NoHandle),
         ("KeyInput.Listen", () => KeyInput.Listen(_ => false), Refused),
         ("PadInput.OnTouchpad", () => PadInput.OnTouchpad(_ => { }), NoHandle),
@@ -183,6 +222,8 @@ public sealed class UiLateCallTests : IDisposable
         ("KeyBindings.RegisterWindowKey", () => KeyBindings.RegisterWindowKey("late.window", "R"), Unlisted),
         ("KeyBindings.Rebind", () => KeyBindings.Rebind("late.key", "F9"), False),
         ("KeyBindings.Reset", Void(() => KeyBindings.Reset("late.key")), NoAnswer),
+        ("KeyBindings.RebindSlot", () => KeyBindings.RebindSlot("late.key", "keyboard", "F9"), False),
+        ("KeyBindings.ResetSlot", () => KeyBindings.ResetSlot("late.key", "keyboard"), False),
         ("Ui.AddSettingsActions", () => Ui.AddSettingsActions("late-mod", new UiSettingsActions()), NoHandle),
         ("Ui.AddMenuSection", () => Ui.AddMenuSection("late-mod", new UiMenuSection { Title = "Late", Draw = (_, _) => { } }), Refused),
         ("Ui.AmmoList.Provide", () => Ui.AmmoList.Provide(AmmoListKind.Arrow, _ => []), r => r is AmmoListProvider { Active: false }),
@@ -283,6 +324,27 @@ public sealed class UiLateCallTests : IDisposable
         _ => $"{r.GetType().Name} {r}",
     };
 
+    // UiDraw.Look and UiDraw.ColorPicker (since 1.0): with no mod on the thread under an unloaded mod's flow they push no look
+    // (before, Kiln's) and pick nothing (before, in a picker state of Kiln's), each logged once. A gone mod's own draw code (a
+    // boot author's window after its OnBoot) keeps both, as before.
+    [Fact]
+    public void A_late_look_or_colour_picker_does_nothing()
+    {
+        var ui = new UiDraw();
+        var answers = new List<(UiDraw.LookScope, bool, Color)>();
+        var late = Mod();
+        LateCalls.LateCall(late, () =>
+        {
+            var look = ui.Look(UiStyle.Game);
+            var color = new Color(1, 2, 3);
+            var picked = ui.ColorPicker("late.picker", ref color);
+            lock (answers) answers.Add((look, picked, color));
+        }, () => ui.LookDepth, LateCallShapes.NullUnderFlow, refused: static _ => false);
+        Assert.True(Logged(late, "UiDraw.Look"));
+        Assert.True(Logged(late, "UiDraw.ColorPicker"));
+        Assert.Equal((default(UiDraw.LookScope), false, new Color(1, 2, 3)), Assert.Single(answers));
+    }
+
     // Decision 4 for 1.0: Hud.Remove(id) removes only the caller's own line. Before, any mod (and a late call) removed any line
     // of that id: another mod's, Kiln's own, the one the next load of the same mod shows.
     [Fact]
@@ -321,11 +383,15 @@ public sealed class UiLateCallTests : IDisposable
         var path = KeyBindings.FilePath!;
         File.WriteAllText(path, """{ "bindings": { "late.saved": "F7" } }""");
         var saved = As(Mod(), () => KeyBindings.Register("late.saved", "F6", null));
+        var slotted = As(Mod(), () => KeyBindings.RegisterSlots("late.slotted", "F6", new Dictionary<string, string> { ["keyboard.alt"] = "F5" }, null));
         try
         {
             Assert.Equal("F7", saved.Key.ToString());  // the player's choice
-            (int, string, string, bool) Now() =>
-                (KeyBindings.All.Count, saved.Key.ToString(), File.ReadAllText(path), KeyBindings.Find("late.new") is null);
+            Assert.True(As(Mod(), () => KeyBindings.RebindSlot("late.slotted", "keyboard.alt", "F3")));  // and one for a slot
+            string Slots() => string.Join(" ", slotted.Assignments.Select(x => x.Key.ToString()));
+            Assert.Equal("F6 F3 None", Slots());
+            (int, string, string, string, bool) Now() =>
+                (KeyBindings.All.Count, saved.Key.ToString(), Slots(), File.ReadAllText(path), KeyBindings.Find("late.new") is null);
             KeyBinding? got = null;
             var late = Mod();
             LateCalls.LateCall(late, () => got = KeyBindings.Register("late.new", "F8", null), Now, LateCallShapes.NullUnderFlow,
@@ -340,10 +406,18 @@ public sealed class UiLateCallTests : IDisposable
             Assert.DoesNotContain(true, rebinds);
             LateCalls.LateCall(Mod(), () => KeyBindings.Reset("late.saved"), Now, refused: static _ => false);
             Assert.Equal("F7", saved.Key.ToString());
+            // a slot: RebindSlot and ResetSlot answer false, and the player's slot choice stays (in keybinds.json too)
+            var slots = new List<bool>();
+            LateCalls.LateCall(Mod(), () => { var r = KeyBindings.RebindSlot("late.slotted", "keyboard.alt", "F10"); lock (slots) slots.Add(r); }, Now, refused: static _ => false);
+            LateCalls.LateCall(Mod(), () => { var r = KeyBindings.ResetSlot("late.slotted", "keyboard.alt"); lock (slots) slots.Add(r); }, Now, refused: static _ => false);
+            Assert.Equal(6, slots.Count);
+            Assert.DoesNotContain(true, slots);
+            Assert.Equal("F6 F3 None", Slots());
         }
         finally
         {
             saved.Dispose();
+            slotted.Dispose();
         }
     }
 }

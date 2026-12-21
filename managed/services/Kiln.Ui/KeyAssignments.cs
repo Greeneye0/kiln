@@ -154,12 +154,16 @@ public static partial class KeyBindings
             .. more.Where(s => s.IsController)];
     }
 
-    /// <summary>Set one registered slot. "None" clears it. Returns false for an unknown slot or an invalid key.</summary>
+    /// <summary>Set one registered slot. "None" clears it. Returns false for an unknown slot or an invalid key, and for a late
+    /// call (your mod has unloaded; since 1.0), which changes and saves nothing.</summary>
     public static bool RebindSlot(string id, string slot, string key) =>
-        KeyChord.TryParse(key, out var chord) && EditSlot(id, slot, chord, saveNow: true);
+        KeyChord.TryParse(key, out var chord) && ModContext.TryCaller("KeyBindings.RebindSlot", out _) &&
+        EditSlot(id, slot, chord, saveNow: true);
 
-    /// <summary>Inherit this slot's current and future defaults again. Other choices stay intact.</summary>
-    public static bool ResetSlot(string id, string slot) => EditSlot(id, slot, null, saveNow: true);
+    /// <summary>Inherit this slot's current and future defaults again. Other choices stay intact. False for a late call (your
+    /// mod has unloaded; since 1.0), which changes and saves nothing.</summary>
+    public static bool ResetSlot(string id, string slot) =>
+        ModContext.TryCaller("KeyBindings.ResetSlot", out _) && EditSlot(id, slot, null, saveNow: true);
 
     internal static bool EditSlot(string id, string slot, KeyChord? key, bool saveNow, long token = 0)
     {

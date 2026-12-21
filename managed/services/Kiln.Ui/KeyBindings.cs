@@ -645,7 +645,8 @@ public static partial class KeyBindings
     public static bool Rebind(string id, KeyChord key) =>
         ModContext.TryCaller("KeyBindings.Rebind", out _) && Set(id, key, null, saveNow: true);  // a late call: false, nothing saved
 
-    /// <summary>Puts <paramref name="id"/> back on all its current defaults and saves keybinds.json.</summary>
+    /// <summary>Puts <paramref name="id"/> back on all its current defaults and saves keybinds.json. A late call (your mod has
+    /// unloaded; since 1.0) changes and saves nothing.</summary>
     public static void Reset(string id)
     {
         if (ModContext.TryCaller("KeyBindings.Reset", out _)) ResetCore(id, saveNow: true);  // a late call resets and saves nothing

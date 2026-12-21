@@ -194,6 +194,9 @@ public sealed partial class UiDraw
     public bool ColorPicker(string id, ref Color color, ReadOnlySpan<Color> swatches = default, float size = 0)
     {
         ArgumentException.ThrowIfNullOrEmpty(id);
+        // a late call (no mod on the thread under a gone mod's flow) draws and picks nothing (since 1.0); a gone mod's own
+        // leftover draw code (a boot author's window after its OnBoot) keeps its picker, whose state is its own
+        if (!ModContext.TryCaller("UiDraw.ColorPicker", out var owner, LateCallKind.StillReads) && owner is null) return false;
         if (!HasLayout)
         {
             TextDisabled("(this Kiln cannot draw a colour picker)");
@@ -208,7 +211,7 @@ public sealed partial class UiDraw
             ? size
             : MathF.Round(MathF.Max(font * 4, MathF.Min(font * 10, cur.AvailWidth - barWidth - gap)));
 
-        var state = UiColorMath.StateOf(ModContext.CurrentMod?.Info.Id ?? "", id);
+        var state = UiColorMath.StateOf(owner?.Info.Id ?? "", id);
         state.Sync(color);
         var picked = false;
         var before = color;
