@@ -1674,6 +1674,14 @@ void KILN_CALL registry_ready(void*) {
     gd_impactlife_bind();  // its resources-ready write remains above the ordinary patches
 }
 #endif
+void KILN_CALL on_ready(void* user) {
+#if KC_GAMEDATA
+    registry_ready(user);
+#else
+    (void)user;
+#endif
+    nc_ready();
+}
 }  // namespace
 
 extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api, KilnOwner owner, KilnPluginInfo* info) {
@@ -1704,9 +1712,9 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
 #if KC_GAMEDATA
     gd_boot_patches_bind();  // the seventh collector: fields of game resources, written when the resource service is up
     registry::stage::bind_service();  // kiln.registry and kiln.internal.registry; the stage runs in the patches' resources-ready apply
-    info->on_ready = &registry_ready;
     if (info->size >= offsetof(KilnPluginInfo, on_unload) + sizeof(info->on_unload)) info->on_unload = &registry_exit_step;
 #endif
+    info->on_ready = &on_ready;
     if (!E.items || !E.reflection) {
         set_detail("the item registry or the game's reflection is not available on this build");
         LOGW("kiln.content unavailable on this build (items %s, reflection %s)", E.items ? "on" : "off",
