@@ -130,7 +130,8 @@ private AnimationLease? Rear(EntityId horse)
 
 Since 1.0 `ActorAnimations.FindSequence(mod, name)` reads a declaration back: `ActorSequenceInfo {Mod, Name, State,
 Duration, Served, Reason, DisplayName}`, the state and duration as `DefineSequence` took them, or null when the mod
-declared no such sequence in this process (or its declaration was refused). Kiln keeps what `DefineSequence` staged, the
+declared no such sequence in this process (a refused declaration is not kept; a later declaration of the name that
+differs from the first is refused, so the first answers). Kiln keeps what `DefineSequence` staged, the
 first declaration of a name as kiln.playeranim does, for the whole process, past the mod's unload. `Served` is the
 game's answer, as `Play` asks it: true when the running server world serves the sequence, false with `Play`'s refusal
 words in `Reason` ("the animation sequence is absent from this boot generation": the boot generation did not commit

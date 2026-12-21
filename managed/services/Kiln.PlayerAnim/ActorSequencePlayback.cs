@@ -61,7 +61,8 @@ public static unsafe partial class ActorAnimations
 
     /// <summary>Mod <paramref name="mod"/>'s actor sequence <paramref name="name"/> as <see cref="DefineSequence"/>
     /// declared it in this process, and whether the game serves it (<see cref="ActorSequenceInfo.Served"/>). Null: the mod
-    /// declared no such sequence here, or its declaration was refused (<see cref="DefineSequence"/> answered false). A
+    /// declared no such sequence here: a declaration <see cref="DefineSequence"/> refused (answered false) is not kept,
+    /// and a later one of a name that differs from the first is refused, so the first declaration answers. A
     /// declaration stays for the process, as the served sequence does: after the mod unloads it is still answered (and
     /// <see cref="Play"/> still refuses an unloaded mod). Any mod's sequence can be read; names compare exactly. Both
     /// sides, any thread: the declaration answers everywhere; whether the game serves it only on the authoritative server
