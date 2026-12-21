@@ -9,7 +9,9 @@
 //! cases that write to a drive root or another volume run only when told where they may write, and say SKIPPED
 //! otherwise:
 //! - `KILN_TEST_WIN_ROOT`: a drive root that is scratch (`D:\`): `D:\Kiln`, `D:\Spiele Ordner\…` are made there;
-//! - `KILN_TEST_VOLUME_B`: a folder on another volume (`E:\vol-b`, an exFAT USB disk under Wine).
+//! - `KILN_TEST_VOLUME_B`: a folder on another volume (`E:\vol-b`, an exFAT USB disk under Wine; `E:/vol-b` names the
+//!   same folder). The case within that volume needs one without hard links (exFAT, FAT32) and says SKIPPED on one
+//!   with them (NTFS).
 //!
 //! Under Wine (a scratch prefix whose `d:` and `e:` point at scratch folders, no display), with the test binary copied
 //! into the prefix:
@@ -164,6 +166,17 @@ mod win {
         assert!(same(a, b), "{what}: {} is not {}", a.display(), b.display());
     }
 
+    /// `p` is below the folder `dir`, by Windows' rules (`\` or `/`, no case, no `\\?\`), never by the text.
+    fn inside(p: &Path, dir: &Path) -> bool {
+        PathParts::of(p, style()).inside(&PathParts::of(dir, style()))
+    }
+
+    /// What a cleanup kept is `want`, path by path, by Windows' rules.
+    fn assert_kept(c: &dfm::Cleanup, want: &[PathBuf], what: &str) {
+        let kept: Vec<&Path> = c.kept.iter().map(|k| k.path.as_path()).collect();
+        assert!(kept.len() == want.len() && kept.iter().zip(want).all(|(k, w)| same(k, w)), "{what}: kept {kept:?}, not {want:?}: {c:?}");
+    }
+
     /// `KILN_TEST_WIN_ROOT` (a scratch drive root) or None, said so.
     fn win_root(test: &str) -> Option<PathBuf> {
         match std::env::var_os("KILN_TEST_WIN_ROOT").map(PathBuf::from) {
@@ -293,7 +306,7 @@ mod win {
         // entry and Kiln's state folder
         let c = r.cleanup.clone().unwrap();
         assert!(c.done && !c.interrupted, "{c:?}");
-        assert_eq!(c.kept.iter().map(|k| k.path.clone()).collect::<Vec<_>>(), [default.join("My Notes")], "{c:?}");
+        assert_kept(&c, &[default.join("My Notes")], "the move away");
         assert!(!lib_dir(&fx.dirs, &fx.mods.kiln).exists() && !default.join("library").exists() && !default.join("profiles").exists());
         let left = names(&default);
         let allowed: BTreeSet<String> = [df::POINTER, df::JOURNAL, df::FILE_RECORD, "My Notes", "state"].into_iter().map(String::from).collect();
@@ -305,8 +318,8 @@ mod win {
         // the active profile is written again for the new place (native mode)
         let f = profile::read_game_profile(&fx.game_z.path).unwrap().unwrap();
         let cfg = PathBuf::from(f.config_dir.clone().unwrap());
-        assert!(PathParts::of(&cfg, style()).inside(&PathParts::of(want, style())), "configDir {} names the new place", cfg.display());
-        assert!(f.mods.kiln[0].path.to_lowercase().starts_with(&want.to_string_lossy().to_lowercase()), "{}", f.mods.kiln[0].path);
+        assert!(inside(&cfg, want), "configDir {} names the new place", cfg.display());
+        assert!(inside(Path::new(&f.mods.kiln[0].path), want), "{} names the new place", f.mods.kiln[0].path);
         dfm::acknowledge(&fx.env).unwrap();
         assert_eq!(dfm::pending(&fx.env).unwrap(), Pending::Nothing);
         assert_eq!(state_files(&fx.env), state, "Kiln's state folder is untouched by the move away");
@@ -325,12 +338,13 @@ mod win {
         assert!(!default.join(df::POINTER).exists(), "the move back removed the pointer");
         let c = back.cleanup.clone().unwrap();
         assert!(c.done && !c.interrupted, "{c:?}");
-        assert_eq!(c.kept.iter().map(|k| k.path.clone()).collect::<Vec<_>>(), [want.join("My Notes")], "only the unknown entry stays: {c:?}");
+        assert_kept(&c, &[want.join("My Notes")], "the move back: only the unknown entry stays");
         assert_eq!(names(want).into_iter().collect::<Vec<_>>(), ["My Notes"], "the old copy is gone from {}", want.display());
         assert_eq!(data_tree(&default).keys().collect::<Vec<_>>(), before.keys().collect::<Vec<_>>());
         assert_eq!(data_only(&data_tree(&default)), data_only(&before));
         let f = profile::read_game_profile(&fx.game_z.path).unwrap().unwrap();
-        assert!(f.config_dir.unwrap().to_lowercase().starts_with(&default.to_string_lossy().to_lowercase()));
+        let cfg = f.config_dir.unwrap();
+        assert!(inside(Path::new(&cfg), &default), "configDir {cfg} names the default root");
         dfm::acknowledge(&fx.env).unwrap();
         assert_eq!(state_files(&fx.env), state, "Kiln's state folder is untouched by the move back");
         (r, back)
@@ -482,13 +496,64 @@ mod win {
         }
     }
 
+    /// Whether `dir`'s volume makes hard links, asked of the volume itself (a file there and a second name for it), not
+    /// of the launcher's probe: exFAT and FAT have none, NTFS and ReFS do. With the file system's name when Windows
+    /// gives it.
+    fn hard_links_within(dir: &Path) -> (bool, Option<String>) {
+        let a = dir.join(format!("hard-link-probe-{}", std::process::id()));
+        let b = dir.join(format!("hard-link-probe-{}-2", std::process::id()));
+        std::fs::write(&a, b"x").unwrap();
+        let linked = std::fs::hard_link(&a, &b);
+        eprintln!("a hard link within {}: {linked:?}", dir.display());
+        let _ = std::fs::remove_file(&b);
+        std::fs::remove_file(&a).unwrap();
+        (linked.is_ok(), file_system(dir))
+    }
+
+    /// The name of the file system `p` is on (`NTFS`, `exFAT`, `FAT32`), from `GetVolumeInformationByHandleW`.
+    fn file_system(p: &Path) -> Option<String> {
+        use std::os::windows::io::AsRawHandle;
+        use windows_sys::Win32::Storage::FileSystem::{FILE_FLAG_BACKUP_SEMANTICS, FILE_READ_ATTRIBUTES, GetVolumeInformationByHandleW};
+        let f = std::fs::OpenOptions::new().access_mode(FILE_READ_ATTRIBUTES).share_mode(7).custom_flags(FILE_FLAG_BACKUP_SEMANTICS).open(p).ok()?;
+        let mut name = [0u16; 64];
+        // SAFETY: a valid open handle; the one buffer asked for is `name`, with its length in characters; the others
+        // are not asked for (null, length 0).
+        let ok = unsafe {
+            GetVolumeInformationByHandleW(
+                f.as_raw_handle() as _,
+                std::ptr::null_mut(),
+                0,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                name.as_mut_ptr(),
+                name.len() as u32,
+            )
+        };
+        let end = name.iter().position(|&c| c == 0).unwrap_or(name.len());
+        (ok != 0 && end > 0).then(|| String::from_utf16_lossy(&name[..end]))
+    }
+
     /// Within the exFAT volume (`KILN_TEST_VOLUME_B`): a move from `E:` to `E:` (copies: exFAT has no hard links) that
     /// crashed after the copy is recovered in full, then the same move is made and the old copy removed (the file
-    /// index on exFAT decides that the two places are two folders and every old file another file).
+    /// index on exFAT decides that the two places are two folders and every old file another file). Only on a volume
+    /// without hard links (exFAT, FAT32), asked of the volume itself: on one with them (NTFS) a move within it
+    /// hard-links (`a_move_on_one_letter_by_hard_links`), and this case says SKIPPED.
     #[test]
     fn a_move_within_the_exfat_volume_and_its_recovery() {
         seen();
         let Some(vb) = volume_b("a_move_within_the_exfat_volume_and_its_recovery") else { return };
+        let (links, fs) = hard_links_within(&vb);
+        let fs = fs.unwrap_or_else(|| "a file system Windows does not name".into());
+        if links {
+            eprintln!(
+                "SKIPPED a_move_within_the_exfat_volume_and_its_recovery: KILN_TEST_VOLUME_B ({}) is on {fs}, which has hard links; \
+                 this case needs a volume without them (exFAT, FAT32)",
+                vb.display()
+            );
+            return;
+        }
+        eprintln!("KILN_TEST_VOLUME_B ({}): {fs}, no hard links", vb.display());
         let base = vb.join(format!("exfat-{}", std::process::id()));
         clean(&base);
         let fx = Fixture::build("exfat");
@@ -516,7 +581,7 @@ mod win {
         let c = r.cleanup.unwrap();
         eprintln!("exFAT move: {c:?}");
         assert!(c.done && c.removed_files > 0, "{c:?}");
-        assert_eq!(c.kept.iter().map(|k| k.path.clone()).collect::<Vec<_>>(), [a.join("My Notes")], "{c:?}");
+        assert_kept(&c, &[a.join("My Notes")], "the move within the volume");
         assert_eq!(tree(&b).keys().collect::<Vec<_>>(), in_a.keys().collect::<Vec<_>>());
         assert_eq!(data_only(&tree(&b)), data_only(&in_a));
         assert_same(&fx.env.locate().unwrap().dirs.root, &b, "locate");
@@ -553,6 +618,19 @@ mod win {
         let want = top.join("Jörg Müller").join("データ");
         away_and_back(&fx, &want, &want);
         clean(&top);
+    }
+
+    /// A folder named with forward slashes, as a player may type it or `KILN_TEST_VOLUME_B=E:/scratch` names it
+    /// (`E:/scratch\Kiln Daten`): the same folder as with backslashes, to the end and back, every check by Windows'
+    /// rules and none by the text (Maskinen, kiln#381).
+    #[test]
+    fn forward_slashes() {
+        seen();
+        let fx = Fixture::build("forward-slashes");
+        let base = PathBuf::from(fx.base.to_string_lossy().replace('\\', "/"));
+        assert!(!base.to_string_lossy().contains('\\'), "{}", base.display());
+        let want = base.join("Kiln Daten");
+        away_and_back(&fx, &want, &want);
     }
 
     /// `\\?\` on the picked folder is taken off; the same folder in another case is the same folder.
