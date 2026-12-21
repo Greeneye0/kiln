@@ -67,8 +67,16 @@ Voiceover.Stop();
   neither the game's cue catalog nor a mod's (kiln.assets) fails at once: `Failed`/`NotFound`.
 - **Handles** are Kiln ids (never reused); the game's instance id behind one is generation-checked by the game, so a
   stale handle never touches another sound.
-- **Volume** 0..1 multiplies the cue's own volume and the player's slider for the scene. `PlayMusic` fades in (best
-  effort: a streamed take still loading starts at full volume) and stops the previous Kiln track (fade ≥ 250 ms).
+- **Volume** 0..1 multiplies the cue's own volume and the player's slider for the scene. `PlayMusic` fades in and stops
+  the previous Kiln track (fade ≥ 250 ms).
+- **Fades** (since 0.2.0-dev.33.24). The game's `SoundSetVolume` takes a fade but never reads it (`docs/re/audio.md`,
+  "SoundSetVolume's fade"), so until 0.2.0-dev.33.24 a `SetVolume` fade and a play's fade-in were instant. kiln.audio now
+  steps them itself: linear from the volume heard when the call lands to the target, over the fade's length, by the
+  clock (a frame-rate change does not change the curve). Each drain hands the game the current value, so a fade moves
+  in steps of one frame (UI frame or client step). A new `SetVolume` during a fade starts from the current stepped
+  value; a sound that ends mid-fade (it finishes, `Stop`, world end, mod unload) drops its fade. Stop fades stay the
+  game's own (`SoundStop` reads its fade). A fade-in of a streamed take that is still loading runs on the clock, so the
+  part that passes before its audio begins is not heard.
 - **Scenes** (`SoundScene`): Music, Ui, Game (the world), Ambience, LoreVoiceover. `Play2D` uses the cue's cooked
   `playScene` (Ui/Music/Ambience; `Game` would sit at the origin, so it becomes Ui). `PlayAt`/`PlayOn` use Game.
   Since 0.2.0-dev.32.16 these public Kiln ids translate by `keen::SoundSceneType` name at the client boundary, with one cached mapping. A missing or ambiguous scene refuses its own playback (`SoundHandle.None`, with a warning in `kiln.log`); other named scenes still play. `Sound.Info` returns null for an unnameable scene, and the corresponding `Sound.Status.Scenes` entry is 0 when it cannot be mapped. Relay messages keep Kiln's stable ids.
@@ -364,7 +372,7 @@ sound (ids match) answers the remote entity-id question (C9).
   stop when the mod unloads, and `StopAll` doesn't reach them.
 - `Voiceover.Play` for a remote client's relayed line has no speaker entity (position only).
 - Narration cannot be withdrawn while queued behind another line; Stop applies when it reaches the head.
-- `fade_in` is best effort for streamed takes; `PlayParams` flag bits stay 0 (their meaning is [hyp]).
+- A streamed take's fade-in runs from its start on the clock (see Fades); `PlayParams` flag bits stay 0 (their meaning is [hyp]).
 - The relay has no feedback: server handles cannot be observed.
 - Without kiln.ui (no `kiln.ui.tick`) sounds start only in game (client steps).
 

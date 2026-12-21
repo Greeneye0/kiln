@@ -71,8 +71,8 @@ typedef struct KilnAudioPlay {
     KilnVec3 position;      /* AT: metres */
     float volume;           /* 0..1, multiplies the cue's own volume and the user's scene slider */
     float verify_radius;    /* VERIFY: metres (0 = 10) */
-    int64_t fade_in_ns;     /* > 0: start silent and fade to `volume` (best effort: a streamed take that is still
-                               loading starts at `volume`) */
+    int64_t fade_in_ns;     /* > 0: start silent and fade to `volume`, linearly; kiln.audio steps the fade itself
+                               (set_volume), since 0.2.0-dev.33.24: until then it was instant */
 } KilnAudioPlay;
 
 /* state() */
@@ -208,6 +208,11 @@ typedef struct KilnAudioApi {
     KilnSound(KILN_CALL* play)(KilnOwner owner, const KilnAudioPlay* request);
     /* fade_ns 0 = the game's default (immediate); typical 20..100 ms. A PENDING handle never starts. */
     KilnResult(KILN_CALL* stop)(KilnSound sound, int64_t fade_ns);
+    /* volume 0..1 (clamped; INVALID_ARGUMENT when not finite). fade_ns > 0: kiln.audio fades from the volume now (a fade
+     * running is cut where it stands) to `volume`, linearly over fade_ns, handing the game the value for the time in each
+     * main-thread drain with a fade of 0: the game's SoundSetVolume ignores its own fade argument on every known client
+     * build (since 0.2.0-dev.33.24; before, the change was instant). Stop fades stay the game's. A PENDING sound starts at
+     * the new volume (or fades in to it). UNAVAILABLE: a voice-over line or narration (the player's setting). */
     KilnResult(KILN_CALL* set_volume)(KilnSound sound, float volume, int64_t fade_ns);
     /* Moves the sound (and ends FOLLOW). */
     KilnResult(KILN_CALL* set_position)(KilnSound sound, const KilnVec3* position);

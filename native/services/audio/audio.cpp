@@ -7,8 +7,14 @@
 //    step (in game), whichever comes first; requests that follow an entity wait for a client step;
 //  - voice-over lines and narration: inside the game's voice-over update (hook), with the manager the game passes.
 // Each drain also polls the game for every live handle (SoundIsPlaying: the instance still exists), moves following
-// sounds to their entity's CurrentTransform, applies stop/volume/position requests, and forgets finished handles
-// after 60 s. Handles are Kiln ids; the game's instance ids behind them are generation-checked by the game.
+// sounds to their entity's CurrentTransform, applies stop/position requests, steps volume fades, and forgets finished
+// handles after 60 s. Handles are Kiln ids; the game's instance ids behind them are generation-checked by the game.
+//
+// Volume fades are Kiln's: the game's SoundSetVolume takes a fade but never reads it on any
+// client build with a sigdb record (it stores the volume and tail-calls SetVoiceVolume, which ignores the fade;
+// docs/re/audio.md, "SoundSetVolume's fade"), so set_volume's fade and play's fade_in_ns were instant. Each drain now
+// hands the game the fade's value for the time (linear from where the volume stood to the target, a steady clock, so the
+// curve does not depend on the frame rate) with a fade of 0. Stop fades stay the game's: SoundStop's fade works.
 //
 // The Gate (lane G15): kiln.audio is the binder of the client-owned kind localAudio (schema/registry/localAudio.json;
 // gate_kind.h, ../../core/src/services/client_gate.h): its views (live, voiceVolume) and its actions (play, stop) for
@@ -16,6 +22,7 @@
 // with the Gate under its caller (a handle's stop, volume and position under the sound's owner).
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -69,9 +76,15 @@ struct Entry {
     uint32_t scene = 0;
     KilnEntity entity = 0;
     KilnVec3 position{};
-    float volume = 1.f;
+    float volume = 1.f;       // the volume asked for: the play's, then each set_volume's (a fade's target)
     float verify_radius = 10.f;
     int64_t fade_in = 0;
+    // Kiln's volume fade: from fade_from at fade_start (fade_clock ns) to `volume` over fade_ns; fade_ns 0: none runs.
+    // applied: the last value the game was handed (the play's volume at the start), so a drain calls it only on a change.
+    float fade_from = 0.f;
+    uint64_t fade_start = 0;
+    int64_t fade_ns = 0;
+    float applied = 0.f;
     uint32_t instance = 0;
     uint32_t thread = 0;
     uint32_t language_slot = 0xFFFFFFFFu;
@@ -84,9 +97,6 @@ struct Entry {
     // requests from other threads, applied by the next drain / voice-over update
     bool stop_req = false;
     int64_t stop_fade = 0;
-    bool vol_req = false;
-    float vol_new = 1.f;
-    int64_t vol_fade = 0;
     bool pos_req = false;
     KilnVec3 pos_new{};
 };
@@ -122,6 +132,36 @@ const KilnClientApi* g_client = nullptr;
 const KilnUiTickApi* g_uitick = nullptr;
 
 bool final_state(uint32_t s) { return s == KILN_SOUND_STOPPED || s == KILN_SOUND_FAILED; }
+
+// The fades' clock, ns: steady_clock (QueryPerformanceCounter on Windows), finer than now_ms's GetTickCount64 (~16 ms
+// steps), so a fade moves every drain at any frame rate. Host tests swap it for their own.
+uint64_t steady_ns() {
+    return static_cast<uint64_t>(
+        std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
+}
+uint64_t (*fade_clock)() = &steady_ns;
+
+// The volume at `now`, in set_volume's terms: the fade's point (linear), else the volume asked for. *done: no fade runs
+// any more at `now`.
+float volume_at(const Entry& e, uint64_t now, bool* done = nullptr) {
+    const uint64_t in = now > e.fade_start ? now - e.fade_start : 0;
+    const bool over = e.fade_ns <= 0 || in >= static_cast<uint64_t>(e.fade_ns);
+    if (done) *done = over;
+    if (over) return e.volume;
+    const double t = static_cast<double>(in) / static_cast<double>(e.fade_ns);
+    return static_cast<float>(e.fade_from + (static_cast<double>(e.volume) - e.fade_from) * t);
+}
+
+// A drain's step of a playing sound's volume (main thread, g_mu held): the game gets the fade's value for now, with no
+// fade of its own, when it differs from the last one it got; the fade ends with the target exactly.
+void step_volume(Entry& e) {
+    bool done = false;
+    const float v = volume_at(e, fade_clock(), &done);
+    if (done) e.fade_ns = 0;
+    if (v == e.applied) return;
+    g_sound_set_volume(e.instance, v, 0);
+    e.applied = v;
+}
 
 std::string guid_text(const uint8_t g[16]) {  // .NET Guid text form of the game's byte order
     char b[40];
@@ -166,6 +206,7 @@ void finish(Entry& e, uint32_t state, uint32_t reason) {
     e.state = state;
     e.reason = reason;
     e.ended_ms = now_ms();
+    e.fade_ns = 0;  // a fade it was in ends with it (no drain steps an ended sound)
     if (g_live) --g_live;
     if (state == KILN_SOUND_FAILED) ++g_failed;
     if (g_music_slot == e.id) g_music_slot = 0;
@@ -297,10 +338,13 @@ void start_sound(Entry& e, bool client_tick, uintptr_t world) {
     e.state = KILN_SOUND_PLAYING;
     e.started_ms = now_ms();
     e.position = pos;
+    e.applied = p.volume;
     ++g_played;
-    if (e.fade_in > 0) {
+    if (e.fade_in > 0) {  // started silent; the drains step it up to its volume from here
         e.info_flags |= KILN_AUDIO_INFO_FADE_IN;
-        g_sound_set_volume(inst, e.volume, e.fade_in);
+        e.fade_from = 0.f;
+        e.fade_start = fade_clock();
+        e.fade_ns = e.fade_in;
     }
     if (e.req_flags & KILN_AUDIO_MUSIC_SLOT) {
         if (g_music_slot && g_music_slot != e.id) {
@@ -340,11 +384,7 @@ void update_sound(Entry& e, bool client_tick, uintptr_t world) {
         finish(e, KILN_SOUND_STOPPED, KILN_AUDIO_END_FINISHED);
         return;
     }
-    if (e.vol_req) {
-        e.vol_req = false;
-        e.volume = e.vol_new;
-        g_sound_set_volume(e.instance, e.vol_new, e.vol_fade);
-    }
+    step_volume(e);
     if (e.pos_req) {
         e.pos_req = false;
         e.following = false;
@@ -899,13 +939,21 @@ KilnResult KILN_CALL api_set_volume(KilnSound h, float volume, int64_t fade_ns) 
     Entry& e = it->second;
     if (e.kind != KILN_AUDIO_KIND_SOUND) return KILN_ERR_UNAVAILABLE;  // voice-over volume is the player's setting
     if (final_state(e.state)) return KILN_OK;
-    if (e.state == KILN_SOUND_PENDING) {
-        e.volume = std::clamp(volume, 0.f, 1.f);
+    const float to = std::clamp(volume, 0.f, 1.f);
+    if (e.state == KILN_SOUND_PENDING) {  // it starts at this volume (or fades in to it): nothing to fade from yet
+        e.volume = to;
         return KILN_OK;
     }
-    e.vol_req = true;
-    e.vol_new = std::clamp(volume, 0.f, 1.f);
-    e.vol_fade = fade_ns > 0 ? fade_ns : 0;
+    // From where the volume stands now (a fade running is cut there) to the new one; the next drain applies it.
+    const uint64_t now = fade_clock();
+    const float from = volume_at(e, now);
+    e.volume = to;
+    e.fade_ns = 0;
+    if (fade_ns > 0 && from != to) {
+        e.fade_from = from;
+        e.fade_start = now;
+        e.fade_ns = fade_ns;
+    }
     return KILN_OK;
 }
 
