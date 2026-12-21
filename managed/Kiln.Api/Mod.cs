@@ -259,10 +259,11 @@ public sealed class ModContext
         return !LateCall(api, caller, kind);
     }
 
-    /// <summary>The mod whose code calls an any-thread read, as <c>Markers.Get</c>, <c>Camera.InfoOf</c> and
-    /// <c>Network.HandshakeProperty</c> find it: the mod whose callback runs on this thread (<see cref="TryCaller"/>), else
-    /// the mod whose load context holds <paramref name="calling"/> (its own thread or task, where no mod is on the thread:
-    /// <see cref="OwnerOfAssembly"/>). False for a late call from either (<see cref="LateCall"/>, logged once): the read
+    /// <summary>The mod whose code calls an any-thread read: the one rule of <c>Markers.Get</c>,
+    /// <c>Network.HandshakeProperty</c>, <c>Sound.ReplacementOf</c>, <c>OwnedEntityRecords.Body</c> and the named-code reads
+    /// (<c>Blocks.FindBrain</c>, <c>EmfLua.FindExport</c>, ...). The mod whose callback runs on this thread
+    /// (<see cref="TryCaller"/>), else the mod whose load context holds <paramref name="calling"/> (its own thread or task,
+    /// where no mod is on the thread: <see cref="OwnerOfAssembly"/>). False for a late call from either (<see cref="LateCall"/>, logged once): the read
     /// answers its "nothing" value. True with null: no mod's code (Kiln's own). The read passes
     /// <c>Assembly.GetCallingAssembly()</c> and is <c>[MethodImpl(MethodImplOptions.NoInlining)]</c>, so the calling
     /// assembly is its caller's.</summary>

@@ -87,7 +87,7 @@ public static unsafe partial class Markers
     {
         ArgumentNullException.ThrowIfNull(id);
         if (!MarkerAnchors.ValidKey(id)) throw new ArgumentException("id must be 1 to 64 characters of A-Z a-z 0-9 _ . : -", nameof(id));
-        if (!ReadCaller("Markers.Get", Assembly.GetCallingAssembly(), out var mod) || mod is not { Owner: not 0 }) return null;
+        if (!ModContext.TryReader("Markers.Get", Assembly.GetCallingAssembly(), out var mod) || mod is not { Owner: not 0 }) return null;
         var t = MarkersNative.Reads;
         if (t == null) return null;
         var key = Encoding.UTF8.GetBytes(id);
@@ -114,7 +114,7 @@ public static unsafe partial class Markers
         [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: the mod whose code reads
         get
         {
-            if (!ReadCaller("Markers.All", Assembly.GetCallingAssembly(), out var mod)) return [];
+            if (!ModContext.TryReader("Markers.All", Assembly.GetCallingAssembly(), out var mod)) return [];
             var t = MarkersNative.Reads;
             if (t == null) return [];
             var rows = Fetch(t, 0, 0, false);
@@ -143,7 +143,7 @@ public static unsafe partial class Markers
     [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: the mod whose code reads
     public static IReadOnlyList<MarkerInfo> Sent(EntityId player = default)
     {
-        if (!ReadCaller("Markers.Sent", Assembly.GetCallingAssembly(), out var mod) || mod is not { Owner: not 0 }) return [];
+        if (!ModContext.TryReader("Markers.Sent", Assembly.GetCallingAssembly(), out var mod) || mod is not { Owner: not 0 }) return [];
         var t = MarkersNative.Reads;
         if (t == null) return [];
         var rows = Fetch(t, mod.Owner, player.Value, true);
@@ -169,7 +169,7 @@ public static unsafe partial class Markers
     public static IReadOnlyList<string> SuppressedSent(EntityId player)
     {
         if (player.IsNone) return [];
-        if (!ReadCaller("Markers.SuppressedSent", Assembly.GetCallingAssembly(), out var mod) || mod is not { Owner: not 0 }) return [];
+        if (!ModContext.TryReader("Markers.SuppressedSent", Assembly.GetCallingAssembly(), out var mod) || mod is not { Owner: not 0 }) return [];
         var t = MarkersNative.Reads;
         if (t == null) return [];
         var rows = Fetch(t, mod.Owner, player.Value, true);
@@ -182,16 +182,9 @@ public static unsafe partial class Markers
 
     // ---- the reads' parts ----
 
-    // The mod whose code reads (contract §5: a per-mod value reads as the caller's own): the mod whose callback runs on
-    // this thread, else the mod whose assembly called (its own thread or task). False for a late call: the read answers
-    // null or empty (logged once per mod and API). Null with true: no mod's code (Kiln's own).
-    private static bool ReadCaller(string api, Assembly calling, out ModContext? mod)
-    {
-        if (!ModContext.TryCaller(api, out mod)) return false;
-        if (mod is not null) return true;
-        mod = ModContext.OwnerOfAssembly(calling);
-        return !ModContext.LateCall(api, mod);
-    }
+    // The mod whose code reads (contract §5: a per-mod value reads as the caller's own) is ModContext.TryReader's: the mod
+    // whose callback runs on this thread, else the mod whose assembly called (its own thread or task). False for a late
+    // call: the read answers null or empty (logged once per mod and API). Null with true: no mod's code (Kiln's own).
 
     // One list read. Each native answer is one snapshot: the records it wrote are all of one moment, and *count is how many
     // that moment had. When they did not all fit (the first guess was small, or the list grew between two calls), read

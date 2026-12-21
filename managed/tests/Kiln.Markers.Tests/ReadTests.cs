@@ -245,6 +245,39 @@ public sealed class ReadTests : MarkersFixture
         Assert.Contains(Backend.Lines, l => l.Contains("Markers.Get", StringComparison.Ordinal));
     }
 
+    // [AnyThread]: a mod's own code on a thread of its own, with nothing flowed to it (no tick frame, no task of the mod's),
+    // reads its own key and its markers Mine: the calling code's load context names the mod (ModContext.TryReader, the rule
+    // Network.HandshakeProperty and the named-code reads share). The same code in no mod's load context reads none of its
+    // own. Once the mod unloaded, that thread's reads are late calls: null and empty, not another mod's markers.
+    [Fact]
+    public void A_mods_own_thread_reads_its_own_markers()
+    {
+        var mod = Mod("own.mod", 78);
+        var other = Mod("other.mod", 79);
+        As(mod, () => Markers.Set(new MarkerSpec("camp", Gate, "Own camp", MarkerIcon.None, MarkerSurface.Compass)));
+        As(other, () => Markers.Set(new MarkerSpec("fort", Gate, "Other fort", MarkerIcon.None, MarkerSurface.Compass)));
+        var alc = new System.Runtime.Loader.AssemblyLoadContext("markers-read-mod", isCollectible: true);
+        try
+        {
+            var code = alc.LoadFromAssemblyPath(typeof(MarkersBareThreadReads).Assembly.Location);
+            ModContext.Remember(code, mod);
+            var type = code.GetType(typeof(MarkersBareThreadReads).FullName!)!;
+            MarkerInfo? Get(string id) => (MarkerInfo?)type.GetMethod(nameof(MarkersBareThreadReads.Get))!.Invoke(null, [id]);
+            IReadOnlyList<MarkerInfo> All() => (IReadOnlyList<MarkerInfo>)type.GetMethod(nameof(MarkersBareThreadReads.All))!.Invoke(null, null)!;
+
+            Assert.Equal(("Own camp", true), (Get("camp")?.Spec.Text, Get("camp")?.Mine == true));
+            Assert.Equal(["other.mod/fort/False", "own.mod/camp/True"], All().Select(m => $"{m.Owner}/{m.Id}/{m.Mine}"));  // by mod id
+            Assert.Null(MarkersBareThreadReads.Get("camp"));                                 // the same code in no mod's load context
+            Assert.All(MarkersBareThreadReads.All(), m => Assert.False(m.Mine));
+
+            mod.Retire();                                                                     // its thread outlives it: a late call
+            Assert.Null(Get("camp"));
+            Assert.Empty(All());
+            Assert.Single(As(other, () => Markers.All), m => m.Id == "fort" && m.Mine);
+        }
+        finally { alc.Unload(); }
+    }
+
     [Fact]
     public void DisplayName_is_never_null_or_empty()
     {
@@ -253,5 +286,28 @@ public sealed class ReadTests : MarkersFixture
         Assert.Equal("Marker", new MarkerInfo { Id = "k", Owner = "m", Spec = spec, DisplayName = "" }.DisplayName);
         Assert.Equal("Marker", new MarkerInfo { Id = "k", Owner = "m", Spec = spec, DisplayName = null! }.DisplayName);
         Assert.Equal("Camp", new MarkerInfo { Id = "k", Owner = "m", Spec = spec, DisplayName = "Camp" }.DisplayName);
+    }
+}
+
+/// <summary>Markers.Get and Markers.All on a thread of their own with nothing flowed to it.
+/// <see cref="ReadTests.A_mods_own_thread_reads_its_own_markers"/> also loads this assembly again in a collectible load context
+/// that names a mod, and calls these there: that copy's read is the mod's own code.</summary>
+public static class MarkersBareThreadReads
+{
+    public static MarkerInfo? Get(string id) => OnBareThread(() => Markers.Get(id));
+
+    public static IReadOnlyList<MarkerInfo> All() => OnBareThread(() => Markers.All);
+
+    private static T OnBareThread<T>(Func<T> read)
+    {
+        T seen = default!;
+        Thread thread;
+        using (ExecutionContext.SuppressFlow())
+        {
+            thread = new Thread(() => seen = read());
+            thread.Start();
+        }
+        thread.Join();
+        return seen;
     }
 }
