@@ -462,6 +462,51 @@ int main() {
         step(pred); step(srv);
         check(pred[0x59] != kFly && srv[0x59] != kFly, "NoClip, then Creative off: no copy flies");
     }
+    {
+        // how long the end of Kiln's flight stays Kiln's (flight_math.h end_owed)
+        fresh();
+        set_rule(3, &fly); step(srv);
+        set_rule(3, nullptr);
+        check(step(srv) == kFall, "end window: Kiln's flight ends with its rule");
+        for (int i = 0; i < 10; ++i) f::refresh();
+        srv[0x59] = kFly;
+        check(step(srv) == kFall, "end window: put back a few ticks later, it ends again");
+        for (uint64_t i = 0; i <= fm::kEndTicks; ++i) f::refresh();
+        srv[0x59] = kFly;
+        check(step(srv) == kFly && !f::flown_recently(3, srv),
+              "end window: a flying state that turns up after the window is not Kiln's (left alone)");
+        // a flying state written back step after step (another party forcing it): ended a bounded number of times
+        fresh();
+        set_rule(3, &fly); step(srv);
+        set_rule(3, nullptr); step(srv);
+        uint32_t ended = 0;
+        for (uint32_t i = 0; i < fm::kEndTakes + 4; ++i) {
+            srv[0x59] = kFly;
+            if (step(srv) != kFly) ++ended;
+        }
+        check(ended == fm::kEndTakes, "end window: a flying state forced back every step is ended kEndTakes times, then left alone");
+        srv[0x59] = kFly;
+        check(step(srv) == kFly, "end window: and stays the other party's");
+        // Kiln's next take-off makes the end of that flight Kiln's again
+        srv[0x59] = kFall;
+        set_rule(3, &fly);
+        check(step(srv) == kFly, "end window: a new take-off");
+        set_rule(3, nullptr); step(srv);
+        srv[0x59] = kFly;
+        check(step(srv) == kFall, "end window: a new take-off's flight ends again when put back");
+        // another party's take-off through the game's decision right after Kiln's flight ended: not Kiln's at once
+        fresh();
+        set_rule(3, &fly); step(pred);
+        set_rule(3, nullptr);
+        check(step(pred) == kFall, "their take-off: Kiln's flight ended");
+        frame[1] = pred; it[1] = pred; c.rax = kFly;
+        run_state(c);
+        pred[0x59] = static_cast<uint8_t>(c.rax);
+        check(pred[0x59] == kFly, "their take-off: another party's decision to fly the character stands");
+        check(step(pred) == kFly && step(pred) == kFly && !f::flown_recently(3, pred),
+              "their take-off: its flight is left alone, not ended or adopted");
+        check(spark_flies(), "end window: the building spark keeps its own flight throughout");
+    }
     set_rule(3, nullptr);
     f::reset(); frame[1] = dyn; it[1] = dyn; dyn[0x59] = fm::kFalling; c.rax = fm::kFalling;
 

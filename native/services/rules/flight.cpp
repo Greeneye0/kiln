@@ -128,6 +128,23 @@ std::atomic<uintptr_t> g_move_from{0}, g_move_to{0};
 std::atomic<uint64_t> g_pinned{0};    // mover calls that ran with the body's default row pinned (hk_mover)
 std::atomic<bool> g_pinned_told{false};
 
+// The end of Kiln's flight of a character (since 0.2.0-dev.33.23; flight_math.h end_owed): the records Kiln may still take
+// since the character's last take-off, and the tick until which the end of its flight is Kiln's. Player ids by index,
+// other ids (simulated characters) in a small table that reuses its oldest entry.
+struct Owed {
+    std::atomic<uint32_t> id{0}, takes{0};
+    std::atomic<uint64_t> until{0};
+};
+Owed g_owed_player[1024];
+constexpr int kOwedExtra = 32;
+Owed g_owed_extra[kOwedExtra];
+std::atomic<unsigned> g_owed_next{0};
+std::atomic<uint64_t> g_ticks{0};  // refresh(): the server's and the client's ticks
+// the records taken back, and the last one, for the log (refresh() reports them once a tick)
+std::atomic<uint64_t> g_taken{0};
+std::atomic<uint32_t> g_taken_entity{0};
+std::atomic<uintptr_t> g_taken_dyn{0};
+
 uint64_t stamp() { return g_seen.fetch_add(1, std::memory_order_relaxed) + 1; }
 
 void note_flying(uint32_t e, const void* dyn) {
@@ -199,21 +216,76 @@ bool flown_recently(uint32_t e, const void* dyn) {
     return false;
 }
 
-void forget_flying(uint32_t e, const void* dyn) {
+// True when `dyn` was a record of `e` Kiln knew.
+bool forget_flying(uint32_t e, const void* dyn) {
     auto ptr = reinterpret_cast<uintptr_t>(dyn);
+    bool gone = false;
     if (e && e <= 1023) {
-        g_player_dyn[e][0].compare_exchange_strong(ptr, 0);
+        gone = g_player_dyn[e][0].compare_exchange_strong(ptr, 0);
         ptr = reinterpret_cast<uintptr_t>(dyn);
-        g_player_dyn[e][1].compare_exchange_strong(ptr, 0);
+        gone = g_player_dyn[e][1].compare_exchange_strong(ptr, 0) || gone;
     } else {
         for (int i = 0; i < kRecent; ++i)
-            if (g_recent_id[i].load() == e) { ptr = reinterpret_cast<uintptr_t>(dyn); g_recent_dyn[i].compare_exchange_strong(ptr, 0); }
+            if (g_recent_id[i].load() == e) {
+                ptr = reinterpret_cast<uintptr_t>(dyn);
+                gone = g_recent_dyn[i].compare_exchange_strong(ptr, 0) || gone;
+            }
     }
+    return gone;
+}
+
+Owed* owed(uint32_t e, bool make) {
+    if (!e) return nullptr;
+    if (e <= 1023) return &g_owed_player[e];
+    for (auto& o : g_owed_extra)
+        if (o.id.load() == e) return &o;
+    if (!make) return nullptr;
+    Owed& o = g_owed_extra[g_owed_next.fetch_add(1) % kOwedExtra];
+    o.takes.store(0);
+    o.until.store(0);
+    o.id.store(e);
+    return &o;
+}
+
+// Kiln took `e` off: the records it may take back start over.
+void took_off(uint32_t e) {
+    if (Owed* o = owed(e, true)) o->takes.store(flight_math::kEndTakes, std::memory_order_relaxed);
+}
+
+// A flight of `e` that Kiln knew ended (Kiln ended or landed it, or saw its record out of BuildingFlying).
+void flight_ended(uint32_t e) {
+    if (Owed* o = owed(e, false))
+        o->until.store(flight_math::end_until(g_ticks.load(std::memory_order_relaxed)), std::memory_order_relaxed);
+}
+
+// Another party took `e` off: no flight of it is Kiln's to take back.
+void disown(uint32_t e) {
+    if (Owed* o = owed(e, false)) o->takes.store(0, std::memory_order_relaxed);
+}
+
+// `dyn`, a record of `e` in BuildingFlying that Kiln has no record of, is Kiln's flight when the end of Kiln's flight of
+// `e` is still Kiln's (flight_math.h end_owed): the game put the state back after Kiln ended it, or it is another copy
+// of the character whose record Kiln lost (a hosting game has two).
+bool take_back(uint32_t e, const void* dyn) {
+    Owed* o = owed(e, false);
+    if (!o) return false;
+    const uint64_t now = g_ticks.load(std::memory_order_relaxed);
+    uint32_t takes = o->takes.load(std::memory_order_relaxed);
+    do {
+        if (!flight_math::end_owed(takes, o->until.load(std::memory_order_relaxed), now)) return false;
+    } while (!o->takes.compare_exchange_weak(takes, takes - 1, std::memory_order_relaxed));
+    note_flying(e, dyn);
+    g_taken_entity.store(e, std::memory_order_relaxed);
+    g_taken_dyn.store(reinterpret_cast<uintptr_t>(dyn), std::memory_order_relaxed);
+    g_taken.fetch_add(1, std::memory_order_relaxed);
+    return true;
 }
 
 // Kiln's flight of `e` is in `dyn`: a record Kiln took off with, or (`flying`: `dyn` is in BuildingFlying) the record of
-// a flight of `e` that has not ended, moved there.
-bool owned(uint32_t e, const void* dyn, bool flying) { return flown_recently(e, dyn) || (flying && follow_move(e, dyn)); }
+// a flight of `e` that has not ended, moved there, or one whose end Kiln has not seen hold yet (take_back).
+bool owned(uint32_t e, const void* dyn, bool flying) {
+    return flown_recently(e, dyn) || (flying && (follow_move(e, dyn) || take_back(e, dyn)));
+}
 
 // The log hears of moves once a tick, the first few of a world only (a flight through many teleports is quiet).
 constexpr uint64_t kMovesTold = 8;
@@ -225,6 +297,17 @@ void report_moves() {
     logf(KILN_LOG_INFO, "character flight: entity %u's locomotion record moved (0x%llx -> 0x%llx: the game moved its components, as a "
          "teleport does); still in Kiln's flight (%llu move(s) followed%s)", g_move_entity.load(), (unsigned long long)g_move_from.load(),
          (unsigned long long)g_move_to.load(), (unsigned long long)n, n >= kMovesTold ? "; further ones without a line" : "");
+}
+
+std::atomic<uint64_t> g_taken_told{0};
+void report_taken() {
+    const uint64_t n = g_taken.load(std::memory_order_relaxed);
+    uint64_t told = g_taken_told.load(std::memory_order_relaxed);
+    if (n == told || told >= kMovesTold || !g_taken_told.compare_exchange_strong(told, n)) return;
+    logf(KILN_LOG_INFO, "character flight: entity %u is in the flying state at a locomotion record Kiln had no record of (0x%llx) "
+         "soon after its flight ended: still Kiln's flight (the game put the state back, or another copy of the character), "
+         "so it ends or flies on by the character's rules (%llu taken%s)", g_taken_entity.load(),
+         (unsigned long long)g_taken_dyn.load(), (unsigned long long)n, n >= kMovesTold ? "; further ones without a line" : "");
 }
 
 bool flight_possible() {
@@ -288,13 +371,17 @@ void state_body(StateTap::ModifyEvent& ev) {
     void* actor = *reinterpret_cast<void**>(reinterpret_cast<uintptr_t>(ev.stackPtr) + static_cast<uint8_t>(L.loco_actor));
     if (!dyn || !actor) return;
     const uint8_t cur = dyn[L.loco_state];
-    if (cur != flight_math::kBuildingFlying && !(kiln_rules_bridge::flags_seen() & kFlies)) return;
     const uint8_t game = ev.nextState;
+    // the game's decision itself enters BuildingFlying: a take-off another party decided (the game's own decision never
+    // does for a character; another mod's flight hooks it), whose flight is not Kiln's to take back (take_back)
+    const bool their_takeoff = cur != flight_math::kBuildingFlying && game == flight_math::kBuildingFlying;
+    if (cur != flight_math::kBuildingFlying && !their_takeoff && !(kiln_rules_bridge::flags_seen() & kFlies)) return;
     uint32_t e = 0;
     KilnRulesPlayer r{};
     const bool has = rules_for(ev.programCtx, &e, &r);
     const bool was_ours = owned(e, dyn, cur == flight_math::kBuildingFlying);
     const bool enabled = has && armed(r);
+    if (their_takeoff && !enabled) disown(e);
     if (!enabled && !(cur == flight_math::kBuildingFlying && was_ours)) return;
     float input_vy = 0.0f;
     std::memcpy(&input_vy, dyn + 4, sizeof input_vy);  // inputVelocity.y
@@ -304,8 +391,12 @@ void state_body(StateTap::ModifyEvent& ev) {
     const bool ours = cur != flight_math::kBuildingFlying || was_ours;
     const uint8_t next = flight_math::next_state(cur, game, ours, enabled && flight(r), base_only(r), actor_of(actor), input_vy,
                                                  enabled && noclip(r));
-    if (next == flight_math::kBuildingFlying && ours) note_flying(e, dyn);
-    else if (ours) forget_flying(e, dyn);
+    if (next == flight_math::kBuildingFlying && ours) {
+        note_flying(e, dyn);
+        if (cur != flight_math::kBuildingFlying) took_off(e);
+    } else if (ours && forget_flying(e, dyn)) {
+        flight_ended(e);
+    }
     if (next == game) return;
     if (next == flight_math::kBuildingFlying) S.takeoffs.fetch_add(1, std::memory_order_relaxed);
     else if (next == flight_math::kWalking) S.landings.fetch_add(1, std::memory_order_relaxed);
@@ -489,11 +580,17 @@ void reset() {
     for (int i = 0; i < kRecent; ++i) { g_recent_id[i].store(0); g_recent_dyn[i].store(0); g_recent_seen[i].store(0); }
     g_moves.store(0);
     g_moves_told.store(0);
+    for (auto& o : g_owed_player) { o.takes.store(0); o.until.store(0); }
+    for (auto& o : g_owed_extra) { o.id.store(0); o.takes.store(0); o.until.store(0); }
+    g_taken.store(0);
+    g_taken_told.store(0);
 }
 
 void refresh() {
+    g_ticks.fetch_add(1, std::memory_order_relaxed);
     if (!g_api) return;
     report_moves();
+    report_taken();
     if (g_pinned.load(std::memory_order_relaxed) && !g_pinned_told.exchange(true))
         logf(KILN_LOG_INFO, "character flight: the mover steers with the body's default row (the game's sneak and strafing rows "
              "are not used while Kiln flies a character)");

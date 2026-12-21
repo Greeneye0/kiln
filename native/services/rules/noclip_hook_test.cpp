@@ -412,13 +412,22 @@ int main() {
     c.rax = flight_math::kBuildingFlying; run_state(c);
     check(c.rax == flight_math::kFalling, "records moved in the step that ended NoClip: it falls too");
     rec[4][0x59] = flight_math::kFalling;
-    // a flight that is over is not Kiln's to take again: a BuildingFlying record of that player that turns up later
-    // (another mod's flight) is left alone
+    // right after Kiln's flight ended, a BuildingFlying record of that player Kiln has no record of is Kiln's flight put
+    // back (a hosting game's other copy, the game's own correction: since 0.2.0-dev.33.23): it ends again
     std::memcpy(rec[5], rec[4], 128); rec[5][0x59] = flight_math::kBuildingFlying; use(rec[5]);
+    c.rax = flight_math::kBuildingFlying; run_state(c);
+    rec[5][0x59] = static_cast<uint8_t>(c.rax);
+    step();
+    check(c.rax == flight_math::kFalling && seen_enabled == 1 && !f::flown_recently(3, rec[5]),
+          "right after Kiln's flight ended, the player's flying state put back at another record ends again, with collision");
+    // a flight that is over is not Kiln's to take again once another party takes the player off (another mod's flight
+    // enters BuildingFlying through the game's decision): left alone
+    c.rax = flight_math::kBuildingFlying; run_state(c);
+    rec[5][0x59] = static_cast<uint8_t>(c.rax);
     c.rax = flight_math::kBuildingFlying; run_state(c);
     step();
     check(c.rax == flight_math::kBuildingFlying && seen_enabled == 1 && !f::flown_recently(3, rec[5]),
-          "after Kiln's flight ended, another BuildingFlying record of the player is not adopted");
+          "after Kiln's flight ended, another party's take-off of the player is not adopted or ended");
 
     // a host: the server's record and the prediction's, both flying; the server's moves, the prediction's stays
     {

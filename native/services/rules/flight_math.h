@@ -81,6 +81,29 @@ inline uint8_t next_state(uint8_t cur, uint8_t game, bool ours, bool armed, bool
     return game;
 }
 
+// ---- when Kiln's flight of a character is over (since 0.2.0-dev.33.23; flight.cpp owned()) ----
+//
+// Kiln knows its flights by a character's locomotion records. A record it has no record of in BuildingFlying is not its
+// flight, and nothing of Kiln's would end it: the state sticks, and the game's own mover flies the character where the
+// camera points. A hosting game has the player twice (its server world's copy and its prediction's), and the game may
+// set one copy's state from the other's: after Kiln ended both, a copy came back in BuildingFlying, and the player flew
+// on after every rule had ended (the owner's report on 33.23). So a flight Kiln took off is still Kiln's for a while
+// after Kiln ended or landed it: a record of that character in BuildingFlying that Kiln has no record of, up to
+// kEndTicks ticks (the server's and the client's ticks) after Kiln last saw a flight of it end, is Kiln's flight, and
+// ends or flies on by the character's rules like any other. At most kEndTakes such records per take-off: a flight that
+// keeps coming back after that is someone else's (another mod putting the state there every step), and a take-off that
+// another party decided (the state decision turning another state into BuildingFlying while the character's rules do
+// not fly it) is someone else's at once. The building spark is another entity: never Kiln's.
+constexpr uint64_t kEndTicks = 600;
+constexpr uint32_t kEndTakes = 64;
+
+// `takes`: the records Kiln may still take since the character's last take-off; `until`: the tick until which the end of
+// its flight is Kiln's (0: Kiln has not seen a flight of it end); `now`: the tick now.
+inline bool end_owed(uint32_t takes, uint64_t until, uint64_t now) { return takes > 0 && until != 0 && now <= until; }
+
+// The tick until which the end of a flight that ended at `now` is Kiln's.
+inline uint64_t end_until(uint64_t now) { return now + kEndTicks; }
+
 // ---- the flight's look and the actions in it (since 0.2.0-dev.32.37; flight_pose.cpp, docs/re/rules.md 10) ----
 //
 // locomotion_animation picks the player's animation state from the locomotion state with a jump table over 0..10;
