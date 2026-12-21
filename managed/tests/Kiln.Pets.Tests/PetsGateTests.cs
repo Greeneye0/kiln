@@ -2,6 +2,7 @@
 // The Gate's petState (lane G7): what Kiln.Pets publishes to kiln.pets for each pet (summoned, order, downed, level, health),
 // a released pet as gone, and which requests are counted as petState's actions. Since 1.0: a Gate request kiln.pets hands
 // out (state_take) runs as the owner's Pets request and settles into one answer (state_answer), never also noted.
+using System.Collections.Concurrent;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -114,9 +115,50 @@ public sealed class PetsGateRequestTests : IDisposable
 
     private void Step()
     {
+        FindTaken();
         _roster.Step();
         _world.Step++;
         _world.Now += 1 / 60.0;
+        AwaitAnswers();
+    }
+
+    // A request settles inside the roster's step, but its answer reaches PetsGate's queue on a pool thread (Op.Source continues
+    // asynchronously). On a loaded machine that came after the test's next ticks, or after the test: then the next test's table
+    // got it. So a step ends once every request it settled has its answer in that queue: a test counts ticks, not the pool's delay.
+    private static readonly ConcurrentQueue<PetsGate.GateAnswer> Queued =
+        (ConcurrentQueue<PetsGate.GateAnswer>)typeof(PetsGate).GetField("Answers", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!;
+    private readonly List<(ulong Ticket, PetRoster.Op? Op)> _taken = [];  // handed out, its answer not seen yet
+
+    // the batches Take handed out since the last step, each request with the roster's op for it (null: refused at once)
+    private void FindTaken()
+    {
+        foreach (var batch in HandedOut)
+        {
+            using var doc = JsonDocument.Parse(batch);
+            foreach (var e in doc.RootElement.EnumerateArray())
+            {
+                var ticket = ulong.Parse(e.GetProperty("ticket").GetString()!);
+                var op = Ops().FirstOrDefault(o => o.GateTicket == ticket);
+                if (op is null && e.GetProperty("request").TryGetProperty("requestId", out var id)) op = Retained(Guid.Parse(id.GetString()!));
+                _taken.Add((ticket, op));
+            }
+        }
+        HandedOut.Clear();
+    }
+
+    private void AwaitAnswers()
+    {
+        var until = DateTime.UtcNow.AddSeconds(10);
+        foreach (var (ticket, op) in _taken.ToArray())
+        {
+            if (op is { Source.Task.IsCompleted: false }) continue;
+            while (!Queued.Any(a => a.Ticket == ticket) && !Answered.Any(a => a.Ticket == ticket))
+            {
+                Assert.True(DateTime.UtcNow < until, $"request {ticket} settled and its answer never came");
+                Thread.Sleep(1);
+            }
+            _taken.Remove((ticket, op));
+        }
     }
 
     private T Settle<T>(Task<T> t)
@@ -140,13 +182,11 @@ public sealed class PetsGateRequestTests : IDisposable
 
     private PetsGate.GateAnswer Ask(ulong ticket, string action, PetId pet, object? request = null) => Settle(PetsGate.Run(_roster, Taken(ticket, action, pet, request)));
 
-    private PetRoster.Op? Retained(Guid requestId)
-    {
-        var map = (System.Collections.IDictionary)typeof(PetRoster).GetField("_retained", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(_roster)!;
-        foreach (System.Collections.DictionaryEntry e in map)
-            if (((PetRoster.Op)e.Value!).OperationId == requestId) return (PetRoster.Op)e.Value!;
-        return null;
-    }
+    private IEnumerable<PetRoster.Op> Ops() =>
+        ((System.Collections.IDictionary)typeof(PetRoster).GetField("_retained", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(_roster)!)
+        .Values.Cast<PetRoster.Op>();
+
+    private PetRoster.Op? Retained(Guid requestId) => Ops().FirstOrDefault(o => o.OperationId == requestId);
 
     [Fact]
     public void A_gate_summon_runs_as_the_owners_summon_and_is_the_gates_record_not_a_noted_one()
@@ -394,6 +434,7 @@ public sealed class PetsGateRequestTests : IDisposable
     // ---- Serve: the native take and answer (kiln_pets.h state_take, state_answer) ----
 
     private static readonly Queue<string> Waiting = new();
+    private static readonly List<string> HandedOut = [];
     private static readonly List<(ulong Ticket, uint Outcome, string Receipt, string Reason)> Answered = [];
     private static int _takes;
 
@@ -406,7 +447,7 @@ public sealed class PetsGateRequestTests : IDisposable
         var b = Encoding.UTF8.GetBytes(Waiting.Peek());
         *len = (nuint)b.Length;
         if ((nuint)b.Length + 1 > cap) return PetsNative.BufferTooSmall;
-        Waiting.Dequeue();
+        HandedOut.Add(Waiting.Dequeue());
         b.CopyTo(new Span<byte>(buf, b.Length));
         buf[b.Length] = 0;
         return PetsNative.Ok;
@@ -428,6 +469,8 @@ public sealed class PetsGateRequestTests : IDisposable
     private unsafe void NativeTable(uint size)
     {
         Waiting.Clear();
+        HandedOut.Clear();
+        Queued.Clear();
         Answered.Clear();
         _takes = 0;
         _backend.Pets = 0;
@@ -454,7 +497,6 @@ public sealed class PetsGateRequestTests : IDisposable
         {
             PetsGate.Serve(_roster);
             Step();
-            Thread.Sleep(1);
         }
     }
 
