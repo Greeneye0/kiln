@@ -79,7 +79,7 @@
         {
           "symbol": "world/RegisterAllPrograms",
           "mode": "steer",
-          "at": "native/services/world/programs.cpp:954"
+          "at": "native/services/world/programs.cpp:1014"
         },
         {
           "symbol": "types/ProgramRunner",
@@ -142,7 +142,7 @@
       ],
       "evidence": [
         "native/services/world/program_budget.cpp:1-6",
-        "native/services/world/program_budget.cpp:111-112",
+        "native/services/world/program_budget.cpp:113-114",
         "native/core/abi/services/kiln_world_budget.h:27"
       ],
       "confidence": "checked",
@@ -178,7 +178,7 @@
           "literals": [
             "native/services/world/world_internal.h:60 EngineDesc 0x188 (program descriptor layout compiled in; only flags/interval/names offsets are checked against sigdb)"
           ],
-          "at": "native/services/world/programs.cpp:864-873"
+          "at": "native/services/world/programs.cpp:924-933"
         }
       ],
       "api": [
@@ -388,7 +388,7 @@
         "sigdb/symbols/server.d/world.json:620",
         "native/services/world/writes.cpp:588-593",
         "native/services/world/writes.cpp:473-485",
-        "native/services/world/writes.cpp:887"
+        "native/services/world/writes.cpp:886"
       ],
       "confidence": "checked",
       "note": "Reads the registry's saved and replicated bit sets for a component index; only reported back as KILN_WORLD_WROTE_SAVED/REPLICATED flags on a tracked write's result, never used to choose a write."
@@ -674,7 +674,7 @@
       "evidence": [
         "sigdb/symbols/server.d/world.json:543",
         "native/services/world/world.cpp:84",
-        "native/services/world/programs.cpp:910-921"
+        "native/services/world/programs.cpp:970-981"
       ],
       "confidence": "checked",
       "note": "Reads the event type map of a world to list its event types; read only."
@@ -713,8 +713,8 @@
       ],
       "evidence": [
         "native/services/world/program_budget.cpp:1-6",
-        "native/services/world/program_budget.cpp:117-131",
-        "managed/services/Kiln.World/ProgramBudget.cs:43"
+        "native/services/world/program_budget.cpp:119-133",
+        "managed/services/Kiln.World/ProgramBudget.cs:44"
       ],
       "confidence": "checked",
       "note": "Says kiln.world.budget is published; its answers count Kiln's slot ledger and the program-table directory kiln.world read in each world's Pre (no game memory read for it)."
@@ -743,7 +743,7 @@
         {
           "symbol": "world/RegisterAllPrograms",
           "mode": "steer",
-          "at": "native/services/world/programs.cpp:954"
+          "at": "native/services/world/programs.cpp:1014"
         }
       ],
       "writes": [
@@ -761,9 +761,9 @@
           ],
           "literals": [
             "native/services/world/world_internal.h:60 EngineDesc 0x188 (program descriptor layout compiled in; only flags/interval/names offsets are checked against sigdb)",
-            "native/services/world/programs.cpp:791 world+0 finalized byte (table closed)"
+            "native/services/world/programs.cpp:849 world+0 finalized byte (table closed)"
           ],
-          "at": "native/services/world/programs.cpp:864-873"
+          "at": "native/services/world/programs.cpp:924-933"
         }
       ],
       "api": [
@@ -773,8 +773,8 @@
       "evidence": [
         "native/services/world/world.cpp:183",
         "native/services/world/world.cpp:136-143",
-        "native/services/world/programs.cpp:784-873",
-        "native/services/world/programs.cpp:954",
+        "native/services/world/programs.cpp:842-931",
+        "native/services/world/programs.cpp:1014",
         "native/services/world/world_internal.h:46-63"
       ],
       "confidence": "checked",
@@ -809,17 +809,17 @@
           ],
           "literals": [
             "native/services/world/world_internal.h:60 EngineDesc 0x188 (program descriptor layout compiled in; only flags/interval/names offsets are checked against sigdb)",
-            "native/services/world/programs.cpp:791 world+0 finalized byte"
+            "native/services/world/programs.cpp:849 world+0 finalized byte"
           ],
-          "at": "native/services/world/programs.cpp:820-830"
+          "at": "native/services/world/programs.cpp:879-889"
         }
       ],
       "api": [
         "EcsPrograms.ClientWorldCapability"
       ],
       "evidence": [
-        "native/services/world/programs.cpp:1668-1672",
-        "native/services/world/programs.cpp:820-830",
+        "native/services/world/programs.cpp:1732-1736",
+        "native/services/world/programs.cpp:879-889",
         "managed/Kiln.Api/EcsPrograms.cs:63"
       ],
       "confidence": "checked"
@@ -852,11 +852,11 @@
             "world/record.remove_size"
           ],
           "literals": [
-            "native/services/world/programs.cpp:1313 command kind 3 = add component",
-            "native/services/world/programs.cpp:1326 command kind 4 = remove component",
-            "native/services/world/programs.cpp:1297 kind 0x11 fatal, record size 16..0x8000"
+            "native/services/world/programs.cpp:1376 command kind 3 = add component",
+            "native/services/world/programs.cpp:1389 command kind 4 = remove component",
+            "native/services/world/programs.cpp:1360 kind 0x11 fatal, record size 16..0x8000"
           ],
-          "at": "native/services/world/programs.cpp:1309-1331"
+          "at": "native/services/world/programs.cpp:1372-1394"
         }
       ],
       "api": [
@@ -865,10 +865,10 @@
         "KilnWorldApi.queue_remove"
       ],
       "evidence": [
-        "native/services/world/programs.cpp:1300",
+        "native/services/world/programs.cpp:1363",
         "native/services/world/world.cpp:114-119",
-        "native/services/world/programs.cpp:1295-1331",
-        "native/services/world/programs.cpp:1300"
+        "native/services/world/programs.cpp:1358-1394",
+        "native/services/world/programs.cpp:1363"
       ],
       "confidence": "checked",
       "note": "Record bytes Kiln fills at captured offsets; the command kind numbers are compiled in."
@@ -958,7 +958,7 @@
         "KilnWorldApi.read_other"
       ],
       "evidence": [
-        "native/services/world/programs.cpp:1358-1367",
+        "native/services/world/programs.cpp:1421-1430",
         "native/services/world/world.cpp:116",
         "native/services/world/writes.cpp:108-122"
       ],
@@ -1158,7 +1158,7 @@
       "evidence": [
         "managed/services/Kiln.World/WorldCapabilities.cs:50-86",
         "native/services/world/writes.cpp:96-156",
-        "native/services/world/programs.cpp:1389-1393",
+        "native/services/world/programs.cpp:1452-1456",
         "native/services/world/world.cpp:88-92"
       ],
       "confidence": "checked",
@@ -1229,7 +1229,7 @@
           "via": [
             "world/MarkWritten"
           ],
-          "at": "native/services/world/programs.cpp:1350"
+          "at": "native/services/world/programs.cpp:1413"
         },
         {
           "what": "the same mark from a wrap stage's typed view",
@@ -1243,8 +1243,8 @@
         "KilnWorldApi.mark_written"
       ],
       "evidence": [
-        "native/services/world/programs.cpp:1340-1347",
-        "native/services/world/programs.cpp:1334-1349",
+        "native/services/world/programs.cpp:1403-1410",
+        "native/services/world/programs.cpp:1397-1412",
         "native/services/world/wraps.cpp:1640-1649"
       ],
       "confidence": "checked",
