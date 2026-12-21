@@ -16,7 +16,9 @@ public static unsafe partial class Routines
     /// their station when the mod defined no station of that name (<see cref="DefineStation"/>). Since 1.0.</summary>
     /// <remarks>A walk under way to the place turns to the new point at the next step; a villager who had arrived there, or
     /// works there, walks to it again. Setting the same point again changes nothing. The place stays until
-    /// <see cref="ClearPlace"/>, until the mod unloads, or until the world stops.</remarks>
+    /// <see cref="ClearPlace"/>, until the mod unloads, or until the world stops. A call of a mod that already unloaded
+    /// (an await that resumes after the unload) does nothing, here and in the other calls of travel and jobs: the same
+    /// mod loaded again keeps its own places and stations.</remarks>
     /// <param name="npc">The villager.</param>
     /// <param name="name">The place's name, a local name (letters, digits, '-', '_', '.').</param>
     /// <param name="at">The point. Finite, and not (0, 0, 0): the game reads that as no point.</param>
@@ -29,7 +31,7 @@ public static unsafe partial class Routines
     public static void SetPlace(Villager npc, string name, WorldPosition at)
     {
         ArgumentNullException.ThrowIfNull(npc);
-        var mod = Travel("Routines.SetPlace", Anchors, RoutineNative.TravelGoTo);
+        if (Travel("Routines.SetPlace", Anchors, RoutineNative.TravelGoTo) is not { } mod) return;
         CheckName(name);
         if (!RoutineTravelDriver.Walkable(at))
             throw new ArgumentException($"{at} is not a point a villager walks to: not finite, or (0, 0, 0), which the game reads as no point", nameof(at));
@@ -57,7 +59,7 @@ public static unsafe partial class Routines
     {
         ArgumentNullException.ThrowIfNull(npc);
         if (target.IsNone) throw new ArgumentException("a place follows an entity: target is none", nameof(target));
-        var mod = Travel("Routines.SetPlace", Anchors, RoutineNative.TravelGoTo);
+        if (Travel("Routines.SetPlace", Anchors, RoutineNative.TravelGoTo) is not { } mod) return;
         CheckName(name);
         RoutineTravelDriver.Follow(mod, npc, name, target);
     }
@@ -74,7 +76,7 @@ public static unsafe partial class Routines
     public static void ClearPlace(Villager npc, string name)
     {
         ArgumentNullException.ThrowIfNull(npc);
-        var mod = Travel("Routines.ClearPlace", Anchors, RoutineNative.TravelGoTo);
+        if (Travel("Routines.ClearPlace", Anchors, RoutineNative.TravelGoTo) is not { } mod) return;
         CheckName(name);
         RoutineTravelDriver.Unfollow(mod.Info.Id, npc.NpcId, name);
         CheckPlace(RoutineTravelDriver.Send(mod.Owner, npc.NpcId, name, null), "Routines.ClearPlace");
@@ -88,8 +90,8 @@ public static unsafe partial class Routines
     /// and does the work itself). A job of a defined station settles itself after its work; settling it here first ends it
     /// without its effect, and the station's reservations for it go to the villager's next job.</remarks>
     /// <returns>True when it was taken; false when the villager is not at work under that invocation now (it was
-    /// interrupted, the window ended, or the job was settled already: one result per job), or its routine is not the
-    /// calling mod's.</returns>
+    /// interrupted, the window ended, or the job was settled already: one result per job), its routine is not the
+    /// calling mod's, or the calling mod already unloaded.</returns>
     /// <exception cref="KilnUnavailableException"><c>routines.jobs</c> is off.</exception>
     /// <exception cref="InvalidOperationException">Not on the tick thread, or not from mod code.</exception>
     [TickThreadOnly, RequiresCapability(Jobs)]
@@ -97,7 +99,7 @@ public static unsafe partial class Routines
     {
         ArgumentNullException.ThrowIfNull(npc);
         if (!Enum.IsDefined(outcome)) throw new ArgumentOutOfRangeException(nameof(outcome));
-        var mod = Travel("Routines.SettleJob", Jobs, RoutineNative.TravelJob);
+        if (Travel("Routines.SettleJob", Jobs, RoutineNative.TravelJob) is not { } mod) return false;
         return RoutineTravelDriver.SettleNative(mod.Owner, npc.NpcId, invocation, outcome) == RoutineNative.Ok;
     }
 
@@ -131,7 +133,7 @@ public static unsafe partial class Routines
     public static void DefineStation(string name, RoutineStation station)
     {
         ArgumentNullException.ThrowIfNull(station);
-        var mod = Travel("Routines.DefineStation", Jobs, RoutineNative.TravelJob);
+        if (Travel("Routines.DefineStation", Jobs, RoutineNative.TravelJob) is not { } mod) return;
         CheckName(name);
         ArgumentNullException.ThrowIfNull(station.Spots);
         ArgumentNullException.ThrowIfNull(station.Needs);
@@ -149,8 +151,8 @@ public static unsafe partial class Routines
     }
 
     /// <summary>Takes the calling mod's station <paramref name="name"/> away: its villagers' jobs end without their effect
-    /// (a job whose effect has begun ends it), and its places are taken away. False when it had none of that name.
-    /// Since 1.0.</summary>
+    /// (a job whose effect has begun ends it), and its places are taken away. False when it had none of that name, or
+    /// the calling mod already unloaded. Since 1.0.</summary>
     /// <exception cref="KilnUnavailableException"><c>routines.jobs</c> is off.</exception>
     /// <exception cref="InvalidOperationException">Not on the tick thread, or not from mod code.</exception>
     /// <seealso cref="Station"/>
@@ -158,7 +160,7 @@ public static unsafe partial class Routines
     [TickThreadOnly, RequiresCapability(Jobs)]
     public static bool RemoveStation(string name)
     {
-        var mod = Travel("Routines.RemoveStation", Jobs, RoutineNative.TravelJob);
+        if (Travel("Routines.RemoveStation", Jobs, RoutineNative.TravelJob) is not { } mod) return false;
         return RoutineTravelDriver.Undefine(mod.Info.Id, name ?? "");
     }
 
@@ -185,7 +187,7 @@ public static unsafe partial class Routines
     {
         ArgumentNullException.ThrowIfNull(npc);
         var mod = Reader("Routines.PlaceOf");
-        return name == null ? null : RoutineTravelDriver.PlaceOf(mod, npc.NpcId, name);
+        return name == null || mod == null ? null : RoutineTravelDriver.PlaceOf(mod, npc.NpcId, name);
     }
 
     /// <summary>Every place the calling mod set on <paramref name="npc"/>, by name (as <see cref="PlaceOf"/> reads each).
@@ -195,7 +197,7 @@ public static unsafe partial class Routines
     public static IReadOnlyDictionary<string, RoutinePlace> Places(Villager npc)
     {
         ArgumentNullException.ThrowIfNull(npc);
-        return RoutineTravelDriver.PlacesOf(Reader("Routines.Places"), npc.NpcId);
+        return Reader("Routines.Places") is { } mod ? RoutineTravelDriver.PlacesOf(mod, npc.NpcId) : new Dictionary<string, RoutinePlace>();
     }
 
     /// <summary>The calling mod's station <paramref name="name"/> as <see cref="DefineStation"/> took it (the same spots,
@@ -209,25 +211,31 @@ public static unsafe partial class Routines
     public static RoutineStation? Station(string name)
     {
         var mod = Reader("Routines.Station");
-        return name == null ? null : RoutineTravelDriver.StationOf(mod, name);
+        return name == null || mod == null ? null : RoutineTravelDriver.StationOf(mod, name);
     }
 
     /// <summary>Every station of the calling mod, by name (as <see cref="Station"/> reads each). Empty when it defined
     /// none, or no world runs. A new dictionary each call. Since 1.0.</summary>
     /// <exception cref="InvalidOperationException">Not on the tick thread, or not from mod code.</exception>
     [TickThreadOnly]
-    public static IReadOnlyDictionary<string, RoutineStation> Stations => RoutineTravelDriver.StationsOf(Reader("Routines.Stations"));
+    public static IReadOnlyDictionary<string, RoutineStation> Stations =>
+        Reader("Routines.Stations") is { } mod ? RoutineTravelDriver.StationsOf(mod) : new Dictionary<string, RoutineStation>();
 
-    // The calling mod's id for a read: the do's thread rule, nothing claimed or started.
-    private static string Reader(string api)
+    // The calling mod's id for a read: the do's thread rule, nothing claimed or started. Null for a mod that already
+    // unloaded (a late await): its places and stations went with it, and the same mod loaded again has its own.
+    private static string? Reader(string api)
     {
         Services.RequireTickThread(api);
-        return (ModContext.CurrentMod ?? throw new InvalidOperationException($"{api} must be called from mod code")).Info.Id;
+        var mod = ModContext.CurrentMod ?? throw new InvalidOperationException($"{api} must be called from mod code");
+        return mod.Alive ? mod.Info.Id : null;
     }
 
     // The calling mod, when travel serves `bit` at this moment (else the exception naming the capability); its owner is
-    // named to kiln.routines (claim_mod), so its places are its own.
-    private static ModContext Travel(string api, string capability, uint bit)
+    // named to kiln.routines (claim_mod), so its places are its own. Null for a mod that already unloaded (an await that
+    // resumes after it): its call does nothing. Its places and stations went with it, and they are keyed by the mod's id,
+    // so a late call would set or take away what the same mod loaded again holds, and claim_mod would name its gone
+    // owner for the mod again.
+    private static ModContext? Travel(string api, string capability, uint bit)
     {
         var t = RoutineNative.T;
         if (t == null) throw ServiceCaps.Unavailable(capability, "kiln.routines is not loaded");
@@ -235,6 +243,7 @@ public static unsafe partial class Routines
             throw ServiceCaps.Unavailable(capability, RoutineNative.HasTravel(t) ? "kiln.routines does not serve travel on this build (kiln.log says why)" : "this kiln.routines is older than 1.0");
         Services.RequireTickThread(api);
         var mod = Mod(api);
+        if (!mod.Alive) return null;
         RoutineTravelDriver.CheckSession();
         RoutineNative.Claim(t, mod.Owner, mod.Info.Id);
         return mod;

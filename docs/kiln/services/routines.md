@@ -231,6 +231,9 @@ task says `TargetGone`), and a station's spot that stands in for the place while
 villager who left the world keeps his places. Each mod reads only its own places and stations. Before a world loads
 and after it stops, they answer null and empty (places and stations belong to one world, above).
 
+A call of a mod that already unloaded (an await that resumes after the unload) sets, takes away and settles nothing,
+and its reads answer null and empty: its places and stations went with it, and the same mod loaded again keeps its own.
+
 ## Calls
 
 | Member | Answers |

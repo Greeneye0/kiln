@@ -27,6 +27,7 @@ public sealed unsafe class RoutineReadsTests : IDisposable
 
     private static readonly RoutineNative.Table* Served = MakeTable();
     private static readonly List<(ulong Owner, uint Npc, string Name, bool Point)> SetPlaces = [];
+    private static readonly List<ulong> Claims = [];
 
     private static RoutineNative.Table* MakeTable()
     {
@@ -65,7 +66,11 @@ public sealed unsafe class RoutineReadsTests : IDisposable
     private static int SetFloor(ulong floor) => RoutineNative.Ok;
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static int ClaimMod(ulong owner, NativeStr mod) => RoutineNative.Ok;
+    private static int ClaimMod(ulong owner, NativeStr mod)
+    {
+        Claims.Add(owner);
+        return RoutineNative.Ok;
+    }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int SetPlace(ulong owner, uint npc, NativeStr name, RoutineNative.Place* at)
@@ -98,6 +103,7 @@ public sealed unsafe class RoutineReadsTests : IDisposable
     public RoutineReadsTests()
     {
         SetPlaces.Clear();
+        Claims.Clear();
         Backend.Current = _backend;
         Capabilities.Reset();
         Routines.ResetForTests();
@@ -262,6 +268,41 @@ public sealed unsafe class RoutineReadsTests : IDisposable
         _mod.Retire();
         Assert.Null(Routines.PlaceOf(Ada, "market"));
         Assert.Null(Routines.Station("mill"));
+    }
+
+    [Fact]
+    public void A_late_call_of_an_unloaded_mod_neither_changes_nor_reads_what_its_next_load_set()
+    {
+        // the mod unloads and loads again (the same id, a new owner); the new load sets a place and a station
+        _mod.Retire();
+        var next = HostAccess.CreateContext(new ModInfo(ModId, ModId, "1", ""), 33, "");
+        HostAccess.Current = next;
+        Routines.SetPlace(Ada, "home", Well);
+        Routines.DefineStation("mill", new RoutineStation { Spots = [Well], Work = Done });
+        var sent = SetPlaces.Count;
+        var claims = Claims.Count;
+
+        // an await of the unloaded load resumes: CurrentMod is still that load. Its calls do nothing
+        HostAccess.Current = _mod;
+        Routines.SetPlace(Ada, "market", Market);
+        Routines.SetPlace(Ada, "escort", Player);
+        Routines.ClearPlace(Ada, "home");
+        Routines.DefineStation("oven", new RoutineStation { Spots = [Market], Work = Done });
+        Assert.False(Routines.RemoveStation("mill"));
+        Assert.False(Routines.SettleJob(Ada, 1, RoutineJobOutcome.Done));
+        Assert.Equal(sent, SetPlaces.Count);  // nothing reached kiln.routines
+        Assert.Equal(claims, Claims.Count);  // and its gone owner was not named for the mod again
+        // its reads: its places and stations went with it, and the next load's are not its own
+        Assert.Null(Routines.PlaceOf(Ada, "home"));
+        Assert.Empty(Routines.Places(Ada));
+        Assert.Null(Routines.Station("mill"));
+        Assert.Empty(Routines.Stations);
+
+        // the next load holds what it set, and nothing of the late calls
+        HostAccess.Current = next;
+        Assert.Equal(["home"], Routines.Places(Ada).Keys);
+        Assert.Equal(new RoutinePlace(Well, EntityId.None), Routines.PlaceOf(Ada, "home"));
+        Assert.Equal(["mill"], Routines.Stations.Keys);
     }
 
     [Fact]
