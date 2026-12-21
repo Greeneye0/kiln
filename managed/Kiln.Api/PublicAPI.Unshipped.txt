@@ -1,2 +1,1 @@
 #nullable enable
-Kiln.CapabilityReason.Reserved = 13 -> Kiln.CapabilityReason
