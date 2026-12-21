@@ -26,9 +26,15 @@ internal sealed class TamingGateStore : ITamingHeldStore
     /// <summary>The world session now (the engine's WorldEpoch: a write can come before the session's first Restore); null:
     /// the session Restore was last asked for.</summary>
     internal Func<ulong>? Epoch { get; init; }
+    /// <summary>The list the load of the world session now handed back for a mod's held refunds, as kiln.pets' binder took
+    /// it (kiln.internal.pets.state: kept per key for the session, whatever was written to the list since); null while none
+    /// came, or without that table. R2-4 F3: a Kiln.Taming write the Gate applies in the same turn as the load's restore
+    /// (after it) replaces the whole list, so the list alone can lose the saved one before anything read it.</summary>
+    internal Func<string, string?>? Saved { get; init; }
 
     // how long a new world session reads the Gate's lists for its restored ones (the load hands them back at a turn after the
-    // world loads; nothing Kiln can see says that turn has come: Kiln.Saves gives the records to the Gate's core, which queues them)
+    // world loads; Kiln.Saves gives the records to the Gate's core, which queues them). A mod's saved list that came (Saved)
+    // ends that mod's reads early (_done); the window stays the bound for a mod whose save brings none
     internal const double RestoreWindowSeconds = 120;
 
     private readonly Dictionary<TameAttemptId, (string Mod, TamingHeldRefunds Hold)> _holds = new();
@@ -48,6 +54,10 @@ internal sealed class TamingGateStore : ITamingHeldStore
     // reached the Gate)
     private readonly HashSet<Guid> _given = new();
     private readonly List<TamingHeldRefunds> _back = new();  // adopted by a write's read: for the engine at the next Restore
+    // R2-4 F3: the mods of this world session whose saved list came (Saved) and whose list was the mod's holds at a read after
+    // it: the load's restore of that list is behind them, so their reads end before the window does (it starts anew with
+    // each session)
+    private readonly HashSet<string> _done = new(StringComparer.Ordinal);
     private ulong _epoch;
     private double _since = double.NaN;
 
@@ -108,7 +118,11 @@ internal sealed class TamingGateStore : ITamingHeldStore
     {
         if (Window(epoch, now))
             foreach (var mod in Mods().Distinct(StringComparer.Ordinal))
-                if (!Absorb(mod, now)) Put(mod, now);
+            {
+                if (_done.Contains(mod)) continue;
+                if (!Absorb(mod, now, out var came)) Put(mod, now);
+                else if (came) _done.Add(mod);
+            }
         if (_back.Count == 0) return [];
         var back = _back.ToArray();
         _back.Clear();
@@ -129,7 +143,7 @@ internal sealed class TamingGateStore : ITamingHeldStore
     // read first, so a saved one that landed is adopted and kept: a write is never held back, and never loses a saved hold
     private void Flush(string mod, double now, bool open)
     {
-        if (open) Absorb(mod, now);
+        if (open && !_done.Contains(mod) && Absorb(mod, now, out var came) && came) _done.Add(mod);
         Put(mod, now);
     }
 
@@ -155,27 +169,35 @@ internal sealed class TamingGateStore : ITamingHeldStore
             _since = now;
             _seen.Clear();
             _later.Clear();
+            _done.Clear();
         }
         return now - _since <= RestoreWindowSeconds;
     }
 
-    // The mod's list now. An element of an attempt this session has not had, of a definition of this mod, is the world's save
-    // (adopted), without the receipts this process gave back; one of a hold the session before still holds is adopted when
-    // that hold ends (_later). Nothing else is: another mod's definition, an element Kiln.Taming does not write. False: the
-    // list is not the mod's holds (the save's list replaced Kiln.Taming's own as it landed, or another writer changed it):
-    // written again.
-    private bool Absorb(string mod, double now)
+    // The mod's list now, and the list the world's load handed back (Saved). An element of an attempt this session has not
+    // had, of a definition of this mod, is the world's save (adopted), without the receipts this process gave back; one of a
+    // hold the session before still holds is adopted when that hold ends (_later). An element in both lists counts once.
+    // Nothing else is: another mod's definition, an element Kiln.Taming does not write. False: the list is not the mod's
+    // holds (the save's list replaced Kiln.Taming's own as it landed, a Kiln.Taming write of the same turn replaced the
+    // save's, or another writer changed it): written again. came: the saved list came, and the list was read with it.
+    private bool Absorb(string mod, double now, out bool came)
     {
+        string? saved = null;
+        try { saved = Saved?.Invoke(mod); }
+        catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException) { }
         string? json;
         try { json = Read(mod); }
-        catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException) { return true; }
-        if (json is null) return true;  // the Gate has none to give
-        var rows = Rows(json);
-        foreach (var h in Holds(rows ?? [], _epoch, now))
+        catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException) { json = null; }
+        came = saved is not null && json is not null;
+        if (json is null && saved is null) return true;  // the Gate has none to give
+        var rows = json is null ? null : Rows(json);
+        var took = false;
+        foreach (var h in Holds(Union(rows, saved is null ? null : Rows(saved)), _epoch, now))
         {
             if (ModOf(h.Definition) != mod) continue;
             if (_holds.TryGetValue(h.Attempt, out var held) && !Here(held.Hold))
             {
+                took |= !_later.ContainsKey(h.Attempt);
                 _later[h.Attempt] = (mod, h);  // the old hold ends first (End): its save's copy waits, in the list
                 continue;
             }
@@ -185,10 +207,20 @@ internal sealed class TamingGateStore : ITamingHeldStore
             var hold = paid.Length == h.Paid.Count ? h : h with { Paid = paid };
             _holds[h.Attempt] = (mod, hold);
             _back.Add(hold);
+            took = true;
         }
+        if (json is null) return !took;  // no list to read: written only for what the saved list brought
         var listed = rows?.Select(r => r is null ? default : (r.Attempt, r.Request)).Order();
         var mine = Mine(mod).SelectMany(h => h.Paid.Select(p => (h.Attempt.Value, p.RequestId))).Order();
         return listed is not null && listed.SequenceEqual(mine);
+    }
+
+    // the elements of the list and of the saved list, each (attempt, receipt) once: the list's, then the saved list's others
+    private static Element?[] Union(Element?[]? list, Element?[]? saved)
+    {
+        if (saved is null or { Length: 0 }) return list ?? [];
+        var have = (list ?? []).OfType<Element>().Select(e => (e.Attempt, e.Request)).ToHashSet();
+        return [.. list ?? [], .. saved.Where(e => e is not null && have.Add((e.Attempt, e.Request)))];
     }
 
     // ---- the record (each element one paid receipt still held, with the hold it belongs to) ----

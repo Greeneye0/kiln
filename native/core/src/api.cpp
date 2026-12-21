@@ -409,6 +409,7 @@ KilnResult KILN_CALL api_register_service_services(KilnOwner owner, KilnStr name
 // kiln-ui shares its HUD panel registry with Kiln.Ui.
 // kiln-world receives creature visual requests from Kiln.Blocks (native/services/world/creature_visual.h).
 // The host passes the calling mod's owner to that table, which checks it again in the server program.
+// kiln-creature-control hands Kiln.Taming the held refunds the world's load brought (kiln.internal.pets.state, 1.0).
 // Every other internal name stays unresolved.
 constexpr std::string_view kRegistryHostService = "kiln.internal.registry";
 constexpr std::string_view kRegistryNumbersService = "kiln.internal.registry.numbers";
@@ -437,6 +438,9 @@ constexpr std::string_view kCreatureVisualsHostService = "kiln.internal.creature
 constexpr std::string_view kHudPanelsHostService = "kiln.internal.ui.hudpanels";
 // kiln-players links remote action holds to Kiln.Network's PlayerHoldProjection (services/players/action_holds_link.h).
 constexpr std::string_view kPlayerHoldsLinkService = "kiln.internal.player_action_holds_link_v2";
+// kiln-creature-control's petState binder hands Kiln.Taming the held refunds its world's load brought (1.0, R2-4 F3;
+// services/creature_control/kiln_pets_state_internal.h).
+constexpr std::string_view kPetsStateHostService = "kiln.internal.pets.state";
 const void* KILN_CALL api_service_managed_host(KilnStr name, uint32_t min_version) {
     if (sv(name) == kLibraryObservationsService)
         return g_hooks && min_version <= 1 ? gate::game_functions::observation_table() : nullptr;
@@ -449,7 +453,7 @@ const void* KILN_CALL api_service_managed_host(KilnStr name, uint32_t min_versio
         return g_hooks && min_version <= KILN_UI_VALUES_HOST_VERSION ? uivalues::host_table() : nullptr;
     if (sv(name) == kRegistryHostService ||
         sv(name) == kHudPanelsHostService || sv(name) == kPlayerHoldsLinkService ||
-        sv(name) == kCreatureVisualsHostService)
+        sv(name) == kCreatureVisualsHostService || sv(name) == kPetsStateHostService)
         return lookup_service(name, min_version, true);  // a published one only (its owner a Kiln service)
     if (sv(name) == KILN_TASKS_HOST_SERVICE)
         return min_version <= KILN_TASKS_HOST_VERSION ? tasks_svc::host_table() : nullptr;

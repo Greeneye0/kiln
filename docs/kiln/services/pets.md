@@ -577,6 +577,9 @@ would be longer is kept (`kept: gate:range`). kiln.pets keeps those list ops for
 mod that keeps rewriting a list never leaves Kiln.Taming's newest held refunds unsaved: kiln.log names that mod and the
 list once (`kiln.pets: petState: <mod>'s write of petState[pet:<key>].taming.heldRefunds goes to the list, ...`), and
 what the write changed past those 65,536 stays at that mod's removal (what it changed before is still taken back).
+Since 1.0 kiln.pets also keeps, per key, the held refunds the world's load handed back, for the rest of that world
+session. A Kiln.Taming write that the Gate applies in the load's turn replaces the whole list, so Kiln.Taming reads that
+copy as well ([taming.md](taming.md)). The copy is Kiln-internal (`kiln.internal.pets.state`), never a Gate key.
 
 ## The owner's view and the bar
 

@@ -170,16 +170,22 @@ A step's cost is exact and receipted ([item-costs.md](item-costs.md)): `Progress
   the running server process (a restart forfeits them; dev.32 round 3's Gate save backs the store with the world's
   save). With the Gate's save, a world session reads its saved holds back for its first 120 seconds of world time (the
   Gate hands the list back at a turn after the world loads, which can come after Kiln.Taming has written the list in
-  that session): what the save brings is kept and written again with the holds of that session. A world's list carries
-  only that world session's holds, and each world's rows start empty (kiln.pets), so a world never takes another
-  world's holds. Within a session, an attempt held, given back or forfeited in it as that session's hold is never taken
+  that session): what the save brings is kept and written again with the holds of that session. The Gate can apply the
+  load and a Kiln.Taming write of the same step in one turn, the load first, and a write replaces the whole list; so
+  kiln.pets keeps the list the load handed back for the rest of the session (Kiln-internal, not a Gate key), and
+  Kiln.Taming takes the saved holds from that copy too, each once. Once a mod's saved list has come and its list holds
+  that mod's holds, the mod's list is not read again in that session; the 120 seconds stay the bound for a mod whose
+  save has no list. A world's list carries only that world session's holds, and each world's rows start empty
+  (kiln.pets), so a world never takes another world's holds. Within a session, an attempt held, given back or forfeited in it as that session's hold is never taken
   from a list again, and neither is an element of another taming mod's definition; a receipt given back (or whose refund
   is uncertain, or that kiln.item_costs answers `AlreadyRefunded`) is never held again while the server process runs. A
   hold forfeited only because its world ended (`WorldEnded`) stays in that world's save: when that world runs again (a
   restart, or a host who goes back to it, straight away or after another world), the hold comes back once with the time
   it had left, and its owner can still get it (`TamingRefundsReturnedEvent` of the same attempt). A list that lands after the 120 seconds is not read. A paid receipt is still given back at most once, whichever path or id asks (kiln.item_costs keeps its own
   record of every paid receipt, and a hold never has two tries running). A tool's durability is not given back
-  in a later session: the tool is another item entity then (the receipt says `StaleSelection`).
+  in a later session: the tool is another item entity then (the receipt says `StaleSelection`). A known limit: a taming
+  mod removed while it holds refunds keeps its last list (Kiln.Taming's later writes for it are refused), so if it is
+  installed again after a restart, that list can bring back a hold given back since, and its owner could get it twice.
 - **Not promised:** crash atomicity across the inventory and the pet record. A committed receipt means the inventory
   changed in the running world, nothing more.
 

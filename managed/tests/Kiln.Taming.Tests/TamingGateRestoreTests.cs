@@ -15,19 +15,21 @@ namespace Kiln.TamingTests;
 public sealed class TamingGateRestoreTests
 {
     // kiln.pets' binder as the store sees one mod's list: a write replaces the list ({"set"} / {"clear"}), at the Gate's turn
-    // (Lag: queued until Turn), and the save's list replaces the whole list when it lands (BIND_F_SAVED)
+    // (Lag: queued until Turn), and the save's list replaces the whole list when it lands (BIND_F_SAVED). Since 1.0 (R2-4 F3)
+    // the binder also keeps the list the session's load handed back (Restore), which Saved serves (kiln.internal.pets.state)
     private sealed class Binder
     {
         public string List = "";
         public bool Lag;
-        public int Reads;
+        public int Reads, SavedReads;
+        public string? SavedCopy;  // the load's list as kiln.pets keeps it for the session (null: none came yet)
         public readonly List<string> Writes = new();
-        private readonly List<string> _queue = new();
+        private readonly List<Action> _queue = new();
 
         public bool Write(string mod, string ops)
         {
             Writes.Add(ops);
-            if (Lag) _queue.Add(ops);
+            if (Lag) _queue.Add(() => Apply(ops));
             else Apply(ops);
             return true;
         }
@@ -38,17 +40,37 @@ public sealed class TamingGateRestoreTests
             return List.Length == 0 ? "[]" : List;
         }
 
+        public string? Saved(string mod)
+        {
+            SavedReads++;
+            return SavedCopy;
+        }
+
         public void Turn()
         {
-            foreach (var ops in _queue) Apply(ops);
+            var queued = _queue.ToArray();
             _queue.Clear();
+            foreach (var a in queued) a();
         }
 
         public void Land(params string[] saved) => List = saved.Length == 0 ? "" : "[" + string.Join(",", saved) + "]";
 
+        // the load's restore (BIND_ONCE | BIND_F_SAVED): Kiln.Saves' pump queues it from its native Pre, before any mod's Pre
+        // of the step, so the Gate's turn applies it before Kiln.Taming's writes of that step. It replaces the whole list, and
+        // kiln.pets keeps its copy for the session
+        public void Restore(params string[] saved) => _queue.Add(() =>
+        {
+            Land(saved);
+            SavedCopy = List.Length == 0 ? "[]" : List;
+        });
+
+        public void RestoreList(string list) =>
+            Restore(JsonSerializer.Deserialize<JsonElement[]>(list.Length == 0 ? "[]" : list)!.Select(e => e.GetRawText()).ToArray());
+
         public void NewWorld()  // a host's next world: its rows start empty (pets R1), the old world's queue is gone
         {
             List = "";
+            SavedCopy = null;
             _queue.Clear();
         }
 
@@ -69,7 +91,7 @@ public sealed class TamingGateRestoreTests
 
     private static TamingGateStore Store(Binder b, FakeTamingWorld w) => new()
     {
-        Write = b.Write, Read = b.Read, Now = () => w.Now, Mods = () => ["mod-a"], Epoch = () => w.WorldEpoch,
+        Write = b.Write, Read = b.Read, Saved = b.Saved, Now = () => w.Now, Mods = () => ["mod-a"], Epoch = () => w.WorldEpoch,
     };
 
     private const ulong Owner = 76561198000000001;
@@ -533,7 +555,7 @@ public sealed class TamingGateRestoreTests
         TamingFixture f = null!;
         f = new TamingFixture(new TamingGateStore
         {
-            Write = b.Write, Read = b.Read, Now = () => f.World.Now, Mods = () => ["mod-a"], Epoch = () => f.World.WorldEpoch,
+            Write = b.Write, Read = b.Read, Saved = b.Saved, Now = () => f.World.Now, Mods = () => ["mod-a"], Epoch = () => f.World.WorldEpoch,
         }).With(Escrow());
         return f;
     }
@@ -719,5 +741,255 @@ public sealed class TamingGateRestoreTests
         b.Land(Saved(z), "5", "\"text\"", "null", "[1,2]", odd);
         Assert.Equal(z, Assert.Single(store.Restore(2, 0)).Attempt.Value);
         Holds(b, z);  // written again without them
+    }
+
+    // ---- R2-4 F3 (1.0): the load's restore and a Kiln.Taming write in one Gate turn. Kiln.Saves queues the restore from its
+    // native Pre; Kiln.Taming ticks later in the same step (a mod's Pre), reads the list before the turn and writes; the turn
+    // applies the restore, then the write, which replaces the whole list. kiln.pets keeps the load's list per key for the
+    // session (kiln.internal.pets.state), and Kiln.Taming adopts from that copy as well as from the list ----
+
+    [Fact]
+    public void A_restore_and_a_Kiln_Taming_write_of_one_turn_lose_no_saved_hold()
+    {
+        var b = new Binder { Lag = true };
+        var w = new FakeTamingWorld { WorldEpoch = 2, Now = 0 };
+        var store = Store(b, w);
+        var (z, far) = (Guid.NewGuid(), Guid.NewGuid());
+        b.Restore(Saved(z), Saved(far, left: 1e9), "5", "null");  // the load, queued; a time left over 24 h; unreadable elements
+        var y = Guid.NewGuid();
+        store.Save(Hold(y, 2, 600));  // a hold of the world's first step, written later in the same step
+        b.Turn();
+        Holds(b, y);  // the write replaced the saved list: the list alone has lost z and far
+        var adopted = new List<TamingHeldRefunds>();
+        for (w.Now = 1; w.Now < 10; w.Now++)
+        {
+            adopted.AddRange(store.Restore(2, w.Now));
+            b.Turn();
+        }
+        Assert.Equal(new[] { z, far }.Order(), adopted.Select(h => h.Attempt.Value).Order());  // each once, from kiln.pets' copy
+        Assert.Equal(1 + TamingEngine.MaxHoldRefundsSeconds, adopted.Single(h => h.Attempt.Value == far).Until);  // clamped
+        Holds(b, y, z, far);  // the list is right again, without the unreadable elements
+    }
+
+    [Fact]
+    public void A_deferred_load_whose_restore_shares_a_turn_with_a_write_keeps_the_saved_hold_and_then_ends_the_reads()
+    {
+        var b = new Binder { Lag = true };
+        var w = new FakeTamingWorld { WorldEpoch = 2, Now = 0 };
+        var store = Store(b, w);
+        var y = Guid.NewGuid();
+        store.Save(Hold(y, 2, 600));
+        b.Turn();
+        // the load is deferred (a busy disk: Kiln.Saves' RetryLoad): no saved list yet, every check reads
+        for (w.Now = 0; w.Now < 30; w.Now++)
+        {
+            Assert.Empty(store.Restore(2, w.Now));
+            b.Turn();
+        }
+        Assert.Equal(30, b.SavedReads - 1);  // and the save, once a check (and once at the first write)
+        // the retried load's restore and a Kiln.Taming write (a new hold) in one step
+        w.Now = 30.5;
+        var z = Guid.NewGuid();
+        b.Restore(Saved(z));
+        var v = Guid.NewGuid();
+        store.Save(Hold(v, 2, 630));
+        b.Turn();
+        Holds(b, y, v);
+        w.Now = 31;
+        Assert.Equal(z, Assert.Single(store.Restore(2, 31)).Attempt.Value);
+        b.Turn();
+        Holds(b, y, v, z);
+        w.Now = 32;
+        Assert.Empty(store.Restore(2, 32));  // the list is the mod's holds, with the saved list behind it: its reads end
+        b.Turn();
+        var (reads, saved) = (b.Reads, b.SavedReads);
+        // a write while the window would still run goes at once, without a read, and carries the saved hold
+        w.Now = 32.5;
+        store.Remove(new TameAttemptId(v));
+        b.Turn();
+        Holds(b, y, z);
+        var writes = b.Writes.Count;
+        for (w.Now = 33; w.Now <= TamingGateStore.RestoreWindowSeconds + 10; w.Now++)
+        {
+            Assert.Empty(store.Restore(2, w.Now));
+            b.Turn();
+        }
+        Assert.Equal((reads, saved, writes), (b.Reads, b.SavedReads, b.Writes.Count));
+    }
+
+    [Fact]
+    public void Each_mods_reads_end_once_its_saved_list_came_and_the_window_bounds_a_mod_whose_save_brings_none()
+    {
+        var lists = new Dictionary<string, string>(StringComparer.Ordinal);
+        var copies = new Dictionary<string, string>(StringComparer.Ordinal);
+        var reads = new Dictionary<string, int>(StringComparer.Ordinal) { ["mod-a"] = 0, ["mod-b"] = 0 };
+        var w = new FakeTamingWorld { WorldEpoch = 2, Now = 0 };
+        var store = new TamingGateStore
+        {
+            Write = (mod, ops) =>
+            {
+                using var j = JsonDocument.Parse(ops);
+                lists[mod] = j.RootElement.TryGetProperty("set", out var s) ? s.GetRawText() : "[]";
+                return true;
+            },
+            Read = mod =>
+            {
+                reads[mod]++;
+                return lists.GetValueOrDefault(mod, "[]");
+            },
+            Saved = mod => copies.GetValueOrDefault(mod),
+            Now = () => w.Now, Mods = () => ["mod-a", "mod-b"], Epoch = () => w.WorldEpoch,
+        };
+        HashSet<Guid> In(string mod) =>
+            JsonSerializer.Deserialize<JsonElement[]>(lists.GetValueOrDefault(mod, "[]"))!.Select(e => e.GetProperty("attempt").GetGuid()).ToHashSet();
+        for (w.Now = 0; w.Now < 3; w.Now++) Assert.Empty(store.Restore(2, w.Now));
+        // mod-a's save lands (with an element of mod-b's definition in it: not mod-a's); mod-b's save brings none
+        var (z, other) = (Guid.NewGuid(), Guid.NewGuid());
+        lists["mod-a"] = copies["mod-a"] = "[" + Saved(z) + "," + Saved(other, definition: "mod-b:cat") + "]";
+        w.Now = 3;
+        Assert.Equal(z, Assert.Single(store.Restore(2, 3)).Attempt.Value);
+        Assert.Equal(new[] { z }, In("mod-a"));  // written again without mod-b's element
+        w.Now = 4;
+        Assert.Empty(store.Restore(2, 4));  // the list is mod-a's holds: mod-a's reads end here
+        var a = reads["mod-a"];
+        var y = Guid.NewGuid();
+        w.Now = 4.5;
+        store.Save(Hold(y, 2, 600));  // a write of mod-a in the window: no read, and the saved hold is in it
+        Assert.Equal(new[] { y, z }.Order(), In("mod-a").Order());
+        for (w.Now = 5; w.Now <= TamingGateStore.RestoreWindowSeconds + 30; w.Now++) Assert.Empty(store.Restore(2, w.Now));
+        Assert.Equal(a, reads["mod-a"]);
+        Assert.Equal((int)TamingGateStore.RestoreWindowSeconds + 1, reads["mod-b"]);  // once a check to the window's end, none after
+        Assert.Empty(In("mod-b"));
+    }
+
+    [Fact]
+    public void The_dedicated_order_with_kiln_pets_copy_adopts_a_hold_in_both_once_writes_nothing_and_reads_no_more()
+    {
+        var b = new Binder();
+        var w = new FakeTamingWorld { WorldEpoch = 1, Now = 0 };
+        var store = Store(b, w);
+        var z = Guid.NewGuid();
+        b.Restore(Saved(z), Saved(z));  // one hold, two receipts; the load came before Kiln.Taming's first tick
+        b.Turn();
+        var back = Assert.Single(store.Restore(1, 0));  // in the list and in the copy: one hold, each receipt once
+        Assert.Equal((z, 2), (back.Attempt.Value, back.Paid.Count));
+        Assert.Empty(b.Writes);
+        var (reads, saved) = (b.Reads, b.SavedReads);
+        for (w.Now = 1; w.Now <= TamingGateStore.RestoreWindowSeconds + 10; w.Now++) Assert.Empty(store.Restore(1, w.Now));
+        Assert.Equal((reads, saved), (b.Reads, b.SavedReads));  // its reads ended at the first check
+        Assert.Empty(b.Writes);
+        var y = Guid.NewGuid();
+        store.Save(Hold(y, 1, w.Now + 600));
+        Assert.Equal(new[] { y, z }.Order(), b.Written(0).Order());  // the union: y's receipt and z's two
+        Assert.Equal(3, JsonDocument.Parse(b.Writes[0]).RootElement.GetProperty("set").GetArrayLength());
+        Assert.Single(b.Writes);
+        Assert.Equal((reads, saved), (b.Reads, b.SavedReads));
+    }
+
+    [Fact]
+    public void A_hold_given_back_in_this_session_is_never_adopted_again_from_kiln_pets_copy()
+    {
+        var b = new Binder();
+        var w = new FakeTamingWorld { WorldEpoch = 2, Now = 0 };
+        var store = Store(b, w);
+        var z = Guid.NewGuid();
+        var (saved, note) = (Saved(z), """{"note":"not a hold"}""");
+        b.Restore(saved, note);  // another writer's element keeps the list from being the mod's: its reads go on
+        b.Turn();
+        var hold = Assert.Single(store.Restore(2, 0));
+        store.End(hold with
+        {
+            Paid = [],
+            Done = [new TamingRefund(hold.Paid[0], new CostReceipt(Bait, 1, 1, true) { RefundOf = hold.Paid[0].RequestId, Kind = CostKind.StackRefund })],
+        });
+        Holds(b);
+        for (w.Now = 1; w.Now <= 10; w.Now++)
+        {
+            b.Land(saved, note);
+            Assert.Empty(store.Restore(2, w.Now));  // the copy still holds z for the session: never adopted again
+        }
+        Holds(b);
+    }
+
+    [Fact]
+    public void A_receipt_given_back_is_never_held_again_from_kiln_pets_copy_after_a_write_of_the_same_turn()
+    {
+        var b = new Binder();
+        var w = new FakeTamingWorld { WorldEpoch = 1, Now = 0 };
+        var store = Store(b, w);
+        var x = Guid.NewGuid();
+        static CostReceipt Paid() => new(Bait, 1, 1, true) { RequestId = Guid.NewGuid(), Kind = CostKind.StackTake };
+        var (r1, r2) = (Paid(), Paid());
+        var hold = Hold(x, 1, 600) with { Paid = [r1, r2] };
+        store.Save(hold);
+        var savedA = b.List;  // A's save, written before its last write reached the Gate
+        store.Save(hold with { Paid = [r2], Done = [new TamingRefund(r1, new CostReceipt(Bait, 1, 1, true) { RefundOf = r1.RequestId })] });
+        // A again: its first step forfeits x (WorldEnded) in the same turn as the load's restore
+        w.WorldEpoch = 2;
+        w.Now = 10;
+        b.NewWorld();
+        b.Lag = true;
+        b.RestoreList(savedA);
+        store.Remove(new TameAttemptId(x));
+        b.Turn();
+        Holds(b);
+        w.Now = 11;
+        var back = Assert.Single(store.Restore(2, 11));
+        Assert.Equal(r2.RequestId, Assert.Single(back.Paid).RequestId);  // r1 was given back: only r2 is held again
+        b.Turn();
+        Assert.Equal(new[] { r2.RequestId }, JsonSerializer.Deserialize<JsonElement[]>(b.List)!.Select(e => e.GetProperty("request").GetGuid()));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_hosts_world_whose_restore_shares_its_first_turn_with_the_forfeit_write_gives_its_saved_hold_once(bool sameWorld)
+    {
+        var b = new Binder();
+        var f = Engine(b);
+        var (p, savedA) = HeldInA(f, b);
+        // the next world (B, or A again): the load's restore is queued in the step of Kiln.Taming's first tick there, which
+        // forfeits A's pending hold (WorldEnded: a write of the mod's list). The turn applies the restore, then that write
+        f.World.WorldEpoch = 2;
+        f.World.Now += 0.25;
+        b.NewWorld();
+        b.Lag = true;
+        var z = Guid.NewGuid();
+        if (sameWorld) b.RestoreList(savedA);
+        else b.Restore(Saved(z, steam: f.A.SteamId, character: f.A.CharacterId));
+        f.Tick();
+        b.Turn();
+        Assert.Equal(TamingRefundsForfeitedEvent.WorldEnded, Assert.Single(f.Events.OfType<TamingRefundsForfeitedEvent>()).Cause);
+        Holds(b);  // the forfeit's write replaced the saved list
+        f.World.Now += 1;
+        f.Tick();
+        b.Turn();
+        Assert.Equal(1, f.Engine.HeldRefunds);  // adopted from kiln.pets' copy
+        var held = sameWorld ? p.Id.Value : z;
+        Holds(b, held);
+        b.Lag = false;
+        OwnerBack(f, 9);
+        Assert.Equal(0, f.Engine.HeldRefunds);
+        Assert.Single(f.Costs.RefundsTo);
+        Assert.Equal(held, Assert.Single(f.Events.OfType<TamingRefundsReturnedEvent>()).Attempt.Value);
+        Holds(b);
+        if (!sameWorld) return;
+        // A once more with the same save: never given again
+        f.World.WorldEpoch = 3;
+        f.World.Now += 0.25;
+        b.NewWorld();
+        b.Lag = true;
+        b.RestoreList(savedA);
+        f.Tick();
+        b.Turn();
+        for (var i = 0; i < 3; i++)
+        {
+            f.World.Now += 1;
+            f.Tick();
+            b.Turn();
+        }
+        Assert.Equal(0, f.Engine.HeldRefunds);
+        Assert.Single(f.Costs.RefundsTo);
+        Holds(b);
     }
 }

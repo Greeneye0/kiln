@@ -286,6 +286,19 @@ void managed_host_view() {
     check(api_register_service_services(1, visuals, &holds_tbl) == KILN_OK &&
           api_service_managed_host(visuals, 1) == &holds_tbl && !api_service(visuals, 1),
           "only the host and Kiln services see the creature visual bridge");
+    // kiln.internal.pets.state (1.0, R2-4 F3): kiln-creature-control's petState binder hands Kiln.Taming the held refunds its
+    // world's load brought; the host view and Kiln services resolve it once a Kiln service published it, plugins never
+    constexpr char pets_name[] = "kiln.internal.pets.state";
+    const KilnStr pets_state{pets_name, sizeof pets_name - 1};
+    const KilnServiceHeader pets_tbl{sizeof(KilnServiceHeader), 1};
+    check(api_service_managed_host(pets_state, 1) == nullptr, "before publish, the host view does not resolve kiln.internal.pets.state");
+    check(api_register_service(1, pets_state, &pets_tbl) == KILN_ERR_INVALID_ARGUMENT &&
+              api_register_service(2, pets_state, &pets_tbl) == KILN_ERR_INVALID_ARGUMENT &&
+              api_register_service_services(2, pets_state, &pets_tbl) == KILN_ERR_INVALID_ARGUMENT,
+          "a mod or a plugin cannot publish kiln.internal.pets.state ahead of kiln-creature-control");
+    check(api_register_service_services(1, pets_state, &pets_tbl) == KILN_OK && api_service_managed_host(pets_state, 1) == &pets_tbl &&
+              api_service_services(pets_state, 1) == &pets_tbl && !api_service(pets_state, 1) && !api_service_managed_host(pets_state, 2),
+          "a Kiln service publishes kiln.internal.pets.state: the host and the services resolve it, the plugins never, nor a later version");
     check(api_register_service_services(1, holds_link, &holds_tbl) == KILN_OK,
           "a Kiln service publishes kiln.internal.player_action_holds_link_v2");
     check(api_service_managed_host(holds_link, 2) == &holds_tbl,

@@ -15,6 +15,7 @@
 #include <string>
 
 #include "internal.h"
+#include "kiln_pets_state_internal.h"
 #include "pet_state.h"
 #include "pets_safety.h"
 #include "services/kiln_caps.h"
@@ -153,6 +154,18 @@ KilnResult KILN_CALL p_state_answer(KilnOwner, uint64_t ticket, uint32_t outcome
     return pet_state().answer(ticket, outcome, sv(receipt), sv(reason));
 }
 
+// since 1.0 (R2-4 F3): kiln.internal.pets.state, the saved held refunds of the session's load for Kiln.Taming (Kiln-internal)
+KilnResult KILN_CALL p_saved_list(uint64_t key, char* buf, size_t cap, size_t* len) {
+    if (!len) return KILN_ERR_INVALID_ARGUMENT;
+    *len = 0;
+    if (!g_pet_state_on) return KILN_ERR_UNAVAILABLE;
+    return pet_state().saved_list(key, buf, cap, len);
+}
+const KilnPetsStateInternalApi kStateInternal = {
+    {sizeof(KilnPetsStateInternalApi), KILN_PETS_STATE_INTERNAL_VERSION},
+    &p_saved_list,
+};
+
 void pet_state_register(const KilnApi* api, KilnOwner owner) {
     const auto* t = static_cast<const KilnGateInternalApi*>(
         api->service(KilnStr{KILN_GATE_INTERNAL_SERVICE, sizeof(KILN_GATE_INTERNAL_SERVICE) - 1}, KILN_GATE_INTERNAL_VERSION));
@@ -175,6 +188,11 @@ void pet_state_register(const KilnApi* api, KilnOwner owner) {
     g_pet_state_on = true;
     logf(KILN_LOG_INFO, "kiln.pets: petState is a kind of the Gate (%u fields; the held taming refunds are saved with the world)",
          pet_state().desc().field_count);
+    // Kiln.Taming's read of the load's saved list (the services' KilnApi publishes a kiln.internal. name for this build only)
+    if (api->register_service(owner, KilnStr{KILN_PETS_STATE_INTERNAL_SERVICE, sizeof(KILN_PETS_STATE_INTERNAL_SERVICE) - 1},
+                              &kStateInternal) != KILN_OK)
+        logf(KILN_LOG_WARN, "kiln.pets: %s was not published: Kiln.Taming reads the held refunds' list alone (a saved list the Gate "
+             "applies in one turn with a Kiln.Taming write can be lost)", KILN_PETS_STATE_INTERNAL_SERVICE);
 }
 
 const KilnPetsApi kPetsTable = {

@@ -285,6 +285,13 @@ sends with it) may have changed, the same while nothing did; the content sync bu
 ([content.md](content.md)). Kiln.Host checks the version (1 to 7) and the size it has (24, 32, 80, 88, 96, 104, 136) and logs a mismatch. Besides the core's own two, it is the one internal name the managed host's
 `KilnApi` resolves, and only the published table of a Kiln service owner.
 
+Since 1.0 the managed host also resolves `kiln.internal.pets.state`
+(`native/services/creature_control/kiln_pets_state_internal.h`), and only when kiln-creature-control.dll, a Kiln service,
+published it. Its one member, `saved_list(key, buf, cap, len)`, gives Kiln.Taming the held refunds the load of the running
+server world handed back for a key ([taming.md](taming.md)). A Kiln.Taming write that the Gate applies in the same turn, after
+the restore, replaces the whole list, so Kiln.Taming reads this copy as well as the field. Kiln.Taming takes version 1 and at
+least 16 bytes. Without them it reads the field alone.
+
 On the client, kiln-vfx.dll publishes `kiln.internal.vfx.surface` for kiln.ui
 (`native/services/vfx/kiln_vfx_surface_internal.h`). Kiln.ui requires version 1, at least 32 bytes and all three
 functions. Without them it leaves the game's shader unchanged.

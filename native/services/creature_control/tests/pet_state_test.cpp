@@ -618,6 +618,140 @@ void test_new_world_starts_fresh() {
     check(f.refunds(kAttempt) == nlohmann::json::parse(kList).dump(), "a late call of an older session clears nothing: " + f.refunds(kAttempt));
 }
 
+// ---- 1.0, R2-4 F3: the list the session's load handed back, kept per row for Kiln.Taming (kiln.internal.pets.state) ----
+// Kiln.Saves queues the load's restore from its native Pre, and Kiln.Taming writes its list later in the same step (a mod's
+// Pre): the Gate's turn applies the restore, then the write, which replaces the whole list. The field never shows the saved
+// list; the binder's copy of it does, for the whole session, and only for it.
+
+// a saved held-refunds record of mod "tamer" (Keep, as Kiln.Taming writes) for a key
+kiln::gate::Record held_record(Fixture& f, const char* guid, const std::string& list, const char* mod = "tamer") {
+    kiln::gate::Record r;
+    r.world_kind = KILN_WORLD_SERVER;
+    r.field = f.field("taming.heldRefunds");
+    r.key = Fixture::key(guid);
+    r.registry = "petState", r.field_name = "taming.heldRefunds", r.lock_id = 9;
+    r.mod = mod, r.label = mod;
+    r.removal = KILN_GATE_REMOVAL_KEEP;
+    r.base_json = "[]", r.last_json = list;
+    r.since = 1;
+    return r;
+}
+// the binder's saved copy for a key ("<none>": NOT_FOUND)
+std::string saved_of(Fixture& f, const char* guid, KilnResult* rc = nullptr, size_t cap = 1 << 17, size_t* need = nullptr) {
+    std::string buf(cap, '\0');
+    size_t len = 0;
+    const KilnResult r = f.b.saved_list(Fixture::key(guid).a, cap ? buf.data() : nullptr, cap, &len);
+    if (rc) *rc = r;
+    if (need) *need = len;
+    return r == KILN_OK ? buf.substr(0, len) : r == KILN_ERR_NOT_FOUND ? "<none>" : "<rc " + std::to_string(r) + ">";
+}
+constexpr const char* kOther = "0badbeef-0000-4000-8000-000000000002";
+constexpr const char* kEmpty = "0badbeef-0000-4000-8000-000000000003";
+
+void test_saved_list_kept_per_row() {
+    const std::string saved = list_of({kA, kB});
+    {
+        Fixture f;  // no session known (serve() not called: kiln.pets serves no world): none, ever
+        f.g->set_mod_order(ks(R"([{"mod":"tamer","gate":1,"state":"loaded"}])"));
+        std::string why;
+        f.g->restore(held_record(f, kAttempt, saved), &why);
+        f.turn();
+        check(f.refunds(kAttempt) == nlohmann::json::parse(saved).dump() && saved_of(f, kAttempt) == "<none>",
+              "without a server world session the binder keeps no saved copy to give: " + saved_of(f, kAttempt));
+    }
+    Fixture f;
+    f.serve();  // server world session 7
+    f.g->set_mod_order(ks(R"([{"mod":"tamer","gate":1,"state":"loaded"},{"mod":"other","gate":1,"state":"loaded"}])"));
+    const KilnOwner tamer = f.core.make("mod:tamer");
+    introduce(f, tamer);
+    check(saved_of(f, kAttempt) == "<none>", "before the load: none yet");
+    // the load's restore and Kiln.Taming's write of the same step, in one turn: the restore first, then the write
+    std::string why;
+    check(f.g->restore(held_record(f, kAttempt, saved), &why) == KILN_OK, "the load queues the saved list (" + why + ")");
+    const uint64_t t = f.list(tamer, kAttempt, set_of({kC}));
+    f.turn();
+    check(res(*f.g, t).outcome == KILN_GATE_APPLIED && f.refunds(kAttempt) == nlohmann::json::parse(list_of({kC})).dump(),
+          "the write of the same turn replaced the whole list: the field never shows the saved one: " + f.refunds(kAttempt));
+    check(saved_of(f, kAttempt) == nlohmann::json::parse(saved).dump(), "the binder kept the load's list for the row: " + saved_of(f, kAttempt));
+    // kept whatever is written later, and only for its own row
+    f.list(tamer, kAttempt, R"({"clear":true})");
+    f.turn();
+    check(f.refunds(kAttempt) == "[]" && saved_of(f, kAttempt) == nlohmann::json::parse(saved).dump(), "a later clear leaves the saved copy as it was");
+    f.list(tamer, kOther, set_of({kA}));
+    f.turn();
+    check(saved_of(f, kOther) == "<none>", "another row Kiln.Taming wrote but no save handed back: none");
+    // an empty saved list is a saved list: "[]"
+    check(f.g->restore(held_record(f, kEmpty, "[]"), &why) == KILN_OK, "an empty saved list is queued too (" + why + ")");
+    f.turn();
+    check(saved_of(f, kEmpty) == "[]", "an empty saved list comes back as []: " + saved_of(f, kEmpty));
+    // a later saved list of the same key in the session (another mod's record of it) replaces the copy
+    check(f.g->restore(held_record(f, kAttempt, list_of({kB}), "other"), &why) == KILN_OK, "another record of the key (" + why + ")");
+    f.turn();
+    check(saved_of(f, kAttempt) == nlohmann::json::parse(list_of({kB})).dump(), "a later saved list of the key replaces the copy: " + saved_of(f, kAttempt));
+    // the buffer: too small answers the length, writes nothing
+    KilnResult rc = KILN_OK;
+    size_t need = 0;
+    const std::string want = nlohmann::json::parse(list_of({kB})).dump();
+    saved_of(f, kAttempt, &rc, want.size(), &need);
+    check(rc == KILN_ERR_BUFFER_TOO_SMALL && need == want.size(), "a buffer without room for the NUL: BUFFER_TOO_SMALL with the length");
+    saved_of(f, kAttempt, &rc, 0, &need);
+    check(rc == KILN_ERR_BUFFER_TOO_SMALL && need == want.size(), "no buffer: the length");
+    // a published "gone" of the key never drops a row that holds a saved copy (the held refunds outlive their attempt): this
+    // row has no list and no mod's ops, only the copy
+    check(f.b.publish(std::string(R"({"gone":[")") + kEmpty + R"("]})", &why) && saved_of(f, kEmpty) == "[]",
+          "a row whose saved copy came stays when its record is gone: " + saved_of(f, kEmpty));
+}
+
+void test_saved_list_sessions() {
+    const std::string saved = list_of({kA});
+    Fixture f;
+    f.serve();  // session 7
+    f.g->set_mod_order(ks(R"([{"mod":"tamer","gate":1,"state":"loaded"}])"));
+    std::string why;
+    f.g->restore(held_record(f, kAttempt, saved), &why);
+    f.turn();
+    const std::string want = nlohmann::json::parse(saved).dump();
+    check(saved_of(f, kAttempt) == want, "session 7's load: its saved copy");
+    // the world is being destroyed: no session for a moment. Nothing is cleared, and there is no session to answer for
+    g_epoch = 0;
+    check(saved_of(f, kAttempt) == "<none>", "session 0 answers none");
+    g_epoch = 7;
+    check(saved_of(f, kAttempt) == want, "session 0 cleared nothing: session 7's copy is still there");
+    // a host's next world: its rows start anew, the copy with them
+    new_world(f, 8);
+    check(saved_of(f, kAttempt) == "<none>", "a new session starts without the old world's saved copy: " + saved_of(f, kAttempt));
+    f.g->set_mod_order(ks(R"([{"mod":"tamer","gate":1,"state":"loaded"}])"));
+    f.g->restore(held_record(f, kAttempt, list_of({kB})), &why);
+    f.turn();
+    const std::string want8 = nlohmann::json::parse(list_of({kB})).dump();
+    check(saved_of(f, kAttempt) == want8, "session 8's own load: its copy");
+    // a call that read the session before the newer one began comes late: it clears nothing, and answers none
+    g_epoch = 7;
+    check(saved_of(f, kAttempt) == "<none>", "a late call of an older session answers none");
+    g_epoch = 8;
+    check(saved_of(f, kAttempt) == want8, "an older session cleared nothing: " + saved_of(f, kAttempt));
+}
+
+void test_saved_list_bound() {
+    Fixture f;
+    f.serve();
+    f.g->set_mod_order(ks(R"([{"mod":"tamer","gate":1,"state":"loaded"}])"));
+    auto list = [](size_t n) { return std::string(R"([{"n":1,"p":")") + std::string(n, 'x') + R"("}])"; };
+    const size_t base = list(0).size();
+    const std::string at = list(65536 - base), under = list(65535 - base);
+    check(nlohmann::json::parse(at).dump().size() == 65536 && nlohmann::json::parse(under).dump().size() == 65535, "the test's lists: 64 KiB, one byte less");
+    std::string why;
+    f.g->restore(held_record(f, kAttempt, at), &why);
+    f.turn();
+    check(saved_of(f, kAttempt) == "<none>" && f.refunds(kAttempt) == "[]",
+          "a saved list of 64 KiB is refused at the load, as every list (gate:range): no copy, the field unchanged");
+    f.g->restore(held_record(f, kAttempt, under), &why);
+    f.turn();
+    KilnResult rc = KILN_OK;
+    const std::string got = saved_of(f, kAttempt, &rc);
+    check(rc == KILN_OK && got.size() == 65535 && got == nlohmann::json::parse(under).dump(), "one byte less is kept and read back whole");
+}
+
 // ---- review 2: past the books of what mods' removals take back ----
 
 std::vector<std::string> g_logged;
@@ -952,6 +1086,9 @@ int main() {
     test_put_back_no_second_copy();
     test_list_bounds();
     test_new_world_starts_fresh();
+    test_saved_list_kept_per_row();
+    test_saved_list_sessions();
+    test_saved_list_bound();
     test_held_books_full();
     test_noted_requests();
     test_gate_request_applied();

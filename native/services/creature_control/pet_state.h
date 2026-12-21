@@ -17,6 +17,10 @@
 //  - keeps every row for one server world: a host that leaves its world and hosts another (or the same one again) in this
 //    process starts them anew at the new world's session, as the Gate's own cells do (the held refunds come back only from
 //    that world's save, the pets only from what is published in it);
+//  - since 1.0 (R2-4 F3) also keeps, per row, the held refunds the session's load handed back (BIND_ONCE | F_SAVED), and
+//    serves that copy to Kiln.Taming alone (kiln.internal.pets.state, kiln_pets_state_internal.h: no Gate key, no public
+//    table): a Kiln.Taming write the Gate applies in the same turn, after the restore, replaces the whole list, so the
+//    field alone can lose the saved list before anything read it;
 //  - counts Kiln.Pets' requests (summon, dismiss, command, revive, release) as noted actions of the asking mod
 //    (kiln.pets state_noted: G10's action records, never journaled);
 //  - since 1.0, serves the same five as Gate requests: each handler checks the call at the turn (its key names one pet,
@@ -192,8 +196,9 @@ public:
                 uint64_t a = 0;
                 if (id.is_string() && key_of_text(id.get<std::string>(), &a)) {
                     auto it = rows_.find(a);
-                    // a held refund outlives its attempt, and so do the mods' list ops a removal takes back
-                    if (it != rows_.end() && it->second.refunds.empty() && it->second.layers.empty()) rows_.erase(it);
+                    // a held refund outlives its attempt, and so do the mods' list ops a removal takes back and the saved list
+                    if (it != rows_.end() && it->second.refunds.empty() && it->second.layers.empty() && !it->second.has_saved)
+                        rows_.erase(it);
                     else if (it != rows_.end()) it->second.pet = it->second.attempt = it->second.has_id = it->second.clash = false;
                 }
             }
@@ -202,6 +207,29 @@ public:
     size_t rows() {
         std::lock_guard l(mu_);
         return rows_.size();
+    }
+
+    // kiln.internal.pets.state saved_list (kiln_pets_state_internal.h): the held refunds the load of the server world session
+    // now handed back for this key (a JSON array, "[]" when empty). NOT_FOUND: none yet in this session, no session (0), or
+    // the call read an older session than the rows'. Any thread: the session is read before the lock, as every entry point
+    // does, and the rows of a newer one start anew first
+    KilnResult saved_list(uint64_t key, char* buf, size_t cap, size_t* len) {
+        if (!len) return KILN_ERR_INVALID_ARGUMENT;
+        *len = 0;
+        std::string text;
+        const uint64_t world = world_now();
+        {
+            std::lock_guard l(mu_);
+            same_world(world);
+            if (!world || world != world_.load(std::memory_order_relaxed)) return KILN_ERR_NOT_FOUND;
+            auto it = rows_.find(key);
+            if (it == rows_.end() || !it->second.has_saved) return KILN_ERR_NOT_FOUND;
+            text = it->second.saved.empty() ? "[]" : it->second.saved;
+        }
+        *len = text.size();
+        if (!buf || cap < text.size() + 1) return KILN_ERR_BUFFER_TOO_SMALL;
+        std::memcpy(buf, text.c_str(), text.size() + 1);
+        return KILN_OK;
     }
 
     // ---- Gate requests (since 1.0): petState's five actions, run by Kiln.Pets ----
@@ -343,6 +371,10 @@ private:
         bool pet = false, attempt = false;
         int64_t summoned = 0, order = 0, downed = 0, level = 1, health = 0, health_max = 0, progress = 0, steps = 0;
         std::string refunds;  // taming.heldRefunds: the list (JSON array text); "" = []
+        // the list the session's load handed back (BIND_ONCE | F_SAVED), as taken ("" = []; under kMaxList, as every list):
+        // kept whatever is written to the list later, for Kiln.Taming's saved_list; has_saved: one came in this session
+        std::string saved;
+        bool has_saved = false;
         // the mods' list ops of it, for their removals: each mod's layer (by mod name), and for each element (its JSON text)
         // a mod's op changed, how many the list held before the first such op and each mod's change of that count since.
         // An element no mod's removal would change is not kept
@@ -410,8 +442,8 @@ private:
         }
         return e ? e() : 0;
     }
-    // Every row is one server world's: what Kiln.Pets and Kiln.Taming published, the held refunds and the mods' list ops of
-    // them. The binder lives as long as the process, so a host that leaves its world and hosts another, or the same one again,
+    // Every row is one server world's: what Kiln.Pets and Kiln.Taming published, the held refunds, the mods' list ops of
+    // them and the list the world's load handed back (saved_list). The binder lives as long as the process, so a host that leaves its world and hosts another, or the same one again,
     // starts them anew at the first call of the new session, as the Gate's own cells (world_stopping) and the taming watch do:
     // the new world reads only what its own save hands back (BIND_F_SAVED, a turn of that session) and what is published in it.
     // Session 0 (no world for a moment) changes nothing, and neither does an older session than the rows' (sessions only go
@@ -778,6 +810,8 @@ private:
                                 "].taming.heldRefunds goes to the list, but 65,536 elements of that list are kept for mods' "
                                 "removals already (memory): what it changes past them stays at " + mod + "'s removal";
                 }
+                // the load's list, kept for Kiln.Taming: a write of the same turn after it replaces the field (R2-4 F3)
+                if (saved) r.saved = next, r.has_saved = true;
                 r.refunds = std::move(next);
                 break;
             case KILN_GATE_BIND_REVERT:
