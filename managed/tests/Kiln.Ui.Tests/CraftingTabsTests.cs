@@ -225,9 +225,10 @@ public sealed unsafe class CraftingTabsTests : IDisposable
         Assert.Contains("subcategory 'Late' for tab 12 of workshop 0xc86873f9", w);
         Assert.Contains("Ui.Crafting.Tabs(0xc86873f9)", w);
 
-        FakeCraft.AddRc = 3;  // UNAVAILABLE: the menu holds no more tabs
+        FakeCraft.AddRc = 3;  // UNAVAILABLE: the menu holds no more tabs (or the extension is off on this build: the same code)
         Assert.Null(As(mod, () => Ui.Crafting.AddTab(Alchemist, "Third", [])));
         Assert.Contains("tab 'Third' for workshop 0xc86873f9 refused: that menu already has the most tabs", _backend.Warnings[1]);
+        Assert.Contains("or the crafting menu extension is off on this game build", _backend.Warnings[1]);
 
         FakeCraft.AddRc = 0;
         var tab = As(mod, () => Ui.Crafting.AddTab(Alchemist, "Spells", []))!;
@@ -235,7 +236,12 @@ public sealed unsafe class CraftingTabsTests : IDisposable
         Assert.Null(As(mod, () => Ui.Crafting.AddSubcategoryTo(tab, "Fifth", [6u])));
         Assert.Contains("subcategory 'Fifth' for tab 'Spells'", _backend.Warnings[2]);
         Assert.Contains("the most lists", _backend.Warnings[2]);
-        Assert.Equal(3, _backend.Warnings.Count);
+
+        FakeCraft.AddRc = 2;  // NOT_FOUND: only -1 of the negative indices means a tab (0.2.0-dev.33.23)
+        Assert.Null(As(mod, () => Ui.Crafting.AddSubcategory(Alchemist, -2, "Minus", [7u])));
+        Assert.Contains("subcategory 'Minus' for tab -2 of workshop 0xc86873f9 refused: that menu has no tab -2", _backend.Warnings[3]);
+        Assert.Equal(4, _backend.Warnings.Count);
+        Assert.Equal(-2, FakeCraft.Calls[^1].Index);  // native decides; managed passes the index as given
     }
 
     [Fact]
