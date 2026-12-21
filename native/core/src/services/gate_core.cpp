@@ -4865,6 +4865,19 @@ struct Gate::Impl {
             const uint32_t how = h->removal;
             end_hold(W, *c, b, h, how, ref, live_of(h->mod) ? "not taken again after a reload" : "removed");
         }
+        // the rows of one cell due in this look unwind newest first (last_order), as raw rows do: each puts back the value
+        // beneath its own write (compare-before-write), so the stack comes down to the game's value. Oldest first, the older
+        // row found the newer one's value (drifted, left) and the newer one then put the older mod's value back for good.
+        // rows_out holds each cell's rows together (one pass per cell above)
+        for (size_t i = 0; i < rows_out.size();) {
+            size_t j = i + 1;
+            while (j < rows_out.size() && rows_out[j].first == rows_out[i].first) ++j;
+            std::stable_sort(rows_out.begin() + static_cast<std::ptrdiff_t>(i), rows_out.begin() + static_cast<std::ptrdiff_t>(j),
+                             [](const std::pair<Cell*, size_t>& a, const std::pair<Cell*, size_t>& b) {
+                                 return a.first->rows[a.second].last_order > b.first->rows[b.second].last_order;
+                             });
+            i = j;
+        }
         for (auto& [c, i] : rows_out) {
             OwnerRow& r = c->rows[i];
             r.orphan = false;

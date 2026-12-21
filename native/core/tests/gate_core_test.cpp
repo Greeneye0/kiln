@@ -3717,6 +3717,79 @@ void test_released_away_waits() {
     }
 }
 
+// Rows of one field that come due in the same look unwind newest first (by last_order), as raw rows do: each puts back the
+// value beneath its own write, so the stack unwinds to the game's value. Oldest first, the older row found the newer one's
+// value (drifted, left) and the newer one then put the older mod's value back, for good
+void test_unwind_newest_first() {
+    auto row = [](Fixture& f, const std::string& mod, uint64_t e, const std::string& what) {
+        return has(report(*f.g), R"("mod":")" + mod + R"(","ref":"creatureState[e:)" + std::to_string(e) + R"(.1].health","outcome":")" + what);
+    };
+    for (const bool older_first : {true, false}) {
+        // two mods' ONCEs on one field, both removed in one turn (a library and the mod that uses it unload together)
+        const std::string how = older_first ? " (the older one revoked first)" : " (the newer one revoked first)";
+        Fixture f;
+        const KilnOwner x = f.mod("x"), y = f.mod("y");
+        f.put(x, 0, 1, vi(500));
+        f.turn();
+        f.put(y, 0, 1, vi(700));
+        f.turn();
+        if (older_first) f.core.revoke(x), f.core.revoke(y);
+        else f.core.revoke(y), f.core.revoke(x);
+        for (int i = 0; i < 40; ++i) f.turn();
+        check(f.cr.get(1).health == 100 && row(f, "y", 1, "reverted") && row(f, "x", 1, "reverted") && !row(f, "x", 1, "drifted"),
+              "unwind: two mods' writes removed in one turn: the game's value comes back (700 -> 500 -> 100)" + how);
+    }
+    {
+        // three mods on one field, removed in one turn
+        Fixture f;
+        const KilnOwner x = f.mod("x"), y = f.mod("y"), z = f.mod("z");
+        f.put(x, 0, 2, vi(300));
+        f.turn();
+        f.put(y, 0, 2, vi(400));
+        f.turn();
+        f.put(z, 0, 2, vi(600));
+        f.turn();
+        f.core.revoke(x), f.core.revoke(y), f.core.revoke(z);
+        for (int i = 0; i < 40; ++i) f.turn();
+        check(f.cr.get(2).health == 100, "unwind: three mods' writes removed in one turn: 600 -> 400 -> 300 -> 100");
+    }
+    {
+        // one mod's ONCE and its hold on one field, removed while the character is away: both wait for the key, then unwind
+        Fixture f;
+        const KilnOwner a = f.mod("a");
+        f.put(a, 0, 3, vi(500));
+        f.turn();
+        f.hold(a, 0, 3, KILN_GATE_MIN, vi(900));
+        f.turn();
+        f.cr.away.insert(3);
+        f.core.revoke(a);
+        for (int i = 0; i < 40; ++i) f.turn();
+        check(f.cr.get(3).health == 900 && f.g->stats(KILN_WORLD_SERVER).orphans == 2, "unwind: a mod's ONCE and hold removed while away: both wait");
+        f.cr.away.erase(3);
+        for (int i = 0; i < 40; ++i) f.turn();
+        check(f.cr.get(3).health == 100 && f.g->stats(KILN_WORLD_SERVER).orphans == 0 && !row(f, "a", 3, "drifted"),
+              "unwind: ... the key back: the hold's value, then the ONCE, go (900 -> 500 -> 100)");
+    }
+    {
+        // two mods' ONCEs, both removed while the character is away (in different turns): back, both unwind
+        Fixture f;
+        const KilnOwner x = f.mod("x"), y = f.mod("y");
+        f.put(x, 0, 4, vi(500));
+        f.turn();
+        f.put(y, 0, 4, vi(700));
+        f.turn();
+        f.cr.away.insert(4);
+        f.core.revoke(x);
+        for (int i = 0; i < 5; ++i) f.turn();
+        f.core.revoke(y);
+        for (int i = 0; i < 40; ++i) f.turn();
+        f.cr.away.erase(4);
+        for (int i = 0; i < 40; ++i) f.turn();
+        check(f.cr.get(4).health == 100 && row(f, "x", 4, "reverted") && row(f, "y", 4, "reverted"),
+              "unwind: two mods removed while away, the key back: 700 -> 500 -> 100");
+    }
+}
+
 // INT3 (core leftover b): a write its binder finishes later (PENDING), of which the game keeps another value (CLAMPED, its own
 // bounds): complete() puts the kept value into the cell, so a hold neither counts a game change nor sends its value again at
 // every check, and a ONCE's removal compares against the value the field holds (reverted, never drifted)
@@ -3886,6 +3959,7 @@ int main() {
     test_int3_away_removal();
     test_released_away();
     test_released_away_waits();
+    test_unwind_newest_first();
     test_int3_complete_kept();
     test_g5b_loaders();
     test_review_hold_value_beneath();
