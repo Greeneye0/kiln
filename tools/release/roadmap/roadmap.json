@@ -44,7 +44,7 @@
         },
         {
           "title": "Kiln's own icon for a missing mod item",
-          "text": "A missing mod item shows Kiln's own icon again instead of a sword, kiln.log no longer warns about texture reflection at every start, and when Kiln can't take a mod item's icon it says why. Thanks to Maskinen (pull request 374).",
+          "text": "A missing mod item shows Kiln's own icon now instead of a sword, kiln.log no longer warns about texture reflection at every start, and when Kiln can't take a mod item's icon it says why. Thanks to Maskinen (pull request 374).",
           "area": "content",
           "kind": "fix",
           "gamePending": true
@@ -8579,6 +8579,108 @@
     {
       "version": "0.2.0-dev.33.25",
       "status": "next",
+      "title": "Launcher notices, Kiln Doctor and ShroudForge fixes",
+      "summary": "A bug-fix patch: launcher notices show OK first and Steam Deck can undo a mod switch, moving Kiln's data folder works on Windows, Kiln Doctor reads ShroudForge setups right, and Kiln's ShroudForge leaves a standalone ShroudForge's Updater alone. New features go to 1.0.",
+      "patch": true,
+      "features": [
+        {
+          "title": "OK first on the launcher's notices",
+          "text": "A finished install or change now shows a plain OK first, with Undo last and quieter, so a quick click no longer undoes what you just did. On Steam Deck, OK has the focus. Thanks to HadToRegister.",
+          "area": "launcher",
+          "kind": "fix"
+        },
+        {
+          "title": "Undo for a Steam Deck mod switch",
+          "text": "On Steam Deck, switching selected mods on or off from the R2 menu now ends in a dialog with OK and Undo, so the switch can be undone with the controller.",
+          "area": "launcher",
+          "kind": "fix"
+        },
+        {
+          "title": "Named OK and Undo buttons for screen readers",
+          "text": "In the folded list of earlier notices, each OK and Undo button now names its notice, for example \"Undo: Updated Shaper\".",
+          "area": "launcher",
+          "kind": "improved"
+        },
+        {
+          "title": "Moving Kiln's data folder works on Windows",
+          "text": "Moving Kiln's data folder in Settings no longer stops on Windows with os error 33: the lock files a running Kiln holds stay behind instead of being copied. Thanks to koza1258 for the report (issue 381).",
+          "area": "launcher",
+          "kind": "fix"
+        },
+        {
+          "title": "Kiln Doctor finds ShroudForge's own loader",
+          "text": "Kiln Doctor now finds ShroudForge's own loader in the game folder when your ShroudForge mods are drop-ins, before Play and on the Doctor page, instead of asking for Steam's file check again and again.",
+          "area": "launcher",
+          "kind": "fix"
+        },
+        {
+          "title": "Kiln Doctor says when it asked for Steam's file check",
+          "text": "Kiln Doctor no longer says Steam already checked the game's files when Kiln hasn't seen that check finish. It says when Kiln asked for it.",
+          "area": "launcher",
+          "kind": "fix"
+        },
+        {
+          "title": "Kiln Doctor knows Kiln's own ShroudForge and EML",
+          "text": "Kiln Doctor no longer blames another mod loader for game data that Kiln's own ShroudForge or EML wrote after a Steam file check, and offers the check again.",
+          "area": "launcher",
+          "kind": "fix"
+        },
+        {
+          "title": "A standalone ShroudForge's Updater stays closed",
+          "text": "Kiln's ShroudForge no longer starts the Updater of a standalone ShroudForge installed in the same game folder, so that Updater can't queue an update that puts ShroudForge's own loader back in the game folder.",
+          "area": "compat",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "The Keys page in eight more languages",
+          "text": "The Kiln menu's Keys page is now in German, Spanish, French, Japanese, Korean, Brazilian Portuguese, Russian and Simplified Chinese, as machine translations that native speakers have not checked yet. Italian and Polish get their last two lines.",
+          "area": "core",
+          "kind": "improved"
+        },
+        {
+          "title": "The free crafting comment in rules.json",
+          "text": "The comment on allowFreeCrafting in rules.json now says what free crafting does: crafting menus take no materials, while a recipe's water and production stations still cost. Kiln rewrites the comment on the next start and keeps your values.",
+          "area": "servers",
+          "kind": "fix"
+        },
+        {
+          "title": "Impact.Root names the caster for area, cone and projectile hits",
+          "text": "Damage, buff and spawn events now name the caster in Impact.Root also for spells whose effect ends in the same step, such as an area, a cone or a projectile's hit, and Abilities.CauseOf names that caster for a burn or poison such a spell applied.",
+          "area": "api",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Clearer docs for GameInput.IsHeld and WasPressed",
+          "text": "GameInput.IsHeld and WasPressed now say they read the game's own input, without a GameInputPlayer's steps. To include a play's holds, use play.IsHeld(action) || GameInput.IsHeld(action).",
+          "area": "api",
+          "kind": "improved"
+        },
+        {
+          "title": "C# ECS programs with components out of name order run",
+          "text": "A C# mod's ECS program that lists components such as DynamicAggro and CurrentTransform together now runs instead of being refused when the world starts, with no change to the mod.",
+          "area": "api",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "The same impact-natives file on Windows and Linux",
+          "text": "The SDK's impact-natives generator writes the same file on Windows as on Linux. Thanks to Maskinen (pull request 383).",
+          "area": "api",
+          "kind": "fix"
+        },
+        {
+          "title": "The Creative preset's name in the docs",
+          "text": "The playerRules docs now name Kiln's own Creative preset server:creative, so a data pack that edits it targets the right preset.",
+          "area": "api",
+          "kind": "fix"
+        }
+      ]
+    },
+    {
+      "version": "0.2.0-dev.33.26",
+      "status": "planned",
       "title": "Fixes as they are reviewed",
       "summary": "A fix patch: fixes from players' reports, shipped as each is reviewed. New features go to 1.0.",
       "patch": true,
