@@ -258,7 +258,19 @@ kiln.gameplay's inject uses); their readers get them in the next sim step.
 | `Stay()` | StopGuarding + Kiln's order ends + `Home` = where it stands | |
 | `MoveTo(pos)` | `Home` = pos (roaming/return-home walk it there; the enemy AI has no path command). It is not pathfinding: the game's own AI decides how it gets there, or whether. For a route, `Queries.FindPath` ([queries.md](queries.md#paths)) | home moved |
 | `Heal(seconds)` | `RestoreEnemyHealthEvent` → `enemy01_pre_update` | a hurt, ready creature's health did not change in 6 s; use `Combat.Heal` |
-| `ControlTarget(target)` | `RegisterControlledCombatTargetEvent` → `control_combat_target` | not observed |
+| `ControlTarget(target)` | `RegisterControlledCombatTargetEvent` → `control_combat_target`: the creature becomes the controller of `target` for a short hold (below) | not yet observed live (1.0 end-phase lab); the game's code: [docs/re/creatures.md 2.7](../../re/creatures.md) |
+
+**`ControlTarget` is a short hold, not a combat target.** The game sends this event itself only from a player's grab or
+finisher-style attack: the player holds the enemy while that attack runs. It stores the target in the creature's own
+`ControlCombatTarget` and keeps it only while the action the creature was running when the event landed keeps running
+(an idle creature: until it starts one), so in a fight it lasts about one attack. While it holds, a target with enemy AI
+is in `EnemyState.ControlledByAttack`. `ControlTarget(EntityId.None)` releases. Creatures without the component
+(animals, wildlife, villagers and 13 enemy templates) ignore it; the call still succeeds, as it always has. Guard
+orders, `AiEnabled`, factions and companion status do not change the hold. To make a companion fight a target, use
+`Attack(target)` or `CreatureRef.PreferTarget` and read it back with `CreatureRef.Target`. Read the hold back with
+`CreatureRef.ControlledTarget` (since 1.0): a `ControlledTargetInfo` (the creature, the target, `Pending` while the game
+has not read the command yet, the target's `DisplayName`), or null when it holds none, the target despawned, the
+creature has no component, or no server world runs (a joined client: the field is host-only, the game does not send it).
 
 Villager commands (`NpcCommandEvent {Reset, GoToPosition}` → `npc_active_behavior`) take an `NpcId`, not an entity id:
 `Villagers` (`GoTo`, `Teleport`, `Stay`, `Follow`, `State`, `VillagerStateEvent`), table function `npc_command`. See [npcs.md](npcs.md).
@@ -657,8 +669,13 @@ see it; VillagerCombat holds its downed poses with it. Since 0.2.0-dev.33, appen
 post, a null post ends it: [villager-combat.md](villager-combat.md#native)). Since 0.2.0-dev.33.2, appended after `villager_return_to_post`
 (check `header.size`): `target_forget(owner, entity, target)` (tick; the creature forgets one target through kiln.world's ai.target
 binder, one claim under `owner`: [villager-combat.md](villager-combat.md#native); `CreatureRef.ForgetTarget`,
-`VillagerCombat.ClearTarget`). Game-state functions return
-`KILN_ERR_WRONG_THREAD` off the tick thread. Native plugins: `api->service({"kiln.creatures", 14}, 1)` in `on_ready`.
+`VillagerCombat.ClearTarget`). Since 1.0, appended after `target_forget` (check `header.size`): `control_target(entity,
+&out)` (tick; what the creature holds through `KILN_CREATURE_CMD_CONTROL`: `KilnCreatureControlTarget {size, target,
+flags}`, the game's `ControlCombatTarget.targetId` by reflection, or the command Kiln queued or sent that the game has
+not read yet (`KILN_CREATURE_CT_PENDING`); `KILN_CREATURE_CT_HOLDS` when the creature has the component; a despawned
+target reads 0 with `KILN_CREATURE_CT_GONE`; `NOT_FOUND` with no server world; `CreatureRef.ControlledTarget`).
+Game-state functions return `KILN_ERR_WRONG_THREAD` off the tick thread. Native plugins:
+`api->service({"kiln.creatures", 14}, 1)` in `on_ready`.
 
 **The formula values (since 0.2.0-dev.32.17).** `KilnCreaturesStatus` ends with `health_growth_per_level` and
 `attribute_points_per_level`: the two numbers of the game's creature formulas that are in its code, not its data
@@ -821,5 +838,7 @@ What a mod sets here, it can read back by the same key (API contract, section 5;
 - `CreatureRef.Command.MoveTo(position)` → `CreatureRef.Home` (MoveTo sets the home).
 - `CreatureRef.Command.Guard(target)` and `StopGuarding(target)` → `Creatures.GuardOrders` (Kiln's guard orders in force) and `CreatureRef.Inspect()?.Guard` (the game's guard target).
 - `CreatureRef.Command.Heal(seconds)` → `Combat.GetHealth(entity)`.
+- `CreatureRef.Command.ControlTarget(target)` → `CreatureRef.ControlledTarget` (since 1.0; host only: a joined client
+  reads null).
 - `Gameplay.ReplaceNaturalSpawns(from, to)` → `NaturalSpawnEvent.Replaced` on each spawn it replaced.
 - `Arsenals.Timing` can be read as well as set (new).

@@ -1,1 +1,21 @@
 #nullable enable
+Kiln.ControlledTargetInfo
+Kiln.ControlledTargetInfo.<Clone>$() -> Kiln.ControlledTargetInfo!
+Kiln.ControlledTargetInfo.ControlledTargetInfo() -> void
+Kiln.ControlledTargetInfo.Creature.get -> Kiln.EntityId
+Kiln.ControlledTargetInfo.Creature.init -> void
+Kiln.ControlledTargetInfo.DisplayName.get -> string!
+Kiln.ControlledTargetInfo.DisplayName.init -> void
+Kiln.ControlledTargetInfo.DisplayNameSource.get -> Kiln.DisplayNameSource
+Kiln.ControlledTargetInfo.DisplayNameSource.init -> void
+Kiln.ControlledTargetInfo.Equals(Kiln.ControlledTargetInfo? other) -> bool
+Kiln.ControlledTargetInfo.Pending.get -> bool
+Kiln.ControlledTargetInfo.Pending.init -> void
+Kiln.ControlledTargetInfo.Target.get -> Kiln.EntityId
+Kiln.ControlledTargetInfo.Target.init -> void
+Kiln.CreatureRef.ControlledTarget.get -> Kiln.ControlledTargetInfo?
+override Kiln.ControlledTargetInfo.Equals(object? obj) -> bool
+override Kiln.ControlledTargetInfo.GetHashCode() -> int
+override Kiln.ControlledTargetInfo.ToString() -> string!
+static Kiln.ControlledTargetInfo.operator !=(Kiln.ControlledTargetInfo? left, Kiln.ControlledTargetInfo? right) -> bool
+static Kiln.ControlledTargetInfo.operator ==(Kiln.ControlledTargetInfo? left, Kiln.ControlledTargetInfo? right) -> bool

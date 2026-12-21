@@ -226,6 +226,9 @@ bool program_commands_active();
 bool program_marks_active();
 uint64_t program_commands_sent();
 uint64_t program_marks_written();
+// control_target (since 1.0): the target a creature holds through KILN_CREATURE_CMD_CONTROL, the game's
+// ControlCombatTarget.targetId, or a command program_command queued that the game has not read yet (tick).
+KilnResult KILN_CALL program_control_target(KilnEntity e, KilnCreatureControlTarget* out);
 
 // ---------------------------------------------------------------------------------------------- arsenals ----
 uint32_t arsenal_count();
@@ -379,7 +382,8 @@ constexpr uint32_t Faction = ecs_hash("Faction"), Level = ecs_hash("Level"), Sca
                    Targets = ecs_hash("SelectedTargets"), Actor = ecs_hash("Actor"), Health = ecs_hash("Health"),
                    Arsenal = ecs_hash("EnemyArsenalReference"), EnemyScaling = ecs_hash("EnemyScaling"),
                    Scaling = ecs_hash("DynamicEnemyScaling"), PathWalker = ecs_hash("DynamicPathWalker"),
-                   ServerAnimInput = ecs_hash("ServerAnimationGraphInput"), Settings = ecs_hash("EnemySettings");
+                   ServerAnimInput = ecs_hash("ServerAnimationGraphInput"), Settings = ecs_hash("EnemySettings"),
+                   ControlTarget = ecs_hash("ControlCombatTarget");
 }  // namespace H
 
 }  // namespace kcr

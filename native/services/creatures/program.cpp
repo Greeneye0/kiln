@@ -5,9 +5,13 @@
 //    kiln.gameplay's inject uses): AddThreatTargetEvent (enemy_threat_events), StartGuardingEvent /
 //    StopGuardingEvent (enemy01), RestoreEnemyHealthEvent (enemy01_pre_update), RegisterControlledCombatTargetEvent
 //    (control_combat_target). Delivered to their readers in the next sim step (docs/re/gameplay.md 1).
+//  - control_target (since 1.0): what a creature holds through RegisterControlledCombatTargetEvent, the game's own
+//    ControlCombatTarget.targetId (by reflection, as creatures.cpp's inspect reads SelectedTargets), with a pending record
+//    of a command the game has not read yet, so the do reads back in the same tick (docs/re/creatures.md 2.7).
 //  - kiln_creatures_marks* (raw): one program per component Kiln wrote on the tick thread, marking it as written
 //    (MarkWritten) so the engine replicates and saves it like a game write. Each iterates only with pending marks of
 //    its own component; a single write slot cannot disagree with any world's engine type-index order.
+#include <algorithm>
 #include <cstdio>
 
 #include "game_functions/gameplay.g.h"
@@ -35,6 +39,52 @@ std::vector<KilnCreatureCommand> g_queue;
 std::vector<KilnNpcCommand> g_npc_queue;
 std::atomic<uint64_t> g_sent{0}, g_marked{0}, g_mark_runs{0};
 std::atomic<int> g_mark_logs{0};
+
+// A creature's KILN_CREATURE_CMD_CONTROL that the game has not read yet (control_target answers it). Queued: the command
+// waits in g_queue; sent: its event went out in a run of cmd_each and control_combat_target reads it in the next step.
+// Dropped when its event could not be sent, at the second run after the send (one step later than the game's read, so
+// the order of the two programs inside that step does not matter), and at a server world's start or stop. The last
+// command of a creature wins, as the game's last event of a step does. Guarded by g_mu.
+struct ControlPending {
+    KilnEntity target = 0;
+    uint64_t seq = 0;   // g_control_seq at the command: a run settles only the commands queued before it took the queue
+    uint32_t runs = 0;  // cmd_each runs since the send
+    bool sent = false;
+};
+std::unordered_map<KilnEntity, ControlPending> g_control;
+uint64_t g_control_seq = 0;
+// ControlCombatTarget.targetId's offset by the running game's reflection; -1 until it resolves (asked again on each read:
+// kiln.types may come up after the first). Tick thread only.
+int64_t g_control_offset = -1;
+bool g_control_logged = false;
+
+// Called with g_mu held at the start of each run: a sent command's record goes at the second run after its send.
+void control_age() {
+    for (auto it = g_control.begin(); it != g_control.end();)
+        it = it->second.sent && ++it->second.runs >= 2 ? g_control.erase(it) : std::next(it);
+}
+
+// Called with g_mu held after a run sent its control commands: `sent` = the last event of each creature that went out (the
+// game applies that one). A record queued before the run took the queue (seq <= batch) is now sent, with that target, or
+// dropped when none of its creature's events went out; a newer command's record stays queued.
+void control_settle(uint64_t batch, const std::unordered_map<KilnEntity, KilnEntity>& sent) {
+    for (auto it = g_control.begin(); it != g_control.end();) {
+        ControlPending& p = it->second;
+        if (p.sent || p.seq > batch) {
+            ++it;
+            continue;
+        }
+        const auto s = sent.find(it->first);
+        if (s == sent.end()) {
+            it = g_control.erase(it);
+            continue;
+        }
+        p.target = s->second;
+        p.sent = true;
+        p.runs = 0;
+        ++it;
+    }
+}
 
 struct MarkName {
     uint32_t bit;
@@ -127,11 +177,16 @@ void KILN_CALL cmd_each(KilnProgramCtx* ctx, uint64_t* iter, KilnEntity, void*) 
         const float scale[3]={1,1,1}; std::memcpy(e+0x38,scale,12); ++g_sent; return true;
     });
     std::vector<KilnCreatureCommand> q;
+    uint64_t batch = 0;
     {
         std::lock_guard lock(g_mu);
+        control_age();
         if (g_queue.empty()) return;
         q.swap(g_queue);
+        batch = g_control_seq;
     }
+    std::unordered_map<KilnEntity, KilnEntity> controlled;  // CMD_CONTROL: the last event sent per creature in this run
+    bool control = false;
     for (const auto& c : q) {
         uint8_t* e = nullptr;
         switch (c.kind) {
@@ -143,9 +198,11 @@ void KILN_CALL cmd_each(KilnProgramCtx* ctx, uint64_t* iter, KilnEntity, void*) 
                 std::memcpy(e + 0x14, &c.pool, 4);    // threatPoolId
                 break;
             case KILN_CREATURE_CMD_CONTROL:
+                control = true;
                 if (!emit(ctx, iter, EV_CONTROL, &e)) break;
-                std::memcpy(e + 0x8, &c.entity, 4);
-                std::memcpy(e + 0xC, &c.target, 4);
+                std::memcpy(e + 0x8, &c.entity, 4);   // attackerId: the controller
+                std::memcpy(e + 0xC, &c.target, 4);   // targetId
+                controlled[c.entity] = c.target;
                 break;
             case KILN_CREATURE_CMD_HEAL: {
                 if (!emit(ctx, iter, EV_RESTORE, &e)) break;
@@ -164,6 +221,10 @@ void KILN_CALL cmd_each(KilnProgramCtx* ctx, uint64_t* iter, KilnEntity, void*) 
         }
         if (e) g_sent.fetch_add(1, std::memory_order_relaxed);
         else KC_W("command %u for %u dropped: the event buffer is full or the program lacks its slot", c.kind, c.entity);
+    }
+    if (control) {
+        std::lock_guard lock(g_mu);
+        control_settle(batch, controlled);
     }
 }
 
@@ -214,8 +275,29 @@ void KILN_CALL mark_update(KilnProgramCtx* ctx, void* user) {
 }
 
 void KILN_CALL marks_world_event(const KilnWorldEvent* e, void*) {
-    if (e && e->kind == KILN_WORLD_SERVER && (e->event == KILN_WORLD_STARTED || e->event == KILN_WORLD_STOPPING))
+    if (e && e->kind == KILN_WORLD_SERVER && (e->event == KILN_WORLD_STARTED || e->event == KILN_WORLD_STOPPING)) {
         marks_clear();  // STARTED is available even when the core cannot observe STOPPING
+        std::lock_guard lock(g_mu);
+        g_control.clear();  // entity IDs must not carry to the next world
+    }
+}
+
+// ControlCombatTarget.targetId's offset in the running game (g_control_offset), or -1 (logged once).
+int64_t control_offset() {
+    if (g_control_offset >= 0) return g_control_offset;
+    TypeInfo ti;
+    std::string err;
+    FieldRef f;
+    if (type_info("keen::ecs::ControlCombatTarget", &ti, &err) && resolve_path(ti, "targetId", &f, &err)) {
+        if (f.bytes == 4) return g_control_offset = f.offset;
+        err = "targetId is " + std::to_string(f.bytes) + " bytes, not an entity id";
+    }
+    if (!g_control_logged) {
+        g_control_logged = true;
+        KC_W("control_target: this build's reflection has no ControlCombatTarget.targetId (%s): CreatureRef.ControlledTarget "
+             "is unavailable until it does", err.empty() ? "kiln.types is not up" : err.c_str());
+    }
+    return -1;
 }
 
 }  // namespace
@@ -323,6 +405,44 @@ KilnResult program_command(const KilnCreatureCommand* c) {
     std::lock_guard lock(g_mu);
     if (g_queue.size() >= 256) return KILN_ERR_BUFFER_TOO_SMALL;
     g_queue.push_back(*c);
+    if (c->kind == KILN_CREATURE_CMD_CONTROL) g_control[c->entity] = ControlPending{c->target, ++g_control_seq, 0, false};
+    return KILN_OK;
+}
+
+KilnResult KILN_CALL program_control_target(KilnEntity e, KilnCreatureControlTarget* out) {
+    if (!out || out->size < sizeof(KilnCreatureControlTarget)) return KILN_ERR_INVALID_ARGUMENT;
+    if (!on_tick()) return KILN_ERR_WRONG_THREAD;
+    if (!world() || !entity_exists(e)) return KILN_ERR_NOT_FOUND;  // no server world here: a joined client reads none
+    const int64_t off = control_offset();
+    if (off < 0) return KILN_ERR_UNAVAILABLE;
+    KilnCreatureControlTarget r{};
+    r.size = sizeof r;
+    uint32_t n = 0;
+    // the game ignores the command on a creature without the component (control_combat_target writes only its own), and so
+    // does this read: no pending answer there
+    if (auto* c = static_cast<uint8_t*>(component(e, H::ControlTarget, &n))) {
+        if (static_cast<uint64_t>(off) + 4 > n) return KILN_ERR_UNAVAILABLE;
+        r.flags |= KILN_CREATURE_CT_HOLDS;
+        bool pending = false;
+        if (program_commands_active()) {  // a program kiln.world stopped sends nothing: its records would never settle
+            std::lock_guard lock(g_mu);
+            if (const auto it = g_control.find(e); it != g_control.end()) {
+                r.target = it->second.target;
+                pending = true;
+            }
+        }
+        if (pending) r.flags |= KILN_CREATURE_CT_PENDING;
+        else if (!seh_read(c + off, &r.target, 4)) return KILN_ERR_UNAVAILABLE;
+        // the game keeps a despawned target's id until the controller's action changes: it names nothing (or, later, another
+        // entity that took the id), so it reads none
+        if (r.target && !entity_exists(r.target)) {
+            r.target = 0;
+            r.flags |= KILN_CREATURE_CT_GONE;
+        }
+    }
+    const uint32_t keep = out->size;
+    std::memcpy(out, &r, std::min<size_t>(keep, sizeof r));
+    out->size = keep;
     return KILN_OK;
 }
 

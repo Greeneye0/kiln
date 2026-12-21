@@ -82,3 +82,12 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -ffunction-sections -fdata-sections
     -I"$here/stubs" -I"$here/../../../core/abi" "$here/guard_stop_test.cpp" "$here/../layers.cpp" \
     -o "$KILN_OUT/creatures-tests/guard-stop-test"
 "$KILN_OUT/creatures-tests/guard-stop-test"
+
+# control_target (since 1.0; CreatureRef.ControlledTarget): a ControlTarget command reads back pending at once and as the
+# game's ControlCombatTarget.targetId after it, through the real queue and command run; failed sends, a release, a despawned
+# target, a creature without the component, a world change and the answers without a value.
+g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -ffunction-sections -fdata-sections -Wl,--gc-sections \
+    -fsanitize=address,undefined -fno-sanitize-recover=all -include cstdarg \
+    -I"$here/stubs" -I"$here/../../../core/abi" "$here/control_target_test.cpp" \
+    -o "$KILN_OUT/creatures-tests/control-target-test"
+"$KILN_OUT/creatures-tests/control-target-test"

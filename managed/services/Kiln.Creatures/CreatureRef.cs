@@ -172,6 +172,61 @@ public readonly unsafe struct CreatureRef
     [RequiresCapability("kiln.creatures")]
     public EntityId Target => Inspect()?.Target ?? EntityId.None;
 
+    /// <summary>
+    /// The target this creature holds through <see cref="CreatureCommands.ControlTarget"/>, or null when it holds none. It is
+    /// the game's own field (<c>ControlCombatTarget</c>), read at each call: the game keeps it only while the action the
+    /// creature was running when the command arrived keeps running (an idle creature: until it starts one), so in a fight it
+    /// lasts about one attack. A ControlTarget sent this tick reads back at once, <see cref="ControlledTargetInfo.Pending"/>
+    /// until the game has read it (one or two steps). Host only; tick thread. Since 1.0.
+    /// </summary>
+    /// <remarks>
+    /// <para>Null when: no ControlTarget was sent; the game let go (the creature's action changed); ControlTarget with
+    /// <see cref="EntityId.None"/> released it; the target despawned (the game keeps its id until the creature's action
+    /// changes, but it names nothing); the creature cannot hold one (no <c>ControlCombatTarget</c>: animals, wildlife,
+    /// villagers and a few enemy templates, where the game ignores ControlTarget); the creature does not exist; no server
+    /// world runs here (before a world loads, or on a joined client: the game does not send the field to clients); a late
+    /// call of a mod that already unloaded (an <c>await</c> that resumes after the unload).</para>
+    /// <para>A target that died but is still there is answered. While the hold lasts, a target with enemy AI is in
+    /// <see cref="EnemyState.ControlledByAttack"/>: <c>Creatures.Of(target).State</c> tells it from the target's side. On a
+    /// player, the field is the target of the player's own grab or finisher attack while it runs (the game writes it).
+    /// Guard orders, <see cref="AiEnabled"/>, factions and companion status do not change it; only the creature's running
+    /// action does. To make a companion fight a target, use <see cref="CreatureCommands.Attack"/> or
+    /// <see cref="PreferTarget"/> (read back with <see cref="Target"/>).</para>
+    /// <para>One world read per call; nothing is cached but the command Kiln has not handed to the game yet.</para>
+    /// </remarks>
+    /// <exception cref="KilnUnavailableException">kiln.creatures is missing or older than this read, or this game build's
+    /// reflection has no <c>ControlCombatTarget.targetId</c> (kiln.log says which; asked again on the next read).</exception>
+    /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
+    /// <seealso cref="CreatureCommands.ControlTarget"/>
+    [TickThreadOnly]
+    [ServerOnly]
+    [RequiresCapability("kiln.creatures")]
+    public ControlledTargetInfo? ControlledTarget
+    {
+        get
+        {
+            // a late call of a mod that already unloaded reads nothing and never throws (from any thread)
+            if (ModContext.CurrentMod is { Alive: false }) return null;
+            _ = Creatures.Tick("CreatureRef.ControlledTarget");  // kiln.creatures here, tick thread
+            var f = ControlTargetNative.T;
+            if (f == null) throw CreaturesCaps.Older("CreatureRef.ControlledTarget: this kiln.creatures is older than the read (since 1.0)");
+            var o = new ControlTargetNative.Out { Size = (uint)sizeof(ControlTargetNative.Out) };
+            var rc = f->ControlTarget(Entity.Value, &o);
+            if (rc == CreaturesNative.NotFound) return null;  // no such creature, or no server world here
+            if (rc == CreaturesNative.Unavailable)
+                throw CreaturesCaps.Off(CreaturesCaps.Service, "CreatureRef.ControlledTarget: this game build's reflection has no ControlCombatTarget.targetId, or kiln.types is not up yet (kiln.log says which)");
+            Creatures.Check(rc, $"entity {Entity}: controlled target");
+            if (o.Target == 0) return null;
+            var target = new EntityId(o.Target);
+            var (name, source) = ControlledTargetInfo.NameOf(target);
+            return new ControlledTargetInfo
+            {
+                Creature = Entity, Target = target, Pending = (o.Flags & ControlTargetNative.Pending) != 0, DisplayName = name,
+                DisplayNameSource = source,
+            };
+        }
+    }
+
     // ---------------------------------------------------------------------------------------------- values ----
 
     internal CreaturesNative.Value GetRaw(uint field, uint index = 0)
@@ -797,7 +852,21 @@ public readonly unsafe struct CreatureCommands
     [RequiresCapability("kiln.creatures")]
     public void Heal(float seconds = 3) => Send(CreaturesNative.CmdHeal, EntityId.None, seconds);
 
-    /// <summary>A player-controlled combat target (RegisterControlledCombatTargetEvent, as companions get).</summary>
+    /// <summary>Makes this creature the controller of <paramref name="target"/> for a short hold: the game's
+    /// <c>RegisterControlledCombatTargetEvent</c>, which the game itself sends from a player's grab or finisher-style attack.
+    /// The creature's <c>ControlCombatTarget</c> keeps <paramref name="target"/> only while the action the creature is running
+    /// when the command arrives keeps running (an idle creature: until it starts one); meanwhile a target with enemy AI is
+    /// held in <see cref="EnemyState.ControlledByAttack"/>. <see cref="EntityId.None"/> releases. Applied in the next sim step;
+    /// <see cref="CreatureRef.ControlledTarget"/> reads it back at once.</summary>
+    /// <remarks>
+    /// <para>It is not a companion's combat target: to make a creature fight <paramref name="target"/>, use
+    /// <see cref="Attack"/> or <see cref="CreatureRef.PreferTarget"/> (read back with <see cref="CreatureRef.Target"/>).</para>
+    /// <para>A creature without <c>ControlCombatTarget</c> (animals, wildlife, villagers and a few enemy templates) ignores
+    /// it, as the game does: the call still succeeds, and <see cref="CreatureRef.ControlledTarget"/> reads null there.</para>
+    /// <para>Host only (a dedicated server or a hosting client): the game does not send the hold to joined clients, where
+    /// <see cref="CreatureRef.ControlledTarget"/> reads null.</para>
+    /// </remarks>
+    /// <seealso cref="CreatureRef.ControlledTarget"/>
     [TickThreadOnly]
     [RequiresCapability("kiln.creatures")]
     public void ControlTarget(EntityId target) => Send(CreaturesNative.CmdControl, target);

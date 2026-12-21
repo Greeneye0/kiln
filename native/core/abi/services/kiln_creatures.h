@@ -159,8 +159,24 @@ enum {
     KILN_CREATURE_CMD_GUARD = 2,      /* StartGuardingEvent {guarding = entity, guarded = target} (follow / protect) */
     KILN_CREATURE_CMD_STOP_GUARD = 3, /* StopGuardingEvent {guarding = entity, guarded = target} */
     KILN_CREATURE_CMD_HEAL = 4,       /* RestoreEnemyHealthEvent {enemy = entity, duration = value seconds} */
-    KILN_CREATURE_CMD_CONTROL = 5,    /* RegisterControlledCombatTargetEvent {attacker = entity, target} */
+    KILN_CREATURE_CMD_CONTROL = 5,    /* RegisterControlledCombatTargetEvent {attacker = entity, target}: entity becomes the
+                                         controller of target (its ControlCombatTarget) while the action it runs then keeps
+                                         running, an idle one until it starts one: a short hold of target's enemy AI in
+                                         ControlledByAttack; target 0 releases. Read back: control_target */
 };
+
+/* control_target (since 1.0): what a creature holds through KILN_CREATURE_CMD_CONTROL. */
+enum {
+    KILN_CREATURE_CT_HOLDS = 1u << 0,   /* the creature has the game's ControlCombatTarget (it can hold a target) */
+    KILN_CREATURE_CT_PENDING = 1u << 1, /* target is a command Kiln queued or sent that the game has not read yet */
+    KILN_CREATURE_CT_GONE = 1u << 2,    /* the held id names no entity any more (despawned): target reads 0 */
+};
+typedef struct KilnCreatureControlTarget {
+    uint32_t size;     /* set to sizeof(KilnCreatureControlTarget) before calling */
+    KilnEntity target; /* the held target, 0 = none */
+    uint32_t flags;    /* KILN_CREATURE_CT_* */
+    uint32_t reserved;
+} KilnCreatureControlTarget;
 
 /* Villager commands (npc_command): the game's NpcCommandEvent, read by npc_active_behavior; it addresses an NPC by NpcId
  * (FNV-1a-32 of its template GUID, ActiveNpcState.npcId), not by entity.
@@ -630,6 +646,22 @@ typedef struct KilnCreaturesApi {
      *   build; the reason is in kiln.log once per change); KILN_ERR_BUFFER_TOO_SMALL (the binder's queue is full).
      * Check header.size first. */
     KilnResult(KILN_CALL* target_forget)(KilnOwner owner, KilnEntity entity, KilnEntity target);
+
+    /* Tick thread (since 1.0; CreatureRef.ControlledTarget): the target `entity` holds through KILN_CREATURE_CMD_CONTROL, the
+     * game's own field (ControlCombatTarget.targetId, by the running game's reflection; no sigdb symbol). The game keeps it
+     * only while the action the creature ran when the command landed keeps running (an idle creature: until it starts one).
+     * - A command queued here and not yet read by the game answers its target with KILN_CREATURE_CT_PENDING: from the
+     *   command call until the second run of the command program after the event went out (the game reads it in the step
+     *   after); a command whose event could not be sent drops it. The last command of a creature wins, as in the game.
+     * - target 0: it holds nothing (no command, the game let go, a release), or the creature has no ControlCombatTarget
+     *   (flags without KILN_CREATURE_CT_HOLDS: the game ignores the command there, and so does this read), or the held id
+     *   names no entity any more (KILN_CREATURE_CT_GONE). A dead target that is still there is answered.
+     * - KILN_OK; KILN_ERR_INVALID_ARGUMENT (out NULL or out->size short); KILN_ERR_WRONG_THREAD; KILN_ERR_NOT_FOUND (no such
+     *   entity, or no server world here: before a world loads, a joined client; the field is not replicated);
+     *   KILN_ERR_UNAVAILABLE (this build's reflection has no ControlCombatTarget.targetId, or kiln.types is not up yet: kiln.log
+     *   says which; asked again on the next call).
+     * Check header.size first. */
+    KilnResult(KILN_CALL* control_target)(KilnEntity entity, KilnCreatureControlTarget* out);
 } KilnCreaturesApi;
 
 #if defined(__cplusplus) && (defined(_WIN64) || defined(__x86_64__) || defined(__aarch64__))
@@ -638,6 +670,8 @@ static_assert(sizeof(KilnAnimStateStatus) == 200, "KilnAnimStateStatus (managed 
 static_assert(offsetof(KilnCreaturesApi, anim_state_set) == 392, "KilnCreaturesApi.anim_state_set (managed mirror: Kiln.Creatures/GameVillagerCombat.cs, VillagerAnimStateNative.Table)");
 static_assert(offsetof(KilnCreaturesApi, villager_return_to_post) == 416, "KilnCreaturesApi.villager_return_to_post (managed mirror: Kiln.Creatures/GameVillagerCombat.cs, VillagerPostNative.Table)");
 static_assert(offsetof(KilnCreaturesApi, target_forget) == 424, "KilnCreaturesApi.target_forget (managed mirror: Kiln.Creatures/GameVillagerCombat.cs, VillagerTargetForgetNative.Table)");
+static_assert(offsetof(KilnCreaturesApi, control_target) == 432, "KilnCreaturesApi.control_target (managed mirror: Kiln.Creatures/ControlledTarget.cs, ControlTargetNative.Table)");
+static_assert(sizeof(KilnCreatureControlTarget) == 16, "KilnCreatureControlTarget (managed mirror: Kiln.Creatures/ControlledTarget.cs, ControlTargetNative.Out)");
 #endif
 
 #ifdef __cplusplus

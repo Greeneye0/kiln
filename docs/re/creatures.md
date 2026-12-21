@@ -343,7 +343,8 @@ A after 10 s: state 4 enabled 1 ... NetworkEnemy state 4 ... actor bits 0x100000
 - Engine-supported commands (proven in game by EMF's companion mod, events from a mod program):
   - `AddThreatTargetEvent {attacker, target, threat, pool}` = "attack that";
   - `StartGuardingEvent` / `StopGuardingEvent` = follow / stay;
-  - `RestoreEnemyHealthEvent`, `SetEnemyVariableEvent`, `RegisterControlledCombatTargetEvent` (not tested).
+  - `RestoreEnemyHealthEvent`, `SetEnemyVariableEvent` (not tested);
+  - `RegisterControlledCombatTargetEvent` = a short controller hold, not a combat target (2.7; not yet seen live).
   - Villagers: `NpcCommandEvent {type Reset|GoToPosition, npcId, targetTransform}`.
 
 ### 2.6 Villagers, animals, companions
@@ -356,6 +357,46 @@ A after 10 s: state 4 enabled 1 ... NetworkEnemy state 4 ... actor bits 0x100000
   - EMF made a spawned Vukah a working companion by writing `Faction = 11` and sending `StartGuardingEvent` **[emf]**.
     The Faction write works here too: `faction 3 -> 11` read back, also set at spawn time **[rt]**.
 - **Animals** (`animal_behavior`, `wildlife`) use other components (`Animal`, `Wildlife`, `NpcCommon`), not enemy01.
+
+### 2.7 Controlled targets: `ControlCombatTarget` (13 builds, 2026-12-21) [dis] [data]
+Static only (disassembly of the 13 builds with a verified sigdb record, 7 client and 6 server, the sigdb program
+catalogs, the client 27410447's templates); not yet seen live. Addresses below are server 27410843.
+- **Reader.** `control_combat_target` (#225; CHUNKED, interval 1; read `Actor`, write `ControlCombatTarget`, other_read
+  `CurrentTransform`, other_write `DynamicEnemy01BehaviorState`, events in `RegisterControlledCombatTargetEvent`; the
+  same descriptor on every catalog, the update identical instruction for instruction on all 13 builds). For each entity
+  with `Actor` + `ControlCombatTarget` (update `0xa5920`):
+  1. every event of the step whose `attackerId` (+8) is this entity sets `targetId` (+0) = the event's `targetId` (+0xC)
+     and `attackSequenceId` (+8, a 24-byte `SequenceRuntimeId`) = the entity's running action (`ActorRunningSequence`
+     `0x3a330`: `Actor.sequenceRuntimeId` +0xc08 when bit 0 of `Actor+0x1b1` is set, else all zeros), with MarkWritten.
+     The last matching event of the step wins;
+  2. while `targetId != 0`: when the running action still equals the stored one, the target's
+     `DynamicEnemy01BehaviorState.controlledByAttacks` (+0x434) is raised (nothing when the target has none or does not
+     exist); else `targetId` and `attackSequenceId` are cleared (MarkWritten).
+- **The target's side.** `enemy01_pre_update` (#224) zeroes `controlledByAttacks`, `control_combat_target` (#225) raises
+  it, `enemy01` (#226) enters `ControlledByAttack` (14) while it is above 0 and leaves on the step it reads 0. So the
+  target is held exactly while the controller keeps running the action it ran when the event landed; an idle controller
+  (zero id) holds until it starts any action. What state 14 does to the target's animation or movement was not traced.
+- **Not cleared by** the target's death (the corpse still exists) or despawn (the id stays until the controller's
+  action changes), the AI picking another target (its next attack is a new action, which clears it), guard orders,
+  `AiEnabled`, faction or companion status (no other program names the component).
+- **Sender.** The only sender on every catalog is `player_control_action_sequence` (a kind byte in the action data
+  chooses `VisceralAttackExecutedEvent` = 1 or `RegisterControlledCombatTargetEvent` = 2): the player is the
+  controller of the entity its action works on. [hyp] a grab or finisher-style attack; which sequences carry kind 2 was
+  not decoded.
+- **Carriers [data].** 547 of 12,454 templates: 539 of the 552 enemy-AI templates (companions and ally totems
+  included), the three player templates and five critter-egg spawners; 541 are `DoNotSave`. Animals, wildlife,
+  villagers and 13 enemy-AI templates have none; the event does nothing there.
+- **Layout.** `ControlCombatTarget` (hash `0x28766a21`) is 32 bytes on every types record: `targetId` (EntityId) +0,
+  `attackSequenceId` +8. `targetId == 0` is none, so an event with target 0 releases.
+- **Host only.** The program has no client flag; no client-world program names the type, so it has no replication bit
+  and joined clients never get the field (docs/re/network.md, "Where usage comes from").
+- **Kiln.** `KILN_CREATURE_CMD_CONTROL` emits the event with the creature as `attackerId`. `control_target` (since 1.0,
+  `program.cpp`) reads `targetId` by reflection (component by name, `resolve_path("targetId")`, as `Inspect` reads
+  `SelectedTargets`), answers a command Kiln queued or sent that the game has not read yet (dropped at the second
+  command run after its send, or when its event could not be sent), and filters a target that no longer exists to 0.
+  Live checks still open: the hold and `ControlledByAttack` on an idle and a fighting controller, the clear on the
+  controller's next action, a despawned target, a creature without the component, and the type's replicated and
+  saved bits (`World.WriteInfo("ControlCombatTarget")`).
 
 ## 3. Abilities and mechanics
 
