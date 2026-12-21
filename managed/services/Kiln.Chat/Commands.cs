@@ -710,7 +710,9 @@ public static class Commands
     /// <summary>Registers a command owned by the calling mod (removed when it unloads). Names are case-insensitive,
     /// made of letters, digits and <c>_ - . :</c>. Since 0.2.0-dev.32.16, an optional leading slash makes a doubled-slash
     /// command with the default prefix (name or alias <c>/set</c> is typed <c>//set</c>). Throws when a name or alias
-    /// is taken by another mod; the same mod registering a name again replaces its command.</summary>
+    /// is taken by another mod; the same mod registering a name again replaces its command. A late call
+    /// (the calling mod has unloaded: its thread, timer or an await that resumed after the unload) registers nothing and returns a registration
+    /// that holds nothing (its <see cref="CommandRegistration.Dispose"/> does nothing; since 1.0).</summary>
     /// <param name="name">Name without the prefix, e.g. "time".</param>
     /// <param name="handler">Runs on the tick thread, in the registering mod's context.</param>
     /// <param name="permission">Who may run it (default level of its node <c>&lt;mod&gt;.command.&lt;name&gt;</c>).</param>
@@ -722,7 +724,7 @@ public static class Commands
         params string[] aliases)
     {
         ArgumentNullException.ThrowIfNull(handler);
-        var owner = ModCalls.Caller;
+        var late = !ModCalls.TryCaller("Commands.Register", out var owner);
         var names = new[] { name }.Concat(aliases ?? Array.Empty<string>()).Select(n => (n ?? "").Trim()).ToArray();
         foreach (var n in names)
             if (!ValidName(n)) throw new ArgumentException($"invalid command name '{n}'", nameof(name));
@@ -732,7 +734,7 @@ public static class Commands
         {
             UsageLines = [(primary + " " + (usage ?? "")).TrimEnd()],
         };
-        return Add(new Entry(info, handler, owner), names);
+        return late ? Unregistered(info) : Add(new Entry(info, handler, owner), names);
     }
 
     /// <summary>A command word: the root of a typed command (its name) or a subcommand.</summary>
@@ -744,17 +746,28 @@ public static class Commands
     /// <summary>Registers a typed command: <paramref name="root"/> is its name (aliases: <see cref="LiteralNode.Alias"/>
     /// on the root, or <paramref name="aliases"/>). Kiln parses the line along the tree (subcommands first, then
     /// arguments in order), tells the source what is wrong, writes usage and completions. Owned by the calling mod.
-    /// <see cref="LiteralNode.Requires"/> on the root sets the command's own node and level.</summary>
+    /// <see cref="LiteralNode.Requires"/> on the root sets the command's own node and level. A late call
+    /// (the calling mod has unloaded: its thread, timer or an await that resumed after the unload) registers nothing (no command, no permission
+    /// node) and returns a registration that holds nothing (since 1.0).</summary>
     public static CommandRegistration Register(LiteralNode root, CommandPermission permission = CommandPermission.Everyone,
         string? description = null, params string[] aliases)
     {
         ArgumentNullException.ThrowIfNull(root);
+        if (!ModCalls.TryCaller("Commands.Register", out var owner))
+            return Unregistered(new CommandInfo(root.Name, [.. root.Aliases, .. aliases ?? []], "", description ?? root.Description ?? "",
+                permission, ModCalls.OwnerName(owner)));
         if (aliases is { Length: > 0 }) root.Alias(aliases);
-        return AddTyped(root, permission, description, ModCalls.Caller);
+        return AddTyped(root, permission, description, owner);
     }
 
+    /// <summary>The answer to a late registration: the command it would have been, registered nowhere, and a
+    /// <see cref="CommandRegistration.Dispose"/> that does nothing.</summary>
+    private static CommandRegistration Unregistered(CommandInfo info) => new(info, static () => { });
+
     /// <summary>Registers every <see cref="CommandAttribute"/> method of <paramref name="target"/> (a
-    /// <see cref="Type"/>: its static methods). Kiln does this for each <see cref="Mod"/> before <c>OnLoad</c>.</summary>
+    /// <see cref="Type"/>: its static methods). Kiln does this for each <see cref="Mod"/> before <c>OnLoad</c>. A late call
+    /// (the calling mod has unloaded: its thread, timer or an await that resumed after the unload) registers nothing and returns an empty list
+    /// (since 1.0).</summary>
     public static IReadOnlyList<CommandRegistration> RegisterAll(object target)
     {
         ArgumentNullException.ThrowIfNull(target);
@@ -906,17 +919,25 @@ public static class Commands
         if (names.Any(n => n.StartsWith('/')) && !DoubledPrefixAvailable)
             throw ServiceCaps.Unavailable(DoublePrefixCapability);
         var owner = entry.Owner;
-        lock (Lock)
-        {
-            foreach (var n in names)
-                if (ByName.TryGetValue(n, out var other) && (other.Native || !ReferenceEquals(other.Owner, owner)))
-                    throw new InvalidOperationException($"command '{n}' is already registered by {other.Info.Owner}");
-            foreach (var n in names)
-                if (ByName.TryGetValue(n, out var mine)) RemoveLocked(mine);
-            AddLocked(entry);
-        }
+        // the owner's unload removes the command; a mod that went gone during the call leaves none behind
+        if (!ModCalls.Register(owner, () =>
+            {
+                lock (Lock)
+                {
+                    foreach (var n in names)
+                        if (ByName.TryGetValue(n, out var other) && (other.Native || !ReferenceEquals(other.Owner, owner)))
+                            throw new InvalidOperationException($"command '{n}' is already registered by {other.Info.Owner}");
+                    foreach (var n in names)
+                        if (ByName.TryGetValue(n, out var mine)) RemoveLocked(mine);
+                    AddLocked(entry);
+                }
+            }, () =>
+            {
+                lock (Lock)
+                    if (All.Contains(entry)) RemoveLocked(entry);
+            }))
+            return Unregistered(entry.Info);
         RegisterNode(entry.Info.PermissionNode, entry.Info.Permission, $"{Prefix}{entry.Info.Name}");
-        ModCalls.Watch(owner);
         EnsureSummarySubscription();
         if (owner is not null) Chat.EnsureSubscribed();
         return new CommandRegistration(entry.Info);
@@ -943,10 +964,12 @@ public static class Commands
     private static void RegisterNodeCore(string node, CommandPermission level, string description) =>
         Permissions.Register(node, (PermissionLevel)(int)level, description);
 
-    /// <summary>Removes a command the calling mod registered (or any, when called outside mod code).</summary>
+    /// <summary>Removes a command the calling mod registered (or any, when called outside mod code). A late call
+    /// (the calling mod has unloaded: its thread, timer or an await that resumed after the unload) removes nothing and answers false, also with no mod on
+    /// the thread: it never counts as outside mod code (since 1.0).</summary>
     public static bool Unregister(string name)
     {
-        var caller = ModCalls.Caller;
+        if (!ModCalls.TryCaller("Commands.Unregister", out var caller)) return false;
         lock (Lock)
         {
             if (!ByName.TryGetValue(name, out var e)) return false;
@@ -1030,12 +1053,17 @@ public static class Commands
 
     /// <summary>Decides who is an admin for <see cref="CommandPermission.Admin"/> commands. The players service or
     /// Kiln.Admin sets this; the setting belongs to the calling mod and is dropped when it unloads. Without one, a
-    /// player is admin when their user group may kick and ban.</summary>
+    /// player is admin when their user group may kick and ban. A late call (the calling mod has unloaded: its thread, timer or an await that resumed after the unload)
+    /// changes nothing, not even to clear another mod's check (since 1.0).</summary>
     public static void SetAdminCheck(Func<CommandSource, bool>? check)
     {
-        var owner = ModCalls.Caller;
-        ModCalls.Watch(owner);
-        lock (Lock) _adminCheck = check is null ? null : (check, owner);
+        if (!ModCalls.TryCaller("Commands.SetAdminCheck", out var owner)) return;
+        (Func<CommandSource, bool> Check, ModContext? Owner)? set = check is null ? null : (check, owner);
+        ModCalls.Register(owner, () => { lock (Lock) _adminCheck = set; }, () =>
+        {
+            lock (Lock)
+                if (_adminCheck is { } c && ReferenceEquals(c.Owner, owner) && ReferenceEquals(c.Check, check)) _adminCheck = null;
+        });
     }
 
     /// <summary>Admin rights of a source: console always; remote as declared; players through the admin check

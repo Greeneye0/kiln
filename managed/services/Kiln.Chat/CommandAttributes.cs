@@ -73,6 +73,8 @@ internal static class CommandMethods
     /// a <see cref="Type"/> for static only).</summary>
     public static IReadOnlyList<CommandRegistration> RegisterAll(object target)
     {
+        // a late call of an unloaded mod registers nothing, not even the permission nodes of its stricter methods
+        if (!ModCalls.TryCaller("Commands.RegisterAll", out var caller)) return [];
         var staticOnly = target is Type;
         var type = target as Type ?? target.GetType();
         var flags = BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly |
@@ -102,7 +104,7 @@ internal static class CommandMethods
                     rootNode ??= m.Attr.Node;
                     root.Alias(m.Attr.Aliases);
                 }
-                Add(root, m, rootLevel);
+                Add(root, m, rootLevel, caller);
             }
             if (rootNode is not null) root.Requires(rootLevel, rootNode);
             if (description is not null) root.Describe(description);
@@ -113,7 +115,7 @@ internal static class CommandMethods
         return result;
     }
 
-    private static void Add(LiteralNode root, Method m, CommandPermission rootLevel)
+    private static void Add(LiteralNode root, Method m, CommandPermission rootLevel, ModContext? caller)
     {
         CommandNode node = root;
         for (var i = 1; i < m.Words.Length; i++)
@@ -140,7 +142,7 @@ internal static class CommandMethods
         string? extra = null;
         if (m.Words.Length == 1 && level > rootLevel)
         {
-            extra = m.Attr.Node ?? $"{ModCalls.OwnerName(ModCalls.Caller)}.command.{root.Name}.run";
+            extra = m.Attr.Node ?? $"{ModCalls.OwnerName(caller)}.command.{root.Name}.run";
             Commands.RegisterNode(extra, level, $"run {Commands.Prefix}{root.Name} itself");
         }
         var handler = MakeHandler(m, ps, first, extra, level, root.Name);

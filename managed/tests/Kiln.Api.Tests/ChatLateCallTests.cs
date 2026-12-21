@@ -78,4 +78,55 @@ public sealed class ChatLateCallTests : KilnTest
         Assert.Equal(3, made.Count);
         Assert.All(made, t => Assert.Empty(t.Suggest("", CommandSource.Console)));
     }
+
+    private static object? AdminCheck() =>
+        typeof(Commands).GetField("_adminCheck", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!.GetValue(null);
+
+    private static class LateCommandMethods
+    {
+        [Command("latemethods")]
+        public static void Run(CommandContext c) => c.Reply("ran");
+
+        [Command("latemethods strict", Permission = CommandPermission.Admin)]
+        public static void Strict(CommandContext c) => c.Reply("strict");
+    }
+
+    // R3a: the command registrations read the caller raw (ModCalls.Caller) before 1.0. The dead instance on the tick thread
+    // registered a command for it that nothing removes (its tracker refused it); with no mod on the thread a late call
+    // counted as outside mod code: it registered a command as Kiln's, unregistered any mod's command and replaced the admin
+    // check. A late call now registers, removes and replaces nothing.
+    [Fact]
+    public void A_late_call_of_an_unloaded_mod_registers_no_command_and_removes_or_replaces_nothing()
+    {
+        var owner = NewMod("cmdowner");
+        using var kept = As(owner, () => Commands.Register("keptcmd", _ => { }));
+        Func<CommandSource, bool> check = _ => true;
+        As(owner, () => Commands.SetAdminCheck(check));
+        var adminCheck = AdminCheck();
+        var mod = NewMod("latecmd");
+        var unregistered = new List<bool>();
+        var registeredAll = new List<int>();
+        LateCalls.LateCall(mod, () =>
+        {
+            Commands.Register("latecmd", _ => { }, CommandPermission.Admin, null, null, "latecmd2").Dispose();
+            using (Commands.Register(Commands.Literal("latetyped").Then(Commands.Literal("sub").Requires(CommandPermission.Admin)
+                       .Executes(c => c.Reply("sub"))), CommandPermission.Everyone, "late", "latetyped2")) { }
+            lock (unregistered) unregistered.Add(Commands.Unregister("keptcmd"));
+            Commands.SetAdminCheck(null);
+            Commands.SetAdminCheck(_ => false);
+            lock (registeredAll) registeredAll.Add(Commands.RegisterAll(typeof(LateCommandMethods)).Count);
+        }, () => (Commands.Find("latecmd")?.Owner, Commands.Find("latecmd2")?.Owner, Commands.Find("latetyped")?.Owner,
+            Commands.Find("latemethods")?.Owner, Commands.Find("keptcmd")?.Owner, AdminCheck()));
+        Assert.Equal([false, false, false], unregistered);
+        Assert.Equal([0, 0, 0], registeredAll);
+        Assert.Equal("cmdowner", Commands.Find("keptcmd")?.Owner);
+        Assert.Equal(adminCheck, AdminCheck());  // the same check of the same mod (a value tuple: compared by its parts)
+        Assert.True(Backend.Logged("latecmd: Commands.Register was called after the mod unloaded, so it did nothing"));
+        // a live mod still registers, and its own unload still removes its command and its check
+        using (As(NewMod("livecmd"), () => Commands.Register("latecmd", _ => { })))
+            Assert.Equal("livecmd", Commands.Find("latecmd")?.Owner);
+        owner.Retire();
+        Assert.Null(Commands.Find("keptcmd"));
+        Assert.Null(AdminCheck());
+    }
 }

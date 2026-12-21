@@ -10,12 +10,6 @@ internal static class ModCalls
     private static readonly List<Action<ModContext>> RetireHandlers = new();
     private static readonly object Lock = new();
 
-    /// <summary>The mod whose code is calling right now (null outside mod code), read raw: a late call of an unloaded mod
-    /// still reads that mod (or null under its flow). Left only for the command registrations (<see cref="Commands"/>
-    /// <c>Register</c>, <c>Unregister</c>, <c>SetAdminCheck</c>, <c>RegisterAll</c>), whose late-call handling is still to
-    /// come in Commands itself. Everything else reads the caller with <see cref="TryCaller"/>.</summary>
-    public static ModContext? Caller => ModContext.CurrentMod;
-
     /// <summary>The calling mod (null: Kiln's own call), unless the call is late (code of a mod that already unloaded):
     /// then false, logged once per mod and <paramref name="api"/>, and the member does nothing
     /// (<see cref="ModContext.TryCaller"/>).</summary>
