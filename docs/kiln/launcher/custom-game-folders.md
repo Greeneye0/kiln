@@ -132,7 +132,8 @@ launcher), or wait for the Kiln update that verifies the new game version, and p
 ## Getting a world's Kiln content back
 
 For a world that lost its Kiln blocks and items after a start without mods (0.2.0-dev.32.8 backs up before every such
-launcher start; earlier launchers backed up only when the mod set changed, and Steam's Play button never does):
+launcher start; earlier launchers backed up only when the mod set changed; since 0.2.0-dev.33.23 Kiln itself copies such a
+world too, with Steam's Play button as well, [client.md](../client.md#a-world-that-misses-a-mod-is-copied-first-020-dev3323)):
 
 1. Close the game, and don't load that world again until it is restored: each save replaces more of the game's own
    backups.

@@ -9,7 +9,8 @@
 #                           the build decision precedes the proxy chain and the freeze follows compat rules. Native mods and early plugins
 #                           see kiln.launch frozen, with boot's own build_verified answer (0 for backend none). With
 #                           boot.cpp's start_proxy_chain and kiln_boot_with_chain as they are: the chain is asked for
-#                           once per start, and a boot that throws before it still loads it after the error, never twice
+#                           once per start, and a boot that throws before it still loads it after the error, never twice.
+#                           With boot.cpp's unwatched as it is: which starts get the copy of the modded worlds first
 #   load_one                api.cpp's plugin loader (Windows code): the designation is asked for plugins only, for
 #                           kiln/plugins/kiln-sfi.dll, with the build-stamp test, before the plugin's kiln_plugin_main
 #   launch_boot             launch_boot.cpp (Windows code): the sf18 veto is the release policy's alone
@@ -44,29 +45,54 @@ end = boot.index('    progress_state::step("signatures");', start)
 start = boot.index('std::string launcher_start_nonce() {')
 end = boot.index('bool ask_unverified_build(', start)
 (pathlib.Path(sys.argv[2]) / 'launch_boot_chain.inc').write_text(boot[start:end])
+# (0.2.0-dev.33.23) whether Kiln's managed side can watch over this start's worlds, and boot()'s use of the answer
+start = boot.index('std::string unwatched(const BootFacts& f, const char** without_mods) {')
+end = boot.index('\n}\n', start) + 3
+(pathlib.Path(sys.argv[2]) / 'launch_boot_unwatched.inc').write_text(boot[start:end])
+body = boot[boot.index('void boot() {'):boot.index('KilnStr KILN_CALL internal_boot_id()')]
+asked = body.index('if (const std::string why = unwatched(f, &without_mods); !why.empty()) without_mods_backup(side, without_mods, why, &f);')
+assert body.index('boot_svc::after_clr(') < asked < body.index('write_boot_json(f);', asked) < body.index('KLOG_I("boot complete; handing control to the game");'), \
+    'boot() must ask for the copy before a start without mods after .NET is up, before boot.json is written and the game runs'
 start = boot.index('extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_boot_with_chain(')
 end = boot.index('\n}\n', start) + 3
 (pathlib.Path(sys.argv[2]) / 'launch_boot_entry.inc').write_text(boot[start:end])
 PY
 
-# load_one's designation, read from the source as it is: one block, gated on kind "plugin", the frozen backend, the
-# exact file and the build stamp, and before the call of the plugin's kiln_plugin_main.
+# load_one's designation, read from the source as it is: one call, inside the block for kind "plugin" and in it the block
+# for the frozen backend and the exact file, with the build-stamp test of the DLL itself, after the owner is created and
+# before the call of the plugin's kiln_plugin_main.
 python3 -I - "$api_src" <<'PY'
 import pathlib, re, sys
 api = pathlib.Path(sys.argv[1]).read_text()
 start = api.index('void load_one(const std::filesystem::path& file, const char* kind) {')
-body = api[start:api.index('\n}\n', start)]
+blank = lambda m: ' ' * len(m[0])
+body = re.sub(r'//[^\n]*', blank, api[start:api.index('\n}\n', start)])  # comments name these calls too
+bare = re.sub(r'"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\'', blank, body)  # a brace in a text is no block
+def block(head):  # where the only block `head { ... }` starts and ends; none, or more than one: nothing is inside it
+    if body.count(head + ' {') != 1: return -1, -1
+    first = body.index(head + ' {') + len(head) + 1
+    depth = 0
+    for at in range(first, len(bare)):
+        depth += (bare[at] == '{') - (bare[at] == '}')
+        if depth == 0: return first, at
+    return -1, -1
+def once(text):
+    return body.index(text) if body.count(text) == 1 else -1
 fails = []
-gate = re.search(r'if \(std::string_view\(kind\) == "plugin" && launch::wants_dialect_owner\(\) && '
-                 r'launch::is_dialect_dll\(file, paths\(\)\.plugins\)\) \{', body)
-call = body.find('launch::designate(owner, service_stamp_trusted(dll_build_stamp(h)), why)')
+plugin = block('if (std::string_view(kind) == "plugin")')
+dialect = block('if (launch::wants_dialect_owner() && launch::is_dialect_dll(file, paths().plugins))')
+call = body.find('launch::designate(')
 main = body.find('guard::plugin_main(')
-if not gate: fails.append('the designation is not gated on kind "plugin", the frozen backend and kiln/plugins/kiln-sfi.dll')
-if call < 0: fails.append('the designation does not pass the build-stamp test of the DLL itself')
+owner = once('const KilnOwner owner = reg::owner_create(')
+stamp = once('const std::string stamp = in_plugins ? dll_build_stamp(h) : std::string();')
+stamp_ok = once('const bool stamp_ok = in_plugins && service_stamp_trusted(stamp);')
+if not 0 <= plugin[0] < dialect[0] < call < dialect[1] < plugin[1]:
+    fails.append('the designation is not gated on kind "plugin", the frozen backend and kiln/plugins/kiln-sfi.dll')
+if not (0 <= plugin[0] < stamp < stamp_ok < call and body.startswith('launch::designate(owner, stamp_ok, why)', call)):
+    fails.append('the designation does not pass the build-stamp test of the DLL itself')
 if body.count('launch::designate(') != 1: fails.append('load_one must ask for the designation exactly once')
-if main < 0 or (gate and gate.start() > main) or call > main:
-    fails.append("the designation must come before the plugin's kiln_plugin_main")
-if gate and body.find('reg::owner_create(', 0, gate.start()) < 0:
+if not 0 <= call < main: fails.append("the designation must come before the plugin's kiln_plugin_main")
+if not 0 <= owner < plugin[0]:
     fails.append('the designation must come after the owner is created (it designates that owner)')
 for f in fails: print('FAIL load_one: ' + f, file=sys.stderr)
 print(f'load_one: 5 checks, {len(fails)} failures')

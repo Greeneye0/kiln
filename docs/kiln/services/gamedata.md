@@ -447,6 +447,17 @@ made here too, under the entry's stable GUID ([registries](../modding/registries
   build where it cannot, it holds a slot of the game's own room), a buff placeholder holds a record of the buff room.
   kiln.log at world load says how many are kept and why: "67 perk / buff clone(s) of mods that are not loaded are kept
   as placeholders (67 perk(s), 0 buff(s)): items, characters and the world may still name them …".
+- **Placed things** (since 0.2.0-dev.33.23): the same record also has every template of a mod that was in the game at the
+  world's last save (`Placed`, with the save's revision `PlacedAt`), except those the game never saves (projectiles, effects,
+  what expires by itself). Placed entities name their template by GUID, and the game drops an entity whose template it does
+  not have as it loads the world. When the world is loaded and a recorded template is missing (its mod is gone or failed, its
+  definition was refused, an update changed its GUID), Kiln copies the world before its next save. A record without
+  `PlacedAt` comes from an older Kiln: that world is copied once, whatever is missing
+  ([client.md](../client.md#a-world-that-misses-a-mod-is-copied-first-020-dev3323)). For a mod author: keep the GUID of a block
+  from version to version. A changed GUID is a missing block to every world that has the old one.
+  Each recorded template also notes what a stand-in for it would be made from: the game template its chain of bases starts
+  from (`Root`), its components (`Components`) and the slots of a new inventory of it (`Slots`). Kiln 0.2.0-dev.33.23 only
+  writes them down; a Kiln without them reads the record as before.
 - **Clients**: the content sync sends the definitions as the sections' `"add"` lists (texts included) and Kiln clients
   register them in their own world before the values; item references kiln.gamedata changed (perk slots) travel in
   an `"itemdata"` section (kiln.gamedata's item paths: the slot's id goes with it). A clone of this game's own mod is

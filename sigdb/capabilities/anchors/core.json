@@ -66,7 +66,7 @@
     "native/core/src/api.cpp:396": "// The managed host's KilnApi",
     "native/core/src/api.cpp:451": "if (sv(name) == KILN_TICKSTATS_HOST_SERVICE)\nreturn min_version <= KILN_TICKSTATS_HOST_VERSION ? tick::tickstats_host_table() : nullptr;\nif (sv(name) == KILN_BOOT_INTERNAL_SERVICE)",
     "native/core/src/boot_internal.h:1-12": "/* SPDX-License-Identifier",
-    "native/core/src/boot_internal.h:17": "#define KILN_BOOT_INTERNAL_SERVICE",
+    "native/core/src/boot_internal.h:27": "#define KILN_BOOT_INTERNAL_SERVICE",
     "native/core/src/gate_actions.h:1-12": "/* SPDX-License-Identifier",
     "native/core/src/gate_actions.h:44": "#define KILN_GATE_ACTIONS_INTERNAL_SERVICE",
     "native/core/src/gate_internal.h:1-12": "/* SPDX-License-Identifier",

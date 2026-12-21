@@ -575,7 +575,7 @@ public sealed unsafe class GameDataRegistry : IReadOnlyList<GameDataEntry>
         var r = JsonNode.Parse(string.IsNullOrEmpty(text) ? "{}" : text) as JsonObject;
         if (rc == ContentNative.Unavailable) throw ContentCaps.Off(ContentCaps.Clones, (string?)r?["error"] ?? $"{Section}: clones are not available");
         if (rc != ContentNative.Ok) throw new ArgumentException($"{Section} clone {(string?)definition["name"]}: {(string?)r?["error"] ?? ContentNative.Message(rc)}");
-        if (Section is GameDataSection.Perks or GameDataSection.Buffs && !string.Equals((string?)r?["state"], "unchanged", StringComparison.Ordinal))
+        if (Section is GameDataSection.Perks or GameDataSection.Buffs or GameDataSection.Templates && !string.Equals((string?)r?["state"], "unchanged", StringComparison.Ordinal))
             GameDataMissing.MarkDirty();
         // the report carries the definition as Definitions() lists it: listing them all for each one makes defining many slow
         if (r?["entry"] is JsonObject entry && GameDataDefinition.From(entry) is { } listed) return listed;
@@ -1230,8 +1230,9 @@ public sealed record GameDataDefinition(GameDataSection Section, Guid Guid, uint
 /// saved items with the perk and saved buffs keep resolving): the recorded base made inert (no program, configs or
 /// VFX), named <c>[Missing: mod:name]</c>. When the mod comes back its definition takes the GUID over (state
 /// <c>restored</c>). Kiln clients get the placeholders through the content sync like any definition.
+/// Templates of mods (what a world's placed things are made from) are recorded beside them: GameDataMissing.Placed.cs.
 /// </summary>
-internal static unsafe class GameDataMissing
+internal static unsafe partial class GameDataMissing
 {
     private const string Key = "missing-gamedata";
 
@@ -1240,6 +1241,11 @@ internal static unsafe class GameDataMissing
         public int Format { get; set; } = 1;
         /// <summary>GUID text -> what is needed to rebuild a placeholder.</summary>
         public Dictionary<string, SeenClone> Clones { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+        /// <summary>GUID text -> a template of a mod that was in the game at the last save, for the entities the save may hold.
+        /// Since 0.2.0-dev.33.23.</summary>
+        public Dictionary<string, SeenPlaced> Placed { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+        /// <summary>The revision of the save <see cref="Placed"/> was recorded for; 0: last saved by a Kiln that did not record it.</summary>
+        public uint PlacedAt { get; set; }
     }
 
     public sealed class SeenClone
@@ -1259,7 +1265,7 @@ internal static unsafe class GameDataMissing
     internal const ulong SafetyPassEverySteps = 3000;
 
     private readonly struct ProbeState(bool hasStatus, byte ready, ulong generation, uint packs, uint changed,
-        bool hasCounts, uint perks, uint buffs, bool hasExportRev, ulong exportRev)
+        bool hasCounts, uint perks, uint buffs, uint templates, bool hasExportRev, ulong exportRev)
     {
         public readonly bool HasStatus = hasStatus;
         public readonly byte Ready = ready;
@@ -1269,22 +1275,23 @@ internal static unsafe class GameDataMissing
         public readonly bool HasCounts = hasCounts;
         public readonly uint Perks = perks;
         public readonly uint Buffs = buffs;
+        public readonly uint Templates = templates;
         public readonly bool HasExportRev = hasExportRev;
         public readonly ulong ExportRev = exportRev;
 
         public bool HasSignal => HasStatus || HasCounts || HasExportRev;
 
         public ProbeSnapshot ToSnapshot() =>
-            new(HasStatus, Ready, Generation, Packs, Changed, HasCounts, Perks, Buffs, HasExportRev, ExportRev);
+            new(HasStatus, Ready, Generation, Packs, Changed, HasCounts, Perks, Buffs, Templates, HasExportRev, ExportRev);
     }
 
     private sealed class ProbeSnapshot(bool hasStatus, byte ready, ulong generation, uint packs, uint changed,
-        bool hasCounts, uint perks, uint buffs, bool hasExportRev, ulong exportRev)
+        bool hasCounts, uint perks, uint buffs, uint templates, bool hasExportRev, ulong exportRev)
     {
         public bool Matches(in ProbeState other) =>
             hasStatus == other.HasStatus && ready == other.Ready && generation == other.Generation &&
             packs == other.Packs && changed == other.Changed &&
-            hasCounts == other.HasCounts && perks == other.Perks && buffs == other.Buffs &&
+            hasCounts == other.HasCounts && perks == other.Perks && buffs == other.Buffs && templates == other.Templates &&
             hasExportRev == other.HasExportRev && exportRev == other.ExportRev;
     }
 
@@ -1315,6 +1322,7 @@ internal static unsafe class GameDataMissing
         Volatile.Write(ref _dirty, 0);
         _lastProbe = null;
         _registryCache = null;
+        ResetPlacedForTests();
     }
 
     private static bool TryReadStatus(out ContentNative.Status status)
@@ -1365,9 +1373,10 @@ internal static unsafe class GameDataMissing
         var hasCounts = gd != null && gd->Count != null;
         var perks = hasCounts ? gd->Count((uint)GameDataSection.Perks) : 0u;
         var buffs = hasCounts ? gd->Count((uint)GameDataSection.Buffs) : 0u;
+        var templates = hasCounts ? gd->Count((uint)GameDataSection.Templates) : 0u;
         var hasExportRev = TryReadExportRevision(out var exportRev);
         return new ProbeState(hasStatus, status.Ready, status.Generation, status.Packs, status.Changed,
-            hasCounts, perks, buffs, hasExportRev, exportRev);
+            hasCounts, perks, buffs, templates, hasExportRev, exportRev);
     }
 
     private static ProbeState CaptureProbe()
@@ -1451,6 +1460,7 @@ internal static unsafe class GameDataMissing
     {
         try
         {
+            Watch();  // before the game loads the world
             OnReady(reason == 1);
         }
         catch (Exception e)
@@ -1530,6 +1540,14 @@ internal static unsafe class GameDataMissing
     internal static void Tick(ulong step)
     {
         if (_handle == 0 && step % 25 == 5) Subscribe();
+        try
+        {
+            PlacedTick(step);
+        }
+        catch (Exception e)
+        {
+            Log(LogLevel.Warn, $"watching over the world's placed things failed: {e.Message}");
+        }
         if (step % 100 != 7 || _ctx == null || !HasServerWorld) return;
         var dirty = false;
         var safetyDue = false;
@@ -1550,6 +1568,8 @@ internal static unsafe class GameDataMissing
             }
             if (_world == null) return;
             dirty = Interlocked.Exchange(ref _dirty, 0) != 0;
+            var unsure = _unsure && _unsureTries++ < 5;  // kiln.spawn's template list was read before these were in the game
+            dirty |= unsure;
             var probe = ReadProbe(true, in status);
             var last = _lastProbe;
             safetyDue = !probe.HasExportRev && step >= SafetyPassEverySteps && step % SafetyPassEverySteps == 7;
@@ -1561,7 +1581,7 @@ internal static unsafe class GameDataMissing
                 return;
             }
             var sig = RecordableSignature(defs, out var count);
-            if (count != _lastCount || sig != _lastSignature)
+            if (unsure || count != _lastCount || sig != _lastSignature)
                 Update(AsKiln(() => WorldData.Get<Record>(Key)), defs);
             _lastProbe = probe.HasSignal ? probe.ToSnapshot() : null;
         }
@@ -1583,7 +1603,7 @@ internal static unsafe class GameDataMissing
         for (var i = 0; i < defs.Count; i++)
         {
             var d = defs[i];
-            if (!IsRecordable(d)) continue;
+            if (!IsRecordable(d) && !IsPlaceable(d)) continue;
             count++;
             unchecked { sig += EntryHash(d); }
         }
@@ -1621,12 +1641,22 @@ internal static unsafe class GameDataMissing
         var added = 0;
         var count = 0;
         ulong sig = 0;
+        var placed = 0;
+        _updated = rec;
+        _live.Clear();
+        _unsure = false;
         for (var i = 0; i < defs.Count; i++)
         {
             var d = defs[i];
-            if (!IsRecordable(d)) continue;
+            var placeable = IsPlaceable(d);
+            if (!placeable && !IsRecordable(d)) continue;
             count++;
             unchecked { sig += EntryHash(d); }
+            if (placeable)
+            {
+                placed += UpdatePlaced(rec, d, defs, now);
+                continue;
+            }
             var key = d.Guid.ToString("D");
             if (!rec.Clones.TryGetValue(key, out var s))
             {
@@ -1645,6 +1675,7 @@ internal static unsafe class GameDataMissing
         _lastCount = count;
         _lastSignature = sig;
         if (added > 0) Log(LogLevel.Info, $"world {_world}: {added} new perk / buff clone(s) recorded ({rec.Clones.Count} in all): kept as placeholders if their mod goes away");
+        if (placed > 0) Log(LogLevel.Info, $"world {_world}: {placed} new template(s) of placed things recorded ({rec.Placed.Count} in all): the world is copied first if a start does not have them");
     }
 
     private static string? DisplayOf(string json)

@@ -3336,6 +3336,8 @@
       "modsOffHint": "Zrobiona przed startem, który wczytał świat bez modów Kiln: zapis i dane świata Kiln sprzed tego startu.",
       "newBuild": "przed nową wersją gry",
       "newBuildHint": "Zrobiona przez Kiln przy pierwszym starcie wersji gry, której jeszcze nie sprawdził, zanim zadziałał jakikolwiek mod: zapis i dane świata Kiln sprzed tego startu.",
+      "missingContent": "kopia ochronna treści z modów",
+      "missingContentHint": "Zrobiona przez Kiln przed pierwszym zapisem świata wczytanego bez rzeczy z modów, z którymi go zapisano, albo raz po aktualizacji Kiln: świat i dane Kiln o nim.",
       "restore": "Przywróć",
       "title": "Kopie zapasowe",
       "subRunning": "Kopia zrobiona teraz powstaje zaraz po świeżym zapisie.",
@@ -6230,6 +6232,7 @@
       "withoutMods": "przed uruchomieniem bez modów",
       "unverified": "przed niezweryfikowanym uruchomieniem",
       "newBuild": "przed nową wersją gry",
+      "missingContent": "kopia ochronna treści z modów",
       "profileSwap": "przed zmianą profilu"
     },
     "title": "Kopie zapasowe",
@@ -6248,6 +6251,7 @@
     "noneHint": "Kiln robi kopię przed uruchomieniem z innymi modami i przed każdym uruchomieniem bez modów.",
     "restoreAsk": "Przywrócić tę kopię?",
     "restoreMessage": "Najpierw zostanie zrobiona kopia twoich obecnych zapisów. Steam Cloud może potem zapytać, którą wersję zachować: wybierz {local}.",
+    "missingContentFirst": "Zainstaluj mody, z którymi zapisano ten świat, zanim go przywrócisz: uruchomienie bez nich znów usunie ich rzeczy.",
     "local": "lokalną",
     "restored": "Przywrócono",
     "deleteAsk": "Usunąć tę kopię?",
@@ -10635,6 +10639,14 @@
           "other": "Twoja biblioteka zawiera {count} pliku środowiska uruchomieniowego Kiln lub .NET zaimportowanego jako mod ({files}). To nie są mody i zaśmiecają listę. Zamknij grę, usuń te dodane do profilu, a następnie otwórz Ustawienia > Mody i profile > Biblioteka > Wyczyść."
         }
       },
+      "missing-content": {
+        "title": "Świat został wczytany bez treści z modów, z którymi go zapisano",
+        "text": "Świat zapisano z tymi rzeczami z modów, a ten start ich nie ma. To, co z nich było w świecie, gra pominęła razem z całą zawartością, a następny zapis świata czyni to ostatecznym. Jeśli mod został usunięty celowo, nie trzeba nic robić.",
+        "placed": "Rzeczy do postawienia: {placed}.",
+        "items": "Przedmioty, które mogły być w jego skrzyniach: {items}.",
+        "copied": "Kiln skopiował świat sprzed tego do {folder}.",
+        "notCopied": "Kiln nie mógł wcześniej skopiować świata: {why}."
+      },
       "voxel-store": {
         "title": "Świat przekracza standardową pamięć budowania",
         "text": "Ten świat może wymagać więcej pamięci na budowle. Kiln w wersji {version} lub nowszej zwiększa ją automatycznie. Domyślnie gracze bez Kiln nie mogą dołączyć. Przed grą bez Kiln zrób kopię zapasową zapisów.",
@@ -10677,6 +10689,11 @@
         "shroudforgeOffServer": "Usuń ręcznie umieszczony folder dla {mods} z mods/ na serwerze.\nDodaj mod przez „Dodaj mody”, aby Kiln umieścił własną włączoną kopię, a następnie uruchom serwer ponownie."
       },
       "runtime-in-library": "Jeśli którekolwiek z tych bibliotek DLL zostały dodane do profilu, najpierw usuń je z profilu.\nZamknij Enshrouded, następnie otwórz Ustawienia > Mody i profile > Biblioteka i kliknij Wyczyść, aby usunąć nieużywane kopie.",
+      "missing-content": {
+        "copied": "Zamknij grę albo zatrzymaj serwer. Nie graj wcześniej dalej w tym świecie: kopia nie zawiera niczego, co dzieje się później.\nZainstaluj ponownie brakujący mod. Jeśli jest zainstalowany, ale miał błędy, zaktualizuj go lub napraw.\nNa stronie zapisów (dla serwera: na jego stronie Kopie zapasowe) przywróć kopię oznaczoną „kopia ochronna treści z modów”. Przywraca tylko ten świat.\nUruchom ponownie przez Kiln.",
+        "notCopied": "Zanim zagrasz dalej, skopiuj folder zapisów w bezpieczne miejsce: w jego folderze „backup” są starsze zapisy samej gry.\nZainstaluj ponownie brakujący mod. Jeśli jest zainstalowany, ale miał błędy, zaktualizuj go lub napraw.\nJeśli rzeczy zniknęły, przywróć zapis sprzed tego, a potem uruchom ponownie przez Kiln.",
+        "unknown": "Zanim zagrasz dalej, skopiuj folder zapisów w bezpieczne miejsce: w jego folderze „backup” są starsze zapisy samej gry.\nZainstaluj ponownie brakujący mod. Jeśli jest zainstalowany, ale miał błędy, zaktualizuj go lub napraw.\nJeśli rzeczy zniknęły, przywróć zapis sprzed tego, a potem uruchom ponownie przez Kiln."
+      },
       "voxel-store": "Zamknij aplikacje zużywające dużo pamięci (np. przeglądarki lub inne gry) przed wczytaniem dużych światów, aby Kiln miał wystarczająco wolnego RAM-u.\nJeśli ustawiono ręczny limit, otwórz {config} i zwiększ {setting} (lub ustaw 0, aby automatycznie korzystać z dostępnego RAM-u).",
       "compat-layers": "Kliknij Napraw w sekcji Ustawienia Windows poniżej. Windows raz poprosi o zgodę administratora, a Cofnij wszystko przywraca.\nLub zmień to ręcznie ({programs}): kliknij program prawym przyciskiem, otwórz Właściwości > Zgodność, kliknij „Zmień ustawienia dla wszystkich użytkowników” i odznacz „Uruchom ten program jako administrator” oraz tryb zgodności."
     },

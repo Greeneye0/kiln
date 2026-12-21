@@ -549,4 +549,22 @@ describe("Kiln Doctor", () => {
       }
     }
   });
+
+  test("(33.23) a world loaded without mod content: the steps are each locale's own, also when kiln.log ends before the copy's answer", () => {
+    const dir = new URL("../src/i18n/", import.meta.url);
+    for (const name of readdirSync(dir).filter((n) => n.endsWith(".json"))) {
+      const table = flatten(JSON.parse(readFileSync(new URL(name, dir), "utf8")));
+      const tag = name.slice(0, -5);
+      const t = (key: string, ...values: unknown[]) => fill(table[key], values as Record<string, unknown>[], tag);
+      const finding = (reason: string) => ({
+        id: "missing-content", check: "missing-content" as const, level: "warning" as const, title: "Backend title", text: "Backend English",
+        args: { reason, placed: "chestmod: Big Chest" },
+        fix: { kind: "advice" as const, changes: [], lines: [], undo: false, gameClosed: false, token: "", steps: ["Backend step 1", "Backend step 2", "Backend step 3"] },
+      });
+      // "unknown": kiln.log ends before Kiln said how the copy went (kiln-manage doctor/missing_content.rs gives the steps of "notCopied")
+      for (const [reason, key] of [["copied", "copied"], ["notCopied", "notCopied"], ["unknown", "notCopied"]] as const) {
+        expect(doctorSteps(t, finding(reason)), `${name} ${reason}`).toEqual(table[`doctor.steps.missing-content.${key}`].split("\n").filter(Boolean));
+      }
+    }
+  });
 });

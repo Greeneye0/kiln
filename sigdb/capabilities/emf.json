@@ -199,7 +199,7 @@
         }
       ],
       "evidence": [
-        "native/core/src/boot.cpp:1050-1054",
+        "native/core/src/boot.cpp:1141-1145",
         "native/core/src/log.cpp:220-225",
         "native/core/src/api.cpp:188-191"
       ],

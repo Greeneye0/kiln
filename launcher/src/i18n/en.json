@@ -3458,6 +3458,8 @@
       "modsOffHint": "Made before a start that loaded the world without Kiln's mods: the save and Kiln's world records from before that start.",
       "newBuild": "before a new game version",
       "newBuildHint": "Made by Kiln at the first start of a game version it had not verified yet, before any mod ran: the save and Kiln's world records from before that start.",
+      "missingContent": "safety copy for mod content",
+      "missingContentHint": "Made by Kiln before the first save of a world that was loaded without things from mods it was saved with, or once after a Kiln update: the world and Kiln's records of it.",
       "restore": "Restore",
       "title": "Backups",
       "subRunning": "A backup now is made right after a fresh save.",
@@ -6248,6 +6250,7 @@
       "withoutMods": "before a start without mods",
       "unverified": "before an unverified start",
       "newBuild": "before a new game version",
+      "missingContent": "safety copy for mod content",
       "profileSwap": "before profile swap"
     },
     "title": "Backups",
@@ -6266,6 +6269,7 @@
     "noneHint": "Kiln backs up before a launch with different mods and before every start without mods.",
     "restoreAsk": "Restore this backup?",
     "restoreMessage": "Your current saves are backed up first. Steam Cloud may then ask which copy to keep: pick {local}.",
+    "missingContentFirst": "Install the mods this world was saved with before you restore it: a start without them loses their things again.",
     "local": "local",
     "restored": "Restored",
     "deleteAsk": "Delete this backup?",
@@ -10432,6 +10436,14 @@
           "other": "Your Library holds {count} Kiln or .NET runtime files imported as mods ({files}). They are not mods and clutter your mod list. Close the game, remove any that were added to a profile, then open Settings > Mods & profiles > Library > Clean up."
         }
       },
+      "missing-content": {
+        "title": "A world was loaded without mod content it was saved with",
+        "text": "The world was saved with these things from mods, and this start does not have them. Whatever of them was in the world, the game left out, with everything inside it, and the world's next save makes that final. If you removed the mod on purpose, there is nothing to do.",
+        "placed": "Placeable things: {placed}.",
+        "items": "Items that may have been in its chests: {items}.",
+        "copied": "Kiln copied the world from before that to {folder}.",
+        "notCopied": "Kiln could not copy the world first: {why}."
+      },
       "voxel-store": {
         "title": "World exceeds vanilla building memory",
         "text": "This world may need extra building memory. Kiln {version} or later expands it automatically. By default, players without Kiln cannot join. Back up your saves before playing without Kiln.",
@@ -10474,6 +10486,11 @@
         "shroudforgeOffServer": "Remove the hand-placed folder for {mods} from mods/ on the server.\nAdd the mod with Add mods so Kiln places its own copy, switched on, then restart the server."
       },
       "runtime-in-library": "If any of those runtime DLLs were added to a profile, remove them from the profile first.\nClose Enshrouded, then open Settings > Mods & profiles > Library and click Clean up to remove unused copies.",
+      "missing-content": {
+        "copied": "Close the game, or stop the server. Don't play on in this world first: the copy has nothing of what happens after it was made.\nInstall the missing mod again. If it is installed but had errors, update or repair it.\nOn the Saves page (for a server: its Backups page), restore the copy marked \"safety copy for mod content\". It puts back this world only.\nStart through Kiln again.",
+        "notCopied": "Copy your save folder to a safe place before you play on: its \"backup\" folder has the game's own older saves.\nInstall the missing mod again. If it is installed but had errors, update or repair it.\nIf the things are gone, put back a save from before that, then start through Kiln again.",
+        "unknown": "Copy your save folder to a safe place before you play on: its \"backup\" folder has the game's own older saves.\nInstall the missing mod again. If it is installed but had errors, update or repair it.\nIf the things are gone, put back a save from before that, then start through Kiln again."
+      },
       "voxel-store": "Close memory-heavy apps (such as browsers or other games) before loading large worlds so Kiln has enough free RAM.\nIf you set a manual cap, open {config} and raise {setting} (or set it to 0 to use available system RAM automatically).",
       "compat-layers": "Click Fix under Windows settings below. Windows asks for an administrator's yes once, and Undo puts it back.\nOr change it by hand ({programs}): right-click the program, open Properties > Compatibility, click \"Change settings for all users\", and untick \"Run this program as an administrator\" and any compatibility mode."
     },

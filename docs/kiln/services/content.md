@@ -1741,9 +1741,16 @@ world file on disk (also after `kill -9`, Kiln.Saves' generations).
   ~10 s before the game reads the save), every recorded item that no loaded mod or pack defines gets a placeholder:
   same GUID and id, the recorded base, field values and references (so max stacks, gear entities and looks stay
   valid), display name **`[Missing: <mod>:<item>]`** and a description that names the mod. It is inert: no recipes,
-  no loot, drops or knowledge. Saved stacks of it survive.
-- kiln.log: `missing content: 3 item(s) of mods that are not loaded are kept as placeholders (their saved stacks
-  stay): placeholder-items:Kiln_PH_Sword (0x3f56132f), ...`. `Content.Status().Placeholders` (Kiln.Admin
+  no loot, drops or knowledge. Saved stacks of it survive in bags and chests. In a world hosted in the game client the
+  placeholders may come after the game has read the chests (read from the game's code, not tested in a hosted game yet):
+  then only stacks in bags survive there.
+- **Placed things get no placeholder.** A chest, station or decoration whose mod is missing is left out of the world, with
+  what is inside it. Since 0.2.0-dev.33.23 Kiln copies the world before its next save makes that final
+  ([client.md](../client.md#a-world-that-misses-a-mod-is-copied-first-020-dev3323)).
+- kiln.log: `missing content: 3 item(s) that nothing defines in this start have a stand-in, "[Missing: ...]": stacks of
+  them in bags and chests stay: placeholder-items:Kiln_PH_Sword (0x3f56132f), ...`, and for the items that place something:
+  `What was placed in the world from Big Chest has no stand-in and does not stay: ...` (until 0.2.0-dev.33.22 the line said
+  only `are kept as placeholders (their saved stacks stay)`). `Content.Status().Placeholders` (Kiln.Admin
   `content_status`, see the requested change), `NewContent.Placeholders()`, `info()` `placeholders`, and
   `definitions()` (`"placeholder": true`, `mod`). A placeholder's references to its mod's own templates and models stay
   unresolved while the mod is away: one Info line per item, `new content: placeholder item-blocks.ember-bench: 1

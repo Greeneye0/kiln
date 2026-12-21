@@ -20,7 +20,7 @@ start = src.find('bool ask_unverified_build(const std::string& sha256, const std
 body = src[start:src.find('\n}\n', start)] if start >= 0 else ''
 fails = []
 if not body: fails.append('boot.cpp has no ask_unverified_build')
-if 'to_wide(unverified_prompt_text(sha256, backup))' not in body: fails.append('the dialog does not show unverified_prompt_text(sha256, backup)')
+if 'to_wide(unverified_prompt_text(sha256, backup, config().new_build_backup.enabled))' not in body: fails.append('the dialog does not show unverified_prompt_text for this start and kiln.json')
 if 'MB_YESNO' not in body: fails.append('the dialog is no Yes/No question')
 if '#include "unverified_prompt.h"' not in src: fails.append('boot.cpp does not include unverified_prompt.h')
 # Yes is the default answer (owner 2026-12-01): the flags take the header's choice, no hard-coded default button

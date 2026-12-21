@@ -25,8 +25,9 @@
 // kiln.log; docs/kiln/services/map.md "Diagnosing a layer that never draws"). Off by default.
 // "new_build_backup": { "enabled": true, "max_mib": 4096, "keep": 3 } (since 0.2.0-dev.32.14; save_backup.h): the copy of the
 // saves and Kiln's world records at the first start of a game build Kiln has no verified record of. enabled false: none;
-// max_mib 1..1048576: a bigger backup is not made (kiln.log says so); keep 1..50: the newest automatic backups kept in
-// <game>/kiln/backups/new-build. Also in a side section (key by key, as "tasks").
+// max_mib 1..1048576: a bigger backup is not made (kiln.log says so); keep 1..50: the newest of them kept in
+// <game>/kiln/backups/new-build. enabled and max_mib also hold for the copies of worlds that miss mod content (save_backup.h
+// run_idle, run_world; per world the first copy, the first for a loss and the newest 10 kept). Also in a side section (key by key, as "tasks").
 // "boot": { "testRefuse": { "<mod id>": "<collector>" } }: labs only (policy any, ignored otherwise): kiln.boot hands that
 // collector an unreadable document of that mod, so the collector refuses it and the mod is dropped from the boot generation
 // (the forced-drop proof of chapter 08; a release never sets it).

@@ -916,7 +916,9 @@ An affix's and an affix pool's id is `"mod:name"` itself, as rolled items keep i
 
 To rename a block, keep the oldest name in `Was`: `Blocks.Define("frostlance", new SpellBlock { Was = "frostbolt", ... })`. Nothing in a save notices.
 
-A rename without `Was` makes a new item, and what the world holds of the old one stays as `[Missing: mod:item]`, so nothing is lost. Kiln logs a warning naming the old block, and `kiln blocks list` shows it.
+A rename without `Was` makes a new block. Stacks of the old item stay as `[Missing: mod:item]`. Anything placed in the world from the old block does not stay: the game leaves it out as it loads the world, with what was inside, and the next save makes that final. The same happens when a block has an error and is refused. Kiln logs a warning naming the old block, `kiln blocks list` shows it, and since 0.2.0-dev.33.23 Kiln [copies the world before that save](../client.md#a-world-that-misses-a-mod-is-copied-first-020-dev3323).
+
+To get placed things back, add `Was` (or repair the block), restore that copy and start again. `Was` keeps the old block's GUIDs, so a chest in the copy is your renamed chest, with the same items.
 
 ## When a mod's blocks are there
 `Blocks.Find(name, mod)` gives a block's handle: its `Id` (an item's, a status's), `Guid`, `GameName`, and for a spell

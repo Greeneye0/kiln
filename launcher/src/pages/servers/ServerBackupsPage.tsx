@@ -40,12 +40,13 @@ export default function ServerBackupsPage() {
     { key: "source", header: t("servers.backups.kind"), width: "120px", render: (b) => (b.source === "kiln" ? <Badge tone="ember">Kiln.Saves</Badge>
       : b.source === "mods-off" ? <Badge tone="warn" title={t("servers.backups.modsOffHint")}>{t("servers.backups.modsOff")}</Badge>
       : b.source === "new-build" ? <Badge tone="warn" title={t("servers.backups.newBuildHint")}>{t("servers.backups.newBuild")}</Badge>
+      : b.source === "missing-content" ? <Badge tone="warn" title={t("servers.backups.missingContentHint")}>{t("servers.backups.missingContent")}</Badge>
       : <Badge>{t("servers.backups.tarball")}</Badge>) },
     { key: "created", header: t("servers.backups.madeCol"), width: "200px", render: (b) => <span title={fmtTime(b.created)}>{fmtAgo(b.created)}</span>, sort: (a, b) => a.created.localeCompare(b.created) },
     { key: "bytes", header: t("servers.backups.size"), width: "100px", align: "right", render: (b) => fmtBytes(b.bytes) },
     { key: "act", header: "", width: "56px", render: (b) => (
       <IconButton data-menu-action={t("servers.backups.restore")} data-menu-danger="" icon={<ArchiveRestore size={16} />}
-        label={running && b.source !== "kiln" ? t(b.source === "mods-off" || b.source === "new-build" ? "servers.backups.stopToRestoreModsOff" : "servers.backups.stopToRestore") : t("servers.backups.restore")}
+        label={running && b.source !== "kiln" ? t(b.source === "mods-off" || b.source === "new-build" || b.source === "missing-content" ? "servers.backups.stopToRestoreModsOff" : "servers.backups.stopToRestore") : t("servers.backups.restore")}
         disabled={running && b.source !== "kiln"} onClick={() => setRestore(b)} />
     ) },
   ];
@@ -55,7 +56,8 @@ export default function ServerBackupsPage() {
         actions={<Button loading={busy} onClick={create}>{t("servers.backups.now")}</Button>} flush>
         <Table columns={cols} rows={q.data ?? []} rowKey={(b) => b.source + b.name} empty={t("servers.backups.empty")} aria-label={t("servers.backups.title")} />
         <ConfirmDanger open={!!restore} onClose={() => setRestore(null)} title={t("servers.backups.restoreTitle")}
-          message={running ? t("servers.backups.stageConfirm", { name: restore?.name }) : t("servers.backups.replaceConfirm", { name: restore?.name })}
+          message={<>{restore?.source === "missing-content" && <>{t("saveBackups.missingContentFirst")} </>}
+            {running ? t("servers.backups.stageConfirm", { name: restore?.name }) : t("servers.backups.replaceConfirm", { name: restore?.name })}</>}
           word={t("common.confirmWord.restore")} action={t("servers.backups.restore")} onConfirm={doRestore} />
       </Card>
     </Page>

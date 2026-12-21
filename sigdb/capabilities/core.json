@@ -1914,7 +1914,7 @@
       "game": false,
       "evidence": [
         "native/core/src/boot_internal.h:1-12",
-        "native/core/src/boot_internal.h:17"
+        "native/core/src/boot_internal.h:27"
       ],
       "confidence": "checked",
       "note": "this boot's bootId for Kiln.Host to stamp into state/mods.json; Kiln bookkeeping, no game access"
