@@ -31,19 +31,8 @@ internal static class SoundReplacements
     /// <paramref name="calling"/>: the assembly of the code that called <see cref="Sound.ReplacementOf"/>.</summary>
     public static SoundId? Of(SoundId cue, System.Reflection.Assembly calling)
     {
-        if (cue.IsNone || !Reader(calling, out var mod) || mod is null) return null;
+        // the mod whose code reads: its tick frame, else the load context of the calling code; a late call reads null
+        if (cue.IsNone || !ModContext.TryReader("Sound.ReplacementOf", calling, out var mod) || mod is null) return null;
         lock (Gate) return ByMod.TryGetValue(mod, out var cues) && cues.TryGetValue(cue.Cue, out var r) ? r : null;
-    }
-
-    // The mod whose code reads, as Markers.Get and Network.HandshakeProperty find it: its tick frame (TryCaller), else the mod whose
-    // load context holds the calling code (its own thread or task, where no mod is on the thread). False for a late call, from
-    // either: the read answers null.
-    private static bool Reader(System.Reflection.Assembly calling, out ModContext? mod)
-    {
-        const string api = "Sound.ReplacementOf";
-        if (!ModContext.TryCaller(api, out mod)) return false;
-        if (mod is not null) return true;
-        mod = ModContext.OwnerOfAssembly(calling);
-        return !ModContext.LateCall(api, mod);
     }
 }

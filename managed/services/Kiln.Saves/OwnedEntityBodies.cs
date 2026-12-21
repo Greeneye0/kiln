@@ -75,18 +75,12 @@ public static partial class OwnedEntityRecords
         }
     }
 
-    // The mod whose code reads its bodies. A late call answers false first, on any thread and without the tick check: from its
-    // tick frame or under its flow (TryCaller), or from its own thread with nothing flowed to it (the mod whose load context holds
-    // the calling code, as Markers.Get finds it). Then the tick-thread rule of DefineBody, which throws for a live caller off the
-    // tick. Null with true: no mod's code (Kiln's own), which reads nothing.
+    // The mod whose code reads its bodies (ModContext.TryReader). A late call answers false first, on any thread and without the
+    // tick check: from its tick frame, under its flow, or from its own thread with nothing flowed to it. Then the tick-thread rule
+    // of DefineBody, which throws for a live caller off the tick. Null with true: no mod's code (Kiln's own), which reads nothing.
     private static bool BodyReader(string api, Assembly calling, out ModContext? mod)
     {
-        if (!ModContext.TryCaller(api, out mod)) return false;
-        if (mod is null)
-        {
-            mod = ModContext.OwnerOfAssembly(calling);
-            if (ModContext.LateCall(api, mod)) return false;
-        }
+        if (!ModContext.TryReader(api, calling, out mod)) return false;
         Services.RequireTickThread(api);
         return true;
     }
