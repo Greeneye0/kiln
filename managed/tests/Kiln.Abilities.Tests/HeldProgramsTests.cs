@@ -60,6 +60,31 @@ public sealed class HeldProgramsTests
         kiln.Unload(mod, checkCollected: false);
         Assert.Equal([0x55u], Abilities.HeldPrograms);
     }
+
+    [Fact]
+    public void A_late_call_of_an_unloaded_mod_holds_nothing()
+    {
+        var mod = new ModContext(new ModInfo("held-programs-late", "Late", "1.0.0", ""), new Logger(301), "") { Owner = 301 };
+        var outer = ModContext.CurrentMod;
+        ModContext.CurrentMod = mod;
+        try
+        {
+            using var live = Abilities.HoldPrograms(0x11u);
+            Assert.Equal([0x11u], Abilities.HeldPrograms);
+            mod.Retire();   // the unload: its filter leaves the union
+            Assert.Empty(Abilities.HeldPrograms);
+
+            // an await of the unloaded mod resumes after its unload: a filter added now would stay for good, narrowing
+            // every mod's holds to its programs
+            using var late = Abilities.HoldPrograms(0x22u);
+            Assert.Empty(Abilities.HeldPrograms);
+        }
+        finally
+        {
+            ModContext.CurrentMod = outer;
+        }
+        Assert.Empty(Abilities.HeldPrograms);
+    }
 }
 
 public sealed class HoldProbeMod : Mod

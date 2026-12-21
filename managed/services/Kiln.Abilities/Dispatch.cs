@@ -801,7 +801,15 @@ internal static unsafe class AbilitiesDispatch
     {
         ArgumentNullException.ThrowIfNull(ids);
         var f = new HoldFilter(ModContext.CurrentMod, ids.ToArray());
-        lock (Gate) Holds.Add(f);
+        lock (Gate)
+        {
+            // A late call of a mod that already unloaded (an await resuming after its unload) holds nothing: its filters
+            // went with it, and one added now would stay for good and narrow every mod's holds. The mod stops being alive
+            // before its Retiring handlers run, and RemoveHoldFilters takes this lock, so a call racing the unload adds
+            // nothing after the cleanup. Its handle disposes as any other.
+            if (f.Mod is { Alive: false }) return f;
+            Holds.Add(f);
+        }
         if (f.Mod is not null) Watch(f.Mod);
         PushHolds();
         return f;
@@ -842,7 +850,8 @@ public static partial class Abilities
     /// while anyone subscribes to <see cref="ImpactStartingEvent"/> (as <see cref="HoldPrograms"/> says; a filter made
     /// with no ids adds no id, so alone it reads, and holds, as no filter). Whether anything is held at all is the
     /// subscription's: with no subscriber nothing is held, whatever this answers. A filter leaves the union when its
-    /// handle is disposed and when the mod that made it unloads. Filters are not tied to a world: they hold before a
+    /// handle is disposed and when the mod that made it unloads; a call of a mod that already unloaded adds none.
+    /// Filters are not tied to a world: they hold before a
     /// world loads and across worlds. On a side without kiln.abilities the filters are kept and answered here, but
     /// nothing is held. Any thread. Since 1.0.</summary>
     /// <seealso cref="HoldPrograms"/>
