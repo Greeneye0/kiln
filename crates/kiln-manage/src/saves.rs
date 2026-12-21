@@ -1325,13 +1325,15 @@ pub mod editor {
         Ok(false)
     }
 
-    /// The sidecar stays after unlocking: deleting it would let a third caller lock a different inode.
-    pub(super) fn lock_target(path: &Path) -> Result<std::fs::File> {
+    /// The sidecar stays after unlocking: deleting it would let a third caller lock a different inode. Unlocked when it is
+    /// dropped ([`crate::util::LockedFile`]): a program another thread starts meanwhile holds a copy of the file until its
+    /// exec, and with a lock that only closes, the next save or restore read "already in progress".
+    pub(super) fn lock_target(path: &Path) -> Result<crate::util::LockedFile> {
         let name = path.file_name().ok_or_else(|| Error::invalid("save has no file name"))?.to_string_lossy();
         let lock = path.with_file_name(format!(".{name}.kiln-editor-lock"));
         let file = std::fs::OpenOptions::new().read(true).write(true).create(true).truncate(false).open(&lock)?;
         match file.try_lock() {
-            Ok(()) => Ok(file),
+            Ok(()) => Ok(crate::util::LockedFile(file)),
             Err(std::fs::TryLockError::WouldBlock) => Err(Error::new(ErrorCode::Busy, "a save or restore is already in progress for this file; wait for it to finish")),
             Err(std::fs::TryLockError::Error(e)) => Err(e.into()),
         }
