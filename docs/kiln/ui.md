@@ -1789,11 +1789,15 @@ Left and right mouse buttons remain unavailable as bindings.
   **Confirm**. Cancel has the focus, so Enter or A keeps the old key; Esc and B do too. The press that was captured never
   answers the question, also when it is Enter, Space or A and is held. The question goes, and the key stays, when the player
   selects another action or cell, leaves the page, filters the row away, or when the binding gets another key or is gone.
-  For half a second after an answer or **Cancel rebind** the side panel's buttons take no press: Unbind comes up where
-  Cancel stood, and a double-click would press it.
+  The side panel's buttons stand from its foot up, so a press that changes them puts another button where the pressed one
+  stood: Unbind where Cancel or **Cancel rebind** stood, Reset where Unbind stood and Unbind where Reset stood. For half a
+  second (real time, also at a low frame rate or while the game is paused) after a press on one of them, all but the raw
+  ID's, the panel takes no other press, so the second click of a double-click presses nothing. The rows' cells are not held.
   The same key again asks nothing, and unbinding and the resets work as before. `KeyBindings.Rebind` and the other calls
-  from code never ask. The section's plain Keys tab (without `kiln.ui.widgets`) asks in the action's row, without the other
-  actions of the new key; there closing the menu or choosing another section drops the question.
+  from code never ask. The section's plain Keys tab (without `kiln.ui.widgets`) asks too: the question stands under the
+  action's name with Cancel and Confirm, apart from Reset and Unbind, and without the other actions of the new key. There
+  too the captured press never answers, and clicking a key again, closing the menu, choosing another section or a new key
+  from code drops the question.
 - **What the player can filter**: two check boxes at the top of the Keys page, "Conflicts only" (the actions that share a key
   with another one, on the keyboard, the mouse or a controller) and "Non-default only" (the actions with a key that is not its
   default: a cleared default and a filled empty slot count, the default key chosen by hand does not). They work together with
