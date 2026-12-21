@@ -286,6 +286,17 @@ public sealed unsafe class GameSystemsHookTests : KilnTest
         private static int Destroy(uint entity) { Destroys++; return 2; }  // NOT_FOUND
     }
 
+    // A late call is code of a mod that already unloaded (its thread, a timer, an await) that still calls Kiln: it switches
+    // and hooks nothing, subscribes nothing on the retired mod, and with no mod on its thread does not act as Kiln's own.
+    [Fact]
+    public void A_late_call_of_an_unloaded_mod_switches_and_hooks_nothing()
+    {
+        var mod=NewMod("late-systems");
+        Kiln.TestKit.LateCalls.LateCall(mod,()=>GameSystems.SetEnabled("sample",false),()=>_native.Switches);
+        Kiln.TestKit.LateCalls.LateCall(mod,()=>GameSystems.Hook("sample",()=>{}),()=>(_native.Bound,_native.Owner));
+        Assert.Equal((0,false),(_native.Switches,_native.Bound));
+    }
+
     [Fact]
     public void Retired_owner_cannot_root_a_new_system_hook()
     {
@@ -313,6 +324,7 @@ public sealed unsafe class GameSystemsHookTests : KilnTest
             _table->Header=new ServiceHeader {Size=(uint)sizeof(TypesNative.Table),Version=1};
             _table->SystemFind=&Find;_table->SystemInfo=&Info;
             _table->SystemHook=&Hook;_table->SystemUnhook=&Unhook;_table->SystemReleaseOwner=&Release;
+            _table->SystemSetEnabled=(delegate* unmanaged[Cdecl]<ulong,uint,bool,int>)(delegate* unmanaged[Cdecl]<ulong,uint,byte,int>)&SetEnabled;
             _service=new(backend.Tables,"kiln.types",(nint)_table);
         }
         internal void Run() { if (_before!=null) _before((void*)1234,_user);if (_after!=null) _after((void*)1234,_user); }
@@ -321,6 +333,9 @@ public sealed unsafe class GameSystemsHookTests : KilnTest
             if (ReferenceEquals(Current,this)) Current=null;
             NativeMemory.Free(_table);Marshal.FreeCoTaskMem((nint)_name);
         }
+        internal int Switches;
+        [UnmanagedCallersOnly(CallConvs=[typeof(CallConvCdecl)])]
+        private static int SetEnabled(ulong owner,uint index,byte enabled) { Current!.Switches++;return 0; }
         [UnmanagedCallersOnly(CallConvs=[typeof(CallConvCdecl)])]
         private static int Find(NativeStr name)=>name.ToString()=="sample"?0:-1;
         [UnmanagedCallersOnly(CallConvs=[typeof(CallConvCdecl)])]
