@@ -22,7 +22,7 @@ pub struct Finding {
     /// Stable id: boot, clr-failed, optiscaler-dbghelp-wine, optiscaler-menu-key, safe-idle, overlay-off, not-booted,
     /// mod-refused, missing-member, api-version, kiln-range, capability-off, non-ntfs-filesystem, stale-mods-state,
     /// mod-faulted, mod-disabled, mod-errors, hook-refused, hook-overlap, native-unsupported, unverified-build,
-    /// vk-suboptimal, mods-loaded, mod-skipped, errors.
+    /// vk-suboptimal, world-writes-off, world-programs-full, mods-loaded, mod-skipped, errors.
     pub id: &'static str,
     /// problem, warning, info
     pub level: &'static str,
@@ -166,6 +166,17 @@ pub fn explain(text: &str) -> Explained {
         add(&mut f, "clr-failed", "problem",
             format!("Kiln's .NET host failed to start ({}); C# mods did not load and any kiln/state/mods.json from an earlier run is stale", quote(&st.clr_errors[0], &r)),
             Some("if running OptiScaler as dbghelp.dll under Wine/Proton (0x8007013d), rename dbghelp.dll to dxgi.dll; otherwise repair the Kiln runtime and inspect [kiln] clr: / [hostfxr] lines before boot complete"));
+    }
+    if let Some(words) = &st.world_writes_off {
+        add(&mut f, "world-writes-off", "problem",
+            format!("Kiln's own world write program did not start, so World.Write is off in this start ({}); mods that change entities through it do nothing", quote(words, &r)),
+            Some("if world-programs-full is listed too, take out a mod that registers world programs; a newer Kiln keeps a slot for this program"));
+    }
+    if !st.world_programs_refused.is_empty() {
+        add(&mut f, "world-programs-full", "warning",
+            format!("kiln.world's 64 program slots were full, so these programs were refused and the parts of their mods that use them do not run: {}",
+                quote(&st.world_programs_refused.join(", "), &r)),
+            Some("put several systems or event types into one program, or take out a mod that registers many (docs: modding/limits.md)"));
     }
     let mut loaded = vec![];
     let mut errors_by_mod: std::collections::BTreeMap<String, (usize, String)> = Default::default();
@@ -466,6 +477,32 @@ mod tests {
     fn not_a_kiln_log() {
         let e = explain("hello world\nnothing here");
         assert_eq!(e.findings[0].id, "not-kiln-log");
+    }
+
+    #[test]
+    fn a_full_program_table_names_the_refused_programs_and_a_dead_world_write() {
+        // kiln#364: the lines of a real start with 64 programs, and of one where Kiln's own write program got no slot
+        let full = "\
+[I 08:58:20.000] [kiln] Kiln 0.2.0-dev.33.22 starting (pid 77)
+[E 08:58:26.142] [service:kiln-world.dll] managed program lab-mod/lab_fill_10 refused: the last 8 of kiln.world's 64 program slots stay for Kiln's own services
+[E 08:58:26.327] [service:kiln-world.dll] program 'loot_magnet' refused: kiln.world holds 64 programs at most (all of Kiln's services and mods together); the last is kept for Kiln's own write program (World.Write)
+[W 08:58:26.327] [emf:loot_magnet] register_program refused: kiln.world refused program loot_magnet
+[I 08:58:36.551] [service:kiln-world.dll] program kiln_world_writes accepted (raw, flags 0x14, iterator 136 bytes)
+";
+        let e = explain(full);
+        let f = e.findings.iter().find(|f| f.id == "world-programs-full").expect("the full table");
+        assert_eq!(f.level, "warning");
+        assert!(f.text.contains("lab-mod/lab_fill_10") && f.text.contains("loot_magnet"), "{f:?}");
+        assert!(!e.findings.iter().any(|f| f.id == "world-writes-off"), "{:?}", e.findings);
+
+        let off = explain("\
+[I 08:58:20.000] [kiln] Kiln 0.2.0-dev.33.22 starting (pid 77)
+[E 08:58:36.327] [service:kiln-world.dll] program 'kiln_world_writes' refused: kiln.world holds 64 programs at most (all of Kiln's services and mods together)
+[E 08:58:36.327] [service:kiln-world.dll] tracked writes: program kiln_world_writes could not be made; World.Write is off
+");
+        let f = off.findings.iter().find(|f| f.id == "world-writes-off").expect("World.Write is off");
+        assert_eq!(f.level, "problem");
+        assert!(f.fix.is_some());
     }
 
     #[test]
