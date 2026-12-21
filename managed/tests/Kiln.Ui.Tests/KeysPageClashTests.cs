@@ -35,8 +35,6 @@ public sealed unsafe class KeysPageClashTests : IDisposable
     private static readonly List<string> Calls = [];
     private static bool _recording;
     private static string? _focusButton, _lastButton;
-    // the next button whose id holds this is pressed (then null)
-    private static string? _clickButton;
     // the side panel's buttons as drawn: the label, where the cursor put it (screen pixels), its width in UI units (0: its
     // label's own) and whether it is the compact one
     private static readonly List<(string Label, float X, float Y, float Width, bool Compact)> ButtonPlaces = [];
