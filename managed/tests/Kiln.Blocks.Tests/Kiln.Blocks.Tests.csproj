@@ -35,6 +35,8 @@
     <Compile Include="../Kiln.Saves.Tests/TestWorld.cs" Link="Saves/TestWorld.cs" />
     <!-- GateReadsTests: the shared fake of what Kiln's one reader asks kiln.content -->
     <Compile Include="../../Kiln.TestKit/Shared/RegistryReadsFake.cs" Link="Shared/RegistryReadsFake.cs" />
+    <!-- the late-call tests' shared helper (Kiln 1.0); a product-tests build has it from Kiln.TestKit -->
+    <Compile Include="../../Kiln.TestKit/Shared/LateCalls.cs" Link="Shared/LateCalls.cs" Condition="'$(KilnProductTests)' != 'true'" />
     <None Include="../../../mods/tests/npc-motion-contract/vector.json" Link="Fixtures/npc-motion-vector.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

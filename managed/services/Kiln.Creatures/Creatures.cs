@@ -211,7 +211,7 @@ public static unsafe partial class Creatures
     // ------------------------------------------------------------------------------------------------ entities ----
 
     /// <summary>A handle on one creature (any entity id; check <see cref="CreatureRef.Exists"/>).</summary>
-    public static CreatureRef Of(EntityId entity) => new(entity, OwnerKey.Caller);
+    public static CreatureRef Of(EntityId entity) => new(entity, OwnerKey.Caller("Creatures.Of"));
 
     /// <summary>Creatures (enemy AI, villagers and animals of the catalog) within <paramref name="radius"/> metres of
     /// <paramref name="center"/>, nearest first. Tick thread.</summary>
@@ -264,17 +264,18 @@ public static unsafe partial class Creatures
     // ------------------------------------------------------------------------------------------------ owners ----
 
     /// <summary>Who a layer belongs to: a mod (its native owner) or a named owner such as a data pack.</summary>
-    internal readonly record struct OwnerKey(ulong Native, ModContext? Mod, string Name)
+    internal readonly record struct OwnerKey(ulong Native, ModContext? Mod, string Name, bool Late = false)
     {
-        public static OwnerKey Caller
+        /// <summary>The calling mod's key (its unload cleanup is subscribed), or the key of no one (<see cref="IsNone"/>)
+        /// for Kiln's own call outside a mod. A late call (code of a mod that already unloaded: its dead instance, or its
+        /// own thread, timer or await with no mod on it) gets a key marked <see cref="Late"/>: every change made through it
+        /// does nothing (<see cref="TryOwner"/>), and nothing is subscribed on the retired mod.</summary>
+        public static OwnerKey Caller(string api)
         {
-            get
-            {
-                var mod = ModContext.CurrentMod;
-                if (mod is null) return default;
-                Watch(mod);
-                return new OwnerKey(mod.Owner, mod, mod.Info.Id);
-            }
+            if (!ModContext.TryCaller(api, out var mod)) return new OwnerKey(0, mod, mod?.Info.Id ?? "", Late: true);
+            if (mod is null) return default;
+            if (!Watch(mod)) return new OwnerKey(0, mod, mod.Info.Id, Late: true);  // it went meanwhile
+            return new OwnerKey(mod.Owner, mod, mod.Info.Id);
         }
 
         public bool IsNone => Native == 0;
@@ -291,16 +292,44 @@ public static unsafe partial class Creatures
     internal static OwnerKey RequireOwner(OwnerKey o, string api) =>
         o.IsNone ? throw new InvalidOperationException($"{api}: call it from mod code (changes belong to a mod)") : o;
 
+    /// <summary>A change through <paramref name="o"/> must do nothing: the key is a late call's (<see cref="OwnerKey.Caller"/>),
+    /// or the mod it belongs to is gone (a handle the mod kept, used by its code after the unload). Logged once per mod and
+    /// <paramref name="api"/>. Kiln's own keys (a named owner, or none) never are. Only public members ask: Kiln's own
+    /// cleanups use the internal writes, which take any key.</summary>
+    internal static bool IsLate(OwnerKey o, string api)
+    {
+        if (o.Mod is { } mod) return ModContext.LateCall(api, mod) || o.Late;
+        if (!o.Late) return false;
+        ModContext.LateCall(api, null);  // the log line, when this thread is the late code's
+        return true;
+    }
+
+    /// <summary><see cref="RequireOwner"/> for a public member that changes something: false for a late call
+    /// (<see cref="IsLate"/>), and the member does nothing; else the owner (Kiln's own call outside a mod still throws, as
+    /// before).</summary>
+    internal static bool TryOwner(OwnerKey o, string api, out OwnerKey owner)
+    {
+        owner = o;
+        if (IsLate(o, api)) return false;
+        RequireOwner(o, api);
+        return true;
+    }
+
     private static readonly HashSet<ModContext> WatchedMods = [];
 
     // Subscribes Kiln.Creatures' unload cleanup (Retire) once per loaded mod instance (a reload's new context gets its
-    // own): OwnerKey.Caller and a DespawnOnUnload spawn.
-    internal static void Watch(ModContext mod)
+    // own): OwnerKey.Caller and a DespawnOnUnload spawn. False when the mod is gone: then nothing is subscribed (it would
+    // never run) and the caller backs out. Checked and subscribed under one lock, so a second caller that finds the mod
+    // watched knows its cleanup is in place.
+    internal static bool Watch(ModContext mod)
     {
         lock (WatchedMods)
-            if (!WatchedMods.Add(mod))
-                return;
-        mod.Retiring += () => Retire(mod);
+        {
+            if (WatchedMods.Contains(mod)) return true;
+            if (!mod.TryOnRetiring(() => Retire(mod))) return false;
+            WatchedMods.Add(mod);
+            return true;
+        }
     }
 
     // The mod unloads: its layers and private copies, variants, spawn rules and DespawnOnUnload spawns go.

@@ -686,7 +686,7 @@ internal static partial class NpcCompiler
     }
 
     private static Creatures.OwnerKey OwnerFor(BlockContext ctx) =>
-        BlocksBridge.CallerModId == ctx.Mod.Id ? Creatures.OwnerKey.Caller : Creatures.OwnerKey.Named($"blocks:{ctx.Mod.Id}");
+        BlocksBridge.CallerModId == ctx.Mod.Id ? Creatures.OwnerKey.Caller("Blocks.Define") : Creatures.OwnerKey.Named($"blocks:{ctx.Mod.Id}");
 
     /// <summary>The template a body of your own is: the AI's creature with the cooked graph and model, its own state fields and size.</summary>
     private static JsonObject TemplateFields(BlockContext ctx, BodyBlock body, AIBlock ai, Graph graph, Guid model, JsonNode? box, bool moves)

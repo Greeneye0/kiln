@@ -147,7 +147,9 @@ public static class VillagerAttacks
     public static IDisposable Choose(VillagerAttackChooser chooser)
     {
         ArgumentNullException.ThrowIfNull(chooser);
-        return VillagerAttackChoices.Add(chooser, ModContext.CurrentMod);
+        // a late call (code of a mod that unloaded): a registration that was never listed
+        if (!ModContext.TryCaller("VillagerAttacks.Choose", out var mod)) return new VillagerAttackChoices.Reg { Fn = chooser, Gone = true };
+        return VillagerAttackChoices.Add(chooser, mod);
     }
 
     /// <summary>How many choosers are registered now.</summary>

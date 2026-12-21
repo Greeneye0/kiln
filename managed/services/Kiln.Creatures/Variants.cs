@@ -149,7 +149,8 @@ public static class CreatureVariants
     /// Tick thread or OnLoad.</summary>
     public static IDisposable Register(CreatureVariant variant)
     {
-        var owner = Creatures.RequireOwner(Creatures.OwnerKey.Caller, "CreatureVariants.Register");
+        if (!Creatures.TryOwner(Creatures.OwnerKey.Caller("CreatureVariants.Register"), "CreatureVariants.Register", out var owner))
+            return new Registration(static () => { });  // a late call of an unloaded mod registers nothing
         Add(variant, owner, "code");
         return new Registration(() => Remove(variant.Id, owner));
     }
@@ -164,7 +165,8 @@ public static class CreatureVariants
     /// <summary>Adds a natural-spawn rule for the calling mod (removed when it unloads, or when disposed).</summary>
     public static IDisposable AddSpawnRule(CreatureSpawnRule rule)
     {
-        var owner = Creatures.RequireOwner(Creatures.OwnerKey.Caller, "CreatureVariants.AddSpawnRule");
+        if (!Creatures.TryOwner(Creatures.OwnerKey.Caller("CreatureVariants.AddSpawnRule"), "CreatureVariants.AddSpawnRule", out var owner))
+            return new Registration(static () => { });  // a late call of an unloaded mod adds nothing
         var r = AddRule(rule, owner, "code");
         return new Registration(() =>
         {
@@ -331,12 +333,11 @@ public static class CreatureVariants
     // cleanup, so its creature goes at once (false: destroyed).
     internal static bool TrackDespawn(ModContext mod, EntityId e)
     {
-        if (!mod.Alive)
+        if (mod.Gone || !Creatures.Watch(mod))
         {
             try { Spawn.Destroy(e); } catch { /* already gone */ }
             return false;
         }
-        Creatures.Watch(mod);
         if (!Despawn.TryGetValue(mod, out var l)) Despawn[mod] = l = [];
         l.Add(e);
         return true;

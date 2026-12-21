@@ -267,6 +267,32 @@ public sealed unsafe class ControlledTargetTests
     }
 
     [Fact]
+    public void A_late_call_of_an_unloaded_mod_sends_no_control_target()
+    {
+        WithFakeRow(kiln =>
+        {
+            var e = kiln.Entities.Create(new WorldPosition(10, 0, 10));
+            var target = kiln.Entities.Create(new WorldPosition(12, 0, 10));
+            var mod = TestMod("control-sender");
+            // a handle the mod kept while it was loaded (as Creatures.Of made it, without the unload cleanup that would
+            // release the owner in a native this fake row does not have), and handles its late code makes
+            var kept = new CreatureRef(e, new Creatures.OwnerKey(0x7201, mod, mod.Info.Id));
+            kiln.Run(() =>
+            {
+                LateCalls.LateCall(mod, () => Creatures.Of(e).Command.ControlTarget(target), () => Sent.Count, LateCallShapes.OnTick);
+                LateCalls.LateCall(mod, () => kept.Command.ControlTarget(target), () => Sent.Count, LateCallShapes.OnTick);
+                LateCalls.LateCall(mod, () => kept.Command.Attack(target), () => Sent.Count, LateCallShapes.OnTick);
+            });
+            // its thread or timer: not from inside kiln.Run, whose tick thread a call that waits for it would wait on
+            const LateCallShapes offTick = LateCallShapes.DeadOnWorker | LateCallShapes.NullUnderFlow;
+            LateCalls.LateCall(mod, () => Creatures.Of(e).Command.ControlTarget(target), () => Sent.Count, offTick);
+            LateCalls.LateCall(mod, () => kept.Command.ControlTarget(target), () => Sent.Count, offTick);
+            Assert.Empty(Sent);
+            Assert.Null(kiln.Run(() => Creatures.Of(e).ControlledTarget));
+        });
+    }
+
+    [Fact]
     public void Off_the_tick_thread_a_live_call_is_refused()
     {
         WithFakeRow(kiln =>

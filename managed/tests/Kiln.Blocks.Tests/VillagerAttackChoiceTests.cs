@@ -102,6 +102,15 @@ public sealed class VillagerAttackChoiceTests : IDisposable
         finally { ModContext.CurrentMod = _outer; }
     }
 
+    // A late call is code of a mod that already unloaded (its thread, a timer, an await) that still calls Kiln: its chooser
+    // used to be listed for good (as Kiln's when no mod was on the thread), with a cleanup on the retired mod that never ran.
+    [Fact]
+    public void A_late_call_of_an_unloaded_mod_lists_no_chooser()
+    {
+        var old = Mod("choose-late", 0x7a01);
+        Kiln.TestKit.LateCalls.LateCall(old, () => _ = VillagerAttacks.Choose(_ => VillagerAttackChoice.Default), () => VillagerAttackChoices.Count);
+    }
+
     private void Fighting(EntityId v, Guid arsenal, ModInfo? owner = null) => _fake.Fighting[v] = (arsenal, owner);
 
     private void Tick(long ms)

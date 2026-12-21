@@ -1315,6 +1315,37 @@ public sealed class NpcAiTests : IDisposable
         }
     }
 
+    // A late call is code of a mod that already unloaded (its thread, a timer, an await) that still calls Kiln. A reload's new
+    // instance took the watch; the old one's late call used to take it back and retire everything the new one set.
+    [Fact]
+    public void A_late_call_of_an_unloaded_mod_retires_nothing_the_next_load_set()
+    {
+        const string id = "ai-late";
+        var old = HostAccess.CreateContext(new ModInfo(id, "AI Late", "1", "."), 0, ".");
+        var next = HostAccess.CreateContext(new ModInfo(id, "AI Late", "1", "."), 0, ".");
+        var previousMods = ModsBackend.Current;
+        var previousCaller = ModContext.CurrentMod;
+        (NpcServerSide.OnTickThread, NpcServerSide.IsClient, NpcServerSide.ServerRunning) = (() => true, () => false, () => true);
+        try
+        {
+            old.Retire();
+            ModsBackend.Current = new ListedMods(Loaded(next));
+            ModContext.CurrentMod = next;
+            AiRuntime.RegisterFilter("kept", (_, _) => true);
+            ModContext.CurrentMod = previousCaller;
+            int State() => (AiRuntime.FindFilter(id, "kept") is null ? 1 : 0) + (AiRuntime.FindFilter(id, "late") is null ? 0 : 2);
+            Kiln.TestKit.LateCalls.LateCall(old, () => AiRuntime.RegisterFilter("late", (_, _) => true), State);  // Blocks.SenseFilter
+            AiRuntime.OnTick(1);
+            Assert.Equal(0, State());
+        }
+        finally
+        {
+            AiRuntime.Retire(id);
+            ModContext.CurrentMod = previousCaller;
+            ModsBackend.Current = previousMods;
+        }
+    }
+
     [Fact]
     public void Json_action_modifier_order_does_not_change_the_action()
     {

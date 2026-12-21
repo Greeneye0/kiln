@@ -66,7 +66,7 @@ public sealed partial class Villager
     {
         Check(bed, nameof(bed));
         Check(work, nameof(work));
-        var owner = Creatures.RequireOwner(Creatures.OwnerKey.Caller, "Villager.SetRanges");
+        if (!Creatures.TryOwner(Creatures.OwnerKey.Caller("Villager.SetRanges"), "Villager.SetRanges", out var owner)) return;
         var ai = new AiAccess(Entity, owner);
         Villagers.RangeLayers.Wrote(Entity, owner);  // an older world's ranges of this mod on this entity id come off first
         try
@@ -89,7 +89,7 @@ public sealed partial class Villager
     [RequiresCapability("kiln.creatures")]
     public void ResetRanges()
     {
-        var owner = Creatures.RequireOwner(Creatures.OwnerKey.Caller, "Villager.ResetRanges");
+        if (!Creatures.TryOwner(Creatures.OwnerKey.Caller("Villager.ResetRanges"), "Villager.ResetRanges", out var owner)) return;
         var ai = new AiAccess(Entity, owner);
         ai.Reset(BedPath);
         ai.Reset(WorkPath);

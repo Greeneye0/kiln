@@ -89,8 +89,17 @@ internal static class VillagerAttackChoices
         var r = new Reg { Fn = chooser, Mod = mod, Result = result };
         lock (Gate)
         {
+            // a mod that unloaded (a late call): never listed, so the chooser never runs and nothing waits on the gone mod
+            if (mod != null && !Watched.Contains(mod))
+            {
+                if (!mod.TryOnRetiring(() => Retire(mod)))
+                {
+                    r.Gone = true;
+                    return r;
+                }
+                Watched.Add(mod);
+            }
             _regs = [.. _regs, r];
-            if (mod != null && Watched.Add(mod)) mod.Retiring += () => Retire(mod);
         }
         return r;
     }
@@ -196,6 +205,7 @@ internal static class VillagerAttackChoices
 
     private static VillagerAttackChoice Run(Reg r, VillagerAttackAsk ask)
     {
+        if (r.Mod is not null && ModContext.LateCall("VillagerAttacks.Choose", r.Mod)) return VillagerAttackChoice.Default;  // a gone mod's code never runs again
         var outer = ModAttribution.Capture();
         using var admission = ModAttribution.Admit(r.Mod);
         if (admission.Refused) return VillagerAttackChoice.Default;

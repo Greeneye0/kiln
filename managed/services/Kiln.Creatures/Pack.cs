@@ -112,7 +112,7 @@ public static unsafe partial class Creatures
     // "mod:<id>" from Content.Apply in the calling mod's code belongs to that mod; everything else gets a named owner.
     private static OwnerKey PackOwner(string owner)
     {
-        var caller = OwnerKey.Caller;
+        var caller = OwnerKey.Caller("Content.Apply");
         if (!caller.IsNone && (owner == caller.Name || owner == "mod:" + caller.Name)) return caller;
         return OwnerKey.Named(owner);
     }

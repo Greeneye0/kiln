@@ -66,7 +66,7 @@ internal static class AiRuntime
     /// <summary>A creature block compiled: what of its AI needs the runtime. Nothing when it has no relations, filter or flee of its own.</summary>
     internal static void Attach(NpcCreature info, AIBlock ai)
     {
-        Watch(info.Mod, info.Owner.Mod?.Info);
+        Watch(info.Mod, info.Owner.Mod);
         var filter = ai.SenseFilter ?? (ai.SenseFilterName is { } n ? FindFilter(info.Mod, n) : null);
         var context = ai.SenseFilterName is { } fn ? FilterContext(info.Mod, fn) ?? info.Owner.Mod : info.Owner.Mod;
         var creature = Prepare(info, ai, filter, context);
@@ -77,7 +77,7 @@ internal static class AiRuntime
             if (creature == null) return;
             ByVariant[info.Variant] = creature;
         }
-        if (filter != null) ObserveUnload(info.Mod, filter);
+        if (filter != null) ObserveUnload(info.Mod, filter, info.Owner.Mod?.Info);
         EnsureTick();
     }
 
@@ -128,16 +128,25 @@ internal static class AiRuntime
     }
 
     /// <summary>Follows one instance of a mod: when it is gone (unloaded, or replaced by a reload), what it set goes (<see cref="CheckMods"/>).
-    /// <paramref name="instance"/> is the instance the caller acts for; by default the calling mod's own context, and only then the mod list. The
+    /// <paramref name="owner"/> is the instance the caller acts for; by default the calling mod's own context, and only then the mod list. The
     /// mod list cannot name an instance while its OnLoad runs: Kiln.Host publishes the loaded instance after OnLoad returns, so until then
     /// <see cref="Mods.Get"/> gives the entry from before the load (Pending at boot, the old instance at a reload; another ModInfo object either
     /// way) or none, and the first tick would take the change for a reload and drop everything the mod registered in OnLoad (its creature blocks'
-    /// relations and filters, its named filters, its faction table).</summary>
-    internal static void Watch(string mod, ModInfo? instance = null)
+    /// relations and filters, its named filters, its faction table).
+    /// <para>An instance that is gone (code of an unloaded mod that runs late: its thread, a timer, an await, or a block compiled for it)
+    /// changes nothing: it neither takes the watch nor retires what the loaded instance set.</para></summary>
+    internal static void Watch(string mod, ModContext? owner = null)
     {
-        instance ??= Creatures.OwnerKey.Caller.Mod is { Info: var caller } && caller.Id == mod ? caller : Mods.Get(mod)?.Info;
+        if (owner is null)
+        {
+            if (!ModContext.TryCaller("AI blocks", out var caller)) return;
+            if (caller is not null && caller.Info.Id == mod) owner = caller;
+        }
+        if (owner is { Gone: true }) return;
+        var instance = owner?.Info ?? Mods.Get(mod)?.Info;
         lock (Gate)
         {
+            if (owner is { Gone: true }) return;   // it unloaded meanwhile (its unload's next tick retires what it set)
             if (Watched.Contains(mod) && !ReferenceEquals(Instances.GetValueOrDefault(mod), instance)) Retire(mod);
             Watched.Add(mod);
             Instances[mod] = instance;
@@ -307,19 +316,21 @@ internal static class AiRuntime
 
     internal static void RegisterFilter(string name, Func<NpcView, EntityId, bool> filter)
     {
-        var context = Creatures.OwnerKey.Caller.Mod;
+        if (!ModContext.TryCaller("Blocks.SenseFilter", out var context)) return;
         var mod = context?.Info.Id ?? BlocksBridge.CallerModId ?? "kiln";
-        Watch(mod);
+        Watch(mod, context);
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ArgumentNullException.ThrowIfNull(filter);
         var key = context == null || name.Contains(':') ? name : $"{mod}:{name}";
         lock (Gate)
         {
+            // gone since the check: the filter would replace the next load's of the same name
+            if (context is { Gone: true }) return;
             Filters[key] = filter;
             FilterContexts[key] = context;
             FilterMods[key] = mod;
         }
-        ObserveUnload(mod, filter);
+        ObserveUnload(mod, filter, context?.Info);
     }
 
     private static string FilterKey(string mod, string name) => !name.Contains(':') && Filters.ContainsKey($"{mod}:{name}") ? $"{mod}:{name}" : name;
@@ -344,10 +355,17 @@ internal static class AiRuntime
         lock (Gate) return FilterContexts.GetValueOrDefault(FilterKey(mod, name));
     }
 
-    private static void ObserveUnload(string mod, Delegate callback)
+    private static void ObserveUnload(string mod, Delegate callback, ModInfo? instance)
     {
         if (System.Runtime.Loader.AssemblyLoadContext.GetLoadContext(callback.Method.Module.Assembly) is { IsCollectible: true } alc)
-            alc.Unloading += _ => Retire(mod);
+            alc.Unloading += _ =>
+            {
+                // the old assembly's unload comes after a reload's new instance took the watch: what that one set stays
+                lock (Gate)
+                    if (instance is not null && Watched.Contains(mod) && !ReferenceEquals(Instances.GetValueOrDefault(mod), instance))
+                        return;
+                Retire(mod);
+            };
     }
 
     private static void CheckMods()

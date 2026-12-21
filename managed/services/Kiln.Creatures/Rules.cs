@@ -681,7 +681,7 @@ public readonly unsafe struct AttackControl
     public void Clear()
     {
         var t = Creatures.Tick("AttackControl.Clear");
-        var o = Creatures.RequireOwner(_owner, "AttackControl.Clear");
+        if (!Creatures.TryOwner(_owner, "AttackControl.Clear", out var o)) return;
         Creatures.Check(t->SetAttackOverride(o.Native, _entity.Value, null), $"entity {_entity}: attack override");
         Creatures.Held(o, _entity, Creatures.Hold.Attack, false);
     }
@@ -689,7 +689,7 @@ public readonly unsafe struct AttackControl
     private void Set(int forced, uint allow)
     {
         var t = Creatures.Tick("AttackControl");
-        var o = Creatures.RequireOwner(_owner, "AttackControl");
+        if (!Creatures.TryOwner(_owner, "AttackControl", out var o)) return;
         var v = new CreaturesNative.AttackOverride { Size = (uint)sizeof(CreaturesNative.AttackOverride), Forced = forced, Allow = allow };
         var rc = t->SetAttackOverride(o.Native, _entity.Value, &v);
         if (forced >= 0 && rc == CreaturesNative.InvalidArgument)
@@ -765,7 +765,8 @@ public static unsafe class Arsenals
     public static ArsenalHandle Define(string name, ArsenalSpec spec)
     {
         ArgumentException.ThrowIfNullOrEmpty(name);
-        var owner = Creatures.RequireOwner(Creatures.OwnerKey.Caller, "Arsenals.Define");
+        if (!Creatures.TryOwner(Creatures.OwnerKey.Caller("Arsenals.Define"), "Arsenals.Define", out var owner))
+            return new ArsenalHandle(RuleIds.Derive(owner.Name, "arsenal", name), default, "") { Removed = true };  // a late call: nothing
         return Write(RuleIds.Derive(owner.Name, "arsenal", name), spec, owner, owner.Name, "");
     }
 
@@ -790,7 +791,8 @@ public static unsafe class Arsenals
     [TickThreadOnly]
     public static ArsenalHandle Extend(Guid arsenal, ArsenalSpec spec)
     {
-        var owner = Creatures.RequireOwner(Creatures.OwnerKey.Caller, "Arsenals.Extend");
+        if (!Creatures.TryOwner(Creatures.OwnerKey.Caller("Arsenals.Extend"), "Arsenals.Extend", out var owner))
+            return new ArsenalHandle(arsenal, default, "") { Removed = true };  // a late call of an unloaded mod: nothing
         return Write(arsenal, spec, owner, owner.Name, "");
     }
 
@@ -811,8 +813,8 @@ public static unsafe class Arsenals
     public static void Condition(string name, Func<NpcView, bool> check, double every = 1)
     {
         ArgumentNullException.ThrowIfNull(check);
-        Creatures.RequireOwner(Creatures.OwnerKey.Caller, "Arsenals.Condition");
-        RulePump.BindCondition(name, check, every, ModContext.CurrentMod);
+        if (!Creatures.TryOwner(Creatures.OwnerKey.Caller("Arsenals.Condition"), "Arsenals.Condition", out var owner)) return;
+        RulePump.BindCondition(name, check, every, owner.Mod);
     }
 
     /// <summary>Registers an action by name for rules that name it (<see cref="Act.Named"/>, <c>{"custom": name}</c> in a data pack).
@@ -820,8 +822,8 @@ public static unsafe class Arsenals
     public static void Action(string name, Action<NpcView> run)
     {
         ArgumentNullException.ThrowIfNull(run);
-        Creatures.RequireOwner(Creatures.OwnerKey.Caller, "Arsenals.Action");
-        RulePump.BindAction(name, run, ModContext.CurrentMod);
+        if (!Creatures.TryOwner(Creatures.OwnerKey.Caller("Arsenals.Action"), "Arsenals.Action", out var owner)) return;
+        RulePump.BindAction(name, run, owner.Mod);
     }
 
     /// <summary>Registers a handler for <see cref="Is.Job"/> and <see cref="Act.Job"/>, with any id but 0: an
@@ -840,7 +842,7 @@ public static unsafe class Arsenals
     {
         CreaturesGate.RequireMod("Arsenals.JobHandler");
         var t = Creatures.Tick("Arsenals.JobHandler");
-        var o = Creatures.RequireOwner(Creatures.OwnerKey.Caller, "Arsenals.JobHandler");
+        if (!Creatures.TryOwner(Creatures.OwnerKey.Caller("Arsenals.JobHandler"), "Arsenals.JobHandler", out var o)) return;
         Creatures.Check(t->RulesJobHandler(o.Native, id, (void*)function, (void*)user), $"job handler {id}");
     }
 
@@ -1518,6 +1520,7 @@ internal static unsafe class RulePump
     {
         var fn = s.Fn;
         if (fn == null) return false;
+        if (s.Mod is not null && ModContext.LateCall("Arsenals.Condition", s.Mod)) return false;  // a gone mod's code never runs again
         var outer = ModAttribution.Capture();
         using var admission = ModAttribution.Admit(s.Mod);
         if (admission.Refused) return false;
@@ -1538,6 +1541,7 @@ internal static unsafe class RulePump
     private static void RunAction(uint id, EntityId e)
     {
         if (!ActionsById.TryGetValue(id, out var a) || a.Fn is not { } fn) return;
+        if (a.Mod is not null && ModContext.LateCall("Arsenals.Action", a.Mod)) return;  // a gone mod's code never runs again
         var outer = ModAttribution.Capture();
         using var admission = ModAttribution.Admit(a.Mod);
         if (admission.Refused) return;
@@ -1589,6 +1593,7 @@ internal static unsafe class RulePump
         {
             var (h, _) = Picks[e];
             Picks[e] = (h, now + (long)(h.PickEvery * 1000));
+            if (h.Owner.Mod is not null && ModContext.LateCall("AttackControl", h.Owner.Mod)) continue;  // a gone mod's code never runs again
             var o = new CreaturesNative.AttackOverride { Size = (uint)sizeof(CreaturesNative.AttackOverride), Forced = -1, Allow = ~0u };
             var outer = ModAttribution.Capture();
             using var admission = ModAttribution.Admit(h.Owner.Mod);

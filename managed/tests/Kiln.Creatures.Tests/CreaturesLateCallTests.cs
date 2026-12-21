@@ -1,0 +1,67 @@
+// SPDX-License-Identifier: MIT
+// Late calls into Kiln.Creatures (Kiln 1.0, the late-call plan's R2): its caller helper (Creatures.OwnerKey.Caller) and
+// per-mod tracker (Creatures.Watch). A late call is code of a mod that already unloaded (its thread, a timer, an await) that
+// still calls Kiln: it must change nothing, register nothing the next load of the same mod then cannot take, and subscribe
+// nothing on the retired mod.
+using Kiln;
+using Kiln.TestKit;
+using Xunit;
+
+namespace Kiln.CreaturesTests;
+
+public sealed class CreaturesLateCallTests
+{
+    // a loaded mod has a native owner: with none, Kiln.Creatures takes its calls for no mod's ("call it from mod code")
+    private static ulong _owner = 0x7300;
+    private static ModContext TestMod(string id) =>
+        new(new ModInfo(id, id, "1.0.0", Path.GetTempPath()), new Logger(0), Path.GetTempPath()) { Owner = Interlocked.Increment(ref _owner) };
+
+    private static void As(ModContext mod, Action body)
+    {
+        var outer = ModContext.CurrentMod;
+        var flow = ModAttribution.Enter(mod);
+        ModContext.CurrentMod = mod;
+        try { body(); }
+        finally
+        {
+            ModContext.CurrentMod = outer;
+            ModAttribution.Restore(flow);
+        }
+    }
+
+    [Fact]
+    public void A_late_call_of_an_unloaded_mod_binds_no_named_condition_or_action_the_next_load_then_cannot_take()
+    {
+        using var kiln = new KilnHarness();
+        var old = TestMod("late-rules");
+        // bound by name: a late binding of the dead instance (or of its own thread, as Kiln's) used to keep the name
+        LateCalls.LateCall(old, () => Arsenals.Condition("late-rules:ready", _ => true));
+        LateCalls.LateCall(old, () => Arsenals.Action("late-rules:shout", _ => { }));
+        var next = TestMod("late-rules");
+        As(next, () =>
+        {
+            Arsenals.Condition("late-rules:ready", _ => false);  // used to throw "already registered by late-rules"
+            Arsenals.Action("late-rules:shout", _ => { });
+        });
+        next.Retire();
+    }
+
+    [Fact]
+    public void A_late_call_of_an_unloaded_mod_registers_no_variant()
+    {
+        using var kiln = new KilnHarness();
+        kiln.Spawned.AddTemplate("Enemy_Test_Base", TemplateKind.Creature, "Base");
+        kiln.Step(2);
+        var old = TestMod("late-variants");
+        var variant = new CreatureVariant { Id = "late-variants:alpha", Base = "Enemy_Test_Base" };
+        LateCalls.LateCall(old, () => _ = CreatureVariants.Register(variant), () => CreatureVariants.EntryOf("late-variants:alpha") is null);
+        Assert.Null(CreatureVariants.EntryOf("late-variants:alpha"));
+        // the next load of the same mod takes the id
+        var next = TestMod("late-variants");
+        IDisposable? held = null;
+        As(next, () => held = CreatureVariants.Register(variant));
+        Assert.NotNull(CreatureVariants.EntryOf("late-variants:alpha"));
+        held!.Dispose();
+        next.Retire();
+    }
+}
