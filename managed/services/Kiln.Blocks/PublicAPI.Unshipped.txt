@@ -1,1 +1,3 @@
 #nullable enable
+Kiln.KeyBindingBlock.ContextLabel.get -> Kiln.UiText?
+Kiln.KeyBindingBlock.ContextLabel.init -> void

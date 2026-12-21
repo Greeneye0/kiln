@@ -716,7 +716,7 @@
     }
   },
   "keyspage": {
-    "search": "按模组名称搜索",
+    "search": "搜索模组和标签",
     "no_match": "没有符合搜索条件的模组。",
     "only_conflicts": "仅显示冲突",
     "only_changed": "仅显示已更改",
