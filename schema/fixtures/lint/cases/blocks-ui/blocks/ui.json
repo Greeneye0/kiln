@@ -32,6 +32,7 @@
     "number": { "key": "F12", "contextLabel": 42, "does": { "toast": "x" } },
     "empty": { "key": "F7", "contextLabel": {}, "does": { "toast": "x" } },
     "pin": { "key": "P", "onGameScreens": true, "context": { "of": "game.screen", "is": "Map" }, "does": { "toast": "x" } },
+    "tab": { "key": "Ctrl+P", "context": { "of": "game.menuTab", "is": "Map" }, "does": { "toast": "x" } },
     "saw": { "key": "P", "context": { "of": "config.tool.on", "is": true }, "does": { "toast": "x" } },
     "half": { "key": "F6", "context": { "of": "game.screen" }, "does": { "toast": "x" } },
     "list": { "key": "F6", "context": { "of": "game.screen", "is": ["Map", "InGame"] }, "does": { "toast": "x" } },

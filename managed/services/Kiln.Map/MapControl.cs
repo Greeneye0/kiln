@@ -330,6 +330,13 @@ internal static unsafe class MapControl
         };
     }
 
+    /// <summary><see cref="ReadState"/>'s <see cref="MapState.Tab"/> alone (Kiln.Blocks' game.menuTab, on the tick and at a key
+    /// press on the window or pad-poll thread): kiln.map's copy of the last UI frame, read as <see cref="MapRuntime.CharacterMenu"/>
+    /// reads it. It does not start the map's clicks (<see cref="MapRuntime.EnsureClient"/>: the press listener, the client step)
+    /// or read the view, which a pack that only asks for the tab needs neither of. kiln.map plans its hooks at this first read.</summary>
+    internal static MapMenuTab ReadTab() =>
+        IsClient() && MapNative.ReadState(out _) is { } s ? TabOf(s.Tab) : MapMenuTab.None;
+
     internal static MapMenuTab TabOf(uint tab) => tab <= 8 ? (MapMenuTab)tab : MapMenuTab.Other;
 
     /// <summary>Kiln's Map.Close runs: the press listener keeps mouse presses from the game (window thread).</summary>
