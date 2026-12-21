@@ -147,8 +147,10 @@ internal static class TamingCompiler
     /// <summary>Registers a definition with Kiln.Taming as the mod's (tests replace it).</summary>
     internal static Action<TamingDefinition, string> Register { get; set; } = (d, mod) =>
     {
+        // a late call (a block compile that runs on after its mod unloaded) defines nothing
+        if (!ModContext.TryCaller("Blocks.Define", out var caller)) return;
         // a refusal (DefinitionInUse) is logged by Commit as the mod's problem
-        if (TamingRuntime.Define(d, mod) is { Ok: false } r) throw new InvalidOperationException(r.Reason);
+        if (TamingRuntime.Define(d, mod, caller) is { Ok: false } r) throw new InvalidOperationException(r.Reason);
     };
 
     /// <summary>Whether the game's item catalog is readable here now (tests replace it). On a dedicated server content is

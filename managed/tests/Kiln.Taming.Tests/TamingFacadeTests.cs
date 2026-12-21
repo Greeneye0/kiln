@@ -55,6 +55,34 @@ public sealed class TamingFacadeTests : IDisposable
         Assert.Equal(Taming.Capability, e.Capability);
     }
 
+    // ---- Kiln 1.0, late calls -------------------------------------------------------------------------------------------
+    // A late call is code of a mod that already unloaded (its thread, a timer, an await) that still calls Kiln. It defines
+    // nothing, and it leaves no watch behind: the watch was by mod id, so a late call that subscribed on the retired instance
+    // kept the id watched for good and the mod's next load never had its definitions removed at its own unload.
+
+    private static ModContext Mod(string id) => new(new ModInfo(id, id, "1.0.0", Path.GetTempPath()), new Logger(0), Path.GetTempPath());
+
+    private static void As(ModContext mod, Action body)
+    {
+        var outer = ModContext.CurrentMod;
+        ModContext.CurrentMod = mod;
+        try { body(); }
+        finally { ModContext.CurrentMod = outer; }
+    }
+
+    [Fact]
+    public void A_late_call_of_an_unloaded_mod_defines_nothing_and_leaves_the_next_load_its_cleanup()
+    {
+        var wolf = TamingFixture.Def(new WeakenStep(0.5)) with { Id = "tame-late:wolf" };
+        var old = Mod("tame-late");
+        Kiln.TestKit.LateCalls.LateCall(old, () => Taming.Define(wolf), () => Taming.Definitions.Count);
+        var next = Mod("tame-late");
+        As(next, () => Assert.True(Taming.Define(wolf).Ok));
+        Assert.Single(Taming.Definitions);
+        next.Retire();
+        Assert.Empty(Taming.Definitions);
+    }
+
     [Fact]
     public void Without_Kiln_Taming_a_definition_names_kiln_taming()
     {

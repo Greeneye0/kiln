@@ -108,10 +108,12 @@ public static class Taming
         ArgumentNullException.ThrowIfNull(definition);
         Services.RequireTickThread("Taming.Define");
         TamingCaps.Require(TamingCaps.Service);
-        var mod = ModContext.CurrentMod?.Info.Id;
+        // a late call of a mod that unloaded defines nothing (not as the mod's next load, not as Kiln's own)
+        if (!ModContext.TryCaller("Taming.Define", out var caller)) return new TamingDefinitionResult(false, "the mod has unloaded", null);
+        var mod = caller?.Info.Id;
         if (mod is not null && !definition.Id.StartsWith(mod.ToLowerInvariant() + ":", StringComparison.Ordinal))
             throw new ArgumentException($"taming definition ids of mod {mod} start with \"{mod.ToLowerInvariant()}:\", not \"{definition.Id}\"", nameof(definition));
-        return TamingRuntime.Define(definition, mod ?? "kiln");
+        return TamingRuntime.Define(definition, mod ?? "kiln", caller);
     }
 
     /// <summary>Reads tamings from JSON (one definition, or an array of them; docs/kiln/modding/taming.md) and registers

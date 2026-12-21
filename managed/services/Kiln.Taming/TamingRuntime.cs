@@ -138,7 +138,9 @@ internal sealed class GameTamingCosts : ITamingCosts
 internal static class TamingRuntime
 {
     private static TamingEngine? _engine;
-    private static readonly HashSet<string> Watched = new(StringComparer.Ordinal);
+    // the loaded instances whose unload removes their definitions (instances, not ids: a late call of an unloaded
+    // instance must neither take a reload's watch nor leave its id watched for good)
+    private static readonly HashSet<ModContext> Watched = new(ReferenceEqualityComparer.Instance);
 
     internal static TamingEngine Engine
     {
@@ -180,17 +182,37 @@ internal static class TamingRuntime
     internal static TamingEngine? Current => Volatile.Read(ref _engine);
 
     /// <summary>A mod's definition; its definitions go when it unloads (their running attempts fail DefinitionGone).</summary>
-    internal static TamingDefinitionResult Define(TamingDefinition d, string mod)
+    internal static TamingDefinitionResult Define(TamingDefinition d, string mod, ModContext? ctx)
     {
+        if (ctx is not null && ctx.Info.Id != mod) ctx = null;
+        if (ctx is not null && !Watch(ctx, mod)) return new TamingDefinitionResult(false, "the mod has unloaded", null);
         var r = Engine.Define(d, mod);
-        if (ModContext.CurrentMod is { } c0 && c0.Info.Id == mod) Contexts[TamingGateStore.ModOf(d.Id)] = c0;
-        if (ModContext.CurrentMod is { } ctx && ctx.Info.Id == mod && Watched.Add(mod))
-            ctx.Retiring += () =>
-            {
-                Watched.Remove(mod);
-                _engine?.RemoveMod(mod);
-            };
+        if (ctx is null) return r;
+        Contexts[TamingGateStore.ModOf(d.Id)] = ctx;
+        // it unloaded meanwhile (its unload's removal may have run before the definition was in): nothing of it stays
+        if (ctx.Gone)
+        {
+            _engine?.RemoveMod(mod);
+            return new TamingDefinitionResult(false, "the mod has unloaded", null);
+        }
         return r;
+    }
+
+    // The instance's unload removes its mod's definitions. False when it is gone (check and subscription under the lock).
+    private static bool Watch(ModContext ctx, string mod)
+    {
+        lock (Watched)
+        {
+            if (Watched.Contains(ctx)) return true;
+            if (!ctx.TryOnRetiring(() =>
+                {
+                    lock (Watched) Watched.Remove(ctx);
+                    _engine?.RemoveMod(mod);
+                }))
+                return false;
+            Watched.Add(ctx);
+            return true;
+        }
     }
 
     /// <summary>The service tick (every step).</summary>
@@ -230,6 +252,6 @@ internal static class TamingRuntime
     internal static void Reset()
     {
         _engine = null;
-        Watched.Clear();
+        lock (Watched) Watched.Clear();
     }
 }
