@@ -79,7 +79,7 @@ public static unsafe class Camera
     /// <exception cref="InvalidOperationException">Not on the tick thread, or called outside mod code.</exception>
     /// <exception cref="KilnUnavailableException">A row the request needs is off: <c>camera.server_mode</c> for a mode
     /// lock, <c>camera.remote</c> for visual parts.</exception>
-    /// <seealso cref="InfoOf"/> <seealso cref="CurrentOf"/>
+    /// <seealso cref="Changed"/> <seealso cref="InfoOf"/> <seealso cref="CurrentOf"/>
     [ServerOnly, TickThreadOnly, RequiresCapability("camera.server")]
     public static Task<CameraResult> Set(EntityId player, CameraOverride request)
     {
@@ -221,7 +221,9 @@ public static unsafe class Camera
     /// <param name="lease">A lease from <see cref="CameraResult.Lease"/> or <see cref="CameraChange.Lease"/>.</param>
     /// <seealso cref="Set"/> <seealso cref="SetMode"/> <seealso cref="SetLocal"/> <seealso cref="Update"/> <seealso cref="End"/>
     [AnyThread]
-    public static CameraLeaseInfo? InfoOf(CameraLease lease) => lease.Value == 0 ? null : Read(lease.Value, new LeaseOwners());
+    [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: the code that reads (CameraLeaseInfo.Mine)
+    public static CameraLeaseInfo? InfoOf(CameraLease lease) =>
+        lease.Value == 0 ? null : Read(lease.Value, new LeaseOwners(System.Reflection.Assembly.GetCallingAssembly()));
 
     /// <summary>The live leases of one camera: the one in force (Active or Ending) first, then the one that waits to
     /// replace it (Pending), if any; empty when there is none. <see cref="CameraEndpoint.ServerMode"/> and
@@ -233,15 +235,18 @@ public static unsafe class Camera
     /// a player.</exception>
     /// <seealso cref="CurrentOf"/> <seealso cref="InfoOf"/>
     [AnyThread]
-    public static IReadOnlyList<CameraLeaseInfo> LeasesOf(CameraEndpoint endpoint, EntityId player = default) => Leases("Camera.LeasesOf", endpoint, player);
+    [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: the code that reads (CameraLeaseInfo.Mine)
+    public static IReadOnlyList<CameraLeaseInfo> LeasesOf(CameraEndpoint endpoint, EntityId player = default) =>
+        Leases("Camera.LeasesOf", endpoint, player, System.Reflection.Assembly.GetCallingAssembly());
 
     /// <summary>The lease in force on one camera (Active or Ending), or null: the camera is the game's own, or only a
     /// Pending request waits. <see cref="LeasesOf"/>'s first entry when it is in force. Since 1.0.</summary>
     /// <exception cref="ArgumentException">As <see cref="LeasesOf"/>.</exception>
     /// <seealso cref="LeasesOf"/> <seealso cref="InfoOf"/>
     [AnyThread]
+    [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: the code that reads (CameraLeaseInfo.Mine)
     public static CameraLeaseInfo? CurrentOf(CameraEndpoint endpoint, EntityId player = default) =>
-        Leases("Camera.CurrentOf", endpoint, player) is [{ State: not CameraLeaseState.Pending } current, ..] ? current : null;
+        Leases("Camera.CurrentOf", endpoint, player, System.Reflection.Assembly.GetCallingAssembly()) is [{ State: not CameraLeaseState.Pending } current, ..] ? current : null;
 
     /// <summary>Every change of every camera lease: applied, updated, ended (with the reason). Raised in the step of
     /// the lease's world, after the task of the request that caused it completed; when a world stops, its leases end
@@ -272,7 +277,7 @@ public static unsafe class Camera
 
     // ---- the reads (since 1.0) ----
 
-    private static IReadOnlyList<CameraLeaseInfo> Leases(string api, CameraEndpoint endpoint, EntityId player)
+    private static IReadOnlyList<CameraLeaseInfo> Leases(string api, CameraEndpoint endpoint, EntityId player, System.Reflection.Assembly caller)
     {
         if (!Enum.IsDefined(endpoint)) throw new ArgumentException($"{api}: {endpoint} is not an endpoint", nameof(endpoint));
         if (endpoint != CameraEndpoint.Local && player.IsNone) throw new ArgumentException($"{api}: {endpoint} needs a player", nameof(player));
@@ -282,7 +287,7 @@ public static unsafe class Camera
         ulong* ids = stackalloc ulong[most];
         uint n = 0;
         if (t->Leases((uint)endpoint, endpoint == CameraEndpoint.Local ? 0 : player.Value, ids, most, &n) != CameraNative.Ok || n == 0) return [];
-        var owners = new LeaseOwners();
+        var owners = new LeaseOwners(caller);
         var list = new List<CameraLeaseInfo>((int)Math.Min(n, most));
         for (var i = 0; i < Math.Min(n, most); i++)
             if (Read(ids[i], owners) is { } info) list.Add(info);  // one that ended since leases_of is left out
@@ -317,7 +322,7 @@ public static unsafe class Camera
             Mod = mod?.Id,
             Mine = info.Owner != 0 && owners.Caller is { } caller && caller.Owner == info.Owner,
             FromServer = fromServer,
-            DisplayName = $"{(fromServer ? "Server" : mod?.Name is { Length: > 0 } name ? name : "Kiln")}: {PartsOf(info.Request)}",
+            DisplayName = $"{(fromServer ? "Server" : mod?.Name is { Length: > 0 } name ? name : mod?.Id is { Length: > 0 } id ? id : "Kiln")}: {PartsOf(info.Request)}",
         };
     }
 
@@ -334,12 +339,15 @@ public static unsafe class Camera
 
     // A lease's mod by its native owner, looked up once per read (Kiln.Items' ModNames): the calling mod itself, else the
     // loaded mods whose live context has that owner; none for an owner no loaded mod has (Kiln's own, a native plugin).
-    private sealed class LeaseOwners
+    // `caller`: the assembly of the code that called the read (Assembly.GetCallingAssembly in the public method).
+    private sealed class LeaseOwners(System.Reflection.Assembly caller)
     {
         private Dictionary<ulong, ModInfo>? _byOwner;
 
-        // the mod whose code reads: its own frame, else the mod this logical thread descends from (a task it started)
-        public readonly ModContext? Caller = ModContext.CurrentMod ?? ModAttribution.FlowedMod;
+        // the mod whose code reads (review of L8, as Registries.Outcomes): its tick frame, else the mod whose load context
+        // holds the calling code (a worker thread of its own, which nothing flowed to), else the mod this logical thread
+        // descends from (a task it started; Kiln's own code in between). No log when none: outside mod code Mine is false.
+        public readonly ModContext? Caller = ModContext.CurrentMod ?? ModContext.OwnerOfAssembly(caller) ?? ModAttribution.FlowedMod;
 
         public ModInfo? Of(ulong owner)
         {

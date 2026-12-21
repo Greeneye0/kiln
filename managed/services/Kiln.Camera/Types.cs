@@ -447,7 +447,8 @@ public sealed record CameraLeaseInfo
     public string? Mod { get; init; }
 
     /// <summary>The mod whose code reads it holds it (the same native owner: on a hosting client a mod's client and server
-    /// instances are two owners). False outside mod code.</summary>
+    /// instances are two owners). On any thread: the mod's tick, its own code on a thread of its own, or a task it started.
+    /// False outside mod code.</summary>
     public bool Mine { get; init; }
 
     /// <summary>A server's <see cref="Camera.Set"/> as this client shows it (a joined client, or a hosting client's own
@@ -457,7 +458,7 @@ public sealed record CameraLeaseInfo
     private readonly string _displayName = "Kiln";
 
     /// <summary>Whose lease and what it does, for a player or an admin: "&lt;holder&gt;: &lt;parts&gt;". The holder is the
-    /// mod's name, "Server" when <see cref="FromServer"/>, else "Kiln"; the parts are "stock camera mode", "camera path",
+    /// mod's name (its id when the name is empty), "Server" when <see cref="FromServer"/>, else "Kiln"; the parts are "stock camera mode", "camera path",
     /// "follow camera", "lens" and "shake", comma-separated ("Photo Mode: camera path, lens"). Never null or empty: an
     /// empty value reads "Kiln".</summary>
     public string DisplayName

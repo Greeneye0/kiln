@@ -230,6 +230,37 @@ public sealed unsafe class LeaseReadTests
         Assert.NotNull(Camera.InfoOf(held.Result.Lease));
     }
 
+    // review of L8: [AnyThread] reads on a thread the mod started itself, with nothing flowed to it (no tick frame, no task
+    // of the mod's), still read its lease Mine: the calling code's load context names the mod (ModContext.OwnerOfAssembly),
+    // as for Registries.Outcomes. The same code in no mod's load context reads Mine false, and the reads still answer.
+    [Fact]
+    public void A_mods_own_code_on_a_thread_of_its_own_reads_its_lease_Mine()
+    {
+        using var kiln = Started(out var mod, out _);
+        var held = kiln.As(mod, () => Camera.SetMode(Player, CameraMode.PlayerCameraSitting, Minute));
+        kiln.Step();
+        var lease = held.Result.Lease;
+        var alc = new System.Runtime.Loader.AssemblyLoadContext("lease-read-mod", isCollectible: true);
+        var code = alc.LoadFromAssemblyPath(typeof(BareThreadReads).Assembly.Location);
+        ModContext.Remember(code, kiln.Run(() => mod.Context));
+        var reads = code.GetType(typeof(BareThreadReads).FullName!)!.GetMethod(nameof(BareThreadReads.Mine))!;
+        Assert.Equal((true, true, true), ((bool, bool, bool))reads.Invoke(null, [lease])!);
+        Assert.Equal((false, false, false), BareThreadReads.Mine(lease));
+    }
+
+    // review of L8: a mod whose kiln.mod.json name is empty reads as its id, not as Kiln's own
+    [Fact]
+    public void A_mod_with_an_empty_name_reads_its_id_in_the_display_name()
+    {
+        using var kiln = new KilnHarness();
+        var mod = kiln.Load<CameraProbeMod>(new ModManifest("camera-unnamed") { Name = "" });
+        kiln.Step(2);
+        var held = kiln.As(mod, () => Camera.SetMode(Player, CameraMode.PlayerCameraSitting, Minute));
+        kiln.Step();
+        var info = Camera.InfoOf(held.Result.Lease)!;
+        Assert.Equal(("camera-unnamed", "camera-unnamed: stock camera mode"), (info.Mod, info.DisplayName));
+    }
+
     [Fact]
     public void The_display_name_is_never_null_or_empty()
     {
@@ -237,5 +268,24 @@ public sealed unsafe class LeaseReadTests
         Assert.Equal("Kiln", new CameraLeaseInfo { Lease = default, Request = new CameraOverride(), DisplayName = "" }.DisplayName);
         Assert.Equal("Kiln", new CameraLeaseInfo { Lease = default, Request = new CameraOverride(), DisplayName = null! }.DisplayName);
         Assert.Equal("Photo Mode: lens", new CameraLeaseInfo { Lease = default, Request = new CameraOverride(), DisplayName = "Photo Mode: lens" }.DisplayName);
+    }
+}
+
+/// <summary>Code that reads a lease on a thread it starts itself, with no execution context flowed to it (review of L8).
+/// Loaded once more in a mod's load context by <see cref="LeaseReadTests"/>.</summary>
+public static class BareThreadReads
+{
+    public static (bool Info, bool Leases, bool Current) Mine(CameraLease lease)
+    {
+        (bool, bool, bool) seen = default;
+        Thread thread;
+        using (ExecutionContext.SuppressFlow())
+        {
+            thread = new Thread(() => seen = (Camera.InfoOf(lease)?.Mine ?? false, Camera.LeasesOf(lease.Endpoint, lease.Player) is [{ Mine: true }],
+                Camera.CurrentOf(lease.Endpoint, lease.Player)?.Mine ?? false));
+            thread.Start();
+        }
+        thread.Join();
+        return seen;
     }
 }
