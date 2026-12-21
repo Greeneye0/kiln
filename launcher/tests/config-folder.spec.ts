@@ -44,6 +44,7 @@ test("a stopped remote server's Configs page has no folder button", async ({ pag
   await expect(page.getByRole("button", { name: "Open config folder" })).toHaveCount(0);
 });
 
+const LANGUAGES = ["en", "de", "es", "fr", "it", "ja", "ko", "pl", "pt-BR", "ru", "zh-CN"];
 async function language(page: Page, tag: string) {
   await page.evaluate(async (t) => {
     const api = (await import("/src/api/commands.ts")) as unknown as { appSettingsGet: () => Promise<Record<string, unknown>>; appSettingsSet: (s: unknown) => Promise<unknown> };
@@ -65,7 +66,7 @@ test("the button's words stay inside it in every language, also with 140 % text"
   await go(page, "/mods/configs");
   await expect(page.locator(".k-list[role=listbox]")).toBeVisible();
   const outside: string[] = [];
-  for (const lang of ["en", "de", "es", "fr", "it", "ja", "ko", "pl", "pt-BR", "ru", "zh-CN"]) {
+  for (const lang of LANGUAGES) {
     await language(page, lang);
     for (const text of [1, 1.4]) {
       const r = await page.evaluate((k) => {
@@ -139,3 +140,37 @@ test("a running remote server whose record names a folder has no button: that fo
   await expect(folderButton(page)).toHaveCount(0);
 });
 
+// review of kiln#390: on a running server the button sits in the page's head, beside Settings | Locked for players. At the
+// launcher's smallest window (1024 x 640) and with 140 % text (every font in the head 1.4 times as big), in every language
+// its words stay inside it, the head stays inside the page and the window, and the title does not run under the actions.
+test("a running server's head keeps the button whole in every language, also with 140 % text", async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.setViewportSize({ width: 1024, height: 640 });
+  await go(page, "/servers/lab/configs");
+  await expect(folderButton(page)).toBeVisible();
+  await expect(page.locator(".ka-page .k-page-actions [role=tablist], .ka-page .k-page-actions [role=radiogroup]")).toHaveCount(1);
+  const outside: string[] = [];
+  for (const lang of LANGUAGES) {
+    await language(page, lang);
+    for (const text of [1, 1.4]) {
+      const r = await page.evaluate((k) => {
+        const head = document.querySelector(".ka-page .k-page-head") as HTMLElement;
+        const els = [head, ...head.querySelectorAll<HTMLElement>("*")];
+        for (const el of els) el.style.fontSize = "";
+        const sizes = els.map((el) => parseFloat(getComputedStyle(el).fontSize));
+        els.forEach((el, i) => { el.style.fontSize = `${sizes[i] * k}px`; });
+        const box = (el: Element) => { const b = el.getBoundingClientRect(); return [Math.round(b.left), Math.round(b.right)]; };
+        const words = (el: Element) => { const range = document.createRange(); range.selectNodeContents(el); return box(range); };
+        const button = head.querySelector(".k-page-actions > .k-btn")!;
+        return {
+          label: button.textContent, words: words(button), button: box(button), actions: box(head.querySelector(".k-page-actions")!),
+          title: words(head.firstElementChild!), head: box(head), page: box(head.closest(".ka-page")!), window: document.documentElement.clientWidth,
+        };
+      }, text);
+      const inside = r.words[0] >= r.button[0] - 1 && r.words[1] <= r.button[1] + 1 && r.actions[1] <= r.head[1] + 1 && r.head[1] <= r.page[1] + 1
+        && r.page[1] <= r.window && r.title[1] <= r.actions[0] + 1;
+      if (!inside) outside.push(`${lang} at ${text * 100} %: "${r.label}" ${JSON.stringify(r)}`);
+    }
+  }
+  expect(outside).toEqual([]);
+});
