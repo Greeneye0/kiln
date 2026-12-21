@@ -132,6 +132,38 @@ public sealed class KeyRemapTests : IDisposable
         Assert.Equal([def, "Reset", "Unbind"], Row()[^3..]);
     }
 
+    // The press ends its rebind on the window thread; the player may click a key in the tab on the render thread just before
+    // it does (UiEngine.TabStepForTests: the same key again ends the rebind, another action's key listens for that one). The
+    // press then asks nothing, and the click stands as the player left it.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_press_ends_only_its_own_rebind(bool another)
+    {
+        var other = KeyBindings.Register("test.remap.other." + Guid.NewGuid().ToString("N"), "F8", null, "another binding", "Tests");
+        try
+        {
+            FakeUiTable.MenuOpen = true;
+            Remapping.SetValue(null, _binding.Id);
+            UiEngine.TabStepForTests = () =>
+            {
+                UiEngine.TabStepForTests = null;
+                var (id, keys, def) = another ? (other.Id, other.Keys, other.Default) : (_binding.Id, _binding.Keys, _binding.Default);
+                FakeUiTable.Click = (another ? "F8" : KilnText.T("keys.press")) + "###key";
+                UiEngine.KeyLine(new UiDraw(), id, "test", keys, def);
+                Assert.Null(FakeUiTable.Click);  // clicked
+            };
+            Assert.True(Press(0x4B));  // K
+            Assert.Equal(another ? other.Id : null, Remapping.GetValue(null));
+            Assert.DoesNotContain("Change F2 to K?", Row());
+            Assert.Equal("F2", _binding.Key.ToString());
+        }
+        finally
+        {
+            other.Dispose();
+        }
+    }
+
     [Fact]
     public void A_question_goes_when_its_binding_got_another_key_meanwhile()
     {

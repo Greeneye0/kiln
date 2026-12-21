@@ -782,7 +782,8 @@ internal static unsafe partial class UiEngine
 
     // The pressed key as a question (window thread); nothing for the same key again. A key the action can't have is refused now,
     // with its reason. A rebind armed meanwhile (the player clicked a key in the tab again) asks nothing: the exchange is a full
-    // fence, so either the new rebind is seen here, or SetRemapping's drop of the question comes after (as PageKeys.Ask).
+    // fence, so either the new rebind is seen here, or SetRemapping's drop of the question comes after (as PageKeys.Ask). One
+    // armed or ended before the press ended its own rebind is Key's (it then never asks).
     private static void AskInTab(string id, KeyChord chord)
     {
         if (KeyBindings.Refuses(id, chord))
@@ -868,7 +869,12 @@ internal static unsafe partial class UiEngine
         _box = null;
         _boxDrawn = false;
         _boxEnded = null;
+        TabStepForTests = null;
     }
+
+    /// <summary>Tests: runs on the window thread's press in the Keys tab after its capture took the key and before the press
+    /// ends its rebind, so a test can put the render thread's click on a key exactly there.</summary>
+    internal static Action? TabStepForTests;
 
     /// <summary>Tests: the press that ended a box is long ago (CaptureJustEnded's 300 ms).</summary>
     internal static void ForgetCaptureEndForTests() => _boxEnded = null;
@@ -1243,9 +1249,13 @@ internal static unsafe partial class UiEngine
                 var step = ClassicCapture.Take(k.Vk, k.Scan, mods, out var chord, down, controller, disconnected, classic: true);
                 if (step is CaptureStep.Bind or CaptureStep.Cancel)
                 {
-                    SetRemapping(null);
+                    TabStepForTests?.Invoke();
+                    // this rebind ends (its capture has: nothing to cancel), unless the render thread armed another key or
+                    // ended this one meanwhile: that stays as the player left it, and the press asks nothing (a rebind armed
+                    // after this exchange is AskInTab's fence)
+                    var ours = ReferenceEquals(Interlocked.CompareExchange(ref _remapping, null, id), id);
                     _boxEnded = Tuple.Create(RemapBox + id, Environment.TickCount64);
-                    if (step == CaptureStep.Bind) AskInTab(id, chord);
+                    if (step == CaptureStep.Bind && ours) AskInTab(id, chord);
                     return true;
                 }
                 if (down) return step != CaptureStep.Pass;
