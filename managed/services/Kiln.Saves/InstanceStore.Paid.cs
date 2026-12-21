@@ -66,12 +66,13 @@ internal sealed partial class InstanceStore
         s.Carried = carried;
     }
 
-    /// <summary>A live item made only for an intent that went again: nothing to follow or keep.</summary>
+    /// <summary>A live item left with no value (a paid change removed its last one, or it was made only for an intent or a
+    /// claim that went again): nothing to follow or keep. Given a value again, the same item keeps its record
+    /// (<see cref="DropEmptied"/>).</summary>
     internal void DropIfEmpty(LiveItem live)
     {
         if (!live.Values.IsEmpty) return;
         if (!_live.TryGetValue(live.Ref.Entity.Id.Value, out var l) || !ReferenceEquals(l, live)) return;
-        _live.Remove(live.Ref.Entity.Id.Value);
-        Unfollow(live);
+        DropEmptied(live);
     }
 }

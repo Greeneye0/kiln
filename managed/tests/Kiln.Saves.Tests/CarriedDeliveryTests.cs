@@ -4124,6 +4124,31 @@ public sealed class CarriedDeliveryTests : IDisposable
         Assert.Equal(8, Travels(_h.World.At(home, 3)));
     }
 
+    // Review 13: the same when a claim onto the emptied item is refused in between. The claim makes the item's data for a
+    // moment and lets it go again; the item still keeps its Kiln record, so the mod's value set again is on the item the
+    // last snapshot was made of: nothing is marked, and the trip goes on.
+    [Fact]
+    public void CarriedRoundThirteenARefusedClaimOnAnEmptiedItemLeavesItTheItemTheLastSnapshotWasMadeOf()
+    {
+        var (a, s) = FirstVisit();
+        var d = new CarriedSnapshot(Hero.Id, "world-z", 1, 1, [], s.Witness, [s.Entries[0]]);
+        Assert.True(Store.Carried.Park(Hero, CarriedCodec.Encode(d), d.Entries, 1, "conflict", "test").Kept);
+        var sword = _h.World.At(a, 3);
+        TestMods.As(_h.Mod, () => sword.Remove(_travels));
+        using (Events.On<CarriedItemsImportingEvent>(e => e.Cancel()))
+            Assert.False(TestMods.As(_h.Mod, () => InstanceData.Claim(Assert.Single(KeptHere()), sword)).Ok);
+        Assert.Null(Store.Instances.LiveOf(sword));
+        SetTravels(sword, 7);
+        SaveWithoutCaptures("none", a, 2);
+        Assert.Null(RecordHere().ChangedHere);
+        uint b = 0;
+        var onB = Visit(_rootB, "world-b", null, CarriedVerdict.Accept);
+        SetTravels(_h.World.At(onB, 3), 8);
+        Save(onB, ++b);
+        var home = Visit(_h.Root, "world-a", 2, CarriedVerdict.Accept);
+        Assert.Equal(8, Travels(_h.World.At(home, 3)));
+    }
+
     // Most hosted worlds end like this: quit from the pause menu, which stops an offline world's steps. The leave save and
     // the shutdown save run at one step, so no tick and no scan of the players comes between the leave save's capture and the
     // close. The host's copy must still be its leave save's.

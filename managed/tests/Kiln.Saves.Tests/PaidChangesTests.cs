@@ -377,6 +377,46 @@ public sealed unsafe class PaidChangesTests : IDisposable
         }
     }
 
+    // Review 13: an item keeps its Kiln record while it lives, as when a mod removes its last value (InstanceStore.DropEmptied),
+    // also when a paid change removes it, or a paid change refused on the emptied item lets go of the data made for its
+    // intent. A carried snapshot knows its items by that record: a value set again is on the same item.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void CarriedRoundThirteenAnItemAPaidChangeLeavesWithoutDataKeepsItsRecord(bool paidRemoval)
+    {
+        InstanceData.CarriedOpen = true;
+        try
+        {
+            var travels = Travels();
+            var sword = World();
+            TestMods.As(_h.Mod, () => sword.Set(travels, new Kills { Count = 7 }));
+            var record = Store.Instances.LiveOf(sword)!.RecordId;
+            var id = Guid.NewGuid();
+            Task<PaidChangeResult> task;
+            if (paidRemoval)
+            {
+                task = Apply(Stack(Stock), id, sword, new InstanceChanges().Remove(travels));
+                _table.Settle(id, ItemCostsNative.Committed, taken: 2);
+            }
+            else
+            {
+                TestMods.As(_h.Mod, () => sword.Remove(travels));
+                task = Apply(Stack(Stock), id, sword, new InstanceChanges().Set(travels, new Kills { Count = 8 }));
+                _table.Settle(id, ItemCostsNative.Refused);
+            }
+            ItemCosts.Runtime.Pump();
+            Assert.Equal(paidRemoval ? PaidChangeState.Applied : PaidChangeState.Refused, task.Result.State);
+            Assert.Null(Store.Instances.LiveOf(sword));
+            TestMods.As(_h.Mod, () => sword.Set(travels, new Kills { Count = 7 }));
+            Assert.Equal(record, Store.Instances.LiveOf(sword)!.RecordId);
+        }
+        finally
+        {
+            InstanceData.CarriedOpen = null;
+        }
+    }
+
     [Fact]
     public void A_carried_change_recovered_on_a_record_waiting_with_its_character_marks_the_values_past_the_last_snapshot()
         => RecoverCarriedForCharacter(serverHeld: false);
