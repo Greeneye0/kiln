@@ -2946,4 +2946,84 @@ public sealed unsafe class KeysPageClashTests : IDisposable
             _focusSelectableId = null;
         }
     }
+
+    // The owner's reset takes the second key and its cell away, and so may the mod (ResetSlot) while the player is on it: the
+    // focus was on that cell (or on the panel's buttons for it) and would be on nothing. It goes to the column's first cell.
+    [Theory]
+    [InlineData("owner", false)]
+    [InlineData("owner", true)]
+    [InlineData("mod", false)]
+    [InlineData("mod", true)]
+    public void The_focus_goes_to_the_columns_first_cell_when_the_second_keys_cell_goes(string how, bool pad)
+    {
+        Register("second.gone.first." + Guid.NewGuid().ToString("N"), "F8", "Aim", "Gone Second Mod");  // the page's own first focus
+        var b = Register("second.gone." + Guid.NewGuid().ToString("N"), "F9", "Dash", "Gone Second Mod");
+        Assert.True(KeyBindings.RebindSlot(b.Id, "keyboard.extra", "F6"));
+        var device = pad ? ShellDevice.Gamepad : ShellDevice.Keyboard;
+        var page = new PageKeys();
+        var first = "##kiln.keys." + b.Id + ".k";
+        var added = first + ".1";
+        try
+        {
+            page.SearchForTests("Gone Second Mod");
+            _recording = true;
+            _focusSelectableId = added;
+            FrameCalls(page, device: device);
+            Assert.Contains("cell " + added, FrameCalls(page, device: device));
+            _focusSelectableId = null;
+            if (how == "owner")
+            {
+                foreach (var button in new[] { "kiln.keys.resetowner", "kiln.keys.resetgroup" })
+                {
+                    page.ForgetPressForTests();
+                    (_focusButton, _clickButton) = (button, button);
+                    FrameCalls(page, device: device);
+                    Assert.Null(_clickButton);
+                }
+                _focusButton = null;
+            }
+            else Assert.True(KeyBindings.ResetSlot(b.Id, "keyboard.extra"));
+            var calls = FrameCalls(page, device: device);
+            Assert.DoesNotContain("cell " + added, calls);
+            Assert.Equal("focus", CallBefore(calls, c => c == "cell " + first));
+            Assert.NotEqual("focus", CallBefore(FrameCalls(page, device: device), c => c == "cell " + first));  // once
+            // no wish for the cell that went is left: a second key set later does not take the focus
+            Assert.True(KeyBindings.RebindSlot(b.Id, "keyboard.extra", "F7"));
+            Assert.NotEqual("focus", CallBefore(FrameCalls(page, device: device), c => c == "cell " + added));
+        }
+        finally
+        {
+            _recording = false;
+            _focusSelectableId = null;
+            _focusButton = null;
+            _clickButton = null;
+        }
+    }
+
+    // With the mouse nothing takes the focus when a mod removes the second key that is shown.
+    [Fact]
+    public void A_mods_reset_of_a_second_key_moves_no_focus_for_the_mouse()
+    {
+        Register("second.mouse.first." + Guid.NewGuid().ToString("N"), "F8", "Aim", "Mouse Gone Mod");  // the page's own first focus
+        var b = Register("second.mouse." + Guid.NewGuid().ToString("N"), "F9", "Dash", "Mouse Gone Mod");
+        Assert.True(KeyBindings.RebindSlot(b.Id, "keyboard.extra", "F6"));
+        var page = new PageKeys();
+        try
+        {
+            page.SearchForTests("Mouse Gone Mod");
+            _recording = true;
+            _focusSelectableId = "##kiln.keys." + b.Id + ".k.1";
+            DrawPage(page, 0);
+            _focusSelectableId = null;
+            Assert.True(KeyBindings.ResetSlot(b.Id, "keyboard.extra"));
+            Calls.Clear();
+            DrawPage(page, 0);
+            Assert.NotEqual("focus", CallBefore(Calls, c => c == "cell ##kiln.keys." + b.Id + ".k"));
+        }
+        finally
+        {
+            _recording = false;
+            _focusSelectableId = null;
+        }
+    }
 }

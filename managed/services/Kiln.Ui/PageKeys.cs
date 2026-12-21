@@ -252,7 +252,7 @@ internal sealed class PageKeys : IKilnPage
         _groups = KeysModel.Build(all, texts, menuKey, KilnText.T("keyspage.kiln"), KilnText.T("keyspage.menu"), emf);
         if (_confirmGroup is not null && (!_groups.Any(g => g.Name == _confirmGroup && g.CanReset) || GroupOf(_selected)?.Name != _confirmGroup))
             _confirmGroup = null;
-        if (Find(_selected) is not { } selected || _index >= CellsOf(selected, _column)) _index = 0;
+        if (Find(_selected) is null) _index = 0;  // a cell of it that went: Tick, which takes the focus along
         _clashes = KeysModel.Clashes(_groups);
         _anyDiffers = _groups.Any(g => g.Actions.Any(a => a.AnyDiffers));
         Reshow();
@@ -421,7 +421,7 @@ internal sealed class PageKeys : IKilnPage
         if (_confirmGroup is not null)
         {
             _confirmGroup = null;
-            _restoreCell = true;
+            RestoreSelected();
             return true;
         }
         if (_raw)
@@ -739,9 +739,20 @@ internal sealed class PageKeys : IKilnPage
             _captureAction = null;
         }
         TickAsked();
-        // the new cell went (Cancel, the question's Cancel): the panel is the column's cell the player came from
+        // the new cell went (Cancel, the question's Cancel): the panel is the column's cell the player came from; so did a second
+        // key's own cell (the owner's reset, the mod's ResetSlot): the column's first. A keyboard's or a controller's focus was
+        // on that cell, or on the panel's buttons for it, and goes along; no wish to focus the cell that went stays.
         if (Find(_selected) is { } shown && _index >= CellsOf(shown, _column))
+        {
+            var gone = CellKey(shown.Id, _column, _index);
             _index = _second is { } s && s.Id == shown.Id && s.From < CellsOf(shown, _column) ? s.From : 0;
+            var left = CellKey(shown.Id, _column, _index);
+            if (_captureCell == gone) _captureCell = left;
+            if (_pendingFocus == gone) _pendingFocus = left;
+            else if (_pendingFocus is null && !_restoreCell && (_onCell || _onButtons) &&
+                     (ctx.NavVisible || ctx.Device == ShellDevice.Gamepad))
+                _pendingFocus = left;
+        }
         if (Capture.Armed) _holdFrames = 2;
         else if (_holdFrames > 0) _holdFrames--;
         else return;
@@ -1808,6 +1819,13 @@ internal sealed class PageKeys : IKilnPage
         if (_onButtons && listening is null && a is not null && (ui.KeyPressed(UiKey.GamepadDpadLeft, claim: true) | _stick < 0)) BackToCell(a);
     }
 
+    // The owner's reset was answered: the focus goes back to the cell the panel shows, not to one a capture started from.
+    private void RestoreSelected()
+    {
+        if (_selected is { } id) _captureCell = CellKey(id, _column, _index);
+        _restoreCell = true;
+    }
+
     // The focus back on the side panel's action's cell: the one it was chosen with (_column, the column its Unbind is for).
     private void BackToCell(KeyAction a)
     {
@@ -1861,7 +1879,7 @@ internal sealed class PageKeys : IKilnPage
                 return (KilnText.T("keyspage.keep") + "##kiln.keys.keep", UiButtonKind.Secondary, () =>
                 {
                     _confirmGroup = null;
-                    _restoreCell = true;
+                    RestoreSelected();
                 }, focusKeep);
             case KeysButton.ResetGroup when _confirmGroup is { } group:
                 return (KilnText.T("keyspage.reset_group") + "##kiln.keys.resetgroup", UiButtonKind.Destructive, () => ResetGroup(group), false);
@@ -1920,7 +1938,7 @@ internal sealed class PageKeys : IKilnPage
     private void ResetGroup(string group)
     {
         _confirmGroup = null;
-        _restoreCell = true;
+        RestoreSelected();
         if (_groups.FirstOrDefault(g => g.Name == group) is not { CanReset: true } g) return;
         var queued = false;
         foreach (var a in g.Actions)
