@@ -113,13 +113,23 @@ public sealed class LateCallHelperTests : KilnTest
     public void The_kept_unloading_throws_pass_and_any_other_throw_fails()
     {
         var mod = NewMod("thrower");
-        LateCalls.LateCall(mod, () => throw new InvalidOperationException("the mod is unloading"), State);
-        LateCalls.LateCall(mod, () => throw new InvalidOperationException("This must run on the tick thread; use Scheduler.Post."), State);
+        // the default passes 1.0's kept throw only: "has unloaded"
+        LateCalls.LateCall(mod, () => throw new InvalidOperationException("Affixes.Define: the mod has unloaded; it is called by code of the mod that outlived it"), State);
+        // a tick-thread refusal is what a late check placed after the tick check throws from a worker: never passed by default
+        var tick = Assert.Throws<LateCallException>(() =>
+            LateCalls.LateCall(mod, () => throw new InvalidOperationException("This must run on the tick thread; use Scheduler.Post."), State));
+        Assert.StartsWith("OnTick: the late call of thrower threw InvalidOperationException: This must run on the tick thread", tick.Message);
+        // nor the pre-1.0 "must be called from a mod (on the tick thread or in OnLoad)" a late call used to get
+        Assert.Throws<LateCallException>(() =>
+            LateCalls.LateCall(mod, () => throw new InvalidOperationException("X must be called from a mod (on the tick thread or in OnLoad)"), State));
+        // the pre-1.0 "is unloading" only where a test names it (a member that documents it)
+        Assert.Throws<LateCallException>(() => LateCalls.LateCall(mod, () => throw new InvalidOperationException("the mod is unloading"), State));
+        LateCalls.LateCall(mod, () => throw new InvalidOperationException("the mod is unloading"), State, refused: LateCalls.IsUnloadingRefusal);
         var failed = Assert.Throws<LateCallException>(() => LateCalls.LateCall(mod, () => throw new NullReferenceException("oops"), State));
         Assert.StartsWith("OnTick: the late call of thrower threw NullReferenceException: oops", failed.Message);
         // a test that pins "silent" refuses every throw
         Assert.Throws<LateCallException>(() =>
-            LateCalls.LateCall(mod, () => throw new InvalidOperationException("the mod is unloading"), State, refused: _ => false));
+            LateCalls.LateCall(mod, () => throw new InvalidOperationException("the mod has unloaded"), State, refused: _ => false));
     }
 
     [Fact]
