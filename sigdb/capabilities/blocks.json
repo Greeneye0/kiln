@@ -461,7 +461,7 @@
         "managed/services/Kiln.Blocks/Npc/RoutineSaves.cs:132-155",
         "managed/services/Kiln.Blocks/Npc/RoutineSaves.cs:226-247",
         "managed/services/Kiln.Blocks/Npc/RoutineSaves.cs:283-301",
-        "managed/services/Kiln.Blocks/Npc/Routines.cs:59-88",
+        "managed/services/Kiln.Blocks/Npc/Routines.cs:61-90",
         "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs:456-462",
         "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs:520-553"
       ],
@@ -567,7 +567,7 @@
         "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs:958-971",
         "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs:991-1020",
         "managed/services/Kiln.Blocks/Npc/RoutineSaves.cs:367-373",
-        "managed/services/Kiln.Blocks/Npc/Routines.cs:125-157",
+        "managed/services/Kiln.Blocks/Npc/Routines.cs:127-159",
         "native/services/routines/routines.cpp:735-774",
         "native/services/routines/state.cpp:683-719",
         "native/services/routines/state.cpp:811-820",
@@ -577,7 +577,7 @@
         "managed/services/Kiln.Blocks/Npc/RoutineSaves.cs:132-155",
         "managed/services/Kiln.Blocks/Npc/RoutineSaves.cs:226-247",
         "managed/services/Kiln.Blocks/Npc/RoutineSaves.cs:283-301",
-        "managed/services/Kiln.Blocks/Npc/Routines.cs:59-88",
+        "managed/services/Kiln.Blocks/Npc/Routines.cs:61-90",
         "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs:456-462",
         "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs:520-553"
       ],

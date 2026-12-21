@@ -458,17 +458,19 @@ replication queue (sigdb feature `net.withhold`).
 | Member | What |
 |---|---|
 | `NetEntityHolds.Available` | `net.entity_hold`: kiln.net has kiln.net.holds (a process that serves a world) and its queue hook is in |
-| `NetEntityHolds.Hold(entity, seenBy)` | holds `entity` back from every player's game but the host's and `seenBy`'s (player entities; null or empty: nobody's). Replaces this mod's earlier hold of it. `NetHoldResult`: `Ok`, or not with the `Reason` (1024 entities are held already; kiln.net refused it) |
+| `NetEntityHolds.Hold(entity, seenBy)` | holds `entity` back from every player's game but the host's and `seenBy`'s (player entities; null or empty: nobody's). Replaces this mod's earlier hold of it. `NetHoldResult`: `Ok`, or not with the `Reason` (1024 entities are held already; kiln.net refused it; the mod already unloaded) |
 | `NetEntityHolds.Release(entity)` | lets this mod's hold go; true when it held it |
 | `NetEntityHolds.IsHeld(entity)` | some mod holds it |
-| `NetEntityHolds.SeenBy(entity)` | since 1.0, reads back this mod's own hold: the players its last `Hold` that was in place names, in id order (empty: kept from every game but the host's); null when this mod does not hold it. Another mod's hold of the entity is not in it |
+| `NetEntityHolds.HoldOf(entity)` | since 1.0, reads back this mod's own hold: the players its last `Hold` that was in place names, in id order (empty: kept from every game but the host's); null when this mod does not hold it. Another mod's hold of the entity is not in it |
 
 How it works: when the game queues the entity for a player (it comes into the player's range, or it changes), kiln.net
 keeps it back if the entity or a parent is held from that player's slot, and remembers it. Once nothing holds it from
 that slot any more (`Release`, or a new hold that names the player), what was kept goes out from that player's own
 replication job, as for withheld templates. Several mods may hold one entity: a player sees it only when every mod that
 holds it names that player. A mod's holds go when it unloads; all of them when the server world stops (entity ids are
-the world's, and are reused: release a hold when its entity is destroyed).
+the world's, and are reused: release a hold when its entity is destroyed). A late call of a mod that already unloaded (an
+await that resumes after the unload) holds nothing, lets nothing go and reads null: the same mod loaded again keeps its own
+holds.
 
 Limits:
 - A game that already has the entity when the hold begins keeps its copy until the entity leaves that player's range or

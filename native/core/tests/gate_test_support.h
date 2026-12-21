@@ -167,6 +167,7 @@ struct Creatures {
     uint64_t refuse_key = 0;    // the binder refuses writes of this entity
     std::set<uint64_t> away;    // entities not here now that come back with their key (a character not in game): key_alive 2
     int64_t health_keep_max = 0;  // INT3: the game keeps health at most this (0: no bound); a write above it is CLAMPED
+    bool hide_clamp = false;      // the binder answers APPLIED though the game kept health_keep_max (a binder that learns it later)
     bool fault_next = false;    // the next call throws (a fault)
     std::vector<KilnGateFieldDesc> descs;
     KilnGateKindDesc kind{};
@@ -300,7 +301,7 @@ struct Creatures {
             default: return KILN_ERR_INVALID_ARGUMENT;
             }
             if (c->pending) out->outcome = KILN_GATE_PENDING;
-            else if (kept_other) out->outcome = KILN_GATE_CLAMPED, out->after = vi(e.health);
+            else if (kept_other && !c->hide_clamp) out->outcome = KILN_GATE_CLAMPED, out->after = vi(e.health);
             return KILN_OK;
         };
         kind.action = [](void* u, const KilnGateKey* k, const KilnGateBindWrite* w, KilnGateResult* out) -> KilnResult {

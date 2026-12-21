@@ -62,4 +62,34 @@ public sealed class RemapsReadTests
         var e = Assert.Throws<InvalidOperationException>(() => Replication.Remaps());
         Assert.Contains("Replication.Remaps", e.Message);
     }
+
+    [Fact]
+    public void A_late_call_of_an_unloaded_mod_remaps_nothing()
+    {
+        using var kiln = new KilnHarness();
+        var a = kiln.Load<RemapMod>(new ModManifest("remaps-late"));
+        kiln.Step(2);
+        var gone = kiln.As(a, () => ModContext.CurrentMod)!;
+        kiln.Unload(a, checkCollected: false);
+
+        // an await of the unloaded mod resumes on the tick thread: CurrentMod is still that mod. Its Retiring ran already,
+        // so a selector it added would stay in force for good
+        var (handle, read) = kiln.Run(() =>
+        {
+            var outer = ModContext.CurrentMod;
+            ModContext.CurrentMod = gone;
+            try
+            {
+                return (Replication.RemapItems(Peers.All), Replication.Remaps());
+            }
+            finally
+            {
+                ModContext.CurrentMod = outer;
+            }
+        });
+        Assert.Empty(read);
+        Assert.Empty(ItemRemap.SelectorsOf(gone));   // nothing in force
+        handle.Dispose();                             // its handle stops nothing, and does not throw
+        Assert.Empty(kiln.Run(Replication.Remaps));
+    }
 }

@@ -167,7 +167,9 @@ When an owner is revoked (mod unload, hot reload, failed start), its queued writ
   gives 950, which stays when A alone goes (A's hold never changed it), and goes back to 100 with B. Writes of several
   mods removed in different turns follow compare-before-write: one beneath a newer write that stays is left (`drifted`)
   and comes back when that newer write goes. A save of 33.23 or older journaled a write under a hold at the held value;
-  such a record unwinds as it did there (B removed: 900, and 900 stays when A goes). Not for `ai.target` (its rows
+  such a record unwinds as it did there while it is the field's newest write (B removed: 900, and 900 stays when A goes).
+  Beneath a newer write (of the save or of this session) it is compared beneath the holds as any other row: `drifted`,
+  and the newer write's value stays when A goes. Not for `ai.target` (its rows
   follow its binder's receipts): with a write under a pin and both mods removed, together or one after the other, the
   creature can keep the write's target or the pin's until its AI next switches targets;
 - **lists** (D11): a list write is put back by its binder (`BIND_REVERT` of the list field for that owner: the binder keeps
@@ -184,8 +186,8 @@ When an owner is revoked (mod unload, hot reload, failed start), its queued writ
   rows are re-owned and not reverted; the new instance writing them again keeps their revert target, the value before the
   mod's first write (so does a mod that loads late and writes over what the save restored for it, and a mod that wrote
   the field in this session before its saved record reached it, its key back late: the row stays this session's write,
-  with the value before the saved write as its revert target). Holds the new instance takes again replace the old ones
-  with no flicker. The rest are
+  in its place among them, with the value before the saved write as its revert target). Holds the new instance takes
+  again replace the old ones with no flicker. The rest are
   released one turn after the new instance appeared. A reload slower than a turn would look like an unload, so Kiln.Host
   calls `mod_reload(mod, BEGIN/END)` around every hot reload of a mod and its dependents (through kiln-content.dll's
   `kiln.internal.registry` v4 `gate_reload`), which keeps everything armed until END; a reload given up (the server stops while
@@ -216,7 +218,10 @@ that asks the same value again does not send it at every check while the game ke
 so a bound the game raises later, a level cap or a durability maximum, lets the hold through without the field changing
 first), and a ONCE's removal compares against the value the field holds. Where no hold changed the value asked, the kept
 value is the one beneath the holds; a hold whose bound lies between it and the value asked asks its bound, which the Gate
-takes the game to keep the same way (asked again every 64 steps, never at every check).
+takes the game to keep the same way (asked again every 64 steps, never at every check). The value a ONCE asked is never
+asked again: a hold armed later composes over the kept value too, and one that changes nothing sends nothing (33.23 and
+older asked the ONCE's value again when a hold armed or checked the field, so a bound the game raised later let it
+through). Without a hold nothing asks it again, as before.
 
 ## Reads, frames, events
 
