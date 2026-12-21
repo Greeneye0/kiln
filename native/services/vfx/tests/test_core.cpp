@@ -444,13 +444,22 @@ static void test_param_reads(const uint8_t known[16], const uint8_t known2[16]) 
         auto pt = at(known2, -1);
         const KilnVfx t = core_play(1, &pt);
         ticks(1);
+        // the colour starts as the VFX's default, magenta (ff 00 ff ff): give it four equal bytes first, so that a read before the
+        // setter's first set is not taken for half a value
+        const uint8_t even[4] = {0, 0, 0, 0};
+        check(core_set_param(t, color, kColor, even, 4) == KILN_OK && core_get_param(t, color, kColor, c, 4) == KILN_OK && c[0] == 0 && c[1] == 0,
+              "threads: the colour starts with four equal bytes");
         std::atomic<bool> stop{false};
-        std::atomic<int> torn{0}, reads{0}, last{0};
+        std::atomic<int> torn{0}, param_reads{0}, block_reads{0}, sets{0}, last{0};
+        // each thread yields after its call: g_mu is not fair, and a thread that takes it again at once can starve the others on a
+        // busy machine (the test is about torn values, not about who gets the lock)
         std::thread setter([&] {
             for (int k = 1; !stop; ++k) {
                 const uint8_t v[4] = {static_cast<uint8_t>(k), static_cast<uint8_t>(k), static_cast<uint8_t>(k), static_cast<uint8_t>(k)};
                 core_set_param(t, color, kColor, v, 4);
                 last = k;
+                ++sets;
+                std::this_thread::yield();
             }
         });
         std::thread reader([&] {
@@ -458,8 +467,9 @@ static void test_param_reads(const uint8_t known[16], const uint8_t known2[16]) 
                 uint8_t v[4];
                 if (core_get_param(t, color, kColor, v, 4) == KILN_OK) {
                     if (v[0] != v[1] || v[1] != v[2] || v[2] != v[3]) ++torn;
-                    ++reads;
+                    ++param_reads;
                 }
+                std::this_thread::yield();
             }
         });
         std::thread blocks([&] {
@@ -468,21 +478,28 @@ static void test_param_reads(const uint8_t known[16], const uint8_t known2[16]) 
                 if (core_get_block(t, w) == KILN_OK) {
                     const auto* v = reinterpret_cast<const uint8_t*>(w) + 8;
                     if (v[0] != v[1] || v[1] != v[2] || v[2] != v[3]) ++torn;
-                    ++reads;
+                    ++block_reads;
                 }
+                std::this_thread::yield();
             }
         });
         for (int i = 0; i < 300; ++i) {
             ticks(1);
             if (i % 7 == 3) sim_renew_instances();
         }
-        for (int w = 0; reads < 2 && w < 2000; ++w) std::this_thread::sleep_for(std::chrono::milliseconds(1));  // both readers ran
+        // the sets go on until both readers have read a few times (at most 10 s)
+        for (int w = 0; (param_reads < 8 || block_reads < 8 || sets < 8) && w < 10000; ++w) std::this_thread::sleep_for(std::chrono::milliseconds(1));
         stop = true;
         setter.join();
         reader.join();
         blocks.join();
         ticks(1);
-        check(torn == 0 && reads > 0, "threads: concurrent sets and reads never see half a value");
+        char said[160];
+        std::snprintf(said, sizeof said, "threads: concurrent sets and reads never see half a value (%d torn in %d + %d reads, %d sets)", torn.load(),
+                      param_reads.load(), block_reads.load(), sets.load());
+        check(torn == 0, said);
+        std::snprintf(said, sizeof said, "threads: both readers read while the sets ran (%d get_param, %d get_block)", param_reads.load(), block_reads.load());
+        check(param_reads > 0 && block_reads > 0, said);
         check(core_get_param(t, color, kColor, c, 4) == KILN_OK && c[0] == static_cast<uint8_t>(last.load()) && c[3] == static_cast<uint8_t>(last.load()),
               "threads: the last set wins");
         sim_renew_instances();
