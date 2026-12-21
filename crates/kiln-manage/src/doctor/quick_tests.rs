@@ -63,7 +63,7 @@ impl Fx {
     }
 
     fn quick(&self) -> Quick {
-        check(&self.input(), BUDGET)
+        check(&self.input(), TEST_BUDGET)
     }
 
     fn write(&self, rel: &str, data: &[u8]) {
@@ -615,7 +615,7 @@ fn quick_check_time_on_a_full_sized_game() {
     eprintln!("quick check on a full-sized game: first {} ms, then median {} ms (max {} ms); found {:?}", first.ms, later[2], later[4], ids(&first));
     assert!(ids(&first).contains(&"outside-loader-eml"), "{:?}", ids(&first));
     assert!(!first.timed_out);
-    assert!(first.ms < 1000, "{} ms", first.ms);
+    assert!(first.ms < TEST_CHEAP_MS && later[4] < TEST_CHEAP_MS, "{} ms, then at most {} ms", first.ms, later[4]);
 }
 
 #[test]
@@ -675,7 +675,7 @@ fn quick_check_budget_for_standalone_eml_and_ual_at_hotfix9_sizes() {
 
     let q = fx.quick();
     eprintln!("quick check standalone EML + UAL at Hotfix 9 sizes: {} ms; found {:?}", q.ms, ids(&q));
-    assert!(!q.timed_out, "{} ms", q.ms);
+    assert!(!q.timed_out && q.ms < TEST_CHEAP_MS, "{} ms", q.ms);
     let gd = q.findings.iter().find(|f| f.id == "game-data-not-steam").expect("standaloneEml finding");
     assert_eq!(gd.args.get("reason").map(String::as_str), Some("standaloneEml"));
     assert_eq!(gd.args.get("writerFile").map(String::as_str), Some("dbghelp.dll"));
