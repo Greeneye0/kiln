@@ -94,11 +94,11 @@ public sealed class ProgramWrap<T> : IDisposable where T : IGameProgram<T>, allo
     public ProgramWrap<T> BeforeEach(EntityHandler<T> handler, int? priority = null)
     {
         ArgumentNullException.ThrowIfNull(handler);
-        Untyped.BeforeEach((ref EntityView e) =>
+        Untyped.AddTyped(WrapStage.Before, (ref EntityView e) =>
         {
             var view = T.Bind(e);
             handler(ref view);
-        }, priority);
+        }, priority, () => [handler, View<T>.Bind]);
         return this;
     }
 
@@ -107,11 +107,11 @@ public sealed class ProgramWrap<T> : IDisposable where T : IGameProgram<T>, allo
     public ProgramWrap<T> AfterEach(EntityHandler<T> handler, int? priority = null)
     {
         ArgumentNullException.ThrowIfNull(handler);
-        Untyped.AfterEach((ref EntityView e) =>
+        Untyped.AddTyped(WrapStage.After, (ref EntityView e) =>
         {
             var view = T.Bind(e);
             handler(ref view);
-        }, priority);
+        }, priority, () => [handler, View<T>.Bind]);
         return this;
     }
 
@@ -157,11 +157,28 @@ public sealed class ProgramWrap<T> : IDisposable where T : IGameProgram<T>, allo
     public void Dispose() => Untyped.Dispose();
 }
 
+/// <summary>The view's own code, compiled once, and its <c>Bind</c> as a delegate (FirstSlice).</summary>
+internal static class View<T> where T : IGameProgram<T>, allows ref struct
+{
+    internal delegate T Binder(EntityView entity);
+    internal static readonly Binder Bind = Ready();
+
+    private static Binder Ready()
+    {
+        FirstSlice.Compile(typeof(T));
+        return T.Bind;
+    }
+}
+
 /// <summary>The two stages of an AroundEach: what a slice needs before its iteration and after it.</summary>
 internal unsafe interface IAround
 {
     EntityViewHandler CaptureView { get; }
     EntityViewHandler ApplyView { get; }
+    /// <summary>The mod's own delegates under the two, and the view's Bind.</summary>
+    Delegate[] Inner();
+    /// <summary>Begin and End once for each stage, on a slice of one entity that is none of the game's (FirstSlice).</summary>
+    void Rehearse();
     /// <summary>Before the stage's iteration of slice <paramref name="s"/>. False: nothing to do (an After without a
     /// capture of this slice on this thread).</summary>
     bool Begin(WrapStage kind, SystemsNative.Slice* s);
@@ -203,6 +220,16 @@ internal sealed unsafe class Around<T, TSnap> : IAround where T : IGameProgram<T
 
     public EntityViewHandler CaptureView { get; }
     public EntityViewHandler ApplyView { get; }
+    public Delegate[] Inner() => [_capture, _apply, View<T>.Bind];
+
+    public void Rehearse()
+    {
+        var slice = new SystemsNative.Slice { Size = (uint)sizeof(SystemsNative.Slice), Count = 1 };
+        Begin(WrapStage.Before, &slice);
+        End(WrapStage.Before, ok: true);
+        Begin(WrapStage.After, &slice);
+        End(WrapStage.After, ok: true);
+    }
 
     public bool Begin(WrapStage kind, SystemsNative.Slice* s)
     {

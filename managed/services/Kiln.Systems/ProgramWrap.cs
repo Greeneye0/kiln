@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // A wrap on one program of one world, its managed stages (each a native kiln.world wrap), and what a stage sees.
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
@@ -139,12 +140,15 @@ public sealed unsafe class ProgramWrap : IDisposable
     public ProgramWrap AfterEach(EntityViewHandler handler, int? priority = null) =>
         Add(WrapStage.After, null, handler ?? throw new ArgumentNullException(nameof(handler)), priority);
 
+    // ProgramWrap<T>'s per-entity stages: `each` is Kiln's, around the mod's own handler and the view's Bind (`inner`).
+    internal void AddTyped(WrapStage kind, EntityViewHandler each, int? priority, Func<Delegate[]> inner) => Add(kind, null, each, priority, inner);
+
     // AroundEach (ProgramWrap<T>): a Before that captures and an After that applies, at one priority, off together.
     internal void Around(IAround around, int? priority)
     {
         Services.RequireTickThread("ProgramWrap.AroundEach");
-        var before = Make(WrapStage.Before, null, around.CaptureView, priority, around);
-        var after = Make(WrapStage.After, null, around.ApplyView, priority, around);
+        var before = Make(WrapStage.Before, null, around.CaptureView, priority, around.Inner, around);
+        var after = Make(WrapStage.After, null, around.ApplyView, priority, around.Inner, around);
         before.Partner = after;
         after.Partner = before;
         if (before.State == WrapState.Refused) before.RaiseDisabled(before.Detail ?? "refused");
@@ -179,6 +183,7 @@ public sealed unsafe class ProgramWrap : IDisposable
     public ProgramWrap When(Func<SliceInfo, bool> filter)
     {
         ArgumentNullException.ThrowIfNull(filter);
+        FirstSlice.Prepare((Delegate)filter);
         Volatile.Write(ref _when, filter);
         return this;
     }
@@ -257,22 +262,22 @@ public sealed unsafe class ProgramWrap : IDisposable
 
     // ---- inside ----
 
-    private ProgramWrap Add(WrapStage kind, SliceHandler? slice, Delegate? each, int? priority)
+    private ProgramWrap Add(WrapStage kind, SliceHandler? slice, Delegate? each, int? priority, Func<Delegate[]>? inner = null)
     {
         if (slice is null && each is null) throw new ArgumentNullException(nameof(slice));
         Services.RequireTickThread($"ProgramWrap.{kind}");
-        var stage = Make(kind, slice, each, priority);
+        var stage = Make(kind, slice, each, priority, inner);
         if (stage.State == WrapState.Refused) stage.RaiseDisabled(stage.Detail ?? "refused");
         return this;
     }
 
-    private ManagedStage Make(WrapStage kind, SliceHandler? slice, Delegate? each, int? priority, IAround? around = null)
+    private ManagedStage Make(WrapStage kind, SliceHandler? slice, Delegate? each, int? priority, Func<Delegate[]>? inner = null, IAround? around = null)
     {
         lock (_lock)
             if (_disposed) throw new ObjectDisposedException(nameof(ProgramWrap));
         if (Mod is { Alive: false }) throw new InvalidOperationException("the mod is unloading");
         var off = Systems.WhyOff(World);
-        var stage = new ManagedStage(this, kind, slice, each, priority ?? _options.Priority) { Around = around };
+        var stage = new ManagedStage(this, kind, slice, each, priority ?? _options.Priority) { Around = around, Inner = inner };
         if (off.Refuse is { } refuse)
         {
             stage.Refuse(refuse);
@@ -364,6 +369,15 @@ public sealed unsafe class ProgramWrap : IDisposable
         return when is null || when(new SliceInfo(Program, World, (int)s->Count, s->Step, s->ThreadIsWorld != 0, layout));
     }
 
+    // WhenArchetype's cache, on a filter no wrap has (FirstSlice).
+    internal static void RehearseFilter()
+    {
+        var cache = new ArchetypeFilter([], [], [], []).Cache;
+        cache.TryGetValue((0, 0), out _);
+        cache.TryAdd((0, 0), true);
+        cache.TryGetValue((0, 0), out _);
+    }
+
     internal void ForgetArchetypes()
     {
         var filter = Volatile.Read(ref _archetype);
@@ -443,6 +457,8 @@ internal sealed unsafe class ManagedStage
     internal long ArchetypeSkips;       // slices left to the game: no current archetype was obtained (Accepts)
     internal IAround? Around;           // the stage is one half of an AroundEach
     internal ManagedStage? Partner;     // its other half: they go off together
+    internal Func<Delegate[]>? Inner;   // the mod's own delegates under a typed handler, for FirstSlice
+    internal volatile bool Ready;       // FirstSlice is done with it: until then its slices are the game's
     private GCHandle _self;
     private volatile int _disabled;   // 1: an exception turned it off here
     private volatile bool _raised;
@@ -467,7 +483,7 @@ internal sealed unsafe class ManagedStage
 
     internal bool PerEntity => Each is not null || View is not null;
 
-    internal WrapState State => _directorySuspended ? WrapState.Pending : _state;
+    internal WrapState State => _directorySuspended || (!Ready && _state == WrapState.Active) ? WrapState.Pending : _state;
     private readonly object _directoryGate = new();
     private volatile bool _directorySuspended;
     private ulong _directorySession = ulong.MaxValue, _directoryStep;
@@ -527,6 +543,7 @@ internal sealed unsafe class ManagedStage
             Refuse($"{Wrap.Program}: no such program in the {Systems.Lower(Wrap.Table)} world");
             return;
         }
+        FirstSlice.Prepare(this, inPlay: t->GameWorldSession((uint)Wrap.Table) != 0);
         _self = GCHandle.Alloc(this);
         ulong handle = 0;
         var rc = t->GameProgramWrap(owner, (uint)Wrap.World, index, (int)Kind, Priority, &OnStage,
@@ -653,12 +670,32 @@ internal sealed unsafe class ManagedStage
         if (Wrap.Mod is { } mod) mod.Scheduler.Post(() => info.Throw());
     }
 
+    // The way into a stage and out again, as kiln.world calls it, in this stage's mod: on a stage of its own that is off, so
+    // neither a handler nor kiln.world is called (FirstSlice).
+    internal void Rehearse()
+    {
+        var slice = new SystemsNative.Slice { Size = (uint)sizeof(SystemsNative.Slice) };
+        var self = GCHandle.Alloc(new ManagedStage(Wrap, WrapStage.Before, null, null, 0) { _disabled = 1, Ready = true });
+        delegate* unmanaged[Cdecl]<SystemsNative.Slice*, void*, void> call = &OnStage;
+        call(&slice, (void*)GCHandle.ToIntPtr(self));
+        self.Free();
+    }
+
+    // All that runs of a stage that is not ready.
+    internal static void CompileEntry()
+    {
+        FirstSlice.Compile(typeof(ManagedStage), nameof(OnStage));
+        FirstSlice.Compile(typeof(ManagedStage), nameof(RunOriginalQuietly));
+    }
+
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static void OnStage(SystemsNative.Slice* s, void* user)
     {
         try
         {
-            if (GCHandle.FromIntPtr((nint)user).Target is ManagedStage stage) stage.Run(s);
+            if (GCHandle.FromIntPtr((nint)user).Target is not ManagedStage stage) return;
+            if (stage.Ready) stage.Run(s);
+            else if (stage.Kind == WrapStage.Replace) RunOriginalQuietly(s);
         }
         catch
         {
@@ -772,5 +809,84 @@ internal sealed unsafe class ManagedStage
             _eachError = e;
             return 1;
         }
+    }
+}
+
+/// <summary>Makes a stage ready for its first slice. The runtime compiles a method when it is called first, and a stage's
+/// first slice runs inside the game's program, on every worker at once: all of them would wait for the compiler, for
+/// milliseconds (kiln#369). So the handler is compiled first and Kiln's own way to it has run once, on data nothing else
+/// sees. Kiln's part takes 10 to 20 ms, once: where the wrap is made while no world runs (a mod's load), that is done in
+/// place; in play on another thread, and the stage leaves its slices to the game until then. What a handler calls itself
+/// is still compiled at its first call.</summary>
+internal static class FirstSlice
+{
+    private const BindingFlags All = BindingFlags.Static | BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
+    private static readonly object Gate = new();
+    private static bool _slices, _views;
+
+    /// <summary>Runs the work of a stage made in play. Tests run it in place, or hold it back.</summary>
+    internal static Action<Action> Elsewhere = InPool;
+    internal static void InPool(Action work) => Task.Run(work);
+
+    internal static void Prepare(ManagedStage stage, bool inPlay)
+    {
+        if (!inPlay)
+        {
+            Prepare(stage);
+            return;
+        }
+        ManagedStage.CompileEntry();
+        Elsewhere(() => Prepare(stage));
+    }
+
+    private static void Prepare(ManagedStage stage)
+    {
+        try
+        {
+            Prepare((Delegate?)stage.SliceFn ?? (Delegate?)stage.Each ?? stage.View);
+            foreach (var d in stage.Inner?.Invoke() ?? []) Prepare(d);
+            lock (Gate) Own(stage.View is not null);
+            stage.Around?.Rehearse();
+            stage.Rehearse();
+        }
+        catch (Exception e)
+        {
+            Backend.Current.Log(0, LogLevel.Warn, $"Kiln.Systems: {stage.Wrap.Program}: the stage is compiled in its first slices: {e.Message}");
+        }
+        finally { stage.Ready = true; }
+    }
+
+    private static void Own(bool views)
+    {
+        if (!_slices)
+        {
+            Compile(typeof(ManagedStage));
+            Compile(typeof(ProgramWrap), nameof(ProgramWrap.Accepts));
+            Compile(typeof(Slice));
+            Compile(typeof(SliceInfo));
+            Compile(typeof(EntityId));
+            ProgramWrap.RehearseFilter();
+            _slices = true;
+        }
+        if (!views || _views) return;
+        Compile(typeof(EntityView));
+        Compile(typeof(ViewContext));
+        Compile(typeof(ProgramLists));
+        ViewContext.Rehearse();
+        _views = true;
+    }
+
+    /// <summary>Compiles what <paramref name="handler"/> calls, in its own instantiation. One that cannot be compiled (it
+    /// uses something this game or Kiln does not have) says so when the stage runs, as an exception of the mod.</summary>
+    internal static void Prepare(Delegate handler)
+    {
+        try { RuntimeHelpers.PrepareDelegate(handler); }
+        catch (Exception) { }
+    }
+
+    internal static void Compile(Type type, string? only = null)
+    {
+        foreach (var m in type.GetMethods(All).Concat<MethodBase>(type.GetConstructors(All)))
+            if (!m.ContainsGenericParameters && !m.IsAbstract && (only is null || m.Name == only)) RuntimeHelpers.PrepareMethod(m.MethodHandle);
     }
 }
