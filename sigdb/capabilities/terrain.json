@@ -21,7 +21,7 @@
       ],
       "evidence": [
         "managed/services/Kiln.Terrain/TerrainCapabilities.cs:21-23",
-        "managed/services/Kiln.Terrain/Terrain.cs:104-110",
+        "managed/services/Kiln.Terrain/Terrain.cs:119-127",
         "managed/services/Kiln.Terrain/TerrainBackend.cs:110"
       ],
       "confidence": "checked",
@@ -122,7 +122,7 @@
       "evidence": [
         "managed/services/Kiln.Terrain/TerrainCapabilities.cs:17",
         "managed/services/Kiln.Terrain/TerrainCapabilities.cs:25-36",
-        "managed/services/Kiln.Terrain/Terrain.cs:89-97",
+        "managed/services/Kiln.Terrain/Terrain.cs:103-112",
         "managed/services/Kiln.Terrain/TerrainBackend.cs:113-124"
       ],
       "confidence": "checked",

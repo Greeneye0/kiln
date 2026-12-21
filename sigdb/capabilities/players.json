@@ -498,11 +498,11 @@
       "writes": [
         {
           "what": "a held player's Actor.defaultVisibleState (0 while held, 1 again after) and the Invisible bit of Actor.currentState cleared when it ends",
-          "at": "managed/services/Kiln.Players/PlayerInvisible.cs:359"
+          "at": "managed/services/Kiln.Players/PlayerInvisible.cs:364"
         },
         {
           "what": "Hide.isHidden of a held player's weapon and back-item entities (Equipment.equipmentVisuals) and of the entities linked under them within 4 DespawnLink links of the player (a pair's daggers; World.Query of DespawnLink and Hide without Actor every 8 steps), a tracked write under kiln.players' declared name: 1 while held, 0 again for the ones Kiln hid that still lead to that player",
-          "at": "managed/services/Kiln.Players/PlayerInvisible.cs:454"
+          "at": "managed/services/Kiln.Players/PlayerInvisible.cs:459"
         }
       ],
       "api": [

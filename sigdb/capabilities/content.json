@@ -828,7 +828,7 @@
           "layouts": [
             "keen::ItemInfo.perkReferences"
           ],
-          "at": "managed/services/Kiln.Content/Content.cs:960-975"
+          "at": "managed/services/Kiln.Content/Content.cs:996-1011"
         }
       ],
       "api": [
@@ -838,7 +838,7 @@
       ],
       "evidence": [
         "managed/services/Kiln.Content/ContentCapabilities.cs:20-21",
-        "managed/services/Kiln.Content/Content.cs:953-975"
+        "managed/services/Kiln.Content/Content.cs:989-1011"
       ],
       "confidence": "checked"
     },
