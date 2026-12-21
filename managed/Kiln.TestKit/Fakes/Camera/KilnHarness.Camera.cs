@@ -12,6 +12,9 @@ public sealed partial class KilnHarness
     {
         lock (_host.Revoked) return _host.Revoked.Contains(owner);
     }
+
+    // the fake's lease clock: one step is this many milliseconds (CameraLeaseInfo.Elapsed)
+    internal double CameraStepMs => _options.WallDeltaMs;
 }
 
 /// <summary>What a camera call asked of the fake kiln.camera.</summary>
@@ -44,7 +47,8 @@ public readonly record struct FakeCameraCall(ulong Step, FakeCameraCallKind Kind
 /// </summary>
 /// <remarks>
 /// <para><b>Modelled.</b> Leases as the service keeps them: one per player and endpoint, the same owner applying again
-/// is refused, another owner wins only with a higher priority (the old lease ends superseded first), one apply or update
+/// is refused, another owner wins only with a higher priority (the old lease holds until the new one is applied, and ends
+/// superseded just before it), a lease its owner ends before the answer ends <c>CancelledBeforeApply</c>, one apply or update
 /// per player and endpoint waits at a time (another is busy until its answer), update and end with their refusals, answers and change events one step after the call, in the order of the calls. The rows
 /// <c>camera.server_mode</c> and <c>camera.local_*</c>, which a test can switch off. Calls outside mod code (owner 0)
 /// are refused as the service refuses them. A mod that unloads: its applied leases end <c>OwnerRetired</c> at the next
@@ -56,6 +60,11 @@ public readonly record struct FakeCameraCall(ulong Step, FakeCameraCallKind Kind
 /// <c>PeerUnavailable</c>, a part the client does not offer <c>ClientCapability</c>, and
 /// <c>Camera.GetCapabilities(Remote, player)</c> answers what that client offered. There is no wire: no ACK, timeout or
 /// negotiation.</para>
+/// <para><b>Read back.</b> <c>Camera.InfoOf</c>, <c>LeasesOf</c> and <c>CurrentOf</c> answer as the service's lease
+/// read: the whole request in force (Pending until the answer), an update that waits, the holder before a waiting
+/// candidate, and a mod that unloads has its leases gone at once. <c>Elapsed</c> counts steps since the apply (or a
+/// restarting update), <see cref="KilnHarnessOptions.WallDeltaMs"/> each. An end removes a lease at once, so the fake
+/// never reads <c>Ending</c>.</para>
 /// <para><b>Not modelled.</b> Any picture: a request is "applied" the step after it was made. Time (a lease ends only
 /// when the test says so), blends, the frame snapshot (<c>camera.rendered_snapshot</c>). The service ends a stopping
 /// world's leases on the thread that stops it; the fake answers at the next step.</para>

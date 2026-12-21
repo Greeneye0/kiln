@@ -693,6 +693,34 @@ void answers_from_another_thread() {
 
 }  // namespace
 
+// The read of 1.0 (lease_info, leases_of) on a server: a remote lease is PENDING until the client's frame answered (as the
+// bridge reports it at a server Pre), ACTIVE after with the request the bridge was sent, and gone once the client's own end
+// reached the server.
+void the_read_follows_the_bridge() {
+    Rig rig;
+    const auto lease = apply(rig, kAuthorA, lens(kGuest, 4), kA);
+    KilnCameraLeaseInfo i{};
+    i.size = sizeof i;
+    CHECK(rig.core.lease_info(lease, &i, nullptr, 0) == KILN_OK && i.state == KILN_CAMERA_LEASE_PENDING && i.owner == kAuthorA);
+    CHECK(i.endpoint == KILN_CAMERA_REMOTE_VISUAL && i.player_entity == kGuest && i.local_generation == 4 && i.revision == 0);
+    rig.pre();  // sent
+    CHECK(g_sent.size() == 1 && rig.core.lease_info(lease, &i, nullptr, 0) == KILN_OK && i.state == KILN_CAMERA_LEASE_PENDING);
+    answer(g_sent.back(), true, 0, 0, 9);
+    CHECK(rig.core.lease_info(lease, &i, nullptr, 0) == KILN_OK && i.state == KILN_CAMERA_LEASE_PENDING);  // recorded, not reported yet
+    rig.pre();
+    CHECK(rig.core.lease_info(lease, &i, nullptr, 0) == KILN_OK && i.state == KILN_CAMERA_LEASE_ACTIVE && i.revision == 1);
+    CHECK(i.request.parts == KILN_CAMERA_LENS && i.request.lens_source == KILN_CAMERA_LENS_CONSTANT && i.request.fov_y_degrees == 70.0f && i.request.priority == 4);
+    KilnCameraLease ids[2] = {};
+    uint32_t n = 0;
+    CHECK(rig.core.leases_of(KILN_CAMERA_REMOTE_VISUAL, kGuest, ids, 2, &n) == KILN_OK && n == 1 && ids[0] == lease);
+    CHECK(rig.core.leases_of(KILN_CAMERA_SERVER_MODE, kGuest, ids, 2, &n) == KILN_OK && n == 0);  // another endpoint of the same player
+    CHECK(rig.remote.transport_ended(kBridge, lease, 1, KILN_CAMERA_END_PEER_DISCONNECTED, 0, KilnStr{"", 0}) == KILN_OK);
+    rig.pre();
+    CHECK(rig.core.lease_info(lease, &i, nullptr, 0) == KILN_ERR_NOT_FOUND);
+    CHECK(rig.core.leases_of(KILN_CAMERA_REMOTE_VISUAL, kGuest, ids, 2, &n) == KILN_OK && n == 0);
+    std::printf("  read: a remote lease is pending until the client's frame, active with its request, gone after the client's end\n");
+}
+
 int main() {
     no_bridge_is_unavailable();
     apply_commits_on_the_clients_frame();
@@ -709,5 +737,6 @@ int main() {
     world_stop_forgets_the_bridges_work();
     a_refusing_or_inline_bridge_is_survived();
     answers_from_another_thread();
+    the_read_follows_the_bridge();
     std::printf("camera remote backend: PASS (%d checks)\n", g_checks);
 }

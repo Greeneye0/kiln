@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: MIT
  * kiln.camera v1 as bytes: the sizes, offsets and numbers of services/kiln_camera.h. Compiled into the service (the
  * game's ABI) and into tests/abi_test.c (the host's; both are 64-bit with the same layout for these types). A number
- * here changes only with a new table version: the managed mirror, the test kit's fake and the wire codec repeat them. */
+ * here changes only with a new table version or an appended slot: the managed mirror, the test kit's fake and the wire
+ * codec repeat them. */
 #ifndef KILN_CAMERA_ABI_ASSERTS_H
 #define KILN_CAMERA_ABI_ASSERTS_H
 #include <assert.h>
@@ -55,7 +56,14 @@ static_assert(sizeof(KilnCameraResult) == 72 && offsetof(KilnCameraResult, lease
 static_assert(sizeof(KilnCameraChange) == 72 && offsetof(KilnCameraChange, lease) == 32 && offsetof(KilnCameraChange, reason) == 56, "change");
 static_assert(sizeof(KilnCameraVisual) == 96 && offsetof(KilnCameraVisual, pose) == 40 && offsetof(KilnCameraVisual, fov_y_radians) == 80, "visual snapshot");
 static_assert(sizeof(KilnCameraTransport) == 32, "transport bridge v1");
-static_assert(sizeof(KilnCameraApi) == 88 && offsetof(KilnCameraApi, capabilities) == 8 && offsetof(KilnCameraApi, get_visual) == 56 &&
-                  offsetof(KilnCameraApi, transport_ended) == 80,
-              "kiln.camera v1 is 88 bytes");
+/* since 1.0: the lease read, appended (the version stays 1) */
+static_assert(KILN_CAMERA_LEASE_PENDING == 1 && KILN_CAMERA_LEASE_ACTIVE == 2 && KILN_CAMERA_LEASE_ENDING == 3 && KILN_CAMERA_LEASE_UPDATE_PENDING == 1,
+              "lease states and flags");
+static_assert(sizeof(KilnCameraLeaseInfo) == 184 && offsetof(KilnCameraLeaseInfo, flags) == 20 && offsetof(KilnCameraLeaseInfo, owner) == 24 &&
+                  offsetof(KilnCameraLeaseInfo, lease) == 32 && offsetof(KilnCameraLeaseInfo, revision) == 40 &&
+                  offsetof(KilnCameraLeaseInfo, elapsed_ms) == 48 && offsetof(KilnCameraLeaseInfo, request) == 56,
+              "lease info");
+static_assert(sizeof(KilnCameraApi) == 104 && offsetof(KilnCameraApi, capabilities) == 8 && offsetof(KilnCameraApi, get_visual) == 56 &&
+                  offsetof(KilnCameraApi, transport_ended) == 80 && offsetof(KilnCameraApi, lease_info) == 88 && offsetof(KilnCameraApi, leases_of) == 96,
+              "kiln.camera v1 is 88 bytes, 104 with the lease read of 1.0");
 #endif

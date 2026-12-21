@@ -672,6 +672,27 @@ void test_stop_inside_step_keeps_the_world_stopped() {
 
 }  // namespace
 
+// ---- the read of 1.0 (lease_info): a mode lease is pending until the server state holds it, then active with its request,
+// and not live once the player left (the backend's step ends it PLAYER_LEFT) ----
+void test_read_player_left() {
+    Rig r;
+    const KilnCameraLease id = r.apply(kMod, A, 34, 2);
+    KilnCameraLeaseInfo i{};
+    i.size = sizeof i;
+    CHECK(r.core.lease_info(id, &i, nullptr, 0) == KILN_OK && i.state == KILN_CAMERA_LEASE_PENDING && i.owner == kMod);
+    r.tick(2);
+    CHECK(g_log.back() == L("applied %llu rev=1 end=0", id));
+    CHECK(r.core.lease_info(id, &i, nullptr, 0) == KILN_OK && i.state == KILN_CAMERA_LEASE_ACTIVE && i.revision == 1);
+    CHECK(i.request.camera_id == 34 && i.request.transition_override == 2 && i.player_entity == A);
+    r.world.players.erase(A);
+    r.tick(2);
+    CHECK(g_log.back() == L("ended %llu rev=1 end=4", id));
+    CHECK(r.core.lease_info(id, &i, nullptr, 0) == KILN_ERR_NOT_FOUND);
+    KilnCameraLease ids[2] = {};
+    uint32_t n = 9;
+    CHECK(r.core.leases_of(KILN_CAMERA_SERVER_MODE, A, ids, 2, &n) == KILN_OK && n == 0);
+}
+
 int main(int argc, char** argv) {
     if (argc > 1) {
         if (std::strcmp(argv[1], "retire") == 0) test_retire_before_next_pre();
@@ -697,6 +718,7 @@ int main(int argc, char** argv) {
     test_owner_epoch_incarnation();
     test_unchanged_scope();
     test_failures();
+    test_read_player_left();
     std::printf("camera mode: PASS (%d checks)\n", g_checks);
     return 0;
 }

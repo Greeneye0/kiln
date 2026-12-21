@@ -372,6 +372,7 @@ has both. `Update` and `End` follow the lease's stored world, even if both world
 | `End` | Stored owning world / tick thread | `camera.service`; cleanup is allowed after a part turns off |
 | `GetCapabilities` | Any thread | `camera.service`; bits mean feature availability, not a live frame/player |
 | `GetVisual` | Client / any thread, try-lock once | `camera.rendered_snapshot` |
+| `InfoOf`, `LeasesOf`, `CurrentOf` (since 1.0) | Any thread | None; null or empty where kiln.camera is older than 1.0 |
 | `Changed` | Owning Pre; terminal `WorldStopped` may use the destroying thread | Event carries values only; no game access at terminal world stop |
 
 ### Numeric limits and authored data
@@ -446,8 +447,10 @@ hands the view back immediately.
 `Expire`, `End`, `StopWorld` and `RefuseNext` script expiry, target/peer/capability losses, world stop and game
 refusals; unloading a mod ends its leases with `OwnerRetired`. `KilnClient(player, parts)` makes a player's client a Kiln
 client offering those local parts: a remote request to any other player is refused `RequiresKilnClient`, a missing part
-`ClientCapability`. It does not draw frames, advance camera clocks, blend, capture a snapshot or model the wire (no ACK,
-timeout or negotiation). The sample tests use its real command for Mode and invoke the
+`ClientCapability`. It answers `Camera.InfoOf`, `LeasesOf` and `CurrentOf` by the service's rules, with `Elapsed` counted
+in steps (`KilnHarnessOptions.WallDeltaMs` each); an `End` removes the lease at once, so it never reads `Ending`. It does
+not draw frames, run a lease out by its clock, blend, capture a snapshot or model the wire (no ACK, timeout or
+negotiation). The sample tests use its real command for Mode and invoke the
 loaded mod's local handlers on the harness world thread (the kit does not model `Client.Post`).
 
 ## Verification
@@ -475,4 +478,14 @@ need 0.2.0-dev.31.12. `Kiln.Camera.Tests` runs the protocol over a padding rig (
 
 What a mod sets here, it can read back by the same key (API contract, section 5; since 0.2.0-dev.33.23):
 
-- `Camera.Set`, `Camera.SetLocal`, `Camera.SetMode`, `Camera.Update` and `Camera.End` → the `CameraResult` they answer (its `Lease`) and the `Camera.Changed` event (each lease applied, updated or ended). On the client, `Camera.GetVisual()` is the camera's pose now. There is no read of one lease's state by the lease yet; the Gate's `PlayerCamera.Leases` and `LocalCamera.Leases` count the leases in force.
+- `Camera.Set`, `Camera.SetLocal`, `Camera.SetMode`, `Camera.Update` and `Camera.End` → the `CameraResult` they answer (its `Lease`) and the `Camera.Changed` event (each lease applied, updated or ended). On the client, `Camera.GetVisual()` is the camera's pose now. The Gate's `PlayerCamera.Leases` and `LocalCamera.Leases` count the leases in force.
+- The lease itself (since 1.0; any thread): `Camera.InfoOf(lease)` is a `CameraLeaseInfo`, or null when the lease is not live. It holds its
+  `State` (`Pending` until the request's task completes, then `Active`, then `Ending` while `Camera.End` blends out),
+  the whole `Request` in force as a `CameraOverride` (the one asked while Pending; an `Update` replaces it when its answer
+  comes, `UpdatePending` until then), its `Revision`, `Elapsed` on its clock (from the apply or the last `Restart`
+  update), and whose it is: `Mod` (the holding mod's id), `Mine` (the reading mod holds it) and `FromServer` (a server's
+  `Camera.Set` shown on this client, no mod here). `Camera.LeasesOf(endpoint, player)` lists one camera's live leases,
+  the one in force first and then the one that waits to replace it; `Camera.CurrentOf(endpoint, player)` is the one in
+  force or null. Any mod's lease reads; a refused request, an ended lease and a lease of a mod that unloaded (at once,
+  before kiln.camera's next step ends it) read null. Where kiln.camera is older than 1.0 every read is null or empty.
+  Native: `lease_info` and `leases_of`, appended to `KilnCameraApi` (104 bytes; the version stays 1).

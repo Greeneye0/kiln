@@ -49,11 +49,105 @@ public sealed unsafe class CameraFakeTests
         Assert.Equal(128, sizeof(CameraAbi.Request));
         Assert.Equal(72, sizeof(CameraAbi.Result));
         Assert.Equal(72, sizeof(CameraAbi.Change));
-        Assert.Equal(88, sizeof(CameraAbi.Table));
+        Assert.Equal(184, sizeof(CameraAbi.LeaseInfo));
+        Assert.Equal(104, sizeof(CameraAbi.Table));   // v1's 88 bytes and the lease read of 1.0 (the version stays 1)
         Assert.True(T != null);
         Assert.Equal((uint)sizeof(CameraAbi.Table), ((uint*)T)[0]);  // header: size, version
         Assert.Equal(1u, ((uint*)T)[1]);
         Assert.Contains(Coverage.All, r => r.Capabilities.Contains("kiln.camera") && r.Kind == CoverageKind.RecordingFake);
+    }
+
+    [Fact]
+    public void TheLeaseReadAnswersAsTheServices()
+    {
+        using var kiln = new KilnHarness(new KilnHarnessOptions { WallDeltaMs = 50 });
+        kiln.Boot();
+        kiln.Step(2);
+        var mem = (byte*)NativeMemory.AllocZeroed(4096);
+        var req = (CameraAbi.Request*)mem;
+        var lease = (ulong*)(mem + 128);
+        var ids = (ulong*)(mem + 160);
+        var count = (uint*)(mem + 192);
+        var info = (CameraAbi.LeaseInfo*)(mem + 256);
+        var keys = (CameraAbi.Key*)(mem + 512);
+        var path = (CameraAbi.Key*)(mem + 1024);
+        try
+        {
+            *req = Mode(7, 10);
+            Assert.Equal(FakeTables.Ok, kiln.Run(() => T->Apply(1, req, lease, null, null)));
+            var holder = *lease;
+            info->Size = (uint)sizeof(CameraAbi.LeaseInfo);
+            // any thread; Pending until the answer, with the request asked and no revision or clock
+            Assert.Equal(FakeTables.Ok, T->LeaseInfo(holder, info, null, 0));
+            Assert.Equal((CameraAbi.LeasePending, 0ul, 0u, (byte)34, 1ul), (info->State, info->Revision, info->ElapsedMs, info->Request.CameraId, info->Owner));
+            kiln.Step();
+            kiln.Step(2);
+            Assert.Equal(FakeTables.Ok, T->LeaseInfo(holder, info, null, 0));
+            Assert.Equal((CameraAbi.LeaseActive, 1ul, 100u, CameraAbi.ServerMode, 7u, holder), (info->State, info->Revision, info->ElapsedMs, info->Endpoint, info->Player, info->Lease));
+            Assert.Equal((uint)sizeof(CameraAbi.LeaseInfo), info->Size);
+
+            // an update that waits: the request in force is still the old one
+            *req = Mode(7, 20);
+            Assert.Equal(FakeTables.Ok, kiln.Run(() => T->Update(1, holder, 1, req, null, null)));
+            Assert.Equal(FakeTables.Ok, T->LeaseInfo(holder, info, null, 0));
+            Assert.Equal((CameraAbi.LeaseUpdatePending, 1ul, 10), (info->Flags, info->Revision, info->Request.Priority));
+            kiln.Step();
+            Assert.Equal(FakeTables.Ok, T->LeaseInfo(holder, info, null, 0));
+            Assert.Equal((0u, 2ul, 20, 0u), (info->Flags, info->Revision, info->Request.Priority, info->ElapsedMs));   // RESTART: the clock starts again
+
+            // a higher priority of another owner waits behind it: the one in force first, then the candidate
+            *req = Mode(7, 21);
+            Assert.Equal(FakeTables.Ok, kiln.Run(() => T->Apply(2, req, lease, null, null)));
+            var candidate = *lease;
+            Assert.Equal(FakeTables.Ok, T->LeasesOf(CameraAbi.ServerMode, 7, ids, 4, count));
+            Assert.Equal([holder, candidate], new ReadOnlySpan<ulong>(ids, (int)*count).ToArray());
+            Assert.Equal(FakeTables.Ok, T->LeasesOf(CameraAbi.ServerMode, 7, ids, 1, count));   // the whole count, whatever fits
+            Assert.Equal((2u, holder), (*count, ids[0]));
+            Assert.Equal(FakeTables.Ok, T->LeasesOf(CameraAbi.ServerMode, 7, null, 0, count));
+            Assert.Equal(2u, *count);
+            kiln.Step();
+            Assert.Equal(FakeTables.NotFound, T->LeaseInfo(holder, info, null, 0));   // superseded
+            Assert.Equal(FakeTables.Ok, T->LeasesOf(CameraAbi.ServerMode, 7, ids, 4, count));
+            Assert.Equal((1u, candidate), (*count, ids[0]));
+
+            // a local path: its keys need room (BUFFER_TOO_SMALL with the count), and what no part reads is zero in the copy
+            for (var i = 0; i < 3; i++) path[i] = new CameraAbi.Key { AtMs = (uint)(i * 500), Pose = new CameraAbi.Pose { X = i, Qw = 1 } };
+            *req = new CameraAbi.Request
+            {
+                Size = (uint)sizeof(CameraAbi.Request), Parts = CameraAbi.PartPath, Endpoint = CameraAbi.Local, DurationMs = 2000, CameraId = 9,
+                Shake = new CameraAbi.Shake { Amplitude = 3 }, KeyCount = 3, Keys = path,
+            };
+            Assert.Equal(FakeTables.Ok, kiln.Run(() => T->Apply(3, req, lease, null, null)));
+            var local = *lease;
+            path[0].Pose.X = 42;   // the fake kept its own copy
+            kiln.Step();
+            Assert.Equal(FakeTables.BufferTooSmall, T->LeaseInfo(local, info, keys, 2));
+            Assert.Equal((3u, true), (info->Request.KeyCount, info->Request.Keys == null));
+            Assert.Equal(FakeTables.Ok, T->LeaseInfo(local, info, keys, 3));
+            Assert.True(info->Request.Keys == keys);
+            Assert.Equal([0.0, 1, 2], new ReadOnlySpan<CameraAbi.Key>(keys, 3).ToArray().Select(k => k.Pose.X));
+            Assert.Equal(((byte)0, 0f, 1f, 52u), (info->Request.CameraId, info->Request.Shake.Amplitude, info->Request.Profile.Qw, info->Request.Profile.Size));
+            Assert.Equal(FakeTables.Ok, T->LeasesOf(CameraAbi.Local, 0, ids, 4, count));
+            Assert.Equal((1u, local), (*count, ids[0]));
+
+            // the arguments, as the service checks them; a larger struct keeps its size
+            Assert.Equal(FakeTables.InvalidArgument, T->LeaseInfo(local, null, null, 0));
+            info->Size = (uint)sizeof(CameraAbi.LeaseInfo) - 1;
+            Assert.Equal(FakeTables.InvalidArgument, T->LeaseInfo(local, info, null, 0));
+            info->Size = (uint)sizeof(CameraAbi.LeaseInfo) + 16;
+            Assert.Equal(FakeTables.InvalidArgument, T->LeaseInfo(local, info, null, 3));
+            Assert.Equal(FakeTables.Ok, T->LeaseInfo(local, info, keys, 3));
+            Assert.Equal((uint)sizeof(CameraAbi.LeaseInfo) + 16, info->Size);
+            Assert.Equal(FakeTables.NotFound, T->LeaseInfo(999_999, info, null, 0));
+            Assert.Equal(FakeTables.InvalidArgument, T->LeasesOf(CameraAbi.ServerMode, 0, ids, 4, count));
+            Assert.Equal(FakeTables.InvalidArgument, T->LeasesOf(4, 7, ids, 4, count));
+            Assert.Equal(FakeTables.InvalidArgument, T->LeasesOf(CameraAbi.ServerMode, 7, null, 4, count));
+            Assert.Equal(FakeTables.InvalidArgument, T->LeasesOf(CameraAbi.ServerMode, 7, ids, 4, null));
+        }
+        finally
+        {
+            NativeMemory.Free(mem);
+        }
     }
 
     [Fact]

@@ -47,7 +47,8 @@ public static unsafe class Camera
 
     /// <summary>Locks <paramref name="player"/>'s camera to one of the game's own modes for <paramref name="duration"/>.
     /// Reaches vanilla clients. Only <see cref="CameraMode.PlayerCameraBuildingFirstPerson"/> was seen working in the
-    /// real game; the game may not honour every mode in every state of the player.</summary>
+    /// real game; the game may not honour every mode in every state of the player. Read it back with <see cref="InfoOf"/>
+    /// (the lease) or <see cref="CurrentOf"/> (<see cref="CameraEndpoint.ServerMode"/> and the player).</summary>
     /// <param name="player">The player; not <see cref="EntityId.None"/>.</param>
     /// <param name="mode">The stock camera mode.</param>
     /// <param name="duration">1 ms to 120 s in whole milliseconds; zero means 10 s.</param>
@@ -57,6 +58,7 @@ public static unsafe class Camera
     /// <exception cref="InvalidOperationException">Not on the tick thread, or called outside mod code.</exception>
     /// <exception cref="KilnUnavailableException"><c>camera.server_mode</c> is off.</exception>
     /// <seealso cref="Changed"/>
+    /// <seealso cref="InfoOf"/> <seealso cref="CurrentOf"/>
     [ServerOnly, TickThreadOnly, RequiresCapability("camera.server_mode")]
     public static Task<CameraResult> SetMode(EntityId player, CameraMode mode, TimeSpan duration,
         CameraTransitionOverride transition = CameraTransitionOverride.None, int priority = 0)
@@ -70,11 +72,14 @@ public static unsafe class Camera
     /// <summary>A camera request of the server for <paramref name="player"/>: a mode lock (see <see cref="SetMode"/>),
     /// or visual parts for a player whose client runs Kiln. <see cref="CameraInputPolicy.AimToo"/> requires
     /// <see cref="CameraCapability.LocalAim"/> on that client. The client confirms its own input locally.
-    /// The server still checks the player's actions and reach.</summary>
+    /// The server still checks the player's actions and reach. Read it back with <see cref="InfoOf"/> (the lease) or
+    /// <see cref="CurrentOf"/> (<see cref="CameraEndpoint.ServerMode"/> or <see cref="CameraEndpoint.Remote"/> and the
+    /// player).</summary>
     /// <exception cref="ArgumentException">The request is malformed, or there is no player.</exception>
     /// <exception cref="InvalidOperationException">Not on the tick thread, or called outside mod code.</exception>
     /// <exception cref="KilnUnavailableException">A row the request needs is off: <c>camera.server_mode</c> for a mode
     /// lock, <c>camera.remote</c> for visual parts.</exception>
+    /// <seealso cref="InfoOf"/> <seealso cref="CurrentOf"/>
     [ServerOnly, TickThreadOnly, RequiresCapability("camera.server")]
     public static Task<CameraResult> Set(EntityId player, CameraOverride request)
     {
@@ -88,13 +93,15 @@ public static unsafe class Camera
     /// <see cref="CameraInputPolicy.VisualOnly"/>; with <see cref="CameraInputPolicy.AimToo"/> the pose a frame showed
     /// must also reach a matching local input for the request to succeed. Call it on the client
     /// world's thread (<c>Client.Tick</c>, <c>Client.Post</c>). A mode lock is not a local request: it is answered
-    /// <see cref="CameraReason.WrongEndpoint"/> (use <see cref="SetMode"/> on the server).</summary>
+    /// <see cref="CameraReason.WrongEndpoint"/> (use <see cref="SetMode"/> on the server). Read it back with
+    /// <see cref="InfoOf"/> (the lease) or <see cref="CurrentOf"/> (<see cref="CameraEndpoint.Local"/>).</summary>
     /// <exception cref="ArgumentException">The request is malformed.</exception>
     /// <exception cref="InvalidOperationException">Not on the client world's thread, or called outside mod code.</exception>
     /// <exception cref="KilnUnavailableException">A row the request needs is off: <c>camera.local_pose</c> (path),
     /// <c>camera.local_profile</c>, <c>camera.local_fov</c> (lens), <c>camera.local_shake</c>, and for AimToo
     /// <c>camera.local_aim</c>.</exception>
     /// <seealso cref="Changed"/>
+    /// <seealso cref="InfoOf"/> <seealso cref="CurrentOf"/>
     [ClientOnly, TickThreadOnly, RequiresCapability("camera.local")]
     public static Task<CameraResult> SetLocal(CameraOverride request)
     {
@@ -110,7 +117,8 @@ public static unsafe class Camera
     }
 
     /// <summary>Replaces the whole request of a lease (not a merge). The lease keeps its player and its kind: a mode
-    /// lock stays a mode lock. A refused update leaves the lease as it was.</summary>
+    /// lock stays a mode lock. A refused update leaves the lease as it was. <see cref="InfoOf"/> reads the request in force
+    /// and its revision (<see cref="CameraLeaseInfo.UpdatePending"/> while this one waits).</summary>
     /// <param name="lease">A lease of the calling mod.</param>
     /// <param name="replacement">The new request.</param>
     /// <param name="timing">Whether the lease's clock goes on or starts again.</param>
@@ -119,6 +127,7 @@ public static unsafe class Camera
     /// handler, or outside mod code.</exception>
     /// <exception cref="KilnUnavailableException">A row the new request needs is off.</exception>
     /// <seealso cref="Changed"/>
+    /// <seealso cref="InfoOf"/>
     [TickThreadOnly, RequiresCapability("camera.service")]
     public static Task<CameraResult> Update(CameraLease lease, CameraOverride replacement, CameraUpdateTiming timing = CameraUpdateTiming.Preserve)
     {
@@ -143,11 +152,13 @@ public static unsafe class Camera
 
     /// <summary>Ends a lease of the calling mod. Works while a capability is off. A request of the lease that still
     /// waits is cancelled first. Ending a lease that has ended is Ok with <see cref="CameraResult.AlreadyEnded"/>.
-    /// The task completes when the camera was let go (after a blend out, if the request had one).</summary>
+    /// The task completes when the camera was let go (after a blend out, if the request had one); until then
+    /// <see cref="InfoOf"/> reads it <see cref="CameraLeaseState.Ending"/>, and null after.</summary>
     /// <exception cref="ArgumentException"><paramref name="lease"/> is none.</exception>
     /// <exception cref="InvalidOperationException">Not on the thread of the lease's world, inside a program wrap's
     /// handler, or outside mod code.</exception>
     /// <seealso cref="Changed"/>
+    /// <seealso cref="InfoOf"/>
     [TickThreadOnly, RequiresCapability("camera.service")]
     public static Task<CameraResult> End(CameraLease lease)
     {
@@ -200,6 +211,38 @@ public static unsafe class Camera
             new CameraVisualSnapshot(pose, v.FovRadians * (180f / MathF.PI), v.Aspect, v.Near, v.Far, v.Frame, v.TargetSampleStep, v.Generation, age));
     }
 
+    /// <summary>The lease as kiln.camera holds it now: its state, the request in force and whose it is. Any mod's lease
+    /// (compare <see cref="CameraLeaseInfo.Mine"/> or <see cref="CameraLeaseInfo.Mod"/>). Since 1.0.
+    /// <para>Null when it is not live: <c>default</c>, a request that was refused (its task answered <c>Ok = false</c>),
+    /// one that ended for any reason (<see cref="CameraChangeKind.Ended"/>), a world that stopped, a mod that unloaded (at
+    /// once, also before kiln.camera's next step ends it), and where kiln.camera is not here or is older than 1.0. A read
+    /// in this process's own lease model: a <see cref="CameraEndpoint.Remote"/> lease on a server reads what the server
+    /// last heard from the player's client. Never throws.</para></summary>
+    /// <param name="lease">A lease from <see cref="CameraResult.Lease"/> or <see cref="CameraChange.Lease"/>.</param>
+    /// <seealso cref="Set"/> <seealso cref="SetMode"/> <seealso cref="SetLocal"/> <seealso cref="Update"/> <seealso cref="End"/>
+    [AnyThread]
+    public static CameraLeaseInfo? InfoOf(CameraLease lease) => lease.Value == 0 ? null : Read(lease.Value, new LeaseOwners());
+
+    /// <summary>The live leases of one camera: the one in force (Active or Ending) first, then the one that waits to
+    /// replace it (Pending), if any; empty when there is none. <see cref="CameraEndpoint.ServerMode"/> and
+    /// <see cref="CameraEndpoint.Remote"/>: <paramref name="player"/> of this process's server world.
+    /// <see cref="CameraEndpoint.Local"/>: this client's own player (<paramref name="player"/> is ignored). Empty where that
+    /// world does not run here (Local on a dedicated server; ServerMode and Remote on a joined client) and where kiln.camera
+    /// is not here or is older than 1.0. Since 1.0.</summary>
+    /// <exception cref="ArgumentException"><paramref name="endpoint"/> is not an endpoint, or ServerMode or Remote without
+    /// a player.</exception>
+    /// <seealso cref="CurrentOf"/> <seealso cref="InfoOf"/>
+    [AnyThread]
+    public static IReadOnlyList<CameraLeaseInfo> LeasesOf(CameraEndpoint endpoint, EntityId player = default) => Leases("Camera.LeasesOf", endpoint, player);
+
+    /// <summary>The lease in force on one camera (Active or Ending), or null: the camera is the game's own, or only a
+    /// Pending request waits. <see cref="LeasesOf"/>'s first entry when it is in force. Since 1.0.</summary>
+    /// <exception cref="ArgumentException">As <see cref="LeasesOf"/>.</exception>
+    /// <seealso cref="LeasesOf"/> <seealso cref="InfoOf"/>
+    [AnyThread]
+    public static CameraLeaseInfo? CurrentOf(CameraEndpoint endpoint, EntityId player = default) =>
+        Leases("Camera.CurrentOf", endpoint, player) is [{ State: not CameraLeaseState.Pending } current, ..] ? current : null;
+
     /// <summary>Every change of every camera lease: applied, updated, ended (with the reason). Raised in the step of
     /// the lease's world, after the task of the request that caused it completed; when a world stops, its leases end
     /// with <see cref="CameraEndReason.WorldStopped"/> on the thread that tears the world down, so a handler must not
@@ -224,6 +267,95 @@ public static unsafe class Camera
                 var i = Array.FindLastIndex(_handlers, h => h.Fn == value);
                 if (i >= 0) _handlers = [.. _handlers[..i], .. _handlers[(i + 1)..]];
             }
+        }
+    }
+
+    // ---- the reads (since 1.0) ----
+
+    private static IReadOnlyList<CameraLeaseInfo> Leases(string api, CameraEndpoint endpoint, EntityId player)
+    {
+        if (!Enum.IsDefined(endpoint)) throw new ArgumentException($"{api}: {endpoint} is not an endpoint", nameof(endpoint));
+        if (endpoint != CameraEndpoint.Local && player.IsNone) throw new ArgumentException($"{api}: {endpoint} needs a player", nameof(player));
+        var t = CameraNative.R;
+        if (t == null) return [];
+        const int most = 4;  // a camera has at most 2 in this version: the one in force and the one waiting
+        ulong* ids = stackalloc ulong[most];
+        uint n = 0;
+        if (t->Leases((uint)endpoint, endpoint == CameraEndpoint.Local ? 0 : player.Value, ids, most, &n) != CameraNative.Ok || n == 0) return [];
+        var owners = new LeaseOwners();
+        var list = new List<CameraLeaseInfo>((int)Math.Min(n, most));
+        for (var i = 0; i < Math.Min(n, most); i++)
+            if (Read(ids[i], owners) is { } info) list.Add(info);  // one that ended since leases_of is left out
+        return list;
+    }
+
+    // lease_info with no key buffer first; a path's keys need a second call (MaxKeys always fits)
+    private static CameraLeaseInfo? Read(ulong lease, LeaseOwners owners)
+    {
+        var t = CameraNative.R;
+        if (t == null) return null;
+        var info = new CameraNative.LeaseInfo { Size = (uint)sizeof(CameraNative.LeaseInfo) };
+        var rc = t->Info(lease, &info, null, 0);
+        CameraNative.Key[] keys = [];
+        if (rc == CameraNative.BufferTooSmall)
+        {
+            keys = new CameraNative.Key[CameraNative.MaxKeys];
+            fixed (CameraNative.Key* k = keys) rc = t->Info(lease, &info, k, (uint)keys.Length);
+        }
+        if (rc != CameraNative.Ok) return null;  // not live (NOT_FOUND), or nothing a read can do anything about
+        var request = CameraRequests.ToOverride(info.Request, keys.AsSpan(0, (int)Math.Min(info.Request.KeyCount, (uint)keys.Length)));
+        var fromServer = CameraTransport.CameraBridgeStartup.RemoteOwners.ContainsKey(info.Owner);
+        var mod = fromServer ? null : owners.Of(info.Owner);
+        return new CameraLeaseInfo
+        {
+            Lease = new CameraLease(info.Lease, (CameraEndpoint)info.Endpoint, new EntityId(info.Player), info.Generation),
+            State = (CameraLeaseState)info.State,
+            Request = request,
+            Revision = info.Revision,
+            UpdatePending = (info.Flags & CameraNative.LeaseUpdatePending) != 0,
+            Elapsed = TimeSpan.FromMilliseconds(info.ElapsedMs),
+            Mod = mod?.Id,
+            Mine = info.Owner != 0 && owners.Caller is { } caller && caller.Owner == info.Owner,
+            FromServer = fromServer,
+            DisplayName = $"{(fromServer ? "Server" : mod?.Name is { Length: > 0 } name ? name : "Kiln")}: {PartsOf(info.Request)}",
+        };
+    }
+
+    private static string PartsOf(in CameraNative.Request r)
+    {
+        if ((r.Parts & CameraNative.PartMode) != 0) return "stock camera mode";
+        var parts = new List<string>(4);
+        if ((r.Parts & CameraNative.PartPath) != 0) parts.Add("camera path");
+        if ((r.Parts & CameraNative.PartProfile) != 0) parts.Add("follow camera");
+        if ((r.Parts & CameraNative.PartLens) != 0) parts.Add("lens");
+        if ((r.Parts & CameraNative.PartShake) != 0) parts.Add("shake");
+        return parts.Count == 0 ? "camera" : string.Join(", ", parts);
+    }
+
+    // A lease's mod by its native owner, looked up once per read (Kiln.Items' ModNames): the calling mod itself, else the
+    // loaded mods whose live context has that owner; none for an owner no loaded mod has (Kiln's own, a native plugin).
+    private sealed class LeaseOwners
+    {
+        private Dictionary<ulong, ModInfo>? _byOwner;
+
+        // the mod whose code reads: its own frame, else the mod this logical thread descends from (a task it started)
+        public readonly ModContext? Caller = ModContext.CurrentMod ?? ModAttribution.FlowedMod;
+
+        public ModInfo? Of(ulong owner)
+        {
+            if (owner == 0) return null;
+            if (Caller is { } caller && caller.Owner == owner) return caller.Info;
+            _byOwner ??= Build();
+            return _byOwner.TryGetValue(owner, out var found) ? found : null;
+        }
+
+        private static Dictionary<ulong, ModInfo> Build()
+        {
+            var map = new Dictionary<ulong, ModInfo>();
+            foreach (var m in Mods.All)
+                if (m.Info is { } info && ModContext.FindLive(info) is { Owner: not 0 } live)
+                    map.TryAdd(live.Owner, info);
+            return map;
         }
     }
 

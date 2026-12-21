@@ -39,6 +39,10 @@ pub const KILN_CAMERA_END_WORLD_STOPPED: i32 = 5;
 pub const KILN_CAMERA_FIXED_WORLD: i32 = 2;
 pub const KILN_CAMERA_FOLLOW_HEADING: i32 = 1;
 pub const KILN_CAMERA_FREE_ORBIT: i32 = 0;
+pub const KILN_CAMERA_LEASE_ACTIVE: i32 = 2;
+pub const KILN_CAMERA_LEASE_ENDING: i32 = 3;
+pub const KILN_CAMERA_LEASE_PENDING: i32 = 1;
+pub const KILN_CAMERA_LEASE_UPDATE_PENDING: i32 = 1;
 pub const KILN_CAMERA_LENS: i32 = 16;
 pub const KILN_CAMERA_LENS_CONSTANT: i32 = 1;
 pub const KILN_CAMERA_LENS_KEYS: i32 = 2;
@@ -208,6 +212,23 @@ pub struct KilnCameraVisual {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnCameraLeaseInfo {
+    pub size: u32,
+    pub state: u32,
+    pub endpoint: u32,
+    pub player_entity: u32,
+    pub local_generation: u32,
+    pub flags: u32,
+    pub owner: KilnOwner,
+    pub lease: KilnCameraLease,
+    pub revision: u64,
+    pub elapsed_ms: u32,
+    pub reserved: u32,
+    pub request: KilnCameraRequest,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnCameraTransport {
     pub header: KilnServiceHeader,
     pub submit: Option<unsafe extern "C" fn(KilnOwner, u32, KilnCameraLease, u64, *const KilnCameraRequest, KilnCameraDone, *mut core::ffi::c_void) -> KilnResult>,
@@ -229,4 +250,6 @@ pub struct KilnCameraApi {
     pub bind_transport: Option<unsafe extern "C" fn(KilnOwner, *const KilnCameraTransport) -> KilnResult>,
     pub unbind_transport: Option<unsafe extern "C" fn(KilnOwner) -> KilnResult>,
     pub transport_ended: Option<unsafe extern "C" fn(KilnOwner, KilnCameraLease, u64, u32, u32, KilnStr) -> KilnResult>,
+    pub lease_info: Option<unsafe extern "C" fn(KilnCameraLease, *mut KilnCameraLeaseInfo, *mut KilnCameraKey, u32) -> KilnResult>,
+    pub leases_of: Option<unsafe extern "C" fn(u32, KilnEntity, *mut KilnCameraLease, u32, *mut u32) -> KilnResult>,
 }

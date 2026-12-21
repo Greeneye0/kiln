@@ -28,6 +28,7 @@
 #define KILN_CAMERA_STATE_H
 
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <cstdint>
 #include <deque>
@@ -127,6 +128,11 @@ public:
     virtual bool call_done(KilnCameraDone fn, const KilnCameraResult& result, void* user) = 0;
     virtual bool call_changed(KilnCameraChanged fn, const KilnCameraChange& change, void* user) = 0;
     virtual void log(int32_t level, const std::string& text) = 0;
+    // The lease clock of lease_info (since 1.0): monotonic nanoseconds. Any thread, called under the core's lock; it must
+    // not call the core. Tests give their own.
+    virtual uint64_t now_ns() {
+        return static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
+    }
 };
 
 class Core {
@@ -157,6 +163,10 @@ public:
     KilnResult end(KilnOwner owner, KilnCameraLease lease, KilnCameraDone done, void* user, uint32_t threads);
     KilnResult subscribe(KilnOwner owner, KilnCameraChanged fn, void* user, KilnHandle* out);
     KilnResult unsubscribe(KilnHandle handle);
+    // The reads (since 1.0; kiln_camera.h says what they answer). Any thread: the lock only, no backend, no callback. A
+    // lease of a retiring owner is not live from owner_retiring on, before the next Pre ends it.
+    KilnResult lease_info(KilnCameraLease lease, KilnCameraLeaseInfo* out, KilnCameraKey* keys, uint32_t key_capacity) const;
+    KilnResult leases_of(uint32_t endpoint, KilnEntity player, KilnCameraLease* out, uint32_t capacity, uint32_t* out_count) const;
 
     // ---- from a backend, on its world's thread, outside its own methods. False: stale (nothing changed) ----
     bool committed(KilnCameraLease lease, uint64_t revision, uint64_t frame);
@@ -186,6 +196,7 @@ private:
         void* user = nullptr;
         KilnCameraLease lease = 0;
         uint64_t revision = 0;  // Apply/Update: the revision that was staged
+        uint32_t timing = 0;    // Update: KILN_CAMERA_PRESERVE_TIMELINE / RESTART_TIMELINE
         std::unique_ptr<Stored> request;
     };
     struct Lease {
@@ -199,6 +210,8 @@ private:
         bool aim_too = false;        // policy of the committed revision
         uint64_t revision = 0;       // the applied revision; 0 before the first commit
         uint64_t next_revision = 1;  // never handed out twice
+        std::unique_ptr<Stored> active;  // the request of `revision` (lease_info), moved from the op that committed it
+        uint64_t clock_ns = 0;           // Env::now_ns at the commit of the first revision, or of the last RESTART update
         std::unique_ptr<Op> end_op;  // Ending
         std::vector<std::unique_ptr<Op>> end_followers;  // end() again while Ending
     };
@@ -239,6 +252,8 @@ private:
     uint64_t endpoint_caps(uint32_t endpoint) const;
     bool dead(KilnOwner owner) const { return dead_.count(owner) != 0; }
     uint32_t slots_of(uint32_t endpoint) const;
+    // lease_info of one lease that is live and whose owner is not dead (the lock is held)
+    KilnResult info_of(const Lease& lease, KilnCameraLeaseInfo* out, KilnCameraKey* keys, uint32_t key_capacity) const;
 
     // everything below: the lock is held
     void queue_done(World world, const Op& op, bool ok, uint32_t reason, uint32_t flags, uint32_t scope, uint32_t endpoint, uint32_t player, uint32_t epoch,

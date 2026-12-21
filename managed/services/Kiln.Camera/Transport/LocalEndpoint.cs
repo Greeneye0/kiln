@@ -156,7 +156,11 @@ internal sealed class LocalEndpoint : IRemoteCameraEndpoint
             return free.Value;
         }
         owner = _n.OwnerFor(token);
-        if (owner != 0) _owners[token] = owner;
+        if (owner != 0)
+        {
+            _owners[token] = owner;
+            CameraBridgeStartup.RemoteOwners.TryAdd(owner, 0);  // Camera.InfoOf: FromServer
+        }
         return owner;
     }
 

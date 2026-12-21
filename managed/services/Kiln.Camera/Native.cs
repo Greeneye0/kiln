@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
-// Mirror of native/core/abi/services/kiln_camera.h (kiln.camera v1). The sizes are pinned by Kiln.Camera.Tests to the
-// numbers of native/services/camera/abi_asserts.h.
+// Mirror of native/core/abi/services/kiln_camera.h (kiln.camera v1, and the lease read appended in 1.0). The sizes are
+// pinned by Kiln.Camera.Tests to the numbers of native/services/camera/abi_asserts.h.
 using System.Runtime.InteropServices;
 
 namespace Kiln;
@@ -103,6 +103,41 @@ internal static unsafe class CameraNative
         public delegate* unmanaged[Cdecl]<ulong, void*, int> BindTransport;
         public delegate* unmanaged[Cdecl]<ulong, int> UnbindTransport;
         public delegate* unmanaged[Cdecl]<ulong, ulong, ulong, uint, uint, NativeStr, int> TransportEnded;
+    }
+
+    // KilnCameraLeaseInfo.state and .flags (since 1.0)
+    public const uint LeasePending = 1, LeaseActive = 2, LeaseEnding = 3;
+    public const uint LeaseUpdatePending = 1;
+
+    /// <summary>KilnCameraLeaseInfo (lease_info, since 1.0): 184 bytes, the request at 56.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct LeaseInfo
+    {
+        public uint Size, State, Endpoint, Player, Generation, Flags;
+        public ulong Owner, Lease, Revision;
+        public uint ElapsedMs, Reserved;
+        public Request Request;
+    }
+
+    /// <summary>The table with the lease read of 1.0 appended (lease_info at 88, leases_of at 96; 104 bytes). The version
+    /// stays 1: read its slots only when the header covers them (<see cref="R"/>). <see cref="Table"/> stays the 88-byte v1
+    /// prefix, so an older kiln.camera is still read through it.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct ReadTable
+    {
+        public Table V1;
+        public delegate* unmanaged[Cdecl]<ulong, LeaseInfo*, Key*, uint, int> Info;
+        public delegate* unmanaged[Cdecl]<uint, uint, ulong*, uint, uint*, int> Leases;
+    }
+
+    /// <summary>The service's table when it has the lease read (kiln.camera of 1.0 or later), else null.</summary>
+    public static ReadTable* R
+    {
+        get
+        {
+            var t = T;
+            return t != null && t->Header.Size >= (uint)sizeof(ReadTable) ? (ReadTable*)t : null;
+        }
     }
 
     /// <summary>KilnCameraTransport: the bridge Kiln.Camera binds (CameraBridgeStartup). 32 bytes.</summary>

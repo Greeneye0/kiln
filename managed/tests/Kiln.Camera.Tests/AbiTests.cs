@@ -37,6 +37,32 @@ public sealed unsafe class AbiTests
         Assert.Equal(80, (int)((byte*)&visual.FovRadians - (byte*)&visual));
     }
 
+    [Fact]
+    public void The_lease_read_is_appended_as_the_header_says()
+    {
+        // KilnCameraLeaseInfo (abi_asserts.h) and the table's two slots after transport_ended: 104 bytes, version 1
+        Assert.Equal(184, sizeof(CameraNative.LeaseInfo));
+        CameraNative.LeaseInfo info = default;
+        var start = (byte*)&info;
+        Assert.Equal(20, (int)((byte*)&info.Flags - start));
+        Assert.Equal(24, (int)((byte*)&info.Owner - start));
+        Assert.Equal(32, (int)((byte*)&info.Lease - start));
+        Assert.Equal(40, (int)((byte*)&info.Revision - start));
+        Assert.Equal(48, (int)((byte*)&info.ElapsedMs - start));
+        Assert.Equal(56, (int)((byte*)&info.Request - start));
+        Assert.Equal(104, sizeof(CameraNative.ReadTable));
+        CameraNative.ReadTable table = default;
+        Assert.Equal(88, (int)((byte*)&table.Info - (byte*)&table));
+        Assert.Equal(96, (int)((byte*)&table.Leases - (byte*)&table));
+        var h = HeaderValues();
+        Assert.Equal((h["LEASE_PENDING"], h["LEASE_ACTIVE"], h["LEASE_ENDING"]),
+            ((long)CameraLeaseState.Pending, (long)CameraLeaseState.Active, (long)CameraLeaseState.Ending));
+        Assert.Equal((h["LEASE_PENDING"], h["LEASE_ACTIVE"], h["LEASE_ENDING"]),
+            ((long)CameraNative.LeasePending, (long)CameraNative.LeaseActive, (long)CameraNative.LeaseEnding));
+        Assert.Equal(h["LEASE_UPDATE_PENDING"], (long)CameraNative.LeaseUpdatePending);
+        Assert.Equal(3, Enum.GetValues<CameraLeaseState>().Length);
+    }
+
     private static Dictionary<string, long> HeaderValues()
     {
         var repo = typeof(AbiTests).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>().Single(a => a.Key == "KilnRepository").Value!;

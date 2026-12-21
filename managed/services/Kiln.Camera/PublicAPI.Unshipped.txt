@@ -1,2 +1,38 @@
 #nullable enable
 Kiln.CameraCapability.LocalAim = 256 -> Kiln.CameraCapability
+Kiln.CameraLeaseInfo
+Kiln.CameraLeaseInfo.<Clone>$() -> Kiln.CameraLeaseInfo!
+Kiln.CameraLeaseInfo.CameraLeaseInfo() -> void
+Kiln.CameraLeaseInfo.DisplayName.get -> string!
+Kiln.CameraLeaseInfo.DisplayName.init -> void
+Kiln.CameraLeaseInfo.Elapsed.get -> System.TimeSpan
+Kiln.CameraLeaseInfo.Elapsed.init -> void
+Kiln.CameraLeaseInfo.Equals(Kiln.CameraLeaseInfo? other) -> bool
+Kiln.CameraLeaseInfo.FromServer.get -> bool
+Kiln.CameraLeaseInfo.FromServer.init -> void
+Kiln.CameraLeaseInfo.Lease.get -> Kiln.CameraLease
+Kiln.CameraLeaseInfo.Lease.init -> void
+Kiln.CameraLeaseInfo.Mine.get -> bool
+Kiln.CameraLeaseInfo.Mine.init -> void
+Kiln.CameraLeaseInfo.Mod.get -> string?
+Kiln.CameraLeaseInfo.Mod.init -> void
+Kiln.CameraLeaseInfo.Request.get -> Kiln.CameraOverride!
+Kiln.CameraLeaseInfo.Request.init -> void
+Kiln.CameraLeaseInfo.Revision.get -> ulong
+Kiln.CameraLeaseInfo.Revision.init -> void
+Kiln.CameraLeaseInfo.State.get -> Kiln.CameraLeaseState
+Kiln.CameraLeaseInfo.State.init -> void
+Kiln.CameraLeaseInfo.UpdatePending.get -> bool
+Kiln.CameraLeaseInfo.UpdatePending.init -> void
+Kiln.CameraLeaseState
+Kiln.CameraLeaseState.Active = 2 -> Kiln.CameraLeaseState
+Kiln.CameraLeaseState.Ending = 3 -> Kiln.CameraLeaseState
+Kiln.CameraLeaseState.Pending = 1 -> Kiln.CameraLeaseState
+override Kiln.CameraLeaseInfo.Equals(object? obj) -> bool
+override Kiln.CameraLeaseInfo.GetHashCode() -> int
+override Kiln.CameraLeaseInfo.ToString() -> string!
+static Kiln.Camera.CurrentOf(Kiln.CameraEndpoint endpoint, Kiln.EntityId player = default(Kiln.EntityId)) -> Kiln.CameraLeaseInfo?
+static Kiln.Camera.InfoOf(Kiln.CameraLease lease) -> Kiln.CameraLeaseInfo?
+static Kiln.Camera.LeasesOf(Kiln.CameraEndpoint endpoint, Kiln.EntityId player = default(Kiln.EntityId)) -> System.Collections.Generic.IReadOnlyList<Kiln.CameraLeaseInfo!>!
+static Kiln.CameraLeaseInfo.operator !=(Kiln.CameraLeaseInfo? left, Kiln.CameraLeaseInfo? right) -> bool
+static Kiln.CameraLeaseInfo.operator ==(Kiln.CameraLeaseInfo? left, Kiln.CameraLeaseInfo? right) -> bool

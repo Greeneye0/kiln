@@ -50,7 +50,9 @@ internal sealed class FakeLocal : ICameraLocalNative
     public int? EndRc;
     public readonly List<(string Op, ulong Owner, ulong Lease, CameraWireRequest? Request, nint Key)> Calls = [];
     public readonly List<ulong> Owners = [];
-    private ulong _lease = 100, _owner = 1000;
+    // Owners far above the TestKit backend's (1001, 1002, ...): LocalEndpoint records these in
+    // CameraBridgeStartup.RemoteOwners for the whole process, and a harness mod's lease must not read FromServer.
+    private ulong _lease = 100, _owner = 0x7F00_0000_0000_0000;
 
     public ulong LocalCaps() => Caps;
 
@@ -260,6 +262,8 @@ public sealed class BridgeHostTests
         p.Pump();
         Assert.Equal(2, p.ClientLocal.Owners.Distinct().Count());
         Assert.NotEqual(p.ClientLocal.Calls[0].Owner, p.ClientLocal.Calls[1].Owner);
+        // both are a remote author's: Camera.InfoOf reads their leases FromServer
+        Assert.All(p.ClientLocal.Calls.Take(2), c => Assert.True(CameraBridgeStartup.RemoteOwners.ContainsKey(c.Owner)));
         // the endpoint alone: a client never makes more than 32 native owners, whatever tokens a server sends
         var local = new FakeLocal();
         var endpoint = new LocalEndpoint(local);
