@@ -151,6 +151,27 @@ int main() {
     CHECK(seen.size() == 2);
     CHECK(seen.size() == 2 && seen[0] == std::make_pair(4096u, 15u));
     CHECK(seen.size() == 2 && seen[1] == std::make_pair(4097u, 25u));
+    // 33.25: an observed native's root is read at the call too (dispatch_wrapped, observe_root_test): an area's damage keeps
+    // its caster though the program ended its entity in that step; one without (the bridge off) gets the Pre's read
+    seen.clear();
+    KilnAbilityEvent damage{};
+    damage.kind = KILN_ABILITY_EV_NATIVE;
+    damage.native_hash = KILN_NATIVE_APPLY_DAMAGE;
+    damage.impact_id = 50;
+    damage.self = 4100;
+    damage.root = 15;           // the caster, read at the call
+    pre_roots[4100] = 0;        // gone at the Pre
+    push_event(damage);
+    KilnAbilityEvent buff = damage;
+    buff.native_hash = KILN_NATIVE_APPLY_BUFF;
+    buff.impact_id = 51;
+    buff.self = 4101;
+    buff.root = 0;              // the bridge was off: the Pre reads it
+    pre_roots[4101] = 26;
+    push_event(buff);
+    deliver(0xB);
+    CHECK(seen.size() == 2 && seen[0] == std::make_pair(4100u, 15u));
+    CHECK(seen.size() == 2 && seen[1] == std::make_pair(4101u, 26u));
     std::printf("events_test: %d failures\n", failed);
     return failed ? 1 : 0;
 }
