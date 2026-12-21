@@ -259,10 +259,9 @@ Kiln.Rules/NoClip.cs	1	0	0
 Kiln.Rules/ProtectedTeleport.cs	1	0	0
 Kiln.Rules/ProtectedTrips.cs	0	1	1
 Kiln.Rules/RuleZoneRuntime.cs	0	2	0
-Kiln.Rules/Rules.cs	1	0	0
 Kiln.Rules/RulesFalls.cs	1	0	0
 Kiln.Rules/RulesNet.cs	1	0	0
-Kiln.Rules/RulesRuntime.cs	2	2	1
+Kiln.Rules/RulesRuntime.cs	2	2	0
 Kiln.Rules/RulesSkillCost.cs	0	1	0
 Kiln.Rules/UnlimitedFlight.cs	1	0	0
 Kiln.Saves/Backups.cs	1	0	0

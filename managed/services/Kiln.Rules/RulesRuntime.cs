@@ -164,7 +164,13 @@ internal static unsafe class RulesRuntime
         if (mod != null)
         {
             Action retire = set.Dispose;
-            mod.Retiring += retire;
+            if (!mod.TryOnRetiring(retire))
+            {
+                // its mod is gone (it went after its call's late check, or a protected teleport of a gone mod): a set its
+                // unload would never end ends at once
+                set.Dispose();
+                return;
+            }
             set.Detach = () => mod.Retiring -= retire;
         }
         Log(LogLevel.Info, $"applied {set}: {set.Rules.ToJson().ReplaceLineEndings(" ")}");

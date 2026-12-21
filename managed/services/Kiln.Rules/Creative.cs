@@ -70,7 +70,7 @@ public static partial class Creative
             rules = WithBoostStrength(rules, BoostApplied(player, rules));  // the glider boost strength the player picked
             Defaults[player] = rules;
             // Capture before resolution so even a fully excluded/capped preset tracks Creative's player lifetime.
-            Rules.Apply(RuleScope.ForPlayer(player), rules, null, PresetName, set => Sets[player] = made = set);
+            Rules.Apply(RuleScope.ForPlayer(player), rules, null, PresetName, set => Sets[player] = made = set, null);
         }
         catch
         {

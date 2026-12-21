@@ -44,15 +44,27 @@ public static unsafe class Rules
     public static bool MineAnyMaterialAvailable => Capabilities.Is(MineAnyMaterialCapability);
 
     /// <summary>Applies <paramref name="rules"/> to <paramref name="scope"/> until the returned handle is disposed, the
-    /// calling mod unloads, <paramref name="duration"/> runs out, or (for a single player) the player leaves.</summary>
+    /// calling mod unloads, <paramref name="duration"/> runs out, or (for a single player) the player leaves. A late call
+    /// (code of a mod that already unloaded: its own thread, a timer or an await that resumed after it) applies nothing and
+    /// answers a set that has already ended (<see cref="RuleSet.Active"/> false; its <see cref="RuleSet.Owner"/> the gone
+    /// mod's id, or empty when its thread names no mod).</summary>
     /// <exception cref="ArgumentException">A value is out of range (named in the message).</exception>
     [TickThreadOnly]
-    public static RuleSet Apply(RuleScope scope, PlayerRules rules, TimeSpan? duration = null, string? label = null) =>
-        Apply(scope, rules, duration, label, null);
+    public static RuleSet Apply(RuleScope scope, PlayerRules rules, TimeSpan? duration = null, string? label = null)
+    {
+        ArgumentNullException.ThrowIfNull(scope);
+        ArgumentNullException.ThrowIfNull(rules);
+        // before the tick check: a late call never throws from its thread, timer or await
+        if (!ModContext.TryCaller("Rules.Apply", out var mod)) return RuleSet.Late(scope, rules, mod, label);
+        return Apply(scope, rules, duration, label, null, mod);
+    }
 
-    // `made` gets the rule set before it is registered and resolved: resolving runs other code, and a caller that
-    // must take back exactly its own set when that throws has no return value to take it from.
-    internal static RuleSet Apply(RuleScope scope, PlayerRules rules, TimeSpan? duration, string? label, Action<RuleSet>? made)
+    // Kiln's own callers name the set's owner: Creative, NoClip and Unlimited Flight null (Kiln's set, whoever asked: it
+    // outlives the mod or tool that turned it on), a protected teleport the mod that asked for it. `made` gets the rule set
+    // before it is registered and resolved: resolving runs other code, and a caller that must take back exactly its own set
+    // when that throws has no return value to take it from.
+    internal static RuleSet Apply(RuleScope scope, PlayerRules rules, TimeSpan? duration, string? label, Action<RuleSet>? made,
+        ModContext? mod)
     {
         ArgumentNullException.ThrowIfNull(scope);
         ArgumentNullException.ThrowIfNull(rules);
@@ -60,14 +72,15 @@ public static unsafe class Rules
         var problems = rules.Problems();
         if (problems.Count > 0) throw new ArgumentException(string.Join("; ", problems), nameof(rules));
         RulesRuntime.Start();
-        var mod = ModContext.CurrentMod;
         var set = new RuleSet(scope, rules, mod?.Info.Id ?? "kiln", label, duration is { } d ? DateTime.UtcNow + d : null);
         made?.Invoke(set);
         RulesRuntime.Add(set, mod);
         return set;
     }
 
-    /// <summary>Applies <paramref name="rules"/> to one player (<see cref="RuleScope.ForPlayer"/>).</summary>
+    /// <summary>Applies <paramref name="rules"/> to one player (<see cref="RuleScope.ForPlayer"/>). A late call (code of a mod
+    /// that already unloaded: its own thread, a timer or an await that resumed after it) applies nothing and answers a set that
+    /// has already ended.</summary>
     [TickThreadOnly]
     public static RuleSet Apply(EntityId player, PlayerRules rules, TimeSpan? duration = null, string? label = null) =>
         Apply(RuleScope.ForPlayer(player), rules, duration, label);
@@ -181,8 +194,14 @@ public sealed class RuleSet : IDisposable
     /// <summary>When it ends by itself (UTC), or null.</summary>
     public DateTime? Expires { get; }
 
-    /// <summary>True until the set ends: it was disposed, it expired, or it was removed with its mod or its player.</summary>
+    /// <summary>True until the set ends: it was disposed, it expired, or it was removed with its mod or its player. False
+    /// from the start for the set a late <see cref="Kiln.Rules.Apply(RuleScope, PlayerRules, TimeSpan?, string?)"/> answers
+    /// (code of a mod that already unloaded): it applied nothing.</summary>
     public bool Active { get; private set; } = true;
+
+    // The answer of a late Rules.Apply: a set that never applied, already ended.
+    internal static RuleSet Late(RuleScope scope, PlayerRules rules, ModContext? gone, string? label) =>
+        new(scope, rules, gone?.Info.Id ?? "", label, null) { Active = false };
 
     /// <summary>Counts <see cref="Update"/> calls: a request a death or a teleport used up (NoClip) is asked anew by
     /// the next one.</summary>

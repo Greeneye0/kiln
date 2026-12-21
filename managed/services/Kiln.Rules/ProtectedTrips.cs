@@ -285,7 +285,7 @@ internal static class ProtectedTrips
         try
         {
             As(mod, () => Rules.Apply(RuleScope.ForPlayer(player), Full, ProtectedTeleport.MaxDuration,
-                $"landing protection (protected teleport {id})", made: s => set = s));
+                $"landing protection (protected teleport {id})", made: s => set = s, mod));
             eff = Rules.Of(player);
         }
         catch (Exception e)

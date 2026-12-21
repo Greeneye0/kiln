@@ -128,7 +128,7 @@ public static class NoClip
         try
         {
             // the set is held from before it is registered: a failure below takes back exactly this one
-            if (own is null) Rules.Apply(RuleScope.ForPlayer(player), new PlayerRules { NoClip = true }, null, Label, made => Sets[player] = own = made);
+            if (own is null) Rules.Apply(RuleScope.ForPlayer(player), new PlayerRules { NoClip = true }, null, Label, made => Sets[player] = own = made, null);
             else own.Update(own.Rules);  // asks anew after a death or a teleport
         }
         catch

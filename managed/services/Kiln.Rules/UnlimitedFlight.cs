@@ -47,7 +47,7 @@ internal static class UnlimitedFlight
             ModContext.CurrentMod = null;
             try
             {
-                Rules.Apply(RuleScope.ForPlayer(player), Requested, null, Name, set => Sets[player] = made = set);
+                Rules.Apply(RuleScope.ForPlayer(player), Requested, null, Name, set => Sets[player] = made = set, null);
                 var applied = Describe(player);
                 if (!applied.Gliding && !applied.Steering)
                 {
