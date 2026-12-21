@@ -303,8 +303,14 @@ point.
     reflection; 256 bytes or more is refused.
   - `read_events` walks the events-in queue: one event type per program, the limit of `kiln.world` v1.
   - Probe: 3 StopGuardingEvents with a marker (a guarding entity nobody has) were sent and read back the next step.
-- **on_event:** one SYSTEM program `emf_ev_<Event>` per event type (events_in = [Event]). It copies records during
-  the step and delivers them in Post.
+- **on_event:** one SYSTEM program `emf_ev` reads every event type asked for (events_in = up to 24 of them, then
+  `emf_ev_2`). It copies records during the step and delivers them in Post. Up to 0.2.0-dev.33.22 each type had a program
+  of its own, which took ten of kiln.world's 64 slots with EMF's own mods (kiln#364).
+  - The world refuses a whole program over one unknown event name. So only the types in the game's own list
+    (`kiln.types`, without the two base types `Event` and `GameEvent`, which no world registers) share a program; any
+    other name keeps one of its own, `emf_ev_<Event>`.
+  - kiln.world lays event slots out in name order and refuses the program if the world's type order differs. All 130
+    event types of the server and the client world are in name order (client 27410447, server 27410843).
   - The record stride is the event's reflected size. EMF refuses sizes that are not a multiple of 8, and kiln-emf
     refuses them too.
   - Queue layout: `combat/evq.*` constants, the walk `kiln.combat` uses.
