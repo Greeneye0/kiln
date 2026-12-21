@@ -113,6 +113,15 @@ characters. `NpcTopicContext`: `Npc`, `Player`, `Topic`, `ModId`, `Reply(text)`;
 - Tests: `KilnHarness.NpcSpeech` in Kiln.TestKit: `ModeOf`, `LinesOf`, `Saying`, `PickOf`, `FarewellsOf`, `MenuLinesOf`,
   `TopicsOf`, `RepliesTo`, `PickTopic(npc, topicId, player)` ([testing.md](testing.md)).
 
+## Villager routines: read back places and stations (1.0+)
+
+`Routines.SetPlace(villager, name, point | entity)` / `ClearPlace` → `Routines.PlaceOf(villager, name)` (`RoutinePlace`:
+`At` for a point, `Target` for a followed entity, as set) and `Routines.Places(villager)`. `Routines.DefineStation(name,
+station)` / `RemoveStation` → `Routines.Station(name)` (a copy) and `Routines.Stations`. Server, tick thread, mod code,
+no capability; each mod reads only its own. They answer what was set, not where he walks now (a gone target is still
+named). Null and empty before a world loads and after it stops: places and stations last one world.
+Docs: `docs/kiln/services/routines.md` "Read it back".
+
 ## Models on creatures (dev.33+)
 
 For a rigid model on a creature, pet or restored body, define a `CreatureVisualBlock` in `OnLoad`.

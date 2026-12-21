@@ -214,6 +214,23 @@ is off, and `Kiln.Build` jobs are terrain work. The routine's own walk reuses th
 walker's target, `common_target` in sigdb), the teleport counter and home read the way `VillagerHolds` reads them,
 `GameVillagers`' leash layer, and for job effects the existing `ItemCosts`, `Items` and `Stations` calls.
 
+## Read it back
+
+What a mod sets here, it can read back by the same key (API contract, section 5; since 1.0). The reads are `[ServerOnly]`
+and `[TickThreadOnly]` like the calls, need mod code, and need no capability (without one nothing was set, so they
+answer null or empty):
+
+- `Routines.SetPlace(villager, name, …)` / `ClearPlace` → `Routines.PlaceOf(villager, name)`: a `RoutinePlace` with the
+  point (`At`) or the entity it follows (`Target`), as SetPlace took it; null when the mod has no place of that name on
+  him. `Routines.Places(villager)` lists them all by name.
+- `Routines.DefineStation(name, station)` / `RemoveStation` → `Routines.Station(name)`: the `RoutineStation` as it was
+  defined (a copy); `Routines.Stations` lists them all by name.
+
+They answer what the mod set, not where the villager walks now: a followed entity that is gone is still named (the
+task says `TargetGone`), and a station's spot that stands in for the place while he is seated does not change it. A
+villager who left the world keeps his places. Each mod reads only its own places and stations. Before a world loads
+and after it stops, they answer null and empty (places and stations belong to one world, above).
+
 ## Calls
 
 | Member | Answers |

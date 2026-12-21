@@ -23,6 +23,8 @@ public static unsafe partial class Routines
     /// <exception cref="ArgumentException">Not a local name, or a point the game cannot walk to.</exception>
     /// <exception cref="KilnUnavailableException"><c>routines.anchors</c> is off.</exception>
     /// <exception cref="InvalidOperationException">Not on the tick thread, or not from mod code.</exception>
+    /// <seealso cref="PlaceOf"/>
+    /// <seealso cref="Places"/>
     [TickThreadOnly, RequiresCapability(Anchors)]
     public static void SetPlace(Villager npc, string name, WorldPosition at)
     {
@@ -48,6 +50,8 @@ public static unsafe partial class Routines
     /// <exception cref="ArgumentException">Not a local name, or <paramref name="target"/> is none.</exception>
     /// <exception cref="KilnUnavailableException"><c>routines.anchors</c> is off.</exception>
     /// <exception cref="InvalidOperationException">Not on the tick thread, or not from mod code.</exception>
+    /// <seealso cref="PlaceOf"/>
+    /// <seealso cref="Places"/>
     [TickThreadOnly, RequiresCapability(Anchors)]
     public static void SetPlace(Villager npc, string name, EntityId target)
     {
@@ -64,6 +68,8 @@ public static unsafe partial class Routines
     /// <exception cref="ArgumentException">Not a local name.</exception>
     /// <exception cref="KilnUnavailableException"><c>routines.anchors</c> is off.</exception>
     /// <exception cref="InvalidOperationException">Not on the tick thread, or not from mod code.</exception>
+    /// <seealso cref="PlaceOf"/>
+    /// <seealso cref="Places"/>
     [TickThreadOnly, RequiresCapability(Anchors)]
     public static void ClearPlace(Villager npc, string name)
     {
@@ -119,6 +125,8 @@ public static unsafe partial class Routines
     /// no inventory or a count under 1.</exception>
     /// <exception cref="KilnUnavailableException"><c>routines.jobs</c> is off.</exception>
     /// <exception cref="InvalidOperationException">Not on the tick thread, or not from mod code.</exception>
+    /// <seealso cref="Station"/>
+    /// <seealso cref="Stations"/>
     [TickThreadOnly, RequiresCapability(Jobs)]
     public static void DefineStation(string name, RoutineStation station)
     {
@@ -145,11 +153,76 @@ public static unsafe partial class Routines
     /// Since 1.0.</summary>
     /// <exception cref="KilnUnavailableException"><c>routines.jobs</c> is off.</exception>
     /// <exception cref="InvalidOperationException">Not on the tick thread, or not from mod code.</exception>
+    /// <seealso cref="Station"/>
+    /// <seealso cref="Stations"/>
     [TickThreadOnly, RequiresCapability(Jobs)]
     public static bool RemoveStation(string name)
     {
         var mod = Travel("Routines.RemoveStation", Jobs, RoutineNative.TravelJob);
         return RoutineTravelDriver.Undefine(mod.Info.Id, name ?? "");
+    }
+
+    // ---- read back ----------------------------------------------------------------------------------------------------
+
+    /// <summary>The place <paramref name="name"/> of <paramref name="npc"/> as the calling mod set it
+    /// (<see cref="SetPlace(Villager, string, WorldPosition)"/> or <see cref="SetPlace(Villager, string, EntityId)"/>): its
+    /// point, or the entity it follows. Null when the mod has no place of that name on him: never set, taken away
+    /// (<see cref="ClearPlace"/>), its mod unloaded, or the world stopped. Since 1.0.</summary>
+    /// <remarks>
+    /// <para>Each mod reads its own places: another mod's place of the same name is not this one.</para>
+    /// <para>It answers what was set, not where he walks now: a place that follows an entity still names it while the
+    /// entity is gone (kiln.routines has the place as <c>TargetGone</c> then), and while a station of the same name
+    /// (<see cref="DefineStation"/>) seats him, his spot stands in for the place and this still answers the place.
+    /// A villager who left the world keeps his places until one of the above.</para>
+    /// <para>No world running (before one loads, after it stopped): null. It needs no capability: without
+    /// <c>routines.anchors</c> nothing could be set, and it answers null.</para>
+    /// </remarks>
+    /// <param name="npc">The villager.</param>
+    /// <param name="name">The place's name, as SetPlace took it.</param>
+    /// <exception cref="InvalidOperationException">Not on the tick thread, or not from mod code.</exception>
+    [TickThreadOnly]
+    public static RoutinePlace? PlaceOf(Villager npc, string name)
+    {
+        ArgumentNullException.ThrowIfNull(npc);
+        var mod = Reader("Routines.PlaceOf");
+        return name == null ? null : RoutineTravelDriver.PlaceOf(mod, npc.NpcId, name);
+    }
+
+    /// <summary>Every place the calling mod set on <paramref name="npc"/>, by name (as <see cref="PlaceOf"/> reads each).
+    /// Empty when it set none, or no world runs. A new dictionary each call. Since 1.0.</summary>
+    /// <exception cref="InvalidOperationException">Not on the tick thread, or not from mod code.</exception>
+    [TickThreadOnly]
+    public static IReadOnlyDictionary<string, RoutinePlace> Places(Villager npc)
+    {
+        ArgumentNullException.ThrowIfNull(npc);
+        return RoutineTravelDriver.PlacesOf(Reader("Routines.Places"), npc.NpcId);
+    }
+
+    /// <summary>The calling mod's station <paramref name="name"/> as <see cref="DefineStation"/> took it (the same spots,
+    /// needs, room and <see cref="RoutineStation.Work"/>), or null: none of that name, removed
+    /// (<see cref="RemoveStation"/>), its mod unloaded, or the world stopped (stations last one world: define them again in
+    /// the next). Since 1.0.</summary>
+    /// <remarks>A copy: changing its lists changes nothing in Kiln. Another mod's station of the same name is not this
+    /// one. Needs no capability (null without <c>routines.jobs</c>).</remarks>
+    /// <exception cref="InvalidOperationException">Not on the tick thread, or not from mod code.</exception>
+    [TickThreadOnly]
+    public static RoutineStation? Station(string name)
+    {
+        var mod = Reader("Routines.Station");
+        return name == null ? null : RoutineTravelDriver.StationOf(mod, name);
+    }
+
+    /// <summary>Every station of the calling mod, by name (as <see cref="Station"/> reads each). Empty when it defined
+    /// none, or no world runs. A new dictionary each call. Since 1.0.</summary>
+    /// <exception cref="InvalidOperationException">Not on the tick thread, or not from mod code.</exception>
+    [TickThreadOnly]
+    public static IReadOnlyDictionary<string, RoutineStation> Stations => RoutineTravelDriver.StationsOf(Reader("Routines.Stations"));
+
+    // The calling mod's id for a read: the do's thread rule, nothing claimed or started.
+    private static string Reader(string api)
+    {
+        Services.RequireTickThread(api);
+        return (ModContext.CurrentMod ?? throw new InvalidOperationException($"{api} must be called from mod code")).Info.Id;
     }
 
     // The calling mod, when travel serves `bit` at this moment (else the exception naming the capability); its owner is
@@ -194,6 +267,17 @@ public static unsafe partial class Routines
     }
 
     internal static byte[] Utf8(string s) => Encoding.UTF8.GetBytes(s);
+}
+
+/// <summary>A place of a villager as <see cref="Routines.SetPlace(Villager, string, WorldPosition)"/> or
+/// <see cref="Routines.SetPlace(Villager, string, EntityId)"/> set it (<see cref="Routines.PlaceOf"/>): a point, or the
+/// entity it follows. Since 1.0.</summary>
+/// <param name="At">The point it was set to; null when it follows an entity.</param>
+/// <param name="Target">The entity it follows, as SetPlace took it; <see cref="EntityId.None"/> for a point.</param>
+public readonly record struct RoutinePlace(WorldPosition? At, EntityId Target)
+{
+    /// <summary>"Point (10.0, 0.0, 5.0)" or "Follows entity 42". Never null or empty.</summary>
+    public string DisplayName => At is { } p ? $"Point {p}" : $"Follows entity {Target.Value}";
 }
 
 /// <summary>A station of a mod's routines (<see cref="Routines.DefineStation"/>): where its workers stand, what each job

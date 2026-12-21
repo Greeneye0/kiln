@@ -128,3 +128,22 @@ static Kiln.RoutineStation.operator ==(Kiln.RoutineStation? left, Kiln.RoutineSt
 static Kiln.RoutineStock.operator !=(Kiln.RoutineStock left, Kiln.RoutineStock right) -> bool
 static Kiln.RoutineStock.operator ==(Kiln.RoutineStock left, Kiln.RoutineStock right) -> bool
 Kiln.AnimatedModel.DisplayName.get -> string!
+Kiln.RoutinePlace
+Kiln.RoutinePlace.At.get -> Kiln.WorldPosition?
+Kiln.RoutinePlace.At.init -> void
+Kiln.RoutinePlace.Deconstruct(out Kiln.WorldPosition? At, out Kiln.EntityId Target) -> void
+Kiln.RoutinePlace.DisplayName.get -> string!
+Kiln.RoutinePlace.Equals(Kiln.RoutinePlace other) -> bool
+Kiln.RoutinePlace.RoutinePlace() -> void
+Kiln.RoutinePlace.RoutinePlace(Kiln.WorldPosition? At, Kiln.EntityId Target) -> void
+Kiln.RoutinePlace.Target.get -> Kiln.EntityId
+Kiln.RoutinePlace.Target.init -> void
+~override Kiln.RoutinePlace.Equals(object obj) -> bool
+override Kiln.RoutinePlace.GetHashCode() -> int
+~override Kiln.RoutinePlace.ToString() -> string
+static Kiln.RoutinePlace.operator !=(Kiln.RoutinePlace left, Kiln.RoutinePlace right) -> bool
+static Kiln.RoutinePlace.operator ==(Kiln.RoutinePlace left, Kiln.RoutinePlace right) -> bool
+static Kiln.Routines.PlaceOf(Kiln.Villager! npc, string! name) -> Kiln.RoutinePlace?
+static Kiln.Routines.Places(Kiln.Villager! npc) -> System.Collections.Generic.IReadOnlyDictionary<string!, Kiln.RoutinePlace>!
+static Kiln.Routines.Station(string! name) -> Kiln.RoutineStation?
+static Kiln.Routines.Stations.get -> System.Collections.Generic.IReadOnlyDictionary<string!, Kiln.RoutineStation!>!

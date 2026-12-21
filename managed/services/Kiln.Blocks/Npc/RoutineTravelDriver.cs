@@ -89,6 +89,7 @@ internal static unsafe class RoutineTravelDriver
         public readonly ModContext Mod = mod;
         public readonly Villager Npc = npc;
         public readonly string Name = name;
+        public readonly EntityId Entity = target;  // as SetPlace took it (Routines.PlaceOf), also when the capture failed
         public readonly (EntityRef Ref, ulong Session, uint Generation)? Target = Capture(mod, target);
         public WorldPosition? Sent;  // null: TargetGone (or nothing yet)
         public bool Told;
@@ -230,6 +231,50 @@ internal static unsafe class RoutineTravelDriver
         foreach (var npc in Since.Where(x => x.Value.Station == s).Select(x => x.Key).ToList()) Since.Remove(npc);
         return true;
     }
+
+    // ---- what Routines' reads answer (tick thread) ------------------------------------------------------------------------
+
+    // What the calls above set belongs to the world that runs now. A world that stopped keeps its values here until the
+    // next session's first call or step (CheckSession); a read does not answer them meanwhile, and changes nothing.
+    private static bool WorldLive => Session() == _session && (Testing || Lifecycle.Phase is not (ServerPhase.Stopping or ServerPhase.Idle));
+
+    /// <summary>The place SetPlace set for (mod, villager, name), in its own terms: the point, or the entity it follows.</summary>
+    public static RoutinePlace? PlaceOf(string mod, uint npcId, string name)
+    {
+        if (!WorldLive) return null;
+        var key = (mod, npcId, name);
+        if (Follows.TryGetValue(key, out var f)) return new RoutinePlace(null, f.Entity);
+        return Points.TryGetValue(key, out var p) ? new RoutinePlace(p, EntityId.None) : null;
+    }
+
+    /// <summary>Every place SetPlace set for (mod, villager), by name.</summary>
+    public static Dictionary<string, RoutinePlace> PlacesOf(string mod, uint npcId)
+    {
+        var places = new Dictionary<string, RoutinePlace>(StringComparer.Ordinal);
+        if (!WorldLive) return places;
+        foreach (var (key, f) in Follows)
+            if (key.Mod == mod && key.Npc == npcId) places[key.Name] = new RoutinePlace(null, f.Entity);
+        foreach (var (key, p) in Points)
+            if (key.Mod == mod && key.Npc == npcId) places[key.Name] = new RoutinePlace(p, EntityId.None);
+        return places;
+    }
+
+    /// <summary>The station (mod, name) as DefineStation kept it, as a copy: the caller cannot change the driver's.</summary>
+    public static RoutineStation? StationOf(string mod, string name) =>
+        WorldLive && Stations.TryGetValue((mod, name), out var s) ? Copy(s.Def) : null;
+
+    /// <summary>Every station of a mod, by name, as copies.</summary>
+    public static Dictionary<string, RoutineStation> StationsOf(string mod)
+    {
+        var stations = new Dictionary<string, RoutineStation>(StringComparer.Ordinal);
+        if (!WorldLive) return stations;
+        foreach (var (key, s) in Stations)
+            if (key.Mod == mod) stations[key.Name] = Copy(s.Def);
+        return stations;
+    }
+
+    private static RoutineStation Copy(RoutineStation def) =>
+        def with { Spots = def.Spots.ToArray(), Needs = def.Needs.ToArray(), Room = def.Room.ToArray() };
 
     // ---- the step ---------------------------------------------------------------------------------------------------------
 
