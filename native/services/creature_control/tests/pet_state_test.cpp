@@ -439,6 +439,173 @@ void test_saved_010_list_loads() {
     check(f.refunds(kAttempt) == loaded.dump(), "its removal takes back this session's op, the loaded list stays: " + f.refunds(kAttempt));
 }
 
+// ---- review 1 of the held refunds by mod ----
+
+// Two reloads of one mod, a second mod and a Keep mod on one list: each Revert removal takes back its own mod's ops only
+// (both instances' after two reloads), and the kept mod's element stays
+void test_two_reloads_and_keep() {
+    const std::string kD = R"({"item":"0x0000d004","taken":4})";
+    Fixture f;
+    f.serve();
+    KilnOwner a = f.core.make("mod:alpha");
+    const KilnOwner b = f.core.make("mod:beta"), k = f.core.make("mod:keeper");
+    f.list(a, kAttempt, set_of({kA}), KILN_GATE_REMOVAL_REVERT);
+    f.turn();
+    f.list(b, kAttempt, set_of({kA, kB}), KILN_GATE_REMOVAL_REVERT);
+    f.turn();
+    f.list(k, kAttempt, set_of({kA, kB, kD}), KILN_GATE_REMOVAL_KEEP);
+    f.turn();
+    for (int i = 0; i < 2; ++i) {  // alpha hot-reloaded twice; the second new instance writes in its reload
+        f.g->mod_reload(ks("alpha"), KILN_GATE_RELOAD_BEGIN);
+        f.core.revoke(a);
+        f.turn();
+        a = f.core.make("mod:alpha");
+        introduce(f, a);
+        if (i == 1) f.list(a, kAttempt, set_of({kA, kB, kD, kC}), KILN_GATE_REMOVAL_REVERT);
+        f.turn();
+        f.g->mod_reload(ks("alpha"), KILN_GATE_RELOAD_END);
+        turns(f, 4);
+    }
+    check(bag(f.refunds(kAttempt)) == bag(list_of({kA, kB, kC, kD})), "two reloads keep the list: " + f.refunds(kAttempt));
+    f.core.revoke(k);
+    turns(f, 4);
+    check(bag(f.refunds(kAttempt)) == bag(list_of({kA, kB, kC, kD})), "the Keep mod's removal changes nothing: " + f.refunds(kAttempt));
+    f.core.revoke(b);
+    turns(f, 4);
+    check(bag(f.refunds(kAttempt)) == bag(list_of({kA, kC, kD})), "beta's removal takes its b only: " + f.refunds(kAttempt));
+    f.core.revoke(a);
+    turns(f, 4);
+    check(bag(f.refunds(kAttempt)) == bag(list_of({kD})),
+          "alpha's real removal after two reloads takes a and c (both instances'), the kept d stays: " + f.refunds(kAttempt));
+}
+
+// A mod whose list has an element again that another mod took asks for it to be there, not for one more: the other mod's
+// removal puts back what it took, and the list then holds it once (each element is one paid receipt: two would be refunded
+// twice). Delta counts made it two.
+void test_put_back_no_second_copy() {
+    for (int order = 0; order < 2; ++order) {
+        Fixture f;
+        f.serve();
+        const KilnOwner first = f.core.make("mod:first"), a = f.core.make("mod:alpha"), b = f.core.make("mod:beta");
+        f.list(first, kAttempt, set_of({kA}), KILN_GATE_REMOVAL_KEEP);  // there before alpha and beta: kept at its removal
+        f.turn();
+        f.core.revoke(first);
+        turns(f, 4);
+        f.list(b, kAttempt, R"({"clear":true})", KILN_GATE_REMOVAL_REVERT);  // beta takes a
+        f.turn();
+        f.list(a, kAttempt, set_of({kA}), KILN_GATE_REMOVAL_REVERT);  // alpha's list has a again
+        f.turn();
+        f.core.revoke(order == 0 ? b : a);
+        turns(f, 4);
+        if (order == 0)
+            check(bag(f.refunds(kAttempt)) == bag(list_of({kA})),
+                  "beta's removal puts a back, alpha's list has it too: the list holds it once, not twice: " + f.refunds(kAttempt));
+        else
+            check(f.refunds(kAttempt) == "[]", "alpha's removal takes its a back out, beta's take stays: " + f.refunds(kAttempt));
+        f.core.revoke(order == 0 ? a : b);
+        turns(f, 4);
+        check(bag(f.refunds(kAttempt)) == bag(list_of({kA})), "both removed: the list before their ops: " + f.refunds(kAttempt));
+    }
+}
+
+// The Gate reads (and saves) a list of 65,535 bytes at most (bread_json, read_json: 64 KiB with its NUL). The binder took a
+// list of exactly 65,536 bytes, at a write and at a removal's put-back: APPLIED, but the Gate could neither read nor save it.
+std::string gate_list(Fixture& f, const char* guid, KilnResult* rc) {
+    std::string buf(1 << 17, '\0');
+    size_t len = 0;
+    *rc = f.g->read_json(f.svc, ks(std::string("petState[pet:") + guid + "].taming.heldRefunds"), buf.data(), buf.size(), &len);
+    buf.resize(*rc == KILN_OK ? len : 0);
+    return buf;
+}
+std::string padded(const char* name, size_t n) { return std::string(R"({")") + name + R"(":")" + std::string(n, 'x') + R"("})"; }
+
+void test_list_bounds() {
+    for (const size_t total : {size_t{65535}, size_t{65536}}) {
+        // a removal's put-back of `total` bytes: [x, e] = 19 + 32000 + the rest
+        Fixture f;
+        f.serve();
+        const KilnOwner first = f.core.make("mod:first"), a = f.core.make("mod:alpha"), b = f.core.make("mod:beta");
+        const std::string e = padded("p", 32000), x = padded("q", total - 19 - 32000);
+        f.list(first, kAttempt, set_of({e}), KILN_GATE_REMOVAL_KEEP);
+        f.turn();
+        f.core.revoke(first);
+        turns(f, 4);
+        f.list(b, kAttempt, R"({"clear":true})", KILN_GATE_REMOVAL_REVERT);  // beta takes e
+        f.turn();
+        f.list(a, kAttempt, set_of({x}), KILN_GATE_REMOVAL_REVERT);
+        f.turn();
+        f.core.revoke(b);  // its removal puts e back beside x
+        turns(f, 4);
+        KilnResult rc = KILN_OK;
+        const std::string now = gate_list(f, kAttempt, &rc);
+        if (total == 65535)
+            check(rc == KILN_OK && now.size() == 65535 && bag(now) == bag(list_of({x, e})), "a put-back of 65,535 bytes: e is back, and the Gate reads it");
+        else
+            check(rc == KILN_OK && bag(now) == bag(list_of({x})) && has(report(*f.g), "gate:range"),
+                  "a put-back of 64 KiB is refused (kept: gate:range) and the list stays one the Gate reads (rc " + std::to_string(rc) + ")");
+    }
+    // a write whose list, as the binder keeps it (1e9 written out as 1000000000.0), is exactly 64 KiB, its list ops under 64 KiB
+    Fixture f;
+    f.serve();
+    const KilnOwner m = f.core.make("mod:tamer");
+    auto op = [](size_t n) { return std::string(R"({"set":[{"n":1e9,"p":")") + std::string(n, 'x') + R"("}]})"; };
+    const size_t base = nlohmann::json::parse(op(0))["set"].dump().size();
+    const std::string at = op(65536 - base), under = op(65535 - base);
+    check(at.size() <= 65536 && nlohmann::json::parse(at)["set"].dump().size() == 65536, "the test's ops: within the Gate's 64 KiB, a list of 64 KiB");
+    const uint64_t t1 = f.list(m, kAttempt, at);
+    f.turn();
+    check(t1 && res(*f.g, t1).outcome == KILN_GATE_REFUSED && has(res(*f.g, t1).reason, "gate:range"), "a list of 64 KiB is refused (gate:range)");
+    const uint64_t t2 = f.list(m, kAttempt, under);
+    f.turn();
+    KilnResult rc = KILN_OK;
+    const std::string now = gate_list(f, kAttempt, &rc);
+    check(t2 && res(*f.g, t2).outcome == KILN_GATE_APPLIED && rc == KILN_OK && now.size() == 65535, "one byte less is written and the Gate reads it");
+}
+
+// The binder lives as long as the process (kiln.pets' static). A host that left its world and hosted another in the same
+// process kept the first world's rows: the second world read the first world's held refunds (Kiln.Taming's restore takes a
+// list it reads there as that world's own holds) and pets, and the second world's Gate row saved the first world's list as
+// the list before Kiln.Taming's first op. The rows start anew with each server world, as the Gate's own cells do.
+void new_world(Fixture& f, uint64_t session) {
+    f.g->world_stopping(KILN_WORLD_SERVER);
+    g_epoch = 0;  // the main menu: no server world
+    f.g->world_started(KILN_WORLD_SERVER, session);
+    g_epoch = session;
+}
+
+void test_new_world_starts_fresh() {
+    Fixture f;
+    f.serve();  // server world session 7
+    std::string why;
+    const KilnOwner tamer = f.core.make("mod:tamer");
+    f.list(tamer, kAttempt, R"({"set":)" + kList + "}");  // Kiln.Taming's list (Keep)
+    f.turn();
+    check(f.b.publish(std::string(R"({"pets":[{"id":")") + kPet + R"(","level":7}]})", &why), "the first world publishes a pet");
+    kiln::gate::Record saved;
+    f.g->for_each_record(KILN_WORLD_SERVER, true, [&](const kiln::gate::Record& r) {
+        if (r.field_name == "taming.heldRefunds") saved = r;
+    });
+    check(!saved.last_json.empty(), "the first world's save stages the list");
+    g_epoch = 0;  // the world is being destroyed: no session for a moment
+    check(f.refunds(kAttempt) == nlohmann::json::parse(kList).dump() && f.read("level", kPet).i == 7, "no server world for a moment: the rows stay");
+    g_epoch = 7;
+    new_world(f, 8);  // the host leaves and hosts another world
+    check(f.refunds(kAttempt) == "[]", "the second world reads none of the first world's held refunds: " + f.refunds(kAttempt));
+    check(f.read("level", kPet).type == 99, "nor the first world's pets");
+    f.list(tamer, kAttempt, R"({"clear":true})");  // Kiln.Taming writes there
+    f.turn();
+    std::string base = "?";
+    f.g->for_each_record(KILN_WORLD_SERVER, true, [&](const kiln::gate::Record& r) {
+        if (r.field_name == "taming.heldRefunds") base = r.base_json;
+    });
+    check(base == "[]", "the second world's save holds nothing of the first world's list (its list before the mod's op): " + base);
+    new_world(f, 9);  // the first world hosted again: its own save hands its list back
+    f.g->set_mod_order(ks(R"([{"mod":"tamer","gate":1,"state":"loaded"}])"));
+    check(f.g->restore(saved, &why) == KILN_OK, "the first world's record is restored (" + why + ")");
+    f.turn();
+    check(f.refunds(kAttempt) == nlohmann::json::parse(kList).dump(), "the first world again: its held refund is back: " + f.refunds(kAttempt));
+}
+
 void test_noted_requests() {
     Fixture f;
     const KilnOwner m = f.core.make("mod:kennel");
@@ -539,6 +706,8 @@ void test_gate_request_late_answers() {
     check(res(*f.g, ended).outcome == KILN_GATE_DROPPED && f.receipt(ended) == paid, "dropped, and the receipt holds the cost: " + f.receipt(ended));
     check(has(f.records(), R"("action":"petState.revive","who":"kennel","calls":1,"noted":0,"refused":1,"pending":0)"), "one call, settled: " + f.records());
 
+    // petState's rows are the new world's now: Kiln.Pets publishes the pet again once its owner's records are read there
+    f.b.publish(std::string(R"({"pets":[{"id":")") + kPet + R"("}]})", nullptr);
     const uint64_t lost = f.ask(m, "dismiss", Fixture::key(kPet), "{}");
     f.turn();
     check(has(f.take(), std::to_string(lost)), "a dismiss is handed out");
@@ -661,10 +830,14 @@ void test_gate_request_lifecycle() {
     g_epoch = 8;
     f.pre();
     check(res(*f.g, t).outcome == KILN_GATE_DROPPED && has(res(*f.g, t).reason, "gate:stale_key"), "the world ended: dropped at the Pre");
+    // petState's rows are each world's: Kiln.Pets publishes the pet again in the new world (its owner's records read there)
+    const std::string again = std::string(R"({"pets":[{"id":")") + kPet + R"("}]})";
+    f.b.publish(again, nullptr);
     t = f.ask(m, "summon", pet, "{}");
     f.turn();
     g_epoch = 9;
     check(f.take().empty() && res(*f.g, t).outcome == KILN_GATE_DROPPED && has(res(*f.g, t).reason, "gate:stale_key"), "...or at the take");
+    f.b.publish(again, nullptr);
     // the asking mod revoked (removed, reloaded) before the take: dropped, never handed to Kiln.Pets
     t = f.ask(m, "release", pet, "{}");
     f.turn();
@@ -707,6 +880,10 @@ int main() {
     test_reload_new_instance_writes();
     test_two_mods_revert();
     test_saved_010_list_loads();
+    test_two_reloads_and_keep();
+    test_put_back_no_second_copy();
+    test_list_bounds();
+    test_new_world_starts_fresh();
     test_noted_requests();
     test_gate_request_applied();
     test_gate_request_refused_and_dropped();

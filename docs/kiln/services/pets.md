@@ -563,6 +563,15 @@ Table: `bind`, `activate`, `inspect_body`, `collect_dirty`, `retire_binding`, `d
 `set_owner_entity`, `set_hostile`, `withdraw` (records 96/80/56 bytes, pack 8; the header documents every field); the
 Gate's petState: `state_publish`, `state_noted` (dev.32), `state_take`, `state_answer` (1.0, below).
 
+petState's rows (what Kiln.Pets and Kiln.Taming publish, and the held taming refunds, `taming.heldRefunds`) are one
+server world's: a host that leaves its world and hosts another, or the same one again, starts them anew, and the new
+world's held refunds come only from its own save. A removed mod's revert (`GateRemoval.Revert`) of `taming.heldRefunds`
+takes back that mod's own list ops, found by mod name (also after a hot reload) and element by element: what other mods
+changed stays, and an element the mod took that another mod's list holds again is there once. A list is under 64 KiB of
+JSON (the Gate reads and saves 65,535 bytes at most): a write of a longer list is refused, and a removal whose put-back
+would be longer is kept (`kept: gate:range`). A write that would keep more than 65,536 changed elements of one list for
+mods' removals is refused `gate:queue_full` (memory; Kiln.Taming alone keeps at most its saved and current lists).
+
 ## The owner's view and the bar
 
 The server sends each owner in game their own pets' full snapshot on the channel `kiln:pets` v1 (never anyone else's,
@@ -697,9 +706,10 @@ Each row's name is a public constant of `Pets` (`Capabilities.Is(Pets.SummonCapa
   `Kiln.Saves.Tests/ServiceCharactersTests.cs`.
 - Native, host: `native/services/creature_control/tests/run.sh` (`pets_test.cpp`: rows, death and hit policies, pairs,
   withdrawal, worker reads under ASan and UBSan); `tests/test-pet-state.sh` (`pet_state_test.cpp`: petState's reads,
-  the held refunds, a removed mod's revert of them (by mod name and only that mod's own list ops: after a hot reload, with
-  two mods, over a saved 0.1.0 list), noted requests, and the Gate requests' checks, take, answer and drops, under the
-  real Gate core).
+  the held refunds, a removed mod's revert of them (by mod name and only that mod's own list ops: after one and two hot
+  reloads, with two mods and a Keep mod, an element put back once, over a saved 0.1.0 list), the 64 KiB bound at a write
+  and at a put-back, a second world in the same process starting with none of the first world's rows, noted requests, and
+  the Gate requests' checks, take, answer and drops, under the real Gate core).
 - Gate requests, managed: `PetsGateTests.cs` (`PetsGateRequestTests`: a taken request run as the owner's request, a
   repeated request id, also by a second mod, refusals, costs, the world ending, never noted; and the tick's `Serve`
   against a native table of the test's: each taken request answered once, a veto or a fault in one, requests of one pet in
