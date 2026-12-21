@@ -350,6 +350,38 @@ public sealed class QuestsLateCallTests : ContractTest
         }
     }
 
+    // R3a fourth review: the other half of that. A definition object its mod's unload let go of, defined again by a mod that
+    // is loaded (the same object, kept by a library or a static that outlived the unload), is shown as any other: the mark
+    // goes when the definition is added, so its step waits for its place instead of being parked for a next definition.
+    [Fact]
+    public void A_definition_let_go_of_and_defined_again_by_a_loaded_mod_is_shown_again()
+    {
+        var first = NewMod("redefined-shown", 933);
+        var quest = Hunt("redefined-shown-hunt");
+        DefineAs(first, quest);
+        var book = Quests.BookOf(QuestHolder.World);
+        var record = new QuestRecord { StepId = "only" };
+        book.Quests[quest.FullId] = record;
+        var next = NewMod("redefined-shown", 934);
+        try
+        {
+            first.Retire();          // its unload lets go of the definition
+            DefineAs(next, quest);   // the next load defines the same object again
+            Assert.Same(quest, Quests.Find(quest.FullId));
+            QuestPlaces.EnterStep(quest, QuestHolder.World, record, quest.Steps[0]);
+            for (var i = 0; i < 3; i++) QuestTick.Drain();
+            Assert.True(QuestPlaces.Holds(quest));   // it waits for its place (no player to search around here)
+            Assert.Empty(QuestPlaces.ParkedOf(quest.FullId));
+        }
+        finally
+        {
+            next.Retire();
+            QuestPlaces.SweepParked();
+            book.Quests.Remove(quest.FullId);
+            HostAccess.Current = null;
+        }
+    }
+
     // R3a second review: a hot reload whose step now spawns another creature took the old creatures over as the new spawn's.
     // The encounter starts over with the new creature instead (the old ones are removed).
     [Fact]
