@@ -207,6 +207,7 @@ public static partial class Quests
         lock (Gate)
             if (Registry.TryGetValue(e.Def.FullId, out var cur) && ReferenceEquals(cur, e))
                 Registry.Remove(e.Def.FullId);
+        QuestPlaces.Removed(e.Def);  // its encounters hold the definition (and the mod's code in it): they end with it
         QuestObjectives.Rebuild();
         QuestsInternals.Info($"quest {e.Def.FullId} removed (its mod unloaded)");
     }

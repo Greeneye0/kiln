@@ -56,6 +56,37 @@ public sealed class QuestsLateCallTests : ContractTest
         Assert.Null(Quests.NamedPredicate("late-named.ready"));
     }
 
+    // Not a late call as such, but a leak that blocks the unload (the R2 review's note F1): an encounter (the creatures a
+    // step spawns) held its quest's definition, with the mod's code in it, until the step moved on, which a removed quest's
+    // step never does. The mod's unload now ends its quests' encounters; another quest's stay.
+    [Fact]
+    public void A_removed_quests_encounters_end_with_it_and_another_quests_stay()
+    {
+        var mod = NewMod("encounter-quests", 915);
+        var other = NewMod("encounter-other", 916);
+        var quest = Errand("encounter-errand");
+        var kept = Errand("encounter-kept");
+        HostAccess.Current = mod;
+        Quests.Define(quest);
+        HostAccess.Current = other;
+        Quests.Define(kept);
+        HostAccess.Current = null;
+        var spec = new QuestSpawn { Template = "kiln-test-wolf" };
+        QuestPlaces.AddEncounterForTests(quest, quest.Steps[0], spec, QuestHolder.World, new QuestRecord { StepId = "only" });
+        QuestPlaces.AddEncounterForTests(kept, kept.Steps[0], spec, QuestHolder.World, new QuestRecord { StepId = "only" });
+        try
+        {
+            mod.Retire();
+            Assert.Equal(0, QuestPlaces.EncountersOf(quest));
+            Assert.Equal(1, QuestPlaces.EncountersOf(kept));
+        }
+        finally
+        {
+            other.Retire();
+            Assert.Equal(0, QuestPlaces.EncountersOf(kept));
+        }
+    }
+
     [Fact]
     public void A_quest_action_of_an_unloaded_mod_runs_none_of_its_code_not_even_as_kiln()
     {

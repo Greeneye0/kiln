@@ -434,6 +434,33 @@ internal static class QuestPlaces
         foreach (var e in Encounters.Where(e => e.Quest == q && e.Holder.Key == h.Key).ToArray()) End(e, "the quest is over");
     }
 
+    /// <summary>A quest definition went (its mod unloaded): its encounters end now (their creatures
+    /// are removed, as when the quest is over for a holder) and its waiting steps go. Before 1.0 they stayed until the step
+    /// moved on, which a removed quest's step never does, so they kept the definition, and with it the mod's code (an
+    /// objective's or an action's delegate), for the rest of the world: the gone mod's load context could not unload. The
+    /// next load's definition of the same quest starts its own when its step shows again. Tick thread (the mod's unload).</summary>
+    public static void Removed(QuestDefinition q)
+    {
+        Waiting.RemoveAll(w => ReferenceEquals(w.Q, q));
+        foreach (var e in Encounters.Where(e => ReferenceEquals(e.Quest, q)).ToArray())
+        {
+            try
+            {
+                End(e, "its quest was removed (its mod unloaded)");  // it leaves the list first, whatever the removal does
+            }
+            catch (Exception x) when (x is NotSupportedException or InvalidOperationException or SpawnException)
+            {
+                QuestsInternals.Warn($"{q.FullId} step {e.Step.Id}: removing its creatures: {x.Message}");
+            }
+        }
+    }
+
+    /// <summary>Tests: how many encounters hold <paramref name="q"/>, and one added for it without spawning anything.</summary>
+    internal static int EncountersOf(QuestDefinition q) => Encounters.Count(e => ReferenceEquals(e.Quest, q));
+
+    internal static void AddEncounterForTests(QuestDefinition q, QuestStep step, QuestSpawn spec, QuestHolder h, QuestRecord rec) =>
+        Encounters.Add(new Encounter { Key = $"{h.Key}|{q.FullId}.{step.Id}#test", Quest = q, Step = step, Spec = spec, Holder = h, Record = rec, Tag = "test" });
+
     // ---- creatures a step spawns ------------------------------------------------------------------------------------------
     private sealed class Encounter
     {
