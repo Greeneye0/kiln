@@ -801,16 +801,26 @@ internal static unsafe class AbilitiesDispatch
     {
         ArgumentNullException.ThrowIfNull(ids);
         var f = new HoldFilter(ModContext.CurrentMod, ids.ToArray());
+        // A late call of a mod that already unloaded (an await resuming after its unload) holds nothing: its filters
+        // went with it, and one added now would stay for good and narrow every mod's holds. Its handle disposes as any
+        // other. The mod's cleanup is subscribed before the filter goes in, and the check is made again under the lock
+        // RemoveHoldFilters takes: the mod stops being alive before its Retiring handlers run, so a call racing the unload
+        // (HoldPrograms is not tick-only: a Kiln task's segment runs as its mod) is either seen by that cleanup or adds
+        // nothing. Watched after the add, a mod's first call could add its filter while the unload ran without it.
+        if (f.Mod is { } mod)
+        {
+            if (!mod.Alive) return f;
+            Watch(mod);
+        }
         lock (Gate)
         {
-            // A late call of a mod that already unloaded (an await resuming after its unload) holds nothing: its filters
-            // went with it, and one added now would stay for good and narrow every mod's holds. The mod stops being alive
-            // before its Retiring handlers run, and RemoveHoldFilters takes this lock, so a call racing the unload adds
-            // nothing after the cleanup. Its handle disposes as any other.
-            if (f.Mod is { Alive: false }) return f;
+            if (f.Mod is { Alive: false } gone)
+            {
+                WatchedMods.Remove(gone);   // it retired between the checks: a watch made after its cleanup ran is not kept
+                return f;
+            }
             Holds.Add(f);
         }
-        if (f.Mod is not null) Watch(f.Mod);
         PushHolds();
         return f;
     }
