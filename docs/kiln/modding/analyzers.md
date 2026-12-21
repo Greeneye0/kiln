@@ -982,8 +982,8 @@ typed configs' display tags for the Settings form (`[Swatch]`, `[ItemIcon]`, `Ra
 mod gets without opting in (its windows' new frame, the new toasts) is not
 behind the id.
 
-**Since when.** 0.2.0-dev.32.2; menu sections 0.2.0-dev.32.3; the UI kit 0.2.0-dev.32.9; `UiGameLook.ArtPaths`
-0.2.0-dev.33.23 (mod API 0.2.71).
+**Since when.** 0.2.0-dev.32.2; menu sections 0.2.0-dev.32.3; the UI kit 0.2.0-dev.32.9;
+`UiGameLook.ArtPaths` 0.2.0-dev.33.23 (mod API 0.2.71).
 
 **Fix.** Opt in once in the mod's project file:
 
