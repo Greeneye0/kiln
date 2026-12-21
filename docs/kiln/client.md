@@ -134,9 +134,9 @@ started the game: the Kiln Launcher, Steam's Play button, or a server's own star
   still the same, and once the world was saved without the mod there is nothing left to copy. A new-version backup above
   doesn't stand in for this copy, even one made at the same start: those go with the newest 3.
 - **How many:** for each world its first copy; for each mod, the first one made because something of that mod was missing from
-  it (and the first one made before a start without mods); the first one made because Kiln could not read or compare its
-  record of the world; and the newest 10. Such a world is copied only if Kiln's record of its last save has something from a
-  mod in it.
+  it (a thing of no known mod counts as a mod of its own, and a start without mods as one more); the first one made because
+  Kiln could not read or compare its record of the world; and the newest 10. Such a world is copied only if Kiln's record of
+  its last save has something from a mod in it.
   A mod that is there at one start and missing at the next makes a copy at every start without it, and only the first of those
   still has what the first such start took. The same mod missing again later, after you placed more of its things, is only in
   the newest 10. These copies and the new-version copies above don't push each other out, and

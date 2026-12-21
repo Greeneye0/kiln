@@ -1201,14 +1201,16 @@ static void test_a_loss_has_a_copy_of_its_own() {
 }
 
 // A second mod missing at a later start (or a start without mods, then one mod) has things that no earlier copy has: the first
-// copy of each loss stays, by mod, and a mod that comes and goes at every start after it does not push it out. A loss is "done"
-// only in a copy made for it: one made for another mod's loss may not be kept.
+// copy of each loss stays, by mod, and a mod that comes and goes at every start after it does not push it out. A thing of no
+// known mod ("?:name") is one of its own: two of them may be of two mods. A loss is "done" only in a copy made for it: one
+// made for another mod's loss may not be kept.
 static void test_each_mod_keeps_the_first_copy_of_its_loss() {
-    for (const bool idle_first : {false, true}) {
+    for (const int order : {0, 1, 2}) {
+        const bool idle_first = order == 1, no_mod = order == 2;
         reset_hooks();
         Log log;
-        Modded m = modded_fixture(idle_first ? "two-losses-idle" : "two-losses", &log);
-        const std::string tag = idle_first ? "idle first: " : "two mods: ";
+        Modded m = modded_fixture(idle_first ? "two-losses-idle" : no_mod ? "two-losses-no-mod" : "two-losses", &log);
+        const std::string tag = idle_first ? "idle first: " : no_mod ? "no mod: " : "two mods: ";
         const auto bytes = [](uint32_t i) { return world_bytes(kWorldA, 60 + i, 0, i == 1 || i == 2 ? "A with the things of loss " + std::to_string(i) : "A"); };
         std::vector<fs::path> made;
         for (uint32_t i = 0; i < 15; ++i) {
@@ -1222,9 +1224,9 @@ static void test_each_mod_keeps_the_first_copy_of_its_loss() {
                 WorldCopy a;
                 a.world = kWorldA, a.revision = 60 + i, a.file = m.remote / "world0.ksd";
                 // 0: the copy once after the update; 1: amod's things go (or a start without mods); 2: bmod's; then bmod comes
-                // and goes (its id in any case)
-                if (i == 1) a.missing = {"amod:chest"};
-                if (i >= 2) a.missing = {i == 2 ? "BMod:bench" : "bmod:bench", "bmod:lamp"};
+                // and goes (its id in any case). No mod: two things of no known mod, then the second comes and goes
+                if (i == 1) a.missing = {no_mod ? "?:chest" : "amod:chest"};
+                if (i >= 2) a.missing = no_mod ? std::vector<std::string>{"?:bench"} : std::vector<std::string>{i == 2 ? "BMod:bench" : "bmod:bench", "bmod:lamp"};
                 r = run_world(m.env, a);
             }
             CHECK_MSG(r.outcome == Outcome::Made, tag + std::to_string(i) + "\n" + log.all());
@@ -1251,6 +1253,62 @@ static void test_each_mod_keeps_the_first_copy_of_its_loss() {
     a.missing = {"BMOD:lamp"};  // bmod again, another of its things, the same save: its copy (a mod's id in any case)
     const Result again = run_world(m.env, a);
     CHECK_MSG(again.outcome == Outcome::Done && again.folder == of_b.folder, outcome_name(again.outcome));
+    // things of no known mod, the same save: each has a copy of its own, and is done in it
+    g_now += 60;
+    a.missing = {"?:chest"};
+    const Result of_x = run_world(m.env, a);
+    g_now += 60;
+    a.missing = {"?:bench"};
+    const Result of_y = run_world(m.env, a);
+    CHECK_MSG(of_x.outcome == Outcome::Made && of_y.outcome == Outcome::Made && of_y.folder != of_x.folder,
+              std::string(outcome_name(of_x.outcome)) + " " + outcome_name(of_y.outcome) + "\n" + log.all());
+    g_now += 60;
+    a.missing = {"amod:chest", "?:chest"};  // two copies have the world as it is, neither made for both: one more
+    const Result both = run_world(m.env, a);
+    CHECK(both.outcome == Outcome::Made);
+    g_now += 60;
+    a.missing = {"?:chest"};  // one of them: done in the newest copy made for it, which may name more
+    const Result x_again = run_world(m.env, a);
+    CHECK(x_again.outcome == Outcome::Done && x_again.folder == both.folder);
+}
+
+// A start Kiln could not judge is "done" only in a copy made because Kiln could not judge the world. Here the world was
+// copied for a mod that was missing again (no first of anything, so only among the newest ten), the game was closed before
+// a save, and the next start could not judge it: whatever is missing then is only in that copy. The start has a copy of its
+// own, the world's first copy Kiln could not judge, and it outlives the newest ten. Both ways Kiln asks: a world it names
+// (Kiln.Content could not read or compare its record) and one it could not tell apart (only its file).
+static void test_a_start_kiln_could_not_judge_has_a_copy_of_its_own() {
+    for (const bool blind : {false, true}) {
+        reset_hooks();
+        Log log;
+        Modded m = modded_fixture(blind ? "unknown-after-loss-blind" : "unknown-after-loss", &log);
+        const std::string tag = blind ? "blind: " : "named: ";
+        const auto ask = [&](uint32_t rev, const std::string& rest, bool unknown, bool loss) {
+            WorldCopy a;
+            a.world = unknown && blind ? "" : kWorldA, a.revision = unknown && blind ? 0 : rev, a.file = m.remote / "world0.ksd";
+            a.unknown = unknown;
+            if (loss) a.missing = {"amod:chest"};
+            put(a.file, world_bytes(kWorldA, rev, 0, rest));
+            record(m.data / "worlds", kWorldA, rev, 0, kItems, nullptr);
+            g_now += 3600;
+            return run_world(m.env, a);
+        };
+        CHECK(ask(60, "A", false, false).outcome == Outcome::Made);              // the copy once after the update
+        CHECK(ask(61, "A with amod's chest", false, true).outcome == Outcome::Made);  // amod's first loss
+        const Result loss = ask(62, "A with bmod's bench", false, true);         // amod missing again: no first
+        CHECK(loss.outcome == Outcome::Made);
+        const Result unknown = ask(62, "A with bmod's bench", true, false);     // not saved since; Kiln cannot judge it now
+        CHECK_MSG(unknown.outcome == Outcome::Made && unknown.folder != loss.folder,
+                  tag + outcome_name(unknown.outcome) + " " + unknown.folder.string() + "\n" + log.all());
+        for (uint32_t i = 0; i < 12; ++i) CHECK(ask(63 + i, "A", false, true).outcome == Outcome::Made);  // amod comes and goes
+        bool kept = false;
+        for (const fs::path& b : backups_in(m.env.root)) kept = kept || read(b / "steam-111" / "world0.ksd") == world_bytes(kWorldA, 62, 0, "A with bmod's bench");
+        CHECK_MSG(kept, tag + "no backup has A with bmod's bench");
+        CHECK(!fs::exists(loss.folder));  // amod's second copy went with the newest ten
+        // asked again for that save, Kiln still unable to judge it: the copy made for that
+        const Result again = ask(62, "A with bmod's bench", true, false);
+        CHECK_MSG(again.outcome == Outcome::Done && again.folder == unknown.folder, tag + outcome_name(again.outcome));
+    }
 }
 
 int main() {
@@ -1284,6 +1342,7 @@ int main() {
     test_a_world_kiln_could_not_judge_is_copied_only_with_things_from_mods();
     test_a_loss_has_a_copy_of_its_own();
     test_each_mod_keeps_the_first_copy_of_its_loss();
+    test_a_start_kiln_could_not_judge_has_a_copy_of_its_own();
 
     std::printf("save_backup_test: %d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;

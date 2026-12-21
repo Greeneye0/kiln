@@ -112,12 +112,14 @@ struct WorldCopy {
     std::vector<std::string> missing;  // what is missing, as "mod:name" (the manifest's record, for a support report)
     bool unknown = false;            // Kiln could not tell what is missing (its record of the world cannot be read, or the
                                      // comparison failed): copied only if Kiln's record of that save holds things from mods
-                                     // (else Nothing), and its first such copy is kept (missingContent.unknown)
+                                     // (else Nothing), and its first such copy is kept (missingContent.unknown); Done only
+                                     // in a copy with that mark, as a loss only in one made for each of its mods
 };
 Result run_world(const Env& env, const WorldCopy& w);
 inline constexpr size_t kKeepPerWorld = 10;  // copies of a world these two keep, newest first (kiln-manage's KEEP), besides its
-                                              // first copy, its first made for each mod's loss (and for a start without
-                                              // mods) and its first marked unknown, which always stay
+                                              // first copy, its first made for each mod's loss (a thing of no known mod
+                                              // counts as one of its own; a start without mods as one more) and its first
+                                              // marked unknown, which always stay
 
 // The folders of a dedicated server in `game` (kiln-manage server_backup_dirs): its savegame folder (enshrouded_server.json
 // "saveDirectory", relative to `game`, else <game>/savegame; label savegame, recursive) and Kiln's world records under
