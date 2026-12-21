@@ -114,7 +114,9 @@ public static partial class Gems
     /// Balance is the mod's: a gem reacts to every hit of its wearer, not only the carrier's, and up to 11 gems can run at
     /// once (held item, shield, 5 armour pieces, 2 rings, arrows, spell).
     /// Call it in OnLoad or on the tick thread: the allowance belongs to the mod running there and ends with it. From
-    /// another thread no mod is known, so it would be Kiln's own and outlive the mod.
+    /// another thread no mod is known, so it would be Kiln's own and outlive the mod. A late call (your mod has unloaded, or
+    /// your boot mod's OnBoot returned: a thread, a timer or an await that resumes after it) allows nothing and answers
+    /// Server and ForgeLists false, both with the reason "the mod has unloaded" (since 1.0).
     /// </summary>
     /// <param name="kinds">The kinds; <see cref="GemSocketKinds.None"/> ends this mod's allowance and rolls.</param>
     /// <param name="rollChance">0..1: the chance a new item of these kinds rolls an empty socket when the game creates it
@@ -126,8 +128,9 @@ public static partial class Gems
     {
         if ((kinds & ~GemSocketKinds.All) != 0) throw new ArgumentOutOfRangeException(nameof(kinds), kinds, "unknown kind");
         if (!(rollChance >= 0 && rollChance <= 1)) throw new ArgumentOutOfRangeException(nameof(rollChance), rollChance, "a chance is 0..1");
-        var mod = ModContext.CurrentMod;
-        var owner = Services.CallerOwner;
+        // a late call allows nothing, not even as Kiln's own (an allowance and rolls no unload would ever take back)
+        if (!ModContext.TryCaller("Gems.AllowSockets", out var mod)) return Unloaded(kinds);
+        var owner = mod?.Owner ?? 0;
         string? serverWhy;
         if (UsesRegistry(mod))
         {
@@ -138,8 +141,8 @@ public static partial class Gems
         else
         {
             // an older mod (and Kiln's own call): its own allowance and rolls, as before the Gate
+            if (!Track(mod, owner)) return Unloaded(kinds);
             ItemSockets.SetAllowed(mod, (uint)kinds);
-            Track(mod, owner);
             // the server part: the kinds above, the rolls in kiln.items
             serverWhy = ItemSockets.WhyOff;
             if (serverWhy == null)
@@ -332,19 +335,32 @@ public static partial class Gems
 
     private static readonly HashSet<ModContext> Tracked = new();
 
-    // A mod's rolls end with it (its allowance ends in ItemSockets, its forge mask in kiln.ui.values).
-    private static void Track(ModContext? mod, ulong owner)
+    // A late call's answer (since 1.0): nothing allowed on either side, logged once for the mod.
+    private static GemSocketsSetup Unloaded(GemSocketKinds kinds)
     {
-        if (mod == null) return;
+        const string why = "the mod has unloaded";
+        return new GemSocketsSetup(kinds, false, why, false, why);
+    }
+
+    // A mod's rolls end with it (its allowance ends in ItemSockets, its forge mask in kiln.ui.values). False for a mod gone
+    // since the caller check (its boot ended or it retired; neither happens on the tick thread meanwhile): its late answer,
+    // logged, and nothing set for it.
+    private static bool Track(ModContext? mod, ulong owner)
+    {
+        if (mod == null) return true;
         lock (Tracked)
         {
-            if (!Tracked.Add(mod)) return;
+            if (!Tracked.Add(mod)) return true;
         }
-        mod.Retiring += () =>
-        {
-            lock (Tracked) Tracked.Remove(mod);
-            if (ItemSockets.HasV7) ItemSockets.SetRoll(owner, 0, 0, 0, 0);
-        };
+        if (mod.TryOnRetiring(() =>
+            {
+                lock (Tracked) Tracked.Remove(mod);
+                if (ItemSockets.HasV7) ItemSockets.SetRoll(owner, 0, 0, 0, 0);
+            }))
+            return true;
+        lock (Tracked) Tracked.Remove(mod);
+        ModContext.LateCall("Gems.AllowSockets", mod);
+        return false;
     }
 
     /// <summary>The ItemCategory bits of the forge lists for <paramref name="kinds"/> (bit = 1 &lt;&lt; category, Weapons is

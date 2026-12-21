@@ -22,7 +22,6 @@ Kiln.Abilities/Gems/GemDamageRelay.cs	2	0	0
 Kiln.Abilities/Gems/GemDamageTracker.cs	2	0	0
 Kiln.Abilities/Gems/GemPlaceholders.cs	1	0	0
 Kiln.Abilities/Gems/GemRegistry.cs	2	2	1
-Kiln.Abilities/Gems/GemSockets.cs	1	0	1
 Kiln.Abilities/Gems/GemSources.cs	6	0	1
 Kiln.Abilities/HitCauseTracker.cs	1	0	0
 Kiln.Abilities/ImpactInstances.cs	2	2	1

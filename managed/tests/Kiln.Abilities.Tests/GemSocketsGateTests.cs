@@ -3,6 +3,7 @@
 // by Kiln.Host from the start's composition) writes its layer of the registry; an older mod's call, and Kiln's own, keep their
 // own allowance and rolls (their numbers stay what they were).
 using Kiln;
+using Kiln.TestKit;
 using Xunit;
 
 namespace Kiln.AbilitiesTests;
@@ -38,5 +39,18 @@ public sealed class GemSocketsGateTests
             Assert.Equal(GemSocketKinds.None, Gems.SocketKinds & GemSocketKinds.Rings);
         }
         finally { ModContext.CurrentMod = was; }
+    }
+
+    // A late call (Kiln 1.0): code of a mod that already unloaded (its thread, a timer, an await; or its retired instance)
+    // allows nothing, not even as Kiln's own (an allowance and rolls no unload would ever take back), subscribes no cleanup on
+    // the retired mod, and answers both sides off with "the mod has unloaded"
+    [Fact]
+    public void A_late_call_allows_nothing_and_says_the_mod_has_unloaded()
+    {
+        var answers = new List<GemSocketsSetup>();
+        LateCalls.LateCall(Mod(0), () => { var r = Gems.AllowSockets(GemSocketKinds.Rings, 0.5); lock (answers) answers.Add(r); },
+            () => Gems.SocketKinds, refused: static _ => false);
+        Assert.Equal(3, answers.Count);
+        Assert.All(answers, r => Assert.Equal(new GemSocketsSetup(GemSocketKinds.Rings, false, "the mod has unloaded", false, "the mod has unloaded"), r));
     }
 }
