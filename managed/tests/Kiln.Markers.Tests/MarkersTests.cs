@@ -54,7 +54,7 @@ public sealed class AbiTests
                  {
                      ("Flags", 12), ("Owner", 16), ("PublisherGeneration", 24), ("Follow", 32), ("FollowEntity", 40), ("Surfaces", 44),
                      ("Position", 48), ("Height", 72), ("IconType", 80), ("Priority", 88), ("ShowIcon", 100), ("Appearance", 104),
-                     ("Bar", 108), ("Image", 112), ("Shape", 120), ("Ns", 128), ("Key", 193), ("Text", 258),
+                     ("Bar", 108), ("Image", 112), ("Shape", 120), ("Ns", 128), ("Key", 193), ("Text", 258), ("Pad", 387),
                  })
             Assert.Equal((field, at), (field, (int)Marshal.OffsetOf<MarkersNative.Record>(field)));
     }

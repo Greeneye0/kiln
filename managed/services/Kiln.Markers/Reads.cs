@@ -32,8 +32,9 @@ public sealed record MarkerInfo
     /// <summary>The value as kiln.markers keeps it: the spec given, checked and normalized (a -0 as +0; a followed
     /// marker's <see cref="MarkerSpec.Position"/> as the origin, or for a <see cref="MarkerSource.Received"/> one the last
     /// position the server sent). Its <see cref="MarkerSpec.Follow"/> is the reading mod's own live lease on the
-    /// followed incarnation while it still holds one, else null: see <see cref="Follows"/> and
-    /// <see cref="FollowedEntity"/>.</summary>
+    /// followed incarnation while it still holds one (any one of them when it holds several), else null: see
+    /// <see cref="Follows"/> and <see cref="FollowedEntity"/>. A native publisher's <c>set_local_ex</c> image is not part of
+    /// it (C# sets none; <c>KilnMarkerRecord.image</c> reads it back natively).</summary>
     public required MarkerSpec Spec { get; init; }
 
     /// <summary>It follows an entity (it was set or sent with a <see cref="MarkerSpec.Follow"/> lease, or a received one the
@@ -76,6 +77,7 @@ public static unsafe partial class Markers
     /// <exception cref="ArgumentNullException"><paramref name="id"/> is null.</exception>
     /// <exception cref="ArgumentException"><paramref name="id"/> is not a key (1 to 64 of <c>A-Z a-z 0-9 _ . : -</c>).</exception>
     /// <seealso cref="Set"/>
+    /// <seealso cref="SetNameplate"/>
     /// <seealso cref="Remove"/>
     /// <seealso cref="Clear"/>
     /// <seealso cref="All"/>
@@ -104,6 +106,7 @@ public static unsafe partial class Markers
     /// every publisher's changes already. Whether a marker is drawn now is <see cref="VisibilityChanged"/>'s.</remarks>
     /// <seealso cref="Get"/>
     /// <seealso cref="Set"/>
+    /// <seealso cref="Clear"/>
     /// <seealso cref="Changed"/>
     [ClientOnly, AnyThread]
     public static IReadOnlyList<MarkerInfo> All
@@ -134,6 +137,7 @@ public static unsafe partial class Markers
     /// <seealso cref="Send"/>
     /// <seealso cref="Unsend"/>
     /// <seealso cref="ClearSent"/>
+    /// <seealso cref="SuppressSent"/>
     /// <seealso cref="SuppressedSent"/>
     [ServerOnly, AnyThread]
     [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: the mod whose code reads
@@ -157,6 +161,8 @@ public static unsafe partial class Markers
     /// <see cref="ClearSent"/> lifts one. Since 1.0.</summary>
     /// <param name="player">The player.</param>
     /// <seealso cref="SuppressSent"/>
+    /// <seealso cref="Unsend"/>
+    /// <seealso cref="ClearSent"/>
     /// <seealso cref="Sent"/>
     [ServerOnly, AnyThread]
     [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: the mod whose code reads
@@ -187,11 +193,14 @@ public static unsafe partial class Markers
         return !ModContext.LateCall(api, mod);
     }
 
-    // One list read: the count, then the records with room for a few more (a list may grow between the two calls).
+    // One list read. Each native answer is one snapshot: the records it wrote are all of one moment, and *count is how many
+    // that moment had. When they did not all fit (the first guess was small, or the list grew between two calls), read
+    // again with room for the count answered and half as much again. A list that keeps outgrowing that for eight reads
+    // answers the newest snapshot's first records rather than nothing.
     private static MarkersNative.Record[] Fetch(MarkersNative.ReadTable* t, ulong owner, uint player, bool sent)
     {
         var capacity = 32u;
-        for (var attempt = 0; attempt < 4; attempt++)
+        for (var attempt = 1; ; attempt++)
         {
             var rows = new MarkersNative.Record[capacity];
             rows[0].Size = (uint)sizeof(MarkersNative.Record);
@@ -201,9 +210,9 @@ public static unsafe partial class Markers
                 rc = sent ? t->ListSent(owner, player, p, capacity, &count) : t->ListClient(p, capacity, &count);
             if (rc != MarkersNative.Ok || count == 0) return [];
             if (count <= capacity) return count == capacity ? rows : rows[..(int)count];
-            capacity = count + 16;
+            if (attempt == 8) return rows;
+            capacity = (uint)Math.Min((ulong)Array.MaxLength, count + (ulong)count / 2 + 16);
         }
-        return [];
     }
 
     private static MarkerInfo Info(MarkersNative.Record* r, ModContext? reader)

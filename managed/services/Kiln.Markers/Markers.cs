@@ -68,6 +68,7 @@ public static unsafe partial class Markers
     /// has not checked), is off.</exception>
     /// <exception cref="InvalidOperationException">Not called from a mod's code.</exception>
     /// <seealso cref="Get"/>
+    /// <seealso cref="All"/>
     [ClientOnly, AnyThread, RequiresCapability("markers.local")]
     public static MarkerResult Set(MarkerSpec marker)
     {

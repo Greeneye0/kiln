@@ -444,10 +444,14 @@ What a mod sets here, it can read back by the same key (API contract, section 5;
   - On a server, `Markers.Sent()` is the calling mod's broadcast layer and `Markers.Sent(player)` that player's own layer
     on their current connection (what `Send` gave that player alone), by key. `Markers.SuppressedSent(player)` lists the
     keys hidden from that player (`SuppressSent`, or the player's map Remove). What a player is shown is their own
-    value, nothing for a suppressed key, else the broadcast's.
+    value, nothing for a suppressed key, else the broadcast's. These read the calling mod's own layers only (contract
+    section 5: a per-mod value reads as the caller's); other mods' sent markers have no read on a server yet (their
+    changes reach `Markers.Changed`). `All`'s every-mod list is the client's, whose surfaces every mod shares.
   - Nothing stored, `Get` and `All` without a client world (a dedicated server), `Sent` without a server world, Kiln's
     own code for the per-mod reads, and a late call (the leftover code of a mod that unloaded) read null or empty; so does every read where kiln.markers is
     older than 1.0.
-  - Native: `get_local`, `list_client` and `list_sent` fill a `KilnMarkerRecord` (392 bytes), appended to
-    `KilnMarkersApi` at offsets 160, 168 and 176 (table size 184; the version stays 1). A list writes up to its capacity
-    and answers the full count; a revoked owner reads nothing at once.
+  - Native: `get_local`, `list_client` and `list_sent` fill a `KilnMarkerRecord` (392 bytes, its tail `pad[5]` at 387:
+    a later field goes at 392 or above, and the service takes any size of at least 392), appended to `KilnMarkersApi`
+    at offsets 160, 168 and 176 (table size 184; the version stays 1). A list writes up to its capacity and answers the
+    full count, each answer one snapshot; read again while the count is larger than the capacity. A revoked owner reads
+    nothing at once. The record's `image` (a native `set_local_ex` image) reads back natively only: C# sets no image.

@@ -45,6 +45,7 @@ AT(KilnMarkerRecord, shape, 120);
 AT(KilnMarkerRecord, ns, 128);
 AT(KilnMarkerRecord, key, 193);
 AT(KilnMarkerRecord, text, 258);
+AT(KilnMarkerRecord, pad, 387);  // explicit: a later field goes at 392 or above
 SIZE(KilnMarkerPeer, 48);
 SIZE(KilnMarkerEnvelope, 40);
 SIZE(KilnMarkersBridgeApi, 48);
@@ -92,6 +93,6 @@ AT(KilnMarkerEnvelope, length, 32);
 AT(KilnMarkersBridgeApi, pump, 40);
 
 int main() {
-    std::puts("PASS kiln_markers.h: 13 struct and table sizes (v1 prefixes preserved), 64 field offsets (64-bit host)");
+    std::puts("PASS kiln_markers.h: 13 struct and table sizes (v1 prefixes preserved), 65 field offsets (64-bit host)");
     return 0;
 }

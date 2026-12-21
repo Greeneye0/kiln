@@ -109,6 +109,29 @@ public sealed class ReadTests : MarkersFixture
     }
 
     [Fact]
+    public void All_reads_a_list_that_grows_between_two_reads()
+    {
+        var a = Mod("a.mod", 11);
+        for (var i = 0; i < 40; i++) As(a, () => Markers.Set(new MarkerSpec($"k{i:00}", Gate, "", MarkerIcon.None, MarkerSurface.Compass)));
+        // another thread adds 40 markers before each of the first four reads' snapshots: each read finds more than the
+        // last one answered (+16 of room would never catch up)
+        var reads = 0;
+        FakeMarkers.BeforeListClient = () =>
+        {
+            if (++reads > 4) return;
+            for (var i = 0; i < 40; i++)
+            {
+                var key = $"g{reads}_{i:00}";
+                FakeMarkers.Records[(11, key)] = new FakeSpec(11, 104, 2, key, 1, 2, 3, 0, 0, 0, 0, 0xffffffff, 0, 0, "");
+            }
+        };
+        var all = As(a, () => Markers.All);
+        Assert.True(all.Count > 80, $"All read {all.Count} markers");
+        Assert.Equal(FakeMarkers.Records.Count, all.Count);  // the whole of the last snapshot
+        Assert.Equal(all.Select(m => m.Id).Order(StringComparer.Ordinal), all.Select(m => m.Id));  // one snapshot, in key order
+    }
+
+    [Fact]
     public void Sent_reads_a_layer_and_SuppressedSent_its_hidden_keys()
     {
         var mod = Mod("boss.mod", 11);
@@ -175,7 +198,9 @@ public sealed class ReadTests : MarkersFixture
     public void A_table_older_than_1_0_reads_nothing()
     {
         FakeMarkers.Install();
-        FakeMarkers.EnableAppearance();  // 0.2.x: header.size 160, no reads
+        // 0.2.x: header.size 160. The read slots are filled behind it, so a wrapper that read past header.size would call
+        // them (and FakeMarkers.Reads would show it) instead of crashing on a null slot.
+        FakeMarkers.EnableReads(announce: false);
         MarkersNative.Forget();
         var mod = Mod("old.table", 77);
         Assert.True(As(mod, () => Markers.Set(new MarkerSpec("k", Gate, "t", MarkerIcon.None, MarkerSurface.Compass))).Ok);

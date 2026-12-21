@@ -208,7 +208,7 @@ typedef struct KilnMarkerAnchorResult {
     uint32_t size;          /* set by the caller */
     uint32_t status;        /* ACCEPTED, NOT_FOUND (no such entity or transform: no lease), NOT_READY (epoch mismatch) */
     KilnMarkerAnchor anchor; /* the caller's lease (release it with release_anchor); 0 unless accepted */
-    uint64_t world_epoch, incarnation; /* diagnostic */
+    uint64_t world_epoch, incarnation; /* diagnostic; since 1.0 also KilnMarkerRecord.follow of a record set with it */
     uint32_t world_kind;    /* KILN_WORLD_SERVER or KILN_WORLD_CLIENT */
     uint32_t entity;        /* diagnostic: the entity of that world */
     KilnVec3 position;      /* where it was at capture */
@@ -267,9 +267,12 @@ enum {
 
 /* One marker record read back (since 1.0; get_local, list_client, list_sent): whose it is and its value as the store
  * keeps it (validated and normalized: -0 as +0, a followed record's position as below). Strings are NUL-terminated
- * UTF-8. The values are those of KilnMarkerSpec / KilnMarkerSpecEx with the same names and units. */
+ * UTF-8 and never cut (the store keeps at most 64 bytes of a namespace or key and 128 of text). The values are those of
+ * KilnMarkerSpec / KilnMarkerSpecEx with the same names and units. Growth: the 1.0 record is 392 bytes and a later
+ * field goes after pad, at 392 or above; the service writes only the caller's size of it and takes any size >= 392. */
 typedef struct KilnMarkerRecord {
-    uint32_t size;                 /*   0  set by the caller: sizeof(KilnMarkerRecord); a list's out[0].size is its stride */
+    uint32_t size;                 /*   0  set by the caller: sizeof(KilnMarkerRecord) (>= 392); a list's out[0].size is its
+                                    *      stride, and each written record keeps it */
     uint32_t source;               /*   4  KILN_MARKER_LOCAL, _SERVER_BROADCAST, _SERVER_TARGET or _RECEIVED */
     uint32_t recipient;            /*   8  SERVER_TARGET: the player whose layer holds it; 0 otherwise */
     uint32_t flags;                /*  12  KILN_MARKER_RECORD_* */
@@ -296,6 +299,7 @@ typedef struct KilnMarkerRecord {
     char ns[65];                   /* 128  the publisher's namespace (a mod's id) */
     char key[65];                  /* 193  the key */
     char text[129];                /* 258  the text, at most 128 bytes */
+    uint8_t pad[5];                /* 387  0 */
 } KilnMarkerRecord;                /* 392 bytes */
 
 typedef void(KILN_CALL* KilnMarkerChangedFn)(const KilnMarkerChange* change, void* user);
@@ -367,8 +371,10 @@ typedef struct KilnMarkersApi {
      * what it answers. An owner the core revoked reads as having nothing from the moment the revoke began (also before
      * the release it starts has finished). A list answers KILN_OK with *count the records there are and min(capacity,
      * *count) of them written at stride out[0].size (the caller's tail of each stays); a smaller capacity is no error.
-     * KILN_ERR_INVALID_ARGUMENT: count NULL, or capacity > 0 with out NULL or out[0].size smaller than
-     * sizeof(KilnMarkerRecord).
+     * Each answer is one snapshot (one hold of the lock), so the records written are all of one moment; the list can grow
+     * or shrink before the next call: call again with a capacity of at least the *count answered (a reader that wants
+     * the whole list loops while *count > capacity). KILN_ERR_INVALID_ARGUMENT: count NULL, or capacity > 0 with out
+     * NULL or out[0].size smaller than 392 (the 1.0 KilnMarkerRecord).
      * get_local: the owner's local record of key (set_local, set_local_ex). KILN_OK with *out filled (out->size kept);
      *   KILN_ERR_NOT_FOUND: there is none (never set, removed, cleared, the player removed it with the map's Remove, the
      *   client world stopped, the owner was released, revoked or never bound, or no local store here: a dedicated

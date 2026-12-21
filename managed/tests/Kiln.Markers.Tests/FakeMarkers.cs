@@ -51,13 +51,16 @@ internal static unsafe class FakeMarkers
     public static readonly List<(string Ns, FakeSpec Spec, bool Follows)> Received = new();
     public static readonly List<(ulong Owner, uint Player, string Key, FakeSpec? Spec)> SentRows = new();
     public static readonly List<string> Reads = new();
+    // runs at the start of each list_client, before its snapshot: a list that changes between two reads
+    public static Action? BeforeListClient;
 
-    /// <summary>A kiln.markers of 1.0: the appearance tail and the reads (header.size 184).</summary>
-    public static void EnableReads()
+    /// <summary>A kiln.markers of 1.0: the appearance tail and the reads (header.size 184). <paramref name="announce"/>
+    /// false fills the read slots but leaves header.size at 160, as a 0.2.x table whose memory happens to go on.</summary>
+    public static void EnableReads(bool announce = true)
     {
         EnableAppearance();
         var rt = (MarkersNative.ReadTable*)Table;
-        rt->Prefix.Prefix.Header.Size = (uint)sizeof(MarkersNative.ReadTable);
+        if (announce) rt->Prefix.Prefix.Header.Size = (uint)sizeof(MarkersNative.ReadTable);
         rt->GetLocal = &GetLocal;
         rt->ListClient = &ListClient;
         rt->ListSent = &ListSent;
@@ -112,6 +115,7 @@ internal static unsafe class FakeMarkers
         Received.Clear();
         SentRows.Clear();
         Reads.Clear();
+        BeforeListClient = null;
         Calls.Clear();
         Specs.Clear();
         Records.Clear();
@@ -464,6 +468,7 @@ internal static unsafe class FakeMarkers
     private static int ListClient(MarkersNative.Record* out_, uint capacity, uint* count)
     {
         Reads.Add($"list_client {capacity}");
+        BeforeListClient?.Invoke();
         var rows = Records
             .Select(e => (Source: 0u, Recipient: 0u, Owner: e.Key.Owner, Ns: Bound.TryGetValue(e.Key.Owner, out var ns) ? ns : "?", Spec: e.Value,
                 Suppressed: false, Follows: false))

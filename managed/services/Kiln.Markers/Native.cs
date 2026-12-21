@@ -166,6 +166,7 @@ internal static unsafe class MarkersNative
         public fixed byte Ns[65];
         public fixed byte Key[65];
         public fixed byte Text[129];
+        public fixed byte Pad[5];  // 387: the 1.0 record ends at 392
     }
 
     /// <summary>The table with the 1.0 reads appended after <see cref="AppearanceTable"/>.</summary>
