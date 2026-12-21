@@ -168,8 +168,16 @@ internal static class AudioRelay
         if (cue.IsNone) return SoundHandle.None;
         // a late call of an unloaded mod plays nothing: no unload would stop it on the clients any more, and its record would
         // keep the gone mod (as Kiln.Vfx's relay; docs/kiln/services/README.md, "Late calls")
-        if (!ModContext.TryCaller(PlayApi(kind), out var owner)) return SoundHandle.None;
+        if (!ModContext.TryCallerOrRetired(PlayApi(kind), out var owner)) return SoundHandle.None;
         Start();
+        if (owner is { Alive: false })
+        {
+            // the retired instance's own play (Kiln running its code as it unloads) keeps 0.2.0-dev.33.23's tick refusal of
+            // an open relay, then plays nothing, logged once (R6, For R6 B2, rule (b): 33.23 relayed a sound no unload stopped)
+            if (_channel is not null) Services.RequireTickThread("Sound (server relay)");
+            ModContext.LateCall(PlayApi(kind), owner);
+            return SoundHandle.None;
+        }
         if (owner is not null) AudioCore.Owner();  // its sounds stop on the clients too when it unloads (Retire)
         var token = NextToken();
         var m = new PlayMsg(kind, (byte)scene, cue.Cue, at, entity, Math.Clamp(volume, 0f, 1f), fadeNs, token);
