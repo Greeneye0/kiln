@@ -161,7 +161,7 @@ A line whose condition is false, or whose text is empty, is **not on the screen 
 |---|---|
 | `key` | required; the default: `F8`, `Ctrl+K`, `Shift+Alt+F2`, `Numpad5`, a mouse input (dev.27+: `Shift+Mouse4`, `Ctrl+WheelUp`, [ui.md](../ui.md#key-bindings)), or `None` to bind it once the player chooses |
 | `additionalKeys` | optional map of extra default slots, such as `{ "keyboard.num": "NumpadAdd", "controller": "Pad:RS+Up" }` alongside `"key": "RightBracket"`. Keep the IDs stable. All slots run the same action. See [Key bindings](../ui.md#key-bindings). |
-| `description`, `category` | what the Keys tab says; the group (default: the mod's name) |
+| `description`, `category` | what the Keys tab says, plain or per language (since 1.0 it follows a change of the game's language); the group (default: the mod's name) |
 | `help` | optional help text shown in the Keys page's Binding Inspector while the binding is selected: a plain string or per-language `UiText` object (`{ "en": "...", "de": "..." }`) |
 | `contextLabel` (since 1.0) | optional: when the key works, in a few words (`"While gliding"`, `{ "en": "World map", "de": "Weltkarte" }`). The Keys page shows it beside the description and where another action shares the key, and its search finds it. Text for the player only: it changes nothing about when the key fires. The page shows the game's current language. In code, `KeyBindings.Find("<mod>:<name>")?.ContextLabel` gives the same text back ([ui.md](../ui.md#key-bindings)) |
 | `does` | required; an action |

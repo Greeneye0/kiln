@@ -437,7 +437,8 @@ public sealed record KeyBindingBlock : IUiBlock
     /// <summary>Other default shortcuts by stable slot ID. Use the opposite primary (keyboard or controller)
     /// or named slots such as keyboard.num and controller.alt. See <see cref="KeyBindings.RegisterSlots"/>.</summary>
     public IReadOnlyDictionary<string, string>? AdditionalKeys { get; init; }
-    /// <summary>What the Keys tab says. Default: the block's name.</summary>
+    /// <summary>What the Keys tab says. Default: the block's name. Plain text or per-language (<see cref="UiText"/>): since 1.0 it
+    /// follows a change of the game's language; before, it kept the language the key was bound in.</summary>
     [JsonConverter(typeof(UiBlockTextConverter))]
     public UiText? Description { get; init; }
     /// <summary>Optional help text shown in the Keys page's Binding Inspector while this binding is selected. Plain text or per-language (<see cref="UiText"/>).</summary>

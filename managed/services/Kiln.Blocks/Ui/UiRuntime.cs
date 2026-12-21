@@ -539,6 +539,7 @@ internal sealed class KilnUiBackend : IUiBackend
         var b = plan.Block.AdditionalKeys is { } extra
             ? KeyBindings.RegisterSlots(plan.Id, plan.Block.Key.Trim(), extra, onPress, description, category)
             : KeyBindings.Register(plan.Id, plan.Block.Key.Trim(), onPress, description, category);
+        if (plan.Block.Description is { } texts) b.DescriptionText = texts;  // follows the game's language, as the help and the label do
         b.Help = plan.Block.Help;
         b.ContextLabel = plan.Block.ContextLabel;
         b.OnGameScreens = plan.Block.OnGameScreens;

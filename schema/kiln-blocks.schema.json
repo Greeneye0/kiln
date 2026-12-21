@@ -5520,7 +5520,7 @@
         },
         "description": {
           "$ref": "#/$defs/uiText",
-          "description": "What the Keys tab says. Default: the block's name."
+          "description": "What the Keys tab says. Default: the block's name. Plain or per language; since 1.0 it follows a change of the game's language."
         },
         "help": {
           "$ref": "#/$defs/uiText",
