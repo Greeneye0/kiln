@@ -411,21 +411,25 @@ bool list_elements(uintptr_t header, const uint8_t* hb, std::vector<std::pair<ui
     }
     return true;
 }
-// A config the layer `mine` adds over `below` (an element `below` lacks) that the game does not bind in `top`: gone from it (a list put
-// back above, the content sync's "match the server"), or another element of its config id after it (the registry's copy of an item's
-// staminaCost: the game binds the last copy of an id). Two owners' adds of different configs both apply: none. Unreadable: listed.
-bool list_add_lost(uintptr_t header, const uint8_t* below, const uint8_t* mine, const uint8_t* top) {
+// A config `owner`'s layer `mine` adds over `below` that the game does not bind in `top`: gone from it (a list put back above, the content
+// sync's "match the server"), or another element of its config id after it (the registry's copy of an item's staminaCost: the game binds
+// the last copy of an id). Its adds: the elements `below` lacks, and the configs this owner adds (g_added) that its list holds, also one
+// `below` has already (another owner's add of the same config: one element, in the earlier owner's place). Two owners' adds of different
+// configs both apply: none. Unreadable: listed.
+bool list_add_lost(uintptr_t header, KilnOwner owner, const uint8_t* below, const uint8_t* mine, const uint8_t* top) {
     std::vector<std::pair<uintptr_t, uint32_t>> b, m, t;
     if (!list_elements(header, below, &b) || !list_elements(header, mine, &m) || !list_elements(header, top, &t)) return true;
-    std::unordered_set<uintptr_t> under, read;
+    std::unordered_set<uintptr_t> under, read, own;
     for (const auto& x : b) under.insert(x.first);
+    if (const auto it = g_added.find({owner, header}); it != g_added.end())
+        for (const Added& a : it->second) own.insert(a.data);
     std::unordered_map<uint32_t, uintptr_t> bound;  // config id -> the element the game binds for it (the last one)
     for (const auto& [d, id] : t) {
         read.insert(d);
         if (id) bound[id] = d;
     }
     for (const auto& [d, id] : m) {
-        if (!d || under.count(d)) continue;  // the list below's own (the game's, another layer's add)
+        if (!d || (under.count(d) && !own.count(d))) continue;  // the list below's own (the game's, another layer's add)
         if (!read.count(d) || (id && bound[id] != d)) return true;
     }
     return false;
@@ -1186,10 +1190,14 @@ using namespace gd;
 
 void gd_packs_begin() {
     clones_packs_begin();
-    // apply_all_packs drops every pack owner's layers: their config adds go with them
-    for (auto it = g_added.begin(); it != g_added.end();)
-        it = owner_label(it->first.first).rfind("pack ", 0) == 0 ? g_added.erase(it) : std::next(it);
-    std::erase_if(g_added_exact, [](const auto& k) { return owner_label(k.first).rfind("pack ", 0) == 0; });
+    // apply_all_packs drops every pack owner's layers: their config adds go with them. Under the store's lock, as every other change of
+    // these notes: Conflicts read them (gd_list_add_lost, store_conflicts) from any thread
+    {
+        std::lock_guard store_lock(store_mutex());
+        for (auto it = g_added.begin(); it != g_added.end();)
+            it = owner_label(it->first.first).rfind("pack ", 0) == 0 ? g_added.erase(it) : std::next(it);
+        std::erase_if(g_added_exact, [](const auto& k) { return owner_label(k.first).rfind("pack ", 0) == 0; });
+    }
     std::lock_guard lock(g_ext_mu);
     g_in_packs = true;
     g_ext_cur.clear();

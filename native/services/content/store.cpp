@@ -1430,7 +1430,7 @@ std::vector<Conflict> store_conflicts() {
             // a configs list (config adds: each layer adds its configs after the list below): listed only where a config this layer
             // adds is not the one the game binds (another layer's copy of its id after it, a list put back above it), not where both apply
             if (s.sub == kGdSubAdd && s.n == 8)
-                if (const auto lost = gd_list_add_lost; lost && !lost(addr, value_under(s, i), l.bytes, scratch)) continue;
+                if (const auto lost = gd_list_add_lost; lost && !lost(addr, l.owner, value_under(s, i), l.bytes, scratch)) continue;
             if (what.empty()) what = slot_what(s, &field, &f);
             out.push_back(Conflict{what, win.source, l.source, layer_value(s, f, win.bytes), layer_value(s, f, l.bytes)});
         }

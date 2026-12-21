@@ -527,12 +527,13 @@ bool gd_item_config_slot(const Entry& e, const std::string& path, GdValueSlot* o
 // attr-gear R1: the store slot `sub`s kiln.gamedata gives a configs list header (its added configs) and a list of rows (tooltip rows)
 // it puts in place whole: the content sync sends an added config by its path and a list of rows whole, Conflicts names them.
 constexpr int32_t kGdSubAdd = 200, kGdSubUi = 202;
-// Conflicts on a configs list (kGdSubAdd; store_conflicts, under the store lock): true when a config the layer whose list is `mine`
-// adds over the list `below` (an element of `mine` that `below` lacks) is not one the game binds in the list `top` it reads: gone
-// from it, or another element with its config id after it (the game binds the last copy of an id). Every layer adds its configs
-// after the list below, so two owners' adds of different configs both reach the game and are no conflict. kiln.gamedata sets it
-// (gamedata_packs.cpp); unset (a build or test without it), every disagreeing layer of such a list is listed.
-inline bool (*gd_list_add_lost)(uintptr_t header, const uint8_t* below, const uint8_t* mine, const uint8_t* top) = nullptr;
+// Conflicts on a configs list (kGdSubAdd; store_conflicts, under the store lock): true when a config that `owner`'s layer, whose list
+// is `mine`, adds over the list `below` (an element of `mine` that `below` lacks, or one kiln.gamedata notes this owner adds: two
+// owners adding one config share its element, so the later one's list has it below already) is not one the game binds in the list
+// `top` it reads: gone from it, or another element with its config id after it (the game binds the last copy of an id). Every layer
+// adds its configs after the list below, so two owners' adds of different configs both reach the game and are no conflict.
+// kiln.gamedata sets it (gamedata_packs.cpp); unset (a build or test without it), every disagreeing layer of such a list is listed.
+inline bool (*gd_list_add_lost)(uintptr_t header, KilnOwner owner, const uint8_t* below, const uint8_t* mine, const uint8_t* top) = nullptr;
 // An item's tooltip rows (uiValues, keen::ImpactUiValue): the list's 8-byte header (a self-relative offset, a count) and a row's
 // size and members (byte offsets in a row; is_signed -1: none), the slots' kind and id and the header's field (kiln.gamedata
 // names it for the content sync). Store lock held inside.

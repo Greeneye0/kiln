@@ -605,6 +605,18 @@ void conflicts_only_where_an_add_is_lost() {
     expect({{MANA, 100}}, "the sync puts the game's list back over both mods' adds");
     check(list_conflicts() == 2, "both mods' adds set aside by the sync's list: both listed (" + std::to_string(list_conflicts()) + ")");
     drop_owner(Z);
+    // Batch 2A. Two mods add the same config (one element: c's list has it from a's already) and the registry then adds its own copy
+    // of it (code set the item's staminaCost after the packs applied): both mods' adds are set aside, so both are listed, c's too
+    apply_packs({with(A, {{path(STAMINA), 11}}), with(C, {{path(STAMINA), 20}})});
+    registry(STAMINA);
+    expect({{MANA, 100}, {STAMINA, 20}, {STAMINA, 50}}, "the registry's copy after the one config both mods add");
+    std::set<std::string> losers;
+    for (const Conflict& c : store_conflicts())
+        if (c.what.find("(added configs)") != std::string::npos) losers.insert(c.loser);
+    check(losers == std::set<std::string>{source(A), source(C)}, "both mods' adds of the config the registry copies are listed, not a's alone (" +
+                                                                     std::to_string(losers.size()) + " listed)");
+    drop_owner(R);
+    check(list_conflicts() == 0, "the registry's layer off: the two mods' adds of one config are no conflict on the list");
 }
 
 // R2. {"reset": true} on a field of an added config (not its value): that value comes off, and when the owner sets nothing else of the
