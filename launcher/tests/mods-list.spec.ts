@@ -8,6 +8,13 @@ async function desktop(page: Page, route = "/") {
   await page.goto(`/#${route}`);
   await page.locator(".k-splash").waitFor({ state: "detached" });
 }
+/** The Deck's Mods screen at `url`, drawn: the page loaded and the screen's list there (its lazy chunk, which on win1 at 16
+ *  workers took more than the 10 s the checks after it get for the data). */
+async function deckMods(page: Page, url: string) {
+  await page.goto(url);
+  await page.locator(".k-splash").waitFor({ state: "detached" });
+  await page.locator(".deck-list[role=list]").waitFor();
+}
 const api = <T,>(page: Page, fn: string, ...args: unknown[]) =>
   page.evaluate(async ([f, a]) => {
     const m = (await import("/src/api/commands.ts")) as unknown as Record<string, (...x: unknown[]) => Promise<unknown>>;
@@ -401,8 +408,7 @@ test("Load order and Engines are reached from the list", async ({ page }) => {
 });
 
 test("the Deck's Mods screen lists every kind with a switch and counts them all", async ({ page }) => {
-  await page.goto("/?deck=steamdeck#/deck/mods");
-  await page.locator(".k-splash").waitFor({ state: "detached" }); // the page has loaded; then 10 s for the list
+  await deckMods(page, "/?deck=steamdeck#/deck/mods");
   const mods = page.getByRole("list", { name: "Mods" });
   await expect(page.getByText(/12 mods on, 15 off/)).toBeVisible({ timeout: 10_000 });
   for (const id of ["mod-kiln-new-items", "mod-shroudforge-better-chests", "mod-eml-loot-tables-x", "mod-enshwick-you.lanterns", "mod-ember-private-chests", "found-mods/HoardersHelper"])
@@ -682,7 +688,7 @@ for (const look of ["classic", "new"] as const) {
 }
 
 test("the Deck lists a found Air Time with its found Kiln settings as one row", async ({ page }) => {
-  await page.goto("/?deck=steamdeck&companions=1#/deck/mods");
+  await deckMods(page, "/?deck=steamdeck&companions=1#/deck/mods");
   const mods = page.getByRole("list", { name: "Mods" });
   const air = mods.locator('[data-deck-id="found-greeneye/air-time"]');
   await expect(air).toHaveCount(1, { timeout: 10_000 });
