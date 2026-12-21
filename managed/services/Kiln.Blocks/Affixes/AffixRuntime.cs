@@ -195,17 +195,54 @@ internal static partial class AffixRuntime
 
     // ------------------------------------------------------------------------------------------- definitions ----
 
-    /// <summary>The calling mod, for a definition. A late call (logged once, before the tick check) defines nothing. With the
-    /// gone mod on the thread (its code after its unload, or a boot-time author's code after its OnBoot, which defined in
-    /// 33.23: a throw would be new, DECISIONS 1.0 "Late calls never get a new throw on a thread") it answers that mod,
-    /// <see cref="ModContext.Gone"/>, and the member answers an inert handle; with no mod on the thread (a thread, a timer or
-    /// an await of a mod that unloaded, which threw in 33.23 as well) it throws that the mod has unloaded.</summary>
-    internal static ModContext CallerMod(string api)
+    /// <summary>The check of a definition (<see cref="Affixes.Define"/>, <see cref="Affixes.DefinePool"/>,
+    /// <see cref="Affixes.Load"/>): true for a late call with the gone mod on the thread, a boot-time author's code after its
+    /// OnBoot (<paramref name="late"/> that mod; logged once, before the tick check): the member defines nothing and answers an
+    /// inert handle (<see cref="Inert"/>). It defined in 33.23, so a throw would be new (DECISIONS 1.0, "Late calls never get a
+    /// new throw on a thread"). With no mod on the thread under a gone mod's flow (a thread, a timer or an await of a mod that
+    /// unloaded, which threw in 33.23 as well) it throws that the mod has unloaded. Otherwise false after the 33.23 checks: the
+    /// tick thread and a mod's code. The retired instance's own call (Kiln running the mod's code as it unloads) is not late
+    /// here: it goes on as in 33.23, to the definition and Blocks.Define's "must be called from live mod code" (DECISIONS 1.0,
+    /// "the retired instance keeps its 33.23 throw everywhere").</summary>
+    internal static bool LateDefinition(string api, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out ModContext? late)
     {
-        if (!ModContext.TryCaller(api, out var mod))
-            return mod ?? throw new InvalidOperationException($"{api}: the mod has unloaded; it is called by code of the mod that outlived it (a thread, a timer or an await)");
+        if (!ModContext.TryCallerOrRetired(api, out late))
+            return late is not null ? true : throw new InvalidOperationException($"{api}: the mod has unloaded; it is called by code of the mod that outlived it (a thread, a timer or an await)");
         Services.RequireTickThread(api);
-        return mod ?? throw new InvalidOperationException($"{api} must be called from a mod's code (OnLoad or its handlers)");
+        if (late is null) throw new InvalidOperationException($"{api} must be called from a mod's code (OnLoad or its handlers)");
+        late = null;
+        return false;
+    }
+
+    /// <summary>Blocks.Define's check for an affix or a pool: the inert handle <see cref="Affixes.Define"/> and
+    /// <see cref="Affixes.DefinePool"/> answer the same caller (a boot-time author's code after its OnBoot), so the two routes
+    /// to one affix agree (DECISIONS 1.0, 12-21 1:53 PM); null for every other caller, whom Blocks.Define's own checks answer as
+    /// in 33.23 (the retired instance's own call and no mod on the thread: "must be called from live mod code"). The whole
+    /// call does nothing then, ledger included, as Affixes.Define's does: an affix makes nothing in the game, so its
+    /// registration and the mod's ledger are all a definition is.</summary>
+    internal static BlockHandle? LateBlock(string name, IBlock block) =>
+        block is AffixBlock or AffixPoolBlock && !ModContext.TryCallerOrRetired("Blocks.Define", out var late) && late is not null
+            ? Inert(late, name, block)
+            : null;
+
+    /// <summary>The answer of a late definition: a handle of nothing defined, kept nowhere (<see cref="Affixes.Find"/> and
+    /// <see cref="Blocks.Find"/> find none), that remembers its gone mod weakly for the line its members log. Its members never
+    /// throw (DECISIONS 1.0, "inert handles never throw"): <see cref="Affixes.Roll"/> of such a pool answers not Ok
+    /// (<see cref="InertRoll"/>).</summary>
+    internal static BlockHandle Inert(ModContext late, string? name, IBlock block) => block switch
+    {
+        AffixBlock a => new AffixHandle(late.Info.Id, name ?? "", a) { LateOf = new(late) },
+        AffixPoolBlock p => new AffixPoolHandle(late.Info.Id, name ?? "", p) { LateOf = new(late) },
+        _ => throw new ArgumentException("an affix or an affix pool", nameof(block)),
+    };
+
+    /// <summary>A roll of a pool of nothing defined (<see cref="Inert"/>): nothing is read, rolled or written, whoever calls and
+    /// on whichever thread; logged once per mod (the gone one) as its late call. Not Ok: the mod has unloaded, the pool was not
+    /// defined. <see cref="AffixResult.Affixes"/> is empty, as the item was not read.</summary>
+    internal static AffixResult InertRoll(ItemInstanceRef item, AffixPoolHandle pool)
+    {
+        ModContext.LateCall("Affixes.Roll", pool.LateOf!.TryGetTarget(out var late) ? late : null);
+        return new AffixResult(item, [], $"affix pool {pool.Id} was not defined: the mod has unloaded (a late DefinePool defines nothing)");
     }
 
     /// <summary>"name" of the calling mod as "mod:name"; "mod:name" as it is.</summary>

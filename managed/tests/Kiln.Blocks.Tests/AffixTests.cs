@@ -136,43 +136,213 @@ public sealed partial class AffixTests : IDisposable
         DeleteBlockFolders();  // AffixBlockTests.cs
     }
 
-    // A late call (code of a mod that already unloaded: its thread, a timer, an await) of Affixes.Define, DefinePool and Load
-    // defines nothing and subscribes nothing on the retired mod. With the gone mod on the thread it answers handles of nothing
-    // defined (no throw: the same answer as a boot-time author's call after its OnBoot, below); with no mod on the thread it
-    // keeps its refusal (it threw in 33.23 as well), which says that the mod has unloaded.
+    // ---- late calls (1.0) ----
+    // Each shape of out/v1-late-r3c-review/REVIEW.md, with the exact answer. The retired instance's own call (Kiln running the
+    // mod's code as it unloads: T on the tick, Tw on a worker) keeps its 33.23 answer, the tick check and then Blocks.Define's
+    // "must be called from live mod code" (DECISIONS 1.0, 12-21 1:53 PM). Its own thread, a timer or an await (no mod on the
+    // thread under its flow: W on a worker, Wt on the tick) throws that the mod has unloaded, as it threw in 33.23 (the tick
+    // check or "from a mod's code"). A boot-time author's code after its OnBoot (B on the tick, Bw on a worker) defined in
+    // 33.23, so it gets handles of nothing defined and never a throw. Kiln's own call (K: no mod, no gone mod's flow) is
+    // refused as before. A backend whose tick is this test's thread makes the tick checks answer as on a server.
     private const string LateFile = """{ "format": 1, "affixes": { "grim": { "name": "Grim", "stat": "strength", "tiers": [ { "min": 1, "max": 2 } ] } } }""";
     private static readonly AffixBlock Grim = new() { Name = "Grim", Stat = Stat.Strength, Tiers = [new AffixTier { Min = 1, Max = 2 }] };
 
-    [Fact]
-    public void A_late_call_of_an_unloaded_mod_defines_no_affix()
+    private sealed class TickBackend(IKilnBackend inner, Thread tick) : IKilnBackend
     {
-        var old = TestMods.Create("late-affix");
-        var state = () => (Affixes.Find("late-affix:grim") is null, Affixes.FindPool("late-affix:grims") is null);
-        var answers = new System.Collections.Concurrent.ConcurrentQueue<string>();
-        Kiln.TestKit.LateCalls.LateCall(old, () => answers.Enqueue($"affix {Affixes.Define("grim", Grim).Id}"), state);
-        Kiln.TestKit.LateCalls.LateCall(old, () => answers.Enqueue($"pool {Affixes.DefinePool("grims", new AffixPoolBlock { Affixes = [new AffixEntry { Affix = "late-affix:grim" }] }).Id}"), state);
-        Kiln.TestKit.LateCalls.LateCall(old, () => { var f = Affixes.Load(LateFile); answers.Enqueue($"file {f.Affixes.Count} {f.Pools.Count}"); }, state);
-        Assert.Equal(6, answers.Count);  // the dead instance on the tick and on a worker; no mod on the thread throws
-        Assert.Equal(2, answers.Count(a => a == "affix late-affix:grim"));
-        Assert.Equal(2, answers.Count(a => a == "pool late-affix:grims"));
-        Assert.Equal(2, answers.Count(a => a == "file 0 0"));
+        public readonly List<string> Lines = [];
+        public string Version => inner.Version;
+        public bool IsTickThread => Thread.CurrentThread == tick;
+        public bool HasFeature(string name) => inner.HasFeature(name);
+        public void Log(ulong owner, LogLevel level, string text) { lock (Lines) Lines.Add(text); }
+        public nint Service(string name, uint minVersion) => inner.Service(name, minVersion);
+        public int Count(string start) { lock (Lines) return Lines.Count(l => l.StartsWith(start, StringComparison.Ordinal)); }
     }
 
-    // A boot-time author's code after its OnBoot (a handler it left, on the tick) is late as well: in 33.23 it defined the
-    // affix, so 1.0 answers the inert handles rather than a new throw (DECISIONS 1.0, "Late calls never get a new throw on
-    // a thread").
-    [Fact]
-    public void A_boot_authors_call_after_its_OnBoot_defines_no_affix_and_throws_nothing()
+    private static T WithTick<T>(Func<TickBackend, T> body)
     {
-        var boot = TestMods.Create("boot-affix");
-        boot.EndBoot();
-        var (affix, pool, file) = TestMods.As(boot, () => (Affixes.Define("grim", Grim),
-            Affixes.DefinePool("grims", new AffixPoolBlock { Affixes = [new AffixEntry { Affix = "boot-affix:grim" }] }), Affixes.Load(LateFile)));
-        Assert.Equal(("boot-affix:grim", "boot-affix:grims"), (affix.Id, pool.Id));
-        Assert.Equal((0, 0), (file.Affixes.Count, file.Pools.Count));
-        Assert.Null(Affixes.Find("boot-affix:grim"));
-        Assert.Null(Affixes.FindPool("boot-affix:grims"));
-        Assert.Equal(0, boot.RetiringHandlers);
+        var previous = Backend.Current;
+        var tick = new TickBackend(previous, Thread.CurrentThread);
+        Backend.Current = tick;
+        ModAttribution.ForgetLogged();
+        try { return body(tick); }
+        finally { Backend.Current = previous; }
+    }
+
+    /// <summary>What a call answered, or the exception it threw ("InvalidOperationException: ...").</summary>
+    private static string Try(Func<string> call)
+    {
+        try { return call(); }
+        catch (Exception e) { return $"{e.GetType().Name}: {e.Message}"; }
+    }
+
+    /// <summary>The answers of T, Tw and W, each through the kit's late-call check (nothing changed, nothing subscribed on the
+    /// retired mod), and of Wt: no mod on the tick under the retired mod's flow.</summary>
+    private static List<string> Retired<TState>(ModContext old, Func<string> call, Func<TState> state)
+    {
+        var answers = new List<string>();
+        foreach (var shape in new[] { Kiln.TestKit.LateCallShapes.OnTick, Kiln.TestKit.LateCallShapes.DeadOnWorker, Kiln.TestKit.LateCallShapes.NullUnderFlow })
+        {
+            string? answer = null;
+            Kiln.TestKit.LateCalls.LateCall(old, () => answer = Try(call), state, shape);
+            answers.Add(answer!);
+        }
+        var before = state();
+        answers.Add(Under(old, null, call));
+        Assert.Equal(before, state());
+        return answers;
+    }
+
+    /// <summary>The call with <paramref name="mod"/> on this thread (null: none) and <paramref name="flow"/>'s flow.</summary>
+    private static string Under(ModContext? flow, ModContext? mod, Func<string> call)
+    {
+        var outer = TestMods.CurrentMod;
+        var previous = ModAttribution.Enter(flow);
+        TestMods.CurrentMod = mod;
+        try { return Try(call); }
+        finally
+        {
+            TestMods.CurrentMod = outer;
+            ModAttribution.Restore(previous);
+        }
+    }
+
+    /// <summary>The call on a worker thread of its own, with <paramref name="mod"/> on it (null: none) and its flow.</summary>
+    private static string OnWorker(ModContext? mod, Func<string> call)
+    {
+        string? answer = null;
+        var worker = new Thread(() => answer = Under(mod, mod, call));
+        worker.Start();
+        Assert.True(worker.Join(TimeSpan.FromSeconds(30)));
+        return answer!;
+    }
+
+    private static string Tick(string api) => $"InvalidOperationException: {api} must be called on the tick thread (use Scheduler.Post)";
+    private static string HasUnloaded(string api) => $"InvalidOperationException: {api}: the mod has unloaded; it is called by code of the mod that outlived it (a thread, a timer or an await)";
+    private const string NotLive = "InvalidOperationException: Blocks.Define must be called from live mod code";
+
+    [Fact]
+    public void Affixes_Define_DefinePool_and_Load_answer_each_late_shape_exactly()
+    {
+        WithTick(tick =>
+        {
+            var old = TestMods.Create("late-affix");
+            var state = () => (Affixes.Find("late-affix:grim") is null, Affixes.FindPool("late-affix:grims") is null);
+            var pool = new AffixPoolBlock { Affixes = [new AffixEntry { Affix = "late-affix:grim" }] };
+            Func<string> define = () => $"affix {Affixes.Define("grim", Grim).Id}";
+            Func<string> definePool = () => $"pool {Affixes.DefinePool("grims", pool).Id}";
+            Func<string> load = () => { var f = Affixes.Load(LateFile); return $"file {f.Affixes.Count} {f.Pools.Count}"; };
+            // T, Tw, W, Wt
+            Assert.Equal([NotLive, Tick("Affixes.Define"), HasUnloaded("Affixes.Define"), HasUnloaded("Affixes.Define")], Retired(old, define, state));
+            Assert.Equal([NotLive, Tick("Affixes.DefinePool"), HasUnloaded("Affixes.DefinePool"), HasUnloaded("Affixes.DefinePool")], Retired(old, definePool, state));
+            Assert.Equal([NotLive, Tick("Affixes.Load"), HasUnloaded("Affixes.Load"), HasUnloaded("Affixes.Load")], Retired(old, load, state));
+            // the retired instance's empty file defines nothing and needs no Blocks.Define: an empty file, as in 33.23
+            Assert.Equal("file 0 0", Under(old, old, () => { var f = Affixes.Load("""{ "format": 1 }"""); return $"file {f.Affixes.Count} {f.Pools.Count}"; }));
+            Assert.Equal((true, true), state());
+            Assert.Equal(0, old.RetiringHandlers);
+
+            // B, Bw: handles of nothing defined, no throw, logged once per member
+            var boot = TestMods.Create("boot-affix");
+            boot.EndBoot();
+            var bootPool = new AffixPoolBlock { Affixes = [new AffixEntry { Affix = "boot-affix:grim" }] };
+            Func<string> bootDefine = () => $"affix {Affixes.Define("grim", Grim).Id}";
+            Func<string> bootDefinePool = () => $"pool {Affixes.DefinePool("grims", bootPool).Id}";
+            foreach (var answer in new[] { Under(boot, boot, bootDefine), OnWorker(boot, bootDefine) }) Assert.Equal("affix boot-affix:grim", answer);
+            foreach (var answer in new[] { Under(boot, boot, bootDefinePool), OnWorker(boot, bootDefinePool) }) Assert.Equal("pool boot-affix:grims", answer);
+            foreach (var answer in new[] { Under(boot, boot, load), OnWorker(boot, load) }) Assert.Equal("file 0 0", answer);
+            Assert.Null(Affixes.Find("boot-affix:grim"));
+            Assert.Null(Affixes.FindPool("boot-affix:grims"));
+            Assert.Equal(0, boot.RetiringHandlers);
+            foreach (var api in new[] { "Affixes.Define", "Affixes.DefinePool", "Affixes.Load" })
+                Assert.Equal(1, tick.Count($"boot-affix: {api} was called after its OnBoot returned, so it did nothing"));
+
+            // K: Kiln's own call, refused as in 33.23 (on a worker, the tick check first)
+            Assert.Equal("InvalidOperationException: Affixes.Define must be called from a mod's code (OnLoad or its handlers)", Under(null, null, define));
+            Assert.Equal(Tick("Affixes.Define"), OnWorker(null, define));
+            // a live mod defines, as always
+            var live = TestMods.Create("live-affix");
+            Assert.Equal("affix live-affix:grim", Under(live, live, () => $"affix {Affixes.Define("grim", Grim).Id}"));
+            Assert.NotNull(Affixes.Find("live-affix:grim"));
+            return 0;
+        });
+    }
+
+    // Two routes to one affix answer the same (DECISIONS 1.0, 12-21 1:53 PM): a boot-time author's late Blocks.Define of an
+    // affix or a pool defines nothing, not even in the mod's blocks, as Affixes.Define does for that caller. In 33.23 (and
+    // R3c) it defined the affix. Every other shape keeps Blocks.Define's 33.23 answer: "must be called from live mod code".
+    [Fact]
+    public void Blocks_Define_of_an_affix_answers_each_late_shape_as_Affixes_Define()
+    {
+        WithTick(tick =>
+        {
+            var boot = TestMods.Create("boot-block-affix");
+            boot.EndBoot();
+            var pool = new AffixPoolBlock { Affixes = [new AffixEntry { Affix = "boot-block-affix:grim" }] };
+            Func<string> define = () => { var h = AffixBlockFace.TheBlocks.Define("grim", Grim); return $"affix {h.Id} {h.GetType().Name}"; };
+            Func<string> definePool = () => { var h = AffixBlockFace.TheBlocks.Define("grims", pool); return $"pool {h.Id} {h.GetType().Name}"; };
+            Func<string> generic = () => $"generic {AffixBlockFace.TheBlocks.Define<AffixBlock>("grim2", Grim).GetType().Name}";
+            foreach (var answer in new[] { Under(boot, boot, define), OnWorker(boot, define) }) Assert.Equal("affix boot-block-affix:grim AffixHandle", answer);
+            foreach (var answer in new[] { Under(boot, boot, definePool), OnWorker(boot, definePool) }) Assert.Equal("pool boot-block-affix:grims AffixPoolHandle", answer);
+            Assert.Equal("generic AffixHandle", Under(boot, boot, generic));
+            Assert.Null(Affixes.Find("boot-block-affix:grim"));
+            Assert.Null(Affixes.Find("boot-block-affix:grim2"));
+            Assert.Null(Affixes.FindPool("boot-block-affix:grims"));
+            Assert.Null(AffixBlockFace.TheBlocks.Find("grim", "boot-block-affix"));
+            Assert.Null(AffixBlockFace.TheBlocks.Find("grims", "boot-block-affix"));
+            Assert.Equal(0, boot.RetiringHandlers);
+            Assert.Equal(1, tick.Count("boot-block-affix: Blocks.Define was called after its OnBoot returned, so it did nothing"));
+            // its pool rolls nothing and throws nothing, as Affixes.DefinePool's does
+            var sword = Give(7, Sword, worn: false);
+            var handle = TestMods.As(boot, () => AffixBlockFace.TheBlocks.Define("grims", pool));
+            var r = As(() => handle.Roll(sword));
+            Assert.Equal((false, 0), (r.Ok, r.Affixes.Count));
+
+            // T, Tw, W, Wt and K: Blocks.Define's own refusal, as in 33.23 (it has no tick check of its own)
+            var old = TestMods.Create("late-block-affix");
+            var state = () => (Affixes.Find("late-block-affix:grim") is null, AffixBlockFace.TheBlocks.Find("grim", "late-block-affix") is null);
+            Assert.Equal([NotLive, NotLive, NotLive, NotLive], Retired(old, define, state));
+            Assert.Equal([NotLive, NotLive, NotLive, NotLive], Retired(old, definePool, state));
+            Assert.Equal(NotLive, Under(null, null, define));
+            return 0;
+        });
+    }
+
+    // An inert handle never throws (DECISIONS 1.0, 12-21 1:53 PM): a boot-time author's late DefinePool answers a pool of
+    // nothing defined, and its Roll answers not Ok, logged once, for every caller on every thread, where 33.23 rolled and R3c
+    // threw "belongs to a mod instance that has unloaded" on the thread. A live mod's call on a pool whose mod really unloaded
+    // keeps that documented throw.
+    [Fact]
+    public void A_late_pools_Roll_answers_not_Ok_and_never_throws_while_an_unloaded_mods_pool_keeps_its_throw()
+    {
+        WithTick(tick =>
+        {
+            var sword = Give(5, Sword, worn: false);
+            Assert.True(As(() => Affixes.Add(sword, "bear", 1, 2)).Ok);
+            var had = As(() => Affixes.Of(sword));
+            var boot = TestMods.Create("boot-roll");
+            boot.EndBoot();
+            var late = TestMods.As(boot, () => Affixes.DefinePool("grims", new AffixPoolBlock { Affixes = [new AffixEntry { Affix = "sword-mod:bear" }] }));
+            const string why = "affix pool boot-roll:grims was not defined: the mod has unloaded (a late DefinePool defines nothing)";
+            string Roll() { var r = late.Roll(sword, new Random(1), replace: true); return $"{r.Ok} {r.Affixes.Count} {r.Reason}"; }
+            string RollStatic() { var r = Affixes.Roll(sword, late, new Random(1), replace: true); return $"{r.Ok} {r.Affixes.Count} {r.Reason}"; }
+            var expected = $"False 0 {why}";
+            Assert.Equal(expected, Under(boot, boot, Roll));      // B
+            Assert.Equal(expected, OnWorker(boot, Roll));         // Bw: not even the tick check
+            Assert.Equal(expected, Under(boot, null, RollStatic));   // Wt: no mod on the tick under its flow
+            Assert.Equal(expected, OnWorker(null, RollStatic));   // a worker with no mod
+            Assert.Equal(expected, As(Roll));                     // a live mod handed the pool
+            Assert.Equal(expected, Under(null, null, Roll));      // Kiln's own
+            Assert.Equal(had, As(() => Affixes.Of(sword)));       // nothing rolled, nothing written
+            Assert.Equal(1, tick.Count("boot-roll: Affixes.Roll was called after its OnBoot returned, so it did nothing"));
+
+            // a pool whose mod really unloaded: a live mod's roll keeps its 33.23 throw
+            var other = TestMods.Create("roll-mod");
+            var real = TestMods.As(other, () => Affixes.DefinePool("blades", new AffixPoolBlock { Affixes = [new AffixEntry { Affix = "sword-mod:bear" }] }));
+            TestMods.Retire(other);
+            var e = Assert.Throws<ArgumentException>(() => As(() => real.Roll(sword, replace: true)));
+            Assert.StartsWith("affix pool roll-mod:blades belongs to a mod instance that has unloaded; define it again", e.Message);
+            Assert.Equal(had, As(() => Affixes.Of(sword)));
+            return 0;
+        });
     }
 
     private AffixHandle Define(string name, AffixBlock block) => TestMods.As(_h.Mod, () => Affixes.Define(name, block));

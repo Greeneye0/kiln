@@ -46,6 +46,8 @@ public static partial class Blocks
     public static BlockHandle<T> Define<T>(string name, T block) where T : class, IBlock
     {
         ArgumentNullException.ThrowIfNull(block);
+        // an affix or a pool of a boot-time author's code after its OnBoot: nothing, the inert handle Affixes.Define answers
+        if (AffixRuntime.LateBlock(name, block) is { } inert) return (BlockHandle<T>)inert;
         KindCompiler.RefuseInsideCompile("Blocks.Define");
         // Mod.OnBoot stages with BootDefinitions: a live definition there would register before the generation is checked
         if (BootFrame.Current is { } boot)
@@ -105,12 +107,17 @@ public static partial class Blocks
 
     /// <summary>Defines an affix (a kind of rolled modifier on one item) as the calling mod's: the same registration as
     /// <see cref="Affixes.Define"/> and a data file's "affixes" section. The handle's <see cref="AffixHandle.Id"/>,
-    /// <c>"mod:name"</c>, is what rolled items keep. It asks nothing of players' games.</summary>
+    /// <c>"mod:name"</c>, is what rolled items keep. It asks nothing of players' games. For a late call it answers what
+    /// <see cref="Affixes.Define"/> answers the same caller: a boot-time author's code after its OnBoot defines nothing, not
+    /// even in the mod's blocks (<see cref="Find"/> finds none), and gets a handle of nothing defined, since 1.0; the retired
+    /// instance's own call and code with no mod on the thread get "must be called from live mod code", as before 1.0.</summary>
     public static AffixHandle Define(string name, AffixBlock block) => (AffixHandle)Define<AffixBlock>(name, block);
 
     /// <summary>Defines an affix pool (which items roll which affixes) as the calling mod's: the same as
     /// <see cref="Affixes.DefinePool"/> and a data file's "affixPools" section. Its entries name affixes of this mod's code or
-    /// data files, or another loaded mod's. The handle rolls: <see cref="AffixPoolHandle.Roll"/>.</summary>
+    /// data files, or another loaded mod's. The handle rolls: <see cref="AffixPoolHandle.Roll"/>. A late call answers as for an
+    /// affix (<see cref="Define(string, AffixBlock)"/>): a boot-time author's code after its OnBoot gets a pool of nothing
+    /// defined, whose <see cref="AffixPoolHandle.Roll"/> rolls nothing and throws nothing, since 1.0.</summary>
     public static AffixPoolHandle Define(string name, AffixPoolBlock block) => (AffixPoolHandle)Define<AffixPoolBlock>(name, block);
 
     /// <summary>Defines a rarity roll (which item types roll which rarity when they are crafted or dropped as loot) as the

@@ -233,6 +233,10 @@ public sealed class AffixHandle : BlockHandle<AffixBlock>
     /// <summary>What the block lowered to (Blocks.Lowered), kept for the data pass that puts a data file's affix back.</summary>
     internal System.Text.Json.Nodes.JsonObject? Lowered { get; set; }
 
+    /// <summary>A handle of nothing defined (a late definition's answer, AffixRuntime.Inert): its gone mod, weakly. Null for a
+    /// definition.</summary>
+    internal WeakReference<ModContext>? LateOf { get; init; }
+
     /// <inheritdoc cref="Id"/>
     public override string ToString() => Id;
 }
@@ -251,7 +255,13 @@ public sealed class AffixPoolHandle : BlockHandle<AffixPoolBlock>
 
     internal System.Text.Json.Nodes.JsonObject? Lowered { get; set; }
 
-    /// <summary>Rolls the pool onto <paramref name="item"/>: <see cref="Affixes.Roll(ItemInstanceRef, AffixPoolHandle, Random?, bool)"/>.</summary>
+    /// <summary>A pool of nothing defined (a late definition's answer, AffixRuntime.Inert): its gone mod, weakly, for the line
+    /// its <see cref="Roll"/> logs. Null for a definition.</summary>
+    internal WeakReference<ModContext>? LateOf { get; init; }
+
+    /// <summary>Rolls the pool onto <paramref name="item"/>: <see cref="Affixes.Roll(ItemInstanceRef, AffixPoolHandle, Random?, bool)"/>.
+    /// A pool of nothing defined (a late <see cref="Affixes.DefinePool"/>'s answer, since 1.0) rolls nothing and throws nothing:
+    /// not Ok, the mod has unloaded.</summary>
     [ServerOnly]
     [TickThreadOnly]
     [RequiresCapability(Affixes.Capability)]
