@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// GameInput.Ammo, play.Ammo and play.SelectAmmo(ItemId) (since 0.2.0-dev.33.23, mod API 0.2.71; the owner's ask of 12-20:
+// GameInput.Ammo, play.Ammo and play.SelectAmmoItem(ItemId) (since 0.2.0-dev.33.23, mod API 0.2.71; the owner's ask of 12-20:
 // "if I can grab the ammo at this index, and maybe iterate through and see what ammo the player has"). Every "do" gets a
 // "get": GameInputPlayer.SelectAmmo(i) picks place i of the list the game shows for the item in hand, and this reads that
 // list, so that list[i] is what SelectAmmo(i) picks. Native: kiln.ui.ammo v2's list (kiln_ui_ammo.h), owned copies of the
@@ -32,7 +32,7 @@ public readonly record struct AmmoEntry(int Index, ItemId Item, int Count)
 /// <remarks>
 /// <para>The order is the player's sort of the list (the game's sort button: where the items lie, last used, amount,
 /// curated, favourites), so an item's place can change: after a pick (last used), when a count changes (amount), when a
-/// stack moves. Find an item with <see cref="IndexOf"/>, or pick it with <c>play.SelectAmmo(item)</c>, rather than keeping
+/// stack moves. Find an item with <see cref="IndexOf"/>, or pick it with <c>play.SelectAmmoItem(item)</c>, rather than keeping
 /// a place. Mod rows of <c>Ui.AmmoList.Provide</c> are in it as the HUD shows them.</para>
 /// <para>The game builds the list again every frame; Kiln copies it after each build. <see cref="Revision"/> changes when
 /// anything in any list, the item in hand or the session changes, and the read returns the same object until it does, so
@@ -115,7 +115,7 @@ public sealed class PlayerAmmo : IReadOnlyList<AmmoEntry>
 }
 
 /// <summary>The ammunition list's reads and the pick by item: <c>GameInput.Ammo</c>, <c>GameInput.AmmoOf(kind)</c>,
-/// <c>play.Ammo</c> and <c>play.SelectAmmo(item)</c>. Since 0.2.0-dev.33.23 (mod API 0.2.71).</summary>
+/// <c>play.Ammo</c> and <c>play.SelectAmmoItem(item)</c>. Since 0.2.0-dev.33.23 (mod API 0.2.71).</summary>
 public static unsafe class GameInputAmmo
 {
     extension(GameInput)
@@ -152,11 +152,14 @@ public static unsafe class GameInputAmmo
         public PlayerAmmo Ammo => Read(UiAmmoNative.StockActive);
 
         /// <summary>Chooses <paramref name="item"/> in the list the game shows for the item in hand: its place in
-        /// <c>play.Ammo</c> now, as <see cref="GameInputPlayer.SelectAmmo(int)"/> picks it.</summary>
+        /// <c>play.Ammo</c> now, as <see cref="GameInputPlayer.SelectAmmo(int)"/> picks it. Since 0.2.0-dev.33.23 (mod API
+        /// 0.2.71); a name of its own beside <c>SelectAmmo(int)</c>, so <c>play.SelectAmmo(default)</c> and
+        /// <c>var pick = play.SelectAmmo;</c> keep their meaning.</summary>
         /// <remarks>The place is found when this is called and the game takes it at the next input sample. The list is
         /// built again every frame, so in that frame it can change under the place: rarely, when the list is sorted by
-        /// last use or amount and the player picks or a count changes in the same frame. Check
-        /// <c>play.Ammo.Selected</c> afterwards when that matters. An item the list does not have answers
+        /// last use or amount and the player picks or a count changes in the same frame, or when the item in hand changes
+        /// in that frame (the game then takes the place in the new item's list). Check <c>play.Ammo.Selected</c>
+        /// afterwards when that matters. An item the list does not have answers
         /// <see cref="GameInputRefusal.NotListed"/> at once and sends nothing; a build without the list's read
         /// (<c>ui.ammo.list</c> off) or without the input answers <see cref="GameInputRefusal.Unsupported"/>. Otherwise as
         /// <see cref="GameInputPlayer.SelectAmmo(int)"/>.</remarks>
@@ -166,11 +169,11 @@ public static unsafe class GameInputAmmo
         /// <exception cref="InvalidOperationException">16 unfinished steps already.</exception>
         /// <example><code>
         /// var fire = new ItemId(0x1234abcd);  // the fire spell
-        /// var r = await play.SelectAmmo(fire);
+        /// var r = await play.SelectAmmoItem(fire);
         /// if (r.Refusal == GameInputRefusal.NotListed) Log.Info("the player carries no fire spell for this staff");
         /// </code></example>
         [ClientOnly, AnyThread]
-        public Task<GameInputResult> SelectAmmo(ItemId item)
+        public Task<GameInputResult> SelectAmmoItem(ItemId item)
         {
             ArgumentNullException.ThrowIfNull(play);
             ObjectDisposedException.ThrowIf(play.Core.Ended, play);

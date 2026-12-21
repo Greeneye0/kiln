@@ -109,7 +109,7 @@ internal sealed unsafe class UiAmmoFake : IKitFake
             "(up to 128 game rows, or the composed rows), the selection, the item in hand (the kind a test held last: Hold also " +
             "takes the AmmoKinds the HUD lists for other items, such as building materials and fishing bait) and the revision. " +
             "Offline: the game's hook, its drawing and its equip request, a stack that leaves the backpack before the game " +
-            "builds its rows again, and play.SelectAmmo (no game input in the kit)."));
+            "builds its rows again, and play.SelectAmmo and SelectAmmoItem (no game input in the kit)."));
 
     internal static UiAmmoFakeState? State =>
         FakeTables.Active(Service) is { } h ? KitFakes.State<UiAmmoFakeState>(h) : null;

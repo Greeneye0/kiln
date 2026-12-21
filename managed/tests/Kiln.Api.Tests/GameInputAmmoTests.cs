@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// GameInput.Ammo, GameInput.AmmoOf, play.Ammo and play.SelectAmmo(ItemId) (Kiln.Ui's GameInputAmmo, 0.2.0-dev.33.23) on a
+// GameInput.Ammo, GameInput.AmmoOf, play.Ammo and play.SelectAmmoItem(ItemId) (Kiln.Ui's GameInputAmmo, 0.2.0-dev.33.23) on a
 // fake kiln.ui.ammo v2 list and the fake kiln.client.game_input: the binding byte for byte, the list as native copies it
 // (list[i] is the place SelectAmmo(i) picks), the read every frame without a new object, the pick by item finding the place
 // and refusing an item the list does not have. What native copies is native/services/tools/tests/ammo_listing.cpp.
@@ -162,11 +162,11 @@ public sealed unsafe class GameInputAmmoTests : IDisposable
     }
 
     [Fact]
-    public void SelectAmmo_of_an_item_plays_its_place_and_refuses_one_not_listed()
+    public void SelectAmmoItem_plays_the_items_place_and_refuses_one_not_listed()
     {
         FakeAmmoList.Set(UiAmmoNative.StockSpell, held: 0x70, selected: 0, (201, 1), (202, 1), (203, 1));
         using var play = GameInput.Play();
-        _ = play.SelectAmmo(new ItemId(203));
+        _ = play.SelectAmmoItem(new ItemId(203));
         var step = FakeGameInputTable.Steps[^1].Step;
         Assert.Equal((GameInputNative.StepSelectAmmo, 0u, 2), (step.Kind, step.Flags, step.Slot));  // place 2, absolute
         // the instance SelectAmmo(int) is untouched by the item overload
@@ -174,21 +174,21 @@ public sealed unsafe class GameInputAmmoTests : IDisposable
         Assert.Equal(1, FakeGameInputTable.Steps[^1].Step.Slot);
         var steps = FakeGameInputTable.Steps.Count;
         // not in the list: refused at once, nothing sent
-        var r = Done(play.SelectAmmo(new ItemId(999)));
+        var r = Done(play.SelectAmmoItem(new ItemId(999)));
         Assert.Equal((false, GameInputRefusal.NotListed), (r.Ok, r.Refusal));
         Assert.Equal("the item is not in the list the game shows for the item in hand", r.Reason);
-        Assert.Equal(GameInputRefusal.NotListed, Done(play.SelectAmmo(default(ItemId))).Refusal);  // item 0: none
+        Assert.Equal(GameInputRefusal.NotListed, Done(play.SelectAmmoItem(default)).Refusal);  // item 0: none
         // no list read yet: not listed either
         FakeAmmoList.Rc = 2;
-        Assert.Equal(GameInputRefusal.NotListed, Done(play.SelectAmmo(new ItemId(201))).Refusal);
+        Assert.Equal(GameInputRefusal.NotListed, Done(play.SelectAmmoItem(new ItemId(201))).Refusal);
         FakeAmmoList.Rc = 0;
         // the read is off on this build: unsupported, as SelectAmmo(int) where the input is missing
         _backend.Features.Remove(Ui.AmmoList.ListCapability);
-        Assert.Equal(GameInputRefusal.Unsupported, Done(play.SelectAmmo(new ItemId(201))).Refusal);
+        Assert.Equal(GameInputRefusal.Unsupported, Done(play.SelectAmmoItem(new ItemId(201))).Refusal);
         _backend.Features.Add(Ui.AmmoList.ListCapability);
         Assert.Equal(steps, FakeGameInputTable.Steps.Count);
         play.Dispose();
-        Assert.Throws<ObjectDisposedException>(() => { _ = play.SelectAmmo(new ItemId(201)); });
+        Assert.Throws<ObjectDisposedException>(() => { _ = play.SelectAmmoItem(new ItemId(201)); });
     }
 }
 

@@ -15,7 +15,7 @@ Kiln.GameInputAmmo
 Kiln.GameInputAmmo.extension(Kiln.GameInput!)
 Kiln.GameInputAmmo.extension(Kiln.GameInputPlayer!)
 Kiln.GameInputAmmo.extension(Kiln.GameInputPlayer!).Ammo.get -> Kiln.PlayerAmmo!
-Kiln.GameInputAmmo.extension(Kiln.GameInputPlayer!).SelectAmmo(Kiln.ItemId item) -> System.Threading.Tasks.Task<Kiln.GameInputResult!>!
+Kiln.GameInputAmmo.extension(Kiln.GameInputPlayer!).SelectAmmoItem(Kiln.ItemId item) -> System.Threading.Tasks.Task<Kiln.GameInputResult!>!
 Kiln.PlayerAmmo
 Kiln.PlayerAmmo.Contains(Kiln.ItemId item) -> bool
 Kiln.PlayerAmmo.Count.get -> int
@@ -35,7 +35,7 @@ override Kiln.PlayerAmmo.ToString() -> string!
 static Kiln.AmmoEntry.operator !=(Kiln.AmmoEntry left, Kiln.AmmoEntry right) -> bool
 static Kiln.AmmoEntry.operator ==(Kiln.AmmoEntry left, Kiln.AmmoEntry right) -> bool
 static Kiln.GameInputAmmo.AmmoOf(Kiln.AmmoKinds kind) -> Kiln.PlayerAmmo!
-static Kiln.GameInputAmmo.SelectAmmo(this Kiln.GameInputPlayer! play, Kiln.ItemId item) -> System.Threading.Tasks.Task<Kiln.GameInputResult!>!
+static Kiln.GameInputAmmo.SelectAmmoItem(this Kiln.GameInputPlayer! play, Kiln.ItemId item) -> System.Threading.Tasks.Task<Kiln.GameInputResult!>!
 static Kiln.GameInputAmmo.extension(Kiln.GameInput!).Ammo.get -> Kiln.PlayerAmmo!
 static Kiln.GameInputAmmo.extension(Kiln.GameInput!).AmmoOf(Kiln.AmmoKinds kind) -> Kiln.PlayerAmmo!
 static Kiln.GameInputAmmo.get_Ammo() -> Kiln.PlayerAmmo!

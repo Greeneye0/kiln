@@ -29,7 +29,7 @@ public sealed partial class KilnHarness
 /// each kind's list as the HUD shows it: the game's rows (up to 128) or the rows Kiln.Ui composed, the selection on its
 /// item, and the list of the item in hand, which is the kind a test held last (<see cref="Hold(AmmoKinds, ItemId,
 /// AmmoListRow[])"/> also takes the kinds the HUD lists for other items: materials for building tools, bait for a fishing
-/// rod). <c>play.SelectAmmo</c> is not modelled (the kit has no game input).</para>
+/// rod). <c>play.SelectAmmo</c> and <c>play.SelectAmmoItem</c> are not modelled (the kit has no game input).</para>
 /// <para><b>Not modelled.</b> The game's hook and drawing, its equip request, the server half (a pick does nothing to any
 /// inventory), the pick queue's thread. The game's rows are the backpack here, so a stack that leaves the backpack before
 /// the game builds its rows again (a pick of its row reaches <c>Picked</c> in the game since 0.2.0-dev.31.10, GitHub issue
