@@ -7,6 +7,10 @@ names	GameTree.Lab	agent/skills/kiln-modding/references/pitfalls.md	a wildcard i
 names	ModContext.Owner	agent/skills/kiln-modding/references/pitfalls.md	deliberate: a Kiln internal that a mod must not read by reflection (the row is the warning)
 names	ModContext.Owner	docs/kiln/ui.md	internal member, named in the table of what the native calls became so the maintainer can find the old code
 names	ModContext.CurrentMod	docs/kiln/services/README.md	internal member (Mod.cs), named in the service author's guide for the code that tracks the calling mod
+names	ModContext.TryCaller	docs/kiln/services/README.md	internal member (Mod.cs), named in the service author's guide to late calls (since 1.0)
+names	ModContext.LateCall	docs/kiln/services/README.md	internal member (Mod.cs), named in the service author's guide to late calls (since 1.0)
+names	ModContext.TryRegister	docs/kiln/services/README.md	internal member (Mod.cs), named in the service author's guide to late calls (since 1.0)
+names	ModContext.TryOnRetiring	docs/kiln/services/README.md	internal member (Mod.cs), named in the service author's guide to late calls (since 1.0)
 names	Config.AnyChanged	docs/kiln/sync.md	internal event of Kiln.Api, described in the sync design page for maintainers
 names	ConfigFile.ApplyServerValues	docs/kiln/sync.md	internal method of Kiln.Api, described in the sync design page for maintainers
 names	UiWindow.Retitle	docs/kiln/translating-game.md	internal method of Kiln.Ui, named in the guide for Kiln's own windows (a mod cannot call it)

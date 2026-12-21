@@ -70,7 +70,16 @@ struct Entry {
     bool stop_req = false, stop_immediate = false;
     bool move_req = false;  // a move (core_move) waits for the next update with an instance
     bool moved = false;     // moved since its start: a new instance of the entry gets the moved transform too
-    std::vector<ParamOp> params;
+    std::vector<ParamOp> params;  // the queue for the game: sent at the next update with an instance, then cleared
+    // Kiln's copy of the 64-byte parameter block the effect plays with (get_param, get_block; since 1.0). Only Kiln writes the block
+    // of an instance it played after the start (docs/re/vfx.md 2.6), so the copy is exact: start() sets it to the block it passes, or
+    // to the VFX's defaults when it passes none (what VfxCreateInstance copies), and each later value the VFX takes goes into it.
+    VfxParamLayout layout;     // read at every start
+    bool block_known = false;  // the layout was read: block holds what the effect plays with
+    uint32_t block[16] = {};
+    // The values the VFX took after its start, the last one per name, in the order they were last set. A new instance of the entry
+    // starts from the start block, so it gets these again. At most one per slot of the layout.
+    std::vector<ParamOp> later;
 };
 
 std::mutex g_mu;  // everything below
@@ -79,7 +88,7 @@ std::set<std::string> g_preload_done;
 std::vector<std::string> g_preload_queue;
 KilnVfx g_next = 1;
 uint32_t g_live = 0;
-uint64_t g_played = 0, g_failed = 0, g_moves = 0;
+uint64_t g_played = 0, g_failed = 0, g_moves = 0, g_resent = 0;
 int g_logged_plays = 0, g_logged_ends = 0, g_logged_fails = 0;
 uint64_t g_last_sweep = 0;
 bool g_said_no_game = false;
@@ -130,6 +139,7 @@ void finish(Entry& e, uint32_t state, uint32_t reason) {
     e.reason = reason;
     e.ended_ms = now_ms();
     e.params.clear();
+    e.later.clear();
     if (g_live) --g_live;
     if (state == KILN_VFX_FAILED) ++g_failed;
     const bool fail = state == KILN_VFX_FAILED;
@@ -188,17 +198,38 @@ FxTiming timing_of(Game& game, void* fxc, Entry& e) {
 
 // The values the VFX describes go into the block it starts with, over its defaults, and leave the entry; the rest wait for an instance
 // and VfxSetParameter, which ignores what the VFX doesn't have. Returns how many went into the block.
+//
+// Since 1.0 the VFX's layout is read at every start, also without parameters: Kiln's copy of the block starts here, as exactly the
+// block passed, or the VFX's defaults when none is passed (VfxCreateInstance's rule). The block passed to the game is as before.
 size_t start_params(Game& game, void* fxc, Entry& e, FxParams* block) {
-    if (e.params.empty()) return 0;
-    VfxParamLayout l;
-    if (!game.vfx_params(fxc, e.guid, &l) || !l.count) return 0;
+    VfxParamLayout& l = e.layout;
+    e.block_known = game.vfx_params(fxc, e.guid, &l);
+    if (!e.block_known) {
+        l = VfxParamLayout{};
+        return 0;
+    }
+    std::memcpy(e.block, l.defaults, sizeof e.block);
+    if (e.params.empty() || !l.count) return 0;
     std::memcpy(block->data, l.defaults, sizeof block->data);
     const size_t before = e.params.size();
     std::erase_if(e.params, [&](const ParamOp& p) { return put_start_param(l, p.hash, p.type, p.data, p.size, block); });
     const size_t taken = before - e.params.size();
-    if (taken) block->has = 1;
-    else *block = FxParams{};
+    if (taken) {
+        block->has = 1;
+        std::memcpy(e.block, block->data, sizeof e.block);
+    } else {
+        *block = FxParams{};
+    }
     return taken;
+}
+
+bool same_op(const ParamOp& a, uint32_t hash, uint32_t type, size_t size) { return a.hash == hash && a.type == type && a.size == size; }
+
+// A value set after the start (core_set_param, g_mu held): into Kiln's copy when the VFX takes it, and kept for a new instance.
+void note_later(Entry& e, const ParamOp& op) {
+    if (!put_param(e.layout, op.hash, op.type, op.data, op.size, e.block)) return;  // the game ignores it as well
+    std::erase_if(e.later, [&](const ParamOp& p) { return same_op(p, op.hash, op.type, op.size); });
+    e.later.push_back(op);
 }
 
 // PENDING -> the game (update thread, g_mu held).
@@ -315,6 +346,17 @@ void update(Game& game, const Frame& f, Entry& e) {
         game.stop(f, e.fx, true);
         finish(e, KILN_VFX_STOPPED, KILN_VFX_END_NO_INSTANCE);
         return;
+    }
+    // A new instance (the FxController made the entry one: a retried start, culling) starts from the entry's start block, so the values
+    // the VFX took after the start are sent to it again (since 1.0; before, they were lost there). The queue then sends only what is
+    // not among them.
+    if (instance && fresh && !e.later.empty()) {
+        for (const auto& p : e.later) game.set_param(f, instance, p.hash, p.type, p.data, p.size);
+        std::erase_if(e.params, [&](const ParamOp& q) {
+            return std::any_of(e.later.begin(), e.later.end(),
+                               [&](const ParamOp& p) { return same_op(p, q.hash, q.type, q.size) && std::memcmp(p.data, q.data, q.size) == 0; });
+        });
+        ++g_resent;
     }
     if (instance && !e.params.empty()) {
         for (const auto& p : e.params) game.set_param(f, instance, p.hash, p.type, p.data, p.size);
@@ -441,14 +483,33 @@ void read_params(const uint8_t* res, const ResLayout& l, VfxParamLayout* out) {
     }
 }
 
-bool put_start_param(const VfxParamLayout& l, uint32_t hash, uint32_t type, const void* data, size_t size, FxParams* block) {
-    for (uint32_t i = 0; i < l.count; ++i) {
+namespace {
+// The slot of that name, type and size in the layout, or null. read_params keeps only slots inside the 64-byte block.
+const VfxParamSlot* slot_of(const VfxParamLayout& l, uint32_t hash, uint32_t type, size_t size) {
+    for (uint32_t i = 0; i < l.count && i < std::size(l.slots); ++i) {
         const VfxParamSlot& s = l.slots[i];
-        if (s.hash != hash || s.type != type || s.count != size) continue;
-        std::memcpy(reinterpret_cast<uint8_t*>(block->data) + s.start, data, size);
-        return true;
+        if (s.hash == hash && s.type == type && s.count == size && s.start + s.count <= sizeof l.defaults) return &s;
     }
-    return false;
+    return nullptr;
+}
+}  // namespace
+
+bool put_param(const VfxParamLayout& l, uint32_t hash, uint32_t type, const void* data, size_t size, uint32_t block[16]) {
+    const VfxParamSlot* s = slot_of(l, hash, type, size);
+    if (!s) return false;
+    std::memcpy(reinterpret_cast<uint8_t*>(block) + s->start, data, size);
+    return true;
+}
+
+bool get_param(const VfxParamLayout& l, uint32_t hash, uint32_t type, void* out, size_t size, const uint32_t block[16]) {
+    const VfxParamSlot* s = slot_of(l, hash, type, size);
+    if (!s) return false;
+    std::memcpy(out, reinterpret_cast<const uint8_t*>(block) + s->start, size);
+    return true;
+}
+
+bool put_start_param(const VfxParamLayout& l, uint32_t hash, uint32_t type, const void* data, size_t size, FxParams* block) {
+    return put_param(l, hash, type, data, size, block->data);
 }
 
 int64_t one_shot_ns(const VfxLengths& v) {
@@ -692,18 +753,57 @@ KilnResult core_set_param(KilnVfx vfx, uint32_t hash, uint32_t type, const void*
     if (it == g_entries.end()) return KILN_ERR_NOT_FOUND;
     Entry& e = it->second;
     if (final_state(e.state)) return KILN_OK;
-    for (auto& p : e.params)  // the last value of a name wins
-        if (p.hash == hash && p.type == type && p.size == size) {
-            std::memcpy(p.data, data, size);
-            return KILN_OK;
-        }
-    if (e.params.size() >= kMaxParams) return KILN_ERR_BUFFER_TOO_SMALL;
     ParamOp op{};
     op.hash = hash;
     op.type = type;
     op.size = static_cast<uint8_t>(size);
     std::memcpy(op.data, data, size);
-    e.params.push_back(op);
+    auto queued = std::find_if(e.params.begin(), e.params.end(), [&](const ParamOp& p) { return same_op(p, hash, type, size); });
+    if (queued != e.params.end()) {
+        *queued = op;  // the last value of a name wins
+    } else {
+        if (e.params.size() >= kMaxParams) return KILN_ERR_BUFFER_TOO_SMALL;
+        e.params.push_back(op);
+    }
+    // Playing: Kiln's copy of the block takes it now, as the game will at the next update (before the start, start() puts what the VFX
+    // describes into the start block, and the copy with it).
+    if (e.state == KILN_VFX_PLAYING && e.block_known) note_later(e, op);
+    return KILN_OK;
+}
+
+// Vfx.TryGet (since 1.0): the value a parameter of the effect has now, from Kiln's copy of its block. While the effect is pending, the
+// last value set under that name, type and size (its block is not known before the start). Not found: an unknown handle, one that has
+// ended or whose stop was asked for (it reads stopped at once, as core_state), a name, type or size the VFX does not have, nothing set
+// yet while pending, or a layout kiln.vfx could not read on this build.
+KilnResult core_get_param(KilnVfx vfx, uint32_t hash, uint32_t type, void* out, size_t size) {
+    if (!out || !size || size > kMaxParamBytes) return KILN_ERR_INVALID_ARGUMENT;
+    std::lock_guard lk(g_mu);
+    sweep(now_ms());
+    auto it = g_entries.find(vfx);
+    if (it == g_entries.end()) return KILN_ERR_NOT_FOUND;
+    const Entry& e = it->second;
+    if (final_state(e.state) || e.stop_req) return KILN_ERR_NOT_FOUND;
+    if (e.state == KILN_VFX_PENDING) {
+        for (const auto& p : e.params)
+            if (same_op(p, hash, type, size)) {
+                std::memcpy(out, p.data, size);
+                return KILN_OK;
+            }
+        return KILN_ERR_NOT_FOUND;
+    }
+    return e.block_known && get_param(e.layout, hash, type, out, size, e.block) ? KILN_OK : KILN_ERR_NOT_FOUND;
+}
+
+// Vfx.ParametersOf (since 1.0): the whole block the effect plays with, once it started.
+KilnResult core_get_block(KilnVfx vfx, uint32_t out[16]) {
+    if (!out) return KILN_ERR_INVALID_ARGUMENT;
+    std::lock_guard lk(g_mu);
+    sweep(now_ms());
+    auto it = g_entries.find(vfx);
+    if (it == g_entries.end()) return KILN_ERR_NOT_FOUND;
+    const Entry& e = it->second;
+    if (e.state != KILN_VFX_PLAYING || e.stop_req || !e.block_known) return KILN_ERR_NOT_FOUND;
+    std::memcpy(out, e.block, sizeof e.block);
     return KILN_OK;
 }
 
@@ -801,21 +901,23 @@ KilnResult core_status_json(char* buf, size_t cap, size_t* out_len) {
     KilnVfxStatus s{};
     s.size = sizeof s;
     core_status(&s);
-    uint64_t moves = 0;
+    uint64_t moves = 0, resent = 0;
     {
         std::lock_guard lk(g_mu);
         moves = g_moves;
+        resent = g_resent;
     }
     char b[512];
     std::snprintf(b, sizeof b,
                   "{\"guard\":%s,\"play\":%s,\"move\":%s,\"controller\":%s,\"system\":%s,\"sim\":%s,\"registered\":%u,\"mapCapacity\":%u,"
-                  "\"thread\":%u,\"live\":%u,\"played\":%llu,\"failed\":%llu,\"refused\":%llu,\"updates\":%llu,\"moves\":%llu,\"handles\":[",
+                  "\"thread\":%u,\"live\":%u,\"played\":%llu,\"failed\":%llu,\"refused\":%llu,\"updates\":%llu,\"moves\":%llu,\"resent\":%llu,\"handles\":[",
                   (s.flags & KILN_VFX_HAS_GUARD) ? "true" : "false", (s.flags & KILN_VFX_HAS_PLAY) ? "true" : "false",
                   (s.flags & KILN_VFX_HAS_MOVE) ? "true" : "false",
                   (s.flags & KILN_VFX_CONTROLLER) ? "true" : "false", (s.flags & KILN_VFX_SYSTEM) ? "true" : "false",
                   (s.flags & KILN_VFX_SIM) ? "true" : "false", s.registered, s.map_capacity, s.thread, s.live,
                   static_cast<unsigned long long>(s.played), static_cast<unsigned long long>(s.failed),
-                  static_cast<unsigned long long>(s.refused), static_cast<unsigned long long>(s.updates), static_cast<unsigned long long>(moves));
+                  static_cast<unsigned long long>(s.refused), static_cast<unsigned long long>(s.updates), static_cast<unsigned long long>(moves),
+                  static_cast<unsigned long long>(resent));
     std::string j = b;
     {
         std::lock_guard lk(g_mu);

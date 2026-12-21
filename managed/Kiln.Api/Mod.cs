@@ -437,7 +437,8 @@ public sealed class ModContext
     /// for the mod (the decision for 1.0: a late subscription never runs later, since running it later would remove state that
     /// a newer load of the same mod id holds). True means <paramref name="cleanup"/> runs in <see cref="Retire"/>, exactly once
     /// (unless removed with <c>Retiring -=</c>). Race-free against Retire on another thread: see <see cref="TryRegister(Action, Action, Action)"/> for
-    /// the ordering. Any thread.</summary>
+    /// the ordering. A boot author's context is never retired: what its OnBoot subscribes here stays stored and never runs,
+    /// as its registrations stay (see <see cref="BootEnded"/>). Any thread.</summary>
     internal bool TryOnRetiring(Action cleanup)
     {
         ArgumentNullException.ThrowIfNull(cleanup);
@@ -461,8 +462,9 @@ public sealed class ModContext
     /// under the lock <see cref="TryOnRetiring"/> checks and subscribes under. Here: (a) gone? refuse; (b) <see cref="TryOnRetiring"/>; (c)
     /// <paramref name="add"/>; (d) a full fence; (e) gone? undo. Then either (e) sees (1), and the caller undoes, or (1) comes
     /// after (d), so every handler Retire runs in (2) runs after (c) and sees the entry; with the fences on both sides the
-    /// two cannot both miss each other (a store-then-load pair on each side). (b) succeeding means the handler runs in (2);
-    /// failing means (1) already happened.</para>
+    /// two cannot both miss each other (a store-then-load pair on each side). (b) succeeding means the handler runs in (2),
+    /// unless (e) saw (1) and removed it before a round took it (then <paramref name="undo"/> alone runs); failing means (1)
+    /// already happened.</para>
     /// <para>So <paramref name="add"/>, <paramref name="undo"/> and the mod's cleanup must agree on shared state (the service's
     /// lock, or a concurrent collection), as any state they share already must, and <paramref name="undo"/> and the cleanup
     /// must be idempotent with each other: when the unload races the add, both may run. A cleanup the service subscribed
@@ -542,7 +544,23 @@ public sealed class ModContext
                 break;
             }
             foreach (Action cleanup in retiring.GetInvocationList())
-                try { cleanup(); } catch { /* one service's cleanup must not stop the others or the unload */ }
+            {
+                try { cleanup(); }
+                catch (Exception e)
+                {
+                    // one service's cleanup must not stop the others or the unload; it is Kiln's bug, so Kiln's line says it
+                    try
+                    {
+                        Backend.Current.Log(0, LogLevel.Warn,
+                            $"{Info.Id}: a cleanup at its unload threw {e.GetType().Name}: {e.Message} " +
+                            $"({cleanup.Method.DeclaringType?.FullName}.{cleanup.Method.Name}); the other cleanups ran");
+                    }
+                    catch
+                    {
+                        // a log line must not stop the unload
+                    }
+                }
+            }
         }
         // Retirement finishes polling. A completed step can capture a participant, its assembly
         // and the entire collectible load context even when only a stale ModContext is retained.

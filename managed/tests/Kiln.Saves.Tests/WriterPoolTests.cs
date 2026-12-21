@@ -642,6 +642,86 @@ public sealed class WriterPoolTests : IDisposable
         Assert.Equal(DataMatch.Exact, _h.Restart(3, new FakeInstanceWorld()));
     }
 
+    /// <summary>Late calls (1.0): a timer or a thread made inside a mod's call captures that mod's flow, and once that mod unloads
+    /// what it does with no mod on the thread reads as the mod's late call. The writer's start check (it re-arms while the
+    /// runner has not started and writes every mod's queued jobs) and its own thread (while the pool is off) are Kiln's, for
+    /// the session: they start with no mod's flow, whoever's save made them.</summary>
+    [Fact]
+    public void TheStartCheckAndTheOwnThreadNeverCarryTheFlowOfTheModWhoseSaveMadeThem()
+    {
+        var mod = HostAccess.CreateContext(new ModInfo("saver", "saver", "1.0", "."), 0x9100, ".");
+        var tick = Environment.CurrentManagedThreadId;
+        var off = new List<(string? Thread, ModContext? Flowed)>();
+        WorldStore.IoHook = _ =>
+        {
+            if (Environment.CurrentManagedThreadId != tick)
+                lock (off) off.Add((Thread.CurrentThread.Name, ModAttribution.FlowedMod));
+        };
+        void AsTheMod(Action save)
+        {
+            var previous = ModAttribution.Enter(mod);
+            try { save(); }
+            finally { ModAttribution.Restore(previous); }
+        }
+
+        // the start check: every pool worker busy, so the runner admitted in the mod's save does not start and the check writes
+        SetKnob("StartGrace", TimeSpan.FromMilliseconds(500));
+        using var native = new FakeSavesTable();
+        Bundles(1);
+        Save(1);
+        Written();
+        Assert.True(Store.Writer.Stop("before the busy pool"));
+        using var release = new ManualResetEventSlim();
+        _gates.Add(release);
+        var running = 0;
+        var blockers = Enumerable.Range(0, 4).Select(i => new ComponentTask(0x89000 + (ulong)i, "other", "blocker", _ =>
+        {
+            Interlocked.Increment(ref running);
+            release.Wait(Long);
+        }).Start()).ToList();
+        Until(() => Volatile.Read(ref running) == 4, "the blockers hold every worker");
+        lock (off) off.Clear();
+        Bundles(10);
+        AsTheMod(() =>
+        {
+            Dispatch(SavesNative.EvSaving, 200, 2);
+            Dispatch(SavesNative.EvSnapshot, 201, 2, saveSeq: 200);
+        });
+        FakeSavesTable.WaitLikeTheWorldWrite(TimeSpan.FromSeconds(5));
+        Assert.Contains(_log.Lines, l => l.Text.Contains("start check (the writer's pool task had not started)"));
+        lock (off)
+        {
+            Assert.NotEmpty(off);
+            Assert.All(off, e => Assert.Null(e.Flowed));
+        }
+        Thread.Sleep(600);
+        Dispatch(SavesNative.EvWritten, 202, 2, saveSeq: 200, unix: 1002);
+        release.Set();
+        foreach (var b in blockers) Assert.True(b.WaitEnded(Long));
+        Assert.True(Store.Writer.Stop("before the pool goes off"));
+
+        // the own thread: the pool is off, so the mod's save makes the writer's thread
+        TestPool.Pool.Unavailable = "off for this test";
+        try
+        {
+            lock (off) off.Clear();
+            Bundles(20);
+            AsTheMod(() => Save(3));
+            Written();
+            Assert.True(File.Exists(Confirmed(3, 1003)));
+            lock (off)
+            {
+                Assert.Contains(off, e => e.Thread == SaveWriter.OwnThreadName);
+                Assert.All(off, e => Assert.Null(e.Flowed));
+            }
+        }
+        finally
+        {
+            Store.Writer.Stop("test");
+            TestPool.Pool.Unavailable = null;
+        }
+    }
+
     [Fact]
     public void ARunnerThatWaitsForJobsEndsAtOnceWhenThePoolAsksItToStop()
     {

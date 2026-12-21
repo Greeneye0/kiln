@@ -1,9 +1,10 @@
 # The late-call ratchet's baseline (LateCallRatchetTests.cs; Kiln 1.0, out/v1-late-call-sweep/SWEEP.md R5). Per file
 # under managed/services (path below that folder): raw caller reads (ModContext.CurrentMod or HostAccess.Current, not
-# assigned to), ModAttribution uses (any member but WithoutModFlow) and "Retiring +=" subscriptions. A file may have
-# at most these; a file not listed none. Convert a service to ModContext.TryCaller / LateCall / TryOnRetiring /
-# TryRegister and lower its row in the same commit (the test's output names the rows that can be lowered). Raise a row
-# only for plumbing that cannot use them, and say why in the commit.
+# assigned to), ModAttribution uses (any member but WithoutModFlow) and "Retiring +=" subscriptions; an alias or a
+# static using of those types counts too. A file may have at most these; a file not listed none. Convert a service to
+# ModContext.TryCaller / LateCall / TryOnRetiring / TryRegister (docs/kiln/services/README.md, "Late calls") and lower its
+# row in the same commit (the test's output names the rows that can be lowered). Raise a row only for plumbing that
+# cannot use them, and say why in the commit.
 # path	reads	attribution	retiring
 Kiln.Abilities/Abilities.cs	1	0	0
 Kiln.Abilities/AbilityDefs.cs	2	2	0
@@ -361,7 +362,7 @@ Kiln.Ui/UrlPromptDialog.cs	1	0	0
 Kiln.Vfx/ScreenEffects.cs	2	0	1
 Kiln.Vfx/ScreenRelay.cs	1	0	0
 Kiln.Vfx/Vfx.cs	1	0	1
-Kiln.Vfx/VfxRelay.cs	2	0	0
+Kiln.Vfx/VfxRelay.cs	1	0	0
 Kiln.Visuals/Editor/CharacterEditorRuntime.cs	3	3	1
 Kiln.Visuals/Looks/AppearanceRuntime.cs	1	1	0
 Kiln.Visuals/VisualsGlowRuntime.cs	1	3	0

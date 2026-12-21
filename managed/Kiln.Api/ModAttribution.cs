@@ -49,12 +49,21 @@ internal static class ModAttribution
         // Set when the mod retires or its OnBoot ends (MarkGone): the weak handle cannot answer once the context is collected,
         // and a worker the mod started can outlive that.
         private volatile bool _gone = mod is { Gone: true };
+        private volatile bool _bootEnded = mod is { BootEnded: true };
 
         /// <summary>The mod this flow descends from is <see cref="ModContext.Gone"/> (also after its context was collected).
         /// False for Kiln's own tokens.</summary>
         internal bool Gone => _gone || Mod is { Gone: true };
 
-        internal void MarkGone() => _gone = true;
+        /// <summary>The mod was a boot author whose OnBoot returned (also after its context was collected): the late-call line
+        /// says so.</summary>
+        internal bool BootEnded => _bootEnded || Mod is { BootEnded: true };
+
+        internal void MarkGone(bool bootEnded)
+        {
+            if (bootEnded) _bootEnded = true;
+            _gone = true;
+        }
     }
 
     private static readonly ConditionalWeakTable<ModContext, FlowToken> Tokens = new();
@@ -216,11 +225,11 @@ internal static class ModAttribution
     internal static bool FlowGone => Flowed.Value is { } token && token.Gone;
 
     /// <summary>Marks the flow token of <paramref name="mod"/> gone (Retire and EndBoot call it, after the mod's flag flipped),
-    /// so <see cref="FlowGone"/> stays true for its workers after its context is collected.</summary>
-    internal static void MarkGone(ModContext mod)
-    {
-        if (Tokens.TryGetValue(mod, out var token)) token.MarkGone();
-    }
+    /// so <see cref="FlowGone"/> stays true for its workers after its context is collected. It takes the token through
+    /// <see cref="TokenOf"/>, not a lookup: a token another thread makes at this moment (a first dispatch to the mod off the
+    /// tick) may have read the mod as live before the flag flipped, and the table hands both threads the same token, so this
+    /// mark reaches it whichever thread adds it. A token made later reads the flag itself.</summary>
+    internal static void MarkGone(ModContext mod) => TokenOf(mod).MarkGone(mod.BootEnded);
 
     /// <summary>Starts Kiln's own long-lived work (a thread, a timer, a pump task) with no mod's flow: <paramref name="start"/>
     /// runs with the flow switched to none (as <see cref="Enter"/> with null) and the flow is put back after it. What it starts
@@ -407,7 +416,7 @@ internal static class ModAttribution
             var token = caller is not null ? TokenOf(caller) : Flowed.Value;
             if (token is null) return;
             if (!LoggedLate.GetValue(token, static _ => new ConcurrentDictionary<string, byte>(StringComparer.Ordinal)).TryAdd(api, 0)) return;
-            var how = (caller ?? token.Mod) is { BootEnded: true } ? "after its OnBoot returned" : "after the mod unloaded";
+            var how = caller is { BootEnded: true } || (caller is null && token.BootEnded) ? "after its OnBoot returned" : "after the mod unloaded";
             var id = caller?.Info.Id ?? token.Id;
             Backend.Current.Log(0, LogLevel.Warn,
                 $"{id}: {api} was called {how}, so it did nothing. Code of the mod outlived it (a thread, a timer, a Task.Run " +

@@ -10990,7 +10990,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_vfx::KilnVfxStatus, refused) == 40);
     assert!(core::mem::offset_of!(crate::services::kiln_vfx::KilnVfxStatus, updates) == 48);
     assert!(core::mem::offset_of!(crate::services::kiln_vfx::KilnVfxStatus, controller) == 56);
-    assert!(core::mem::size_of::<crate::services::kiln_vfx::KilnVfxApi>() == 144);
+    assert!(core::mem::size_of::<crate::services::kiln_vfx::KilnVfxApi>() == 160);
     assert!(core::mem::align_of::<crate::services::kiln_vfx::KilnVfxApi>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_vfx::KilnVfxApi, header) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_vfx::KilnVfxApi, status) == 8);
@@ -11010,6 +11010,8 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_vfx::KilnVfxApi, define_vfx_result) == 120);
     assert!(core::mem::offset_of!(crate::services::kiln_vfx::KilnVfxApi, vfx_registration) == 128);
     assert!(core::mem::offset_of!(crate::services::kiln_vfx::KilnVfxApi, r#move) == 136);
+    assert!(core::mem::offset_of!(crate::services::kiln_vfx::KilnVfxApi, get_param) == 144);
+    assert!(core::mem::offset_of!(crate::services::kiln_vfx::KilnVfxApi, get_block) == 152);
     assert!(core::mem::size_of::<crate::services::kiln_villager_guard::KilnVillagerDowned>() == 32);
     assert!(core::mem::align_of::<crate::services::kiln_villager_guard::KilnVillagerDowned>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_villager_guard::KilnVillagerDowned, entity) == 0);

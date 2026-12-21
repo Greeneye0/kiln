@@ -333,9 +333,48 @@ KILN_OUT=/path/to/build native/core/tests/test-build-stamp.sh      # the build m
   overload of a released method. `managed/tests/Kiln.Contract.Tests` checks the rules that can be checked by
   reflection and the service's start on fresh assemblies: add the service to `Adopted.cs`.
 - Async work: return `Task`/`Task<T>` completed on the tick thread. Anything that holds a mod's delegates or
-  continuations must be dropped when that mod unloads: get the caller with `ModContext.CurrentMod` and subscribe to its
-  `Retiring` event.
+  continuations must be dropped when that mod unloads: get the caller with `ModContext.TryCaller` and register through
+  `ModContext.TryRegister` (or a per-mod tracker that subscribes with `ModContext.TryOnRetiring`), not with a raw
+  `ModContext.CurrentMod` read and a plain `Retiring +=` (late calls, below).
 - Mods reference service assemblies with `Private="false" ExcludeAssets="runtime"`.
+
+### Late calls (since 1.0)
+A late call is code of a mod that already unloaded that still calls Kiln: a thread, a timer, a `Task.Run`, an await
+continuation or a stored delegate that outlived the unload. It must do nothing: no change that nobody would undo, and
+nothing the next load of the same mod id would see. The helpers are internal to Kiln.Api (`managed/Kiln.Api/Mod.cs`,
+`ModAttribution.cs`); services see them.
+- **Gone, not unloading.** A mod is gone once its retirement began (or, for a boot author, once its OnBoot returned),
+  never while it only unloads: calls from `Mod.OnUnload` still act. A call with no mod on the thread is late when its
+  logical thread descends from a gone mod (the flow Kiln writes at every entry rides into the mod's threads, timers and
+  continuations). Kiln's own call with no mod is never late.
+- **Read the caller** with `ModContext.TryCaller("Area.Member", out var mod)` and, when it answers false, return the
+  member's "did nothing" value (void, false, null, an inert handle). Do not throw: the late caller is a thread, a timer or
+  a pool continuation, where an exception faults a task nobody observes or ends the process. It logs one line per mod
+  instance and API, so name the member as a mod author would search for it. A member that is handed the instance (a
+  dispatcher, a handle) asks `ModContext.LateCall("Area.Member", mod)`. The existing "the mod is unloading" throws for a
+  call during the unload stay as they are.
+- **Register** with `ModContext.TryRegister(add, undo, cleanup)`: it refuses a gone mod, and when the mod goes while
+  `add` runs it runs `undo`. `add`, `undo` and the cleanup share the service's lock (or a concurrent collection), and
+  `undo` and the cleanup must be safe to run both (an unload that races the add may run both). Both compare the
+  instance, never only the mod id: the next load of that id may hold the entry by then. A per-mod tracker subscribes
+  with `ModContext.TryOnRetiring` and its caller backs out when it answers false. A subscription for a gone mod is
+  refused, never run later: run later, an id-keyed cleanup would wipe the next load's state.
+- **Cleanups and handles.** A cleanup takes its mod from its closure, never from the thread (`ModContext.CurrentMod`, or
+  `ModContext.TryCaller`): a mod disabled for its faults can retire inside its own entry, so the thread's mod is then the
+  retiring one, which a converted member refuses. Disposing a handle the mod holds acts after the unload too, so a
+  `Dispose` never goes through the late-call check.
+- **Kiln's own workers.** A long-lived thread, timer or loop of Kiln's that can first start inside a mod's call (a lazy
+  start on first use) starts under `ModAttribution.WithoutModFlow(...)` (or `using var noModFlow =
+  ModAttribution.WithoutModFlow();` for a whole start method). Otherwise it carries that mod's flow, and after that mod
+  unloads every call it makes with no mod reads as late. One-shot work done for the calling mod keeps the flow.
+- **Tests and the ratchet.** Test a converted member with `LateCalls.LateCall(mod, action, state)`
+  (`managed/Kiln.TestKit/Shared/LateCalls.cs`, which a service's test project links): it retires the mod, runs the call
+  as the dead instance on the tick, as the dead instance on a worker and with no mod on a worker under the mod's flow,
+  and fails when the state changed, a cleanup was subscribed on the retired mod, or the call threw anything but a kept
+  refusal. `managed/tests/Kiln.Contract.Tests/LateCallRatchetTests.cs` counts each service file's raw caller reads,
+  `ModAttribution` uses and `Retiring +=` against `LateCallRatchet.tsv` beside it: lower the rows of a file you convert in
+  the same commit, and raise one only for plumbing that cannot use the helpers (an entry that sets the thread's mod, a
+  dispatcher), saying why.
 
 ## Build, deploy, test
 ```sh
