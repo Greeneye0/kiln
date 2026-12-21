@@ -646,12 +646,12 @@
         {
           "symbol": "build/SaveRegions",
           "mode": "steer",
-          "at": "native/services/build/regions.cpp:1153"
+          "at": "native/services/build/regions.cpp:1158"
         },
         {
           "symbol": "build/WaterSaveRecord",
           "mode": "steer",
-          "at": "native/services/build/regions.cpp:1173"
+          "at": "native/services/build/regions.cpp:1178"
         }
       ],
       "writes": [
@@ -665,25 +665,25 @@
           ],
           "literals": [
             "native/services/build/regions.cpp:74 kEntry = 0x30",
-            "native/services/build/regions.cpp:769 min at +0x10, max at +0x20 (regions.cpp:652)",
-            "native/services/build/regions.cpp:740 GameArray {data, count, capacity, grow}"
+            "native/services/build/regions.cpp:771 min at +0x10, max at +0x20 (regions.cpp:652)",
+            "native/services/build/regions.cpp:742 GameArray {data, count, capacity, grow}"
           ],
-          "at": "native/services/build/regions.cpp:759-773"
+          "at": "native/services/build/regions.cpp:761-775"
         },
         {
           "what": "the world save's water save of a Kiln box gets the box's chunk bounds instead of its record bounds (0.05 m inside its chunks): the load counts the record's water columns from the bounds the save file keeps, in whole half metres, and drops water saved with another count; with kiln/config/build.json fixBaseWaterSave on (the default) every other record's water save gets the record's bounds as the save file keeps them (rounded half away from zero to half metres, as the game's 0x6fccd0), so its water comes back in the columns it was saved from; off: the game's own bounds",
           "via": [
             "build/WaterSaveRecord"
           ],
-          "at": "native/services/build/regions.cpp:1083-1119"
+          "at": "native/services/build/regions.cpp:1088-1124"
         }
       ],
       "evidence": [
         "native/services/build/build.cpp:735-738",
-        "native/services/build/regions.cpp:1048-1075",
-        "native/services/build/regions.cpp:1128-1173",
-        "native/services/build/regions.cpp:740-773",
-        "native/services/build/regions.cpp:775-862"
+        "native/services/build/regions.cpp:1050-1077",
+        "native/services/build/regions.cpp:1133-1178",
+        "native/services/build/regions.cpp:742-775",
+        "native/services/build/regions.cpp:777-864"
       ],
       "confidence": "checked",
       "note": "build/bzs.bases_data is declared but not read by kiln.build"
@@ -709,7 +709,7 @@
         {
           "symbol": "build/SaveRegions",
           "mode": "steer",
-          "at": "native/services/build/regions.cpp:1153"
+          "at": "native/services/build/regions.cpp:1158"
         }
       ],
       "writes": [
@@ -724,12 +724,12 @@
           "literals": [
             "native/services/build/regions.cpp:74 kEntry = 0x30"
           ],
-          "at": "native/services/build/regions.cpp:1058-1064"
+          "at": "native/services/build/regions.cpp:1060-1066"
         }
       ],
       "evidence": [
         "native/services/build/regions.cpp:334-369",
-        "native/services/build/regions.cpp:1147-1152"
+        "native/services/build/regions.cpp:1152-1157"
       ],
       "confidence": "checked"
     },
@@ -947,7 +947,7 @@
         {
           "symbol": "build/VoxelSaveRecord",
           "mode": "steer",
-          "at": "native/services/build/voxel_save.cpp:349"
+          "at": "native/services/build/voxel_save.cpp:537"
         }
       ],
       "writes": [
@@ -962,20 +962,20 @@
             "build/zone.entity"
           ],
           "literals": [
-            "native/services/build/voxel_save.cpp:28 save region and BuildZoneSystem entry sizes",
-            "native/services/build/voxel_save.cpp:29 game byte array prefix, data pointer then count and capacity",
-            "native/services/build/voxel_save.h:23 version byte and 256 material GUIDs"
+            "native/services/build/voxel_save.cpp:31 save region and BuildZoneSystem entry sizes",
+            "native/services/build/voxel_save.cpp:32 game byte array prefix, data pointer then count and capacity",
+            "native/services/build/voxel_save.h:25 version byte and 256 material GUIDs"
           ],
-          "at": "native/services/build/voxel_save.cpp:275-285"
+          "at": "native/services/build/voxel_save.cpp:344-354"
         }
       ],
       "evidence": [
-        "native/services/build/regions.cpp:1075-1078",
-        "native/services/build/voxel_save.cpp:77-142",
-        "native/services/build/voxel_save.cpp:160-200",
-        "native/services/build/voxel_save.cpp:205-271",
-        "native/services/build/voxel_save.cpp:287-324",
-        "native/services/build/voxel_save.h:103-184"
+        "native/services/build/regions.cpp:1080-1083",
+        "native/services/build/voxel_save.cpp:144-209",
+        "native/services/build/voxel_save.cpp:227-267",
+        "native/services/build/voxel_save.cpp:274-340",
+        "native/services/build/voxel_save.cpp:356-393",
+        "native/services/build/voxel_save.h:106-187"
       ],
       "confidence": "checked",
       "note": "The feature resolves the optional writer gate and both world material offsets. The default compactBaseTerrain handler also needs the world save on the server tick thread and readable baked columns. Any unresolved record keeps its original bytes."
@@ -1332,17 +1332,17 @@
         {
           "symbol": "build/VoxelWorldDestroy",
           "mode": "observe",
-          "at": "native/services/build/fog_jobs.cpp:154"
+          "at": "native/services/build/fog_jobs.cpp:265"
         },
         {
           "symbol": "build/VoxelWorldUpdate",
           "mode": "steer",
-          "at": "native/services/build/fog_jobs.cpp:156"
+          "at": "native/services/build/fog_jobs.cpp:267"
         },
         {
           "symbol": "build/FogJobPush",
           "mode": "observe",
-          "at": "native/services/build/fog_jobs.cpp:160"
+          "at": "native/services/build/fog_jobs.cpp:271"
         }
       ],
       "writes": [
@@ -1360,14 +1360,14 @@
             "build/fogjob.max",
             "build/fogjob.mask"
           ],
-          "at": "native/services/build/fog_jobs.cpp:80-103"
+          "at": "native/services/build/fog_jobs.cpp:174-197"
         }
       ],
       "evidence": [
         "sigdb/symbols/server.d/build.json:433-530",
         "native/services/build/fog_jobs.h:120-146",
-        "native/services/build/fog_jobs.cpp:59-110",
-        "docs/re/build.md:1027-1091"
+        "native/services/build/fog_jobs.cpp:148-199",
+        "docs/re/build.md:1029-1093"
       ],
       "confidence": "checked",
       "note": "Default on (kiln/config/build.json fogJobOverflow: true): nothing changes while the queue never fills. Off with one warning when the feature, a constant or a hook is missing; off for the session when the game's push does not take a job back into a free slot."

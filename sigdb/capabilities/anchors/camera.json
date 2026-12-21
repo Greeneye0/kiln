@@ -3,8 +3,8 @@
   "area": "camera",
   "comment": "Written by tools/capdeps/capdeps.py --anchor. Each citation of sigdb/capabilities/camera.json -> a snippet of the code it cites (on its first line; with an offset: that many lines below it). sigdb/capabilities/README.md, Anchors.",
   "anchors": {
-    "managed/services/Kiln.Camera/Camera.cs:74": "[ServerOnly, TickThreadOnly, RequiresCapability(\"camera.server\")]",
-    "managed/services/Kiln.Camera/Camera.cs:90": "[ClientOnly, TickThreadOnly",
+    "managed/services/Kiln.Camera/Camera.cs:75": "[ServerOnly, TickThreadOnly, RequiresCapability(\"camera.server\")]",
+    "managed/services/Kiln.Camera/Camera.cs:92": "[ClientOnly, TickThreadOnly",
     "managed/services/Kiln.Camera/CameraCapabilities.cs:13": "public const string Server =",
     "managed/services/Kiln.Camera/CameraCapabilities.cs:15": "public const string Local =",
     "native/core/abi/services/kiln_camera.h:39": "#define KILN_CAMERA_SERVICE",

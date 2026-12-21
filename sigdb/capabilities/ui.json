@@ -27,14 +27,14 @@
         {
           "symbol": "chatui/LineTextReturn",
           "mode": "observe",
-          "at": "native/services/ui/chat_click.cpp:270"
+          "at": "native/services/ui/chat_click.cpp:271"
         }
       ],
       "evidence": [
-        "native/services/ui/chat_click.cpp:270",
-        "native/services/ui/chat_click.cpp:190",
+        "native/services/ui/chat_click.cpp:271",
+        "native/services/ui/chat_click.cpp:191",
         "native/services/ui/chat_click.cpp:74",
-        "native/services/ui/chat_click.cpp:314"
+        "native/services/ui/chat_click.cpp:316"
       ],
       "confidence": "guess",
       "note": "clickable Kiln lines in the game's chat (GitHub #44 phase 3): the mid hook records each drawn line's text node, Kiln id and chat (LineRender's return address); after the UI frame the nodes' rectangles (ui/UiNodeRect) are checked and handed to the overlay. Nothing of the game is written. Open: that the node rectangles at the end of the UI frame match the lines on screen (CLIENT-TEST)"
@@ -64,19 +64,19 @@
         {
           "symbol": "chatui/MarkupTagMiss",
           "mode": "steer",
-          "at": "native/services/ui/chat_colors.cpp:258"
+          "at": "native/services/ui/chat_colors.cpp:261"
         },
         {
           "symbol": "chatui/MarkupCloseMiss",
           "mode": "steer",
-          "at": "native/services/ui/chat_colors.cpp:254"
+          "at": "native/services/ui/chat_colors.cpp:257"
         }
       ],
       "evidence": [
-        "native/services/ui/chat_colors.cpp:191",
-        "native/services/ui/chat_colors.cpp:208",
-        "native/services/ui/chat_colors.cpp:349",
-        "native/services/ui/chat_rich.cpp:299"
+        "native/services/ui/chat_colors.cpp:194",
+        "native/services/ui/chat_colors.cpp:211",
+        "native/services/ui/chat_colors.cpp:352",
+        "native/services/ui/chat_rich.cpp:301"
       ],
       "confidence": "guess",
       "note": "ten more of the game's own coloured styles in Kiln's chat markup (GitHub #44 phase 5): the tag parser's alias misses answered with a registered style's identifier (registers only), after checking the bundle's registered style list"
@@ -100,12 +100,12 @@
             "chatui/EditSetText",
             "chatui/TextInputState"
           ],
-          "at": "native/services/ui/chat_input_probe.cpp:1343"
+          "at": "native/services/ui/chat_input_probe.cpp:1365"
         }
       ],
       "evidence": [
-        "native/services/ui/chat_input_probe.cpp:833",
-        "native/services/ui/chat_input_probe.cpp:1343-1344"
+        "native/services/ui/chat_input_probe.cpp:843",
+        "native/services/ui/chat_input_probe.cpp:1365-1366"
       ],
       "confidence": "guess",
       "note": "command completion writes the chat field's text"
@@ -130,7 +130,7 @@
         ]
       },
       "evidence": [
-        "native/services/ui/chat_rich.cpp:422"
+        "native/services/ui/chat_rich.cpp:424"
       ],
       "confidence": "guess",
       "note": "the game's legacy image names a rich chat line may show (<img name>), read from the markup's image table"
@@ -146,7 +146,7 @@
         {
           "symbol": "chatui/TextInputProcess",
           "mode": "steer",
-          "at": "native/services/ui/chat_input_probe.cpp:1368"
+          "at": "native/services/ui/chat_input_probe.cpp:1390"
         }
       ],
       "writes": [
@@ -156,13 +156,13 @@
             "chatui/TextInputProcess",
             "chatui/EditSetText"
           ],
-          "at": "native/services/ui/chat_input_probe.cpp:1343"
+          "at": "native/services/ui/chat_input_probe.cpp:1365"
         }
       ],
       "evidence": [
-        "native/services/ui/chat_input_probe.cpp:1323",
-        "native/services/ui/chat_input_probe.cpp:1333-1343",
-        "native/services/ui/chat_input_probe.cpp:1368"
+        "native/services/ui/chat_input_probe.cpp:1345",
+        "native/services/ui/chat_input_probe.cpp:1355-1365",
+        "native/services/ui/chat_input_probe.cpp:1390"
       ],
       "confidence": "guess",
       "note": "the chat input's text processing hooked (commands, completion)"
@@ -190,7 +190,7 @@
         {
           "symbol": "chatui/LineTextReturn",
           "mode": "steer",
-          "at": "native/services/ui/chat_rich.cpp:495"
+          "at": "native/services/ui/chat_rich.cpp:497"
         }
       ],
       "writes": [
@@ -206,12 +206,12 @@
             "ui/footer.text_flags",
             "ui/footer.text_bits"
           ],
-          "at": "native/services/ui/chat_rich.cpp:387"
+          "at": "native/services/ui/chat_rich.cpp:389"
         }
       ],
       "evidence": [
-        "native/services/ui/chat_rich.cpp:495",
-        "native/services/ui/chat_rich.cpp:387"
+        "native/services/ui/chat_rich.cpp:497",
+        "native/services/ui/chat_rich.cpp:389"
       ],
       "confidence": "guess",
       "note": "a Kiln chat line's own colour, exact (GitHub #44 phase 2)"
@@ -272,12 +272,12 @@
         {
           "symbol": "chatui/LineTextReturn",
           "mode": "observe",
-          "at": "native/services/ui/chat_click.cpp:270"
+          "at": "native/services/ui/chat_click.cpp:271"
         }
       ],
       "evidence": [
-        "native/services/ui/chat_click.cpp:160",
-        "native/services/ui/chat_click.cpp:270"
+        "native/services/ui/chat_click.cpp:161",
+        "native/services/ui/chat_click.cpp:271"
       ],
       "confidence": "guess",
       "note": "the chat log's speakers' names, own lines and drawn notices, read from each line the game draws while the log has lines waiting for them. Open: that the UI's line text equals ChatLogAdd's (a drawn notice is matched by it)"
@@ -306,7 +306,7 @@
         {
           "symbol": "chatui/NameStyleReturn",
           "mode": "steer",
-          "at": "native/services/ui/chat_colors.cpp:282"
+          "at": "native/services/ui/chat_colors.cpp:285"
         }
       ],
       "writes": [
@@ -318,13 +318,13 @@
           "constants": [
             "chatui/lr.name_style"
           ],
-          "at": "native/services/ui/chat_colors.cpp:231"
+          "at": "native/services/ui/chat_colors.cpp:234"
         }
       ],
       "evidence": [
-        "native/services/ui/chat_colors.cpp:282",
-        "native/services/ui/chat_colors.cpp:231",
-        "native/services/ui/chat_rich.cpp:601"
+        "native/services/ui/chat_colors.cpp:285",
+        "native/services/ui/chat_colors.cpp:234",
+        "native/services/ui/chat_rich.cpp:607"
       ],
       "confidence": "guess",
       "note": "players' names in the colours the server gives them (GitHub #44 phase 5): the nearest of the game's named styles"
@@ -352,7 +352,7 @@
         {
           "symbol": "chatui/LineTextEscapeReturn",
           "mode": "steer",
-          "at": "native/services/ui/chat_rich.cpp:484"
+          "at": "native/services/ui/chat_rich.cpp:486"
         }
       ],
       "writes": [
@@ -365,14 +365,14 @@
             "chatui/lr.text_result",
             "chatui/lr.text_result_text"
           ],
-          "at": "native/services/ui/chat_rich.cpp:370"
+          "at": "native/services/ui/chat_rich.cpp:372"
         }
       ],
       "evidence": [
-        "native/services/ui/chat_rich.cpp:484",
-        "native/services/ui/chat_rich.cpp:370",
-        "native/services/ui/chat_rich.cpp:417",
-        "native/services/ui/chat_rich.cpp:569"
+        "native/services/ui/chat_rich.cpp:486",
+        "native/services/ui/chat_rich.cpp:372",
+        "native/services/ui/chat_rich.cpp:419",
+        "native/services/ui/chat_rich.cpp:575"
       ],
       "confidence": "guess",
       "note": "Kiln's rich lines in the game's chat (GitHub #44 phase 2): the game's own markup tags, read from its alias table"
@@ -418,10 +418,10 @@
       },
       "evidence": [
         "native/services/ui/ui.cpp:1024",
-        "native/services/ui/ui.cpp:1124-1126",
+        "native/services/ui/ui.cpp:1125-1127",
         "native/services/ui/owner_retire.cpp:35-40",
         "native/services/ui/hud_panels.h:31-38",
-        "native/core/src/api.cpp:428-431",
+        "native/core/src/api.cpp:432-435",
         "managed/services/Kiln.Ui/UiHudNativePanels.cs:74-82"
       ],
       "confidence": "checked",
@@ -784,10 +784,10 @@
       },
       "evidence": [
         "native/core/abi/services/kiln_ui_hudpanels.h:51-65",
-        "native/services/ui/ui.cpp:1125-1127",
+        "native/services/ui/ui.cpp:1126-1128",
         "native/services/ui/hud_panels.h:62-69",
         "managed/services/Kiln.Ui/UiHudNativePanels.cs:176-188",
-        "native/services/ui/game.cpp:824-830"
+        "native/services/ui/game.cpp:958-964"
       ],
       "confidence": "checked",
       "note": "Native mods register their own panels and read Kiln's current frame geometry and visibility. Play-only visibility can use the cached screen snapshot when ui.screens is available. The panel service installs no game hooks and draws nothing."
@@ -1238,82 +1238,82 @@
         {
           "symbol": "ui/BackpackGridAfterDraw",
           "mode": "steer",
-          "at": "native/services/ui/backpack_scroll.cpp:1151"
+          "at": "native/services/ui/backpack_scroll.cpp:1159"
         },
         {
           "symbol": "ui/BackpackGridDrawCall",
           "mode": "steer",
-          "at": "native/services/ui/backpack_scroll.cpp:1156"
+          "at": "native/services/ui/backpack_scroll.cpp:1164"
         },
         {
           "symbol": "ui/BackpackChestGridAfterDraw",
           "mode": "steer",
-          "at": "native/services/ui/backpack_scroll.cpp:1161"
+          "at": "native/services/ui/backpack_scroll.cpp:1169"
         },
         {
           "symbol": "ui/BackpackChestGridDrawCall",
           "mode": "steer",
-          "at": "native/services/ui/backpack_scroll.cpp:1168"
+          "at": "native/services/ui/backpack_scroll.cpp:1176"
         },
         {
           "symbol": "ui/BackpackChestContainerReturn",
           "mode": "steer",
-          "at": "native/services/ui/backpack_scroll.cpp:1173"
+          "at": "native/services/ui/backpack_scroll.cpp:1181"
         },
         {
           "symbol": "ui/BackpackChestContainerCall",
           "mode": "steer",
-          "at": "native/services/ui/backpack_scroll.cpp:1178"
+          "at": "native/services/ui/backpack_scroll.cpp:1186"
         },
         {
           "symbol": "ui/ScrollLayoutWheelTarget",
           "mode": "steer",
-          "at": "native/services/ui/backpack_scroll.cpp:1183"
+          "at": "native/services/ui/backpack_scroll.cpp:1191"
         },
         {
           "symbol": "ui/ScrollLayoutInputTarget",
           "mode": "steer",
-          "at": "native/services/ui/backpack_scroll.cpp:1188"
+          "at": "native/services/ui/backpack_scroll.cpp:1196"
         },
         {
           "symbol": "ui/BackpackCollectSlots",
           "mode": "steer",
-          "at": "native/services/ui/backpack_scroll.cpp:1193"
+          "at": "native/services/ui/backpack_scroll.cpp:1201"
         },
         {
           "symbol": "ui/BackpackChestCollectSlots",
           "mode": "steer",
-          "at": "native/services/ui/backpack_scroll.cpp:1202"
+          "at": "native/services/ui/backpack_scroll.cpp:1210"
         },
         {
           "symbol": "ui/EntityChestFactoryCollectSlots",
           "mode": "steer",
-          "at": "native/services/ui/backpack_scroll.cpp:1211"
+          "at": "native/services/ui/backpack_scroll.cpp:1219"
         },
         {
           "symbol": "ui/EntityChestStorageCollectSlots",
           "mode": "steer",
-          "at": "native/services/ui/backpack_scroll.cpp:1220"
+          "at": "native/services/ui/backpack_scroll.cpp:1228"
         },
         {
           "symbol": "ui/ChestStorageScrollSize",
           "mode": "steer",
-          "at": "native/services/ui/backpack_scroll.cpp:1229"
+          "at": "native/services/ui/backpack_scroll.cpp:1237"
         },
         {
           "symbol": "ui/BackpackLocalModelFill",
           "mode": "steer",
-          "at": "native/services/ui/backpack_scroll.cpp:1239"
+          "at": "native/services/ui/backpack_scroll.cpp:1247"
         },
         {
           "symbol": "ui/BackpackCollectSlots",
           "mode": "steer",
-          "at": "native/services/ui/backpack_scroll.cpp:1211"
+          "at": "native/services/ui/backpack_scroll.cpp:1219"
         },
         {
           "symbol": "ui/ScrollInputEval",
           "mode": "steer",
-          "at": "native/services/ui/backpack_scroll.cpp:1220"
+          "at": "native/services/ui/backpack_scroll.cpp:1228"
         }
       ],
       "writes": [
@@ -1326,7 +1326,7 @@
             "ui/EntityChestFactoryCollectSlots",
             "ui/EntityChestStorageCollectSlots"
           ],
-          "at": "native/services/ui/backpack_scroll.cpp:345-359"
+          "at": "native/services/ui/backpack_scroll.cpp:348-362"
         },
         {
           "what": "native scroll view wrapped around BackpackGridDraw in BackpackTab and ChestBackpackPane with fixed viewport height when the grid exceeds available space above action bars and hints, preserving ChestRightPane",
@@ -1341,7 +1341,7 @@
             "ui/ScrollLayoutBegin",
             "ui/ScrollLayoutEnd"
           ],
-          "at": "native/services/ui/backpack_scroll.cpp:676"
+          "at": "native/services/ui/backpack_scroll.cpp:679"
         },
         {
           "what": "overflowing StorageChest right pane viewport capped to whole visible rows without altering normal <=11-row chests",
@@ -1349,7 +1349,7 @@
             "ui/ChestStorageScrollSize",
             "ui/BackpackNodeFixedHeight"
           ],
-          "at": "native/services/ui/backpack_scroll.cpp:889-910"
+          "at": "native/services/ui/backpack_scroll.cpp:892-913"
         },
         {
           "what": "dual-pane mouse-wheel evaluation isolated to each pane's outer ScrollLayout node via a stack copy of ScrollParams in ScrollInputEval (and fallback wheel/Right-Stick targets in ScrollLayoutEnd), keeping gamepad, keyboard, focus-follow, and scrollbar drag intact",
@@ -1359,23 +1359,23 @@
             "ui/ScrollLayoutInputTarget",
             "ui/ScrollLayoutWheelTarget"
           ],
-          "at": "native/services/ui/backpack_scroll.cpp:822-841"
+          "at": "native/services/ui/backpack_scroll.cpp:825-844"
         }
       ],
       "evidence": [
-        "native/services/ui/backpack_scroll.cpp:248-253",
-        "native/services/ui/backpack_scroll.cpp:345-359",
-        "native/services/ui/backpack_scroll.cpp:676",
-        "native/services/ui/backpack_scroll.cpp:748-765",
-        "native/services/ui/backpack_scroll.cpp:822-841",
-        "native/services/ui/backpack_scroll.cpp:889-910",
-        "native/services/ui/backpack_scroll.cpp:1152-1236",
+        "native/services/ui/backpack_scroll.cpp:249-254",
+        "native/services/ui/backpack_scroll.cpp:348-362",
+        "native/services/ui/backpack_scroll.cpp:679",
+        "native/services/ui/backpack_scroll.cpp:751-768",
+        "native/services/ui/backpack_scroll.cpp:825-844",
+        "native/services/ui/backpack_scroll.cpp:892-913",
+        "native/services/ui/backpack_scroll.cpp:1160-1244",
         "sigdb/symbols/client.d/backpack-scroll.json:1",
-        "native/services/ui/backpack_scroll.cpp:248-253",
-        "native/services/ui/backpack_scroll.cpp:345-359",
-        "native/services/ui/backpack_scroll.cpp:748-765",
-        "native/services/ui/backpack_scroll.cpp:822-864",
-        "native/services/ui/backpack_scroll.cpp:889-912"
+        "native/services/ui/backpack_scroll.cpp:249-254",
+        "native/services/ui/backpack_scroll.cpp:348-362",
+        "native/services/ui/backpack_scroll.cpp:751-768",
+        "native/services/ui/backpack_scroll.cpp:825-867",
+        "native/services/ui/backpack_scroll.cpp:892-915"
       ],
       "confidence": "checked",
       "note": "native Backpack grid scrolling and >128 slot vector growth across BackpackTab and EntityChestWindow transfer screens (kiln#206, contributed by sdfox945): vanilla backpacks (<=128, fitting in viewport) stay inline and unwrapped; crash-guarded via kiln/state/backpack-scroll.trying/.off; off via kiln.json ui.backpackScroll=false or KILN_BACKPACK_SCROLL=0"
@@ -1399,12 +1399,12 @@
         {
           "symbol": "ui/BackpackGridItemSlotCall",
           "mode": "steer",
-          "at": "native/services/ui/backpack_scroll.cpp:959"
+          "at": "native/services/ui/backpack_scroll.cpp:966"
         },
         {
           "symbol": "ui/ScrollInputEval",
           "mode": "steer",
-          "at": "native/services/ui/backpack_scroll.cpp:875"
+          "at": "native/services/ui/backpack_scroll.cpp:878"
         }
       ],
       "writes": [
@@ -1421,7 +1421,7 @@
             "ui/bp.viewport_focus_slot",
             "ui/bp.viewport_item_slot"
           ],
-          "at": "native/services/ui/backpack_scroll.cpp:795-797"
+          "at": "native/services/ui/backpack_scroll.cpp:798-800"
         },
         {
           "what": "kiln#258: in gamepad mode, a stack copy of ScrollInputEval's parameters without the right-stick keys for the transfer window pane without the selector",
@@ -1432,12 +1432,12 @@
             "ui/list.hot_key_mask",
             "ui/list.hot_keys"
           ],
-          "at": "native/services/ui/backpack_scroll.cpp:875"
+          "at": "native/services/ui/backpack_scroll.cpp:878"
         }
       ],
       "evidence": [
-        "native/services/ui/backpack_scroll.cpp:946-959",
-        "native/services/ui/backpack_scroll.cpp:807"
+        "native/services/ui/backpack_scroll.cpp:953-966",
+        "native/services/ui/backpack_scroll.cpp:810"
       ],
       "confidence": "checked"
     },
@@ -1534,7 +1534,7 @@
         {
           "symbol": "ui/CraftingMenu",
           "mode": "steer",
-          "at": "native/services/ui/game.cpp:752"
+          "at": "native/services/ui/game.cpp:886"
         }
       ],
       "writes": [
@@ -1543,12 +1543,12 @@
           "via": [
             "ui/CraftingMenu"
           ],
-          "at": "native/services/ui/game.cpp:752"
+          "at": "native/services/ui/game.cpp:886"
         }
       ],
       "evidence": [
-        "native/services/ui/game.cpp:714",
-        "native/services/ui/game.cpp:752"
+        "native/services/ui/game.cpp:848",
+        "native/services/ui/game.cpp:886"
       ],
       "confidence": "guess",
       "note": "the crafting menu hooked (Kiln's crafting extensions); the handler was not read"
@@ -1882,7 +1882,7 @@
       ],
       "evidence": [
         "sigdb/symbols/client.d/ui-game-hud.json:1",
-        "native/core/src/services/ui_native_gamehud.cpp:196-213"
+        "native/core/src/services/ui_native_gamehud.cpp:198-215"
       ],
       "confidence": "guess",
       "note": "No hook: the game compass's layout (Find's measurement) for Kiln.Ui to draw marks over it; rules/client.HudCompass is the build's guard. Not yet seen in a running game."
@@ -1898,17 +1898,17 @@
         {
           "symbol": "ui/ActionHints",
           "mode": "steer",
-          "at": "native/core/src/services/ui_native_gamehud.cpp:484"
+          "at": "native/core/src/services/ui_native_gamehud.cpp:486"
         },
         {
           "symbol": "ui/ActionHint",
           "mode": "observe",
-          "at": "native/core/src/services/ui_native_gamehud.cpp:480"
+          "at": "native/core/src/services/ui_native_gamehud.cpp:482"
         },
         {
           "symbol": "ui/ActionHintCopied",
           "mode": "steer",
-          "at": "native/core/src/services/ui_native_gamehud.cpp:447"
+          "at": "native/core/src/services/ui_native_gamehud.cpp:449"
         }
       ],
       "writes": [
@@ -1924,7 +1924,7 @@
             "ui/hint.text",
             "ui/hint.text_flag"
           ],
-          "at": "native/core/src/services/ui_native_gamehud.cpp:245"
+          "at": "native/core/src/services/ui_native_gamehud.cpp:247"
         },
         {
           "what": "Kiln's binding written into ActionHint's own stack copy of the action's binding record (rbp + ui/hint.copy) for one of Kiln's entries; the game's binding table is never written",
@@ -1946,7 +1946,7 @@
             "ui/hintkey.mouse_code",
             "ui/hintkey.pad_code"
           ],
-          "at": "native/core/src/services/ui_native_gamehud.cpp:278"
+          "at": "native/core/src/services/ui_native_gamehud.cpp:280"
         }
       ],
       "api": [
@@ -1955,8 +1955,8 @@
       ],
       "evidence": [
         "sigdb/symbols/client.d/ui-game-hud.json:1",
-        "native/core/src/services/ui_native_gamehud.cpp:150-194",
-        "native/core/src/services/ui_native_gamehud.cpp:249-301",
+        "native/core/src/services/ui_native_gamehud.cpp:152-196",
+        "native/core/src/services/ui_native_gamehud.cpp:251-303",
         "native/core/src/services/ui_gamehud_core.h:1"
       ],
       "confidence": "guess",
@@ -1973,17 +1973,17 @@
         {
           "symbol": "ui/UiScopeOpen",
           "mode": "observe",
-          "at": "native/core/src/services/ui_native_gamehud.cpp:349"
+          "at": "native/core/src/services/ui_native_gamehud.cpp:351"
         },
         {
           "symbol": "ui/UiScopeClose",
           "mode": "steer",
-          "at": "native/core/src/services/ui_native_gamehud.cpp:339"
+          "at": "native/core/src/services/ui_native_gamehud.cpp:341"
         },
         {
           "symbol": "ui/GameUiFrame",
           "mode": "observe",
-          "at": "native/core/src/services/ui_native_gamehud.cpp:346"
+          "at": "native/core/src/services/ui_native_gamehud.cpp:348"
         }
       ],
       "writes": [
@@ -1999,7 +1999,7 @@
             "ui/node.pos",
             "ui/node.rect"
           ],
-          "at": "native/core/src/services/ui_gamehud_parts_core.h:400"
+          "at": "native/core/src/services/ui_gamehud_parts_core.h:431"
         },
         {
           "what": "the game's own debug outline byte of a part's scope set at its open, when the edit asks for the outline (the game clears it at every open)",
@@ -2010,7 +2010,7 @@
             "ui/scope.node",
             "ui/scope.outline"
           ],
-          "at": "native/core/src/services/ui_gamehud_parts_core.h:536"
+          "at": "native/core/src/services/ui_gamehud_parts_core.h:567"
         }
       ],
       "api": [
@@ -2019,9 +2019,9 @@
       ],
       "evidence": [
         "sigdb/symbols/client.d/ui-game-hud-parts.json:1",
-        "native/core/src/services/ui_native_gamehud.cpp:290",
-        "native/core/src/services/ui_gamehud_parts_core.h:536",
-        "native/core/src/services/ui_gamehud_parts_core.h:571",
+        "native/core/src/services/ui_native_gamehud.cpp:292",
+        "native/core/src/services/ui_gamehud_parts_core.h:567",
+        "native/core/src/services/ui_gamehud_parts_core.h:611",
         "native/core/tests/ui_game_hud_parts_sigdb_test.py:1"
       ],
       "confidence": "guess",
@@ -2043,12 +2043,12 @@
         {
           "symbol": "ui/UiScopeOpen",
           "mode": "observe",
-          "at": "native/core/src/services/ui_native_gamehud.cpp:349"
+          "at": "native/core/src/services/ui_native_gamehud.cpp:351"
         },
         {
           "symbol": "ui/UiScopeClose",
           "mode": "steer",
-          "at": "native/core/src/services/ui_native_gamehud.cpp:339"
+          "at": "native/core/src/services/ui_native_gamehud.cpp:341"
         }
       ],
       "writes": [
@@ -2074,7 +2074,7 @@
             "ui/dl.xform_index",
             "ui/dl.xform_flag"
           ],
-          "at": "native/core/src/services/ui_gamehud_parts_core.h:700"
+          "at": "native/core/src/services/ui_gamehud_parts_core.h:740"
         }
       ],
       "api": [
@@ -2082,8 +2082,8 @@
       ],
       "evidence": [
         "sigdb/symbols/client.d/ui-game-hud-parts.json:1",
-        "native/core/src/services/ui_gamehud_parts_core.h:700",
-        "native/core/src/services/ui_gamehud_parts_core.h:723",
+        "native/core/src/services/ui_gamehud_parts_core.h:740",
+        "native/core/src/services/ui_gamehud_parts_core.h:763",
         "native/core/tests/ui_game_hud_parts_sigdb_test.py:1"
       ],
       "confidence": "guess",
@@ -2105,7 +2105,7 @@
         "Ui.Language"
       ],
       "evidence": [
-        "native/services/ui/game.cpp:655"
+        "native/services/ui/game.cpp:789"
       ],
       "confidence": "checked",
       "note": "the UI's current language read from the loca pool"
@@ -2121,7 +2121,7 @@
         {
           "symbol": "ui/MainMenuEntry",
           "mode": "steer",
-          "at": "native/services/ui/game.cpp:700"
+          "at": "native/services/ui/game.cpp:834"
         }
       ],
       "writes": [
@@ -2132,15 +2132,15 @@
             "ui/MainMenuSettingsA",
             "ui/MainMenuSettingsB"
           ],
-          "at": "native/services/ui/game.cpp:700"
+          "at": "native/services/ui/game.cpp:834"
         }
       ],
       "api": [
         "PageTools"
       ],
       "evidence": [
-        "native/services/ui/game.cpp:656-657",
-        "native/services/ui/game.cpp:700"
+        "native/services/ui/game.cpp:790-791",
+        "native/services/ui/game.cpp:834"
       ],
       "confidence": "guess",
       "note": "Kiln's entry inserted into the game's main menu (the hook on MainMenuEntry steers the menu build)"
@@ -2212,11 +2212,11 @@
       "writes": [
         {
           "what": "game UI built or driven by Kiln inside the UI frame",
-          "at": "native/services/ui/menu_scroll.cpp:155"
+          "at": "native/services/ui/menu_scroll.cpp:156"
         }
       ],
       "evidence": [
-        "native/services/ui/menu_scroll.cpp:155"
+        "native/services/ui/menu_scroll.cpp:156"
       ],
       "confidence": "guess",
       "note": "a game UI element Kiln draws or drives inside the game's UI frame (ui/GameUiFrame); the call path was not walked, class 3 by default"
@@ -2268,7 +2268,7 @@
       "evidence": [
         "native/services/ui/native_images.cpp:354-366",
         "native/services/ui/character_preview.cpp:1313-1321",
-        "native/services/ui/game.cpp:681"
+        "native/services/ui/game.cpp:815"
       ],
       "confidence": "guess",
       "note": "kiln.ui.native_image v1 (kiln#184, Kiln-internal): keyed RGBA8 tiles kiln.map's layers supply, uploaded into the game's own GPU images at a pace the game's upload heap takes, handed out as the game's UI image ids, recycled only once the GPU frame clock is past their last use; a fault in a game call turns it off for the session and kiln-ui lowers this row. Not run in a game yet (the lab check and bisdat's roads test cover it)"

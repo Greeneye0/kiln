@@ -23,8 +23,8 @@
         "Affixes.Remove"
       ],
       "evidence": [
-        "managed/services/Kiln.Blocks/Affixes/AffixApplier.cs:721-731",
-        "managed/services/Kiln.Blocks/Affixes/AffixApplier.cs:766-781",
+        "managed/services/Kiln.Blocks/Affixes/AffixApplier.cs:766-776",
+        "managed/services/Kiln.Blocks/Affixes/AffixApplier.cs:811-826",
         "managed/services/Kiln.Blocks/Affixes/Affixes.cs:57",
         "docs/kiln/services/caps.md:260"
       ],
@@ -54,15 +54,15 @@
       "writes": [
         {
           "what": "worn and held affixes change the wearer's attributes: Kiln's four Impact programs (affix.modify.whole/share call applyAttributeValue / revertApplyAttributeValue) registered into the server world's program registry and run through kiln.abilities, on entities kiln.spawn creates and destroys",
-          "at": "managed/services/Kiln.Blocks/Affixes/AffixApplier.cs:282-305"
+          "at": "managed/services/Kiln.Blocks/Affixes/AffixApplier.cs:283-306"
         }
       ],
       "api": [
         "Affixes.StatOf"
       ],
       "evidence": [
-        "managed/services/Kiln.Blocks/Affixes/AffixApplier.cs:733-760",
-        "managed/services/Kiln.Blocks/Affixes/AffixApplier.cs:282-320",
+        "managed/services/Kiln.Blocks/Affixes/AffixApplier.cs:778-805",
+        "managed/services/Kiln.Blocks/Affixes/AffixApplier.cs:283-321",
         "docs/kiln/services/caps.md:261"
       ],
       "confidence": "checked",
@@ -127,8 +127,8 @@
         "managed/services/Kiln.Blocks/Kinds/KindCapabilities.cs:28-62",
         "managed/services/Kiln.Blocks/Kinds/KindApply.cs:294-331",
         "managed/services/Kiln.Blocks/Blocks.Kinds.cs:47",
-        "managed/services/Kiln.Blocks/ProgramBuilder.cs:120",
-        "managed/services/Kiln.Blocks/ProgramBuilder.cs:150"
+        "managed/services/Kiln.Blocks/ProgramBuilder.cs:121",
+        "managed/services/Kiln.Blocks/ProgramBuilder.cs:151"
       ],
       "confidence": "checked",
       "note": "managed only; also off where this Kiln cannot revoke a plan's owner (KindApply.RevokeOwner). The game writes are the registering services'. Generated attachment-transform programs finish slot bytes through kiln.types at content readiness; an unresolved slot leaves only that program unregistered. These wrapper enum checks are per request/program, not prerequisites of this broad feature; a missing name must not hold unrelated playback, screens or block products."
@@ -389,7 +389,7 @@
       ],
       "evidence": [
         "managed/services/Kiln.Saves/InstanceCapabilities.cs:1-60",
-        "managed/services/Kiln.Saves/InstanceStore.cs:189"
+        "managed/services/Kiln.Saves/InstanceStore.cs:259"
       ],
       "confidence": "checked",
       "note": "Kiln's per-item data in Kiln's saves; it reads the item source (items.instances, or kiln.spawn) to follow holders and writes nothing of the game. Kept in blocks.json (the skeleton's choice); producer is Kiln.Saves."
@@ -414,7 +414,7 @@
         "Affixes.SyncedItems"
       ],
       "evidence": [
-        "managed/services/Kiln.Saves/InstanceSync.cs:658-690",
+        "managed/services/Kiln.Saves/InstanceSync.cs:805-837",
         "managed/services/Kiln.Saves/InstanceSynced.cs:143",
         "managed/services/Kiln.Blocks/Affixes/Affixes.cs:284-293"
       ],

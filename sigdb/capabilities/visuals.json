@@ -589,7 +589,7 @@
       "evidence": [
         "native/core/abi/services/kiln_body_physics.h:59",
         "native/services/visuals/body_physics.cpp:606",
-        "native/core/src/api.cpp:434-444",
+        "native/core/src/api.cpp:438-448",
         "native/services/visuals/visuals.cpp:1531",
         "managed/services/Kiln.Visuals/Looks/BodyPhysicsNative.cs:10"
       ],
@@ -1078,7 +1078,7 @@
         "managed/services/Kiln.Visuals/VisualsCapabilities.cs:15",
         "managed/services/Kiln.Visuals/VisualsGlowRuntime.cs:353",
         "managed/services/Kiln.Visuals/VisualsGlowWire.cs:1",
-        "managed/services/Kiln.Visuals/Visuals.cs:305"
+        "managed/services/Kiln.Visuals/Visuals.cs:307"
       ],
       "confidence": "checked",
       "note": "Server-authoritative held-weapon mesh glow (0.2.0-dev.33.10, kiln#325): available on dedicated servers so server mods can set/replicate glows to Kiln clients while vanilla clients join safely; on clients reflects kiln.render's ui.mesh_glow status."

@@ -229,7 +229,7 @@
       ],
       "evidence": [
         "native/services/markers/surfaces.cpp:1-12",
-        "native/services/markers/surfaces.cpp:112-119"
+        "native/services/markers/surfaces.cpp:287-294"
       ],
       "confidence": "guess",
       "note": "the native map list's guards: Kiln's admitted map rows are appended to the game's map list and written again after every client SimStep"
@@ -319,7 +319,7 @@
             "markers/entry.color",
             "markers/pin_colors.count"
           ],
-          "at": "native/services/markers/surfaces.cpp:187-189"
+          "at": "native/services/markers/surfaces.cpp:362-364"
         }
       ],
       "evidence": [
@@ -345,7 +345,7 @@
         {
           "symbol": "markers/MapDeleteRead",
           "mode": "steer",
-          "at": "native/services/markers/surfaces.cpp:1098"
+          "at": "native/services/markers/surfaces.cpp:1309"
         }
       ],
       "api": [
@@ -355,7 +355,7 @@
       ],
       "evidence": [
         "sigdb/symbols/client.d/markers-map-delete.json:1-5",
-        "native/services/markers/surfaces.cpp:1056-1071",
+        "native/services/markers/surfaces.cpp:1267-1282",
         "native/services/markers/link.cpp:108-117",
         "native/services/markers/tests/map_delete_sigdb_test.py:1-20"
       ],
@@ -388,7 +388,7 @@
         }
       ],
       "evidence": [
-        "native/services/markers/surfaces.cpp:179-199",
+        "native/services/markers/surfaces.cpp:354-374",
         "native/services/markers/map_list.cpp:205-256",
         "native/services/markers/map_list.cpp:83"
       ],
@@ -416,7 +416,7 @@
             "markers/entry.label_len",
             "markers/entry.label_hash"
           ],
-          "at": "native/services/markers/surfaces.cpp:155-157"
+          "at": "native/services/markers/surfaces.cpp:330-332"
         }
       ],
       "evidence": [
@@ -446,11 +446,11 @@
             "markers/entry.label_len",
             "markers/entry.label_hash"
           ],
-          "at": "native/services/markers/surfaces.cpp:155-157"
+          "at": "native/services/markers/surfaces.cpp:330-332"
         }
       ],
       "evidence": [
-        "native/services/markers/surfaces.cpp:149-159"
+        "native/services/markers/surfaces.cpp:324-334"
       ],
       "confidence": "checked",
       "note": "a NativeTooltip row's text written into its map entry's label (the feature's symbols are guards; Kiln calls and hooks nothing)"
@@ -569,12 +569,12 @@
         {
           "symbol": "net/CreateTemplateMiss",
           "mode": "observe",
-          "at": "native/services/net/net.cpp:2287"
+          "at": "native/services/net/net.cpp:2298"
         },
         {
           "symbol": "net/CreateTemplateCall",
           "mode": "steer",
-          "at": "native/services/net/net.cpp:2288"
+          "at": "native/services/net/net.cpp:2299"
         }
       ],
       "writes": [
@@ -588,14 +588,14 @@
             "net/create.parent"
           ],
           "literals": [
-            "native/services/net/net.cpp:2286 resume at call + 0x11 (after the call and its test, which the pattern fixes)"
+            "native/services/net/net.cpp:2297 resume at call + 0x11 (after the call and its test, which the pattern fixes)"
           ],
-          "at": "native/services/net/net.cpp:2286"
+          "at": "native/services/net/net.cpp:2297"
         }
       ],
       "evidence": [
-        "native/services/net/net.cpp:2274-2305",
-        "native/services/net/net.cpp:1431-1505",
+        "native/services/net/net.cpp:2285-2316",
+        "native/services/net/net.cpp:1435-1509",
         "native/services/net/create_guard.cpp:22-40"
       ],
       "confidence": "checked",
@@ -609,7 +609,7 @@
       "producer": "kiln.net",
       "class": 1,
       "evidence": [
-        "native/services/net/net.cpp:2299-2306",
+        "native/services/net/net.cpp:2310-2317",
         "sigdb/symbols/client.d/net.json:290"
       ],
       "confidence": "checked",
@@ -650,8 +650,8 @@
         "MapGameMarkers.Current"
       ],
       "evidence": [
-        "native/services/markers/surfaces.cpp:608-665",
-        "native/services/markers/surfaces.cpp:714-750",
+        "native/services/markers/surfaces.cpp:792-849",
+        "native/services/markers/surfaces.cpp:920-956",
         "native/core/abi/services/kiln_markers_map.h:15-31"
       ],
       "confidence": "checked",
@@ -679,7 +679,7 @@
         {
           "symbol": "markers/ReplicateHiddenTest",
           "mode": "steer",
-          "at": "native/services/markers/surfaces.cpp:578-581"
+          "at": "native/services/markers/surfaces.cpp:761-764"
         }
       ],
       "api": [
