@@ -22,5 +22,7 @@ test("a folder that does not open says why", async ({ page }) => {
   await page.evaluate(() => (window as unknown as { __kilnMock: { planCommand: (cmd: string, plan: unknown) => void } }).__kilnMock
     .planCommand("config_open_folder", { error: { code: "not_found", message: "No profile 'ember-run'." } }));
   await page.getByRole("button", { name: "Open config folder" }).click();
+  // what failed, then why (as the server's Open folder says it)
+  await expect(page.getByText("Could not open the folder")).toBeVisible();
   await expect(page.getByText("No profile 'ember-run'.")).toBeVisible();
 });
