@@ -75,11 +75,14 @@ public sealed class UiValueProvidersTests : IDisposable
         Assert.Equal(7, all.Count);
         Assert.Equal(all.OrderBy(p => p.Kind).ThenBy(p => p.Item.Value).ThenBy(p => p.Handle), all);  // kind, item, handle
         var own = Assert.Single(all, p => p.Kind == UiValueKind.Detail && p.Item == new ItemId(7) && !p.TooltipLines);
-        Assert.Equal(("l9-ada", true, false, bar.Handle, "Ada's Bars: item detail bar of item 7"),
+        // an item's provider names the item as players see it (the Items.DisplayName chain), never by its id
+        var seven = ItemNames.Of(new ItemId(7)).Name;
+        Assert.Equal(("l9-ada", true, false, bar.Handle, "Ada's Bars: item detail bar of " + seven),
             (own.Mod, own.Mine, own.Instance, own.Handle, own.DisplayName));
+        Assert.All(all, p => Assert.DoesNotContain(" of item ", p.DisplayName, StringComparison.Ordinal));
         var lines = Assert.Single(all, p => p.TooltipLines);
-        Assert.Equal(("l9-bo", false, UiValueKind.Detail, "l9-bo: item details lines of item 7"), (lines.Mod, lines.Mine, lines.Kind, lines.DisplayName));
-        Assert.Equal("l9-bo: item detail bar of the exact item of item 8", Assert.Single(all, p => p.Instance).DisplayName);
+        Assert.Equal(("l9-bo", false, UiValueKind.Detail, "l9-bo: item details lines of " + seven), (lines.Mod, lines.Mine, lines.Kind, lines.DisplayName));
+        Assert.Equal("l9-bo: item detail bar of the exact item of " + ItemNames.Of(new ItemId(8)).Name, Assert.Single(all, p => p.Instance).DisplayName);
         Assert.Equal("l9-bo: inventory slot bar", Assert.Single(all, p => p.Kind == UiValueKind.Slot).DisplayName);
         Assert.Equal("Ada's Bars: held item indicator", Assert.Single(all, p => p.Kind == UiValueKind.Held).DisplayName);
         Assert.Equal("Ada's Bars: health on the HUD", Assert.Single(all, p => p.Kind == UiValueKind.Health).DisplayName);

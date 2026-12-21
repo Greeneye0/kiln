@@ -44,8 +44,9 @@ public sealed record UiValueProviderInfo
     private readonly string _displayName = "Kiln";
 
     /// <summary>Whose and what it replaces, for a player or an admin: "&lt;holder&gt;: &lt;what&gt;", the holder being the
-    /// mod's name (its id when the name is empty), else "Kiln" ("Water Bars: inventory slot bar"). Never null or empty: an
-    /// empty value reads "Kiln".</summary>
+    /// mod's name (its id when the name is empty), else "Kiln", and a provider for one item names that item as players see
+    /// it, never by its id ("Water Bars: inventory slot bar of Water Bucket"). Never null or empty: an empty value reads
+    /// "Kiln".</summary>
     public string DisplayName
     {
         get => _displayName;
@@ -66,7 +67,7 @@ public sealed record UiValueProviderInfo
             (UiValueKind.Mana, _, _) => "mana on the HUD",
             _ => $"value {(int)reg.Kind}",
         };
-        if (reg.Item.Value != 0) what += $" of item {reg.Item.Value}";
+        if (reg.Item.Value != 0) what += $" of {ItemNames.Of(reg.Item).Name}";  // the item's name for players, never its id
         return new UiValueProviderInfo
         {
             Kind = reg.Kind,
