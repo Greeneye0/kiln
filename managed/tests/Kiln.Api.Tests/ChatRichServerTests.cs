@@ -281,6 +281,20 @@ public sealed class ChatRichServerTests : KilnTest
     }
 
     [Fact]
+    public void A_retired_mods_late_prefix_is_not_kept_for_its_next_load()
+    {
+        var old = NewMod("loot-mod");
+        As(old, () => Chat.Styles.Prefix(ChatText.Of("[Old] ")));
+        old.Retire();
+        // a call of the retired instance that comes late (an await that resumes after the unload) sets nothing: the prefix is
+        // keyed by the mod's id, so it would stay for good and the same mod loaded again would read and send it
+        As(old, () => Chat.Styles.Prefix(ChatText.Of("[Late] ")));
+        Assert.Null(As(old, Chat.Styles.PrefixOf));
+        Assert.Null(As(NewMod("loot-mod"), Chat.Styles.PrefixOf));
+        Assert.Null(Chat.PrefixOf("loot-mod"));  // and its rich lines go out without it
+    }
+
+    [Fact]
     public void A_hosted_worlds_own_player_gets_the_pieces_in_process()
     {
         var local = new EntityId(9);

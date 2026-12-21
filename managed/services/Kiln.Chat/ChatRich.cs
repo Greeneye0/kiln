@@ -162,9 +162,13 @@ public static unsafe partial class Chat
         {
             var mod = ModCalls.Caller;
             var key = mod?.Info.Id ?? "kiln";
+            if (mod is { Alive: false }) return;  // a late call of an unloaded mod: its prefix went with it
             if (mod is not null) ModCalls.Watch(mod);
             lock (PrefixLock)
             {
+                // The retire handler takes this lock after the mod stops being alive: a call racing the unload adds nothing
+                // after the cleanup (the prefix is keyed by the mod's id, so the mod loaded again would get it).
+                if (mod is { Alive: false }) return;
                 if (prefix is null) ModPrefixes.Remove(key);
                 else ModPrefixes[key] = prefix;
             }
