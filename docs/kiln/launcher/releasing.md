@@ -103,8 +103,10 @@ release plus `.local`** (`0.2.0-dev.32.37.local`; `tools/release/version.sh buil
 code is for, so **move it to the next release when that release's cycle starts**: the commit that raises the mod API for it
 (`tools/release/api-gate.sh bump-api`, then the versions row it asks for) sets it, as 0.2.0-dev.32.37's did, and the
 release's docs commit sets it at the latest. Until it moves, local builds keep naming the release before (32.36.local
-satisfies a `>=0.2.0-dev.32.37` floor no more than 32.36 does). Keep the line's form, `**Current:** Kiln <X.Y.Z-dev.N>`
-at the start of a line followed by a comma or a space: a line that is missing or not a numbered release of `VERSION`'s
+satisfies a `>=0.2.0-dev.32.37` floor no more than 32.36 does). When the line names a stable release (`Kiln 1.0.0`) and
+`VERSION` is still `1.0.0-dev`, a local build is the next patch's working version, `1.0.1-dev`: the same as after `VERSION`
+is raised. Keep the line's form, `**Current:** Kiln <X.Y.Z-dev.N>` or `<X.Y.Z>`
+at the start of a line followed by a comma or a space: a line that is missing or not a release of `VERSION`'s
 X.Y.Z leaves local builds at `VERSION` itself (`0.2.0-dev`, never a broken string) and every build says so in a warning
 (`version.sh build` and CMake on stderr, cargo, MSBuild); `tools/release/test_version.py` and Kiln.Host.Tests'
 `LocalBuildVersionTests` fail on such a tree. A release build never reads the line: its `VERSION` is the release's own.

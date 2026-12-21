@@ -7,8 +7,9 @@
 // the working version (0.2.0-dev: a pre-release whose last identifier is not a number), which sorts below every release, so
 // a mod's `kiln: ">=0.2.0-dev.32.36"` read as too new for a local build of 32.37's code. There the build is the tree's
 // current release, from the "**Current:** Kiln 0.2.0-dev.32.37, ..." line of versions.md, plus ".local":
-// 0.2.0-dev.32.37.local, which semver puts above 0.2.0-dev.32.37 and below 0.2.0-dev.32.38. No such line, or another X.Y.Z
-// than VERSION's (after a stable release, until it is updated): VERSION as it is.
+// 0.2.0-dev.32.37.local, which semver puts above 0.2.0-dev.32.37 and below 0.2.0-dev.32.38. The line names VERSION's own
+// stable release (1.0.0 with VERSION 1.0.0-dev): the next patch's working version, 1.0.1-dev, above 1.0.0. No such line, or
+// another X.Y.Z than VERSION's (after a stable release and the raise): VERSION as it is.
 #![allow(dead_code)]
 
 fn ident(s: &str) -> bool {
@@ -59,6 +60,11 @@ fn resolve(version_file: &str, versions_page: &str) -> (String, Option<String>) 
     let numbered = |ids: &[&str]| ids.last().is_some_and(|l| l.bytes().all(|c| c.is_ascii_digit()));
     match cur.map(|c| (c, semver_core(c))) {
         Some((c, Some((core, ids)))) if core == base && numbered(&ids) => (format!("{c}.local"), None),
+        // the stable release is out (or this very commit is it): on the way to the next patch
+        Some((c, Some((_, ids)))) if c == base && ids.is_empty() => match base.rsplit_once('.').and_then(|(xy, z)| Some((xy, z.parse::<u64>().ok()?))) {
+            Some((xy, z)) => (format!("{xy}.{}-dev", z + 1), None),
+            None => (v.to_string(), None),
+        },
         Some((_, Some((core, _)))) if core != base => (v.to_string(), None),
         _ => (v.to_string(), Some(format!(
             "agent/skills/kiln-modding/references/versions.md has no usable \"**Current:** Kiln <release>\" line (found '{}'): \
