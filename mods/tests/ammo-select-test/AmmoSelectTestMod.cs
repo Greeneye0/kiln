@@ -1,15 +1,24 @@
 // SPDX-License-Identifier: MIT
+using System.Diagnostics;
 using Kiln;
 
 namespace AmmoSelectTest;
 
 /// <summary>
 /// The server's side of an ammunition choice (Kiln.Items <see cref="PlayerSelectingAmmoEvent"/>, since 0.2.0-dev.33.23),
-/// in a lab with no game client: a spawned 1_Player (watched by kiln.playerstate) gets two kinds of arrows, and the lab
-/// writes the game's own input into its PlayerInput as a client's would arrive (decisions-api-test's way):
+/// in a lab with no game client: a lab bot (kiln.labbot, a real player record and connection that joined through the game's
+/// login) gets two kinds of arrows and says it is ready for gameplay, and the lab writes the game's own input into its
+/// PlayerInput as a client's would arrive (decisions-api-test's way):
 /// <c>PlayerInput.fromClient.inventoryStockCycleAction</c> {versionData u32, selectedItemId u32}, every offset from the
 /// game's reflection. docs/re/game-input.md "The server's side of a choice" says what the game does with it.
+/// <para>Why a bot that is ready: the game's consumer of this action runs in the program
+/// <c>player_control_action_sequence</c> only for an actor whose state has <c>IsReadyForGameplay</c>, and the game sets
+/// that only when the player's client says it is ready (<c>PlayerInput.fromClientIsReadyForGameplay</c>) and the terrain at
+/// the character is loaded. A spawned 1_Player has no client, so the game never ran its choices (the 33.23 end-phase lab
+/// on 7011a758c7: posted, never equipped, never consumed). <c>LabBots.SetReady</c> says it for the bot, as a client does.</para>
 /// <list type="bullet">
+/// <item>The ready gate (an INFO line, not a check): before the bot says it is ready, a choice is not run; once it is, the
+/// game runs it.</item>
 /// <item>AMMO-ALLOW: the event is posted once with the player, Kind Arrow, the item, the arrow before it and CanCancel,
 /// and the game equips the arrow.</item>
 /// <item>AMMO-CANCEL: a handler cancels; the event is posted, the arrow slot keeps the old one, and the version is
@@ -18,7 +27,7 @@ namespace AmmoSelectTest;
 /// Carried 0, and the game does not equip it (static reading: it clears the slot; the line logs what the slot holds).</item>
 /// <item>AMMO-NONE: with no listener the game equips at once and nothing is posted.</item>
 /// </list>
-/// PASS and FAIL lines in kiln.log, then <c>ammo-select-test done: N PASS, M FAIL</c>.
+/// PASS and FAIL lines in kiln.log, then <c>ammo-select-test done: N PASS, M FAIL</c> (13 checks).
 /// </summary>
 public sealed class AmmoSelectTestMod : Mod
 {
@@ -120,22 +129,48 @@ public sealed class AmmoSelectTestMod : Mod
         if (arrows.Count < 3) return;
         ItemId a = arrows[0].Id, b = arrows[1].Id, c = arrows[2].Id;
 
-        var made = new List<EntityId>();
+        var bot = 0;
         var seen = new List<PlayerSelectingAmmoEvent>();
         var cancel = false;
         IDisposable? sub = null;
         try
         {
-            var p = await Spawn.Entity("1_Player", new WorldPosition(3845, 835, 1476),
-                options: new SpawnOptions { Tag = "ammo-select-test", Flags = SpawnFlags.Transient });
-            made.Add(p);
-            PlayerStates.Diagnostics.Watch(p);
+            // the player: a lab bot, joined through the game's login (a player record and its connection)
+            LabBotInfo? info = null;
+            var sw = Stopwatch.StartNew();
+            for (var attempt = 0; attempt < 3 && info is not { InGame: true }; attempt++)
+            {
+                if (bot != 0) try { LabBots.Leave(bot, drop: true); } catch (ArgumentException) { }
+                bot = LabBots.Join(attempt == 0 ? "Ammo Alder" : $"Ammo Alder {attempt}");
+                var start = sw.Elapsed.TotalSeconds;
+                while (sw.Elapsed.TotalSeconds - start < 120 && (info = LabBots.Info(bot)) is not ({ InGame: true } or { Ended: true })) await Wait(10);
+                Log.Info($"ammo-select-test: join {attempt}: {info}");
+            }
+            Check(info is { InGame: true }, $"a lab bot is in game: {info}");
+            if (info is not { InGame: true }) return;
+            var p = info.Entity;
             for (var n = 0; n < 200 && Items.Read(p) is not { Initialized: true }; n++) await Wait(1);
             await Items.Give(p, a, 20);
             await Items.Give(p, b, 20);
             await Wait(12);
             Log.Info($"ammo-select-test: arrows {arrows[0].Name} 0x{a.Value:x8}, {arrows[1].Name} 0x{b.Value:x8}, not carried " +
                      $"{arrows[2].Name} 0x{c.Value:x8}; slot 0x{Arrow(p):x8}");
+
+            // The ready gate (INFO, not a check): the game's consumer runs only for an actor ready for gameplay, which the
+            // bot is not until its client says so. A choice of b made before stays pending; once ready, the game runs it.
+            var early = Choose(p, b);
+            await Wait(6);
+            var beforeReady = $"ready {PlayerStates.Is(p, PlayerStateId.IsReadyForGameplay)}, consumed {Consumed(p)} of v{early}, slot 0x{Arrow(p):x8}";
+            LabBots.SetReady(bot);
+            var readyAt = sw.Elapsed.TotalSeconds;
+            while (sw.Elapsed.TotalSeconds - readyAt < 120 && !PlayerStates.Is(p, PlayerStateId.IsReadyForGameplay)) await Wait(1);
+            var readyIn = sw.Elapsed.TotalSeconds - readyAt;
+            Check(PlayerStates.Is(p, PlayerStateId.IsReadyForGameplay),
+                $"the bot is ready for gameplay (IsReadyForGameplay) {readyIn:0.0} s after LabBots.SetReady");
+            if (!PlayerStates.Is(p, PlayerStateId.IsReadyForGameplay)) return;
+            await Wait(6);
+            Log.Info($"ammo-select-test: INFO the ready gate: a choice of 0x{b.Value:x8} before ready: {beforeReady}; " +
+                     $"ready: consumed {Consumed(p)} of v{early}, slot 0x{Arrow(p):x8}");
 
             try
             {
@@ -207,8 +242,7 @@ public sealed class AmmoSelectTestMod : Mod
         finally
         {
             sub?.Dispose();
-            foreach (var e in made)
-                if (Spawn.Exists(e)) Spawn.Destroy(e);
+            if (bot != 0) try { LabBots.Leave(bot, drop: true); } catch (ArgumentException) { }
             await Wait(3);
         }
     }

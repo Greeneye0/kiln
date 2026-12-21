@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- Lab test of Kiln.Items' PlayerSelectingAmmoEvent (since 0.2.0-dev.33.23) on a dedicated server: a spawned player's
-       inventoryStockCycleAction, written into its PlayerInput as a client's would arrive. Player-free (no game client). -->
+  <!-- Lab test of Kiln.Items' PlayerSelectingAmmoEvent (since 0.2.0-dev.33.23) on a dedicated server: a lab bot's
+       inventoryStockCycleAction, written into its PlayerInput as a client's would arrive. No game client: the bot is
+       kiln.labbot's (lab only, KILNX001), made ready for gameplay with LabBots.SetReady. -->
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
@@ -11,6 +12,7 @@
     <AssemblyName>AmmoSelectTest</AssemblyName>
     <!-- the player's PlayerInput is written through the game's GetComponent, as decisions-api-test does -->
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <NoWarn>$(NoWarn);KILNX001</NoWarn>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../../managed/Kiln.Api/Kiln.Api.csproj" Private="false" ExcludeAssets="runtime" />
