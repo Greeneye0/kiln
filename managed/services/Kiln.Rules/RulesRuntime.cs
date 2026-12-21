@@ -520,6 +520,11 @@ internal static unsafe class RulesRuntime
             ClientOf(s.Entity) is not (RulesClient.Host or RulesClient.Simulated) &&
             (!Network.Available || !RulesNet.LevitateReady(Network.PeerOf(s.Entity))))
             part = part with { Flags = part.Flags & ~RulesNative.FlightPoseMask };
+        // The same for the flight's vertical speeds (since 0.2.0-dev.33.23): an older game would climb at 8 m/s in its
+        // prediction while the server's character climbs at the rule's speed, and be corrected every step.
+        if (part.HasFlightSpeeds && ClientOf(s.Entity) is not (RulesClient.Host or RulesClient.Simulated) &&
+            (!Network.Available || !RulesNet.FlightSpeedsReady(Network.PeerOf(s.Entity))))
+            part = part.WithoutFlightSpeeds;
         return s.Clip is { Restoring: true } ? part with { Flags = part.Flags | RulesNative.NoClip } : part;
     }
 

@@ -25,11 +25,14 @@
 // step there is no ground to stand on. Death, the glider, a ladder or a wall end it, and the collision step comes back
 // with the same decision.
 #pragma once
+#include <cfloat>
 #include <cstdint>
 
 namespace flight_math {
 
 constexpr uint8_t kWalking = 0, kSliding = 1, kFalling = 2, kFlying = 3, kSwimming = 9, kDiving = 10, kBuildingFlying = 11;
+// The vertical speed's defaults (KilnRulesPlayer.flight_vertical_speed and flight_vertical_sprint, since 0.2.0-dev.33.23:
+// a rule set may give its own).
 constexpr float kClimb = 8.0f;  // m/s up or down
 constexpr float kFast = 2.5f;   // x with sprint held
 
@@ -185,10 +188,16 @@ inline float strafe_lean(float vx, float vz, const float q[4], float game, float
 // the ground there, so a staff casts and a bow draws in the air as on the ground.
 inline bool ranged_ready(bool game_answer, bool kiln_flight) { return game_answer || kiln_flight; }
 
-// DynamicLocomotion.inputVelocity.y while flying.
-inline float climb(bool jump, bool sneak, bool sprint) {
-    const float v = (jump ? kClimb : 0.0f) - (sneak ? kClimb : 0.0f);
-    return sprint ? v * kFast : v;
+// A rule's vertical speed or sprint factor as the flight uses it: a negative or non-finite value is `fallback`.
+inline float vertical(float v, float fallback) { return v >= 0.0f && v <= FLT_MAX ? v : fallback; }
+
+// DynamicLocomotion.inputVelocity.y while flying: `speed` m/s up or down, x `fast` with sprint held (the rule's values,
+// vertical() applied; 8 and 2.5 by default). A product past the float range is held at the largest finite speed.
+inline float climb(bool jump, bool sneak, bool sprint, float speed = kClimb, float fast = kFast) {
+    const float v = (jump ? speed : 0.0f) - (sneak ? speed : 0.0f);
+    if (!sprint) return v;
+    const float f = v * fast;
+    return f > FLT_MAX ? FLT_MAX : f < -FLT_MAX ? -FLT_MAX : f;
 }
 
 // The mover's spring-acceleration rows (Locomotion.springAccelerationConfig, after its `enabled` bool): velocityDefault,

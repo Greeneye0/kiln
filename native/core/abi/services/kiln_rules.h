@@ -165,7 +165,7 @@ enum {
 };
 
 typedef struct KilnRulesPlayer {
-    uint32_t size;        /* sizeof(KilnRulesPlayer); KILN_RULES_PLAYER_V1_SIZE (24) and the earlier 48-, 56-, 68-, 72- and 76-byte layouts are still accepted */
+    uint32_t size;        /* sizeof(KilnRulesPlayer); KILN_RULES_PLAYER_V1_SIZE (24) and the earlier 48-, 56-, 68-, 72-, 76- and 92-byte layouts are still accepted */
     uint32_t flags;       /* KILN_RULES_* */
     float build_cost;     /* x what placing takes (1 = the game's; 0 = free: also clears "missing materials") */
     float build_refund;   /* x what dismantling and undo give back (1 = the game's) */
@@ -204,6 +204,15 @@ typedef struct KilnRulesPlayer {
     float rake_radius;
     float overgrowth_radius;
     float decay_radius;
+    /* since 0.2.0-dev.33.23 (size 100): the vertical speed of Kiln's flight (HOOK_FLIGHT's mover; CHARACTER_FLIGHT and
+     * NOCLIP alike). A held jump climbs and a held sneak sinks at flight_vertical_speed m/s, times
+     * flight_vertical_sprint while sprint is held; the horizontal part stays the game's. 8 and 2.5 are the speeds
+     * before these fields. 0 is no vertical movement (a sprint factor of 0: none while sprint is held). A negative or
+     * non-finite value, or an older struct without the field, keeps 8 (2.5). No upper bound: a product past the float
+     * range is held at the largest finite speed. Server world and the client's prediction world (the same values on
+     * both, or the client is corrected every step) */
+    float flight_vertical_speed;
+    float flight_vertical_sprint;
 } KilnRulesPlayer;
 #define KILN_RULES_PLAYER_V1_SIZE 24u
 

@@ -2,6 +2,7 @@
 // Host checks of character flight's decisions (flight_math.h).
 #include "flight_math.h"
 
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <cstdlib>
@@ -156,6 +157,22 @@ int main() {
     check(climb(true, false, false) == kClimb && climb(false, true, false) == -kClimb && climb(true, true, false) == 0,
           "jump climbs, sneak sinks, both hold");
     check(climb(true, false, true) == kClimb * kFast && climb(false, false, true) == 0, "sprint is faster, alone it adds nothing");
+    // since 0.2.0-dev.33.23: the rule's speed and sprint factor (KilnRulesPlayer.flight_vertical_speed, _sprint)
+    check(kClimb == 8.0f && kFast == 2.5f && climb(true, false, true) == 20.0f && climb(false, true, false) == -8.0f,
+          "the defaults are the speeds before the rule: 8 m/s up or down, x2.5 with sprint");
+    check(climb(true, false, false, 3.0f, 2.0f) == 3.0f && climb(false, true, false, 3.0f, 2.0f) == -3.0f &&
+              climb(true, false, true, 3.0f, 2.0f) == 6.0f && climb(false, true, true, 3.0f, 2.0f) == -6.0f &&
+              climb(true, true, true, 3.0f, 2.0f) == 0.0f,
+          "a rule's speed climbs and sinks, its sprint factor multiplies it");
+    check(climb(true, false, false, 0.0f, 2.0f) == 0.0f && climb(false, true, true, 0.0f, 2.0f) == 0.0f &&
+              climb(true, false, true, 3.0f, 0.0f) == 0.0f && climb(true, false, true, 3.0f, 1.0f) == 3.0f,
+          "speed 0: no vertical movement; sprint factor 0: none while sprint is held; 1: sprint changes nothing");
+    check(climb(true, false, true, FLT_MAX, 4.0f) == FLT_MAX && climb(false, true, true, FLT_MAX, 4.0f) == -FLT_MAX,
+          "no upper bound: a product past the float range is held at the largest finite speed");
+    check(vertical(3.0f, kClimb) == 3.0f && vertical(0.0f, kClimb) == 0.0f && vertical(-1.0f, kClimb) == kClimb &&
+              vertical(NAN, kFast) == kFast && vertical(INFINITY, kClimb) == kClimb &&
+              vertical(-INFINITY, kFast) == kFast && vertical(FLT_MAX, kClimb) == FLT_MAX,
+          "a negative or non-finite speed or factor is the default; 0 and any finite value stay");
     // the mover's rows (issue #25): every row the game may pick is the body's default row
     uint8_t loco[4 + kRows * kRowBytes]{1};
     const float def[4] = {20, 20, 25, 30}, crouched[4] = {15, 15, -1, -1};

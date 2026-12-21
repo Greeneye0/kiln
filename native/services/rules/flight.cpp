@@ -10,7 +10,8 @@
 //  - gravity: a mid hook in gravity_apply_velocity_actor after the step's time is read (xmm6 = the strength; a site of
 //    its own, the glider's is earlier) zeroes it for an actor that may fly.
 //  - the vertical input: an inline hook on the BuildingFlying mover sets DynamicLocomotion.inputVelocity.y from the
-//    held Jump (climb) and Sneak (sink) bits of PlayerInput, faster with Sprint, before the mover steers toward it. For
+//    held Jump (climb) and Sneak (sink) bits of PlayerInput, faster with Sprint (the rule's flight_vertical_speed and
+//    flight_vertical_sprint, 8 m/s and x2.5 by default), before the mover steers toward it. For
 //    the length of that call the mover sees the body's default spring-acceleration row in all four of its rows: the
 //    game picks the row from the actor's InSneakMode and Strafing flags, and the crouched and strafing rows say "do not
 //    steer" at speed and when braking, so in the game's own sneak mode (the sneak key toggles it) the flight ignored
@@ -341,8 +342,9 @@ bool mover_pre(uint8_t* it) {
     // sneak and walk; docs/re/rules.md 8.1): sneak sinks while it is held, whatever the sneak toggle setting.
     const uint64_t held = *reinterpret_cast<const uint64_t*>(input + L.input_mask + 8);
     const kiln_rules_bits::Input& ib = kiln_rules_bits::g_input;
+    // the speeds are the rule's (store() in rules.cpp holds them to flight_math::vertical; since 0.2.0-dev.33.23)
     dyn[1] = flight_math::climb(kiln_rules_bits::held(held, ib.jump), kiln_rules_bits::held(held, ib.sneak),
-                                kiln_rules_bits::held(held, ib.sprint));
+                                kiln_rules_bits::held(held, ib.sprint), r.flight_vertical_speed, r.flight_vertical_sprint);
     return true;
 }
 

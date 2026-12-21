@@ -215,6 +215,7 @@ public sealed unsafe class GlideSteerTests
     private static int _frames, _sets;
     private static uint _setFlags;
     private static float _setLimit;
+    private static float _setSpeed, _setSprint;  // since 0.2.0-dev.33.23: the flight's vertical speeds kiln.rules was given
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int NetOk() => 0;
@@ -232,6 +233,8 @@ public sealed unsafe class GlideSteerTests
         _sets++;
         _setFlags = p == null ? 0 : p->Flags;
         _setLimit = p == null ? 0 : p->GlideSteerLimit;
+        _setSpeed = p == null ? RulesNativePart.DefaultFlightVerticalSpeed : p->FlightVerticalSpeed;
+        _setSprint = p == null ? RulesNativePart.DefaultFlightVerticalSprint : p->FlightVerticalSprint;
         return 0;
     }
 
@@ -354,6 +357,52 @@ public sealed unsafe class GlideSteerTests
             RulesNet.FlightCapabilityOf(next, false);
             RulesNet.ClientHooksOf(next, RulesNative.HookFlightPose);
             Both(0);
+        }
+        finally
+        {
+            RulesNet.FlightCapabilityOf(old, false);
+            if (next != null) RulesNet.FlightCapabilityOf(next, false);
+        }
+    }
+
+    [Fact]
+    public void FlightSpeedsAreMirroredOnlyAfterThisConnectionConfirmsThem()
+    {
+        // since 0.2.0-dev.33.23: a game that never said it reads the vertical speeds (message 2's features word) climbs
+        // at 8 m/s in its prediction, so the server's character does too: both worlds get the earlier speeds
+        var desired = Combine(RulesLimits.Default with { AllowCharacterFlight = true },
+            new PlayerRules { CharacterFlight = CharacterFlightMode.Unlimited, FlightVerticalSpeed = 3, FlightVerticalSprintFactor = 2 });
+        using var server = new DedicatedServer(P, desired);
+        void Both(float speed, float sprint, uint flags = RulesNative.CharacterFlight)
+        {
+            server.Tick();
+            Assert.Equal((speed, sprint), (server.ServerWorld.FlightVerticalSpeed, server.ServerWorld.FlightVerticalSprint));
+            Assert.Equal((speed, sprint), (_setSpeed, _setSprint));
+            Assert.Equal((speed, sprint), (server.TheirGame.FlightVerticalSpeed, server.TheirGame.FlightVerticalSprint));
+            Assert.Equal(flags, server.ServerWorld.Flags);
+            Assert.Equal(flags, server.TheirGame.Flags);
+        }
+
+        var old = server.Connect(904);
+        NetPeer? next = null;
+        try
+        {
+            RulesNet.FlightCapabilityOf(old, true);
+            RulesNet.ClientHooksOf(old, RulesNative.HookFlightKey);  // 33.22 sends no features word
+            Both(8f, 2.5f);
+            RulesNet.ClientHooksOf(old, RulesNative.HookFlightKey, RulesNet.FeatureFlightSpeeds);
+            Both(3f, 2f);
+            server.Drop(old);
+            next = server.Connect(904);
+            RulesNet.FlightCapabilityOf(next, true);
+            Both(8f, 2.5f);  // a new connection confirms again
+            RulesNet.ClientHooksOf(next, RulesNative.HookFlightKey, RulesNet.FeatureFlightSpeeds);
+            Both(3f, 2f);
+            RulesNet.ClientHooksOf(next, RulesNative.HookFlightKey);
+            Both(8f, 2.5f);
+            RulesNet.ClientHooksOf(next, RulesNative.HookFlightKey, RulesNet.FeatureFlightSpeeds);
+            RulesNet.FlightCapabilityOf(next, false);  // no flight in their game: no flight, no speeds
+            Both(8f, 2.5f, 0);
         }
         finally
         {

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Mirror of native/core/abi/services/kiln_rules.h (kiln.rules v1, the 92-byte player struct). Blittable only; the native side static_asserts the sizes.
+// Mirror of native/core/abi/services/kiln_rules.h (kiln.rules v1, the 100-byte player struct). Blittable only; the native side static_asserts the sizes.
 using System.Runtime.InteropServices;
 
 namespace Kiln;
@@ -105,6 +105,8 @@ internal static unsafe class RulesNative
         public float RakeRadius;
         public float OvergrowthRadius;
         public float DecayRadius;
+        public float FlightVerticalSpeed;  // since 0.2.0-dev.33.23 (size 100); m/s up or down, 8 = the earlier speed
+        public float FlightVerticalSprint;  // x with sprint held, 2.5 = the earlier factor
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -249,6 +251,7 @@ internal static unsafe class RulesNative
         PlayerCompassDistance = p.PlayerCompassDistance ?? 0, PlayerNameplateDistance = p.PlayerNameplateDistance ?? 0,
         PlayerNearDistance = p.PlayerNearDistance ?? 0, FallSpeed = p.FallSpeed, ActiveAltarPlacement = (uint)p.ActiveAltarPlacement,
         DigRadius = p.DigRadius, RakeRadius = p.RakeRadius, OvergrowthRadius = p.OvergrowthRadius, DecayRadius = p.DecayRadius,
+        FlightVerticalSpeed = p.FlightVerticalSpeed, FlightVerticalSprint = p.FlightVerticalSprint,
     };
 
     public static string Text(byte* p, int max)
@@ -265,8 +268,13 @@ internal readonly record struct RulesNativePart(uint Flags, float BuildCost, flo
     float GlideCoast = 0f, float GlideClimb = 0f, float GlideSteerLimit = 0f, float SkillCost = 1f, int SkillDiscount = 0,
     float? PlayerCompassDistance = null, float? PlayerNameplateDistance = null, float? PlayerNearDistance = null,
     float FallSpeed = 1f, ActiveAltarPlacementRules ActiveAltarPlacement = ActiveAltarPlacementRules.None,
-    float DigRadius = 1f, float RakeRadius = 1f, float OvergrowthRadius = 1f, float DecayRadius = 1f, uint Landing = 0)
+    float DigRadius = 1f, float RakeRadius = 1f, float OvergrowthRadius = 1f, float DecayRadius = 1f, uint Landing = 0,
+    float FlightVerticalSpeed = RulesNativePart.DefaultFlightVerticalSpeed,
+    float FlightVerticalSprint = RulesNativePart.DefaultFlightVerticalSprint)
 {
+    // since 0.2.0-dev.33.23: the flight's vertical speed (m/s) and sprint factor before the rule (flight_math.h kClimb, kFast)
+    public const float DefaultFlightVerticalSpeed = 8f, DefaultFlightVerticalSprint = 2.5f;
+
     public static readonly RulesNativePart Default = new(0, 1f, 1f, 1f);
     public bool IsDefault => this == Default;
 
@@ -289,11 +297,22 @@ internal readonly record struct RulesNativePart(uint Flags, float BuildCost, flo
 
     private const uint FlightFlags = RulesNative.CharacterFlight | RulesNative.FlightBaseOnly | RulesNative.FlightKey | RulesNative.FlightOn |
                                      RulesNative.FlightPoseMask;
-    public RulesNativePart WithoutFlight => this with { Flags = Flags & ~FlightFlags };
+    public RulesNativePart WithoutFlight => WithoutFlightSpeeds with { Flags = Flags & ~FlightFlags };
+
+    /// <summary>The flight's vertical speed or sprint factor differs from the earlier 8 m/s and x2.5 (only ever with a
+    /// flight: CharacterFlight or NoClip). Since 0.2.0-dev.33.23.</summary>
+    public bool HasFlightSpeeds => FlightVerticalSpeed != DefaultFlightVerticalSpeed || FlightVerticalSprint != DefaultFlightVerticalSprint;
+
+    /// <summary>The flight at the earlier 8 m/s and x2.5: for a game that has not confirmed it reads the speeds (its
+    /// prediction would climb at 8 m/s while the server's character does not).</summary>
+    public RulesNativePart WithoutFlightSpeeds => this with
+    {
+        FlightVerticalSpeed = DefaultFlightVerticalSpeed, FlightVerticalSprint = DefaultFlightVerticalSprint,
+    };
 
     /// <summary>Without NoClip: for a game that has not confirmed its collision hook (its prediction would collide
     /// while the server's character does not). Only a separate character flight can keep the pose.</summary>
-    public RulesNativePart WithoutNoClip => this with
+    public RulesNativePart WithoutNoClip => ((Flags & RulesNative.CharacterFlight) == 0 ? WithoutFlightSpeeds : this) with
     {
         Flags = Flags & ~(RulesNative.NoClip | ((Flags & RulesNative.CharacterFlight) == 0 ? RulesNative.FlightPoseMask : 0)),
     };
@@ -313,6 +332,7 @@ internal readonly record struct RulesNativePart(uint Flags, float BuildCost, flo
     public RulesNativePart WithoutPredicted => WithoutGlide with
     {
         Flags = Flags & ~(GlideFlags | FlightFlags | RulesNative.NoClip), FallSpeed = 1f,
+        FlightVerticalSpeed = DefaultFlightVerticalSpeed, FlightVerticalSprint = DefaultFlightVerticalSprint,
     };
 
     // The generated record formatter would recursively format the computed WithoutGlide property.
@@ -321,5 +341,6 @@ internal readonly record struct RulesNativePart(uint Flags, float BuildCost, flo
         $"glide sink x{GlideSink}, thrust {GlideThrust}, max speed {GlideMaxSpeed}, lift {GlideLift}, coast {GlideCoast}, climb {GlideClimb}, " +
         $"steer limit {GlideSteerLimit}, fall speed x{FallSpeed}, dig radius x{DigRadius}, rake radius x{RakeRadius}, " +
         $"overgrowth radius x{OvergrowthRadius}, decay radius x{DecayRadius}" +
+        (HasFlightSpeeds ? $", flight vertical {FlightVerticalSpeed} m/s x{FlightVerticalSprint} with sprint" : "") +
         (Landing != 0 ? $", protected teleport {Landing}" : "");
 }
