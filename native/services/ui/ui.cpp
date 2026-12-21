@@ -852,8 +852,10 @@ static_assert(offsetof(KilnUiApi, draw_scope_begin) == 1112 && offsetof(KilnUiAp
               "kiln.ui appends draw_scope_begin and draw_scope_end after chat_lines (0.2.0-dev.32.17; UiNativeDrawScope.Table)");
 static_assert(offsetof(KilnUiApi, is_window_hovered) == 1128,
               "kiln.ui appends is_window_hovered after draw_scope_end (0.2.0-dev.32.28; UiNative.TableWindowHover)");
-static_assert(offsetof(KilnUiApi, mod_keys_blocked) == 1136 && sizeof(KilnUiApi) == 1144,
-              "kiln.ui appends mod_keys_blocked after is_window_hovered");
+static_assert(offsetof(KilnUiApi, mod_keys_blocked) == 1136 && offsetof(KilnUiApi, table_sort_specs) == 1144 &&
+              sizeof(KilnUiApi) == 1152,
+              "kiln.ui appends mod_keys_blocked after is_window_hovered, then table_sort_specs (sortable tables; "
+              "UiNative.TableSort)");
 static_assert(offsetof(KilnUiApi, window_state) == 1088 && sizeof(KilnUiWindowState) == 24 &&
                   offsetof(KilnUiWindowState, x) == 8 && offsetof(KilnUiWindowState, height) == 20,
               "kiln.ui appends window_state after popups (issue 149; UiNative.TableWindowState)");
@@ -941,6 +943,7 @@ const KilnUiApi kTable = {
     &t_draw_scope_begin, &t_draw_scope_end,  // Dear ImGui errors name the mod and end what it left open (0.2.0-dev.32.17)
     &t_is_window_hovered,  // the scroll rail's press counts only in the hovered window (0.2.0-dev.32.28)
     &mod_keys_blocked,  // native mod shortcuts during chat, the Kiln menu and the wheel
+    &t_table_sort_specs,  // a sortable table's current sort (ImGui's TableGetSortSpecs)
 };
 
 // kiln.ui.blocks (kiln_ui_blocks.h, 0.2.0-dev.31): the richer UI blocks' slots, a table of its own while kiln.ui is frozen.

@@ -12,6 +12,8 @@ bash "$here/run-window-constraints.sh"
 bash "$here/run-window-state.sh"
 # is_window_hovered, the answer the scroll rail asks at a press (0.2.0-dev.32.28)
 bash "$here/run-window-hover.sh"
+# table_sort_specs, the sort of a sortable table's headers (ui.TableSort(), kiln#392)
+bash "$here/run-table-sort.sh"
 # Kiln's pointer space, raw-motion fallback gate, and raw/message button pairing (pointer_space.h)
 bash "$here/pointer_space_test.sh"
 # Native HUD panel registration, current-frame reads and owner retirement without a CLR.
