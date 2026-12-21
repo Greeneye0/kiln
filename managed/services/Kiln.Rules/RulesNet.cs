@@ -47,7 +47,7 @@ internal static unsafe class RulesNet
 
     /// <summary>Message 2's second word (since 0.2.0-dev.33.23): this game's flight reads the vertical speed and sprint
     /// factor of message 0 (KilnRulesPlayer.flight_vertical_speed and flight_vertical_sprint). Sent with the flight hook.</summary>
-    internal const uint FeatureFlightSpeeds = 0x1;
+    internal const uint FeatureFlightSpeeds = 0x1;  // kiln-game-value: not a game value: Kiln's own kiln:rules wire bit (message 2's features word)
     private static readonly HashSet<NetPeer> FlightSpeedPeers = new();  // since 0.2.0-dev.33.23: games whose flight reads the speeds
     internal const uint PredictedHooks = RulesNative.HookGlideSteer | RulesNative.HookNoClip | RulesNative.HookFallSpeed |
         RulesNative.HookLanding |  // since 0.2.0-dev.32.17: not predicted, but this game reports its landing (message 3)
