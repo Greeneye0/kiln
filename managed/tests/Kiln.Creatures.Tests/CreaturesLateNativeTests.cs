@@ -99,8 +99,8 @@ public sealed unsafe class CreaturesLateNativeTests
     {
         var old = TestMod("late-phase");
         var kept = As(old, () => Creatures.Of(e));  // a handle the mod kept, used after its unload
-        LateCalls.LateCall(old, () => kept.SetPhase("late-phase:angry"), () => Volatile.Read(ref _phases));
-        LateCalls.LateCall(old, () => Creatures.Of(e).SetPhase("late-phase:angry"), () => Volatile.Read(ref _phases));
+        LateCalls.LateCall(old, () => kept.SetPhase("late-phase:angry"), () => Volatile.Read(ref _phases), refused: static _ => false);
+        LateCalls.LateCall(old, () => Creatures.Of(e).SetPhase("late-phase:angry"), () => Volatile.Read(ref _phases), refused: static _ => false);
         Assert.Equal(0, _phases);
         // a loaded mod still sets it
         var next = TestMod("late-phase");
@@ -116,10 +116,10 @@ public sealed unsafe class CreaturesLateNativeTests
     {
         var old = TestMod("late-reset");
         var kept = As(old, () => Creatures.Of(e));
-        LateCalls.LateCall(old, () => kept.Features.Reset(), () => Volatile.Read(ref _resets));
-        LateCalls.LateCall(old, () => kept.Resistance.Reset(DamageKind.Physical), () => Volatile.Read(ref _resets));
-        LateCalls.LateCall(old, () => Creatures.Of(e).Features.Reset(), () => Volatile.Read(ref _resets));
-        LateCalls.LateCall(old, () => Creatures.Of(e).Resistance.Reset(DamageKind.Physical), () => Volatile.Read(ref _resets));
+        LateCalls.LateCall(old, () => kept.Features.Reset(), () => Volatile.Read(ref _resets), refused: static _ => false);
+        LateCalls.LateCall(old, () => kept.Resistance.Reset(DamageKind.Physical), () => Volatile.Read(ref _resets), refused: static _ => false);
+        LateCalls.LateCall(old, () => Creatures.Of(e).Features.Reset(), () => Volatile.Read(ref _resets), refused: static _ => false);
+        LateCalls.LateCall(old, () => Creatures.Of(e).Resistance.Reset(DamageKind.Physical), () => Volatile.Read(ref _resets), refused: static _ => false);
         Assert.Equal(0, _resets);
     });
 

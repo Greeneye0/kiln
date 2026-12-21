@@ -441,9 +441,9 @@ public sealed class NativeAttributionTests : IDisposable
     {
         var old = new ModContext(new ModInfo("late-hook", "late-hook", "1.0.0", Path.GetTempPath()), new Logger(0), Path.GetTempPath()) { Owner = 0x7d01 };
         Kiln.TestKit.LateCalls.LateCall(old, () => NativeTaming.Hook("late-hook:fox", new NativeTamingHook { Progress = _ => { } }).Dispose(),
-            () => NativeTamingRuntime.HookOf("late-hook:fox") is null);
+            () => NativeTamingRuntime.HookOf("late-hook:fox") is null, refused: static _ => false);
         Kiln.TestKit.LateCalls.LateCall(old, () => _ = NativeTaming.Hook("late-hook:fox", new NativeTamingHook { Progress = _ => { } }),
-            () => NativeTamingRuntime.HookOf("late-hook:fox") is null);
+            () => NativeTamingRuntime.HookOf("late-hook:fox") is null, refused: static _ => false);
         Assert.Null(NativeTamingRuntime.HookOf("late-hook:fox"));
         var next = new ModContext(new ModInfo("late-hook", "late-hook", "1.0.0", Path.GetTempPath()), new Logger(0), Path.GetTempPath()) { Owner = 0x7d02 };
         var was = ModContext.CurrentMod;

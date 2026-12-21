@@ -141,7 +141,7 @@ public sealed unsafe class MemoryTests : IDisposable
         var cell = (nuint)NativeMemory.AllocZeroed(16);
         try
         {
-            Kiln.TestKit.LateCalls.LateCall(old, () => Memory.Write(cell, 99), () => (*(int*)cell, Calls.Count));
+            Kiln.TestKit.LateCalls.LateCall(old, () => Memory.Write(cell, 99), () => (*(int*)cell, Calls.Count), refused: static _ => false);
             Assert.Equal(0, *(int*)cell);
             Assert.Empty(Calls);
             Kiln.TestKit.LateCalls.LateCall(old, () => Memory.ReadBytes(cell, 4), shapes: Kiln.TestKit.LateCallShapes.NullUnderFlow);

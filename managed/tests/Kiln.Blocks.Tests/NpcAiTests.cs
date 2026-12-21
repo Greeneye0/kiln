@@ -1375,7 +1375,7 @@ public sealed class NpcAiTests : IDisposable
             AiRuntime.RegisterFilter("kept", (_, _) => true);
             ModContext.CurrentMod = previousCaller;
             int State() => (AiRuntime.FindFilter(id, "kept") is null ? 1 : 0) + (AiRuntime.FindFilter(id, "late") is null ? 0 : 2);
-            Kiln.TestKit.LateCalls.LateCall(old, () => AiRuntime.RegisterFilter("late", (_, _) => true), State);  // Blocks.SenseFilter
+            Kiln.TestKit.LateCalls.LateCall(old, () => AiRuntime.RegisterFilter("late", (_, _) => true), State, refused: static _ => false);  // Blocks.SenseFilter
             AiRuntime.OnTick(1);
             Assert.Equal(0, State());
         }
