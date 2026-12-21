@@ -3539,7 +3539,15 @@ struct Gate::Impl {
             if (c.has_unheld) {
                 // no hold changed what was asked: the kept value is beneath them too, as compose_cell's CLAMPED (held_made
                 // says the holds made the field's value; a ONCE row's removal compares beneath them only then)
-                if (same(c.unheld, asked)) c.unheld = kept_v;
+                if (same(c.unheld, asked)) {
+                    c.unheld = kept_v;
+                    // the holds over the kept value ask what lies between it and the value asked (they left that one as it
+                    // was): beyond the same bound of the game's, which keeps kept_v for it too. Else a binder that answers a
+                    // hold's write without CLAMPED (a PENDING one, the flame level's) had the hold send it at every check,
+                    // each read back a game change. Asked again every kKeptRetrySteps, as the asked value was
+                    const Value hv = apply_holds(c, kept_v, nullptr);
+                    if (!same(hv, kept_v)) c.asked = hv;
+                }
                 c.held_made = !same(kept_v, c.unheld);
             }
         }
@@ -5010,9 +5018,13 @@ struct Gate::Impl {
             Value cur{};
             // compare-before-write: while the field still holds what Kiln left and the holds made it, the row is compared
             // beneath them (its after is the value beneath the holds, compose_cell), else with the field itself. What a hold
-            // left when it ended while its key was away (released) is the field's own value, compared with the field
+            // left when it ended while its key was away (released) is the field's own value, compared with the field. So is
+            // a row a save of 33.23 or older journaled at the held value (restored, before and after both that value): it
+            // unwinds as it did there
             const bool live = alive(b, c.gkey) == 1 && bread(b, c.gkey, &cur) == KILN_OK;
-            const bool under = live && !r.released && cfg.holds && c.has_left && c.has_unheld && c.held_made && same(cur, c.left);
+            const bool held_shape = r.restored && same(r.before, r.after) && same(cur, r.after);
+            const bool under = live && !r.released && !held_shape && cfg.holds && c.has_left && c.has_unheld && c.held_made &&
+                               same(cur, c.left);
             if (!live) {
                 outcome = "dropped";
             } else if (under ? same(c.unheld, r.after) : same(cur, r.after)) {
@@ -5119,6 +5131,33 @@ struct Gate::Impl {
         }
         Value cur{};
         if (alive(b, c.gkey) != 1 || bread(b, c.gkey, &cur) != KILN_OK) { removed_row(W, r.mod, ref, "dropped", {}); return; }
+        // a ONCE journaled beneath holds re-armed at this load (their mods are installed): while the field holds what they
+        // left and its value beneath them is this record's, it is put back beneath them (they still apply over it), as
+        // revert_row does, so the hold's later removal leaves the value before this write, not this write's
+        if (!r.hold && !r.released && cfg.holds && c.has_left && c.has_unheld && c.held_made && !c.holds.empty() && same(cur, c.left) &&
+            same(c.unheld, r.last)) {
+            const Value target = apply_holds(c, r.base, nullptr);
+            if (!same(cur, target)) {
+                KilnGateBindWrite bw{};
+                bw.bind = KILN_GATE_BIND_REVERT;
+                bw.value = target, bw.hi = target;
+                bw.source = KilnStr{r.mod.data(), r.mod.size()};
+                KilnGateResult res{};
+                bwrite(W, b, c.gkey, bw, &res, cur);
+                if (res.outcome == KILN_GATE_REFUSED) { removed_row(W, r.mod, ref, "drifted", {}); return; }
+                const Value k = kept(res, target);
+                std::lock_guard l(W.tmx);
+                c.last = k, c.left = k;
+                c.published = k, c.has_published = true;
+                publish(W, c, k);
+            }
+            {
+                std::lock_guard l(W.tmx);
+                c.unheld = r.base, c.has_unheld = true, c.held_made = !same(target, r.base);
+            }
+            removed_row(W, r.mod, ref, "reverted", {});
+            return;
+        }
         if (!same(cur, r.last)) { removed_row(W, r.mod, ref, "drifted", "unknown"); return; }
         if (!same(cur, r.base)) {
             KilnGateBindWrite bw{};
@@ -5159,6 +5198,14 @@ struct Gate::Impl {
                 return false;
             }
             OwnerRow& row = row_of_locked(W, c, o, KILN_GATE_ONCE);
+            if (c.rows.size() == had && !row.released) {
+                // the mod wrote the field in this session before its saved record reached the cell (its key came back late):
+                // the row stays this session's (its value, removal and step: what the field holds, what the next save keeps).
+                // Its revert target is the value before the saved write when this session's first write went over that
+                // write's value; else something else changed the field in between and the saved write is not beneath it
+                if (same(row.before, r.last)) row.before = r.base, c.base = r.base;
+                return false;
+            }
             row.restored = c.rows.size() != had;
             row.flags = r.flags;
             row.before = r.base, row.after = r.last, row.step = r.since, row.removal = r.removal, row.writes = 1;
@@ -5205,6 +5252,11 @@ struct Gate::Impl {
         if (r.hold || !(b.flags & KILN_GATE_F_RESTORE)) return;
         const bool list = (b.flags & KILN_GATE_F_LIST) != 0;
         if (list ? r.last_json.empty() : r.last.type == KILN_CV_NONE) return;
+        if (!list) {  // the mod wrote it in this session before the record came (restore_cell kept that row): its value stands
+            std::lock_guard l(W.tmx);
+            for (const OwnerRow& row : c.rows)
+                if (row.mod == r.mod && row.kind == KILN_GATE_ONCE && !row.restored && !row.released) return;
+        }
         auto refused = [&](const std::string& why) {
             log(KILN_LOG_WARN, "gate: " + ref + ": " + r.mod + "'s saved value was not written back at the load (" + why + ")");
         };

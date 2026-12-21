@@ -7,6 +7,7 @@
 // Run by test-gate-core.sh (ASan/UBSan).
 #include "gate_test_support.h"
 
+#include <algorithm>
 #include <future>
 #include <optional>
 #include <utility>
@@ -4053,6 +4054,164 @@ void test_once_under_hold() {
     }
 }
 
+// v1 cutover look, batch 2B (review of v1-gate-once-hold and the restored-row order), each red before its fix:
+// - a hold that changes nothing over a PENDING write the game keeps below the hold's bound: the hold asks its bound, which the
+//   game keeps as it kept the write (kept_later): never sent at every check, never a game change at every check
+// - a ONCE journaled beneath a hold whose mod stays installed, its own mod uninstalled across a restart: removed at the load
+//   beneath the re-armed hold (reverted), so the hold's later removal gives the game's value
+// - a save of 33.23 or older (a ONCE under a hold journaled at the held value): unwinds as it did there
+// - a mod that wrote the field in this session before its saved record reached it: its row stays this session's write
+void test_review_b2b_gate() {
+    auto row = [](Fixture& f, const std::string& mod, uint64_t e, const std::string& what) {
+        return has(report(*f.g), R"("mod":")" + mod + R"(","ref":"creatureState[e:)" + std::to_string(e) + R"(.1].health","outcome":")" + what);
+    };
+    auto settle = [](Fixture& f) {
+        for (int i = 0; i < 40; ++i) f.turn();
+    };
+    auto hp = [](Fixture& f, uint64_t e) { return " (" + std::to_string(f.cr.get(e).health) + ")"; };
+    auto rec = [](Fixture& f, const std::string& mod, uint64_t e, int64_t base, int64_t last) {
+        kiln::gate::Record r;
+        r.world_kind = 0, r.field = f.cr.field(0), r.key = Creatures::key(e), r.registry = "creatureState", r.field_name = "health";
+        r.mod = mod, r.generation = 1, r.base = vi(base), r.last = vi(last);
+        return r;
+    };
+    auto loaded = [](Fixture& f, std::initializer_list<KilnOwner> os) {
+        for (KilnOwner o : os) {
+            KilnGateOwnerInfo info{};
+            info.size = sizeof info;
+            f.g->owner_info(o, &info);
+        }
+    };
+    auto restart = [](Fixture& f, uint64_t session) {  // the creatures keep their values (the game's own save)
+        f.g->world_stopping(KILN_WORLD_SERVER);
+        f.g->world_started(KILN_WORLD_SERVER, session);
+        if (session == 2)
+            for (uint64_t e = 1; e <= 8; ++e) f.cr.spawn(e);
+    };
+    {   // a's MIN 900 changes nothing at 950; b's SET 1000 is PENDING and the game keeps 800 (its bound)
+        Fixture f;
+        const KilnOwner a = f.mod("a"), b = f.mod("b");
+        f.cr.set_health(1, 950);
+        f.hold(a, 0, 1, KILN_GATE_MIN, vi(900));
+        f.turn();
+        f.cr.pending = true;
+        f.cr.health_keep_max = 800;
+        const uint64_t t = f.put(b, 0, 1, vi(1000));
+        f.turn();
+        KilnGateResult done{};
+        done.size = sizeof done;
+        done.outcome = KILN_GATE_CLAMPED;
+        done.after = vi(800);
+        check(f.g->complete(t, &done) == KILN_OK, "b2b kept: complete(): CLAMPED 800");
+        const size_t s0 = f.cr.count(KILN_GATE_BIND_HOLD) + f.cr.count(KILN_GATE_BIND_ONCE);
+        const auto st0 = f.g->stats(KILN_WORLD_SERVER);
+        for (int i = 0; i < 100; ++i) f.turn();
+        const size_t sent = f.cr.count(KILN_GATE_BIND_HOLD) + f.cr.count(KILN_GATE_BIND_ONCE) - s0;
+        const uint64_t changes = f.g->stats(KILN_WORLD_SERVER).game_changes - st0.game_changes;
+        check(f.cr.get(1).health == 800 && sent <= 4 && changes == 0,
+              "b2b kept: the MIN 900 over the kept 800 is asked again now and then, not at every check (" + std::to_string(sent) +
+                  " sends, " + std::to_string(changes) + " game changes in 100 checks)" + hp(f, 1));
+        f.cr.health_keep_max = 1200;  // the game's bound rises: the hold's bound gets through (the ONCE is never asked again)
+        for (int i = 0; i < 200 && f.cr.get(1).health != 900; ++i) f.turn();
+        check(f.cr.get(1).health == 900, "b2b kept: the bound rises: the hold's 900" + hp(f, 1));
+        f.cr.pending = false;
+        f.core.revoke(b);
+        settle(f);
+        check(f.cr.get(1).health == 950 && row(f, "b", 1, "reverted"), "b2b kept: b removed: the game's 950 (the hold changes nothing)" + hp(f, 1));
+        f.core.revoke(a);
+        settle(f);
+        check(f.cr.get(1).health == 950, "b2b kept: a removed: 950" + hp(f, 1));
+    }
+    for (const bool add : {false, true}) {
+        // a 1.0 save: a's MIN 900, b's SET 500 (or ADD 50: 950, above the hold) under it. b uninstalled across a restart, a
+        // loaded: b's record removed at the load beneath the re-armed hold; then a removed: the game's 100
+        const std::string at = add ? " [ADD 50]" : " [SET 500]";
+        Fixture f;
+        restart(f, 2);
+        const KilnOwner a = f.mod("a"), b = f.mod("b");
+        loaded(f, {a, b});
+        f.hold(a, 0, 2, KILN_GATE_MIN, vi(900));
+        f.turn();
+        f.put(b, 0, 2, vi(add ? 50 : 500), add ? KILN_GATE_OP_ADD : KILN_GATE_OP_SET);
+        f.turn();
+        std::vector<kiln::gate::Record> saved;
+        f.g->for_each_record(KILN_WORLD_SERVER, true, [&](const kiln::gate::Record& s) { saved.push_back(s); });
+        check(saved.size() == 2, "b2b load removal: the hold and b's record saved" + at);
+        restart(f, 3);
+        f.core.revoke(b);
+        std::string why;
+        for (const auto& s : saved) {
+            if (s.mod == "b") f.g->remove_absent(s);
+            else f.g->restore(s, &why);
+        }
+        f.turn();
+        check(f.cr.get(2).health == 900 && row(f, "b", 2, "reverted") && !row(f, "b", 2, "drifted"),
+              "b2b load removal: b uninstalled, a's hold re-armed: 900, b reverted" + at + hp(f, 2));
+        f.core.revoke(a);
+        settle(f);
+        check(f.cr.get(2).health == 100, "b2b load removal: then a removed: the game's 100" + at + hp(f, 2));
+    }
+    for (int order = 0; order < 3; ++order) {
+        // a save of 33.23 or older: a's MIN 900 (the value beneath it 500, b's), b's ONCE journaled at the held value
+        // (900 -> 900). It unwinds as it did there: b alone removed, reverted (900), then a: 900; a first: 500, then b drifted;
+        // b uninstalled at the load: reverted, then a: 500
+        static const char* how[] = {"b removed, then a", "a removed, then b", "b uninstalled at the load, then a"};
+        const std::string at = std::string(" [") + how[order] + "]";
+        Fixture f;
+        restart(f, 2);
+        const KilnOwner a = f.mod("a"), b = f.mod("b");
+        loaded(f, {a, b});
+        f.cr.set_health(3, 900);
+        kiln::gate::Record h = rec(f, "a", 3, 500, 900);
+        h.hold = true, h.hold_kind = KILN_GATE_MIN, h.lo = vi(900), h.hi = vi(900);
+        std::string why;
+        f.g->restore(h, &why);
+        if (order == 2) f.core.revoke(b), f.g->remove_absent(rec(f, "b", 3, 900, 900));
+        else f.g->restore(rec(f, "b", 3, 900, 900), &why);
+        f.turn();
+        if (order < 2) {
+            f.core.revoke(order == 0 ? b : a);
+            settle(f);
+        }
+        const int64_t mid = order == 1 ? 500 : 900;
+        check(f.cr.get(3).health == mid && (order == 1 || row(f, "b", 3, "reverted")),
+              "b2b old save: the first removal as in 33.22: " + std::to_string(mid) + at + hp(f, 3));
+        f.core.revoke(order == 0 ? a : order == 1 ? b : a);
+        settle(f);
+        const int64_t end = order == 0 ? 900 : 500;
+        check(f.cr.get(3).health == end && (order != 1 || row(f, "b", 3, "drifted")),
+              "b2b old save: the end as in 33.22: " + std::to_string(end) + at + hp(f, 3));
+    }
+    for (const bool between : {false, true}) {
+        // x writes 700 in this session before its saved record (100 -> 500, the game's save holds 500) reaches the field (its
+        // key came back late); between: y wrote 600 before x. x removed: the value before x's first write (100), or y's 600
+        const std::string at = between ? " [y's 600 between]" : "";
+        Fixture f;
+        restart(f, 2);
+        const KilnOwner x = f.mod("x"), y = f.mod("y");
+        loaded(f, {x, y});
+        f.cr.set_health(4, 500);
+        if (between) {
+            f.put(y, 0, 4, vi(600));
+            f.turn();
+        }
+        f.put(x, 0, 4, vi(700));
+        f.turn();
+        std::string why;
+        f.g->restore(rec(f, "x", 4, 100, 500), &why);
+        f.turn();
+        std::vector<kiln::gate::Record> saved;
+        f.g->for_each_record(KILN_WORLD_SERVER, true, [&](const kiln::gate::Record& s) { saved.push_back(s); });
+        const auto xs = std::find_if(saved.begin(), saved.end(), [](const kiln::gate::Record& s) { return s.mod == "x"; });
+        check(f.cr.get(4).health == 700 && xs != saved.end() && xs->base.i == (between ? 600 : 100) && xs->last.i == 700,
+              "b2b own row: x's session write stays its row, and the save keeps it" + at + hp(f, 4));
+        f.core.revoke(x);
+        settle(f);
+        check(f.cr.get(4).health == (between ? 600 : 100) && row(f, "x", 4, "reverted"),
+              "b2b own row: x removed: the value before its first write" + at + hp(f, 4));
+    }
+}
+
 // INT3 (core leftover b): a write its binder finishes later (PENDING), of which the game keeps another value (CLAMPED, its own
 // bounds): complete() puts the kept value into the cell, so a hold neither counts a game change nor sends its value again at
 // every check, and a ONCE's removal compares against the value the field holds (reverted, never drifted)
@@ -4224,6 +4383,7 @@ int main() {
     test_released_away_waits();
     test_unwind_newest_first();
     test_once_under_hold();
+    test_review_b2b_gate();
     test_int3_complete_kept();
     test_g5b_loaders();
     test_review_hold_value_beneath();

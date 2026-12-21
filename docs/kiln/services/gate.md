@@ -93,8 +93,9 @@ in that order, both results carry `KILN_GATE_RESULT_SAME_TURN`, and the report's
 journaled as if one came after the other: each owner's revert target is the value beneath its write. The holds compose over
 the value beneath them, which the Gate keeps per field (the turn's ONCE result, the game's last change, or the value they
 composed over before), never over their own result: a hold that goes takes its clamp with it. A ONCE written while holds
-make the field's value is journaled beneath them too: its before is the value they composed over, its after its own result
-(a SET 500 under a min 900 hold of a field the game has at 100: 100 and 500, while the field shows 900).
+make the field's value is journaled beneath them too (not on `ai.target`, whose rows follow its binder's receipts): its
+before is the value they composed over, its after its own result (a SET 500 under a min 900 hold of a field the game has
+at 100: 100 and 500, while the field shows 900).
 
 **Transactions:** writes with `txn` set wait for `txn_commit` and then apply in one turn, all or nothing. A refusal refuses
 them all. A binder refusal halfway rolls back the cells already written, and the rollback leaves no trace: no journal row,
@@ -160,11 +161,15 @@ When an owner is revoked (mod unload, hot reload, failed start), its queued writ
 - **writes under holds**: after any set of removals in one turn, live or while the key is away, the field ends where the
   holds and ONCE writes that stay put it over the game's own value, as if the removed mods' writes had never happened. With
   the game at 100, mod A's min 900 hold and mod B's SET 500 under it: B removed, 900 (A's hold over 100); A removed, 500;
-  both, together or one after the other, 100. A KEEP write or hold keeps its value, and a field the game changed since
+  both, together or one after the other, 100. The same when B is uninstalled across a restart and A's hold is re-armed
+  at that load: 900, then 100 when A goes. A KEEP write or hold keeps its value, and a field the game changed since
   is left as it is (`drifted`). A relative op computes on the field's value at its turn, the held one: B's ADD 50 there
-  gives 950, which stays when A alone goes (A's hold never changed it), and goes back to 100 with B. Not for `ai.target`
-  (its rows follow its binder's receipts): a write under a pin removed with it still leaves its selection, from which the
-  game's AI chooses on;
+  gives 950, which stays when A alone goes (A's hold never changed it), and goes back to 100 with B. Writes of several
+  mods removed in different turns follow compare-before-write: one beneath a newer write that stays is left (`drifted`)
+  and comes back when that newer write goes. A save of 33.23 or older journaled a write under a hold at the held value;
+  such a record unwinds as it did there (B removed: 900, and 900 stays when A goes). Not for `ai.target` (its rows
+  follow its binder's receipts): with a write under a pin and both mods removed, together or one after the other, the
+  creature can keep the write's target or the pin's until its AI next switches targets;
 - **lists** (D11): a list write is put back by its binder (`BIND_REVERT` of the list field for that owner: the binder keeps
   each owner's list ops as its layers). A binder that cannot says why, and the row reads `kept: <reason>`. A binder that puts
   it back later (the game applies it in a later step) answers `PENDING`, and the row reads `pending` until it did. After a
@@ -177,7 +182,10 @@ When an owner is revoked (mod unload, hot reload, failed start), its queued writ
   record as live. The next start re-arms them (the mod loads) or removes them at that load (the mod was uninstalled: D11);
 - **reload grace**: when a new owner of the same mod appears within a turn of the revoke (a hot reload), ONCE and list
   rows are re-owned and not reverted; the new instance writing them again keeps their revert target, the value before the
-  mod's first write (so does a mod that loads late and writes over what the save restored for it). Holds the new instance takes again replace the old ones with no flicker. The rest are
+  mod's first write (so does a mod that loads late and writes over what the save restored for it, and a mod that wrote
+  the field in this session before its saved record reached it, its key back late: the row stays this session's write,
+  with the value before the saved write as its revert target). Holds the new instance takes again replace the old ones
+  with no flicker. The rest are
   released one turn after the new instance appeared. A reload slower than a turn would look like an unload, so Kiln.Host
   calls `mod_reload(mod, BEGIN/END)` around every hot reload of a mod and its dependents (through kiln-content.dll's
   `kiln.internal.registry` v4 `gate_reload`), which keeps everything armed until END; a reload given up (the server stops while
@@ -206,7 +214,9 @@ A write its binder answers `PENDING` that the game keeps another value of (CLAMP
 durability within the maximum) leaves that value as Kiln's in the cell (INT3): the next check sees no game change, a hold
 that asks the same value again does not send it at every check while the game keeps it (it asks once more every 64 steps,
 so a bound the game raises later, a level cap or a durability maximum, lets the hold through without the field changing
-first), and a ONCE's removal compares against the value the field holds.
+first), and a ONCE's removal compares against the value the field holds. Where no hold changed the value asked, the kept
+value is the one beneath the holds; a hold whose bound lies between it and the value asked asks its bound, which the Gate
+takes the game to keep the same way (asked again every 64 steps, never at every check).
 
 ## Reads, frames, events
 
@@ -329,7 +339,10 @@ now, `EntityId.None` (0) when it has none. Its value is an integer id; 0 means n
 - **Several mods**: pins compose as every Gate hold does, in load order (the last pin sets the selection); they share one
   hold of the game's target switching, and releasing one never lets go of another's. Release and removal follow the
   hold's removal choice: REVERT puts the selection back when nobody changed it since, KEEP leaves it; either way the
-  target switching is let go only when no pin (and no `CreatureRef.PreferTarget`) still holds it.
+  target switching is let go only when no pin (and no `CreatureRef.PreferTarget`) still holds it. A known limit: a write
+  under another mod's pin is journaled from the binder's receipts, not beneath the pin as on other fields. With both
+  mods removed, together or one after the other, the creature can keep the write's target or the pin's until its AI
+  next switches targets.
 - **Kiln's own writers** go through the same binder and are journaled under this field: `CreatureRef.PreferTarget` (its
   selection and its hold of the target switching, noted under the calling mod; its expiry, release or the mod's removal
   lets the switching go and keeps the selection), and `Kiln.Combat`'s shelter (an enemy forgets a sheltered player: the
