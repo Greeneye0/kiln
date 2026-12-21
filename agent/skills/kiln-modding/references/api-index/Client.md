@@ -106,6 +106,7 @@ enum: PrimaryAttack, SecondaryAttack, Block, Dodge, Jump, Interact, Sneak `0.2.5
 ## GameInput `0.2.28` — Reads and changes the local player's game actions where the game has resolved its own input (rebinding, controllers, menus and focus included).
 - `static Available { get; } -> bool` — A client with a local player, and the game's input sites resolved here (capability `client.game_input`).
 - `static HeldItem { get; } -> ItemId?` `0.2.45` — The item the local player held at the last sample, or null.
+- `static HotbarSlot { get; } -> int?` `upcoming` — The local player's selected action bar (hotbar) slot, or null when Kiln has no read of it.
 - `static IsHeld(GameAction action) -> bool` — Whether `action` was held at the last sample.
 - `static OnSample(GameInputHandler handler) -> IDisposable` — Calls `handler` for each local input sample until the returned handle is disposed.
 - `static OnSampleWith(GameInputHandler handler, GameInputOptions options) -> IDisposable` `0.2.68` — Calls `handler` for each local input sample until the returned handle is disposed, with `options`.
@@ -126,6 +127,7 @@ enum: None, WhileUnfocused
 - `Dispose() -> void` — Ends the player: every action it holds goes up at once, and its unfinished steps answer `GameInputRefusal.Ended`.
 - `Hold(GameAction action) -> Task<GameInputResult>` — Holds `action` down from the next sample until `GameInputPlayer.Release` (of this player) lets it go.
 - `Hold(GameAction action, Vector2 direction) -> Task<GameInputResult>` — Holds `action` down with the movement stick toward `direction` until `GameInputPlayer.Release` lets it go.
+- `IsHeld(GameAction action) -> bool` `upcoming` — Whether this player keeps `action` down: a `GameInputPlayer.Press` not yet up or a `GameInputPlayer.Hold` not yet...
 - `Options { get; } -> GameInputOptions` — What this player asked for beyond the default (`GameInput.Play`).
 - `Press(GameAction action, Vector2 direction, int samples = 1) -> Task<GameInputResult>` — Presses `action` with the movement stick held toward `direction` while it is down: a dodge that way for...
 - `Press(GameAction action, int samples = 1) -> Task<GameInputResult>` — Presses `action`: down for `samples` samples, then up at the next one, as a real key pressed that long.

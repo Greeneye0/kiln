@@ -232,7 +232,7 @@ place `i` exactly the item `SelectAmmo(i)` picks. Client 27410447's RVAs; static
   rows already use) copies the seven lists of the first state when currentOnly is 0, after Kiln's composed rows and the
   tools' filter: its place `i` is the row `SelectAmmo(i)` reads. It ignores the second state's builds. The list is
   built again at every update, so between Kiln's copy and the next input sample it can change (a list sorted by last use
-  or amount, a stack used up): `play.SelectAmmo(ItemId)` finds the place when it is called.
+  or amount, a stack used up): `play.SelectAmmoItem(ItemId)` finds the place when it is called.
 
 ## The server's side of a choice (since 0.2.0-dev.33.23)
 What the server does with `inventoryStockCycleAction`, for Kiln.Items' `PlayerSelectingAmmoEvent`. Server 27410843's
@@ -247,17 +247,35 @@ against 26430253's, the same offsets and slot types).
   equipment slot type (`items/CfgInfo.equipSlot`, +0x104). `0x947b90` gives the slot of a slot type (Arrow `0xe`, Spell
   `0xf`, FishingBait `0x10`, TerrainMaterial `0x11`, BlueprintMaterial_Default `0x12`, BlueprintMaterial_Roof `0x13`,
   OvergrowthMaterial `0x14`) and `0x1b0b70` the stock of a slot (the same table as the client's parent); a stock of 7
-  or more (every other slot type) is ignored (`0xb8051`). Then it equips the item into that slot, answers the client
-  with `UiInventoryStockCycleEvent` {`playerEntityId`, `selectionResult`} **[refl]** and stores the version as consumed.
-  **[dis]**
+  or more (every other slot type) is ignored (`0xb8051`). Then it equips a stack of the item (next point) into that
+  slot, answers the client with `UiInventoryStockCycleEvent` {`playerEntityId`, `selectionResult`} **[refl]** and stores
+  the version as consumed. **[dis]**
+- **It equips only a stack the player carries** (since the 33.23 review). The item id is the client's, and the slot holds
+  a place, not an item: `SlotSelection.equipment`'s slots are `InventorySlotId` {`entityId`, `slotIndex` +4} **[refl]**.
+  The consumer passes the item as the sixth argument (`[rsp+0x28]`, `0xb80aa`) to `0x940e90` with the player's
+  `InventorySetup` (`r8`, `0xb80a6`). That search **[dis]**:
+  - answers 0x15 when `InventorySetup.isInitialized` (+0x53) is 0 (`0x940eaa`);
+  - walks `linksEntities` (+0, 16 links, `0x940f15`, `0x940feb`) until an entity 0, and a link whose `linksCategories`
+    byte (+0x40) is 5 (Virtual) through that entity's own setup (`0x940f25`, `0x940d70`), as kiln.items' read walks
+    them (`native/services/items/engine.cpp` `walk`);
+  - reads each linked `Inventory`'s eight `ItemStack`s (12 bytes: `id` +0, `data.count` +4) and stops at the first
+    whose `id` is the item and whose count is not 0 (`0x941057`..`0x94106c`), answering 0 and that stack's
+    `InventorySlotId` (`0x9410c4`); with none it answers 0x11 (`0x941081`). **[refl]** for every layout.
+
+  Back in the consumer (`0xb8243`): with an answer of 0 and the found stack accepted by `0x1be630` it calls `0x1b80f0`
+  with that `InventorySlotId` and the slot (the equip); otherwise it calls `0x1bcdf0` with a zero `InventorySlotId`
+  (`0xb8275`, 8 zero bytes in `.rdata`), which reads the slot's current place (`0x948680`) and takes its unequip path.
+  So a client that names an item its player does not have (or has none left of) never gets it equipped; static reading
+  says the slot is cleared instead (the end-phase lab's AMMO-NOT-CARRIED checks what a slot holds after one). **[dis]**
+  Kiln's `PlayerSelectingAmmoEvent.Carried` is the server's own count of the item in the same inventories (`Items.Read`
+  of the player), so a handler can tell such a choice apart before the game runs it.
 - **The server sees an item, not a place**, and nothing of the client's list or its order.
 - **Materials** travel in `buildingStockCycleAction` (above), which this consumer does not read; it would still equip a
   material item sent in `inventoryStockCycleAction`, since the stock table covers them.
 - **Kiln** maps `keen::EquipmentSlotType` names to `AmmoKinds` as this consumer maps them to stocks (the sigport test
   compares the two for every slot type), and cancels a choice as it does any held client action: Kiln.Players marks the
   version consumed before the game's programs run.
-- **Not traced:** whether the consumer checks that the player owns the item (the client only lists its own), and the
-  consumer of `buildingStockCycleAction`.
+- **Not traced:** the consumer of `buildingStockCycleAction`, and what `0x1be630` refuses of a stack it found.
 
 ## Holds, taps and releases: the engine's input mapper (since 0.2.0-dev.33.18)
 What a real key gives the digital word over time, for kiln.client.game_input's plays (`KILN_GAME_STEP_PRESS`, `_HOLD`,
@@ -394,6 +412,7 @@ frame pacing there; a background frame cap would mean fewer samples), and nothin
 - The ammunition's selection (since 0.2.0-dev.33.22), static only: that a place Kiln writes changes the spell shown and the
   one the server casts, and that an absolute place works with the staff lowered, as the update's code says.
 - The ammunition's list and the server's side (since 0.2.0-dev.33.23), static only: that Kiln's copy at the full build's
-  end matches the HUD row for row in a game (the native fixture tests copy fixture memory), and that a canceled choice
-  leaves the slot as it was. The server half is the end-phase lab of the 33.23 train.
+  end matches the HUD row for row in a game (the native fixture tests copy fixture memory), that a canceled choice
+  leaves the slot as it was, and that a choice of an item the player does not carry equips nothing (and clears the slot).
+  The server half is the end-phase lab of the 33.23 train.
 - Nothing here ran in a game.

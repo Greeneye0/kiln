@@ -8276,6 +8276,13 @@
           "text": "Bugs players report are fixed and shipped as soon as each fix is reviewed.",
           "area": "core",
           "kind": "fix"
+        },
+        {
+          "title": "Mods can read the arrow and spell list",
+          "text": "Mods can see every arrow, spell, bait or material the game lists for the item in hand, choose one by name, and stop a choice on the server. They can also read back the hotbar slot and the actions they hold.",
+          "area": "api",
+          "kind": "improved",
+          "gamePending": true
         }
       ]
     }

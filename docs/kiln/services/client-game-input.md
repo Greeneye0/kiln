@@ -25,7 +25,7 @@ TSan) and C# tests over a stand-in table cover it.
 
 | Layer | Where |
 |---|---|
-| C table | `native/core/abi/services/kiln_client_game_input.h` (`kiln.client.game_input` v3, in-core; v2's `hold` since 0.2.0-dev.32.16; v3's `subscribe2`, `play` and `play_step` since 0.2.0-dev.33.18) |
+| C table | `native/core/abi/services/kiln_client_game_input.h` (`kiln.client.game_input` v4, in-core; v2's `hold` since 0.2.0-dev.32.16; v3's `subscribe2`, `play` and `play_step` since 0.2.0-dev.33.18; v4's `play_held` since 0.2.0-dev.33.23) |
 | Native | `native/core/src/services/client_game_input.cpp` (rules), `client_game_input_service.cpp` (hooks, gates, table), `client_input.cpp` / `client.cpp` (the shared observation link) |
 | Managed | `managed/services/Kiln.Client/GameInput.cs`: `GameInput`, `GameAction`, `GameInputSample`, `GameInputHandler`; since 0.2.0-dev.33.18 `GameInputOptions`, `GameInputGate`, `GameInputPlayer`, `GameInputResult`, `GameInputRefusal` |
 | sigdb | `sigdb/symbols/client.d/client-input.json` (`client.input_observation`), `client-game-input.json` (`client.game_input_sites`), `client-actionbar.json` (`client.actionbar_input`, since 0.2.0-dev.32.16), `client-movement.json` (`client.movement_input`, since 0.2.0-dev.33.18) |
@@ -57,6 +57,7 @@ var autoRelease = GameInput.OnSample((ref GameInputSample s) =>
 | `GameInput.IsHeld(action)` | held at the last sample, as the game sampled it; false when there is no fresh sample (250 ms) of the live client world. Any thread, never throws |
 | `GameInput.WasPressed(action)` | held at the last sample and not at the one before it in the same world. Any thread, never throws |
 | `GameInput.HeldItem` | `ItemId?`: the item held at the last sample (any item, from the game's own held item); null when nothing is held, without a fresh sample (250 ms) or where `Available` is false. Any thread, never throws. Since 0.2.0-dev.32.17 |
+| `GameInput.HotbarSlot` | `int?`: the local player's selected action bar slot, the game's own `SlotSelection.actionbarSlotSelection.index` (0..15: slot `index % 8` of bar `index / 8`, the number a server reads as `HotbarIndex`), what `SelectSlot` and `StepSlot` change. kiln-tools' held-item observer reads it at each client world step ([kiln.tools](tools.md#hotbar-slot-since-020-dev3323)), fresh within one step. Null on a dedicated server, before a local player is in a world, in a new world's first step and on a client build kiln-tools' presentation is not qualified for (the current client 27410447 is). Any thread, never throws. Since 0.2.0-dev.33.23 |
 | `GameInput.OnSample(handler)` | calls `handler(ref sample)` at each sample while the gates are open, on the game's main thread, until the returned handle is disposed or the mod unloads; five throws in a row remove it |
 | `GameInput.Repeat(action, interval, whileHeld = null)` | presses `action` for one sample, releases it until `interval` (at least 50 ms) after that press, presses again, while `whileHeld` is true (default: the action itself is held) and the gates are open; ends when disposed, when the world ends (it belongs to the world of its first sample) or when the mod unloads |
 | `GameInputSample.Player` | the local player |
@@ -219,11 +220,12 @@ if (await player.SelectSlot(2) is { Ok: false } slot) Log.Info($"slot: {slot.Rea
 | `Press(action, direction, samples = 1)` | the same with the movement stick held toward `direction` while it is down (below) |
 | `Hold(action)` / `Hold(action, direction)` | down from the next sample until this player's `Release(action)`; answered when the hold ends (`Ok` when a `Release` ended it) |
 | `Release(action)` | ends this player's hold of `action`: up at the next sample; answered at that sample (`NotDown` without such a hold, or behind a `Press` of the same action) |
+| `IsHeld(action)` | whether this player keeps `action` down as of the last sample: a `Press` not yet up, a `Hold` not yet released. Its own steps only (the keys and other players are `GameInput.IsHeld`); false while a step waits its turn, after `Dispose`, where the row is off and on a Kiln before 0.2.0-dev.33.23 (`play_held`). Any thread, never throws. Since 0.2.0-dev.33.23 |
 | `SelectSlot(slot)` | the action bar's selection input for one sample: an absolute slot (0 the first, as a slot key) |
-| `StepSlot(step)` | the same as a relative step (+1 next, -1 previous, as a wheel notch); the game wraps it |
+| `StepSlot(step)` | the same as a relative step (+1 next, -1 previous, as a wheel notch); the game wraps it. `GameInput.HotbarSlot` reads the slot back (since 0.2.0-dev.33.23) |
 | `SelectAmmo(index)` | the spell of the staff in hand, for one sample: its place in the list the game shows (0 the first), as the game's number keys while aiming. The arrow with a bow, the bait with a fishing rod, the material with a building item. Since 0.2.0-dev.33.22 |
 | `StepAmmo(step)` | the same as a relative step (+1 next, -1 previous); the game wraps it, and takes one for a spell or an arrow only while aiming. Since 0.2.0-dev.33.22 |
-| `SelectAmmo(item)` | Kiln.Ui: the item's place in `play.Ammo` now, then as `SelectAmmo(index)`; `NotListed` at once when the list does not have it. Since 0.2.0-dev.33.23 |
+| `SelectAmmoItem(item)` | Kiln.Ui: the item's place in `play.Ammo` now, then as `SelectAmmo(index)`; `NotListed` at once when the list does not have it. Since 0.2.0-dev.33.23 |
 | `Ammo` | Kiln.Ui: the list `SelectAmmo` picks from (`GameInput.Ammo`, below). Since 0.2.0-dev.33.23 |
 | `Options` | what the player was made with |
 | `Dispose()` | ends the player: what it holds goes up at once, its open steps answer `Ended`; also when the mod unloads, and when the garbage collector finalizes a player dropped without it |
@@ -264,9 +266,10 @@ them is not readable), `Revision`, `Count`, an indexer, `IndexOf(item)`, `Contai
 `AmmoEntry` {`Index`, `Item`, `Count`, `DisplayName`}. `GameInput.AmmoOf(kind)` reads one kind's list whatever is in hand
 (the arrows while a staff is up; only the item in hand's list is the one `SelectAmmo` picks from). Any thread, never
 throws: not `Known` on a server, before the HUD's first build in a world, or where the row `ui.ammo.list` is off. The read
-allocates only when the list changed: the same object comes back while `Revision` stands, so poll it. `SelectAmmo(item)`
+allocates only when the list changed: the same object comes back while `Revision` stands, so poll it. `SelectAmmoItem(item)`
 looks the place up when it is called; the game builds the list every frame, so a list re-sorted in that frame (by last use
-or amount) can move the item before the sample: read `Selected` afterwards when that matters. What the game does with the
+or amount) can move the item before the sample, and a weapon switched in that frame takes the place in its own list: read
+`Selected` afterwards when that matters. What the game does with the
 choice on the server is `PlayerSelectingAmmoEvent` (Kiln.Items; [player state](player-state.md#choosing-ammunition-since-020-dev3323)).
 
 **A direction.** `direction` is the game's movement stick (`ClientPlayerInputData.movementStick`) from the camera: X right
@@ -296,7 +299,7 @@ Kiln wrote for it).
 | `Unsupported` | not on this build: `Special`'s names, the stick (`client.game_input_stick`), the action bar (`client.actionbar_hold`) or the input of `SelectAmmo`; answered at once |
 | `Blocked` | a Kiln.ToolInput hold releases that action, or holds the action bar |
 | `Down` | `Press` or `Hold` of an action this player holds down: `Release` it first |
-| `NotListed` | Kiln.Ui's `SelectAmmo(item)`: the item is not in the list the game shows for the item in hand (answered at once, nothing sent; managed only: native never answers 12). Since 0.2.0-dev.33.23 |
+| `NotListed` | Kiln.Ui's `SelectAmmoItem(item)`: the item is not in the list the game shows for the item in hand (answered at once, nothing sent; managed only: native never answers 12). Since 0.2.0-dev.33.23 |
 | `NotDown` | `Release` of an action this player does not hold down |
 | `Fault` | the game's input record could not be read or written |
 
@@ -329,6 +332,13 @@ on the thread that calls it) or `KILN_GAME_RESULT_REFUSED` at once (`NO_PLAYER`,
 (`KILN_GAME_RESULT_UNCHECKED`), samples, first_step, last_step, first_sequence, last_sequence}. `unsubscribe(play)`
 answers the open steps `ENDED` through `done` before it returns; a revoked owner's play ends without calls. The header
 has the full rules.
+
+Since 0.2.0-dev.33.23 (v4, an 80-byte table: check `header.size >= 80` before it): `play_held(play, out_down)` sets
+`*out_down` to the actions the play keeps down as of its last sample (bit `1u << KILN_GAME_ACTION_*`): a press from its
+first sample to its up sample, a hold until its release, a closed gate or the play's end. Only the play's own steps, not
+the keys or another play. `*out_down` is 0 on every error: `INVALID_ARGUMENT` (no `out_down`), `NOT_FOUND` (not a play,
+or ended), `UNAVAILABLE` (the row is off). Any thread. The hotbar's selected slot is kiln-tools' `kiln.tools`
+`hotbar_slot` ([tools](tools.md#hotbar-slot-since-020-dev3323)), not this table.
 
 ## Capability rows
 

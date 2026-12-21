@@ -299,12 +299,12 @@ enum: Vitals, Buffs, Hotbar, Compass, Shroud, Quests, Oxygen, Loot, Boss, Crossh
 - `Ok { get; init; } -> bool` — The entry or mark is kept (it shows where its conditions hold).
 - `Reason { get; init; } -> string` — Why not, in plain words; empty when `Ok`.
 
-## GameInputAmmo `upcoming` — The ammunition list's reads and the pick by item: `GameInput.Ammo`, `GameInput.AmmoOf(kind)`, `play.Ammo` and `play.SelectAmmo(item)`.
+## GameInputAmmo `upcoming` — The ammunition list's reads and the pick by item: `GameInput.Ammo`, `GameInput.AmmoOf(kind)`, `play.Ammo` and `play.SelectAmmoItem(item)`.
 Extension members (C# 14): call them on the receiver (`GameInput.X`, `GameInputPlayer.X`), not on `GameInputAmmo`.
 - `GameInputPlayer.Ammo { get; } -> PlayerAmmo` — The list the game shows for the local player's item in hand, in its own order: entry `[i]` is what...
 - `GameInput.Ammo { get; } -> PlayerAmmo` — The list the game shows for the local player's item in hand, in its own order: entry `[i]` is what...
 - `GameInput.AmmoOf(AmmoKinds kind) -> PlayerAmmo` — One list by its kind, whatever is in hand (the arrows while the player holds a staff): as the game last built it.
-- `GameInputPlayer.SelectAmmo(ItemId item) -> Task<GameInputResult>` — Chooses `item` in the list the game shows for the item in hand: its place in `play.Ammo` now, as...
+- `GameInputPlayer.SelectAmmoItem(ItemId item) -> Task<GameInputResult>` — Chooses `item` in the list the game shows for the item in hand: its place in `play.Ammo` now, as...
 
 ## GameLanguage — The game's text language (keen::LanguageId, from the game's reflection; docs/re/content.md 8.1).
 - `static Current { get; } -> string` — "de-de", "en-us", ...; "en-us" when unknown (dedicated server, the game's source strings, an older build).

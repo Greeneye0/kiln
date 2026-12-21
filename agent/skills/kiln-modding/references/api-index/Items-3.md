@@ -174,8 +174,9 @@ enum: None, DryRun, Equipped, ActionBar, Silent, AsPickup `0.2.39`
 
 ## PlayerSelectingAmmoEvent `upcoming` — A player's game chose ammunition: an arrow, a spell or fishing bait for the item in hand (the player's keys, the spell wheel, the HUD list, or a mod's...
 - `CanCancel { get; } -> bool` — True: the game has not run it and a cancel stops it.
+- `Carried { get; } -> int?` — How many of `PlayerSelectingAmmoEvent.Item` the player carries, by the server's own read of the player's inventories...
 - `Involves(EntityId entity) -> bool` — True when `entity` is the player.
-- `Item { get; } -> ItemId` — The item chosen.
+- `Item { get; } -> ItemId` — The item chosen, as the player's game sent it: not checked against what the player has (read...
 - `ItemName { get; } -> string` — The item's name for players (`Items.DisplayName`'s chain; never null or empty).
 - `Kind { get; } -> AmmoKinds` — Which list: from the item's equipment slot type (one of `AmmoKinds`, as the game's consumer maps it).
 - `Player { get; } -> EntityId` — The player whose game chose.

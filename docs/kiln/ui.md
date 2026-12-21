@@ -977,7 +977,7 @@ Ui.AmmoList.Provide(AmmoListKind.Arrow | AmmoListKind.Spell, ctx => MyRows(ctx.K
   storage's rows from Kiln's client copy and its server half checks and equips a pick
   ([player storage](services/player-storage.md#the-client-copy-and-the-huds-ammunition-lists)).
 - **Reading the list back.** Since 0.2.0-dev.33.23, `GameInput.Ammo` (Kiln.Ui) returns the list as the HUD shows it, your
-  rows included, in its order: entry `[i]` is what `GameInputPlayer.SelectAmmo(i)` picks, and `play.SelectAmmo(item)`
+  rows included, in its order: entry `[i]` is what `GameInputPlayer.SelectAmmo(i)` picks, and `play.SelectAmmoItem(item)`
   picks by item ([client game input](services/client-game-input.md)). It needs `ui.ammo.list` only.
 - **Unit tests.** The test kit's `KilnHarness.AmmoList` plays the game's side (`Hold` a bow or staff with the game's
   rows, `SetGameRows`, `NewSession`, `KnownItems`), shows what the HUD would (`Shown`, `Provided`, `ModeOf`, `Selected`)

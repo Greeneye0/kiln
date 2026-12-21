@@ -124,6 +124,10 @@ public sealed class Combo : Mod
     // the hotbar: slot 4 (0 is the first), or one slot on like a wheel notch
     public async Task<bool> SlotFour() => Player is { } p && (await p.SelectSlot(3)).Ok;
     public async Task<bool> NextSlot() => Player is { } p && (await p.StepSlot(1)).Ok;
+
+    // what this player still keeps down (a Press not yet up, a Hold not yet released), and the slot the game has selected
+    public bool StillBlocking => Player is { } p && p.IsHeld(GameAction.Block);
+    public static int? Slot => GameInput.HotbarSlot;  // 0..15, null where Kiln has no read (a server, no world yet)
 }
 #line default
 }
@@ -132,7 +136,7 @@ namespace DocSnippets.docs_modding_game_input_6
 {
     public sealed partial class Snippet : Mod
     {
-#line 130 "docs/kiln/modding/game-input.md"
+#line 139 "docs/kiln/modding/game-input.md"
 public async Task CastOnce(GameInputPlayer player, TimeSpan charge)
 {
     var aim = player.Hold(GameAction.SecondaryAttack);
@@ -152,7 +156,7 @@ namespace DocSnippets.docs_modding_game_input_7
 {
     public sealed partial class Snippet : Mod
     {
-#line 147 "docs/kiln/modding/game-input.md"
+#line 156 "docs/kiln/modding/game-input.md"
 public async Task<bool> ThirdSpell(GameInputPlayer player) => (await player.SelectAmmo(2)).Ok;
 public async Task<bool> NextSpell(GameInputPlayer player) => (await player.StepAmmo(1)).Ok;  // while aiming only
 #line default
@@ -163,7 +167,7 @@ namespace DocSnippets.docs_modding_game_input_8
 {
     public sealed partial class Snippet : Mod
     {
-#line 164 "docs/kiln/modding/game-input.md"
+#line 173 "docs/kiln/modding/game-input.md"
 // what is nocked, and everything this bow can shoot, in the game's order
 public void ShowArrows()
 {
@@ -176,7 +180,7 @@ public void ShowArrows()
 // pick by item: its place in that list now
 public async Task<bool> Nock(GameInputPlayer player, ItemId arrow)
 {
-    var r = await player.SelectAmmo(arrow);
+    var r = await player.SelectAmmoItem(arrow);
     if (r.Refusal == GameInputRefusal.NotListed) Log.Info("the player carries none of it for this bow");
     return r.Ok;
 }
@@ -206,7 +210,7 @@ namespace DocSnippets.docs_modding_game_input_9
     {
         public async Task Run()
         {
-#line 209 "docs/kiln/modding/game-input.md"
+#line 221 "docs/kiln/modding/game-input.md"
 // a fire arrow: two more per shot and half again the damage; nobody may choose the cursed one
 if (Capabilities.Is("combat.release"))  // off on a joined client or a build without the shot's hook
     Combat.OnRelease((ref ReleaseEvent e) =>
