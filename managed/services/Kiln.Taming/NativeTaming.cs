@@ -169,8 +169,8 @@ public sealed record NativeTamingHook
     public Func<NativeTamedEvent, NativeTamedOutcome>? Tamed { get; init; }
 }
 
-/// <summary>An animal finished a bait. <see cref="Counted"/> false: it ate it to the end without a petting, the bait is
-/// gone and no step was made (the game's way a taming attempt runs out). Not cancelable. Since 0.2.0-dev.32.</summary>
+/// <summary>An animal finished a bait. The game marked the meal done (eaten to the end, or a step took it): a bait picked up or
+/// removed mid-meal gives none, unless Kiln cannot read that mark on this build (then any bait gone counts). Not cancelable. Since 0.2.0-dev.32.</summary>
 [ServerOnly]
 public sealed class NativeBaitEatenEvent : KilnEvent
 {
@@ -707,6 +707,7 @@ internal static class NativeTamingRuntime
         DynamicLayout = DynamicShape.Get;
         ActorLayout = ActorShape.Get;
         OfferLayout = OfferShape.Get;
+        MealLayout = MealShape.Get;
         Available = () => Capabilities.Is(NativeTaming.Capability);
         BaitProven = () => Capabilities.Is(NativeTaming.BaitCapability);
         Observing = () => Capabilities.Is(NativeTaming.ObserveCapability);
@@ -719,6 +720,7 @@ internal static class NativeTamingRuntime
         lock (Hooks) Hooks.Clear();
         _wild = [];
         _listed = 0;
+        _mealUnreadSaid = false;
     }
 
     // who pets which animal now, by the players' own state: the interaction host of the sequence a player plays (the game's
@@ -809,6 +811,34 @@ internal static class NativeTamingRuntime
         return World;
     }
 
+    // ---- a finished meal: the game's own mark ----
+    // DynamicWildlife.hasFullyAtenFoodBait (docs/re/taming.md 3 and 9.2): the game sets it when the eat timer runs out or a step
+    // takes the bait, clears it when a meal starts, and leaves it clear when the bait goes away first (a pickup, a removal). Its
+    // own shape, apart from DynamicShape: a build whose kiln.types cannot read it keeps taming.native, and there the watch takes
+    // any bait gone mid-meal for eaten, as before (said once in kiln.log).
+    private static readonly ReflectedShape MealShape = new("keen::ecs::DynamicWildlife", ("hasFullyAtenFoodBait", sizeof(byte)));
+    internal static Func<ReflectedShape.Layout> MealLayout = MealShape.Get;
+    private static bool _mealUnreadSaid;
+
+    // whether the animal's meal ended the game's way (eaten to the end, or a step took the bait); null where this build's mark
+    // cannot be read. The watch asks it only after a look found that its bait went (once a meal), never at every look.
+    private static bool? AteItAll(EntityId e)
+    {
+        var meal = MealLayout();
+        if (meal.Why is not null || meal.Offsets.Length != 1 || meal.Size != DynamicSize)
+        {
+            if (!_mealUnreadSaid)
+            {
+                _mealUnreadSaid = true;
+                Log("Kiln.Taming: the game's mark of a finished meal (DynamicWildlife.hasFullyAtenFoodBait) cannot be read on this build ("
+                    + (meal.Why ?? $"a {meal.Size}-byte shape, not the animal's {DynamicSize}") + "): NativeBaitEatenEvent also comes for a "
+                    + "bait picked up or removed mid-meal here");
+            }
+            return null;
+        }
+        return World.ReadBytes(e, "DynamicWildlife") is { } d && d.Length == meal.Size ? d[meal.Offsets[0]] != 0 : null;
+    }
+
     /// <summary>One look (the service tick calls it every step; it works every 5th), on the server world's thread only: a game
     /// client also runs the service tick in its main menu and in a joined game, where kiln.world answers WRONG_THREAD.</summary>
     internal static void Tick(ulong step)
@@ -860,8 +890,10 @@ internal static class NativeTamingRuntime
                 Sink(ev);
                 Call(was.CreatureId, "Progress", h => h.Progress?.Invoke(ev));
             }
-            // a bait that was being eaten is gone: counted when the progress rose with it
-            if (was.Eating && !was.Bait.IsNone && s.Bait != was.Bait && !World.Exists(was.Bait))
+            // a bait that was being eaten is gone, and the meal ended the game's way: a step took it (the progress rose with it:
+            // counted) or the game marked the meal done (AteItAll). A bait picked up or removed mid-meal is none; where the mark
+            // cannot be read, any bait gone counts, as before
+            if (was.Eating && !was.Bait.IsNone && s.Bait != was.Bait && !World.Exists(was.Bait) && (s.Progress > was.Progress || AteItAll(e) != false))
             {
                 var ate = new NativeBaitEatenEvent(e, was.Bait, s.Progress > was.Progress);
                 Sink(ate);

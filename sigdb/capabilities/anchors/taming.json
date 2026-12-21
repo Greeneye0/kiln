@@ -8,7 +8,7 @@
     "managed/services/Kiln.Taming/NativeTaming.cs:233-245": {"text": "/// <summary>The capability of <", "offset": 1},
     "managed/services/Kiln.Taming/NativeTaming.cs:236": "public const string BaitCapability",
     "managed/services/Kiln.Taming/NativeTaming.cs:581-595": "private static readonly ReflectedShape ActorShape",
-    "managed/services/Kiln.Taming/NativeTaming.cs:726-768": "private static Dictionary",
+    "managed/services/Kiln.Taming/NativeTaming.cs:728-770": "private static Dictionary",
     "managed/services/Kiln.Taming/Taming.cs:71": "/// <summary>The capability of Kiln.",
     "managed/services/Kiln.Taming/Taming.cs:71-73": "/// <summary>The capability of Kiln.",
     "managed/services/Kiln.Taming/TamingStartup.cs:37": "if (d.Pet is not null",

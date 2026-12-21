@@ -226,14 +226,14 @@ A tameable wild animal eats a bait of its favourite template. Each **petting whi
 steps the game makes it a farm animal (faction FarmAnimal, `IsTame`). Kiln hooks nothing in it and never erases a native
 offer.
 
-Since 0.2.0-dev.32.16, the native reader resolves `DynamicWildlife`, `Actor` and `InteractionOfferRuntime` field paths and sizes once through `kiln.types`, rather than compiling their offsets into the service. A missing wildlife field holds `taming.native` and its dependent observation; a missing actor or offer field holds only `taming.native_observe`. Kiln's own taming steps and the independent sigdb flow probe are unchanged. The feature's existing refusal is checked first, so its reason is not replaced by a layout error. `taming.native_bait` remains off as before.
+Since 0.2.0-dev.32.16, the native reader resolves `DynamicWildlife`, `Actor` and `InteractionOfferRuntime` field paths and sizes once through `kiln.types`, rather than compiling their offsets into the service. A missing wildlife field holds `taming.native` and its dependent observation (but for the mark of a finished meal: below, **A finished bait**); a missing actor or offer field holds only `taming.native_observe`. Kiln's own taming steps and the independent sigdb flow probe are unchanged. The feature's existing refusal is checked first, so its reason is not replaced by a layout error. `taming.native_bait` remains off as before.
 
 | Call or event | What it is |
 |---|---|
 | `NativeTaming.Read(creature)` | the animal's taming now: tameable, progress, required steps, phase (wild, pursuing, eating, tamed, dead), its bait and favourite bait template, sensor range, eat time |
 | `NativeTaming.PlaceBait(creature)` | would place its own favourite bait. **Refused until proven** (`taming.native_bait` off, policy; KILNX002): a bait spawned from its template has no bait marker, the lab's simulated dog did not sense it, and a player could pick it up as a free item, so it throws and spawns nothing |
 | `NativeTaming.PetStep(creature)` / `PetStep(creature, by)` | one step made by the server: the animal plays its own synced pet sequence (the game's own, as a player's petting starts it; nothing is written), and the game counts the step 3.75 s later, consuming the bait (refused unless it eats its bait and needs steps). Lab-proven with a bot player (round 2). With `by`, the step is that player's: `by` is a player in game now (one who is not, who left or never joined, is refused `OwnerOffline` and nothing is played), named as they are in game, also where `taming.native_observe` is off. `PetStep(creature, by)` is a normal API (owner 11-27); `PetStep(creature)`, nobody named, stays **experimental (KILNX002)** until a real client shows the pet animation |
-| `NativeTamingProgressEvent`, `NativeTamedEvent`, `NativeBaitEatenEvent` | the watch, every 5 steps while anyone listens (or a hook is set), on the server world's thread (never in a game client's main menu or a joined game): progress (a step, with who made it, or a startle), the farm transformation (with who tamed it), a bait eaten with or without a step. It starts anew with each world a game hosts, so an animal is never read against another world's animal of the same id |
+| `NativeTamingProgressEvent`, `NativeTamedEvent`, `NativeBaitEatenEvent` | the watch, every 5 steps while anyone listens (or a hook is set), on the server world's thread (never in a game client's main menu or a joined game): progress (a step, with who made it, or a startle), the farm transformation (with who tamed it), a bait the game finished, eaten to the end or taken by a step (below, **A finished bait**). It starts anew with each world a game hosts, so an animal is never read against another world's animal of the same id |
 | `NativeTaming.Hook(creature, hook)` | a mod's hook on the game's own taming of its creatures: their steps, baits and tame, and what becomes of the tamed animal (below) |
 | `NativeStep` in a definition | Kiln's attempt waits for the game's own count, so a mod chooses native, Kiln steps, or both |
 
@@ -254,6 +254,20 @@ at the watch's first look) names nobody:
 (`NativeTamedEvent.TamedBy`, `NativeTamingState.TamedBy`) and every player who made one (`NativeTamedEvent.StepsBy`).
 `NativeTaming.PetStep(creature, by)` makes the server's step `by`'s. What counts is what Kiln watched: a step it did not
 see (no listener, another world session) has no name, and a mod that needs an owner decides with these.
+
+**A finished bait.** `NativeBaitEatenEvent` (and a hook's `BaitEaten`) comes once the game itself ends the meal: the
+animal ate the bait to the end (`Counted` false) or a step took it (`Counted` true: its progress rose as the bait went).
+The game marks both in the animal's `DynamicWildlife.hasFullyAtenFoodBait`: it sets the mark then and keeps it until the
+next meal starts, and a meal starts with it clear ([docs/re/taming.md](../../re/taming.md) 3 and 9.2). A bait that goes
+away mid-meal without a step (a player picks it up, a mod removes it) leaves the mark clear and gives no event. To see
+such a bait go, read the animal (`NativeTaming.Read`: its `Phase` leaves `EatingBait` and its `Bait` turns none, with no
+event) or the pickup itself (`ItemsReceivedEvent`, `Kind` World, with the bait as its `Source`). Through a time nobody
+listens the watch keeps what it saw, and a meal the game finished then is posted at its first look after while the mark
+still says so; once the animal has begun another meal (it starts with the mark clear), that one is not posted. On a
+build where Kiln cannot read the mark (kiln.types has no unique field of that name), `taming.native` stays on and any
+bait gone mid-meal counts as eaten, as in 0.2.0-dev.33.22, and kiln.log says so once. A finished meal and a step leaving
+the mark set are lab-proven; the clear mark after a bait taken away mid-meal is the static reading, not yet tested on a
+live server.
 
 **A mod's creature** (`NativeTaming.Hook(creature, hook)`). The events carry the animal's Kiln id
 (`CreatureId`: a mod's creature block, `my-mod:fox`, when the animal is one, else its creatures registry id). A hook on an
