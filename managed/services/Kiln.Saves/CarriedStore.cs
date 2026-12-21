@@ -102,6 +102,12 @@ internal sealed class CarriedStore(WorldStore owner)
     {
         public CarriedLedger Ledger = new();
         public CarriedSnapshot? Last;
+
+        /// <summary>The item each place of <see cref="Last"/> was made of: its Kiln record (InstanceStore), set with
+        /// <see cref="Last"/> by a snapshot made here or a copy taken here (the items its values went onto). Only these items
+        /// still hold its values here, never another with the same value (InstanceStore.CarriedPast). Null: not known (a
+        /// record of a build before this was kept), so no item counts as the snapshot's.</summary>
+        public Dictionary<(CarriedPlace Place, uint Index), string>? Made;
         public readonly List<CarriedParked> Parked = [];
 
         /// <summary>The bytes of a record this Kiln could not read: kept as they are, never staged over, and no offer is
@@ -211,7 +217,26 @@ internal sealed class CarriedStore(WorldStore owner)
         }
         r.Degraded = o["degraded"]?.GetValue<string>();
         r.ChangedHere = o["changedHere"]?.GetValue<string>();
+        r.Made = ReadMade(o["made"]);
     }
+
+    // Damaged or not there: not known, so no item counts as the last snapshot's (a question), never an unreadable record.
+    private static Dictionary<(CarriedPlace, uint), string>? ReadMade(JsonNode? node)
+    {
+        if (node is not JsonArray list) return null;
+        var made = new Dictionary<(CarriedPlace, uint), string>();
+        foreach (var item in list)
+        {
+            if (item is not JsonArray { Count: 3 } a || a[0] is not JsonValue place || a[1] is not JsonValue index || a[2] is not JsonValue record ||
+                !place.TryGetValue<uint>(out var p) || !index.TryGetValue<uint>(out var i) || !record.TryGetValue<string>(out var id) ||
+                id.Length == 0 || !made.TryAdd(((CarriedPlace)p, i), id))
+                return null;
+        }
+        return made;
+    }
+
+    private static bool SameMade(Dictionary<(CarriedPlace, uint), string>? a, Dictionary<(CarriedPlace, uint), string> b) =>
+        a is not null && a.Count == b.Count && b.All(kv => a.TryGetValue(kv.Key, out var id) && string.Equals(id, kv.Value, StringComparison.Ordinal));
 
     private void Write(CharacterKey character, Record r)
     {
@@ -235,6 +260,9 @@ internal sealed class CarriedStore(WorldStore owner)
         if (r.Parked.Count > 0) o["parked"] = new JsonArray(r.Parked.Select(p => (JsonNode?)p.Write()).ToArray());
         if (r.Degraded is { } d) o["degraded"] = d;
         if (r.ChangedHere is { } changed) o["changedHere"] = changed;
+        if (r.Made is { } made)
+            o["made"] = new JsonArray(made.OrderBy(m => m.Key.Place).ThenBy(m => m.Key.Index)
+                .Select(m => (JsonNode?)new JsonArray((uint)m.Key.Place, m.Key.Index, m.Value)).ToArray());
         return o;
     }
 
@@ -354,13 +382,21 @@ internal sealed class CarriedStore(WorldStore owner)
                                "the largest message kiln.net carries: they stay on this world's items");
             return false;
         }
+        // the items it was made of, by place: only they hold its values here (also when the values are the last snapshot's)
+        var placed = entries.Select(e => (e.Place, e.Index)).ToHashSet();
+        var made = new Dictionary<(CarriedPlace, uint), string>();
+        foreach (var p in map.Pairs)
+            if (p.Entity != 0 && placed.Contains((p.Place, p.Index)) && instances.CarriedRecordOf(p.Entity) is { } record)
+                made[(p.Place, p.Index)] = record;
         var changed = !ReferenceEquals(snapshot, r.Last);
         if (changed)
         {
             r.Ledger.Made(snapshot);
             r.Last = snapshot;
         }
-        if (changed || r.Degraded is not null || r.ChangedHere is not null)
+        var moved = !SameMade(r.Made, made);
+        r.Made = made;
+        if (changed || moved || r.Degraded is not null || r.ChangedHere is not null)
         {
             r.Degraded = null;
             (r.ChangedHere, r.ChangedIn) = (null, 0);  // the new snapshot holds this world's own changes
@@ -397,7 +433,7 @@ internal sealed class CarriedStore(WorldStore owner)
             string? change;
             try
             {
-                change = owner.Instances.CarriedSince(visit, r.Last, frozen);
+                change = owner.Instances.CarriedSince(visit, r.Last, r.Made, frozen);
             }
             catch (Exception e) when (e is FormatException or InvalidDataException or InvalidOperationException or JsonException or ArgumentException)
             {
@@ -494,13 +530,15 @@ internal sealed class CarriedStore(WorldStore owner)
     // ------------------------------------------------------------------------------------------------ visits ----
 
     /// <summary>A visit took <paramref name="snapshot"/>: it is the character's last here, and the next save descends from it.
-    /// It is on disk with the next save (in memory until then: a crash before it reads the player's copy again).</summary>
-    internal void Took(CharacterKey character, CarriedSnapshot snapshot)
+    /// <paramref name="made"/>: the items its values went onto, by place. It is on disk with the next save (in memory until
+    /// then: a crash before it reads the player's copy again).</summary>
+    internal void Took(CharacterKey character, CarriedSnapshot snapshot, Dictionary<(CarriedPlace, uint), string> made)
     {
         var r = RecordOf(character);
         if (r.Unreadable is not null) return;
         r.Ledger.Take(snapshot);
         r.Last = snapshot;
+        r.Made = made;
         Write(character, r);
     }
 

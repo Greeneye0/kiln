@@ -105,6 +105,30 @@ public sealed class CarriedRecordTextTests
 
     private static readonly string[] Names = ["absent", "small", "optional", "unicode", "deep", "many", "large", "parked"];
 
+    // The items the last snapshot was made of (review 12): written in place order, read back the same and written again
+    // unchanged; a damaged list is not known (null: the next copy is kept), never an unreadable record.
+    [Fact]
+    public void CarriedRecordTextKeepsTheItemsTheLastSnapshotWasMadeOf()
+    {
+        var r = Make("small");
+        r.Made = new() { [(CarriedPlace.Main, 1)] = "00000000000000c2", [(CarriedPlace.Worn, 4)] = "00000000000000c1" };
+        var text = CarriedStore.Text(Hero, r);
+        Assert.Contains("\"made\":[[1,4,\"00000000000000c1\"],[2,1,\"00000000000000c2\"]]", text);
+        var back = new CarriedStore.Record();
+        CarriedStore.Read(text, Hero, back);
+        Assert.Equal(r.Made, back.Made);
+        Assert.Equal(text, CarriedStore.Text(Hero, back));
+        foreach (var damaged in new[] { "[[2,1]]", "[[2,1,\"\"]]", "[[2,1,\"a\"],[2,1,\"b\"]]", "{}", "[[\"main\",1,\"a\"]]", "[[-1,1,\"a\"]]", "[[2,1,7]]", "[null]" })
+        {
+            var o = JsonNode.Parse(text)!.AsObject();
+            o["made"] = JsonNode.Parse(damaged);
+            var read = new CarriedStore.Record();
+            CarriedStore.Read(o.ToJsonString(), Hero, read);
+            Assert.True(read.Made is null, damaged);
+            Assert.Equal(r.Last!.Id, read.Last!.Id);
+        }
+    }
+
     [Fact]
     public void CarriedRecordTextIsTheFormerTextForEveryFieldAndForm()
     {

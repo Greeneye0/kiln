@@ -559,7 +559,7 @@ internal static class CarriedSync
                 record.Ledger.Began(snapshot.Id);
                 Decide(v, CarriedVerdict.Same, d.Reason, participates: true, revision: snapshot.Revision);
                 return;
-            case CarriedVerdict.Accept when (record.ChangedHere ?? SavesRuntime.Store.Instances.CarriedPast(join, v.Key, record.Last)) is { } changed:
+            case CarriedVerdict.Accept when (record.ChangedHere ?? SavesRuntime.Store.Instances.CarriedPast(join, v.Key, record.Last, record.Made)) is { } changed:
             {
                 // this world changed the values after the snapshot the player's copy descends from: two branches, both kept
                 var reason = $"this world changed the character's carried values after its last snapshot ({changed}): the player's copy is kept here, " +
@@ -671,7 +671,7 @@ internal static class CarriedSync
         }
         // A handler can move or retire the item. Check the stamped ref again before applying even a removal.
         // What cannot go on its item must be kept here, or nothing is taken.
-        var put = new List<(InstanceItem Item, List<CarriedEntry> Entries, HashSet<(string Mod, string Key)> Listed)>();
+        var put = new List<(InstanceItem Item, List<CarriedEntry> Entries, HashSet<(string Mod, string Key)> Listed, (CarriedPlace, uint) Place)>();
         foreach (var (item, entries) in proven)
         {
             if (store.Instances.World?.Read(item.Ref) is not { } checkedItem || checkedItem.Place.Holder != v.Entity ||
@@ -684,7 +684,7 @@ internal static class CarriedSync
             foreach (var e in entries)
                 if (store.Instances.CarriedPutRefusal(item.Ref, e.Mod, e.Key, e.Json) is { } why) left.Add((e, why));
                 else ok.Add(e);
-            put.Add((item, ok, entries.Select(e => (e.Mod, e.Key)).ToHashSet()));
+            put.Add((item, ok, entries.Select(e => (e.Mod, e.Key)).ToHashSet(), (entries[0].Place, entries[0].Index)));
         }
         if (left.Count > 0 && Keep(v, bytes, left.Select(l => l.Entry).ToList(), snapshot.Revision, $"{left.Count} value(s) not attached: " +
                 string.Join("; ", left.Take(8).Select(l => $"{l.Entry}: {l.Why}")) + (left.Count > 8 ? "; ..." : ""), partial: left.Count != snapshot.Entries.Count) is { } notKept)
@@ -693,7 +693,7 @@ internal static class CarriedSync
             return;
         }
         var applied = new List<CarriedCandidate>();
-        foreach (var (item, entries, listed) in put)
+        foreach (var (item, entries, listed, _) in put)
         {
             foreach (var e in entries)
             {
@@ -713,8 +713,12 @@ internal static class CarriedSync
                 now.Fields.Item.Value != pair.Item || now.Place.FlatSlot >= PlayerStorageStore.BandBase) continue;
             foreach (var (mod, key) in store.Instances.CarriedKeysOf(built.Ref).ToArray()) store.Instances.PutCarried(built.Ref, mod, key, null);
         }
+        // the items the snapshot's values went onto: only they hold them here from now on (InstanceStore.CarriedPast)
+        var made = new Dictionary<(CarriedPlace, uint), string>();
+        foreach (var (item, _, _, place) in put)
+            if (store.Instances.CarriedRecordOf(item.Ref.Entity.Id.Value) is { } id) made[place] = id;
         store.Instances.SetAsideSupersededCarried(v.Key, snapshot.Id);
-        store.Carried.Took(v.Key, snapshot);
+        store.Carried.Took(v.Key, snapshot, made);
         Imports++;
         v.AckedId = snapshot.Id;  // the player's copy is this snapshot
         var taken = $"taken: revision {snapshot.Revision}, {snapshot.Entries.Count} value(s)";

@@ -39,17 +39,25 @@ internal sealed partial class InstanceStore
         return list;
     }
 
+    /// <summary>The Kiln record of the item entity <paramref name="entity"/> as <see cref="CarriedValuesOf"/> reads it (null:
+    /// no item with data): which item a snapshot's values were made of, or a taken copy's values went onto.</summary>
+    internal string? CarriedRecordOf(uint entity) =>
+        (_live.GetValueOrDefault(entity) ?? _pending.LastOrDefault(p => p.Item.Ref.Entity.Id.Value == entity)?.Item)?.RecordId;
+
     /// <summary>What <paramref name="visit"/>'s items carry now, as this staging froze it, that <paramref name="last"/> does not
-    /// hold, or the other way round (null: the same values, wherever they lie in the inventory). A value whose record still
-    /// waits for its item, or was set aside, is still here: it was not removed (<see cref="TakeRecords"/>).</summary>
-    internal string? CarriedSince(CarriedSync.Visit visit, CarriedSnapshot? last, Dictionary<InstanceSlot, string> frozen)
+    /// hold on the same item, or the other way round (null: the same values on the same items, wherever they lie in the
+    /// inventory). The same item is the one the last snapshot was made of (<paramref name="made"/>: its Kiln record by the
+    /// snapshot's place), never another with the same value. A value whose record still waits for its item, or was set aside,
+    /// is still here: it was not removed (<see cref="TakeRecords"/>).</summary>
+    internal string? CarriedSince(CarriedSync.Visit visit, CarriedSnapshot? last, IReadOnlyDictionary<(CarriedPlace, uint), string>? made,
+        Dictionary<InstanceSlot, string> frozen)
     {
-        var owed = new Owed(last);
+        var owed = new Owed(last, made);
         foreach (var live in _live.Values.Concat(_pending.Select(p => p.Item)))
         {
             if (live.Holder.Character != visit.Key || live.Holder.Visit != visit.Stamp || live.Place.FlatSlot >= PlayerStorageStore.BandBase) continue;
             foreach (var (mod, key, slot) in CarriedSlots(live.Values))
-                if (!frozen.TryGetValue(slot, out var text) || !owed.Take(live.Fields.Item.Value, mod, key, text))
+                if (!frozen.TryGetValue(slot, out var text) || !owed.Take(live.RecordId, live.Fields.Item.Value, mod, key, text))
                     return $"{mod}:{key} on item {live.Fields.Item.Value} is not as that snapshot has it";
         }
         TakeRecords(owed, visit.Key, (_, _, _, slot) => frozen.GetValueOrDefault(slot) ?? slot.Json);
@@ -60,13 +68,15 @@ internal sealed partial class InstanceStore
     /// not hold, or one of <paramref name="last"/> this world no longer has (null: neither). Taking a copy replaces the values
     /// of exactly these items, so this is the last check before that: it needs no mark of a save (no record was kept while the
     /// account had no room for the character, or the save that wrote a change ran while no visit of the character was
-    /// decided). A value of the last snapshot is still here when it is on one of the join's items, wherever that is now (the
-    /// player can have dropped it, or it waits after it was destroyed), or in a record of the inventory that waits for its
-    /// item or was set aside. Nothing else counts: a look-alike elsewhere (extra storage, an item picked up since the join)
-    /// is not the value this world removed.</summary>
-    internal string? CarriedPast(CarriedMap join, CharacterKey character, CarriedSnapshot? last)
+    /// decided). A value of the last snapshot is still here only on the item it was made of (<paramref name="made"/>: its
+    /// Kiln record by the snapshot's place): one of the join's items, wherever that is now (the player can have dropped it,
+    /// or it waits after it was destroyed), or its record of the inventory that waits for it or was set aside. Nothing else
+    /// counts: the same item with the same value is another item (extra storage, picked up since the join, a record of an
+    /// item that came after the snapshot or one set aside when an earlier copy was taken), and it never hides a removal.
+    /// A join item that is not one the snapshot was made of holds no value of it.</summary>
+    internal string? CarriedPast(CarriedMap join, CharacterKey character, CarriedSnapshot? last, IReadOnlyDictionary<(CarriedPlace, uint), string>? made)
     {
-        var owed = new Owed(last);
+        var owed = new Owed(last, made);
         var elsewhere = new HashSet<uint>();
         foreach (var pair in join.Pairs)
         {
@@ -78,13 +88,13 @@ internal sealed partial class InstanceStore
                 continue;
             }
             foreach (var (mod, key, slot) in CarriedSlots(live.Values))
-                if (Text(live, mod, key, slot) is not { } text || !owed.Take(live.Fields.Item.Value, mod, key, text))
+                if (Text(live, mod, key, slot) is not { } text || !owed.Take(live.RecordId, live.Fields.Item.Value, mod, key, text))
                     return $"no snapshot of this world holds {mod}:{key} as it is on item {live.Fields.Item.Value} here";
         }
         foreach (var item in elsewhere.Select(e => _live.GetValueOrDefault(e)).Concat(_pending.Where(p => elsewhere.Contains(p.Item.Ref.Entity.Id.Value)).Select(p => p.Item)))
             if (item is not null)
                 foreach (var (mod, key, slot) in CarriedSlots(item.Values))
-                    if (Text(item, mod, key, slot) is { } text) owed.Take(item.Fields.Item.Value, mod, key, text);
+                    if (Text(item, mod, key, slot) is { } text) owed.Take(item.RecordId, item.Fields.Item.Value, mod, key, text);
         TakeRecords(owed, character, (r, mod, key, slot) => Serialize(slot, KeyOf(mod, key) is { } info ? _owner.JsonFor(info.Mod) : null, mod, key, r.Id));
         return owed.Gone;
 
@@ -93,33 +103,39 @@ internal sealed partial class InstanceStore
     }
 
     /// <summary>Takes from <paramref name="owed"/> the carried values of <paramref name="character"/>'s records here that hold
-    /// its inventory: those that wait for their item or were set aside. A kept offer's values are not this world's, and
-    /// linked storage is never in a snapshot (a record in a band, or last placed in one, is not the inventory's).</summary>
+    /// its inventory: those that wait for their item or were set aside. Each counts only for its own item (<see cref="Owed"/>).
+    /// A kept offer's values are not this world's, and linked storage is never in a snapshot (a record in a band, or last
+    /// placed in one, is not the inventory's).</summary>
     private void TakeRecords(Owed owed, CharacterKey character, Func<SavedRecord, string, string, InstanceSlot, string?> text)
     {
         foreach (var r in EntryOfCharacter(character, create: false)?.Records ?? [])
         {
             if (IsKeptOffer(r) || LoadOrder.IsStorageSlot(r.Slot) || r.LastSlot is { } placed && LoadOrder.IsStorageSlot(placed)) continue;
             foreach (var (mod, key, slot) in CarriedSlots(r.Values))
-                if (text(r, mod, key, slot) is { } t) owed.Take(r.Fields.Item.Value, mod, key, t);
+                if (text(r, mod, key, slot) is { } t) owed.Take(r.Id, r.Fields.Item.Value, mod, key, t);
         }
     }
 
     private static IEnumerable<(string Mod, string Key, InstanceSlot Slot)> CarriedSlots(InstanceValues values) =>
         values.ByMod.SelectMany(m => m.Value.Where(k => k.Value is { Carried: true, Session: false }).Select(k => (m.Key, k.Key, k.Value)));
 
-    /// <summary>The values of a snapshot that were not found here yet, wherever they lie in the inventory.</summary>
-    private sealed class Owed(CarriedSnapshot? snapshot)
+    /// <summary>The values of a snapshot that were not found here yet, each on the item it was made of, wherever that item
+    /// lies now. The item is its Kiln record (<paramref name="made"/>, by the snapshot's place): the same item type with the
+    /// same value on another item never stands in for it. Without <paramref name="made"/> (a record kept by a build
+    /// before this rule) no item is known to be the snapshot's: nothing is taken, so the next copy is kept, once.</summary>
+    private sealed class Owed(CarriedSnapshot? snapshot, IReadOnlyDictionary<(CarriedPlace, uint), string>? made)
     {
-        private readonly Dictionary<(uint Item, string Mod, string Key, string Json), int> _values =
-            (snapshot?.Entries ?? []).GroupBy(e => (e.Item, e.Mod, e.Key, Json: Canonical(e.Json))).ToDictionary(g => g.Key, g => g.Count());
+        private readonly Dictionary<(string Record, uint Item, string Mod, string Key, string Json), int> _values =
+            (snapshot?.Entries ?? []).GroupBy(e => (Record: made?.GetValueOrDefault((e.Place, e.Index))?.ToLowerInvariant() ?? "", e.Item, e.Mod, e.Key,
+                Json: Canonical(e.Json))).ToDictionary(g => g.Key, g => g.Count());
 
         public string? Gone => _values.FirstOrDefault(o => o.Value > 0) is { Value: > 0 } gone
             ? $"{gone.Key.Mod}:{gone.Key.Key} on item {gone.Key.Item} is gone here" : null;
 
-        public bool Take(uint item, string mod, string key, string text)
+        public bool Take(string record, uint item, string mod, string key, string text)
         {
-            var value = (item, mod, key, Canonical(text));
+            if (string.IsNullOrEmpty(record)) return false;
+            var value = (record.ToLowerInvariant(), item, mod, key, Canonical(text));
             if (!_values.TryGetValue(value, out var n) || n == 0) return false;
             _values[value] = n - 1;
             return true;

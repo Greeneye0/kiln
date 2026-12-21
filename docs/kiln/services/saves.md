@@ -718,12 +718,15 @@ world changed after the character's last snapshot) is kept here, and the player'
   Before a copy is taken, the values on the items it goes to are compared with the last snapshot once more. One that no
   snapshot of this world holds is never replaced, marked or not (a character that the account had no room for here has no
   record to mark). Nor is a value of the last snapshot that this world no longer has brought back: it was removed here.
-  Only what a snapshot is made of counts as still here: one of the join's items, wherever it is now (the player can have
-  dropped it since the join, or it was destroyed just before and waits 50 steps in case the player was leaving), and a
-  record of the inventory that waits for its item or was set aside. The same item with the same value anywhere else, in
-  extra storage or picked up since the join, is another item and never hides a removal; the marks count the same records.
-  A join's item destroyed earlier, after the join and before the decision, counts as gone: the copy is kept, as for a
-  dispute.
+  A value of the last snapshot counts as still here only on the item that snapshot was made of: the record keeps, for each
+  place of its last snapshot, the Kiln record of that item (the items a snapshot made here read, or a taken copy's values
+  went onto). That item can be one of the join's items, wherever it is now (the player can have dropped it since the
+  join, or it was destroyed just before and waits 50 steps in case the player was leaving), or its record of the inventory
+  that waits for it or was set aside. The same item type with the same value on any other item is another item and never
+  hides a removal: in extra storage, picked up since the join, a record of an item that came after the snapshot, one set
+  aside when an earlier copy was taken, or a value a mod moved onto another item of the same kind. The marks count the
+  same way. A join's item destroyed earlier, after the join and before the decision, counts as gone: the copy is kept,
+  as for a dispute. A record kept by a build before this rule knows no such items: its next copy is kept, once.
 - **Claim.** A kept value goes only onto an item of the record's type in that character's inventory, under the rules
   of its visit: imports on, not a server-held character, a visit decided and not refused by the progress decision, the
   key still declared Carried by a loaded mod and allowed on that item, and `CarriedItemsImportingEvent` not

@@ -3934,6 +3934,176 @@ public sealed class CarriedDeliveryTests : IDisposable
         Assert.Contains("is gone here", RecordHere().ChangedHere);
     }
 
+    // ------------------------------------------------------------------------------------ look-alikes (review 12) ----
+
+    private static IEnumerable<SavedRecord> RecordsOfHero() =>
+        Store.Instances.Holders.Single(h => h.Key.Kind == HolderKind.Player && h.Key.Character == Hero).Records;
+
+    // A look-alike that a save read in the inventory, then put into extra storage before the player left again: its record
+    // waits with the slot that save read. Only the session that parked it knew it was last in extra storage; the session
+    // that reads the record from the disk (a restart, or the world's next session) does not hide the removal either.
+    [Fact]
+    public void CarriedRoundTwelveALookAlikeReadInTheInventoryThenPutInExtraStorageDoesNotHideARemovedValueAfterARestart()
+    {
+        var (a, s1) = FirstVisit();
+        var w = _h.World;
+        var file = w.CharacterFiles[Hero].ToList();
+        var lookAlike = w.Give(w.Chest(Guid.NewGuid(), default), 0, Rec.Of(Rec.Sword));
+        SetTravels(lookAlike, 7);
+        TestMods.As(_h.Mod, () => w.At(a, 3).Remove(_travels));
+        w.Leave(a);
+        _h.Tick();
+        Step();
+        var back = Join(w);
+        Step((back, new TestLink(back) { HoldOffers = true }));
+        w.Move(lookAlike, back, 8);
+        Save(back, 2);
+        w.Move(lookAlike, back, PlayerStorageStore.BandBase);
+        w.Leave(back);
+        w.CharacterFiles[Hero] = file;
+        _h.Tick();
+        Step();
+        SaveWithoutThePlayer(3);
+        Assert.Equal((s1.Id, null), (RecordHere().Last!.Id, RecordHere().ChangedHere));
+        Assert.Contains(RecordsOfHero(), r => r.Slot == 8 && r.Values.ByMod.Count > 0);
+        uint b = 0;
+        var onB = Visit(_rootB, "world-b", null, CarriedVerdict.Accept);
+        SetTravels(_h.World.At(onB, 5), 3);
+        Save(onB, ++b);
+        var home = Come(_h.Root, "world-a", 3);
+        Assert.Contains("gone here", Expect(home, CarriedVerdict.Parked, false, -1).Reason);
+    }
+
+    // A record set aside when a copy was taken holds the values of an item that did not come back then. No later snapshot
+    // holds it, so it is not what is left of the last one: the same item with the same value there hides no removal.
+    [Fact]
+    public void CarriedRoundTwelveARecordSetAsideWhenAnEarlierCopyWasTakenDoesNotHideARemovedValue()
+    {
+        var (a, _) = FirstVisit();
+        SetTravels(_h.World.At(a, 5), 4);
+        Save(a, 2);
+        uint b = 0;
+        var onB = Visit(_rootB, "world-b", null, CarriedVerdict.Accept);
+        _h.World.Destroy(_h.World.At(onB, 5));
+        Save(onB, ++b);
+        var home = Visit(_h.Root, "world-a", 2, CarriedVerdict.Accept);
+        Assert.Contains(RecordsOfHero(), r => r.Aside && r.Fields.Item == Rec.Bow && r.Values.ByMod.Count > 0);
+        var w = _h.World;
+        var bow = w.Give(home, 6, Rec.Of(Rec.Bow));
+        SetTravels(bow, 4);
+        Save(home, 3);
+        var s3 = RecordHere().Last!;
+        TestMods.As(_h.Mod, () => bow.Remove(_travels));
+        w.Leave(home);
+        _h.Tick();
+        Step();
+        var back = Join(w);
+        Step((back, new TestLink(back) { HoldOffers = true }));
+        Save(back, 4);
+        Assert.Equal((s3.Id, null), (RecordHere().Last!.Id, RecordHere().ChangedHere));
+        var onB2 = Visit(_rootB, "world-b", b, CarriedVerdict.Accept);
+        SetTravels(_h.World.At(onB2, 3), 3);
+        Save(onB2, ++b);
+        var again = Come(_h.Root, "world-a", 4);
+        Assert.Contains("gone here", Expect(again, CarriedVerdict.Parked, false, 7).Reason);
+    }
+
+    // A look-alike picked up while the copy waits, then the connection is lost before any save sent the character: the
+    // player's file never had it, and its record waits here. It is not one of the items the last snapshot was made of.
+    [Fact]
+    public void CarriedRoundTwelveALookAlikeTheConnectionLostBeforeTheFileHadItDoesNotHideARemovedValue()
+    {
+        var (a, s1) = FirstVisit();
+        var w = _h.World;
+        var lookAlike = w.Give(w.Chest(Guid.NewGuid(), default), 0, Rec.Of(Rec.Sword));
+        SetTravels(lookAlike, 7);
+        TestMods.As(_h.Mod, () => w.At(a, 3).Remove(_travels));
+        w.Leave(a);
+        _h.Tick();
+        Step();
+        var back = Join(w);
+        Step((back, new TestLink(back) { HoldOffers = true }));
+        w.Move(lookAlike, back, 8);
+        w.Crash(back);
+        _h.Tick();
+        Step();
+        SaveWithoutThePlayer(2);
+        Assert.Equal((s1.Id, null), (RecordHere().Last!.Id, RecordHere().ChangedHere));
+        Assert.Contains(RecordsOfHero(), r => !r.Aside && r.Values.ByMod.Count > 0);
+        uint b = 0;
+        var onB = Visit(_rootB, "world-b", null, CarriedVerdict.Accept);
+        SetTravels(_h.World.At(onB, 5), 3);
+        Save(onB, ++b);
+        var home = Come(_h.Root, "world-a", 2);
+        Assert.Contains("gone here", Expect(home, CarriedVerdict.Parked, false, -1).Reason);
+    }
+
+    // A mod moves a value from one sword onto another sword of the player's (both in the last snapshot, only the first with
+    // the value), then comes A's window. The value is on another item now: the copy is kept, so neither the move is undone
+    // (the value back on the first sword) nor the value the mod set on the second one lost.
+    [Fact]
+    public void CarriedRoundTwelveAValueAModMovedOntoAnotherItemOfTheSameKindIsNotUndoneByTheNextCopy()
+    {
+        var (a, _) = FirstVisit();
+        var w = _h.World;
+        var second = w.Give(a, 6, Rec.Of(Rec.Sword));
+        Save(a, 2);
+        var s2 = RecordHere().Last!;
+        TestMods.As(_h.Mod, () => w.At(a, 3).Remove(_travels));
+        SetTravels(second, 7);
+        w.Leave(a);
+        _h.Tick();
+        Step();
+        var back = Join(w);
+        Step((back, new TestLink(back) { HoldOffers = true }));
+        Save(back, 3);
+        Assert.Equal((s2.Id, null), (RecordHere().Last!.Id, RecordHere().ChangedHere));
+        uint b = 0;
+        var onB = Visit(_rootB, "world-b", null, CarriedVerdict.Accept);
+        SetTravels(_h.World.At(onB, 5), 3);
+        Save(onB, ++b);
+        var home = Come(_h.Root, "world-a", 3);
+        Assert.Contains("no snapshot of this world holds", Expect(home, CarriedVerdict.Parked, false, -1).Reason);
+        Assert.Equal(7, Travels(_h.World.At(home, 6)));
+    }
+
+    // ...and a save without a snapshot marks that move.
+    [Fact]
+    public void CarriedRoundTwelveTheMarksSeeAValueAModMovedOntoAnotherItemOfTheSameKind()
+    {
+        var (a, _) = FirstVisit();
+        var w = _h.World;
+        var second = w.Give(a, 6, Rec.Of(Rec.Sword));
+        Save(a, 2);
+        TestMods.As(_h.Mod, () => w.At(a, 3).Remove(_travels));
+        SetTravels(second, 7);
+        SaveWithoutCaptures("none", a, 3);
+        Assert.Contains("is not as that snapshot has it", RecordHere().ChangedHere);
+    }
+
+    // The usual trip, with two swords of one kind that carry the same value: each is its own item, on B and back, and the
+    // copy is taken.
+    [Fact]
+    public void CarriedRoundTwelveTwoItemsWithTheSameValueMakeTheUsualTripAndTheCopyIsTaken()
+    {
+        var (a, _) = FirstVisit();
+        var w = _h.World;
+        SetTravels(w.Give(a, 6, Rec.Of(Rec.Sword)), 7);
+        Save(a, 2);
+        uint b = 0;
+        var onB = Visit(_rootB, "world-b", null, CarriedVerdict.Accept);
+        Assert.Equal((7, 7), (Travels(_h.World.At(onB, 3)), Travels(_h.World.At(onB, 6))));
+        _h.World.Destroy(_h.World.At(onB, 6));
+        SetTravels(_h.World.At(onB, 3), 30);
+        Save(onB, ++b);
+        var home = Visit(_h.Root, "world-a", 2, CarriedVerdict.Accept);
+        Assert.Equal(30, Travels(_h.World.At(home, 3)));
+        SetTravels(_h.World.At(home, 3), 31);
+        Save(home, 3);
+        var onB2 = Visit(_rootB, "world-b", b, CarriedVerdict.Accept);
+        Assert.Equal(31, Travels(_h.World.At(onB2, 3)));
+    }
+
     // Most hosted worlds end like this: quit from the pause menu, which stops an offline world's steps. The leave save and
     // the shutdown save run at one step, so no tick and no scan of the players comes between the leave save's capture and the
     // close. The host's copy must still be its leave save's.
