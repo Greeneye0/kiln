@@ -357,7 +357,9 @@ public sealed class NetChannel : IDisposable
     /// <see cref="SendTo{T}(NetPeer, T)"/> (server) to that peer can deliver, and that peer's messages on this channel reach
     /// its handlers. Raised again after a reconnect. Client: the main thread; server: the tick thread. A handler runs as the
     /// mod that added it and goes when that mod unloads. One added while the channel already reaches a peer is not called for
-    /// it: read <see cref="ReachesServer"/> (client) or <see cref="NetPeer.HasChannel"/> (server). Since 0.2.0-dev.32.1.
+    /// it: read <see cref="ReachesServer"/> (client) or <see cref="NetPeer.HasChannel"/> (server). One added by a late call
+    /// (code of a mod that already unloaded, from its own thread, a timer or an await) is not added (since 1.0). Since
+    /// 0.2.0-dev.32.1.
     /// </summary>
     /// <example><code>
     /// var ch = Network.Channel("mymod:main", "1", required: false).Register&lt;Hello&gt;(OnHello, NetDirection.ToServer);
@@ -493,7 +495,10 @@ public static class Network
 
     /// <summary>Creates (or returns the same mod's existing) channel <paramref name="name"/>. Use a name prefixed with
     /// your mod id ("mymod:main"). <paramref name="required"/>: a client lacking this channel counts as lacking the
-    /// mod in the mod sync check.</summary>
+    /// mod in the mod sync check. A late call (code of a mod that already unloaded, from its own thread, a timer or an await
+    /// that resumes after the unload) opens nothing: it gets a channel that is closed already (sends answer false, nothing
+    /// registered on it is kept), as the mod's own channels were closed at its unload. Since 1.0 (before, with no mod on the
+    /// thread, it opened the channel as Kiln's own, which nothing closed).</summary>
     public static NetChannel Channel(string name, string version = "1", bool required = true, int maxMessageBytes = 0) =>
         NetEngine.Open(name, version, required, maxMessageBytes);
 
@@ -581,7 +586,9 @@ public static class Network
     /// <summary>Effect replay sync (0.2.0-dev.32), on this server: a joining Kiln client opts in every ShroudForge or EML package this
     /// server replays from its recorded effect and the client has a record of, in its own opt-in file, and its player is told a restart
     /// applies it. On when <c>network.json</c> sets <c>replaySync</c> or a mod sets this to true; a mod setting false takes back only its
-    /// own request, and a mod's request goes when it unloads. The sync wins over a joining player's own opt-out of such a package
+    /// own request, and a mod's request goes when it unloads. A late set (code of a mod that already unloaded, from its own
+    /// thread, a timer or an await that resumes after the unload) changes nothing (since 1.0; before, with no mod on the
+    /// thread, it was kept as Kiln's own request). The sync wins over a joining player's own opt-out of such a package
     /// (owner decision).
     /// Default: off (mechanism, not policy: each game keeps its player's own opt-ins). Read it for the state that is in force.</summary>
     public static bool ReplaySync { get => NetEngine.ReplaySyncOn; set => NetEngine.RequestReplaySync(value); }
@@ -591,7 +598,10 @@ public static class Network
 
     /// <summary>A value exchanged in the handshake (e.g. a content hash); the other side sees it in
     /// <see cref="NetPeer.Properties"/>. The provider runs when the handshake is built. Read back what is kept for a key,
-    /// whose it is and (for your own) the provider, with <see cref="HandshakeProperty"/>.</summary>
+    /// whose it is and (for your own) the provider, with <see cref="HandshakeProperty"/>. A mod's keys go when it unloads. A
+    /// late call (code of a mod that already unloaded, from its own thread, a timer or an await that resumes after the
+    /// unload) sets nothing (since 1.0; before, with no mod on the thread, its provider was kept as Kiln's own and ran in
+    /// every handshake after the unload).</summary>
     /// <seealso cref="HandshakeProperty"/>
     public static void SetHandshakeProperty(string key, Func<string> provider) => NetEngine.SetProperty(key, provider);
 
@@ -672,35 +682,41 @@ public static class Network
 
     // ---- client-side events (main thread). Server-side events are on the event bus (NetClientHandshakeEvent ...). ----
 
-    /// <summary>Client: the server answered the handshake (Kiln channels usable).</summary>
+    /// <summary>Client: the server answered the handshake (Kiln channels usable). A handler runs as the mod that added it and
+    /// goes when that mod unloads; one added by a late call (code of a mod that already unloaded, from its own thread, a timer
+    /// or an await) is not added (since 1.0), as for <see cref="Rejected"/>, <see cref="ServerVanilla"/> and
+    /// <see cref="Disconnected"/>.</summary>
     [ClientOnly]
     public static event Action<NetPeer>? ServerReady
     {
-        add => NetEngine.ServerReadyHandlers.Add(value);
+        add => NetEngine.ServerReadyHandlers.Add(value, "Network.ServerReady");
         remove => NetEngine.ServerReadyHandlers.Remove(value);
     }
 
-    /// <summary>Client: the server refused this client (reason, details).</summary>
+    /// <summary>Client: the server refused this client (reason, details). A late add (code of a mod that already
+    /// unloaded: its own thread, a timer or an await) adds nothing (since 1.0).</summary>
     [ClientOnly]
     public static event Action<string, IReadOnlyList<string>>? Rejected
     {
-        add => NetEngine.RejectedHandlers.Add(value);
+        add => NetEngine.RejectedHandlers.Add(value, "Network.Rejected");
         remove => NetEngine.RejectedHandlers.Remove(value);
     }
 
-    /// <summary>Client: the server has no Kiln (no answer to the handshake).</summary>
+    /// <summary>Client: the server has no Kiln (no answer to the handshake). A late add (code of a mod that
+    /// already unloaded: its own thread, a timer or an await) adds nothing (since 1.0).</summary>
     [ClientOnly]
     public static event Action<NetPeer>? ServerVanilla
     {
-        add => NetEngine.ServerVanillaHandlers.Add(value);
+        add => NetEngine.ServerVanillaHandlers.Add(value, "Network.ServerVanilla");
         remove => NetEngine.ServerVanillaHandlers.Remove(value);
     }
 
-    /// <summary>Client: the connection to the server is gone.</summary>
+    /// <summary>Client: the connection to the server is gone. A late add (code of a mod that already unloaded: its
+    /// own thread, a timer or an await) adds nothing (since 1.0).</summary>
     [ClientOnly]
     public static event Action<NetPeer>? Disconnected
     {
-        add => NetEngine.DisconnectedHandlers.Add(value);
+        add => NetEngine.DisconnectedHandlers.Add(value, "Network.Disconnected");
         remove => NetEngine.DisconnectedHandlers.Remove(value);
     }
 }

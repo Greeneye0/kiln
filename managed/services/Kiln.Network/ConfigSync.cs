@@ -273,6 +273,7 @@ public static class ConfigSync
     internal static void Start()
     {
         if (Interlocked.CompareExchange(ref _started, 1, 0) != 0) return;
+        using var noModFlow = ModAttribution.WithoutModFlow();  // Kiln's own, never a (gone) mod's late call
         try
         {
             var prev = ModContext.CurrentMod;

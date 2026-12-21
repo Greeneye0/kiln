@@ -74,6 +74,7 @@ internal static class GateNet
     {
         if (_started) return;
         _started = true;
+        using var noModFlow = ModAttribution.WithoutModFlow();  // a first use inside a mod's call: no late call of Kiln's own
         var outer = ModContext.CurrentMod;
         ModContext.CurrentMod = null;  // the channel and the tick are Kiln's
         try

@@ -605,7 +605,7 @@ public sealed class HostDisabledModTests : IDisposable
         // Client decoding a truncated/malformed REJECT frame must emit DefaultRefusalReason and localize cleanly.
         string? seenReason = null;
         void OnRejected(string r, IReadOnlyList<string> _) => seenReason = r;
-        NetEngine.RejectedHandlers.Add(OnRejected);
+        NetEngine.RejectedHandlers.Add(OnRejected, "Network.Rejected");
         try
         {
             NetEngine.OnPeer(NetNative.PeerServer, true);

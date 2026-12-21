@@ -59,13 +59,16 @@ internal static class NetEngine
     internal static bool ReplaySyncOn => ReplaySyncByMod || _config.ReplaySync;
     internal static void RequestReplaySync(bool on)
     {
-        var caller = NetModCalls.Caller;
-        NetModCalls.Watch(caller);
-        lock (Lock)
+        // a late call (code of a mod that already unloaded) neither asks nor takes back: its request went at its unload, and
+        // with no mod on the thread it would have been Kiln's own request, which nothing takes back
+        if (!NetModCalls.TryCaller("Network.ReplaySync", out var caller)) return;
+        var key = (object?)caller ?? KilnItself;
+        if (!on)
         {
-            if (on && caller is not { Alive: false }) ReplaySyncRequests.Add((object?)caller ?? KilnItself);
-            else ReplaySyncRequests.Remove((object?)caller ?? KilnItself);
+            lock (Lock) ReplaySyncRequests.Remove(key);
+            return;
         }
+        NetModCalls.Register(caller, () => { lock (Lock) ReplaySyncRequests.Add(key); }, () => { lock (Lock) ReplaySyncRequests.Remove(key); });
     }
     public static NetPeer? ServerLink => _link;
     public static NetServerAdvert? ServerAdvert => _serverAdvert;
@@ -147,13 +150,22 @@ internal static class NetEngine
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ArgumentException.ThrowIfNullOrWhiteSpace(version);
         if (name.Length > 128 || version.Length > 64) throw new ArgumentException("channel name or version too long");
+        if (!NetModCalls.TryCaller("Network.Channel", out var owner))
+        {
+            // A late call (code of a mod that already unloaded). Its dead instance on the thread keeps the throw it always had;
+            // with no mod on the thread (its own thread, a timer, an await under its flow) it used to open the channel as
+            // Kiln's own, which nothing closes: now it gets a channel that is closed already, as the mod's channels were
+            // closed at its unload. Nothing is opened, sent or announced, and nothing the mod registers on it is kept.
+            if (owner is { Alive: false }) throw new ObjectDisposedException(owner.Info.Id);
+            var limitNow = maxMessageBytes > 0 ? Math.Min(maxMessageBytes, _config.MaxMessageBytes) : _config.MaxMessageBytes;
+            return new NetChannel(name, version, required, null, limitNow) { Closed = true };
+        }
         EnsureStarted();
-        var owner = NetModCalls.Caller;
-        NetModCalls.Watch(owner);
+        if (!NetModCalls.Watch(owner)) throw new ObjectDisposedException(owner!.Info.Id);  // it went gone since: as above
         NetChannel ch;
         lock (Lock)
         {
-            if (owner is { Alive: false }) throw new ObjectDisposedException(owner.Info.Id);
+            if (owner is { Gone: true }) throw new ObjectDisposedException(owner.Info.Id);
             var existing = Open_.FirstOrDefault(c => c.Name == name);
             if (existing != null)
             {
@@ -201,12 +213,16 @@ internal static class NetEngine
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(key);
         ArgumentNullException.ThrowIfNull(provider);
-        var owner = NetModCalls.Caller;
-        NetModCalls.Watch(owner);
-        lock (Lock)
-        {
-            if (owner is not { Alive: false }) Properties[key] = (provider, owner);
-        }
+        // A late call (code of a mod that already unloaded: its thread, a timer, an await) sets nothing: with no mod on the
+        // thread it used to be kept as Kiln's own key, its provider (the mod's code) run in every handshake and never removed.
+        if (!NetModCalls.TryCaller("Network.SetHandshakeProperty", out var owner)) return;
+        NetModCalls.Register(owner,
+            () => { lock (Lock) Properties[key] = (provider, owner); },
+            () =>
+            {
+                lock (Lock)
+                    if (Properties.TryGetValue(key, out var kept) && ReferenceEquals(kept.Owner, owner) && kept.Provider == provider) Properties.Remove(key);
+            });
     }
 
     /// <summary>The provider <see cref="SetProperty"/> keeps for <paramref name="key"/> and who set it (a null owner: Kiln's own

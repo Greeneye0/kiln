@@ -204,6 +204,7 @@ internal static unsafe class PlayerHoldProjection
         _installed = link->Installed();
         if (_installed == 0) return;
 
+        using var noModFlow = ModAttribution.WithoutModFlow();  // Kiln's own, never a (gone) mod's late call
         var previous = ModContext.CurrentMod;
         ModContext.CurrentMod = null;
         try

@@ -83,6 +83,7 @@ public static class SteamGuardRelay
     internal static void Start()
     {
         if (Interlocked.CompareExchange(ref _started, 1, 0) != 0) return;
+        using var noModFlow = ModAttribution.WithoutModFlow();  // Kiln's own, never a (gone) mod's late call
         var prev = ModContext.CurrentMod;
         ModContext.CurrentMod = null;
         try

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // NetEntityHolds' public calls over a fake kiln.net.holds (kiln_net_holds.h), as a mod calls them: HoldOf reads back the
-// calling mod's own Hold as kiln.net was told it, and a late call of a mod that already unloaded (an await that resumes
-// after the unload) neither holds, lets go nor reads one. The book keeps holds by the mod's id, so the same mod loaded
+// calling mod's own Hold as kiln.net was told it, and a late call of a mod that already unloaded (its own thread, a timer or
+// an await that resumes after the unload) neither holds, lets go nor reads one. The book keeps holds by the mod's id, so the same mod loaded
 // again owns its own.
 using System.Reflection;
 using System.Runtime.CompilerServices;
@@ -107,6 +107,27 @@ public sealed unsafe class EntityHoldsApiTests : IDisposable
         Assert.Null(NetEntityHolds.HoldOf(Chest));
         next.Retire();
         Assert.Empty(Held);
+    }
+
+    // A boot author's callback that runs after its OnBoot returned is a late call too (its context is gone, though it never
+    // retires): it neither holds, lets go nor reads. Before 1.0 it held under the boot mod's id, and nothing released that.
+    [Fact]
+    public void A_boot_authors_code_after_its_OnBoot_returned_neither_holds_lets_go_nor_reads()
+    {
+        var boot = HostAccess.CreateContext(new ModInfo("holds-boot", "holds-boot", "1.0.0", Path.GetTempPath()), 6163, Path.GetTempPath());
+        boot.EndBoot();
+        ModContext.CurrentMod = boot;
+        try
+        {
+            var late = NetEntityHolds.Hold(Chest, [Ann]);
+            Assert.False(late.Ok);
+            Assert.Contains("unloaded", late.Reason);
+            Assert.False(Held.ContainsKey(700));                         // kiln.net was told nothing
+            Assert.Null(NetEntityHolds.HoldOf(Chest));
+            Assert.False(NetEntityHolds.Release(Chest));
+            Assert.Equal(0, boot.RetiringHandlers);                      // and no cleanup was left on it
+        }
+        finally { ModContext.CurrentMod = _mod; }
     }
 
     // ---- a kiln.net.holds v1 table (KilnNetHoldsApi: the header and three members); it lives for the process ----

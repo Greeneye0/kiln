@@ -17,12 +17,26 @@ internal static class NetChannelReady
 
     public static void Add(NetChannel channel, Action<NetPeer>? handler)
     {
-        if (handler is null || channel.Closed) return;
-        var owner = NetModCalls.Caller;
-        NetModCalls.Watch(owner);
-        lock (Gate)
+        // a late call (code of a mod that already unloaded) adds nothing: not as that mod, not as Kiln's own
+        if (handler is null || channel.Closed || !NetModCalls.TryCaller("NetChannel.Ready", out var owner)) return;
+        NetModCalls.Register(owner,
+            () =>
+            {
+                lock (Gate)
+                    if (!channel.Closed) _items = [.. _items, (channel, handler, owner)];
+            },
+            () =>
+            {
+                lock (Gate) _items = _items.Where(i => !ReferenceEquals(i.Owner, owner)).ToArray();
+            });
+    }
+
+    /// <summary>How many Ready handlers are held now, over every channel (tests).</summary>
+    internal static int Count
+    {
+        get
         {
-            if (!channel.Closed && owner is not { Alive: false }) _items = [.. _items, (channel, handler, owner)];
+            lock (Gate) return _items.Length;
         }
     }
 

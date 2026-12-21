@@ -70,7 +70,7 @@ public sealed partial class ChannelReadyTests
             var ch = Open("ember:welcome");
             ch.Ready += peer => { if (peer.IsServer) count++; };
         }
-        NetEngine.ServerReadyHandlers.Add(OpenLate);
+        NetEngine.ServerReadyHandlers.Add(OpenLate, "Network.ServerReady");
         try
         {
             Join();
