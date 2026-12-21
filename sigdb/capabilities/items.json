@@ -2861,7 +2861,7 @@
         "sigdb/symbols/server.d/items.json:1385",
         "native/services/items/items.cpp:2461",
         "native/services/items/engine.cpp:632-672",
-        "managed/services/Kiln.Items/Items.cs:320"
+        "managed/services/Kiln.Items/Items.cs:321"
       ],
       "confidence": "checked",
       "note": "Also the recipe lookups kiln.stations makes (content/RecipeFind) come from stations.read's own binding."
