@@ -1028,7 +1028,13 @@ void hold_lands_nothing_that_waits() {
 
 // How long a field edit holds the store lock (Overrides' hold around kiln.content's put): what the tick thread, or a world job thread
 // acquiring a drop table (content.cpp note_table), can wait for a Set on another thread. Over this resource in a world, with a rule
-// on it and a list a rule made longer, a new value each time (a new block each time). Printed; bound loosely (a loaded runner).
+// on it and a list a rule made longer, a new value each time (a new block each time). Puts under the hold and puts alone take turns,
+// so a loaded runner or a sanitizer slows both alike: the hold may add no more than taking the lock (a landing or a wait in hold or
+// release shows in the medians, under ASan too), and, in the plain build, a put under the hold stays under 1 ms on average.
+double median_of(std::vector<double> v) {
+    std::nth_element(v.begin(), v.begin() + static_cast<std::ptrdiff_t>(v.size() / 2), v.end());
+    return v[v.size() / 2];
+}
 void a_put_holds_the_store_lock_briefly() {
     const KilnAssetKey k = key_of(28);
     game(k);
@@ -1040,30 +1046,37 @@ void a_put_holds_the_store_lock_briefly() {
     });
     const KilnResourceRulesApi* T = rr::table();
     constexpr int kPuts = 2000;
+    std::vector<double> held, alone;
+    held.reserve(kPuts / 2), alone.reserve(kPuts / 2);
     double total = 0, longest = 0;
     uint64_t last = 0;
     for (int i = 0; i < kPuts; ++i) {
         if (last) e.claims.erase(last);  // Overrides replaces the mod's claim on the field
+        const bool hold = i % 2 == 0;
         const auto t0 = std::chrono::steady_clock::now();
-        T->hold();
+        if (hold) T->hold();
         last = edit(e, 4, 1.f + static_cast<float>(i));
-        T->release();
+        if (hold) T->release();
         const double us = std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - t0).count();
         check(last != 0, "edit " + std::to_string(i) + ": " + e.why);
-        total += us, longest = std::max(longest, us);
+        if (hold) held.push_back(us), total += us, longest = std::max(longest, us);
+        else alone.push_back(us);
     }
     View v = view(served(k));
     sees(v, 20.f, 3, 150, "after the puts: x2 once, the rule's entry, the edit before the world");
     eq(v.speed, static_cast<float>(kPuts), "the last edit");
-    std::printf("     a put under the hold: %.1f us on average, %.1f us at most (%d puts of a %zu-byte resource)\n", total / kPuts, longest,
-                kPuts, size_t{64});
+    const double average = total / static_cast<double>(held.size()), with = median_of(held), without = median_of(alone);
+    std::printf("     a put under the hold: %.1f us on average, %.1f us at most, median %.1f us; alone: median %.1f us (%d puts of a "
+                "%zu-byte resource)\n", average, longest, with, without, kPuts, size_t{64});
 #if defined(__SANITIZE_ADDRESS__)
-    constexpr double kBound = 10000.0;  // ASan makes it about ten times slower (198 us on win1 against 19 us plain)
+    constexpr double kBound = 10000.0, kAdded = 500.0;  // ASan makes a put about ten times slower (198 us on win1 against 19 us plain)
 #else
-    constexpr double kBound = 1000.0;
+    constexpr double kBound = 1000.0, kAdded = 100.0;
 #endif
-    check(total / kPuts < kBound, "a put holds the store lock for " + std::to_string(total / kPuts) + " us on average (bound " +
-                                      std::to_string(kBound) + " us)");
+    check(average < kBound, "a put holds the store lock for " + std::to_string(average) + " us on average (bound " +
+                                std::to_string(kBound) + " us)");
+    check(with - without < kAdded, "the hold adds " + std::to_string(with - without) + " us to a put's median (" + std::to_string(with) +
+                                       " against " + std::to_string(without) + " us alone; bound " + std::to_string(kAdded) + " us)");
 }
 
 struct Case {
