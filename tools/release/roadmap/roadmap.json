@@ -8322,6 +8322,13 @@
           "gamePending": true
         },
         {
+          "title": "Headings in a mod's crafting tab",
+          "text": "A mod's crafting tab can hold several lists, each with its own heading, as the game's tabs do, so a \"Spells\" tab can list its spells by school. A subcategory meant for a mod's tab no longer ends up in the wrong tab without a word: it lands where the mod asked, or the mod's log says why it can't. Thanks to sailia, for More Spells' spell tab.",
+          "area": "api",
+          "kind": "new",
+          "gamePending": true
+        },
+        {
           "title": "Mod spells, buffs, perks and abilities in your language",
           "text": "Mods can give their spells, eternal spells, buffs, perks and abilities a name and description in other languages, as they already could for items. Your game shows them in its language, and in English where a mod has none. A server mod can also answer each player in chat in the language of their game.",
           "area": "api",
