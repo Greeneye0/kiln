@@ -121,11 +121,13 @@ Kiln.AbilityDefinition.DefaultKey.get -> string?
 Kiln.AbilityDefinition.DefaultKey.init -> void
 Kiln.AbilityDefinition.Description.get -> string?
 Kiln.AbilityDefinition.Description.init -> void
+Kiln.AbilityDefinition.DescriptionIn(string? language) -> string?
 Kiln.AbilityDefinition.DisplayName.get -> string?
 Kiln.AbilityDefinition.DisplayName.init -> void
 Kiln.AbilityDefinition.Id.get -> string!
 Kiln.AbilityDefinition.Id.init -> void
 Kiln.AbilityDefinition.Name.get -> string!
+Kiln.AbilityDefinition.NameIn(string? language) -> string!
 Kiln.AbilityDefinition.OnCast.get -> System.Func<Kiln.AbilityCast!, System.Threading.Tasks.Task!>!
 Kiln.AbilityDefinition.OnCast.init -> void
 Kiln.AbilityDefinition.PlayersOnly.get -> bool
@@ -134,6 +136,8 @@ Kiln.AbilityDefinition.Range.get -> double
 Kiln.AbilityDefinition.Range.init -> void
 Kiln.AbilityDefinition.Targeting.get -> Kiln.AbilityTargeting
 Kiln.AbilityDefinition.Targeting.init -> void
+Kiln.AbilityDefinition.Texts.get -> System.Collections.Generic.IReadOnlyDictionary<string!, Kiln.ItemTexts!>?
+Kiln.AbilityDefinition.Texts.init -> void
 Kiln.AbilityHandle
 Kiln.AbilityHandle.Definition.get -> Kiln.AbilityDefinition!
 Kiln.AbilityHandle.Dispose() -> void
@@ -289,6 +293,7 @@ Kiln.DamageCall.AttackMod.get -> float
 Kiln.DamageCall.AttackMod.set -> void
 Kiln.DamageCall.Attacker.get -> Kiln.EntityId
 Kiln.DamageCall.Cancel() -> void
+Kiln.DamageCall.Canceled.get -> bool
 Kiln.DamageCall.Damage.get -> Kiln.DamageSetup
 Kiln.DamageCall.Damage.set -> void
 Kiln.DamageCall.DamageCall() -> void
@@ -2268,6 +2273,7 @@ static Kiln.Gems.AttributeEntity(Kiln.EntityId entity) -> Kiln.GemAttribution?
 static Kiln.Gems.AttributeHit(Kiln.EntityId attacker, Kiln.EntityId source, uint impactId) -> Kiln.GemAttribution?
 static Kiln.Gems.BeginAttribution(Kiln.GemTriggerContext! context) -> System.IDisposable!
 static Kiln.Gems.Catalog.get -> System.Collections.Generic.IReadOnlyList<Kiln.GemInfo!>!
+static Kiln.Gems.ClientDamageAttributionEnabled.get -> bool
 static Kiln.Gems.EnableClientDamageAttribution() -> void
 static Kiln.Gems.Equipped(Kiln.EntityId player) -> System.Collections.Generic.IReadOnlyList<Kiln.EquippedGem!>!
 static Kiln.Gems.Get(Kiln.ItemId gem) -> Kiln.GemInfo?

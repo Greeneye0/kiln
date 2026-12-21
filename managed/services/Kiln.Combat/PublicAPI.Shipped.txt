@@ -180,6 +180,8 @@ Kiln.CombatStatus.Regeneration.get -> bool
 Kiln.CombatStatus.Regeneration.init -> void
 Kiln.CombatStatus.RepeatHits.get -> ulong
 Kiln.CombatStatus.RepeatHits.init -> void
+Kiln.CombatStatus.Revives.get -> bool
+Kiln.CombatStatus.Revives.init -> void
 Kiln.CostEvent
 Kiln.CostEvent.Amount.get -> int
 Kiln.CostEvent.Amount.set -> void
@@ -639,6 +641,22 @@ Kiln.PendingHitEvent.Source.get -> Kiln.EntityId
 Kiln.PendingHitEvent.Step.get -> ulong
 Kiln.PendingHitEvent.Target.get -> Kiln.EntityId
 Kiln.PendingHitEvent.WeaponCategory.get -> byte
+Kiln.PlayerDownedEvent
+Kiln.PlayerDownedEvent.Involves(Kiln.EntityId entity) -> bool
+Kiln.PlayerDownedEvent.Killer.get -> Kiln.EntityId
+Kiln.PlayerDownedEvent.Origin.get -> Kiln.CombatOrigin
+Kiln.PlayerDownedEvent.Player.get -> Kiln.EntityId
+Kiln.PlayerDownedEvent.Position.get -> Kiln.WorldPosition
+Kiln.PlayerDownedEvent.Source.get -> Kiln.EntityId
+Kiln.PlayerDownedEvent.Step.get -> ulong
+Kiln.PlayerGaveUpEvent
+Kiln.PlayerGaveUpEvent.DownedStep.get -> ulong
+Kiln.PlayerGaveUpEvent.Health.get -> int
+Kiln.PlayerGaveUpEvent.HealthMax.get -> int
+Kiln.PlayerGaveUpEvent.Involves(Kiln.EntityId entity) -> bool
+Kiln.PlayerGaveUpEvent.Player.get -> Kiln.EntityId
+Kiln.PlayerGaveUpEvent.Position.get -> Kiln.WorldPosition
+Kiln.PlayerGaveUpEvent.Step.get -> ulong
 Kiln.PlayerHostility
 Kiln.PlayerHostilityStatus
 Kiln.PlayerHostilityStatus.<Clone>$() -> Kiln.PlayerHostilityStatus!
@@ -664,6 +682,20 @@ Kiln.PlayerRespawnEvent.Involves(Kiln.EntityId entity) -> bool
 Kiln.PlayerRespawnEvent.Player.get -> Kiln.EntityId
 Kiln.PlayerRespawnEvent.Position.get -> Kiln.WorldPosition
 Kiln.PlayerRespawnEvent.Step.get -> ulong
+Kiln.PlayerReviveKind
+Kiln.PlayerReviveKind.Heal = 2 -> Kiln.PlayerReviveKind
+Kiln.PlayerReviveKind.KilnRevive = 1 -> Kiln.PlayerReviveKind
+Kiln.PlayerReviveKind.Revive = 0 -> Kiln.PlayerReviveKind
+Kiln.PlayerReviveKindNames
+Kiln.PlayerRevivedEvent
+Kiln.PlayerRevivedEvent.Health.get -> int
+Kiln.PlayerRevivedEvent.HealthMax.get -> int
+Kiln.PlayerRevivedEvent.Involves(Kiln.EntityId entity) -> bool
+Kiln.PlayerRevivedEvent.Kind.get -> Kiln.PlayerReviveKind
+Kiln.PlayerRevivedEvent.Player.get -> Kiln.EntityId
+Kiln.PlayerRevivedEvent.Position.get -> Kiln.WorldPosition
+Kiln.PlayerRevivedEvent.Reviver.get -> Kiln.EntityId
+Kiln.PlayerRevivedEvent.Step.get -> ulong
 Kiln.RegenEvent
 Kiln.RegenEvent.DeltaSeconds.get -> float
 Kiln.RegenEvent.Entity.get -> Kiln.EntityId
@@ -756,6 +788,7 @@ const Kiln.ActionSpeed.Max = 10 -> double
 const Kiln.ActionSpeed.MeleeSamplingAbove = 2 -> double
 const Kiln.ActionSpeed.Min = 0.5 -> double
 const Kiln.DamageTypes.Count = 13 -> int
+const Kiln.PlayerGaveUpEvent.WindowSteps = 12 -> int
 const Kiln.PlayerHostility.MaxGroup = 4095 -> int
 const Kiln.ReleaseEvent.DefaultSpread = 5 -> float
 const Kiln.ReleaseEvent.MaxCount = 255 -> int
@@ -813,6 +846,8 @@ static Kiln.ActionSpeed.GameComboSpeedOf(Kiln.EntityId player, Kiln.ItemId weapo
 static Kiln.ActionSpeed.GameComboSpeedWith(Kiln.ItemId weapon, System.Collections.Generic.IEnumerable<uint>! skillNodes) -> Kiln.GameComboSpeed?
 static Kiln.ActionSpeed.Get(Kiln.EntityId player, Kiln.ActionKind kind) -> double
 static Kiln.ActionSpeed.GetCategory(Kiln.EntityId player, Kiln.WeaponCategory category) -> double
+static Kiln.ActionSpeed.GetCategoryDefault(Kiln.WeaponCategory category) -> double
+static Kiln.ActionSpeed.GetDefault(Kiln.ActionKind kind) -> double
 static Kiln.ActionSpeed.GetEffective(Kiln.EntityId player, Kiln.ActionKind kind, Kiln.WeaponCategory category) -> double
 static Kiln.ActionSpeed.GetEffectiveForItem(Kiln.EntityId player, Kiln.ActionKind kind, Kiln.ItemId item) -> double
 static Kiln.ActionSpeed.GetItem(Kiln.ItemId item) -> double
@@ -856,6 +891,7 @@ static Kiln.Attributes.TrySet(Kiln.EntityId entity, Kiln.GameAttribute attribute
 static Kiln.Combat.AddHealingReceived(Kiln.EntityId entity, double share) -> System.IDisposable!
 static Kiln.Combat.Available.get -> bool
 static Kiln.Combat.Damage(Kiln.EntityId target, int amount, Kiln.EntityId attacker = default(Kiln.EntityId), Kiln.DamageOptions? options = null) -> System.Threading.Tasks.Task<Kiln.HitResult!>!
+static Kiln.Combat.DamageOfKind(Kiln.EntityId target, int amount, Kiln.DamageType kind, Kiln.EntityId attacker = default(Kiln.EntityId), Kiln.DamageOptions? options = null) -> System.Threading.Tasks.Task<Kiln.HitResult!>!
 static Kiln.Combat.GetHealth(Kiln.EntityId entity) -> Kiln.Health?
 static Kiln.Combat.GetMaxHealth(Kiln.EntityId entity) -> Kiln.MaxHealthResult!
 static Kiln.Combat.Heal(Kiln.EntityId entity, int amount) -> int
@@ -915,6 +951,7 @@ static Kiln.PlayerHostility.SetHostile(int groupA, int groupB, bool hostile = tr
 static Kiln.PlayerHostility.Status.get -> Kiln.PlayerHostilityStatus!
 static Kiln.PlayerHostilityStatus.operator !=(Kiln.PlayerHostilityStatus? left, Kiln.PlayerHostilityStatus? right) -> bool
 static Kiln.PlayerHostilityStatus.operator ==(Kiln.PlayerHostilityStatus? left, Kiln.PlayerHostilityStatus? right) -> bool
+static Kiln.PlayerReviveKindNames.DisplayName(this Kiln.PlayerReviveKind kind) -> string!
 static Kiln.RegenPools.All.get -> System.Collections.Generic.IReadOnlyList<Kiln.RegenPool>!
 static Kiln.RegenPools.DisplayNameOf(Kiln.RegenPool pool) -> string!
 static Kiln.RegenPools.get_DisplayName(Kiln.RegenPool pool) -> string!

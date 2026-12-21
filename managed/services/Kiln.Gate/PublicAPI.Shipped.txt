@@ -402,6 +402,7 @@
 [KILNX032]static Kiln.LocalMarkers.Set(Kiln.GateKey key) -> Kiln.GateAction!
 [KILNX032]static Kiln.LocalPlayer.Build(Kiln.GateKey key, string! action, long? item = null, long? material = null, long? slot = null, System.Numerics.Vector3? position = null, string? rotation = null, System.Numerics.Vector3? scale = null, long? target = null) -> Kiln.GateAction!
 [KILNX032]static Kiln.LocalPlayer.Input(Kiln.GateKey key) -> Kiln.GateAction!
+[KILNX032]static Kiln.LocalPlayer.PlayInput(Kiln.GateKey key, string! step, string? action = null, long? samples = null, double? directionX = null, double? directionY = null, long? slot = null, bool? relative = null, bool? whileUnfocused = null) -> Kiln.GateAction!
 [KILNX032]static Kiln.LocalRender.ClearOutlines(Kiln.GateKey key) -> Kiln.GateAction!
 [KILNX032]static Kiln.LocalRender.GameUi(Kiln.GateKey key) -> Kiln.GateAction!
 [KILNX032]static Kiln.LocalRender.Outline(Kiln.GateKey key, long entity, long rgba, long? priority = null, long? durationMs = null) -> Kiln.GateAction!

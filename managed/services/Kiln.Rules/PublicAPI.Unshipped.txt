@@ -1,9 +1,1 @@
 #nullable enable
-Kiln.EffectiveRules.FlightVerticalSpeed.get -> double
-Kiln.EffectiveRules.FlightVerticalSpeed.init -> void
-Kiln.EffectiveRules.FlightVerticalSprintFactor.get -> double
-Kiln.EffectiveRules.FlightVerticalSprintFactor.init -> void
-Kiln.PlayerRules.FlightVerticalSpeed.get -> double?
-Kiln.PlayerRules.FlightVerticalSpeed.init -> void
-Kiln.PlayerRules.FlightVerticalSprintFactor.get -> double?
-Kiln.PlayerRules.FlightVerticalSprintFactor.init -> void

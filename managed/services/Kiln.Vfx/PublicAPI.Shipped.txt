@@ -264,6 +264,7 @@ Kiln.VfxParameterType.UInt = 7 -> Kiln.VfxParameterType
 Kiln.VfxParameterType.Unknown = 0 -> Kiln.VfxParameterType
 Kiln.VfxParams
 Kiln.VfxParams.Count.get -> int
+Kiln.VfxParams.Has(string! name) -> bool
 Kiln.VfxParams.Set(string! name, Kiln.Color value) -> Kiln.VfxParams!
 Kiln.VfxParams.Set(string! name, System.Numerics.Quaternion value) -> Kiln.VfxParams!
 Kiln.VfxParams.Set(string! name, System.Numerics.Vector2 value) -> Kiln.VfxParams!
@@ -272,6 +273,14 @@ Kiln.VfxParams.Set(string! name, System.Numerics.Vector4 value) -> Kiln.VfxParam
 Kiln.VfxParams.Set(string! name, bool value) -> Kiln.VfxParams!
 Kiln.VfxParams.Set(string! name, float value) -> Kiln.VfxParams!
 Kiln.VfxParams.Set(string! name, int value) -> Kiln.VfxParams!
+Kiln.VfxParams.TryGet(string! name, out Kiln.Color value) -> bool
+Kiln.VfxParams.TryGet(string! name, out System.Numerics.Quaternion value) -> bool
+Kiln.VfxParams.TryGet(string! name, out System.Numerics.Vector2 value) -> bool
+Kiln.VfxParams.TryGet(string! name, out System.Numerics.Vector3 value) -> bool
+Kiln.VfxParams.TryGet(string! name, out System.Numerics.Vector4 value) -> bool
+Kiln.VfxParams.TryGet(string! name, out bool value) -> bool
+Kiln.VfxParams.TryGet(string! name, out float value) -> bool
+Kiln.VfxParams.TryGet(string! name, out int value) -> bool
 Kiln.VfxParams.VfxParams() -> void
 Kiln.VfxState
 Kiln.VfxState.Failed = 4 -> Kiln.VfxState

@@ -455,6 +455,10 @@ Kiln.CreatureKind.Enemy = 1 -> Kiln.CreatureKind
 Kiln.CreatureKind.None = 0 -> Kiln.CreatureKind
 Kiln.CreatureKind.Villager = 4 -> Kiln.CreatureKind
 Kiln.CreatureKind.Wildlife = 2 -> Kiln.CreatureKind
+Kiln.CreatureRank
+Kiln.CreatureRank.Boss = 2 -> Kiln.CreatureRank
+Kiln.CreatureRank.Elite = 1 -> Kiln.CreatureRank
+Kiln.CreatureRank.Ordinary = 0 -> Kiln.CreatureRank
 Kiln.CreatureRanks
 Kiln.CreatureRef
 Kiln.CreatureRef.Ai.get -> Kiln.AiAccess
@@ -1486,13 +1490,17 @@ static Kiln.Arsenals.Refresh() -> int
 static Kiln.Arsenals.RulesState.get -> Kiln.ArsenalRulesStatus?
 static Kiln.Arsenals.SelfTest() -> (int Checked, int Bad)
 static Kiln.Arsenals.Status.get -> Kiln.RulesStatus?
+static Kiln.Arsenals.Timing.get -> bool
 static Kiln.Arsenals.Timing.set -> void
 static Kiln.CreatureAdminCommands.Register() -> Kiln.CommandRegistration!
 static Kiln.CreatureInfo.operator !=(Kiln.CreatureInfo? left, Kiln.CreatureInfo? right) -> bool
 static Kiln.CreatureInfo.operator ==(Kiln.CreatureInfo? left, Kiln.CreatureInfo? right) -> bool
 static Kiln.CreatureRanks.AddElite(string! pattern) -> System.IDisposable!
 static Kiln.CreatureRanks.AddNotElite(string! pattern) -> System.IDisposable!
+static Kiln.CreatureRanks.DisplayName(this Kiln.CreatureRank rank) -> string!
 static Kiln.CreatureRanks.IsElite(Kiln.CreatureTemplate! template) -> bool
+static Kiln.CreatureRanks.Of(Kiln.CreatureTemplate! template) -> Kiln.CreatureRank
+static Kiln.CreatureRanks.Of(Kiln.EntityId entity) -> Kiln.CreatureRank?
 static Kiln.CreatureSpawnRule.operator !=(Kiln.CreatureSpawnRule? left, Kiln.CreatureSpawnRule? right) -> bool
 static Kiln.CreatureSpawnRule.operator ==(Kiln.CreatureSpawnRule? left, Kiln.CreatureSpawnRule? right) -> bool
 static Kiln.CreatureTemplate.operator !=(Kiln.CreatureTemplate? left, Kiln.CreatureTemplate? right) -> bool

@@ -2417,6 +2417,7 @@ static Kiln.Quests.Abandon(string! quest, Kiln.QuestHolder holder) -> Kiln.Quest
 static Kiln.Quests.Advance(string! quest, Kiln.QuestHolder holder, string? step = null, bool force = false) -> System.Threading.Tasks.Task<Kiln.QuestResult!>!
 static Kiln.Quests.Available.get -> bool
 static Kiln.Quests.BindNpc(string! fullNpcId, Kiln.EntityId entity) -> void
+static Kiln.Quests.BoundNpc(string! fullNpcId) -> Kiln.EntityId
 static Kiln.Quests.CanStart(string! quest, Kiln.QuestHolder holder) -> bool
 static Kiln.Quests.ChatLanguage.get -> string!
 static Kiln.Quests.ChatLanguage.set -> void

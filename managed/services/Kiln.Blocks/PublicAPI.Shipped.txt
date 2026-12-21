@@ -92,6 +92,8 @@ Kiln.AbilityBlock.Range.get -> double
 Kiln.AbilityBlock.Range.init -> void
 Kiln.AbilityBlock.SpecialCost.get -> int
 Kiln.AbilityBlock.SpecialCost.init -> void
+Kiln.AbilityBlock.Texts.get -> System.Collections.Generic.IReadOnlyDictionary<string!, Kiln.ItemTexts!>?
+Kiln.AbilityBlock.Texts.init -> void
 Kiln.AbilityBlock.Was.get -> string?
 Kiln.AbilityBlock.Was.init -> void
 Kiln.AbilityRef
@@ -1620,9 +1622,13 @@ Kiln.DamageBlock
 Kiln.DamageBlock.<Clone>$() -> Kiln.DamageBlock!
 Kiln.DamageBlock.Blunt.get -> float
 Kiln.DamageBlock.Blunt.init -> void
+Kiln.DamageBlock.Boss.get -> Kiln.MaxHealthPart?
+Kiln.DamageBlock.Boss.init -> void
 Kiln.DamageBlock.Cut.get -> float
 Kiln.DamageBlock.Cut.init -> void
 Kiln.DamageBlock.DamageBlock() -> void
+Kiln.DamageBlock.Elite.get -> Kiln.MaxHealthPart?
+Kiln.DamageBlock.Elite.init -> void
 Kiln.DamageBlock.Equals(Kiln.DamageBlock? other) -> bool
 Kiln.DamageBlock.Explosion.get -> int
 Kiln.DamageBlock.Explosion.init -> void
@@ -1634,6 +1640,12 @@ Kiln.DamageBlock.Ice.get -> float
 Kiln.DamageBlock.Ice.init -> void
 Kiln.DamageBlock.Lightning.get -> float
 Kiln.DamageBlock.Lightning.init -> void
+Kiln.DamageBlock.MaxHealthCap.get -> float?
+Kiln.DamageBlock.MaxHealthCap.init -> void
+Kiln.DamageBlock.MaxHealthShare.get -> Kiln.DamageShares?
+Kiln.DamageBlock.MaxHealthShare.init -> void
+Kiln.DamageBlock.MaxHealthShareFor(Kiln.EntityId target) -> Kiln.DamageBlock!
+Kiln.DamageBlock.MaxHealthShareFor(int maxHealth, Kiln.CreatureRank? rank) -> Kiln.DamageBlock!
 Kiln.DamageBlock.Metal.get -> int
 Kiln.DamageBlock.Metal.init -> void
 Kiln.DamageBlock.Pierce.get -> float
@@ -1647,6 +1659,27 @@ Kiln.DamageBlock.Stone.init -> void
 Kiln.DamageBlock.Total.get -> float
 Kiln.DamageBlock.Wood.get -> int
 Kiln.DamageBlock.Wood.init -> void
+Kiln.DamageShares
+Kiln.DamageShares.<Clone>$() -> Kiln.DamageShares!
+Kiln.DamageShares.Blunt.get -> float
+Kiln.DamageShares.Blunt.init -> void
+Kiln.DamageShares.Cut.get -> float
+Kiln.DamageShares.Cut.init -> void
+Kiln.DamageShares.DamageShares() -> void
+Kiln.DamageShares.Equals(Kiln.DamageShares? other) -> bool
+Kiln.DamageShares.Fire.get -> float
+Kiln.DamageShares.Fire.init -> void
+Kiln.DamageShares.Ice.get -> float
+Kiln.DamageShares.Ice.init -> void
+Kiln.DamageShares.Lightning.get -> float
+Kiln.DamageShares.Lightning.init -> void
+Kiln.DamageShares.Pierce.get -> float
+Kiln.DamageShares.Pierce.init -> void
+Kiln.DamageShares.Poison.get -> float
+Kiln.DamageShares.Poison.init -> void
+Kiln.DamageShares.Shroud.get -> float
+Kiln.DamageShares.Shroud.init -> void
+Kiln.DamageShares.Total.get -> float
 Kiln.DayPart
 Kiln.DayPart.Day = 0 -> Kiln.DayPart
 Kiln.DayPart.Night = 1 -> Kiln.DayPart
@@ -1822,6 +1855,8 @@ Kiln.EffectBlock.Removes.get -> System.Collections.Generic.IReadOnlyList<Kiln.St
 Kiln.EffectBlock.Removes.init -> void
 Kiln.EffectBlock.Restores.get -> Kiln.RestoreBlock?
 Kiln.EffectBlock.Restores.init -> void
+Kiln.EffectBlock.Revives.get -> Kiln.PlayerReviveBlock?
+Kiln.EffectBlock.Revives.init -> void
 Kiln.EffectBlock.Run.get -> Kiln.NativeRef?
 Kiln.EffectBlock.Run.init -> void
 Kiln.EffectBlock.Screen.get -> Kiln.ScreenRef?
@@ -1969,6 +2004,8 @@ Kiln.EternalSpell.Rarity.get -> Kiln.Rarity
 Kiln.EternalSpell.Rarity.init -> void
 Kiln.EternalSpell.Recipe.get -> Kiln.EternalRecipe?
 Kiln.EternalSpell.Recipe.init -> void
+Kiln.EternalSpell.Texts.get -> System.Collections.Generic.IReadOnlyDictionary<string!, Kiln.ItemTexts!>?
+Kiln.EternalSpell.Texts.init -> void
 Kiln.EternalValue
 Kiln.EternalValue.<Clone>$() -> Kiln.EternalValue!
 Kiln.EternalValue.Equals(Kiln.EternalValue? other) -> bool
@@ -2943,6 +2980,14 @@ Kiln.MaterialUvScale.U.get -> float
 Kiln.MaterialUvScale.U.init -> void
 Kiln.MaterialUvScale.V.get -> float
 Kiln.MaterialUvScale.V.init -> void
+Kiln.MaxHealthPart
+Kiln.MaxHealthPart.<Clone>$() -> Kiln.MaxHealthPart!
+Kiln.MaxHealthPart.Equals(Kiln.MaxHealthPart? other) -> bool
+Kiln.MaxHealthPart.MaxHealthCap.get -> float?
+Kiln.MaxHealthPart.MaxHealthCap.init -> void
+Kiln.MaxHealthPart.MaxHealthPart() -> void
+Kiln.MaxHealthPart.MaxHealthShare.get -> Kiln.DamageShares?
+Kiln.MaxHealthPart.MaxHealthShare.init -> void
 Kiln.MenuBlock
 Kiln.MenuBlock.<Clone>$() -> Kiln.MenuBlock!
 Kiln.MenuBlock.Equals(Kiln.MenuBlock? other) -> bool
@@ -3582,6 +3627,8 @@ Kiln.PerkBlock.OnHitTaken.init -> void
 Kiln.PerkBlock.OnKill.get -> Kiln.HitsRef?
 Kiln.PerkBlock.OnKill.init -> void
 Kiln.PerkBlock.PerkBlock() -> void
+Kiln.PerkBlock.Texts.get -> System.Collections.Generic.IReadOnlyDictionary<string!, Kiln.ItemTexts!>?
+Kiln.PerkBlock.Texts.init -> void
 Kiln.PerkBlock.Tweak.get -> Kiln.FieldValues!
 Kiln.PerkBlock.Tweak.init -> void
 Kiln.PerkBlock.Value.get -> string?
@@ -3686,6 +3733,13 @@ Kiln.PlacementBlock.Snap.init -> void
 Kiln.PlacementBlock.Water.get -> bool?
 Kiln.PlacementBlock.Water.init -> void
 Kiln.Places
+Kiln.PlayerReviveBlock
+Kiln.PlayerReviveBlock.<Clone>$() -> Kiln.PlayerReviveBlock!
+Kiln.PlayerReviveBlock.DisplayName.get -> string!
+Kiln.PlayerReviveBlock.Equals(Kiln.PlayerReviveBlock? other) -> bool
+Kiln.PlayerReviveBlock.Health.get -> double
+Kiln.PlayerReviveBlock.Health.init -> void
+Kiln.PlayerReviveBlock.PlayerReviveBlock() -> void
 Kiln.PlayerStateRef
 Kiln.PlayerStateRef.Deconstruct(out string! Name) -> void
 Kiln.PlayerStateRef.Equals(Kiln.PlayerStateRef other) -> bool
@@ -4648,6 +4702,8 @@ Kiln.SpellBlock.Rarity.init -> void
 Kiln.SpellBlock.Recipe.get -> Kiln.RecipeBlock?
 Kiln.SpellBlock.Recipe.init -> void
 Kiln.SpellBlock.SpellBlock() -> void
+Kiln.SpellBlock.Texts.get -> System.Collections.Generic.IReadOnlyDictionary<string!, Kiln.ItemTexts!>?
+Kiln.SpellBlock.Texts.init -> void
 Kiln.SpellBlock.Tweak.get -> Kiln.FieldValues!
 Kiln.SpellBlock.Tweak.init -> void
 Kiln.SpellBlock.Was.get -> string?
@@ -5114,6 +5170,8 @@ Kiln.StatusBlock.StunImmune.get -> Kiln.StunImmunity
 Kiln.StatusBlock.StunImmune.init -> void
 Kiln.StatusBlock.Tags.get -> System.Collections.Generic.IReadOnlyList<Kiln.BuffTag>?
 Kiln.StatusBlock.Tags.init -> void
+Kiln.StatusBlock.Texts.get -> System.Collections.Generic.IReadOnlyDictionary<string!, Kiln.ItemTexts!>?
+Kiln.StatusBlock.Texts.init -> void
 Kiln.StatusBlock.TickEvery.get -> double
 Kiln.StatusBlock.TickEvery.init -> void
 Kiln.StatusBlock.Tweak.get -> Kiln.FieldValues!
@@ -6759,6 +6817,8 @@ Kiln.WornLook.Variants.get -> System.Collections.Generic.IDictionary<Kiln.Fit, s
 Kiln.WornLook.Variants.init -> void
 Kiln.WornLook.WornLook() -> void
 Kiln.ZoneBlock
+Kiln.ZoneBlock.Across.get -> bool
+Kiln.ZoneBlock.Across.init -> void
 Kiln.ZoneBlock.Affects.get -> Kiln.AreaAffects
 Kiln.ZoneBlock.Affects.init -> void
 Kiln.ZoneBlock.Ahead.get -> float
@@ -6770,14 +6830,20 @@ Kiln.ZoneBlock.At.init -> void
 Kiln.ZoneBlock.Effects.get -> System.Collections.Generic.IReadOnlyList<Kiln.EffectRef!>!
 Kiln.ZoneBlock.Effects.init -> void
 Kiln.ZoneBlock.Equals(Kiln.ZoneBlock? other) -> bool
+Kiln.ZoneBlock.Facing.get -> Kiln.ZoneFacing
+Kiln.ZoneBlock.Facing.init -> void
 Kiln.ZoneBlock.FollowsCaster.get -> bool
 Kiln.ZoneBlock.FollowsCaster.init -> void
+Kiln.ZoneBlock.FollowsGround.get -> bool
+Kiln.ZoneBlock.FollowsGround.init -> void
 Kiln.ZoneBlock.GroundAim.get -> bool
 Kiln.ZoneBlock.GroundAim.init -> void
 Kiln.ZoneBlock.Inner.get -> float
 Kiln.ZoneBlock.Inner.init -> void
 Kiln.ZoneBlock.Length.get -> float
 Kiln.ZoneBlock.Length.init -> void
+Kiln.ZoneBlock.MaxGroundOffset.get -> float?
+Kiln.ZoneBlock.MaxGroundOffset.init -> void
 Kiln.ZoneBlock.Moves.get -> Kiln.ZoneMotion?
 Kiln.ZoneBlock.Moves.init -> void
 Kiln.ZoneBlock.OnFail.get -> System.Collections.Generic.IReadOnlyList<Kiln.EffectRef!>?
@@ -6797,6 +6863,9 @@ Kiln.ZoneBlock.VfxSpacing.init -> void
 Kiln.ZoneBlock.Width.get -> float
 Kiln.ZoneBlock.Width.init -> void
 Kiln.ZoneBlock.ZoneBlock() -> void
+Kiln.ZoneFacing
+Kiln.ZoneFacing.Aim = 0 -> Kiln.ZoneFacing
+Kiln.ZoneFacing.Level = 1 -> Kiln.ZoneFacing
 Kiln.ZoneMotion
 Kiln.ZoneMotion.<Clone>$() -> Kiln.ZoneMotion!
 Kiln.ZoneMotion.AimRange.get -> float
@@ -7018,6 +7087,7 @@ const Kiln.WornAttach.Head = "Head" -> string!
 const Kiln.WornAttach.KneeLeft = "KneeL" -> string!
 const Kiln.WornAttach.KneeRight = "KneeR" -> string!
 const Kiln.WornAttach.Pelvis = "Pelvis" -> string!
+const Kiln.ZoneBlock.DefaultGroundOffset = 4 -> float
 override Kiln.AIBlock.Equals(object? obj) -> bool
 override Kiln.AIBlock.GetHashCode() -> int
 override Kiln.AIBlock.ToString() -> string!
@@ -7278,6 +7348,9 @@ override Kiln.CustomGoal.ToString() -> string!
 override Kiln.DamageBlock.Equals(object? obj) -> bool
 override Kiln.DamageBlock.GetHashCode() -> int
 override Kiln.DamageBlock.ToString() -> string!
+override Kiln.DamageShares.Equals(object? obj) -> bool
+override Kiln.DamageShares.GetHashCode() -> int
+override Kiln.DamageShares.ToString() -> string!
 override Kiln.DeliverGoal.Equals(object? obj) -> bool
 override Kiln.DeliverGoal.GetHashCode() -> int
 override Kiln.DeliverGoal.ToString() -> string!
@@ -7479,6 +7552,9 @@ override Kiln.MaterialTweakBlock.Equals(object? obj) -> bool
 override Kiln.MaterialTweakBlock.GetHashCode() -> int
 override Kiln.MaterialTweakBlock.ToString() -> string!
 override Kiln.MaterialUvScale.GetHashCode() -> int
+override Kiln.MaxHealthPart.Equals(object? obj) -> bool
+override Kiln.MaxHealthPart.GetHashCode() -> int
+override Kiln.MaxHealthPart.ToString() -> string!
 override Kiln.MenuBlock.Equals(object? obj) -> bool
 override Kiln.MenuBlock.GetHashCode() -> int
 override Kiln.MenuBlock.ToString() -> string!
@@ -7579,6 +7655,9 @@ override Kiln.PlacedDelivery.ToString() -> string!
 override Kiln.PlacementBlock.Equals(object? obj) -> bool
 override Kiln.PlacementBlock.GetHashCode() -> int
 override Kiln.PlacementBlock.ToString() -> string!
+override Kiln.PlayerReviveBlock.Equals(object? obj) -> bool
+override Kiln.PlayerReviveBlock.GetHashCode() -> int
+override Kiln.PlayerReviveBlock.ToString() -> string!
 override Kiln.PlayerStateRef.GetHashCode() -> int
 override Kiln.PlayerStateRef.ToString() -> string!
 override Kiln.Price.Equals(object? obj) -> bool
@@ -8607,6 +8686,8 @@ static Kiln.Damage.Shroud(float n) -> Kiln.DamageBlock!
 static Kiln.DamageBlock.operator !=(Kiln.DamageBlock? left, Kiln.DamageBlock? right) -> bool
 static Kiln.DamageBlock.operator +(Kiln.DamageBlock! a, Kiln.DamageBlock! b) -> Kiln.DamageBlock!
 static Kiln.DamageBlock.operator ==(Kiln.DamageBlock? left, Kiln.DamageBlock? right) -> bool
+static Kiln.DamageShares.operator !=(Kiln.DamageShares? left, Kiln.DamageShares? right) -> bool
+static Kiln.DamageShares.operator ==(Kiln.DamageShares? left, Kiln.DamageShares? right) -> bool
 static Kiln.DeliverGoal.operator !=(Kiln.DeliverGoal? left, Kiln.DeliverGoal? right) -> bool
 static Kiln.DeliverGoal.operator ==(Kiln.DeliverGoal? left, Kiln.DeliverGoal? right) -> bool
 static Kiln.DialogueBlock.operator !=(Kiln.DialogueBlock? left, Kiln.DialogueBlock? right) -> bool
@@ -8836,6 +8917,8 @@ static Kiln.MaterialUvScale.implicit operator Kiln.MaterialUvScale((float U, flo
 static Kiln.MaterialUvScale.implicit operator Kiln.MaterialUvScale(float value) -> Kiln.MaterialUvScale
 static Kiln.MaterialUvScale.operator !=(Kiln.MaterialUvScale left, Kiln.MaterialUvScale right) -> bool
 static Kiln.MaterialUvScale.operator ==(Kiln.MaterialUvScale left, Kiln.MaterialUvScale right) -> bool
+static Kiln.MaxHealthPart.operator !=(Kiln.MaxHealthPart? left, Kiln.MaxHealthPart? right) -> bool
+static Kiln.MaxHealthPart.operator ==(Kiln.MaxHealthPart? left, Kiln.MaxHealthPart? right) -> bool
 static Kiln.MenuBlock.operator !=(Kiln.MenuBlock? left, Kiln.MenuBlock? right) -> bool
 static Kiln.MenuBlock.operator ==(Kiln.MenuBlock? left, Kiln.MenuBlock? right) -> bool
 static Kiln.MenuDefinitionResult.operator !=(Kiln.MenuDefinitionResult? left, Kiln.MenuDefinitionResult? right) -> bool
@@ -8950,6 +9033,8 @@ static Kiln.Places.Available.get -> bool
 static Kiln.Places.Nearest(Kiln.WorldPosition position, double maxDistance = 1000) -> Kiln.Place?
 static Kiln.Places.Ready.get -> bool
 static Kiln.Places.WhenReady.get -> System.Threading.Tasks.Task<bool>!
+static Kiln.PlayerReviveBlock.operator !=(Kiln.PlayerReviveBlock? left, Kiln.PlayerReviveBlock? right) -> bool
+static Kiln.PlayerReviveBlock.operator ==(Kiln.PlayerReviveBlock? left, Kiln.PlayerReviveBlock? right) -> bool
 static Kiln.PlayerStateRef.implicit operator Kiln.PlayerStateRef(Kiln.PlayerStateId state) -> Kiln.PlayerStateRef
 static Kiln.PlayerStateRef.implicit operator Kiln.PlayerStateRef(string! name) -> Kiln.PlayerStateRef
 static Kiln.PlayerStateRef.operator !=(Kiln.PlayerStateRef left, Kiln.PlayerStateRef right) -> bool

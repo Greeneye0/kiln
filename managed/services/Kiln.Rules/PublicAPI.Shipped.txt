@@ -136,6 +136,10 @@ Kiln.EffectiveRules.FlightCarriesBody.get -> bool
 Kiln.EffectiveRules.FlightCarriesBody.init -> void
 Kiln.EffectiveRules.FlightPose.get -> Kiln.FlightPose
 Kiln.EffectiveRules.FlightPose.init -> void
+Kiln.EffectiveRules.FlightVerticalSpeed.get -> double
+Kiln.EffectiveRules.FlightVerticalSpeed.init -> void
+Kiln.EffectiveRules.FlightVerticalSprintFactor.get -> double
+Kiln.EffectiveRules.FlightVerticalSprintFactor.init -> void
 Kiln.EffectiveRules.FlyAnywhere.get -> bool
 Kiln.EffectiveRules.FlyAnywhere.init -> void
 Kiln.EffectiveRules.FreeCrafting.get -> bool
@@ -311,6 +315,10 @@ Kiln.PlayerRules.FlightCarriesBody.get -> bool?
 Kiln.PlayerRules.FlightCarriesBody.init -> void
 Kiln.PlayerRules.FlightPose.get -> Kiln.FlightPose?
 Kiln.PlayerRules.FlightPose.init -> void
+Kiln.PlayerRules.FlightVerticalSpeed.get -> double?
+Kiln.PlayerRules.FlightVerticalSpeed.init -> void
+Kiln.PlayerRules.FlightVerticalSprintFactor.get -> double?
+Kiln.PlayerRules.FlightVerticalSprintFactor.init -> void
 Kiln.PlayerRules.FlyAnywhere.get -> bool?
 Kiln.PlayerRules.FlyAnywhere.init -> void
 Kiln.PlayerRules.FreeCrafting.get -> bool?

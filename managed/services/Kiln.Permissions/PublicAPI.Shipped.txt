@@ -16,6 +16,19 @@ Kiln.PermissionDecision.Node.init -> void
 Kiln.PermissionDecision.PermissionDecision(bool Allowed, string! Node, Kiln.PermissionLevel Level, string? Rule, string! From, System.Collections.Generic.IReadOnlyList<string!>! Groups) -> void
 Kiln.PermissionDecision.Rule.get -> string?
 Kiln.PermissionDecision.Rule.init -> void
+Kiln.PermissionGroupInfo
+Kiln.PermissionGroupInfo.<Clone>$() -> Kiln.PermissionGroupInfo!
+Kiln.PermissionGroupInfo.Admin.get -> bool
+Kiln.PermissionGroupInfo.Admin.init -> void
+Kiln.PermissionGroupInfo.Deconstruct(out string! Name, out bool Admin, out System.Collections.Generic.IReadOnlyList<string!>! Inherits, out System.Collections.Generic.IReadOnlyDictionary<string!, bool>! Nodes) -> void
+Kiln.PermissionGroupInfo.Equals(Kiln.PermissionGroupInfo? other) -> bool
+Kiln.PermissionGroupInfo.Inherits.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Kiln.PermissionGroupInfo.Inherits.init -> void
+Kiln.PermissionGroupInfo.Name.get -> string!
+Kiln.PermissionGroupInfo.Name.init -> void
+Kiln.PermissionGroupInfo.Nodes.get -> System.Collections.Generic.IReadOnlyDictionary<string!, bool>!
+Kiln.PermissionGroupInfo.Nodes.init -> void
+Kiln.PermissionGroupInfo.PermissionGroupInfo(string! Name, bool Admin, System.Collections.Generic.IReadOnlyList<string!>! Inherits, System.Collections.Generic.IReadOnlyDictionary<string!, bool>! Nodes) -> void
 Kiln.PermissionLevel
 Kiln.PermissionLevel.Admin = 1 -> Kiln.PermissionLevel
 Kiln.PermissionLevel.Console = 2 -> Kiln.PermissionLevel
@@ -62,6 +75,9 @@ Kiln.PermissionsChangedEvent.Reason.get -> string!
 override Kiln.PermissionDecision.Equals(object? obj) -> bool
 override Kiln.PermissionDecision.GetHashCode() -> int
 override Kiln.PermissionDecision.ToString() -> string!
+override Kiln.PermissionGroupInfo.Equals(object? obj) -> bool
+override Kiln.PermissionGroupInfo.GetHashCode() -> int
+override Kiln.PermissionGroupInfo.ToString() -> string!
 override Kiln.PermissionNode.Equals(object? obj) -> bool
 override Kiln.PermissionNode.GetHashCode() -> int
 override Kiln.PermissionNode.ToString() -> string!
@@ -69,6 +85,8 @@ override Kiln.PermissionSubject.GetHashCode() -> int
 override Kiln.PermissionSubject.ToString() -> string!
 static Kiln.PermissionDecision.operator !=(Kiln.PermissionDecision? left, Kiln.PermissionDecision? right) -> bool
 static Kiln.PermissionDecision.operator ==(Kiln.PermissionDecision? left, Kiln.PermissionDecision? right) -> bool
+static Kiln.PermissionGroupInfo.operator !=(Kiln.PermissionGroupInfo? left, Kiln.PermissionGroupInfo? right) -> bool
+static Kiln.PermissionGroupInfo.operator ==(Kiln.PermissionGroupInfo? left, Kiln.PermissionGroupInfo? right) -> bool
 static Kiln.PermissionNode.operator !=(Kiln.PermissionNode? left, Kiln.PermissionNode? right) -> bool
 static Kiln.PermissionNode.operator ==(Kiln.PermissionNode? left, Kiln.PermissionNode? right) -> bool
 static Kiln.PermissionSubject.Console.get -> Kiln.PermissionSubject
@@ -83,14 +101,20 @@ static Kiln.Permissions.AddPlayerToGroup(ulong steamId, string! group, string? n
 static Kiln.Permissions.Explain(Kiln.PermissionSubject subject, string! node) -> Kiln.PermissionDecision!
 static Kiln.Permissions.FilePath.get -> string!
 static Kiln.Permissions.Find(string! node) -> Kiln.PermissionNode?
+static Kiln.Permissions.Group(string! group) -> Kiln.PermissionGroupInfo?
+static Kiln.Permissions.GroupNames.get -> System.Collections.Generic.IReadOnlyList<string!>!
+static Kiln.Permissions.GroupNode(string! group, string! node) -> bool?
 static Kiln.Permissions.GroupsOf(Kiln.PermissionSubject subject) -> System.Collections.Generic.IReadOnlyList<string!>!
 static Kiln.Permissions.Has(Kiln.EntityId player, string! node) -> bool
 static Kiln.Permissions.Has(Kiln.PermissionSubject subject, string! node) -> bool
 static Kiln.Permissions.Has(Kiln.Player! player, string! node) -> bool
 static Kiln.Permissions.IsAdmin(Kiln.PermissionSubject subject) -> bool
 static Kiln.Permissions.MapUserGroup(string! userGroup, System.Collections.Generic.IEnumerable<string!>! groups) -> void
+static Kiln.Permissions.MappedGroups(string! userGroup) -> System.Collections.Generic.IReadOnlyList<string!>!
 static Kiln.Permissions.Nodes.get -> System.Collections.Generic.IReadOnlyList<Kiln.PermissionNode!>!
 static Kiln.Permissions.PersonHas(Kiln.PlayerRef player, string! node) -> bool
+static Kiln.Permissions.PlayerGroups(ulong steamId) -> System.Collections.Generic.IReadOnlyList<string!>!
+static Kiln.Permissions.PlayerNode(ulong steamId, string! node) -> bool?
 static Kiln.Permissions.Register(string! node, Kiln.PermissionLevel defaultLevel = Kiln.PermissionLevel.Admin, string? description = null) -> Kiln.PermissionNode!
 static Kiln.Permissions.Reload() -> void
 static Kiln.Permissions.RemoveGroup(string! group) -> void
