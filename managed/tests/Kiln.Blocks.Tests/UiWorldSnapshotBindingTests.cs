@@ -338,8 +338,9 @@ public sealed unsafe class UiWorldSnapshotBindingTests : IDisposable
     {
         var mod = HostAccess.CreateContext(new ModInfo("demand-late", "demand-late", "1", ""), 0x62, "");
         UiDemandRegistration? got = null;
+        // exact: no throw at all (not TestKit's default refusal check), and exactly the answer below
         Kiln.TestKit.LateCalls.LateCall(mod, () => got = BlockUi.DemandWorld(UiWorldFields.LocalVitals), () => _adds,
-            Kiln.TestKit.LateCallShapes.NullUnderFlow);
+            Kiln.TestKit.LateCallShapes.NullUnderFlow, refused: static _ => false);
         Assert.Equal((false, "Revoked", UiWorldFields.None), (got!.Ok, got.Reason, got.Fields));
     }
 

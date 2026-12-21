@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: MIT
 // Late calls into Kiln.Ui (Kiln 1.0): code of a mod that already unloaded (its own thread, a timer, an await that resumes
 // after the unload) still calls a Kiln.Ui member. Before 1.0 each member below acted for such a call, most of them as Kiln's
-// own (no mod is on that thread), which no unload takes back; one threw. Now each does nothing, says so once in kiln.log
-// ("<mod>: <member> was called after the mod unloaded, so it did nothing") and gives its "nothing" answer: a refused result,
-// an inert handle, null, false or a canceled task. The retired instance's own call keeps its existing refusal. No game: the
-// fake kiln.ui table, and no other native service (each late check comes before the member needs one).
+// own (no mod is on that thread), which no unload takes back; a few threw. Now each does nothing, throws nothing, says so once
+// in kiln.log ("<mod>: <member> was called after the mod unloaded, so it did nothing") and gives exactly its "nothing" answer:
+// a result refused with "the mod has unloaded", the shared inert handle, null, false, an Ended render object (OwnerUnloaded)
+// or a completed task with its refusal. The retired instance's own call keeps exactly its existing refusal. No game: the fake
+// kiln.ui table, and no other native service (each late check comes before the member needs one).
 #pragma warning disable KILNX033  // the experimental members are late-called like the others
 using System.Reflection;
 using Kiln;
@@ -35,10 +36,12 @@ public sealed class UiLateCallTests : IDisposable
         KilnPaths.Root = _temporary;
         KilnPaths.Config = _temporary;
         ModAttribution.ForgetLogged();
+        _surfaceTexture = Render.CreateTexture(4, 4, "late surface");  // Kiln's own: no mod on the thread, no flow
     }
 
     public void Dispose()
     {
+        _surfaceTexture?.Dispose();
         foreach (var mod in _mods) mod.Retire();
         KilnPaths.Root = _root;
         KilnPaths.Config = _config!;
@@ -75,11 +78,13 @@ public sealed class UiLateCallTests : IDisposable
     }
 
     // What a late call could add or change that this process can see without a game: key bindings (and keybinds.json), HUD
-    // lines, frame handlers, config pages, menu sections, value and ammo providers, pick handlers, the Kiln menu entry, panels.
+    // lines, frame handlers, config pages, menu sections, value and ammo providers, pick handlers, the Kiln menu entry, panels,
+    // windows, offered themes.
     private static string State() => string.Join(",",
         KeyBindings.All.Count, UiEngine.HudLines().Length, UiEngine.FrameHandlers.Count, UiEngine.ConfigPageCount,
         MenuSections.Snapshot().Entries.Length, UiValueBridge.Count, UiAmmoListBridge.Providers, UiAmmoListBridge.PickedHandlers,
-        Ui.Menus.KilnEntryVisible, Hud.Panels.Count, File.Exists(KeyBindings.FilePath ?? ""));
+        Ui.Menus.KilnEntryVisible, Hud.Panels.Count, File.Exists(KeyBindings.FilePath ?? ""), UiEngine.Windows.Length,
+        Ui.Themes.Offered.Count);
 
     private static readonly UiBarProvider Bar = (in UiValueContext c, in UiItemView v, UiBarValue a) => throw new NotSupportedException();
     private static readonly UiTooltipProvider Tip = (in UiValueContext c, in UiItemView v) => throw new NotSupportedException();
@@ -87,113 +92,181 @@ public sealed class UiLateCallTests : IDisposable
     private static readonly UiTooltipValuesProvider Values = (in UiValueContext c, in UiItemView v) => throw new NotSupportedException();
     private static void Pick(AmmoListPick pick) { }
 
-    // Every member R3b converted whose late check is reachable here (its name as the log line says it, and the call).
-    private static (string Api, Action Call)[] Calls() =>
+    // A member's "nothing" answer, checked exactly (never TestKit's default refusal check).
+    private static Func<object?> Void(Action call) => () => { call(); return null; };
+    private static bool NoAnswer(object? r) => r is null;  // a void member: its log line and the state say it did nothing
+    private static bool Null(object? r) => r is null;
+    private static bool False(object? r) => r is false;
+
+    // Named by value, not by the members 1.0 added, so this file builds against the code before them for its red run.
+    private const string Gone = "the mod has unloaded";  // UiModCalls.Unloaded
+    private const EntityScreenRefusal ModUnloaded = (EntityScreenRefusal)64;  // EntityScreenRefusal.ModUnloaded
+    private static readonly object? SharedNothing =  // UiModCalls.Nothing(): the one inert handle
+        typeof(UiModCalls).GetMethod("Nothing", BindingFlags.NonPublic | BindingFlags.Static)?.Invoke(null, null);
+    private static bool NoHandle(object? r) => r is not null && ReferenceEquals(r, SharedNothing);
+
+    // A refused result whose reason is exactly the late call's (or, for the retired instance's own call, exactly its kept
+    // "the mod is unloading"): Ok false and Reason (or RefusedReason, or a (bool, string) pair's string) that wording.
+    private static bool Says(object? r, string reason)
+    {
+        if (r is null) return false;
+        if (r is System.Runtime.CompilerServices.ITuple { Length: 2 } t) return t[0] is false && Equals(t[1], reason);
+        var type = r.GetType();
+        if (type.GetProperty("Ok") is { } ok && ok.GetValue(r) is not false) return false;
+        foreach (var name in new[] { "Reason", "RefusedReason" })
+            if (type.GetProperty(name) is { PropertyType: var pt } prop && pt == typeof(string) && Equals(prop.GetValue(r), reason)) return true;
+        return false;
+    }
+
+    private static bool Refused(object? r) => Says(r, Gone);
+
+    // A result with Ok false: for the retired instance's own call, whose path past the late check is the one it had before 1.0
+    // (a member that answers a refusal, such as "not available here" on the fake table, did nothing).
+    private static bool NotOk(object? r) => r is System.Runtime.CompilerServices.ITuple { Length: 2 } t
+        ? t[0] is false
+        : r?.GetType().GetProperty("Ok") is { } ok && ok.GetValue(r) is false;
+
+    private static readonly string Unloading = "the mod is unloading";
+
+    // The retired instance's own call keeps what it did before 1.0 for that shape: exactly RequireAlive's "the mod is
+    // unloading" (thrown, or as a refused result's reason), or the capability's KilnUnavailableException where a member
+    // checks that first and the fake table has none. Not any message that merely mentions the tick thread.
+    private static bool KeptThrow(Exception e) =>
+        e is KilnUnavailableException || (e is InvalidOperationException && e.Message == Unloading);
+
+    // a scene surface over a texture Kiln's own code made (Unavailable on the fake table, never disposed meanwhile)
+    private static SceneSurface Surface() =>
+        new(new WorldPosition(0, 0, 0), System.Numerics.Vector3.UnitX, System.Numerics.Vector3.UnitY, 1, 1, _surfaceTexture!, "late");
+    private static RenderTexture? _surfaceTexture;
+
+    // Every member R3b converted whose late check is reachable here: its name as the log line says it, the call, and its
+    // exact "nothing" answer.
+    private static (string Api, Func<object?> Call, Func<object?, bool> Nothing)[] Calls() =>
     [
-        ("Hud.Remove", () => Hud.Remove("late.line")),
-        ("Hud.Panel", () => Hud.Panel("late", new HudPanelOptions { Width = 10, Height = 10 })),
-        ("Hud.BeginArrangement", () => Hud.BeginArrangement()),
-        ("Ui.Menus.Add", () => Ui.Menus.Add(MenuLocation.PauseMenu, "Late", () => { })),
-        ("Ui.Menus.KilnEntryVisible", () => Ui.Menus.KilnEntryVisible = false),
-        ("Ui.Window", () => Ui.Window("Late", _ => { })),
-        ("Ui.Screen", () => Ui.Screen("Late", _ => { })),
-        ("Ui.LoadImage", () => Ui.LoadImage("late.png")),
-        ("Ui.LoadFont", () => Ui.LoadFont("late.ttf")),
-        ("Ui.Themes.Define", () => Ui.Themes.Define("late-theme", new UiThemeSpec())),
-        ("Ui.Confirm", () => Ui.Confirm("Late", "Late?", "Yes", "No")),
-        ("Ui.OpenEntityScreen", () => Ui.OpenEntityScreen(new EntityId(5), EntityScreenKind.NpcCrafting)),
-        ("Ui.CreateCharacterPreview", () => Ui.CreateCharacterPreview(64, 64)),
-        ("Ui.CreateEntityPreview", () => Ui.CreateEntityPreview(new EntityId(5), 64, 64)),
-        ("Render.CreateTexture", () => Render.CreateTexture(64, 64)),
-        ("Render.OverrideSurface", () => Render.OverrideSurface((surface, pass) => pass)),
-        ("KeyInput.Listen", () => KeyInput.Listen(_ => false)),
-        ("PadInput.OnTouchpad", () => PadInput.OnTouchpad(_ => { })),
-        ("BuildCursor.Begin", () => BuildCursor.Begin()),
-        ("ToolInput.Begin", () => ToolInput.Begin(new ToolInputOptions { Keys = [0x47u] })),
-        ("Ui.Crafting.AddPanel", () => Ui.Crafting.AddPanel("Late", (_, _) => { })),
-        ("Ui.Crafting.AddTab", () => Ui.Crafting.AddTab(0, "Late", [])),
-        ("Ui.Crafting.AddSubcategory", () => Ui.Crafting.AddSubcategory(0, -1, "Late", [])),
-        ("KeyBindings.Register", () => KeyBindings.Register("late.key", "F8", null)),
-        ("KeyBindings.RegisterSlots", () => KeyBindings.RegisterSlots("late.slots", "F8", new Dictionary<string, string>(), null)),
-        ("KeyBindings.RegisterClickModifier", () => KeyBindings.RegisterClickModifier("late.click", "Ctrl")),
-        ("KeyBindings.RegisterWindowKey", () => KeyBindings.RegisterWindowKey("late.window", "R")),
-        ("KeyBindings.Rebind", () => KeyBindings.Rebind("late.key", "F9")),
-        ("KeyBindings.Reset", () => KeyBindings.Reset("late.key")),
-        ("Ui.AddSettingsActions", () => Ui.AddSettingsActions("late-mod", new UiSettingsActions())),
-        ("Ui.AddMenuSection", () => Ui.AddMenuSection("late-mod", new UiMenuSection { Title = "Late", Draw = (_, _) => { } })),
-        ("Ui.AmmoList.Provide", () => Ui.AmmoList.Provide(AmmoListKind.Arrow, _ => [])),
-        ("Ui.AmmoList.Picked", () => Ui.AmmoList.Picked += Pick),
-        ("Ui.Inventory.OnClick", () => Ui.Inventory.OnClick(new SlotClickOptions(), _ => { })),
-        ("Ui.Inventory.Hovered", () => _ = Ui.Inventory.Hovered),
-        ("Ui.Inventory.AddChestButton", () => Ui.Inventory.AddChestButton("Late", _ => { })),
-        ("Ui.Inventory.TintWhen", () => Ui.Inventory.TintWhen(_ => null)),
-        ("Ui.Values.Slots", () => Ui.Values.Slots()),
-        ("Ui.Values.SubscribeSlots", () => Ui.Values.SubscribeSlots(_ => { })),
-        ("Ui.Values.GemForgeCandidates", () => Ui.Values.GemForgeCandidates()),
-        ("Ui.Values.SubscribeGemForgeCandidates", () => Ui.Values.SubscribeGemForgeCandidates(_ => { })),
-        ("Ui.Values.ItemDetail", () => Ui.Values.ItemDetail(new ItemId(1))),
-        ("Ui.Values.OpenTooltipDetails", () => Ui.Values.OpenTooltipDetails()),
-        ("Ui.Values.TooltipLines", () => Ui.Values.TooltipLines(default, Tip)),
-        ("Ui.Values.ItemBar", () => Ui.Values.ItemBar(default, Bar)),
-        ("Ui.Values.InstanceItemBar", () => Ui.Values.InstanceItemBar(default, Bar)),
-        ("Ui.Values.SlotBar", () => Ui.Values.SlotBar(default, Bar)),
-        ("Ui.Values.HeldBar", () => Ui.Values.HeldBar(Bar)),
-        ("Ui.Values.Hud", () => Ui.Values.Hud(HudValue.Health, Bar)),
-        ("Ui.Tooltip.AddLines", () => Ui.Tooltip.AddLines(Lines)),
-        ("Ui.Tooltip.AddValues", () => Ui.Tooltip.AddValues(Values)),
-        ("Ui.GameHud.Hide", () => Ui.GameHud.Hide(GameHudPart.Vitals)),
-        ("Ui.GameHints.Set", () => Ui.GameHints.Set("late", new GameHint("Late"))),
-        ("Ui.GameHints.Get", () => Ui.GameHints.Get("late")),
-        ("Ui.GameHints.Remove", () => Ui.GameHints.Remove("late")),
-        ("Ui.GameHints.Clear", () => Ui.GameHints.Clear()),
-        ("Ui.GameCompass.Set", () => Ui.GameCompass.Set("late", new GameCompassMark(new WorldPosition(0, 0, 0)))),
-        ("Ui.GameCompass.Get", () => Ui.GameCompass.Get("late")),
-        ("Ui.GameCompass.Remove", () => Ui.GameCompass.Remove("late")),
-        ("Ui.GameCompass.Clear", () => Ui.GameCompass.Clear()),
-        ("Ui.GameScreenRows.Set", () => Ui.GameScreenRows.Set("late", new GameScreenRow(HudScreen.Invalid, "Late"))),
-        ("Ui.GameScreenRows.Get", () => Ui.GameScreenRows.Get("late")),
-        ("Ui.GameScreenRows.Remove", () => Ui.GameScreenRows.Remove("late")),
-        ("Ui.GameScreenRows.Clear", () => Ui.GameScreenRows.Clear()),
-        ("Ui.EnemyBars.Hidden", () => Ui.EnemyBars.Hidden = true),
-        ("Ui.EnemyBars.Hide", () => Ui.EnemyBars.Hide(new EntityId(5))),
-        ("Ui.EnemyBars.Show", () => Ui.EnemyBars.Show(new EntityId(5))),
-        ("Ui.EnemyBars.ClearHidden", () => Ui.EnemyBars.ClearHidden()),
-        ("Ui.ShieldBars.Set", () => Ui.ShieldBars.Set(new EntityId(5), 10)),
-        ("Ui.ShieldBars.Clear", () => Ui.ShieldBars.Clear(new EntityId(5))),
-        ("Ui.ShieldBars.ClearAll", () => Ui.ShieldBars.ClearAll()),
-        ("Ui.PlayerBars.SetTickSpacing", () => Ui.PlayerBars.SetTickSpacing(PlayerBar.Health, 1)),
-        ("Ui.PlayerBars.ClearTickSpacing", () => Ui.PlayerBars.ClearTickSpacing(PlayerBar.Health)),
-        ("Ui.PlayerBars.PlayFocusFullCue", () => Ui.PlayerBars.PlayFocusFullCue()),
-        ("Ui.DamageNumbers.Hidden", () => Ui.DamageNumbers.Hidden = true),
-        ("Ui.DamageNumbers.LabelsHidden", () => Ui.DamageNumbers.LabelsHidden = true),
-        ("Ui.DamageNumbers.Subscribe", () => Ui.DamageNumbers.Subscribe(_ => { })),
-        ("Gems.AllowSockets", () => GemForgeSockets.Widen(2)),
+        ("Hud.Remove", Void(() => Hud.Remove("late.line")), NoAnswer),
+        ("Hud.Panel", () => Hud.Panel("late", new HudPanelOptions { Width = 10, Height = 10 }), r => r is HudPanel),
+        ("Hud.BeginArrangement", () => Hud.BeginArrangement(), Null),
+        ("Ui.Menus.Add", () => Ui.Menus.Add(MenuLocation.PauseMenu, "Late", () => { }), Null),
+        ("Ui.Menus.KilnEntryVisible", Void(() => Ui.Menus.KilnEntryVisible = false), NoAnswer),
+        ("Ui.Window", () => Ui.Window("Late", _ => { }), r => r is UiWindow w && !UiEngine.Windows.Contains(w)),
+        ("Ui.Screen", () => Ui.Screen("Late", _ => { }), r => r is UiScreen { Disposed: true }),
+        ("Ui.LoadImage", () => Ui.LoadImage("late.png"), Null),
+        ("Ui.LoadFont", () => Ui.LoadFont("late.ttf"), Null),
+        ("Ui.Themes.Define", () => Ui.Themes.Define("late-theme", new UiThemeSpec()),
+            r => r is UiTheme t && !Ui.Themes.Offered.Any(o => ReferenceEquals(o, t))),
+        ("Ui.Confirm", () => Ui.Confirm("Late", "Late?", "Yes", "No"), r => r is Task<bool> { IsCompletedSuccessfully: true, Result: false }),
+        ("Ui.OpenEntityScreen", () => Ui.OpenEntityScreen(new EntityId(5), EntityScreenKind.NpcCrafting),
+            r => r is Task<EntityScreenOpenResult> { IsCompletedSuccessfully: true, Result: { Opened: false, Refusal: ModUnloaded } }),
+        ("Ui.OpenEntityScreenSession", () => Ui.OpenEntityScreenSession(new EntityId(5), EntityScreenKind.NpcCrafting, [new EntityScreenNavEntry("Late")]),
+            r => r is Task<EntityScreenSessionResult> { IsCompletedSuccessfully: true, Result: { Ok: false, Session: null, Open.Refusal: ModUnloaded } }),
+        ("Ui.CreateCharacterPreview", () => Ui.CreateCharacterPreview(64, 64),
+            r => r is UiCharacterPreview { State: UiCharacterPreviewState.Ended, Reason: 4u, Detail: Gone }),
+        ("Ui.CreateEntityPreview", () => Ui.CreateEntityPreview(new EntityId(5), 64, 64),
+            r => r is UiCharacterPreview { State: UiCharacterPreviewState.Ended, Reason: 4u, Detail: Gone }),
+        ("Render.CreateTexture", () => Render.CreateTexture(64, 64),
+            r => r is RenderTexture { State: RenderTextureState.Ended, Reason: RenderTextureReason.OwnerUnloaded, Detail: Gone }),
+        ("Render.DrawSurface", () => Render.DrawSurface(Surface(), SurfacePass.Default),
+            r => r is SurfaceDraw { State: SurfaceDrawState.Ended, Reason: SurfaceDrawReason.OwnerUnloaded, Detail: Gone }),
+        ("Render.CreateFaces", () => Render.CreateFaces([]),
+            r => r is WorldFaceBatch { State: WorldFaceBatchState.Ended, Reason: WorldFaceBatchReason.OwnerUnloaded, Detail: Gone }),
+        ("Render.OverrideSurface", () => Render.OverrideSurface((surface, pass) => pass), NoHandle),
+        ("KeyInput.Listen", () => KeyInput.Listen(_ => false), Refused),
+        ("PadInput.OnTouchpad", () => PadInput.OnTouchpad(_ => { }), NoHandle),
+        ("BuildCursor.Begin", () => BuildCursor.Begin(), Refused),
+        ("ToolInput.Begin", () => ToolInput.Begin(new ToolInputOptions { Keys = [0x47u] }), Refused),
+        ("Ui.Crafting.AddPanel", () => Ui.Crafting.AddPanel("Late", (_, _) => { }), NoHandle),
+        ("Ui.Crafting.AddTab", () => Ui.Crafting.AddTab(0, "Late", []), Null),
+        ("Ui.Crafting.AddSubcategory", () => Ui.Crafting.AddSubcategory(0, -1, "Late", []), Null),
+        ("KeyBindings.Register", () => KeyBindings.Register("late.key", "F8", null), Unlisted),
+        ("KeyBindings.RegisterSlots", () => KeyBindings.RegisterSlots("late.slots", "F8", new Dictionary<string, string>(), null), Unlisted),
+        ("KeyBindings.RegisterClickModifier", () => KeyBindings.RegisterClickModifier("late.click", "Ctrl"), Unlisted),
+        ("KeyBindings.RegisterWindowKey", () => KeyBindings.RegisterWindowKey("late.window", "R"), Unlisted),
+        ("KeyBindings.Rebind", () => KeyBindings.Rebind("late.key", "F9"), False),
+        ("KeyBindings.Reset", Void(() => KeyBindings.Reset("late.key")), NoAnswer),
+        ("Ui.AddSettingsActions", () => Ui.AddSettingsActions("late-mod", new UiSettingsActions()), NoHandle),
+        ("Ui.AddMenuSection", () => Ui.AddMenuSection("late-mod", new UiMenuSection { Title = "Late", Draw = (_, _) => { } }), Refused),
+        ("Ui.AmmoList.Provide", () => Ui.AmmoList.Provide(AmmoListKind.Arrow, _ => []), r => r is AmmoListProvider { Active: false }),
+        ("Ui.AmmoList.Picked", Void(() => Ui.AmmoList.Picked += Pick), NoAnswer),
+        ("Ui.Inventory.OnClick", () => Ui.Inventory.OnClick(new SlotClickOptions(), _ => { }), NoHandle),
+        ("Ui.Inventory.Hovered", () => Ui.Inventory.Hovered, Null),
+        ("Ui.Inventory.AddChestButton", () => Ui.Inventory.AddChestButton("Late", _ => { }), NoHandle),
+        ("Ui.Inventory.TintWhen", () => Ui.Inventory.TintWhen(_ => null), NoHandle),
+        ("Ui.Values.Slots", () => Ui.Values.Slots(), Refused),
+        ("Ui.Values.SubscribeSlots", () => Ui.Values.SubscribeSlots(_ => { }), Refused),
+        ("Ui.Values.GemForgeCandidates", () => Ui.Values.GemForgeCandidates(), Refused),
+        ("Ui.Values.SubscribeGemForgeCandidates", () => Ui.Values.SubscribeGemForgeCandidates(_ => { }), Refused),
+        ("Ui.Values.ItemDetail", () => Ui.Values.ItemDetail(new ItemId(1)), Refused),
+        ("Ui.Values.OpenTooltipDetails", () => Ui.Values.OpenTooltipDetails(), Refused),
+        ("Ui.Values.TooltipLines", () => Ui.Values.TooltipLines(default, Tip), Refused),
+        ("Ui.Values.ItemBar", () => Ui.Values.ItemBar(default, Bar), Refused),
+        ("Ui.Values.InstanceItemBar", () => Ui.Values.InstanceItemBar(default, Bar), Refused),
+        ("Ui.Values.SlotBar", () => Ui.Values.SlotBar(default, Bar), Refused),
+        ("Ui.Values.HeldBar", () => Ui.Values.HeldBar(Bar), Refused),
+        ("Ui.Values.Hud", () => Ui.Values.Hud(HudValue.Health, Bar), Refused),
+        ("Ui.Tooltip.AddLines", () => Ui.Tooltip.AddLines(Lines), Refused),
+        ("Ui.Tooltip.AddValues", () => Ui.Tooltip.AddValues(Values), Refused),
+        ("Ui.GameHud.Hide", () => Ui.GameHud.Hide(GameHudPart.Vitals), NoHandle),
+        ("Ui.GameHints.Set", () => Ui.GameHints.Set("late", new GameHint("Late")), Refused),
+        ("Ui.GameHints.Get", () => Ui.GameHints.Get("late"), Null),
+        ("Ui.GameHints.Remove", () => Ui.GameHints.Remove("late"), False),
+        ("Ui.GameHints.Clear", Void(() => Ui.GameHints.Clear()), NoAnswer),
+        ("Ui.GameCompass.Set", () => Ui.GameCompass.Set("late", new GameCompassMark(new WorldPosition(0, 0, 0))), Refused),
+        ("Ui.GameCompass.Get", () => Ui.GameCompass.Get("late"), Null),
+        ("Ui.GameCompass.Remove", () => Ui.GameCompass.Remove("late"), False),
+        ("Ui.GameCompass.Clear", Void(() => Ui.GameCompass.Clear()), NoAnswer),
+        ("Ui.GameScreenRows.Set", () => Ui.GameScreenRows.Set("late", new GameScreenRow(HudScreen.Invalid, "Late")), Refused),
+        ("Ui.GameScreenRows.Get", () => Ui.GameScreenRows.Get("late"), Null),
+        ("Ui.GameScreenRows.Remove", () => Ui.GameScreenRows.Remove("late"), False),
+        ("Ui.GameScreenRows.Clear", Void(() => Ui.GameScreenRows.Clear()), NoAnswer),
+        ("Ui.EnemyBars.Hidden", Void(() => Ui.EnemyBars.Hidden = true), NoAnswer),
+        ("Ui.EnemyBars.Hide", Void(() => Ui.EnemyBars.Hide(new EntityId(5))), NoAnswer),
+        ("Ui.EnemyBars.Show", Void(() => Ui.EnemyBars.Show(new EntityId(5))), NoAnswer),
+        ("Ui.EnemyBars.ClearHidden", Void(() => Ui.EnemyBars.ClearHidden()), NoAnswer),
+        ("Ui.ShieldBars.Set", Void(() => Ui.ShieldBars.Set(new EntityId(5), 10)), NoAnswer),
+        ("Ui.ShieldBars.Clear", Void(() => Ui.ShieldBars.Clear(new EntityId(5))), NoAnswer),
+        ("Ui.ShieldBars.ClearAll", Void(() => Ui.ShieldBars.ClearAll()), NoAnswer),
+        ("Ui.PlayerBars.SetTickSpacing", Void(() => Ui.PlayerBars.SetTickSpacing(PlayerBar.Health, 1)), NoAnswer),
+        ("Ui.PlayerBars.ClearTickSpacing", Void(() => Ui.PlayerBars.ClearTickSpacing(PlayerBar.Health)), NoAnswer),
+        ("Ui.PlayerBars.PlayFocusFullCue", Void(() => Ui.PlayerBars.PlayFocusFullCue()), NoAnswer),
+        ("Ui.DamageNumbers.Hidden", Void(() => Ui.DamageNumbers.Hidden = true), NoAnswer),
+        ("Ui.DamageNumbers.LabelsHidden", Void(() => Ui.DamageNumbers.LabelsHidden = true), NoAnswer),
+        ("Ui.DamageNumbers.Subscribe", () => Ui.DamageNumbers.Subscribe(_ => { }), NoHandle),
+        ("Gems.AllowSockets", () => GemForgeSockets.Widen(2), Refused),
     ];
 
-    // The retired instance's own call (its stored callback run anyway, a worker it was on) keeps what it did before 1.0: the
-    // "the mod is unloading" refusal, or the capability's KilnUnavailableException where a member checks that first.
-    private static bool Refused(Exception e) => LateCalls.IsKeptRefusal(e) || e is KilnUnavailableException;
+    private static bool Unlisted(object? r) => r is KeyBinding { Disposed: true } b && !KeyBindings.All.Contains(b);
 
     [Fact]
     public void A_late_call_of_each_member_does_nothing_and_says_so_once_in_the_log()
     {
         var failures = new List<string>();
-        foreach (var (api, call) in Calls())
+        foreach (var (api, call, nothing) in Calls())
         {
-            // no mod on the thread, under the unloaded mod's flow: before 1.0 most of these acted as Kiln's own
+            // no mod on the thread, under the unloaded mod's flow: before 1.0 most of these acted as Kiln's own. It must log its
+            // line, change nothing, throw nothing at all, and answer exactly its "nothing" value.
             var late = Mod();
+            var answers = new List<object?>();
             try
             {
-                LateCalls.LateCall(late, call, State, LateCallShapes.NullUnderFlow);
+                LateCalls.LateCall(late, () => { var r = call(); lock (answers) answers.Add(r); }, State, LateCallShapes.NullUnderFlow,
+                    refused: static _ => false);
                 if (!Logged(late, api)) failures.Add($"{api}: no \"was called after the mod unloaded\" line for {late.Info.Id}");
+                if (answers.Count != 1) failures.Add($"{api}: {answers.Count} answers, not 1");
+                else if (!nothing(answers[0])) failures.Add($"{api}: answered {Show(answers[0])}, not its \"nothing\" value");
             }
             catch (Exception e)
             {
                 failures.Add($"{api}: {e.Message}");
             }
+            // the retired instance's own call, on the tick and on a worker it was on: its "nothing" value, or exactly the
+            // refusal it had before 1.0 (thrown, or as a refused result's reason)
+            answers.Clear();
             try
             {
-                LateCalls.LateCall(Mod(), call, State, LateCallShapes.OnTick | LateCallShapes.DeadOnWorker, Refused);
+                LateCalls.LateCall(Mod(), () => { var r = call(); lock (answers) answers.Add(r); }, State,
+                    LateCallShapes.OnTick | LateCallShapes.DeadOnWorker, KeptThrow);
+                foreach (var r in answers)
+                    if (!nothing(r) && !Says(r, Unloading) && !NotOk(r)) failures.Add($"{api} (the retired instance): answered {Show(r)}");
             }
             catch (Exception e)
             {
@@ -202,6 +275,13 @@ public sealed class UiLateCallTests : IDisposable
         }
         Assert.True(failures.Count == 0, string.Join("\n", failures));
     }
+
+    private static string Show(object? r) => r switch
+    {
+        null => "null",
+        Task t => $"a task ({t.Status})",
+        _ => $"{r.GetType().Name} {r}",
+    };
 
     // Decision 4 for 1.0: Hud.Remove(id) removes only the caller's own line. Before, any mod (and a late call) removed any line
     // of that id: another mod's, Kiln's own, the one the next load of the same mod shows.
@@ -222,7 +302,8 @@ public sealed class UiLateCallTests : IDisposable
             As(a, () => Hud.Remove("late.a"));     // the mod's own: gone
             Assert.Null(UiEngine.FindHud("late.a"));
             // a late call of an unloaded mod removes nothing, Kiln's own line of that id included
-            LateCalls.LateCall(b, () => Hud.Remove("late.kiln"), () => UiEngine.FindHud("late.kiln"));
+            LateCalls.LateCall(b, () => Hud.Remove("late.kiln"), () => UiEngine.FindHud("late.kiln"), refused: static _ => false);
+            Assert.True(Logged(b, "Hud.Remove"));
             Hud.Remove("late.kiln");  // Kiln's own code: its own line
             Assert.Null(UiEngine.FindHud("late.kiln"));
         }
@@ -246,12 +327,18 @@ public sealed class UiLateCallTests : IDisposable
             (int, string, string, bool) Now() =>
                 (KeyBindings.All.Count, saved.Key.ToString(), File.ReadAllText(path), KeyBindings.Find("late.new") is null);
             KeyBinding? got = null;
-            LateCalls.LateCall(Mod(), () => got = KeyBindings.Register("late.new", "F8", null), Now, LateCallShapes.NullUnderFlow);
-            Assert.NotNull(got);  // a binding the mod may keep, never listed: it never fires
-            Assert.DoesNotContain(got!, KeyBindings.All);
-            LateCalls.LateCall(Mod(), () => KeyBindings.Rebind("late.saved", "F10"), Now);
-            LateCalls.LateCall(Mod(), () => KeyBindings.Rebind("late.saved", "None"), Now);
-            LateCalls.LateCall(Mod(), () => KeyBindings.Reset("late.saved"), Now);
+            var late = Mod();
+            LateCalls.LateCall(late, () => got = KeyBindings.Register("late.new", "F8", null), Now, LateCallShapes.NullUnderFlow,
+                refused: static _ => false);
+            Assert.True(Logged(late, "KeyBindings.Register"));
+            Assert.True(Unlisted(got));  // a disposed binding the mod may keep, never listed: it never fires
+            // every shape (no throw in any): Rebind answers false, and none of them writes keybinds.json
+            var rebinds = new List<bool>();
+            LateCalls.LateCall(Mod(), () => { var r = KeyBindings.Rebind("late.saved", "F10"); lock (rebinds) rebinds.Add(r); }, Now, refused: static _ => false);
+            LateCalls.LateCall(Mod(), () => { var r = KeyBindings.Rebind("late.saved", "None"); lock (rebinds) rebinds.Add(r); }, Now, refused: static _ => false);
+            Assert.Equal(6, rebinds.Count);
+            Assert.DoesNotContain(true, rebinds);
+            LateCalls.LateCall(Mod(), () => KeyBindings.Reset("late.saved"), Now, refused: static _ => false);
             Assert.Equal("F7", saved.Key.ToString());
         }
         finally
