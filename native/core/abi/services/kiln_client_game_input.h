@@ -124,6 +124,10 @@
  * (MainhandAction_Tap, ContextualAction_Tap, SpecialAbility_Tap). The game's mapper keeps Tap and Release up for 0.25 s
  * after the key goes up unless the game uses them; a play keeps them for that one up sample. Steps of one action run in
  * the order they were queued, each when the one before it has completed; steps of different actions run side by side.
+ * The first use puts Kiln's hooks in, so a play's first steps can come before the session's first sample. They wait for it
+ * (since 0.2.0-dev.33.24; before, they were refused NO_PLAYER at once): the first starts at that sample, each later one as
+ * long after it as it was queued after it, and nothing queued after them starts before them. A step that gets no sample
+ * for about a second (no local player in the client world yet) ends REFUSED NO_PLAYER through done.
  * KILN_GAME_STEP_STICK on a PRESS or HOLD writes the movement stick (keen::ecs::ClientPlayerInputData.movementStick, the
  * input the game turns into the character's move input: x right, y forward, from the camera, each -1..1) while that step
  * keeps the action down, in place of the keys' own (a direction for DODGE: Evade with the stick held that way, as a real
@@ -360,8 +364,8 @@ typedef struct KilnClientGameInputApi {
      * flag). */
     KilnResult(KILN_CALL* play)(KilnOwner owner, uint32_t flags, KilnGameInputDoneFn done, KilnHandle* out);
     /* v3: queues *step on the play `play`. KILN_OK and out_now->status QUEUED: done(result, user) comes once, later. KILN_OK
-     * and REFUSED: refused at once (NO_PLAYER: no sample of a live client session yet; UNSUPPORTED: not on this build);
-     * done is not called for it. INVALID_ARGUMENT: step or out_now NULL or short, an unknown kind, action or flag, a field
+     * and REFUSED: refused at once (NO_PLAYER: no live client session; UNSUPPORTED: not on this build); done is not
+     * called for it. INVALID_ARGUMENT: step or out_now NULL or short, an unknown kind, action or flag, a field
      * outside its range (above) or set where its kind takes none, or a stick that is not finite; NOT_FOUND: not a play (or
      * ended); BUFFER_TOO_SMALL: KILN_GAME_PLAY_MAX_STEPS unfinished steps already; UNAVAILABLE: the row client.game_input
      * is off. From inside done or a subscriber it queues for the next sample. */

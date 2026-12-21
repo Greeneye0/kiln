@@ -4149,6 +4149,7 @@ void tool_wear_cells() {
 // stacks band 0 + band 1 cleanly in O(m) instead of O(m^3), invalidates on below-band mutation or foreign mark,
 // does not poison the cache on synthetic/stand-in overrides, and handles appended stacks (i >= m).
 void bind_drops_cache_and_invalidation() {
+    // static: the captureless drop hook below reads them, and gcc 13 takes those reads for uses that need a capture
     static constexpr size_t kStacks = 120;
     static constexpr size_t kBigRoot = 0x60000, kBigStacks = 0x60100;
     constexpr uint32_t kBigId = 0x777;

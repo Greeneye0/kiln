@@ -700,6 +700,34 @@ internal static unsafe class AbilitiesDispatch
 
     internal static int SyncCount(ModContext? mod) => Syncs.Values.Count(e => ReferenceEquals(e.Mod, mod));
 
+    /// <summary>Runs <paramref name="handler"/> once here, through <see cref="SyncDispatch"/> as a program's call reaches it, on a call
+    /// of <paramref name="argc"/> arguments none of which is connected (every variable read is empty), so that the call's code is
+    /// compiled before a program calls the native (since 0.2.0-dev.33.24): Kiln's assemblies are JIT-compiled, and a synchronous
+    /// native's first call compiled it inside the world's impact step, which waits for it (lab 33.23: kiln.MaxHealthShare's first
+    /// hit took 7.6 and 13.3 ms). Kiln's own natives only, whose handler does nothing on a call without variables; never a mod's.
+    /// Not inside a native call.</summary>
+    internal static void Warm(NativeSyncHandler handler, int argc)
+    {
+        ArgumentNullException.ThrowIfNull(handler);
+        var e = AddSync("kiln.warm", handler, null);
+        try
+        {
+            var n = Math.Max(argc, 1);
+            var args = stackalloc uint[n];
+            new Span<uint>(args, n).Clear();   // 0: not connected
+            var c = new AbilitiesNative.NativeCall
+            {
+                Size = (uint)sizeof(AbilitiesNative.NativeCall), Argc = (uint)Math.Max(argc, 0), Args = args, OutError = 0xFF,
+            };
+            var dispatch = SyncDispatcher;
+            dispatch(&c, (void*)e.Id);
+        }
+        finally
+        {
+            RemoveSync(e);
+        }
+    }
+
     // review P1 item 4: a sync native registered before a world existed is checked each tick until the world's setup took
     // it; one the setup refused is reported to its mod (NativeRegistrationRefusedEvent, its log). Since 0.2.0-dev.32.37 no
     // setup refuses one for room (Kiln's natives take no key): only for a hash that is one of the game's natives, which

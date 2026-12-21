@@ -1664,8 +1664,12 @@ KilnResult KILN_CALL prepare_boot(void*, const KilnBootPrepareInputV1* in, KilnB
 }
 #if KC_GAMEDATA
 // Kiln's own exit step (KilnPluginInfo.on_unload): a live registry report its writer thread has not written yet reaches
-// state/registry.json before the process ends (the thread is never joined; Windows ends it at exit).
-void KILN_CALL registry_exit_step(void*) { registry::stage::flush_reports(); }
+// state/registry.json before the process ends (the thread is never joined; Windows ends it at exit). The game's resources
+// are closed first: the report's map key facts ask the config vocabulary, whose refresh must not read what the game freed.
+void KILN_CALL registry_exit_step(void*) {
+    gd::res_exit_begins();
+    registry::stage::flush_reports();
+}
 void KILN_CALL registry_ready(void*) {
     if (!gf::bound() && g_api) gf::bind_from(g_api);
     registry::altar_ui::arm(g_api, g_owner);
@@ -1674,6 +1678,14 @@ void KILN_CALL registry_ready(void*) {
     gd_impactlife_bind();  // its resources-ready write remains above the ordinary patches
 }
 #endif
+void KILN_CALL on_ready(void* user) {
+#if KC_GAMEDATA
+    registry_ready(user);
+#else
+    (void)user;
+#endif
+    nc_ready();
+}
 }  // namespace
 
 extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api, KilnOwner owner, KilnPluginInfo* info) {
@@ -1704,9 +1716,9 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
 #if KC_GAMEDATA
     gd_boot_patches_bind();  // the seventh collector: fields of game resources, written when the resource service is up
     registry::stage::bind_service();  // kiln.registry and kiln.internal.registry; the stage runs in the patches' resources-ready apply
-    info->on_ready = &registry_ready;
     if (info->size >= offsetof(KilnPluginInfo, on_unload) + sizeof(info->on_unload)) info->on_unload = &registry_exit_step;
 #endif
+    info->on_ready = &on_ready;
     if (!E.items || !E.reflection) {
         set_detail("the item registry or the game's reflection is not available on this build");
         LOGW("kiln.content unavailable on this build (items %s, reflection %s)", E.items ? "on" : "off",

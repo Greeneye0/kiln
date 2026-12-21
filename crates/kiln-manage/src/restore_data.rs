@@ -57,7 +57,10 @@ fn game_running(root: &Path) -> Result<bool> {
     }
     Ok(false)
 }
-pub(crate) fn guard(root: &Path) -> Result<fs::File> {
+/// The game data writer's lock (`.kiln-eml.lock`), unlocked when it is dropped ([`crate::util::LockedFile`]: a program
+/// another thread starts meanwhile holds a copy of the descriptor until its exec, and would keep a lock that only closes
+/// held, so the next restore read "busy").
+pub(crate) fn guard(root: &Path) -> Result<crate::util::LockedFile> {
     if game_running(root)? {
         return Err(refuse("Close the game before restoring its data."));
     }
@@ -70,6 +73,7 @@ pub(crate) fn guard(root: &Path) -> Result<fs::File> {
         .open(p)?;
     lock.try_lock()
         .map_err(|_| refuse("The game data writer is busy."))?;
+    let lock = crate::util::LockedFile(lock);
     match shroudforge_writes(root)? {
         // (Kiln's interpreter: kiln-eml writes the game's data for it at start; whether this restore may
         // run then is not decided yet, so it stays refused, in words about the interpreter)
@@ -502,6 +506,19 @@ mod tests {
         let lock = guard(d.path()).unwrap();
         assert!(plan(d.path()).unwrap_err().message.contains("busy"));
         drop(lock);
+    }
+    /// A copy of the writer lock's descriptor (as a program another thread starts holds from its fork until its exec, also
+    /// when the file is close-on-exec) does not keep the lock once the restore let go of it: the next restore is not
+    /// refused as busy (restore_data_interruptions, now and then, in a full parallel run).
+    #[test]
+    fn restore_data_lock_is_free_while_a_forked_copy_of_it_is_open() {
+        let d = fixture();
+        let lock = guard(d.path()).unwrap();
+        let inherited = lock.0.try_clone().unwrap(); // the same open file, as after fork
+        drop(lock);
+        let again = guard(d.path());
+        assert!(again.is_ok(), "the copy still held the lock: {:?}", again.err());
+        drop(inherited);
     }
     #[cfg(any(target_os = "linux", windows))]
     #[test]

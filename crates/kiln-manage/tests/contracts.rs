@@ -146,8 +146,9 @@ fn mod_identity_matches_the_fixtures() {
 }
 
 /// A dot entry is skipped whatever its name is made of; only a name that counts has to be valid Unicode. The Python
-/// reference says the same of the same folder (a name of such bytes cannot be a committed fixture).
-#[cfg(unix)]
+/// reference says the same of the same folder (a name of such bytes cannot be a committed fixture). Not on macOS: APFS
+/// refuses a name that is not UTF-8 (EILSEQ), so no folder on a Mac holds one.
+#[cfg(all(unix, not(target_os = "macos")))]
 #[test]
 fn a_hidden_entry_with_a_name_that_is_not_unicode_is_skipped_like_any_dot_entry() {
     use std::os::unix::ffi::OsStrExt;

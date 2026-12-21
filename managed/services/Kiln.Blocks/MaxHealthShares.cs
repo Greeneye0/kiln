@@ -19,7 +19,9 @@
 // kiln.world's verified-copy reads, which work on the thread that runs the programs. Where that read fails (the reads are off on a
 // game build, the entity is gone), the hit takes the smallest of the ordinary, elite and boss parts: a boss never takes an uncapped
 // share because its rank could not be read. The template's rank comes from the creature catalog Kiln.Creatures read: the share's
-// service tick reads it (first, and every CatalogEvery steps), never a hit (its first read takes milliseconds; review 33.23).
+// service tick reads it (first, and every CatalogEvery steps), never a hit (its first read takes milliseconds; review 33.23). The tick
+// also runs a hit's code once before the native registers (Warm, 33.24): Kiln's assemblies are JIT-compiled, and the first hit
+// compiled it inside the impact step.
 using System.Buffers.Binary;
 using System.Collections.Concurrent;
 using System.Globalization;
@@ -62,8 +64,14 @@ internal static class MaxHealthShares
     /// <summary>A block's share: what an ordinary target, an elite and a boss take.</summary>
     internal sealed record Spec(Part Ordinary, Part Elite, Part Boss)
     {
-        /// <summary>Whether elites or bosses take anything else than ordinary targets (only then is the target's rank read).</summary>
-        public bool ByRank => Elite.Key != Ordinary.Key || Boss.Key != Ordinary.Key;
+        // get-only (no `with`): ByRank is worked out from them once
+        public Part Ordinary { get; } = Ordinary;
+        public Part Elite { get; } = Elite;
+        public Part Boss { get; } = Boss;
+
+        /// <summary>Whether elites or bosses take anything else than ordinary targets (only then is the target's rank read). Worked out
+        /// once, with the share (since 0.2.0-dev.33.24: every hit built the three parts' text to tell).</summary>
+        public bool ByRank { get; } = Elite.Key != Ordinary.Key || Boss.Key != Ordinary.Key;
         public string Key => $"{Ordinary.Key};{Elite.Key};{Boss.Key}";
         public bool Any => Ordinary.Any || Elite.Any || Boss.Any;
     }
@@ -314,12 +322,12 @@ internal static class MaxHealthShares
     internal static Action ReadCatalog { get; set; } = static () => _ = Creatures.Templates;
 
     private static ulong _catalogAt;
-    private static bool _catalogRead;
+    private static bool _catalogRead, _warmed;
 
     /// <summary>The service tick (since review 33.23 it stays on): reads the creature catalog here, on the tick, first and every
-    /// <see cref="CatalogEvery"/> steps, and then registers the native. A hit's rank (<see cref="RankOf"/>) only looks a template up in
-    /// the catalog already read: its first read takes milliseconds (lab 1: kiln.MaxHealthShare took 15 ms inside the world's impact step
-    /// when the first hit read it there).</summary>
+    /// <see cref="CatalogEvery"/> steps, runs a hit's code once (<see cref="Warm"/>, since 0.2.0-dev.33.24), and then registers the
+    /// native. A hit's rank (<see cref="RankOf"/>) only looks a template up in the catalog already read: its first read takes
+    /// milliseconds (lab 1: kiln.MaxHealthShare took 15 ms inside the world's impact step when the first hit read it there).</summary>
     internal static void Tick(ulong step)
     {
         if (!_catalogRead || step - _catalogAt >= CatalogEvery)
@@ -329,11 +337,49 @@ internal static class MaxHealthShares
             try { ReadCatalog(); }
             catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException) { }
         }
+        if (!_warmed)
+        {
+            _warmed = true;
+            Warm();
+        }
         Register();
     }
 
-    /// <summary>Tests: the tick reads the catalog again at its next call.</summary>
-    internal static void ResetTickForTest() => _catalogRead = false;
+    /// <summary>Tests: the tick reads the catalog again and runs a hit's code again at its next call.</summary>
+    internal static void ResetTickForTest() => _catalogRead = _warmed = false;
+
+    /// <summary>A target no world has, and no player (whose rank is never read): the warm-up's hit.</summary>
+    private static readonly EntityId WarmTarget = new(0x7FFF_FFFE);
+
+    /// <summary>Runs a hit's code once here, on the tick, before the native registers (since 0.2.0-dev.33.24; labs 33.23: the first hit
+    /// took 7.6 and 13.3 ms inside the world's impact step, which waits for it, after the catalog was read on the tick; the next ones
+    /// 0.2). Kiln's assemblies are JIT-compiled, so the first hit compiled the native's dispatch and handler, the share's arithmetic
+    /// and the rank read there. Here they run on a call without variables, on scratch setups, and on a target no world has; and the
+    /// rank of one catalog template is worked out (the code a new template's first hit runs). Nothing of the game changes.</summary>
+    internal static void Warm()
+    {
+        try
+        {
+            AbilitiesDispatch.Warm(Call, NativeArgs.Length);
+            Span<byte> hit = stackalloc byte[SetupBytes], damage = stackalloc byte[SetupBytes];
+            Span<float> add = stackalloc float[Kinds];
+            damage.Clear();
+            foreach (var kv in Specs)
+            {
+                Fill(hit, damage, WarmTarget.Value, 1, kv.Key);
+                // a known rank and an unknown one (the warm-up's target has none)
+                Amounts(kv.Value, CreatureRank.Boss, 1, add);
+                Amounts(kv.Value, null, 1, add);
+                break;
+            }
+            _ = RankOf(WarmTarget);
+            if (Creatures.Templates is [var first, ..]) _ = CreatureRanks.RankOfTemplate(first.Id);
+        }
+        catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or ArgumentException or NotSupportedException)
+        {
+            // a warm-up only: the first hit compiles what this did not reach
+        }
+    }
 
     private static void Register()
     {
@@ -342,6 +388,10 @@ internal static class MaxHealthShares
         // effects were compiled without their share (NativesOff), so nothing calls the native.
         if (Volatile.Read(ref _registered) != 0 || !ServerWorldLinks.Here || !Capabilities.Is(AbilitiesCaps.NativesSync)) return;
         _registered = 1;
+        // the layout of the program's variables every call's arguments are read with (kiln.types' keen::ImpactVariable): looked up
+        // once per process, here in the world rather than in the first hit (since 0.2.0-dev.33.24)
+        try { _ = ImpactVariableLayout.Data.Get(); }
+        catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or ArgumentException or NotSupportedException) { }
         try
         {
             // RegisterKiln logs a refusal itself; a hit that calls a native that never registered stops its program (0x1F)

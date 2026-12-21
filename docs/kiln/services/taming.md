@@ -338,6 +338,20 @@ checks each animal's entity serial: kiln.world's incarnation of the id (`world.e
   server: whether it does, and whether the game ever updates a live animal's entry in place (kiln.world's ledger counted
   no such in-place update in the dev.33 labs).
 
+**A finished bait.** `NativeBaitEatenEvent` (and a hook's `BaitEaten`) comes once the game itself ends the meal: the
+animal ate the bait to the end (`Counted` false) or a step took it (`Counted` true: its progress rose as the bait went).
+The game marks both in the animal's `DynamicWildlife.hasFullyAtenFoodBait`: it sets the mark then and keeps it until the
+next meal starts, and a meal starts with it clear ([docs/re/taming.md](../../re/taming.md) 3 and 9.2). A bait that goes
+away mid-meal without a step (a player picks it up, a mod removes it) leaves the mark clear and gives no event. To see
+such a bait go, read the animal (`NativeTaming.Read`: its `Phase` leaves `EatingBait` and its `Bait` turns none, with no
+event) or the pickup itself (`ItemsReceivedEvent`, `Kind` World, with the bait as its `Source`). Through a time nobody
+listens the watch keeps what it saw, and a meal the game finished then is posted at its first look after while the mark
+still says so; once the animal has begun another meal (it starts with the mark clear), that one is not posted. On a
+build where Kiln cannot read the mark (kiln.types has no unique field of that name), `taming.native` stays on and any
+bait gone mid-meal counts as eaten, as in 0.2.0-dev.33.22, and kiln.log says so once. A finished meal and a step leaving
+the mark set are lab-proven; the clear mark after a bait taken away mid-meal is the static reading, not yet tested on a
+live server.
+
 **A mod's creature** (`NativeTaming.Hook(creature, hook)`). The events carry the animal's Kiln id
 (`CreatureId`: a mod's creature block, `my-mod:fox`, when the animal is one, else its creatures registry id). A hook on an
 id (an exact id, or a prefix with `*`; one hook per id, the most specific applies) gets the animal's steps

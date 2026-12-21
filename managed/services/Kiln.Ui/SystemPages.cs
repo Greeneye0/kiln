@@ -171,6 +171,16 @@ internal sealed class SystemDraw
     public float InfoTop(PageRect info, string icon, string caption, string heading) =>
         Kit.InspectorTop(new UiRect(info.X, info.Y, info.Width, info.Height), icon, caption, heading);
 
+    /// <summary><see cref="InfoTop(PageRect, string, string, string)"/>, or without its motif (<paramref name="motif"/> false:
+    /// the caption where the motif would be) for a foot that needs the room.</summary>
+    public float InfoTop(PageRect info, string icon, string caption, string heading, bool motif) => motif
+        ? InfoTop(info, icon, caption, heading)
+        : Kit.InspectorTopPlain(new UiRect(info.X, info.Y, info.Width, info.Height), caption, heading);
+
+    /// <summary>Where <see cref="InfoTop(PageRect, string, string, string, bool)"/> would start the body, drawing nothing.</summary>
+    public float InfoBodyTop(PageRect info, string caption, string heading, bool motif) =>
+        Kit.InspectorBodyTop(new UiRect(info.X, info.Y, info.Width, info.Height), caption, heading, motif);
+
     /// <summary>A caption with the diamond-tipped rule across (x0, x1) at y (style.css .divider), and a trailing note; answers
     /// the bottom.</summary>
     public float Divider(float x0, float x1, float y, string caption, string? trailing = null) => Kit.Divider(x0, x1, y, caption, trailing);

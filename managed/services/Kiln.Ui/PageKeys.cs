@@ -1345,10 +1345,10 @@ internal sealed class PageKeys : IKilnPage
         return rows;
     }
 
-    // How many wrapped lines of optional help fit without pushing device guidance, raw ID, conflicts, reset confirmation
-    // or foot buttons out of the space they already occupy.
+    // How many wrapped lines of optional help fit without pushing device guidance, raw ID, conflicts or the foot (its buttons
+    // and the owner's reset question: bottomRoom is above them) out of the space they already occupy.
     private static int HelpLines(SystemDraw d, float width, float y, float bottomRoom, float reserve, string? rawId, float rawH,
-        string? how, int clashRows, string? confirmGroup)
+        string? how, int clashRows)
     {
         if (width <= 0) return 0;
         var afterY = y;
@@ -1388,14 +1388,7 @@ internal sealed class PageKeys : IKilnPage
                 conflictsNeeded = dividerH + Math.Max(1, visible) * clashRowH;
             }
         }
-        var floor = bottomRoom;
-        if (confirmGroup is { } asked)
-        {
-            var (_, th) = d.Measure("A", GameTextStyle.UiBody, 22);
-            var askLines = d.Wrap(KilnText.T("keyspage.reset_group_ask", ("owner", asked)), GameTextStyle.UiBody, 22, width).Length;
-            floor = Math.Min(floor, bottomRoom - askLines * th * 1.3f);
-        }
-        var maxAfterHelp = floor - howGap - sectionGap - rawSection - conflictsNeeded;
+        var maxAfterHelp = bottomRoom - howGap - sectionGap - rawSection - conflictsNeeded;
         if (rawFitsWithoutHelp) maxAfterHelp = Math.Min(maxAfterHelp, bottomRoom - howGap - sectionGap - rawH);
         if (howShown > 0)
             maxAfterHelp = Math.Min(maxAfterHelp, bottomRoom - reserve - ParagraphHeight(d, howShown, GameTextStyle.UiSecondary, 19, 1.3f));
@@ -1437,13 +1430,15 @@ internal sealed class PageKeys : IKilnPage
             heading = KilnText.T("keyspage.info.shared");
             text = KilnText.T("keyspage.info.shared_text");
         }
-        // what the inspector says stays over its foot's buttons (a large Kiln size or text scale, a long translation): each
-        // paragraph takes the lines that fit above them (cut with "…") and the room the raw ID's line needs when it is asked
-        // for, the clashes only the room left
+        var caption = KilnText.T("keyspage.info.caption");
         var buttons = InfoButtons(a, listening, asked);
-        var bottomRoom = d.FootBottom(r) - buttons.Count * d.U(49 + 15);
-        if (asked is not null) bottomRoom -= QuestionHeight(d, Question(asked), width) + d.U(12);  // it stands over its answers
-        var y = asked is null ? d.InfoTop(r, InfoIcon, KilnText.T("keyspage.info.caption"), heading) : AskedTop(d, r, heading, bottomRoom);
+        var foot = FootOf(d, r, caption, heading, buttons.Count, Ask(d, r, listening, asked));
+        var y = d.InfoTop(r, InfoIcon, caption, heading, foot.Motif);
+        // what the inspector says stays over its foot (the buttons, and the question over them: a new key's or the owner's
+        // reset; a large Kiln size or text scale, a long translation): each paragraph takes the lines that fit above it (cut
+        // with "…") and the room the raw ID's line needs when it is asked for, the clashes only the room left
+        var bottomRoom = d.FootBottom(r) - buttons.Count * foot.Step - foot.AskHeight;
+        if (foot.AskLines > 0) bottomRoom -= d.U(12);  // a question stands apart from what is over it, as over its answers
         var rawId = _raw ? (listening ?? a)?.Id : null;
         var rawH = d.Measure("A", GameTextStyle.UiSecondary, 17).H;
         var reserve = rawId is null ? 0 : d.U(12 + SystemDraw.InfoSectionGap) + rawH;
@@ -1464,7 +1459,7 @@ internal sealed class PageKeys : IKilnPage
         }
         void Optional(string said, UiToken ink, int most)
         {
-            var lines = Math.Min(most, HelpLines(d, width, y, bottomRoom, reserve, rawId, rawH, how, rows.Count, _confirmGroup));
+            var lines = Math.Min(most, HelpLines(d, width, y, bottomRoom, reserve, rawId, rawH, how, rows.Count));
             if (lines <= 0) return;
             var grow = PageSettings.Grow(d.T);
             y += d.Paragraph(x0, y, width, said, HelpStyle, HelpSize, ink, maxLines: lines, lineGap: HelpLineGap * grow) +
@@ -1499,7 +1494,7 @@ internal sealed class PageKeys : IKilnPage
         // the clashes: of the action shown, or all of them (their caption only where a line of them fits under it)
         if (y + d.U(16 + 10 + 42) + d.Line(GameTextStyle.UiCaption, 16) > bottomRoom)
         {
-            DrawButtons(d, r, x0, a, listening, asked, buttons);
+            DrawButtons(d, r, x0, a, listening, asked, buttons, foot);
             return;
         }
         y = d.Divider(x0, x1, y, KilnText.T("keyspage.info.conflict"));
@@ -1518,7 +1513,65 @@ internal sealed class PageKeys : IKilnPage
             if (y + rowHeight > bottomRoom) break;
             y = ClashLine(d, x0, x1, y, x, k, rowHeight, stack);
         }
-        DrawButtons(d, r, x0, a, listening, asked, buttons);
+        DrawButtons(d, r, x0, a, listening, asked, buttons, foot);
+    }
+
+    // The side panel's foot: each button's step (its height and the gap under it), whether the buttons are the compact ones,
+    // whether the inspector keeps its motif over the heading, and the question over the buttons (a new key's, or the owner's
+    // reset: its text, the lines of it shown and their height; none when nothing is asked).
+    private readonly record struct Foot(float Step, float Gap, bool Compact, bool Motif, string Ask, int AskLines, float AskHeight);
+
+    // The question over the two answers, and how many lines it wraps to across the panel's text: a new key's ("Change F9 to
+    // K?") over Keep and Confirm, or the owner's reset ("Put every key of … back to its default?") over Keep and Reset; none
+    // while the page listens or when nothing is asked.
+    private (string Text, int Lines) Ask(SystemDraw d, PageRect r, KeyAction? listening, KeyChange? asked)
+    {
+        var text = asked is not null ? Question(asked)
+            : listening is null && _confirmGroup is { } group ? KilnText.T("keyspage.reset_group_ask", ("owner", group)) : null;
+        if (text is null) return ("", 0);
+        return (text, d.Wrap(text, GameTextStyle.UiBody, 22, r.Width - d.U(2 * 35)).Length);
+    }
+
+    // At a large Kiln size and text scale four buttons (Reset to default, Unbind, the owner's Reset, Show raw ID) ran over
+    // the heading, and a question over its two answers ran over it too. The player must read which action a new key's question
+    // is about, so the head keeps its heading and leaves out its motif first. The foot (the question and the buttons; with
+    // no question, a line of the body's text kept over them: what to press, while the page listens) keeps the full buttons
+    // and the motif where it fits under the heading; else the motif (only a picture) is left out, and the buttons are the
+    // compact ones where the full ones still do not fit. The question then keeps the lines that fit (cut with "…").
+    private static Foot FootOf(SystemDraw d, PageRect r, string caption, string heading, int count, (string Text, int Lines) ask)
+    {
+        var (_, th) = d.Measure("A", GameTextStyle.UiBody, 22);
+        var askLine = th * 1.3f;  // the question's line (DrawButtons)
+        // the heading's last line as drawn at the player's text scale reaches past the kit's line (UiKit.LineHeight is the
+        // unscaled one), as the help's tail in InfoBody
+        var grow = PageSettings.Grow(d.T);
+        var tail = (grow - 1f) * d.Line(GameTextStyle.UiWindowTitle, 43);
+        // the body's first line (the action's owner and default, or what to press); the question goes before it
+        var bodyLine = ask.Lines > 0 ? 0 : grow * d.Line(GameTextStyle.UiBody, 24);
+        var full = new Foot(d.U(d.T.Metric(UiMetric.ButtonHeight) + 15), d.U(15), false, true, ask.Text, ask.Lines, ask.Lines * askLine);
+        float Top(Foot f) => d.InfoBodyTop(r, caption, heading, f.Motif) + tail + bodyLine;
+        // over FootBottom: the buttons (no gap under the last one), and the question with a button's gap under it
+        float Height(Foot f) => count * f.Step - f.Gap + (f.AskLines > 0 ? f.Gap + f.AskHeight : 0);
+        bool Fits(Foot f) => count == 0 || Top(f) + Height(f) <= d.FootBottom(r);
+        if (Fits(full)) return full;
+        var plain = full with { Motif = false };
+        if (Fits(plain)) return plain;
+        var compact = plain with { Step = d.U(UiKit.CompactButtonHeightUnits + 10), Gap = d.U(10), Compact = true };
+        if (Fits(compact)) return compact;
+        var room = d.FootBottom(r) - count * compact.Step - Top(compact);
+        var lines = Math.Clamp((int)MathF.Floor(room / askLine), 0, ask.Lines);
+        return compact with { AskLines = lines, AskHeight = lines * askLine };
+    }
+
+    // A button's label (its "##id" kept) cut with "…" to the panel's room, and its width in UI units: 0 (the label's own) when
+    // it fits, else the room.
+    private static (string Label, float Width) FitButton(SystemDraw d, string label, float room)
+    {
+        var at = label.IndexOf("##", StringComparison.Ordinal);
+        var (shown, id) = at < 0 ? (label, "") : (label[..at], label[at..]);
+        var text = room - d.U(2 * UiKit.ButtonPadUnits);
+        if (d.Measure(shown, GameTextStyle.UiButton).W <= text) return (label, 0);
+        return (d.Fit(shown, GameTextStyle.UiButton, 0, text) + id, room / d.U(1));
     }
 
     // One action of a clash, with its key on the clashing column (key).
@@ -1595,25 +1648,6 @@ internal sealed class PageKeys : IKilnPage
 
     private const string InfoIcon = "icons.genericIcons.edit";
 
-    // The panel's top while a new key is asked about: the player must read which action it is, so where the name does not end
-    // over the question (a large Kiln size) the head goes without its picture.
-    private static float AskedTop(SystemDraw d, PageRect r, string name, float bottom)
-    {
-        const float size = 43, gap = 1.1f;  // UiKit.InspectorTop's
-        float x0 = r.X + d.U(35), width = r.Width - d.U(70);
-        var caption = KilnText.T("keyspage.info.caption");
-        var head = d.Line(GameTextStyle.UiCaption, 16) + d.U(9) +
-                   Math.Min(2, d.Wrap(name, GameTextStyle.UiWindowTitle, size, width).Length) * d.Line(GameTextStyle.UiWindowTitle, size) * gap;
-        if (r.Y + d.U(30 + 102 + 12) + head <= bottom) return d.InfoTop(r, InfoIcon, caption, name);
-        var y = r.Y + d.U(30);
-        d.Text(x0, y, caption.ToUpper(System.Globalization.CultureInfo.CurrentCulture), GameTextStyle.UiCaption, 16, UiToken.CaptionGold);
-        y += d.Line(GameTextStyle.UiCaption, 16) + d.U(9);
-        return y + d.Paragraph(x0, y, width, name, GameTextStyle.UiWindowTitle, size, maxLines: 2, lineGap: gap) + d.U(12);
-    }
-
-    private static float QuestionHeight(SystemDraw d, string text, float width) =>
-        d.Wrap(text, GameTextStyle.UiBody, 22, width).Length * d.Measure("A", GameTextStyle.UiBody, 22).H * 1.3f;
-
     /// <summary>How long after a press on one of the side panel's buttons the panel takes no other press, in milliseconds
     /// (Windows' default double-click time). The buttons stand from the panel's foot up, so a press that changes them puts
     /// another one where the pressed one stood: Unbind where Cancel or Cancel rebind stood, Reset (or the owner's reset) where
@@ -1621,43 +1655,45 @@ internal sealed class PageKeys : IKilnPage
     /// meant for it. Measured on <see cref="Environment.TickCount64"/>: real time, the same at any frame rate and while the
     /// game is paused. Only the pointer is held: Enter and a controller's A press the button with the focus, and a button
     /// that comes up has none (an answer sends it back to the cell, as Reset and Unbind do on a controller; the owner's
-    /// reset gives it to Keep, the safe answer). Only a click where the pressed button stood is held: a quick click on
-    /// another of the buttons is a press of its own.</summary>
+    /// reset gives it to Keep, the safe answer). Only a click on a button that reaches into the place the pressed one stood
+    /// in is held (its height: the buttons stand one under another), not only one whose top is there: when the buttons change
+    /// size (the full ones and the compact ones, FootOf) the button under the second click can stand part of a step higher or
+    /// lower. A quick click on another of the buttons is a press of its own.</summary>
     private const int DoubleClickMs = 500;
 
-    // When a press here last changed the panel's buttons (Environment.TickCount64), and the top of the place it stood in
-    // (render thread only)
+    // When a press here last changed the panel's buttons (Environment.TickCount64, or ClockForTests), and the top and bottom
+    // of the place it stood in (render thread only)
     private long _pressedAt = long.MinValue / 2;
-    private float _pressedY;
+    private float _pressedTop, _pressedBottom;
 
     /// <summary>Tests: the last press on the side panel is long ago.</summary>
     internal void ForgetPressForTests() => _pressedAt = long.MinValue / 2;
 
+    /// <summary>Tests: the clock of the double-click guard (Environment.TickCount64 when null).</summary>
+    internal Func<long>? ClockForTests;
+
     private void DrawButtons(SystemDraw d, PageRect r, float x0, KeyAction? a, KeyAction? listening, KeyChange? asked,
-        IReadOnlyList<KeysButton> buttons)
+        IReadOnlyList<KeysButton> buttons, Foot foot)
     {
         var ui = d.Ui;
-        var step = d.U(49 + 15);
+        var step = foot.Step;
+        var room = r.Right - d.U(35) - x0;
         var focusKeep = false;
-        // a question stands right over its two answers
-        void Over(string question)
+        // a question stands right over its two answers (FootOf: its lines that fit)
+        if (foot.AskLines > 0)
+            d.Paragraph(x0, d.FootBottom(r) - buttons.Count * step - foot.AskHeight, room, foot.Ask, GameTextStyle.UiBody, 22, UiToken.Ink,
+                maxLines: foot.AskLines);
+        if (asked is not null)
         {
-            var wide = r.Right - d.U(35) - x0;
-            d.Paragraph(x0, d.FootBottom(r) - 2 * step - QuestionHeight(d, question, wide), wide, question, GameTextStyle.UiBody, 22, UiToken.Ink);
-        }
-        if (asked is { } change)
-        {
-            Over(Question(change));
             if (_showAsked) ui.ShowFocus();
             (focusKeep, _showAsked, _focusAsked) = (_focusAsked, _focusAsked, false);
         }
-        else if (listening is null && _confirmGroup is { } group)
+        else if (listening is null && _confirmGroup is not null)
         {
-            Over(KilnText.T("keyspage.reset_group_ask", ("owner", group)));
             focusKeep = _focusConfirm;
             _focusConfirm = false;
         }
-        var y = d.FootBottom(r) - buttons.Count * step + d.U(15);
+        var y = d.FootBottom(r) - buttons.Count * step + foot.Gap;
         var toButtons = _toButtons;
         _toButtons = false;
         foreach (var b in buttons)
@@ -1668,19 +1704,20 @@ internal sealed class PageKeys : IKilnPage
             // the next control: the safe answer, or the first button when a controller's Right came from a row
             if (focus || toButtons) ui.FocusKeyboardHere();
             toButtons = false;
-            var pressed = ui.ActionButton(label, kind, new UiWidgetOptions { DefaultFocus = focus });
+            var (fitted, width) = FitButton(d, label, room);
+            var pressed = ui.ActionButton(fitted, kind, new UiWidgetOptions { DefaultFocus = focus, Compact = foot.Compact, Width = width });
             _onButtons |= ui.LastWidget.Focused;
-            var at = y;
+            var (top, bottom) = (y, y + step - foot.Gap);  // the button's own height: its step less the gap under it
             y += step;
             if (!pressed) continue;
             // the press that was captured reaches ImGui too (Enter, Space, a controller's A): it never answers its own question
             if (b is KeysButton.KeepKey or KeysButton.ConfirmKey && UiEngine.CaptureJustEnded(BoxId)) continue;
-            // the second click of a double-click: another button came up where this one stood (DoubleClickMs; the pointer only,
-            // and only in that place: the buttons share their width, so the place is the height they stand at)
-            var now = Environment.TickCount64;
-            if (!d.Ctx.NavVisible && now - _pressedAt < DoubleClickMs && MathF.Abs(at - _pressedY) < step / 2) continue;
+            var now = ClockForTests?.Invoke() ?? Environment.TickCount64;
+            // the second click of a double-click: this button came up where the pressed one stood (DoubleClickMs; the pointer
+            // only, and only a button that reaches into that place: the second click lands there, and so on this button too)
+            if (!d.Ctx.NavVisible && now - _pressedAt < DoubleClickMs && top < _pressedBottom && bottom > _pressedTop) continue;
             // every press but the raw ID's changes the buttons (an answer, Cancel rebind, Unbind, Reset, the owner's reset)
-            if (b is not KeysButton.Raw) (_pressedAt, _pressedY) = (now, at);
+            if (b is not KeysButton.Raw) (_pressedAt, _pressedTop, _pressedBottom) = (now, top, bottom);
             act();
             // a controller's press that takes its button away (Reset, Unbind, the owner's question answered) would leave the
             // focus on nothing: it goes back to the cell

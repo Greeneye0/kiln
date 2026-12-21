@@ -1374,6 +1374,16 @@ public static partial class Config
         return file.ValuesJson();
     }
 
+    /// <summary>The settings config <paramref name="id"/>'s file gives now (validated and clamped; the defaults where there is no file
+    /// or it cannot be read), without registering, writing or logging anything. Any thread. Kiln.Rules' policy before rules.json is
+    /// registered (since 0.2.0-dev.33.24).</summary>
+    internal static T ReadNow<T>(string id, ConfigKind kind = ConfigKind.Common) where T : class, new()
+    {
+        var file = new ModConfig<T>(null, id, kind) { Quiet = true };
+        file.LoadForBoot();
+        return file.Value;
+    }
+
     /// <summary>The runtime registration of <paramref name="id"/> takes over what the same mod's OnBoot read (null: none).</summary>
     private static BootRead? TakeBootRead(string id, string modId)
     {

@@ -428,7 +428,7 @@ void world_change_and_inactive_program() {
     ev.kind = KILN_WORLD_SERVER;
     ev.event = KILN_WORLD_STOPPING;
     const int cleared = g_marks_cleared;
-    marks_world_event(&ev, nullptr);
+    world_event(&ev, nullptr);
     CHECK(g_marks_cleared == cleared + 1);
     CHECK(holds(A, 0, false));
     {

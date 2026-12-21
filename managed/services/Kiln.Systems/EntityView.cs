@@ -328,6 +328,22 @@ internal sealed unsafe class ProgramLists
         return lists.Complete ? Cache.GetOrAdd((world, session, program), lists) : lists;
     }
 
+    // The cache's code, on a cache nothing reads and lists of no program (FirstSlice).
+    internal static void Rehearse()
+    {
+        var cache = new ConcurrentDictionary<(WorldKind, ulong, string), ProgramLists>();
+        var lists = new ProgramLists(null, WorldKind.Server, 0);
+        cache.TryGetValue((WorldKind.Server, 0, ""), out _);
+        cache.GetOrAdd((WorldKind.Server, 0, ""), lists);
+        cache.TryGetValue((WorldKind.Server, 0, ""), out _);
+        lists.Find("", write: false);
+        lists.Find("", write: false);
+        _ = Cache.IsEmpty;
+        SystemsNative.HasContract(SystemsNative.T);
+        uint? contract = lists._contract;
+        _ = contract.HasValue && contract.GetValueOrDefault() != 0;
+    }
+
     /// <summary>Tests: forget every program.</summary>
     internal static void Reset() => Cache.Clear();
 
@@ -414,6 +430,15 @@ internal sealed unsafe class ViewContext
 
     internal ProgramLists Lists = null!;
     internal string Program = "";
+
+    // What Begin and End use, without a program (FirstSlice).
+    internal static void Rehearse()
+    {
+        ProgramLists.Rehearse();
+        _ = Events.HasSubscribers<ComponentWrittenEvent>() || ComponentChanges.Watching;
+        _ = ComponentChanges.Watching;
+        new ViewContext().End();
+    }
 
     internal static ViewContext Begin(SystemsNative.Table* t, SystemsNative.Slice* s, ManagedStage stage)
     {

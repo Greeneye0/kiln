@@ -292,7 +292,7 @@ public static unsafe class Sound
 
     /// <summary>Changes a sound's volume (0..1, clamped; a value that is not a number is ignored), optionally fading:
     /// Kiln moves it from where it stands now (a fade running is cut there) to <paramref name="volume"/>, linearly over
-    /// <paramref name="fade"/>, a step each frame (since 1.0: before, the change was instant, as the game ignores its own
+    /// <paramref name="fade"/>, a step each frame (since 0.2.0-dev.33.24: before, the change was instant, as the game ignores its own
     /// fade argument). <see cref="VolumeOf"/> reads it back. A sound that has not started yet starts at it (or fades in to
     /// it). A voice-over line or narration has no volume of its own (the player's setting): nothing changes.
     /// <para>Client: any thread. A server's (relayed) handle: sent to the Kiln clients that play it (a client from before

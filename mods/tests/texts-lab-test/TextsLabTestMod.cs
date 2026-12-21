@@ -48,6 +48,8 @@ public sealed class TextsLabTestMod : Mod
                 },
             },
         });
+        // 33.24: the new item's name answers from its definition right after the registration (OnLoad, no world yet)
+        Same(Items.DisplayNameIn(new ItemId(_spell.Id), "fr-fr"), "Éclat de givre", "right after Spells.Define (OnLoad): spell Items.DisplayNameIn(fr-fr)");
         Commands.Register("textslab", Answer, CommandPermission.Everyone, description: "texts-lab-test (lab): your language and the lab's names in it");
         _ = Run();
     }
@@ -101,14 +103,15 @@ public sealed class TextsLabTestMod : Mod
             Same(entry.DisplayNameIn(null), "Frost Ward", "status DisplayNameIn(null): the server's language");
             Same(entry.DisplayName, "Frost Ward", "status DisplayName");
 
-            // A mod's new item answers its texts once the world runs; before that Items.DisplayNameIn gives null (an older
-            // gap, not this lane's: on the 33.24 list). The lab reads them in the running world, where players see them.
+            // 33.24: a mod's new item answers its texts from its definition at once, before the world runs (they were null
+            // until a later background read, 16 s in the 33.23 lab), and still in the running world, where players see them.
             var item = new ItemId(_spell.Id);
-            Info($"before the world runs: spell Items.DisplayNameIn(fr-fr) = {Items.DisplayNameIn(item, "fr-fr") ?? "null"}, (en-us) = {Items.DisplayNameIn(item, "en-us") ?? "null"}");
+            Info($"the server runs: {Lifecycle.IsServerRunning} (the reads below come first)");
+            Same(Items.DisplayNameIn(item, "fr-fr"), "Éclat de givre", "before the world runs: spell Items.DisplayNameIn(fr-fr)");
+            Same(Items.DisplayNameIn(item, "en-us"), "Frost Shard", "before the world runs: spell Items.DisplayNameIn(en-us)");
+            Same(Items.DescriptionIn(item, "ja-jp"), "A shard of ice.", "before the world runs: spell Items.DescriptionIn(ja-jp)");
             for (var i = 0; i < 120 * 30 && !Lifecycle.IsServerRunning; i++) await Context.Scheduler.NextTick();
-            var waited = 0;
-            for (; waited < 30 * 30 && Items.DisplayNameIn(item, "en-us") is null; waited++) await Context.Scheduler.NextTick();
-            Info($"the server runs: {Lifecycle.IsServerRunning}; the spell's English name answered after {waited} more tick(s)");
+            Info($"the server runs: {Lifecycle.IsServerRunning}");
             Same(Items.DisplayNameIn(item, "fr-fr"), "Éclat de givre", "spell Items.DisplayNameIn(fr-fr)");
             Same(Items.DescriptionIn(item, "fr-fr"), "Un éclat de glace.", "spell Items.DescriptionIn(fr-fr)");
             Same(Items.DisplayNameIn(item, "de-de"), "Frostsplitter", "spell Items.DisplayNameIn(de-de)");

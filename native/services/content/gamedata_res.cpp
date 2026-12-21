@@ -10,6 +10,7 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cstdio>
 #include <cstring>
 
@@ -23,6 +24,17 @@ namespace {
 const KilnAssetsApi* g_assets = nullptr;
 bool g_ready = false;
 const char* g_via = "none";
+// The game's resources are read only while the game has them (33.24: an exit-time fault in the config vocabulary's 2 s
+// refresh). Closed from a world's stop (gd_world_reset: a host going back to the menu, a client leaving, the game closing
+// its worlds before it exits) until the next world's game data is built (gd_world_ready), and for good once the process
+// exit began (kiln.content's exit step: kiln_api.h's on_unload says no game calls there). The game frees what kiln.assets
+// lists and serves while it shuts down; a read there faults (caught by game_functions, but never right). Before the first
+// world nothing is read either (g_ready: kiln.assets is bound in that world's build_sections).
+std::atomic<bool> g_world_stopped{false};
+std::atomic<bool> g_exit_begun{false};
+bool readable() {
+    return g_ready && g_assets && !g_world_stopped.load(std::memory_order_acquire) && !g_exit_begun.load(std::memory_order_acquire);
+}
 
 bool assets_has_data(const KilnAssetsApi* a) {
     return a && a->header.size >= offsetof(KilnAssetsApi, resource_data) + sizeof(void*) && a->resource_data &&
@@ -31,12 +43,15 @@ bool assets_has_data(const KilnAssetsApi* a) {
 
 }  // namespace
 
-bool res_ready() { return g_ready; }
+bool res_ready() { return readable(); }
+void res_world_stopped() { g_world_stopped.store(true, std::memory_order_release); }
+void res_world_begins() { g_world_stopped.store(false, std::memory_order_release); }
+void res_exit_begins() { g_exit_begun.store(true, std::memory_order_release); }
 
 // The game's resources by key, through kiln.assets only (the asset registry's reads, DESIGN 8.1 G12): its served bytes (a mod's
 // override or new resource) or the game's own resident copy. kiln.content no longer finds the resource service itself.
 uintptr_t res_data(const uint8_t guid[16], uint32_t type, uint64_t* size) {
-    if (!g_ready || !g_assets) return 0;
+    if (!readable()) return 0;
     KilnAssetKey k{};
     std::memcpy(k.guid, guid, 16);
     k.type = type;
@@ -49,7 +64,7 @@ uintptr_t res_data(const uint8_t guid[16], uint32_t type, uint64_t* size) {
 
 namespace {
 bool res_exists_assets(const uint8_t guid[16], uint32_t type) {
-    if (!g_ready || !g_assets || !g_assets->resource_read) return false;
+    if (!readable() || !g_assets->resource_read) return false;
     KilnAssetKey k{};
     std::memcpy(k.guid, guid, 16);
     k.type = type;
@@ -62,9 +77,12 @@ bool res_exists_assets(const uint8_t guid[16], uint32_t type) {
 
 bool res_list(uint32_t type, std::vector<std::array<uint8_t, 16>>* guids) {
     guids->clear();
-    if (!g_ready || !g_assets) return false;
+    if (!readable()) return false;
     size_t n = 0;
-    g_assets->resource_list(type, nullptr, 0, &n);
+    // an unreadable list (kiln.assets: KILN_ERR_UNAVAILABLE, a faulted game call) is no empty one: the vocabulary's refresh
+    // took one for "0 impact programs" and dropped every config name it had
+    const KilnResult counted = g_assets->resource_list(type, nullptr, 0, &n);
+    if (counted != KILN_OK && counted != KILN_ERR_BUFFER_TOO_SMALL) return false;
     std::vector<KilnAssetKey> keys(n);
     if (n && g_assets->resource_list(type, keys.data(), keys.size(), &n) != KILN_OK) return false;
     for (const KilnAssetKey& k : keys) {

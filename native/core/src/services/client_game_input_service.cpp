@@ -236,6 +236,7 @@ void KILN_CALL on_client_pre(const KilnTickInfo*, void*) {
         }
     }
     gi::publish_gate(f);
+    gi::client_step();
     if (!f.known && !g_gate_logged) {
         g_gate_logged = true;
         KLOG_W("client.game_input: kiln.ui's screen state is not available (kiln-ui.dll missing or its feature ui.screens "

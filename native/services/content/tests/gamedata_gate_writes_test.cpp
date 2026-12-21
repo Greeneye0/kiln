@@ -37,6 +37,8 @@ int g_after = 0;                     // after_changes calls
 std::vector<std::string> g_applied;  // the code band's writes (apply_value): "<entry>.<path>"
 GRegistry& greg(uint32_t s) { return g_sections[s <= KILN_GD_BALANCE ? s : 0]; }
 bool valid_section(uint32_t s) { return s >= KILN_GD_TEMPLATES && s <= KILN_GD_BALANCE; }
+void res_world_begins() {}   // gamedata_res.cpp's world gate (gd_world_ready/gd_world_reset): no game resources here
+void res_world_stopped() {}
 const char* section_name(uint32_t s) {
     static const char* const names[] = {"?", "templates", "arsenals", "sequences", "buffs", "perks", "skills", "items", "balance"};
     return names[s <= KILN_GD_BALANCE ? s : 0];

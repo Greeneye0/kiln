@@ -1833,10 +1833,12 @@ Left and right mouse buttons remain unavailable as bindings.
   answers the question, also when it is Enter, Space or A and is held. The question goes, and the key stays, when the player
   selects another action or cell, leaves the page, filters the row away, or when the binding gets another key or is gone.
   The side panel's buttons stand from its foot up, so a press that changes them puts another button where the pressed one
-  stood: Unbind where Cancel or **Cancel rebind** stood, Reset where Unbind stood and Unbind where Reset stood. For half a
-  second (real time, also at a low frame rate or while the game is paused) after a press on one of them, all but the raw
-  ID's, the panel takes no click where the pressed button stood, so the second click of a double-click presses nothing; a
-  quick click on another of its buttons is a press of its own. Enter and a controller's A are not held (they press the
+  stood: Unbind where Cancel or **Cancel rebind** stood, Reset where Unbind stood, Unbind where Reset stood and Keep where
+  the owner's Reset stood. For half a second (real time, also at a low frame rate or while the game is paused) after a press
+  on one of them, all but the raw ID's, the panel takes no click on a button that reaches into the pressed one's place, also
+  when the buttons change size between the clicks (the compact ones at a large UI scale), so the second click of a
+  double-click presses nothing (since 0.2.0-dev.33.24, pull request 378); a quick click on another of its buttons is a
+  press of its own. Enter and a controller's A are not held (they press the
   focused button, and one that comes up has no focus), and neither are the rows' cells. The same key again asks nothing,
   and unbinding and the resets work as before. `KeyBindings.Rebind` and the other calls from code never ask. The section's
   plain Keys tab (without `kiln.ui.widgets`) asks too: the question stands under the action's name with Cancel and Confirm,

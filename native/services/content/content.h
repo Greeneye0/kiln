@@ -726,6 +726,7 @@ bool gd_perk_named(const std::string& name, const std::string& mod, uint8_t out[
 // runs here (server, and a client's own world), at that world's load, before the save is read. Ids are FNV-1a(GUID).
 // docs/kiln/services/content.md "New items and recipes", evidence docs/re/content.md section 7.
 void nc_boot();                                   // kiln_plugin_main: symbols, client hooks, world ticks
+void nc_ready();                                  // on_ready: the item icons that waited for kiln.types
 namespace registry { struct Visibility; }
 bool nc_registry_supports(const std::string& registry, bool add, std::string* why);
 void nc_registry_visibility(std::shared_ptr<const registry::Visibility> visibility);

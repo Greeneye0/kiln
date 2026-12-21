@@ -1,6 +1,193 @@
 {
   "released": [
     {
+      "version": "0.2.0-dev.33.24",
+      "date": "2026-12-21",
+      "title": "Fixes for worlds you host, data packs and hot reloads",
+      "summary": "A bug-fix patch: a host's second world no longer mixes in the first world's animals, pets or held taming refunds, every mod's config adds reach the game, hot reloads put values back as they should, and mods' world writes keep working beside EMF mods. New features go to 1.0.",
+      "patch": true,
+      "features": [
+        {
+          "title": "Hosting another world starts taming afresh",
+          "text": "If you host a world, leave it and host another without restarting the game, Kiln's watch of the game's taming, the pet states and the held taming refunds now start fresh in the new world. A held refund can no longer be given back twice, and a mod that removes tamed animals can no longer remove the new world's farm animal.",
+          "area": "content",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Held taming refunds saved with a world are kept",
+          "text": "Refunds saved with a world are no longer lost when the world loads just as taming writes its first list, and a hold that ended only because its world ended comes back once when that world is loaded again.",
+          "area": "content",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Every mod's config adds reach the game",
+          "text": "When several mods' data packs add costs or other configs to the same ability, every mod's adds now reach the game in load order, not only the last mod's, and unloading a mod takes off only its own adds. Mods read such an ability's own costs again too.",
+          "area": "content",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Hot reloads put values back",
+          "text": "A mod reloaded twice in a row keeps its held values, a reloaded mod's values go back to the game's own when it removes them, and a reload whose unload fails partway still ends, so the mod's values go back as after a failed load.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Admin raid and spawner creatures leave with the admin mod",
+          "text": "Kiln.Admin's raid and spawner creatures now go away when the admin mod is reloaded or disabled, instead of staying until a restart.",
+          "area": "servers",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Kiln's own icon for a missing mod item",
+          "text": "A missing mod item shows Kiln's own icon again instead of a sword, kiln.log no longer warns about texture reflection at every start, and when Kiln can't take a mod item's icon it says why. Thanks to Maskinen (pull request 374).",
+          "area": "content",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "World writes keep working beside EMF mods",
+          "text": "EMF mods' game events share one world program for up to 24 kinds of event, and Kiln keeps a slot for its own world write program, so mods that change the world keep working when EMF mods are installed. A full program table names the program it refused. Thanks to Maskinen (pull requests 367 and 368).",
+          "area": "compat",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Where Kiln keeps your files",
+          "text": "A new help page says where your settings, Kiln's rules, logs and mod data are on Windows, Linux and Steam Deck, and how to tell which settings folder your game uses. Thanks to Maskinen (pull request 366).",
+          "area": "launcher"
+        },
+        {
+          "title": "A mod's program wrap starts without a hitch",
+          "text": "Kiln prepares a mod's program wrap before its first run, so it no longer holds up the game's worker threads the first time it runs. Thanks to Maskinen (pull request 373).",
+          "area": "api",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Bait counts as eaten only when the meal is finished",
+          "text": "Mods hear that an animal ate a bait only when the game finished the meal, not when the bait was picked up or removed in the middle of it.",
+          "area": "api",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Sound and music fades are real fades",
+          "text": "A mod's sound that turns its volume up or down over time, and music that fades in, now changes gradually. The game had been ignoring the fade, so the volume jumped at once.",
+          "area": "content",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "The Keys page fits at large UI scales",
+          "text": "The Keys page's side panel buttons, the reset question and the \"Press a key\" line no longer overlap its text at 150 % UI scale or with large text.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "A double-click on the Keys page changes a key once",
+          "text": "A double-click on Cancel, Unbind or Reset no longer changes the key a second time, and a quick click on a different button still works. Thanks to Maskinen (pull request 378) for finding it.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Cancelled tasks count as cancelled",
+          "text": "A mod's cancelled task is no longer sometimes counted as faulted in Kiln's task statistics.",
+          "area": "api",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "The launcher no longer says it is busy when it isn't",
+          "text": "Restoring game data, running the Doctor and backing up, saving or restoring a save no longer fail now and then with a message that another one is already running.",
+          "area": "launcher",
+          "kind": "fix"
+        },
+        {
+          "title": "A mod's first input step waits for the game",
+          "text": "A mod's first GameInput step after the game starts no longer fails with NoPlayer: it waits for the game's first input, about 1 s at most. Thanks to Maskinen (pull request 380).",
+          "area": "api",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Effects keep the values a mod set",
+          "text": "An effect a mod changed with Vfx.Set after it started keeps those values when the game re-creates it, instead of going back to its start values.",
+          "area": "content",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "EMF programs that read DynamicAggro and CurrentTransform run",
+          "text": "EMF mods whose programs read components such as DynamicAggro and CurrentTransform together now run as they do on EMF, instead of being refused when the world starts. Thanks to Maskinen (pull request 376).",
+          "area": "compat",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "No game data reads after a world stops",
+          "text": "Kiln no longer reads the game's data after a world stops or while the game exits, so a harmless fault line no longer shows in kiln.log at shutdown.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "No hold-up at a max-health spell's first hit",
+          "text": "The first hit of a spell that deals a share of maximum health no longer holds up the server for several milliseconds, and later hits no longer allocate memory.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Creature commands stay in their world",
+          "text": "A creature or NPC command sent just before a world closed is no longer carried into the next world you host.",
+          "area": "content",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "A new item's name is there at once",
+          "text": "Items.DisplayName, DisplayNameIn and DescriptionIn give a mod's new item its own name and description right after the mod registers it, before the world starts.",
+          "area": "api",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Spell signals name their caster",
+          "text": "ImpactSignalEvent's Impact.Root names the caster also for spells whose effect ends in the same step it signals, such as an area, a cone or a projectile's hit.",
+          "area": "api",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Rules.Policy reads rules.json from the start",
+          "text": "Rules.Policy reads the server's rules.json from the start, not only after a rule set, NoClip or Unlimited Flight had run.",
+          "area": "api",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Clearer docs for ControlTarget and SetBuffDuration",
+          "text": "CreatureCommands.ControlTarget's docs say the creature holds the target only while its current action runs, and Items.SetBuffDuration's say it works on gear and eternal spells, not food stacks.",
+          "area": "api",
+          "kind": "improved"
+        },
+        {
+          "title": "FlightPose says the pose a player flies with",
+          "text": "Rules.Of(player).FlightPose and /creative effect say Superman for a player whose game can't show Levitate yet, which is the pose that player actually flies with.",
+          "area": "api",
+          "kind": "fix",
+          "gamePending": true
+        }
+      ]
+    },
+    {
       "version": "0.2.0-dev.33.23",
       "date": "2026-12-21",
       "title": "Placed things kept safe, revive and ammo lists",
@@ -8390,7 +8577,7 @@
   ],
   "upcoming": [
     {
-      "version": "0.2.0-dev.33.24",
+      "version": "0.2.0-dev.33.25",
       "status": "next",
       "title": "Fixes as they are reviewed",
       "summary": "A fix patch: fixes from players' reports, shipped as each is reviewed. New features go to 1.0.",

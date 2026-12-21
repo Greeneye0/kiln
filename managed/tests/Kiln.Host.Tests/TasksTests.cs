@@ -166,6 +166,38 @@ public sealed class TasksTests : HostTaskTest
     }
 
     [Fact]
+    public void A_cancel_reaches_the_core_before_the_work_sees_its_token()
+    {
+        // The core records a lease whose work stopped on its own token Cancelled only when a cancel was asked of it,
+        // else Faulted. The cancel waits at the core's door until the work could have ended: had the token been
+        // signalled first, the work would end before the core heard of the cancel (the [3,4,4] flake of the test above).
+        var mod = NewMod("alpha");
+        var cancellation = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var cancelled = mod.Tasks.Run("cancelled", async ctx =>
+        {
+            cancellation.SetResult(ctx.Cancellation);
+            await Task.Delay(Timeout.Infinite, ctx.Cancellation);
+        });
+        Native.WaitIdle();
+        var token = cancellation.Task.Result;
+        var lease = Native.LeaseNamed("cancelled")!.Id;
+        var signalledFirst = false;
+        Native.BeforeCancel = _ =>
+        {
+            if (!token.IsCancellationRequested) return;
+            signalledFirst = true;
+            Until(() => Native.LeaseNamed("cancelled") is not { State: FakeNativeTasks.Running });
+        };
+        cancelled.Cancel();
+        Native.BeforeCancel = null;
+        Ended(cancelled);
+        Quiesce();
+        Assert.False(signalledFirst, "the task's token was signalled before the core heard of the cancel");
+        Assert.Equal(KilnTaskState.Cancelled, cancelled.State);
+        lock (Native.Ends) Assert.Equal(FakeNativeTasks.Cancelled, Native.Ends.Single(e => e.Lease == lease).State);
+    }
+
+    [Fact]
     public void A_suspended_task_holds_no_worker()
     {
         Use(1);  // one worker: a task parked on an await must not hold it

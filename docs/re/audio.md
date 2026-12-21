@@ -181,16 +181,17 @@ stereo), chosen by environment (biome/dungeon), weather, time of day and battle 
 | SoundSetPosition | `0x1069ba0` | `void (SoundSystem*, u32 instance, const i64 pos[3])` (the FX controller calls it every frame for attached sounds) |
 | SoundIsPlaying | `0x105e8e0` | `bool (SoundSystem*, u32 instance)` |
 
-**SoundSetVolume's fade** **[dis]** (static, December 2026, every client build with a verified sigdb record): it looks the
-instance up, stores the volume as given at `inst+0x4c`, multiplies it by the instance's base volume (`inst+0x48`) and
-tail-calls SetVoiceVolume with the fade still in r9; SetVoiceVolume clamps the value, finds the voice and writes
+**SoundSetVolume's fade** **[dis]** (static, December 2026, every client build with a verified sigdb record): it looks
+the instance up, stores the volume as given at `inst+0x4c`, multiplies it by the instance's base volume (`inst+0x48`)
+and tail-calls SetVoiceVolume with the fade still in r9; SetVoiceVolume clamps the value, finds the voice and writes
 `voice+0x30`, and no path reads r9. The voice-pool update later sends the new value to the mixer as a "voice params"
 command (type 8); the fades that work are SoundStop's (a type-4 command carrying the fade). So a volume change through
 this function is instant whatever the fade (the mixer may smooth a step over a few milliseconds; its type-8 handler was
-not found). The game's own callers pass 0, a register or 20 ms. kiln.audio therefore steps a fade itself (since 1.0:
-docs/kiln/services/audio.md "Fades"). SoundSetVolume / SetVoiceVolume by client: 26404966 `0x1069b30`/`0x106d190`,
-26430625 `0x1069c10`/`0x106d270`, 27054636 `0x1091b60`/`0x10951c0`, 27063612 `0x1092640`/`0x1095ca0`, 27093864
-`0x1091c40`/`0x10952a0`, 27234833 `0x1092160`/`0x10957c0`, 27410447 `0x1092230`/`0x1095890`.
+not found). The game's own callers pass 0, a register or 20 ms. kiln.audio therefore steps a fade itself (since
+0.2.0-dev.33.24: docs/kiln/services/audio.md "Fades"). SoundSetVolume / SetVoiceVolume by client: 26404966
+`0x1069b30`/`0x106d190`, 26430625 `0x1069c10`/`0x106d270`, 27054636 `0x1091b60`/`0x10951c0`, 27063612
+`0x1092640`/`0x1095ca0`, 27093864 `0x1091c40`/`0x10952a0`, 27234833 `0x1092160`/`0x10957c0`, 27410447
+`0x1092230`/`0x1095890`.
 
 `PlayParams` (0x28 B): `+0x00` u64 (0 in every caller seen); `+0x08` x, `+0x10` y, `+0x18` z as **i64 32.32
 fixed-point metres** (world position; callers compute `(i64)(f × 2³²)`, constant `0x4f800000`); `+0x20` f32

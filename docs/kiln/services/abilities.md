@@ -1527,7 +1527,9 @@ content changes. Nothing per tick when nobody asks.
   keeps is the game's choice per component (`World.WriteInfo<T>().SaveTracked`: `CurrentTransform`, `Level`, `Fuel` yes;
   `Health`, `Comfort` no on a dedicated server): a write of an untracked component lasts until the world reloads.
 - **Built-ins**: `kiln.Log(value)` (one kiln.log line) and `kiln.Signal(value, tag)` → `ImpactSignalEvent`
-  (`Tag`, `Value`, `AsInt/AsFloat/AsEntity`, `Impact`, `Site`). Neither suspends.
+  (`Tag`, `Value`, `AsInt/AsFloat/AsEntity`, `Impact`, `Site`). Neither suspends. A signal's `Impact.Root` is read when
+  `kiln.Signal` runs (since 0.2.0-dev.33.24), so a program that ends its entity in the step it signals (an area, a cone, an
+  item's use, a projectile's hit) still names its caster; where the ECS bridge is off it is read in the next Pre, as before.
 - **Programs**: ship them as kiln.assets resources (`assets/assets.json`, kind `resource`, type
   `keen::ImpactProgram`, mode `new`; `tools/impact` cooks them). Kiln keeps its own copy of each, whose calls of Kiln
   natives go through Kiln's routers (next section). The game fills its ImpactRegistry while the world

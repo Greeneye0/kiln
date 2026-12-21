@@ -24,7 +24,7 @@ g++ -std=c++20 -O1 -g -pthread -Wall -Wextra -fsanitize=address,undefined -fno-s
 g++ -std=c++20 -O1 -g -pthread -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined \
     -I"$here/stubs" -I"$here/../../../core/abi" -I"$here/../../../third_party" "$here/probe_window_test.cpp" -o "$out/probe_window_test"
 "$out/probe_window_test"
-# kiln.audio's own volume fades and the volume read, on an injected fade clock (since 1.0)
+# kiln.audio's own volume fades (since 0.2.0-dev.33.24) and the volume read (since 1.0), on an injected fade clock
 g++ -std=c++20 -O1 -g -pthread -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined \
     -I"$here/stubs" -I"$here/../../../core/abi" -I"$here/../../../third_party" \
     "$here/fade_test.cpp" "$here/vibration_test.cpp" -o "$out/fade_test"

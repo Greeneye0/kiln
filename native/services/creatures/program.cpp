@@ -275,12 +275,17 @@ void KILN_CALL mark_update(KilnProgramCtx* ctx, void* user) {
              P.mark->program, todo.size(), seen, left, static_cast<unsigned long long>(g_marked.load() - before), absent, untracked);
 }
 
-void KILN_CALL marks_world_event(const KilnWorldEvent* e, void*) {
-    if (e && e->kind == KILN_WORLD_SERVER && (e->event == KILN_WORLD_STARTED || e->event == KILN_WORLD_STOPPING)) {
-        marks_clear();  // STARTED is available even when the core cannot observe STOPPING
-        std::lock_guard lock(g_mu);
-        g_control.clear();  // entity IDs must not carry to the next world
-    }
+// A server world starts or stops: what is pending names its entities, and none of it may reach the next world. STARTED is
+// available even when the core cannot observe STOPPING.
+void KILN_CALL world_event(const KilnWorldEvent* e, void*) {
+    if (!e || e->kind != KILN_WORLD_SERVER || (e->event != KILN_WORLD_STARTED && e->event != KILN_WORLD_STOPPING)) return;
+    marks_clear();
+    // the commands queued in the world's last tick (since 0.2.0-dev.33.24: they were sent in the next world's first step,
+    // with entity ids of the old one; one point oh's ControlTarget review)
+    std::lock_guard lock(g_mu);
+    g_queue.clear();
+    g_npc_queue.clear();
+    g_control.clear();  // ControlTarget's pending records (since 1.0): entity ids must not carry to the next world
 }
 
 // ControlCombatTarget.targetId's offset in the running game (g_control_offset), or -1 (logged once).
@@ -312,8 +317,8 @@ void program_register(const void* api) {
     }
     KilnHandle lifecycle = 0;
     if (g_api->size < offsetof(KilnApi, subscribe_world) + sizeof(g_api->subscribe_world) || !g_api->subscribe_world ||
-        g_api->subscribe_world(g_owner, &marks_world_event, nullptr, &lifecycle) != KILN_OK)
-        KC_W("marks: world lifecycle unavailable; pending requests can only expire");
+        g_api->subscribe_world(g_owner, &world_event, nullptr, &lifecycle) != KILN_OK)
+        KC_W("world lifecycle unavailable: pending marks can only expire, and commands queued as a world stops go out in the next");
     // Villager.SetHome (since 0.2.0-dev.31.33, Living Legends #26): a villager's home is ActiveNpcStateSaved.spawnPosition,
     // saved with the world, so Kiln.Creatures changes it with a tracked write under this service's own name. A service has
     // no manifest: it declares here, in on_ready, before the first server world registers its programs.

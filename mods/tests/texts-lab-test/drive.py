@@ -8,7 +8,8 @@
 # tools/run lab gives KILN_LAB_DIR (the lab folder) and KILN_LAB_PORT (its labPort); it runs from the checkout's root:
 #   tools/run lab <wt> --name texts-lab --build --mod mods/tests/labbot-test --mod mods/tests/texts-lab-test --out <out> \
 #     -- python3 -I mods/tests/texts-lab-test/drive.py
-# Passing: exit 0 and "DRIVER SUMMARY 9 passed, 0 failed" (done + 8 answers), the mod's "SUMMARY 16 passed, 0 failed".
+# Passing: exit 0 and "DRIVER SUMMARY 9 passed, 0 failed" (done + 8 answers), the mod's "SUMMARY 20 passed, 0 failed" (33.24:
+# 4 of them read the spell's texts before the world runs, one right after Spells.Define in OnLoad).
 import os
 import sys
 import time
