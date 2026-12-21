@@ -10994,7 +10994,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_vfx::KilnVfxPlay, offset_rotation) == 100);
     assert!(core::mem::offset_of!(crate::services::kiln_vfx::KilnVfxPlay, verify_radius) == 116);
     assert!(core::mem::offset_of!(crate::services::kiln_vfx::KilnVfxPlay, lifetime_ns) == 120);
-    assert!(core::mem::size_of::<crate::services::kiln_vfx::KilnVfxInfo>() == 88);
+    assert!(core::mem::size_of::<crate::services::kiln_vfx::KilnVfxInfo>() == 160);
     assert!(core::mem::align_of::<crate::services::kiln_vfx::KilnVfxInfo>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_vfx::KilnVfxInfo, size) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_vfx::KilnVfxInfo, state) == 4);
@@ -11009,6 +11009,14 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_vfx::KilnVfxInfo, ended_ms) == 48);
     assert!(core::mem::offset_of!(crate::services::kiln_vfx::KilnVfxInfo, position) == 56);
     assert!(core::mem::offset_of!(crate::services::kiln_vfx::KilnVfxInfo, lifetime_ns) == 80);
+    assert!(core::mem::offset_of!(crate::services::kiln_vfx::KilnVfxInfo, play_flags) == 88);
+    assert!(core::mem::offset_of!(crate::services::kiln_vfx::KilnVfxInfo, slot) == 92);
+    assert!(core::mem::offset_of!(crate::services::kiln_vfx::KilnVfxInfo, rotation) == 96);
+    assert!(core::mem::offset_of!(crate::services::kiln_vfx::KilnVfxInfo, scale) == 112);
+    assert!(core::mem::offset_of!(crate::services::kiln_vfx::KilnVfxInfo, local_offset) == 116);
+    assert!(core::mem::offset_of!(crate::services::kiln_vfx::KilnVfxInfo, world_offset) == 128);
+    assert!(core::mem::offset_of!(crate::services::kiln_vfx::KilnVfxInfo, offset_rotation) == 140);
+    assert!(core::mem::offset_of!(crate::services::kiln_vfx::KilnVfxInfo, pad) == 156);
     assert!(core::mem::size_of::<crate::services::kiln_vfx::KilnVfxStatus>() == 64);
     assert!(core::mem::align_of::<crate::services::kiln_vfx::KilnVfxStatus>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_vfx::KilnVfxStatus, size) == 0);

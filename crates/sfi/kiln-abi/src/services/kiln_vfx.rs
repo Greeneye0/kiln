@@ -24,6 +24,7 @@ pub const KILN_VFX_HAS_PLAY: i32 = 2;
 pub const KILN_VFX_HAS_STRICT_ATTACH: i32 = 64;
 pub const KILN_VFX_INFO_ATTACHED: i32 = 1;
 pub const KILN_VFX_INFO_UNMATCHED: i32 = 2;
+pub const KILN_VFX_INFO_V1_SIZE: u32 = 88;
 pub const KILN_VFX_NONE: i32 = 0;
 pub const KILN_VFX_ON: i32 = 2;
 pub const KILN_VFX_PENDING: i32 = 1;
@@ -73,6 +74,14 @@ pub struct KilnVfxInfo {
     pub ended_ms: u64,
     pub position: KilnVec3,
     pub lifetime_ns: i64,
+    pub play_flags: u32,
+    pub slot: u32,
+    pub rotation: [f32; 4],
+    pub scale: f32,
+    pub local_offset: [f32; 3],
+    pub world_offset: [f32; 3],
+    pub offset_rotation: [f32; 4],
+    pub pad: u32,
 }
 
 #[repr(C)]
