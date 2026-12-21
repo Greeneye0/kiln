@@ -225,8 +225,10 @@ public static unsafe partial class Items
         return Task.FromResult(result);
     }
 
-    /// <summary>Set the base buff duration in seconds for subsequent uses of a stamped item. The game still
-    /// applies its own modifiers. Null restores the default. This does not change an already running buff.</summary>
+    /// <summary>Set the base buff duration in seconds for subsequent uses of a stamped item: a copy with an item entity (gear, an
+    /// eternal spell). The game still applies its own modifiers. Null restores the default. This does not change an already
+    /// running buff. An ordinary food stack has no item entity, so its portions cannot get a time of their own: a food's time
+    /// changes per kind, with the items registry's <c>buff.duration</c>.</summary>
     /// <seealso cref="GearState.BuffDuration"/>
     [ServerOnly, TickThreadOnly]
     public static Task<GearResult> SetBuffDuration(ItemInstanceRef item, double? seconds) =>

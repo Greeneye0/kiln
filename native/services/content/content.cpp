@@ -1664,8 +1664,12 @@ KilnResult KILN_CALL prepare_boot(void*, const KilnBootPrepareInputV1* in, KilnB
 }
 #if KC_GAMEDATA
 // Kiln's own exit step (KilnPluginInfo.on_unload): a live registry report its writer thread has not written yet reaches
-// state/registry.json before the process ends (the thread is never joined; Windows ends it at exit).
-void KILN_CALL registry_exit_step(void*) { registry::stage::flush_reports(); }
+// state/registry.json before the process ends (the thread is never joined; Windows ends it at exit). The game's resources
+// are closed first: the report's map key facts ask the config vocabulary, whose refresh must not read what the game freed.
+void KILN_CALL registry_exit_step(void*) {
+    gd::res_exit_begins();
+    registry::stage::flush_reports();
+}
 void KILN_CALL registry_ready(void*) {
     if (!gf::bound() && g_api) gf::bind_from(g_api);
     registry::altar_ui::arm(g_api, g_owner);

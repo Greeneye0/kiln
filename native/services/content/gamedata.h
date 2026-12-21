@@ -257,7 +257,12 @@ inline const TType* component_type(const std::string& brief, std::string* why) {
 }
 
 // ============================================================================================= resources ========
-bool res_ready();
+bool res_ready();  // the resources can be read now: bound (a world was ready), no world stopped since, no process exit
+// The lifecycle of the resource reads (gamedata_res.cpp): gd_world_reset closes them, gd_world_ready opens them again,
+// kiln.content's exit step (on_unload) closes them for good. Closed, res_list / res_data / res_exists find nothing.
+void res_world_stopped();
+void res_world_begins();
+void res_exit_begins();
 const char* res_via();
 uintptr_t res_data(const uint8_t guid[16], uint32_t type, uint64_t* size = nullptr);
 bool res_list(uint32_t type, std::vector<std::array<uint8_t, 16>>* guids);

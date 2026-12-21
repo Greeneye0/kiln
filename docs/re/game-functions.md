@@ -3068,7 +3068,7 @@ Returns the outgoing event buffer pointer of an ECS program job (native/services
 
 ### `types.programRunner`
 
-Executes one scheduled ECS program slice (native/services/world/wraps.cpp). Hooked lazily via detour_typed_checked at priority 1000 to record the engine slice pointer in TLS for WhenArchetype filters.
+Executes one scheduled ECS program slice (native/services/world/wraps.cpp). The runner has one typed hook, shared through gate-function subscriptions: kiln.world's checked on_runner_before/on_runner_after at priority 1000 (label 'world/slice-record') keep the engine's slice record on a per-thread nesting stack for WhenArchetype filters, and kiln.types' runner_before/runner_after at priority 0 (label 'types/ProgramRunner') skip switched-off systems and time slices.
 
 - Stable id: `0x003600d9`
 - Symbol: `types/ProgramRunner` (both, jobWorker, win64)

@@ -96,7 +96,9 @@ public static unsafe class Rules
     /// <summary>Defines a preset for as long as the calling mod is loaded (a server file of the same name wins).</summary>
     public static IDisposable DefinePreset(string name, PlayerRules rules) => RulesPresets.Define(name, rules, ModContext.CurrentMod);
 
-    /// <summary>The server's limits on everyone's rules (<c>&lt;configDir&gt;/rules.json</c>; edits apply within a second).</summary>
+    /// <summary>The server's limits on everyone's rules (<c>&lt;configDir&gt;/rules.json</c>; edits apply within a second), from the first
+    /// read, before any rule set (since 0.2.0-dev.33.24; before, the defaults until a rule set, NoClip or Unlimited Flight ran). Any
+    /// thread: on the tick thread the first read registers the file; elsewhere, until then, it is read as it is now.</summary>
     public static RulesPolicy Policy => RulesRuntime.Policy;
 
     /// <summary>Treats a player character that is not a joined player (a <c>1_Player</c> a lab test spawned) as a player:

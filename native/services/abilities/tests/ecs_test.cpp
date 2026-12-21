@@ -55,6 +55,30 @@ int main() {
     }
     serial_answer = KILN_NATIVE_ECS_REASON_NONE;
     if (ecs_for(&call, &iter) != nullptr) { ++failed; puts("FAIL once off for the world, it stays off"); }
+
+    // 33.24: a signal's root (ImpactRef.Root) is read at kiln.Signal's ECALL through the bridge, while its entity is there (a
+    // program that ends its entity in that step has no ImpactHierarchy left at the next Pre)
+    g_ecs_state = KILN_NATIVE_ECS_ON;
+    g_ecs_reason = 0;
+    read_rc = KILN_OK;
+    std::memset(data, 0, sizeof data);
+    const uint32_t caster = 15;
+    std::memcpy(data + 4, &caster, 4);  // ImpactHierarchy: +4 its root
+    if (signal_root(&ctx, 2048) != 15) { ++failed; puts("FAIL a signal's root is its entity's ImpactHierarchy root, read at the signal"); }
+    if (signal_root(&ctx, 0) != 0) { ++failed; puts("FAIL a signal with no entity has no root"); }
+    read_rc = KILN_ERR_NOT_FOUND;
+    if (signal_root(&ctx, 2048) != 0 || g_ecs_state != KILN_NATIVE_ECS_ON) {
+        ++failed; puts("FAIL an entity without an ImpactHierarchy gives 0 (the next Pre reads it) and leaves the bridge on");
+    }
+    read_rc = KILN_OK;
+    NativeCtx other{};
+    other.iter_ctx = ctx.iter_ctx;
+    if (signal_root(&other, 2048) != 0) { ++failed; puts("FAIL no read for a frame that is not the active one"); }
+    t_slot = -1;
+    if (signal_root(&ctx, 2048) != 0) { ++failed; puts("FAIL no read outside a native's thunk"); }
+    t_slot = 0;
+    g_ecs_state = KILN_NATIVE_ECS_OFF;
+    if (signal_root(&ctx, 2048) != 0) { ++failed; puts("FAIL no read while the bridge is off in this world (not serial): the next Pre reads it"); }
     printf("ecs_test: %d failures\n", failed);
     return failed ? 1 : 0;
 }
