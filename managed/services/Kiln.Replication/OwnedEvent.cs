@@ -8,8 +8,11 @@ namespace Kiln;
 /// every handler (with its mod's code) stayed for the process.</summary>
 /// <remarks>Each handler added is kept as its own entries (one per delegate of its invocation list) with the mod that added
 /// it, so a mod's unload takes out exactly the entries that mod added and still holds, never an equal delegate another mod (or
-/// Kiln) added. <c>-=</c> works as on a plain event: it takes out the last run of entries equal to the handler's invocation
-/// list.</remarks>
+/// Kiln) added. <c>-=</c> works as on a plain event (the last run of entries equal to the handler's invocation list), taking
+/// the caller's own entries first: a mod's <c>-=</c> never takes out another mod's equal delegate while it holds one of its
+/// own, which its unload would then take out as well. A late <c>-=</c> takes out nothing (what its mod added went at its
+/// unload). The per-mod cleanup holds the event weakly, so the event of an extension that went (with its handlers) is never
+/// kept by a mod still loaded.</remarks>
 internal sealed class OwnedEvent<T>(string api) where T : Delegate
 {
     private readonly object _gate = new();
@@ -52,20 +55,29 @@ internal sealed class OwnedEvent<T>(string api) where T : Delegate
 
     internal void Remove(T? handler)
     {
-        if (handler is null) return;
+        // a late -= (code of a mod that already unloaded) takes out nothing: its own entries went at its unload, and an equal
+        // delegate left is another mod's (or Kiln's)
+        if (handler is null || !ModContext.TryCaller(api, out var mod)) return;
         var run = handler.GetInvocationList();
         lock (_gate)
         {
-            // as Delegate.Remove: the last run of entries equal to the handler's invocation list
-            for (var i = _entries.Length - run.Length; i >= 0; i--)
-            {
-                var k = 0;
-                while (k < run.Length && _entries[i + k].Handler.Equals(run[k])) k++;
-                if (k < run.Length) continue;
-                Publish([.. _entries[..i], .. _entries[(i + run.Length)..]]);
-                return;
-            }
+            // as Delegate.Remove (the last run of entries equal to the handler's invocation list), the caller's own first
+            var at = LastRun(run, mod, own: true);
+            if (at < 0) at = LastRun(run, null, own: false);
+            if (at >= 0) Publish([.. _entries[..at], .. _entries[(at + run.Length)..]]);
         }
+    }
+
+    // Under _gate: where the last run of entries equal to run starts (all of owner's when own), or -1.
+    private int LastRun(Delegate[] run, ModContext? owner, bool own)
+    {
+        for (var i = _entries.Length - run.Length; i >= 0; i--)
+        {
+            var k = 0;
+            while (k < run.Length && _entries[i + k].Handler.Equals(run[k]) && (!own || ReferenceEquals(_entries[i + k].Owner, owner))) k++;
+            if (k == run.Length) return i;
+        }
+        return -1;
     }
 
     // Subscribes the mod's cleanup once, under the gate: a second add that finds the mod watched knows the cleanup is
@@ -75,11 +87,18 @@ internal sealed class OwnedEvent<T>(string api) where T : Delegate
         lock (_gate)
         {
             if (_watched.Contains(mod)) return true;
-            if (!mod.TryOnRetiring(() => DropOwnedBy(mod))) return false;
+            if (!mod.TryOnRetiring(DropLater(new WeakReference<OwnedEvent<T>>(this), mod))) return false;
             _watched.Add(mod);
             return true;
         }
     }
+
+    // Static, so the cleanup captures the event only weakly: an extension's Changed event goes with its extension, whichever
+    // mod's cleanup is still subscribed (a static event is held by its field anyway).
+    private static Action DropLater(WeakReference<OwnedEvent<T>> ev, ModContext mod) => () =>
+    {
+        if (ev.TryGetTarget(out var e)) e.DropOwnedBy(mod);
+    };
 
     private void DropOwnedBy(ModContext mod)
     {

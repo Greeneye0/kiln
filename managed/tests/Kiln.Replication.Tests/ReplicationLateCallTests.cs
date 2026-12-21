@@ -261,6 +261,122 @@ public sealed class ReplicationLateCallTests : IDisposable
         }
     }
 
+    // R3a second review: a mod's -= took out the last equal entry whoever added it. With a and b both holding Shared (a's
+    // added first), a's -= took out b's, and a's unload then took out a's own: b lost the handler it never removed. A -=
+    // takes the caller's own entries first now.
+    [Fact]
+    public void A_mods_minus_takes_out_its_own_equal_handler_never_another_mods()
+    {
+        var a = NewMod("repl-own-a", 7314);
+        var b = NewMod("repl-own-b", 7315);
+        As(a, () => { Replication.Touched += Shared; return 0; });
+        As(b, () => { Replication.Touched += Shared; return 0; });
+        try
+        {
+            As(a, () => { Replication.Touched -= Shared; return 0; });
+            a.Retire();
+            Assert.Equal(new Delegate[] { (Action<TouchResult>)Shared }, Handlers(Replication.TouchedHandlers.Handlers));
+            b.Retire();
+            Assert.Empty(Handlers(Replication.TouchedHandlers.Handlers));
+        }
+        finally
+        {
+            a.Retire();
+            b.Retire();
+        }
+    }
+
+    // R3a second review: a late -= (code of a mod that already unloaded) took out another mod's equal handler.
+    [Fact]
+    public void A_late_minus_takes_out_nothing()
+    {
+        var gone = NewMod("repl-late-minus", 7316);
+        var live = NewMod("repl-live-minus", 7317);
+        As(live, () => { Replication.Touched += Shared; return 0; });
+        try
+        {
+            LateCalls.LateCall(gone, () => Replication.Touched -= Shared, () => Handlers(Replication.TouchedHandlers.Handlers).Length);
+            Assert.Equal(new Delegate[] { (Action<TouchResult>)Shared }, Handlers(Replication.TouchedHandlers.Handlers));
+        }
+        finally
+        {
+            live.Retire();
+        }
+    }
+
+    // R3a second review (the first review's "not fixed" Changed handlers): an extension's Changed handlers were a plain event.
+    // A late add stayed (with the gone mod's code) for as long as the extension, and a mod's handler on another mod's (or
+    // Kiln's) extension stayed after its unload, keeping its code; it was even raised, as the extension's mod. A late add adds
+    // nothing now, and a mod's handlers go with it.
+    [Fact]
+    public void A_late_Changed_add_adds_nothing()
+    {
+        var ext = Replication.Extension<Water>(_name, 1);                  // Kiln's own
+        _dispose.Add(ext);
+        var mod = NewMod("repl-late-changed", 7318);
+        LateCalls.LateCall(mod, () => ext.Changed += _ => { }, () => ext.ChangedHandlers);
+        Assert.Equal(0, ext.ChangedHandlers);
+    }
+
+    [Fact]
+    public void After_its_unload_nothing_holds_a_mods_Changed_handler_on_an_extension_still_registered()
+    {
+        var owner = NewMod("repl-changed-owner", 7319);                    // loaded for the whole test
+        var guest = NewMod("repl-changed-guest", 7320);
+        var ext = As(owner, () => Replication.Extension<Water>(_name, 1));
+        var captured = WatchAs(guest, ext);
+        Assert.Equal(1, ext.ChangedHandlers);
+        guest.Retire();
+        Assert.Equal(0, ext.ChangedHandlers);
+        Assert.True(Collected(captured));
+        Assert.True(ext.IsRegistered);
+        owner.Retire();
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static WeakReference WatchAs(ModContext mod, ReplicatedExtension<Water> ext)
+    {
+        var state = new object();
+        As(mod, () =>
+        {
+            ext.Changed += _ => GC.KeepAlive(state);
+            return 0;
+        });
+        return new WeakReference(state);
+    }
+
+    // R3a second review: the cleanup a guest's Changed handler subscribed held the extension's event strongly, so once the
+    // extension's mod unloaded first, the guest (still loaded) kept the event and what was left on it (here a handler added
+    // with no mod on the thread, standing for the owner's code) until the guest unloaded too.
+    [Fact]
+    public void After_its_unload_a_mods_extension_event_is_not_held_by_a_Changed_handler_of_a_mod_still_loaded()
+    {
+        var owner = NewMod("repl-changed-weak-owner", 7321);
+        var guest = NewMod("repl-changed-weak-guest", 7322);              // loaded for the whole test
+        var captured = OwnAndWatch(owner, guest, _name);
+        owner.Retire();
+        Assert.False(Registered(_name));
+        Assert.Equal(1, guest.RetiringHandlers);                          // its cleanup is still there, and harmless
+        Assert.True(Collected(captured));
+        guest.Retire();
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static WeakReference OwnAndWatch(ModContext owner, ModContext guest, string name)
+    {
+        var state = new object();
+        var ext = As(owner, () => Replication.Extension<Water>(name, 1));
+        ext.Changed += _ => GC.KeepAlive(state);                          // no mod on the thread: kept until the extension goes
+        As(guest, () =>
+        {
+            ext.Changed += Ignore;
+            return 0;
+        });
+        return new WeakReference(state);
+    }
+
+    private static void Ignore(ReplExtensionChanged<Water> _) { }
+
     // On the test kit's kiln.repl: the dead instance used to hand its revoked owner to kiln.repl (a hold of the counters, a
     // watch slot), and with no mod on the thread the call ran as Kiln.Replication's own owner, for the rest of the session.
     [Fact]

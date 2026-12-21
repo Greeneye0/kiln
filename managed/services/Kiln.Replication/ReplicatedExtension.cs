@@ -259,7 +259,7 @@ public sealed class ReplicatedExtension<T> : ReplicatedExtension, IDisposable wh
 {
     private SidecarProvider[] _providers = [];
     private readonly object _gate = new();
-    private Action<ReplExtensionChanged<T>>? _changed;
+    private readonly OwnedEvent<Action<ReplExtensionChanged<T>>> _changed = new("ReplicatedExtension.Changed");
 
     internal ReplicatedExtension(string name, int version, int size, uint layoutHash, ModContext? owner)
         : base(name, version, size, layoutHash) => Owner = owner;
@@ -376,16 +376,22 @@ public sealed class ReplicatedExtension<T> : ReplicatedExtension, IDisposable wh
     }
 
     /// <summary>A value changed. Server: raised on the tick thread for every value sent to a peer (and cleared there).
-    /// Client: raised on the main thread when a value from the server arrives or goes. A handler's exception is logged.</summary>
+    /// Client: raised on the main thread when a value from the server arrives or goes. A handler's exception is logged. A
+    /// mod's handler goes when that mod unloads, also on another mod's (or Kiln's) extension, and one added by a late call
+    /// (code of a mod that already unloaded: its own thread, a timer, or an await that resumes after the unload) is not added
+    /// (since 1.0; before, a handler stayed until the extension went, with its mod's code).</summary>
     public event Action<ReplExtensionChanged<T>>? Changed
     {
-        add { lock (_gate) _changed += value; }
-        remove { lock (_gate) _changed -= value; }
+        add => _changed.Add(value);
+        remove => _changed.Remove(value);
     }
+
+    /// <summary>Tests: how many Changed handlers it holds.</summary>
+    internal int ChangedHandlers => _changed.Count;
 
     internal override void RaiseChanged(EntityId entity, uint createTick, ReadOnlySpan<byte> value, NetPeer? peer)
     {
-        var handlers = Volatile.Read(ref _changed);
+        var handlers = _changed.Handlers;
         if (handlers is null) return;
         T? v = value.Length == Size ? MemoryMarshal.Read<T>(value) : null;
         var e = new ReplExtensionChanged<T>(entity, createTick, v, peer);

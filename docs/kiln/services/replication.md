@@ -211,7 +211,8 @@ announced with kiln:repl message 4). `On<TComponent>(provider)` (server) runs th
 entities with that component that a peer with the extension was sent; a value that changed travels on Kiln's channel
 `kiln:repl` v1 (DEFS 0, UPDATE 1, CLEAR 2, RESYNC 3, ANNOUNCE 4), keyed by (entity, the tick of the create that peer got),
 so a value can never land on a reused id. A client reads it with `TryGet` (any thread) and `Changed` (main thread); a
-hosted world's own client reads the server's values directly. A vanilla client, and a Kiln client without the extension,
+hosted world's own client reads the server's values directly. A mod's providers and `Changed` handlers go when that mod
+unloads, on any mod's (or Kiln's) extension, and a late call (code of a mod that already unloaded) adds none (since 1.0). A vanilla client, and a Kiln client without the extension,
 never get a frame. Since 0.2.0-dev.32.28, when Kiln's buffer for a machine was full and dropped records (a `Gap`: it
 drops whole records, so it cannot say which ids went and came back inside them), the server stops trusting that peer's
 generations: it sends every value of that peer again with `createTick` 0 (a CLEAR for one the client may still hold
