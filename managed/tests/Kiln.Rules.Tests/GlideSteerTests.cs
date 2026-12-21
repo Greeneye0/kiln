@@ -381,6 +381,9 @@ public sealed unsafe class GlideSteerTests
             Assert.Equal((speed, sprint), (server.TheirGame.FlightVerticalSpeed, server.TheirGame.FlightVerticalSprint));
             Assert.Equal(flags, server.ServerWorld.Flags);
             Assert.Equal(flags, server.TheirGame.Flags);
+            // the read-back (Rules.Of combines with WithFlightSpeeds) says the speeds both worlds fly with
+            var said = RulesRuntime.WithFlightSpeeds(desired, RulesRuntime.CanPredictFlightSpeeds(P));
+            if (flags != 0) Assert.Equal((speed, sprint), ((float)said.FlightVerticalSpeed, (float)said.FlightVerticalSprintFactor));
         }
 
         var old = server.Connect(904);

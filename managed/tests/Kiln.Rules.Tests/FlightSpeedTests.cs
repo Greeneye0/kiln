@@ -85,13 +85,49 @@ public class FlightSpeedTests
         {
             Assert.Empty(new PlayerRules { FlightVerticalSpeed = fine, FlightVerticalSprintFactor = fine }.Problems());
         }
-        // past the float range: the read-back keeps the double, kiln.rules gets the largest float (never Infinity)
+        // past the float range: kiln.rules gets the largest float (never Infinity), and the read-back says what is in effect
         var huge = Combine(Flight, new PlayerRules { FlightVerticalSpeed = 1e300, FlightVerticalSprintFactor = 1e40 });
-        Assert.Equal(1e300, huge.FlightVerticalSpeed);
+        Assert.Equal((double)float.MaxValue, huge.FlightVerticalSpeed);
+        Assert.Equal((double)float.MaxValue, huge.FlightVerticalSprintFactor);
         Assert.Equal(float.MaxValue, huge.Native.FlightVerticalSpeed);
         Assert.Equal(float.MaxValue, huge.Native.FlightVerticalSprint);
         Assert.Equal(float.MaxValue, EffectiveRules.Single(double.MaxValue));
         Assert.Equal(3f, EffectiveRules.Single(3));
+        Assert.Equal(3.0, RulesMath.InFloat(3));
+        Assert.Equal((double)float.MaxValue, RulesMath.InFloat(1e39));
+        // -0 is 0 (allowed, as 0), and reads back and logs as 0
+        var negativeZero = Combine(Flight, new PlayerRules { FlightVerticalSpeed = -0.0 });
+        Assert.Empty(new PlayerRules { FlightVerticalSpeed = -0.0 }.Problems());
+        Assert.False(double.IsNegative(negativeZero.FlightVerticalSpeed));
+        Assert.Contains("up and down 0 m/s", negativeZero.ToString());
+        Assert.False(float.IsNegative(negativeZero.Native.FlightVerticalSpeed));
+    }
+
+    [Fact]
+    public void TheReadBackSaysTheEarlierSpeedsForAPlayerWhoseGameCannotReadThem()
+    {
+        var both = Combine(Flight, Slow);
+        Assert.Same(both, RulesRuntime.WithFlightSpeeds(both, ready: true));
+        var defaults = Combine(Flight);
+        Assert.Same(defaults, RulesRuntime.WithFlightSpeeds(defaults, ready: false));  // nothing to hold back
+        // a game that has not said it reads them flies at 8 m/s and x2.5 on both sides: Rules.Of says so
+        var held = RulesRuntime.WithFlightSpeeds(both, ready: false);
+        Assert.Equal(8.0, held.FlightVerticalSpeed);
+        Assert.Equal(2.5, held.FlightVerticalSprintFactor);
+        Assert.Equal(both.Native.WithoutFlightSpeeds, held.Native);
+        Assert.Contains("flightVerticalSpeedUnavailable", held.Denied);
+        Assert.Contains("flightVerticalSprintFactorUnavailable", held.Denied);
+        Assert.DoesNotContain("up and down", held.ToString());
+        // each value on its own
+        var speedOnly = RulesRuntime.WithFlightSpeeds(Combine(Flight, new PlayerRules { FlightVerticalSpeed = 3 }), ready: false);
+        Assert.Equal(new[] { "flightVerticalSpeedUnavailable" }, speedOnly.Denied);
+        var sprintOnly = RulesRuntime.WithFlightSpeeds(Combine(Flight, new PlayerRules { FlightVerticalSprintFactor = 1 }), ready: false);
+        Assert.Equal(new[] { "flightVerticalSprintFactorUnavailable" }, sprintOnly.Denied);
+        // NoClip's flight too; without a flight the speeds change nothing, so nothing is denied
+        Assert.Contains("flightVerticalSpeedUnavailable", RulesRuntime.WithFlightSpeeds(Combine(new PlayerRules { NoClip = true }, Slow), ready: false).Denied);
+        var none = RulesRuntime.WithFlightSpeeds(Combine(Slow), ready: false);
+        Assert.Equal(8.0, none.FlightVerticalSpeed);
+        Assert.Empty(none.Denied);
     }
 
     [Fact]

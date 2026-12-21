@@ -290,6 +290,7 @@ internal static unsafe class RulesRuntime
         var key = CanPredictFlightKey(player);
         var input = key ? RulesNet.FlightInputOf(player) : default;
         var rules = WithFlightKey(RulesCrafting.Supported(RulesMath.Combine(player, matching, _limits, input.Takeoff)), input, key);
+        rules = WithFlightSpeeds(rules, CanPredictFlightSpeeds(player));
         if (rules.CharacterFlight != CharacterFlightMode.BuildingArea) return rules;
         try
         {
@@ -316,6 +317,36 @@ internal static unsafe class RulesRuntime
             };
         return rules with { FlightOn = input.On && rules.CharacterFlight != CharacterFlightMode.Off };
     }
+
+    /// <summary>The flight's vertical speeds in effect for <paramref name="rules"/> (since 0.2.0-dev.33.23): a player whose
+    /// game does not read them (<paramref name="ready"/> false: a Kiln before 0.2.0-dev.33.23, or one that has not said so
+    /// yet) flies at 8 m/s and x2.5 on both sides (Held), so the read-back says that too, and while a flight is on, Denied
+    /// names the value it could not have (<c>flightVerticalSpeedUnavailable</c>, <c>flightVerticalSprintFactorUnavailable</c>).</summary>
+    internal static EffectiveRules WithFlightSpeeds(EffectiveRules rules, bool ready)
+    {
+        var speed = rules.FlightVerticalSpeed != RulesNativePart.DefaultFlightVerticalSpeed;
+        var sprint = rules.FlightVerticalSprintFactor != RulesNativePart.DefaultFlightVerticalSprint;
+        if (ready || !speed && !sprint) return rules;
+        var denied = rules.Denied;
+        if (rules.CharacterFlight != CharacterFlightMode.Off || rules.NoClip)
+        {
+            var list = denied.ToList();
+            if (speed) list.Add("flightVerticalSpeedUnavailable");
+            if (sprint) list.Add("flightVerticalSprintFactorUnavailable");
+            denied = list;
+        }
+        return rules with
+        {
+            FlightVerticalSpeed = RulesNativePart.DefaultFlightVerticalSpeed,
+            FlightVerticalSprintFactor = RulesNativePart.DefaultFlightVerticalSprint,
+            Denied = denied,
+        };
+    }
+
+    // The flight's vertical speeds reach the player's prediction: the host's own player and Kiln's characters always, a
+    // joined game once its connection says it reads them (kiln:rules message 2's features word, since 0.2.0-dev.33.23).
+    internal static bool CanPredictFlightSpeeds(EntityId player) => ClientOf(player) is RulesClient.Host or RulesClient.Simulated ||
+        Network.Available && RulesNet.FlightSpeedsReady(Network.PeerOf(player));
 
     internal static EffectiveRules InFlightArea(EffectiveRules rules, WorldPosition? at, IReadOnlyList<PlayerBase> bases) =>
         rules with { FlightAreaAllowed = at is { } p && bases.Any(b => b.Contains(p)) };
@@ -521,10 +552,9 @@ internal static unsafe class RulesRuntime
             (!Network.Available || !RulesNet.LevitateReady(Network.PeerOf(s.Entity))))
             part = part with { Flags = part.Flags & ~RulesNative.FlightPoseMask };
         // The same for the flight's vertical speeds (since 0.2.0-dev.33.23): an older game would climb at 8 m/s in its
-        // prediction while the server's character climbs at the rule's speed, and be corrected every step.
-        if (part.HasFlightSpeeds && ClientOf(s.Entity) is not (RulesClient.Host or RulesClient.Simulated) &&
-            (!Network.Available || !RulesNet.FlightSpeedsReady(Network.PeerOf(s.Entity))))
-            part = part.WithoutFlightSpeeds;
+        // prediction while the server's character climbs at the rule's speed, and be corrected every step. Combine already
+        // says 8 and 2.5 for such a player (WithFlightSpeeds); this holds them from the step its connection changes.
+        if (part.HasFlightSpeeds && !CanPredictFlightSpeeds(s.Entity)) part = part.WithoutFlightSpeeds;
         return s.Clip is { Restoring: true } ? part with { Flags = part.Flags | RulesNative.NoClip } : part;
     }
 
