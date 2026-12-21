@@ -648,11 +648,12 @@ static void test_components(KilnWorldApi &world) {
     CHECK(passed_other_write);
     CHECK(program_worlds.at("two_events") == KILN_WORLD_SERVER && program_worlds.at("cprog") == KILN_WORLD_CLIENT &&
           program_worlds.at("cprog_def") == KILN_WORLD_CLIENT);
-    CHECK(programs.at("cprog").flags == KILN_PROGRAM_SYSTEM && programs.at("two_events").flags == (KILN_PROGRAM_SYSTEM | KILN_PROGRAM_HOST_ONLY));
+    CHECK(programs.at("cprog").flags == (KILN_PROGRAM_SYSTEM | KILN_PROGRAM_WORLD_SLOTS) &&
+          programs.at("two_events").flags == (KILN_PROGRAM_SYSTEM | KILN_PROGRAM_HOST_ONLY | KILN_PROGRAM_WORLD_SLOTS));
     CHECK(programs.at("cprog_def").events_in.count == 1);
     // one relay per event type per world kind
     CHECK(program_worlds.at("emf_evc_ClientEvent") == KILN_WORLD_CLIENT && program_worlds.at("emf_ev_ClientEvent") == KILN_WORLD_SERVER);
-    CHECK(programs.at("emf_evc_ClientEvent").flags == KILN_PROGRAM_SYSTEM);
+    CHECK(programs.at("emf_evc_ClientEvent").flags == (KILN_PROGRAM_SYSTEM | KILN_PROGRAM_WORLD_SLOTS));
     programs.at("cprog").each(nullptr, nullptr, 0, programs.at("cprog").user);
     CHECK(client_program_runs == 1);
     const_cast<KilnApi *>(g_api)->service = api_service;

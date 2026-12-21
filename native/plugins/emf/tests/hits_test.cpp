@@ -272,7 +272,7 @@ static int test_relay(EmfApi& t) {
     events_on_ready();
     hits_after_ready();
     CHECK(programs.count("emf_ev") == 1);
-    CHECK(programs.at("emf_ev").flags == (KILN_PROGRAM_SYSTEM | KILN_PROGRAM_HOST_ONLY));
+    CHECK(programs.at("emf_ev").flags == (KILN_PROGRAM_SYSTEM | KILN_PROGRAM_HOST_ONLY | KILN_PROGRAM_WORLD_SLOTS));
     CHECK(programs.at("emf_ev").events_in.count == 1);
 
     // ---- one step, two HitEvents: a building hit (never passed, as EMF) and a melee hit on entity 7 ----
