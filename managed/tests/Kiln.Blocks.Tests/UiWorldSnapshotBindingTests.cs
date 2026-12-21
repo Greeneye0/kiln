@@ -331,6 +331,45 @@ public sealed unsafe class UiWorldSnapshotBindingTests : IDisposable
         }
     }
 
+    // A late call (Kiln 1.0): code of a mod that already unloaded (its thread, a timer, an await) asks for nothing, where it
+    // asked as Kiln.Blocks' own owner before: a demand no unload takes back. Its answer is Ok false with "Revoked".
+    [Fact]
+    public void A_late_DemandWorld_of_an_unloaded_mod_asks_for_nothing()
+    {
+        var mod = HostAccess.CreateContext(new ModInfo("demand-late", "demand-late", "1", ""), 0x62, "");
+        UiDemandRegistration? got = null;
+        Kiln.TestKit.LateCalls.LateCall(mod, () => got = BlockUi.DemandWorld(UiWorldFields.LocalVitals), () => _adds,
+            Kiln.TestKit.LateCallShapes.NullUnderFlow);
+        Assert.Equal((false, "Revoked", UiWorldFields.None), (got!.Ok, got.Reason, got.Fields));
+    }
+
+    // A boot author's demand: kiln-core revokes its native owner when its OnBoot returns, so the registration asks for nothing
+    // from then on (it said its fields until the context retired, which a boot author's never does), and a call of its leftover
+    // code is late.
+    [Fact]
+    public void A_boot_authors_demand_asks_for_nothing_once_its_boot_ended()
+    {
+        var outer = ModContext.CurrentMod;
+        var mod = HostAccess.CreateContext(new ModInfo("demand-boot", "demand-boot", "1", ""), 0x63, "");
+        ModContext.CurrentMod = mod;
+        try
+        {
+            var d = BlockUi.DemandWorld(UiWorldFields.LocalVitals);
+            Assert.Equal(UiWorldFields.LocalVitals, d.Fields);
+            mod.EndBoot();
+            Assert.Equal(UiWorldFields.None, d.Fields);
+            var adds = _adds;
+            var late = BlockUi.DemandWorld(UiWorldFields.LocalVitals);
+            Assert.Equal((false, "Revoked", adds), (late.Ok, late.Reason, _adds));
+            d.Dispose();
+        }
+        finally
+        {
+            ModContext.CurrentMod = outer;
+            mod.Retire();
+        }
+    }
+
     [Fact]
     public void A_refused_demand_is_Ok_false_with_its_reason()
     {

@@ -42,7 +42,9 @@ public static partial class BlockUi
     /// from the game while nobody asks. <see cref="UiWorldFields.HostTime"/> on a joined world is accepted and stays
     /// unavailable (<c>DeferredSource</c>): no network subscription is made for it.
     /// </summary>
-    /// <returns>Ok, or Ok false with <c>Budget</c> (a mod holds at most 64 demands, all of them 1024).</returns>
+    /// <returns>Ok, or Ok false with <c>Budget</c> (a mod holds at most 64 demands, all of them 1024), or with <c>Revoked</c>
+    /// for a late call (your mod has unloaded: its own thread, a timer or an await that resumes after the unload), which asks for
+    /// nothing (since 1.0; it asked as Kiln's own before).</returns>
     /// <exception cref="ArgumentException"><paramref name="fields"/> is <see cref="UiWorldFields.None"/> or has an unknown bit.</exception>
     /// <exception cref="KilnUnavailableException"><c>ui.blocks.world</c> is off.</exception>
     /// <exception cref="InvalidOperationException">The calling mod is unloading.</exception>
@@ -52,8 +54,11 @@ public static partial class BlockUi
     {
         if (!UiWorldSnapshotNative.ValidFields(fields))
             throw new ArgumentException($"no known group of live game values in {fields}", nameof(fields));
+        // a late call asks for nothing, not as Kiln's own (a demand no unload would take back). A retired mod's own call goes on
+        // to kiln-core, which refuses its revoked owner with the documented "the mod is unloading".
+        if (!ModContext.TryCaller("BlockUi.DemandWorld", out var mod) && mod is not { Alive: false })
+            return new UiDemandRegistration(false, "Revoked", 0, null);
         UiWorldCaps.Require();
-        var mod = ModContext.CurrentMod;
         return UiWorldSnapshotNative.Demand(UiWorldSnapshotNative.OwnerOf(mod), fields, strict: true, mod);
     }
 }
