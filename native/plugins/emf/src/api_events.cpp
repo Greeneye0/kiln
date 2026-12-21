@@ -7,11 +7,15 @@
 //    registration gets each copy. One program and not one per type (kiln#364): kiln.world holds 64 programs for all of
 //    Kiln, and EMF's own mods took ten of them for their events. A name that is not in the game's
 //    own list of event types keeps a program of its own ("emf_ev_<Event>"): the world refuses a whole program over one
-//    unknown name, so a mod's wrong name costs nobody else their events (relay_plan). The record stride
-//    is the event type's reflected size (TypeByHash), checked against the mod's expected_size; the queue walk is the
-//    one kiln.combat uses (constants combat/evq.*; EMF docs/engine_parts/re_events.md).
+//    unknown name, so a mod's wrong name costs nobody else their events (relay_plan). The programs are laid out by each
+//    world's own type order (kiln.world's Kiln-internal KILN_INTERNAL_PROGRAM_WORLD_SLOTS_33X, kiln#376, where kiln.world
+//    has KILN_INTERNAL_WORLD_CAP_WORLD_SLOTS_33X), so a game build that orders its event types differently from their
+//    names loses no event: a relay asks for its slots in its first update of every world. The
+//    record stride is the event type's reflected size (TypeByHash), checked against the mod's expected_size; the queue
+//    walk is the one kiln.combat uses (constants combat/evq.*; EMF docs/engine_parts/re_events.md).
 //  - programs: the mod's fn(program_context, user) runs inside kiln.world's SYSTEM program on a game worker thread;
-//    program_singleton / program_read_other use kiln.world's iterator slots; emit_event uses the game's own emitter
+//    program_singleton / program_read_other use kiln.world's iterator slots, asked for at each call (a mod's names need
+//    not follow the world's type order either, as in EMF); emit_event uses the game's own emitter
 //    on the job in the events-out slot (as kiln.gameplay does). kiln.world v2 resolves every events-in slot and
 //    exposes tracked other-entity writes using the original program descriptor and its job tracker.
 // Everything is registered in on_ready, after every emf_mod_load, before the server world sets up its programs.
@@ -55,7 +59,8 @@ struct EventReg {
 };
 struct EventType {
     std::string name;
-    int32_t slot = -1;       // its queue in its relay's iterator; -1 while no relay reads it
+    bool relayed = false;    // a registered relay reads it
+    int32_t slot = -1;       // its queue in its relay's iterator, in the world the relay runs in (Relay::slots_known)
     uint32_t stride = 0;     // 0 until the first update read the reflected size
     bool broken = false;     // size unknown / out of bounds / queue walk faulted
     std::vector<std::unique_ptr<EventReg>> regs;
@@ -183,11 +188,31 @@ struct Relay {
     uint8_t kind = EMF_WORLD_SERVER;
     KilnHandle program = 0;
     std::vector<EventType*> types;
+    std::atomic<bool> slots_known{false};  // its types' slots are the running world's; false again when that world stops
 };
 std::vector<std::unique_ptr<Relay>> g_relays;  // written once, in on_ready (g_ev_mutex)
 
 void KILN_CALL relay_each(KilnProgramCtx*, uint64_t* iter, KilnEntity, void* user) {
-    for (EventType* t : static_cast<const Relay*>(user)->types) copy_events(t, iter);
+    auto* relay = static_cast<Relay*>(user);
+    if (!relay->slots_known.load(std::memory_order_acquire)) {
+        bool known = true;
+        for (EventType* t : relay->types) {
+            t->slot = S.world->program_slot(relay->program, KILN_SLOT_EVENT_IN, kstr(t->name));
+            known = known && t->slot >= 0;
+        }
+        relay->slots_known.store(known, std::memory_order_release);
+    }
+    for (EventType* t : relay->types) copy_events(t, iter);
+}
+
+// The world-slots bit (kiln_world_slots_internal.h; 1.0's KILN_PROGRAM_WORLD_SLOTS) where kiln.world says it knows it
+// (KILN_INTERNAL_WORLD_CAP_WORLD_SLOTS_33X). An older kiln.world refuses the bit as an unsupported flag, which would cost
+// every relay and every mod's program; without it they are in name order there, as before, and the slots asked for in
+// the update are the same ones.
+uint32_t world_slots_flag() {
+    return S.world->capabilities && (S.world->capabilities() & KILN_INTERNAL_WORLD_CAP_WORLD_SLOTS_33X)
+               ? uint32_t{KILN_INTERNAL_PROGRAM_WORLD_SLOTS_33X}
+               : 0u;
 }
 
 // The short names of the game's own event types (keen::ecs::<name>), without the two base types every world leaves out
@@ -549,7 +574,7 @@ bool events_add_internal_gated(const char* name, uint32_t expected_size, EmfWorl
 bool events_relay_registered(const char* name) {
     std::lock_guard lock(g_ev_mutex);
     const auto it = g_events.find(name);
-    return it != g_events.end() && it->second->slot >= 0;
+    return it != g_events.end() && it->second->relayed;
 }
 
 void events_on_ready() {
@@ -571,6 +596,7 @@ void events_on_ready() {
     std::lock_guard lock(g_ev_mutex);
     // the relays: a client-world one is registered into every client world and is never HOST_ONLY
     const auto known = Q.ok ? game_event_names() : std::set<std::string, std::less<>>{};
+    const uint32_t world_slots = world_slots_flag();  // the relays' and the mods' programs alike
     for (const uint8_t kind : {uint8_t{EMF_WORLD_SERVER}, uint8_t{EMF_WORLD_CLIENT}}) {
         if (!Q.ok) {
             for (auto& [name, t] : events_of(kind))
@@ -583,7 +609,7 @@ void events_on_ready() {
             for (const EventType* t : relay->types) in.push_back(kstr(t->name));
             KilnProgramDesc d{};
             d.size = sizeof d;
-            d.flags = client ? KILN_PROGRAM_SYSTEM : KILN_PROGRAM_SYSTEM | KILN_PROGRAM_HOST_ONLY;
+            d.flags = KILN_PROGRAM_SYSTEM | world_slots | (client ? 0 : KILN_PROGRAM_HOST_ONLY);
             d.name = kstr(relay->name);
             d.each = &relay_each;
             d.user = relay.get();
@@ -599,9 +625,9 @@ void events_on_ready() {
                 continue;
             }
             for (EventType* t : relay->types) {
-                t->slot = S.world->program_slot(relay->program, KILN_SLOT_EVENT_IN, kstr(t->name));
-                logf(KILN_LOG_INFO, "on_event %s: program %s registered%s (%zu registration(s), queue slot %d)", t->name.c_str(),
-                     relay->name.c_str(), client ? " for the client world" : "", t->regs.size(), t->slot);
+                t->relayed = true;
+                logf(KILN_LOG_INFO, "on_event %s: program %s registered%s (%zu registration(s))", t->name.c_str(),
+                     relay->name.c_str(), client ? " for the client world" : "", t->regs.size());
             }
             g_relays.push_back(std::move(relay));
         }
@@ -613,7 +639,8 @@ void events_on_ready() {
         const bool client = p->kind == EMF_WORLD_CLIENT;
         KilnProgramDesc d{};
         d.size = sizeof d;
-        d.flags = client ? KILN_PROGRAM_SYSTEM : KILN_PROGRAM_SYSTEM | KILN_PROGRAM_HOST_ONLY;  // EMF's kFlagClient / kFlagNotPredicted
+        // EMF's kFlagClient / kFlagNotPredicted; its slots are asked for at each program_* call, in the running world
+        d.flags = KILN_PROGRAM_SYSTEM | world_slots | (client ? 0 : KILN_PROGRAM_HOST_ONLY);
         d.name = kstr(p->name);
         d.each = &prog_each;
         d.user = p.get();
@@ -681,8 +708,11 @@ void events_after_step(EmfWorld* w, uint8_t kind) {
 
 void events_world_stopping() { events_world_stopping(EMF_WORLD_SERVER); }
 
-void events_world_stopping(uint8_t kind) {  // copies of the stopping world's events are never delivered to the next one
+// Copies of the stopping world's events are never delivered to the next one, and its slots never used there.
+void events_world_stopping(uint8_t kind) {
     std::lock_guard lock(g_ev_mutex);
+    for (auto& relay : g_relays)
+        if (relay->kind == kind) relay->slots_known.store(false, std::memory_order_release);
     for (auto& [name, t] : events_of(kind)) {
         std::lock_guard queue_lock(t->mu);
         t->buffer.clear();

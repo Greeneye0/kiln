@@ -242,6 +242,8 @@ static void setup(KilnApi& api, KilnWorldApi& world) {
         return KILN_OK;
     };
     world.program_slot = [](KilnHandle, int32_t kind, KilnStr) -> int32_t { return kind == KILN_SLOT_EVENT_IN ? 0 : -1; };
+    // 33.24's kiln.world: the Kiln-internal world-slots bit is known (kiln_world_slots_internal.h)
+    world.capabilities = []() -> uint32_t { return KILN_INTERNAL_WORLD_CAP_WORLD_SLOTS_33X; };
     world.unregister_program = [](KilnHandle) -> KilnResult { return KILN_OK; };
     S.world = &world;
     combat.header.size = sizeof combat;
@@ -272,7 +274,7 @@ static int test_relay(EmfApi& t) {
     events_on_ready();
     hits_after_ready();
     CHECK(programs.count("emf_ev") == 1);
-    CHECK(programs.at("emf_ev").flags == (KILN_PROGRAM_SYSTEM | KILN_PROGRAM_HOST_ONLY));
+    CHECK(programs.at("emf_ev").flags == (KILN_PROGRAM_SYSTEM | KILN_PROGRAM_HOST_ONLY | KILN_INTERNAL_PROGRAM_WORLD_SLOTS_33X));
     CHECK(programs.at("emf_ev").events_in.count == 1);
 
     // ---- one step, two HitEvents: a building hit (never passed, as EMF) and a melee hit on entity 7 ----

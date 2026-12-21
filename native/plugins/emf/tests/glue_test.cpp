@@ -601,6 +601,8 @@ static void test_components(KilnWorldApi &world) {
         return KILN_OK;
     };
     world.unbind_program_world = [](KilnHandle h) -> KilnResult { unbound.push_back(h); return KILN_OK; };
+    // 33.24's kiln.world: the Kiln-internal world-slots bit is known (kiln_world_slots_internal.h)
+    world.capabilities = []() -> uint32_t { return KILN_INTERNAL_WORLD_CAP_WORLD_SLOTS_33X; };
     world.unregister_program = [](KilnHandle h) -> KilnResult { unregistered.push_back(h); return KILN_OK; };
     world.program_slot = [](KilnHandle,int32_t kind,KilnStr name)->int32_t {
         const std::string key(name.ptr,name.len);
@@ -648,11 +650,13 @@ static void test_components(KilnWorldApi &world) {
     CHECK(passed_other_write);
     CHECK(program_worlds.at("two_events") == KILN_WORLD_SERVER && program_worlds.at("cprog") == KILN_WORLD_CLIENT &&
           program_worlds.at("cprog_def") == KILN_WORLD_CLIENT);
-    CHECK(programs.at("cprog").flags == KILN_PROGRAM_SYSTEM && programs.at("two_events").flags == (KILN_PROGRAM_SYSTEM | KILN_PROGRAM_HOST_ONLY));
+    CHECK(programs.at("cprog").flags == (KILN_PROGRAM_SYSTEM | KILN_INTERNAL_PROGRAM_WORLD_SLOTS_33X) &&
+          programs.at("two_events").flags ==
+              (KILN_PROGRAM_SYSTEM | KILN_PROGRAM_HOST_ONLY | KILN_INTERNAL_PROGRAM_WORLD_SLOTS_33X));
     CHECK(programs.at("cprog_def").events_in.count == 1);
     // one relay per event type per world kind
     CHECK(program_worlds.at("emf_evc_ClientEvent") == KILN_WORLD_CLIENT && program_worlds.at("emf_ev_ClientEvent") == KILN_WORLD_SERVER);
-    CHECK(programs.at("emf_evc_ClientEvent").flags == KILN_PROGRAM_SYSTEM);
+    CHECK(programs.at("emf_evc_ClientEvent").flags == (KILN_PROGRAM_SYSTEM | KILN_INTERNAL_PROGRAM_WORLD_SLOTS_33X));
     programs.at("cprog").each(nullptr, nullptr, 0, programs.at("cprog").user);
     CHECK(client_program_runs == 1);
     const_cast<KilnApi *>(g_api)->service = api_service;

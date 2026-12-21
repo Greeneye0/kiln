@@ -70,6 +70,9 @@
 #include "services/kiln_ui.h"
 #include "services/kiln_world.h"
 #include "kiln_progression.h"
+// kiln.world's Kiln-internal world-slots bit and capability (33.x; 1.0's public KILN_PROGRAM_WORLD_SLOTS and
+// KILN_WORLD_CAP_WORLD_SLOTS): api_events.cpp, kiln#376
+#include "../../../services/world/kiln_world_slots_internal.h"
 
 namespace kemf {
 
@@ -402,7 +405,7 @@ bool events_add_internal(const char* name, uint32_t expected_size, EmfWorldEvent
 // the game's queue alone, so a listener nobody uses costs one call per step (on_hit, api_hits.cpp)
 bool events_add_internal_gated(const char* name, uint32_t expected_size, EmfWorldEventCallback cb, void* user,
                                bool (*wanted)());
-// after events_on_ready: the server world's relay of `name` is a registered kiln.world program with its queue slot
+// after events_on_ready: the server world's relay of `name` is a registered kiln.world program
 bool events_relay_registered(const char* name);
 // v31 on_hit (api_hits.cpp): after load_mods and before events_on_ready, then right after events_on_ready
 void hits_on_ready(bool any_mod_loaded);
