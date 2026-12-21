@@ -44,9 +44,12 @@ public static unsafe class Memory
     /// built before the Gate: the write lands at once, as before, and is put back when the mod unloads if the memory still
     /// holds what it wrote (a value the game or another mod changed since stays). A mod built for the Gate: it lands at
     /// the Gate's next turn (at once on the world's thread) and is refused for memory that is not game data. Use
-    /// <see cref="Patch"/> for code.</summary>
+    /// <see cref="Patch"/> for code. A late call (code of the mod after it unloaded: from a thread, a timer or an await)
+    /// writes nothing: nothing would put it back (since 1.0).</summary>
     public static void Write<T>(nuint address, T value) where T : unmanaged
     {
+        // a late call (code of the mod after it unloaded: its thread, a timer, an await) writes nothing
+        if (!ModContext.TryCaller("Memory.Write", out _)) return;
         var mod = HooksGate.RequireMod("Memory.Write");
         var t = HooksNative.Require("Memory.Write");
         var o = HooksNative.Owned;

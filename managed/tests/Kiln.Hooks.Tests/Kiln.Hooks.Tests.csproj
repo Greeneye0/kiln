@@ -25,5 +25,7 @@
     <Compile Include="../../../mods/samples/TypedHookVolume/TypedHookVolumeMod.cs" Link="Fixtures/TypedHookVolumeMod.cs" />
     <Compile Include="../../../mods/tests/hooks-typed-test/HooksTypedTestMod.cs" Link="Fixtures/HooksTypedTestMod.cs" />
     <ProjectReference Include="../../Kiln.Testing/Kiln.Testing.csproj" />
+    <!-- the shared late-call check (Kiln 1.0): internal to Kiln.TestKit, so linked here -->
+    <Compile Include="../../Kiln.TestKit/Shared/LateCalls.cs" Link="Shared/LateCalls.cs" />
   </ItemGroup>
 </Project>

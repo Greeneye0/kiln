@@ -127,4 +127,36 @@ public sealed unsafe class MemoryTests : IDisposable
         Assert.Equal(328, (int)((byte*)&t.WriteOwned - (byte*)&t));
         Assert.Equal(336, (int)((byte*)&t.ReadOwned - (byte*)&t));
     }
+
+    // A late call (code of a mod that already unloaded: its thread, a timer, an await): Memory.Write wrote, under the gone mod's owner or (an
+    // older core) at once with nothing to put it back, and with no mod on its thread every Memory member threw "must be called from a mod". The
+    // write does nothing now; a read keeps its refusal (it answers a value), which says that the mod has unloaded.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_late_call_of_an_unloaded_mod_writes_nothing(bool owned)
+    {
+        Install(owned);
+        var old = Mod(78);
+        var cell = (nuint)NativeMemory.AllocZeroed(16);
+        try
+        {
+            Kiln.TestKit.LateCalls.LateCall(old, () => Memory.Write(cell, 99), () => (*(int*)cell, Calls.Count));
+            Assert.Equal(0, *(int*)cell);
+            Assert.Empty(Calls);
+            Kiln.TestKit.LateCalls.LateCall(old, () => Memory.ReadBytes(cell, 4), shapes: Kiln.TestKit.LateCallShapes.NullUnderFlow);
+        }
+        finally { NativeMemory.Free((void*)cell); }
+    }
+
+    // The tracker of a mod's hooks subscribed its unhook on a boot author whose OnBoot ended, whose context is never retired: a cleanup kept
+    // that never runs.
+    [Fact]
+    public void Tracking_a_gone_boot_author_subscribes_nothing_on_it()
+    {
+        var boot = Mod(79);
+        boot.EndBoot();
+        HooksGate.Track(boot);
+        Assert.Equal(0, boot.RetiringHandlers);
+    }
 }

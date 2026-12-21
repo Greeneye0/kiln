@@ -17,7 +17,6 @@ Kiln.Abilities/BuffWatch.cs	3	0	1
 Kiln.Abilities/Buffs.cs	2	0	0
 Kiln.Abilities/Dispatch.cs	2	8	1
 Kiln.Abilities/Explosions/Explosions.cs	3	0	1
-Kiln.Abilities/Gate.cs	1	0	0
 Kiln.Abilities/Gems/GemCrafting.cs	2	0	0
 Kiln.Abilities/Gems/GemDamageRelay.cs	2	0	0
 Kiln.Abilities/Gems/GemDamageTracker.cs	2	0	0
@@ -169,11 +168,9 @@ Kiln.Gameplay/Offers.cs	4	0	1
 Kiln.Gameplay/Protection.cs	1	0	1
 Kiln.Gameplay/RideSeats.cs	2	1	0
 Kiln.Hooks/GameFunctions.cs	0	6	1
-Kiln.Hooks/Gate.cs	1	0	1
 Kiln.Hooks/Hooks.cs	2	6	0
 Kiln.Hooks/LibraryGameAdapter.cs	4	4	2
 Kiln.Hooks/TypedHooks.cs	1	3	1
-Kiln.Items/ClientItems.cs	1	0	0
 Kiln.Items/ContainerNames.cs	1	0	1
 Kiln.Items/Equip.cs	1	0	1
 Kiln.Items/EquipLayouts.cs	2	0	1

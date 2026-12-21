@@ -11,6 +11,8 @@
     <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" />
     <ProjectReference Include="../../services/Kiln.Items/Kiln.Items.csproj" />
     <ProjectReference Include="../../Kiln.TestKit/Kiln.TestKit.csproj" />
+    <!-- the shared late-call check (Kiln 1.0): internal to Kiln.TestKit, so linked here -->
+    <Compile Include="../../Kiln.TestKit/Shared/LateCalls.cs" Link="Shared/LateCalls.cs" />
   </ItemGroup>
   <ItemGroup>
     <!-- the shared fake kiln.items.storage, tested here row by row as Kiln.Saves calls it (ItemsStorageFakeTests) -->

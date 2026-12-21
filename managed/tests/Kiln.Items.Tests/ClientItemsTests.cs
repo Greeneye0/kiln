@@ -166,6 +166,22 @@ public sealed unsafe class ClientItemsTests : IDisposable
         Assert.Equal(80, (int)Marshal.OffsetOf<ClientItemsNative.TableV2>(nameof(ClientItemsNative.TableV2.SubmitEquip)));
     }
 
+    // A late call (code of a mod that already unloaded: its thread, a timer, an await) queued a move or an equip under the gone mod's owner
+    // where kiln.items.client had not revoked it, and with no mod on its thread threw "must be called from mod code".
+    [Fact]
+    public void A_late_call_of_an_unloaded_mod_queues_nothing_and_answers_ModUnloaded()
+    {
+        var old = HostAccess.CreateContext(new ModInfo("mod-late", "mod-late", "1", ""), 12, "");
+        var answers = new System.Collections.Concurrent.ConcurrentQueue<(bool, ClientMoveRefusal)>();
+        var calls = () => (_calls, _equipCalls);
+        LateCalls.LateCall(old, () => { var r = ClientItems.Move(From, To); answers.Enqueue((r.Ok, r.Refusal)); }, calls);
+        LateCalls.LateCall(old, () => { var r = ClientItems.Transfer(new ClientTransfer { SourceSlot = From, TargetSlot = To }); answers.Enqueue((r.Ok, r.Refusal)); }, calls);
+        LateCalls.LateCall(old, () => { var r = ClientItems.Equip(From, EquipmentSlot.Spell); answers.Enqueue((r.Ok, r.Refusal)); }, calls);
+        Assert.Equal(9, answers.Count);
+        Assert.All(answers, a => Assert.Equal((false, ClientMoveRefusal.ModUnloaded), a));
+        Assert.Equal((0, 0), (_calls, _equipCalls));
+    }
+
     [Fact]
     public void Move_sends_the_slots_and_the_amount()
     {

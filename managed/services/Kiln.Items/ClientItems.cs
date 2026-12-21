@@ -444,7 +444,8 @@ public static unsafe class ClientItems
     /// <param name="to">The slot to put it in.</param>
     /// <param name="count">0 = the whole stack; 1 to 65535 = that many (a split).</param>
     /// <returns>Queued, or refused with the reason. Follow <see cref="ClientMove.State"/> until it is final, then read the
-    /// inventories again.</returns>
+    /// inventories again. A late call (code of the mod after it unloaded: from a
+    /// thread, a timer or an await) queues nothing: <see cref="ClientMoveRefusal.ModUnloaded"/> (since 1.0).</returns>
     /// <exception cref="ArgumentException"><paramref name="from"/> or <paramref name="to"/> is no slot.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="count"/> is outside 0 to 65535.</exception>
     /// <exception cref="KilnUnavailableException"><see cref="MoveCapability"/> is off here.</exception>
@@ -466,7 +467,8 @@ public static unsafe class ClientItems
     /// Deposit's deposit): the server moves the player's stacks of items the chest already holds, as much as fits. Since
     /// 0.2.0-dev.32.13.</summary>
     /// <param name="chest">A container the local player may put into (in reach, not locked to them).</param>
-    /// <returns>Queued, or refused with the reason (<see cref="ClientMoveRefusal.Stale"/> without a local player).</returns>
+    /// <returns>Queued, or refused with the reason (<see cref="ClientMoveRefusal.Stale"/> without a local player). A late call (code of the mod after it unloaded: from a
+    /// thread, a timer or an await) queues nothing: <see cref="ClientMoveRefusal.ModUnloaded"/> (since 1.0).</returns>
     /// <exception cref="ArgumentException"><paramref name="chest"/> is no entity.</exception>
     /// <exception cref="KilnUnavailableException"><see cref="MoveCapability"/> is off here.</exception>
     /// <exception cref="InvalidOperationException">Called outside mod code.</exception>
@@ -476,7 +478,8 @@ public static unsafe class ClientItems
     /// <summary>The game's move all from the local player into <paramref name="chest"/>: the server moves every stack of
     /// the player's storage that fits. Since 0.2.0-dev.32.13.</summary>
     /// <param name="chest">A container the local player may put into.</param>
-    /// <returns>Queued, or refused with the reason (<see cref="ClientMoveRefusal.Stale"/> without a local player).</returns>
+    /// <returns>Queued, or refused with the reason (<see cref="ClientMoveRefusal.Stale"/> without a local player). A late call (code of the mod after it unloaded: from a
+    /// thread, a timer or an await) queues nothing: <see cref="ClientMoveRefusal.ModUnloaded"/> (since 1.0).</returns>
     /// <exception cref="ArgumentException"><paramref name="chest"/> is no entity.</exception>
     /// <exception cref="KilnUnavailableException"><see cref="MoveCapability"/> is off here.</exception>
     /// <exception cref="InvalidOperationException">Called outside mod code.</exception>
@@ -492,7 +495,8 @@ public static unsafe class ClientItems
     /// at most one of <see cref="ClientTransfer.RefillStacks"/>, <see cref="ClientTransfer.MoveAllStacks"/> and
     /// <see cref="ClientTransfer.Gifting"/> (the game's command carries one flag).</param>
     /// <returns>Queued, or refused with the reason (<see cref="ClientMoveRefusal.Rejected"/> for a field outside its rule,
-    /// or an amount or flag this game build does not name).</returns>
+    /// or an amount or flag this game build does not name). A late call (code of the mod after it unloaded: from a
+    /// thread, a timer or an await) queues nothing: <see cref="ClientMoveRefusal.ModUnloaded"/> (since 1.0).</returns>
     /// <exception cref="ArgumentException">More than one flag is set.</exception>
     /// <exception cref="KilnUnavailableException"><see cref="MoveCapability"/> is off here.</exception>
     /// <exception cref="InvalidOperationException">Called outside mod code.</exception>
@@ -525,8 +529,10 @@ public static unsafe class ClientItems
     private static ClientMoveResult Submit(ClientTransfer transfer, string api)
     {
         var flag = FlagOf(transfer, api);
+        // a late call (code of the mod after it unloaded: its thread, a timer, an await) queues nothing, before the capability check
+        if (!ModContext.TryCaller(api, out var mod)) return Refused(ClientMoveRefusal.ModUnloaded, Late(mod));
         var t = RequireMoves(api);
-        var mod = RequireMod(api);
+        RequireMod(mod, api);
         var owner = mod.Owner;
         var custom = transfer.Amount == ClientTransferAmount.CustomAmount;
         var m = new ClientItemsNative.Move
@@ -565,7 +571,8 @@ public static unsafe class ClientItems
     /// <param name="from">The local player inventory slot holding the item, spell or ammo, from <see cref="Read"/>.</param>
     /// <param name="slot">The equipment slot to equip into.</param>
     /// <returns>Queued, or refused with the reason. Follow <see cref="ClientEquip.State"/> until
-    /// <see cref="ClientEquip.IsFinal"/> is true, then read the inventories again to see what changed.</returns>
+    /// <see cref="ClientEquip.IsFinal"/> is true, then read the inventories again to see what changed. A late call (code of the mod after it unloaded: from a
+    /// thread, a timer or an await) queues nothing: <see cref="ClientMoveRefusal.ModUnloaded"/> (since 1.0).</returns>
     /// <exception cref="ArgumentException"><paramref name="from"/> is no slot or <paramref name="slot"/> is not a defined
     /// <see cref="EquipmentSlot"/>.</exception>
     /// <exception cref="KilnUnavailableException"><see cref="EquipCapability"/> is off here.</exception>
@@ -575,8 +582,10 @@ public static unsafe class ClientItems
     {
         if (from.IsNone) throw new ArgumentException("ClientItems.Equip: no source slot", nameof(from));
         if (!Enum.IsDefined(slot)) throw new ArgumentException("ClientItems.Equip: not an equipment slot", nameof(slot));
+        // a late call (code of the mod after it unloaded: its thread, a timer, an await) queues nothing, before the capability check
+        if (!ModContext.TryCaller("ClientItems.Equip", out var mod)) return RefusedEquip(ClientMoveRefusal.ModUnloaded, Late(mod));
         var t2 = RequireEquips("ClientItems.Equip");
-        var mod = RequireMod("ClientItems.Equip");
+        RequireMod(mod, "ClientItems.Equip");
         var owner = mod.Owner;
         var eq = new ClientItemsNative.Equip
         {
@@ -602,9 +611,14 @@ public static unsafe class ClientItems
         };
     }
 
-    private static ModContext RequireMod(string api) =>
-        ModContext.CurrentMod
-            ?? throw new InvalidOperationException($"{api} must be called from mod code (OnLoad, a tick, a client tick, Client.Post work, an event handler or a Kiln task)");
+    // The caller ModContext.TryCaller answered for a call that is not late: Kiln's own call (none) is refused.
+    private static void RequireMod([System.Diagnostics.CodeAnalysis.NotNull] ModContext? mod, string api)
+    {
+        if (mod is null)
+            throw new InvalidOperationException($"{api} must be called from mod code (OnLoad, a tick, a client tick, Client.Post work, an event handler or a Kiln task)");
+    }
+
+    private static string Late(ModContext? gone) => $"{(gone is null ? "the mod" : $"mod '{gone.Info.Id}'")} has unloaded";
 
     private static ClientMoveResult Refused(ClientMoveRefusal refusal, string reason) => new(false, reason, refusal, null);
 
@@ -726,7 +740,8 @@ public enum ClientMoveRefusal : uint
     /// <summary>No client world or local player (the main menu, a loading screen).</summary>
     Stale = 2,
 
-    /// <summary>The calling mod is unloading.</summary>
+    /// <summary>The calling mod is unloading, or has unloaded (a late call: code of the mod after it unloaded, from a thread, a
+    /// timer or an await, since 1.0).</summary>
     ModUnloaded = 3,
 
     /// <summary>kiln.items.client refused it: a field outside its rule, or a flag this game build does not name.</summary>

@@ -36,8 +36,16 @@ internal static class HooksGate
         public readonly StrongBox<long> InFlight = new(0);
     }
 
-    public static ModContext RequireMod(string api) =>
-        ModContext.CurrentMod ?? throw new InvalidOperationException($"{api} must be called from a mod (on the tick thread or in OnLoad)");
+    /// <summary>The calling mod. A late call (code of a mod that already unloaded: its thread, a timer, an await; logged once)
+    /// whose thread names the gone mod gets it, and the member's own refusal of an unloaded mod answers (an install throws
+    /// <see cref="Retired"/>); with no mod on its thread it is refused, saying that the mod has unloaded (it threw "must be
+    /// called from a mod" before 1.0).</summary>
+    public static ModContext RequireMod(string api)
+    {
+        if (!ModContext.TryCaller(api, out var mod))
+            return mod ?? throw new InvalidOperationException($"{api}: the mod has unloaded; it is called by code of the mod that outlived it (a thread, a timer or an await)");
+        return mod ?? throw new InvalidOperationException($"{api} must be called from a mod (on the tick thread or in OnLoad)");
+    }
 
     /// <summary>Ensures the mod's hooks are torn down on unload; returns its tracker.</summary>
     public static ModHooks Track(ModContext mod)
@@ -45,7 +53,9 @@ internal static class HooksGate
         {
             var mh = new ModHooks();
             m.UnloadStarting += () => CloseAdmission(m, mh);
-            m.Retiring += () => Retire(m, mh);
+            // refused for a gone mod (a retired one never runs it; a boot author whose OnBoot ended is never retired): nothing is
+            // subscribed on it
+            _ = m.TryOnRetiring(() => Retire(m, mh));
             return mh;
         });
 
