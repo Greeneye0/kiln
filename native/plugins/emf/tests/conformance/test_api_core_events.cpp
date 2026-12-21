@@ -12,7 +12,8 @@
 // of an event type is a table in the file (type_size() is api_core.cpp's, not linked here).
 //
 // Holds these cases of EMF's test_api.cpp (names as in EMF), by their number in the list in test_api_core.cpp: 11, 16, 17,
-// 18, 19, 20, 21, 22, 23, 37, 38, 39, 40, 41, 42, 45, 56, 57, 58, 59, 60, 62 (22 of the 63); no case of its own.
+// 18, 19, 20, 21, 22, 23, 37, 38, 39, 40, 41, 42, 45, 56, 57, 58, 59, 60, 62 (22 of the 63). Its own cases ("kiln-emf's
+// relay: ...") are about which kiln.world programs read the events of on_event (kiln#364).
 // Left out (2 of this area):
 //  - 61 "api v16: a job without a change set is refused before the game's writeOther runs": the case is about the fields
 //    of the game's job record that EMF's own writeOther call reads (storage at +0x30, change set at +0x1C0). kiln-emf
@@ -43,6 +44,7 @@
 #include "emf/emf.hpp"
 #include "emf_internal.h"
 #include "game_functions/gameplay.g.h"
+#include "services/kiln_types.h"
 #include "services/game_functions_core.h"
 #include "fork_child.h"
 
@@ -241,7 +243,22 @@ KilnResult KILN_CALL k_constant(KilnStr name, int64_t* out) {
     else return KILN_ERR_NOT_FOUND;
     return KILN_OK;
 }
-const void* KILN_CALL k_service(KilnStr, uint32_t) { return nullptr; }
+// kiln.types with the game's list of event types (the two base types in it, as in the game); no kiln.types while empty
+std::vector<std::string> g_event_names;  // qualified
+KilnTypesApi g_ktypes{};
+const void* KILN_CALL k_service(KilnStr name, uint32_t) {
+    if (g_event_names.empty() || std::string_view(name.ptr, name.len) != KILN_TYPES_SERVICE) return nullptr;
+    g_ktypes = {};
+    g_ktypes.header = {sizeof g_ktypes, KILN_TYPES_VERSION};
+    g_ktypes.event_type_count = []() -> uint32_t { return static_cast<uint32_t>(g_event_names.size()); };
+    g_ktypes.event_type_at = [](uint32_t i) -> const KilnType* { return reinterpret_cast<const KilnType*>(&g_event_names[i]); };
+    g_ktypes.type_info = [](const KilnType* t, KilnTypeInfo* out) -> KilnResult {
+        const auto& q = *reinterpret_cast<const std::string*>(t);
+        out->qualified_name = {q.data(), q.size()};
+        return KILN_OK;
+    };
+    return &g_ktypes;
+}
 KilnApi g_kapi{};
 
 // kiln.gate.functions: api_events.cpp calls gameplay.emitEvent / jobProgramId / jobEventBuffer / programTime through the
@@ -285,6 +302,7 @@ struct Fixture {
         g_other = {};
         g_emit = {};
         g_type_sizes.clear();
+        g_event_names.clear();
         g_symbols.clear();
         g_symbols["gameplay/EmitEvent"] = reinterpret_cast<uintptr_t>(&fake_emit);
         g_symbols["gameplay/JobProgramId"] = reinterpret_cast<uintptr_t>(&fake_job_program_id);
@@ -626,7 +644,8 @@ TEST_CASE("api v4: on_event subscribes through the relay, and is refused (logged
         CK(logged("on_event (prediction world) unsupported"));  // EMF: "on_event('HitEvent') refused"
         CK(!api->on_event(EMF_WORLD_SERVER, nullptr, 0, cb, nullptr));
         f.ready();
-        // the relay: one program per event type, with the type as its one event in (the server world's, host only)
+        // the relay without kiln.types (no list of the game's event types): one program per event type, with the type as
+        // its one event in (the server world's, host only), as before kiln#364
         const Registered* relay = f.program("emf_ev_EntityDiedEvent");
         CK(relay != nullptr);
         if (relay) {
@@ -638,6 +657,190 @@ TEST_CASE("api v4: on_event subscribes through the relay, and is refused (logged
         g_lines.clear();
         CK(!api->on_event(EMF_WORLD_SERVER, "PickupEvent", 48, cb, nullptr));
         CK(logged("on_event refused: the worlds are set up: call it from emf_mod_load"));
+    });
+}
+
+// ---- kiln-emf's relay: which programs read the events (kiln#364) ----
+namespace {
+struct Got {
+    uint32_t value, size;
+};
+std::map<std::string, std::vector<Got>> g_got;  // by the name given to on_event as the user pointer
+void keep(EmfWorld*, const void* e, uint32_t size, void* user) {
+    uint32_t v = 0;
+    std::memcpy(&v, static_cast<const uint8_t*>(e) + 8, 4);
+    g_got[static_cast<const char*>(user)].push_back({v, size});
+}
+bool ask(const EmfApi* api, uint8_t kind, const char* name, uint32_t size) {
+    return api->on_event(kind, name, size, &keep, const_cast<char*>(name));
+}
+}  // namespace
+
+TEST_CASE("kiln-emf's relay: one program reads every event type of the game's list, each from its own slot") {
+    in_child("relay shared", [](ChildChecks& ck) {
+        Fixture f;
+        const EmfApi* api = &f.table;
+        g_event_names = {"keen::ecs::EntityDiedEvent", "keen::ecs::Event", "keen::ecs::GameEvent", "keen::ecs::HitEvent",
+                         "keen::ecs::PickupEvent"};
+        f.sized("EntityDiedEvent", 16);
+        f.sized("HitEvent", 24);
+        f.sized("PickupEvent", 48);
+        CK(ask(api, EMF_WORLD_SERVER, "PickupEvent", 48));
+        CK(ask(api, EMF_WORLD_SERVER, "HitEvent", 24));
+        CK(ask(api, EMF_WORLD_SERVER, "EntityDiedEvent", 16));
+        CK(ask(api, EMF_WORLD_SERVER, "HitEvent", 24));  // a second registration of the type: no second slot
+        f.ready();
+        CK(g_registered.size() == 1);
+        const Registered* relay = f.program("emf_ev");
+        CK(relay != nullptr);
+        if (!relay) return;
+        CK((relay->events_in == std::vector<std::string>{"EntityDiedEvent", "HitEvent", "PickupEvent"}));
+        CK(!relay->client && relay->owner == 7);
+        CK(relay->flags == (KILN_PROGRAM_SYSTEM | KILN_PROGRAM_HOST_ONLY));
+        CK(events_relay_registered("HitEvent") && events_relay_registered("PickupEvent"));
+        CK(!events_relay_registered("LoginEvent"));
+        Queue died, hit, pickup;
+        died.fill(1, 16, 100);
+        hit.fill(2, 24, 200);
+        pickup.fill(6, 48, 300);  // over two blocks
+        f.run("emf_ev", {0, reinterpret_cast<uint64_t>(died.q), reinterpret_cast<uint64_t>(hit.q), reinterpret_cast<uint64_t>(pickup.q)});
+        CK(g_got.empty());  // delivered after the step, not in it
+        events_after_step(nullptr, EMF_WORLD_SERVER);
+        CK(g_got["EntityDiedEvent"].size() == 1 && g_got["EntityDiedEvent"][0].value == 100 && g_got["EntityDiedEvent"][0].size == 16);
+        CK(g_got["HitEvent"].size() == 4 && g_got["HitEvent"][3].value == 201 && g_got["HitEvent"][3].size == 24);
+        CK(g_got["PickupEvent"].size() == 6 && g_got["PickupEvent"][5].value == 305 && g_got["PickupEvent"][5].size == 48);
+    });
+}
+
+TEST_CASE("kiln-emf's relay: a name the game has no event for gets a program of its own, so the world refuses it alone") {
+    in_child("relay unknown", [](ChildChecks& ck) {
+        Fixture f;
+        const EmfApi* api = &f.table;
+        g_event_names = {"keen::ecs::Event", "keen::ecs::GameEvent", "keen::ecs::HitEvent", "keen::ecs::LoginEvent"};
+        for (const char* n : {"HitEvent", "LoginEvent", "NoSuchEvent", "GameEvent", "Event"}) CK(ask(api, EMF_WORLD_SERVER, n, 0));
+        f.ready();
+        CK(g_registered.size() == 4);
+        const Registered* shared = f.program("emf_ev");
+        CK((shared && shared->events_in == std::vector<std::string>{"HitEvent", "LoginEvent"}));
+        // the base types are in the game's list and in no world's event map
+        for (const char* n : {"NoSuchEvent", "GameEvent", "Event"}) {
+            const Registered* own = f.program((std::string("emf_ev_") + n).c_str());
+            CK(own && own->events_in == std::vector<std::string>{n});
+        }
+    });
+}
+
+TEST_CASE("kiln-emf's relay: more event types than one program can read go to a second one") {
+    in_child("relay split", [](ChildChecks& ck) {
+        Fixture f;
+        const EmfApi* api = &f.table;
+        std::vector<std::string> names;
+        for (int i = 0; i < 26; ++i) names.push_back(std::string("Event") + static_cast<char>('A' + i));
+        for (const auto& n : names) g_event_names.push_back("keen::ecs::" + n);
+        for (int i = 0; i < 24; ++i) CK(ask(api, EMF_WORLD_SERVER, names[i].c_str(), 0));
+        // kiln-emf's own listeners are not counted against EMF's 24
+        CK(events_add_internal(names[24].c_str(), 0, &keep, nullptr) && events_add_internal(names[25].c_str(), 0, &keep, nullptr));
+        f.ready();
+        CK(g_registered.size() == 2);
+        const Registered *one = f.program("emf_ev"), *two = f.program("emf_ev_2");
+        CK(one && one->events_in.size() == 24 && one->events_in.front() == "EventA");
+        CK((two && two->events_in == std::vector<std::string>{"EventY", "EventZ"}));
+        CK(events_relay_registered("EventZ"));
+    });
+}
+
+TEST_CASE("kiln-emf's relay: 24 event types to a program, at 24, 25, 48 and 49 types") {
+    // kiln-emf's own listeners have no cap of their own, so they can ask for more types than EMF's 24
+    struct Want {
+        int types;
+        std::vector<size_t> sizes;  // emf_ev, emf_ev_2, ...
+    };
+    for (const Want& w : {Want{24, {24}}, Want{25, {24, 1}}, Want{48, {24, 24}}, Want{49, {24, 24, 1}}}) {
+        in_child(("relay boundary " + std::to_string(w.types)).c_str(), [&w](ChildChecks& ck) {
+            Fixture f;
+            std::vector<std::string> names;
+            for (int i = 0; i < w.types; ++i) names.push_back(format("Event%02d", i));
+            for (const auto& n : names) g_event_names.push_back("keen::ecs::" + n);
+            for (const auto& n : names) CK(events_add_internal(n.c_str(), 0, &keep, nullptr));
+            f.ready();
+            CK(g_registered.size() == w.sizes.size());
+            size_t first = 0;
+            for (size_t k = 0; k < w.sizes.size(); ++k) {
+                const std::string pname = k == 0 ? "emf_ev" : "emf_ev_" + std::to_string(k + 1);
+                const Registered* r = f.program(pname.c_str());
+                CK(r != nullptr);
+                if (!r) continue;
+                // in name order, each type in exactly one program
+                const std::vector<std::string> want(names.begin() + first, names.begin() + first + w.sizes[k]);
+                CK(r->events_in == want);
+                first += w.sizes[k];
+            }
+            CK(first == names.size());
+            CK(!f.program(("emf_ev_" + std::to_string(w.sizes.size() + 1)).c_str()));  // no empty program after the last
+            CK(events_relay_registered(names.back().c_str()));
+        });
+    }
+}
+
+TEST_CASE("kiln-emf's relay: one event type that cannot be read does not stop the others") {
+    in_child("relay one bad type", [](ChildChecks& ck) {
+        Fixture f;
+        const EmfApi* api = &f.table;
+        g_event_names = {"keen::ecs::AEvent", "keen::ecs::BEvent", "keen::ecs::CEvent"};
+        f.sized("BEvent", 24);
+        f.sized("CEvent", 24);
+        for (const char* n : {"AEvent", "BEvent", "CEvent"}) CK(ask(api, EMF_WORLD_SERVER, n, 0));  // nobody knows AEvent's size
+        f.ready();
+        Queue a, b, c;
+        a.fill(1, 24, 1);
+        b.fill(1, 24, 2);
+        c.fill(1, 24, 3);
+        const uint32_t broken = 200000;  // more records than a queue ever holds: the walk stops
+        std::memcpy(b.q + 0x10, &broken, 4);
+        for (int step = 0; step < 2; ++step) {
+            f.run("emf_ev", {0, reinterpret_cast<uint64_t>(a.q), reinterpret_cast<uint64_t>(b.q), reinterpret_cast<uint64_t>(c.q)});
+            events_after_step(nullptr, EMF_WORLD_SERVER);
+        }
+        CK(logged("event AEvent: its size is unknown"));
+        CK(logged("event BEvent: reading its queue failed; delivery is switched off"));
+        CK(!g_got.count("AEvent") && !g_got.count("BEvent"));
+        CK(g_got["CEvent"].size() == 2 && g_got["CEvent"][1].value == 3);
+    });
+}
+
+TEST_CASE("kiln-emf's relay: the client world has its own, and a refused relay is told to every mod that asked") {
+    in_child("relay client", [](ChildChecks& ck) {
+        Fixture f;
+        g_side = KILN_SIDE_CLIENT;
+        g_event_names = {"keen::ecs::HitEvent", "keen::ecs::PickupEvent"};
+        g_kworld.unbind_program_world = [](KilnHandle) -> KilnResult { return KILN_OK; };
+        static KilnCapsApi caps{};
+        caps.header.size = sizeof caps;
+        caps.find = [](KilnStr, KilnCapRow* row) -> KilnResult { return row->state = KILN_CAP_AVAILABLE, KILN_OK; };
+        static const auto with_types = g_kapi.service;
+        g_kapi.service = [](KilnStr n, uint32_t v) -> const void* {
+            return std::string_view(n.ptr, n.len) == KILN_CAPS_SERVICE ? &caps : with_types(n, v);
+        };
+        const EmfApi* api = &f.table;
+        for (const uint8_t kind : {uint8_t{EMF_WORLD_SERVER}, uint8_t{EMF_WORLD_CLIENT}})
+            for (const char* n : {"HitEvent", "PickupEvent"}) CK(ask(api, kind, n, 0));
+        CK(ask(api, EMF_WORLD_CLIENT, "NoSuchEvent", 0));
+        f.ready();
+        CK(g_registered.size() == 3);
+        const Registered *server = f.program("emf_ev"), *client = f.program("emf_evc"), *own = f.program("emf_evc_NoSuchEvent");
+        CK(server && !server->client && server->events_in.size() == 2);
+        CK(client && client->client && client->events_in.size() == 2 && client->flags == KILN_PROGRAM_SYSTEM);
+        CK(own && own->client);
+    });
+    in_child("relay refused", [](ChildChecks& ck) {
+        Fixture f;
+        g_event_names = {"keen::ecs::HitEvent", "keen::ecs::PickupEvent"};
+        for (const char* n : {"HitEvent", "PickupEvent"}) CK(ask(&f.table, EMF_WORLD_SERVER, n, 0));
+        g_register_ok = false;
+        f.ready();
+        CK(logged("on_event refused: kiln.world refused program emf_ev for HitEvent (kiln.log says why)"));
+        CK(logged("on_event refused: kiln.world refused program emf_ev for PickupEvent (kiln.log says why)"));
+        CK(!events_relay_registered("HitEvent"));
     });
 }
 
