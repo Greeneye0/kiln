@@ -1113,7 +1113,7 @@ A key that runs an action. The player can rebind it in the Kiln menu's Keys tab;
 | `additionalKeys` | object |  | Other defaults by stable slot ID. Use the opposite primary or a named slot such as keyboard.num or controller.alt. |
 | `category` | string |  | The group in the Keys tab. Default: the mod's name. min length 1 |
 | `comment` | string |  |  |
-| `context` | [uiKeyContext](#uikeycontext) |  |  |
+| `context` | [uiKeyContext](#uikeycontext) |  | Fire only while a value is this one: { "of": "game.screen", "is": "Map" }. Left out: everywhere. Since 1.0. |
 | `contextLabel` | [uiText](#uitext) |  | When the key works, in a few words ("While gliding", "World map"): the Keys page shows it beside the description and where another action shares the key, and its search finds it. Text for the player only: it changes nothing about when the key fires (context does). Since 1.0. |
 | `description` | [uiText](#uitext) |  | What the Keys tab says. Default: the block's name. Plain or per language; since 1.0 it follows a change of the game's language. |
 | `does` | [uiAction](#uiaction) | yes |  |
@@ -2376,7 +2376,7 @@ Type: string
 
 ## uiKeyContext
 
-The key fires only while the value of names is is. Keys of one value and different is can never fire together, so the Keys page does not call them shared. While the value cannot be read the key does not fire. A key that types fires in play only: for one of the game's screens it needs onGameScreens too. Since 1.0.
+When the key fires: only while the value named in "of" equals "is". Keys that follow one value and wait for different values can never fire together, so the Keys page does not show them as sharing a key. While the value cannot be read the key does not fire. A key that types fires in play only: for one of the game's screens it needs onGameScreens too. Since 1.0.
 
 | Key | Type | Required | Notes |
 |---|---|---|---|

@@ -4398,7 +4398,7 @@
         "of",
         "is"
       ],
-      "description": "The key fires only while the value of names is is. Keys of one value and different is can never fire together, so the Keys page does not call them shared. While the value cannot be read the key does not fire. A key that types fires in play only: for one of the game's screens it needs onGameScreens too. Since 1.0.",
+      "description": "When the key fires: only while the value named in \"of\" equals \"is\". Keys that follow one value and wait for different values can never fire together, so the Keys page does not show them as sharing a key. While the value cannot be read the key does not fire. A key that types fires in play only: for one of the game's screens it needs onGameScreens too. Since 1.0.",
       "properties": {
         "of": {
           "$ref": "#/$defs/uiBind",
@@ -5554,7 +5554,8 @@
           "description": "When the key works, in a few words (\"While gliding\", \"World map\"): the Keys page shows it beside the description and where another action shares the key, and its search finds it. Text for the player only: it changes nothing about when the key fires (context does). Since 1.0."
         },
         "context": {
-          "$ref": "#/$defs/uiKeyContext"
+          "$ref": "#/$defs/uiKeyContext",
+          "description": "Fire only while a value is this one: { \"of\": \"game.screen\", \"is\": \"Map\" }. Left out: everywhere. Since 1.0."
         },
         "category": {
           "type": "string",
