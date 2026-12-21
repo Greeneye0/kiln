@@ -128,7 +128,7 @@ internal static class AbilityRuntime
         }
     }
 
-    private static void OnSignal(ImpactSignalEvent e)
+    internal static void OnSignal(ImpactSignalEvent e)  // internal: tests send signals
     {
         if (ReviveShareOf(e.Tag) is { } share)
         {
@@ -181,13 +181,18 @@ internal static class AbilityRuntime
         if (who.IsNone) return;
         try
         {
-            _ = Players.Revive(who, share, root == who ? EntityId.None : root);
+            var by = root == who ? EntityId.None : root;
+            if (ReviveOverride is { } stand) stand(who, share, by);
+            else _ = Players.Revive(who, share, by);
         }
         catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or NotSupportedException or KilnUnavailableException)
         {
             BlocksBridge.Log(LogLevel.Warn, $"blocks: a revive of a program did not go through ({who}): {ex.Message}");
         }
     }
+
+    /// <summary>Tests: Players.Revive's stand-in (who, health share, reviver).</summary>
+    internal static Action<EntityId, float, EntityId>? ReviveOverride;
 
     private static void OnCast(AbilityCastEvent e)
     {

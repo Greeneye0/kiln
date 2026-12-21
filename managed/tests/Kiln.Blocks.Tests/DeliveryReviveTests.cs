@@ -68,6 +68,71 @@ public sealed partial class DeliveryChannelZoneTests
         Assert.Equal([(101u, 0.25f)], vm.Revives);
     }
 
+    // lab 12-20 (lab-3323-final revive2): Birch's Resurrection revived Ash, but PlayerRevivedEvent said "by 0". An around's
+    // program signals its revives and destroys its entity in the same step, and a signal's root is read a step later from that
+    // entity (a signal carries no root, as EffectActions' By says). The program names its caster in the same step, before its revives.
+    [Fact]
+    public void An_areas_revive_names_its_caster_in_the_same_step()
+    {
+        var around = new AroundBlock { Radius = 5, Affects = AreaAffects.Friends, Effects = [new EffectBlock { Heal = 4, Revives = Half }] };
+        var (vm, _) = Delivered(around, Four, friends: [1, 2, 4], downed: [2, 3]);
+        Assert.Equal([(2u, 101u)], vm.RevivedBy);
+    }
+
+    [Fact]
+    public void A_zones_revive_names_its_caster_at_each_tick_and_so_does_one_on_a_target_of_its_own()
+    {
+        var zone = new ZoneBlock
+        {
+            Radius = 4, Seconds = 2, TickEvery = 1, Affects = AreaAffects.Friends,
+            Effects = [new EffectBlock { Revives = new PlayerReviveBlock { Health = 1 } }],
+        };
+        var (vm, _) = Delivered(zone, Four, friends: [1, 2], downed: [2]);
+        Assert.NotEmpty(vm.RevivedBy);
+        Assert.All(vm.RevivedBy, r => Assert.Equal((2u, 101u), r));
+        var (self, _) = Delivered(new SelfBlock { Effects = [new EffectBlock { Revives = Half }] }, [], [], []);
+        Assert.Equal([(101u, 101u)], self.RevivedBy);
+    }
+
+    [Fact]
+    public void The_server_credits_a_revive_to_the_caster_its_program_signalled_in_the_same_step()
+    {
+        var revived = new List<(EntityId Who, float Share, EntityId By)>();
+        AbilityRuntime.ReviveOverride = (who, share, by) => revived.Add((who, share, by));
+        try
+        {
+            var tag = AbilityRuntime.ReviveTag(0.6);
+            // as in the lab: the one-shot area's entity is gone when its signals are read, so they carry no root
+            AbilityRuntime.OnSignal(Signal(31, SignalTags.Revive, 15, step: 7, root: 0));
+            AbilityRuntime.OnSignal(Signal(31, tag, 16, step: 7, root: 0));
+            Assert.Equal([(new EntityId(16), 0.6f, new EntityId(15))], revived);
+
+            // another impact's caster, or this impact's from another step, is not this revive's: it has the root (none here)
+            revived.Clear();
+            AbilityRuntime.OnSignal(Signal(32, tag, 17, step: 7, root: 0));
+            AbilityRuntime.OnSignal(Signal(31, tag, 18, step: 9, root: 0));
+            Assert.Equal([(new EntityId(17), 0.6f, EntityId.None), (new EntityId(18), 0.6f, EntityId.None)], revived);
+
+            // a program that signalled no caster (a signal the core dropped) still has its root where it lasts (a zone's entity)
+            revived.Clear();
+            AbilityRuntime.OnSignal(Signal(34, tag, 21, step: 9, root: 15));
+            Assert.Equal([(new EntityId(21), 0.6f, new EntityId(15))], revived);
+
+            // a caster revived by their own effect names no reviver, as before
+            revived.Clear();
+            AbilityRuntime.OnSignal(Signal(33, SignalTags.Revive, 19, step: 9, root: 0));
+            AbilityRuntime.OnSignal(Signal(33, tag, 19, step: 9, root: 0));
+            Assert.Equal([(new EntityId(19), 0.6f, EntityId.None)], revived);
+        }
+        finally
+        {
+            AbilityRuntime.ReviveOverride = null;
+        }
+    }
+
+    private static ImpactSignalEvent Signal(uint impact, uint tag, uint value, ulong step, uint root) =>
+        new(new ImpactRef(impact, 1, new EntityId(100), new EntityId(root)), tag, 1, 0, BitConverter.GetBytes(value), step);
+
     [Theory]
     [InlineData(0)]
     [InlineData(-0.5)]
