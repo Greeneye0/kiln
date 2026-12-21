@@ -444,8 +444,10 @@ public sealed record KeyBindingBlock : IUiBlock
     [JsonConverter(typeof(UiBlockTextConverter))]
     public UiText? Help { get; init; }
     /// <summary>When the key works, in a few words ("While gliding", "World map"): the Keys page shows it beside the description and
-    /// where another action shares the key, and its search finds it. Text for the player only, it changes nothing about when the key
-    /// fires. Plain text or per-language (<see cref="UiText"/>). Read it back as <see cref="KeyBinding.ContextLabel"/>. Since 1.0.</summary>
+    /// where another action shares the key, and its search finds it. Text for the player only: it changes nothing about when the key
+    /// fires. Plain text or per-language (<see cref="UiText"/>): the page shows the game's current language. Null or blank text shows
+    /// none. The binding's <see cref="KeyBinding.ContextLabel"/> (<c>KeyBindings.Find("&lt;mod&gt;:&lt;name&gt;")</c>) gives this
+    /// text back, and a mod may set it again there. Since 1.0.</summary>
     [JsonConverter(typeof(UiBlockTextConverter))]
     public UiText? ContextLabel { get; init; }
     /// <summary>The group in the Keys tab. Default: the mod's name.</summary>

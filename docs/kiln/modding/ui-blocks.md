@@ -163,7 +163,7 @@ A line whose condition is false, or whose text is empty, is **not on the screen 
 | `additionalKeys` | optional map of extra default slots, such as `{ "keyboard.num": "NumpadAdd", "controller": "Pad:RS+Up" }` alongside `"key": "RightBracket"`. Keep the IDs stable. All slots run the same action. See [Key bindings](../ui.md#key-bindings). |
 | `description`, `category` | what the Keys tab says; the group (default: the mod's name) |
 | `help` | optional help text shown in the Keys page's Binding Inspector while the binding is selected: a plain string or per-language `UiText` object (`{ "en": "...", "de": "..." }`) |
-| `contextLabel` (since 1.0) | optional: when the key works, in a few words (`"While gliding"`, `{ "en": "World map", "de": "Weltkarte" }`). The Keys page shows it beside the description and where another action shares the key, and its search finds it. Text for the player only: it changes nothing about when the key fires. In code it reads back as the binding's `KeyBinding.ContextLabel` ([ui.md](../ui.md#key-bindings)) |
+| `contextLabel` (since 1.0) | optional: when the key works, in a few words (`"While gliding"`, `{ "en": "World map", "de": "Weltkarte" }`). The Keys page shows it beside the description and where another action shares the key, and its search finds it. Text for the player only: it changes nothing about when the key fires. The page shows the game's current language. In code, `KeyBindings.Find("<mod>:<name>")?.ContextLabel` gives the same text back ([ui.md](../ui.md#key-bindings)) |
 | `does` | required; an action |
 | `onGameScreens`, `whileCapturing` | as `KeyBinding`: a key that types fires in play only, unless true; also fire while the Kiln menu is open |
 | `was` | the name this block had before a rename |
