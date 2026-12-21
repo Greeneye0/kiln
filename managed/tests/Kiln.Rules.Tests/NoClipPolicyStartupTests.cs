@@ -59,6 +59,12 @@ public sealed class NoClipPolicyStartupTests
     public void PolicyReadsTheServersRulesJsonBeforeAnyRuleSet(bool offTickFirst) =>
         Isolated(nameof(NoClipPolicyStartupScenario.PolicyBeforeAnyRuleSet), offTickFirst);
 
+    // 33.24 review: before rules.json is registered, a read off the tick reads the file; a draw callback asking every frame read it
+    // every frame. It reads it at most once a second, which keeps "edits apply within a second".
+    [Fact]
+    public void PolicyOffTheTickReadsTheFileAtMostOnceASecond() =>
+        Isolated(nameof(NoClipPolicyStartupScenario.PolicyOffTickReadsOnceASecond));
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -235,6 +241,28 @@ public static class NoClipPolicyStartupScenario
         // reading the policy starts no more of the rules runtime: no rule set, no listener for building events
         Assert.Empty(rulesapi::Kiln.Rules.Active);
         Assert.False(Events.HasSubscribers<BuildEvent>());
+    }
+
+    public static void PolicyOffTickReadsOnceASecond()
+    {
+        using var kiln = new KilnHarness();
+        long now = 5000;
+        RulesRuntime.PolicyClock = () => Interlocked.Read(ref now);
+        var path = Path.Combine(kiln.ConfigDirectory, "rules.json");
+        File.WriteAllText(path, """{ "allowCharacterFlight": true, "allowNoClip": true }""");
+        Assert.True(rulesapi::Kiln.Rules.Policy.AllowCharacterFlight);
+        // an edit within the second: the reads in it answer what the first read found, without reading the file again
+        File.WriteAllText(path, """{ "allowCharacterFlight": false, "allowNoClip": true }""");
+        Interlocked.Add(ref now, RulesRuntime.PolicyReadEvery - 1);
+        for (var i = 0; i < 100; i++) Assert.True(rulesapi::Kiln.Rules.Policy.AllowCharacterFlight, "read again within the second");
+        // a second after the read: the edit applies
+        Interlocked.Add(ref now, 1);
+        Assert.False(rulesapi::Kiln.Rules.Policy.AllowCharacterFlight, "the edit applies a second after the last read");
+        Assert.Null(Config.Find("rules"));  // still nothing registered off the tick
+        // the first read on the tick registers the file and answers its values from then on, everywhere
+        File.WriteAllText(path, """{ "allowCharacterFlight": true, "allowNoClip": true }""");
+        Assert.True(kiln.Run(() => rulesapi::Kiln.Rules.Policy.AllowCharacterFlight));
+        Assert.True(rulesapi::Kiln.Rules.Policy.AllowCharacterFlight, "off the tick, the registered file's values (no older read)");
     }
 
     public static void MissingOrMalformed(bool malformed)
