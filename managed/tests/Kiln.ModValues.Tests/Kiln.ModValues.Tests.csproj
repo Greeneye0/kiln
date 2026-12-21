@@ -19,4 +19,8 @@
     <ProjectReference Include="../../services/Kiln.ModValues/Kiln.ModValues.csproj" />
     <ProjectReference Include="../../Kiln.TestKit/Kiln.TestKit.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- the late-call check of Kiln 1.0 (ModValuesLateCallTests) -->
+    <Compile Include="../../Kiln.TestKit/Shared/LateCalls.cs" Link="Shared/LateCalls.cs" />
+  </ItemGroup>
 </Project>

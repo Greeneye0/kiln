@@ -30,6 +30,7 @@ internal static class ModValuesService
         }
         var outer = ModContext.CurrentMod;
         ModContext.CurrentMod = null;  // the tick, the channel and the subscriptions are Kiln's, not a calling mod's
+        using var noModFlow = ModAttribution.WithoutModFlow();  // also when the first caller's flow is a gone mod's
         try
         {
             ModValuesCaps.Rows.Ensure();
@@ -157,12 +158,28 @@ internal static class ModValuesService
 
     // ---------------------------------------------------------------------------------------------- owners ----
 
-    /// <summary>The calling mod's namespace; hooks its unload once (its definitions retire then, the data stays).</summary>
-    internal static string CallerOwner(string api)
+    /// <summary>The first check of a member that acts for its caller: true for a late call (the calling mod has unloaded,
+    /// or its OnBoot returned, and its thread, timer or an await that resumed after that calls; logged once per mod and
+    /// member by <see cref="ModContext.TryCaller"/>). The member then answers <see cref="ModValueReasons.DefinitionRetired"/>
+    /// before any other check: nothing is hooked, read or changed, and the gone mod's values (its next load's) stay as they
+    /// are. Else <paramref name="caller"/> is the mod on the thread (null outside mod code), for <see cref="CallerOwner"/>.</summary>
+    internal static bool IsLate(string api, out ModContext? caller) => !ModContext.TryCaller(api, out caller);
+
+    /// <summary>The namespace of <paramref name="mod"/>: throws outside mod code and for an id that is not canonical.</summary>
+    internal static string OwnerName(string api, ModContext? mod)
     {
-        var mod = ModContext.CurrentMod ?? throw new InvalidOperationException($"{api} must be called from a mod's code (its OnLoad, handlers or tasks)");
+        if (mod is null) throw new InvalidOperationException($"{api} must be called from a mod's code (its OnLoad, handlers or tasks)");
         var owner = ModValueRules.OwnerOf(mod);
         if (!ModValueRules.IsOwner(owner)) throw new InvalidOperationException($"{api}: the mod id \"{mod.Info.Id}\" is not a canonical mod id");
+        return owner;
+    }
+
+    /// <summary>The calling mod's namespace (<paramref name="caller"/> as <see cref="IsLate"/> read it); hooks its unload
+    /// once (its definitions retire then, the data stays).</summary>
+    internal static string CallerOwner(string api, ModContext? caller)
+    {
+        var owner = OwnerName(api, caller);
+        var mod = caller!;
         lock (Gate)
             if (Hooked.Add(mod))
                 mod.UnloadStarting += () =>

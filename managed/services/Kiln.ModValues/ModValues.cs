@@ -21,6 +21,9 @@ public static class ModValues
 {
     /// <summary>"id" names the calling mod's value; "other-mod:id" names another mod's (to read it, where its read
     /// policy allows). A key is a name, not a permission.</summary>
+    /// <remarks>A late call (the calling mod has unloaded: its thread, timer or await) with an unqualified id still answers the gone mod's own key when
+    /// its instance is on the thread (a key is only a name; nothing is hooked), and throws as outside a mod's code when no
+    /// mod is on the thread (since 1.0).</remarks>
     /// <exception cref="ArgumentException">Not an id or a qualified key.</exception>
     /// <exception cref="InvalidOperationException">An unqualified id outside a mod's code.</exception>
     [AnyThread]
@@ -30,19 +33,24 @@ public static class ModValues
         if (localOrQualified.Contains(':'))
             return ModValueKey.TryParse(localOrQualified, out var k) ? k : throw new ArgumentException($"\"{localOrQualified}\" is not a key: mod:id", nameof(localOrQualified));
         if (!ModValueRules.IsId(localOrQualified)) throw new ArgumentException($"\"{localOrQualified}\" is not a mod value id: [a-z][a-z0-9._-], at most 64 characters", nameof(localOrQualified));
-        return new ModValueKey(ModValuesService.CallerOwner("ModValues.Key"), localOrQualified);
+        return ModValuesService.IsLate("ModValues.Key", out var mod)
+            ? new ModValueKey(ModValuesService.OwnerName("ModValues.Key", mod), localOrQualified)
+            : new ModValueKey(ModValuesService.CallerOwner("ModValues.Key", mod), localOrQualified);
     }
 
     /// <summary>Makes the calling mod's value <paramref name="id"/> known on this side, without activating it: its
     /// label, format and kind for UI before any server answers. Both sides; the same options again are accepted,
-    /// other options for the same id are refused (<see cref="ModValueReasons.DefinitionConflict"/>).</summary>
+    /// other options for the same id are refused (<see cref="ModValueReasons.DefinitionConflict"/>). A late call
+    /// (the calling mod has unloaded: its thread, timer or await) is refused with <see cref="ModValueReasons.DefinitionRetired"/> and describes nothing (since
+    /// 1.0).</summary>
     /// <exception cref="ArgumentException">The options break a rule (bounds, thresholds, carried kinds, formats, limits).</exception>
     [AnyThread]
     [RequiresCapability("stats.definitions")]
     public static ModValueDefinitionResult Describe(string id, ModValueOptions options)
     {
-        var owner = ModValuesService.CallerOwner("ModValues.Describe");
-        return ModValuesService.Describe(Def.FromOptions(owner, id, options), ModContext.CurrentMod);
+        if (ModValuesService.IsLate("ModValues.Describe", out var mod)) return new(false, ModValueReasons.DefinitionRetired, null);
+        var owner = ModValuesService.CallerOwner("ModValues.Describe", mod);
+        return ModValuesService.Describe(Def.FromOptions(owner, id, options), mod);
     }
 
     /// <summary>Activates the calling mod's value <paramref name="id"/> on the server (describes it too). Characters in
@@ -50,33 +58,37 @@ public static class ModValues
     /// runs no world yet (a both-side mod in the main menu) the value is described now and activated when the client
     /// hosts a world, so a single-player or co-op host gets it without a hook of its own. Its saved values come back with it: a
     /// higher <see cref="ModValueOptions.Version"/> converts them (scale, bounds, levels), a changed definition at the
-    /// same version holds them (<see cref="ModValueReasons.MigrationRequired"/>).</summary>
+    /// same version holds them (<see cref="ModValueReasons.MigrationRequired"/>). A late call (the calling mod has unloaded: its thread, timer or await)
+    /// is refused with <see cref="ModValueReasons.DefinitionRetired"/> and activates nothing (since 1.0).</summary>
     /// <exception cref="ArgumentException">The options break a rule.</exception>
     [ServerOnly]
     [TickThreadOnly]
     [RequiresCapability("stats.own")]
     public static ModValueDefinitionResult Define(string id, ModValueOptions options)
     {
+        if (ModValuesService.IsLate("ModValues.Define", out var mod)) return new(false, ModValueReasons.DefinitionRetired, null);
         ModValuesService.EnsureStarted();
         Services.RequireTickThread("ModValues.Define");
-        var owner = ModValuesService.CallerOwner("ModValues.Define");
+        var owner = ModValuesService.CallerOwner("ModValues.Define", mod);
         var def = Def.FromOptions(owner, id, options);
         // a game client in its main menu (a both-side mod's OnLoad): kept, and active when this client hosts a world
-        if (!ModValuesCaps.ServerRole && Mods.Side == ModSide.Client) return ModValuesService.DeferDefine(def, ModContext.CurrentMod);
+        if (!ModValuesCaps.ServerRole && Mods.Side == ModSide.Client) return ModValuesService.DeferDefine(def, mod);
         ModValuesService.NeedLedger("ModValues.Define");
-        return ModValuesService.Define(def, ModContext.CurrentMod);
+        return ModValuesService.Define(def, mod);
     }
 
     /// <summary>A character's value, also of a character that is offline. Refused: <see cref="ModValueReasons.NotReady"/>
     /// (never in game since the value came), <see cref="ModValueReasons.AccessDenied"/> (another mod's value its read
-    /// policy keeps from you), <see cref="ModValueReasons.CharacterUnavailable"/> (an account-only key), Undefined.</summary>
+    /// policy keeps from you), <see cref="ModValueReasons.CharacterUnavailable"/> (an account-only key), Undefined, and
+    /// <see cref="ModValueReasons.DefinitionRetired"/> for a late call (the calling mod has unloaded: its thread, timer or await) (since 1.0).</summary>
     [ServerOnly]
     [TickThreadOnly]
     [RequiresCapability("stats.own")]
     public static ModValueReadResult Read(CharacterKey character, ModValueKey key)
     {
+        if (ModValuesService.IsLate("ModValues.Read", out var mod)) return new(false, ModValueReasons.DefinitionRetired, null);
         var ledger = ModValuesService.NeedLedger("ModValues.Read");
-        return ledger.Read(ModValuesService.CallerOwner("ModValues.Read"), character, key);
+        return ledger.Read(ModValuesService.CallerOwner("ModValues.Read", mod), character, key);
     }
 
     /// <summary>Adds <paramref name="amount"/> (an award; a counter also takes a negative amount). Adding 0 is accepted
@@ -112,10 +124,12 @@ public static class ModValues
     public static ModValueResult Reset(CharacterKey character, ModValueKey key, ModValueVersion? expected = null) =>
         Change("ModValues.Reset", character, key, ChangeOp.Reset, 0, expected);
 
+    // Add, Spend, Set and Reset: a late call is refused with DefinitionRetired and changes nothing (since 1.0)
     private static ModValueResult Change(string api, CharacterKey character, ModValueKey key, ChangeOp op, long amount, ModValueVersion? expected)
     {
+        if (ModValuesService.IsLate(api, out var mod)) return new(false, ModValueReasons.DefinitionRetired, null, null);
         var ledger = ModValuesService.NeedLedger(api);
-        return ledger.Change(ModValuesService.CallerOwner(api), character, key, op, amount, expected, 0);
+        return ledger.Change(ModValuesService.CallerOwner(api, mod), character, key, op, amount, expected, 0);
     }
 
     /// <summary>Client: this player's copy of a value, as the server last sent it (any thread). The caller is the mod

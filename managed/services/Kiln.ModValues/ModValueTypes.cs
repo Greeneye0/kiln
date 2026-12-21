@@ -187,7 +187,9 @@ public static class ModValueReasons
     public const string AccessDenied = "AccessDenied";
     /// <summary>The client has no synced copy of this value (not received, sync none, another world).</summary>
     public const string NotSynced = "NotSynced";
-    /// <summary>The definition was active and is gone (its mod unloaded): the data is kept.</summary>
+    /// <summary>The definition was active and is gone (its mod unloaded): the data is kept. Also the answer to a late call
+    /// (the calling mod has unloaded: its thread, timer or an await that resumed after the unload), which describes, reads
+    /// and changes nothing (since 1.0).</summary>
     public const string DefinitionRetired = "DefinitionRetired";
     /// <summary>The saved value needs a higher definition version, or its kind/partition changed without the policy
     /// that allows it: it is held unchanged.</summary>

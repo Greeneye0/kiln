@@ -220,9 +220,9 @@ Kiln.Markers/Events.cs	1	2	1
 Kiln.Markers/Json.cs	1	0	0
 Kiln.Markers/Markers.cs	1	0	1
 Kiln.Markers/Pins.cs	1	0	1
-Kiln.ModValues/ModValues.cs	4	0	0
+Kiln.ModValues/ModValues.cs	1	0	0
 Kiln.ModValues/NativeBackend.cs	1	0	0
-Kiln.ModValues/Service.cs	2	0	0
+Kiln.ModValues/Service.cs	1	0	0
 Kiln.Network/Admission.cs	1	0	0
 Kiln.Network/ConfigSync.cs	2	0	0
 Kiln.Network/Engine.cs	2	0	0
