@@ -1399,13 +1399,21 @@ const newItemsSchema: SchemaSnapshot = {
 const configs = new Map<string, Map<string, MockFile>>();
 const targetKey = (t: ConfigTarget) => JSON.stringify(t);
 
-/** Where a target's configs are on disk (commands/config.rs `config_dir`): what "Open config folder" opens. */
+/** A remote server's configs are its admin pages' (commands/config.rs `config_dir` refuses it): every config command
+ *  fails, so its Configs window shows "Configs unavailable" and no "Open config folder". */
+const REMOTE_CONFIGS = "Remote servers edit configs through the admin pages.";
+/** Where a target's configs are on disk, with `config_dir`'s refusals (commands/config.rs): what "Open config folder" opens. */
 function configFolderPath(t: ConfigTarget): string {
-  if ("profile" in t) return `${mockDataDir()}/profiles/${t.profile}/config`;
-  const dir = "server" in t ? mockServers.get(t.server)?.inst.dir : games.find((g) => g.id === t.game)?.path;
-  return dir ? `${dir}/kiln/config` : reject("not_found", "That folder is not here.");
+  if ("profile" in t) return profiles.has(t.profile) ? `${mockDataDir()}/profiles/${t.profile}/config` : reject("not_found", `No profile '${t.profile}'.`);
+  if ("server" in t) {
+    const s = mockServers.get(t.server) ?? reject("not_found", `No server '${t.server}'.`);
+    return `${s.inst.dir || reject("unsupported", REMOTE_CONFIGS)}/kiln/config`;
+  }
+  const g = games.find((x) => x.id === t.game) ?? reject("not_found", `No game '${t.game}'. Detect or add it on Play.`);
+  return `${g.path}/kiln/config`;
 }
 function configFolder(t: ConfigTarget): Map<string, MockFile> {
+  if ("server" in t && mockServers.has(t.server) && !mockServers.get(t.server)!.inst.dir) reject("unsupported", REMOTE_CONFIGS);
   const k = targetKey(t);
   let f = configs.get(k);
   if (!f) {

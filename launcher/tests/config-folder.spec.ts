@@ -27,6 +27,23 @@ test("a folder that does not open says why", async ({ page }) => {
   await expect(page.getByText("No profile 'ember-run'.")).toBeVisible();
 });
 
+// review of kiln#385: a remote server's files are on its machine. Stopped (or not answering), its Configs page is the
+// launcher's window, and config_list refuses it as commands/config.rs config_dir does: no list and no button that would
+// open a folder on this PC.
+test("a stopped remote server's Configs page has no folder button", async ({ page }) => {
+  await page.goto("/?servers=3#/servers"); // the mock's three servers, one of them remote (Frostwood)
+  await page.locator(".k-splash").waitFor({ state: "detached" });
+  await page.evaluate(async () => {
+    const api = (await import("/src/api/commands.ts")) as unknown as { serverStop: (id: string) => Promise<unknown>; serverStatus: (id: string) => Promise<{ state: string }> };
+    await api.serverStop("frostwood");
+    for (let i = 0; i < 100 && (await api.serverStatus("frostwood")).state !== "stopped"; i++) await new Promise((r) => setTimeout(r, 100));
+  });
+  await page.evaluate(() => { location.hash = "#/servers/frostwood/configs"; }); // the same page: the mock keeps the stop
+  await expect(page.getByText("Configs unavailable")).toBeVisible();
+  await expect(page.getByText("Remote servers edit configs through the admin pages.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Open config folder" })).toHaveCount(0);
+});
+
 async function language(page: Page, tag: string) {
   await page.evaluate(async (t) => {
     const api = (await import("/src/api/commands.ts")) as unknown as { appSettingsGet: () => Promise<Record<string, unknown>>; appSettingsSet: (s: unknown) => Promise<unknown> };
