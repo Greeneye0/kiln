@@ -1,2 +1,6 @@
 #nullable enable
 Kiln.KnowledgeScope.WithheldExperience.get -> System.Collections.Generic.IReadOnlyCollection<uint>!
+static Kiln.Quests.Actions.get -> System.Collections.Generic.IReadOnlyList<Kiln.NamedCodeInfo!>!
+static Kiln.Quests.FindAction(string! name) -> Kiln.NamedCodeInfo?
+static Kiln.Quests.FindPredicate(string! name) -> Kiln.NamedCodeInfo?
+static Kiln.Quests.Predicates.get -> System.Collections.Generic.IReadOnlyList<Kiln.NamedCodeInfo!>!

@@ -82,7 +82,8 @@ await Quests.Advance(q.FullId, who, "turnin");            // finishes the step; 
 | `Quests.PlaceOf(quest, step)`, `SpawnedBy(quest, step, holder)`, `SpawnGaveUp(quest, step, holder)` | tick | a step's place, its creatures, whether the game kept removing them |
 | `NativeQuests.ShownByGame(q)`, `Wanted(quest, holder)`, `Holds(computed, holder)`, `Resync(holder)` | tick | what the mirror should hold and writes: [npcs.md](npcs.md) "API" |
 | `Quests.Signal(name, holder?, amount)` | tick | no holder: every player in game and the world |
-| `Quests.RegisterAction`, `RegisterPredicate` | any | JSON's `call` and `predicate`, as the calling mod's |
+| `Quests.RegisterAction`, `RegisterPredicate` | any | JSON's `call` and `predicate`, as the calling mod's; a name is the last registration's, and a mod's unload takes only its own |
+| `Quests.FindAction(name)`, `FindPredicate(name)`, `Actions`, `Predicates` (since 1.0) | any | whose a name is (`NamedCodeInfo`), never the code; null or empty once its mod unloaded and for a late call |
 | `Quests.BindNpc(fullNpcId, entity)` | tick | this entity is that NPC (it wins over the search by template) |
 | `Quests.LineResolver` | | `talk.line` values the knowledge names do not know (Native sets it) |
 | `Quests.Evaluate(condition, context)` | tick | a condition as the engine reads it |
@@ -265,3 +266,9 @@ in `EngineEvents.cs`).
 What a mod sets here, it can read back by the same key (API contract, section 5; since 0.2.0-dev.33.23):
 
 - `Quests.BindNpc(fullNpcId, entity)` → `Quests.BoundNpc(fullNpcId)` (new): the entity bound to that NPC, or `EntityId.None`. The creatures a step's `spawn` holds are `Quests.SpawnedBy(quest, step, holder)`.
+- `Quests.RegisterAction(name, …)` → `Quests.FindAction(name)` and `Quests.Actions`; `Quests.RegisterPredicate(name, …)` →
+  `Quests.FindPredicate(name)` and `Quests.Predicates` (since 1.0): a `NamedCodeInfo` with the name, the id of the mod it is
+  filed under (null: Kiln's own), `Mine` for the caller's, and a `DisplayName` (`<mod name>: <name>`), never
+  the code. Every mod's are listed, by name. A name registered in `OnLoad` reads back at once; a mod's names go at its
+  unload. Any thread. A late call (code of a mod that already unloaded: its thread, a timer, an await) reads null or
+  empty and throws nothing.

@@ -1,18 +1,19 @@
 // SPDX-License-Identifier: MIT
 // The read-back of a named-code registration (since 1.0; the contract's "every do gets a get"): a brain, a target or attack
-// picker, a rule condition or action, a sense filter, a map action or a map offer provider that a mod registered by name
-// for data files, rules and other mods to name. "Is the name registered, and by whom": community libraries discover what
+// picker, a rule condition or action, a sense filter, a map action or a map offer provider, a quest action or predicate
+// that a mod registered by name for data files, rules and other mods to name. "Is the name registered, and by whom": community libraries discover what
 // other mods registered. The record holds no code: another mod's code is never handed out, and a record that keeps no
 // delegate, context or assembly cannot keep an unloaded mod alive (as HandshakePropertyInfo, MarkerInfo, CameraLeaseInfo).
 
 namespace Kiln;
 
 /// <summary>One piece of code registered by name (a creature brain, a target or attack picker, a rule condition or action,
-/// a sense filter, a map action or a map offer provider) as Kiln keeps it now: its name and whose it is, never the code.
-/// The reads that answer it: <c>Blocks.FindBrain</c>, <c>Blocks.FindTarget</c>, <c>Blocks.FindAttackPicker</c>,
-/// <c>Blocks.FindSenseFilter</c>, <c>Arsenals.FindCondition</c>, <c>Arsenals.FindAction</c>,
-/// <c>MapActions.FindHandler</c> and <c>MapActions.FindOfferProvider</c>, and their lists. A snapshot: read again for a
-/// newer one. Since 1.0.</summary>
+/// a sense filter, a map action or a map offer provider, a quest action or predicate) as Kiln keeps it now: its name and
+/// whose it is, never the code. The reads that answer it: <c>Blocks.FindBrain</c>, <c>Blocks.FindTarget</c>,
+/// <c>Blocks.FindAttackPicker</c>, <c>Blocks.FindSenseFilter</c>, <c>Arsenals.FindCondition</c>,
+/// <c>Arsenals.FindAction</c>, <c>MapActions.FindHandler</c>, <c>MapActions.FindOfferProvider</c>,
+/// <c>Quests.FindAction</c> and <c>Quests.FindPredicate</c>, and their lists. A snapshot: read again for a newer one.
+/// Since 1.0.</summary>
 public sealed record NamedCodeInfo
 {
     /// <summary>The name as Kiln keeps it, and as data files, rules and calls name it: the name given (a sense filter a

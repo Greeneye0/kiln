@@ -5,6 +5,8 @@
 // Everything runs on the tick thread (QuestTick.cs). Objectives: Objectives.cs. Actions and conditions: Actions.cs. Places and
 // creatures in the world: Places.cs. What players see: the game's journal, Native/. Chat conversations for mods vanilla clients
 // join: EngineConversations.cs. Usage: docs/kiln/services/quests.md.
+using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Text.Json.Serialization;
 
 namespace Kiln;
@@ -68,7 +70,7 @@ public static partial class Quests
     internal static readonly Dictionary<string, (DialogueDefinition Def, ModContext? Owner, bool FromJson)> DialogueRegistry = new(StringComparer.Ordinal);
     internal static readonly Dictionary<string, (QuestNpcDefinition Def, ModContext? Owner, bool FromJson)> NpcRegistry = new(StringComparer.Ordinal);
     private static readonly Dictionary<string, (Func<QuestActionContext, Task> Run, ModContext? Owner)> NamedActions = new(StringComparer.Ordinal);
-    private static readonly Dictionary<string, Func<QuestContext, bool>> NamedPredicates = new(StringComparer.Ordinal);
+    private static readonly Dictionary<string, (Func<QuestContext, bool> Check, ModContext? Owner)> NamedPredicates = new(StringComparer.Ordinal);
     private static readonly List<string> LoadErrorList = new();
     private static readonly HashSet<string> JsonMods = new(StringComparer.Ordinal);
     // The load whose quests/*.json JsonMods holds, per mod (its owner: Kiln.Host makes one per load; 0 = not known). A
@@ -306,24 +308,107 @@ public static partial class Quests
         return Dialogues.BoundEntity(fullNpcId);
     }
 
-    /// <summary>A code action for JSON's <c>{"call": "name"}</c>.</summary>
+    /// <summary>A code action for JSON's <c>{"call": "name"}</c>, as the calling mod's. A name is the last registration's:
+    /// a later one (this mod's or another's) replaces it, and a mod's unload takes only its own. Read it back with
+    /// <see cref="FindAction"/>.</summary>
+    /// <seealso cref="FindAction"/>
+    /// <seealso cref="Actions"/>
     public static void RegisterAction(string name, Func<QuestActionContext, Task> action)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ArgumentNullException.ThrowIfNull(action);
         if (!QuestsInternals.TryCaller("Quests.RegisterAction", out var mod)) return;
+        // the unload removes this registration only: a later one under the name (another mod's, even with the same cached
+        // delegate of a static method) stays
         QuestsInternals.Register(mod, () => { lock (Gate) NamedActions[name] = (action, mod); },
-            () => { lock (Gate) NamedActions.Remove(name); });
+            () => { lock (Gate) if (NamedActions.TryGetValue(name, out var a) && ReferenceEquals(a.Owner, mod) && ReferenceEquals(a.Run, action)) NamedActions.Remove(name); });
     }
 
-    /// <summary>A code condition for JSON's <c>{"predicate": "name"}</c>.</summary>
+    /// <summary>A code condition for JSON's <c>{"predicate": "name"}</c>, as the calling mod's. A name is the last
+    /// registration's: a later one (this mod's or another's) replaces it, and a mod's unload takes only its own. Read it back
+    /// with <see cref="FindPredicate"/>.</summary>
+    /// <seealso cref="FindPredicate"/>
+    /// <seealso cref="Predicates"/>
     public static void RegisterPredicate(string name, Func<QuestContext, bool> predicate)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ArgumentNullException.ThrowIfNull(predicate);
         if (!QuestsInternals.TryCaller("Quests.RegisterPredicate", out var mod)) return;
-        QuestsInternals.Register(mod, () => { lock (Gate) NamedPredicates[name] = predicate; },
-            () => { lock (Gate) NamedPredicates.Remove(name); });
+        QuestsInternals.Register(mod, () => { lock (Gate) NamedPredicates[name] = (predicate, mod); },
+            () => { lock (Gate) if (NamedPredicates.TryGetValue(name, out var p) && ReferenceEquals(p.Owner, mod) && ReferenceEquals(p.Check, predicate)) NamedPredicates.Remove(name); });
+    }
+
+    /// <summary>The code action <see cref="RegisterAction"/> registered under <paramref name="name"/>, as JSON's
+    /// <c>{"call": name}</c> names it: whose it is (<see cref="NamedCodeInfo.Mod"/>, <see cref="NamedCodeInfo.Mine"/>), never
+    /// the code. Null when none is registered under it (a quest may name it before it is: running it then fails), once its
+    /// mod unloaded (its actions go with it), and for a late call (code of a mod that already unloaded: its thread, a timer,
+    /// an await that resumed after the unload), which reads null and never throws. A name registered in a mod's OnLoad reads
+    /// back at once. Any thread. Since 1.0.</summary>
+    /// <param name="name">The name as given to <see cref="RegisterAction"/> (ordinal).</param>
+    /// <exception cref="ArgumentNullException"><paramref name="name"/> is null.</exception>
+    /// <seealso cref="RegisterAction"/>
+    /// <seealso cref="Actions"/>
+    [AnyThread]
+    [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: Mine, and a late call from the mod's own thread
+    public static NamedCodeInfo? FindAction(string name)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        return ModContext.TryReader("Quests.FindAction", Assembly.GetCallingAssembly(), out var reader) ? NamedInfo(NamedActions, name, reader) : null;
+    }
+
+    /// <summary>Every code action registered now (<see cref="RegisterAction"/>), by name (ordinal): every mod's and Kiln's,
+    /// <see cref="NamedCodeInfo.Mine"/> marking the calling mod's. Names that quests give but nothing registered are not in
+    /// it. Empty for a late call, without a throw. Any thread. Since 1.0.</summary>
+    /// <seealso cref="FindAction"/>
+    [AnyThread]
+    public static IReadOnlyList<NamedCodeInfo> Actions
+    {
+        [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: Mine, and a late call from the mod's own thread
+        get => ModContext.TryReader("Quests.Actions", Assembly.GetCallingAssembly(), out var reader) ? NamedInfos(NamedActions, reader) : [];
+    }
+
+    /// <summary>The code condition <see cref="RegisterPredicate"/> registered under <paramref name="name"/>, as JSON's
+    /// <c>{"predicate": name}</c> names it: whose it is, never the code. Null when none is registered under it (a quest may
+    /// name it before it is: the condition is false then), once its mod unloaded, and for a late call, which reads null and
+    /// never throws. Any thread. Since 1.0.</summary>
+    /// <param name="name">The name as given to <see cref="RegisterPredicate"/> (ordinal).</param>
+    /// <exception cref="ArgumentNullException"><paramref name="name"/> is null.</exception>
+    /// <seealso cref="RegisterPredicate"/>
+    /// <seealso cref="Predicates"/>
+    [AnyThread]
+    [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: Mine, and a late call from the mod's own thread
+    public static NamedCodeInfo? FindPredicate(string name)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        return ModContext.TryReader("Quests.FindPredicate", Assembly.GetCallingAssembly(), out var reader) ? NamedInfo(NamedPredicates, name, reader) : null;
+    }
+
+    /// <summary>Every code condition registered now (<see cref="RegisterPredicate"/>), by name (ordinal): every mod's and
+    /// Kiln's, <see cref="NamedCodeInfo.Mine"/> marking the calling mod's. Empty for a late call, without a throw. Any
+    /// thread. Since 1.0.</summary>
+    /// <seealso cref="FindPredicate"/>
+    [AnyThread]
+    public static IReadOnlyList<NamedCodeInfo> Predicates
+    {
+        [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: Mine, and a late call from the mod's own thread
+        get => ModContext.TryReader("Quests.Predicates", Assembly.GetCallingAssembly(), out var reader) ? NamedInfos(NamedPredicates, reader) : [];
+    }
+
+    // ---- the read-back of RegisterAction and RegisterPredicate (FindAction, FindPredicate and their lists; since 1.0) ----
+    // Read under Gate from the tables the registrations keep (no copy); an entry whose owner is already gone (between its
+    // retirement and its cleanup) is never reported. The record keeps no code, context or assembly.
+
+    private static NamedCodeInfo? NamedInfo<TCode>(Dictionary<string, (TCode Code, ModContext? Owner)> table, string name, ModContext? reader)
+    {
+        lock (Gate)
+            return table.TryGetValue(name, out var e) && e.Owner is not { Gone: true } ? NamedCodeInfo.Of(name, e.Owner, reader) : null;
+    }
+
+    private static IReadOnlyList<NamedCodeInfo> NamedInfos<TCode>(Dictionary<string, (TCode Code, ModContext? Owner)> table, ModContext? reader)
+    {
+        lock (Gate)
+            return table.Where(kv => kv.Value.Owner is not { Gone: true }).OrderBy(kv => kv.Key, StringComparer.Ordinal)
+                .Select(kv => NamedCodeInfo.Of(kv.Key, kv.Value.Owner, reader)).ToList();
     }
 
     internal static (Func<QuestActionContext, Task> Run, ModContext? Owner)? NamedAction(string name)
@@ -346,7 +431,7 @@ public static partial class Quests
 
     internal static Func<QuestContext, bool>? NamedPredicate(string name)
     {
-        lock (Gate) return NamedPredicates.GetValueOrDefault(name);
+        lock (Gate) return NamedPredicates.TryGetValue(name, out var p) ? p.Check : null;
     }
 
     // ---------------------------------------------------------------------------------------- JSON of the mods -----
