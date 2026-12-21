@@ -13,8 +13,9 @@ namespace Kiln;
 
 /// <summary>The terrain heights the game's world map is drawn from, in metres, on a game client: the world's own ground
 /// as the game ships it (one height a metre), not caves, overhangs, player building or terraforming. Read-only. Since
-/// 0.2.0-dev.33.17 (kiln#330), experimental (<c>KILNX002</c>): read with the launcher's recipe from the game's map data,
-/// checked in Kiln's tests, not yet compared with the ground in a player's game.</summary>
+/// 0.2.0-dev.33.17 (kiln#330), experimental (<c>KILNX002</c>): read with the launcher's recipe from the game's map data.
+/// Compared with the ground in the game on 0.2.0-dev.33.24: half of 1,050 points within 0.55 m, 90 % within 2 m; flat
+/// ground is about half a metre above these heights (<see cref="HeightAt"/>).</summary>
 /// <remarks>The first call looks the map's textures up among the game's UI textures and loads the coarse heights (about
 /// 3 MB); each 1024 m tile of fine heights is decoded when a read first needs it (1 MB each; the 32 used last are kept).
 /// Both take a moment, so make the first calls from a task, not the game's frame. Every member works on any thread and
@@ -42,9 +43,10 @@ public static class MapTerrain
     public static string UnavailableReason => MapTerrainRuntime.Model(out var why) != null ? "" : why;
 
     /// <summary>The terrain height at world position (<paramref name="x"/>, <paramref name="z"/>) in metres, the scale of
-    /// <see cref="WorldPosition.Y"/> (the launcher's admin map reads the same data for its teleport heights; not yet
-    /// compared with the ground in a running game), bilinear between the four nearest one-metre samples. Null outside
-    /// <see cref="World"/> (or a coordinate that is not finite), while the heights cannot be read
+    /// <see cref="WorldPosition.Y"/> (the launcher's admin map reads the same data for its teleport heights), bilinear
+    /// between the four nearest one-metre samples. The ground a player stands on is a median 0.48 m higher where it is
+    /// flat; at a cliff edge the two can differ by metres (<c>Queries.GroundBelow</c> measures the ground itself on the
+    /// server). Null outside <see cref="World"/> (or a coordinate that is not finite), while the heights cannot be read
     /// (<see cref="UnavailableReason"/>) and while the game cannot give the spot's 1024 m tile yet.</summary>
     /// <param name="x">Metres east.</param>
     /// <param name="z">Metres north.</param>
