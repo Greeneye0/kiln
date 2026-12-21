@@ -437,7 +437,7 @@ void world_reset(bool revert, const char* why) {
     {
         std::lock_guard lock(store_mutex());
 #if KC_GAMEDATA
-        rr::world_end();  // edited resources served without this world's rules, so the next world applies each once
+        rr::world_end(revert);  // edited resources served without this world's rules, so the next world applies each once
 #endif
         n = store_reset(revert, &err);
         drops_clear_rules();

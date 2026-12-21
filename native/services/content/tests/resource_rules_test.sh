@@ -8,7 +8,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 : "${KILN_OUT:?set KILN_OUT to the build directory}"
 out=$KILN_OUT/content-tests
 mkdir -p "$out"
-flags=(-std=c++20 -g -Wall -Wextra -Wno-unused-function -D__fastcall= -ffunction-sections -fdata-sections
+flags=(-std=c++20 -g -pthread -Wall -Wextra -Wno-unused-function -D__fastcall= -ffunction-sections -fdata-sections
        -I"$here/host" -I"$here/../../../core/abi" -I"$here/../../../third_party")
 if [[ -n ${RR_TODAY:-} ]]; then
   g++ "${flags[@]}" -O1 -DRR_TODAY "$here/resource_rules_test.cpp" -Wl,--gc-sections -o "$out/resource-rules-today"

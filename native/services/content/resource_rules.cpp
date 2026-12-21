@@ -415,19 +415,23 @@ void warn_replaced(Record& r, const Composition& c) {
                  key_text(r.key).c_str(), x->name.c_str());
 }
 
-// Serves c for the record: a new block. false + *why.
-KilnResult put_block(Record& r, const KilnAssetsApi* A, Composition&& c, std::string* why) {
+// Serves c for the record: a new block. false + *why. *under (optional): kiln.assets took it, but another owner's override, served
+// before the put, stays over it (a re-put keeps its place under a newer override).
+KilnResult put_block(Record& r, const KilnAssetsApi* A, Composition&& c, std::string* why, bool* under = nullptr) {
+    const void* p = nullptr;
+    size_t n = 0;
+    const bool theirs = A->resource_data(&r.key, &p, &n) == KILN_OK && p && !r.ours.count(reinterpret_cast<uintptr_t>(p));
     KilnResult rc = A->resource_put(r.owner, &r.key, c.bytes.data(), c.bytes.size(), KILN_ASSET_PUT_OVERRIDE);
     ++g_puts;
     if (rc != KILN_OK) return *why = "kiln.assets did not take the resource (error " + std::to_string(rc) + ")", KILN_ERR_INTERNAL;
-    const void* p = nullptr;
-    size_t n = 0;
     rc = A->resource_data(&r.key, &p, &n);
     if (rc != KILN_OK || !p) return *why = "the game does not have it, and no loaded mod registers it now", KILN_ERR_NOT_FOUND;
-    if (n != c.bytes.size() || std::memcmp(p, c.bytes.data(), n) != 0)
+    if (n != c.bytes.size() || std::memcmp(p, c.bytes.data(), n) != 0) {
+        if (under) *under = theirs;
         return *why = "the game does not get the changed bytes: the resource is not one of the game's own, or another override of it "
                       "takes precedence",
                KILN_ERR_INTERNAL;
+    }
     r.served = reinterpret_cast<uintptr_t>(p);
     r.ours.insert(r.served);
     r.composed = std::move(c.bytes);
@@ -508,6 +512,33 @@ void on_flush(const uintptr_t* moved, size_t count) {
 
 // ============================================================================================= the table =========
 
+// The bytes `key` serves now, each list they refer to outside them read where it lies and put behind them, its offset corrected.
+// pristine: what data rules wrote in them and in those lists goes back (read); else they are as served (copy). Leaf locks only.
+// false + *why names the list that could not be read. Managed/Kiln.Api's ResourceCopy does what copy does, in C#.
+KilnResult served_bytes(const KilnAssetKey* key, bool pristine, std::vector<uint8_t>* bytes, char* why, size_t why_cap) {
+    const KilnAssetsApi* A = assets_api();
+    if (!A || !A->resource_data) return say(why, why_cap, "kiln.assets is not here"), KILN_ERR_UNAVAILABLE;
+    const void* p = nullptr;
+    size_t n = 0;
+    if (A->resource_data(key, &p, &n) != KILN_OK || !p) return KILN_ERR_NOT_FOUND;
+    const TType* type = resource_type(key->type);
+    if (!type) return say(why, why_cap, "its type is not in the game's reflection"), KILN_ERR_UNAVAILABLE;
+    bytes->resize(n);
+    if (n && !rd(reinterpret_cast<uintptr_t>(p), bytes->data(), n)) return KILN_ERR_NOT_FOUND;
+    if (pristine) store_pristine(reinterpret_cast<uintptr_t>(p), n, bytes->data());  // what rules wrote there goes back (a leaf lock)
+    Walk w;
+    w.out = bytes, w.own = n, w.mapped = n, w.home = reinterpret_cast<uintptr_t>(p), w.pristine = pristine;
+    if (!w.visit(type, 0, w.home, 0)) return say(why, why_cap, w.why), KILN_ERR_INVALID_ARGUMENT;
+    return KILN_OK;
+}
+
+KilnResult give(const std::vector<uint8_t>& bytes, void* buffer, size_t capacity, size_t* out_len) {
+    if (out_len) *out_len = bytes.size();
+    if (capacity < bytes.size()) return KILN_ERR_BUFFER_TOO_SMALL;
+    if (!bytes.empty()) std::memcpy(buffer, bytes.data(), bytes.size());
+    return KILN_OK;
+}
+
 KilnResult KILN_CALL t_read(const KilnAssetKey* key, void* buffer, size_t capacity, size_t* out_len, char* why, size_t why_cap) {
     if (!key || (!buffer && capacity)) return KILN_ERR_INVALID_ARGUMENT;
     std::vector<uint8_t> bytes;
@@ -516,24 +547,22 @@ KilnResult KILN_CALL t_read(const KilnAssetKey* key, void* buffer, size_t capaci
         std::lock_guard lock(g_clean_mu);
         if (const auto it = g_clean.find(key_bytes(*key)); it != g_clean.end()) bytes = it->second, found = true;
     }
-    if (!found) {
-        const KilnAssetsApi* A = assets_api();
-        if (!A || !A->resource_data) return say(why, why_cap, "kiln.assets is not here"), KILN_ERR_UNAVAILABLE;
-        const void* p = nullptr;
-        size_t n = 0;
-        if (A->resource_data(key, &p, &n) != KILN_OK || !p) return KILN_ERR_NOT_FOUND;
-        if (!resource_type(key->type)) return say(why, why_cap, "its type is not in the game's reflection"), KILN_ERR_UNAVAILABLE;
-        bytes.resize(n);
-        if (n && !rd(reinterpret_cast<uintptr_t>(p), bytes.data(), n)) return KILN_ERR_NOT_FOUND;
-        store_pristine(reinterpret_cast<uintptr_t>(p), n, bytes.data());  // what rules wrote there goes back (a leaf lock)
-        std::string w;
-        if (!self_contained(&bytes, reinterpret_cast<uintptr_t>(p), key->type, &w)) return say(why, why_cap, w), KILN_ERR_INVALID_ARGUMENT;
-    }
-    if (out_len) *out_len = bytes.size();
-    if (capacity < bytes.size()) return KILN_ERR_BUFFER_TOO_SMALL;
-    if (!bytes.empty()) std::memcpy(buffer, bytes.data(), bytes.size());
-    return KILN_OK;
+    if (!found)
+        if (const KilnResult rc = served_bytes(key, true, &bytes, why, why_cap); rc != KILN_OK) return rc;
+    return give(bytes, buffer, capacity, out_len);
 }
+
+// What the resource serves now, rules' values and edits in, made whole: the Gate's copy of another asset (33.22 copied the served
+// bytes as they were; a list outside them now comes along instead of being read beside the copy).
+KilnResult KILN_CALL t_copy(const KilnAssetKey* key, void* buffer, size_t capacity, size_t* out_len, char* why, size_t why_cap) {
+    if (!key || (!buffer && capacity)) return KILN_ERR_INVALID_ARGUMENT;
+    std::vector<uint8_t> bytes;
+    if (const KilnResult rc = served_bytes(key, false, &bytes, why, why_cap); rc != KILN_OK) return rc;
+    return give(bytes, buffer, capacity, out_len);
+}
+
+void KILN_CALL t_hold() { store_mutex().lock(); }
+void KILN_CALL t_release() { store_mutex().unlock(); }
 
 KilnResult KILN_CALL t_put(KilnOwner owner, const KilnAssetKey* key, const void* original, size_t len, const KilnResourceEdit* edits,
                            size_t count, char* why, size_t why_cap) {
@@ -625,18 +654,10 @@ KilnResult KILN_CALL t_remove(KilnOwner owner, const KilnAssetKey* key, uint32_t
     return KILN_OK;
 }
 
-const KilnResourceRulesApi kTable = {{sizeof(KilnResourceRulesApi), KILN_RESOURCE_RULES_VERSION}, &t_read, &t_put, &t_remove};
+const KilnResourceRulesApi kTable = {{sizeof(KilnResourceRulesApi), KILN_RESOURCE_RULES_VERSION}, &t_read, &t_put, &t_remove, &t_copy,
+                                     &t_hold, &t_release};
 
 }  // namespace
-
-bool self_contained(std::vector<uint8_t>* bytes, uintptr_t address, uint32_t type_hash, std::string* why) {
-    const TType* type = resource_type(type_hash);
-    if (!type) return *why = "its type is not in the game's reflection", false;
-    Walk w;
-    w.out = bytes, w.own = bytes->size(), w.mapped = bytes->size(), w.home = address, w.pristine = true;
-    if (!w.visit(type, 0, address, 0)) return *why = w.why, false;
-    return true;
-}
 
 const KilnResourceRulesApi* table() { return &kTable; }
 
@@ -657,7 +678,16 @@ void world_begin() {
     follow();
 }
 
-void world_end() {
+// The block at addr will hold `want` once store_reset has put the slots' originals back: what is there now, each slot of the store
+// in it as it was before its first layer. Under the store's lock.
+bool reverts_to(uintptr_t addr, const std::vector<uint8_t>& want) {
+    std::vector<uint8_t> b(want.size());
+    if (b.empty() || !rd(addr, b.data(), b.size())) return false;
+    store_originals(addr, b.size(), b.data());
+    return b == want;
+}
+
+void world_end(bool revert) {
     std::lock_guard lock(store_mutex());
     if (!g_running) return;
     g_running = false;
@@ -671,14 +701,33 @@ void world_end() {
             continue;
         }
         for (Edit& e : r.edits) e.during = false;  // all made before the next world
+        std::vector<uint8_t> clean = clean_of(r);
+        // The block of ours the rules wrote into, served all world (no edit came while it ran) and served now (no put of ours went
+        // under another owner's override meanwhile), as long as the bytes without rules: store_reset puts its bytes back (revert),
+        // and they are the bytes without rules with every edit, so it is served on and no block is added per world.
+        const void* now = nullptr;
+        size_t now_n = 0;
+        const bool ours_now = A->resource_data && A->resource_data(&r.key, &now, &now_n) == KILN_OK && reinterpret_cast<uintptr_t>(now) == r.served;
+        const bool reuse = revert && ours_now && now_n == clean.size() && r.home && r.served == r.home && r.ours.count(r.home) &&
+                           reverts_to(r.home, clean);
         r.home = 0, r.home_size = 0, r.keep = false;
         r.sources.clear();
         r.warned.clear();
-        Composition c;
-        c.bytes = clean_of(r);
-        std::string why;
-        if (put_block(r, A, std::move(c), &why) != KILN_OK)
-            LOGW("resource rules: %s: the next world may read the rules' values of this one: %s", key_text(r.key).c_str(), why.c_str());
+        if (reuse) {
+            r.composed = std::move(clean);
+            r.heads.clear();
+        } else {
+            Composition c;
+            c.bytes = std::move(clean);
+            std::string why;
+            bool under = false;
+            if (put_block(r, A, std::move(c), &why, &under) == KILN_OK) {
+            } else if (under) {  // put under another owner's override, which the game reads: served when that one goes
+                LOGD("resource rules: %s: the bytes without rules are put under another override", key_text(r.key).c_str());
+            } else {
+                LOGW("resource rules: %s: the next world may read the rules' values of this one: %s", key_text(r.key).c_str(), why.c_str());
+            }
+        }
         r.watch.clear();
         ++it;
     }

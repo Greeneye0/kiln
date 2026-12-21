@@ -382,7 +382,7 @@ QuietPoint::~QuietPoint() {}
 namespace rr {
 const KilnResourceRulesApi* table() { return nullptr; }
 void world_begin() {}
-void world_end() {}
+void world_end(bool) {}
 }  // namespace rr
 #endif
 bool nc_is_new(uint32_t, uint32_t) { return false; }

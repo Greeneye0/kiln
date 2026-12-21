@@ -20,6 +20,7 @@
 #include <set>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <vector>
 #include "../content.h"
 #include "../store.cpp"
@@ -125,12 +126,20 @@ KeyB keyb(const KilnAssetKey& k) {
 std::map<KeyB, std::vector<Put>> g_res;
 size_t g_asset_puts = 0;
 bool g_assets_on = true;
+bool g_keep_place = false;  // as the real kiln.assets: an owner's re-put keeps its place (under a newer owner's override)
 
 KilnResult KILN_CALL a_put(KilnOwner owner, const KilnAssetKey* key, const void* data, size_t len, uint32_t flags) {
     auto& v = g_res[keyb(*key)];
     if ((flags & KILN_ASSET_PUT_OVERRIDE) && v.empty()) return KILN_ERR_NOT_FOUND;
     uint8_t* p = alloc(len);
     std::memcpy(p, data, len);
+    if (g_keep_place)
+        for (Put& x : v)
+            if (x.owner == owner && owner != kGame) {
+                x.p = p, x.n = len;
+                ++g_asset_puts;
+                return KILN_OK;
+            }
     v.erase(std::remove_if(v.begin(), v.end(), [&](const Put& x) { return x.owner == owner && owner != kGame; }), v.end());
     v.push_back(Put{owner, p, len});
     ++g_asset_puts;
@@ -343,11 +352,11 @@ void world_start(const std::function<void()>& packs = {}) {
     if (packs) packs();
     flush();
 }
-void world_stop() {
+void world_stop(bool revert = true) {  // revert false: world_reset's "was replaced" (the slots' bytes are not put back)
     std::lock_guard lock(store_mutex());
-    rr::world_end();
+    rr::world_end(revert);
     std::string e;
-    store_reset(true, &e);
+    store_reset(revert, &e);
     g_world = false;
 }
 
@@ -440,6 +449,7 @@ void fresh() {
     g_log.clear();
     g_unreadable.clear();
     g_assets_on = true;
+    g_keep_place = false;
     g_world = false;
 }
 size_t logged(const std::string& part) {
@@ -834,6 +844,129 @@ void list_outside_the_block() {
     eq(v.configs[0].second, 1.f, "world 2: x2 once in the list");
 }
 
+// The Gate's override that names another asset copies what that asset serves at the write, as 33.22 did: a clone's own field, a
+// rule's x2 and a code mod's edit in, and a list a rule made longer brought into the copy, so it reads right at its own address.
+// Before the world (no rule on), the bytes as served, unchanged.
+KilnResult gate_reads(const KilnAssetKey& k, std::vector<uint8_t>* out, char* why, size_t why_cap) {  // the call gate_binder.cpp makes
+    const KilnResourceRulesApi* T = rr::table();
+    size_t n = 0;
+    KilnResult rc = T->copy(&k, nullptr, 0, &n, why, why_cap);
+    if (rc != KILN_ERR_BUFFER_TOO_SMALL) return rc;
+    out->resize(n);
+    return T->copy(&k, out->data(), out->size(), &n, why, why_cap);
+}
+void gate_copy_is_what_is_served() {
+    const KilnAssetKey k = key_of(23);
+    const std::vector<uint8_t> b = creature_bytes();
+    check(a_put(kContent, &k, b.data(), b.size(), KILN_ASSET_PUT_NEW) == KILN_OK, "the clone is put");
+    std::vector<uint8_t> got;
+    char why[256] = {};
+    check(gate_reads(k, &got, why, sizeof why) == KILN_OK && got == b, std::string("before the world: the bytes as served, unchanged: ") + why);
+    world_start([&] {
+        rule_set(kContent, served(k), 4, 4.f);  // the clone's own field
+        rule_scale(kRuleX, served(k), 0, 2.f);
+        rule_add_config(kRuleList, served(k), 3, 0.75f);
+    });
+    Edits e(k);
+    check(edit(e, 24, int32_t{150}) != 0, "a code mod's edit: " + e.why);
+    check(gate_reads(k, &got, why, sizeof why) == KILN_OK, std::string("the copy while the world runs: ") + why);
+    uint8_t* copy = alloc(got.size());  // the Gate's override: served at an address of its own
+    std::memcpy(copy, got.data(), got.size());
+    View v = view(copy);
+    sees(v, 20.f, 3, 150, "the Gate's copy: x2, the rule's list and the edit");
+    eq(v.speed, 4.f, "the Gate's copy: the clone's own field");
+    check(v.configs[2].first == 3 && std::fabs(v.configs[2].second - 0.75f) < 1e-6, "the rule's entry, in the copy");
+}
+
+// A resource edited before the world only: the block the rules wrote into all world is put back by store_reset and served on, so
+// a world end adds no block (one per edited resource per world before). An edit made during a world, or a world whose bytes are
+// not put back ("was replaced"), puts the bytes without rules as before.
+void world_end_adds_no_block() {
+    const KilnAssetKey k = key_of(24);
+    game(k);
+    Edits e(k);
+    check(edit(e, 24, int32_t{150}) != 0, "an edit before the world: " + e.why);
+    auto packs = [&] {
+        rule_scale(kRuleX, served(k), 0, 2.f);
+        rule_add_config(kRuleList, served(k), 3, 0.75f);
+    };
+    const uint8_t* first = served(k);
+    const size_t puts = g_asset_puts;
+    for (int w = 1; w <= 5; ++w) {
+        world_start(packs);
+        sees(view(served(k)), 20.f, 3, 150, "world " + std::to_string(w) + ": x2 once, one added entry, the edit");
+        world_stop();
+        sees(view(served(k)), 10.f, 2, 150, "after world " + std::to_string(w) + ": without rules, with the edit");
+    }
+    check(served(k) == first, "the same block over five worlds");
+    check(g_asset_puts == puts, "no block per world end: " + std::to_string(g_asset_puts - puts) + " put");
+
+    world_start(packs);
+    check(edit(e, 4, 2.f) != 0, "an edit during the world: " + e.why);
+    world_stop();
+    View v = view(served(k));
+    sees(v, 10.f, 2, 150, "after a world with an edit in it: without rules");
+    eq(v.speed, 2.f, "the edit made during it");
+    world_start(packs);
+    v = view(served(k));
+    sees(v, 20.f, 3, 150, "the next world: x2 once");
+    eq(v.speed, 2.f, "the next world: the edit, now under the rules");
+    const uint8_t* ruled = served(k);
+    world_stop(false);
+    check(served(k) != ruled, "not put back (was replaced): the bytes without rules are put anew");
+    sees(view(served(k)), 10.f, 2, 150, "after a world that was replaced");
+}
+
+// Another owner's override put over an edited resource while the world runs (kiln.assets keeps our re-puts under it): an edit then
+// is refused, and the world's end puts the bytes without rules under that override, without a warning; they are served once it
+// goes, and the next world applies the rules once.
+void world_end_under_another_override() {
+    g_keep_place = true;
+    const KilnAssetKey k = key_of(26);
+    game(k);
+    Edits e(k);
+    check(edit(e, 24, int32_t{150}) != 0, "an edit before the world: " + e.why);
+    auto packs = [&] { rule_scale(kRuleX, served(k), 0, 2.f); };
+    world_start(packs);
+    std::vector<uint8_t> theirs = creature_bytes();
+    set<float>(theirs.data(), 0, 99.f);
+    check(a_put(kOther, &k, theirs.data(), theirs.size(), KILN_ASSET_PUT_OVERRIDE) == KILN_OK, "their override, while the world runs");
+    eq(view(served(k)).damage, 99.f, "theirs is served");
+    check(edit(e, 4, 2.f) == 0, "an edit while theirs takes precedence is refused");
+    world_stop();
+    check(logged("the next world may read") == 0, "no warning: ours lies under theirs");
+    a_remove(kOther, &k);
+    View v = view(served(k));
+    sees(v, 10.f, 2, 150, "theirs gone: ours, without this world's rules");
+    eq(v.speed, 1.5f, "the refused edit is not in it");
+    world_start(packs);
+    sees(view(served(k)), 20.f, 2, 150, "the next world: x2 once");
+}
+
+// hold and release: kiln.content's store lock, which Overrides takes before its own (a pack section's code runs under it). It is
+// recursive: put and remove under a hold take it again on the same thread; another thread waits.
+void hold_is_the_store_lock() {
+    const KilnAssetKey k = key_of(25);
+    game(k);
+    const KilnResourceRulesApi* T = rr::table();
+    T->hold();
+    bool other = true;
+    std::thread([&] {
+        other = store_mutex().try_lock();
+        if (other) store_mutex().unlock();
+    }).join();
+    check(!other, "another thread does not get the store lock while it is held");
+    Edits e(k);
+    check(edit(e, 24, int32_t{150}) != 0, "a put under the hold: " + e.why);
+    T->release();
+    std::thread([&] {
+        other = store_mutex().try_lock();
+        if (other) store_mutex().unlock();
+    }).join();
+    check(other, "released: another thread gets it");
+    sees(view(served(k)), 10.f, 2, 150, "the edit");
+}
+
 struct Case {
     const char* name;
     void (*fn)();
@@ -856,6 +989,10 @@ const Case kCases[] = {
     {"another override keeps precedence", another_override_keeps_precedence, false},
     {"edit before or during the world on one field", edit_order_on_one_field, false},
     {"a list outside the block", list_outside_the_block, false},
+    {"the Gate's copy is what is served", gate_copy_is_what_is_served, true},
+    {"a world end adds no block", world_end_adds_no_block, true},
+    {"a world end under another override", world_end_under_another_override, true},
+    {"hold is the store lock", hold_is_the_store_lock, true},
 };
 }  // namespace
 

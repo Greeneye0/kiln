@@ -4,8 +4,9 @@
  * native/core/abi, kiln-abi or the SDK; it may change between Kiln builds. Published by kiln-content.dll
  * (native/services/content/resource_rules.cpp) for two readers: Kiln.Api's Overrides, through the managed host's KilnApi
  * (native/core/src/api.cpp, api_service_managed_host), and kiln.assets' Gate override that names another asset of the same kind
- * (native/services/assets/gate_binder.cpp). Both check header.version for an exact match and header.size, and without the table
- * keep their earlier path (Overrides: ResourceCopy, a copy of the served bytes; the Gate: the source's served bytes as they are).
+ * (native/services/assets/gate_binder.cpp, through copy). Both check header.version for an exact match and header.size, and
+ * without the table keep their earlier path (Overrides: ResourceCopy, a copy of the served bytes; the Gate: the source's served
+ * bytes as they are).
  *
  * Why: a data rule writes into the block the game was served when the world's registries were listed (its "home"). A field edit
  * is served at another address, so kiln.content composes it: the bytes without rules, then the edits made before the world
@@ -14,8 +15,11 @@
  * edit, when the world ends, so the next world applies each rule once (docs/kiln/services/gamedata.md "Field edits and data
  * rules on one resource").
  *
- * Threads: any. put and remove take kiln.content's store lock; read takes only leaf locks (it may be called under another
- * service's lock, as the Gate's write is). `why` (optional, NUL-terminated, cut to why_cap) says what went wrong.
+ * Threads: any. put and remove take kiln.content's store lock; read and copy take only leaf locks (they may be called under
+ * another service's lock, as the Gate's write is). Lock order: kiln.content's store lock comes before Overrides' own lock (a pack
+ * section's code, kiln.gamedata register_section, runs under the store lock and may call Overrides), so Overrides takes it with
+ * hold() before its own and lets it go with release() (put and remove then take it again, recursively). `why` (optional,
+ * NUL-terminated, cut to why_cap) says what went wrong.
  */
 #ifndef KILN_RESOURCE_RULES_H
 #define KILN_RESOURCE_RULES_H
@@ -68,6 +72,15 @@ typedef struct KilnResourceRulesApi {
      *   is served without edits and with the rules until that world ends, then the override goes; else it goes now. FORGET:
      *   now in any case. */
     KilnResult(KILN_CALL* remove)(KilnOwner owner, const KilnAssetKey* key, uint32_t flags);
+    /* copy: what `key` serves now, the data rules' values and every edit in (what a copy of the served bytes held before 1.0:
+     *   the Gate's override that names another asset copies what that asset serves at that moment, a clone's own fields
+     *   included), each list, text, optional and variant they refer to outside them read where it lies and put behind them, its
+     *   offset corrected, so the copy reads right at any address. Results as for read. */
+    KilnResult(KILN_CALL* copy)(const KilnAssetKey* key, void* buffer, size_t capacity, size_t* out_len, char* why, size_t why_cap);
+    /* hold: takes kiln.content's store lock (recursive) on this thread; release: lets it go, on the same thread, once per hold.
+     *   Overrides holds it around every change it puts through put or remove, before its own lock (Threads, above). */
+    void(KILN_CALL* hold)(void);
+    void(KILN_CALL* release)(void);
 } KilnResourceRulesApi;
 
 #ifdef __cplusplus

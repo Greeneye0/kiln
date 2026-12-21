@@ -3,8 +3,8 @@
 // kiln.assets as the Gate's asset registry binder (DESIGN 6.1, decision 14; schema/registry/assets.json): one LAYERED kind
 // "assets" (KILN_GATE_SPACE_ASSET, key KILN_GATE_KEY_ASSET, NO_SAVE) over kiln.internal.gate. kiln.assets keeps each owner's
 // layers (its store's registrations): a Gate write of override is that owner's layer (a resource put, a blob override, a
-// retexture, from a file of the owner's own assets folder or from another asset of the same kind, read without kiln.content's
-// data rules and with every list in it when kiln.content is here, kiln.internal.resource_rules); removing the owner takes it
+// retexture, from a file of the owner's own assets folder or from another asset of the same kind: what that asset serves at the
+// write, with every list it refers to brought into the copy when kiln.content is here, kiln.internal.resource_rules); removing the owner takes it
 // off as every registration (revert_owner, the core's revoke). Reads and the journal are the asset registry's entries
 // (registry.h). The loaded field journals the run-time writers' loaded-resource scalar writes (loaded_prod.cpp) as their
 // one-time writes, put back by a compare-exchange off the world thread when the writer is removed.
@@ -209,22 +209,23 @@ const KilnResourceRulesApi* resource_rules() {
     if (!g_api || !g_api->service) return nullptr;
     const auto* t = static_cast<const KilnResourceRulesApi*>(
         g_api->service(KilnStr{KILN_RESOURCE_RULES_SERVICE, sizeof(KILN_RESOURCE_RULES_SERVICE) - 1}, KILN_RESOURCE_RULES_VERSION));
-    return t && t->header.version == KILN_RESOURCE_RULES_VERSION && t->header.size >= sizeof(KilnResourceRulesApi) && t->read ? t : nullptr;
+    return t && t->header.version == KILN_RESOURCE_RULES_VERSION && t->header.size >= sizeof(KilnResourceRulesApi) && t->copy ? t : nullptr;
 }
 
-// Another asset's bytes for a copy: through kiln.content without its data rules, every list in them (they go on for the copy's
-// own key in the next world). false: refused (*out says why). *done false: kiln.content can't say (no table, no reflection
-// of the type), so the bytes are read as served, as without kiln.content.
-bool source_without_rules(const KilnAssetKey& src, const std::string& text, std::vector<uint8_t>* bytes, bool* done, KilnGateResult* out) {
+// Another asset's bytes for a copy: what it serves at this write, the data rules' values in (a clone's own fields, a pack's
+// change), as 33.22 copied them, made whole by kiln.content: every list they refer to outside them is brought into the copy.
+// false: refused (*out says why). *done false: kiln.content can't say (no table, no reflection of the type), so the bytes are
+// read as served, as without kiln.content.
+bool source_as_served(const KilnAssetKey& src, const std::string& text, std::vector<uint8_t>* bytes, bool* done, KilnGateResult* out) {
     *done = false;
     const KilnResourceRulesApi* rules = resource_rules();
     if (!rules) return true;
     char why[256] = {};
     size_t n = 0;
-    KilnResult rc = rules->read(&src, nullptr, 0, &n, why, sizeof why);
+    KilnResult rc = rules->copy(&src, nullptr, 0, &n, why, sizeof why);
     if (rc == KILN_ERR_BUFFER_TOO_SMALL) {
         bytes->resize(n);
-        rc = rules->read(&src, bytes->data(), bytes->size(), &n, why, sizeof why);
+        rc = rules->copy(&src, bytes->data(), bytes->size(), &n, why, sizeof why);
     }
     if (rc == KILN_ERR_UNAVAILABLE) return true;
     if (rc == KILN_ERR_NOT_FOUND || (rc == KILN_OK && !n)) return refuse(out, "gate:no_key: no asset " + text), false;
@@ -266,7 +267,7 @@ void write_override(const reg::Id& id, const std::string& text, const KilnGateBi
         if (value->type != id.type) return refuse(out, "gate:range: an override names an asset of the same kind (" + text + " is another)");
         const KilnAssetKey src = asset_key(*value);
         bool done = false;
-        if (!source_without_rules(src, text, &bytes, &done, out)) return;
+        if (!source_as_served(src, text, &bytes, &done, out)) return;
         if (!done) {
             size_t n = 0;
             if (op_resource_read(&src, nullptr, 0, &n) != KILN_ERR_BUFFER_TOO_SMALL || !n) return refuse(out, "gate:no_key: no asset " + text);
