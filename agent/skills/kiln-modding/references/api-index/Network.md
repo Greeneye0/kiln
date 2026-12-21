@@ -52,6 +52,13 @@ enum: Once, Action
 ## GateRequestOp `0.2.33` — How a once write combines with the field's value.
 enum: Set, Add, Mul
 
+## HandshakePropertyInfo `upcoming` — One handshake property as this side keeps it (`Network.HandshakeProperty`): its key, whose it is and, for the mod that set it, the provider.
+- `DisplayName { get; init; } -> string` — Whose key and which, for a player or an admin: "\<holder>: \<key>", the holder being the mod's name (its id when the...
+- `Key { get; init; } -> string` — The key, as given to `Network.SetHandshakeProperty`.
+- `Mine { get; init; } -> bool` — The mod whose code reads it set it (the same mod load; a mod loaded again starts without the old load's keys).
+- `Mod { get; init; } -> string?` — The id of the loaded mod that set it last; null when code that is no mod's did (Kiln itself).
+- `Provider { get; init; } -> Func<string>?` — The provider `Network.SetHandshakeProperty` was given, which the handshake runs each time it is built: only when...
+
 ## `INetMessage<TSelf>` — A message body type with its own codec (Forge: a message class with encode/decode).
 - `Decode(ref NetReader r) -> TSelf` — Reads a message body and builds the message from it.
 - `Encode(NetWriter w) -> void` — Writes this message's body.
@@ -234,7 +241,7 @@ enum: Connecting, Ready, Vanilla, Rejected, Closed
 - `static Config { get; } -> NetworkConfig` — The settings in use (`kiln/config/network.json`).
 - `static ConfigError { get; } -> string?` — The last network.json load error (null when it loaded or is absent).
 - `static Disconnected -> Action<NetPeer>?` — Client: the connection to the server is gone.
-- `static HandshakeProperty(string key) -> Func<string>?` `upcoming` — The provider `Network.SetHandshakeProperty` keeps for `key`: the one this side's handshake runs for that key when it...
+- `static HandshakeProperty(string key) -> HandshakePropertyInfo?` `upcoming` — The handshake property `Network.SetHandshakeProperty` keeps for `key`: the one this side's handshake sends for that...
 - `static Kick(NetPeer peer, string reason) -> Task<KickResult>` `0.2.2` — Server side: refuses a connection, also one whose player the game has not made yet (from `NetClientHandshakeEvent`...
 - `static PeerOf(EntityId player) -> NetPeer?` — Server side: the peer of a player (null when not connected).
 - `static Peers { get; } -> IReadOnlyList<NetPeer>` — Server side: connected clients (Kiln or vanilla), a snapshot.
