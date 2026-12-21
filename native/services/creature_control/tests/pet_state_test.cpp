@@ -589,6 +589,12 @@ void test_new_world_starts_fresh() {
     g_epoch = 0;  // the world is being destroyed: no session for a moment
     check(f.refunds(kAttempt) == nlohmann::json::parse(kList).dump() && f.read("level", kPet).i == 7, "no server world for a moment: the rows stay");
     g_epoch = 7;
+    const size_t before_refusal = f.b.rows();
+    // a key with no row yet, an element that is no object
+    const uint64_t refused = f.list(tamer, "0badbeef-0000-4000-8000-000000000001", R"({"set":[5]})");
+    f.turn();
+    check(res(*f.g, refused).outcome == KILN_GATE_REFUSED && f.b.rows() == before_refusal,
+          "a refused write leaves no row behind (rows " + std::to_string(f.b.rows()) + ", were " + std::to_string(before_refusal) + ")");
     new_world(f, 8);  // the host leaves and hosts another world
     check(f.refunds(kAttempt) == "[]", "the second world reads none of the first world's held refunds: " + f.refunds(kAttempt));
     check(f.read("level", kPet).type == 99, "nor the first world's pets");
@@ -604,6 +610,68 @@ void test_new_world_starts_fresh() {
     check(f.g->restore(saved, &why) == KILN_OK, "the first world's record is restored (" + why + ")");
     f.turn();
     check(f.refunds(kAttempt) == nlohmann::json::parse(kList).dump(), "the first world again: its held refund is back: " + f.refunds(kAttempt));
+    // a call that read the session before the newer one began (a reader on another thread) comes late: sessions only go
+    // forward, so it starts nothing anew, and the newer world keeps its rows
+    g_epoch = 8;
+    f.refunds(kAttempt);
+    g_epoch = 9;
+    check(f.refunds(kAttempt) == nlohmann::json::parse(kList).dump(), "a late call of an older session clears nothing: " + f.refunds(kAttempt));
+}
+
+// ---- review 2: past the books of what mods' removals take back ----
+
+std::vector<std::string> g_logged;
+void log_line(const char* line) { g_logged.emplace_back(line); }
+
+// Another mod that keeps rewriting Kiln.Taming's list with Revert filled the books of what removals take back (65,536
+// elements, memory): Kiln.Taming's next write was refused, so its newest hold went unsaved. Past the books a write now goes
+// to the list, with one kiln.log line per mod and list; what it changed past them stays at its mod's removal, and what was
+// kept before is still put back.
+void test_held_books_full() {
+    Fixture f;
+    f.serve();
+    g_logged.clear();
+    f.b.log_to(&log_line);
+    const KilnOwner tamer = f.core.make("mod:tamer"), churn = f.core.make("mod:churn");
+    const std::string t = kA, u = kB, v = kC, d = R"({"item":"0x0000d004","taken":4})";
+    f.list(tamer, kAttempt, set_of({t}));  // Kiln.Taming's hold (Keep)
+    f.turn();
+    // churn writes elements of its own over the list, Kiln.Taming writes its own back: each of churn's is kept (churn gave
+    // it, Kiln.Taming took it), with t, until the books hold 65,536
+    size_t books = 1, n = 0;
+    bool written = true;
+    while (books < 65536) {
+        std::string ops = R"({"set":[)";
+        size_t in = 0;
+        for (; books + in < 65536 && ops.size() < 60000; ++in) ops += (in ? "," : "") + std::string(R"({"c":)") + std::to_string(n++) + "}";
+        ops += "]}";
+        const uint64_t c = f.list(churn, kAttempt, ops, KILN_GATE_REMOVAL_REVERT);
+        f.turn();
+        const uint64_t k = f.list(tamer, kAttempt, set_of({t}));
+        f.turn();
+        written = written && res(*f.g, c).outcome == KILN_GATE_APPLIED && res(*f.g, k).outcome == KILN_GATE_APPLIED;
+        books += in;
+    }
+    check(written && f.refunds(kAttempt) == list_of({t}) && g_logged.empty(), "up to the books' 65,536 every write goes, nothing is logged");
+    // Kiln.Taming's newest hold: an element more than the books hold
+    const uint64_t w = f.list(tamer, kAttempt, set_of({t, u}));
+    f.turn();
+    const KilnGateResult r = res(*f.g, w);
+    check(r.outcome == KILN_GATE_APPLIED && bag(f.refunds(kAttempt)) == bag(list_of({t, u})),
+          "past the books Kiln.Taming's newest hold is written: " + std::string(r.reason));
+    const std::string key = "petState[pet:" + std::to_string(Fixture::key(kAttempt).a) + "].taming.heldRefunds";
+    check(g_logged.size() == 1 && has(g_logged[0], "tamer") && has(g_logged[0], key), "one kiln.log line names the mod and the list: " +
+                                                                                           (g_logged.empty() ? std::string("none") : g_logged[0]));
+    // churn past the books too: it takes t (kept before) and gives v, then d; one line for churn, once
+    f.list(churn, kAttempt, set_of({u, v}), KILN_GATE_REMOVAL_REVERT);
+    f.turn();
+    f.list(churn, kAttempt, set_of({u, v, d}), KILN_GATE_REMOVAL_REVERT);
+    f.turn();
+    check(g_logged.size() == 2 && has(g_logged[1], "churn") && has(g_logged[1], key), "one line for churn, once");
+    f.core.revoke(churn);
+    turns(f, 4);
+    check(bag(f.refunds(kAttempt)) == bag(list_of({t, u, v, d})),
+          "churn's removal puts t back (kept before the books were full); what it gave past them stays: " + f.refunds(kAttempt));
 }
 
 void test_noted_requests() {
@@ -884,6 +952,7 @@ int main() {
     test_put_back_no_second_copy();
     test_list_bounds();
     test_new_world_starts_fresh();
+    test_held_books_full();
     test_noted_requests();
     test_gate_request_applied();
     test_gate_request_refused_and_dropped();

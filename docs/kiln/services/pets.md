@@ -569,8 +569,11 @@ world's held refunds come only from its own save. A removed mod's revert (`GateR
 takes back that mod's own list ops, found by mod name (also after a hot reload) and element by element: what other mods
 changed stays, and an element the mod took that another mod's list holds again is there once. A list is under 64 KiB of
 JSON (the Gate reads and saves 65,535 bytes at most): a write of a longer list is refused, and a removal whose put-back
-would be longer is kept (`kept: gate:range`). A write that would keep more than 65,536 changed elements of one list for
-mods' removals is refused `gate:queue_full` (memory; Kiln.Taming alone keeps at most its saved and current lists).
+would be longer is kept (`kept: gate:range`). kiln.pets keeps those list ops for at most 65,536 elements of one list
+(memory; Kiln.Taming alone keeps at most its saved and current lists). A write past that still goes to the list, so a
+mod that keeps rewriting a list never leaves Kiln.Taming's newest held refunds unsaved: kiln.log names that mod and the
+list once (`kiln.pets: petState: <mod>'s write of petState[pet:<key>].taming.heldRefunds goes to the list, ...`), and
+what the write changed past those 65,536 stays at that mod's removal (what it changed before is still taken back).
 
 ## The owner's view and the bar
 
@@ -708,7 +711,9 @@ Each row's name is a public constant of `Pets` (`Capabilities.Is(Pets.SummonCapa
   withdrawal, worker reads under ASan and UBSan); `tests/test-pet-state.sh` (`pet_state_test.cpp`: petState's reads,
   the held refunds, a removed mod's revert of them (by mod name and only that mod's own list ops: after one and two hot
   reloads, with two mods and a Keep mod, an element put back once, over a saved 0.1.0 list), the 64 KiB bound at a write
-  and at a put-back, a second world in the same process starting with none of the first world's rows, noted requests, and
+  and at a put-back, a second world in the same process starting with none of the first world's rows (a late call of an
+  older session clears nothing, a refused write leaves no row), a write past the 65,536 elements kept for removals (it
+  goes, one kiln.log line per mod, what was kept before is still put back), noted requests, and
   the Gate requests' checks, take, answer and drops, under the real Gate core).
 - Gate requests, managed: `PetsGateTests.cs` (`PetsGateRequestTests`: a taken request run as the owner's request, a
   repeated request id, also by a second mod, refusals, costs, the world ending, never noted; and the tick's `Serve`

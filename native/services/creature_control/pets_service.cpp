@@ -171,6 +171,7 @@ void pet_state_register(const KilnApi* api, KilnOwner owner) {
     pet_state().actions().attach(actions, owner, pet_state().desc(), first);
     if (t->header.size >= offsetof(KilnGateInternalApi, complete) + sizeof(void*) && t->complete)
         pet_state().serve(t, &server_epoch);  // the Gate requests of its actions (complete() answers them)
+    pet_state().log_to([](const char* line) { logf(KILN_LOG_WARN, "kiln.pets: petState: %s", line); });
     g_pet_state_on = true;
     logf(KILN_LOG_INFO, "kiln.pets: petState is a kind of the Gate (%u fields; the held taming refunds are saved with the world)",
          pet_state().desc().field_count);
