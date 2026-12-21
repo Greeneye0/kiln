@@ -202,6 +202,17 @@ hot-reload `ClearCache` handlers). Without that, a mod serializing its own types
 unloads. What a mod must still release itself: threads, timers, sockets, files, static references held by *other*
 (non-mod) code.
 
+Code of a mod that outlives its unload still runs: its own thread, a timer, a `Task.Run`, or the rest of an `await`
+that finishes after the unload. When that code calls Kiln, it makes a *late call*. Since 1.0 a Kiln member that acts for
+its calling mod does nothing for a late call: it changes nothing, registers nothing and throws nothing, and it returns
+what it returns when there is nothing to do (`false`, `null`, an empty result). So a leftover thread never changes what
+the next load of the same mod sees after a `reload`. Kiln logs one line per mod and member, for example
+`my-mod: Hud.Show was called after the mod unloaded, so it did nothing`, so you can find the code that outlived the unload.
+Stop such code in `OnUnload`: cancel your loops, dispose your timers and watchers, and end your threads
+([KILN106](analyzers.md#kiln106) points at the ones it can see). Kiln cancels the mod's own Kiln tasks for you
+([tasks.md](tasks.md)). Calls made in `OnUnload` itself still act, and what they register is removed right after it. A
+member that refused a call during the unload before ("the mod is unloading") still refuses it.
+
 ## Per-world config (`WorldConfig<T>`)
 Settings that an admin tunes for each world: one file per world, in the world's folder next to `WorldData`
 (Enshwick's per-world `settings.toml`). The class is the same kind as for `Config.Register` (comments, ranges, enums,
