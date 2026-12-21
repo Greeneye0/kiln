@@ -13,7 +13,7 @@ that built it before (`/mnt/Dongus/kiln-wave/dev29/out/roadmap-dev30/build.py`).
 | `release.sh VERSION` (a final build), before anything is built | `roadmap.py check VERSION` | VERSION must be the first `upcoming` entry and the file well-formed, or the build stops. A test build (`--beta N`, `--worktree`) only warns. Items of `docs/kiln/release-notes/VERSION.md` the entry does not seem to mention are a warning. |
 | `publish.sh` (a release, not a test build), after the GitHub release and the frostdev.io downloads | `roadmap.py ship VERSION` | Moves the entry to `released` with its date (the GitHub publish time as a New York date), drops its `status` and `note`, and makes the following upcoming entry `next`. |
 | right after | (printed) `git -C <repo> commit -m "Kiln roadmap: VERSION released" -- tools/release/roadmap/roadmap.json` | publish.sh does not commit, as with the API record: commit it on the release branch and push it with the release's follow-ups. |
-| right after | `roadmap.py deploy $KILN_SITE_DIR --version VERSION` | The frostdev.io checkout (default `~/Work/frostdev.io`): pull, check the live revision, write, build, commit, push, `ops/deploy.sh`, check the page. |
+| right after | `roadmap.py deploy $KILN_SITE_DIR --version VERSION` | The site checkout (default `~/Work/frostdev.io`; another site: releasing.md, "Which site"): pull, check the live revision, write, build, commit, push, `ops/deploy.sh`, check the page. |
 
 A roadmap failure never fails or undoes a release that is out: publish.sh prints `WARNING: ROADMAP NOT UPDATED` with
 the exact commands to run again, and its exit status is the release's. By hand, from the Kiln repository:
