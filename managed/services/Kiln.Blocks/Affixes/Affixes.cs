@@ -72,15 +72,19 @@ public static class Affixes
     /// route or in a <c>blocks/*.json</c> file, replaces it, as for every block.</summary>
     /// <param name="name">Unique among the mod's blocks: lower-case letters, digits, '-' and '_', at most 64.</param>
     /// <param name="block">The affix.</param>
+    /// <returns>The affix's handle. A late call with the gone mod on the thread (its code after its unload, or a boot-time
+    /// author's code after its OnBoot) defines nothing and answers a handle of nothing defined (<see cref="Find"/> finds
+    /// none), since 1.0.</returns>
     /// <exception cref="BlockError">The name or a field is wrong: which field and why; or the name is another kind of
     /// block of the mod.</exception>
-    /// <exception cref="InvalidOperationException">Not on the tick thread, or not from a mod's code; or a late call (code of the mod
-    /// after it unloaded: from a thread, a timer or an await), which defines nothing (it says that the mod has unloaded, since 1.0).</exception>
+    /// <exception cref="InvalidOperationException">Not on the tick thread, or not from a mod's code; or a late call with no mod on
+    /// the thread (a thread, a timer or an await of a mod that unloaded), which defines nothing (it says that the mod has
+    /// unloaded, since 1.0).</exception>
     [TickThreadOnly]
     public static AffixHandle Define(string name, AffixBlock block)
     {
         ArgumentNullException.ThrowIfNull(block);
-        AffixRuntime.CallerMod("Affixes.Define");
+        if (AffixRuntime.CallerMod("Affixes.Define") is { Gone: true } late) return new AffixHandle(late.Info.Id, name ?? "", block);
         return AffixRuntime.DefineAffix(name, block);
     }
 
@@ -89,14 +93,18 @@ public static class Affixes
     /// <c>blocks/*.json</c> file of the mod (compiled when the pool names them).</summary>
     /// <param name="name">Unique among the mod's blocks, as an affix's name.</param>
     /// <param name="block">The pool.</param>
+    /// <returns>The pool's handle. A late call with the gone mod on the thread (its code after its unload, or a boot-time
+    /// author's code after its OnBoot) defines nothing and answers a handle of nothing defined (<see cref="Roll"/> refuses it
+    /// as a pool whose mod has unloaded), since 1.0.</returns>
     /// <exception cref="BlockError">The name or a field is wrong, or it names an affix that is not defined.</exception>
-    /// <exception cref="InvalidOperationException">Not on the tick thread, or not from a mod's code; or a late call (code of the mod
-    /// after it unloaded: from a thread, a timer or an await), which defines nothing (it says that the mod has unloaded, since 1.0).</exception>
+    /// <exception cref="InvalidOperationException">Not on the tick thread, or not from a mod's code; or a late call with no mod on
+    /// the thread (a thread, a timer or an await of a mod that unloaded), which defines nothing (it says that the mod has
+    /// unloaded, since 1.0).</exception>
     [TickThreadOnly]
     public static AffixPoolHandle DefinePool(string name, AffixPoolBlock block)
     {
         ArgumentNullException.ThrowIfNull(block);
-        AffixRuntime.CallerMod("Affixes.DefinePool");
+        if (AffixRuntime.CallerMod("Affixes.DefinePool") is { Gone: true } late) return new AffixPoolHandle(late.Info.Id, name ?? "", block);
         return AffixRuntime.DefinePool(name, block);
     }
 
@@ -109,14 +117,18 @@ public static class Affixes
     ///   "pools": { "blades": { "items": [ "Weapon_T1_1H_SwordEpic_01" ], "affixes": [ { "affix": "bear" } ] } } }
     /// </code></summary>
     /// <param name="json">The file's text.</param>
+    /// <returns>The handles of what the file defined. A late call with the gone mod on the thread (its code after its
+    /// unload, or a boot-time author's code after its OnBoot) reads nothing, defines nothing and answers no handles, since
+    /// 1.0.</returns>
     /// <exception cref="BlockError">The text is not such a file, or a block in it is wrong.</exception>
-    /// <exception cref="InvalidOperationException">Not on the tick thread, or not from a mod's code; or a late call (code of the mod
-    /// after it unloaded: from a thread, a timer or an await), which defines nothing (it says that the mod has unloaded, since 1.0).</exception>
+    /// <exception cref="InvalidOperationException">Not on the tick thread, or not from a mod's code; or a late call with no mod on
+    /// the thread (a thread, a timer or an await of a mod that unloaded), which defines nothing (it says that the mod has
+    /// unloaded, since 1.0).</exception>
     [TickThreadOnly]
     public static AffixFile Load(string json)
     {
         ArgumentNullException.ThrowIfNull(json);
-        AffixRuntime.CallerMod("Affixes.Load");
+        if (AffixRuntime.CallerMod("Affixes.Load") is { Gone: true }) return new AffixFile([], []);
         return AffixRuntime.Load(json);
     }
 
