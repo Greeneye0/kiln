@@ -22,14 +22,30 @@ class SchemaTests(unittest.TestCase):
         self.assertFalse(v.is_valid({'like': 'nobody'}))
 
     def test_villager_combat_mind(self):
+        # A villager without combat takes ai and behaviour too (ab718ef2e2): his side, how far he wanders, his own features, tune, a brain and
+        # how it sees, and refs to blocks (the block a ref names is checked at load, NpcCompiler.Civilian.cs). What only an enemy brain does is
+        # refused at its field, as Kiln.Blocks refuses it at load; with combat all of it passes.
         v = validator('npc')
         civilian = {'name': 'Tobin', 'body': 'fisher'}
         fighter = dict(civilian, combat={})
         self.assertTrue(v.is_valid(civilian))
         self.assertTrue(v.is_valid(fighter))
-        for field, part in [('ai', {'like': 'companion', 'aggro': 12}), ('ai', 'other:guard'),
-                            ('behaviour', {'brain': 'guard'}), ('behaviour', 'other:moves')]:
-            with self.subTest(field=field, part=part):
+        for field, part in [('ai', 'other:guard'), ('ai', {'like': 'still'}),
+                            ('ai', {'faction': 'PlayerAlly', 'sight': 20, 'moves': True, 'fights': False, 'roam': {'fromHome': 25},
+                                    'enable': 'Roaming', 'tune': {'ActiveNpcState.decisionSetup.sitWeight': '9'}}),
+                            ('behaviour', 'other:moves'), ('behaviour', {'brain': 'guard'}),
+                            ('behaviour', {'like': 'none', 'attacks': [], 'rules': [], 'phases': [], 'brain': 'greeter',
+                                           'perception': {'occlusion': 'voxels'}})]:
+            with self.subTest(both=field, part=part):
+                self.assertTrue(v.is_valid({**civilian, field: part}))
+                self.assertTrue(v.is_valid({**fighter, field: part}))
+        jab = {'name': 'jab', 'sequence': '8b1ad2c9-5e0c-4c5f-9c43-2a1de04b3f11', 'range': 3}
+        for field, part in [('ai', {'like': 'companion', 'aggro': 12}), ('ai', {'fights': True}), ('ai', {'leash': 30}),
+                            ('ai', {'flee': {'below': 0.2}}), ('ai', {'relations': {'Vukah': 'neutral'}}), ('ai', {'pickTarget': 'nearest'}),
+                            ('ai', {'roam': {'min': 2, 'fromHome': 25}}), ('behaviour', {'like': 'vukah-melee'}),
+                            ('behaviour', {'rules': [{'when': [{'inCombat': True}], 'do': [{'flee': True}]}]}),
+                            ('behaviour', {'attacks': [jab]}), ('behaviour', {'pickAttack': 'jabs'})]:
+            with self.subTest(combat=field, part=part):
                 self.assertTrue(v.is_valid({**fighter, field: part}))
                 self.assertFalse(v.is_valid({**civilian, field: part}))
         self.assertTrue(v.is_valid(dict(fighter, ai='guard', behaviour='moves')))
@@ -49,7 +65,11 @@ class SchemaTests(unittest.TestCase):
                 npc['combat'] = bad
                 self.assertFalse(schema.is_valid(pack))
         del npc['combat']
-        self.assertFalse(schema.is_valid(pack))
+        schema.validate(pack)  # refs: the block a ref names is checked at load
+        npc['ai'] = {'like': 'companion', 'sight': 25}
+        self.assertFalse(schema.is_valid(pack))  # the same written in: refused at its field
+        npc['ai'] = {'faction': 'PlayerAlly', 'roam': {'fromHome': 25}}
+        schema.validate(pack)
         del npc['ai'], npc['behaviour']
         schema.validate(pack)
 
