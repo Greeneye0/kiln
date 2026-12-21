@@ -94,14 +94,28 @@ test("a server on this PC has the button running and stopped, and it opens the s
   await expect(page.locator(".ka-page")).toBeVisible();  // the live page, over the server's admin connection
   await expect(folderButton(page)).toHaveCount(1);
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/server-running.png` });
-  // the path inside the server's folder, as every "Open" of a server's file asks for it (openServerPath)
+  // the button names the server and the backend opens its kiln/config (config_open_folder), as on the stopped page
   await folderButton(page).click();
-  await expect.poll(() => opened(page)).toEqual(["kiln/config"]);
+  await expect.poll(() => opened(page)).toEqual(["/home/player/srv/enshrouded/lab/kiln/config"]);
   await page.evaluate(() => (window as unknown as { __kilnMock: { setServer: (s: { running: boolean }) => void } }).__kilnMock.setServer({ running: false }));
   await expect(page.getByRole("listbox", { name: "Config files" })).toBeVisible({ timeout: 15_000 });
   await expect(folderButton(page)).toHaveCount(1);
   await folderButton(page).click();
-  await expect.poll(() => opened(page)).toEqual(["kiln/config", "/home/player/srv/enshrouded/lab/kiln/config"]);
+  await expect.poll(() => opened(page)).toEqual(["/home/player/srv/enshrouded/lab/kiln/config", "/home/player/srv/enshrouded/lab/kiln/config"]);
+});
+
+// review of kiln#390: one rule, in the backend. The running server's button names the server (config_open_folder), never a
+// path, so the backend's refusal of a server on another machine (commands/config.rs server_config_dir) holds without the
+// page's own check, and a refusal reads as on the stopped page: what failed, then why.
+test("a running server's button asks the backend for the server's folder, and a refusal says why", async ({ page }) => {
+  await go(page, "/servers/lab/configs");
+  await expect(page.locator(".ka-page")).toBeVisible();
+  await page.evaluate(() => (window as unknown as { __kilnMock: { planCommand: (cmd: string, plan: unknown) => void } }).__kilnMock
+    .planCommand("config_open_folder", { error: { code: "unsupported", message: "Remote servers edit configs through the admin pages." } }));
+  await folderButton(page).click();
+  await expect(page.getByText("Could not open the folder")).toBeVisible();
+  await expect(page.getByText("Remote servers edit configs through the admin pages.")).toBeVisible();
+  expect(await opened(page)).toEqual([]);
 });
 
 test("a remote server's folder is not on this PC: no button", async ({ page }) => {
@@ -124,3 +138,4 @@ test("a running remote server whose record names a folder has no button: that fo
   await expect(page.locator(".k-server-page").getByRole("tab").first()).toBeVisible();  // the page has its files
   await expect(folderButton(page)).toHaveCount(0);
 });
+
