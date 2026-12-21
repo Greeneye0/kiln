@@ -67,9 +67,17 @@ test("a menu left open on the page closes when a dialog opens over it", async ({
   await first.click({ timeout: 10_000 });
   await expect(page.getByRole("menu")).toHaveCount(1);
   // a menu lives on the body, outside what a dialog's cover hides: a dialog that opens sends k-covered
-  // (ui/Modal.tsx useCoverPage) and the menu left open closes
-  await page.evaluate(() => window.dispatchEvent(new Event("k-covered")));
+  // (ui/Modal.tsx useCoverPage) and the menu left open closes. A start's "No profile loaded" question
+  // (shell/sfiWarnings.ts) is a real dialog that opens with no click or key, so nothing else closes the menu
+  await page.evaluate(async () => {
+    const { confirmProfileChoice } = await import("/src/shell/sfiWarnings.ts");
+    void confirmProfileChoice({ mode: "profile" } as never, true).catch(() => {});
+  });
+  const ask = page.getByRole("dialog", { name: "No profile loaded" });
+  await expect(ask).toBeVisible();
   await expect(page.getByRole("menu")).toHaveCount(0);
+  await ask.getByRole("button", { name: "Cancel" }).click();
+  await expect(ask).toHaveCount(0);
   // while a menu is open the keyboard is that menu's (ui/Menu.tsx menuKeys, one menu at a time since a573460b97):
   // Escape closes it, and then the keyboard opens another row's menu
   await first.click();
