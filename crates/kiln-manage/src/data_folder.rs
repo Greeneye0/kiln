@@ -751,10 +751,12 @@ fn is_lock_name(name: &str) -> bool {
     name.to_lowercase().ends_with(".lock")
 }
 
-/// `<copy id>.lock` in `cooktools/`: the lock `cooktools::unpack` takes beside the copy it writes (the copy id: 16 hex
-/// digits, the first 8 bytes of a sha256).
-fn is_cooktools_lock(name: &str) -> bool {
-    name.len() == 21 && name.is_char_boundary(16) && is_lock_name(&name[16..]) && name.as_bytes()[..16].iter().all(u8::is_ascii_hexdigit)
+/// `<copy id>.lock` in `cooktools/`: the lock `cooktools::unpack` takes beside the copy it writes (the copy id: 16
+/// lowercase hex digits, the first 8 bytes of a sha256), the name compared as the platform compares names.
+fn is_cooktools_lock(name: &str, style: PathStyle) -> bool {
+    let Some(id) = name.get(..16) else { return false };
+    let id = id.to_ascii_lowercase();
+    id.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) && style.same_name(name, &format!("{id}.lock"))
 }
 
 /// Lock files inside the data folder's folders, by folder and name (`names`: the path below the data root). Not data:
@@ -776,7 +778,7 @@ pub(crate) fn is_subdir_lock(names: &[String], style: PathStyle) -> bool {
     let is = |b: &str| style.same_name(dir, b);
     ((is("nexus") || is("updates")) && is_lock_name(name))
         || (is("crucible") && style.same_name(name, "instance.lock"))
-        || (is("cooktools") && is_cooktools_lock(name))
+        || (is("cooktools") && is_cooktools_lock(name, style))
         || (is("state") && style.same_name(name, "render-startup.lock"))
 }
 
@@ -2088,5 +2090,50 @@ mod tests {
         }
         assert!(is_known("Character-Assets", PathStyle::Windows));
         assert!(!written_in_place(&["character-assets".into(), "index.json".into()], PathStyle::Unix));
+    }
+
+    /// kiln#381: the lock files below the top are told by their folder and their name, as the platform compares names;
+    /// any other `*.lock` (a player's, one a level deeper, one at the top) is not one of them.
+    #[test]
+    fn the_lock_files_below_the_top_are_told_by_folder_and_name() {
+        let lock = |rel: &str, style: PathStyle| is_subdir_lock(&rel.split('/').map(str::to_string).collect::<Vec<_>>(), style);
+        for style in [PathStyle::Unix, PathStyle::Windows] {
+            for rel in [
+                "crucible/instance.lock",
+                "nexus/instance.lock",
+                "nexus/catalog.lock",
+                "updates/.lock",
+                "cooktools/29adc2cea347ff5d.lock",
+                "cooktools/0123456789abcdef.lock",
+                "state/render-startup.lock",
+            ] {
+                assert!(lock(rel, style), "{rel} ({style:?})");
+            }
+            for rel in [
+                "crucible/notes.lock",
+                "crucible/inbox/instance.lock",
+                "crucible/instance.lock.bak",
+                "cooktools/readme.lock",
+                "cooktools/29adc2cea347ff5.lock",
+                "cooktools/29adc2cea347ff5d0.lock",
+                "cooktools/29adc2cea347ff5g.lock",
+                "cooktools/29adc2cea347ff5d.lock.tmp",
+                "cooktools/29adc2cea347ff5d/29adc2cea347ff5d.lock",
+                "cooktools/ééééééééd.lock",
+                "state/start-times.lock",
+                "state/file-hashes.json",
+                "library/instance.lock",
+                "profiles/crucible/instance.lock",
+                "instance.lock",
+                "quick.lock",
+            ] {
+                assert!(!lock(rel, style), "{rel} ({style:?})");
+            }
+        }
+        // names Windows compares without case, Linux and macOS (as Kiln compares them) with it
+        for rel in ["Crucible/Instance.lock", "cooktools/29ADC2CEA347FF5D.LOCK", "STATE/render-startup.LOCK"] {
+            assert!(lock(rel, PathStyle::Windows), "{rel}");
+            assert!(!lock(rel, PathStyle::Unix), "{rel}");
+        }
     }
 }
