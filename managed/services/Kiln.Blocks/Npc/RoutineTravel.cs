@@ -17,8 +17,8 @@ public static unsafe partial class Routines
     /// <remarks>A walk under way to the place turns to the new point at the next step; a villager who had arrived there, or
     /// works there, walks to it again. Setting the same point again changes nothing. The place stays until
     /// <see cref="ClearPlace"/>, until the mod unloads, or until the world stops. A call of a mod that already unloaded
-    /// (an await that resumes after the unload) does nothing, here and in the other calls of travel and jobs: the same
-    /// mod loaded again keeps its own places and stations.</remarks>
+    /// (its own thread, a timer, or an await that resumes after the unload) does nothing, here and in the other calls of
+    /// travel and jobs: the same mod loaded again keeps its own places and stations.</remarks>
     /// <param name="npc">The villager.</param>
     /// <param name="name">The place's name, a local name (letters, digits, '-', '_', '.').</param>
     /// <param name="at">The point. Finite, and not (0, 0, 0): the game reads that as no point.</param>

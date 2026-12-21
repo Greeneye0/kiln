@@ -189,7 +189,8 @@ public readonly unsafe struct CreatureRef
     /// changes, but it names nothing); the creature cannot hold one (no <c>ControlCombatTarget</c>, or no <c>Actor</c> beside
     /// it: animals, wildlife, villagers and a few enemy templates, where the game ignores ControlTarget); the creature does
     /// not exist; no server world runs here (before a world loads, or on a joined client: the game does not send the field
-    /// to clients); a late call of a mod that already unloaded (an <c>await</c> that resumes after the unload).</para>
+    /// to clients); a late call of a mod that already unloaded (its own thread, a timer, or an <c>await</c> that resumes
+    /// after the unload).</para>
     /// <para>A target that died but is still there is answered. While the hold lasts, a target with enemy AI is in
     /// <see cref="EnemyState.ControlledByAttack"/>: <c>Creatures.Of(target).State</c> tells it from the target's side. On a
     /// player, the field is what the player's own attack holds while that attack runs (the game writes it).

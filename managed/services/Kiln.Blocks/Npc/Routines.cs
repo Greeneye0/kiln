@@ -177,10 +177,10 @@ public static unsafe partial class Routines
 
     // The restart's saved routines first (a change before them would land under the saved revisions or be undone by
     // them), and the owner the calling mod's calls come with named to kiln.routines. A refusal to wait, or null.
-    // A mod that already unloaded (an await that resumes after the unload) is refused Revoked at once, before anything:
-    // claim_mod would name its gone owner for the mod again (moving the routines of the same mod loaded again to it), and
-    // Remove would take the saved row of the mod's next load. Every call of Assign, Remove and Resume passes here before
-    // it reaches kiln.routines or the saved book.
+    // A mod that already unloaded (its own thread, a timer, an await that resumes after the unload) is refused Revoked at
+    // once, before anything: claim_mod would name its gone owner for the mod again (moving the routines of the same mod
+    // loaded again to it), and Remove would take the saved row of the mod's next load. Every call of Assign, Remove and
+    // Resume passes here before it reaches kiln.routines or the saved book.
     private static Task<RoutineResult>? Gate(RoutineNative.Table* t, ModContext mod, uint npcId)
     {
         if (!mod.Alive) return Gone(npcId);
