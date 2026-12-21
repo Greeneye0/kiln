@@ -243,8 +243,8 @@ public static unsafe partial class Markers
         /// <remarks>A late call (code of a mod that already unloaded: its thread, a timer, an await that resumed after the
         /// unload; logged once) queues nothing, not even as Kiln: <c>Cancelled</c> at once.</remarks>
         /// <exception cref="ArgumentNullException"><paramref name="spec"/> or its name is null.</exception>
-        /// <exception cref="InvalidOperationException">Not called from a mod's code (Kiln's own call outside a mod), or the mod
-        /// has no native owner.</exception>
+        /// <exception cref="InvalidOperationException">No mod on the calling thread (Kiln's own call outside a mod, or a loaded
+        /// mod's own thread or timer, which Kiln cannot tell from Kiln's), or the mod has no native owner.</exception>
         [ClientOnly, AnyThread]
         public static Task<PinResult> CreateAsync(PinSpec spec)
         {
@@ -271,8 +271,8 @@ public static unsafe partial class Markers
         /// <remarks>A late call (code of a mod that already unloaded: its thread, a timer, an await that resumed after the
         /// unload; logged once) removes nothing, not even as Kiln: <c>Cancelled</c> at once.</remarks>
         /// <exception cref="ArgumentException"><paramref name="id"/> is <c>default(PinId)</c>.</exception>
-        /// <exception cref="InvalidOperationException">Not called from a mod's code (Kiln's own call outside a mod), or the mod
-        /// has no native owner.</exception>
+        /// <exception cref="InvalidOperationException">No mod on the calling thread (Kiln's own call outside a mod, or a loaded
+        /// mod's own thread or timer, which Kiln cannot tell from Kiln's), or the mod has no native owner.</exception>
         [ClientOnly, AnyThread]
         public static Task<PinResult> RemoveAsync(PinId id)
         {
