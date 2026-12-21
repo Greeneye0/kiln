@@ -27,6 +27,7 @@
 //! | [`winpath`] | host <-> game path translation (Z:, copy mode) |
 //! | [`bundle`] | runtime bundles (`kiln-runtime.json`) |
 //! | [`install`] | install / upgrade / uninstall / rollback, receipts (`.install.json`) |
+//! | [`runtime_cleanup`] | "Remove old runtimes": which of the launcher's runtime zips have to stay and why, and removing what the player ticked |
 //! | [`blocked`] | a DLL or exe the install could not write because Windows refused it (an antivirus, another program): `detail.blocked`, the report's finding from launcher.log |
 //! | [`chain`] | `kiln/chain.ini`, `kiln/chain/once.ini` |
 //! | [`compat`] | closed DLL mods: compat rules, the last session's hooks.json overlaps, chain.ini [late] plans |
@@ -120,6 +121,8 @@ pub mod emf_content;
 pub mod foreign_overlap;
 pub mod install;
 pub mod runtime_parts;
+pub mod runtime_cleanup;
+pub(crate) mod runtime_notes;
 pub mod blocked;
 pub mod archive;
 pub mod library;

@@ -159,6 +159,8 @@ pub fn run() {
             commands::game::game_start_set,
             commands::runtime::runtime_list,
             commands::runtime::runtime_import,
+            commands::runtime::runtime_old,
+            commands::runtime::runtime_remove_old,
             commands::runtime::runtime_status,
             commands::runtime::runtime_install,
             commands::runtime::runtime_uninstall,

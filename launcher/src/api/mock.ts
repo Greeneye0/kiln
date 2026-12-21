@@ -8,7 +8,7 @@ import type {
   Activation, AddReport, BootSnapshot, CapabilitiesJson, EmfDepProblem, BundlePart, RunSide, AddedMod, AdminEndpoint, AppInfo, BootJson, BootState, ConfigDocument, CookJob, CookReason, CookedMod, ConfigFileInfo, ConfigTarget, CrashReport, ReportFinding, ReportSaved, Detected, Distribution,
   FoundMod, FoundReport, ModFolder, ModFolders, GameInstall, GameStatus, ImportReport, InstallReceipt, InstallResult, InstallState, Json, KilnError, LastServer, LaunchRequest, NewerKilnMod, GraphicsToolNote, GraphicsStepAside, GraphicsStateFile,
   LaunchResult, LauncherSettings, RenderInfo, SettingsFor, SandboxInfo, DesktopInfo, LibraryEntry, LibraryRef, LibraryVersion, RollbackReport, VersionRef, TakenOver, LogFile, LogTarget, ModKind, ModpackInstallRequest, ModpackInstallResult, ModsJson,
-  NativeJson, NativePlanEntry, NativeUserState, PreStart, Profile, ProfileChange, ProfileMod, ProfileSummary, ProxyClass, Rejection, RemoveReport, ResolvePreview, SettingsRemoval, RuntimeBundle, RuntimePending, SaveBackup, SaveSlot,
+  NativeJson, NativePlanEntry, NativeUserState, PreStart, Profile, ProfileChange, ProfileMod, ProfileSummary, ProxyClass, Rejection, RemoveReport, ResolvePreview, SettingsRemoval, RuntimeBundle, RuntimePending, OldRuntime, RuntimesRemoved, SaveBackup, SaveSlot,
   LogicalSaveSlot, SaveArchive, ArchiveSlotResult, SlotOccupancy, RestoreArchiveResult, SaveOwner, SeedMode, ProfileSavesStatus, SetIsolationResult, StashedProfileInfo,
   TransferScope, TransferProfileMeta, TransferSummary, TransferExportResult, TransferInspectResult, TransferImportResult,
   WorldVoxelEnvelope, VoxelEnvelopeReport,
@@ -235,6 +235,19 @@ function setPending(b: RuntimeBundle, pending: Partial<RuntimePending>) {
 }
 /** `?runtime=download`: a launcher that downloads its runtime, before it did. */
 if (typeof location !== "undefined" && new URLSearchParams(location.search).get("runtime") === "download") setPending(bundles[0], {});
+
+/** "Remove old runtimes" (kiln_manage::runtime_cleanup): the bundles there are, or the rows a test set
+ *  (`__kilnMock.setOldRuntimes`). The first is the launcher's own; the game's has a reason to stay too. */
+let oldRows: OldRuntime[] | null = null;
+/** Files another program holds (`__kilnMock.lockRuntime`). */
+const lockedRuntimes = new Set<string>();
+function oldRuntimes(): OldRuntime[] {
+  return oldRows ?? bundles.filter((b) => !b.pending).map((b) => {
+    const by = games.filter((g) => runtime[g.id]?.receipt?.runtime.version === b.version).map((g) => ({ name: g.path.split("/").pop()!, path: g.path }));
+    const kept: OldRuntime["kept"] = b === bundles[0] ? { why: "launcher" } : by.length ? { why: "used", by } : null;
+    return { file: b.file.split("/").pop()!, stamp: b.sha256, version: b.version, created: b.created, size: 142230211, setAside: false, ticked: !kept && bundles.indexOf(b) > 1, kept };
+  });
+}
 
 /** The task reports while a runtime that is not there yet is downloaded (src-tauri/src/pair.rs), at an install's start. */
 function downloadSteps(b: RuntimeBundle): TaskStep[] {
@@ -2659,6 +2672,25 @@ const handlers: Record<string, Handler> = {
     const key = (v: string) => { const [base, build = ""] = v.split("+"); return [...base.split("-")[0].split(".").map((n) => n.padStart(6, "0")), build.split(".")[0]].join("."); };
     bundles.sort((x, y) => key(y.version).localeCompare(key(x.version)) || (y.created ?? "").localeCompare(x.created ?? ""));
     return b;
+  },
+  runtime_old: () => clone(oldRuntimes()),
+  runtime_remove_old: (a) => {
+    const out: RuntimesRemoved = { removed: [], stayed: [], freed: 0 };
+    for (const { file, stamp } of a.files as { file: string; stamp: string }[]) {
+      const r = oldRuntimes().find((x) => x.file === file);
+      if (!r) out.stayed.push({ file, stayed: "gone" });
+      else if (r.stamp !== stamp) out.stayed.push({ file, stayed: "changed" });
+      else if (r.kept) out.stayed.push({ file, stayed: "kept", kept: r.kept });
+      else if (lockedRuntimes.has(file)) out.stayed.push({ file, stayed: "failed", message: "The process cannot access the file because it is being used by another process. (os error 32)" });
+      else {
+        out.removed.push({ file, version: r.version, size: r.size });
+        out.freed += r.size;
+        if (oldRows) oldRows = oldRows.filter((x) => x.file !== file);
+        const i = r.setAside ? -1 : bundles.findIndex((b) => b.version === r.version);
+        if (i >= 0) bundles.splice(i, 1);
+      }
+    }
+    return out;
   },
   runtime_status: (a) => status(S(a.gameId)).runtime,
   runtime_classify: (a) => {
@@ -5096,6 +5128,10 @@ if (typeof window !== "undefined") (window as unknown as { __kilnMock?: unknown 
     if (pending) setPending(b, pending);
     else delete b.pending;
   },
+  /** What "Remove old runtimes" lists; null: the bundles there are. */
+  setOldRuntimes: (rows: OldRuntime[] | null) => { oldRows = rows && clone(rows); },
+  /** Another program holds the file (an antivirus), or let go of it. */
+  lockRuntime: (file: string, on = true) => { if (on) lockedRuntimes.add(file); else lockedRuntimes.delete(file); },
   /** The download by itself after a launcher update (pair.rs start). */
   downloadRuntime: (version: string) => {
     const b = bundles.find((x) => x.version === version)!;

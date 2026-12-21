@@ -10,6 +10,7 @@ use kiln_manage::install::{self, InstallOptions, InstallReceipt, InstallState};
 use kiln_manage::manifest::RunSide;
 use kiln_manage::paths::DataDirs;
 use kiln_manage::pe::{self, ProxyClass};
+use kiln_manage::runtime_cleanup::{Cleaned, OldRuntime, Pick};
 use kiln_manage::task::Progress;
 use kiln_manage::{Error, ErrorCode};
 use tauri::path::BaseDirectory;
@@ -86,6 +87,31 @@ pub async fn runtime_list(app: AppHandle) -> Result<Vec<crate::pair::Listed>, Er
 #[tauri::command]
 pub async fn runtime_import(path: String) -> Result<RuntimeBundle, Error> {
     blocking(move || crate::pair::import(&dirs()?, std::path::Path::new(&path))).await
+}
+
+/// What "Remove old runtimes" lists (kiln_manage::runtime_cleanup).
+#[tauri::command]
+pub async fn runtime_old(app: AppHandle) -> Result<Vec<OldRuntime>, Error> {
+    blocking(move || {
+        import_shipped(&app);
+        Ok(crate::pair::old_runtimes(&dirs()?, shipped_version()))
+    })
+    .await
+}
+
+/// Removes the runtimes the player ticked, each one looked at again first. What stays is in the answer, not an error.
+#[tauri::command]
+pub async fn runtime_remove_old(app: AppHandle, files: Vec<Pick>) -> Result<Cleaned, Error> {
+    blocking(move || {
+        import_shipped(&app);
+        let out = crate::pair::remove_old(&dirs()?, shipped_version(), &files)?;
+        let names = |v: Vec<&str>| if v.is_empty() { "none".to_string() } else { v.join(", ") };
+        super::app::launcher_log("runtime", &format!("the player removed old runtimes: {} ({} bytes); stayed: {}",
+            names(out.removed.iter().map(|f| f.file.as_str()).collect()), out.freed, names(out.stayed.iter().map(|f| f.file.as_str()).collect())));
+        crate::state::forget_install_states();
+        Ok(out)
+    })
+    .await
 }
 
 /// Always fresh (hashes the installed files to list changed ones).

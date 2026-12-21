@@ -4080,6 +4080,40 @@
         "changed": "Die Datei mit Kiln {kiln} hat sich während der Installation geändert. Es wurde nichts installiert. Versuche es erneut."
       }
     },
+    "old": {
+      "button": "Alte Runtimes entfernen",
+      "buttonSize": "Alte Runtimes entfernen ({size})",
+      "about": "Kiln kann eine Runtime, die ein älterer Launcher hinterlassen hat, nicht von einer unterscheiden, die du selbst hinzugefügt hast.",
+      "again": "Eine entfernte lässt sich wieder herunterladen oder hinzufügen.",
+      "againNexus": "Eine entfernte lässt sich wieder hinzufügen.",
+      "unread": "Kiln kann nicht lesen, welche Runtime hier benutzt wird: {names}. Was dazugehören könnte, wird nicht angeboten.",
+      "list": "Runtimes, die entfernt werden können",
+      "recent": "Eine der zwei neuesten, praktisch zum Zurückrollen",
+      "setAside": "Eine alte Kopie, die Kiln nicht mehr benutzt",
+      "none": "Es gibt nichts zu entfernen.",
+      "stay": "Diese bleiben",
+      "why": {
+        "launcher": "Gehört zu diesem Launcher",
+        "used": "Benutzt von {names}",
+        "installing": "Wird gerade installiert",
+        "unknown": "Vielleicht benutzt von {names}"
+      },
+      "remove": {
+        "one": "{count} Runtime entfernen ({size})",
+        "other": "{count} Runtimes entfernen ({size})"
+      },
+      "removeNone": "Entfernen",
+      "removed": {
+        "one": "{count} Runtime entfernt, {size} frei geworden",
+        "other": "{count} Runtimes entfernt, {size} frei geworden"
+      },
+      "notAll": "Nicht alles wurde entfernt",
+      "freed": "{size} frei geworden.",
+      "failed": "{file} konnte nicht entfernt werden. Vielleicht hat ein Virenscanner oder ein anderes Programm die Datei geöffnet.",
+      "changed": "{file} ist nicht mehr die Datei aus der Liste.",
+      "gone": "{file} war schon weg.",
+      "kept": "{file} bleibt. {reason}."
+    },
     "uninstallAsk": "Kiln deinstallieren?",
     "uninstallFiles": "Kilns unveränderte Dateien verlassen den Spielordner und die Dateien, die es ersetzt hat, kommen zurück, etwa die originale dinput8.dll, außer die Datei eines anderen Loaders hat inzwischen ihren Namen übernommen: Die bleibt, und das Ergebnis sagt, wo das Original liegt. Unveränderte Mod-Kopien, die es außerhalb von kiln/ abgelegt hat, gehen auch; geänderte bleiben und werden aufgelistet. kiln/ (Konfigurationen, Daten, Protokolle) bleibt.",
     "uninstallEml": "Spielarchive, die EML gepatcht hat, bleiben gepatcht. Um das rückgängig zu machen, schalte die EML-Mods aus und starte das Spiel zuerst einmal über Kiln; das stellt nur Archive wieder her, die Kilns EML-Plugin geschrieben hat und die seitdem unverändert sind. Archive, die ein anderer Loader gepatcht hat, bleiben, wie sie sind.",

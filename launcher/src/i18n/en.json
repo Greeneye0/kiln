@@ -5274,6 +5274,40 @@
         "changed": "The file with Kiln {kiln} changed while it was being installed. Nothing was installed. Try again."
       }
     },
+    "old": {
+      "button": "Remove old runtimes",
+      "buttonSize": "Remove old runtimes ({size})",
+      "about": "Kiln can't tell a runtime an older launcher left from one you added yourself.",
+      "again": "A removed one can be downloaded or added again.",
+      "againNexus": "A removed one can be added again.",
+      "unread": "Kiln can't read which runtime these use: {names}. Nothing that could be theirs is offered.",
+      "list": "Runtimes that can be removed",
+      "recent": "One of the newest two, handy for a roll back",
+      "setAside": "An old copy Kiln no longer uses",
+      "none": "There is nothing to remove.",
+      "stay": "These stay",
+      "why": {
+        "launcher": "Belongs to this launcher",
+        "used": "Used by {names}",
+        "installing": "Being installed now",
+        "unknown": "Could be used by {names}"
+      },
+      "remove": {
+        "one": "Remove {count} runtime ({size})",
+        "other": "Remove {count} runtimes ({size})"
+      },
+      "removeNone": "Remove",
+      "removed": {
+        "one": "{count} runtime removed, {size} freed",
+        "other": "{count} runtimes removed, {size} freed"
+      },
+      "notAll": "Not everything was removed",
+      "freed": "{size} freed.",
+      "failed": "{file} could not be removed. An antivirus or another program may have it open.",
+      "changed": "{file} is no longer the file that was listed.",
+      "gone": "{file} was already gone.",
+      "kept": "{file} stays. {reason}."
+    },
     "uninstallAsk": "Uninstall Kiln?",
     "uninstallFiles": "Kiln's unchanged files leave the game folder and the files it replaced come back, such as the original dinput8.dll, unless another loader's file has taken its name since: that one stays, and the result says where the original is. Unchanged mod copies it placed outside kiln/ go too; changed ones stay and are listed. kiln/ (configs, data, logs) stays.",
     "uninstallEml": "Game archives EML patched stay patched. To undo that, switch the EML mods off and start the game once through Kiln first; that restores only archives Kiln's EML plugin wrote and that are unchanged since. Archives another loader patched stay as they are.",

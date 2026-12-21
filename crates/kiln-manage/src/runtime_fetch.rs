@@ -24,6 +24,8 @@ use crate::bundle::{self, RuntimeBundle, RuntimeManifest};
 use crate::fetch::{self, Meter, PinnedFile, Stop};
 use crate::net::{Client, Policy, Response, Transport, WireRequest};
 use crate::paths::DataDirs;
+use crate::runtime_cleanup::{self, Server};
+use crate::runtime_notes::{ASIDE, Entry, Ledger, Lock, WORK, file_len, lock_file, modified, own_folder, said, unwritable};
 use crate::runtime_pack::{self, PinnedArtifact, RuntimePin};
 use crate::task::{Progress, Share};
 use crate::{Error, ErrorCode, Result};
@@ -34,11 +36,6 @@ use std::path::{Path, PathBuf};
 use std::sync::{mpsc, Arc};
 
 const HOSTS: [(&str, &[&str]); 2] = [("frostdev.io", &[]), ("github.com", &crate::updates::github::ASSET_HOSTS)];
-/// Unfinished downloads, below `<data>/runtime/`.
-const WORK: &str = ".download";
-/// Files a download took the place of that were not Kiln's own, below `<data>/runtime/`.
-const ASIDE: &str = "replaced";
-const LEDGER: &str = "fetched.json";
 /// How much of the whole the download is, for the progress bar; making the zip is the rest.
 const DOWNLOADING: f32 = 0.85;
 /// How often a waiting download looks whether the other one ended.
@@ -111,78 +108,9 @@ pub struct Fetched {
     pub fetched: u64,
 }
 
-/// `<data>/runtime/fetched.json`: the bundles Kiln downloaded itself.
-#[derive(Debug, Default, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Ledger {
-    format: u32,
-    files: Vec<Entry>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Entry {
-    version: String,
-    sha256: String,
-    size: u64,
-    /// When, RFC 3339.
-    fetched: String,
-    /// The file's own time, in nanoseconds since 1970. An import writes the file anew, also with the same bytes and also
-    /// by another launcher: with another time it is no longer this download.
-    modified: u64,
-}
-
-impl Entry {
-    fn is_at(&self, zip: &Path) -> bool {
-        file_len(zip) == Some(self.size) && modified(zip) == Some(self.modified)
-    }
-}
-
-impl Ledger {
-    /// An unreadable one knows nothing, so nothing is ever removed because of it.
-    fn read(dirs: &DataDirs) -> Ledger {
-        crate::util::read_json::<Ledger>(&dirs.runtime().join(LEDGER)).ok().flatten().filter(|l| l.format == 1).unwrap_or(Ledger { format: 1, files: Vec::new() })
-    }
-
-    /// The notes of a newer launcher, in a format this one does not know, stay as they are: what this one downloads is
-    /// then not noted, so it is never removed.
-    fn write(&self, dirs: &DataDirs) -> Result<()> {
-        let path = dirs.runtime().join(LEDGER);
-        if crate::util::read_json::<serde_json::Value>(&path).ok().flatten().is_some_and(|v| v["format"].as_u64().is_some_and(|f| f > 1)) {
-            return Ok(());
-        }
-        crate::util::write_json_atomic(&path, self)
-    }
-
-    /// The notes are read and written by one at a time: a download that ends, [`clean`] and [`import_by_hand`].
-    fn lock(dirs: &DataDirs) -> Result<Lock> {
-        let (path, f) = lock_file(dirs, "notes.lock")?;
-        f.lock().map_err(crate::util::io_at(&path, "locking"))?;
-        Ok(Lock(f))
-    }
-
-    fn has(&self, version: &str, sha256: &str) -> bool {
-        self.files.iter().any(|e| e.version == version && e.sha256 == sha256)
-    }
-
-    /// Nobody wrote `zip` since Kiln downloaded it as `version`. Its bytes are not read: a disk can have damaged them.
-    fn wrote(&self, version: &str, zip: &Path) -> bool {
-        self.files.iter().any(|e| e.version == version && e.is_at(zip))
-    }
-}
-
 /// Where the paired runtime's zip is (or will be).
 pub fn place(dirs: &DataDirs, pin: &RuntimePin) -> PathBuf {
     dirs.runtime().join(bundle::file_name(&pin.version))
-}
-
-fn modified(p: &Path) -> Option<u64> {
-    let t = std::fs::symlink_metadata(p).ok()?.modified().ok()?;
-    t.duration_since(std::time::UNIX_EPOCH).ok()?.as_nanos().try_into().ok()
-}
-
-fn file_len(p: &Path) -> Option<u64> {
-    std::fs::symlink_metadata(p).ok().filter(|m| m.is_file()).map(|m| m.len())
 }
 
 fn state(dirs: &DataDirs, pin: &RuntimePin) -> PairState {
@@ -289,58 +217,6 @@ impl Transport for Cancelable {
             }
         }
     }
-}
-
-struct Lock(std::fs::File);
-
-impl Drop for Lock {
-    fn drop(&mut self) {
-        let _ = self.0.unlock();
-    }
-}
-
-/// A folder of Kiln's own below `<data>/runtime/`: made when missing (the owner's alone on Unix), never a link.
-fn own_folder(p: &Path) -> Result<()> {
-    #[cfg_attr(not(unix), allow(unused_mut))]
-    let mut b = std::fs::DirBuilder::new();
-    #[cfg(unix)]
-    std::os::unix::fs::DirBuilderExt::mode(&mut b, 0o700);
-    match b.create(p) {
-        Err(e) if e.kind() != std::io::ErrorKind::AlreadyExists => return Err(unwritable(p, e.into())),
-        _ => {}
-    }
-    let m = std::fs::symlink_metadata(p).map_err(|e| unwritable(p, e.into()))?;
-    if !m.is_dir() || m.file_type().is_symlink() || crate::hash::is_reparse_point(&m) {
-        return Err(said(Error::new(ErrorCode::Refused, format!("{} is not a plain folder. Remove it, then try again.", p.display())),
-            "inTheWay", serde_json::json!({ "path": p })));
-    }
-    Ok(())
-}
-
-/// `e` with what it says in parts ([`bundle::SAID`]), besides what its detail has.
-fn said(mut e: Error, why: &str, mut with: serde_json::Value) -> Error {
-    with["why"] = why.into();
-    let mut detail = e.detail.take().unwrap_or_else(|| serde_json::json!({}));
-    detail[bundle::SAID] = with;
-    e.with_detail(detail)
-}
-
-fn lock_file(dirs: &DataDirs, name: &str) -> Result<(PathBuf, std::fs::File)> {
-    let runtime = dirs.runtime();
-    std::fs::create_dir_all(&runtime).map_err(|e| unwritable(&runtime, e.into()))?;
-    let root = runtime.join(WORK);
-    own_folder(&root)?;
-    let path = root.join(name);
-    let f = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(&path).map_err(|e| unwritable(&root, e.into()))?;
-    Ok((path, f))
-}
-
-/// `folder` cannot be written: where, and what the player can do about it. The system's own words are for a report.
-fn unwritable(folder: &Path, e: Error) -> Error {
-    let plain = Error::new(e.code, format!(
-        "Kiln could not write its download into {}. Check the disk has room, the folder can be written to and no antivirus blocks it, then try again. Nothing was installed.",
-        folder.display())).with_detail(serde_json::json!({ "system": e.message }));
-    said(plain, "unwritable", serde_json::json!({ "folder": folder }))
 }
 
 /// What went wrong with Kiln's own files in `folder`, not with the connection.
@@ -617,57 +493,15 @@ fn remove_work(dirs: &DataDirs) {
 /// folder is not there now, by the copy of its receipt in the launcher's record), and the Kiln folders in `servers`.
 /// `None`: one of them cannot be read, so what it needs is unknown.
 pub fn in_use(dirs: &DataDirs, servers: &[PathBuf]) -> Option<BTreeSet<String>> {
-    let mut out = BTreeSet::new();
-    let mut add = |dir: &Path| crate::install::read_receipt(dir).ok().map(|r| out.extend(r.map(|r| r.runtime.version)));
-    let mut copies = Vec::new();
-    let records = match std::fs::read_dir(dirs.installs()) {
-        Ok(rd) => rd.map(|e| e.map(|e| e.path())).collect::<std::io::Result<Vec<_>>>().ok()?,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
-        Err(_) => return None,
-    };
-    for p in records.iter().filter(|p| crate::library::classify_install_json(p) == Some(crate::library::InstallJsonKind::Record)) {
-        let r = crate::util::read_json::<crate::game::InstallRecord>(p).ok()??;
-        copies.extend(r.receipt.as_ref().and_then(|c| c["runtime"]["version"].as_str()).map(str::to_string));
-        if r.install.path.is_dir() {
-            add(&r.install.path)?;
-        }
-    }
-    for dir in servers {
-        if !dir.is_dir() {
-            return None;
-        }
-        add(dir)?;
-    }
-    out.extend(copies);
-    Some(out)
+    let servers: Vec<Server> = servers.iter().map(|dir| Server { name: String::new(), dir: dir.clone() }).collect();
+    runtime_cleanup::users(dirs, &servers).versions()
 }
 
 /// A server whose record or kilnctl file is there and cannot be read. Whoever lists the servers leaves it out
 /// ([`crate::data_folder::known_servers`]), so what it has is missing from [`in_use`] without a word: while there is one,
 /// nothing may be cleaned. `Some`: the file (or the folder of records).
 pub fn unread_server(dirs: &DataDirs) -> Option<PathBuf> {
-    use crate::server::instance::{self, ServerInstance};
-    let dir = dirs.root.join("servers");
-    let records = match std::fs::read_dir(&dir).and_then(|rd| rd.map(|e| e.map(|e| e.path())).collect::<std::io::Result<Vec<_>>>()) {
-        Ok(v) => v,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
-        Err(_) => return Some(dir),
-    };
-    let named = |p: &Path| p.extension().is_some_and(|x| x == "json") && p.file_stem().and_then(|s| s.to_str()).is_some_and(|s| instance::validate_name(s).is_ok());
-    let unread = |p: &Path| match crate::util::read_json::<ServerInstance>(p) {
-        // gone since the folder was listed
-        Ok(None) => false,
-        Ok(Some(s)) => instance::validate_name(&s.id).is_err(),
-        Err(_) => true,
-    };
-    if let Some(p) = records.into_iter().find(|p| named(p) && unread(p)) {
-        return Some(p);
-    }
-    #[cfg(feature = "server")]
-    if let Some(n) = instance::names().into_iter().find(|n| instance::load(n).is_err()) {
-        return Some(instance::instance_file(&n));
-    }
-    None
+    runtime_cleanup::unread_servers(dirs).into_iter().next().map(|u| u.path)
 }
 
 /// Removes bundles Kiln downloaded earlier that nothing needs, and returns their versions. Kept: the paired one, every
@@ -683,9 +517,7 @@ pub fn clean(dirs: &DataDirs, pin: &RuntimePin, in_use: &BTreeSet<String>) -> Re
     }
     let list = bundle::list(dirs)?;
     let mut keep: BTreeSet<&str> = in_use.iter().map(String::as_str).chain([pin.version.as_str()]).collect();
-    for side in [crate::manifest::RunSide::Client, crate::manifest::RunSide::Server] {
-        keep.extend(list.iter().filter(|b| b.sides.contains(&side)).take(2).map(|b| b.version.as_str()));
-    }
+    keep.extend(runtime_cleanup::newest_two(list.iter().map(|b| (b.version.as_str(), b.sides.as_slice()))));
     let mut ledger = Ledger::read(dirs);
     let mut removed = Vec::new();
     let before = ledger.files.len();

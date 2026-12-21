@@ -364,13 +364,14 @@ adds a part of Kiln a mod needs and the game's runtime has to be downloaded agai
 
 **Cleaning up:** after a download succeeded, earlier downloads go that nothing uses. Only files noted in
 `<data>/runtime/fetched.json` when Kiln downloaded them are looked at, and only while size, time and SHA-256 are still the ones
-noted. Kept: the paired runtime, the newest two of each side, every version a known game, local server or rented server's copy
+noted. Kept: the paired runtime, the two newest versions of each side, every version a known game, local server or rented server's copy
 has (by its receipt, or the launcher's copy of it when the game's folder is not there), and what an install uses right now. When
-one of those cannot be read, nothing is removed: also when it is only the record of a server (`servers/*/server.json`, a
+one of those cannot be read, nothing is removed: also when it is only the record of a server (`servers/<id>.json`, a
 kilnctl `<name>.toml`; `runtime_fetch::unread_server`), because nobody knows then which runtime that server has. Versions are compared without regard to case, as Windows compares file
-names. Notes a newer launcher wrote in another format are left as they are, and nothing is removed by them. **A zip the player imported is never removed**, whatever its name or version, also
+names. Notes a newer launcher wrote in another format are left as they are, and nothing is removed by them. **A zip the player imported is never removed** by this, whatever its name or version, also
 when Kiln had downloaded the same file before: the import takes the note away. Bundles an earlier launcher brought have no note
-and stay too.
+and stay too. The player removes those on the Runtime page ([Remove old runtimes](app.md#remove-old-runtimes)), by the same rule
+of what is in use (`kiln_manage::runtime_cleanup`).
 
 Tests: `cargo test -p kiln-manage --features full,runtime-fetch --test runtime_fetch` (a fake transport; the small release in
 `tests/fixtures/runtime-pack/`, which the launcher's and the release scripts' tests read too), `cargo test -p kiln-launcher pair`,

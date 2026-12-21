@@ -14,6 +14,7 @@ use kiln_manage::bundle::{self, RuntimeBundle, RuntimeManifest};
 use kiln_manage::install::InstallOptions;
 use kiln_manage::manifest::RunSide;
 use kiln_manage::paths::DataDirs;
+use kiln_manage::runtime_cleanup::{self, Cleaned, Keep, OldRuntime, Pick, Server, Users};
 use kiln_manage::task::{Progress, Share};
 use kiln_manage::Error;
 
@@ -24,18 +25,42 @@ pub struct Chosen {
     pub checked: Option<RuntimeManifest>,
     /// It was downloaded just now, so the game may have been started meanwhile.
     pub fetched: bool,
+    _using: Using,
 }
 
-/// The versions installs are using now ([`Chosen`]).
+/// The versions installs are using now ([`Using`]).
 static CHOSEN: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+/// A version that stays while this lives.
+struct Using(String);
+
+impl Using {
+    fn new(version: &str) -> Using {
+        chosen().push(version.to_string());
+        Using(version.to_string())
+    }
+}
+
+impl Drop for Using {
+    fn drop(&mut self) {
+        let mut v = chosen();
+        if let Some(i) = v.iter().position(|x| *x == self.0) {
+            v.swap_remove(i);
+        }
+    }
+}
+
+fn chosen() -> std::sync::MutexGuard<'static, Vec<String>> {
+    CHOSEN.lock().unwrap_or_else(|e| e.into_inner())
+}
 
 /// How much of an install that downloads first is the download, for its progress.
 const DOWNLOAD_SHARE: f32 = 0.8;
 
 impl Chosen {
     pub(crate) fn new(bundle: RuntimeBundle, checked: Option<RuntimeManifest>, fetched: bool) -> Chosen {
-        CHOSEN.lock().unwrap_or_else(|e| e.into_inner()).push(bundle.version.clone());
-        Chosen { bundle, checked, fetched }
+        let using = Using::new(&bundle.version);
+        Chosen { bundle, checked, fetched, _using: using }
     }
 
     /// `options` for its install, which reads the file again: only what was checked goes into the game.
@@ -49,13 +74,42 @@ impl Chosen {
     }
 }
 
-impl Drop for Chosen {
-    fn drop(&mut self) {
-        let mut v = CHOSEN.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(i) = v.iter().position(|x| *x == self.bundle.version) {
-            v.swap_remove(i);
-        }
-    }
+/// The servers on this PC and the launcher's copies of the rented ones, with the folder each one's Kiln is in.
+fn servers(d: &DataDirs) -> Vec<Server> {
+    kiln_manage::data_folder::known_servers(d).into_iter().filter_map(|s| {
+        let dir = match s.local_dir() {
+            Ok(dir) => dir.to_path_buf(),
+            // one the launcher has not read yet has no copy, and nothing of Kiln's that is known
+            Err(_) => kiln_manage::rented::mirror::Layout::of(&s.id).ok().map(|l| l.mirror()).filter(|m| m.is_dir())?,
+        };
+        Some(Server { name: s.name, dir })
+    }).collect()
+}
+
+/// Who has which runtime now.
+fn users(d: &DataDirs) -> Users {
+    let mut users = runtime_cleanup::users(d, &servers(d));
+    users.add_unread_servers(d);
+    users
+}
+
+/// The runtimes "Remove old runtimes" lists (kiln_manage::runtime_cleanup). `paired`: the runtime that belongs to this
+/// launcher, carried or downloaded.
+pub fn old_runtimes(d: &DataDirs, paired: Option<String>) -> Vec<OldRuntime> {
+    // before the games are read: an install that ends in between is in the one or in the other
+    let installing = chosen().clone();
+    runtime_cleanup::plan(d, &Keep { paired, installing, users: users(d) })
+}
+
+/// Removes what the player ticked there.
+pub fn remove_old(d: &DataDirs, paired: Option<String>, picks: &[Pick]) -> Result<Cleaned, Error> {
+    remove_old_with(d, paired, picks, || users(d))
+}
+
+fn remove_old_with(d: &DataDirs, paired: Option<String>, picks: &[Pick], users: impl Fn() -> Users) -> Result<Cleaned, Error> {
+    // no install takes up a runtime until this is done: one that waits here then finds its file there, or says it is not
+    let installing = chosen();
+    runtime_cleanup::remove(d, picks, &|| Keep { paired: paired.clone(), installing: installing.clone(), users: users() })
 }
 
 #[cfg(feature = "runtime-fetch")]
@@ -94,7 +148,9 @@ mod carried {
     }
 
     pub fn ready(d: &DataDirs, version: &str, _p: &mut dyn Progress) -> Result<Chosen, Error> {
-        Ok(Chosen::new(bundle::find(d, version)?, None, false))
+        // it stays from before it is looked up
+        let using = Using::new(version);
+        Ok(Chosen { bundle: bundle::find(d, version)?, checked: None, fetched: false, _using: using })
     }
 
     pub fn import(d: &DataDirs, zip: &std::path::Path) -> Result<RuntimeBundle, Error> {
@@ -218,7 +274,7 @@ mod pinned {
             launcher_log("runtime", "a game's or server's Kiln cannot be read now: no earlier Kiln download is removed");
             return;
         };
-        keep.extend(CHOSEN.lock().unwrap_or_else(|e| e.into_inner()).iter().cloned());
+        keep.extend(chosen().iter().cloned());
         match runtime_fetch::clean(d, pin, &keep) {
             Ok(gone) if gone.is_empty() => {}
             Ok(gone) => launcher_log("runtime", &format!("removed earlier Kiln downloads nothing uses: {}", gone.join(", "))),
@@ -226,13 +282,8 @@ mod pinned {
         }
     }
 
-    /// The Kiln folders of the servers on this PC, and the launcher's copies of the rented ones.
     fn server_folders(d: &DataDirs) -> Vec<PathBuf> {
-        kiln_manage::data_folder::known_servers(d).into_iter().filter_map(|s| match s.local_dir() {
-            Ok(dir) => Some(dir.to_path_buf()),
-            // one the launcher has not read yet has no copy, and nothing of Kiln's that is known
-            Err(_) => kiln_manage::rented::mirror::Layout::of(&s.id).ok().map(|l| l.mirror()).filter(|m| m.is_dir()),
-        }).collect()
+        servers(d).into_iter().map(|s| s.dir).collect()
     }
 
     pub fn import(d: &DataDirs, zip: &Path) -> Result<RuntimeBundle, Error> {
@@ -302,6 +353,49 @@ mod pinned {
             let _ = std::fs::remove_dir(dir);
         }
         Ok(true)
+    }
+}
+
+/// In every build: the Nexus Mods one has "Remove old runtimes" too.
+#[cfg(test)]
+mod old_runtimes_tests {
+    use super::*;
+    use kiln_manage::ErrorCode;
+    use kiln_manage::runtime_cleanup::{Reason, Stay};
+
+    #[test]
+    fn an_install_and_a_removal_never_take_the_same_runtime() {
+        let root = std::env::temp_dir().join(format!("kl-old-runtimes-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let d = DataDirs::at(root.join("data"));
+        let v: Vec<String> = (1..=3).map(|n| {
+            let stage = root.join(format!("stage-{n}"));
+            std::fs::create_dir_all(stage.join("core")).unwrap();
+            std::fs::write(stage.join("core/dinput8.dll"), b"proxy").unwrap();
+            std::fs::write(stage.join("kiln-runtime.json"), format!(r#"{{ "format": 1, "kiln": "0.2.0-dev.91.{n}", "abi": 1, "components": {{ "core": {{ "sides": ["client"] }} }} }}"#)).unwrap();
+            let zip = bundle::create(&stage, &root.join("out"), &bundle::CreateOptions { source_date_epoch: 1_790_000_000 + n, git: "1111111".into() }).unwrap();
+            bundle::import(&d, &zip).unwrap().version
+        }).collect();
+        let own = Some(v[2].clone());
+        let list = || runtime_cleanup::plan(&d, &Keep { paired: own.clone(), installing: chosen().clone(), users: Users::default() });
+        let why = || list().into_iter().map(|o| o.kept).collect::<Vec<_>>();
+        assert_eq!(why(), [Some(Reason::Launcher), None, None]);
+        let all: Vec<Pick> = list().into_iter().map(|o| Pick { file: o.file, stamp: o.stamp }).collect();
+        let remove = || remove_old_with(&d, own.clone(), &all, Users::default).unwrap();
+
+        let p = &mut kiln_manage::task::NoProgress;
+        let installing = carried::ready(&d, &v[0], p).unwrap();
+        assert_eq!(why(), [Some(Reason::Launcher), None, Some(Reason::Installing)]);
+        let out = remove();
+        assert_eq!(out.removed.iter().map(|f| f.version.as_str()).collect::<Vec<_>>(), [v[1].as_str()]);
+        assert_eq!(out.stayed.iter().map(|s| s.why.clone()).collect::<Vec<_>>(), [Stay::Kept { kept: Reason::Launcher }, Stay::Kept { kept: Reason::Installing }]);
+        assert!(installing.bundle.file.is_file());
+        // the install ended, and an install of one that is gone says so and holds nothing
+        drop(installing);
+        assert_eq!(carried::ready(&d, &v[1], p).err().unwrap().code, ErrorCode::NotFound);
+        assert_eq!(remove().removed.iter().map(|f| f.version.as_str()).collect::<Vec<_>>(), [v[0].as_str()]);
+        assert_eq!(bundle::list(&d).unwrap().into_iter().map(|b| b.version).collect::<Vec<_>>(), [v[2].clone()]);
+        let _ = std::fs::remove_dir_all(&root);
     }
 }
 
