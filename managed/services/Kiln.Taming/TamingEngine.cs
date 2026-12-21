@@ -142,7 +142,7 @@ internal sealed class TamingEngine
     private volatile IReadOnlyDictionary<string, TamingDefinition> _published = new Dictionary<string, TamingDefinition>(StringComparer.Ordinal);
     private readonly Dictionary<TameAttemptId, Attempt> _attempts = new();
     private readonly Dictionary<EntityId, TameAttemptId> _claims = new();
-    private readonly Dictionary<(PlayerRef, Guid), (string Fingerprint, TamingResult Result)> _begins = new();
+    private readonly Dictionary<(PlayerRef, Guid), (Print Fingerprint, TamingResult Result)> _begins = new();
     private readonly Queue<(PlayerRef, Guid)> _beginOrder = new();
     private readonly HashSet<TameAttemptId> _tombstones = new();
     private readonly Queue<TameAttemptId> _tombOrder = new();
@@ -237,7 +237,7 @@ internal sealed class TamingEngine
         public readonly List<TamingRefund> Refunds = new();
         public double? Threshold;
         public int NativeBaseline;
-        public readonly Dictionary<Guid, (string Fingerprint, Task<TamingResult> Task)> Replay = new();
+        public readonly Dictionary<Guid, (Print Fingerprint, Task<TamingResult> Task)> Replay = new();
         public bool CancelRequested;
         public Guid CancelRequest;
         public TaskCompletionSource<TamingResult>? CancelTcs;
@@ -383,8 +383,22 @@ internal sealed class TamingEngine
 
     private static string Fp(params object?[] parts) => string.Join("|", parts.Select(p => p?.ToString() ?? "-"));
 
-    private static string SelectionFp(ItemSelection? s) =>
-        s is null ? "none" : Fp(s.InventoryOwner.Id.Value, s.InventoryOwner.Serial, s.Slot.Value, s.ExpectedItem.Value, s.ExpectedCount, s.Instance.Entity.Id.Value, s.Instance.Entity.Serial);
+    /// <summary>A request's fingerprint: its words, and apart from them the serials of the entities it names (a begin's
+    /// target; an advance's selection: its owner and item). The same request again has the same words and each entity the
+    /// same by EntityRef's rule (IdentitySources.SameSerial, 1.0): a ref captured again for the resend while kiln.world had
+    /// no answer for it (serial 0 against its incarnation) names the same entity; another incarnation or stamp does not
+    /// (RequestConflict). It reads nothing, so no world session: a new world empties the begins, and an attempt's own
+    /// requests only ever give back that attempt's answers.</summary>
+    private readonly record struct Print(string Words, ulong First = 0, ulong Second = 0)
+    {
+        public bool Same(in Print now) =>
+            Words == now.Words && IdentitySources.SameSerial(First, now.First) && IdentitySources.SameSerial(Second, now.Second);
+    }
+
+    private static Print SelectionFp(string words, ItemSelection? s) => s is null
+        ? new(words + "|none")
+        : new(words + "|" + Fp(s.InventoryOwner.Id.Value, s.Slot.Value, s.ExpectedItem.Value, s.ExpectedCount, s.Instance.Entity.Id.Value),
+            s.InventoryOwner.Serial, s.Instance.Entity.Serial);
 
     private bool RateLimited(PlayerRef owner)
     {
@@ -404,9 +418,9 @@ internal sealed class TamingEngine
         if (player.IsNone) throw new ArgumentException("no player", nameof(player));
         if (target.IsNone) throw new ArgumentException("no target", nameof(target));
         ArgumentException.ThrowIfNullOrWhiteSpace(definition);
-        var fp = Fp("begin", target.Id.Value, target.Serial, definition);
+        var fp = new Print(Fp("begin", target.Id.Value, definition), target.Serial);
         if (_begins.TryGetValue((player, requestId), out var seen))
-            return seen.Fingerprint == fp ? seen.Result : Refuse(requestId, "RequestConflict: the request id was used for another begin");
+            return seen.Fingerprint.Same(fp) ? seen.Result : Refuse(requestId, "RequestConflict: the request id was used for another begin");
         var r = BeginCore(player, target, definition, requestId);
         if (r.Reason?.StartsWith("RateLimited", StringComparison.Ordinal) == true) return r;  // the limit is not this request's answer
         _begins[(player, requestId)] = (fp, r);
@@ -480,10 +494,10 @@ internal sealed class TamingEngine
         var token = Unpack(request, needsToken: true, "an advance")!;
         var rid = request.RequestId;
         _attempts.TryGetValue(id, out var a);
-        var fp = Fp("advance", id.Value, token.StepChallenge, token.ExpectedRevision, token.StepIndex, SelectionFp(selection));
+        var fp = SelectionFp(Fp("advance", id.Value, token.StepChallenge, token.ExpectedRevision, token.StepIndex), selection);
         // the replay cache first: the same request is the same task or result, nothing more
         if (a is not null && a.Replay.TryGetValue(rid, out var seen))
-            return seen.Fingerprint == fp ? seen.Task : Task.FromResult(Refuse(rid, "RequestConflict: the request id was used for another action"));
+            return seen.Fingerprint.Same(fp) ? seen.Task : Task.FromResult(Refuse(rid, "RequestConflict: the request id was used for another action"));
         if (_tombstones.Contains(id) && a is null) return Task.FromResult(Refuse(rid, "AttemptClosed: the attempt is over"));
         if (Check(a, player, rid, out var owner) is { } bad) return Task.FromResult(bad);
         if (a!.Replay.Count >= MaxReceiptsPerAttempt) return Task.FromResult(Refuse(rid, "RateLimited: 256 requests for this attempt"));
@@ -778,9 +792,9 @@ internal sealed class TamingEngine
     {
         var token = Unpack(request, needsToken: true, "a retry")!;
         _attempts.TryGetValue(id, out var a);
-        var fp = Fp("retry", id.Value, token.StepChallenge, token.ExpectedRevision, token.StepIndex);
+        var fp = new Print(Fp("retry", id.Value, token.StepChallenge, token.ExpectedRevision, token.StepIndex));
         if (a is not null && a.Replay.TryGetValue(request.RequestId, out var seen))
-            return seen.Fingerprint == fp ? seen.Task : Task.FromResult(Refuse(request.RequestId, "RequestConflict: the request id was used for another action"));
+            return seen.Fingerprint.Same(fp) ? seen.Task : Task.FromResult(Refuse(request.RequestId, "RequestConflict: the request id was used for another action"));
         if (_tombstones.Contains(id) && a is null) return Task.FromResult(Refuse(request.RequestId, "AttemptClosed: the attempt is over"));
         if (Check(a, player, request.RequestId, out var owner) is { } bad) return Task.FromResult(bad);
         if (a!.Replay.Count >= MaxReceiptsPerAttempt) return Task.FromResult(Refuse(request.RequestId, "RateLimited: 256 requests for this attempt"));
@@ -826,9 +840,9 @@ internal sealed class TamingEngine
         // view still ends only that attempt; a token, when given, must still be current (cancel only if nothing moved)
         var token = Unpack(request, needsToken: false, "a cancel");
         _attempts.TryGetValue(id, out var a);
-        var fp = Fp("cancel", id.Value, token?.StepChallenge);
+        var fp = new Print(Fp("cancel", id.Value, token?.StepChallenge));
         if (a is not null && a.Replay.TryGetValue(request.RequestId, out var seen))
-            return seen.Fingerprint == fp ? seen.Task : Task.FromResult(Refuse(request.RequestId, "RequestConflict: the request id was used for another action"));
+            return seen.Fingerprint.Same(fp) ? seen.Task : Task.FromResult(Refuse(request.RequestId, "RequestConflict: the request id was used for another action"));
         if (_tombstones.Contains(id) && a is null) return Task.FromResult(Refuse(request.RequestId, "AttemptClosed: the attempt is over"));
         if (Check(a, player, request.RequestId, out _) is { } bad) return Task.FromResult(bad);
         if (a!.Replay.Count >= MaxReceiptsPerAttempt) return Task.FromResult(Refuse(request.RequestId, "RateLimited: 256 requests for this attempt"));

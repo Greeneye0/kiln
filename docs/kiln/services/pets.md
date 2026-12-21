@@ -115,7 +115,10 @@ for this pet; the down itself cannot be refused. `PetDownedEvent` comes only aft
 - **Requests** carry a request id (`PetRequest.New()`, `PetRequest(RequestId, ExpectedStateRevision)`: the one request
   shape of Kiln.Pets and Kiln.Taming, whose `TamingRequest(RequestId, Token)` is the same idea; Kiln.Items' `ItemCosts`
   takes the request id beside the `ItemSelection` it expects); `PetResult.RequestId`, `PetChange.RequestId` and
-  `PetSnapshot.ReviveRequest` carry it. A retry with the same id gives the first answer for 10 minutes; the same id for another request is `RequestConflict`; a nonzero `ExpectedStateRevision` that moved on is
+  `PetSnapshot.ReviveRequest` carry it. A retry with the same id gives the first answer for 10 minutes; the same id for another request is `RequestConflict`
+  (an entity the request names, an adopted creature, an attack's target, a revive's selection, is compared by
+  `EntityRef`'s same-entity rule since 1.0: a resend that captured it again while kiln.world had no answer for it,
+  serial 0 against its incarnation, is the same request; another serial of it is another request); a nonzero `ExpectedStateRevision` that moved on is
   `StaleRevision` (nothing changes). Requests start at the next step and complete when they settled.
 - **The error rule:** a bad argument throws `ArgumentException`; an off row throws `KilnUnavailableException` naming it;
   a refusal is `Ok = false` with a reason, and the reason's first word as a value, `PetResult.Refusal` (`PetRefusal`:
@@ -650,8 +653,9 @@ unproven until a lab proves them: the Gate refuses them `gate:unproven` before a
   makes, for the pet's owner in game (`OwnerOffline` otherwise): the same checks (`NotOwner`, `StaleRevision`, `Busy`,
   the target rule, the revive's cost and channel; a revive pays from the owner's first slot that holds the whole cost),
   the same payload and the same request ids. A request id asked again, through the Gate or by a direct call, is the same
-  request: its first answer, nothing done twice (the receipt says `"repeat": true`); the same id for another request is
-  `RequestConflict`, this request's own refusal (no `repeat`). Answers are kept 10 minutes, a release's too when a save
+  request: its first answer, nothing done twice (the receipt says `"repeat": true`), also when an `"e:<id>"` target,
+  captured again at each try, had no serial at one of them because kiln.world had no answer (`EntityRef`'s same-entity
+  rule, 1.0); the same id for another request is `RequestConflict`, this request's own refusal (no `repeat`). Answers are kept 10 minutes, a release's too when a save
   dropped the released pet's record meanwhile; a released pet's key names no pet, so a release asked again names it in
   `request.pet`. No request id: Kiln.Pets makes a new one.
 - **A new world**: Kiln.Pets takes its requests once the roster is in it (the tick after its first), so none is judged by

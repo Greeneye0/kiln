@@ -194,6 +194,54 @@ public sealed class PetsGateRequestTests : IDisposable
         Assert.Equal(PetPresence.Live, _roster.Get(pet)!.Presence);
     }
 
+    private const ulong Incarnation41 = 0x4000_0007_0000_0029, Incarnation42 = 0x4000_0007_0000_002A, Spawned = 0x3000_0000_0000_004D;
+
+    // 1.0 review (v1-entityref-alive R2): a creature the save loaded carries kiln.world's incarnation as its EntityRef serial;
+    // a capture while kiln.world has no answer (its ledger busy through every try, or it forgot the id) carries none, and a
+    // Gate command's "e:<id>" target is captured again at each try (GateKey.Of keys such a ref by its id). A request resent
+    // under its id with the entity captured again is the same request then (EntityRef's same-entity rule,
+    // IdentitySources.SameSerial): its first answer, nothing done twice. Before, the resend was RequestConflict. Another
+    // incarnation, or a spawn stamp against none, is another entity: RequestConflict. The payload the Gate notes is as before.
+    [Theory]
+    [InlineData(Incarnation41, 0UL, true)]
+    [InlineData(0UL, Incarnation41, true)]
+    [InlineData(Incarnation41, Incarnation42, false)]
+    [InlineData(Spawned, 0UL, false)]
+    public void A_command_resent_with_its_target_captured_again_is_the_same_request_while_kiln_world_has_no_answer(ulong first, ulong again, bool same)
+    {
+        var owner = Join(_a);
+        var pet = Granted(owner);
+        var request = PetRequest.New();
+        var target = new EntityId(900);
+        var a = Pets.Command(owner, pet, PetOrder.Attack, new EntityRef(target, first), request);
+        Assert.Equal($"Command|{pet}|0|Attack|900:{first}", Retained(request.RequestId)!.Payload);
+        var b = Pets.Command(owner, pet, PetOrder.Attack, new EntityRef(target, again), request);
+        if (same) Assert.Same(a, b);
+        else Assert.StartsWith("RequestConflict", Settle(b).Reason);
+        Settle(a);
+        // the same id for another order, or another target id, stays another request
+        Assert.StartsWith("RequestConflict", Settle(Pets.Command(owner, pet, PetOrder.Stay, EntityRef.None, request)).Reason);
+        Assert.StartsWith("RequestConflict", Settle(Pets.Command(owner, pet, PetOrder.Attack, new EntityRef(new EntityId(901), first), request)).Reason);
+    }
+
+    [Theory]
+    [InlineData(Incarnation41, 0UL, true)]
+    [InlineData(0UL, Incarnation41, true)]
+    [InlineData(Incarnation41, Incarnation42, false)]
+    [InlineData(Spawned, 0UL, false)]
+    public void An_adoption_resent_with_its_creature_captured_again_is_the_same_request_while_kiln_world_has_no_answer(ulong first, ulong again, bool same)
+    {
+        var owner = Join(_a);
+        var request = PetRequest.New();
+        var creature = new EntityId(902);
+        var a = Pets.Adopt(owner, "mod-a:wolf", new EntityRef(creature, first), request);
+        Assert.Equal($"adopt|mod-a:wolf|902:{first}|True|True|True", Retained(request.RequestId)!.Payload);
+        var b = Pets.Adopt(owner, "mod-a:wolf", new EntityRef(creature, again), request);
+        if (same) Assert.Same(a, b);
+        else Assert.StartsWith("RequestConflict", Settle(b).Reason);
+        Settle(a);
+    }
+
     [Fact]
     public void An_unknown_pet_an_owner_out_of_game_and_a_stale_revision_are_refused_and_nothing_changes()
     {

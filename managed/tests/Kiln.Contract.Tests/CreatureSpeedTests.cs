@@ -363,6 +363,7 @@ public sealed unsafe class CreatureSpeedStateTests : FakeTableTest
     {
         public bool Busy;
         public uint Incarnation = 3;
+        public ulong WorldSession = 7;
 
         public EntitySerialAnswer Query(EntityId entity, out ulong stamp)
         {
@@ -370,8 +371,8 @@ public sealed unsafe class CreatureSpeedStateTests : FakeTableTest
             return EntitySerialAnswer.Alive;
         }
 
-        public ulong StampOf(EntityId entity) => Busy ? 0 : IdentitySources.IncarnationStamp(7, Incarnation);
-        public ulong Session() => 7;
+        public ulong StampOf(EntityId entity) => Busy ? 0 : IdentitySources.IncarnationStamp(WorldSession, Incarnation);
+        public ulong Session() => WorldSession;
     }
 
     private static void WithLoadedCreatures(Action<LoadedCreatures> body)
@@ -418,6 +419,25 @@ public sealed unsafe class CreatureSpeedStateTests : FakeTableTest
         Assert.Equal(1.5, CreatureAttackSpeed.Get(C(Wolf)));
         world.Incarnation = 4;  // another creature has the id now: its stamp is another
         Assert.Equal(1.0, CreatureAttackSpeed.Get(EntityRef.Of(new EntityId(Wolf))));
+    });
+
+    // 1.0 review (v1-entityref-alive R2): a ref kept from an earlier server world (a hosted game's next world, where the id is
+    // a creature again) names another creature, also while kiln.world has no answer for EntityRef.Of in the new world
+    // (IsAlive's rule, IdentitySources.SameEntity): Set and Clear change nothing there. Before, the rate went onto whatever
+    // creature had the id in the new world.
+    [Fact]
+    public void A_loaded_creatures_ref_of_an_earlier_world_sets_nothing_while_kiln_world_has_no_answer() => WithLoadedCreatures(world =>
+    {
+        var wolf = EntityRef.Of(new EntityId(Wolf));
+        world.WorldSession = 8;
+        world.Busy = true;
+        CreatureAttackSpeed.Set(wolf, 2.0);
+        Assert.Empty(CreatureSpeedFake.Last);
+        world.Busy = false;  // kiln.world answers: another world's stamp, another creature
+        CreatureAttackSpeed.Set(wolf, 2.0);
+        Assert.Empty(CreatureSpeedFake.Last);
+        CreatureAttackSpeed.Set(EntityRef.Of(new EntityId(Wolf)), 1.5);  // a ref of this world
+        Assert.Equal([(Wolf, 3u, 1.5f)], CreatureSpeedFake.Last);
     });
 
     [Fact]

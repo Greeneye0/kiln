@@ -80,7 +80,10 @@ schema is `schema/kiln-taming.schema.json` (kiln lint and the editor check `tami
 applied step), `ExpectedRevision` and `StepIndex`. A client echoes it with its own request id (`Begin` takes none):
 - **A new id for each intended action**, and **the same id for a network retry**: the same request again returns the
   same task or result and never a second cost.
-- **The same id with another action** is `RequestConflict`.
+- **The same id with another action** is `RequestConflict`. An entity the request names (the begin's target, the
+  selection's owner and item) is compared by `EntityRef`'s same-entity rule (since 1.0): a resend that captured the
+  target again while kiln.world had no answer for it (serial 0 against the creature's incarnation) is the same request;
+  another serial of the entity (another incarnation, a spawn stamp against none) is another action.
 - **An old token under a new id** is `StaleStep`, so a completed tool step can never be replayed against an identical
   next one.
 

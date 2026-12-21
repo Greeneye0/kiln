@@ -110,7 +110,8 @@ foreach (var p in Pets.Of(key)) Log.Info($"{p.DisplayName}: {p.Life} {p.Presence
 - **Server, tick thread** (`Pets.Define` is made in `OnLoad`; `Definition` and `Definitions` read from any thread). Every
   request returns `Task<PetResult>`: `await` it from a handler or command. A handler's own request runs at the next step.
 - **`PetRequest.New()`** makes a fresh request id. The same id again gives the first answer back for 10 minutes (a retry never
-  does it twice); the same id for another request is `RequestConflict`; a nonzero `ExpectedStateRevision` that moved on is
+  does it twice, also with an entity captured again: since 1.0 a ref without a serial, while kiln.world had no answer,
+  and one with its incarnation are the same entity there); the same id for another request is `RequestConflict`; a nonzero `ExpectedStateRevision` that moved on is
   `StaleRevision`. `PetResult` has `Ok`, `Reason`, `Refusal`, `Pet` (after it), `Costs` (receipts), `RequestId`.
 - **Refusals are results, not exceptions:** decide by `r.Refusal == PetRefusal.Capacity` (`PetRefusal`; `Reason` is text for
   logs): `Busy`, `NotOwner`, `OwnerOffline`, `AlreadyReleased`, `Capacity`, `NoSafeGround`,

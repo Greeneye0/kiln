@@ -24,7 +24,10 @@ namespace Kiln;
 /// comes back to the tick thread. A request made while another runs on the same pet is <c>Busy</c>. After-events
 /// (<see cref="PetChangeEvent"/>) are posted after the change settled, so a handler may call <c>Pets</c> again.</para>
 /// <para>Requests: every change carries a <see cref="PetRequest"/> whose request id makes a retry the same request: the first
-/// answer is given back for 10 minutes, and nothing runs twice. Another request under a used id is <c>RequestConflict</c>.</para>
+/// answer is given back for 10 minutes, and nothing runs twice. Another request under a used id is <c>RequestConflict</c>.
+/// An entity a request names (the adopted creature, an attack's target, a revive's selection) is compared by
+/// <see cref="EntityRef"/>'s same-entity rule (since 1.0): a resend that captured it again while kiln.world had no answer
+/// for it (serial 0 against its incarnation) is the same request; another serial of it is another request.</para>
 /// <para>Error rule: a bad argument throws <see cref="ArgumentException"/>; an off capability throws
 /// <see cref="KilnUnavailableException"/> naming its row; a refusal by Kiln or the game is <c>Ok = false</c> with a
 /// reason (and its cost receipts, when it came after a cost was taken). Check <see cref="PetResult.Ok"/>, not only the
@@ -243,11 +246,13 @@ public static partial class Pets
         if (o.Summon) Require(Caps.Summon);
         var who = r.World.Owner(owner, out var why);
         if (who is null) return Task.FromResult(new PetResult(false, why ?? "OwnerOffline", null, request.RequestId, []));
-        return r.Submit(new PetRoster.Op
+        var op = new PetRoster.Op
         {
             Kind = PetRoster.Kind.Adopt, OperationId = request.RequestId, OwnerKey = who.Value.Key, Who = owner, Definition = definition, Target = creature,
-            Adopt = o, Payload = $"adopt|{definition}|{creature.Id.Value}:{creature.Serial}|{o.KeepHealth}|{o.RemoveSource}|{o.Summon}",
-        });
+            Adopt = o, Print = "",
+        };
+        op.Add($"adopt|{definition}|").Name(creature).Add($"|{o.KeepHealth}|{o.RemoveSource}|{o.Summon}");
+        return r.Submit(op);
     }
 
     /// <summary>Brings the pet out: a Ready pet gets a protected body 2 to 4 m from its owner, at its kept health, following;
@@ -343,7 +348,7 @@ public static partial class Pets
         {
             o.Order = order;
             o.Target = order == PetOrder.Attack ? target : EntityRef.None;
-            o.Payload += $"|{order}|{o.Target.Id.Value}:{o.Target.Serial}";
+            o.Add($"|{order}|").Name(o.Target);
         });
     }
 
@@ -384,7 +389,8 @@ public static partial class Pets
         Request(PetRoster.Kind.Revive, "Pets.Revive", Caps.Downed, owner, pet, request, o =>
         {
             o.Selection = selection;
-            o.Payload += selection is null ? "|-" : $"|{selection.InventoryOwner.Id.Value}:{selection.InventoryOwner.Serial}|{selection.Slot}|{selection.ExpectedItem}|{selection.ExpectedCount}|{selection.Instance.Entity.Id.Value}:{selection.Instance.Entity.Serial}";
+            if (selection is null) o.Add("|-");
+            else o.Add("|").Name(selection.InventoryOwner).Add($"|{selection.Slot}|{selection.ExpectedItem}|{selection.ExpectedCount}|").Name(selection.Instance.Entity);
         });
 
     /// <summary>Cancels the revive <paramref name="reviveRequest"/> names (its request's id, <see cref="PetSnapshot.ReviveRequest"/>;
@@ -415,7 +421,7 @@ public static partial class Pets
         return Request(PetRoster.Kind.CancelRevive, "Pets.CancelRevive", Caps.Downed, owner, pet, request, o =>
         {
             o.CancelTarget = reviveRequest;
-            o.Payload += $"|{reviveRequest}";
+            o.Add($"|{reviveRequest}");
         });
     }
 
@@ -511,6 +517,7 @@ public static partial class Pets
             Kind = kind, OperationId = request.RequestId, OwnerKey = who.Value.Key, Who = owner, Pet = pet, Expected = request.ExpectedStateRevision,
             Payload = $"{kind}|{pet}|{request.ExpectedStateRevision}",
         };
+        op.Print = op.Payload;
         fill?.Invoke(op);
         return r.Submit(op);
     }

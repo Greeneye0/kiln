@@ -64,6 +64,51 @@ public sealed class TamingEngineTests
         Assert.StartsWith("RequestConflict", Done(f.Engine.Advance(f.A, p.Id, token, f.Stack(Bait, slot: 3))).Reason);
     }
 
+    private const ulong Incarnation41 = 0x4000_0007_0000_0029, Incarnation42 = 0x4000_0007_0000_002A, Spawned = 0x3000_0000_0000_004D;
+
+    // 1.0 review (v1-entityref-alive R2): a creature the save loaded carries kiln.world's incarnation as its EntityRef serial;
+    // a capture while kiln.world has no answer (its ledger busy through every try, or it forgot the id) carries none. A mod
+    // that resends a begin under its request id and captures the target again for each try is the same request then
+    // (EntityRef's same-entity rule, IdentitySources.SameSerial): the first answer, nothing begun twice. Before, the
+    // resend was RequestConflict. Another incarnation, or a spawn stamp against none, is another target: RequestConflict.
+    [Theory]
+    [InlineData(Incarnation41, 0UL, true)]
+    [InlineData(0UL, Incarnation41, true)]
+    [InlineData(Incarnation41, Incarnation42, false)]
+    [InlineData(Spawned, 0UL, false)]
+    public void A_begin_resent_with_its_target_captured_again_is_the_same_request_while_kiln_world_has_no_answer(ulong first, ulong again, bool same)
+    {
+        var f = new TamingFixture().With(FeedTwice());
+        var id = Guid.NewGuid();
+        var r = f.Begin(new EntityRef(f.Wolf.Id, first), id: id);
+        Assert.True(r.Ok, r.Reason);
+        var resent = f.Begin(new EntityRef(f.Wolf.Id, again), id: id);
+        if (same) Assert.Same(r, resent);
+        else Assert.StartsWith("RequestConflict", resent.Reason);
+        Assert.Single(f.Events.OfType<TamingStartedEvent>());
+    }
+
+    // The same rule for every entity a request names: an advance's selection (its owner and item). A step is paid only from
+    // the owner's slot, so a chest's selection is refused; a resend with the chest captured again gets that first answer.
+    [Theory]
+    [InlineData(Incarnation41, 0UL, true)]
+    [InlineData(0UL, Incarnation41, true)]
+    [InlineData(Incarnation41, Incarnation42, false)]
+    [InlineData(Spawned, 0UL, false)]
+    public void An_advance_resent_with_its_selection_captured_again_is_the_same_request_while_kiln_world_has_no_answer(ulong first, ulong again, bool same)
+    {
+        var f = new TamingFixture().With(FeedTwice());
+        var p = f.Begin().Progress!;
+        var token = Token(p);
+        ItemSelection Chest(ulong serial) => new(new EntityRef(new EntityId(700), serial), new SlotId(1), Bait, 5, ItemInstanceRef.None);
+        var a = f.Engine.Advance(f.A, p.Id, token, Chest(first));
+        var b = f.Engine.Advance(f.A, p.Id, token, Chest(again));
+        if (same) Assert.Same(a, b);
+        else Assert.StartsWith("RequestConflict", Done(b).Reason);
+        Assert.StartsWith("StaleSelection", Done(a).Reason);
+        Assert.Empty(f.Costs.Calls);
+    }
+
     [Fact]
     public void A_completed_tool_token_never_advances_the_identical_next_tool_step()
     {

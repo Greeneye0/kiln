@@ -74,7 +74,8 @@ if it is still unknown the taming is not defined and `Begin` answers `Definition
 
 Every action carries a **`TamingRequest`**: **your request id** and **the token of the last answer** (`TamingRequest.New(progress.Token)`;
 the same request shape as Kiln.Pets' `PetRequest`). A new request for each intended action; the same request when you resend
-after a hiccup (it can never pay twice).
+after a hiccup (it can never pay twice). Capturing the target again for the resend is fine: since 1.0 a ref without a
+serial (kiln.world had no answer then) and one with the creature's incarnation are the same target there.
 
 ```csharp
 if (!Capabilities.Is(Taming.Capability)) return;                         // "taming.steps": a server world runs

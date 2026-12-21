@@ -118,6 +118,28 @@ public sealed class EntityRefIncarnationTests : KilnTest
         Assert.All(_world.Opens, o => Assert.Equal(WorldKind.Server, o.World));
     }
 
+    // 1.0 review (v1-entityref-alive R2): IdentitySources.SameEntity, the rule by which Kiln's own checks compare a kept ref
+    // with a later EntityRef.Of, takes IsAlive's world rule too: a kept incarnation of another world session than the one
+    // running, against a capture without a serial (kiln.world had no answer), is another entity. Only then is the session
+    // asked; no entity is opened.
+    [Fact]
+    public void SameEntity_takes_a_kept_incarnation_of_another_world_for_another_entity_while_kiln_world_has_no_answer()
+    {
+        var kept = new EntityRef(Table, IdentitySources.IncarnationStamp(7, 41));
+        var none = new EntityRef(Table, 0);
+        Assert.True(IdentitySources.SameEntity(kept, none));   // this world (session 7)
+        Assert.True(IdentitySources.SameEntity(kept, kept));
+        _world.Session = 8;                                    // a hosted game's next world
+        Assert.False(IdentitySources.SameEntity(kept, none));
+        Assert.True(IdentitySources.SameEntity(none, new EntityRef(Table, IdentitySources.IncarnationStamp(8, 3))));  // nothing kept tells
+        _world.Session = 0;                                    // kiln.world cannot tell the session: the id, as IsAlive
+        Assert.True(IdentitySources.SameEntity(kept, none));
+        Assert.False(IdentitySources.SameEntity(kept, new EntityRef(Table, IdentitySources.IncarnationStamp(7, 42))));
+        Assert.False(IdentitySources.SameEntity(kept, new EntityRef(new EntityId(5001), 0)));
+        Assert.False(IdentitySources.SameEntity(kept, EntityRef.None));
+        Assert.Empty(_world.Opens);
+    }
+
     [Fact]
     public void The_game_making_the_entity_again_under_its_id_is_another_incarnation()
     {

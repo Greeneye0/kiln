@@ -170,7 +170,9 @@ public static class Taming
     /// alive, match one of the definition's creatures, and not be claimed by another attempt.</param>
     /// <param name="definition">The id of a registered definition (<see cref="Define"/>).</param>
     /// <param name="request">A new request for every intended begin, without a token (<c>TamingRequest.New()</c>: a begin
-    /// expects no step); the same one again (a network retry) gives the first answer back and starts nothing new.</param>
+    /// expects no step); the same one again (a network retry) gives the first answer back and starts nothing new, also with
+    /// the target captured again (since 1.0: one capture without a serial, while kiln.world had no answer, and one with the
+    /// creature's incarnation name the same target; another serial is another begin, <c>RequestConflict</c>).</param>
     /// <returns>A task, as <see cref="Advance"/>, <see cref="Retry"/> and <see cref="Cancel"/> answer (a begin takes no cost, so
     /// it is complete when it returns): Ok with the attempt (<see cref="TamingResult.Progress"/>; its
     /// <see cref="TamingProgress.Token"/> is the first token); else (<see cref="TamingResult.Refusal"/>)

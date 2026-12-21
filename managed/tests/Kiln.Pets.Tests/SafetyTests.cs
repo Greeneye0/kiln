@@ -53,6 +53,26 @@ public sealed unsafe class SafetyTests : IDisposable
         Assert.Equal(PetOrder.Attack, r.Pet!.RequestedOrder);
     }
 
+    // 1.0 review (v1-entityref-alive R2): a creature the save loaded carries kiln.world's incarnation as its EntityRef serial;
+    // a capture while kiln.world has no answer carries none. The attack ordered again with such a capture is the order the
+    // pet has (EntityRef's same-entity rule): Ok, nothing ordered again, the kept ref stays. Before, the order was given
+    // again and the pet's target lost its serial. Another incarnation under the id is another target: ordered again.
+    [Theory]
+    [InlineData(0x4000_0007_0000_0029UL, 0UL, false)]
+    [InlineData(0x4000_0007_0000_0029UL, 0x4000_0007_0000_002AUL, true)]
+    [InlineData(0x3000_0000_0000_004DUL, 0UL, true)]
+    public void The_same_attack_ordered_again_with_its_target_captured_without_a_serial_changes_nothing(ulong kept, ulong again, bool ordered)
+    {
+        var (p, _) = Attacker(new PetTargetInfo(true, true, false, CharacterKey.None, Faction.Vukah, true));
+        var target = new EntityRef(new EntityId(5000), kept);
+        Assert.True(Attack(p, target).Ok);
+        var orders = _t.World.Orders.Count;
+        var r = Attack(p, new EntityRef(target.Id, again));
+        Assert.True(r.Ok, r.Reason);
+        Assert.Equal(ordered ? orders + 1 : orders, _t.World.Orders.Count);
+        Assert.Equal(ordered ? new EntityRef(target.Id, again) : target, r.Pet!.RequestedTarget);
+    }
+
     [Theory]
     [InlineData(Faction.PlayerAlly, true, "PlayerAlly")]
     [InlineData(Faction.FarmAnimal, true, "FarmAnimal")]

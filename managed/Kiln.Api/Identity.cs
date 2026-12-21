@@ -382,9 +382,7 @@ internal static class IdentitySources
         {
             if (Incarnations is not { } ledger) return true;
             var now = Checked(ledger.StampOf(entity));
-            if (now != 0) return now == serial;
-            var session = ledger.Session();
-            return session == 0 || (session & SessionMask) == (serial >> 32 & SessionMask);
+            return now != 0 ? now == serial : InRunningWorld(ledger, serial);
         }
         return current == serial;
     }
@@ -392,17 +390,32 @@ internal static class IdentitySources
     // An incarnation source's answer outside its place is no answer (never a stamp of another place).
     private static ulong Checked(ulong stamp) => IsIncarnationStamp(stamp) ? stamp : 0;
 
+    // An incarnation stamp while kiln.world has no incarnation for its id: false only when the server world's session now is
+    // known and is another than the stamp's (IsAlive's answer then, and SameEntity's). The session needs no incarnation.
+    private static bool InRunningWorld(IEntityIncarnationSource ledger, ulong stamp)
+    {
+        var session = ledger.Session();
+        return session == 0 || (session & SessionMask) == (stamp >> 32 & SessionMask);
+    }
+
     /// <summary>Whether two serials of one entity id, captured at two times, name the same entity as far as they can tell,
     /// with <see cref="EntityRef.IsAlive"/>'s rule: equal, or one is kiln.world's incarnation stamp and the other 0, because
     /// kiln.world had no answer at that capture (its ledger busy through every try, or it forgot the id), which tells
     /// nothing. Any other pair differs: two incarnations, a source's stamp and 0, two stamps. For Kiln's own code that keeps
-    /// a serial and compares a later <see cref="EntityRef.Of"/> with it (1.0).</summary>
+    /// a serial and compares a later <see cref="EntityRef.Of"/> with it (1.0). It reads nothing, so it cannot see the world
+    /// session of a stamp against 0: a caller whose kept serial can be another world's checks the world itself (as a
+    /// request cache that a new world empties does) or compares refs with <see cref="SameEntity"/>.</summary>
     internal static bool SameSerial(ulong kept, ulong now) =>
         kept == now || kept == 0 && IsIncarnationStamp(now) || now == 0 && IsIncarnationStamp(kept);
 
-    /// <summary><see cref="SameSerial"/> for two refs: false when <paramref name="now"/> is none or another id.</summary>
+    /// <summary><see cref="SameSerial"/> for two refs, with <see cref="EntityRef.IsAlive"/>'s world rule as well: false when
+    /// <paramref name="now"/> is none or another id, and when <paramref name="kept"/> carries kiln.world's incarnation of
+    /// another server world session than the running one while <paramref name="now"/> has no serial (kiln.world had no
+    /// answer for it then). Only in that case is kiln.world's session asked; no entity is opened. Tick thread.</summary>
     internal static bool SameEntity(EntityRef kept, EntityRef now) =>
-        !now.IsNone && now.Id == kept.Id && SameSerial(kept.Serial, now.Serial);
+        !now.IsNone && now.Id == kept.Id && SameSerial(kept.Serial, now.Serial) &&
+        (now.Serial != 0 || !IsIncarnationStamp(kept.Serial) || Entities is not null || Incarnations is not { } ledger ||
+         InRunningWorld(ledger, kept.Serial));
 
     /// <summary>The place a stamp belongs to; null for 0 and for a value no place makes.</summary>
     internal static EntitySourceOrder? PlaceOf(ulong stamp)
