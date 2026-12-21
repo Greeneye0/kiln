@@ -1231,28 +1231,33 @@ steps`. Without `allowCharacterFlight`: `Character flight stays off ... this ser
 ### Vertical speed (since 0.2.0-dev.33.23)
 How fast the flight goes up and down is a rule: `PlayerRules.FlightVerticalSpeed` in m/s (null = 8, the speed before
 this rule) and `PlayerRules.FlightVerticalSprintFactor`, the factor while sprint is held (null = 2.5). A held jump climbs
-and a held sneak (or `kiln.flight.sink`) sinks at the speed; sprint (or `kiln.flight.fast`) multiplies it. Across stays
-the game's own movement speed. 0 stops the vertical movement; a factor of 0 stops it while sprint is held, and 1 makes
-sprint change nothing up or down. `Rules.Apply` and `Update` refuse a negative, NaN or infinite value with an
-`ArgumentException`, as they do every value `PlayerRules.Problems` names. There is no upper limit: past the float
-range, kiln.rules holds the largest finite speed. For example, More Spells' Fly (`CharacterFlight = Unlimited`,
-`FlightPose = Levitate`) can set `FlightVerticalSpeed = 3` for a slow float.
+and a held sneak sinks at the speed; sprint multiplies it. The flight key's up and down keys and `kiln.flight.sink` and
+`kiln.flight.fast` press those same jump, sneak and sprint, so they get the same speeds. Across stays the game's own
+movement speed. 0 stops the vertical movement; a factor of 0 stops it while sprint is held, and 1 makes sprint change
+nothing up or down. `Rules.Apply` and `Update` refuse a negative, NaN or infinite value with an `ArgumentException`, as
+they do every value `PlayerRules.Problems` names. There is no upper limit: past the float range, kiln.rules holds the
+largest finite speed. For example, More Spells' Fly (`CharacterFlight = Unlimited`, `FlightPose = Levitate`) can set
+`FlightVerticalSpeed = 3` for a slow float.
 
 - **Several rule sets**: the rule set set last that names a speed wins, each value on its own, as with `FlightPose`. A
   set that leaves a value null has no say on it.
 - **NoClip too**: NoClip is the same flight without collision (the same mover hook, the same jump, sneak and sprint), so
   the speeds apply to it as `FlightPose` does. They take effect only while there is a flight (`CharacterFlight` or
   `NoClip`); without one they change nothing, and they grant nothing in creative mode.
-- **Read back**: `Rules.Of(player).FlightVerticalSpeed` and `.FlightVerticalSprintFactor` (8 and 2.5 when no rule set
-  names one). The player's summary line in kiln.log names a speed that is not the default, as in
-  `character flight (anywhere, up and down 3 m/s, x2 with sprint)` or `NoClip (up and down 3 m/s)`.
+- **Read back**: `Rules.Of(player).FlightVerticalSpeed` and `.FlightVerticalSprintFactor`, the speeds in effect: 8 and
+  2.5 when no rule set names one, and also for a player whose game cannot read them (below). While such a player flies,
+  `EffectiveRules.Denied` holds `flightVerticalSpeedUnavailable` (and `flightVerticalSprintFactorUnavailable` for the
+  factor). Past the float range the read-back is the largest float, as flown. The player's summary line in kiln.log names
+  a speed that is not the default, as in `character flight (anywhere, up and down 3 m/s, x2 with sprint)` or
+  `NoClip (up and down 3 m/s)`.
 - **Players' games**: the climb runs in the flying player's game too (its prediction). The server appends the two values
   to the player's rules (kiln:rules message 0, only when one is not the default), and a game from 0.2.0-dev.33.23 on says
   it reads them (a second word in message 2, sent with its flight hook; older peers ignore both, and the channel version
-  stays 4). Until a connection says so, for a game before 0.2.0-dev.33.23, the server keeps both its own world and that
-  player's game at 8 m/s and x2.5, as with `Levitate`. That player flies at the old speed, never corrected every step. The host's own player and single player always get
-  the rule's speeds. In the C ABI they are `KilnRulesPlayer.flight_vertical_speed` and `flight_vertical_sprint`
-  (`size` 100; a 92-byte struct is still accepted and keeps 8 and 2.5).
+  stays 4). Until a connection says so (a game before 0.2.0-dev.33.23 never does), the server keeps both its own world
+  and that player's game at 8 m/s and x2.5, as with `Levitate`: that player flies at the old speed and is never
+  corrected every step. The host's own player and single player always get the rule's speeds. In the C ABI they are
+  `KilnRulesPlayer.flight_vertical_speed` and `flight_vertical_sprint` (`size` 100; a 92-byte struct is still accepted
+  and keeps 8 and 2.5; a zeroed field is 0 m/s, so start from `get`).
 
 ### How it looks, and what works in the air (since 0.2.0-dev.32.37)
 The game has no animation for the state the character flies in (`BuildingFlying`, the building spark's). The game's
