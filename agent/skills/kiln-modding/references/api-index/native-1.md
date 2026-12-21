@@ -172,7 +172,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_audio.h `KilnAudioApi.status` @8
 - kiln_audio.h `KilnAudioApi.play` @16 — A cue in a scene: 2D (no AT/FOLLOW), at a position, or following an entity.
 - kiln_audio.h `KilnAudioApi.stop` @24 — fade_ns 0 = the game's default (immediate); typical 20..100 ms.
-- kiln_audio.h `KilnAudioApi.set_volume` @32
+- kiln_audio.h `KilnAudioApi.set_volume` @32 — volume 0..1 (clamped; INVALID_ARGUMENT when not finite). fade_ns > 0: kiln.audio fades from the volume now...
 - kiln_audio.h `KilnAudioApi.set_position` @40 — Moves the sound (and ends FOLLOW).
 - kiln_audio.h `KilnAudioApi.state` @48
 - kiln_audio.h `KilnAudioApi.info` @56
