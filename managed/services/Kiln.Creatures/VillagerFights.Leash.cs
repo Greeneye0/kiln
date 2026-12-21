@@ -19,7 +19,7 @@ namespace Kiln;
 
 internal sealed partial class VillagerFights
 {
-    // kiln-game-value: not game values: Kiln's own rule for when an enemy who left the leash is his again.
+    // kiln-game-value: not a game value: Kiln's own rule for when an enemy who left the leash is his again.
     internal const double LeashBackAt = 0.8;
     internal const long LeashBackAfterMs = 10_000;
 

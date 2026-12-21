@@ -55,7 +55,9 @@ namespace kiln::decisions::build {
 // KilnBuildRequestV1.edit_kind: which program captured the attempt (the values of Kiln.Gameplay's BuildKind).
 inline constexpr uint32_t kEditBlock = 1;  // player_building_blueprints: a block or blueprint piece (BuildKind.PlaceBlock)
 inline constexpr uint32_t kEditProp = 2;   // player_building_place_prop: a prop (BuildKind.PlaceProp)
+// kiln-game-value: kiln.types keen::WorldTransform (its size: layout_of checks it on the running build)
 inline constexpr uint32_t kTransformBytes = 0x38;  // the program's cursor transform, a keen::WorldTransform
+// kiln-game-value: kiln.types keen::WorldTransform.scale (where it ends: layout_of checks it on the running build)
 inline constexpr uint32_t kTransformFields = 0x34;  // its position, orientation and scale; the 4 bytes after are padding
 inline constexpr uint64_t kHandBackSteps = 2;      // windows a released attempt waits for its loop to come back
 inline constexpr size_t kQueueLimit = 32;          // attempts per (program, player) queue
@@ -146,6 +148,7 @@ inline bool layout_of(const KilnTypesApi* t, const Captures& c, Layout* out, std
     if (!t) return no("kiln.types is not here: the cursor's item id could not be checked against this build's reflection");
     uint64_t inst = 0, id = 0;
     uint32_t inst_n = 0, id_n = 0;
+    // kiln-game-value: kiln.types keen::ecs::ServerCursor.currentBuildingItemInstance, keen::ItemInstanceInfo.itemId (the u32 Kiln reads)
     if (!kiln::game_enum::field(t, "keen::ecs::ServerCursor", "currentBuildingItemInstance", &inst, &inst_n) ||
         !kiln::game_enum::field(t, "keen::ItemInstanceInfo", "itemId", &id, &id_n) || id_n != 4 ||
         static_cast<int64_t>(inst + id) != c.cursor_item)
@@ -154,6 +157,7 @@ inline bool layout_of(const KilnTypesApi* t, const Captures& c, Layout* out, std
     L.cursor_item = static_cast<uint32_t>(c.cursor_item);
     uint64_t mat = 0;
     uint32_t mat_n = 0;
+    // kiln-game-value: kiln.types keen::ItemInfo.itemId (the u32 Kiln reads)
     if (!kiln::game_enum::field(t, "keen::ItemInfo", "itemId", &mat, &mat_n) || mat_n != 4 || mat > 0x1000)
         return no("keen::ItemInfo has no u32 itemId on this build's reflection: the block material could not be read");
     L.material_item = static_cast<uint32_t>(mat);
@@ -162,6 +166,7 @@ inline bool layout_of(const KilnTypesApi* t, const Captures& c, Layout* out, std
         uint32_t n = 0;
         return kiln::game_enum::field(t, "keen::WorldTransform", name, &o, &n) && o == offset && n == size;
     };
+    // kiln-game-value: kiln.types keen::WorldTransform.position, .orientation, .scale (where position_of, rotation_of and Facts::same read)
     if (kiln::game_enum::type_size(t, "keen::WorldTransform") != kTransformBytes || !at_is("position", 0, 24) ||
         !at_is("orientation", 0x18, 16) || !at_is("scale", 0x28, kTransformFields - 0x28))
         return no("keen::WorldTransform is not position, orientation and scale where the hook reads the cursor transform on this "
@@ -195,6 +200,7 @@ inline void position_of(const Facts& f, double out[3]) {
         out[i] = static_cast<double>(v) * (1.0 / 4294967296.0);
     }
 }
+// kiln-game-value: kiln.types keen::WorldTransform.orientation (layout_of checks it is at 0x18 on the running build)
 inline void rotation_of(const Facts& f, float out[4]) { std::memcpy(out, f.transform + 0x18, 4 * sizeof(float)); }
 
 // The loop's event array (the program's locals): `count` pointers at `data`, room for `capacity`.

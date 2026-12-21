@@ -41,6 +41,7 @@ namespace gf = kiln::gate::functions;
 using BlockHeadEv = gf::decisions::buildBlockLoop::tap_head::Event;
 using PropHeadEv = gf::decisions::buildPropLoop::tap_head::Event;
 
+// kiln-game-value: not a game value: Kiln's own buffer, room to spare above the keen::WorldTransform (kTransformBytes) the selector writes
 constexpr size_t kTransformOut = 0x100;  // the selector writes 0x38 bytes at its out pointer; the programs pass a larger local
 
 build::Layout g_layout;  // the loops' locals on this build (ready())

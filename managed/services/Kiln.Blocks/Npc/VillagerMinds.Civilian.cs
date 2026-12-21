@@ -14,7 +14,8 @@ namespace Kiln;
 
 internal static partial class VillagerMinds
 {
-    // kiln-game-value: not game values: how often (in milliseconds) a hold or layers that are not on are asked for again, and a lease
+    // kiln-game-value: not a game value: Kiln's own timing, in milliseconds: how often a hold, or layers that are not on, are asked for
+    // again (AskMs), and when a lease that was refused or failed is tried again (RetryMs)
     internal const long AskMs = 1000, RetryMs = 5000;
 
     private sealed class Civil
@@ -137,6 +138,8 @@ internal sealed partial class GameVillagerMinds
     }
 
     // The game takes a villager home (a teleport) from beyond the larger of his bed and work radius + 1 m, his walk's overshoot included.
+    // kiln-game-value: not a game value: Kiln's room above the range he wanders, more than that 1 m and the overshoot, so that the game's
+    // teleport never takes him home from within it (docs/re/creatures.md, "The leash teleports a villager home")
     internal const double WanderMargin = 4;
 
     public string? Hold(VillagerMind m, Villager v) => Villagers.Holds.StartBrain(v, m.Info.Context ?? m.Definition);
