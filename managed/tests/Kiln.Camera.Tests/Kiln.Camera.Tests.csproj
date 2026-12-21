@@ -23,6 +23,9 @@
     <ProjectReference Include="../../Kiln.TestKit/Kiln.TestKit.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="../../Kiln.TestKit/Shared/LateCalls.cs" Link="Shared/LateCalls.cs" />
+  </ItemGroup>
+  <ItemGroup>
     <!-- AbiTests reads native/core/abi/services/kiln_camera.h of the tree the tests were built from: the managed enums
          are the header's numbers. -->
     <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">

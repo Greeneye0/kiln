@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Camera.InfoOf, LeasesOf and CurrentOf (since 1.0) on the test kit's kiln.camera: what each request reads back and whose
 // it is, Pending until the answer, an update that waits, the holder before a waiting candidate, the lease clock, and a
-// lease that is gone (ended, its mod unloaded) reads null at once, also for the unloaded mod's own late code.
+// lease that is gone (ended, its mod unloaded) reads null at once, also for the unloaded mod's own late code. A late call
+// (ModContext.TryReader's rule, batch 6b) reads nothing, also of another mod's live lease.
 using System.Numerics;
 using Kiln;
 using Kiln.CameraTransport;
@@ -173,6 +174,66 @@ public sealed unsafe class LeaseReadTests
         Assert.Null(Camera.InfoOf(lease));
     }
 
+    // Batch 6b (CUTOVER 11:32 AM): the reads take the any-thread reads' one rule (ModContext.TryReader, as Map.PanLimitOf). A
+    // late call reads nothing, never throws and says so once per read, also of another mod's lease that is still live: the
+    // retired instance on the thread (the tick's or a worker's), and its own thread, timer or await (no mod on the thread,
+    // its flow). A live mod and Kiln's own code read that lease as before. RED before: each late shape read the lease.
+    [Fact]
+    public void A_late_call_reads_nothing_also_of_another_mods_live_lease()
+    {
+        using var kiln = Started(out var mod, out var other);
+        var held = kiln.As(other, () => Camera.SetMode(Player, CameraMode.PlayerCameraSitting, Minute));
+        kiln.Step();
+        var lease = held.Result.Lease;
+        Assert.False(kiln.As(mod, () => Camera.InfoOf(lease))!.Mine);         // a live mod reads another mod's lease
+        Assert.NotNull(Camera.InfoOf(lease));                                  // and so does Kiln's own code
+        var gone = kiln.Run(() => mod.Context);
+        kiln.Unload(mod, checkCollected: false);
+        var seen = new List<object?>();
+        LateCalls.LateCall(gone, () =>
+        {
+            var info = Camera.InfoOf(lease);
+            var all = Camera.LeasesOf(CameraEndpoint.ServerMode, Player);
+            var current = Camera.CurrentOf(CameraEndpoint.ServerMode, Player);
+            lock (seen) seen.AddRange([info, all.Count == 0 ? null : all, current]);
+        }, () => Camera.InfoOf(lease)?.Revision, refused: static _ => false);
+        Assert.Equal(9, seen.Count);
+        Assert.All(seen, Assert.Null);
+        foreach (var read in new[] { "Camera.InfoOf", "Camera.LeasesOf", "Camera.CurrentOf" })
+            Assert.Single(kiln.FindLogs($"camera-probe: {read} was called after the mod unloaded, so it did nothing"));
+        Assert.True(kiln.As(other, () => Camera.InfoOf(lease))!.Mine);         // the holder still reads its lease
+        Assert.Equal(lease, Camera.CurrentOf(CameraEndpoint.ServerMode, Player)!.Lease);
+    }
+
+    // Batch 6b: a boot-time author's code after its OnBoot returned (a callback it left, its own thread or a task under its
+    // flow) makes late calls: nothing, never a throw, as for an unloaded mod. RED before: it read the lease.
+    [Fact]
+    public void A_boot_authors_code_after_its_OnBoot_reads_nothing()
+    {
+        using var kiln = Started(out _, out var other);
+        var held = kiln.As(other, () => Camera.SetMode(Player, CameraMode.PlayerCameraSitting, Minute));
+        kiln.Step();
+        var lease = held.Result.Lease;
+        var boot = HostAccess.CreateContext(new ModInfo("camera-boot", "Camera Boot", "1.0.0", "."), 0x6b0, ".");
+        boot.EndBoot();
+        var outer = ModContext.CurrentMod;
+        ModContext.CurrentMod = boot;
+        try
+        {
+            Assert.Null(Camera.InfoOf(lease));
+            Assert.Empty(Camera.LeasesOf(CameraEndpoint.ServerMode, Player));
+            Assert.Null(Camera.CurrentOf(CameraEndpoint.ServerMode, Player));
+        }
+        finally { ModContext.CurrentMod = outer; }
+        var flow = ModAttribution.Enter(boot);  // a task its OnBoot started: no mod on the thread, its flow
+        Task<CameraLeaseInfo?> task;
+        try { task = Task.Run(() => Camera.InfoOf(lease)); }
+        finally { ModAttribution.Restore(flow); }
+        Assert.Null(task.Result);
+        Assert.True(kiln.HasLog("camera-boot: Camera.InfoOf was called after its OnBoot returned, so it did nothing"));
+        Assert.NotNull(Camera.InfoOf(lease));                                  // Kiln's own code still reads
+    }
+
     [Fact]
     public void A_server_request_shown_here_reads_FromServer_with_no_mod()
     {
@@ -248,6 +309,30 @@ public sealed unsafe class LeaseReadTests
         Assert.Equal((false, false, false), BareThreadReads.Mine(lease));
     }
 
+    // Batch 6b: the same thread after its mod unloaded (it outlived the mod, nothing flowed to it): its load context still
+    // names the mod, now gone, so the read is a late call and reads nothing, also of another mod's live lease. The same code
+    // in no mod's load context (Kiln's own) still reads it. RED before: the gone mod's thread read the lease.
+    [Fact]
+    public void A_mods_own_thread_after_its_unload_reads_nothing()
+    {
+        using var kiln = Started(out var mod, out var other);
+        var held = kiln.As(other, () => Camera.SetMode(Player, CameraMode.PlayerCameraSitting, Minute));
+        kiln.Step();
+        var lease = held.Result.Lease;
+        var alc = new System.Runtime.Loader.AssemblyLoadContext("lease-read-gone-mod", isCollectible: true);
+        try
+        {
+            var code = alc.LoadFromAssemblyPath(typeof(BareThreadReads).Assembly.Location);
+            ModContext.Remember(code, kiln.Run(() => mod.Context));
+            var reads = code.GetType(typeof(BareThreadReads).FullName!)!.GetMethod(nameof(BareThreadReads.Any))!;
+            Assert.Equal((true, 1, true), ((bool, int, bool))reads.Invoke(null, [lease])!);
+            kiln.Unload(mod, checkCollected: false);
+            Assert.Equal((false, 0, false), ((bool, int, bool))reads.Invoke(null, [lease])!);
+            Assert.Equal((true, 1, true), BareThreadReads.Any(lease));
+        }
+        finally { alc.Unload(); }
+    }
+
     // review of L8: a mod whose kiln.mod.json name is empty reads as its id, not as Kiln's own
     [Fact]
     public void A_mod_with_an_empty_name_reads_its_id_in_the_display_name()
@@ -283,6 +368,21 @@ public static class BareThreadReads
         {
             thread = new Thread(() => seen = (Camera.InfoOf(lease)?.Mine ?? false, Camera.LeasesOf(lease.Endpoint, lease.Player) is [{ Mine: true }],
                 Camera.CurrentOf(lease.Endpoint, lease.Player)?.Mine ?? false));
+            thread.Start();
+        }
+        thread.Join();
+        return seen;
+    }
+
+    /// <summary>Whether each read answers anything, on a thread of its own with nothing flowed to it (batch 6b).</summary>
+    public static (bool Info, int Leases, bool Current) Any(CameraLease lease)
+    {
+        (bool, int, bool) seen = default;
+        Thread thread;
+        using (ExecutionContext.SuppressFlow())
+        {
+            thread = new Thread(() => seen = (Camera.InfoOf(lease) is not null, Camera.LeasesOf(lease.Endpoint, lease.Player).Count,
+                Camera.CurrentOf(lease.Endpoint, lease.Player) is not null));
             thread.Start();
         }
         thread.Join();
