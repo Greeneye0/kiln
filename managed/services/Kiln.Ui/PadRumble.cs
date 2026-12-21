@@ -157,7 +157,9 @@ public static unsafe class PadRumble
     /// <param name="duration">How long, in whole milliseconds (a part of one counts as one); <see cref="TimeSpan.Zero"/>:
     /// until <see cref="Stop"/> (not with <paramref name="fade"/>).</param>
     /// <param name="fade">Both motors fall linearly from the strengths given to 0 over <paramref name="duration"/>.</param>
-    /// <returns>The effect, or the default handle where rumble is not available or Kiln refused it (the mod is unloading).</returns>
+    /// <returns>The effect, or the default handle where rumble is not available or Kiln refused it (the mod is unloading). A
+    /// late call (your mod has unloaded: its own thread, a timer or an await that resumes after the unload) plays nothing and gets the
+    /// default handle (since 1.0).</returns>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="controller"/> is not 0 to 3 or
     /// <see cref="ActiveController"/>; <paramref name="duration"/> is negative; a strength is not a number.</exception>
     /// <exception cref="ArgumentException"><paramref name="fade"/> with a zero <paramref name="duration"/>.</exception>
@@ -185,7 +187,10 @@ public static unsafe class PadRumble
             Flags = fade ? UiNative.RumbleFade : 0,
         };
         var handle = 0UL;
-        var mod = UiModCalls.Caller ?? ModAttribution.Calling("PadRumble.Play", Assembly.GetCallingAssembly());
+        var calling = Assembly.GetCallingAssembly();
+        if (!UiModCalls.TryCaller("PadRumble.Play", out var mod)) return default;  // a late call plays nothing, not even as Kiln's own
+        mod ??= ModAttribution.Calling("PadRumble.Play", calling);
+        if (UiModCalls.Late("PadRumble.Play", mod)) return default;
         if (mod is not null && !Watch(mod)) return default;
         var rc = UiNative.Input->RumblePlay(UiModCalls.OwnerId(mod), &r, &handle);
         if (rc != UiNative.Ok) return default;
@@ -206,12 +211,16 @@ public static unsafe class PadRumble
         return UiNative.Input->RumbleStop(effect.Value) == UiNative.Ok;
     }
 
-    /// <summary>Ends every effect the calling mod plays; how many. Any thread.</summary>
+    /// <summary>Ends every effect the calling mod plays; how many. A late call (your mod has unloaded: its own thread, a timer or an await that resumes after the unload)
+    /// ends nothing, not even Kiln's own effects, and answers 0 (since 1.0). Any thread.</summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
     public static int StopAll()
     {
         if (!UiNative.InputHasRumble) return 0;
-        var mod = UiModCalls.Caller ?? ModAttribution.Calling("PadRumble.StopAll", Assembly.GetCallingAssembly());
+        var calling = Assembly.GetCallingAssembly();
+        if (!ModContext.TryCaller("PadRumble.StopAll", out var mod)) return 0;
+        mod ??= ModAttribution.Calling("PadRumble.StopAll", calling);
+        if (ModContext.LateCall("PadRumble.StopAll", mod)) return 0;
         return (int)UiNative.Input->RumbleStopOwner(UiModCalls.OwnerId(mod));
     }
 
@@ -302,12 +311,17 @@ public static unsafe class PadRumble
         if (mod.Unloading || !mod.Alive) return false;
         lock (Watched)
         {
-            if (Watched.Add(mod))
-                mod.Retiring += () =>
-                {
-                    if (UiNative.InputHasRumble) UiNative.Input->RumbleStopOwner(mod.Owner);
-                    lock (Watched) Watched.Remove(mod);
-                };
+            // a mod that is gone gets no subscription (it would never run): its caller plays nothing
+            if (!Watched.Contains(mod))
+            {
+                if (!mod.TryOnRetiring(() =>
+                    {
+                        if (UiNative.InputHasRumble) UiNative.Input->RumbleStopOwner(mod.Owner);
+                        lock (Watched) Watched.Remove(mod);
+                    }))
+                    return false;
+                Watched.Add(mod);
+            }
             if (mod.Alive && !mod.Unloading) return true;
             if (!mod.Alive) Watched.Remove(mod);  // retirement may have already taken its callback snapshot
             return false;

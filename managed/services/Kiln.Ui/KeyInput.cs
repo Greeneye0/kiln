@@ -221,7 +221,9 @@ public static unsafe class KeyInput
     /// stops when it unloads. Not <see cref="KeyListener.Ok"/> where there is no Kiln overlay (a dedicated server). Any
     /// thread. With <see cref="KeyListenFlags.Own"/> (since 0.2.0-dev.31.13, mod API 0.2.22) a press the listener keeps is
     /// its own until its release: no other listener or binding gets that press, and neither its repeats nor its release
-    /// reach anyone else or the game (see the flag).</summary>
+    /// reach anyone else or the game (see the flag). A late call (your mod has unloaded: its own thread, a timer or an await that resumes after the unload)
+    /// listens to nothing: the listener is not <see cref="KeyListener.Ok"/>, with the reason "the mod has unloaded" (since
+    /// 1.0).</summary>
     /// <exception cref="ArgumentException"><see cref="KeyListenFlags.Pointer"/> without <see cref="KeyListenFlags.Own"/>.</exception>
     /// <exception cref="ArgumentOutOfRangeException">An unknown flag.</exception>
     public static KeyListener Listen(Func<KeyPress, bool> onKey, KeyListenFlags flags = KeyListenFlags.Mouse)
@@ -231,7 +233,7 @@ public static unsafe class KeyInput
             throw new ArgumentOutOfRangeException(nameof(flags), flags, "unknown key listener flags");
         if ((flags & KeyListenFlags.Pointer) != 0 && (flags & KeyListenFlags.Own) == 0)
             throw new ArgumentException("the left and right mouse buttons come to an owning listener only (KeyListenFlags.Own | KeyListenFlags.Pointer)", nameof(flags));
-        var owner = UiModCalls.Caller;
+        if (!UiModCalls.TryCaller("KeyInput.Listen", out var owner)) return new KeyListener(false, UiModCalls.Unloaded, false, null, null);
         UiModCalls.RequireAlive(owner);
         if ((flags & KeyListenFlags.Own) != 0) return ListenOwning(onKey, flags, owner);
         var t = UiNative.T;

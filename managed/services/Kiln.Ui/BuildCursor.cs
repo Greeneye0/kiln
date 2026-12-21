@@ -184,7 +184,13 @@ public sealed class BuildCursorSession : IDisposable, IKilnResult
     {
         Action retire = () => End(BuildCursorEnd.Unloaded);
         Volatile.Write(ref _retire, retire);
-        mod.Retiring += retire;
+        if (!mod.TryOnRetiring(retire))
+        {
+            // gone meanwhile: no subscription (it would never run); the session ends now, as the unload would have ended it
+            Volatile.Write(ref _retire, null);
+            End(BuildCursorEnd.Unloaded);
+            return;
+        }
         if (!Active) Unwatch();
         if (!mod.Alive) End(BuildCursorEnd.Unloaded);  // retired meanwhile: its Retiring may have run already
     }
@@ -245,14 +251,19 @@ public static class BuildCursor
     /// <summary>Begins a building cursor session for the calling mod, without a target yet (the game's own hit is used
     /// until <see cref="BuildCursorSession.SetTarget(WorldPosition, Vector3)"/>). Not <see cref="BuildCursorSession.Ok"/> (with the reason) where
     /// <see cref="Available"/> is false, a game screen is open, the player is dead or not in a world, another session is
-    /// active, or the first hook of the game was refused (try again later). Any thread.</summary>
+    /// active, or the first hook of the game was refused (try again later). A late call (your mod has unloaded: its own thread, a timer or an await that resumes after the unload)
+    /// begins nothing: not Ok, with the reason "the mod has unloaded" (since 1.0). Any thread.</summary>
     /// <param name="options">Its name and end handler; null: the defaults.</param>
     /// <exception cref="InvalidOperationException">Not called from mod code, or the mod is unloading.</exception>
     [AnyThread]
     public static BuildCursorSession Begin(BuildCursorOptions? options = null)
     {
         options ??= new BuildCursorOptions();
-        var mod = UiModCalls.Caller ?? throw new InvalidOperationException("building cursor sessions belong to a mod: call BuildCursor.Begin from mod code");
+        // a late call begins nothing (not Ok, "the mod has unloaded"), where it threw "call it from mod code" before 1.0
+        if (!UiModCalls.TryCaller("BuildCursor.Begin", out var caller))
+            return new BuildCursorSession(options, null, string.IsNullOrEmpty(options.DisplayName) ? "Building cursor" : options.DisplayName,
+                UiModCalls.Unloaded, 0, 0, EntityId.None);
+        var mod = caller ?? throw new InvalidOperationException("building cursor sessions belong to a mod: call BuildCursor.Begin from mod code");
         UiModCalls.RequireAlive(mod);
         var name = string.IsNullOrEmpty(options.DisplayName) ? mod.Info.Id : options.DisplayName;
         var facts = Host.Facts();

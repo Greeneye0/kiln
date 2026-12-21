@@ -196,6 +196,8 @@ public static unsafe partial class PadInput
     /// <exception cref="KilnUnavailableException">The touchpad table, initial history read or client UI tick is unavailable
     /// (including on a dedicated server or older Kiln). See <see cref="TouchpadCapability"/>.</exception>
     /// <exception cref="InvalidOperationException">The calling mod is unloading.</exception>
+    /// <remarks>A late call (your mod has unloaded: its own thread, a timer or an await that resumes after the unload) subscribes nothing and
+    /// returns a handle that does nothing. Since 1.0.</remarks>
     /// <example><code>
     /// IDisposable? touch;
     /// public void OnLoad() => touch = PadInput.OnTouchpad(t =&gt;
@@ -209,10 +211,13 @@ public static unsafe partial class PadInput
     public static IDisposable OnTouchpad(Action<PadTouch> handler)
     {
         ArgumentNullException.ThrowIfNull(handler);
-        if (!UiNative.InputHasTouch) throw new KilnUnavailableException(TouchpadCapability, PadTouchPump.NoTouchTable);
         var caller = System.Reflection.Assembly.GetCallingAssembly();
-        var mod = UiModCalls.Caller ?? ModContext.OwnerOfAssembly(caller) ?? ModContext.OwnerOf(handler)
-            ?? ModAttribution.Calling("PadInput.OnTouchpad", caller);
+        // a late call subscribes nothing, not even as Kiln's own: no mod on the thread under a gone mod's flow, or the code of
+        // a boot author after its OnBoot (a retired mod's own call keeps the "the mod is unloading" refusal)
+        if (!UiModCalls.TryCaller("PadInput.OnTouchpad", out var mod)) return UiModCalls.Nothing();
+        if (!UiNative.InputHasTouch) throw new KilnUnavailableException(TouchpadCapability, PadTouchPump.NoTouchTable);
+        mod ??= ModContext.OwnerOfAssembly(caller) ?? ModContext.OwnerOf(handler) ?? ModAttribution.Calling("PadInput.OnTouchpad", caller);
+        if (UiModCalls.Late("PadInput.OnTouchpad", mod)) return UiModCalls.Nothing();
         return PadTouchPump.Add(handler, mod);
     }
 
@@ -294,8 +299,8 @@ internal static unsafe class PadTouchPump
             if (mod is not null)
             {
                 mod.UnloadStarting += sub.UnloadWait;
-                mod.Retiring += sub.Dispose;
-                if (mod.Unloading || !mod.Alive)
+                // a mod that went meanwhile gets no subscription (it would never run): the subscriber backs out
+                if (!mod.TryOnRetiring(sub.Dispose) || mod.Unloading || !mod.Alive)
                 {
                     sub.Dispose();
                     throw new InvalidOperationException("the mod is unloading");

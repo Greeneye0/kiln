@@ -162,7 +162,13 @@ public sealed class ToolInputSession : IDisposable, IKilnResult
     {
         Action retire = () => End(ToolInputEnd.Unloaded);
         Volatile.Write(ref _retire, retire);
-        mod.Retiring += retire;
+        if (!mod.TryOnRetiring(retire))
+        {
+            // gone meanwhile: no subscription (it would never run); the session ends now, as the unload would have ended it
+            Volatile.Write(ref _retire, null);
+            End(ToolInputEnd.Unloaded);
+            return;
+        }
         if (!Active) Unwatch();
         if (!mod.Alive) End(ToolInputEnd.Unloaded);  // retired meanwhile: its Retiring may have run already
     }
@@ -257,7 +263,8 @@ public static class ToolInput
     /// <summary>Begins a session with <paramref name="options"/>: from now until it ends, what they name is the mod's and
     /// not the game's. Not <see cref="ToolInputSession.Ok"/> (with the reason) where <see cref="Available"/> is false, a
     /// game screen is open or the player is dead or not in a world, another session is active, or a piece the options ask for
-    /// is off here. The session belongs to the calling mod. Any thread.</summary>
+    /// is off here. The session belongs to the calling mod. A late call (your mod has unloaded: its own thread, a timer or an await that resumes after the unload)
+    /// begins nothing: not Ok, with the reason "the mod has unloaded" (since 1.0). Any thread.</summary>
     /// <exception cref="ArgumentNullException"><paramref name="options"/> is null.</exception>
     /// <exception cref="ArgumentException">The options take and hold nothing, or name a key a session cannot take (the
     /// left and right buttons: <see cref="ToolInputOptions.Pointer"/>; the wheel: <see cref="ToolInputOptions.Wheel"/>; a
@@ -268,7 +275,11 @@ public static class ToolInput
     {
         ArgumentNullException.ThrowIfNull(options);
         ToolInputRouter.Validate(options);
-        var mod = UiModCalls.Caller ?? throw new InvalidOperationException("tool input sessions belong to a mod: call ToolInput.Begin from mod code");
+        // a late call begins nothing (not Ok, "the mod has unloaded"), where it threw "call it from mod code" before 1.0
+        if (!UiModCalls.TryCaller("ToolInput.Begin", out var caller))
+            return new ToolInputSession(options, null, string.IsNullOrEmpty(options.DisplayName) ? "Tool input" : options.DisplayName,
+                UiModCalls.Unloaded, 0, EntityId.None);
+        var mod = caller ?? throw new InvalidOperationException("tool input sessions belong to a mod: call ToolInput.Begin from mod code");
         UiModCalls.RequireAlive(mod);
         var name = string.IsNullOrEmpty(options.DisplayName) ? mod.Info.Id : options.DisplayName;
         var facts = Host.Facts();
