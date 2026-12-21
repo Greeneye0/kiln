@@ -2039,6 +2039,20 @@ pub mod editor {
             f.assert_original();
         }
 
+        /// A program another thread starts while a save is written holds a copy of its lock file until its exec: the lock is
+        /// unlocked when dropped, so the next save or restore is not refused as already in progress.
+        #[test]
+        fn the_lock_is_free_while_a_forked_copy_of_it_is_open() {
+            let f = Fixture::new();
+            let target = target_path(&f.target).unwrap();
+            let lock = lock_target(&target).unwrap();
+            let inherited = lock.0.try_clone().unwrap(); // the same open file, as after fork
+            drop(lock);
+            let again = lock_target(&target);
+            assert!(again.is_ok(), "the copy still held the lock: {:?}", again.err());
+            drop(inherited);
+        }
+
         #[cfg(windows)]
         #[test]
         fn windows_sharing_refusal_keeps_original() {
