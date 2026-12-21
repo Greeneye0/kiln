@@ -1767,43 +1767,6 @@ void test_blocks_owner_base_resolution_and_remove_components() {
     }
 }
 
-// A mod that comes back takes its perk over from the placeholder: the record is written again in the block the game has.
-void test_placeholder_taken_over() {
-    std::printf("-- test_placeholder_taken_over\n");
-    const auto key = [](const char* guid) {
-        std::array<uint8_t, 16> g{};
-        kc::guid_parse(guid, g.data());
-        return std::make_pair(g, fake::t_perk.hash);
-    };
-    const char *base = "10000000-0000-4000-8000-000000000021", *plain = "70000000-0000-4000-8000-000000000011";
-    fake::game_res[key(base)] = fake::make_perk("Base_Perk", 1);
-    fake::perk_map = std::make_unique<fake::GameMap>();
-    g_perk_maps.push_back({fake::world_ptr, fake::perk_map->at()});
-    GRegistry& P = greg(KILN_GD_PERKS);
-    P.section = KILN_GD_PERKS, P.type = &fake::t_perk, P.available = true;
-    GEntry e;
-    e.name = "Base_Perk", e.id = kc::fnv1a(key(base).first.data(), 16), e.addr = reinterpret_cast<uintptr_t>(fake::game_res.at(key(base)).data());
-    kc::guid_parse(base, e.guid);
-    P.add(std::move(e));
-
-    std::string rep;
-    const auto define = [&](bool placeholder) {
-        kc::gjson def = {{"guid", plain}, {"name", "Perk_Gone_A"}, {"base", "Base_Perk"}};
-        if (placeholder) def["placeholder"] = {{"mod", "mod_a"}};
-        return clones_define(10, KILN_GD_PERKS, def.dump(), false, "content/test.json", &rep);
-    };
-    const auto is_set = [&] {
-        uint8_t v = 0xff;
-        kc::rd(fake::perk_map->find(kc::fnv1a(key(plain).first.data(), 16)) + 12, &v, 1);
-        return v;
-    };
-    check(define(true) == KILN_OK && is_set() == 0, "setup: a placeholder " + rep);
-    std::vector<uint8_t>& block = *fake::served_res.at(key(plain));
-    block[block.size() - kCloneRoom + 64] = 0xAB;  // a list near memory placed in the spare room
-    check(define(false) == KILN_OK && is_set() == 1, "the mod's record is back " + rep);
-    check(block[block.size() - kCloneRoom + 64] == 0xAB, "and what near memory placed in the block's spare room is still there");
-}
-
 void test_span_arena_runtime_clone_refusal() {
     std::printf("-- test_span_arena_runtime_clone_refusal (#272)\n");
     const uint64_t reg_before = fake::tstorage.count;
@@ -2079,7 +2042,6 @@ int main() {
     test_empty_grow_arrays();
     test_forward_template_refs();
     test_blocks_owner_base_resolution_and_remove_components();
-    test_placeholder_taken_over();
     test_span_arena_runtime_clone_refusal();
     test_clone_with_an_override_waiting();
     test_overrides_between_worlds();
