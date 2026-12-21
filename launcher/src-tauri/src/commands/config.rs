@@ -594,6 +594,7 @@ mod open_folder_tests {
     /// "Open config folder" of a profile that is gone opens nothing (not the nearest folder above it).
     #[test]
     fn a_profile_that_is_not_there_is_refused() {
+        let _serial = crate::folder::test_serial(); // the process's data folder: not while a data-folder test swaps it
         let e = tauri::async_runtime::block_on(config_open_folder(ConfigTarget::Profile("nobody".into()))).unwrap_err();
         assert_eq!(e.code, ErrorCode::NotFound, "{e:?}");
     }
@@ -603,6 +604,7 @@ mod open_folder_tests {
     /// folder" nor the other config commands reach it. Only the folder is resolved here: no file manager is started.
     #[test]
     fn a_path_in_place_of_a_profile_id_is_refused() {
+        let _serial = crate::folder::test_serial();
         let d = dirs().unwrap();
         let name = format!("not-a-profile-{}", std::process::id());
         let outside = d.root.join(&name);
