@@ -74,8 +74,30 @@ enum: None, Closed, GameMenu, Death, World, Unloaded, Fault
 
 ## CraftingMenuAddition — A tab or subcategory Kiln added to the game's crafting menu.
 - `Dispose() -> void` — Takes it out of the menu (the menu shows the change when it next rebuilds its lists: reopen it).
+- `InTab { get; } -> CraftingMenuAddition?` `upcoming` — The tab it was added to with `Crafting.AddSubcategoryTo` (it stays in that tab, and goes when the tab is disposed)...
 - `IsTab { get; } -> bool` — True for a tab, false for a subcategory.
+- `Label { get; } -> UiText` `upcoming` — Its label, as given.
+- `Recipes { get; } -> IReadOnlyList<uint>` `upcoming` — The recipe ids it lists, as given (each once, in their first order).
 - `Workshop { get; } -> uint` — The `keen::WorkshopId` of the station whose menu it was added to.
+
+## CraftingMenuSubcategory `upcoming` — A list (subcategory) of a crafting menu tab: the game heads it "Tab - Subcategory" (`CraftingMenuTab.Subcategories`).
+- `CraftingMenuSubcategory(int Index, Guid Id, GameLabel Label, string? Mod)`
+- `DisplayName { get; } -> string` — The heading's name for players (`GameLabel.DisplayName` of `CraftingMenuSubcategory.Label`; never null or empty).
+- `Id { get; init; } -> Guid` — Its GUID in the menu's data (`FbUiCraftingRecipeSet.recipeSetId`; `Guid.Empty` for a tab's unnamed list): the...
+- `Index { get; init; } -> int` — Its place in the tab.
+- `Label { get; init; } -> GameLabel` — Its heading in the language asked: the game's text, or a mod's; for an unnamed list the game's "Unassorted".
+- `Mod { get; init; } -> string?` — The id of the mod that added it (a mod's tab's unnamed list: that mod's); `"kiln"` for one Kiln or a native plugin...
+
+## CraftingMenuTab `upcoming` — A tab of a workshop's crafting menu, as the menu shows it once it rebuilds its lists: the game's tabs, then those mods added in the order they were added...
+- `CraftingMenuTab(uint Workshop, int Index, Guid Group, GameLabel Label, string? Mod, IReadOnlyList<CraftingMenuSubcategory> Subcategories)`
+- `DisplayName { get; } -> string` — The tab's name for players (`GameLabel.DisplayName` of `CraftingMenuTab.Label`; never null or empty).
+- `Group { get; init; } -> Guid` — Its GUID in the menu's data (`FbUiCraftingRecipeGroup.groupId`): for the game's tabs the one...
+- `Index { get; init; } -> int` — Its place in the menu: the `tab Crafting.AddSubcategory` takes.
+- `IsGame { get; } -> bool` — One of the game's own tabs.
+- `Label { get; init; } -> GameLabel` — Its label in the language asked: the game's text for the game's tabs (Kiln's English word while it is not there...
+- `Mod { get; init; } -> string?` — The id of the mod that added it; `"kiln"` for one Kiln or a native plugin added; null for the game's own.
+- `Subcategories { get; init; } -> IReadOnlyList<CraftingMenuSubcategory>` — Its lists (the headings under it), in the menu's order.
+- `Workshop { get; init; } -> uint` — The workshop whose menu it is (`keen::WorkshopId`; 0: the player's own crafting).
 
 ## CraftingPanelAnchor — Where a crafting panel sits.
 enum: Right, Left, Bottom
@@ -570,16 +592,3 @@ enum: Backpack, Chest, All
 - `SetContext(KeyContext? context, string? value = null) -> void` `0.2.63` — Restrict this action to one value of a shared selector.
 - `TakePresses() -> int` — Presses since the last call (Forge: consumeClick()); counts even without `KeyBinding.OnPress`.
 - `WhileCapturing { get; set; } -> bool` — Also fire while the Kiln menu is open (default false).
-
-## KeyBindings — Key bindings: register, remap, persist (`<configDir>/keybinds.json`: kiln/config or the profile's configDir).
-- `static All { get; } -> IReadOnlyList<KeyBinding>` — Every registered binding.
-- `static FilePath { get; } -> string?` — The path of keybinds.json (the profile's config folder when one is active, else kiln/config); null when it cannot be...
-- `static Find(string id) -> KeyBinding?` — The binding with this id, or null.
-- `static Rebind(string id, KeyChord key) -> bool` — Sets the key of `id` and saves keybinds.json, like `KeyBindings.Rebind` with a chord already parsed.
-- `static Rebind(string id, string key) -> bool` — Sets the key of `id` and saves keybinds.json.
-- `static RebindSlot(string id, string slot, string key) -> bool` `0.2.63` — Set one registered slot.
-- `static Register(string id, string defaultKey, Action? onPress, string? description = null, string? category = null) -> KeyBinding` — Registers `id` ("mymod.toggle") with `defaultKey` ("F8", "Ctrl+K").
-- `static RegisterClickModifier(string id, string defaultKey, string? description = null, string? category = null) -> KeyBinding` `0.2.63` — Register just the held part of a fixed left-click gesture.
-- `static RegisterSlots(string id, string defaultKey, IReadOnlyDictionary<string, string> additionalKeys, Action? onPress, string? description = null, string? category = null) -> KeyBinding` `0.2.63` — Register one action with extra defaults.
-- `static Reset(string id) -> void` — Puts `id` back on all its current defaults and saves keybinds.json.
-- `static ResetSlot(string id, string slot) -> bool` `0.2.63` — Inherit this slot's current and future defaults again.

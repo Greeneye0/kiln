@@ -150,12 +150,14 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_ui.h `KilnUiTickApi.subscribe` @8
 - kiln_ui.h `KilnUiTickApi.unsubscribe` @16
 - kiln_ui.h `KilnUiTickApi.in_menu` @24 — true while no world steps (boot, main menu, loading) and the UI frames still run
-### KilnCraftMenuApi — 48 bytes
+### KilnCraftMenuApi — 64 bytes
 - kiln_ui.h `KilnCraftMenuApi.subscribe` @8
 - kiln_ui.h `KilnCraftMenuApi.set_add` @16
 - kiln_ui.h `KilnCraftMenuApi.tab_add` @24
 - kiln_ui.h `KilnCraftMenuApi.remove` @32 — removes a set / tab / subscription
 - kiln_ui.h `KilnCraftMenuApi.describe` @40 — JSON: per workshop the tabs and subcategories (labels as tag ids, recipe counts) and Kiln's additions
+- kiln_ui.h `KilnCraftMenuApi.set_add_to` @48 `upcoming` — v2 (since 0.2.0-dev.33.23; Kiln.Ui Ui.Crafting.AddSubcategoryTo): see set_add_to above.
+- kiln_ui.h `KilnCraftMenuApi.tabs` @56 `upcoming` — v2 (since 0.2.0-dev.33.23; Kiln.Ui Ui.Crafting.Tabs): JSON of 'workshop''s tabs (0 = the player's own...
 
 ## services/kiln_ui_ammo.h — service `kiln.ui.ammo`
 ### KilnUiAmmoApi — 40 bytes
