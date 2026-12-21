@@ -228,28 +228,35 @@ public static class Overrides
         var generics = new List<GenericClaim>();
         var fields = 0;
         var problems = new List<string>();
+        bool holdsFields;
+        lock (Gate) holdsFields = Resources.Values.Any(st => st.Claims.Any(c => c.Holder == who));
+        // its fields first, kiln.content's store lock taken before Gate (ResourceRules: a pack section's code holds it and may
+        // call Overrides); then its other claims, under Gate alone: their restore code is the mod's and runs without the store lock
+        if (holdsFields)
+            using (ResourceRules.Hold())
+                lock (Gate)
+                    foreach (var (id, st) in Resources.ToList())
+                    {
+                        var n = st.Claims.RemoveAll(c => c.Holder == who);
+                        if (n == 0) continue;
+                        fields += n;
+                        try
+                        {
+                            if (Recompose(id, st) is { } problem && problem != NotServed) problems.Add($"{id.Describe(st.Type)}: {problem}");
+                        }
+                        catch (Exception e)
+                        {
+                            // one resource that cannot be put back must not keep the others (or, at unload, other services) from theirs
+                            problems.Add($"{id.Describe(st.Type)}: putting it back failed: {e.Message}");
+                        }
+                        if (st.Claims.Count == 0) Resources.Remove(id);
+                    }
         lock (Gate)
         {
             foreach (var c in Generic.Values.Where(c => c.Holder == who).ToList())
             {
                 Generic.Remove(c.Target);
                 generics.Add(c);
-            }
-            foreach (var (id, st) in Resources.ToList())
-            {
-                var n = st.Claims.RemoveAll(c => c.Holder == who);
-                if (n == 0) continue;
-                fields += n;
-                try
-                {
-                    if (Recompose(id, st) is { } problem && problem != NotServed) problems.Add($"{id.Describe(st.Type)}: {problem}");
-                }
-                catch (Exception e)
-                {
-                    // one resource that cannot be put back must not keep the others (or, at unload, other services) from theirs
-                    problems.Add($"{id.Describe(st.Type)}: putting it back failed: {e.Message}");
-                }
-                if (st.Claims.Count == 0) Resources.Remove(id);
             }
             foreach (var c in generics.OrderByDescending(c => c.Seq)) RestoreGeneric(c);
         }
@@ -343,7 +350,8 @@ public static class Overrides
             return new(OverrideStatus.Unavailable, "kiln.assets is not running here: nothing was changed");
         var who = Who(captured, "ReflectedResource.Set");
         OverrideResult result;
-        lock (Gate) result = SetFieldLocked(who, id, type, path, value);
+        using (ResourceRules.Hold())                                   // kiln.content's store lock before Gate (ResourceRules)
+            lock (Gate) result = SetFieldLocked(who, id, type, path, value);
         if (result.Ok && ResourceStore.IsNew(id)) FollowReloads();
         Say(who, result.Ok ? LogLevel.Debug : LogLevel.Warn, "overrides: " + result.Message);
         return result;
@@ -465,6 +473,7 @@ public static class Overrides
     private static void Rebase()
     {
         var gone = new List<(Holder Who, string Text)>();
+        using (ResourceRules.Hold())                                   // kiln.content's store lock before Gate (ResourceRules)
         lock (Gate)
             foreach (var (id, st) in Resources.Where(r => ResourceStore.IsNew(r.Key)).ToList())
             {
@@ -511,6 +520,7 @@ public static class Overrides
     {
         var who = Who(captured, "ReflectedResource.Restore");
         var removed = 0;
+        using (ResourceRules.Hold())                                   // kiln.content's store lock before Gate (ResourceRules)
         lock (Gate)
         {
             if (!Resources.TryGetValue(id, out var st)) return false;
@@ -528,6 +538,7 @@ public static class Overrides
     {
         var who = Who(captured, "ReflectedResource.RestoreAll");
         int removed;
+        using (ResourceRules.Hold())                                   // kiln.content's store lock before Gate (ResourceRules)
         lock (Gate)
         {
             if (!Resources.TryGetValue(id, out var st)) return 0;

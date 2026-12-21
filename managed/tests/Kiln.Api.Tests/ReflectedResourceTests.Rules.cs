@@ -198,6 +198,30 @@ public partial class ReflectedResourceTests
         maker.Retire();
     }
 
+    // A pack section's code runs under kiln.content's store lock (Content.RegisterSection: a mod's section reads a field's Original
+    // to scale it, say) while another thread sets a field. Overrides takes the store lock before its Gate, so neither waits for the
+    // other for ever: the section's read goes through, then the other thread's change.
+    [Fact]
+    public void A_pack_section_reading_a_field_while_another_thread_sets_one_does_not_wait_for_ever()
+    {
+        using var rules = new FakeRules(_game, Backend) { StoreWait = TimeSpan.FromSeconds(3) };
+        var mod = NewMod("setter");
+        var sword = As(mod, () => Res(Sword));
+        OverrideResult? set = null;
+        var setter = new Thread(() => set = sword.Set("stack", 5));
+        using (rules.SectionRuns())                                                // this thread: a section's code, under the store lock
+        {
+            setter.Start();
+            Assert.True(rules.Waiting.Wait(TimeSpan.FromSeconds(10)));             // the other thread waits for the store lock now
+            Assert.Equal(1L, Res(Sword).Original("stack"));                         // Overrides' Gate, under the store lock
+        }
+        Assert.True(setter.Join(TimeSpan.FromSeconds(20)));
+        Assert.False(rules.StoreWaitTimedOut, "Overrides waited for kiln.content's store lock while it held its Gate");
+        Assert.True(set!.Ok, set.Message);
+        Assert.Equal(5L, Res(Sword)["stack"]);
+        mod.Retire();
+    }
+
     private sealed partial class FakeGame
     {
         /// <summary>An override of another owner (a data rule's bytes, say), as kiln.assets serves it.</summary>
@@ -214,12 +238,45 @@ public partial class ReflectedResourceTests
     }
 
     // kiln.internal.resource_rules over the fake kiln.assets: read gives the bytes without rules (WithoutRules, else what is
-    // served; of a resource with edits, those bytes with its edits), put serves the original with the edits for the owner.
+    // served; of a resource with edits, those bytes with its edits), put serves the original with the edits for the owner. put,
+    // remove and hold take a store lock (recursive, as kiln.content's): a wait longer than StoreWait gives up and says so.
     private sealed class FakeRules : IDisposable
     {
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int ReadFn(nint key, nint buffer, nuint capacity, nint outLength, nint why, nuint whyCap);
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int PutFn(ulong owner, nint key, nint original, nuint length, nint edits, nuint count, nint why, nuint whyCap);
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int RemoveFn(ulong owner, nint key, uint flags);
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate void LockFn();
+
+        private readonly object _store = new();
+        public TimeSpan StoreWait = TimeSpan.FromSeconds(30);
+        public bool StoreWaitTimedOut;
+        public readonly ManualResetEventSlim Waiting = new();                      // a thread waits for the store lock
+
+        private bool EnterStore()
+        {
+            if (Monitor.TryEnter(_store)) return true;
+            Waiting.Set();
+            if (Monitor.TryEnter(_store, StoreWait)) return true;
+            StoreWaitTimedOut = true;
+            return false;
+        }
+
+        private void ExitStore()
+        {
+            if (Monitor.IsEntered(_store)) Monitor.Exit(_store);
+        }
+
+        /// <summary>This thread runs as a pack section's code does: under the store lock, until disposed.</summary>
+        public IDisposable SectionRuns()
+        {
+            Monitor.Enter(_store);
+            return new Section(this);
+        }
+
+        private sealed class Section(FakeRules rules) : IDisposable
+        {
+            public void Dispose() => rules.ExitStore();
+        }
 
         public sealed record Edit(ulong Id, uint Offset, byte[] Bytes);
         public sealed record Put(ulong Owner, (Guid, uint, uint) Key, byte[] Original, List<Edit> Edits);
@@ -248,6 +305,9 @@ public partial class ReflectedResourceTests
             Bind("Read", new ReadFn(Read));
             Bind("Put", new PutFn(PutCall));
             Bind("Remove", new RemoveFn(Remove));
+            Bind("Copy", new ReadFn(Read));
+            Bind("Hold", new LockFn(() => EnterStore()));
+            Bind("Release", new LockFn(ExitStore));
             _registration = new FakeServiceRegistration(backend.Tables, ResourceRules.Name, _table);
         }
 
@@ -285,6 +345,17 @@ public partial class ReflectedResourceTests
 
         private int PutCall(ulong owner, nint key, nint original, nuint length, nint edits, nuint count, nint why, nuint whyCap)
         {
+            if (!EnterStore())
+            {
+                Say(why, whyCap, "the store lock stayed taken");
+                return 4;
+            }
+            try { return PutLocked(owner, key, original, length, edits, count, why, whyCap); }
+            finally { ExitStore(); }
+        }
+
+        private int PutLocked(ulong owner, nint key, nint original, nuint length, nint edits, nuint count, nint why, nuint whyCap)
+        {
             var k = FakeGame.Key(key);
             var bytes = new byte[(int)length];
             Marshal.Copy(original, bytes, 0, bytes.Length);
@@ -311,11 +382,16 @@ public partial class ReflectedResourceTests
 
         private int Remove(ulong owner, nint key, uint flags)
         {
-            var k = FakeGame.Key(key);
-            Removes.Add((owner, k, flags));
-            _game.TakeOff(owner, k);
-            _clean.Remove(k);
-            return 0;
+            if (!EnterStore()) return 4;
+            try
+            {
+                var k = FakeGame.Key(key);
+                Removes.Add((owner, k, flags));
+                _game.TakeOff(owner, k);
+                _clean.Remove(k);
+                return 0;
+            }
+            finally { ExitStore(); }
         }
 
         public void Dispose()

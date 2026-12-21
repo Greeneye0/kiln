@@ -5,6 +5,10 @@
 // runs. It composes again when a rule changes, and puts the bytes without rules back at the world's end, so the next world
 // applies each rule once. Without the table (no kiln.content, or a Kiln without this lane), Overrides copies the served bytes
 // once (ResourceCopy), as before.
+//
+// Lock order: kiln.content's store lock, then Overrides' Gate. A pack section's code (Content.RegisterSection) runs under the
+// store lock and may call Overrides (ReflectedResource.Original, Set); put and remove take the store lock. So every Overrides path
+// that puts through kiln.content takes it first (Hold), and never waits for it while it holds Gate.
 using System.Runtime.InteropServices;
 
 namespace Kiln;
@@ -35,6 +39,9 @@ internal static unsafe class ResourceRules
         public delegate* unmanaged[Cdecl]<ResourceStore.Key*, void*, nuint, nuint*, byte*, nuint, int> Read;
         public delegate* unmanaged[Cdecl]<ulong, ResourceStore.Key*, void*, nuint, Edit*, nuint, byte*, nuint, int> Put;
         public delegate* unmanaged[Cdecl]<ulong, ResourceStore.Key*, uint, int> Remove;
+        public delegate* unmanaged[Cdecl]<ResourceStore.Key*, void*, nuint, nuint*, byte*, nuint, int> Copy;   // the Gate's, not ours
+        public delegate* unmanaged[Cdecl]<void> Hold;
+        public delegate* unmanaged[Cdecl]<void> Release;
     }
 
     // An internal table that is often not there (no kiln.content: a client-only setup, the test kit) is no missing capability:
@@ -45,7 +52,7 @@ internal static unsafe class ResourceRules
         {
             var t = (Table*)Backend.Current.Service(Name, Version);
             return t != null && t->Header.Version == Version && t->Header.Size >= (uint)sizeof(Table) && t->Read != null && t->Put != null &&
-                   t->Remove != null
+                   t->Remove != null && t->Hold != null && t->Release != null
                 ? t
                 : null;
         }
@@ -145,6 +152,28 @@ internal static unsafe class ResourceRules
         {
             foreach (var pin in pins)
                 if (pin.IsAllocated) pin.Free();
+        }
+    }
+
+    /// <summary>kiln.content's store lock on this thread until the result is disposed (recursive; nothing without the table).
+    /// Taken before Overrides' Gate on every path that may put through kiln.content (the lock order above).</summary>
+    public static Held Hold()
+    {
+        var t = T;
+        if (t == null) return default;
+        t->Hold();
+        return new Held(t);
+    }
+
+    /// <summary>A <see cref="Hold"/>: Dispose lets the store lock go, on the thread that took it. Dispose it once (a using).</summary>
+    internal readonly struct Held : IDisposable
+    {
+        private readonly Table* _table;
+        public Held(Table* table) => _table = table;
+
+        public void Dispose()
+        {
+            if (_table != null) _table->Release();
         }
     }
 
