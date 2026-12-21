@@ -469,14 +469,7 @@ internal sealed class GameNativeTamingWorld : INativeTamingWorld
         // the session's needs as they are now (NativeBaitRuntime.Needs: kiln.spawn's world, the entity serials, the identity
         // reads), the first one off named, never one sentence for all: the row can still say on in a world's first steps
         if (why is not null) return false;
-        var binding = Capabilities.CurrentBinding.Epoch;
-        if (_reader == 0 || _readerBinding != binding)
-        {
-            // Service ticks and retirement have no active calling mod to own WorldConcurrent.Open.
-            _reader = Backend.Current.OwnerCreate("kiln.taming.bait");
-            if (_reader == 0) return false;
-            _readerBinding = binding;
-        }
+        if (!Reader()) return false;
         why = $"no FoodBait component on favourite template {template}";
         if (!Content.GameDataAvailable || Content.Templates.Get(template) is not { } entry || entry.Guid != template ||
             entry.GetJson("FoodBait") is not System.Text.Json.Nodes.JsonObject marker || marker["absent"] is not null) return false;
@@ -484,11 +477,24 @@ internal sealed class GameNativeTamingWorld : INativeTamingWorld
         return true;
     }
 
+    // Service ticks and retirement have no active calling mod to own WorldConcurrent.Open: Kiln.Taming's own reader, one per
+    // capability binding (PlaceBait's checks and the watch's serials).
+    private bool Reader()
+    {
+        var binding = Capabilities.CurrentBinding.Epoch;
+        if (_reader != 0 && _readerBinding == binding) return true;
+        _reader = Backend.Current.OwnerCreate("kiln.taming.bait");
+        if (_reader == 0) return false;
+        _readerBinding = binding;
+        return true;
+    }
+
     // Untracked spawns can share a SpawnTime in one step. Reopen on the server and compare the native
     // generation and session as well, including across a public callback or a retry after an unload.
+    // The watch's serial of an animal is this identity too (NativeTamingRuntime.SerialOf).
     public BaitIdentity Identity(EntityId entity)
     {
-        if (!CanIdentify || _reader == 0 || _readerBinding != Capabilities.CurrentBinding.Epoch)
+        if (!CanIdentify || !Reader())
             throw new InvalidOperationException("server entity lifetime unavailable");
         var read = WorldConcurrent.OpenForService(_reader, entity);
         if (read.Status == ReadStatus.Absent) return default;
@@ -612,7 +618,11 @@ internal static class NativeTamingRuntime
 
     internal static Guid GuidIn(string? text) => Guid.TryParse(text?.Trim(), out var g) ? g : Guid.Empty;
 
-    internal static NativeTamingState? Read(EntityId creature, bool placement = false)
+    internal static NativeTamingState? Read(EntityId creature, bool placement = false) => Read(creature, placement, null);
+
+    // serial: the animal's serial the watch read for this look (SerialOf); null: read it here when the watch has a serial
+    // of the id to check
+    private static NativeTamingState? Read(EntityId creature, bool placement, BaitIdentity? serial)
     {
         if (creature.IsNone) return null;
         SameWorld();
@@ -632,7 +642,7 @@ internal static class NativeTamingRuntime
             _ => NativeTamingPhase.Wild,
         };
         var bait = BinaryPrimitives.ReadUInt32LittleEndian(d.AsSpan(Bait));
-        Watched.TryGetValue(creature, out var seen);
+        var seen = Watching(creature, serial);
         return new NativeTamingState(creature, setup.Tameable, d[Progress], steps, phase, new EntityId(bait), setup.Bait, setup.SensorMeters, Seconds.Of(setup.EatSeconds))
         {
             RawState = state,
@@ -658,6 +668,42 @@ internal static class NativeTamingRuntime
         public bool AcceptKnown;   // AcceptTime is a baseline Kiln read (an acceptance before it is no petting of now)
         public PlayerRef? LastBy, TamedBy;
         public readonly List<PlayerRef> StepsBy = new();
+        // which animal under the id this is: its serial (SerialOf) when the watch first read one; default while it has none
+        public BaitIdentity Serial;
+    }
+
+    // ---- which animal an id is: its serial ----
+    // The game reuses an entity id once its entity is gone. The watch keeps what it saw of an id between two looks (5 steps;
+    // the wild animals are listed again every 50) and through a time nobody listens, so a new animal under a gone one's id
+    // must never be read against the gone one (its progress, bait, petter, tame: a false step or tame, a hook's Remove of the
+    // wrong animal, a stale TamedBy). The serial is kiln.world's incarnation of the id with its world session
+    // (world.entity_incarnation, the identity PlaceBait checks: GameNativeTamingWorld.Identity): another serial under the same
+    // id is another animal. A serial Kiln cannot read (the row off, no reader, the ledger busy, an id born before the ledger
+    // or one it forgot: generation 0) checks nothing, and the watch reads as before 1.0; it never drops an event for that.
+
+    /// <summary>The animal's serial now; default when it cannot be read.</summary>
+    internal static BaitIdentity SerialOf(EntityId e)
+    {
+        try
+        {
+            var id = World.Identity(e);
+            return id.Id == e && Known(id) ? id : default;
+        }
+        catch (Exception x) when (x is InvalidOperationException or NotSupportedException or ArgumentException) { return default; }
+    }
+
+    private static bool Known(BaitIdentity id) => id.Generation != 0 && id.Session != 0;
+
+    // two serials that name two animals: both read, and not the same
+    private static bool Other(BaitIdentity was, BaitIdentity now) => Known(was) && Known(now) && was != now;
+
+    // what the watch saw of this very animal: null when it saw nothing of the id, or what it saw was another animal's (the
+    // id's serial changed since). now: the serial of this look, null to read it (only when there is a serial to check)
+    private static Seen? Watching(EntityId e, BaitIdentity? now = null)
+    {
+        if (!Watched.TryGetValue(e, out var seen)) return null;
+        if (!Known(seen.Serial)) return seen;
+        return Other(seen.Serial, now ?? SerialOf(e)) ? null : seen;
     }
 
     /// <summary>A step counts for the petter Kiln saw within this many seconds before it (the game counts a petting 3.75 s
@@ -681,7 +727,7 @@ internal static class NativeTamingRuntime
 
     private static readonly Dictionary<EntityId, Seen> Watched = new();
     private static readonly List<HookEntry> Hooks = new();
-    private static readonly Dictionary<EntityId, (PlayerRef By, double At)> Pending = new();
+    private static readonly Dictionary<EntityId, (PlayerRef By, double At, BaitIdentity Serial)> Pending = new();
     private static IReadOnlyList<EntityId> _wild = [];
     private static ulong _listed;
     private static ulong _world;   // the server world the watch's state is of (NativeBaitRuntime.Epoch, Lifecycle.ServerSession)
@@ -792,8 +838,8 @@ internal static class NativeTamingRuntime
         if (why is not null) Log($"Kiln.Taming: the hook of {creature} asked to remove the tamed {e}; kiln.spawn did not remove it: {why}");
     }
 
-    /// <summary>A mod's PetStep for a player: the step the game counts from it is theirs.</summary>
-    internal static void Petted(EntityId creature, PlayerRef by) => Pending[creature] = (by, World.Now);
+    /// <summary>A mod's PetStep for a player: the step the game counts from it is theirs (this animal's: its serial).</summary>
+    internal static void Petted(EntityId creature, PlayerRef by) => Pending[creature] = (by, World.Now, SerialOf(creature));
 
     /// <summary>The player in game now who is <paramref name="who"/> (the same ref, or the same person by Steam id or
     /// character, with the entity of now); null when they are not in game.</summary>
@@ -841,10 +887,11 @@ internal static class NativeTamingRuntime
     }
 
     // a mod's PetStep for a player names them: no read of the game's state is needed for that (taming.native_observe may
-    // be off on a build whose flow did not resolve, and the step is still theirs)
+    // be off on a build whose flow did not resolve, and the step is still theirs); a PetStep of another animal that had the
+    // id names nobody here
     private static void Named(EntityId e, Seen was)
     {
-        if (Pending.Remove(e, out var p) && World.Now - p.At <= AttributionSeconds)
+        if (Pending.Remove(e, out var p) && World.Now - p.At <= AttributionSeconds && !Other(p.Serial, was.Serial))
         {
             was.Petter = p.By;
             was.PetterAt = p.At;
@@ -906,13 +953,16 @@ internal static class NativeTamingRuntime
         var alive = new HashSet<EntityId>();
         foreach (var e in _wild)
         {
-            if (Read(e) is not { Tameable: true } s) continue;
+            var serial = SerialOf(e);
+            if (Read(e, false, serial) is not { Tameable: true } s) continue;
             alive.Add(e);
             var eating = s.Phase == NativeTamingPhase.EatingBait;
             var tame = s.Phase == NativeTamingPhase.Tamed;
-            if (!Watched.TryGetValue(e, out var was))
+            // first sight, or another animal under the id now (its serial changed): seen afresh from here, no event made of
+            // the old one's state, no TamedBy or LastStepBy of its
+            if (!Watched.TryGetValue(e, out var was) || Other(was.Serial, serial))
             {
-                var first = new Seen { Progress = s.Progress, Required = s.Required, Tame = tame, Eating = eating, Bait = s.Bait, CreatureId = s.CreatureId };
+                var first = new Seen { Progress = s.Progress, Required = s.Required, Tame = tame, Eating = eating, Bait = s.Bait, CreatureId = s.CreatureId, Serial = serial };
                 if (observe && AcceptTimeOf(e) is { } at)
                 {
                     first.AcceptTime = at;      // a baseline: what was accepted before Kiln watched it is no petting of now
@@ -922,6 +972,7 @@ internal static class NativeTamingRuntime
                 continue;
             }
             was.CreatureId ??= s.CreatureId;   // kiln.creatures could not name it at first sight: read again until it can
+            if (!Known(was.Serial)) was.Serial = serial;   // no serial read before: this one is the animal's from now on
             Named(e, was);
             if (observe && (eating || was.Eating || s.Progress != was.Progress)) Observe(e, was, eating, ref hosts);
             if (s.Progress != was.Progress)

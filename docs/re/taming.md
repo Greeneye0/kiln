@@ -619,3 +619,36 @@ process start and bait location from `save.json`. Restart the same server world,
 at least that revision, load the previous spot and check for residue with `--phases residue --witness <save.json>`.
 A reload alone, an unloaded area, a failed scan or a fresh world cannot prove cleanup. This passed on December 20 (trials
 4 and 5).
+
+## 12. Which animal an id is: the watch's serial (1.0) [static]
+
+The watch kept what it saw of an animal by its entity id alone (since dev.32). The game reuses an id once its entity is
+gone, so an animal that took a gone animal's id between two looks, or while nobody listened, was read against the gone
+one: a false or late step, bait or tame, a hook's `Remove` of the new animal, and the old one's `TamedBy`/`LastStepBy`.
+Since 1.0 each watched animal keeps its serial: kiln.world's incarnation of the id with the world session, the identity
+`PlaceBait` checks (`GameNativeTamingWorld.Identity`, `world.entity_incarnation` and `world.ecs_read`). Another serial
+under the id is another animal, seen fresh. No serial (unreadable, or generation 0) checks nothing: the watch goes by the
+id, as before.
+
+**Does a serial survive a save and load? No, by construction** (offline; [entity-lifetime.md](entity-lifetime.md),
+`native/services/world/lifetime_ledger.h`, `ecs_lookup.cpp` 106-115):
+- An incarnation is minted at every emplace into the server storage's entity map, from one counter per ledger (one per
+  process): never 0, never repeated. Loading a save makes its entities through the grid deserializer and the state
+  applier's create-or-update, which is the emplace, so every loaded animal gets a new serial. A world stop forgets that
+  storage's serials, and a new process starts a new ledger.
+- kiln.world's entity reads report that incarnation as the ref's generation once the ledger runs (0: the id has none;
+  a busy ledger answers unreadable, never another entity).
+- `EntityRef`'s spawn stamp (`identity.entities`) does not survive either: entities loaded from the save carry no
+  SpawnTime (`SpawnStampSource`).
+- So nothing the watch keeps can be carried over a load by the serial, and nothing is lost by it: the watch starts anew
+  with each world session (`NativeBaitRuntime.Epoch`, `Lifecycle.ServerSession`: a dedicated server's one, or each world a
+  game hosts), and `TamedBy` was never saved (the game keeps no tamer, section 4).
+
+**Rebirths and streaming.** The ledger also mints a new serial when the state applier updates a record in place under an
+id that is still there (a "rebirth"). For the same animal that would read as a new animal: no event, `TamedBy` empty. All
+166 server-stop lines of kiln.world's ledger in the dev.33 lab logs under `dev33/out` (20 lab folders, dedicated servers;
+list in `dev33/out/v1-taming-identity/logs/ledger-rebirths-dev33-labs.txt`) count **0 rebirths**, births equal to
+retirements. Whether the server retires and makes again a live animal of the same id inside one session (an entity grid
+streamed out and back in while players are away, the grid deserializer's retirement, reason 4) was not observed: the open
+question for the end-phase lab. Before 1.0 the same case kept `TamedBy` only when no look fell between the two (a look
+that finds the id gone forgets it).

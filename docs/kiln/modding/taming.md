@@ -257,6 +257,13 @@ follows the game's count, so your taming can be the game's, Kiln's, or both.
 `NativeTaming.PetStep(creature, player)` makes the server's step that player's. What an owner means is still your mod's
 choice: these say who petted.
 
+**One animal, not one id.** The game reuses an entity id once its entity is gone. Since 1.0 Kiln's watch checks each
+animal's entity serial, so an animal that takes a gone animal's id is a new animal to it: no step, bait or tame from the
+old one's state, and `TamedBy` and `LastStepBy` start empty. A `NativeTamedEvent` (and your hook's `Tamed`) means the
+watch saw this animal tamed; a farm animal it first meets tamed gets none. The same animal keeps its `TamedBy` while
+nobody listens. Where the serial cannot be read, the watch goes by the id, as before. `TamedBy` is not saved: keep your
+own record if you need it after a restart. See [Which animal](../services/taming.md).
+
 **Your own creature.** `NativeTaming.Hook("my-mod:fox", new NativeTamingHook { Progress = ..., Tamed = ... })` routes the
 game's taming of your creature (a creature block on a tameable wild animal's body, or any creatures registry id or
 prefix) to your mod, and its `Tamed` answer says whether the game's farm animal stays (`Keep`, the default) or goes

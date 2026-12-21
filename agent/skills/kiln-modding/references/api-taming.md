@@ -147,6 +147,11 @@ Kiln changes none of that.
   but Kiln names who made each step it watched (`taming.native_observe`, on where the sigdb feature `taming.native_flow`
   resolves): `NativeTamingProgressEvent.By`, `NativeTamedEvent.TamedBy` and `StepsBy`, `NativeTamingState.TamedBy` and
   `LastStepBy`; null (or empty) when Kiln did not see the step, and then your mod decides who gets credit.
+- Since 1.0 the watch tells animals apart by their entity serial (`world.entity_incarnation`), not the id alone: an animal
+  that takes a gone animal's id is new (no event from the old one's state; `TamedBy`, `LastStepBy` and `StepsBy` start
+  empty; a farm animal first seen tamed gets no `NativeTamedEvent`, so a hook's `Tamed` never removes it). The same
+  animal keeps `TamedBy` while nobody listens. Without a readable serial it goes by id, as before. `TamedBy` is the
+  session's memory, never saved.
 - `NativeTaming.PetStep(creature, player)` makes one step of the game's taming for a player in game (lab-proven on the
   server; a player who is not there is `OwnerOffline`); `PetStep(creature)` with nobody named stays experimental (KILNX002).
   `NativeTaming.Hook(creature, new NativeTamingHook { Progress, BaitEaten, Tamed })` hooks the game's taming of your

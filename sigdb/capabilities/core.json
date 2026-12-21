@@ -2806,9 +2806,9 @@
         {
           "what": "PetStep: the animal's own pet sequence played (Abilities.PlaySequence), chosen by a read of its DynamicWildlife state and progress against the template's steps",
           "literals": [
-            "managed/services/Kiln.Taming/NativeTaming.cs:559 state 12 dead, 14 pursue, 15 eat (wildlife::State)",
-            "managed/services/Kiln.Taming/NativeTaming.cs:563 09ad9f39-f2b6-4051-8618-f444961bf6c1 (Enemy_Wildlife_Pet_Taming sequence)",
-            "managed/services/Kiln.Taming/NativeTaming.cs:561 2e70d813-b80a-41e5-a6a2-b3ba526ebe8e (Interaction_Pet_Wildlife_Taming)"
+            "managed/services/Kiln.Taming/NativeTaming.cs:565 state 12 dead, 14 pursue, 15 eat (wildlife::State)",
+            "managed/services/Kiln.Taming/NativeTaming.cs:569 09ad9f39-f2b6-4051-8618-f444961bf6c1 (Enemy_Wildlife_Pet_Taming sequence)",
+            "managed/services/Kiln.Taming/NativeTaming.cs:567 2e70d813-b80a-41e5-a6a2-b3ba526ebe8e (Interaction_Pet_Wildlife_Taming)"
           ],
           "at": "managed/services/Kiln.Taming/NativeTaming.cs:340",
           "layouts": [
@@ -2818,7 +2818,7 @@
         },
         {
           "what": "a mod's NativeTaming.Hook asks to remove the tamed animal (Spawn.Destroy)",
-          "at": "managed/services/Kiln.Taming/NativeTaming.cs:790"
+          "at": "managed/services/Kiln.Taming/NativeTaming.cs:836"
         }
       ],
       "api": [
@@ -2828,10 +2828,10 @@
         "NativeTaming.Available"
       ],
       "evidence": [
-        "managed/services/Kiln.Taming/NativeTaming.cs:549-563",
-        "managed/services/Kiln.Taming/NativeTaming.cs:615-643",
+        "managed/services/Kiln.Taming/NativeTaming.cs:555-569",
+        "managed/services/Kiln.Taming/NativeTaming.cs:621-653",
         "managed/services/Kiln.Taming/NativeTaming.cs:327-343",
-        "managed/services/Kiln.Taming/NativeTaming.cs:790",
+        "managed/services/Kiln.Taming/NativeTaming.cs:836",
         "managed/services/Kiln.Taming/TamingStartup.cs:47-76",
         "managed/services/Kiln.Creatures/ReflectedShape.cs:7-55"
       ],

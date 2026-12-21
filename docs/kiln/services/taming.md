@@ -233,7 +233,7 @@ Since 0.2.0-dev.32.16, the native reader resolves `DynamicWildlife`, `Actor` and
 | `NativeTaming.Read(creature)` | the animal's taming now: tameable, progress, required steps, phase (wild, pursuing, eating, tamed, dead), its bait and favourite bait template, sensor range, eat time |
 | `NativeTaming.PlaceBait(creature, at, distance)` | **Experimental (KILNX002).** Places the animal's favourite bait at `at`, or on the ground `distance` metres ahead. Returns the bait once this animal has chosen it, or none after 15 seconds of simulation, and logs why. Takes no item: the cost is your mod's. Any player can pick the bait up. On wherever a server world runs (`taming.native_bait`: a dedicated server, or a world a game hosts); in the main menu and in a joined game it throws naming the row and spawns nothing. In a server lab on build 27410843 (a dedicated server with a bot player), wild dogs chose, pursued and ate baits it placed, a petting step on one counted for the player, a player who is no admin picked one up through the game's own pickup, and none was left after a restart. Not tried live yet: hosted worlds, other animals, several players, many baits. |
 | `NativeTaming.PetStep(creature)` / `PetStep(creature, by)` | one step made by the server: the animal plays its own synced pet sequence (the game's own, as a player's petting starts it; nothing is written), and the game counts the step 3.75 s later, consuming the bait (refused unless it eats its bait and needs steps). Lab-proven with a bot player (round 2). With `by`, the step is that player's: `by` is a player in game now (one who is not, who left or never joined, is refused `OwnerOffline` and nothing is played), named as they are in game, also where `taming.native_observe` is off. `PetStep(creature, by)` is a normal API (owner 11-27); `PetStep(creature)`, nobody named, stays **experimental (KILNX002)** until a real client shows the pet animation |
-| `NativeTamingProgressEvent`, `NativeTamedEvent`, `NativeBaitEatenEvent` | the watch, every 5 steps while anyone listens (or a hook is set), on the server world's thread (never in a game client's main menu or a joined game): progress (a step, with who made it, or a startle), the farm transformation (with who tamed it), a bait eaten with or without a step. It starts anew with each world a game hosts, so an animal is never read against another world's animal of the same id |
+| `NativeTamingProgressEvent`, `NativeTamedEvent`, `NativeBaitEatenEvent` | the watch, every 5 steps while anyone listens (or a hook is set), on the server world's thread (never in a game client's main menu or a joined game): progress (a step, with who made it, or a startle), the farm transformation (with who tamed it), a bait eaten with or without a step. It starts anew with each world a game hosts, so an animal is never read against another world's animal of the same id. Within a world it tells animals apart by their entity serial, not their id alone (below, **Which animal**) |
 | `NativeTaming.Hook(creature, hook)` | a mod's hook on the game's own taming of its creatures: their steps, baits and tame, and what becomes of the tamed animal (below) |
 | `NativeStep` in a definition | Kiln's attempt waits for the game's own count, so a mod chooses native, Kiln steps, or both |
 
@@ -276,7 +276,29 @@ at the watch's first look) names nobody:
 `NativeTamingProgressEvent.By`, `NativeTamingState.LastStepBy`. The tame names who made its last step
 (`NativeTamedEvent.TamedBy`, `NativeTamingState.TamedBy`) and every player who made one (`NativeTamedEvent.StepsBy`).
 `NativeTaming.PetStep(creature, by)` makes the server's step `by`'s. What counts is what Kiln watched: a step it did not
-see (no listener, another world session) has no name, and a mod that needs an owner decides with these.
+see (no listener, another world session, another animal that had the id) has no name, and a mod that needs an owner
+decides with these.
+
+**Which animal** (since 1.0). The game reuses an entity id once its entity is gone, and the watch keeps what it saw of an
+id from one look to the next (5 steps; it lists the wild animals again every 50) and through a time nobody listens. So it
+checks each animal's entity serial: kiln.world's incarnation of the id (`world.entity_incarnation`, the same identity
+`PlaceBait` checks). Another serial under the same id is another animal, and the watch sees it fresh:
+- `NativeTamingProgressEvent` compares this animal's progress with what the watch last saw of this animal, never of one
+  that had the id before. `NativeBaitEatenEvent` is a bait this animal was eating.
+- `NativeTamedEvent` means the watch saw this animal go from wild to tamed. An animal it first sees tamed (one that took
+  a gone animal's id, or a farm animal of the save) gets no tame event, and a hook's `Tamed` is not asked about it.
+- `TamedBy`, `LastStepBy` and `StepsBy` are what Kiln saw of this animal: a new animal under the id starts with none, and
+  a `PetStep(creature, by)` made for the animal that had the id names nobody.
+- The same serial is the same animal, as before 1.0: `TamedBy` stays through a time nobody listens, and a change made
+  meanwhile is posted at the first look after it (late, but this animal's).
+- Where Kiln cannot read a serial (the row is off on this build, the read is busy, or the id has no incarnation: an
+  entity from before kiln.world's ledger started, or one it forgot), the watch goes by the id alone, as before 1.0, and
+  drops no event for it. Once it reads a serial for an animal, it keeps that one.
+- A serial lives in one process's ledger and is never saved: after a load every animal has a new one. The watch starts
+  anew with each world session anyway, and `TamedBy` is Kiln's memory of that session (the game keeps no tamer), so a
+  load changes nothing a mod could read before. Not yet tested on a live server: whether the game ever puts the same
+  animal into its entity map again within a session (a new serial for the same animal, which would read as a new
+  animal); kiln.world's ledger counted no such case in the dev.33 labs.
 
 **A mod's creature** (`NativeTaming.Hook(creature, hook)`). The events carry the animal's Kiln id
 (`CreatureId`: a mod's creature block, `my-mod:fox`, when the animal is one, else its creatures registry id). A hook on an

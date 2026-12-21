@@ -201,15 +201,34 @@ public sealed class NativeAttributionTests : IDisposable
         _w.Alive.Remove(new EntityId(9001));                          // there 2042 is a tamed farm animal, its steps done
         _w.Set(Dog, 0, progress: 2);
         _w.Parts[(Dog, "IsTame")] = [1];
-        Assert.Null(NativeTaming.Read(Dog)!.LastStepBy);
-        for (var i = 0; i < 12; i++) Tick();
+        for (var i = 0; i < 12; i++) Tick();                          // the watch's own looks, no mod's read before them
         Assert.Empty(_events);
         Assert.Empty(_w.Destroyed);
+        Assert.Null(NativeTaming.Read(Dog)!.LastStepBy);
 
         _w.Set(Dog, 0, progress: 1);                                  // world 2's own changes are watched as before
         Tick();
         var ev = Assert.IsType<NativeTamingProgressEvent>(Assert.Single(_events));
         Assert.Equal((2, 1, NativeTamingCause.Other, (PlayerRef?)null), (ev.Before, ev.After, ev.Cause, ev.By));
+    }
+
+    // A mod's NativeTaming.Read in a new world before the watch's first look there: the id is another animal's, so the
+    // first world's petter is not its last step's player.
+    [Fact]
+    public void A_read_in_a_new_hosted_world_names_nobody_of_the_last_one()
+    {
+        ulong world = 1;
+        NativeBaitRuntime.Epoch = () => world;
+        Tick();                                                       // world 1
+        _w.Set(Dog, NativeTamingRuntime.StateEat, bait: 77);
+        NativeTamingRuntime.Petted(Dog, BotRef);                      // a mod's PetStep for the bot
+        Tick();
+        _w.Set(Dog, NativeTamingRuntime.StateEat, bait: 77, progress: 1);
+        Tick();
+        Assert.Equal(BotRef, NativeTaming.Read(Dog)!.LastStepBy);
+
+        world = 2;                                                    // the host closes it and hosts another world
+        Assert.Null(NativeTaming.Read(Dog)!.LastStepBy);              // no look of the watch in world 2 yet
     }
 
     [Fact]
