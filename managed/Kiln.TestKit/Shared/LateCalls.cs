@@ -46,8 +46,10 @@ internal static class LateCalls
     /// <param name="state">What the call must not change.</param>
     /// <param name="shapes">The shapes to run (default all). A tick-only member whose tick check a test cannot pass on a worker
     /// thread may leave the worker shapes out.</param>
-    /// <param name="refused">Which exception counts as "did nothing" (default <see cref="IsKeptRefusal"/>): the decision for
-    /// 1.0 keeps the existing "the mod is unloading" throws; anything else a late call throws fails the check.</param>
+    /// <param name="refused">Which exception counts as "did nothing" (default <see cref="IsKeptRefusal"/>: "has unloaded"
+    /// only). The decision for 1.0 keeps a member's existing documented throws; a test names such a throw here
+    /// (<see cref="IsUnloadingRefusal"/>, or the member's own wording). Anything else a late call throws fails the
+    /// check.</param>
     internal static void LateCall<T>(ModContext mod, Action action, Func<T> state, LateCallShapes shapes = LateCallShapes.All,
         Func<Exception, bool>? refused = null)
     {
@@ -61,7 +63,7 @@ internal static class LateCalls
         {
             if ((shapes & shape) == 0) continue;
             var error = shape == LateCallShapes.OnTick ? RunOnThisThread(mod, action) : RunOnWorker(mod, action, shape);
-            if (error is not null && !(refused ?? IsKeptRefusal)(error))
+            if (error is not null && !Refused(refused ?? IsKeptRefusal, error, shape))
                 throw new LateCallException($"{shape}: the late call of {mod.Info.Id} threw {error.GetType().Name}: {error.Message}", error);
             var after = state();
             if (!EqualityComparer<T>.Default.Equals(before, after))
@@ -78,13 +80,33 @@ internal static class LateCalls
     internal static void LateCall(ModContext mod, Action action, LateCallShapes shapes = LateCallShapes.All, Func<Exception, bool>? refused = null) =>
         LateCall(mod, action, static () => 0, shapes, refused);
 
-    /// <summary>The refusals a late call may still throw (decision 1 for 1.0 keeps them): an
-    /// <see cref="InvalidOperationException"/> that says the mod is unloading or has unloaded, or that the member needs the
-    /// tick thread (a tick-only member called from a worker shape).</summary>
+    /// <summary>The refusal a late call may still throw by default: an <see cref="InvalidOperationException"/> that says the
+    /// mod has unloaded (the wording of 1.0's kept throws). Nothing else passes: not a tick-thread refusal (a member whose late
+    /// check comes after its tick check throws one from a worker shape, which is what a late test must catch), and not the
+    /// pre-1.0 "the mod is unloading". A member whose documented kept throw reads otherwise names it in the test's own
+    /// <c>refused</c> (<see cref="IsUnloadingRefusal"/> for the "is unloading" one).</summary>
     internal static bool IsKeptRefusal(Exception e) =>
-        e is InvalidOperationException && (e.Message.Contains("unloading", StringComparison.Ordinal) ||
-                                           e.Message.Contains("has unloaded", StringComparison.Ordinal) ||
-                                           e.Message.Contains("tick thread", StringComparison.Ordinal));
+        e is InvalidOperationException && e.Message.Contains("has unloaded", StringComparison.Ordinal);
+
+    /// <summary>A member's documented pre-1.0 refusal of a retired mod's own call, "the mod is unloading" (decision 1 for 1.0
+    /// keeps it): an <see cref="InvalidOperationException"/> that says "is unloading", from a shape with that instance on the
+    /// thread (<see cref="LateCallShapes.OnTick"/>, <see cref="LateCallShapes.DeadOnWorker"/>). With no mod on the thread
+    /// (<see cref="LateCallShapes.NullUnderFlow"/>: the mod's own thread, a timer or an await) no instance is there to be
+    /// unloading, and the member answers nothing: such a throw fails there. Never the default: a test passes it as
+    /// <c>refused</c> for a member that documents that throw.</summary>
+    internal static bool IsUnloadingRefusal(Exception e) =>
+        e is InvalidOperationException && e.Message.Contains("is unloading", StringComparison.Ordinal) &&
+        _judging != LateCallShapes.NullUnderFlow;
+
+    // The shape whose throw LateCall is judging, for IsUnloadingRefusal (it runs on LateCall's own thread, after the call).
+    [ThreadStatic] private static LateCallShapes _judging;
+
+    private static bool Refused(Func<Exception, bool> refused, Exception error, LateCallShapes shape)
+    {
+        _judging = shape;
+        try { return refused(error); }
+        finally { _judging = 0; }
+    }
 
     private static Exception? RunOnThisThread(ModContext mod, Action action)
     {

@@ -680,8 +680,8 @@ public sealed class RegistryContextTests
     public sealed class Settings { public int Value { get; set; } = 3; }
 
     // 1.0: a late call (code of a mod that already unloaded: its own thread, a timer or an await that resumed after it)
-    // queues, reverts and subscribes nothing and reaches no back-end; Change and Read (an object, a reader) keep their
-    // RegistryContextException, worded "has unloaded"
+    // queues, reverts, changes, reads and subscribes nothing and reaches no back-end, and throws nothing: Change answers a
+    // Refused change ("the mod has unloaded", nothing to revert) and Read does not run the reader
     [Fact]
     public void A_late_call_of_an_unloaded_mod_queues_reverts_and_subscribes_nothing()
     {
@@ -704,18 +704,60 @@ public sealed class RegistryContextTests
             Kiln.TestKit.LateCalls.LateCall(old, () => answers.Enqueue($"revert {ReferenceEquals(change.Revert(), change.Result)}"), state);
             Kiln.TestKit.LateCalls.LateCall(old, () => DataRegistry.Ready += handler, state);
             Kiln.TestKit.LateCalls.LateCall(old, () => DataRegistry.Ready -= handler, state);
-            static bool Unloaded(Exception e) => e is RegistryContextException { Code: RegistryContextError.Unloaded } &&
-                                                 e.Message.Contains("has unloaded", StringComparison.Ordinal);
-            Kiln.TestKit.LateCalls.LateCall(old, () => DataRegistry.Change(_ => { }), state, refused: Unloaded);
-            Kiln.TestKit.LateCalls.LateCall(old, () => DataRegistry.Read(_ => { }), state, refused: Unloaded);
-            Assert.Equal(6, answers.Count);
+            Kiln.TestKit.LateCalls.LateCall(old, () =>
+            {
+                var late = DataRegistry.Change(_ => Interlocked.Increment(ref calls));
+                answers.Enqueue($"change {late.Result.Outcome} {late.Result.Ok} {late.Result.Reason} {ReferenceEquals(late.Revert(), late.Result)}");
+            }, state);
+            Kiln.TestKit.LateCalls.LateCall(old, () => DataRegistry.Read(_ => Interlocked.Increment(ref calls)), state);
+            Assert.Equal(9, answers.Count);
             Assert.Equal(3, answers.Count(a => a == "reauthor False the mod has unloaded"));
             Assert.Equal(3, answers.Count(a => a == "revert True"));
+            Assert.Equal(3, answers.Count(a => a == "change Refused False the mod has unloaded True"));
             Assert.Equal(0, calls);
         }
         finally
         {
             (RegistryRuntime.Reauthor, RegistryRuntime.Revert, RegistryRuntime.Manual, RegistryRuntime.Read) = (reauthor, revert, manual, read);
+        }
+    }
+
+    // A boot-time author's code after its OnBoot returned (an event handler it left, on the tick) is late as well. In 33.23 it
+    // still changed, read and declared; a throw now would be new on a thread (DECISIONS 1.0, "Late calls never get a new
+    // throw on a thread"), so it does nothing and answers the same "nothing" as any late call.
+    [Fact]
+    public void A_boot_authors_call_after_its_OnBoot_does_nothing_and_throws_nothing()
+    {
+        var (reauthor, manual, read) = (RegistryRuntime.Reauthor, RegistryRuntime.Manual, RegistryRuntime.Read);
+        var calls = 0;
+        RegistryRuntime.Reauthor = (_, _) => { calls++; return null; };
+        RegistryRuntime.Manual = (_, _) => { calls++; return new(0, 1, 0, 0, 1, 1, 9, ""); };
+        RegistryRuntime.Read = (_, _) => calls++;
+        var handlers = (System.Collections.ICollection)typeof(DataRegistry)
+            .GetField("Handlers", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!.GetValue(null)!;
+        var boot = Mod();
+        boot.EndBoot();
+        var outer = ModContext.CurrentMod;
+        ModContext.CurrentMod = boot;
+        try
+        {
+            var before = handlers.Count;
+            var change = DataRegistry.Change(_ => calls++);
+            Assert.Equal((RegistryChangeOutcome.Refused, "the mod has unloaded"), (change.Result.Outcome, change.Result.Reason));
+            Assert.Same(change.Result, change.Revert());
+            DataRegistry.Read(_ => calls++);
+            Assert.Equal((false, "the mod has unloaded"), (DataRegistry.Reauthor().Ok, DataRegistry.Reauthor().Reason));
+            Action<RegistryReady> handler = _ => calls++;
+            DataRegistry.Ready += handler;
+            Assert.Equal(before, handlers.Count);
+            DataRegistry.Ready -= handler;
+            Assert.Equal(0, calls);
+            Assert.Equal(0, boot.RetiringHandlers);
+        }
+        finally
+        {
+            ModContext.CurrentMod = outer;
+            (RegistryRuntime.Reauthor, RegistryRuntime.Manual, RegistryRuntime.Read) = (reauthor, manual, read);
         }
     }
 }

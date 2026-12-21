@@ -281,6 +281,16 @@ const KilnCapsApi* caps_fake() {
     };
     return &caps;
 }
+// kiln.internal.owners v3: whether Kiln.Host made a binding's owner. Every binder here stands in for Kiln.Api's
+// EcsPrograms but owner 77, a native plugin (its binding keeps name order and the raw-layout guard, as before 1.0).
+constexpr KilnOwner kNativeOwner = 77;
+const KilnOwnersInternalApi* owners_fake() {
+    static KilnOwnersInternalApi owners{};
+    owners.header.size = sizeof owners;
+    owners.header.version = 3;
+    owners.managed_host = [](KilnOwner owner) -> uint32_t { return owner == kNativeOwner ? 0u : 1u; };
+    return &owners;
+}
 void unlatch() {  // tests only: the latch is for the process
     g_latched = false;
     g_latch_reason = nullptr;
@@ -325,7 +335,10 @@ int main(int argc, char** argv) {
     api.on_world_thread = [](uint32_t) { return std::this_thread::get_id() == g_main; };
     api.side = [] { return g_side; };
     api.feature = [](KilnStr n) { return sv(n) == "world.lifecycle"; };
-    api.service = [](KilnStr name, uint32_t) -> const void* { return sv(name) == KILN_CAPS_SERVICE ? caps_fake() : nullptr; };
+    api.service = [](KilnStr name, uint32_t version) -> const void* {
+        if (sv(name) == KILN_CAPS_SERVICE) return caps_fake();
+        return sv(name) == KILN_OWNERS_INTERNAL_SERVICE && version <= 3 ? owners_fake() : nullptr;
+    };
     api.world = [](uint32_t kind) -> uintptr_t { return kind == KILN_WORLD_CLIENT ? g_client_world : 0; };
     g_api = &api;
     g_faulting = &fault_each;
@@ -509,11 +522,13 @@ int main(int argc, char** argv) {
         KilnProgramDesc mod_client = with_events("kiln_managed_cw_client", 0, in, 3);
         KilnProgramDesc mod_predicted = with_events("kiln_managed_cw_prediction", 0, in, 3);
         KilnProgramDesc mod_both = with_events("kiln_managed_cw_both", 0, in, 3);
-        KilnProgramDesc mod_held = with_events("kiln_managed_cw_held", 0, in, 3);
+        KilnProgramDesc mod_native = with_events("kiln_managed_cw_native", 0, in, 3);
+        KilnProgramDesc mod_late = with_events("kiln_managed_cw_late", 0, in, 3);
         check(reserve_program_world("writer", "cw_client", &mod_client, kWorldBitClient) == KILN_OK &&
                   reserve_program_world("writer", "cw_prediction", &mod_predicted, kWorldBitPrediction) == KILN_OK &&
                   reserve_program_world("writer", "cw_both", &mod_both, kWorldBitServer | kWorldBitClient) == KILN_OK &&
-                  reserve_program_world("writer", "cw_held", &mod_held, kWorldBitClient) == KILN_OK,
+                  reserve_program_world("writer", "cw_native", &mod_native, kWorldBitClient) == KILN_OK &&
+                  reserve_program_world("writer", "cw_late", &mod_late, kWorldBitClient) == KILN_OK,
               "world slots: a mod's client, prediction and both declarations reserve");
         // Working mods see no change: a client and a prediction declaration whose names follow the client world's type
         // order (HitEvent #10, PickupEvent #20), next to a plain client program with the same names (no flag, as before 1.0)
@@ -526,6 +541,13 @@ int main(int argc, char** argv) {
                   reserve_program_world("writer", "cw_same_prediction", &mod_same_prediction, kWorldBitPrediction) == KILN_OK &&
                   register_program_world(5, KILN_WORLD_CLIENT, &plain_same, &hps) == KILN_OK,
               "world slots: declarations in the client world's order, and a plain program with the same names");
+        // for native plugins too: a both declaration they bind (both halves), and a client one in the client world's order
+        // they bind once that world runs
+        KilnProgramDesc mod_both_native = with_events("kiln_managed_cw_both_native", 0, in, 3);
+        KilnProgramDesc mod_late_same = with_events("kiln_managed_cw_late_same", 0, agree, 2);
+        check(reserve_program_world("writer", "cw_both_native", &mod_both_native, kWorldBitServer | kWorldBitClient) == KILN_OK &&
+                  reserve_program_world("writer", "cw_late_same", &mod_late_same, kWorldBitClient) == KILN_OK,
+              "world slots: a both declaration and a client one in the world's order, for native plugins");
         auto reservation_of = [](const char* key) {
             uint32_t n = 0;
             program_reservation(kstr("writer"), kstr(key), nullptr, 0, &n);
@@ -549,7 +571,7 @@ int main(int argc, char** argv) {
             for (Program* q : g_programs) if (q->reserved_key == key) return KilnHandle(q->slot + 1);
             return KilnHandle(0);
         };
-        const KilnHandle hmb = reserved("cw_both"), hmh = reserved("cw_held");
+        const KilnHandle hmb = reserved("cw_both"), hmn = reserved("cw_native"), hml = reserved("cw_late");
         // as Kiln.Api asks: inside the program's own call (t_prog), where -1 is "no layout now" and holds nothing
         auto hit_in_call = [&](KilnHandle h) {
             Program* const was = t_prog;
@@ -562,11 +584,28 @@ int main(int argc, char** argv) {
                   !g_programs[hmb - 1]->engine_slots && hit_in_call(seen_mod.program) == -1 &&
                   hit_in_call(seen_mod_prediction.program) == -1 && g_programs[seen_mod.program - 1]->engine_slots && hit(hmb) == 2,
               "world slots: the one-world declarations have no slots before a world; both has its name-order slots");
-        // a binder that asks before a world from outside the program's calls (a native plugin, as before 1.0): the
-        // name-order slot, and the declaration keeps name order and the raw-layout guard
-        check(g_programs[hmh - 1]->engine_slots && hit(hmh) == 2 && !g_programs[hmh - 1]->engine_slots &&
-                  g_programs[hmh - 1]->held_name_order,
-              "world slots: a client declaration asked outside its call before a world: name order from then on, as before 1.0");
+        // an ask from outside the program's calls holds nothing: -1 before a world, and the declaration stays per world
+        check(hit(hml) == -1 && g_programs[hml - 1]->engine_slots && !g_programs[hml - 1]->native_bound,
+              "world slots: a client declaration asked outside its calls before a world: no layout yet, nothing held");
+        // a native plugin's binding (an owner Kiln.Host did not make), which never asks program_slot: name order and the
+        // raw-layout guard from the bind on, as before 1.0 (F7)
+        Seen seen_native;
+        KilnHandle bmn = 0;
+        check(bind_program_world(kNativeOwner, kstr("writer"), kstr("cw_native"), KILN_WORLD_CLIENT, look, nullptr, &seen_native,
+                                 &bmn) == KILN_OK &&
+                  !g_programs[hmn - 1]->engine_slots && g_programs[hmn - 1]->native_bound && hit(hmn) == 2 &&
+                  g_programs[seen_mod.program - 1]->engine_slots && !g_programs[seen_mod.program - 1]->native_bound,
+              "world slots: a native plugin's client binding gets the name-order slots; Kiln.Api's stays per world");
+        seen_native.program = hmn;
+        const KilnHandle hbn = reserved("cw_both_native"), hlsm = reserved("cw_late_same");
+        Seen seen_both_native;
+        seen_both_native.program = hbn;
+        KilnHandle bbn = 0, bbs = 0;
+        check(bind_program_world(kNativeOwner, kstr("writer"), kstr("cw_both_native"), KILN_WORLD_CLIENT, look, nullptr,
+                                 &seen_both_native, &bbn) == KILN_OK &&
+                  bind_program(kNativeOwner, kstr("writer"), kstr("cw_both_native"), look, &seen_both_native, &bbs) == KILN_OK &&
+                  !g_programs[hbn - 1]->engine_slots && hit(hbn) == 2,
+              "world slots: a native plugin binds both halves of a both declaration: name order, as for anyone");
         on_world(client.at());
         std::string w;
         check(state_of(hp, KILN_WORLD_CLIENT, &w) == KILN_PROGRAM_REFUSED && w.find("KILN_PROGRAM_WORLD_SLOTS") != std::string::npos,
@@ -602,9 +641,58 @@ int main(int argc, char** argv) {
         check(state_of(hmb, KILN_WORLD_CLIENT, &w) == KILN_PROGRAM_REFUSED && w.find("\"world\": \"both\"") != std::string::npos &&
                   w.find("DiedEvent #30*, HitEvent #10*, PickupEvent #20*") != std::string::npos,
               "world slots: a both declaration keeps one name-order layout; refused here, the reason says what helps");
-        check(state_of(hmh, KILN_WORLD_CLIENT, &w) == KILN_PROGRAM_REFUSED &&
-                  w.find("its binder asked program_slot outside the program's update") != std::string::npos && hit(hmh) == 2,
-              "world slots: the held client declaration is refused where the order differs, as before 1.0, and says why");
+        check(state_of(hbn, KILN_WORLD_CLIENT, &w) == KILN_PROGRAM_REFUSED &&
+                  w.find("and a native plugin bound the declaration") != std::string::npos &&
+                  w.find("\"world\": \"both\"") == std::string::npos &&
+                  w.find("DiedEvent #30*, HitEvent #10*, PickupEvent #20*") != std::string::npos && hit(hbn) == 2,
+              "world slots: a both declaration a native plugin binds: refused with the native binder's reason (splitting it would "
+              "not change a native binding's order), not the both one");
+        run(hmn, client.storage());
+        check(state_of(hmn, KILN_WORLD_CLIENT, &w) == KILN_PROGRAM_REFUSED &&
+                  w.find("and a native plugin bound the declaration, which keeps name order for it as before 1.0") !=
+                      std::string::npos &&
+                  w.find("registers itself with KILN_PROGRAM_WORLD_SLOTS") != std::string::npos &&
+                  w.find("DiedEvent #30*, HitEvent #10*, PickupEvent #20*") != std::string::npos && hit(hmn) == 2 &&
+                  seen_native.calls == 0,
+              "world slots: F7, a native plugin's client binding that never asks is refused where the order differs, as "
+              "before 1.0, and says why (RED before the marker: it ran in the world's order)");
+        // unbound when this client world registered it: laid out by its order; a native plugin binds it now (late)
+        check(state_of(hml, KILN_WORLD_CLIENT) == KILN_PROGRAM_ACTIVE && hit(hml) == 1 && g_programs[hml - 1]->engine_slots,
+              "world slots: an unbound client declaration registers per world (asked earlier, it held nothing)");
+        Seen seen_late;
+        seen_late.program = hml;
+        KilnHandle bml = 0;
+        check(bind_program_world(kNativeOwner, kstr("writer"), kstr("cw_late"), KILN_WORLD_CLIENT, look, nullptr, &seen_late, &bml) ==
+                      KILN_OK &&
+                  state_of(hml, KILN_WORLD_CLIENT, &w) == KILN_PROGRAM_REFUSED &&
+                  w.find("and a native plugin bound the declaration") != std::string::npos &&
+                  w.find("DiedEvent #30*, HitEvent #10*, PickupEvent #20*") != std::string::npos && hit(hml) == 2 &&
+                  !g_programs[hml - 1]->engine_slots && g_programs[hml - 1]->native_bound,
+              "world slots: a native plugin binding it in a running client world of another order: bound, and refused for "
+              "that world, as before 1.0 (where that world refused it), with its name-order slots");
+        run(hml, client.storage());
+        check(seen_late.calls == 0, "world slots: and no call of it runs in that world");
+        // unbound when this client world registered it, in that world's order: a native plugin binds it now and it runs with
+        // its name-order slots, which are this world's (as before 1.0, where that world accepted it)
+        auto run_two = [&](KilnHandle h, const uint8_t* storage) {
+            Job job(storage, {});
+            job.bytes[0x38] = 2;  // the engine's count of events in: its two
+            slice(g_programs[h - 1], job);
+        };
+        check(state_of(hlsm, KILN_WORLD_CLIENT) == KILN_PROGRAM_ACTIVE && g_programs[hlsm - 1]->engine_slots && hit(hlsm) == 1,
+              "world slots: an unbound client declaration in the world's order registers per world");
+        Seen seen_late_same;
+        seen_late_same.program = hlsm;
+        KilnHandle bmls = 0;
+        check(bind_program_world(kNativeOwner, kstr("writer"), kstr("cw_late_same"), KILN_WORLD_CLIENT, look, nullptr,
+                                 &seen_late_same, &bmls) == KILN_OK &&
+                  state_of(hlsm, KILN_WORLD_CLIENT) == KILN_PROGRAM_ACTIVE && !g_programs[hlsm - 1]->engine_slots &&
+                  g_programs[hlsm - 1]->native_bound && hit(hlsm) == 1 &&
+                  program_slot(hlsm, KILN_SLOT_EVENT_IN, kstr("PickupEvent")) == 2,
+              "world slots: a native plugin binding it in a running client world of its order: bound, with its name-order slots");
+        run_two(hlsm, client.storage());
+        check(seen_late_same.calls == 1 && seen_late_same.hit == 1 && seen_late_same.pickup == 2,
+              "world slots: and it runs there with them");
         {
             const KilnHandle hms = reserved("cw_same"), hmsp = reserved("cw_same_prediction");
             auto pickup = [](KilnHandle h) { return program_slot(h, KILN_SLOT_EVENT_IN, kstr("PickupEvent")); };
@@ -628,9 +716,24 @@ int main(int argc, char** argv) {
         run(seen_mod.program, client2.storage());
         check(seen_mod.calls == 2 && seen_mod.died == 1 && seen_mod.pickup == 2 && seen_mod.hit == 3 && hit(seen_mod_prediction.program) == 3,
               "world slots: a mod's declaration in the next client world: that world's order (two worlds, two layouts)");
+        run(hmn, client2.storage());
+        run(hml, client2.storage());
+        check(state_of(hmn, KILN_WORLD_CLIENT) == KILN_PROGRAM_REFUSED && state_of(hml, KILN_WORLD_CLIENT) == KILN_PROGRAM_REFUSED &&
+                  hit(hmn) == 2 && hit(hml) == 2 && seen_native.calls == 0 && seen_late.calls == 0,
+              "world slots: a native binding stays in name order in the next client world, refused where its order differs");
+        run_two(hlsm, client2.storage());
+        check(state_of(hlsm, KILN_WORLD_CLIENT) == KILN_PROGRAM_REFUSED && hit(hlsm) == 1 && seen_late_same.calls == 1,
+              "world slots: and so is the one bound in a world of its order, in the next one, whose order differs (as before 1.0)");
         server.make(KILN_WORLD_SERVER, 758);
+        server.know_event("DiedEvent", 30), server.know_event("HitEvent", 10), server.know_event("PickupEvent", 20);
         on_world(server.at());  // a server world sets up while the client world runs
         check(hit(seen.program) == 3 && hit(seen_prediction.program) == 3, "world slots: a server world's setup leaves the client world's");
+        check(logged_has("program kiln_managed_cw_both_native refused: the engine's type order differs from name order for these "
+                         "components, and a native plugin bound the declaration") &&
+                  logged_has("program kiln_managed_cw_both refused: the engine's type order differs from name order for these "
+                             "components, and the declaration is for two worlds"),
+              "world slots: the server world refuses both declarations too: the native binder's reason for the one a native "
+              "plugin bound, the both one otherwise");
         world_event(KILN_WORLD_STOPPING, KILN_WORLD_SERVER, server.at());
         check(hit(seen.program) == 3, "world slots: and so does its stop");
         // a closed table (a refusal of the whole world) leaves none either, also when the last world's stop never came
@@ -644,7 +747,7 @@ int main(int argc, char** argv) {
         check(reserve_program_world("writer", "both", &both, kWorldBitServer | kWorldBitClient) == KILN_ERR_INVALID_ARGUMENT &&
                   logged_has("KILN_PROGRAM_WORLD_SLOTS is for a program of one world"),
               "world slots: refused for a program of two worlds");
-        for (FakeWorld* f : {&client, &client2}) {
+        for (FakeWorld* f : {&client, &client2, &server}) {
             const uintptr_t events = f->map(M_EVENT);
             std::erase_if(maps, [&](const auto& m) { return m.first.first == events; });
         }

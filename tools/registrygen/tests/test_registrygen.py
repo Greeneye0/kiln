@@ -105,6 +105,29 @@ class SchemaChecks(unittest.TestCase):
             self.assertEqual(fields[name], lint["fields"][name])
             self.assertIn('"' + name + '"', native)
 
+    def test_character_flight_takeoff_and_free_crafting_are_generated_preset_fields(self):
+        # kiln:playerRules 0.1.6 (since 1.0): PlayerRules.CharacterFlight, CharacterFlightTakeoff and FreeCrafting. The enum names
+        # are the C# enums' in lowerCamel, in their order (CharacterFlightMode, CharacterFlightTakeoff), and freeze with the registry.
+        schemas = dg.load(REPO)
+        doc = next(d for _, _, d in schemas if d["registry"] == "kiln:playerRules")
+        fields = dg.leaf_rows(doc)
+        lint = json.loads(dg.render_lint(schemas))["registries"]["kiln:playerRules"]
+        native = dg.render_native(schemas)
+        self.assertEqual(doc["version"], "0.1.6", "0.1.6 has not shipped: the three ride it")
+        flight = fields["characterFlight"]
+        self.assertEqual((flight["type"], flight["values"], flight["ops"]), ("enum", ["off", "unlimited", "buildingArea"], "set"))
+        takeoff = fields["characterFlightTakeoff"]
+        self.assertEqual((takeoff["type"], takeoff["values"], takeoff["ops"]), ("enum", ["jump", "flightKey"], "set"))
+        free = fields["freeCrafting"]
+        self.assertEqual((free["type"], free["ops"]), ("bool", "set"))
+        # the player's game flies the first two; it enables Craft for the third (kiln:rules sends the flag, kiln.items' dry run
+        # reads it); kept consumables stay the server's
+        for name in ("characterFlight", "characterFlightTakeoff", "freeCrafting"):
+            self.assertEqual(fields[name]["joinedClient"], "now")
+            self.assertEqual(fields[name], lint["fields"][name])
+            self.assertIn('"' + name + '"', native)
+        self.assertEqual(fields["keepConsumables"]["joinedClient"], "serverOnly")
+
     def errors_of(self, schema):
         t = Tree(schema)
         try:

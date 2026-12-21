@@ -68,7 +68,7 @@ KilnOwner owner_create_managed_host(std::string_view id) {
     return 42;
 }
 const KilnOwnersInternalApi owners_internal_own{{sizeof(KilnOwnersInternalApi), KILN_OWNERS_INTERNAL_VERSION}, nullptr,
-                                                nullptr, nullptr};
+                                                nullptr, nullptr, nullptr};
 const KilnOwnersInternalApi* owners_internal_table() { return &owners_internal_own; }  // stands for registry.cpp's table
 }  // namespace reg
 namespace svc {
@@ -520,11 +520,14 @@ void internal_owners_views() {
         check(api_service(name, 1) == nullptr, std::string("the plugins' view never resolves it").append(mode).c_str());
         check(api_service_services(name, 2) == &reg::owners_internal_own && api_service_managed_host(name, 2) == &reg::owners_internal_own,
               std::string("v2 (owner_id, kiln.registry's min_version) resolves the same table in both views").append(mode).c_str());
-        check(api_service_services(name, 3) == nullptr && api_service_managed_host(name, 3) == nullptr,
+        check(api_service_services(name, 3) == &reg::owners_internal_own && api_service_managed_host(name, 3) == &reg::owners_internal_own &&
+                  api_service(name, 3) == nullptr,
+              std::string("v3 (managed_host, kiln.world's min_version) resolves the same table in both views, never the plugins'").append(mode).c_str());
+        check(api_service_services(name, 4) == nullptr && api_service_managed_host(name, 4) == nullptr,
               std::string("...not a later version").append(mode).c_str());
     }
     g_hooks = true;
-    const KilnOwnersInternalApi spoof{{sizeof(KilnOwnersInternalApi), 1}, nullptr, nullptr, nullptr};
+    const KilnOwnersInternalApi spoof{{sizeof(KilnOwnersInternalApi), 1}, nullptr, nullptr, nullptr, nullptr};
     alive.insert(7);
     service_owner_add(7);
     const int before = caps::published;

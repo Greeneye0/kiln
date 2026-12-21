@@ -2,7 +2,8 @@
 // 1.0 late calls (code of a mod that already unloaded: its own thread, a timer or an await that resumed after it) of
 // RideSeats, Attachments and ActorAnimations: they board, attach, watch, request and release nothing, neither under the
 // gone mod nor as Kiln's own, and answer the API's refusal (RideReason.OwnerUnloaded, AttachmentReason.OwnerUnloaded, an
-// AnimationRequest without a lease, false) instead of a throw; Attachments.Watch keeps its throw, worded "has unloaded".
+// AnimationRequest without a lease, false, a watch of nothing) instead of a throw. A boot-time author's code after its OnBoot
+// is late as well: Attachments.Watch and Attach acted for it in 33.23, so it gets the same answers, never a new throw.
 using System.Collections.Concurrent;
 using System.Numerics;
 using Kiln.Contract.Tests;
@@ -51,9 +52,33 @@ public sealed class SeatsAttachmentsAnimationsLateCallTests : ContractTest
         foreach (var op in new[] { "current", "update", "end", "force" })
             Assert.Equal(3, answers.Count(a => a == $"{op} OwnerUnloaded"));
 
-        // Watch answers an IDisposable: it keeps its throw, a refusal that says the mod has unloaded, and watches nothing
-        LateCalls.LateCall(old, () => Attachments.Watch(_ => true),
-            refused: e => e is InvalidOperationException && e.Message.Contains("has unloaded", StringComparison.Ordinal));
+        // Watch answers a watch of nothing (no throw): it never calls, and disposing it does nothing
+        var watches = Watches();
+        LateCalls.LateCall(old, () => Attachments.Watch(_ => true).Dispose(), () => Watches(), refused: _ => false);
+        Assert.Equal(watches, Watches());
+    }
+
+    private static int Watches() => ((System.Collections.ICollection)typeof(Attachments)
+        .GetField("Watches", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!.GetValue(null)!).Count;
+
+    [Fact]
+    public void A_boot_authors_call_after_its_OnBoot_watches_and_attaches_nothing_and_throws_nothing()
+    {
+        var boot = Old("boot-attacher", 84);
+        boot.EndBoot();
+        var outer = ModContext.CurrentMod;
+        ModContext.CurrentMod = boot;
+        try
+        {
+            var watches = Watches();
+            using (var watch = Attachments.Watch(_ => true)) Assert.NotNull(watch);
+            Assert.Equal(watches, Watches());
+            Assert.Null(Attachments.Capture(default));
+            var r = Attachments.Attach(default);
+            Assert.Equal((false, AttachmentStatus.Refused, AttachmentReason.OwnerUnloaded), (r.Ok, r.Snapshot.Status, r.Snapshot.Reason));
+            Assert.Equal(0, boot.RetiringHandlers);
+        }
+        finally { ModContext.CurrentMod = outer; }
     }
 
     [Fact]

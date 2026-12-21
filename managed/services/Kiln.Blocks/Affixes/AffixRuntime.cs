@@ -195,13 +195,15 @@ internal static partial class AffixRuntime
 
     // ------------------------------------------------------------------------------------------- definitions ----
 
-    /// <summary>The calling mod, for a definition. A late call (code of the mod after it unloaded: its thread, a timer, an
-    /// await; logged once) defines nothing; the members answer a handle, so it keeps its refusal (decision 1 for 1.0),
-    /// which says that the mod has unloaded, before the tick check.</summary>
+    /// <summary>The calling mod, for a definition. A late call (logged once, before the tick check) defines nothing. With the
+    /// gone mod on the thread (its code after its unload, or a boot-time author's code after its OnBoot, which defined in
+    /// 33.23: a throw would be new, DECISIONS 1.0 "Late calls never get a new throw on a thread") it answers that mod,
+    /// <see cref="ModContext.Gone"/>, and the member answers an inert handle; with no mod on the thread (a thread, a timer or
+    /// an await of a mod that unloaded, which threw in 33.23 as well) it throws that the mod has unloaded.</summary>
     internal static ModContext CallerMod(string api)
     {
         if (!ModContext.TryCaller(api, out var mod))
-            throw new InvalidOperationException($"{api}: the mod has unloaded; it is called by code of the mod that outlived it (a thread, a timer or an await)");
+            return mod ?? throw new InvalidOperationException($"{api}: the mod has unloaded; it is called by code of the mod that outlived it (a thread, a timer or an await)");
         Services.RequireTickThread(api);
         return mod ?? throw new InvalidOperationException($"{api} must be called from a mod's code (OnLoad or its handlers)");
     }

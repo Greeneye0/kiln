@@ -327,10 +327,10 @@ public sealed unsafe class InventoryTests : IDisposable
         var kilnOwn = new SlotMark(Color.Green);
         Ui.Inventory.Mark(new EntityId(911), kilnOwn);   // Kiln's own (no mod)
         int Marks() => UiInventoryBridge.ByItem().Count;
-        Kiln.TestKit.LateCalls.LateCall(mod, () => Ui.Inventory.Mark(new EntityId(910), new SlotMark(Color.Red)), Marks);
-        Kiln.TestKit.LateCalls.LateCall(mod, () => Ui.Inventory.MarkWhen(_ => new SlotMark(Color.Red)), () => UiInventoryBridge.RuleCount);
-        Kiln.TestKit.LateCalls.LateCall(mod, () => Ui.Inventory.Unmark(new EntityId(911)), Marks);
-        Kiln.TestKit.LateCalls.LateCall(mod, () => Ui.Inventory.ClearMarks(), Marks);
+        Kiln.TestKit.LateCalls.LateCall(mod, () => Ui.Inventory.Mark(new EntityId(910), new SlotMark(Color.Red)), Marks, refused: Kiln.TestKit.LateCalls.IsUnloadingRefusal);
+        Kiln.TestKit.LateCalls.LateCall(mod, () => Ui.Inventory.MarkWhen(_ => new SlotMark(Color.Red)), () => UiInventoryBridge.RuleCount, refused: Kiln.TestKit.LateCalls.IsUnloadingRefusal);
+        Kiln.TestKit.LateCalls.LateCall(mod, () => Ui.Inventory.Unmark(new EntityId(911)), Marks, refused: Kiln.TestKit.LateCalls.IsUnloadingRefusal);
+        Kiln.TestKit.LateCalls.LateCall(mod, () => Ui.Inventory.ClearMarks(), Marks, refused: Kiln.TestKit.LateCalls.IsUnloadingRefusal);
         Assert.Equal(kilnOwn, Ui.Inventory.MarkOf(new EntityId(911)));
         Ui.Inventory.ClearMarks();
     }

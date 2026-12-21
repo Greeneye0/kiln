@@ -137,20 +137,42 @@ public sealed partial class AffixTests : IDisposable
     }
 
     // A late call (code of a mod that already unloaded: its thread, a timer, an await) of Affixes.Define, DefinePool and Load
-    // used to be refused on the tick by the block compiler ("must be called from live mod code") or, from a thread, by the tick
-    // check. They answer a handle, so the refusal stays (decision 1 for 1.0) and says that the mod has unloaded; nothing is
-    // defined and nothing is subscribed on the retired mod.
+    // defines nothing and subscribes nothing on the retired mod. With the gone mod on the thread it answers handles of nothing
+    // defined (no throw: the same answer as a boot-time author's call after its OnBoot, below); with no mod on the thread it
+    // keeps its refusal (it threw in 33.23 as well), which says that the mod has unloaded.
+    private const string LateFile = """{ "format": 1, "affixes": { "grim": { "name": "Grim", "stat": "strength", "tiers": [ { "min": 1, "max": 2 } ] } } }""";
+    private static readonly AffixBlock Grim = new() { Name = "Grim", Stat = Stat.Strength, Tiers = [new AffixTier { Min = 1, Max = 2 }] };
+
     [Fact]
-    public void A_late_call_of_an_unloaded_mod_defines_no_affix_and_its_refusal_says_so()
+    public void A_late_call_of_an_unloaded_mod_defines_no_affix()
     {
         var old = TestMods.Create("late-affix");
         var state = () => (Affixes.Find("late-affix:grim") is null, Affixes.FindPool("late-affix:grims") is null);
-        var grim = new AffixBlock { Name = "Grim", Stat = Stat.Strength, Tiers = [new AffixTier { Min = 1, Max = 2 }] };
-        Kiln.TestKit.LateCalls.LateCall(old, () => Affixes.Define("grim", grim), state);
-        Kiln.TestKit.LateCalls.LateCall(old, () => Affixes.DefinePool("grims", new AffixPoolBlock { Affixes = [new AffixEntry { Affix = "late-affix:grim" }] }), state);
-        Kiln.TestKit.LateCalls.LateCall(old, () => Affixes.Load("{ \"format\": 1 }"), state);
-        var e = Assert.Throws<InvalidOperationException>(() => TestMods.As(old, () => Affixes.Define("grim", grim)));
-        Assert.Contains("has unloaded", e.Message);
+        var answers = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        Kiln.TestKit.LateCalls.LateCall(old, () => answers.Enqueue($"affix {Affixes.Define("grim", Grim).Id}"), state);
+        Kiln.TestKit.LateCalls.LateCall(old, () => answers.Enqueue($"pool {Affixes.DefinePool("grims", new AffixPoolBlock { Affixes = [new AffixEntry { Affix = "late-affix:grim" }] }).Id}"), state);
+        Kiln.TestKit.LateCalls.LateCall(old, () => { var f = Affixes.Load(LateFile); answers.Enqueue($"file {f.Affixes.Count} {f.Pools.Count}"); }, state);
+        Assert.Equal(6, answers.Count);  // the dead instance on the tick and on a worker; no mod on the thread throws
+        Assert.Equal(2, answers.Count(a => a == "affix late-affix:grim"));
+        Assert.Equal(2, answers.Count(a => a == "pool late-affix:grims"));
+        Assert.Equal(2, answers.Count(a => a == "file 0 0"));
+    }
+
+    // A boot-time author's code after its OnBoot (a handler it left, on the tick) is late as well: in 33.23 it defined the
+    // affix, so 1.0 answers the inert handles rather than a new throw (DECISIONS 1.0, "Late calls never get a new throw on
+    // a thread").
+    [Fact]
+    public void A_boot_authors_call_after_its_OnBoot_defines_no_affix_and_throws_nothing()
+    {
+        var boot = TestMods.Create("boot-affix");
+        boot.EndBoot();
+        var (affix, pool, file) = TestMods.As(boot, () => (Affixes.Define("grim", Grim),
+            Affixes.DefinePool("grims", new AffixPoolBlock { Affixes = [new AffixEntry { Affix = "boot-affix:grim" }] }), Affixes.Load(LateFile)));
+        Assert.Equal(("boot-affix:grim", "boot-affix:grims"), (affix.Id, pool.Id));
+        Assert.Equal((0, 0), (file.Affixes.Count, file.Pools.Count));
+        Assert.Null(Affixes.Find("boot-affix:grim"));
+        Assert.Null(Affixes.FindPool("boot-affix:grims"));
+        Assert.Equal(0, boot.RetiringHandlers);
     }
 
     private AffixHandle Define(string name, AffixBlock block) => TestMods.As(_h.Mod, () => Affixes.Define(name, block));

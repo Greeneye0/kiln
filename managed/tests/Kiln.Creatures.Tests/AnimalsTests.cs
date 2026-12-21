@@ -670,8 +670,8 @@ public sealed class AnimalsTests : IDisposable
     public void A_late_call_of_an_unloaded_mod_asks_for_no_AutoRepair()
     {
         var old = new ModContext(new ModInfo("late-repair", "late-repair", "1.0.0", Path.GetTempPath()), new Logger(0), Path.GetTempPath()) { Owner = 0x7b01 };
-        Kiln.TestKit.LateCalls.LateCall(old, () => Animals.AutoRepair(TimeSpan.FromSeconds(30)).Dispose(), () => Animals.AutoRepairAfter);
-        Kiln.TestKit.LateCalls.LateCall(old, () => _ = Animals.AutoRepair(TimeSpan.FromSeconds(30)), () => Animals.AutoRepairAfter);
+        Kiln.TestKit.LateCalls.LateCall(old, () => Animals.AutoRepair(TimeSpan.FromSeconds(30)).Dispose(), () => Animals.AutoRepairAfter, refused: static _ => false);
+        Kiln.TestKit.LateCalls.LateCall(old, () => _ = Animals.AutoRepair(TimeSpan.FromSeconds(30)), () => Animals.AutoRepairAfter, refused: static _ => false);
         Assert.Null(Animals.AutoRepairAfter);
     }
 

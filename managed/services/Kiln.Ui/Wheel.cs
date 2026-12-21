@@ -116,7 +116,8 @@ public sealed unsafe class UiWheel : IDisposable
         if (Check(entries, options) is { } bad) throw new ArgumentException(bad, nameof(entries));
         var t = UiNative.T2;
         if (t == null) return null;
-        if (!ModContext.TryCaller("Ui.OpenWheel", out var owner)) return null;  // a late call opens nothing, not even as Kiln's own
+        // a late call opens nothing, not even as Kiln's own; a retired mod's own call still gets "the mod is unloading" below
+        if (!UiModCalls.TryCaller("Ui.OpenWheel", out var owner)) return null;
         UiModCalls.Watch(owner);
         var w = new UiWheel(entries.ToArray(), options?.Title, options?.HoldKey ?? 0, onResult, owner);
 

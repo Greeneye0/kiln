@@ -316,7 +316,9 @@ public static unsafe class EcsPrograms
 
     /// <summary>KILN_WORLD_CAP_WORLD_SLOTS (kiln_world.h, since 1.0): kiln.world lays a mod's declaration for one world out
     /// by the type order of each world that registers it (KILN_PROGRAM_WORLD_SLOTS on its boot reservation), so a slot
-    /// is one world's. Kiln-internal: mods never see a slot.</summary>
+    /// is one world's. That holds for this class's bindings, made with the mod's own owner (Kiln.Host made it; kiln.world
+    /// asks the core): a native plugin binding a declaration keeps name order, as before 1.0. Kiln-internal: mods never
+    /// see a slot.</summary>
     internal const uint WorldSlotsCapability = 1u << 8;
 
     // kiln.world's game_world_session where it lays declarations out by each world's type order, else null (an older

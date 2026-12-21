@@ -240,6 +240,58 @@ public sealed class QuestsLateCallTests : ContractTest
         }
     }
 
+    // R3a third review: a second hot reload while that spawn still ran parked the encounter that had taken the step over, and
+    // the third definition's took it over in turn, still waiting for the spawn. The spawn's end looked one takeover deep: it
+    // dropped the creature (the second encounter was no longer listed) and never told the third one, which then neither checked
+    // nor filled again for the rest of the session (33.23 kept the one encounter going). The creature follows every takeover
+    // now, and the encounter holding the step checks again.
+    [Fact]
+    public void A_spawn_running_across_two_hot_reloads_hands_its_creature_to_the_last_definition()
+    {
+        var first = NewMod("reload-twice", 929);
+        var quest = Hunt("reload-twice-hunt");
+        DefineAs(first, quest);
+        var book = Quests.BookOf(QuestHolder.World);
+        var record = new QuestRecord { StepId = "only" };
+        book.Quests[quest.FullId] = record;
+        var wolf = new EntityId(92901);
+        QuestPlaces.AddEncounterForTests(quest, quest.Steps[0], 0, QuestHolder.World, record, wolf);   // owes 2, holds 1
+        var spawning = new TaskCompletionSource<EntityId>();
+        QuestPlaces.SpawnForTests = _ => spawning.Task;
+        try
+        {
+            var fill = QuestPlaces.FillForTests(quest, QuestHolder.World);  // the second wolf: still spawning
+            first.Retire();                                                  // a hot reload
+            var second = NewMod("reload-twice", 930);
+            var again = Hunt("reload-twice-hunt");
+            DefineAs(second, again);
+            QuestPlaces.SweepParked();                                       // taken over while it spawns
+            second.Retire();                                                 // and another, before the spawn is done
+            var third = Hunt("reload-twice-hunt");
+            var last = NewMod("reload-twice", 931);
+            DefineAs(last, third);
+            QuestPlaces.SweepParked();
+            Assert.Equal(new[] { wolf }, QuestPlaces.AliveOf(third.FullId, "only", QuestHolder.World.Key));
+            Assert.True(QuestPlaces.FillingFor(third, QuestHolder.World));  // it waits for the spawn
+            var late = new EntityId(92902);
+            spawning.SetResult(late);
+            QuestTick.Drain();                                               // the spawn's continuation, on the tick
+            Assert.True(fill.IsCompletedSuccessfully);
+            Assert.Equal(new[] { wolf, late }, QuestPlaces.AliveOf(third.FullId, "only", QuestHolder.World.Key));
+            Assert.False(QuestPlaces.FillingFor(third, QuestHolder.World));  // and checks its creatures again
+            Assert.False(QuestPlaces.Holds(quest));
+            Assert.False(QuestPlaces.Holds(again));
+            last.Retire();
+            QuestPlaces.SweepParked();
+        }
+        finally
+        {
+            QuestPlaces.SpawnForTests = null;
+            book.Quests.Remove(quest.FullId);
+            HostAccess.Current = null;
+        }
+    }
+
     // R3a second review: a step of the removed definition shown afterwards (an action sequence of the gone mod still running
     // moves the step on, or a Show that was looking for the place resumes) started waiting or an encounter with that definition,
     // holding it (and the mod's code) again. It is parked instead, for the next definition to show.
@@ -262,6 +314,69 @@ public sealed class QuestsLateCallTests : ContractTest
         }
         finally
         {
+            book.Quests.Remove(quest.FullId);
+            HostAccess.Current = null;
+        }
+    }
+
+    // R3a third review: Define marked its definition as shown again (QuestPlaces.Defined) before it asked whether the mod was
+    // still there. A Define of the same definition object that its mod's unload had let go of, refused because the mod went
+    // in between (TryCaller passed, the unload came, Register found the mod gone), took the mark away: a step of it shown
+    // afterwards held the definition (and the gone mod's code) again. Only a definition that is added is marked shown now.
+    [Fact]
+    public void A_definition_refused_because_its_mod_went_stays_let_go_of()
+    {
+        var mod = NewMod("refused-shown", 932);
+        var quest = Hunt("refused-shown-hunt");
+        DefineAs(mod, quest);
+        var book = Quests.BookOf(QuestHolder.World);
+        var record = new QuestRecord { StepId = "only" };
+        book.Quests[quest.FullId] = record;
+        try
+        {
+            mod.Retire();
+            // Define's add as it runs after TryCaller passed and the unload came: Register refuses (the mod is gone)
+            var add = typeof(Quests).GetMethod("Add", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+            Assert.Same(quest, add.Invoke(null, [quest, mod, false]));
+            Assert.Null(Quests.Find(quest.FullId));
+            QuestPlaces.EnterStep(quest, QuestHolder.World, record, quest.Steps[0]);
+            for (var i = 0; i < 3; i++) QuestTick.Drain();
+            Assert.False(QuestPlaces.Holds(quest));
+        }
+        finally
+        {
+            book.Quests.Remove(quest.FullId);
+            HostAccess.Current = null;
+        }
+    }
+
+    // R3a fourth review: the other half of that. A definition object its mod's unload let go of, defined again by a mod that
+    // is loaded (the same object, kept by a library or a static that outlived the unload), is shown as any other: the mark
+    // goes when the definition is added, so its step waits for its place instead of being parked for a next definition.
+    [Fact]
+    public void A_definition_let_go_of_and_defined_again_by_a_loaded_mod_is_shown_again()
+    {
+        var first = NewMod("redefined-shown", 933);
+        var quest = Hunt("redefined-shown-hunt");
+        DefineAs(first, quest);
+        var book = Quests.BookOf(QuestHolder.World);
+        var record = new QuestRecord { StepId = "only" };
+        book.Quests[quest.FullId] = record;
+        var next = NewMod("redefined-shown", 934);
+        try
+        {
+            first.Retire();          // its unload lets go of the definition
+            DefineAs(next, quest);   // the next load defines the same object again
+            Assert.Same(quest, Quests.Find(quest.FullId));
+            QuestPlaces.EnterStep(quest, QuestHolder.World, record, quest.Steps[0]);
+            for (var i = 0; i < 3; i++) QuestTick.Drain();
+            Assert.True(QuestPlaces.Holds(quest));   // it waits for its place (no player to search around here)
+            Assert.Empty(QuestPlaces.ParkedOf(quest.FullId));
+        }
+        finally
+        {
+            next.Retire();
+            QuestPlaces.SweepParked();
             book.Quests.Remove(quest.FullId);
             HostAccess.Current = null;
         }

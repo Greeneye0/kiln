@@ -96,8 +96,8 @@ public sealed class CreaturesLateSpawnTests
         var template = new CreatureTemplate(Guid.NewGuid(), "Enemy_Late_Brute", "", CreatureKind.Enemy, CreatureFlags.Catalog, Faction.None,
             1, 1, 0, Guid.Empty, Guid.Empty, 0, 0, 1, 1, Guid.Empty, Guid.Empty);
         var old = TestMod("late-ranks");
-        LateCalls.LateCall(old, () => _ = CreatureRanks.AddElite("Enemy_Late_*"), () => CreatureRanks.IsElite(template));
-        LateCalls.LateCall(old, () => CreatureRanks.AddNotElite("Enemy_Late_*").Dispose(), () => CreatureRanks.IsElite(template));
+        LateCalls.LateCall(old, () => _ = CreatureRanks.AddElite("Enemy_Late_*"), () => CreatureRanks.IsElite(template), refused: static _ => false);
+        LateCalls.LateCall(old, () => CreatureRanks.AddNotElite("Enemy_Late_*").Dispose(), () => CreatureRanks.IsElite(template), refused: static _ => false);
         Assert.False(CreatureRanks.IsElite(template));
         // a loaded mod still adds its patterns, and its unload takes them away
         var next = TestMod("late-ranks");
@@ -113,7 +113,7 @@ public sealed class CreaturesLateSpawnTests
     {
         using var kiln = Start();
         var old = TestMod("late-arrivals");
-        kiln.Run(() => LateCalls.LateCall(old, () => Villagers.AppearedOrPresent += _ => { }, () => Villagers.ArrivalModsForTest));
+        kiln.Run(() => LateCalls.LateCall(old, () => Villagers.AppearedOrPresent += _ => { }, () => Villagers.ArrivalModsForTest, refused: static _ => false));
         Assert.Equal(0, old.RetiringHandlers);
     }
 }

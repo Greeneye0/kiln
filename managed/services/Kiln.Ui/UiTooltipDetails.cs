@@ -252,8 +252,8 @@ internal static unsafe class UiTooltipBridge
 
     internal static UiTooltipOpenResult Open()
     {
-        // a late call opens nothing, not even as Kiln's own
-        if (!ModContext.TryCaller("Ui.Values.OpenTooltipDetails", out var caller)) return new UiTooltipOpenResult(false, UiModCalls.Unloaded, 0, 0);
+        // a late call opens nothing, not even as Kiln's own; a retired mod's own call still throws as before 1.0 (native refuses its owner)
+        if (!UiModCalls.TryCaller("Ui.Values.OpenTooltipDetails", out var caller)) return new UiTooltipOpenResult(false, UiModCalls.Unloaded, 0, 0);
         var row = Ui.Values.TooltipCapability;
         UiValueBridge.RequireCapability(row);
         var t = UiValuesNative.T;

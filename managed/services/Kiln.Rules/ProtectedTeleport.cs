@@ -167,7 +167,8 @@ public sealed class ProtectedTrip
     /// <summary>The position asked for.</summary>
     public WorldPosition Target { get; }
 
-    /// <summary>Id of the mod that started it ("kiln" outside mod code); its rule set carries the same owner.</summary>
+    /// <summary>Id of the mod that started it ("kiln" outside mod code); its rule set carries the same owner. "" for a late
+    /// call with no mod on its thread (<see cref="ProtectedTeleport.To"/>).</summary>
     public string Owner { get; }
 
     /// <summary>Where it is now. Any thread.</summary>
@@ -262,18 +263,21 @@ public static class ProtectedTeleport
     public static bool Available => Capabilities.Is(Capability);
 
     /// <summary>Starts a protected teleport of <paramref name="player"/> to <paramref name="target"/> (metres). A trip that
-    /// cannot start ends at once with <see cref="ProtectedTeleportOutcome.Refused"/> and the reason; nothing moves then.</summary>
+    /// cannot start ends at once with <see cref="ProtectedTeleportOutcome.Refused"/> and the reason; nothing moves then. A
+    /// late call (code of a mod that already unloaded: its own thread, a timer or an await that resumed after it; a boot-time
+    /// author's code after its OnBoot) starts nothing: its trip has ended, Refused, "the mod has unloaded" (since 1.0).</summary>
     /// <exception cref="ArgumentException">The target is not in the world, or an option is out of its range.</exception>
     /// <exception cref="KilnUnavailableException">Not available on this build or side (<see cref="Available"/>).</exception>
     [TickThreadOnly]
     public static ProtectedTrip To(EntityId player, WorldPosition target, ProtectedTeleportOptions? options = null)
     {
+        if (!ModContext.TryCaller("ProtectedTeleport.To", out var mod)) return ProtectedTrips.Late(player, target, mod);
         Game.AssertTickThread();
         var o = options ?? ProtectedTeleportOptions.Default;
         var problem = ProtectedTrips.Problem(target, o);
         if (problem is not null) throw new ArgumentException($"ProtectedTeleport.To: {problem}", problem.StartsWith("target") ? nameof(target) : nameof(options));
         if (!Available) throw ServiceCaps.Unavailable(Capability);
-        return ProtectedTrips.Start(player, target, o, ModContext.CurrentMod);
+        return ProtectedTrips.Start(player, target, o, mod);
     }
 
     /// <summary>The player's trip that has not ended, or null. Any thread.</summary>

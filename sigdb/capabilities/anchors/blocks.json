@@ -12,7 +12,7 @@
     "managed/services/Kiln.Blocks/Affixes/AffixApplier.cs:778-805": "private static (CapabilityState, CapabilityReason, string) EffectsNow",
     "managed/services/Kiln.Blocks/Affixes/AffixApplier.cs:811-826": {"text": "_shownRolls = _shownEffects", "offset": 1},
     "managed/services/Kiln.Blocks/Affixes/Affixes.cs:57": "internal const string",
-    "managed/services/Kiln.Blocks/Affixes/Affixes.cs:287-296": {"text": "public static IReadOnlyList<RolledAffix>?", "offset": 1},
+    "managed/services/Kiln.Blocks/Affixes/Affixes.cs:299-308": {"text": "public static IReadOnlyList<RolledAffix>?", "offset": 1},
     "managed/services/Kiln.Blocks/BlockUi.Bindings.cs:20": "public const string Capability",
     "managed/services/Kiln.Blocks/BlockUi.Commands.cs:12": "internal const string",
     "managed/services/Kiln.Blocks/BlockUi.State.cs:8": "public const string StateCapability",

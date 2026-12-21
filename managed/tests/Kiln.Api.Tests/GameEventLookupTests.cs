@@ -248,10 +248,13 @@ public sealed unsafe class GameEventLookupTests : IDisposable
         {
             var posted = GameEvents.Post("AreaDepositEvent", new Dictionary<string, object?> { ["amount"] = 8 });
             lock (answers) answers.Add(posted);
-        }, () => _posts);
-        Kiln.TestKit.LateCalls.LateCall(old, () => GameEvents.Post(GameTypes.Find("AreaDepositEvent")!, new Dictionary<string, object?> { ["amount"] = 9 }),
-            () => _posts);
-        Assert.Equal(3, answers.Count);
+        }, () => _posts, refused: static _ => false);
+        Kiln.TestKit.LateCalls.LateCall(old, () =>
+        {
+            var posted = GameEvents.Post(GameTypes.Find("AreaDepositEvent")!, new Dictionary<string, object?> { ["amount"] = 9 });
+            lock (answers) answers.Add(posted);
+        }, () => _posts, refused: static _ => false);
+        Assert.Equal(6, answers.Count);
         Assert.All(answers, Assert.False);
         Assert.Equal(0, _posts);
     }

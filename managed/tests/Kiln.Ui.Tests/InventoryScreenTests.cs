@@ -225,7 +225,7 @@ public sealed unsafe class InventoryScreenTests : IDisposable
     {
         var mod = HostAccess.CreateContext(new ModInfo("panel-late", "Late", "1.0", "."), 94, ".");
         UiInventoryScreens.ScreenChanged(Screen(HudScreen.Backpack));
-        Kiln.TestKit.LateCalls.LateCall(mod, () => Ui.Inventory.AddPanel("late", (_, _) => { }), () => UiInventoryScreens.Showing().Count);
+        Kiln.TestKit.LateCalls.LateCall(mod, () => Ui.Inventory.AddPanel("late", (_, _) => { }), () => UiInventoryScreens.Showing().Count, refused: Kiln.TestKit.LateCalls.IsUnloadingRefusal);
         Assert.Empty(UiInventoryScreens.Showing());
     }
 

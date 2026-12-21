@@ -292,8 +292,11 @@ public sealed unsafe class GameSystemsHookTests : KilnTest
     public void A_late_call_of_an_unloaded_mod_switches_and_hooks_nothing()
     {
         var mod=NewMod("late-systems");
-        Kiln.TestKit.LateCalls.LateCall(mod,()=>GameSystems.SetEnabled("sample",false),()=>_native.Switches);
-        Kiln.TestKit.LateCalls.LateCall(mod,()=>GameSystems.Hook("sample",()=>{}),()=>(_native.Bound,_native.Owner));
+        // SetEnabled throws nothing; Hook keeps its pre-1.0 refusal of the retired instance ("the mod is unloading") and with
+        // no mod on the thread hooks nothing. Nothing else passes.
+        Kiln.TestKit.LateCalls.LateCall(mod,()=>GameSystems.SetEnabled("sample",false),()=>_native.Switches,refused:static _=>false);
+        Kiln.TestKit.LateCalls.LateCall(mod,()=>GameSystems.Hook("sample",()=>{}),()=>(_native.Bound,_native.Owner),
+            refused:Kiln.TestKit.LateCalls.IsUnloadingRefusal);
         Assert.Equal((0,false),(_native.Switches,_native.Bound));
     }
 

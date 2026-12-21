@@ -258,7 +258,10 @@ grants the owner of a C# mod whose kiln.mod.json says `"steamMessages": true`, a
 `owner_id(owner, buf, cap, out_len)`: an owner's id as the core keeps it (`mod:<manifest id>` for a Kiln mod's owner from
 Kiln.Host, a native mod's or a plugin's own id); kiln.registry resolves it with min_version 2 and binds a caller to its mod
 with it (the id without its kind prefix, lower case). An owner that is not alive is `KILN_ERR_REVOKED`, a buffer too small
-`KILN_ERR_BUFFER_TOO_SMALL` with the needed length.
+`KILN_ERR_BUFFER_TOO_SMALL` with the needed length. Since 1.0 (v3, appended at offset 32) it also has
+`managed_host(owner)`: 1 when Kiln.Host made the owner (a C# mod's), also after its revocation, else 0. kiln.world
+resolves it with min_version 3 and lays a `kiln.programs.json` declaration out by each world's type order only for a
+binding with such an owner; a native plugin's binding keeps name order ([world.md](world.md#registering-a-program)).
 
 One table is a service's and is read by the managed host (Kiln.Host and, since v5, Kiln.Content): `kiln.internal.registry`
 (`native/services/content/include/kiln_registry_host.h`), published by kiln-content.dll. Kiln.Host calls
@@ -387,8 +390,11 @@ nothing the next load of the same mod id would see. The helpers are internal to 
 - **Tests and the ratchet.** Test a converted member with `LateCalls.LateCall(mod, action, state)`
   (`managed/Kiln.TestKit/Shared/LateCalls.cs`, which a service's test project links): it retires the mod, runs the call
   as the dead instance on the tick, as the dead instance on a worker and with no mod on a worker under the mod's flow,
-  and fails when the state changed, a cleanup was subscribed on the retired mod, or the call threw anything but a kept
-  refusal. `managed/tests/Kiln.Contract.Tests/LateCallRatchetTests.cs` counts each service file's raw caller reads,
+  and fails when the state changed, a cleanup was subscribed on the retired mod, or the call threw anything but the kept
+  "has unloaded" refusal (an `InvalidOperationException` that says so). A member whose documented throw comes first (a
+  tick-only member's "tick thread" on a worker, "the mod is unloading") names it with `refused:`;
+  `LateCalls.IsUnloadingRefusal` passes "is unloading" only where the dead instance is on the thread, never with no mod
+  on it. `managed/tests/Kiln.Contract.Tests/LateCallRatchetTests.cs` counts each service file's raw caller reads,
   `ModAttribution` uses and `Retiring +=` against `LateCallRatchet.tsv` beside it: lower the rows of a file you convert in
   the same commit, and raise one only for plumbing that cannot use the helpers (an entry that sets the thread's mod, a
   dispatcher), saying why.

@@ -538,6 +538,12 @@ before. `allowFreeCrafting` and `allowKeepConsumables` in rules.json still deny 
 hooks are installed (`FreeCrafting`, `KeptConsumables`, `MapReveal`, `CraftButtons`) and counts (`CraftsFree`,
 `ConsumablesKept`).
 
+`freeCrafting` is a `kiln:playerRules` field too (since 1.0): a preset edit or data pack sets it to `true` or `false` (an
+explicit `false` on `kiln:creative` keeps `/creative`'s request off). The same limits and hooks decide as for a preset
+that sets it (`allowFreeCrafting`; `freeCraftingUnavailable`). Its joined client is `now`: the server sends the rule to a
+Kiln player's game with the player's other rules (kiln:rules), and that game's crafting menus enable Craft without the
+materials (kiln.items' dry run asks `kiln_rules_free_crafting_preview`), while the craft itself is the server's.
+
 How the hooks decide (all fail soft: a symbol that does not resolve, or a return address that does not follow a call to
 the hooked function, turns that one hook off):
 - **Free crafting**: the recipe function pays through the inventory payment (the one the storage upgrade uses) or, for
@@ -1112,6 +1118,13 @@ sneak mode (which that key switches) changes nothing in the flight (since 0.2.0-
 water, climbing, death, the rule ending, or leaving the building zone in `BuildingArea` mode ends it in the air and the
 character falls (creative mode's invulnerability covers the landing). A teleport in flight (fast travel, a bed) does
 not end it: the flight goes with the character (see "NoClip", what ends it), and it still lands and ends as above.
+
+**Presets** (since 1.0): `characterFlight` and `characterFlightTakeoff` are `kiln:playerRules` fields too, by the
+registry's lowerCamel names: `"characterFlight": "unlimited"` (`off`, `unlimited`, `buildingArea`) and
+`"characterFlightTakeoff": "flightKey"` (`jump`, `flightKey`). An edit is the preset's value, so `rules.json`'s
+`allowCharacterFlight`, the build's flight hooks and the player's game decide as for a preset that sets it: `Denied`
+names `characterFlight` (rules.json), `characterFlightUnavailable` (a build without the hooks) or
+`characterFlightTakeoffUnavailable` (a game without the flight key, which takes off by jumping) alike.
 
 ### Take-off: Jump or the flight key (since 0.2.0-dev.32.37)
 Each player picks how character flight takes off, in **Settings > Kiln > Character flight** (Kiln's client config

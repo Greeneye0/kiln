@@ -238,7 +238,6 @@ Kiln.Quests/Engine.cs	1	4	0
 Kiln.Quests/KnowledgeSettings.cs	1	0	0
 Kiln.Quests/LocalJournal.cs	1	1	0
 Kiln.Quests/SurvivorSummoning.cs	1	3	0
-Kiln.Registry/RegistryDeclared.cs	0	0	1
 Kiln.Registry/RegistryOutcomes.cs	1	1	0
 Kiln.Replication/Extension.cs	1	0	0
 Kiln.Replication/Filter.cs	1	0	0
@@ -254,8 +253,7 @@ Kiln.Rules/CreativeMenu.cs	2	0	0
 Kiln.Rules/CreativeNet.cs	1	0	0
 Kiln.Rules/FlightKeys.cs	1	0	0
 Kiln.Rules/NoClip.cs	1	0	0
-Kiln.Rules/ProtectedTeleport.cs	1	0	0
-Kiln.Rules/ProtectedTrips.cs	0	1	1
+Kiln.Rules/ProtectedTrips.cs	0	1	0
 Kiln.Rules/RuleZoneRuntime.cs	0	2	0
 Kiln.Rules/RulesFalls.cs	1	0	0
 Kiln.Rules/RulesNet.cs	1	0	0

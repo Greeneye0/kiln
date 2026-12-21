@@ -154,10 +154,10 @@ public sealed unsafe class FactionsPairTests : IDisposable
         Install();
         var old = Mod();
         var calls = () => string.Join("|", Calls);
-        Kiln.TestKit.LateCalls.LateCall(old, () => Factions.RelatePair(new EntityId(10), new EntityId(20), Relation.Neutral, 30), calls);
-        Kiln.TestKit.LateCalls.LateCall(old, () => Factions.ResetPairs(new EntityId(10)), calls);
-        Kiln.TestKit.LateCalls.LateCall(old, () => Factions.Relate(Faction.Fogger, Faction.Vukah, Relation.Hostile), calls);
-        Kiln.TestKit.LateCalls.LateCall(old, () => Factions.Reset(), calls);
+        Kiln.TestKit.LateCalls.LateCall(old, () => Factions.RelatePair(new EntityId(10), new EntityId(20), Relation.Neutral, 30), calls, refused: static _ => false);
+        Kiln.TestKit.LateCalls.LateCall(old, () => Factions.ResetPairs(new EntityId(10)), calls, refused: static _ => false);
+        Kiln.TestKit.LateCalls.LateCall(old, () => Factions.Relate(Faction.Fogger, Faction.Vukah, Relation.Hostile), calls, refused: static _ => false);
+        Kiln.TestKit.LateCalls.LateCall(old, () => Factions.Reset(), calls, refused: static _ => false);
         Assert.Empty(Calls);
     }
 }

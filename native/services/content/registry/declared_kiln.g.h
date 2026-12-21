@@ -629,6 +629,12 @@ inline constexpr std::pair<const char*, const char*> kKilnDeclared[] = {
       "doc": "x what dismantling gives back.",
       "joinedClient": "serverOnly"
     },
+    "freeCrafting": {
+      "type": "bool",
+      "ops": "set",
+      "doc": "Crafting takes no materials: the recipe's payment answers paid inside the game's own transaction (water is still taken; a production station's own cycle still takes its inputs). The player's game enables Craft without the materials too. Off where rules.json sets allowFreeCrafting false; denied where this server's build has no recipe-payment hook (freeCraftingUnavailable). Since 1.0.",
+      "joinedClient": "now"
+    },
     "keepConsumables": {
       "type": "bool",
       "ops": "set",
@@ -727,6 +733,28 @@ inline constexpr std::pair<const char*, const char*> kKilnDeclared[] = {
       "doc": "x how fast the character falls outside a glide (1 = the game's; 0 = no falling; at most 10). Multiplied across rule sets. Since 0.2.0-dev.32.12.",
       "joinedClient": "now"
     },
+    "characterFlight": {
+      "type": "enum",
+      "values": [
+        "off",
+        "unlimited",
+        "buildingArea"
+      ],
+      "ops": "set",
+      "doc": "The character itself flies: off (the game's own movement), unlimited (anywhere) or buildingArea (only inside a base's building zone; leaving it in the air ends the flight). Off on every server until its rules.json sets allowCharacterFlight; denied where this server's build has no flight hooks (characterFlightUnavailable); held back for a player whose game cannot fly it. An explicit off from any rule set wins, then the widest mode. Since 1.0.",
+      "joinedClient": "now"
+    },
+    "characterFlightTakeoff": {
+    )KILN"
+R"KILN(  "type": "enum",
+      "values": [
+        "jump",
+        "flightKey"
+      ],
+      "ops": "set",
+      "doc": "How characterFlight takes off: jump (any airborne step) or flightKey (the player turns flight on and off with Kiln's flight key). Unset: the player's own choice in their game. flightKey from any rule set wins, then jump. A player whose game has no Kiln with the flight key takes off by jumping (characterFlightTakeoffUnavailable while flight is on). It grants no flight. Since 1.0.",
+      "joinedClient": "now"
+    },
     "flightPose": {
       "type": "enum",
       "values": [
@@ -752,8 +780,7 @@ inline constexpr std::pair<const char*, const char*> kKilnDeclared[] = {
       "min": 0,
       "max": 1.7976931348623157e+308,
       "ops": "number",
-      "doc": "x flightVe)KILN"
-R"KILN(rticalSpeed while sprint is held (unset: 2.5; 1 = sprint changes nothing up or down). A player whose game cannot read it gets 2.5. The rule set set last that names one wins. Since 1.0.",
+      "doc": "x flightVerticalSpeed while sprint is held (unset: 2.5; 1 = sprint changes nothing up or down). A player whose game cannot read it gets 2.5. The rule set set last that names one wins. Since 1.0.",
       "joinedClient": "now"
     },
     "digRadius": {

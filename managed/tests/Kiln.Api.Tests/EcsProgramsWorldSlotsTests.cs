@@ -54,9 +54,9 @@ public sealed unsafe class EcsProgramsWorldSlotsTests : KilnTest
     private sealed record Call(int Transform, int Aggro, bool Read, bool Wrote);
 
     // The program: read CurrentTransform and DynamicAggro, write AggroTarget = transform + 1 and Health = aggro + 1.
-    private EcsPrograms.Binding Bind(WorldKind world, List<Call> calls)
+    private EcsPrograms.Binding Bind(WorldKind world, List<Call> calls, ModContext? mod = null)
     {
-        var r = As(NewMod("aggro-mod"), () => EcsPrograms.TryBind("aggro", c =>
+        var r = As(mod ?? NewMod("aggro-mod"), () => EcsPrograms.TryBind("aggro", c =>
         {
             var read = c.TryRead("CurrentTransform", out int transform) & c.TryRead("DynamicAggro", out int aggro);
             var wrote = read && c.TryWrite("AggroTarget", transform + 1) & c.TryWrite("Health", aggro + 1);
@@ -227,19 +227,22 @@ public sealed unsafe class EcsProgramsWorldSlotsTests : KilnTest
         binding.Dispose();
     }
 
-    // kiln.world holds a declaration in name order for the rest of the process when program_slot is asked outside the
-    // program's own calls while no world has laid it out (a native binder that asks at bind, as before 1.0;
-    // programs.cpp hold_name_order). Kiln.Api is never that asker, or a managed mod would lose each world's order:
+    // kiln.world lays a mod's declaration out by each world's type order only for a binding whose owner Kiln.Host made
+    // (kiln.internal.owners managed_host); a native plugin's binding keeps name order and the raw-layout guard, as
+    // before 1.0 (programs.cpp native_name_order). So Kiln.Api binds with the mod's own owner, every time, also when
+    // bound again after a reload. A slot is one world's, so it asks one only inside a call, whose world it reads:
     // binding, world changes, disposal and binding again ask nothing outside a call.
     [Theory]
     [InlineData(WorldKind.Server)]
     [InlineData(WorldKind.Client)]
     [InlineData(WorldKind.Prediction)]
-    public void Kiln_Api_asks_program_slot_only_inside_a_call_so_it_never_holds_a_declaration_in_name_order(WorldKind world)
+    public void Kiln_Api_binds_with_the_mods_owner_and_asks_program_slot_only_inside_a_call(WorldKind world)
     {
         _native.Caps = Programs | WorldSlots;
         var calls = new List<Call>();
-        var binding = Bind(world, calls);
+        var mod = NewMod("aggro-mod");
+        var binding = Bind(world, calls, mod);
+        Assert.Equal([mod.Owner], _native.BindOwners);  // the mod's owner, which Kiln.Host made
         Assert.Empty(_native.SlotAsks);  // binding asks nothing
         _native.Start(world, WorldA, transform: 1, aggro: 2);
         _native.Run("aggro");
@@ -248,7 +251,9 @@ public sealed unsafe class EcsProgramsWorldSlotsTests : KilnTest
         _native.Run("aggro");
         _native.Stop(world);
         binding.Dispose();
-        binding = Bind(world, calls);  // bound again (as after a reload): nothing asked either
+        var reloaded = NewMod("aggro-mod");  // a reload: the mod's new owner
+        binding = Bind(world, calls, reloaded);  // bound again: with the new owner, and nothing asked either
+        Assert.Equal([mod.Owner, reloaded.Owner], _native.BindOwners);
         _native.Start(world, WorldA, transform: 5, aggro: 6);
         _native.Run("aggro");
         _native.Stop(world);
@@ -393,10 +398,10 @@ public sealed unsafe class EcsProgramsWorldSlotsTests : KilnTest
         internal readonly List<(int Kind, string Name, int Answer)> SlotAsks = [];
         internal int SessionReads;
         internal Action? AfterAsk;
-        // program_slot asked while no call of the program runs: kiln.world would hold a declaration in name order for it
-        // (programs.cpp hold_name_order), so Kiln.Api must never do it
+        // program_slot asked while no call of the program runs: a slot is one world's, so Kiln.Api asks only inside a call
         internal bool InCall;
         internal int OutsideAsks;
+        internal readonly List<ulong> BindOwners = [];  // the owner of every bind (kiln.world asks the core who made it)
         private readonly Dictionary<string, (nint Callback, nint User)> _bound = [];
         private readonly Dictionary<ulong, string> _handles = [];
         private ulong _next;
@@ -497,6 +502,7 @@ public sealed unsafe class EcsProgramsWorldSlotsTests : KilnTest
             var k = key.ToString();
             if (k != "aggro") return 2;
             if (self._bound.ContainsKey(k)) return 1;
+            self.BindOwners.Add(owner);
             self._bound[k] = ((nint)each, (nint)user);
             *handle = 1;  // the program's slot + 1: what program_slot takes
             self._handles[*handle] = k;
@@ -512,6 +518,7 @@ public sealed unsafe class EcsProgramsWorldSlotsTests : KilnTest
             var k = key.ToString();
             if (k != "aggro" || kind is not (1 or 2)) return 2;
             if (self._bound.ContainsKey(k)) return 1;
+            self.BindOwners.Add(owner);
             self._bound[k] = ((nint)each, (nint)user);
             *handle = (++self._next << 12) | ((ulong)kind << 8) | 1;  // program_slot takes the low byte
             self._handles[*handle] = k;

@@ -37,6 +37,9 @@ KilnOwner owner_create(std::string_view id);
 KilnOwner owner_create_managed_host(std::string_view id);
 // Alive and made by owner_create_managed_host (fixed for the owner's life; owner ids are never reused).
 bool owner_managed_host(KilnOwner owner);
+// Made by owner_create_managed_host, alive or revoked since (owner ids are never reused, so this never changes for an
+// owner): kiln.internal.owners v3 managed_host, kiln.world's test of a Kiln.Api binding.
+bool owner_made_by_managed_host(KilnOwner owner);
 // An owner made through the public KilnApi's owner_create (api.cpp g_api: plugins, native mods, early plugins), not by
 // Kiln's own services (their KilnApi) or the managed host. Its name is its maker's choice, so a "kiln."-prefixed one does
 // not make it Kiln's where the name is a claim others rely on: kiln.gate.functions' link aliases (review-Z F1).

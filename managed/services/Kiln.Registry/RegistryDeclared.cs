@@ -138,13 +138,16 @@ public static partial class Registries
     /// fields and optional entries). Call it in OnLoad, before the stage; a file in the mod's registries/ folder declares the
     /// same way without code. Other mods edit it from then on as they edit the game's registries. Since 0.2.0-dev.32.</summary>
     /// <param name="schemaJson">The schema document.</param>
+    /// <returns>Ok, or every reason Kiln refused it. A late call (code of a mod that already unloaded: its own thread, a timer
+    /// or an await that resumed after it; a boot-time author's code after its OnBoot) declares nothing: not Ok, "the mod has
+    /// unloaded" (since 1.0).</returns>
     [AnyThread, RequiresCapability("kiln.registry")]
     [Experimental("KILNX031")]
     public static RegistryDeclareResult Declare(string schemaJson)
     {
         ArgumentException.ThrowIfNullOrEmpty(schemaJson);
-        var owner = CallingMod().Owner;
-        var (rc, text) = DeclaredNative.Require().Declare(owner, schemaJson);
+        if (CallingMod("Registries.Declare", out _) is not { } mod) return LateDeclare;
+        var (rc, text) = DeclaredNative.Require().Declare(mod.Owner, schemaJson);
         return Result(rc, text);
     }
 
@@ -168,12 +171,16 @@ public static partial class Registries
     /// new values.</summary>
     /// <param name="registry">The registry's name.</param>
     /// <param name="entries">The entries.</param>
+    /// <returns>Ok, or every reason Kiln refused them. A late call (as for <see cref="Declare"/>) sets nothing: not Ok, "the
+    /// mod has unloaded" (since 1.0).</returns>
     [AnyThread, RequiresCapability("kiln.registry")]
     [Experimental("KILNX031")]
     public static RegistryDeclareResult SetDeclaredEntries(string registry, JsonObject entries)
     {
         ArgumentException.ThrowIfNullOrEmpty(registry); ArgumentNullException.ThrowIfNull(entries);
-        var (rc, text) = DeclaredNative.Require().Entries(CallingMod().Owner, registry, entries.ToJsonString());
+        var native = DeclaredNative.Require();
+        if (CallingMod("Registries.SetDeclaredEntries", out _) is not { } mod) return LateDeclare;
+        var (rc, text) = native.Entries(mod.Owner, registry, entries.ToJsonString());
         return Result(rc, text);
     }
 
@@ -182,12 +189,14 @@ public static partial class Registries
     /// already ran. Dispose to stop; the mod's unload stops it too.</summary>
     /// <param name="registry">The registry's name.</param>
     /// <param name="changed">The handler.</param>
+    /// <returns>The watch. A late call (as for <see cref="Declare"/>) watches nothing: its watch never calls, and disposing it
+    /// does nothing (since 1.0).</returns>
     [AnyThread, RequiresCapability("kiln.registry")]
     [Experimental("KILNX031")]
     public static IDisposable WatchDeclared(string registry, Action<DeclaredRegistryValues> changed)
     {
         ArgumentException.ThrowIfNullOrEmpty(registry); ArgumentNullException.ThrowIfNull(changed);
-        var mod = CallingMod();
+        if (CallingMod("Registries.WatchDeclared", out _) is not { } mod) return DeclaredWatchers.None;
         return DeclaredWatchers.Add(registry, values => { if (mod.Alive) mod.Scheduler.Post(() => ModInvoke.Run(mod, () => changed(values), "declared registry")); }, mod);
     }
 
@@ -195,22 +204,25 @@ public static partial class Registries
     /// edit IR of a data pack's "registry" section, one batch). It is this mod's layer until <see cref="RevertDeclared"/> or
     /// the mod's unload; the result names the edits Kiln refused and why.</summary>
     /// <param name="edits">The edits, as an IR "edits" array.</param>
+    /// <returns>The change. A late call (as for <see cref="Declare"/>) changes nothing: handle 0, nothing taken, refused with
+    /// "the mod has unloaded" (since 1.0).</returns>
     [AnyThread, RequiresCapability("kiln.registry")]
     [Experimental("KILNX031")]
     public static DeclaredChange ChangeDeclared(JsonArray edits)
     {
         ArgumentNullException.ThrowIfNull(edits);
-        var mod = CallingMod();
+        if (CallingMod("Registries.ChangeDeclared", out _) is not { } mod) return LateChange;
         var ir = new JsonObject { ["ir"] = 1, ["mod"] = mod.Info.Id.ToLowerInvariant(), ["stage"] = "alter", ["source"] = "managed:" + mod.Info.Id, ["edits"] = edits.DeepClone() };
         return SubmitDeclared(mod, ir);
     }
 
     /// <summary>Submit one reversible set under a key local to this mod. Revert the handle before reusing the key.
-    /// A successful submission can still be overridden by another writer. Older registry hosts refuse the envelope.</summary>
+    /// A successful submission can still be overridden by another writer. Older registry hosts refuse the envelope. A late
+    /// call (as for <see cref="Declare"/>) submits nothing: handle 0, refused with "the mod has unloaded" (since 1.0).</summary>
     [Experimental("KILNX031"), TickThreadOnly, RequiresCapability("kiln.registry")]
     public static DeclaredChange SetDeclaredNumber(string key, DeclaredNumberField target, int value)
     {
-        var mod = CallingMod();
+        if (CallingMod("Registries.SetDeclaredNumber", out _) is not { } mod) return LateChange;
         if (LibraryExecution.ReadOnly || LibraryExecution.InObservation || !Game.IsTickThread || !Kiln.Backend.Current.OnServerWorldThread)
             throw new InvalidOperationException("Submit a named registry edit from an independent server tick.");
         if (key is null || !Regex.IsMatch(key, @"\A[a-z][a-zA-Z0-9]{0,63}\z"))
@@ -242,9 +254,21 @@ public static partial class Registries
 
     /// <summary>Takes back a live change of declared registries this mod made.</summary>
     /// <param name="handle">What <see cref="ChangeDeclared"/> gave.</param>
+    /// <returns>True when it was taken back. False for a late call (as for <see cref="Declare"/>), which takes back nothing
+    /// (an unloaded mod's changes went with it; since 1.0).</returns>
     [AnyThread, RequiresCapability("kiln.registry")]
     [Experimental("KILNX031")]
-    public static bool RevertDeclared(ulong handle) => handle != 0 && DeclaredNative.Require().Revert(CallingMod().Owner, handle) == DeclaredNative.Ok;
+    public static bool RevertDeclared(ulong handle)
+    {
+        if (handle == 0) return false;
+        var native = DeclaredNative.Require();
+        return CallingMod("Registries.RevertDeclared", out _) is { } mod && native.Revert(mod.Owner, handle) == DeclaredNative.Ok;
+    }
+
+    // A late call (code of a mod that already unloaded: its own thread, a timer or an await that resumed after it; a boot-time
+    // author's code after its OnBoot) reaches no back-end: these are its answers (CallingMod).
+    private static RegistryDeclareResult LateDeclare => new(false, [UnloadedReason]);
+    private static DeclaredChange LateChange => new(0, 0, [UnloadedReason]);
 
     private static RegistryDeclareResult Result(int rc, string text)
     {
@@ -294,11 +318,16 @@ internal static unsafe class DeclaredWatchers
     private static readonly List<(string Registry, Action<DeclaredRegistryValues> Fn, ModContext? Mod)> Handlers = [];
     private static bool _subscribed;
 
+    /// <summary>A watch that never calls: a late WatchDeclared's answer.</summary>
+    internal static readonly IDisposable None = new Stop(() => { });
+
     internal static IDisposable Add(string registry, Action<DeclaredRegistryValues> fn, ModContext? mod)
     {
         var item = (registry, fn, mod);
-        lock (Gate) Handlers.Add(item);
-        if (mod is not null) mod.Retiring += () => { lock (Gate) Handlers.Remove(item); };
+        Action remove = () => { lock (Gate) Handlers.Remove(item); };
+        // a mod that went gone after its late check stores nothing (its Retiring would never run, and the handler would hold it)
+        if (mod is null) lock (Gate) Handlers.Add(item);
+        else if (!mod.TryRegister(() => { lock (Gate) Handlers.Add(item); }, remove, remove)) return None;
         EnsureSubscribed();
         // already resolved: the current values at once (as the native subscription gives a new subscriber)
         if (Registries.Declared(registry) is { Staged: true } now) fn(now);

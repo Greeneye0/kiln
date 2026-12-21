@@ -660,6 +660,22 @@ public sealed class UiRichBlockTests : IDisposable
             .. Enumerable.Repeat("read True 0 True", 3)], answers);
     }
 
+    // Code of no mod (and of no gone mod's flow) where there is no overlay: Publish names the overlay first, as in 33.23. Only
+    // the late check comes before it.
+    [Fact]
+    public void Publish_from_no_mods_code_without_an_overlay_names_the_overlay_first()
+    {
+        _game.Available = false;
+        var outer = ModContext.CurrentMod;
+        ModContext.CurrentMod = null;
+        try
+        {
+            ModAttribution.WithoutModFlow(() => Assert.Throws<KilnUnavailableException>(
+                () => { _ = BlockUi.Bindings.Publish("gold", new UiDataSnapshot.Scalar(new UiScalar.Int64(7))); }));
+        }
+        finally { ModContext.CurrentMod = outer; }
+    }
+
     [Theory]
     [InlineData("b", "a", "a", "b")]       // a loop
     [InlineData("a", null, "a", "zz")]     // a missing parent

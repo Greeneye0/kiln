@@ -44,8 +44,9 @@ internal static unsafe class BlocksBridge
     }
 
     /// <summary>The calling mod's owner: its layers come off with it. A late caller (code of a mod that already unloaded)
-    /// gets its revoked owner, untracked (Blocks.Define's ledger; StationMenus.Define asks <see cref="TryCallerOwner"/>).</summary>
-    public static ulong CallerOwner() => Content.Owner("StationMenus.Define");
+    /// gets its revoked owner, untracked (Blocks.Define's ledger, whose late call the log names; StationMenus.Define asks
+    /// <see cref="TryCallerOwner"/>).</summary>
+    public static ulong CallerOwner() => Content.Owner("Blocks.Define");
 
     /// <summary>The calling mod's owner, tracked: false for a late call (code of a mod that already unloaded; logged once),
     /// and the caller does nothing. Kiln's own call outside a mod throws.</summary>
