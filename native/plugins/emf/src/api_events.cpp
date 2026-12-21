@@ -211,7 +211,7 @@ void KILN_CALL relay_each(KilnProgramCtx*, uint64_t* iter, KilnEntity, void* use
 // the update are the same ones.
 uint32_t world_slots_flag() {
     return S.world->capabilities && (S.world->capabilities() & KILN_INTERNAL_WORLD_CAP_WORLD_SLOTS_33X)
-               ? uint32_t{KILN_INTERNAL_PROGRAM_WORLD_SLOTS_33X}
+               ? KILN_INTERNAL_PROGRAM_WORLD_SLOTS_33X
                : 0u;
 }
 

@@ -19,8 +19,9 @@
  * names. Host tests pin both values (world/tests/programs_test.cpp).
  */
 #pragma once
+#include <cstdint>
 
-enum {
-    KILN_INTERNAL_PROGRAM_WORLD_SLOTS_33X = 0x10000u,    /* KilnProgramDesc.flags; 1.0: KILN_PROGRAM_WORLD_SLOTS */
-    KILN_INTERNAL_WORLD_CAP_WORLD_SLOTS_33X = 1u << 8,   /* KilnWorldApi.capabilities(); 1.0: KILN_WORLD_CAP_WORLD_SLOTS */
-};
+// Plain uint32_t, not an enum: OR-ed with kiln_world.h's enums (KILN_PROGRAM_*, KILN_WORLD_CAP_*) an enum of its own
+// would be a C++20 deprecated enum-enum conversion.
+inline constexpr uint32_t KILN_INTERNAL_PROGRAM_WORLD_SLOTS_33X = 0x10000u;   // KilnProgramDesc.flags; 1.0: KILN_PROGRAM_WORLD_SLOTS
+inline constexpr uint32_t KILN_INTERNAL_WORLD_CAP_WORLD_SLOTS_33X = 1u << 8;  // capabilities(); 1.0: KILN_WORLD_CAP_WORLD_SLOTS
