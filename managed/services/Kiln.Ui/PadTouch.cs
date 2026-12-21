@@ -293,6 +293,7 @@ internal static unsafe class PadTouchPump
         if (mod is { Unloading: true }) throw new InvalidOperationException("the mod is unloading");
         EnsureTick();
         var sub = new Sub(handler, mod);
+        var late = false;
         lock (Lock)
         {
             sub.Since = Newest();  // changes already published are not this subscriber's (and the first read starts the look)
@@ -303,12 +304,17 @@ internal static unsafe class PadTouchPump
                 if (!mod.TryOnRetiring(sub.Dispose) || mod.Unloading || !mod.Alive)
                 {
                     sub.Dispose();
-                    throw new InvalidOperationException("the mod is unloading");
+                    // a boot author whose OnBoot ended after OnTouchpad's late check (still alive, not unloading): the late
+                    // answer that check gives, never a throw (before 1.0 it subscribed); one unloading or gone keeps the refusal
+                    if (mod is not { Alive: true, Unloading: false }) throw new InvalidOperationException("the mod is unloading");
+                    late = true;
                 }
             }
-            _subs = [.. _subs, sub];
+            if (!late) _subs = [.. _subs, sub];
         }
-        return sub;
+        if (!late) return sub;
+        ModContext.LateCall("PadInput.OnTouchpad", mod);  // logs that it did nothing (once for the mod and member)
+        return UiModCalls.Nothing();
     }
 
     private static void EnsureTick()

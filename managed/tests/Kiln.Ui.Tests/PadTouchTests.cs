@@ -436,6 +436,27 @@ public sealed unsafe class PadTouchTests : IDisposable
         finally { HostAccess.Current = previous; }
     }
 
+    // A boot author whose OnBoot ends between OnTouchpad's late check and its subscription (the main thread ends the boot as
+    // the mod's own thread subscribes): the late call's answer, logged, never a throw on its thread (before 1.0 it
+    // subscribed); no subscriber is left. A retired mod keeps its refusal.
+    [Fact]
+    public void A_boot_author_whose_boot_ends_as_it_subscribes_gets_the_late_answer()
+    {
+        var backend = (FakeUiTable.Backend)Backend.Current;
+        var mod = HostAccess.CreateContext(new ModInfo("booter", "Booter", "1.0.0", "."), 74, ".");
+        mod.EndBoot();  // after OnTouchpad's late check let the call through
+        var sub = PadTouchPump.Add(_ => { }, mod);
+        Assert.Same(UiModCalls.Nothing(), sub);
+        Assert.Equal(0, PadTouchPump.Subscribers);
+        sub.Dispose();
+        lock (backend.Logs)
+            Assert.Contains(backend.Logs, l => l.Contains("booter", StringComparison.Ordinal) &&
+                l.Contains("PadInput.OnTouchpad was called after", StringComparison.Ordinal));
+        mod.Retire();
+        Assert.Throws<InvalidOperationException>(() => PadTouchPump.Add(_ => { }, mod));
+        Assert.Equal(0, PadTouchPump.Subscribers);
+    }
+
     [Fact]
     public void A_background_subscriber_owns_its_framework_delegate()
     {
