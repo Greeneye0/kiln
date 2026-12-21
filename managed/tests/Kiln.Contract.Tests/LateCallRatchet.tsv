@@ -246,7 +246,6 @@ Kiln.Players/JumpSelection.cs	1	2	1
 Kiln.Players/PlayerActionHolds.cs	1	0	0
 Kiln.Players/PlayerAdmin.cs	2	0	0
 Kiln.Players/PlayerGearVisibility.cs	1	0	1
-Kiln.Players/PlayerInvisible.cs	1	0	1
 Kiln.Players/Players.cs	2	0	1
 Kiln.Players/Progression.cs	1	0	0
 Kiln.Players/RespawnChoice.cs	2	0	0

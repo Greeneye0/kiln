@@ -195,18 +195,12 @@ public static partial class Players
     {
         if (!player.IsPlayer)
             throw new ArgumentException($"Players.SetInvisible: {player} is not a player entity (1 to 1023)", nameof(player));
-        var mod = ModContext.CurrentMod;
+        // a late call of a mod that unloaded (its thread, a timer, an await): its holds ended with it, and one taken now
+        // would keep the player invisible for good
+        if (!ModContext.TryCaller("Players.SetInvisible", out var mod)) return;
         // one key per loaded mod (its owner: a reload of the mod is another owner), "kiln" for Kiln's own callers
         var key = mod is null ? "kiln" : $"mod:{mod.Owner:x}";
-        if (invisible)
-        {
-            RequireInvisible("Players.SetInvisible");
-            if (mod is not null)
-                lock (InvisibleGate)
-                    if (InvisibleMods.Add(mod))
-                        mod.Retiring += () => ReleaseInvisibleKey(key, mod);
-        }
-        SetInvisibleBy(key, player, invisible);
+        SetInvisibleBy(key, player, invisible, mod);
     }
 
     /// <summary>The player is held invisible now (<see cref="SetInvisible"/> of any mod, or a status). False for any
@@ -220,8 +214,10 @@ public static partial class Players
     }
 
     /// <summary>Kiln.Blocks' statuses: one hold per key (a status's tag), as <see cref="SetInvisible"/> keeps one per mod.
-    /// A start throws as SetInvisible does; an end never throws.</summary>
-    internal static void SetInvisibleBy(string key, EntityId player, bool invisible)
+    /// A start throws as SetInvisible does; an end never throws. <paramref name="mod"/>: the mod whose hold it is, which
+    /// ends at its unload; a mod that is gone takes none (the check and the add are under the lock its unload's release
+    /// takes, so the hold is either refused or seen by that release).</summary>
+    internal static void SetInvisibleBy(string key, EntityId player, bool invisible, ModContext? mod = null)
     {
         if (!player.IsPlayer) return;
         if (invisible)
@@ -232,6 +228,15 @@ public static partial class Players
                 throw new InvalidOperationException($"Players.SetInvisible: {player} is not a player in game");
             lock (InvisibleGate)
             {
+                if (mod is not null)
+                {
+                    if (mod.Gone) return;
+                    if (InvisibleMods.Add(mod) && !mod.TryOnRetiring(() => ReleaseInvisibleKey(key, mod)))
+                    {
+                        InvisibleMods.Remove(mod);
+                        return;
+                    }
+                }
                 if (!InvisibleHolds.TryGetValue(player.Value, out var h) || h.SteamId != who.SteamId || h.Name != who.Name)
                     InvisibleHolds[player.Value] = h = new InvisibleHold(who.SteamId, who.Name);
                 h.Keys.Add(key);
