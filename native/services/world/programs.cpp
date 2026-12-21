@@ -18,6 +18,7 @@
 #include "game_functions/gameplay.g.h"
 #include "game_functions/items.g.h"
 #include "game_functions/world.g.h"
+#include "kiln_world_slots_internal.h"
 #include "layout.h"
 #include "world_internal.h"
 #include "wraps.h"
@@ -45,6 +46,10 @@ constexpr uint32_t kMaxIterBytes = 4096;
 constexpr uint32_t kAllowedFlags = KILN_PROGRAM_SYSTEM | KILN_PROGRAM_INIT | KILN_PROGRAM_HOST_ONLY |
                                    KILN_PROGRAM_EXCLUSIVE | KILN_PROGRAM_CHUNKED | KILN_PROGRAM_PINNED |
                                    KILN_PROGRAM_BARRIER;
+// In the refusal of a program whose slots are in name order, in a world with another order: what a native program can do.
+// A mod's own declaration (kiln.programs.json) has no such flag, so its refusal does not name it. 33.x: empty, as
+// before (the flag is Kiln-internal, kiln_world_slots_internal.h, and 33.x documents none); 1.0 names its public flag.
+constexpr const char* kOrderHint = "";
 constexpr uint32_t kEngineSkipped = 0x20;  // entry flag set at finalize: a required singleton is missing
 constexpr uint32_t kClientFlag = 0x1;      // descriptor flag: a client-world program (the client world runs only these)
 constexpr uint32_t kEngineBit = 0x40;      // an engine bit the prediction storage's rule names (chapter 14 section 1)
@@ -90,10 +95,13 @@ struct Program : ProgramLayout {  // name, lists, singleton masks, group counts:
     void* user = nullptr;
     bool internal = false;
     ProgramPrunedFn pruned = nullptr;  // set: unknown other-write names are dropped, not fatal (the write program)
-    // Set (the write program, 0.2.0-dev.32.11): laid out by each server world's type indices at its registration, not
-    // held to name order (layout.h, engine_slots); world_slots is that registration's layout, g_mutex.
+    // KILN_INTERNAL_PROGRAM_WORLD_SLOTS_33X (never in `flags`, which are the engine's): laid out by each world's type
+    // indices at its registration, not held to name order (layout.h, engine_slots). A program of one world only, so one layout is
+    // enough: world_slots is that registration's, empty while the program is in no world (g_mutex). A client-table side's
+    // slots change only while no call of it can run (its session is 0 and calls_in reads 0).
     bool engine_slots = false;
     WorldSlots world_slots;
+    std::string moved_said;  // g_mutex: the types kiln.log last named as out of name order (say_moved)
     std::string reserved_mod, reserved_key, reservation; // immutable, captured before engine normalization/pruning
     EngineDesc desc{};
     int slot = -1;  // trampoline index
@@ -510,6 +518,22 @@ void prune_unknown(Program& p, uintptr_t world) {
     p.desc.other_write = NameListE{l.refs.data(), l.refs.size()};
 }
 
+const char* world_name(uint32_t kind);
+
+// The types a world orders differently from their names, once in kiln.log for a world-slots program, with
+// the game build (the start of the exe's SHA-256): nothing to act on, the program runs with the world's own slots.
+void say_moved(Program& p, uint32_t kind) {  // g_mutex held
+    const std::string& moved = p.world_slots.moved;
+    if (moved.empty() || moved == p.moved_said) return;
+    p.moved_said = moved;
+    KilnBuildInfo build{};
+    build.size = sizeof build;
+    const bool known = g_api->build_info && g_api->build_info(&build) == KILN_OK && build.exe_sha256[0];
+    KW_I("program %s: on this game build (%.12s) the %s orders types differently from their names, and its slots follow the "
+         "world (name order, engine type index; * moves): %s", p.name.c_str(), known ? build.exe_sha256 : "unknown",
+         world_name(kind), moved.c_str());
+}
+
 void register_into(uintptr_t world) {
     std::lock_guard lock(g_mutex);
     const auto count_at = reinterpret_cast<const uint16_t*>(world + L.programs_count);
@@ -522,7 +546,7 @@ void register_into(uintptr_t world) {
         p->world_slots = WorldSlots{};
         WorldSlots slots;
         if (p->engine_slots) {
-            // Kiln's own write program: laid out by this world's type indices, no provisional slot to agree with
+            // laid out by this world's type indices: no provisional slot to agree with
             if (!engine_slots(*p, world, slots, why)) {
                 p->state.store(KILN_PROGRAM_REFUSED);
                 KW_E("program %s refused: %s", p->name.c_str(), why.c_str());
@@ -533,7 +557,7 @@ void register_into(uintptr_t world) {
             // its layout while this world sets up (validate() lays it out again by type index for the comparison).
             ProgramLayout copy;
             if (p->worlds != kWorldBitServer) copy = static_cast<const ProgramLayout&>(*p);
-            if (!validate(p->worlds != kWorldBitServer ? copy : *p, world, why)) {
+            if (!validate(p->worlds != kWorldBitServer ? copy : *p, world, why, p->reserved_mod.empty() ? kOrderHint : "")) {
                 p->state.store(KILN_PROGRAM_REFUSED);
                 KW_E("program %s refused: %s", p->name.c_str(), why.c_str());
                 continue;
@@ -583,8 +607,9 @@ void register_into(uintptr_t world) {
                 text += (text.empty() ? "" : ", ") + std::string(kListName[e.list]) + " " + e.name + " #" +
                         std::to_string(e.index) + " @" + std::to_string(e.slot);
             }
-            KW_I("program %s: laid out by this world's type indices: %s", p->name.c_str(), text.empty() ? "no other-entity slots" : text.c_str());
+            if (!text.empty()) KW_I("program %s: laid out by this world's type indices: %s", p->name.c_str(), text.c_str());
             p->world_slots = std::move(slots);
+            say_moved(*p, KILN_WORLD_SERVER);
         }
     }
     KW_I("world 0x%llx: %u Kiln programs; the program table holds %u of %lld",
@@ -631,6 +656,11 @@ void latch_client(const std::string& why) {
     KW_E("%s", reason->c_str());
 }
 
+// A client-table program is in no client world (g_mutex held): program_slot answers -1 for a world-slots one.
+void forget_side_slots(Program* p) {
+    if (!(p->worlds & kWorldBitServer)) p->world_slots = WorldSlots{};
+}
+
 // After the latch, one truth for every side (g_mutex held): refused with the latch's reason, out of every registration
 // (session 0: no call starts), also the ones registered before the latch in the same client world. program_world_state,
 // EcsProgramRefusedEvent and TryBind all read it.
@@ -640,6 +670,7 @@ void latch_all_sides() {
         for (uint32_t kind = 1; kind < KILN_WORLD_KINDS; ++kind) {
             Side& s = p->side[kind];
             if (!s.enabled) continue;
+            forget_side_slots(p);
             s.session.store(0, std::memory_order_seq_cst);
             s.state.store(KILN_PROGRAM_REFUSED);
             s.reason.store(reason);
@@ -660,12 +691,15 @@ struct RegisterStep {
     uintptr_t entry = 0;
     bool ok = false;
     unsigned long code = 0;
+    ProgramLayout copy;  // the layout checked against (world slots: made for) that world
+    WorldSlots slots;
 };
 void register_step(void* raw) {
     auto& r = *static_cast<RegisterStep*>(raw);
     const auto count_at = reinterpret_cast<const uint16_t*>(r.world + L.programs_count);
-    ProgramLayout copy = static_cast<const ProgramLayout&>(*r.p);
-    if (!validate(copy, r.world, r.why)) {
+    r.copy = static_cast<const ProgramLayout&>(*r.p);
+    if (!(r.p->engine_slots ? engine_slots(r.copy, r.world, r.slots, r.why)
+                            : validate(r.copy, r.world, r.why, r.p->reserved_mod.empty() ? kOrderHint : ""))) {
         r.result = RegisterStep::REFUSED;
         return;
     }
@@ -719,6 +753,7 @@ void register_into_client(uintptr_t world) {
             s.session.store(0, std::memory_order_seq_cst);
             s.entry.store(0);
             s.engine_id.store(0);
+            forget_side_slots(p);
             if (s.calls_in.load(std::memory_order_seq_cst) != 0 && !g_latched.load())
                 latch_client("a call of a Kiln program of the last client world was still running when this one registered");
             if (g_latched.load()) {  // nothing more after the latch (latch_all_sides below says why, for every side)
@@ -772,6 +807,13 @@ void register_into_client(uintptr_t world) {
             }
             s.entry.store(step.entry);
             s.engine_id.store(step.id);
+            if (p->engine_slots) {
+                // Before the session opens the side: no call of it runs (calls_in read 0 above) and none starts yet. Only
+                // the slots: the engine's descriptor points into the program's own names.
+                for (int id = 0; id < L_LISTS; ++id) p->lists[id].slot = step.copy.lists[id].slot;
+                p->world_slots = std::move(step.slots);
+                say_moved(*p, kind);
+            }
             s.session.store(session, std::memory_order_seq_cst);
             if (!faulted) s.state.store(KILN_PROGRAM_ACTIVE);
             ++registered;
@@ -831,6 +873,7 @@ void refuse_client_world(uintptr_t world, const char* why) {
             s.session.store(0, std::memory_order_seq_cst);
             s.entry.store(0);
             s.engine_id.store(0);
+            forget_side_slots(p);
             if (s.state.load() != KILN_PROGRAM_FAULTED) refuse_side(p, s, kind, text);
         }
 }
@@ -863,7 +906,8 @@ void on_world(uintptr_t world) {
         // a new server world: no registration's slots of the last one stand (program_world_slots), also when this one
         // registers nothing
         std::lock_guard lock(g_mutex);
-        for (Program* p : g_programs) p->world_slots = WorldSlots{};
+        for (Program* p : g_programs)
+            if (p->worlds & kWorldBitServer) p->world_slots = WorldSlots{};  // a client world's stay: it may run now
     }
     if (const char* why = table_closed(world, true)) {
         KW_E("server world 0x%llx: %s; no Kiln programs registered", static_cast<unsigned long long>(world), why);
@@ -1016,13 +1060,18 @@ KilnResult register_program_in(KilnOwner owner, const KilnProgramDesc* d, KilnHa
         return KILN_ERR_UNAVAILABLE;
     }
     if (!valid_name(name, false) || name.size() > 63) return refuse("name must be 1-63 characters [A-Za-z0-9_]");
-    if (d->flags & ~kAllowedFlags) return refuse("unsupported flags");
+    // Kiln's own bit (kiln_world_slots_internal.h): the engine's descriptors never hold it
+    const bool world_slots = d->flags & KILN_INTERNAL_PROGRAM_WORLD_SLOTS_33X;
+    if (d->flags & ~(kAllowedFlags | KILN_INTERNAL_PROGRAM_WORLD_SLOTS_33X)) return refuse("unsupported flags");
+    if (world_slots && (worlds & (worlds - 1)))
+        return refuse("slots in each world's own type order are for a program of one world");
     if (!internal && (!d->each) == (!d->update)) return refuse("set exactly one of each / update");
 
     auto* p = new Program();  // never freed (the engine keeps &p->desc)
     p->owner = owner;
     p->name = name;
-    p->flags = d->flags;
+    p->flags = d->flags & ~uint32_t{KILN_INTERNAL_PROGRAM_WORLD_SLOTS_33X};
+    p->engine_slots = world_slots;
     p->each = d->each;
     p->update = d->update;
     p->user = d->user;
@@ -1155,12 +1204,13 @@ KilnResult register_program_in(KilnOwner owner, const KilnProgramDesc* d, KilnHa
     g_by_slot[p->slot] = p;
     g_programs.push_back(p);
     if (out) *out = static_cast<KilnHandle>(g_programs.size());
-    KW_I("program %s accepted (%s, flags 0x%x, iterator %u bytes%s)", name.c_str(),
+    KW_I("program %s accepted (%s, flags 0x%x, iterator %u bytes%s%s)", name.c_str(),
          internal ? "internal" : (p->each ? "each" : "raw"), p->flags, p->iter_size,
          worlds == kWorldBitServer ? ""
          : worlds == kWorldBitClient ? ", client world"
          : worlds == kWorldBitPrediction ? ", prediction storage"
-         : worlds == (kWorldBitServer | kWorldBitClient) ? ", server and client worlds" : ", several worlds");
+         : worlds == (kWorldBitServer | kWorldBitClient) ? ", server and client worlds" : ", several worlds",
+         world_slots ? ", slots in each world's own type order" : "");
     return KILN_OK;
 }
 }  // namespace
@@ -1187,6 +1237,7 @@ int32_t program_slot(KilnHandle h, int32_t kind, KilnStr name) {
         default: return -1;
     }
     std::lock_guard lock(g_mutex);
+    if (p->engine_slots && !p->world_slots.world) return -1;  // in no world: it has no layout now
     for (int id : ids) {
         if (id < 0) continue;
         const List& l = p->lists[id];
@@ -1210,14 +1261,6 @@ KilnResult program_info(KilnHandle h, KilnWorldProgramInfo* out) {
 
 void program_set_prune(KilnHandle h, ProgramPrunedFn removed) {
     if (Program* p = by_handle(h)) p->pruned = removed;
-}
-
-bool program_set_engine_slots(KilnHandle h) {
-    Program* p = by_handle(h);
-    if (!p || p->worlds != kWorldBitServer || g_registered_once.load()) return false;
-    std::lock_guard lock(g_mutex);
-    p->engine_slots = true;
-    return true;
 }
 
 bool program_world_slots(KilnHandle h, uintptr_t world, WorldSlots* out) {
@@ -1540,7 +1583,8 @@ KilnResult KILN_CALL bind_program(KilnOwner owner, KilnStr mod, KilnStr key, Kil
 uint32_t KILN_CALL program_capabilities() {
     return (F.programs && F.write_other ? KILN_WORLD_CAP_WRITE_OTHER : 0) |
         (F.programs && F.events ? KILN_WORLD_CAP_MULTI_EVENTS : 0) |
-        (F.programs ? KILN_WORLD_CAP_BIND_PROGRAM : 0) | writes_capability() | ecs_capability() | named_capability();
+        (F.programs ? KILN_WORLD_CAP_BIND_PROGRAM | KILN_INTERNAL_WORLD_CAP_WORLD_SLOTS_33X : 0) | writes_capability() |
+        ecs_capability() | named_capability();
 }
 
 const KilnTypesApi* program_types() {
@@ -2038,6 +2082,7 @@ void programs_world_event(const KilnWorldEvent* e) {
                     if (!s.enabled) continue;
                     ++closed;
                     s.session.store(0, std::memory_order_seq_cst);  // a call still inside can no longer write this side
+                    forget_side_slots(p);
                     if (s.calls_in.load(std::memory_order_seq_cst) != 0) {
                         ++stuck;
                         KW_E("program %s: a call was still running in the %s when it stopped", p->name.c_str(), world_name(kind));
