@@ -302,12 +302,18 @@ int main() {
         return d;
     };
     int accepted=0;
-    for (int i=0;i<64;++i) {
-        KilnProgramDesc d=sys("quota_"+std::to_string(i));
+    auto take=[&](const std::string& name) {
+        KilnProgramDesc d=sys(name);
         KilnHandle h=0;
-        if (register_program(g_owner,&d,&h,false)==KILN_OK && h==static_cast<KilnHandle>(i+1)) ++accepted,handles.push_back(h);
-    }
-    check(accepted==64,"64 programs are accepted");
+        const bool ok=register_program(g_owner,&d,&h,false)==KILN_OK && h==static_cast<KilnHandle>(accepted+1);
+        if (ok) ++accepted,handles.push_back(h);
+        return ok;
+    };
+    for (int i=0;i<63;++i) take("quota_"+std::to_string(i));
+    check(accepted==63,"63 programs are accepted");
+    // The last slot is the write program's until it is made (kiln#364): it comes after every mod and loader
+    check(!take("quota_63") && programs_registered()==63,"a 64th that is not the write program is refused: the slot is kept");
+    check(take(kWriteProgramName) && accepted==64,"the write program gets the kept slot of a full table");
     KilnProgramDesc over=sys("quota_64");
     KilnHandle oh=0;
     check(register_program(g_owner,&over,&oh,false)==KILN_ERR_UNAVAILABLE && oh==0,"the 65th is refused (KILN_ERR_UNAVAILABLE), no handle");
@@ -342,8 +348,10 @@ int main() {
     check(program_reservation(kstr("writer"),kstr("a"),snapshot.data(),1,&bytes)==KILN_ERR_BUFFER_TOO_SMALL,"short reservation buffer is refused");
     check(program_reservation(kstr("writer"),kstr("a"),nullptr,0,nullptr)==KILN_ERR_INVALID_ARGUMENT,"reservation query needs a size output");
     int late=0;
-    for (int i=0;i<8;++i) { KilnProgramDesc d=sys("late_"+std::to_string(i)); KilnHandle h=0; late+=register_program(g_owner,&d,&h,false)==KILN_OK; }
-    check(late==8 && programs_registered()==64,"a service that registers later still finds its 8");
+    auto take_late=[&](const std::string& name) { KilnProgramDesc d=sys(name); KilnHandle h=0; late+=register_program(g_owner,&d,&h,false)==KILN_OK; };
+    take_late(kWriteProgramName);  // made early, it takes its kept slot: nothing is kept any more
+    for (int i=0;i<8;++i) take_late("late_"+std::to_string(i));
+    check(late==8 && programs_registered()==64,"what registers later still finds its 8, the write program among them");
 
     // A live engine table: 894 of 896 taken (the game's and another loader's). Kiln registers until the engine is full and
     // refuses the rest before calling the game; a program the engine "takes" without counting it is refused.
