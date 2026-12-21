@@ -8,6 +8,9 @@
 //  - keeps taming.heldRefunds itself (a LIST field, KILN_GATE_F_RESTORE): Kiln.Taming writes it through the Gate (list ops
 //    {"set": [...]} / {"clear": true}), the Gate saves it with the world (G1b's gate/ bundles) and hands it back at the
 //    next load (BIND_ONCE | BIND_F_SAVED, the whole list); Kiln.Taming reads it back with read_json;
+//  - keeps every row for one server world: a host that leaves its world and hosts another (or the same one again) in this
+//    process starts them anew at the new world's session, as the Gate's own cells do (the held refunds come back only from
+//    that world's save, the pets only from what is published in it);
 //  - counts Kiln.Pets' requests (summon, dismiss, command, revive, release) as noted actions of the asking mod
 //    (kiln.pets state_noted: G10's action records, never journaled).
 // Keys: KILN_GATE_KEY_PET, a = the 64-bit folding of the record's 128-bit id (pet or tame attempt), b = 0 (the text form
@@ -121,7 +124,9 @@ public:
     bool publish(std::string_view text, std::string* why) {
         const nlohmann::json j = nlohmann::json::parse(text.begin(), text.end(), nullptr, false);
         if (!j.is_object()) return fail(why, "not a JSON object");
+        const uint64_t world = world_now();
         std::lock_guard l(mu_);
+        if (!same_world(world)) return true;  // a document of a world that ended goes nowhere
         auto rows = [&](const char* list, auto&& each) -> bool {
             auto it = j.find(list);
             if (it == j.end()) return true;
@@ -164,6 +169,12 @@ public:
         std::lock_guard l(mu_);
         return rows_.size();
     }
+    // the server world's session now (kiln.pets' server_epoch: 0 while none runs or one is being destroyed). Set once at the
+    // registration, before any turn; without it the rows stay for the process
+    void epoch_from(uint64_t (*epoch)()) {
+        std::lock_guard l(mu_);
+        epoch_ = epoch;
+    }
 
 private:
     struct Row {
@@ -173,7 +184,31 @@ private:
         std::map<KilnOwner, std::string> before;  // each owner's list before its first op (its revert)
     };
     static constexpr size_t kMaxRows = 65536;
-    static constexpr size_t kMaxList = 64 * 1024;
+    static constexpr size_t kMaxList = 64 * 1024;  // a list is shorter: the Gate reads (and saves) 65,535 bytes at most
+
+    // The server world's session now (0 while none runs or one is being destroyed, and without epoch_from). Not under mu_
+    uint64_t world_now() {
+        uint64_t (*e)() = nullptr;
+        {
+            std::lock_guard l(mu_);
+            e = epoch_;
+        }
+        return e ? e() : 0;
+    }
+    // Every row is one server world's. The binder lives as long as the process, so a host that leaves its world and hosts
+    // another, or the same one again, starts them anew at the first call of the new session (a read, a write, a publish):
+    // the new world reads only what its own save hands back (BIND_F_SAVED, a turn of that session) and what is published in
+    // it. Session 0 (no world for a moment) changes nothing. An older session than the rows' (sessions only go forward: a call
+    // on another thread that read the session before the newer one began) is a call of a world that ended: false, and the
+    // caller neither changes nor reads the newer world's rows (a late write or publish would carry the ended world's list or
+    // pets into it). Under mu_
+    bool same_world(uint64_t world) {
+        if (world < world_) return !world;
+        if (world == world_) return true;
+        if (world_) rows_.clear();
+        world_ = world;
+        return true;
+    }
 
     static bool fail(std::string* why, std::string w) {
         if (why) *why = std::move(w);
@@ -206,7 +241,9 @@ private:
     static KilnResult KILN_CALL s_read(void* u, const KilnGateKey* key, uint32_t field, KilnContentValue* out) {
         Binder& b = *self(u);
         if (!key || !out || field >= b.names_.size()) return KILN_ERR_INVALID_ARGUMENT;
+        const uint64_t world = b.world_now();
         std::lock_guard l(b.mu_);
+        if (!b.same_world(world)) return KILN_ERR_NOT_FOUND;  // a world that ended: nothing of it is here
         auto it = b.rows_.find(key->a);
         if (it == b.rows_.end()) return KILN_ERR_NOT_FOUND;
         const Row& r = it->second;
@@ -230,9 +267,10 @@ private:
         Binder& b = *self(u);
         if (!key || !len || field != b.refunds_) return KILN_ERR_INVALID_ARGUMENT;
         std::string text;
+        const uint64_t world = b.world_now();
         {
             std::lock_guard l(b.mu_);
-            auto it = b.rows_.find(key->a);
+            auto it = b.same_world(world) ? b.rows_.find(key->a) : b.rows_.end();  // a world that ended: none of it here
             text = it == b.rows_.end() || it->second.refunds.empty() ? "[]" : it->second.refunds;
         }
         *len = text.size();
@@ -274,7 +312,12 @@ private:
         }
         const std::string_view json(w->json.ptr ? w->json.ptr : "", w->json.len);
         const bool saved = (w->flags & KILN_GATE_BIND_F_SAVED) != 0;
+        const uint64_t world = b.world_now();  // a saved list too: it is the new world's, after that world's rows start anew
         std::lock_guard l(b.mu_);
+        if (!b.same_world(world)) {  // a late write of a world that ended: never into the newer world's rows
+            refuse(out, "gate:no_key: the server world this write was for has ended");
+            return KILN_OK;
+        }
         if (!b.rows_.count(key->a) && b.rows_.size() >= kMaxRows) {
             refuse(out, "gate:queue_full: more than 65,536 pets and attempts");
             return KILN_OK;
@@ -287,8 +330,8 @@ private:
                     refuse(out, why.c_str());
                     return KILN_OK;
                 }
-                if (next.size() > kMaxList) {
-                    refuse(out, "gate:range: the held refunds are more than 64 KiB of JSON");
+                if (next.size() >= kMaxList) {
+                    refuse(out, "gate:range: the held refunds are 64 KiB of JSON or more");
                     return KILN_OK;
                 }
                 if (w->owner && !saved && !r.before.count(w->owner)) r.before[w->owner] = r.refunds;
@@ -327,6 +370,8 @@ private:
     kiln::gate::actions::Table table_{kiln::gate::schema::kPetStateActions, kiln::gate::schema::kPetStateActionCount};
     std::mutex mu_;
     std::map<uint64_t, Row> rows_;
+    uint64_t (*epoch_)() = nullptr;  // kiln.pets' server_epoch (epoch_from), set once at the registration
+    uint64_t world_ = 0;             // the server world's session the rows are of (0: none yet; under mu_)
 };
 
 }  // namespace kcc::petstate

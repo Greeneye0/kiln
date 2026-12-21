@@ -145,6 +145,7 @@ void pet_state_register(const KilnApi* api, KilnOwner owner) {
         return;
     }
     uint32_t kind = 0, first = 0;
+    pet_state().epoch_from(&server_epoch);  // every row is one server world's (a second world in this process starts anew)
     if (t->register_kind(owner, &pet_state().desc(), &kind, &first) != KILN_OK) {
         logf(KILN_LOG_WARN, "kiln.pets: the Gate did not take the petState kind");
         return;

@@ -191,6 +191,99 @@ void test_restart_restores() {
     check(d.refunds(kAttempt) == "[]", "an uninstalled mod's held refunds revert to the saved base ([])");
 }
 
+// The Gate reads (and saves) a list of 65,535 bytes at most (bread_json, read_json: 64 KiB with its NUL). The binder took a
+// list of exactly 65,536 bytes at a write: APPLIED, but the Gate could neither read it back nor save it.
+std::string gate_list(Fixture& f, const char* guid, KilnResult* rc) {
+    std::string buf(1 << 17, '\0');
+    size_t len = 0;
+    *rc = f.g->read_json(f.svc, ks(std::string("petState[pet:") + guid + "].taming.heldRefunds"), buf.data(), buf.size(), &len);
+    buf.resize(*rc == KILN_OK ? len : 0);
+    return buf;
+}
+
+void test_list_bound() {
+    // a write whose list, as the binder keeps it (1e9 written out as 1000000000.0), is exactly 64 KiB, its list ops under 64 KiB
+    Fixture f;
+    const KilnOwner m = f.core.make("mod:tamer");
+    auto op = [](size_t n) { return std::string(R"({"set":[{"n":1e9,"p":")") + std::string(n, 'x') + R"("}]})"; };
+    const size_t base = nlohmann::json::parse(op(0))["set"].dump().size();
+    const std::string at = op(65536 - base), under = op(65535 - base);
+    check(at.size() <= 65536 && nlohmann::json::parse(at)["set"].dump().size() == 65536, "the test's ops: within the Gate's 64 KiB, a list of 64 KiB");
+    const uint64_t t1 = f.list(m, kAttempt, at);
+    f.turn();
+    check(t1 && res(*f.g, t1).outcome == KILN_GATE_REFUSED && has(res(*f.g, t1).reason, "gate:range"), "a list of 64 KiB is refused (gate:range)");
+    const uint64_t t2 = f.list(m, kAttempt, under);
+    f.turn();
+    KilnResult rc = KILN_OK;
+    const std::string now = gate_list(f, kAttempt, &rc);
+    check(t2 && res(*f.g, t2).outcome == KILN_GATE_APPLIED && rc == KILN_OK && now.size() == 65535, "one byte less is written and the Gate reads it");
+}
+
+// The binder lives as long as the process (kiln.pets' static). A host that left its world and hosted another in the same
+// process kept the first world's rows: the second world read the first world's held refunds (Kiln.Taming's restore takes a
+// list it reads there as that world's own holds, so a hold could be refunded twice) and pets, and the second world's Gate
+// row saved the first world's list as the list before Kiln.Taming's first op. The rows start anew with each server world.
+uint64_t g_epoch = 7;  // the server world's session (kiln.pets' server_epoch; 0: none)
+uint64_t epoch_now() { return g_epoch; }
+void new_world(Fixture& f, uint64_t session) {
+    f.g->world_stopping(KILN_WORLD_SERVER);
+    g_epoch = 0;  // the main menu: no server world
+    f.g->world_started(KILN_WORLD_SERVER, session);
+    g_epoch = session;
+}
+
+void test_new_world_starts_fresh() {
+    Fixture f;
+    g_epoch = 7;  // server world session 7
+    f.b.epoch_from(&epoch_now);
+    std::string why;
+    const KilnOwner tamer = f.core.make("mod:tamer");
+    f.list(tamer, kAttempt, R"({"set":)" + kList + "}");  // Kiln.Taming's list (Keep)
+    f.turn();
+    check(f.b.publish(std::string(R"({"pets":[{"id":")") + kPet + R"(","level":7}]})", &why), "the first world publishes a pet");
+    kiln::gate::Record saved;
+    f.g->for_each_record(KILN_WORLD_SERVER, true, [&](const kiln::gate::Record& r) {
+        if (r.field_name == "taming.heldRefunds") saved = r;
+    });
+    check(!saved.last_json.empty(), "the first world's save stages the list");
+    g_epoch = 0;  // the world is being destroyed: no session for a moment
+    check(f.refunds(kAttempt) == nlohmann::json::parse(kList).dump() && f.read("level", kPet).i == 7, "no server world for a moment: the rows stay");
+    g_epoch = 7;
+    new_world(f, 8);  // the host leaves and hosts another world
+    check(f.refunds(kAttempt) == "[]", "the second world reads none of the first world's held refunds: " + f.refunds(kAttempt));
+    check(f.read("level", kPet).type == 99, "nor the first world's pets");
+    f.list(tamer, kAttempt, R"({"clear":true})");  // Kiln.Taming writes there
+    f.turn();
+    std::string base = "?";
+    f.g->for_each_record(KILN_WORLD_SERVER, true, [&](const kiln::gate::Record& r) {
+        if (r.field_name == "taming.heldRefunds") base = r.base_json;
+    });
+    check(base == "[]", "the second world's save holds nothing of the first world's list (its list before the mod's op): " + base);
+    new_world(f, 9);  // the first world hosted again: its own save hands its list back
+    f.g->set_mod_order(ks(R"([{"mod":"tamer","gate":1,"state":"loaded"}])"));
+    check(f.g->restore(saved, &why) == KILN_OK, "the first world's record is restored (" + why + ")");
+    f.turn();
+    check(f.refunds(kAttempt) == nlohmann::json::parse(kList).dump(), "the first world again: its held refund is back: " + f.refunds(kAttempt));
+    // a call that read the session before the newer one began (a reader on another thread) comes late: sessions only go
+    // forward, so it starts nothing anew, and the newer world keeps its rows
+    g_epoch = 8;
+    const std::string late_read = f.refunds(kAttempt);
+    g_epoch = 9;
+    check(f.refunds(kAttempt) == nlohmann::json::parse(kList).dump(), "a late call of an older session clears nothing: " + f.refunds(kAttempt));
+    // ...and it is a call of a world that ended: it reads nothing of the newer world, and its write or published pet never
+    // goes into the newer world's rows (where they would stay for that world)
+    check(late_read == "[]", "a late read of an older session reads none of the newer world's list: " + late_read);
+    g_epoch = 8;
+    const uint64_t late = f.list(tamer, kAttempt, R"({"clear":true})");
+    f.turn();
+    const bool published = f.b.publish(std::string(R"({"pets":[{"id":")") + kPet + R"(","level":3}]})", &why);
+    g_epoch = 9;
+    check(late && res(*f.g, late).outcome == KILN_GATE_REFUSED && has(res(*f.g, late).reason, "gate:no_key") &&
+              f.refunds(kAttempt) == nlohmann::json::parse(kList).dump(),
+          "a late write of an older session is refused (gate:no_key) and the newer world keeps its list: " + f.refunds(kAttempt));
+    check(published && f.read("level", kPet).type == 99, "a late document of an older session goes nowhere: no pet in the newer world");
+}
+
 void test_noted_requests() {
     Fixture f;
     const KilnOwner m = f.core.make("mod:kennel");
@@ -214,6 +307,8 @@ int main() {
     test_publish_and_read();
     test_held_refunds();
     test_restart_restores();
+    test_list_bound();
+    test_new_world_starts_fresh();
     test_noted_requests();
     return finish("pet_state_test");
 }
