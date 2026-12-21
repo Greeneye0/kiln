@@ -3665,6 +3665,58 @@ void test_released_away() {
     }
 }
 
+// Review of A2 (round 1): what an ended hold left waits for its key alone. A key that never comes back: the row keeps waiting,
+// reported pending once and looked at every 32 turns, and the real removal of the mod's new instance leaves it waiting. A key
+// back after that removal: reverted
+void test_released_away_waits() {
+    KilnGateOwnerInfo info{};
+    info.size = sizeof info;
+    auto reload_not_taken = [&](Fixture& f, const char* mod, KilnOwner& cur) {
+        f.g->mod_reload(ks(mod), KILN_GATE_RELOAD_BEGIN);
+        f.core.revoke(cur);
+        f.turn();
+        cur = f.core.make(std::string("mod:") + mod);
+        f.g->owner_info(cur, &info);
+        f.g->mod_reload(ks(mod), KILN_GATE_RELOAD_END);
+        for (int i = 0; i < 40; ++i) f.turn();
+    };
+    {
+        Fixture f;
+        KilnOwner a = f.core.make("mod:never");
+        f.hold(a, 0, 1, KILN_GATE_MIN, vi(900));
+        f.turn();
+        f.cr.away.insert(1);
+        reload_not_taken(f, "never", a);
+        const uint64_t scans = f.g->stats(KILN_WORLD_SERVER).orphan_scans;
+        for (int i = 0; i < 3200; ++i) f.turn();
+        const std::string rep = report(*f.g);
+        const std::string pending = R"("mod":"never","ref":"creatureState[e:1.1].health","outcome":"pending)";
+        const size_t first = rep.find(pending);
+        check(f.cr.get(1).health == 900 && f.g->stats(KILN_WORLD_SERVER).orphans == 1 && first != std::string::npos &&
+                  rep.find(pending, first + 1) == std::string::npos,
+              "A2: a key that never comes back: what the ended hold left keeps waiting, reported pending once");
+        check(f.g->stats(KILN_WORLD_SERVER).orphan_scans - scans <= 3200 / 32 + 1, "A2: ... looked at every 32 turns, not every turn");
+        f.core.revoke(a);
+        for (int i = 0; i < 64; ++i) f.turn();
+        check(f.cr.get(1).health == 900 && f.g->stats(KILN_WORLD_SERVER).orphans == 1,
+              "A2: ... the real removal of the mod's new instance meanwhile leaves it waiting for the key");
+    }
+    {
+        Fixture f;
+        KilnOwner a = f.core.make("mod:gone");
+        f.hold(a, 0, 2, KILN_GATE_MIN, vi(900));
+        f.turn();
+        f.cr.away.insert(2);
+        reload_not_taken(f, "gone", a);
+        f.core.revoke(a);
+        for (int i = 0; i < 40; ++i) f.turn();
+        f.cr.away.erase(2);
+        for (int i = 0; i < 40; ++i) f.turn();
+        check(f.cr.get(2).health == 100 && f.g->stats(KILN_WORLD_SERVER).orphans == 0,
+              "A2: the key back after the mod's new instance was removed: reverted (900 -> 100)");
+    }
+}
+
 // INT3 (core leftover b): a write its binder finishes later (PENDING), of which the game keeps another value (CLAMPED, its own
 // bounds): complete() puts the kept value into the cell, so a hold neither counts a game change nor sends its value again at
 // every check, and a ONCE's removal compares against the value the field holds (reverted, never drifted)
@@ -3833,6 +3885,7 @@ int main() {
     test_int3_menu_actions();
     test_int3_away_removal();
     test_released_away();
+    test_released_away_waits();
     test_int3_complete_kept();
     test_g5b_loaders();
     test_review_hold_value_beneath();
