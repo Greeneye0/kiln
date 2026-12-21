@@ -18,27 +18,27 @@
 - `DisplayNameSource { get; } -> DisplayNameSource` — Always `DisplayNameSource.Derived`: Kiln made the name from the key and the item id.
 - `Item { get; } -> ItemInstanceRef` — The live item in the player's inventory the value goes to.
 - `Json { get; } -> string` — The value as JSON, as the player's Kiln offered it (editable there: check it).
-- `Key { get; } -> string`
-- `Mod { get; } -> string` — The mod id and the key's name.
+- `Key { get; } -> string` — The key's name, as that mod declared it (`Persist.Carried`).
+- `Mod { get; } -> string` — The id of the mod that declared the key.
 
 ## CarriedItemsImportedEvent `upcoming` — A player's carried item values (`Persist.Carried`) are on their items here: the snapshot is this world's last, and the next save descends from it.
 - `Applied { get; } -> IReadOnlyList<CarriedCandidate>` — The values now on items.
-- `Character { get; } -> CharacterKey`
+- `Character { get; } -> CharacterKey` — The character whose carried values these are: the one the player is in game as.
 - `DisplayName { get; } -> string` — "Carried item data of" the player's name (or the character's id).
 - `DisplayNameSource { get; } -> DisplayNameSource` — `DisplayNameSource.Game` for the player's name, `DisplayNameSource.Derived` otherwise.
 - `Kept { get; } -> int` — Values of the snapshot kept on this world for inspection, not attached (InstanceData.CarriedStatus counts them).
-- `Player { get; } -> EntityId`
+- `Player { get; } -> EntityId` — The player's entity in game: the values are on items in its inventory.
 - `Revision { get; } -> ulong` — The snapshot's revision.
 
 ## CarriedItemsImportingEvent `upcoming` — A player's Kiln offered carried item values (`Persist.Carried`) that this world would take: a first visit, or a descendant of the last snapshot this world made or took.
-- `Character { get; } -> CharacterKey`
+- `Character { get; } -> CharacterKey` — The character whose carried values these are: the one the player is in game as.
 - `DisplayName { get; } -> string` — "Carried item data of" the player's name (or the character's id).
 - `DisplayNameSource { get; } -> DisplayNameSource` — `DisplayNameSource.Game` for the player's name, `DisplayNameSource.Derived` otherwise.
-- `Player { get; } -> EntityId`
+- `Player { get; } -> EntityId` — The player's entity in game: the values go onto items in its inventory.
 - `Reason { get; set; } -> string` — Shown in the log and sent to the player's Kiln when canceled.
-- `Revision { get; } -> ulong` — The offered snapshot's revision, and this world's last (0: none).
+- `Revision { get; } -> ulong` — The offered snapshot's revision.
 - `Values { get; } -> IReadOnlyList<CarriedCandidate>` — The values that would go on items now.
-- `WorldRevision { get; } -> ulong`
+- `WorldRevision { get; } -> ulong` — The revision of the last snapshot of this character's carried values that this world made or took (0: none, a first...
 
 ## CarriedItemStatus `upcoming` — The answer to `InstanceData.CarriedStatus`: whether a player's `Persist.Carried` values can travel with their character now.
 - `CanTravel { get; } -> bool` — True when the character's carried values go with it at the next confirmed save.

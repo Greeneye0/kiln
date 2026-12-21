@@ -1159,9 +1159,10 @@ public sealed class CarriedCandidate
     /// <summary>The live item in the player's inventory the value goes to.</summary>
     public ItemInstanceRef Item { get; }
 
-    /// <summary>The mod id and the key's name.</summary>
+    /// <summary>The id of the mod that declared the key.</summary>
     public string Mod { get; }
 
+    /// <summary>The key's name, as that mod declared it (<see cref="Persist.Carried"/>).</summary>
     public string Key { get; }
 
     /// <summary>The value as JSON, as the player's Kiln offered it (editable there: check it).</summary>
@@ -1173,6 +1174,7 @@ public sealed class CarriedCandidate
     /// <summary>Always <see cref="DisplayNameSource.Derived"/>: Kiln made the name from the key and the item id.</summary>
     public DisplayNameSource DisplayNameSource => DisplayNameSource.Derived;
 
+    /// <summary>The <see cref="DisplayName"/>: "mod:key on item id".</summary>
     public override string ToString() => DisplayName;
 }
 
@@ -1202,13 +1204,17 @@ public sealed class CarriedItemsImportingEvent : CancelableEvent
     /// <summary><see cref="DisplayNameSource.Game"/> for the player's name, <see cref="DisplayNameSource.Derived"/> otherwise.</summary>
     public DisplayNameSource DisplayNameSource { get; }
 
+    /// <summary>The character whose carried values these are: the one the player is in game as.</summary>
     public CharacterKey Character { get; }
 
+    /// <summary>The player's entity in game: the values go onto items in its inventory.</summary>
     public EntityId Player { get; }
 
-    /// <summary>The offered snapshot's revision, and this world's last (0: none).</summary>
+    /// <summary>The offered snapshot's revision.</summary>
     public ulong Revision { get; }
 
+    /// <summary>The revision of the last snapshot of this character's carried values that this world made or took (0: none, a
+    /// first visit).</summary>
     public ulong WorldRevision { get; }
 
     /// <summary>The values that would go on items now. Values of items that changed, of look-alikes or of places the join
@@ -1242,8 +1248,10 @@ public sealed class CarriedItemsImportedEvent : KilnEvent
     /// <summary><see cref="DisplayNameSource.Game"/> for the player's name, <see cref="DisplayNameSource.Derived"/> otherwise.</summary>
     public DisplayNameSource DisplayNameSource { get; }
 
+    /// <summary>The character whose carried values these are: the one the player is in game as.</summary>
     public CharacterKey Character { get; }
 
+    /// <summary>The player's entity in game: the values are on items in its inventory.</summary>
     public EntityId Player { get; }
 
     /// <summary>The snapshot's revision.</summary>
