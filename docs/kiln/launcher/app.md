@@ -283,8 +283,13 @@ text is about Kiln's own kind it says "Kiln mods".
   snapshots into `<data>/backups/mod-settings/config-<profile>-<time>/` (the folder "Remove its settings too" writes to,
   with its layout and `removed.json`) and a toast says where the copy is. The backend checks the orphan state again, so a
   stale window or a hand-made call cannot clear an installed mod's file: the whole request is refused (conflict, nothing
-  touched), as it is while a game runs (`game_running`). The admin web Configs page (a running server, `admin/pages/
-  AdminConfigsPage.tsx`) does not share the component and is unchanged.
+  touched), as it is while a game runs (`game_running`). **Open config folder** (since 1.0, kiln#349), above the list
+  and in the empty window, shows the folder in the file manager (`config_open_folder`): the profile's `config/`, or
+  `kiln/config` of a server or game; the window names only whose, the backend knows where, and a profile only by its id
+  (`..`, a separator or a drive in its place is `not_found`, for every config command). A folder that is not there yet:
+  the nearest one above it. When it cannot open, a toast says "Could not open the folder" and why. A remote server has
+  no button: `config_list` refuses it (`unsupported`), so its window says "Configs unavailable". The admin web Configs
+  page (a running server, `admin/pages/AdminConfigsPage.tsx`) does not share the component and is unchanged.
 - **Above the list**: Filter (words in the name or id) and Kind (when more than one kind is present), shown with more
   than six rows; then the actions, one group on one line: Check for updates, Load order, Engines, Catalog (Nexus builds),
   Notes (N) when the last activation said something about mod folders (below), Last adds, Add mods (the file dialog:

@@ -5,25 +5,34 @@
 use crate::state::{blocking, dirs};
 use kiln_manage::config::{self, ConfigDocument, ConfigFileInfo, ConfigTarget, NativeModSwitch, NativeUserState, SchemaSnapshot};
 use kiln_manage::mod_settings::SettingsRemoval;
+use kiln_manage::server::instance::{InstanceKind, ServerInstance, ServerRunner};
 use kiln_manage::{Error, ErrorCode};
 use std::path::PathBuf;
 
 /// The folder a target names: a profile's `config/`, a game's `kiln/config`, a server's `kiln/config`.
+/// A profile is named by its id, never by a path: `..`, a separator or an absolute path would leave `profiles/` (every
+/// config command, and "Open config folder", resolves its folder here), so only a profile id is looked up.
 pub fn config_dir(target: &ConfigTarget) -> Result<PathBuf, Error> {
     match target {
         ConfigTarget::Profile(id) => {
             let d = dirs()?;
-            if !d.profile(id).join("meta.json").is_file() {
+            if !kiln_manage::profile::is_profile_id(id) || !d.profile(id).join("meta.json").is_file() {
                 return Err(Error::not_found(format!("No profile '{id}'.")));
             }
             Ok(d.profile(id).join("config"))
         }
         ConfigTarget::Game(id) => Ok(crate::state::game(id)?.path.join(kiln_manage::paths::game::CONFIG)),
-        ConfigTarget::Server(id) => {
-            let s = kiln_manage::server::instance::get(id)?;
-            let dir = s.dir.ok_or_else(|| Error::new(ErrorCode::Unsupported, "Remote servers edit configs through the admin pages."))?;
-            Ok(dir.join(kiln_manage::paths::game::CONFIG))
-        }
+        ConfigTarget::Server(id) => server_config_dir(&kiln_manage::server::instance::get(id)?),
+    }
+}
+
+/// A server's `kiln/config` on this PC. A server on another machine (over SSH, rented, behind a control port) has none
+/// here, also when its record names a folder (that folder is the other machine's): its configs are its admin pages'.
+fn server_config_dir(s: &ServerInstance) -> Result<PathBuf, Error> {
+    let elsewhere = s.kind == InstanceKind::Remote || matches!(s.runner, ServerRunner::Remote | ServerRunner::Rented | ServerRunner::Control);
+    match &s.dir {
+        Some(dir) if !elsewhere => Ok(dir.join(kiln_manage::paths::game::CONFIG)),
+        _ => Err(Error::new(ErrorCode::Unsupported, "Remote servers edit configs through the admin pages.")),
     }
 }
 
@@ -40,6 +49,17 @@ pub async fn config_list(target: ConfigTarget) -> Result<Vec<ConfigFileInfo>, Er
             ConfigTarget::Profile(id) => kiln_manage::config_orphans::list_profile(&dirs()?, id),
             _ => config::list(&dir),
         }
+    })
+    .await
+}
+
+/// The Configs window's "Open config folder": the folder `config_list` lists, shown in the file manager as `app_open_path`
+/// shows one (one that is not there yet: its nearest folder). The window says whose, never a path.
+#[tauri::command]
+pub async fn config_open_folder(target: ConfigTarget) -> Result<(), Error> {
+    blocking(move || {
+        let dir = config_dir(&target)?;
+        crate::reveal::open(None, &dir.to_string_lossy(), crate::reveal::Ask::Show).map(|_| ())
     })
     .await
 }
@@ -564,5 +584,56 @@ mod developer_debugging_tests {
         let doc = kiln_set(&path, "client", "developer_debugging", None).unwrap();
         assert!(doc.values.get("developer_debugging").is_none());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(test)]
+mod open_folder_tests {
+    use super::*;
+
+    /// "Open config folder" of a profile that is gone opens nothing (not the nearest folder above it).
+    #[test]
+    fn a_profile_that_is_not_there_is_refused() {
+        let _serial = crate::folder::test_serial(); // the process's data folder: not while a data-folder test swaps it
+        let e = tauri::async_runtime::block_on(config_open_folder(ConfigTarget::Profile("nobody".into()))).unwrap_err();
+        assert_eq!(e.code, ErrorCode::NotFound, "{e:?}");
+    }
+
+    /// A profile is named by its id, never by a path (review of kiln#385): a folder outside `profiles/` that holds a
+    /// `meta.json` is no profile, whether the window names it with `..` or by its absolute path, so neither "Open config
+    /// folder" nor the other config commands reach it. Only the folder is resolved here: no file manager is started.
+    #[test]
+    fn a_path_in_place_of_a_profile_id_is_refused() {
+        let _serial = crate::folder::test_serial();
+        let d = dirs().unwrap();
+        let name = format!("not-a-profile-{}", std::process::id());
+        let outside = d.root.join(&name);
+        std::fs::create_dir_all(outside.join("config")).unwrap();
+        std::fs::write(outside.join("meta.json"), "{}").unwrap();
+        let abs = outside.to_string_lossy().into_owned();
+        for id in [format!("../{name}"), format!("..\\{name}"), abs] {
+            let e = config_dir(&ConfigTarget::Profile(id.clone())).unwrap_err();
+            assert_eq!(e.code, ErrorCode::NotFound, "{id:?}: {e:?}");
+        }
+        let _ = std::fs::remove_dir_all(&outside);
+    }
+
+    /// A server on another machine has no config folder here, also when its record names a folder (review of kiln#385):
+    /// "Open config folder" would open that path's nearest folder on this PC, and config_list would list an empty one.
+    /// Its Configs window says "Configs unavailable" instead, without the button.
+    #[test]
+    fn only_a_server_on_this_pc_has_a_config_folder() {
+        let srv = |kind, runner, dir: Option<&str>| ServerInstance { id: "s".into(), name: "S".into(), kind, dir: dir.map(PathBuf::from),
+            port: 15637, query_port: 15637, wine: None, policy: "any".into(), source: "launcher".into(), remote: None, runner,
+            prefix: None, backup_dir: None, kilnctl: None, stop_timeout_s: 90 };
+        for runner in [ServerRunner::Kilnctl, ServerRunner::Steam, ServerRunner::Windows] {
+            assert_eq!(server_config_dir(&srv(InstanceKind::Local, runner, Some("/srv/s"))).unwrap(), PathBuf::from("/srv/s").join("kiln/config"));
+        }
+        for (kind, runner, dir) in [(InstanceKind::Local, ServerRunner::Remote, Some("/srv/enshrouded/frostwood")),
+            (InstanceKind::Remote, ServerRunner::Kilnctl, Some("/srv/s")), (InstanceKind::Remote, ServerRunner::Rented, None),
+            (InstanceKind::Remote, ServerRunner::Control, None), (InstanceKind::Local, ServerRunner::Kilnctl, None)] {
+            let e = server_config_dir(&srv(kind, runner, dir)).unwrap_err();
+            assert_eq!(e.code, ErrorCode::Unsupported, "{kind:?} {runner:?} {dir:?}: {e:?}");
+        }
     }
 }
