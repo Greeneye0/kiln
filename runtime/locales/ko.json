@@ -716,7 +716,7 @@
     }
   },
   "keyspage": {
-    "search": "모드 이름으로 검색",
+    "search": "모드 및 라벨 검색",
     "no_match": "검색과 일치하는 모드가 없습니다.",
     "only_conflicts": "충돌만",
     "only_changed": "변경된 항목만",

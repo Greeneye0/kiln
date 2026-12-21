@@ -1783,6 +1783,7 @@ Left and right mouse buttons remain unavailable as bindings.
   only: which binding fires, what counts as a conflict and `keybinds.json` don't read it, so it doesn't replace
   `SetContext`, and it works without one. Set it at any time and from any thread; an open page shows the change on its next
   frame, and reading `ContextLabel` gives back what was set. `null` or blank text shows none.
+  A data pack sets it with `contextLabel` on its key binding ([ui-blocks.md](modding/ui-blocks.md#key-bindings-keybindings)).
 - **What the player confirms**: a key pressed on the Keys page is saved only after a second step. The side panel shows the
   action, its old and its new key ("Change F9 to K?") and the actions that use the new key already, with **Cancel** and
   **Confirm**. Cancel has the focus, so Enter or A keeps the old key; Esc and B do too. The press that was captured never

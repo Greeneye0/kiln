@@ -725,7 +725,7 @@
     }
   },
   "keyspage": {
-    "search": "Buscar por nome do mod",
+    "search": "Buscar mods e rótulos",
     "no_match": "Nenhum mod corresponde à busca.",
     "only_conflicts": "Só conflitos",
     "only_changed": "Só alterados",
